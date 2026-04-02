@@ -15,7 +15,7 @@ FNavigationDirtyArea::FNavigationDirtyArea(const FBox& InBounds, const ENavigati
 	if (!Bounds.IsValid || Bounds.ContainsNaN())
 	{
 		const FNavigationElement* Element = OptionalSourceElement.Get();
-		UE_LOG(LogNavigation, Warning, TEXT("Creation of FNavigationDirtyArea with invalid bounds%s. Bounds: %s, SourceElement: %s."),
+		UE_LOGF(LogNavigation, Warning, "Creation of FNavigationDirtyArea with invalid bounds%ls. Bounds: %ls, SourceElement: %ls.",
 			Bounds.ContainsNaN() ? TEXT(" (contains NaN)") : TEXT(""), *Bounds.ToString(), *GetFullNameSafe(Element));
 	}
 #endif //!NO_LOGGING

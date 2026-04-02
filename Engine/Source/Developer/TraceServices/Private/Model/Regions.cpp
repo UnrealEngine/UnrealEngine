@@ -431,7 +431,7 @@ void FRegionProvider::AppendRegionBegin(const TCHAR* Name, double Time, const TC
 		++NumWarnings;
 		if (NumWarnings <= MaxWarningMessages)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region begin event (BeginTime=%f, Name=\"%s\", Category=\"%s\") was encountered while a region with same name is already open."),
+			UE_LOGF(LogTraceServices, Warning, "[Regions] A region begin event (BeginTime=%f, Name=\"%ls\", Category=\"%ls\") was encountered while a region with same name is already open.",
 				Time, Name, CategoryName ? CategoryName : TEXT(""))
 		}
 
@@ -460,7 +460,7 @@ void FRegionProvider::AppendRegionBeginWithId(const TCHAR* Name, uint64 Id, doub
 		++NumWarnings;
 		if (NumWarnings <= MaxWarningMessages)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region begin event (BeginTime=%f, Id=%llu, Name=\"%s\", Category=\"%s\") was encountered while a region with same name is already open."),
+			UE_LOGF(LogTraceServices, Warning, "[Regions] A region begin event (BeginTime=%f, Id=%llu, Name=\"%ls\", Category=\"%ls\") was encountered while a region with same name is already open.",
 				Time, Id, Name, CategoryName ? CategoryName : TEXT(""))
 		}
 
@@ -488,7 +488,7 @@ void FRegionProvider::AppendRegionEnd(const TCHAR* Name, double Time)
 		++NumWarnings;
 		if (NumWarnings <= MaxWarningMessages)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region end event (EndTime=%f, Name=\"%s\") was encountered without having seen a matching region begin event first."), Time, Name)
+			UE_LOGF(LogTraceServices, Warning, "[Regions] A region end event (EndTime=%f, Name=\"%ls\") was encountered without having seen a matching region begin event first.", Time, Name)
 		}
 
 		AppendRegionBegin(Name, Time);
@@ -518,7 +518,7 @@ void FRegionProvider::AppendRegionEndWithId(uint64 Id, double Time)
 		++NumWarnings;
 		if (NumWarnings <= MaxWarningMessages)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region end event with id 0 was encountered, ignoring (EndTime=%f."), Time)
+			UE_LOGF(LogTraceServices, Warning, "[Regions] A region end event with id 0 was encountered, ignoring (EndTime=%f.", Time)
 		}
 		return;
 	}
@@ -530,7 +530,7 @@ void FRegionProvider::AppendRegionEndWithId(uint64 Id, double Time)
 		++NumWarnings;
 		if (NumWarnings <= MaxWarningMessages)
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region end event (EndTime=%f, Id=%llu) was encountered without having seen a matching region begin event first."), Time, Id)
+			UE_LOGF(LogTraceServices, Warning, "[Regions] A region end event (EndTime=%f, Id=%llu) was encountered without having seen a matching region begin event first.", Time, Id)
 		}
 
 		// Automatically create a new region.
@@ -566,7 +566,7 @@ void FRegionProvider::OnAnalysisSessionEnded()
 			check(KV.Value.Region);
 			const FTimeRegion& Region = *KV.Value.Region;
 			check(Region.Timer && Region.Timer->Name);
-			UE_LOG(LogTraceServices, Warning, TEXT("[Regions] A region (BeginTime=%f, Id=%llu, Name=\"%s\", Category=\"%s\") was never closed."),
+			UE_LOGF(LogTraceServices, Warning, "[Regions] A region (BeginTime=%f, Id=%llu, Name=\"%ls\", Category=\"%ls\") was never closed.",
 				Region.BeginTime,
 				Region.Id,
 				Region.Timer->Name,
@@ -578,15 +578,15 @@ void FRegionProvider::OnAnalysisSessionEnded()
 
 	if (NumWarnings > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[Regions] %u warnings"), NumWarnings);
+		UE_LOGF(LogTraceServices, Warning, "[Regions] %u warnings", NumWarnings);
 	}
 	if (NumErrors > 0)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[Regions] %u errors"), NumErrors);
+		UE_LOGF(LogTraceServices, Error, "[Regions] %u errors", NumErrors);
 	}
 
 	const uint64 TotalRegionCount = GetRegionCount();
-	UE_LOG(LogTraceServices, Log, TEXT("[Regions] Analysis completed (%llu timers, %llu categories, %llu timing regions, %d lanes)."),
+	UE_LOGF(LogTraceServices, Log, "[Regions] Analysis completed (%llu timers, %llu categories, %llu timing regions, %d lanes).",
 		Timers.Num(), Categories.Num(), TotalRegionCount, AllRegionsTimeline.Lanes.Num());
 }
 

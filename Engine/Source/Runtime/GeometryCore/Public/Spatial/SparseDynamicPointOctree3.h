@@ -1319,10 +1319,10 @@ void FSparseDynamicPointOctree3::CheckValidity(
 
 	if (bVerbose)
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("FSparseDynamicPointOctree3::CheckValidity: MaxLevel %d  MissingCount %d"), MaxLevel, MissingPointCount);
+		UE_LOGF(LogGeometry, Warning, "FSparseDynamicPointOctree3::CheckValidity: MaxLevel %d  MissingCount %d", MaxLevel, MissingPointCount);
 		for (uint32 k = 0; k <= MaxLevel; ++k)
 		{
-			UE_LOG(LogGeometry, Warning, TEXT("    Level %4d  Cells %4d  Points %4d"), k, CellsAtLevels[k], PointsAtLevel[k]);
+			UE_LOGF(LogGeometry, Warning, "    Level %4d  Cells %4d  Points %4d", k, CellsAtLevels[k], PointsAtLevel[k]);
 		}
 	}
 }

@@ -525,10 +525,10 @@ void SDetailCategoryTableRow::OnCopyCategory()
 
 		if (!PropertiesNotCopied.IsEmpty())
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogPropertyNode,
 				Warning,
-				TEXT("One or more of the properties in category \"%s\" was not copied:\n%s"),
+				"One or more of the properties in category \"%ls\" was not copied:\n%ls",
 				*DisplayName.ToString(),
 				*FString::Join(PropertiesNotCopied, TEXT("\n")));
 		}
@@ -586,10 +586,10 @@ void SDetailCategoryTableRow::OnPasteCategory()
 		
 		if (!PropertiesNotPasted.IsEmpty())
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogPropertyNode,
 				Warning,
-				TEXT("One or more of the properties in category \"%s\" was not pasted:\n%s"),
+				"One or more of the properties in category \"%ls\" was not pasted:\n%ls",
 				*DisplayName.ToString(),
 				*FString::Join(PropertiesNotPasted, TEXT("\n")));
 		}

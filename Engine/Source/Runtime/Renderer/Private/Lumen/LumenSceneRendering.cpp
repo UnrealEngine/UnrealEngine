@@ -2224,7 +2224,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 		#if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT) && STATS
 			if (GLumenSceneSurfaceCacheLogUpdates != 0)
 			{
-				UE_LOG(LogRenderer, Log, TEXT("Surface Cache Updates: %d"), CardPagesToRender.Num());
+				UE_LOGF(LogRenderer, Log, "Surface Cache Updates: %d", CardPagesToRender.Num());
 
 				if (GLumenSceneSurfaceCacheLogUpdates > 1)
 				{
@@ -2232,7 +2232,7 @@ void FDeferredShadingSceneRenderer::BeginUpdateLumenSceneTasks(FRDGBuilder& Grap
 					{
 						const FLumenPrimitiveGroup& LumenPrimitiveGroup = LumenSceneData.PrimitiveGroups[CardPageRenderData.PrimitiveGroupIndex];
 
-						UE_LOG(LogRenderer, Log, TEXT("%s Instance:%d NumPrimsInGroup: %d"),
+						UE_LOGF(LogRenderer, Log, "%ls Instance:%d NumPrimsInGroup: %d",
 							*LumenPrimitiveGroup.GetPrimitives()[0]->Proxy->GetStatId().GetName().ToString(),
 							LumenPrimitiveGroup.PrimitiveInstanceIndex,
 							LumenPrimitiveGroup.GetPrimitives().Num());

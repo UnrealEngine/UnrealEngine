@@ -63,7 +63,7 @@ void UMeshDescriptionBase::CreateVertexWithID(FVertexID VertexID)
 	}
 	else
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreateVertexWithID: VertexID %d already exists."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreateVertexWithID: VertexID %d already exists.", VertexID.GetValue());
 	}
 }
 
@@ -75,7 +75,7 @@ void UMeshDescriptionBase::DeleteVertex(FVertexID VertexID)
 	}
 	else
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("DeleteVertex: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "DeleteVertex: VertexID %d doesn't exist.", VertexID.GetValue());
 	}
 }
 
@@ -97,7 +97,7 @@ FVertexInstanceID UMeshDescriptionBase::CreateVertexInstance(FVertexID VertexID)
 	}
 	else
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreateVertexInstance: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreateVertexInstance: VertexID %d doesn't exist.", VertexID.GetValue());
 		return INDEX_NONE;
 	}
 }
@@ -112,12 +112,12 @@ void UMeshDescriptionBase::CreateVertexInstanceWithID(FVertexInstanceID VertexIn
 		}
 		else
 		{
-			UE_LOG(LogMeshDescription, Warning, TEXT("CreateVertexInstanceWithID: VertexInstanceID %d already exists."), VertexInstanceID.GetValue());
+			UE_LOGF(LogMeshDescription, Warning, "CreateVertexInstanceWithID: VertexInstanceID %d already exists.", VertexInstanceID.GetValue());
 		}
 	}
 	else
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreateVertexInstanceWithID: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreateVertexInstanceWithID: VertexID %d doesn't exist.", VertexID.GetValue());
 	}
 }
 
@@ -129,7 +129,7 @@ void UMeshDescriptionBase::DeleteVertexInstance(FVertexInstanceID VertexInstance
 	}
 	else
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("DeleteVertexInstance: VertexInstanceID %d doesn't exist."), VertexInstanceID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "DeleteVertexInstance: VertexInstanceID %d doesn't exist.", VertexInstanceID.GetValue());
 	}
 }
 
@@ -147,13 +147,13 @@ FEdgeID UMeshDescriptionBase::CreateEdge(FVertexID VertexID0, FVertexID VertexID
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID0))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreateEdge: VertexID %d doesn't exist."), VertexID0.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreateEdge: VertexID %d doesn't exist.", VertexID0.GetValue());
 		return INDEX_NONE;
 	}
 
 	if (!GetMeshDescription().IsVertexValid(VertexID1))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreateEdge: VertexID %d doesn't exist."), VertexID1.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreateEdge: VertexID %d doesn't exist.", VertexID1.GetValue());
 		return INDEX_NONE;
 	}
 
@@ -164,19 +164,19 @@ void UMeshDescriptionBase::CreateEdgeWithID(FEdgeID EdgeID, FVertexID VertexID0,
 {
 	if (GetMeshDescription().IsEdgeValid(EdgeID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreateEdgeWithID: EdgeID %d already exists."), EdgeID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreateEdgeWithID: EdgeID %d already exists.", EdgeID.GetValue());
 		return;
 	}
 
 	if (!GetMeshDescription().IsVertexValid(VertexID0))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreateEdgeWithID: VertexID %d doesn't exist."), VertexID0.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreateEdgeWithID: VertexID %d doesn't exist.", VertexID0.GetValue());
 		return;
 	}
 
 	if (!GetMeshDescription().IsVertexValid(VertexID1))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreateEdgeWithID: VertexID %d doesn't exist."), VertexID1.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreateEdgeWithID: VertexID %d doesn't exist.", VertexID1.GetValue());
 		return;
 	}
 
@@ -191,7 +191,7 @@ void UMeshDescriptionBase::DeleteEdge(FEdgeID EdgeID, TArray<FVertexID>& Orphane
 	}
 	else
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("DeleteEdge: EdgeID %d doesn't exist."), EdgeID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "DeleteEdge: EdgeID %d doesn't exist.", EdgeID.GetValue());
 	}
 }
 
@@ -209,7 +209,7 @@ FTriangleID UMeshDescriptionBase::CreateTriangle(FPolygonGroupID PolygonGroupID,
 {
 	if (!GetMeshDescription().IsPolygonGroupValid(PolygonGroupID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreateTriangle: PolygonGroupID %d doesn't exist."), PolygonGroupID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreateTriangle: PolygonGroupID %d doesn't exist.", PolygonGroupID.GetValue());
 		return INDEX_NONE;
 	}
 
@@ -220,13 +220,13 @@ void UMeshDescriptionBase::CreateTriangleWithID(FTriangleID TriangleID, FPolygon
 {
 	if (GetMeshDescription().IsTriangleValid(TriangleID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreateTriangleWithID: TriangleID %d already exists."), TriangleID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreateTriangleWithID: TriangleID %d already exists.", TriangleID.GetValue());
 		return;
 	}
 
 	if (!GetMeshDescription().IsPolygonGroupValid(PolygonGroupID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreateTriangleWithID: PolygonGroupID %d doesn't exist."), PolygonGroupID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreateTriangleWithID: PolygonGroupID %d doesn't exist.", PolygonGroupID.GetValue());
 		return;
 	}
 
@@ -237,7 +237,7 @@ void UMeshDescriptionBase::DeleteTriangle(FTriangleID TriangleID, TArray<FEdgeID
 {
 	if (!GetMeshDescription().IsTriangleValid(TriangleID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("DeleteTriangle: TriangleID %d doesn't exist."), TriangleID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "DeleteTriangle: TriangleID %d doesn't exist.", TriangleID.GetValue());
 		return;
 	}
 
@@ -258,7 +258,7 @@ FPolygonID UMeshDescriptionBase::CreatePolygon(FPolygonGroupID PolygonGroupID, T
 {
 	if (!GetMeshDescription().IsPolygonGroupValid(PolygonGroupID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreatePolygon: PolygonGroupID %d doesn't exist."), PolygonGroupID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreatePolygon: PolygonGroupID %d doesn't exist.", PolygonGroupID.GetValue());
 		return INDEX_NONE;
 	}
 
@@ -269,13 +269,13 @@ void UMeshDescriptionBase::CreatePolygonWithID(FPolygonID PolygonID, FPolygonGro
 {
 	if (GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreatePolygonWithID: PolygonID %d already exists."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreatePolygonWithID: PolygonID %d already exists.", PolygonID.GetValue());
 		return;
 	}
 
 	if (!GetMeshDescription().IsPolygonGroupValid(PolygonGroupID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreatePolygonWithID: PolygonGroupID %d doesn't exist."), PolygonGroupID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreatePolygonWithID: PolygonGroupID %d doesn't exist.", PolygonGroupID.GetValue());
 		return;
 	}
 
@@ -286,7 +286,7 @@ void UMeshDescriptionBase::DeletePolygon(FPolygonID PolygonID, TArray<FEdgeID>& 
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("DeletePolygon: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "DeletePolygon: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return;
 	}
 
@@ -312,7 +312,7 @@ void UMeshDescriptionBase::CreatePolygonGroupWithID(FPolygonGroupID PolygonGroup
 {
 	if (GetMeshDescription().IsPolygonGroupValid(PolygonGroupID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("CreatePolygonGroupWithID: PolygonGroupID %d already exists."), PolygonGroupID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "CreatePolygonGroupWithID: PolygonGroupID %d already exists.", PolygonGroupID.GetValue());
 		return;
 	}
 
@@ -323,7 +323,7 @@ void UMeshDescriptionBase::DeletePolygonGroup(FPolygonGroupID PolygonGroupID)
 {
 	if (!GetMeshDescription().IsPolygonGroupValid(PolygonGroupID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("DeletePolygonGroup: FPolygonGroupID %d doesn't exist."), PolygonGroupID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "DeletePolygonGroup: FPolygonGroupID %d doesn't exist.", PolygonGroupID.GetValue());
 		return;
 	}
 
@@ -343,7 +343,7 @@ bool UMeshDescriptionBase::IsVertexOrphaned(FVertexID VertexID) const
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("IsVertexOrphaned: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "IsVertexOrphaned: VertexID %d doesn't exist.", VertexID.GetValue());
 		return false;
 	}
 
@@ -354,13 +354,13 @@ FEdgeID UMeshDescriptionBase::GetVertexPairEdge(FVertexID VertexID0, FVertexID V
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID0))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexPairEdge: VertexID %d doesn't exist."), VertexID0.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexPairEdge: VertexID %d doesn't exist.", VertexID0.GetValue());
 		return INDEX_NONE;
 	}
 
 	if (!GetMeshDescription().IsVertexValid(VertexID1))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexPairEdge: VertexID %d doesn't exist."), VertexID1.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexPairEdge: VertexID %d doesn't exist.", VertexID1.GetValue());
 		return INDEX_NONE;
 	}
 
@@ -371,7 +371,7 @@ void UMeshDescriptionBase::GetVertexConnectedEdges(FVertexID VertexID, TArray<FE
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexConnectedEdges: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexConnectedEdges: VertexID %d doesn't exist.", VertexID.GetValue());
 		return;
 	}
 
@@ -382,7 +382,7 @@ int32 UMeshDescriptionBase::GetNumVertexConnectedEdges(FVertexID VertexID) const
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumVertexConnectedEdges: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumVertexConnectedEdges: VertexID %d doesn't exist.", VertexID.GetValue());
 		return 0;
 	}
 
@@ -393,7 +393,7 @@ void UMeshDescriptionBase::GetVertexVertexInstances(FVertexID VertexID, TArray<F
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexVertexInstances: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexVertexInstances: VertexID %d doesn't exist.", VertexID.GetValue());
 		return;
 	}
 
@@ -404,7 +404,7 @@ int32 UMeshDescriptionBase::GetNumVertexVertexInstances(FVertexID VertexID) cons
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumVertexVertexInstances: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumVertexVertexInstances: VertexID %d doesn't exist.", VertexID.GetValue());
 		return 0;
 	}
 
@@ -415,7 +415,7 @@ void UMeshDescriptionBase::GetVertexConnectedTriangles(FVertexID VertexID, TArra
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexConnectedTriangles: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexConnectedTriangles: VertexID %d doesn't exist.", VertexID.GetValue());
 		return;
 	}
 
@@ -426,7 +426,7 @@ int32 UMeshDescriptionBase::GetNumVertexConnectedTriangles(FVertexID VertexID) c
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumVertexConnectedTriangles: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumVertexConnectedTriangles: VertexID %d doesn't exist.", VertexID.GetValue());
 		return 0;
 	}
 
@@ -437,7 +437,7 @@ void UMeshDescriptionBase::GetVertexConnectedPolygons(FVertexID VertexID, TArray
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexConnectedPolygons: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexConnectedPolygons: VertexID %d doesn't exist.", VertexID.GetValue());
 		return;
 	}
 
@@ -448,7 +448,7 @@ int32 UMeshDescriptionBase::GetNumVertexConnectedPolygons(FVertexID VertexID) co
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumVertexConnectedPolygons: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumVertexConnectedPolygons: VertexID %d doesn't exist.", VertexID.GetValue());
 		return 0;
 	}
 
@@ -459,7 +459,7 @@ void UMeshDescriptionBase::GetVertexAdjacentVertices(FVertexID VertexID, TArray<
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexAdjacentVertices: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexAdjacentVertices: VertexID %d doesn't exist.", VertexID.GetValue());
 		return;
 	}
 
@@ -470,13 +470,13 @@ FVector UMeshDescriptionBase::GetVertexPosition(FVertexID VertexID) const
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexAttribute: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexAttribute: VertexID %d doesn't exist.", VertexID.GetValue());
 		return FVector::ZeroVector;
 	}
 
 	if (!GetMeshDescription().VertexAttributes().HasAttribute(MeshAttribute::Vertex::Position))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexAttribute: VertexAttribute Position doesn't exist."));
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexAttribute: VertexAttribute Position doesn't exist.");
 		return FVector::ZeroVector;
 	}
 
@@ -487,13 +487,13 @@ void UMeshDescriptionBase::SetVertexPosition(FVertexID VertexID, const FVector& 
 {
 	if (!GetMeshDescription().IsVertexValid(VertexID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("SetVertexAttribute: VertexID %d doesn't exist."), VertexID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "SetVertexAttribute: VertexID %d doesn't exist.", VertexID.GetValue());
 		return;
 	}
 
 	if (!GetMeshDescription().VertexAttributes().HasAttribute(MeshAttribute::Vertex::Position))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("SetVertexAttribute: VertexAttribute Position doesn't exist."));
+		UE_LOGF(LogMeshDescription, Warning, "SetVertexAttribute: VertexAttribute Position doesn't exist.");
 		return;
 	}
 
@@ -508,7 +508,7 @@ FVertexID UMeshDescriptionBase::GetVertexInstanceVertex(FVertexInstanceID Vertex
 {
 	if (!GetMeshDescription().IsVertexInstanceValid(VertexInstanceID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexInstanceVertex: VertexInstanceID %d doesn't exist."), VertexInstanceID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexInstanceVertex: VertexInstanceID %d doesn't exist.", VertexInstanceID.GetValue());
 		return INDEX_NONE;
 	}
 
@@ -519,13 +519,13 @@ FEdgeID UMeshDescriptionBase::GetVertexInstancePairEdge(FVertexInstanceID Vertex
 {
 	if (!GetMeshDescription().IsVertexInstanceValid(VertexInstanceID0))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexInstancePairEdge: VertexInstanceID %d doesn't exist."), VertexInstanceID0.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexInstancePairEdge: VertexInstanceID %d doesn't exist.", VertexInstanceID0.GetValue());
 		return INDEX_NONE;
 	}
 
 	if (!GetMeshDescription().IsVertexInstanceValid(VertexInstanceID1))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexInstancePairEdge: VertexInstanceID %d doesn't exist."), VertexInstanceID1.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexInstancePairEdge: VertexInstanceID %d doesn't exist.", VertexInstanceID1.GetValue());
 		return INDEX_NONE;
 	}
 
@@ -536,7 +536,7 @@ void UMeshDescriptionBase::GetVertexInstanceConnectedTriangles(FVertexInstanceID
 {
 	if (!GetMeshDescription().IsVertexInstanceValid(VertexInstanceID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexInstanceConnectedTriangles: VertexInstanceID %d doesn't exist."), VertexInstanceID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexInstanceConnectedTriangles: VertexInstanceID %d doesn't exist.", VertexInstanceID.GetValue());
 		return;
 	}
 
@@ -547,7 +547,7 @@ int32 UMeshDescriptionBase::GetNumVertexInstanceConnectedTriangles(FVertexInstan
 {
 	if (!GetMeshDescription().IsVertexInstanceValid(VertexInstanceID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumVertexInstanceConnectedTriangles: VertexInstanceID %d doesn't exist."), VertexInstanceID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumVertexInstanceConnectedTriangles: VertexInstanceID %d doesn't exist.", VertexInstanceID.GetValue());
 		return 0;
 	}
 
@@ -558,7 +558,7 @@ void UMeshDescriptionBase::GetVertexInstanceConnectedPolygons(FVertexInstanceID 
 {
 	if (!GetMeshDescription().IsVertexInstanceValid(VertexInstanceID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexInstanceConnectedPolygons: VertexInstanceID %d doesn't exist."), VertexInstanceID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexInstanceConnectedPolygons: VertexInstanceID %d doesn't exist.", VertexInstanceID.GetValue());
 		return;
 	}
 
@@ -569,7 +569,7 @@ int32 UMeshDescriptionBase::GetNumVertexInstanceConnectedPolygons(FVertexInstanc
 {
 	if (!GetMeshDescription().IsVertexInstanceValid(VertexInstanceID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumVertexInstanceConnectedPolygons: VertexInstanceID %d doesn't exist."), VertexInstanceID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumVertexInstanceConnectedPolygons: VertexInstanceID %d doesn't exist.", VertexInstanceID.GetValue());
 		return 0;
 	}
 
@@ -584,7 +584,7 @@ bool UMeshDescriptionBase::IsEdgeInternal(FEdgeID EdgeID) const
 {
 	if (!GetMeshDescription().IsEdgeValid(EdgeID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("IsEdgeInternal: EdgeID %d doesn't exist."), EdgeID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "IsEdgeInternal: EdgeID %d doesn't exist.", EdgeID.GetValue());
 		return false;
 	}
 
@@ -595,13 +595,13 @@ bool UMeshDescriptionBase::IsEdgeInternalToPolygon(FEdgeID EdgeID, FPolygonID Po
 {
 	if (!GetMeshDescription().IsEdgeValid(EdgeID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("IsEdgeInternalToPolygon: EdgeID %d doesn't exist."), EdgeID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "IsEdgeInternalToPolygon: EdgeID %d doesn't exist.", EdgeID.GetValue());
 		return false;
 	}
 
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("IsEdgeInternalToPolygon: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "IsEdgeInternalToPolygon: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return false;
 	}
 
@@ -612,7 +612,7 @@ void UMeshDescriptionBase::GetEdgeConnectedTriangles(FEdgeID EdgeID, TArray<FTri
 {
 	if (!GetMeshDescription().IsEdgeValid(EdgeID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetEdgeConnectedTriangles: EdgeID %d doesn't exist."), EdgeID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetEdgeConnectedTriangles: EdgeID %d doesn't exist.", EdgeID.GetValue());
 		return;
 	}
 
@@ -623,7 +623,7 @@ int32 UMeshDescriptionBase::GetNumEdgeConnectedTriangles(FEdgeID EdgeID) const
 {
 	if (!GetMeshDescription().IsEdgeValid(EdgeID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumEdgeConnectedTriangles: EdgeID %d doesn't exist."), EdgeID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumEdgeConnectedTriangles: EdgeID %d doesn't exist.", EdgeID.GetValue());
 		return 0;
 	}
 
@@ -634,7 +634,7 @@ void UMeshDescriptionBase::GetEdgeConnectedPolygons(FEdgeID EdgeID, TArray<FPoly
 {
 	if (!GetMeshDescription().IsEdgeValid(EdgeID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetEdgeConnectedPolygons: EdgeID %d doesn't exist."), EdgeID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetEdgeConnectedPolygons: EdgeID %d doesn't exist.", EdgeID.GetValue());
 		return;
 	}
 
@@ -645,7 +645,7 @@ int32 UMeshDescriptionBase::GetNumEdgeConnectedPolygons(FEdgeID EdgeID) const
 {
 	if (!GetMeshDescription().IsEdgeValid(EdgeID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumEdgeConnectedPolygons: EdgeID %d doesn't exist."), EdgeID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumEdgeConnectedPolygons: EdgeID %d doesn't exist.", EdgeID.GetValue());
 		return 0;
 	}
 
@@ -656,13 +656,13 @@ FVertexID UMeshDescriptionBase::GetEdgeVertex(FEdgeID EdgeID, int32 VertexNumber
 {
 	if (!GetMeshDescription().IsEdgeValid(EdgeID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetEdgeVertex: EdgeID %d doesn't exist."), EdgeID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetEdgeVertex: EdgeID %d doesn't exist.", EdgeID.GetValue());
 		return INDEX_NONE;
 	}
 
 	if (VertexNumber != 0 && VertexNumber != 1)
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetEdgeVertex: invalid vertex number %d."), VertexNumber);
+		UE_LOGF(LogMeshDescription, Warning, "GetEdgeVertex: invalid vertex number %d.", VertexNumber);
 		return INDEX_NONE;
 	}
 
@@ -673,7 +673,7 @@ void UMeshDescriptionBase::GetEdgeVertices(const FEdgeID EdgeID, TArray<FVertexI
 {
 	if (!GetMeshDescription().IsEdgeValid(EdgeID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetEdgeVertices: EdgeID %d doesn't exist."), EdgeID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetEdgeVertices: EdgeID %d doesn't exist.", EdgeID.GetValue());
 		return;
 	}
 
@@ -688,7 +688,7 @@ FPolygonID UMeshDescriptionBase::GetTrianglePolygon(FTriangleID TriangleID) cons
 {
 	if (!GetMeshDescription().IsTriangleValid(TriangleID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetTrianglePolygon: TriangleID %d doesn't exist."), TriangleID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetTrianglePolygon: TriangleID %d doesn't exist.", TriangleID.GetValue());
 		return INDEX_NONE;
 	}
 
@@ -699,7 +699,7 @@ FPolygonGroupID UMeshDescriptionBase::GetTrianglePolygonGroup(FTriangleID Triang
 {
 	if (!GetMeshDescription().IsTriangleValid(TriangleID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetTrianglePolygonGroup: TriangleID %d doesn't exist."), TriangleID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetTrianglePolygonGroup: TriangleID %d doesn't exist.", TriangleID.GetValue());
 		return INDEX_NONE;
 	}
 
@@ -710,7 +710,7 @@ bool UMeshDescriptionBase::IsTrianglePartOfNgon(FTriangleID TriangleID) const
 {
 	if (!GetMeshDescription().IsTriangleValid(TriangleID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("IsTrianglePartOfNgon: TriangleID %d doesn't exist."), TriangleID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "IsTrianglePartOfNgon: TriangleID %d doesn't exist.", TriangleID.GetValue());
 		return false;
 	}
 
@@ -721,7 +721,7 @@ void UMeshDescriptionBase::GetTriangleVertexInstances(FTriangleID TriangleID, TA
 {
 	if (!GetMeshDescription().IsTriangleValid(TriangleID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetTriangleVertexInstances: TriangleID %d doesn't exist."), TriangleID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetTriangleVertexInstances: TriangleID %d doesn't exist.", TriangleID.GetValue());
 		return;
 	}
 
@@ -732,13 +732,13 @@ FVertexInstanceID UMeshDescriptionBase::GetTriangleVertexInstance(FTriangleID Tr
 {
 	if (!GetMeshDescription().IsTriangleValid(TriangleID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetTriangleVertexInstance: TriangleID %d doesn't exist."), TriangleID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetTriangleVertexInstance: TriangleID %d doesn't exist.", TriangleID.GetValue());
 		return INDEX_NONE;
 	}
 
 	if (Index < 0 || Index > 2)
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetTriangleVertexInstance: invalid vertex index %d."), Index);
+		UE_LOGF(LogMeshDescription, Warning, "GetTriangleVertexInstance: invalid vertex index %d.", Index);
 		return INDEX_NONE;
 	}
 
@@ -749,7 +749,7 @@ void UMeshDescriptionBase::GetTriangleVertices(FTriangleID TriangleID, TArray<FV
 {
 	if (!GetMeshDescription().IsTriangleValid(TriangleID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetTriangleVertices: TriangleID %d doesn't exist."), TriangleID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetTriangleVertices: TriangleID %d doesn't exist.", TriangleID.GetValue());
 		return;
 	}
 
@@ -761,7 +761,7 @@ void UMeshDescriptionBase::GetTriangleEdges(FTriangleID TriangleID, TArray<FEdge
 {
 	if (!GetMeshDescription().IsTriangleValid(TriangleID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetTriangleEdges: TriangleID %d doesn't exist."), TriangleID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetTriangleEdges: TriangleID %d doesn't exist.", TriangleID.GetValue());
 		return;
 	}
 
@@ -773,7 +773,7 @@ void UMeshDescriptionBase::GetTriangleAdjacentTriangles(FTriangleID TriangleID, 
 {
 	if (!GetMeshDescription().IsTriangleValid(TriangleID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetTriangleAdjacentTriangles: TriangleID %d doesn't exist."), TriangleID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetTriangleAdjacentTriangles: TriangleID %d doesn't exist.", TriangleID.GetValue());
 		return;
 	}
 
@@ -784,7 +784,7 @@ FVertexInstanceID UMeshDescriptionBase::GetVertexInstanceForTriangleVertex(FTria
 {
 	if (!GetMeshDescription().IsTriangleValid(TriangleID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexInstanceForTriangleVertex: TriangleID %d doesn't exist."), TriangleID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexInstanceForTriangleVertex: TriangleID %d doesn't exist.", TriangleID.GetValue());
 		return INDEX_NONE;
 	}
 
@@ -799,7 +799,7 @@ void UMeshDescriptionBase::GetPolygonTriangles(FPolygonID PolygonID, TArray<FTri
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetPolygonTriangles: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetPolygonTriangles: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return;
 	}
 
@@ -810,7 +810,7 @@ int32 UMeshDescriptionBase::GetNumPolygonTriangles(FPolygonID PolygonID) const
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumPolygonTriangles: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumPolygonTriangles: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return 0;
 	}
 
@@ -821,7 +821,7 @@ void UMeshDescriptionBase::GetPolygonVertexInstances(FPolygonID PolygonID, TArra
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetPolygonVertexInstances: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetPolygonVertexInstances: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return;
 	}
 
@@ -832,7 +832,7 @@ int32 UMeshDescriptionBase::GetNumPolygonVertices(FPolygonID PolygonID) const
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumPolygonVertices: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumPolygonVertices: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return 0;
 	}
 
@@ -843,7 +843,7 @@ void UMeshDescriptionBase::GetPolygonVertices(FPolygonID PolygonID, TArray<FVert
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetPolygonVertices: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetPolygonVertices: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return;
 	}
 
@@ -854,7 +854,7 @@ void UMeshDescriptionBase::GetPolygonPerimeterEdges(FPolygonID PolygonID, TArray
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetPolygonPerimeterEdges: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetPolygonPerimeterEdges: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return;
 	}
 
@@ -865,7 +865,7 @@ void UMeshDescriptionBase::GetPolygonInternalEdges(FPolygonID PolygonID, TArray<
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetPolygonInternalEdges: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetPolygonInternalEdges: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return;
 	}
 
@@ -876,7 +876,7 @@ int32 UMeshDescriptionBase::GetNumPolygonInternalEdges(FPolygonID PolygonID) con
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumPolygonInternalEdges: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumPolygonInternalEdges: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return 0;
 	}
 
@@ -887,7 +887,7 @@ void UMeshDescriptionBase::GetPolygonAdjacentPolygons(FPolygonID PolygonID, TArr
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetPolygonAdjacentPolygons: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetPolygonAdjacentPolygons: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return;
 	}
 
@@ -898,7 +898,7 @@ FPolygonGroupID UMeshDescriptionBase::GetPolygonPolygonGroup(FPolygonID PolygonI
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetPolygonPolygonGroup: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetPolygonPolygonGroup: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return INDEX_NONE;
 	}
 
@@ -909,7 +909,7 @@ FVertexInstanceID UMeshDescriptionBase::GetVertexInstanceForPolygonVertex(FPolyg
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetVertexInstanceForPolygonVertex: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetVertexInstanceForPolygonVertex: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return INDEX_NONE;
 	}
 
@@ -920,7 +920,7 @@ void UMeshDescriptionBase::SetPolygonVertexInstances(FPolygonID PolygonID, const
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("SetPolygonVertexInstances: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "SetPolygonVertexInstances: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return;
 	}
 
@@ -928,7 +928,7 @@ void UMeshDescriptionBase::SetPolygonVertexInstances(FPolygonID PolygonID, const
 	{
 		if (!GetMeshDescription().IsVertexInstanceValid(VertexInstanceID))
 		{
-			UE_LOG(LogMeshDescription, Warning, TEXT("SetPolygonVertexInstances: VertexInstanceID %d doesn't exist."), VertexInstanceID.GetValue());
+			UE_LOGF(LogMeshDescription, Warning, "SetPolygonVertexInstances: VertexInstanceID %d doesn't exist.", VertexInstanceID.GetValue());
 			return;
 		}
 	}
@@ -940,13 +940,13 @@ void UMeshDescriptionBase::SetPolygonPolygonGroup(FPolygonID PolygonID, FPolygon
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("SetPolygonPolygonGroup: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "SetPolygonPolygonGroup: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return;
 	}
 
 	if (!GetMeshDescription().IsPolygonGroupValid(PolygonGroupID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("SetPolygonPolygonGroup: PolygonGroupID %d doesn't exist."), PolygonGroupID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "SetPolygonPolygonGroup: PolygonGroupID %d doesn't exist.", PolygonGroupID.GetValue());
 		return;
 	}
 
@@ -957,7 +957,7 @@ void UMeshDescriptionBase::ReversePolygonFacing(FPolygonID PolygonID)
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("ReversePolygonFacing: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "ReversePolygonFacing: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return;
 	}
 
@@ -968,7 +968,7 @@ void UMeshDescriptionBase::ComputePolygonTriangulation(FPolygonID PolygonID)
 {
 	if (!GetMeshDescription().IsPolygonValid(PolygonID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("ComputePolygonTriangulation: PolygonID %d doesn't exist."), PolygonID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "ComputePolygonTriangulation: PolygonID %d doesn't exist.", PolygonID.GetValue());
 		return;
 	}
 
@@ -983,7 +983,7 @@ void UMeshDescriptionBase::GetPolygonGroupPolygons(FPolygonGroupID PolygonGroupI
 {
 	if (!GetMeshDescription().IsPolygonGroupValid(PolygonGroupID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetPolygonGroupPolygons: PolygonGroupID %d doesn't exist."), PolygonGroupID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetPolygonGroupPolygons: PolygonGroupID %d doesn't exist.", PolygonGroupID.GetValue());
 		return;
 	}
 
@@ -994,7 +994,7 @@ int32 UMeshDescriptionBase::GetNumPolygonGroupPolygons(FPolygonGroupID PolygonGr
 {
 	if (!GetMeshDescription().IsPolygonGroupValid(PolygonGroupID))
 	{
-		UE_LOG(LogMeshDescription, Warning, TEXT("GetNumPolygonGroupPolygons: PolygonGroupID %d doesn't exist."), PolygonGroupID.GetValue());
+		UE_LOGF(LogMeshDescription, Warning, "GetNumPolygonGroupPolygons: PolygonGroupID %d doesn't exist.", PolygonGroupID.GetValue());
 		return 0;
 	}
 

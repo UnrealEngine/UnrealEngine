@@ -354,7 +354,7 @@ private:
 	void AddLocalQueue(TLocalQueue* QueueToAdd)
 	{
 		uint32 Index = NumLocalQueues.fetch_add(1, std::memory_order_relaxed);
-		UE_CLOG(Index >= MaxLocalQueues, LowLevelTasks, Fatal, TEXT("Attempting to add more than the maximum allowed number of queues (%d)"), MaxLocalQueues);
+		UE_CLOGF(Index >= MaxLocalQueues, LowLevelTasks, Fatal, "Attempting to add more than the maximum allowed number of queues (%d)", MaxLocalQueues);
 
 		// std::memory_order_release to make sure values are all written to the TLocalQueue before publishing.
 		LocalQueues[Index].store(QueueToAdd, std::memory_order_release);

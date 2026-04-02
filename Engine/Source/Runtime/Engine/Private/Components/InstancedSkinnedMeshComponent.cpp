@@ -8,14 +8,10 @@
 #include "Elements/Interfaces/TypedElementWorldInterface.h"
 #include "Elements/SMInstance/SMInstanceElementData.h" // For SMInstanceElementDataUtil::SMInstanceElementsEnabled
 #include "Elements/SMInstance/SMInstanceElementId.h"
-#include "Engine/OverlapResult.h"
 #include "Engine/StaticMesh.h"
 #include "HitProxies.h"
 #include "NaniteSceneProxy.h"
 #include "PrimitiveSceneInfo.h"
-#include "Engine/SkeletalMeshSocket.h"
-#include "SkinningSceneExtensionProxy.h"
-#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "Rendering/NaniteResourcesHelper.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -29,23 +25,12 @@
 #include "InstancedSkinnedMeshComponentHelper.h"
 #include "PrimitiveSceneDesc.h"
 #include "InstancedSkinnedMeshSceneProxy.h"
-#include "InstancedMeshComponentBodies.h"
-#include "AnimationRuntime.h"
-#include "PhysicsEngine/PhysicsAsset.h"
-#include "PhysicsEngine/SkeletalBodySetup.h"
-#include "WorldCollision.h"
-#include "PhysicsEngine/BodySetup.h"
-#include "Chaos/PhysicsObjectInterface.h"
-#include "PhysicsProxy/SingleParticlePhysicsProxy.h"
-#include "Physics/Experimental/PhysScene_Chaos.h"
 
 #if WITH_EDITOR
 #include "WorldPartition/HLOD/HLODHashBuilder.h"
 #endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(InstancedSkinnedMeshComponent)
-
-DEFINE_LOG_CATEGORY_STATIC(LogInstancedSkinnedMesh, Log, All);
 
 TAutoConsoleVariable<int32> CVarInstancedSkinnedMeshesForceRefPose(
 	TEXT("r.InstancedSkinnedMeshes.ForceRefPose"),
@@ -78,18 +63,14 @@ UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(FVTableHelper& He
 : Super(Helper)
 , bInheritPerInstanceData(false)
 , bUseGpuLodSelection(true)
-, bDisableCollision(false)
-, InstancePhysicsBodies(MakeUnique<FInstancedMeshComponentBodies>(this))
 , InstanceDataManager(this)
 {
 }
 
-UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(const FObjectInitializer& ObjectInitializer)
-: Super(ObjectInitializer)
+UInstancedSkinnedMeshComponent::UInstancedSkinnedMeshComponent(const FObjectInitializer& ObjectInitializer) 
+: Super(ObjectInitializer) 
 , bInheritPerInstanceData(false)
 , bUseGpuLodSelection(true)
-, bDisableCollision(false)
-, InstancePhysicsBodies(MakeUnique<FInstancedMeshComponentBodies>(this))
 , InstanceDataManager(this)
 {
 }
@@ -151,7 +132,6 @@ void UInstancedSkinnedMeshComponent::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
-	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 
 	bool bCooked = Ar.IsCooking();
 	Ar << bCooked;
@@ -223,25 +203,6 @@ void UInstancedSkinnedMeshComponent::Serialize(FArchive& Ar)
 	{
 		// Prior to this the id mapping was not saved so we need to reset it.
 		InstanceDataManager.Reset(InstanceData.Num());
-	}
-
-	if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::InstancedSkinnedMeshBoneAttachments)
-	{
-		if (Ar.IsSaving())
-		{
-			SaveBoneAttachments(Ar);
-		}
-		else
-		{
-			LoadBoneAttachments(Ar);
-		}
-	}
-	else if (Ar.IsLoading())
-	{
-		// Old asset without bone attachment data. Initialize parallel arrays to match instance count.
-		BoneAttachmentBindings.SetNum(InstanceData.Num());
-		DirtyBoneAttachmentBindings.Init(false, InstanceData.Num());
-		NumDirtyBoneAttachmentBindings = 0;
 	}
 
 	if (bCooked)
@@ -351,17 +312,6 @@ void UInstancedSkinnedMeshComponent::OptimizeInstanceData(bool bShouldRetainIdMa
 #if WITH_EDITOR
 		ReorderArray(SelectedInstances, IndexRemap);
 #endif
-
-		ReorderArray(BoneAttachmentBindings, IndexRemap);
-
-		// Dirty bits are invalid after reorder — reset and force proxy recreation
-		// so the render thread gets the reordered bindings.
-		DirtyBoneAttachmentBindings.Init(false, BoneAttachmentBindings.Num());
-		NumDirtyBoneAttachmentBindings = 0;
-		if (BoneAttachmentSockets.Num() > 0)
-		{
-			MarkRenderStateDirty();
-		}
 	}
 }
 
@@ -371,20 +321,6 @@ void UInstancedSkinnedMeshComponent::ApplyInheritedPerInstanceData(const UInstan
 	InstanceData = InArchetype->InstanceData;
 	InstanceCustomData = InArchetype->InstanceCustomData;
 	NumCustomDataFloats = InArchetype->NumCustomDataFloats;
-
-	// Bone attachment sockets reference specific parent component instances
-	// that are not valid for the inherited copy. Release and clear.
-	for (const FBoneAttachmentBinding& Binding : BoneAttachmentBindings)
-	{
-		if (Binding.IsAttached())
-		{
-			ReleaseBoneAttachmentSocket(Binding.GetSocketIndex());
-		}
-	}
-	BoneAttachmentBindings.Reset();
-	BoneAttachmentBindings.SetNum(InstanceData.Num());
-	DirtyBoneAttachmentBindings.Init(false, InstanceData.Num());
-	NumDirtyBoneAttachmentBindings = 0;
 }
 
 bool UInstancedSkinnedMeshComponent::ShouldInheritPerInstanceData() const
@@ -415,10 +351,9 @@ void UInstancedSkinnedMeshComponent::SetupNewInstanceData(FSkinnedMeshInstanceDa
 	InOutNewInstanceData.Transform = InInstanceTransform;
 	InOutNewInstanceData.AnimationIndex = InAnimationIndex;
 
-	if (bPhysicsStateCreated && !IsAsyncDestroyPhysicsStateRunning())
+	if (bPhysicsStateCreated)
 	{
-		const FTransform WorldTransform = FTransform(InInstanceTransform) * GetComponentTransform();
-		InstancePhysicsBodies->Insert(InInstanceIndex, WorldTransform);
+		// ..
 	}
 }
 
@@ -451,19 +386,15 @@ void UInstancedSkinnedMeshComponent::SendRenderInstanceData_Concurrent()
 {
 	Super::SendRenderInstanceData_Concurrent();
 
-	if (TransformProvider)
-	{
-		TransformProvider->SubmitChanges();
-	}
-
-	// Flush bone attachment changes before the GPU-only early return —
-	// GPU-only components still need incremental binding updates on the proxy.
-	FlushBoneAttachmentSockets();
-
-	// If instance data is entirely GPU driven, don't upload CPU instance data.
+	// If instance data is entirely GPU driven, don't upload from CPU.
 	if (bIsInstanceDataGPUOnly)
 	{
 		return;
+	}
+
+	if (TransformProvider)
+	{
+		TransformProvider->SubmitChanges();
 	}
 
 	// If the primitive isn't hidden update its instances.
@@ -484,395 +415,6 @@ void UInstancedSkinnedMeshComponent::SendRenderInstanceData_Concurrent()
 		{
 			UpdateBounds();
 			GetWorld()->Scene->AddPrimitive(this);
-		}
-	}
-}
-
-int32 UInstancedSkinnedMeshComponent::AcquireBoneAttachmentSocket(UInstancedSkinnedMeshComponent* Parent, FName SocketName, bool bDeferResolve)
-{
-	// Find existing socket for this parent + socket name.
-	for (TSparseArray<FBoneAttachmentSocketRef>::TIterator It(BoneAttachmentSockets); It; ++It)
-	{
-		FBoneAttachmentSocketRef& Socket = *It;
-		if (Socket.Parent == Parent && Socket.SocketName == SocketName)
-		{
-			++Socket.RefCount;
-			return It.GetIndex();
-		}
-	}
-
-	// Create new socket entry.
-	FBoneAttachmentSocketRef Socket;
-	Socket.Parent = Parent;
-	Socket.SocketName = SocketName;
-	Socket.RefCount = 1;
-
-	if (bDeferResolve)
-	{
-		// During Serialize, parent's mesh may not have completed PostLoad.
-		// Leave Resolved as default (invalid BoneIndex, identity RefPose).
-		Socket.bNeedsResolve = true;
-	}
-	else
-	{
-		if (!ResolveBoneAttachmentSocket(Socket))
-		{
-			return INDEX_NONE;
-		}
-	}
-
-	return BoneAttachmentSockets.Add(MoveTemp(Socket));
-}
-
-bool UInstancedSkinnedMeshComponent::ResolveBoneAttachmentSocket(FBoneAttachmentSocketRef& Socket)
-{
-	Socket.bNeedsResolve = false;
-
-	UInstancedSkinnedMeshComponent* Parent = Socket.Parent.Get();
-	if (!Parent)
-	{
-		return false;
-	}
-
-	const USkinnedAsset* ParentAsset = Parent->GetSkinnedAsset();
-	if (!ParentAsset)
-	{
-		UE_LOG(LogInstancedSkinnedMesh, Warning, TEXT("ResolveBoneAttachmentSocket: Parent '%s' has no skinned asset."), *Parent->GetPathName());
-		return false;
-	}
-
-	Socket.Resolved.ParentComponentId = Parent->GetPrimitiveSceneId();
-
-	const USkeletalMeshSocket* MeshSocket = ParentAsset->FindSocket(Socket.SocketName);
-	const FName BoneName = MeshSocket ? MeshSocket->BoneName : Socket.SocketName;
-	const int32 BoneIndex = ParentAsset->GetRefSkeleton().FindBoneIndex(BoneName);
-
-	if (BoneIndex == INDEX_NONE)
-	{
-		UE_LOG(LogInstancedSkinnedMesh, Warning, TEXT("ResolveBoneAttachmentSocket: Socket/bone '%s' not found on parent '%s'"),
-			*Socket.SocketName.ToString(), *ParentAsset->GetPathName());
-		return false;
-	}
-
-	Socket.Resolved.BoneIndex = BoneIndex;
-
-	TConstArrayView<FMatrix44f> InvRefMatrices = ParentAsset->GetRefBasesInvMatrix();
-	if (InvRefMatrices.IsValidIndex(BoneIndex))
-	{
-		TransposeTransform(Socket.Resolved.RefPoseMatrix, InvRefMatrices[BoneIndex].Inverse());
-	}
-
-	if (MeshSocket)
-	{
-		Socket.Resolved.Rotation = FQuat4f(MeshSocket->RelativeRotation.Quaternion());
-		Socket.Resolved.Translation = FVector3f(MeshSocket->RelativeLocation);
-	}
-
-	return true;
-}
-
-void UInstancedSkinnedMeshComponent::ReleaseBoneAttachmentSocket(int32 SocketIndex)
-{
-	if (!BoneAttachmentSockets.IsValidIndex(SocketIndex) || !BoneAttachmentSockets.IsAllocated(SocketIndex))
-	{
-		return;
-	}
-
-	FBoneAttachmentSocketRef& Socket = BoneAttachmentSockets[SocketIndex];
-	check(Socket.RefCount > 0);
-	if (--Socket.RefCount == 0)
-	{
-		BoneAttachmentSockets.RemoveAt(SocketIndex);
-	}
-}
-
-void UInstancedSkinnedMeshComponent::MarkBoneAttachmentBindingDirty(int32 InstanceIndex)
-{
-	if (!DirtyBoneAttachmentBindings[InstanceIndex])
-	{
-		DirtyBoneAttachmentBindings[InstanceIndex] = true;
-		++NumDirtyBoneAttachmentBindings;
-	}
-	MarkRenderInstancesDirty();
-}
-
-void UInstancedSkinnedMeshComponent::ResetBoneAttachmentDirtyState()
-{
-	DirtyBoneAttachmentBindings.Init(false, DirtyBoneAttachmentBindings.Num());
-	NumDirtyBoneAttachmentBindings = 0;
-}
-
-void UInstancedSkinnedMeshComponent::SetInstanceBoneAttachment(FPrimitiveInstanceId InstanceId, FPrimitiveInstanceId ParentInstanceId,
-	UInstancedSkinnedMeshComponent* Parent, FName SocketName)
-{
-	if (!Parent)
-	{
-		return;
-	}
-
-	if (!InstanceDataManager.IsValidId(InstanceId))
-	{
-		UE_LOG(LogInstancedSkinnedMesh, Warning, TEXT("SetInstanceBoneAttachment: Invalid InstanceId."));
-		return;
-	}
-
-	const int32 ChildIndex = InstanceDataManager.IdToIndex(InstanceId);
-
-	if (!BoneAttachmentBindings.IsValidIndex(ChildIndex))
-	{
-		UE_LOG(LogInstancedSkinnedMesh, Error, TEXT("SetInstanceBoneAttachment: Instance index %d out of range."), ChildIndex);
-		return;
-	}
-
-	if (!ParentInstanceId.IsValid())
-	{
-		UE_LOG(LogInstancedSkinnedMesh, Warning, TEXT("SetInstanceBoneAttachment: Invalid ParentInstanceId."));
-		return;
-	}
-
-	// Release old socket ref if this instance was already attached.
-	const FBoneAttachmentBinding OldBinding = BoneAttachmentBindings[ChildIndex];
-	if (OldBinding.IsAttached())
-	{
-		ReleaseBoneAttachmentSocket(OldBinding.GetSocketIndex());
-	}
-
-	const int32 SocketIndex = AcquireBoneAttachmentSocket(Parent, SocketName);
-	if (SocketIndex == INDEX_NONE)
-	{
-		BoneAttachmentBindings[ChildIndex] = FBoneAttachmentBinding();
-		MarkBoneAttachmentBindingDirty(ChildIndex);
-		return;
-	}
-
-	const int32 ParentIndex = ParentInstanceId.GetAsIndex();
-
-	if (SocketIndex >= 255)
-	{
-		UE_LOG(LogInstancedSkinnedMesh, Error, TEXT("SetInstanceBoneAttachment: Socket index %d exceeds maximum (254). Too many unique parent+socket combinations."), SocketIndex);
-		ReleaseBoneAttachmentSocket(SocketIndex);
-		BoneAttachmentBindings[ChildIndex] = FBoneAttachmentBinding();
-		MarkBoneAttachmentBindingDirty(ChildIndex);
-		return;
-	}
-
-	BoneAttachmentBindings[ChildIndex] = FBoneAttachmentBinding(SocketIndex, ParentIndex);
-	MarkBoneAttachmentBindingDirty(ChildIndex);
-}
-
-void UInstancedSkinnedMeshComponent::ClearInstanceBoneAttachment(FPrimitiveInstanceId InstanceId)
-{
-	if (!InstanceDataManager.IsValidId(InstanceId))
-	{
-		return;
-	}
-
-	const int32 ChildIndex = InstanceDataManager.IdToIndex(InstanceId);
-
-	if (!BoneAttachmentBindings.IsValidIndex(ChildIndex))
-	{
-		return;
-	}
-
-	const FBoneAttachmentBinding Binding = BoneAttachmentBindings[ChildIndex];
-
-	if (!Binding.IsAttached())
-	{
-		return;
-	}
-
-	ReleaseBoneAttachmentSocket(Binding.GetSocketIndex());
-
-	BoneAttachmentBindings[ChildIndex] = FBoneAttachmentBinding();
-	MarkBoneAttachmentBindingDirty(ChildIndex);
-}
-
-void UInstancedSkinnedMeshComponent::FlushBoneAttachmentSockets()
-{
-	if (NumDirtyBoneAttachmentBindings == 0)
-	{
-		return;
-	}
-
-	if (!GetWorld() || !GetWorld()->Scene || !SceneProxy)
-	{
-		return;
-	}
-
-	struct FBindingPatch { int32 Index; FBoneAttachmentBinding Binding; };
-	TArray<FBindingPatch> BindingPatches;
-
-	if (NumDirtyBoneAttachmentBindings > 0)
-	{
-		BindingPatches.Reserve(NumDirtyBoneAttachmentBindings);
-		for (TConstSetBitIterator<> BitIt(DirtyBoneAttachmentBindings); BitIt; ++BitIt)
-		{
-			const int32 DirtyIndex = BitIt.GetIndex();
-			if (BoneAttachmentBindings.IsValidIndex(DirtyIndex))
-			{
-				BindingPatches.Add({ DirtyIndex, BoneAttachmentBindings[DirtyIndex] });
-			}
-		}
-	}
-
-	ENQUEUE_RENDER_COMMAND(UpdateBoneAttachmentSockets)(
-		[
-			  Scene = GetWorld()->Scene
-			, ComponentId = GetPrimitiveSceneId()
-			, ResolvedSockets = GetBoneAttachmentSockets()
-			, BindingPatches = MoveTemp(BindingPatches)
-			, ExpectedBindingCount = BoneAttachmentBindings.Num()
-		] (FRHICommandList&) mutable
-	{
-		FPrimitiveSceneInfo* SceneInfo = Scene->GetPrimitiveSceneInfo(ComponentId);
-		if (!SceneInfo || !SceneInfo->Proxy)
-		{
-			return;
-		}
-
-		FSkinningSceneExtensionProxy* Proxy = SceneInfo->Proxy->GetSkinningSceneExtensionProxy();
-		if (!Proxy || !Proxy->UseInstancing())
-		{
-			return;
-		}
-
-		FInstancedSkinningSceneExtensionProxy* InstancedProxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(Proxy);
-		InstancedProxy->SetBoneAttachmentSockets(MoveTemp(ResolvedSockets));
-		InstancedProxy->ResizeBoneAttachmentBindings(ExpectedBindingCount);
-
-		for (const FBindingPatch& Patch : BindingPatches)
-		{
-			InstancedProxy->SetBoneAttachmentBinding(Patch.Index, Patch.Binding);
-		}
-	});
-
-	ResetBoneAttachmentDirtyState();
-}
-
-TArray<FBoneAttachmentSocket> UInstancedSkinnedMeshComponent::GetBoneAttachmentSockets()
-{
-	TArray<FBoneAttachmentSocket> Result;
-	if (BoneAttachmentSockets.Num() == 0)
-	{
-		return Result;
-	}
-
-	// Resolve any deferred sockets before copying to render thread.
-	for (auto& Socket : BoneAttachmentSockets)
-	{
-		if (Socket.bNeedsResolve)
-		{
-			ResolveBoneAttachmentSocket(Socket);
-		}
-	}
-
-	// Size to accommodate sparse indices (may have gaps from released sockets).
-	Result.SetNum(BoneAttachmentSockets.GetMaxIndex());
-	for (const auto& Socket : BoneAttachmentSockets)
-	{
-		const int32 Index = BoneAttachmentSockets.PointerToIndex(&Socket);
-		Result[Index] = Socket.Resolved;
-	}
-	return Result;
-}
-
-void UInstancedSkinnedMeshComponent::SaveBoneAttachments(FArchive& Ar)
-{
-	int32 NumSockets = BoneAttachmentSockets.Num();
-	Ar << NumSockets;
-
-	for (TSparseArray<FBoneAttachmentSocketRef>::TConstIterator It(BoneAttachmentSockets); It; ++It)
-	{
-		TWeakObjectPtr<UInstancedSkinnedMeshComponent> Parent = It->Parent;
-		FName SocketName = It->SocketName;
-		int32 Index = It.GetIndex();
-		Ar << Parent;
-		Ar << SocketName;
-		Ar << Index;
-	}
-
-	Ar << BoneAttachmentBindings;
-}
-
-void UInstancedSkinnedMeshComponent::LoadBoneAttachments(FArchive& Ar)
-{
-	int32 NumSockets = 0;
-	Ar << NumSockets;
-
-	TMap<int32, int32> IndexRemap;
-	for (int32 SocketIndex = 0; SocketIndex < NumSockets; ++SocketIndex)
-	{
-		TWeakObjectPtr<UInstancedSkinnedMeshComponent> Parent;
-		FName SocketName;
-		int32 SavedIndex;
-		Ar << Parent;
-		Ar << SocketName;
-		Ar << SavedIndex;
-
-		int32 AcquiredIndex = INDEX_NONE;
-		if (UInstancedSkinnedMeshComponent* ParentPtr = Parent.Get())
-		{
-			AcquiredIndex = AcquireBoneAttachmentSocket(ParentPtr, SocketName, /*bDeferResolve=*/ true);
-		}
-
-		if (SavedIndex != AcquiredIndex)
-		{
-			IndexRemap.Add(SavedIndex, AcquiredIndex);
-		}
-	}
-
-	Ar << BoneAttachmentBindings;
-	const int32 ExpectedBindingCount = bIsInstanceDataGPUOnly ? NumInstancesGPUOnly : InstanceData.Num();
-	const int32 SerializedCount = BoneAttachmentBindings.Num();
-	BoneAttachmentBindings.SetNum(ExpectedBindingCount);
-	DirtyBoneAttachmentBindings.Init(false, ExpectedBindingCount);
-	NumDirtyBoneAttachmentBindings = 0;
-
-	// Reset ref counts — will recount from actual bindings during the remap pass below.
-	for (auto& Socket : BoneAttachmentSockets)
-	{
-		Socket.RefCount = 0;
-	}
-
-	// Remap binding socket indices that changed during re-acquire, and recount refs.
-	for (FBoneAttachmentBinding& Binding : BoneAttachmentBindings)
-	{
-		if (!Binding.IsAttached())
-		{
-			continue;
-		}
-
-		const int32 OldSocketIndex = Binding.GetSocketIndex();
-		const int32* NewSocketIndex = IndexRemap.Find(OldSocketIndex);
-
-		if (NewSocketIndex)
-		{
-			Binding = (*NewSocketIndex != INDEX_NONE)
-				? FBoneAttachmentBinding(*NewSocketIndex, Binding.GetParentInstanceIndex())
-				: FBoneAttachmentBinding();
-		}
-		else if (!BoneAttachmentSockets.IsAllocated(OldSocketIndex))
-		{
-			Binding = FBoneAttachmentBinding();
-		}
-
-		// Count actual reference (after potential remap).
-		if (Binding.IsAttached())
-		{
-			const int32 FinalSocketIndex = Binding.GetSocketIndex();
-			if (BoneAttachmentSockets.IsAllocated(FinalSocketIndex))
-			{
-				BoneAttachmentSockets[FinalSocketIndex].RefCount++;
-			}
-		}
-	}
-
-	// Remove any sockets with zero references.
-	for (auto It = BoneAttachmentSockets.CreateIterator(); It; ++It)
-	{
-		if (It->RefCount == 0)
-		{
-			It.RemoveCurrent();
 		}
 	}
 }
@@ -929,10 +471,6 @@ void UInstancedSkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterCompo
 {
 	MeshObjectFactory = &CreateInstancedSkeletalMeshObjectFunction;
 	Super::CreateRenderState_Concurrent(Context);
-
-	// Bone attachment data is populated on the proxy at CreateSceneProxy() time.
-	// Clear dirty state since the proxy has a fresh full copy.
-	ResetBoneAttachmentDirtyState();
 }
 
 void UInstancedSkinnedMeshComponent::DestroyRenderState_Concurrent()
@@ -967,13 +505,11 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 		{
 			return nullptr;
 		}
-
-		TransformProvider->SubmitChanges();
 	}
 
 	if (CheckPSOPrecachingAndBoostPriority() && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogInstancedSkinnedMesh, Verbose, TEXT("Skipping CreateSceneProxy for UInstancedSkinnedMeshComponent %s (UInstancedSkinnedMeshComponent PSOs are still compiling)"), *GetFullName());
+		UE_LOGF(LogAnimBank, Verbose, "Skipping CreateSceneProxy for UInstancedSkinnedMeshComponent %ls (UInstancedSkinnedMeshComponent PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 
@@ -988,19 +524,6 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 		InstanceDataManager.FlushChanges(GetComponentDesc(Result->GetScene().GetShaderPlatform()));
 	}
 
-	// Populate bone attachment data directly on the proxy (already resolved at acquire time).
-	if (Result && BoneAttachmentSockets.Num() > 0)
-	{
-		FSkinningSceneExtensionProxy* SkinProxy = Result->GetSkinningSceneExtensionProxy();
-
-		if (SkinProxy && SkinProxy->UseInstancing())
-		{
-			FInstancedSkinningSceneExtensionProxy* InstancedProxy = static_cast<FInstancedSkinningSceneExtensionProxy*>(SkinProxy);
-			InstancedProxy->SetBoneAttachmentSockets(GetBoneAttachmentSockets());
-			InstancedProxy->SetBoneAttachmentBindings(TArray<FBoneAttachmentBinding>(BoneAttachmentBindings));
-		}
-	}
-
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	SendRenderDebugPhysics(Result);
 #endif
@@ -1010,20 +533,8 @@ FPrimitiveSceneProxy* UInstancedSkinnedMeshComponent::CreateSceneProxy()
 
 void UInstancedSkinnedMeshComponent::OnUpdateTransform(EUpdateTransformFlags UpdateTransformFlags, ETeleportType Teleport)
 {
-	Super::OnUpdateTransform(UpdateTransformFlags | EUpdateTransformFlags::SkipPhysicsUpdate, Teleport);
+	Super::OnUpdateTransform(UpdateTransformFlags, Teleport);
 	InstanceDataManager.PrimitiveTransformChanged();
-
-	const bool bTeleport = TeleportEnumToFlag(Teleport);
-	const bool bUpdateBodies = bPhysicsStateCreated && !(EUpdateTransformFlags::SkipPhysicsUpdate & UpdateTransformFlags);
-
-	if (bUpdateBodies)
-	{
-		for (int32 InstanceIndex = 0; InstanceIndex < InstanceData.Num(); InstanceIndex++)
-		{
-			const FTransform NewInstanceTransform(FTransform(InstanceData[InstanceIndex].Transform) * GetComponentTransform());
-			UpdateInstanceBodyTransform(InstanceIndex, NewInstanceTransform, bTeleport);
-		}
-	}
 }
 
 #if WITH_EDITOR
@@ -1094,21 +605,6 @@ void UInstancedSkinnedMeshComponent::PostEditChangeChainProperty(FPropertyChange
 void UInstancedSkinnedMeshComponent::PostEditUndo()
 {
 	Super::PostEditUndo();
-
-	// Bone attachment arrays aren't UPROPERTYs — they aren't restored by the transaction system.
-	// Clear everything and let gameplay code re-establish attachments if needed.
-	for (const FBoneAttachmentBinding& Binding : BoneAttachmentBindings)
-	{
-		if (Binding.IsAttached())
-		{
-			ReleaseBoneAttachmentSocket(Binding.GetSocketIndex());
-		}
-	}
-	BoneAttachmentBindings.Reset();
-	BoneAttachmentBindings.SetNum(InstanceData.Num());
-	DirtyBoneAttachmentBindings.Init(false, InstanceData.Num());
-	NumDirtyBoneAttachmentBindings = 0;
-
 	MarkRenderStateDirty();
 }
 
@@ -1169,16 +665,6 @@ void UInstancedSkinnedMeshComponent::SetCullDistances(int32 StartCullDistance, i
 	}
 }
 
-void UInstancedSkinnedMeshComponent::SetAnimationMinScreenSize(float InAnimationMinScreenSize)
-{
-	if (AnimationMinScreenSize != InAnimationMinScreenSize)
-	{
-		AnimationMinScreenSize = InAnimationMinScreenSize;
-
-		MarkRenderStateDirty();
-	}
-}
-
 void UInstancedSkinnedMeshComponent::PreApplyComponentInstanceData(struct FInstancedSkinnedMeshComponentInstanceData* InstancedMeshData)
 {
 #if WITH_EDITOR
@@ -1231,7 +717,6 @@ FBoxSphereBounds UInstancedSkinnedMeshComponent::CalcBounds(const FTransform& Lo
 
 void UInstancedSkinnedMeshComponent::SetSkinnedAssetCallback()
 {
-	MergedBodySetup = nullptr;
 	MarkRenderStateDirty();
 }
 
@@ -1256,35 +741,7 @@ void UInstancedSkinnedMeshComponent::RefreshBoneTransforms(FActorComponentTickFu
 
 void UInstancedSkinnedMeshComponent::SetNumGPUInstances(int32 InCount)
 {
-	if (!bIsInstanceDataGPUOnly)
-	{
-		UE_LOG(LogInstancedSkinnedMesh, Error, TEXT("SetNumGPUInstances: Component '%s' is not in GPU-only mode. Call SetInstanceDataGPUOnly(true) first."), *GetPathName());
-		return;
-	}
-
 	NumInstancesGPUOnly = InCount;
-
-	// Release socket refs for any bindings being truncated.
-	const int32 OldNum = BoneAttachmentBindings.Num();
-	for (int32 i = InCount; i < OldNum; ++i)
-	{
-		const FBoneAttachmentBinding& Binding = BoneAttachmentBindings[i];
-		if (Binding.IsAttached())
-		{
-			ReleaseBoneAttachmentSocket(Binding.GetSocketIndex());
-		}
-	}
-
-	// Resize bone attachment parallel arrays to match.
-	BoneAttachmentBindings.SetNum(InCount);
-	DirtyBoneAttachmentBindings.Init(true, InCount);
-	NumDirtyBoneAttachmentBindings = InCount;
-
-	// Trigger flush of resized bindings to the render proxy.
-	if (BoneAttachmentSockets.Num() > 0)
-	{
-		MarkRenderInstancesDirty();
-	}
 }
 
 FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstance(const FTransform& InstanceTransform, int32 AnimationIndex, bool bWorldSpace)
@@ -1534,10 +991,6 @@ void UInstancedSkinnedMeshComponent::RemoveInstances(const TArray<FPrimitiveInst
 
 	for (FPrimitiveInstanceId InstanceId : InstancesToRemove)
 	{
-		if (!InstanceDataManager.IsValidId(InstanceId))
-		{
-			continue;
-		}
 		int32 InstanceIndex = InstanceDataManager.IdToIndex(InstanceId);
 		RemoveInstanceInternal(InstanceIndex, false);
 	}
@@ -1552,20 +1005,10 @@ void UInstancedSkinnedMeshComponent::ClearInstances()
 	InstanceCustomData.Empty();
 	PerInstancePrevTransform.Empty();
 
-	BoneAttachmentBindings.Empty();
-	BoneAttachmentSockets.Empty();
-	DirtyBoneAttachmentBindings.Empty();
-	NumDirtyBoneAttachmentBindings = 0;
-
 #if WITH_EDITOR
 	SelectedInstances.Empty();
 #endif
 	InstanceDataManager.ClearInstances();
-
-	if (bPhysicsStateCreated)
-	{
-		ClearAllInstanceBodies();
-	}
 }
 
 struct HSkinnedMeshInstance : public HHitProxy
@@ -1658,9 +1101,6 @@ FPrimitiveInstanceId UInstancedSkinnedMeshComponent::AddInstanceInternal(int32 I
 		PerInstancePrevTransform.Add(LocalTransform);
 	}
 
-	BoneAttachmentBindings.Add(FBoneAttachmentBinding());
-	DirtyBoneAttachmentBindings.Add(false);
-
 #if WITH_EDITOR
 	SelectedInstances.Add(false);
 #endif
@@ -1675,13 +1115,13 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 		return false;
 	}
 	InstanceDataManager.RemoveAtSwap(InstanceIndex);
-
+	
 	// remove instance
 	if (!bInstanceAlreadyRemoved)
 	{
 		InstanceData.RemoveAtSwap(InstanceIndex, EAllowShrinking::No);
 	}
-
+	
 	if (InstanceCustomData.IsValidIndex(InstanceIndex * NumCustomDataFloats))
 	{
 		InstanceCustomData.RemoveAtSwap(InstanceIndex * NumCustomDataFloats, NumCustomDataFloats, EAllowShrinking::No);
@@ -1699,38 +1139,6 @@ bool UInstancedSkinnedMeshComponent::RemoveInstanceInternal(int32 InstanceIndex,
 		SelectedInstances.RemoveAtSwap(InstanceIndex);
 	}
 #endif
-
-	if (BoneAttachmentBindings.IsValidIndex(InstanceIndex))
-	{
-		const FBoneAttachmentBinding OldBinding = BoneAttachmentBindings[InstanceIndex];
-		if (OldBinding.IsAttached())
-		{
-			ReleaseBoneAttachmentSocket(OldBinding.GetSocketIndex());
-		}
-
-		BoneAttachmentBindings.RemoveAtSwap(InstanceIndex);
-
-		if (DirtyBoneAttachmentBindings[InstanceIndex])
-		{
-			--NumDirtyBoneAttachmentBindings;
-		}
-		DirtyBoneAttachmentBindings.RemoveAtSwap(InstanceIndex);
-
-		// The swapped-in element at InstanceIndex now has a different binding than the proxy expects.
-		// Mark it dirty so the next flush patches the proxy. The proxy's array is 1 element too large
-		// but the extra entry is Unattached and harmlessly skipped by FillAttachmentHeaders.
-		if (InstanceIndex < BoneAttachmentBindings.Num())
-		{
-			MarkBoneAttachmentBindingDirty(InstanceIndex);
-		}
-	}
-
-	// update the physics state
-	if (bPhysicsStateCreated && InstancePhysicsBodies->IsValidIndex(InstanceIndex))
-	{
-		InstancePhysicsBodies->RemoveAtSwap(InstanceIndex);
-	}
-
 	return true;
 }
 
@@ -1779,246 +1187,4 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe> UInstancedSkinnedMeshCo
 	}
 
 	return MakeShared<FInstanceDataSceneProxy, ESPMode::ThreadSafe>(MoveTemp(InstanceSceneDataBuffers));
-}
-
-// ---- Physics / Collision ----
-
-UBodySetup* UInstancedSkinnedMeshComponent::GetBodySetup()
-{
-	if (!MergedBodySetup)
-	{
-		BuildMergedBodySetup();
-	}
-	return MergedBodySetup;
-}
-
-void UInstancedSkinnedMeshComponent::BuildMergedBodySetup()
-{
-	MergedBodySetup = nullptr;
-
-	UPhysicsAsset* const PhysicsAsset = GetPhysicsAsset();
-	USkinnedAsset* const Asset = GetSkinnedAsset();
-	if (!Asset || !PhysicsAsset || PhysicsAsset->SkeletalBodySetups.IsEmpty())
-	{
-		return;
-	}
-
-	const FReferenceSkeleton& RefSkeleton = Asset->GetRefSkeleton();
-	const TArray<FTransform>& BoneSpaceTransforms = RefSkeleton.GetRawRefBonePose();
-	const int32 NumBones = BoneSpaceTransforms.Num();
-
-	// Pre-compute component-space ref-pose transforms for all bones
-	TArray<FTransform> CachedComponentSpaceTransforms;
-	TArray<bool> CachedTransformReady;
-	CachedComponentSpaceTransforms.SetNumUninitialized(NumBones);
-	CachedTransformReady.SetNumZeroed(NumBones);
-
-	MergedBodySetup = NewObject<UBodySetup>(this);
-
-	// Copy properties from the first valid body setup (collision trace flag, phys material, etc.)
-	for (USkeletalBodySetup* SkelBodySetup : PhysicsAsset->SkeletalBodySetups)
-	{
-		if (SkelBodySetup)
-		{
-			MergedBodySetup->CopyBodyPropertiesFrom(SkelBodySetup);
-			break;
-		}
-	}
-
-	// Clear geometry — we'll rebuild it with transformed elements from all bones
-	MergedBodySetup->AggGeom.EmptyElements();
-
-	for (USkeletalBodySetup* SkelBodySetup : PhysicsAsset->SkeletalBodySetups)
-	{
-		if (!SkelBodySetup)
-		{
-			continue;
-		}
-
-		const int32 BoneIndex = RefSkeleton.FindBoneIndex(SkelBodySetup->BoneName);
-		if (BoneIndex == INDEX_NONE)
-		{
-			continue;
-		}
-
-		const FTransform& BoneTransform = FAnimationRuntime::GetComponentSpaceTransformWithCache(
-			RefSkeleton, BoneSpaceTransforms, BoneIndex,
-			CachedComponentSpaceTransforms, CachedTransformReady);
-
-		MergedBodySetup->AddCollisionFrom(SkelBodySetup->AggGeom);
-
-		// Transform the newly appended elements by the bone's component-space ref-pose transform
-		for (int32 ShapeType = 0; ShapeType < EAggCollisionShape::Unknown; ++ShapeType)
-		{
-			const EAggCollisionShape::Type Type = static_cast<EAggCollisionShape::Type>(ShapeType);
-			const int32 PrevCount = SkelBodySetup->AggGeom.GetElementCount(Type);
-			const int32 TotalCount = MergedBodySetup->AggGeom.GetElementCount(Type);
-			for (int32 ElemIndex = TotalCount - PrevCount; ElemIndex < TotalCount; ++ElemIndex)
-			{
-				FKShapeElem* Elem = MergedBodySetup->AggGeom.GetElement(Type, ElemIndex);
-				if (Elem)
-				{
-					MergedBodySetup->AggGeom.VisitShapeAndContainer(*Elem, [&BoneTransform](auto& TypedElem, auto&)
-					{
-						if constexpr (requires { TypedElem.SetTransform(FTransform::Identity); })
-						{
-							TypedElem.SetTransform(TypedElem.GetTransform() * BoneTransform);
-						}
-					});
-				}
-			}
-		}
-	}
-
-	MergedBodySetup->bNeverNeedsCookedCollisionData = true;
-	MergedBodySetup->CreatePhysicsMeshes();
-}
-
-bool UInstancedSkinnedMeshComponent::ShouldCreatePhysicsState() const
-{
-	return !bDisableCollision && (IsRegistered() || (IsPreRegistering() && AllowsAsyncPhysicsStateCreation())) && !IsBeingDestroyed() && GetSkinnedAsset() && IsCollisionEnabled();
-}
-
-void UInstancedSkinnedMeshComponent::CreateAllInstanceBodies()
-{
-	const int32 NumInstances = InstanceData.Num();
-	if (GetBodySetup() == nullptr)
-	{
-		UE_LOG(LogInstancedSkinnedMesh, Warning, TEXT("Instance Skinned Mesh Component unable to create InstanceBodies!"));
-		return;
-	}
-	
-	TArray<FTransform> WorldTransforms;
-	WorldTransforms.SetNumUninitialized(NumInstances);
-	for (int32 InstanceIndex = 0; InstanceIndex < NumInstances; ++InstanceIndex)
-	{
-		WorldTransforms[InstanceIndex] = FTransform(InstanceData[InstanceIndex].Transform) * GetComponentTransform();
-	}
-
-	InstancePhysicsBodies->CreateAll(WorldTransforms);	
-}
-
-void UInstancedSkinnedMeshComponent::ClearAllInstanceBodies()
-{
-	InstancePhysicsBodies->ClearAll();
-}
-
-void UInstancedSkinnedMeshComponent::UpdateInstanceBodyTransform(int32 InstanceIndex, const FTransform& WorldSpaceInstanceTransform, bool bTeleport)
-{
-	check(bPhysicsStateCreated);
-
-	InstancePhysicsBodies->UpdateTransform(InstanceIndex, WorldSpaceInstanceTransform, bTeleport);
-}
-
-void UInstancedSkinnedMeshComponent::OnCreatePhysicsState()
-{
-	check(InstancePhysicsBodies->Num() == 0);
-
-	FPhysScene* PhysScene = GetWorld()->GetPhysicsScene();
-	if (!PhysScene)
-	{
-		return;
-	}
-
-	CreateAllInstanceBodies();
-	USceneComponent::OnCreatePhysicsState();
-}
-
-void UInstancedSkinnedMeshComponent::OnDestroyPhysicsState()
-{
-	USceneComponent::OnDestroyPhysicsState();
-	ClearAllInstanceBodies();
-}
-
-void UInstancedSkinnedMeshComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(TSet<UObject*>& OutRootedObjects)
-{
-	USceneComponent::OnAsyncDestroyPhysicsStateBegin_GameThread(OutRootedObjects);
-
-	if (BodyInstance.bNotifyRigidBodyCollision)
-	{
-		if (FPhysScene* PhysScene = GetWorld()->GetPhysicsScene())
-		{
-			PhysScene->UnRegisterForCollisionEvents(this);
-		}
-	}
-
-	InstancePhysicsBodies->BeginAsyncDestroy();
-}
-
-bool UInstancedSkinnedMeshComponent::OnAsyncDestroyPhysicsState(const UE::FTimeout& Timeout)
-{
-	USceneComponent::OnAsyncDestroyPhysicsState(Timeout);
-
-	InstancePhysicsBodies->AsyncDestroy();
-	return true;
-}
-
-FBodyInstance* UInstancedSkinnedMeshComponent::GetBodyInstance(FName BoneName, bool bGetWelded, int32 Index) const
-{
-	return InstancePhysicsBodies->GetBodyInstance(Index);
-}
-
-void UInstancedSkinnedMeshComponent::RecreateInstanceBody(int32 InstanceBodyIndex)
-{
-	if (InstanceData.IsValidIndex(InstanceBodyIndex))
-	{
-		const FTransform InstanceTM = FTransform(InstanceData[InstanceBodyIndex].Transform) * GetComponentTransform();
-		InstancePhysicsBodies->Recreate(InstanceBodyIndex, InstanceTM);
-	}
-}
-
-Chaos::FPhysicsObject* UInstancedSkinnedMeshComponent::GetPhysicsObjectById(Chaos::FPhysicsObjectId Id) const
-{
-	return InstancePhysicsBodies->GetPhysicsObjectById(Id);
-}
-
-TArray<Chaos::FPhysicsObject*> UInstancedSkinnedMeshComponent::GetAllPhysicsObjects() const
-{
-	return InstancePhysicsBodies->GetAllPhysicsObjects();
-}
-
-bool UInstancedSkinnedMeshComponent::CanEditSimulatePhysics()
-{
-	return false;
-}
-
-bool UInstancedSkinnedMeshComponent::LineTraceComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FCollisionQueryParams& Params)
-{
-	return InstancePhysicsBodies->LineTrace(OutHit, Start, End, Params.bTraceComplex, Params.bReturnPhysicalMaterial);
-}
-
-bool UInstancedSkinnedMeshComponent::SweepComponent(FHitResult& OutHit, const FVector Start, const FVector End, const FQuat& ShapeWorldRotation, const FCollisionShape& CollisionShape, bool bTraceComplex)
-{
-	return InstancePhysicsBodies->Sweep(OutHit, Start, End, ShapeWorldRotation, CollisionShape, bTraceComplex);
-}
-
-bool UInstancedSkinnedMeshComponent::OverlapComponent(const FVector& Pos, const FQuat& Rot, const FCollisionShape& CollisionShape) const
-{
-	return InstancePhysicsBodies->Overlap(Pos, Rot, CollisionShape);
-}
-
-bool UInstancedSkinnedMeshComponent::ComponentOverlapComponentImpl(UPrimitiveComponent* PrimComp, const FVector Pos, const FQuat& Quat, const FCollisionQueryParams& Params)
-{
-	if (PrimComp->IsA<UInstancedSkinnedMeshComponent>())
-	{
-		UE_LOG(LogCollision, Warning, TEXT("ComponentOverlapComponent : (%s) Does not support InstancedSkinnedMesh vs InstancedSkinnedMesh overlap"), *PrimComp->GetPathName());
-		return false;
-	}
-
-	return InstancePhysicsBodies->OverlapComponent(PrimComp->GetBodyInstance(), Pos, Quat);
-}
-
-bool UInstancedSkinnedMeshComponent::ComponentOverlapMultiImpl(TArray<FOverlapResult>& OutOverlaps, const class UWorld* InWorld, const FVector& Pos, const FQuat& Rot, ECollisionChannel TestChannel, const struct FComponentQueryParams& Params, const struct FCollisionObjectQueryParams& ObjectQueryParams) const
-{
-	OutOverlaps.Reset();
-
-	return InstancePhysicsBodies->OverlapMulti(OutOverlaps, Pos, Rot, TestChannel, Params, ObjectQueryParams);
-}
-
-void UInstancedSkinnedMeshComponent::OnActorEnableCollisionChanged()
-{
-	if (IsRegistered() && GetSkinnedAsset())
-	{
-		RecreatePhysicsState();
-	}
 }

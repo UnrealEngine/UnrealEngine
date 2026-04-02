@@ -157,7 +157,7 @@ bool FAnimationRecorder::TriggerRecordAnimation(USkeletalMeshComponent* Componen
 	bool const bValidPackageName = FPackageName::IsValidLongPackageName(InAssetPath, false, &InvalidPathReason);
 	if (bValidPackageName == false)
 	{
-		UE_LOG(LogAnimation, Log, TEXT("%s is an invalid asset path, prompting user for new asset path. Reason: %s"), *InAssetPath, *InvalidPathReason.ToString());
+		UE_LOGF(LogAnimation, Log, "%ls is an invalid asset path, prompting user for new asset path. Reason: %ls", *InAssetPath, *InvalidPathReason.ToString());
 	}
 
 	FString ValidatedAssetPath = InAssetPath;
@@ -558,7 +558,7 @@ UAnimSequence* FAnimationRecorder::StopRecord(bool bShowMessage)
 			}
 
 			ElapsedTime = FPlatformTime::Seconds() - StartTime;
-			UE_LOG(LogAnimation, Log, TEXT("Animation Recorder set keys in %0.02f seconds"), ElapsedTime);
+			UE_LOGF(LogAnimation, Log, "Animation Recorder set keys in %0.02f seconds", ElapsedTime);
 		}
 
 		// Populate bone tracks
@@ -586,7 +586,7 @@ UAnimSequence* FAnimationRecorder::StopRecord(bool bShowMessage)
 
 				Controller.SetBoneTrackKeys(BoneName, SinglePosKey, SingleRotKey, SingleScaleKey, bTransactRecording);
 
-				UE_LOG(LogAnimation, Log, TEXT("Animation Recorder skipping bone: %s"), *BoneName.ToString());
+				UE_LOGF(LogAnimation, Log, "Animation Recorder skipping bone: %ls", *BoneName.ToString());
 			}
 		}
 
@@ -616,7 +616,7 @@ UAnimSequence* FAnimationRecorder::StopRecord(bool bShowMessage)
 			UPackage::SavePackage(Package, nullptr, *PackageFileName, SaveArgs);
 
 			ElapsedTime = FPlatformTime::Seconds() - StartTime;
-			UE_LOG(LogAnimation, Log, TEXT("Animation Recorder saved %s in %0.2f seconds"), *PackageName, ElapsedTime);
+			UE_LOGF(LogAnimation, Log, "Animation Recorder saved %ls in %0.2f seconds", *PackageName, ElapsedTime);
 		}
 
 		UAnimSequence* ReturnObject = AnimationObject;
@@ -781,7 +781,7 @@ void FAnimationRecorder::ProcessRecordedTimes(UAnimSequence* AnimSequence, USkel
 
 		if (!bHasUserDefinedBone)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("User defined bone name: %s not found. Falling back to assigning timecodes to root bone"), *TimecodeBoneMethod.BoneName.ToString());
+			UE_LOGF(LogAnimation, Warning, "User defined bone name: %ls not found. Falling back to assigning timecodes to root bone", *TimecodeBoneMethod.BoneName.ToString());
 		}
 	}
 
@@ -880,14 +880,14 @@ void FAnimationRecorder::UpdateRecord(USkeletalMeshComponent* Component, float D
 
 		if (SpaceBases.Num() != PreviousSpacesBases.Num())
 		{
-			UE_LOG(LogAnimation, Log, TEXT("Current Num of Spaces %d don't match with the previous number %d so we are stopping recording"), SpaceBases.Num(),PreviousSpacesBases.Num());
+			UE_LOGF(LogAnimation, Log, "Current Num of Spaces %d don't match with the previous number %d so we are stopping recording", SpaceBases.Num(),PreviousSpacesBases.Num());
 			StopRecord(true);
 			return;
 		}
 		TArray<FTransform> BlendedSpaceBases;
 		BlendedSpaceBases.AddZeroed(SpaceBases.Num());
 
-		UE_LOG(LogAnimation, Log, TEXT("DeltaTime : %0.2f, Current Frame Count : %d, Frames To Record : %d, TimePassed : %0.2f"), DeltaTime
+		UE_LOGF(LogAnimation, Log, "DeltaTime : %0.2f, Current Frame Count : %d, Frames To Record : %d, TimePassed : %0.2f", DeltaTime
 			, FramesRecorded, FramesToRecord, TimePassed);
 
 		// if we need to record frame
@@ -898,7 +898,7 @@ void FAnimationRecorder::UpdateRecord(USkeletalMeshComponent* Component, float D
 			const float CurrentTime = RecordingRate.AsSeconds(FramesRecorded + 1);
 			float BlendAlpha = (CurrentTime - PreviousTimePassed) / DeltaTime;
 
-			UE_LOG(LogAnimation, Log, TEXT("Current Frame Count : %d, BlendAlpha : %0.2f"), FramesRecorded + 1, BlendAlpha);
+			UE_LOGF(LogAnimation, Log, "Current Frame Count : %d, BlendAlpha : %0.2f", FramesRecorded + 1, BlendAlpha);
 
 			// for now we just concern component space, not skeleton space
 			for (int32 BoneIndex = 0; BoneIndex<SpaceBases.Num(); ++BoneIndex)
@@ -929,7 +929,7 @@ void FAnimationRecorder::UpdateRecord(USkeletalMeshComponent* Component, float D
 	// if we passed MaxFrame, just stop it
 	if (MaxFrame != UnBoundedFrameCount && FramesRecorded >= MaxFrame)
 	{
-		UE_LOG(LogAnimation, Log, TEXT("Animation Recording exceeds the time limited (%f seconds). Stopping recording animation... "), RecordingRate.AsSeconds(MaxFrame));
+		UE_LOGF(LogAnimation, Log, "Animation Recording exceeds the time limited (%f seconds). Stopping recording animation... ", RecordingRate.AsSeconds(MaxFrame));
 		FAnimationRecorderManager::Get().StopRecordingAnimation(Component, true);
 		return;
 	}
@@ -1031,7 +1031,7 @@ bool FAnimationRecorder::Record(USkeletalMeshComponent* Component, FTransform co
 					// verification
 					if (FrameToAdd != RawTrack.PosKeys.Num() - 1)
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("Mismatch in animation frames. Trying to record frame: %d, but only: %d frame(s) exist. Changing skeleton while recording is not supported."), FrameToAdd, RawTrack.PosKeys.Num());
+						UE_LOGF(LogAnimation, Warning, "Mismatch in animation frames. Trying to record frame: %d, but only: %d frame(s) exist. Changing skeleton while recording is not supported.", FrameToAdd, RawTrack.PosKeys.Num());
 						return false;
 					}
 				}
@@ -1152,7 +1152,7 @@ void FAnimationRecorder::RecordNotifies(USkeletalMeshComponent* Component, const
 			}
 		}
 
-		UE_LOG(LogAnimation, Log, TEXT("Added notifies : %d"), AddedThisFrame);
+		UE_LOGF(LogAnimation, Log, "Added notifies : %d", AddedThisFrame);
 	}
 }
 
@@ -1258,7 +1258,7 @@ bool FAnimRecorderInstance::BeginRecording()
 {
 	if (SkelComp.IsValid() == false)
 	{
-		UE_LOG(LogAnimation, Log, TEXT("Animation Recorder:  Begin Recording: SkelMeshComp not Valid, No Recording will occur."));
+		UE_LOGF(LogAnimation, Log, "Animation Recorder:  Begin Recording: SkelMeshComp not Valid, No Recording will occur.");
 		return false;
 	}
 	if (Recorder.IsValid())
@@ -1274,7 +1274,7 @@ bool FAnimRecorderInstance::BeginRecording()
 		}
 	}
 
-	UE_LOG(LogAnimation, Log, TEXT("Animation Recorder: Begin Recording: Recorder not Valid, No Recording will occur."));
+	UE_LOGF(LogAnimation, Log, "Animation Recorder: Begin Recording: Recorder not Valid, No Recording will occur.");
 	return false;
 }
 
@@ -1282,7 +1282,7 @@ void FAnimRecorderInstance::Update(float DeltaTime)
 {
 	if (SkelComp.IsValid() == false)
 	{
-		UE_LOG(LogAnimation, Log, TEXT("Animation Recorder:  Update: SkelMeshComp not Valid, No Recording will occur."));
+		UE_LOGF(LogAnimation, Log, "Animation Recorder:  Update: SkelMeshComp not Valid, No Recording will occur.");
 		return;
 	}
 	if (Recorder.IsValid())
@@ -1291,7 +1291,7 @@ void FAnimRecorderInstance::Update(float DeltaTime)
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Log, TEXT("Animation Recorder:  Update: Recoder not Valid, No Recording will occur."));
+		UE_LOGF(LogAnimation, Log, "Animation Recorder:  Update: Recoder not Valid, No Recording will occur.");
 	}
 }
 void FAnimRecorderInstance::FinishRecording(bool bShowMessage)

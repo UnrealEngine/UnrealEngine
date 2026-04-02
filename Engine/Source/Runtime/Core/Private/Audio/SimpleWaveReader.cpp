@@ -81,7 +81,7 @@ namespace Audio
 		*InputStream << ID;
 		if (ID != 'FFIR')
 		{
-			UE_LOG(LogAudioCore, Error, TEXT("[%hs]: Unexpected Format: Expected 'RIFF'"), __func__);
+			UE_LOGF(LogAudioCore, Error, "[%s]: Unexpected Format: Expected 'RIFF'", __func__);
 			return false;
 		}
 		
@@ -92,14 +92,14 @@ namespace Audio
 		
 		if (ID != 'EVAW')
 		{
-			UE_LOG(LogAudioCore, Error, TEXT("[%hs]: Unexpected Format - Expected 'WAVE', was '%hs'"), __func__, (ANSICHAR*)&ID);
+			UE_LOGF(LogAudioCore, Error, "[%s]: Unexpected Format - Expected 'WAVE', was '%s'", __func__, (ANSICHAR*)&ID);
 			return false;
 		}
 		
 		*InputStream << ID;
 		if (ID != ' tmf')
 		{
-			UE_LOG(LogAudioCore, Error, TEXT("[%hs]: Unexpected chunk - Expected 'fmt ', was '%hs'"), __func__, (ANSICHAR*)&ID);
+			UE_LOGF(LogAudioCore, Error, "[%s]: Unexpected chunk - Expected 'fmt ', was '%s'", __func__, (ANSICHAR*)&ID);
 			return false;
 		}
 		
@@ -111,34 +111,34 @@ namespace Audio
 		uint16 NumBitsPerSample = sizeof(float) * 8;
 		if (Fmt.NumBitsPerSample != NumBitsPerSample)
 		{
-			UE_LOG(LogAudioCore, Error, TEXT("[%hs]: Expected NumBitsPerSample to be %d was %d"), __func__, NumBitsPerSample, Fmt.NumBitsPerSample);
+			UE_LOGF(LogAudioCore, Error, "[%s]: Expected NumBitsPerSample to be %d was %d", __func__, NumBitsPerSample, Fmt.NumBitsPerSample);
 			return false;
 		}
 
 		uint16 BlockAlign = (uint16)(Fmt.NumBitsPerSample * Fmt.NumChannels) / 8;
 		if (Fmt.BlockAlign != BlockAlign)
 		{
-			UE_LOG(LogAudioCore, Error, TEXT("[%hs]: Expected BlockAlign to be %d was %d"), __func__, BlockAlign, Fmt.BlockAlign);
+			UE_LOGF(LogAudioCore, Error, "[%s]: Expected BlockAlign to be %d was %d", __func__, BlockAlign, Fmt.BlockAlign);
 			return false;
 		}
 
 		uint32 AverageBytesPerSec = Fmt.BlockAlign * Fmt.NumSamplesPerSec;
 		if (Fmt.AverageBytesPerSec != AverageBytesPerSec)
 		{
-			UE_LOG(LogAudioCore, Error, TEXT("[%hs]: Expected AverageBytesPerSec to be %d was %d"), __func__, AverageBytesPerSec, Fmt.AverageBytesPerSec);
+			UE_LOGF(LogAudioCore, Error, "[%s]: Expected AverageBytesPerSec to be %d was %d", __func__, AverageBytesPerSec, Fmt.AverageBytesPerSec);
 			return false;
 		}
 		
 		if (Fmt.FormatTag != EFormatType::IEEE_FLOAT)
 		{
-			UE_LOG(LogAudioCore, Error, TEXT("[%hs]: Expected FormatTag to be %d was %d"), __func__, EFormatType::IEEE_FLOAT, Fmt.FormatTag);
+			UE_LOGF(LogAudioCore, Error, "[%s]: Expected FormatTag to be %d was %d", __func__, EFormatType::IEEE_FLOAT, Fmt.FormatTag);
 			return false;
 		}
 		
 		*InputStream << ID;
 		if (ID != 'atad')
 		{
-			UE_LOG(LogAudioCore, Error, TEXT("[%hs]: Unexpected chunk - expected 'data', was '%hs'"), __func__, (ANSICHAR*)&ID);
+			UE_LOGF(LogAudioCore, Error, "[%s]: Unexpected chunk - expected 'data', was '%s'", __func__, (ANSICHAR*)&ID);
 			return false;
 		}
 		
@@ -146,19 +146,19 @@ namespace Audio
 
 		if (OutDataSize == 0)
 		{
-			UE_LOG(LogAudioCore, Error, TEXT("[%hs]: File contains no wav data"), __func__);
+			UE_LOGF(LogAudioCore, Error, "[%s]: File contains no wav data", __func__);
 			return false;
 		}
 		
 		if (Fmt.NumSamplesPerSec == 0)
 		{
-			UE_LOG(LogAudioCore, Error, TEXT("[%hs]: Invalid Sample Rate %d"), __func__, Fmt.NumSamplesPerSec);
+			UE_LOGF(LogAudioCore, Error, "[%s]: Invalid Sample Rate %d", __func__, Fmt.NumSamplesPerSec);
 			return false;
 		}
 		
 		if (Fmt.NumChannels == 0)
 		{
-			UE_LOG(LogAudioCore, Error, TEXT("[%hs]: Invalid Num Channels %d"), __func__, Fmt.NumChannels);
+			UE_LOGF(LogAudioCore, Error, "[%s]: Invalid Num Channels %d", __func__, Fmt.NumChannels);
 			return false;
 		}
 

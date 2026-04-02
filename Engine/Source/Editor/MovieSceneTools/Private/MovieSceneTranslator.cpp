@@ -111,7 +111,7 @@ bool FMovieSceneExportData::ConstructMovieSceneData(const UMovieScene* InMovieSc
 	}
 	else
 	{
-		UE_LOG(LogMovieScene, Error, TEXT("Invalid condition: Movie scene playback range has infinite lower bound."));
+		UE_LOGF(LogMovieScene, Error, "Invalid condition: Movie scene playback range has infinite lower bound.");
 		return false;
 	}
 
@@ -121,7 +121,7 @@ bool FMovieSceneExportData::ConstructMovieSceneData(const UMovieScene* InMovieSc
 	}
 	else
 	{
-		UE_LOG(LogMovieScene, Error, TEXT("Invalid condition: Movie scene playback range has infinite upper bound."));
+		UE_LOGF(LogMovieScene, Error, "Invalid condition: Movie scene playback range has infinite upper bound.");
 		return false;
 	}
 
@@ -703,7 +703,7 @@ TSharedPtr<FMovieSceneImportCinematicSectionData> FMovieSceneImportData::CreateC
 
 	if (SequenceToAdd == nullptr)
 	{
-		UE_LOG(LogMovieScene, Error, TEXT("Can't find valid level sequence asset to map clip to: (%s)"), *InName);
+		UE_LOGF(LogMovieScene, Error, "Can't find valid level sequence asset to map clip to: (%ls)", *InName);
 	}
 
 	// both FCP XML and Sequencer have inclusive start frame, exclusive end frame
@@ -858,7 +858,7 @@ TSharedPtr<FMovieSceneImportAudioSectionData> FMovieSceneImportData::CreateAudio
 	
 	if (SoundToAdd == nullptr)
 	{
-		UE_LOG(LogMovieScene, Error, TEXT("Can't find valid asset asset to map clip to: (%s)"), *InFilenameOrAssetPathName);
+		UE_LOGF(LogMovieScene, Error, "Can't find valid asset asset to map clip to: (%ls)", *InFilenameOrAssetPathName);
 		return nullptr;
 	}
 

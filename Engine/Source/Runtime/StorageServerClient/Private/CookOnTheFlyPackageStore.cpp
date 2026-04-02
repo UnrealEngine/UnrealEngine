@@ -38,7 +38,7 @@ void FCookOnTheFlyPackageStoreBackend::GetCookedPackagesFromServer()
 	{
 		FCompletedPackages GetCookedPackagesResponse = Response.GetBodyAs<FCompletedPackages>();
 
-		UE_LOG(LogCookOnTheFly, Log, TEXT("Got '%d' cooked and '%d' failed packages from server"),
+		UE_LOGF(LogCookOnTheFly, Log, "Got '%d' cooked and '%d' failed packages from server",
 			GetCookedPackagesResponse.CookedPackages.Num(), GetCookedPackagesResponse.FailedPackages.Num());
 
 		AddPackages(MoveTemp(GetCookedPackagesResponse.CookedPackages), MoveTemp(GetCookedPackagesResponse.FailedPackages),
@@ -48,7 +48,7 @@ void FCookOnTheFlyPackageStoreBackend::GetCookedPackagesFromServer()
 	}
 	else
 	{
-		UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to send 'GetCookedPackages' request"));
+		UE_LOGF(LogCookOnTheFly, Warning, "Failed to send 'GetCookedPackages' request");
 	}
 }
 
@@ -62,13 +62,13 @@ void FCookOnTheFlyPackageStoreBackend::GetAllAvailablePackagesFromServer()
 	if (Response.IsOk())
 	{
 		FGetAllOnDiskPackagesRequest GetAllOnDiskPackagesResponse = Response.GetBodyAs<FGetAllOnDiskPackagesRequest>();
-		UE_LOG(LogCookOnTheFly, Display, TEXT("Received list of %d total on-disk packages from server"), GetAllOnDiskPackagesResponse.PackageIds.Num());
+		UE_LOGF(LogCookOnTheFly, Display, "Received list of %d total on-disk packages from server", GetAllOnDiskPackagesResponse.PackageIds.Num());
 
 		AddOnDiskPackages(GetAllOnDiskPackagesResponse.PackageIds);
 	}
 	else
 	{
-		UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to send 'GetAllOnDiskPackages' request"));
+		UE_LOGF(LogCookOnTheFly, Warning, "Failed to send 'GetAllOnDiskPackages' request");
 	}
 }
 
@@ -148,7 +148,7 @@ void FCookOnTheFlyPackageStoreBackend::SendCookRequest(TArray<TPair<FPackageId, 
 	}
 	else
 	{
-		UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to send cook package(s) request"));
+		UE_LOGF(LogCookOnTheFly, Warning, "Failed to send cook package(s) request");
 
 		FWriteScopeLock WriteLock(EntriesLock);
 
@@ -199,7 +199,7 @@ void FCookOnTheFlyPackageStoreBackend::AddPackages(TArray<FPackageStoreEntryReso
 				FailedName = FName("<Unknown>");
 			}
 
-			UE_LOG(LogCookOnTheFly, Warning, TEXT("0x%s [Failed]. Failed to cook package %s."),
+			UE_LOGF(LogCookOnTheFly, Warning, "0x%ls [Failed]. Failed to cook package %ls.",
 				*LexToString(FailedPackageId), *FailedName.ToString());
 		}
 		EntryInfo.Status = EPackageStoreEntryStatus::Missing;
@@ -219,7 +219,7 @@ void FCookOnTheFlyPackageStoreBackend::AddPackages(TArray<FPackageStoreEntryReso
 		PackageEntries[EntryInfo.EntryIndex] = MoveTemp(Entry);
 		PackageStats.Cooked++;
 
-		UE_LOG(LogCookOnTheFly, Verbose, TEXT("0x%s '%s' [OK] (Cooked/Failed='%d/%d')"),
+		UE_LOGF(LogCookOnTheFly, Verbose, "0x%ls '%ls' [OK] (Cooked/Failed='%d/%d')",
 			*LexToString(PackageId), *PackageEntries[EntryInfo.EntryIndex].PackageName.ToString(), PackageStats.Cooked.Load(), PackageStats.Failed.Load());
 	}
 }
@@ -244,7 +244,7 @@ void FCookOnTheFlyPackageStoreBackend::OnCookOnTheFlyMessage(const UE::Cook::FCo
 		{
 			FCompletedPackages PackagesCookedMessage = Message.GetBodyAs<FCompletedPackages>();
 
-			UE_LOG(LogCookOnTheFly, Verbose, TEXT("Received 'PackagesCooked' message, Cooked='%d', Failed='%d'"),
+			UE_LOGF(LogCookOnTheFly, Verbose, "Received 'PackagesCooked' message, Cooked='%d', Failed='%d'",
 				PackagesCookedMessage.CookedPackages.Num(),
 				PackagesCookedMessage.FailedPackages.Num());
 
@@ -278,9 +278,9 @@ void FCookOnTheFlyPackageStoreBackend::CheckActivity()
 	{
 		LastWarningTime = FPlatformTime::Seconds();
 
-		UE_LOG(LogCookOnTheFly, Log, TEXT("No server response in '%.2lf' seconds"), TimeSinceLastServerActivity);
+		UE_LOGF(LogCookOnTheFly, Log, "No server response in '%.2lf' seconds", TimeSinceLastServerActivity);
 
-		UE_LOG(LogCookOnTheFly, Log, TEXT("=== Pending Packages ==="));
+		UE_LOGF(LogCookOnTheFly, Log, "=== Pending Packages ===");
 		{
 			FReadScopeLock ReadLock(EntriesLock);
 			for (const auto& KeyValue : PackageIdToEntryInfo)
@@ -288,7 +288,7 @@ void FCookOnTheFlyPackageStoreBackend::CheckActivity()
 				const FEntryInfo& EntryInfo = KeyValue.Value;
 				if (EntryInfo.Status == EPackageStoreEntryStatus::Pending)
 				{
-					UE_LOG(LogCookOnTheFly, Log, TEXT("0x%s"), *LexToString(KeyValue.Key));
+					UE_LOGF(LogCookOnTheFly, Log, "0x%ls", *LexToString(KeyValue.Key));
 				}
 			}
 		}

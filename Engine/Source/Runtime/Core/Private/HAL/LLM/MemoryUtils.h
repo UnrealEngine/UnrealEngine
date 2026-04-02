@@ -753,7 +753,7 @@ private:
 				if (Now - LastWriteTime > 5)
 				{
 					LastWriteTime = Now;
-					UE_LOG(LogStats, Log, TEXT("WARNING: LLMMap average: %f\n"), (float)Average);
+					UE_LOGF(LogStats, Log, "WARNING: LLMMap average: %f\n", (float)Average);
 				}
 			}
 #endif

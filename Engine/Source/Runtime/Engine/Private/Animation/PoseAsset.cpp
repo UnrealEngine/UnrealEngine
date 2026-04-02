@@ -1079,7 +1079,7 @@ void UPoseAsset::PostLoad()
 				Args.Add(TEXT("Found"), FText::FromString(DataModelGuid.ToString()));
 				
 				const FText ResultText = FText::Format(LOCTEXT("PoseAssetSourceOutOfDate", "PoseAsset {AssetName} is out-of-date with its source animation {SourceAsset} {Stored} vs {Found}"), Args);
-				UE_LOG(LogAnimation, Warning,TEXT("%s"), *ResultText.ToString());
+				UE_LOGF(LogAnimation, Warning,"%ls", *ResultText.ToString());
 			}
 		}	
 	}	
@@ -1909,7 +1909,7 @@ const FTransform& UPoseAsset::GetLocalSpaceTransform(FName BoneName, int32 PoseI
 	const int32 TrackIdx = GetTrackIndexByName(BoneName);
 	if (!PoseContainer.Poses.IsValidIndex(PoseIndex) || TrackIdx == INDEX_NONE)
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Can't find bone with name %s when trying to get local space transform"), *BoneName.ToString());
+		UE_LOGF(LogAnimation, Error, "Can't find bone with name %ls when trying to get local space transform", *BoneName.ToString());
 		return FTransform::Identity;
 	}
 	return PoseContainer.Poses[PoseIndex].SourceLocalSpacePose[TrackIdx];
@@ -2014,7 +2014,7 @@ void UPoseAsset::SetRetargetSourceAsset(USkeletalMesh* InRetargetSourceAsset)
 {
 	if (InRetargetSourceAsset != nullptr && InRetargetSourceAsset->HasAnyFlags(RF_Transient))
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Error, Transient asset [%s] can not be assigned as Retarget Source for Pose Asset [%s]. Please, use a non transient asset as retarget surce.")
+		UE_LOGF(LogAnimation, Error, "Error, Transient asset [%ls] can not be assigned as Retarget Source for Pose Asset [%ls]. Please, use a non transient asset as retarget surce."
 			, *(InRetargetSourceAsset->GetFullName())
 			, *GetFullName());
 		ensure(false);

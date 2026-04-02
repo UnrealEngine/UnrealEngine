@@ -56,22 +56,22 @@ namespace Audio
 		FString DeviceIdName;
 		if (GetDefaultDeviceID(eRender, eConsole, DeviceIdName))
 		{
-			UE_LOG(LogAudioCaptureCore, Verbose, TEXT("FWasapiDeviceEnumeration: Default Device='%s'"), *DeviceIdName);
+			UE_LOGF(LogAudioCaptureCore, Verbose, "FWasapiDeviceEnumeration: Default Device='%ls'", *DeviceIdName);
 			DefaultRenderId = DeviceIdName;
 		}
 		else
 		{
-			UE_LOG(LogAudioCaptureCore, Verbose, TEXT("FWasapiDeviceEnumeration: no default render device found"));
+			UE_LOGF(LogAudioCaptureCore, Verbose, "FWasapiDeviceEnumeration: no default render device found");
 		}
 
 		if (GetDefaultDeviceID(eCapture, eConsole, DeviceIdName))
 		{
-			UE_LOG(LogAudioCaptureCore, Verbose, TEXT("FWasapiDeviceEnumeration: Default Device='%s'"), *DeviceIdName);
+			UE_LOGF(LogAudioCaptureCore, Verbose, "FWasapiDeviceEnumeration: Default Device='%ls'", *DeviceIdName);
 			DefaultCaptureId = DeviceIdName;
 		}
 		else
 		{
-			UE_LOG(LogAudioCaptureCore, Verbose, TEXT("FWasapiDeviceEnumeration: no default capture device found"));
+			UE_LOGF(LogAudioCaptureCore, Verbose, "FWasapiDeviceEnumeration: no default capture device found");
 		}
 	}
 
@@ -210,21 +210,21 @@ namespace Audio
 				FDeviceInfo DeviceInfo;
 				if (GetDeviceProperties(Device, DeviceInfo))
 				{
-					UE_LOG(LogAudioCaptureCore, Verbose, TEXT("Device %d: \"%s\" (%s)"), DeviceIndex,
+					UE_LOGF(LogAudioCaptureCore, Verbose, "Device %d: \"%ls\" (%ls)", DeviceIndex,
 						DeviceInfo.FriendlyName.GetCharArray().GetData(), DeviceInfo.DeviceId.GetCharArray().GetData());
 
-					UE_LOG(LogAudioCaptureCore, Verbose, TEXT("\tBPS: %d, SR: %d"), DeviceInfo.BitsPerSample, DeviceInfo.PreferredSampleRate);
+					UE_LOGF(LogAudioCaptureCore, Verbose, "\tBPS: %d, SR: %d", DeviceInfo.BitsPerSample, DeviceInfo.PreferredSampleRate);
 
 					OutDevices.Emplace(MoveTemp(DeviceInfo));
 				}
 				else
 				{
-					UE_LOG(LogAudioCaptureCore, Warning, TEXT("Unable to fetch audio capture device properties...skipping"));
+					UE_LOGF(LogAudioCaptureCore, Warning, "Unable to fetch audio capture device properties...skipping");
 				}
 			}
 			else
 			{
-				UE_LOG(LogAudioCaptureCore, Warning, TEXT("Unable to fetch audio capture device...skipping"));
+				UE_LOGF(LogAudioCaptureCore, Warning, "Unable to fetch audio capture device...skipping");
 			}
 		}
 

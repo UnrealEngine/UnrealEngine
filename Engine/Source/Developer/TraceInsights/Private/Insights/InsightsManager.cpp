@@ -16,19 +16,23 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
+#include "Templates/UniquePtr.h"
+#include "Trace/DataStream.h"
+#include "Trace/SecureDataStream.h"
+#include "WorkspaceMenuStructure.h"
+#include "WorkspaceMenuStructureModule.h"
 
 // TraceTools
 #include "TraceTools/Interfaces/ITraceToolsModule.h"
 
 // TraceAnalysis
-#include "Trace/DataStream.h"
-#include "Trace/SecureDataStream.h"
 #include "Trace/StoreClient.h"
 
 // TraceServices
 #include "TraceServices/AnalysisService.h"
 #include "TraceServices/Model/Diagnostics.h"
 #include "TraceServices/Model/Modules.h"
+#include "TraceServices/Model/NetProfiler.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/MiscUtils.h"
@@ -38,14 +42,22 @@
 #include "Insights/Common/InsightsMenuBuilder.h"
 #include "Insights/InsightsStyle.h"
 #include "Insights/IUnrealInsightsModule.h"
+#include "Insights/LoadingProfiler/LoadingProfilerManager.h"
 #include "Insights/Log.h"
+#include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
 #include "Insights/Tests/InsightsTestRunner.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
+#include "Insights/TimingProfiler/Widgets/STimingProfilerWindow.h"
 #include "Insights/Widgets/SSessionInfoWindow.h"
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #define LOCTEXT_NAMESPACE "InsightsManager"
+
+const FName FInsightsManagerTabs::StartPageTabId(TEXT("TraceStore")); // DEPRECATED
+const FName FInsightsManagerTabs::TraceStoreTabId(TEXT("TraceStore")); // DEPRECATED
+const FName FInsightsManagerTabs::ConnectionTabId(TEXT("Connection")); // DEPRECATED
+const FName FInsightsManagerTabs::LauncherTabId(TEXT("Launcher")); // DEPRECATED
 
 const FName FInsightsManagerTabs::SessionInfoTabId(TEXT("SessionInfo"));
 const FName FInsightsManagerTabs::TimingProfilerTabId(TEXT("TimingProfiler"));
@@ -372,7 +384,7 @@ void FInsightsManager::UpdateSessionDuration()
 			AnalysisSpeedFactor = SessionDuration / AnalysisDuration;
 			if (bIsAnalysisComplete)
 			{
-				UE_LOG(TraceInsights, Warning, TEXT("The session duration was updated (%s) after the analysis has been completed."),
+				UE_LOGF(TraceInsights, Warning, "The session duration was updated (%ls) after the analysis has been completed.",
 					*FormatTimeAuto(GetSessionDuration(), 2));
 			}
 		}
@@ -385,7 +397,7 @@ void FInsightsManager::UpdateSessionDuration()
 			AnalysisSpeedFactor = SessionDuration / AnalysisDuration;
 			SessionAnalysisCompletedEvent.Broadcast();
 
-			UE_LOG(TraceInsights, Log, TEXT("Analysis has completed in %s (%.1fX speed; session duration: %s)."),
+			UE_LOGF(TraceInsights, Log, "Analysis has completed in %ls (%.1fX speed; session duration: %ls).",
 				*FormatTimeAuto(AnalysisDuration, 2),
 				AnalysisSpeedFactor,
 				*FormatTimeAuto(SessionDuration, 2));
@@ -571,7 +583,25 @@ void FInsightsManager::SpawnAndActivateTabs()
 void FInsightsManager::ActivateTimingInsightsTab()
 {
 	// Ensure Timing Insights / Timing View is the active tab / view.
-	TimingProfiler::FTimingProfilerManager::Get()->ActivateMajorTab();
+	if (TSharedPtr<SDockTab> TimingInsightsTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FInsightsManagerTabs::TimingProfilerTabId))
+	{
+		TimingInsightsTab->ActivateInParent(ETabActivationCause::SetDirectly);
+
+		using namespace UE::Insights::TimingProfiler;
+
+		//TODO: FTimingProfilerManager::Get()->ActivateWindow();
+		TSharedPtr<class STimingProfilerWindow> Wnd = FTimingProfilerManager::Get()->GetProfilerWindow();
+		if (Wnd)
+		{
+			TSharedPtr<FTabManager> TabManager = Wnd->GetTabManager();
+
+			if (TSharedPtr<SDockTab> TimingViewTab = TabManager->FindExistingLiveTab(FTimingProfilerTabs::TimingViewID))
+			{
+				TimingViewTab->ActivateInParent(ETabActivationCause::SetDirectly);
+				FSlateApplication::Get().SetKeyboardFocus(TimingViewTab->GetContent());
+			}
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -739,6 +769,8 @@ void FInsightsManager::LoadTrace(uint32 InTraceId)
 	const UE::Trace::FStoreClient::FTraceInfo* TraceInfo = StoreClient->GetTraceInfoById(InTraceId);
 	if (TraceInfo != nullptr)
 	{
+		const FUtf8StringView Utf8NameView = TraceInfo->GetName();
+		FString Name(Utf8NameView);
 		FUtf8StringView Uri = TraceInfo->GetUri();
 		if (Uri.Len() > 0)
 		{
@@ -748,7 +780,6 @@ void FInsightsManager::LoadTrace(uint32 InTraceId)
 		{
 			// Fallback for older versions of UTS which didn't write uri
 			FString StoreDirectory(StoreClient->GetStatus()->GetStoreDir());
-			FString Name(TraceInfo->GetName());
 			TraceName = FPaths::SetExtension(FPaths::Combine(StoreDirectory, Name), TEXT(".utrace"));
 			FPaths::MakePlatformFilename(TraceName);
 		}
@@ -846,11 +877,9 @@ uint16 FInsightsManager::ListenForDirectTrace(const TCHAR* InStreamName, uint16 
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FInsightsManager::ConnectToSecureTrace(FStringView Host, uint16 Port, TConstArrayView<uint8> AuthorizationToken, FStringView CertificateFile, TConstArrayView<uint8> CertificateAuthority, FAnsiStringView Identity)
+void FInsightsManager::ConnectToSecureTrace(FStringView Host, uint16 Port, TArrayView<uint8> AuthorizationToken, FStringView CertificateFile, TArrayView<uint8> CertificateAuthority, FAnsiStringView Identity)
 {
 #if UE_TRACE_ANALYSIS_SSS_ENABLED
-	ResetSession();
-
 	TUniquePtr<UE::Trace::FSecureSocketStream> TraceData = MakeUnique<UE::Trace::FSecureSocketStream>();
 	bool bConnected = false;
 	if (!CertificateFile.IsEmpty())
@@ -866,33 +895,27 @@ void FInsightsManager::ConnectToSecureTrace(FStringView Host, uint16 Port, TCons
 		bConnected = TraceData->ConnectWithPreSharedKey(Host, Port, AuthorizationToken, Identity);
 	}
 
-	bool bSuccess = false;
-	if (bConnected)
+	if (!bConnected)
 	{
-
-		constexpr uint32 TraceId = 0;
-		TStringBuilder<64> TraceName;
-		TraceName << TEXT("Secure Trace Stream from ") << Host;
-
-		Session = AnalysisService->StartAnalysis(TraceId, TraceName.ToString(), MoveTemp(TraceData));
-
-		if (Session)
-		{
-			CurrentTraceStreamType = ETraceStreamType::DirectTraceSecure;
-			CurrentTraceName = TraceName;
-			CurrentTraceId = 0;
-			CurrentDirectTracePort = Port;
-			bIsSessionInfoSet = false;
-			OnSessionChanged();
-			bSuccess = true;
-		}
-	}
-	else
-	{
-		UE_LOG(LogCore, Error, TEXT("Failed to connect to secure trace session."));
+		UE_LOGF(LogCore, Error, "Failed to connect to secure trace session.");
 	}
 
-	if (!bSuccess && bAutoQuit)
+	constexpr uint32 TraceId = 0;
+	TStringBuilder<64> TraceName;
+	TraceName << TEXT("Secure Trace Stream from ") << Host;
+
+	Session = AnalysisService->StartAnalysis(TraceId, TraceName.ToString(), MoveTemp(TraceData));
+
+	if (Session)
+	{
+		CurrentTraceStreamType = ETraceStreamType::DirectTrace;
+		CurrentTraceName = TraceName;
+		CurrentTraceId = 0;
+		CurrentDirectTracePort = Port;
+		bIsSessionInfoSet = false;
+		OnSessionChanged();
+	}
+	else if (bAutoQuit)
 	{
 		RequestEngineExit(AutoQuitMsgOnFail);
 	}

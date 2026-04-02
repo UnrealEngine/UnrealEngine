@@ -171,7 +171,7 @@ public:
 			*Filename,
 			[](bool bRes, const FString& InFullPathToFile)
 			{
-				UE_LOG(HighlightRecorder, Log, TEXT("saving done: %d"), bRes);
+				UE_LOGF(HighlightRecorder, Log, "saving done: %d", bRes);
 			},
 			MaxDurationSecs
 		);
@@ -187,7 +187,7 @@ private:
 		}
 		else
 		{
-			UE_LOG(HighlightRecorder, Error, TEXT("HighlightRecorder not initialized."));
+			UE_LOGF(HighlightRecorder, Error, "HighlightRecorder not initialized.");
 			return false;
 		}
 	}

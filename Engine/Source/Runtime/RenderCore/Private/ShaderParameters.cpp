@@ -23,11 +23,11 @@ static void FailureToBindNonOptionalParameter(const TCHAR* ParameterType, const 
 {
 	if (!UE_LOG_ACTIVE(LogShaders, Log))
 	{
-		UE_LOG(LogShaders, Fatal, TEXT("Failure to bind non-optional %s %s!  The parameter is either not present in the shader, or the shader compiler optimized it out."), ParameterType, ParameterName);
+		UE_LOGF(LogShaders, Fatal, "Failure to bind non-optional %ls %ls!  The parameter is either not present in the shader, or the shader compiler optimized it out.", ParameterType, ParameterName);
 	}
 	else
 	{
-		UE_LOG(LogShaders, Log, TEXT("Failure to bind non-optional %s %s!  The parameter is either not present in the shader, or the shader compiler optimized it out."), ParameterType, ParameterName);
+		UE_LOGF(LogShaders, Log, "Failure to bind non-optional %ls %ls!  The parameter is either not present in the shader, or the shader compiler optimized it out.", ParameterType, ParameterName);
 
 		// We use a non-Slate message box to avoid problem where we haven't compiled the shaders for Slate.
 		FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, *FText::Format(
@@ -384,7 +384,7 @@ static void CreateHLSLUniformBufferStructMembersDeclaration(
 					BaseTypeName = TEXT("UB_FIXED_FLOAT");
 				}
 				break;
-			default:           UE_LOG(LogShaders, Fatal, TEXT("Unrecognized uniform buffer struct member base type."));
+			default:           UE_LOGF(LogShaders, Fatal, "Unrecognized uniform buffer struct member base type.");
 			};
 
 			// Generate the type dimensions for vectors and matrices.
@@ -620,34 +620,34 @@ void FShaderType::AddUniformBufferIncludesToEnvironment(FShaderCompilerEnvironme
 
 void FShaderType::DumpDebugInfo()
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("----------------------------- GLobalShader %s"), GetName());
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :Target %s"), GetShaderFrequencyString(GetFrequency()));
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :TotalPermutationCount %d"), TotalPermutationCount);
+	UE_LOGF(LogConsoleResponse, Display, "----------------------------- GLobalShader %ls", GetName());
+	UE_LOGF(LogConsoleResponse, Display, "               :Target %ls", GetShaderFrequencyString(GetFrequency()));
+	UE_LOGF(LogConsoleResponse, Display, "               :TotalPermutationCount %d", TotalPermutationCount);
 #if WITH_EDITOR
-	UE_LOG(LogConsoleResponse, Display, TEXT("               :SourceHash %s"), *GetSourceHash(GMaxRHIShaderPlatform).ToString());
+	UE_LOGF(LogConsoleResponse, Display, "               :SourceHash %ls", *GetSourceHash(GMaxRHIShaderPlatform).ToString());
 #endif
 	switch (ShaderTypeForDynamicCast)
 	{
 	case EShaderTypeForDynamicCast::Global:
-		UE_LOG(LogConsoleResponse, Display, TEXT("               :ShaderType Global"));
+		UE_LOGF(LogConsoleResponse, Display, "               :ShaderType Global");
 		break;
 	case EShaderTypeForDynamicCast::Material:
-		UE_LOG(LogConsoleResponse, Display, TEXT("               :ShaderType Material"));
+		UE_LOGF(LogConsoleResponse, Display, "               :ShaderType Material");
 		break;
 	case EShaderTypeForDynamicCast::MeshMaterial:
-		UE_LOG(LogConsoleResponse, Display, TEXT("               :ShaderType MeshMaterial"));
+		UE_LOGF(LogConsoleResponse, Display, "               :ShaderType MeshMaterial");
 		break;
 	case EShaderTypeForDynamicCast::Niagara:
-		UE_LOG(LogConsoleResponse, Display, TEXT("               :ShaderType Niagara"));
+		UE_LOGF(LogConsoleResponse, Display, "               :ShaderType Niagara");
 		break;
 	}
 
 #if 0
-	UE_LOG(LogConsoleResponse, Display, TEXT("  --- %d shaders"), ShaderIdMap.Num());
+	UE_LOGF(LogConsoleResponse, Display, "  --- %d shaders", ShaderIdMap.Num());
 	int32 Index = 0;
 	for (auto& KeyValue : ShaderIdMap)
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("    --- shader %d"), Index);
+		UE_LOGF(LogConsoleResponse, Display, "    --- shader %d", Index);
 		FShader* Shader = KeyValue.Value;
 		Shader->DumpDebugInfo();
 		Index++;

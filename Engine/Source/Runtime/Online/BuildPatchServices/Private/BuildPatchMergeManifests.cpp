@@ -41,7 +41,7 @@ namespace MergeHelpers
 			const BuildPatchServices::FFileManifest* FileManifest = Source->GetFileManifest(Filename);
 			if (FileManifest == nullptr)
 			{
-				UE_LOG(LogMergeManifests, Error, TEXT("Could not find file in %s %s: %s"), *Source->GetAppName(), *Source->GetVersionString(), *Filename);
+				UE_LOGF(LogMergeManifests, Error, "Could not find file in %ls %ls: %ls", *Source->GetAppName(), *Source->GetVersionString(), *Filename);
 				bSuccess = false;
 			}
 			else
@@ -52,7 +52,7 @@ namespace MergeHelpers
 		return bSuccess;
 	}
 
-	bool ReinitialiseChunkInfoList(const TArray<BuildPatchServices::FFileManifest>& FileManifestList, const FBuildPatchAppManifest& ManifestA, const FBuildPatchAppManifest& ManifestB, TArray<BuildPatchServices::FChunkInfo>& ChunkList)
+	bool ReinitialiseChunkInfoList(const TArray<BuildPatchServices::FFileManifest>& FileManifestList, const FBuildPatchAppManifestPtr& ManifestA, const FBuildPatchAppManifestPtr& ManifestB, TArray<BuildPatchServices::FChunkInfo>& ChunkList)
 	{
 		using namespace BuildPatchServices;
 		ChunkList.Reset();
@@ -66,21 +66,19 @@ namespace MergeHelpers
 				if (bAlreadyInSet == false)
 				{
 					// Find the chunk info
-					const FChunkInfo* ChunkInfo = ManifestB.GetChunkInfo(FileChunkPart.Guid);
-					if (ChunkInfo == nullptr)
+					const FChunkInfo* ChunkInfo = ManifestB->GetChunkInfo(FileChunkPart.Guid);
+					if (ChunkInfo == nullptr && ManifestA.IsValid())
 					{
-						ChunkInfo = ManifestA.GetChunkInfo(FileChunkPart.Guid);
+						ChunkInfo = ManifestA->GetChunkInfo(FileChunkPart.Guid);
 					}
 					if (ChunkInfo == nullptr)
 					{
-						UE_LOG(LogMergeManifests, Error, TEXT("Failed to copy chunk meta for %s used by %s. Possible damaged manifest file as input."), *FileChunkPart.Guid.ToString(), *FileManifest.Filename);
+						UE_LOGF(LogMergeManifests, Error, "Failed to copy chunk meta for %ls used by %ls. Possible damaged manifest file as input.", *FileChunkPart.Guid.ToString(), *FileManifest.Filename);
 						return false;
 					}
 					else
 					{
-						FChunkInfo ChunkTemp = *ChunkInfo;
-						ChunkTemp.bChunkFromDelta = FileChunkPart.bChunkFromDelta;
-						ChunkList.Add(MoveTemp(ChunkTemp));
+						ChunkList.Add(*ChunkInfo);
 					}
 				}
 			}
@@ -89,10 +87,10 @@ namespace MergeHelpers
 	}
 }
 
-bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, const FString& ManifestFilePathB, const FString& ManifestFilePathC, const FString& NewVersionString, const FString& SelectionDetailFilePath, const TMap<FGuid, TArray<uint8>>& AvailableEncryptionSecrets)
+bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, const FString& ManifestFilePathB, const FString& ManifestFilePathC, const FString& NewVersionString, const FString& SelectionDetailFilePath)
 {
 	using namespace BuildPatchServices;
-
+	bool bSuccess = true;
 	FCriticalSection UObjectAllocationLock;
 
 	TFunction<FBuildPatchAppManifestPtr()> TaskManifestA = [&UObjectAllocationLock, &ManifestFilePathA]()
@@ -103,13 +101,13 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 	{
 		return MergeHelpers::LoadManifestFile(ManifestFilePathB, &UObjectAllocationLock);
 	};
-	typedef TPair<TSet<FString>, TSet<FString>> FStringSetPair;
+	typedef TPair<TSet<FString>,TSet<FString>> FStringSetPair;
 	FThreadSafeBool bSelectionDetailSuccess = false;
 	TFunction<FStringSetPair()> TaskSelectionInfo = [&SelectionDetailFilePath, &bSelectionDetailSuccess]()
 	{
 		bSelectionDetailSuccess = true;
 		FStringSetPair StringSetPair;
-		if (SelectionDetailFilePath.IsEmpty() == false)
+		if(SelectionDetailFilePath.IsEmpty() == false)
 		{
 			FString SelectionDetailFileData;
 			bSelectionDetailSuccess = FFileHelper::LoadFileToString(SelectionDetailFileData, *SelectionDetailFilePath);
@@ -134,14 +132,14 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 					}
 					else
 					{
-						UE_LOG(LogMergeManifests, Error, TEXT("Could not parse line %d from %s"), LineIdx + 1, *SelectionDetailFilePath);
+						UE_LOGF(LogMergeManifests, Error, "Could not parse line %d from %ls", LineIdx + 1, *SelectionDetailFilePath);
 						bSelectionDetailSuccess = false;
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogMergeManifests, Error, TEXT("Could not load selection detail file %s"), *SelectionDetailFilePath);
+				UE_LOGF(LogMergeManifests, Error, "Could not load selection detail file %ls", *SelectionDetailFilePath);
 			}
 		}
 		return MoveTemp(StringSetPair);
@@ -161,29 +159,12 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 	// We must have loaded our manifests
 	if (ManifestA.IsValid() == false)
 	{
-		UE_LOG(LogMergeManifests, Error, TEXT("Could not load manifest %s"), *ManifestFilePathA);
+		UE_LOGF(LogMergeManifests, Error, "Could not load manifest %ls", *ManifestFilePathA);
 		return false;
 	}
 	if (ManifestB.IsValid() == false)
 	{
-		UE_LOG(LogMergeManifests, Error, TEXT("Could not load manifest %s"), *ManifestFilePathB);
-		return false;
-	}
-
-	// We cannot use merge manifests unless we have all required secret keys for both, otherwise we cannot match file names, and encrypt the produced manifest file.
-	TSet<FGuid> AvailableSecrets;
-	AvailableEncryptionSecrets.GetKeys(AvailableSecrets);
-	TSet<FGuid> NecessaryEncryptionSecrets;
-	NecessaryEncryptionSecrets.Append(ManifestA->GetNecessaryEncryptionSecretIds());
-	NecessaryEncryptionSecrets.Append(ManifestB->GetNecessaryEncryptionSecretIds());
-	TSet<FGuid> MissingSecrets = NecessaryEncryptionSecrets.Difference(AvailableSecrets);
-	if (MissingSecrets.Num() > 0)
-	{
-		UE_LOG(LogMergeManifests, Error, TEXT("Cannot continue without all necessary secret keys."));
-		for (const FGuid& SecretId : MissingSecrets)
-		{
-			UE_LOG(LogMergeManifests, Error, TEXT("    Missing secret with ID: %s"), *SecretId.ToString());
-		}
+		UE_LOGF(LogMergeManifests, Error, "Could not load manifest %ls", *ManifestFilePathB);
 		return false;
 	}
 
@@ -206,120 +187,62 @@ bool FBuildMergeManifests::MergeManifests(const FString& ManifestFilePathA, cons
 		SelectionDetail.Key = SelectionDetail.Key.Difference(SelectionDetail.Value);
 	}
 
-	IBuildManifestPtr Result = MergeManifests(ManifestA.ToSharedRef(), ManifestB.ToSharedRef(), NewVersionString, SelectionDetail.Key, SelectionDetail.Value);
+	// Create the new manifest
+	FBuildPatchAppManifest MergedManifest;
+
+	// Copy basic info from B, preserving the generated build ID
+	{
+		FString NewBuildId = MoveTemp(MergedManifest.ManifestMeta.BuildId);
+		MergedManifest.ManifestMeta = ManifestB->ManifestMeta;
+		MergedManifest.CustomFields = ManifestB->CustomFields;
+		MergedManifest.ManifestMeta.BuildId = MoveTemp(NewBuildId);
+	}
+
+	// Set the new version string
+	MergedManifest.ManifestMeta.BuildVersion = NewVersionString;
+
+	// Copy the file manifests required from A
+	bSuccess = MergeHelpers::CopyFileDataFromManifestToArray(SelectionDetail.Key, ManifestA, MergedManifest.FileManifestList.FileList) && bSuccess;
+
+	// Copy the file manifests required from B
+	bSuccess = MergeHelpers::CopyFileDataFromManifestToArray(SelectionDetail.Value, ManifestB, MergedManifest.FileManifestList.FileList) && bSuccess;
+
+	// Call OnPostLoad for the file manifest list before entering chunk info.
+	MergedManifest.FileManifestList.OnPostLoad();
+
+	// Fill out the chunk list in order of reference
+	bSuccess = MergeHelpers::ReinitialiseChunkInfoList(MergedManifest.FileManifestList.FileList, ManifestA, ManifestB, MergedManifest.ChunkDataList.ChunkList) && bSuccess;
 
 	// Save the new manifest out if we didn't register a failure
-	if (Result.IsValid())
+	if (bSuccess)
 	{
-		FBuildPatchAppManifestRef ResultRef = StaticCastSharedRef<FBuildPatchAppManifest>(Result.ToSharedRef());
-		// If ManifestB was encrypted, encrypt ManifestC if we had the key given.
-		bool bEncryptionSuccess = true;
-		const FGuid EncryptionSecretId = ManifestB->GetEncryptionSecretId();
-		if (EncryptionSecretId.IsValid())
+		TUniquePtr<IFileSystem> FileSystem(FFileSystemFactory::Create());
+		MergedManifest.InitLookups();
+		const FString TmpManifestFilePathC = ManifestFilePathC + TEXT("tmp");
+		if (!MergedManifest.SaveToFile(TmpManifestFilePathC, MergedManifest.ManifestMeta.FeatureLevel) || !FileSystem->MoveFile(*ManifestFilePathC, *TmpManifestFilePathC))
 		{
-			const TArray<uint8>* EncryptionSecretKey = AvailableEncryptionSecrets.Find(EncryptionSecretId);
-			if (EncryptionSecretKey != nullptr)
-			{
-				UE_LOG(LogMergeManifests, Log, TEXT("Encrypting output manifest with secret %s."), *EncryptionSecretId.ToString());
-				bEncryptionSuccess = ResultRef->EncryptData(EncryptionSecretId, *EncryptionSecretKey);
-				if (!bEncryptionSuccess)
-				{
-					UE_LOG(LogMergeManifests, Error, TEXT("Systematic failure to encrypt new manifest"));
-				}
-			}
-			else
-			{
-				UE_LOG(LogMergeManifests, Error, TEXT("Failed to encrypt new manifest, missing encryption key for %s"), *EncryptionSecretId.ToString());
-				bEncryptionSuccess = false;
-			}
-		}
-		if (bEncryptionSuccess)
-		{
-			TUniquePtr<IFileSystem> FileSystem(FFileSystemFactory::Create());
-			const FString TmpManifestFilePathC = ManifestFilePathC + TEXT("tmp");
-			if (!ResultRef->SaveToFile(TmpManifestFilePathC, ResultRef->ManifestMeta.FeatureLevel) || !FileSystem->MoveFile(*ManifestFilePathC, *TmpManifestFilePathC))
-			{
-				UE_LOG(LogMergeManifests, Error, TEXT("Failed to save new manifest %s"), *ManifestFilePathC);
-				Result.Reset();
-			}
-		}
-		else
-		{
-				Result.Reset();
+			UE_LOGF(LogMergeManifests, Error, "Failed to save new manifest %ls", *ManifestFilePathC);
+			bSuccess = false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogMergeManifests, Error, TEXT("Not saving new manifest due to previous errors."));
+		UE_LOGF(LogMergeManifests, Error, "Not saving new manifest due to previous errors.");
 	}
 
-	return Result.IsValid();
+	return bSuccess;
 }
 
-IBuildManifestPtr FBuildMergeManifests::MergeManifests(const IBuildManifestRef& InManifestA, const IBuildManifestRef& InManifestB, const FString& NewVersionString, const TSet<FString>& FilesFromA, const TSet<FString>& FilesFromB)
+FBuildPatchAppManifestPtr FBuildMergeManifests::MergeDeltaManifest(const FBuildPatchAppManifestRef& Manifest, const FBuildPatchAppManifestRef& Delta)
 {
 	using namespace BuildPatchServices;
-	bool bSuccess = true;
-	FBuildPatchAppManifestRef ManifestA = StaticCastSharedRef<FBuildPatchAppManifest>(InManifestA);
-	FBuildPatchAppManifestRef ManifestB = StaticCastSharedRef<FBuildPatchAppManifest>(InManifestB);
-
-	// We can't do this if the manifests are currently encrypted.
-	if (ManifestA->IsManifestEncrypted() || ManifestB->IsManifestEncrypted())
-	{
-		UE_LOG(LogMergeManifests, Error, TEXT("Cannot merge encrypted manifests, make sure the secrets were provided."));
-		return nullptr;
-	}
-
-	// Create the new manifest
-	FBuildPatchAppManifestRef MergedManifest = MakeShareable(new FBuildPatchAppManifest());
-
-	// Copy basic info from B, preserving the generated build ID
-	{
-		FString NewBuildId = MoveTemp(MergedManifest->ManifestMeta.BuildId);
-		MergedManifest->ManifestMeta = ManifestB->ManifestMeta;
-		MergedManifest->CustomFields = ManifestB->CustomFields;
-		MergedManifest->ManifestMeta.BuildId = MoveTemp(NewBuildId);
-	}
-
-	// Set the new version string
-	MergedManifest->ManifestMeta.BuildVersion = NewVersionString;
-
-	// Copy the file manifests required from A
-	bSuccess = MergeHelpers::CopyFileDataFromManifestToArray(FilesFromA, ManifestA, MergedManifest->FileManifestList.FileList) && bSuccess;
-
-	// Copy the file manifests required from B
-	bSuccess = MergeHelpers::CopyFileDataFromManifestToArray(FilesFromB, ManifestB, MergedManifest->FileManifestList.FileList) && bSuccess;
-
-	// Call OnPostLoad for the file manifest list before entering chunk info.
-	MergedManifest->FileManifestList.OnPostLoad();
-
-	// Fill out the chunk list in order of reference
-	bSuccess = MergeHelpers::ReinitialiseChunkInfoList(MergedManifest->FileManifestList.FileList, ManifestA.Get(), ManifestB.Get(), MergedManifest->ChunkDataList.ChunkList) && bSuccess;
-
-	// Return invalid if there were any issues.
-	if (!bSuccess)
-	{
-		return nullptr;
-	}
-
-	MergedManifest->InitLookups();
-	return MergedManifest;
-}
-
-FBuildPatchAppManifestPtr FBuildMergeManifests::MergeDeltaManifest(const FBuildPatchAppManifest& Manifest, const FBuildPatchAppManifest& Delta)
-{
-	using namespace BuildPatchServices;
-	FBuildPatchAppManifestRef MergedManifest = StaticCastSharedRef<FBuildPatchAppManifest>(Manifest.Duplicate());
+	FBuildPatchAppManifestRef MergedManifest = StaticCastSharedRef<FBuildPatchAppManifest>(Manifest->Duplicate());
 	for (FFileManifest& FileManifest : MergedManifest->FileManifestList.FileList)
 	{
-		const FFileManifest* DeltaFileManifest = Delta.GetFileManifest(FileManifest.Filename);
+		const FFileManifest* DeltaFileManifest = Delta->GetFileManifest(FileManifest.Filename);
 		if (DeltaFileManifest != nullptr)
 		{
 			FileManifest.ChunkParts = DeltaFileManifest->ChunkParts;
-			for (auto& Chunk : FileManifest.ChunkParts)
-			{
-				Chunk.bChunkFromDelta = true;
-			}
 		}
 	}
 	if (MergeHelpers::ReinitialiseChunkInfoList(MergedManifest->FileManifestList.FileList, Delta, Manifest, MergedManifest->ChunkDataList.ChunkList))

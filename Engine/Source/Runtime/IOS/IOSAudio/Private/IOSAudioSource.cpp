@@ -71,7 +71,7 @@ FIOSAudioSoundSource::FIOSAudioSoundSource(FIOSAudioDevice* InAudioDevice, uint3
 		                              GetAudioUnitElement(Channel),
 		                              &IOSAudioDevice->MixerFormat,
 		                              sizeof(AudioStreamBasicDescription));
-		UE_CLOG(Status != noErr, LogIOSAudio, Error, TEXT("Failed to set kAudioUnitProperty_StreamFormat for audio mixer unit: BusNumber=%d, Channel=%d"), BusNumber, Channel);
+		UE_CLOGF(Status != noErr, LogIOSAudio, Error, "Failed to set kAudioUnitProperty_StreamFormat for audio mixer unit: BusNumber=%d, Channel=%d", BusNumber, Channel);
 
 		Status = AudioUnitSetParameter(IOSAudioDevice->GetMixerUnit(),
 		                               k3DMixerParam_Distance,
@@ -79,13 +79,13 @@ FIOSAudioSoundSource::FIOSAudioSoundSource(FIOSAudioDevice* InAudioDevice, uint3
 		                               GetAudioUnitElement(Channel),
 		                               1.0f,
 		                               0);
-		UE_CLOG(Status != noErr, LogIOSAudio, Error, TEXT("Failed to set k3DMixerParam_Distance for audio mixer unit: BusNumber=%d, Channel=%d"), BusNumber, Channel);
+		UE_CLOGF(Status != noErr, LogIOSAudio, Error, "Failed to set k3DMixerParam_Distance for audio mixer unit: BusNumber=%d, Channel=%d", BusNumber, Channel);
 
 		Status = AUGraphSetNodeInputCallback(IOSAudioDevice->GetAudioUnitGraph(),
 		                                     IOSAudioDevice->GetMixerNode(), 
 		                                     GetAudioUnitElement(Channel),
 		                                     &Input);
-		UE_CLOG(Status != noErr, LogIOSAudio, Error, TEXT("Failed to set input callback for audio mixer node: BusNumber=%d, Channel=%d"), BusNumber, Channel);
+		UE_CLOGF(Status != noErr, LogIOSAudio, Error, "Failed to set input callback for audio mixer node: BusNumber=%d, Channel=%d", BusNumber, Channel);
 	}
 }
 
@@ -118,7 +118,7 @@ bool FIOSAudioSoundSource::Init(FWaveInstance* InWaveInstance)
 	// Wait for the render callback to finish and then prevent it from being entered again in case this object is deleted after being stopped
 	while (!LockCallback(&CallbackLock))
 	{
-		UE_LOG(LogIOSAudio, Log, TEXT("Waiting for source to unlock"));
+		UE_LOGF(LogIOSAudio, Log, "Waiting for source to unlock");
 		
 		// Allow time for other threads to run
 		FPlatformProcess::Sleep(0.0f);
@@ -164,7 +164,7 @@ bool FIOSAudioSoundSource::Init(FWaveInstance* InWaveInstance)
 									  GetAudioUnitElement(Channel),
 									  &StreamFormat,
 									  sizeof(AudioStreamBasicDescription));
-		UE_CLOG(Status != noErr, LogIOSAudio, Error, TEXT("Failed to set kAudioUnitProperty_StreamFormat for audio mixer unit: BusNumber=%d, Channel=%d"), BusNumber, Channel);
+		UE_CLOGF(Status != noErr, LogIOSAudio, Error, "Failed to set kAudioUnitProperty_StreamFormat for audio mixer unit: BusNumber=%d, Channel=%d", BusNumber, Channel);
 
 		AudioUnitParameterValue Pan = 0.0f;
 		if(IOSBuffer->NumChannels == 2)
@@ -183,7 +183,7 @@ bool FIOSAudioSoundSource::Init(FWaveInstance* InWaveInstance)
 		                               GetAudioUnitElement(Channel),
 		                               Pan,
 		                               0);
-		UE_CLOG(Status != noErr, LogIOSAudio, Error, TEXT("Failed to set k3DMixerParam_Azimuth for audio mixer unit: BusNumber=%d, Channel=%d"), BusNumber, Channel);
+		UE_CLOGF(Status != noErr, LogIOSAudio, Error, "Failed to set k3DMixerParam_Azimuth for audio mixer unit: BusNumber=%d, Channel=%d", BusNumber, Channel);
 	}
 
 	// Seek into the file if we've been given a non-zero start time.
@@ -256,7 +256,7 @@ void FIOSAudioSoundSource::Update(void)
 		                               GetAudioUnitElement(0),
 		                               Pan,
 		                               0);
-		UE_CLOG(Status != noErr, LogIOSAudio, Error, TEXT("Failed to set k3DMixerParam_Azimuth for audio mixer unit: BusNumber=%d, Channel=%d"), BusNumber, 0);
+		UE_CLOGF(Status != noErr, LogIOSAudio, Error, "Failed to set k3DMixerParam_Azimuth for audio mixer unit: BusNumber=%d, Channel=%d", BusNumber, 0);
 	}
 
 	for (int32 Channel = 0; Channel < IOSBuffer->NumChannels; Channel++)
@@ -267,7 +267,7 @@ void FIOSAudioSoundSource::Update(void)
 		                               GetAudioUnitElement(Channel),
 		                               Gain,
 		                               0);
-		UE_CLOG(Status != noErr, LogIOSAudio, Error, TEXT("Failed to set k3DMixerParam_Gain for audio mixer unit: BusNumber=%d, Channel=%d"), BusNumber, Channel);
+		UE_CLOGF(Status != noErr, LogIOSAudio, Error, "Failed to set k3DMixerParam_Gain for audio mixer unit: BusNumber=%d, Channel=%d", BusNumber, Channel);
 
 		Status = AudioUnitSetParameter(IOSAudioDevice->GetMixerUnit(),
 		                               k3DMixerParam_PlaybackRate,
@@ -275,7 +275,7 @@ void FIOSAudioSoundSource::Update(void)
 		                               GetAudioUnitElement(Channel),
 									   PitchParam,
 		                               0);
-		UE_CLOG(Status != noErr, LogIOSAudio, Error, TEXT("Failed to set k3DMixerParam_PlaybackRate for audio mixer unit: BusNumber=%d, Channel=%d"), BusNumber, Channel);
+		UE_CLOGF(Status != noErr, LogIOSAudio, Error, "Failed to set k3DMixerParam_PlaybackRate for audio mixer unit: BusNumber=%d, Channel=%d", BusNumber, Channel);
 	}
 }
 
@@ -310,7 +310,7 @@ void FIOSAudioSoundSource::Stop(void)
 	// Wait for the render callback to finish and then prevent it from being entered again in case this object is deleted after being stopped
 	while (!LockCallback(&CallbackLock))
 	{
-		UE_LOG(LogIOSAudio, Log, TEXT("Waiting for source to unlock"));
+		UE_LOGF(LogIOSAudio, Log, "Waiting for source to unlock");
 
 		// Allow time for other threads to run
 		FPlatformProcess::Sleep(0.0f);
@@ -403,7 +403,7 @@ bool FIOSAudioSoundSource::AttachToAUGraph()
 		                               GetAudioUnitElement(Channel),
 		                               1,
 		                               0);
-		UE_CLOG(Status != noErr, LogIOSAudio, Error, TEXT("Failed to set k3DMixerParam_Enable for audio mixer unit: BusNumber=%d, Channel=%d"), BusNumber, Channel);
+		UE_CLOGF(Status != noErr, LogIOSAudio, Error, "Failed to set k3DMixerParam_Enable for audio mixer unit: BusNumber=%d, Channel=%d", BusNumber, Channel);
 	}
 
 	return Status == noErr;
@@ -422,7 +422,7 @@ bool FIOSAudioSoundSource::DetachFromAUGraph()
                                        GetAudioUnitElement(Channel),
                                        -120.0,
                                        0);
-        UE_CLOG(Status != noErr, LogIOSAudio, Error, TEXT("Failed to set k3DMixerParam_Gain for audio mixer unit: BusNumber=%d, Channel=%d"), BusNumber, Channel);
+        UE_CLOGF(Status != noErr, LogIOSAudio, Error, "Failed to set k3DMixerParam_Gain for audio mixer unit: BusNumber=%d, Channel=%d", BusNumber, Channel);
         
 		Status = AudioUnitSetParameter(IOSAudioDevice->GetMixerUnit(),
 		                               k3DMixerParam_Enable,
@@ -430,7 +430,7 @@ bool FIOSAudioSoundSource::DetachFromAUGraph()
 		                               GetAudioUnitElement(Channel),
 		                               0,
 		                               0);
-		UE_CLOG(Status != noErr, LogIOSAudio, Error, TEXT("Failed to set k3DMixerParam_Enable for audio mixer unit: BusNumber=%d, Channel=%d"), BusNumber, Channel);
+		UE_CLOGF(Status != noErr, LogIOSAudio, Error, "Failed to set k3DMixerParam_Enable for audio mixer unit: BusNumber=%d, Channel=%d", BusNumber, Channel);
 	}
 
 	return Status == noErr;

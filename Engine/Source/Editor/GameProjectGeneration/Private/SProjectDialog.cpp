@@ -1745,7 +1745,7 @@ TMap<FName, TArray<TSharedPtr<FTemplateItem>> > SProjectDialog::FindTemplateProj
 
 		if (!bCategoryExists)
 		{
-			UE_LOG(LogGameProjectGeneration, Warning, TEXT("Failed to find category definition named '%s', it is not defined in any TemplateCategories.ini."), *CategoryKey.ToString());
+			UE_LOGF(LogGameProjectGeneration, Warning, "Failed to find category definition named '%ls', it is not defined in any TemplateCategories.ini.", *CategoryKey.ToString());
 		}
 	}
 
@@ -1827,7 +1827,7 @@ void SProjectDialog::SetDefaultProjectLocation()
 
 		if (Suffix >= MaxSuffix)
 		{
-			UE_LOG(LogGameProjectGeneration, Warning, TEXT("Failed to find a suffix for the default project name"));
+			UE_LOGF(LogGameProjectGeneration, Warning, "Failed to find a suffix for the default project name");
 			ProjectName = TEXT("");
 		}
 	}
@@ -2035,7 +2035,7 @@ void SProjectDialog::CloseWindowIfAppropriate(bool ForceClose)
 void SProjectDialog::DisplayError(const FText& ErrorText)
 {
 	FString ErrorString = ErrorText.ToString();
-	UE_LOG(LogGameProjectGeneration, Log, TEXT("%s"), *ErrorString);
+	UE_LOGF(LogGameProjectGeneration, Log, "%ls", *ErrorString);
 	if(ErrorString.Contains("\n"))
 	{
 		FMessageDialog::Open(EAppMsgType::Ok, ErrorText);
@@ -2049,7 +2049,7 @@ void SProjectDialog::DisplayError(const FText& ErrorText)
 void SProjectDialog::DisplayWarning(const FText& WarningText)
 {
 	FString WarningString = WarningText.ToString();
-	UE_LOG(LogGameProjectGeneration, Log, TEXT("%s"), *WarningString);
+	UE_LOGF(LogGameProjectGeneration, Log, "%ls", *WarningString);
 	PersistentGlobalWarningLabelText = WarningText;
 }
 

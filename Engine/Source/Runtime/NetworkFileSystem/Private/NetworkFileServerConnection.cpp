@@ -280,7 +280,7 @@ bool FNetworkFileServerClientConnection::ProcessPayload(FArchive& Ar)
 	uint32 Cmd;
 	Ar << Cmd;
 
-	UE_LOG(LogFileServer, Verbose, TEXT("Processing payload with Cmd %d"), Cmd);
+	UE_LOGF(LogFileServer, Verbose, "Processing payload with Cmd %d", Cmd);
 
 	// what type of message is this?
 	NFS_Messages::Type Msg = NFS_Messages::Type(Cmd);
@@ -383,7 +383,7 @@ bool FNetworkFileServerClientConnection::ProcessPayload(FArchive& Ar)
 
 		default:
 
-			UE_LOG(LogFileServer, Error, TEXT("Bad incomming message tag (%d)."), (int32)Msg);
+			UE_LOGF(LogFileServer, Error, "Bad incomming message tag (%d).", (int32)Msg);
 		}
 	}
 
@@ -415,7 +415,7 @@ bool FNetworkFileServerClientConnection::ProcessPayload(FArchive& Ar)
 			Out << NumUnsolictedFiles;
 		}
 		
-		UE_LOG(LogFileServer, Verbose, TEXT("Returning payload with %d bytes"), Out.Num());
+		UE_LOGF(LogFileServer, Verbose, "Returning payload with %d bytes", Out.Num());
 
 		// send back a reply
 		Result &= SendPayload( Out );
@@ -435,7 +435,7 @@ bool FNetworkFileServerClientConnection::ProcessPayload(FArchive& Ar)
 				ConvertServerFilenameToClientFilename(TargetFilename, ConnectedEngineDir, ConnectedProjectDir);
 				PackageFile(UnsolictedFiles[Index], TargetFilename, OutUnsolicitedFile);
 
-				UE_LOG(LogFileServer, Display, TEXT("Returning unsolicited file %s with %d bytes"), *UnsolictedFiles[Index], OutUnsolicitedFile.Num());
+				UE_LOGF(LogFileServer, Display, "Returning unsolicited file %ls with %d bytes", *UnsolictedFiles[Index], OutUnsolicitedFile.Num());
 
 				Result &= SendPayload(OutUnsolicitedFile);
 				++UnsolicitedFilesCount;
@@ -492,7 +492,7 @@ void FNetworkFileServerClientConnection::ProcessOpenFile( FArchive& In, FArchive
 	IFileHandle* File = bIsWriting ? Sandbox->OpenWrite(*Filename, bAppend, bAllowRead) : Sandbox->OpenRead(*Filename);
 	if (!File)
 	{
-		UE_LOG(LogFileServer, Display, TEXT("Open request for %s failed for file %s."), bIsWriting ? TEXT("Writing") : TEXT("Reading"), *Filename);
+		UE_LOGF(LogFileServer, Display, "Open request for %ls failed for file %ls.", bIsWriting ? TEXT("Writing") : TEXT("Reading"), *Filename);
 		ServerTimeStamp = FDateTime::MinValue(); // if this was a directory, this will make sure it is not confused with a zero byte file
 	}
 	else
@@ -717,7 +717,7 @@ void FNetworkFileServerClientConnection::ProcessReportLocalFiles( FArchive& In, 
 		}
 	}
 
-	UE_LOG(LogFileServer, Display, TEXT("There were %d out of date files"), OutOfDateFiles.Num());
+	UE_LOGF(LogFileServer, Display, "There were %d out of date files", OutOfDateFiles.Num());
 }
 
 
@@ -934,12 +934,12 @@ bool FNetworkFileServerClientConnection::ProcessGetFileList( FArchive& In, FArch
 		// figure out the best matching target platform for the set of valid ones
 		for (int32 TPIndex = 0; TPIndex < TargetPlatformNames.Num() && ConnectedPlatformName == TEXT(""); TPIndex++)
 		{
-			UE_LOG(LogFileServer, Display, TEXT("    Possible Target Platform from client: %s"), *TargetPlatformNames[TPIndex]);
+			UE_LOGF(LogFileServer, Display, "    Possible Target Platform from client: %ls", *TargetPlatformNames[TPIndex]);
 
 			// look for a matching target platform
 			for (int32 ActiveTPIndex = 0; ActiveTPIndex < ActiveTargetPlatforms.Num(); ActiveTPIndex++)
 			{
-				UE_LOG(LogFileServer, Display, TEXT("   Checking against: %s"), *ActiveTargetPlatforms[ActiveTPIndex]->PlatformName());
+				UE_LOGF(LogFileServer, Display, "   Checking against: %ls", *ActiveTargetPlatforms[ActiveTPIndex]->PlatformName());
 				if (ActiveTargetPlatforms[ActiveTPIndex]->PlatformName() == TargetPlatformNames[TPIndex])
 				{
 					bSendLowerCase = ActiveTargetPlatforms[ActiveTPIndex]->SendLowerCaseFilePaths();
@@ -956,15 +956,15 @@ bool FNetworkFileServerClientConnection::ProcessGetFileList( FArchive& In, FArch
 		if (ConnectedPlatformName == TEXT(""))
 		{
 			// reject client we can't cook/compile shaders for you!
-			UE_LOG(LogFileServer, Warning, TEXT("Unable to find target platform for client, terminating client connection!"));
+			UE_LOGF(LogFileServer, Warning, "Unable to find target platform for client, terminating client connection!");
 
 			for (int32 TPIndex = 0; TPIndex < TargetPlatformNames.Num() && ConnectedPlatformName == TEXT(""); TPIndex++)
 			{
-				UE_LOG(LogFileServer, Warning, TEXT("    Target platforms from client: %s"), *TargetPlatformNames[TPIndex]);
+				UE_LOGF(LogFileServer, Warning, "    Target platforms from client: %ls", *TargetPlatformNames[TPIndex]);
 			}
 			for (int32 ActiveTPIndex = 0; ActiveTPIndex < ActiveTargetPlatforms.Num(); ActiveTPIndex++)
 			{
-				UE_LOG(LogFileServer, Warning, TEXT("    Active target platforms on server: %s"), *ActiveTargetPlatforms[ActiveTPIndex]->PlatformName());
+				UE_LOGF(LogFileServer, Warning, "    Active target platforms on server: %ls", *ActiveTargetPlatforms[ActiveTPIndex]->PlatformName());
 			}
 			return false;
 		}
@@ -975,14 +975,14 @@ bool FNetworkFileServerClientConnection::ProcessGetFileList( FArchive& In, FArch
 	ConnectedEnginePlatformExtensionsDir = EnginePlatformExtensionsRelativePath;
 	ConnectedProjectPlatformExtensionsDir = ProjectPlatformExtensionsRelativePath;
 
-	UE_LOG(LogFileServer, Display, TEXT("    Connected EngineDir      = %s"), *ConnectedEngineDir);
-	UE_LOG(LogFileServer, Display, TEXT("        Local EngineDir      = %s"), *LocalEngineDir);
-	UE_LOG(LogFileServer, Display, TEXT("    Connected ProjectDir     = %s"), *ConnectedProjectDir);
-	UE_LOG(LogFileServer, Display, TEXT("        Local ProjectDir     = %s"), *LocalProjectDir);
-	UE_LOG(LogFileServer, Display, TEXT("    Connected EnginePlatformExtDir = %s"), *ConnectedEnginePlatformExtensionsDir);
-	UE_LOG(LogFileServer, Display, TEXT("        Local EnginePlatformExtDir = %s"), *LocalEnginePlatformExtensionsDir);
-	UE_LOG(LogFileServer, Display, TEXT("    Connected ProjectPlatformExtDir = %s"), *ConnectedProjectPlatformExtensionsDir);
-	UE_LOG(LogFileServer, Display, TEXT("        Local ProjectPlatformExtDir = %s"), *LocalProjectPlatformExtensionsDir);
+	UE_LOGF(LogFileServer, Display, "    Connected EngineDir      = %ls", *ConnectedEngineDir);
+	UE_LOGF(LogFileServer, Display, "        Local EngineDir      = %ls", *LocalEngineDir);
+	UE_LOGF(LogFileServer, Display, "    Connected ProjectDir     = %ls", *ConnectedProjectDir);
+	UE_LOGF(LogFileServer, Display, "        Local ProjectDir     = %ls", *LocalProjectDir);
+	UE_LOGF(LogFileServer, Display, "    Connected EnginePlatformExtDir = %ls", *ConnectedEnginePlatformExtensionsDir);
+	UE_LOGF(LogFileServer, Display, "        Local EnginePlatformExtDir = %ls", *LocalEnginePlatformExtensionsDir);
+	UE_LOGF(LogFileServer, Display, "    Connected ProjectPlatformExtDir = %ls", *ConnectedProjectPlatformExtensionsDir);
+	UE_LOGF(LogFileServer, Display, "        Local ProjectPlatformExtDir = %ls", *LocalProjectPlatformExtensionsDir);
 
 	// Remap the root directories requested...
 	for (int32 RootDirIdx = 0; RootDirIdx < RootDirectories.Num(); RootDirIdx++)
@@ -1039,12 +1039,12 @@ bool FNetworkFileServerClientConnection::ProcessGetFileList( FArchive& In, FArch
 
 	GetSandboxRootDirectories(Sandbox.Get(), SandboxEngine, SandboxProject, SandboxEnginePlatformExtensions, SandboxProjectPlatformExtensions, LocalEngineDir, LocalProjectDir, LocalEnginePlatformExtensionsDir, LocalProjectPlatformExtensionsDir);
 
-	UE_LOG(LogFileServer, Display, TEXT("Getting files for %d directories, game = %s, platform = %s"), RootDirectories.Num(), *GameName, *ConnectedPlatformName);
-	UE_LOG(LogFileServer, Display, TEXT("    Sandbox dir = %s"), *SandboxDirectory);
+	UE_LOGF(LogFileServer, Display, "Getting files for %d directories, game = %ls, platform = %ls", RootDirectories.Num(), *GameName, *ConnectedPlatformName);
+	UE_LOGF(LogFileServer, Display, "    Sandbox dir = %ls", *SandboxDirectory);
 
 	for (int32 DumpIdx = 0; DumpIdx < RootDirectories.Num(); DumpIdx++)
 	{
-		UE_LOG(LogFileServer, Display, TEXT("\t%s"), *(RootDirectories[DumpIdx]));
+		UE_LOGF(LogFileServer, Display, "\t%ls", *(RootDirectories[DumpIdx]));
 	}
 
 	TArray<FString> DirectoriesToAlwaysStageAsUFS;
@@ -1065,7 +1065,7 @@ bool FNetworkFileServerClientConnection::ProcessGetFileList( FArchive& In, FArch
 		AddDirectoriesToIgnore(RootDir, DirectoriesToSkip, DirectoriesToNotRecurse);
 	}
 
-	UE_LOG(LogFileServer, Display, TEXT("Scanning server files for timestamps..."));
+	UE_LOGF(LogFileServer, Display, "Scanning server files for timestamps...");
 
 	double FileScanStartTime = FPlatformTime::Seconds();
 
@@ -1168,7 +1168,7 @@ bool FNetworkFileServerClientConnection::ProcessGetFileList( FArchive& In, FArch
 		ScanExtensionRootDirectory(Sandbox.Get(), ServerProjectPlatformExtensionsRelativePath / PlatformDirectoryName, RootDirectories, Visitor.FileTimes);
 	}
 
-	UE_LOG(LogFileServer, Display, TEXT("Scanned server files, found %d files in %.2f seconds"), Visitor.FileTimes.Num(), FPlatformTime::Seconds() - FileScanStartTime);
+	UE_LOGF(LogFileServer, Display, "Scanned server files, found %d files in %.2f seconds", Visitor.FileTimes.Num(), FPlatformTime::Seconds() - FileScanStartTime);
 
 	// report the package version information
 	// The downside of this is that ALL cooked data will get tossed on package version changes
@@ -1190,7 +1190,7 @@ bool FNetworkFileServerClientConnection::ProcessGetFileList( FArchive& In, FArch
 #if 0 // dump the list of files
 	for ( const auto& FileTime : Visitor.FileTimes)
 	{
-		UE_LOG(LogFileServer, Display, TEXT("Server list of files  %s time %d"), *FileTime.Key, *FileTime.Value.ToString() );
+		UE_LOGF(LogFileServer, Display, "Server list of files  %ls time %d", *FileTime.Key, *FileTime.Value.ToString() );
 	}
 #endif
 	// Do it again, preventing access to non-cooked files
@@ -1317,7 +1317,7 @@ bool FNetworkFileServerClientConnection::PackageFile( FString& Filename, FString
 	{
 		++PackageRequestsFailed;
 
-		UE_LOG(LogFileServer, Warning, TEXT("Opening file %s failed"), *Filename);
+		UE_LOGF(LogFileServer, Warning, "Opening file %ls failed", *Filename);
 		ServerTimeStamp = FDateTime::MinValue(); // if this was a directory, this will make sure it is not confused with a zero byte file
 		bRetVal = false;
 	}
@@ -1327,7 +1327,7 @@ bool FNetworkFileServerClientConnection::PackageFile( FString& Filename, FString
 
 		if (!File->Size())
 		{
-			UE_LOG(LogFileServer, Warning, TEXT("Sending empty file %s...."), *Filename);
+			UE_LOGF(LogFileServer, Warning, "Sending empty file %ls....", *Filename);
 		}
 		else
 		{
@@ -1342,7 +1342,7 @@ bool FNetworkFileServerClientConnection::PackageFile( FString& Filename, FString
 			}
 			else
 			{
-				UE_LOG(LogFileServer, Warning, TEXT("Unable to open %s because it is too large"), *Filename);
+				UE_LOGF(LogFileServer, Warning, "Unable to open %ls because it is too large", *Filename);
 				bRetVal = false;
 			}
 		}
@@ -1350,7 +1350,7 @@ bool FNetworkFileServerClientConnection::PackageFile( FString& Filename, FString
 		// close it
 		delete File;
 
-		UE_LOG(LogFileServer, Display, TEXT("Read %s, %d bytes"), *Filename, Contents.Num());
+		UE_LOGF(LogFileServer, Display, "Read %ls, %d bytes", *Filename, Contents.Num());
 	}
 
 	Out << Filename;
@@ -1371,7 +1371,7 @@ bool FNetworkFileServerClientConnection::ProcessSyncFile( FArchive& In, FArchive
 	FString Filename;
 	In << Filename;
 	
-	UE_LOG(LogFileServer, Verbose, TEXT("Try sync file %s"), *Filename);
+	UE_LOGF(LogFileServer, Verbose, "Try sync file %ls", *Filename);
 
 	FString ClientFilename = Filename;
 	ConvertClientFilenameToServerFilename(Filename);

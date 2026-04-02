@@ -286,7 +286,7 @@ FMetalView* FMetalViewport::CreateNewMetalView(bool bIsContentView, NSWindowOrde
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
 void FMetalViewport::DeleteNativeLayer(int32 OldNativeLayer)
 {
-	UE_LOG(LogMetal, Display, TEXT("Deleting NativeLayer %d from Metal Viewport %p"), OldNativeLayer, this);
+	UE_LOGF(LogMetal, Display, "Deleting NativeLayer %d from Metal Viewport %p", OldNativeLayer, this);
 	
 	ENQUEUE_RENDER_COMMAND(FlushPendingRHICommands)(
 		[Viewport = this, OldNativeLayer](FRHICommandListImmediate& RHICmdList)
@@ -324,7 +324,7 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 	bWaitForRenderingThread = false;
 	
 	MainThreadCall(^{
-		UE_LOG(LogMetal, Display, TEXT("Creating NativeLayer %d in Metal Viewport %p"), NewNativeLayer, this);
+		UE_LOGF(LogMetal, Display, "Creating NativeLayer %d in Metal Viewport %p", NewNativeLayer, this);
 		
 		TOptional<int32> LayerRightBeforeNewLayer;
 		TInterval<int32> LayerRange(NewNativeLayer, std::numeric_limits<int32>::max());
@@ -360,7 +360,7 @@ void FMetalViewport::CreateNativeLayer(int32 NewNativeLayer, void* NativeViewHan
 			
 			if(LayerRightBeforeNewLayer.IsSet()) 
 			{
-				UE_LOG(LogMetal, Display, TEXT("Adding NativeLayer %d right below %d"), NewNativeLayer, LayerRightBeforeNewLayer.GetValue());
+				UE_LOGF(LogMetal, Display, "Adding NativeLayer %d right below %d", NewNativeLayer, LayerRightBeforeNewLayer.GetValue());
 			}
 			
 			bool bPlaceBelowNativeView = 
@@ -677,7 +677,7 @@ CA::MetalDrawable* FMetalViewport::GetDrawableInternal(EMetalViewportAccessFlag 
 #if WITH_MULTI_VIEW_SLATE_WINDOW_SUPPORT
 	if(!DrawLayers.Contains(DrawLayerIndexValue))
 	{
-		UE_LOG(LogMetal, Warning, TEXT("Couldn't find DrawLayer with index %d in Metal Viewport %p"), DrawLayerIndexValue, this);
+		UE_LOGF(LogMetal, Warning, "Couldn't find DrawLayer with index %d in Metal Viewport %p", DrawLayerIndexValue, this);
 		return nullptr;
 	}
 	
@@ -689,7 +689,7 @@ CA::MetalDrawable* FMetalViewport::GetDrawableInternal(EMetalViewportAccessFlag 
 	
 	if(BackBufferPtr == nullptr)
 	{
-		UE_LOG(LogMetal, Warning, TEXT("BackBufferPtr is null with layer %d in Metal Viewport %p"), DrawLayerIndexValue, this);
+		UE_LOGF(LogMetal, Warning, "BackBufferPtr is null with layer %d in Metal Viewport %p", DrawLayerIndexValue, this);
 		return nullptr;
 	}
 	
@@ -733,7 +733,7 @@ CA::MetalDrawable* FMetalViewport::GetDrawableInternal(EMetalViewportAccessFlag 
 				CGSize Size = Drawable->layer()->drawableSize();
 				if ((Size.width != CurrentBackBuffer->GetSizeX() || Size.height != CurrentBackBuffer->GetSizeY()))
 				{
-					UE_LOG(LogMetal, Display, TEXT("Viewport Size Mismatch: Drawable W:%f H:%f, Viewport W:%u H:%u"), Size.width, Size.height, 
+					UE_LOGF(LogMetal, Display, "Viewport Size Mismatch: Drawable W:%f H:%f, Viewport W:%u H:%u", Size.width, Size.height, 
 						   CurrentBackBuffer->GetSizeX(), CurrentBackBuffer->GetSizeY());
 				}
 			}
@@ -789,7 +789,7 @@ MTL::Texture* FMetalViewport::GetDrawableTexture(EMetalViewportAccessFlag Access
 	
 	if(CurrentDrawable == nullptr)
 	{
-		UE_LOG(LogMetal, Warning, TEXT("CurrentDrawable is null with layer %d in Metal Viewport %p"), DrawLayerIndexValue, this);
+		UE_LOGF(LogMetal, Warning, "CurrentDrawable is null with layer %d in Metal Viewport %p", DrawLayerIndexValue, this);
 		return nullptr;
 	}
 	
@@ -812,7 +812,7 @@ MTL::Texture* FMetalViewport::GetDrawableTexture(EMetalViewportAccessFlag Access
 	
 	if(BackBufferPtr == nullptr)
 	{
-		UE_LOG(LogMetal, Warning, TEXT("BackBufferPtr is null with layer %d in Metal Viewport %p"), DrawLayerIndexValue, this);
+		UE_LOGF(LogMetal, Warning, "BackBufferPtr is null with layer %d in Metal Viewport %p", DrawLayerIndexValue, this);
 		return nullptr;
 	}
 	
@@ -821,7 +821,7 @@ MTL::Texture* FMetalViewport::GetDrawableTexture(EMetalViewportAccessFlag Access
     if (CurrentDrawable->texture()->width() != ViewportSize.width || 
 		CurrentDrawable->texture()->height() != ViewportSize.height)
     {		
-        UE_LOG(LogMetal, Display, TEXT("Viewport Size Mismatch: Drawable W:%f H:%f, Texture W:%llu H:%llu, Viewport W:%f H:%f, layer frame W:%f, H:%f"), 
+        UE_LOGF(LogMetal, Display, "Viewport Size Mismatch: Drawable W:%f H:%f, Texture W:%llu H:%llu, Viewport W:%f H:%f, layer frame W:%f, H:%f", 
 		    Size.width, Size.height, 
 		    CurrentDrawable->texture()->height(), CurrentDrawable->texture()->height(), 
 		    ViewportSize.width, ViewportSize.height, CurrentLayer.frame.size.width, CurrentLayer.frame.size.height);

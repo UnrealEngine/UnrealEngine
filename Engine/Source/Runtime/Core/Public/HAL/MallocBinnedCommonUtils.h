@@ -133,7 +133,7 @@ public:
 
 				if (WaitForTrimTime > GMallocBinnedFlushThreadCacheMaxWaitTime)
 				{
-					UE_LOG(LogMemory, Warning, TEXT("FMalloc%s took %6.2fms to wait for mutex AND trim."), Allocator.GetDescriptiveName(), WaitForTrimTime * 1000.0f);
+					UE_LOGF(LogMemory, Warning, "FMalloc%ls took %6.2fms to wait for mutex AND trim.", Allocator.GetDescriptiveName(), WaitForTrimTime * 1000.0f);
 				}
 			}
 		}

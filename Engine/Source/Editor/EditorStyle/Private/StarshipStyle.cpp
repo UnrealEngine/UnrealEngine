@@ -196,7 +196,7 @@ static void AuditDuplicatedCoreStyles(const ISlateStyle& EditorStyle)
 	DuplicatedNames.Sort(FNameLexicalLess());
 	for (FName& Name : DuplicatedNames)
 	{
-		UE_LOG(LogSlate, Log, TEXT("%s"), *Name.ToString());
+		UE_LOGF(LogSlate, Log, "%ls", *Name.ToString());
 	}
 }
 
@@ -6933,7 +6933,7 @@ void FStarshipEditorStyle::FStyle::SetupClassIconsAndThumbnails()
 				FString ClassIconName = FString::Printf(TEXT("ClassIcon.%s"), Info.Type);
 				if (GetOptionalBrush(*ClassIconName, nullptr, nullptr))
 				{
-					UE_LOG(LogSlate, Log, TEXT("%s already found"), *ClassIconName);
+					UE_LOGF(LogSlate, Log, "%ls already found", *ClassIconName);
 				}
 
 				Set(*FString::Printf(TEXT("ClassIcon.%s"), Info.Type), new IMAGE_BRUSH_SVG(FString::Printf(TEXT("Starship/AssetIcons/%s_%d"), Info.Type, 16), Icon16x16));

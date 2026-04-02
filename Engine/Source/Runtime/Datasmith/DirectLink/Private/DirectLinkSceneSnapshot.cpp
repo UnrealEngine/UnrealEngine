@@ -17,7 +17,7 @@ void RecursiveAddElements(TSet<ISceneGraphNode*>& Nodes, ISceneGraphNode* Elemen
 	TRACE_CPUPROFILER_EVENT_SCOPE(DirectLink::RecursiveAddElements);
 	if (Element == nullptr)
 	{
-		UE_LOG(LogDirectLink, Warning, TEXT("Try to index null element"));
+		UE_LOGF(LogDirectLink, Warning, "Try to index null element");
 		return;
 	}
 

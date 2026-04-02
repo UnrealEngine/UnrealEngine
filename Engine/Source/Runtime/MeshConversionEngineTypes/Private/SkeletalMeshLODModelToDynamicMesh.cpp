@@ -338,7 +338,7 @@ void FSkeletalMeshLODModelToDynamicMesh::Convert(const FSkeletalMeshLODModel* Me
 
 	if (bPrintDebugMessages)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("FSkeletalMeshLODModelToDynamicMesh:FSkeletalMeshLODModel verts %d  instances %d"), ModelWrapper.NumVerts(), 3*ModelWrapper.NumTris());
+		UE_LOGF(LogTemp, Warning, "FSkeletalMeshLODModelToDynamicMesh:FSkeletalMeshLODModel verts %d  instances %d", ModelWrapper.NumVerts(), 3*ModelWrapper.NumTris());
 	}
 
 	// Making default GroupIDs for the mesh
@@ -374,7 +374,7 @@ void FSkeletalMeshLODModelToDynamicMesh::Convert(const FSkeletalMeshLODModel* Me
 	if (bPrintDebugMessages)
 	{
 		int NumUVLayers = ModelWrapper.NumUVLayers();
-		UE_LOG(LogTemp, Warning, TEXT("FSkeletalMeshLODModelToDynamicMesh:  Conversion Timing: Triangles %fs   Attributes %fs"),
+		UE_LOGF(LogTemp, Warning, "FSkeletalMeshLODModelToDynamicMesh:  Conversion Timing: Triangles %fs   Attributes %fs",
 			(SkeletalToDynamicMesh.Time_AfterTriangles - SkeletalToDynamicMesh.Time_AfterVertices).GetTotalSeconds(), 
 			(Time_AfterAttribs   - SkeletalToDynamicMesh.Time_AfterTriangles).GetTotalSeconds());
 
@@ -386,7 +386,7 @@ void FSkeletalMeshLODModelToDynamicMesh::Convert(const FSkeletalMeshLODModel* Me
 			(MeshOut.Attributes()->PrimaryNormals() != nullptr) ? MeshOut.Attributes()->PrimaryNormals()->MaxElementID() : 0;
 		}
 
-		UE_LOG(LogTemp, Warning, TEXT("FSkeletalMeshLODModelToDynamicMesh:  FDynamicMesh verts %d triangles %d (primary) uvs %d normals %d"), MeshOut.MaxVertexID(), MeshOut.MaxTriangleID(), NumUVs, NumNormals);
+		UE_LOGF(LogTemp, Warning, "FSkeletalMeshLODModelToDynamicMesh:  FDynamicMesh verts %d triangles %d (primary) uvs %d normals %d", MeshOut.MaxVertexID(), MeshOut.MaxTriangleID(), NumUVs, NumNormals);
 	}
 			
 }

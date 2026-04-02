@@ -21,11 +21,13 @@
 #include "Insights/Common/InsightsMenuBuilder.h"
 #include "Insights/InsightsManager.h"
 #include "Insights/InsightsStyle.h"
-#include "Insights/MemoryProfiler/MemoryExportCommandParser.h"
-#include "Insights/MemoryProfiler/ViewModels/MemoryExporter.h"
 #include "Insights/MemoryProfiler/ViewModels/MemorySharedState.h"
 #include "Insights/MemoryProfiler/Widgets/SMemoryProfilerWindow.h"
 #include "Insights/Widgets/STimingView.h"
+
+// Commad Line Exporters
+#include "MemoryExportCommandParser.h"
+#include "ViewModels/MemoryExporter.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::MemoryProfiler"
 
@@ -70,10 +72,16 @@ TSharedPtr<FMemoryProfilerManager> FMemoryProfilerManager::CreateInstance()
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FMemoryProfilerManager::FMemoryProfilerManager(TSharedRef<FUICommandList> InCommandList)
-	: CommandList(InCommandList)
+	: bIsInitialized(false)
+	, bIsAvailable(false)
+	, CommandList(InCommandList)
 	, ActionManager(this)
-	, MajorTabId(FInsightsManagerTabs::MemoryProfilerTabId)
-	, LogListingName("MemoryInsights")
+	, ProfilerWindowWeakPtr()
+	, bIsTimingViewVisible(false)
+	, bIsMemInvestigationViewVisible(false)
+	, bIsMemTagTreeViewVisible(false)
+	, bIsModulesViewVisible(false)
+	, LogListingName(TEXT("MemoryInsights"))
 {
 }
 
@@ -167,13 +175,13 @@ void FMemoryProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 	if (!bIsTabRegistered && bShouldRegister)
 	{
 		bIsTabRegistered = true;
-		const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(MajorTabId);
+		const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::MemoryProfilerTabId);
+
 		if (Config.bIsAvailable)
 		{
 			// Register tab spawner for the Memory Insights.
-			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(MajorTabId,
-					FOnSpawnTab::CreateRaw(this, &FMemoryProfilerManager::SpawnTab),
-					FCanSpawnTab::CreateRaw(this, &FMemoryProfilerManager::CanSpawnTab))
+			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FInsightsManagerTabs::MemoryProfilerTabId,
+				FOnSpawnTab::CreateRaw(this, &FMemoryProfilerManager::SpawnTab), FCanSpawnTab::CreateRaw(this, &FMemoryProfilerManager::CanSpawnTab))
 				.SetDisplayName(Config.TabLabel.IsSet() ? Config.TabLabel.GetValue() : LOCTEXT("MemoryProfilerTabTitle", "Memory Insights"))
 				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("MemoryProfilerTooltipText", "Open the Memory Insights tab."))
 				.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.MemoryProfiler"));
@@ -188,8 +196,7 @@ void FMemoryProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 
 void FMemoryProfilerManager::UnregisterMajorTabs()
 {
-	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(MajorTabId);
-	bIsTabRegistered = false;
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FInsightsManagerTabs::MemoryProfilerTabId);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -199,7 +206,7 @@ TSharedRef<SDockTab> FMemoryProfilerManager::SpawnTab(const FSpawnTabArgs& Args)
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab);
 
-	// Register OnTabClosed to handle Memory profiler manager shutdown.
+	// Register OnTabClosed to handle I/O profiler manager shutdown.
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FMemoryProfilerManager::OnTabClosed));
 
 	// Create the SMemoryProfilerWindow widget.
@@ -226,7 +233,13 @@ bool FMemoryProfilerManager::CanSpawnTab(const FSpawnTabArgs& Args) const
 
 void FMemoryProfilerManager::OnTabClosed(TSharedRef<SDockTab> TabBeingClosed)
 {
-	OnWindowClosedEvent();
+	{
+		TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
+		if (ProfilerWindow.IsValid())
+		{
+			ProfilerWindow->CloseMemAllocTableTreeTabs();
+		}
+	}
 
 	RemoveProfilerWindow();
 
@@ -275,15 +288,12 @@ bool FMemoryProfilerManager::Tick(float DeltaTime)
 	}
 #endif
 
-	// Check if the session has Memory events (to spawn the tab), but not too often.
+	// Check if session has Memory events (to spawn the tab), but not too often.
 	if (!bIsAvailable && AvailabilityCheck.Tick())
 	{
 		bool bShouldBeAvailable = false;
 
-		TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
-		check(InsightsManager.IsValid());
-
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = InsightsManager->GetSession();
+		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 		if (Session.IsValid())
 		{
 			{
@@ -331,10 +341,11 @@ bool FMemoryProfilerManager::Tick(float DeltaTime)
 			MessageLogModule.EnableMessageLogDisplay(true);
 
 #if !WITH_EDITOR
-			if (FGlobalTabmanager::Get()->HasTabSpawner(MajorTabId))
+			const FName& TabId = FInsightsManagerTabs::MemoryProfilerTabId;
+			if (FGlobalTabmanager::Get()->HasTabSpawner(TabId))
 			{
 				UE_LOGF(LogMemoryProfiler, Log, "Opening the \"Memory Insights\" tab...");
-				FGlobalTabmanager::Get()->TryInvokeTab(MajorTabId);
+				FGlobalTabmanager::Get()->TryInvokeTab(TabId);
 			}
 #endif
 		}
@@ -366,7 +377,7 @@ void FMemoryProfilerManager::OnSessionChanged()
 	}
 
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->Reset();
 	}
@@ -379,7 +390,7 @@ void FMemoryProfilerManager::ShowHideTimingView(const bool bIsVisible)
 	bIsTimingViewVisible = bIsVisible;
 
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->ShowHideTab(FMemoryProfilerTabs::TimingViewID, bIsVisible);
 	}
@@ -392,7 +403,7 @@ void FMemoryProfilerManager::ShowHideMemInvestigationView(const bool bIsVisible)
 	bIsMemInvestigationViewVisible = bIsVisible;
 
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->ShowHideTab(FMemoryProfilerTabs::MemInvestigationViewID, bIsVisible);
 	}
@@ -405,7 +416,7 @@ void FMemoryProfilerManager::ShowHideMemTagTreeView(const bool bIsVisible)
 	bIsMemTagTreeViewVisible = bIsVisible;
 
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->ShowHideTab(FMemoryProfilerTabs::MemTagTreeViewID, bIsVisible);
 	}
@@ -418,7 +429,7 @@ void FMemoryProfilerManager::ShowHideModulesView(const bool bIsVisible)
 	bIsModulesViewVisible = bIsVisible;
 
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->ShowHideTab(FMemoryProfilerTabs::ModulesViewID, bIsVisible);
 	}
@@ -428,14 +439,14 @@ void FMemoryProfilerManager::ShowHideModulesView(const bool bIsVisible)
 
 void FMemoryProfilerManager::OnWindowClosedEvent()
 {
+	// Need to close MemAlloc window to prevent it being saved in the layout and spawning as an "Unregister Tab" on the next application start.
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
-		// Need to close MemAlloc window to prevent it being saved in the layout and spawning as an "Unregister Tab" on the next application start.
 		Wnd->CloseMemAllocTableTreeTabs();
 
 		TSharedPtr<TimingProfiler::STimingView> TimingView = Wnd->GetTimingView();
-		if (TimingView)
+		if (TimingView.IsValid())
 		{
 			TimingView->CloseQuickFindTab();
 		}
@@ -444,102 +455,133 @@ void FMemoryProfilerManager::OnWindowClosedEvent()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+typedef TraceServices::IAllocationsProvider::EQueryRule QueryRule;
+static const TSet<QueryRule> RulesUsingTimeA =
+{
+	QueryRule::aAf, QueryRule::afA, QueryRule::Aaf, QueryRule::aAfB,
+	QueryRule::AaBf, QueryRule::aAfaBf, QueryRule::AfB, QueryRule::AaB,
+	QueryRule::AafB, QueryRule::aABf, QueryRule::AaBCf, QueryRule::AaBfC,
+	QueryRule::aABfC, QueryRule::AaBCfD, QueryRule::AoB, QueryRule::AiB
+}; // TimeA is used in all rules
+static const TSet<QueryRule> RulesUsingTimeB =
+{
+	QueryRule::aAfB, QueryRule::AaBf, QueryRule::aAfaBf, QueryRule::AfB, QueryRule::AaB,
+	QueryRule::AafB, QueryRule::aABf, QueryRule::AaBCf, QueryRule::AaBfC, QueryRule::aABfC,
+	QueryRule::AaBCfD, QueryRule::AoB, QueryRule::AiB
+};
+static const TSet<QueryRule> RulesUsingTimeC =
+{
+	QueryRule::AaBCf, QueryRule::AaBfC, QueryRule::aABfC, QueryRule::AaBCfD
+};
+static const TSet<QueryRule> RulesUsingTimeD =
+{
+	QueryRule::AaBCfD
+};
+static const TMap<FString, QueryRule> QueryRuleMap =
+{
+	{ TEXT("aAf"),     QueryRule::aAf },
+	{ TEXT("afA"),     QueryRule::afA },
+	{ TEXT("Aaf"),     QueryRule::Aaf },
+	{ TEXT("aAfB"),    QueryRule::aAfB },
+	{ TEXT("AaBf"),    QueryRule::AaBf },
+	{ TEXT("aAfaBf"),  QueryRule::aAfaBf },
+	{ TEXT("AfB"),     QueryRule::AfB },
+	{ TEXT("AaB"),     QueryRule::AaB },
+	{ TEXT("AafB"),    QueryRule::AafB },
+	{ TEXT("aABf"),    QueryRule::aABf },
+	{ TEXT("AaBCf"),   QueryRule::AaBCf },
+	{ TEXT("AaBfC"),   QueryRule::AaBfC },
+	{ TEXT("aABfC"),   QueryRule::aABfC },
+	{ TEXT("AaBCfD"),  QueryRule::AaBCfD },
+	{ TEXT("AoB"),     QueryRule::AoB },
+	{ TEXT("AiB"),     QueryRule::AiB }
+};
+
+static bool ValidateTimeParameters(QueryRule RuleEnum,
+	const TSet<QueryRule>& RulesUsingTime,
+	const FString& Bookmark,
+	double& Time,
+	const TCHAR* TimeName,
+	const FMemoryExporter& Exporter)
+{
+	return false;
+}
+
 bool FMemoryProfilerManager::Exec(const TCHAR* Cmd, FOutputDevice& Ar)
 {
-	// Export allocations based on memory investigation rules
+	// Parameterized Memory Leak Export Command
 	if (FParse::Command(&Cmd, TEXT("MemoryInsights.ExportAllocs")))
 	{
-		FStopwatch Stopwatch;
-		Stopwatch.Start();
-
 		TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
 		if (!InsightsManager.IsValid())
 		{
-			UE_LOG(LogMemoryProfiler, Error, TEXT("InsightsManager is invalid"));
+			UE_LOGF(LogMemoryProfiler, Error, "InsightsManager is invalid");
 			return false;
 		}
 
 		if (!InsightsManager->GetSession().IsValid())
 		{
-			UE_LOG(LogMemoryProfiler, Error, TEXT("Session is invalid"));
+			UE_LOGF(LogMemoryProfiler, Error, "Session is invalid");
 			return false;
 		}
 
 		FMemoryExporter Exporter(*InsightsManager->GetSession().Get());
 
 		FMemoryExportCommandParser ExportCommandParser;
-
 		if (!ExportCommandParser.ParseParameters(Cmd, Ar))
 		{
-			UE_LOG(LogMemoryProfiler, Error, TEXT("Exporter stopped while parsing cmd parameters"));
+			UE_LOGF(LogMemoryProfiler, Error, "Exporter stopped while parsing cmd parameters");
 			return false;
 		}
 
 		if (!ExportCommandParser.ValidateParameters(Exporter))
 		{
-			UE_LOG(LogMemoryProfiler, Error, TEXT("Exporter stopped while validating parameters"));
+			UE_LOGF(LogMemoryProfiler, Error, "Exporter stopped while validating parameters");
 			return false;
 		}
 
-		// All QueryRule are supported
-		UE_LOG(LogMemoryProfiler, Log, TEXT(" === MemoryInsights.ExportAllocs -Rule=\"%s\" === "), *ExportCommandParser.GetRuleName());
-
-		FMemoryExporter::FExportMemoryAllocsParams Params;
-		Params.Rule = ExportCommandParser.GetRuleEnum();
-		Params.OutputPathName = ExportCommandParser.GetOutputPathName();
-		Params.TimeA = ExportCommandParser.GetTimeA();
-		Params.TimeB = ExportCommandParser.GetTimeB();
-		Params.TimeC = ExportCommandParser.GetTimeC();
-		Params.TimeD = ExportCommandParser.GetTimeD();
-		Params.MaxResults = ExportCommandParser.GetMaxResults();
-		Params.Columns = ExportCommandParser.GetColumns();
-
-		UE_LOG(LogMemoryProfiler, Log, TEXT("Parameters provided by user:"));
-		UE_LOG(LogMemoryProfiler, Log, TEXT("-> Rule:       %s"), *ExportCommandParser.GetRuleName());
-		UE_LOG(LogMemoryProfiler, Log, TEXT("-> Output:     %s"), *Params.OutputPathName);
-
-		const uint32 RuleNumTimeMarkers = ExportCommandParser.GetRuleNumTimeMarkers();
-		if (RuleNumTimeMarkers >= 1)
+		// Below logic corresponds to Rule=AaBCf
+		if(ExportCommandParser.GetRuleEnum() == TraceServices::IAllocationsProvider::EQueryRule::AaBCf)
 		{
+			UE_LOGF(LogMemoryProfiler, Log, " === Memory Leak Exporter. Rule: \"%ls\" === ", *ExportCommandParser.GetRuleName());
+			FMemoryExporter::FExportMemoryLeakSnapshotParams SnapshotParams;
+			SnapshotParams.OutputPathName = ExportCommandParser.GetOutputPathName();
+			SnapshotParams.TimeA = ExportCommandParser.GetTimeA();
+			SnapshotParams.TimeB = ExportCommandParser.GetTimeB();
+			SnapshotParams.TimeC = ExportCommandParser.GetTimeC();
+			SnapshotParams.MaxResults = ExportCommandParser.GetMaxResults();
+			SnapshotParams.Columns = ExportCommandParser.GetColumns();
+
 			FString BookmarkA = ExportCommandParser.GetBookmarkA();
-			UE_LOG(LogMemoryProfiler, Log, TEXT("-> TimeA:      %.2f%s"),
-				Params.TimeA, BookmarkA.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from bookmark '%s')"), *BookmarkA));
-		}
-		if (RuleNumTimeMarkers >= 2)
-		{
 			FString BookmarkB = ExportCommandParser.GetBookmarkB();
-			UE_LOG(LogMemoryProfiler, Log, TEXT("-> TimeB:      %.2f%s"),
-				Params.TimeB, BookmarkB.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from bookmark '%s')"), *BookmarkB));
-		}
-		if (RuleNumTimeMarkers >= 3)
-		{
 			FString BookmarkC = ExportCommandParser.GetBookmarkC();
-			UE_LOG(LogMemoryProfiler, Log, TEXT("-> TimeC:      %.2f%s"),
-				Params.TimeC, BookmarkC.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from bookmark '%s')"), *BookmarkC));
-		}
-		if (RuleNumTimeMarkers >= 4)
-		{
-			FString BookmarkD = ExportCommandParser.GetBookmarkD();
-			UE_LOG(LogMemoryProfiler, Log, TEXT("-> TimeD:      %.2f%s"),
-				Params.TimeD, BookmarkD.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from bookmark '%s')"), *BookmarkD));
-		}
 
-		UE_LOG(LogMemoryProfiler, Log, TEXT("-> MaxResults: %d (0 = unlimited)"), Params.MaxResults);
+			UE_LOGF(LogMemoryProfiler, Log, "Parameters provided by user:");
+			UE_LOGF(LogMemoryProfiler, Log, "-> Output:     %ls", *SnapshotParams.OutputPathName);
+			UE_LOGF(LogMemoryProfiler, Log, "-> TimeA:      %.2f%ls", SnapshotParams.TimeA, BookmarkA.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from bookmark '%s')"), *BookmarkA));
+			UE_LOGF(LogMemoryProfiler, Log, "-> TimeB:      %.2f%ls", SnapshotParams.TimeB, BookmarkB.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from bookmark '%s')"), *BookmarkB));
+			UE_LOGF(LogMemoryProfiler, Log, "-> TimeC:      %.2f%ls", SnapshotParams.TimeC, BookmarkC.IsEmpty() ? TEXT("") : *FString::Printf(TEXT(" (from bookmark '%s')"), *BookmarkC));
+			if (ExportCommandParser.GetTimeD() >= 0.0 || !ExportCommandParser.GetBookmarkD().IsEmpty())
+			{
+				UE_LOGF(LogMemoryProfiler, Warning, "-> TimeD SKIPPED. Not required in this rule");
+			}
+			UE_LOGF(LogMemoryProfiler, Log, "-> MaxResults: %d (0 = unlimited)", SnapshotParams.MaxResults);
+			UE_LOGF(LogMemoryProfiler, Log, "Starting export...");
+			int ResultCount = Exporter.ExportMemoryLeakSnapshotAsText(SnapshotParams);
 
-		UE_LOG(LogMemoryProfiler, Log, TEXT("Starting export..."));
-		int ResultCount = Exporter.ExportMemoryAllocsAsText(Params);
-
-		if (ResultCount >= 0)
-		{
-			UE_LOG(LogMemoryProfiler, Log, TEXT("SUCCESS! Exported %d allocations"), ResultCount);
-			UE_LOG(LogMemoryProfiler, Log, TEXT("Output file: %s"), *Params.OutputPathName);
-			return true;
+			if (ResultCount >= 0)
+			{
+				UE_LOGF(LogMemoryProfiler, Log, "SUCCESS! Exported %d allocations", ResultCount);
+				UE_LOGF(LogMemoryProfiler, Log, "Output file: %ls", *SnapshotParams.OutputPathName);
+				return true;
+			}
+			else
+			{
+				UE_LOGF(LogMemoryProfiler, Error, "Export failed with code %d", ResultCount);
+				return false;
+			}
 		}
-		else
-		{
-			UE_LOG(LogMemoryProfiler, Error, TEXT("Export failed with code %d"), ResultCount);
-			return false;
-		}
+		
 	}
 	return false;
 }

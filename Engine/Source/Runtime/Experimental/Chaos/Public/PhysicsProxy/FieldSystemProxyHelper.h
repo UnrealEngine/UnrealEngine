@@ -477,7 +477,7 @@ namespace Chaos
 		{
 			SCOPE_CYCLE_COUNTER(STAT_ParamUpdateField_DynamicConstraint);
 			{
-				UE_LOG(LogChaos, Error, TEXT("Dynamic constraint target currently not supported by chaos"));
+				UE_LOGF(LogChaos, Error, "Dynamic constraint target currently not supported by chaos");
 			}
 		}
 	}
@@ -702,7 +702,7 @@ namespace Chaos
 		{
 			SCOPE_CYCLE_COUNTER(STAT_ParamUpdateField_PositionAnimated);
 			{
-				UE_LOG(LogChaos, Error, TEXT("Position Animated target currently not supported by chaos"));
+				UE_LOGF(LogChaos, Error, "Position Animated target currently not supported by chaos");
 			}
 		}
 	}

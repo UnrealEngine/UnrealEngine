@@ -594,7 +594,7 @@ public:
 
 		GenerateDistanceKnotsForBezier(Mode);
     	
-		UE_LOG(LogSpline, Verbose, TEXT("Set knot vector (Reparameterize) - Points: %d, Knots: %d, Mode: %d"),
+		UE_LOGF(LogSpline, Verbose, "Set knot vector (Reparameterize) - Points: %d, Knots: %d, Mode: %d",
 					   NumValues,  Base::PairKnots.Num(), static_cast<int32>(Mode));
 		
 		Base::PrintKnotVector();
@@ -714,8 +714,8 @@ public:
 			return Index;
 		}
 		
-		UE_LOG(LogSpline, Verbose, TEXT("\t"));
-		UE_LOG(LogSpline, Verbose, TEXT("Before SetParameter(%d, %f):"), Index, NewParameter);
+		UE_LOGF(LogSpline, Verbose, "\t");
+		UE_LOGF(LogSpline, Verbose, "Before SetParameter(%d, %f):", Index, NewParameter);
 		Base::Dump();
 		
 		// Prevent reuse of an existing knot.
@@ -760,8 +760,8 @@ public:
 			}
 		}
 			
-		UE_LOG(LogSpline, Verbose, TEXT("\t"));
-		UE_LOG(LogSpline, Verbose, TEXT("After SetParameter(%d, %f):"), Index, NewParameter);
+		UE_LOGF(LogSpline, Verbose, "\t");
+		UE_LOGF(LogSpline, Verbose, "After SetParameter(%d, %f):", Index, NewParameter);
 		Base::Dump();
 		
 		return ReturnIndex;
@@ -776,8 +776,8 @@ public:
 			return;
 		}
 
-		UE_LOG(LogSpline, Verbose, TEXT("\t"));
-		UE_LOG(LogSpline, Verbose, TEXT("Before FlipSegment(%d):"), Segment);
+		UE_LOGF(LogSpline, Verbose, "\t");
+		UE_LOGF(LogSpline, Verbose, "Before FlipSegment(%d):", Segment);
 		Base::Dump();
 		
 		// 1) Flip this segment's Bezier window: P0<->P3, P1<->P2
@@ -847,8 +847,8 @@ public:
 	    // 4) Swap knot intervals for the flipped segment & its neighbor interval
 	    Base::SwapKnots(Segment, Segment + 1);
 
-	    UE_LOG(LogSpline, Verbose, TEXT("\t"));
-	    UE_LOG(LogSpline, Verbose, TEXT("After FlipSegment(%d):"), Segment);
+	    UE_LOGF(LogSpline, Verbose, "\t");
+	    UE_LOGF(LogSpline, Verbose, "After FlipSegment(%d):", Segment);
 	    Base::Dump();
 	}
 	
@@ -1400,7 +1400,7 @@ public:
 		
 		Base::MarkFlatKnotsCacheDirty();
 
-		UE_LOG(LogSpline, Verbose, TEXT("Set knot vector (Direct) - Unique Knots: %d"),
+		UE_LOGF(LogSpline, Verbose, "Set knot vector (Direct) - Unique Knots: %d",
 			   Base::PairKnots.Num());
 
 		Base::PrintKnotVector();

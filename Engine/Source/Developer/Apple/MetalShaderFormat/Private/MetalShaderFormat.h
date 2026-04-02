@@ -111,7 +111,7 @@ public:
 				bool bSuccess = IFileManager::Get().MakeDirectory(*LocalTempFolder, true);
 				if (!bSuccess)
 				{
-					UE_LOG(LogMetalCompilerSetup, Fatal, TEXT("Attempting to create temporary directory at %s but failed."), *LocalTempFolder);
+					UE_LOGF(LogMetalCompilerSetup, Fatal, "Attempting to create temporary directory at %ls but failed.", *LocalTempFolder);
 				}
 			}
 			bLocalTempDirCreated = true;

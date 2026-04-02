@@ -69,8 +69,8 @@ public:
 	virtual ~IAsyncReadRequest()
 	{
 		// check(bCompleteAndCallbackCalled && (bSizeRequest || !Memory)); // must be complete, and if it was a read request, the memory should be gone
-		UE_CLOG(!(bCompleteAndCallbackCalled.load(std::memory_order_relaxed) && (bSizeRequest || !Memory)),
-			LogHAL, Fatal, TEXT("IAsyncReadRequests must not be deleted until they are completed.")
+		UE_CLOGF(!(bCompleteAndCallbackCalled.load(std::memory_order_relaxed) && (bSizeRequest || !Memory)),
+			LogHAL, Fatal, "IAsyncReadRequests must not be deleted until they are completed."
 		);
 		DEC_DWORD_STAT(STAT_AsyncFileRequests);
 	}

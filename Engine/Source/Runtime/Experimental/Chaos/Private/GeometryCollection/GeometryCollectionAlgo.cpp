@@ -36,7 +36,7 @@ namespace GeometryCollectionAlgo
 			Buffer += " ";
 		Buffer += FString::Printf(TEXT("[%d] Name : '%s'  Parent %d  SimulationType %d"), Index, *BoneName[Index], Parent[Index], SimulationType[Index]);
 
-		UE_LOG(GeometryCollectionAlgoLog, Log, TEXT("%s"), *Buffer);
+		UE_LOGF(GeometryCollectionAlgoLog, Log, "%ls", *Buffer);
 
 		for (auto& ChildIndex : Children[Index])
 		{
@@ -1471,7 +1471,7 @@ namespace GeometryCollectionAlgo
 		Buffer += FString::Printf(TEXT("Number of geometries = %d\n"), NumGeometries);
 		Buffer += FString::Printf(TEXT("Number of breakings = %d\n"), NumBreakings);
 		Buffer += FString::Printf(TEXT("------------------------------------------------------------\n\n"));
-		UE_LOG(LogGeometryCollectionClean, Log, TEXT("%s"), *Buffer);
+		UE_LOGF(LogGeometryCollectionClean, Log, "%ls", *Buffer);
 	}
 
 	bool HasValidFacesFor(const FGeometryCollection* GeometryCollection, int32 GeometryIndex)

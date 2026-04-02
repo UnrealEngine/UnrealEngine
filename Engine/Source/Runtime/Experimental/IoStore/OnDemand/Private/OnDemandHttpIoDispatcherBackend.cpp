@@ -354,7 +354,7 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 
 				if (FIoStatus Status = FHttpIoDispatcher::EvictFromCache(HttpResponse); !Status.IsOk())
 				{
-					UE_LOG(LogHttpIoDispatcher, Error, TEXT("Evict HTTP cache failed, reason '%s'"), *Status.ToString());
+					UE_LOGF(LogHttpIoDispatcher, Error, "Evict HTTP cache failed, reason '%ls'", *Status.ToString());
 				}
 			}
 			else
@@ -373,7 +373,7 @@ void FHttpIoDispatcherBackend::CompleteRequest(FResolvedRequest& ResolvedRequest
 		if (!HttpResponse.IsCached())
 		{
 			FIoStatus Status = FHttpIoDispatcher::CacheResponse(HttpResponse);
-			UE_CLOG(!Status.IsOk(), LogHttpIoDispatcher, Error, TEXT("Put HTTP cache failed, reason '%s'"), *Status.ToString());
+			UE_CLOGF(!Status.IsOk(), LogHttpIoDispatcher, Error, "Put HTTP cache failed, reason '%ls'", *Status.ToString());
 		}
 	}
 	else if (!bCancelled)

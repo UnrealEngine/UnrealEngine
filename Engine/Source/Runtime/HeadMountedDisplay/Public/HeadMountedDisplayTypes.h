@@ -181,12 +181,12 @@ struct FSpectatorScreenModeTexturePlusEyeLayout
 		bool bValid = true;
 		if ((EyeRectMax.X <= EyeRectMin.X) || (EyeRectMax.Y <= EyeRectMin.Y))
 		{
-			UE_LOG(LogHMD, Warning, TEXT("SpectatorScreenModeTexturePlusEyeLayout EyeRect is invalid!  Max is not greater than Min in some dimension."));
+			UE_LOGF(LogHMD, Warning, "SpectatorScreenModeTexturePlusEyeLayout EyeRect is invalid!  Max is not greater than Min in some dimension.");
 			bValid = false;
 		}
 		if ((TextureRectMax.X <= TextureRectMin.X) || (TextureRectMax.Y <= TextureRectMin.Y))
 		{
-			UE_LOG(LogHMD, Warning, TEXT("SpectatorScreenModeTexturePlusEyeLayout TextureRect is invalid!  Max is not greater than Min in some dimension."));
+			UE_LOGF(LogHMD, Warning, "SpectatorScreenModeTexturePlusEyeLayout TextureRect is invalid!  Max is not greater than Min in some dimension.");
 			bValid = false;
 		}
 		if (EyeRectMin.X > 1.0f || EyeRectMin.X < 0.0f ||
@@ -195,7 +195,7 @@ struct FSpectatorScreenModeTexturePlusEyeLayout
 			EyeRectMax.Y > 1.0f || EyeRectMax.Y < 0.0f
 			)
 		{
-			UE_LOG(LogHMD, Warning, TEXT("SpectatorScreenModeTexturePlusEyeLayout EyeRect is invalid!  All dimensions must be in 0-1 range."));
+			UE_LOGF(LogHMD, Warning, "SpectatorScreenModeTexturePlusEyeLayout EyeRect is invalid!  All dimensions must be in 0-1 range.");
 			bValid = false;
 		}
 
@@ -205,7 +205,7 @@ struct FSpectatorScreenModeTexturePlusEyeLayout
 			TextureRectMax.Y > 1.0f || TextureRectMax.Y < 0.0f
 			 )
 		{
-			UE_LOG(LogHMD, Warning, TEXT("SpectatorScreenModeTexturePlusEyeLayout TextureRect is invalid!  All dimensions must be in 0-1 range."));
+			UE_LOGF(LogHMD, Warning, "SpectatorScreenModeTexturePlusEyeLayout TextureRect is invalid!  All dimensions must be in 0-1 range.");
 			bValid = false;
 		}
 		return bValid;

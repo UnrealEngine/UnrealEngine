@@ -651,7 +651,7 @@ void InitDomainAndGetKernel(
 				}
 
 				static bool bLogged = false;
-				UE_CLOG(!bLogged, LogRenderer, Warning, TEXT("The FPostProcessSettings::BloomConvolutionTexture %s could have it's resolution lowered by a factor of %d to save memory."), *WarningTexturePathName, RecommendedKernelDownsscale);
+				UE_CLOGF(!bLogged, LogRenderer, Warning, "The FPostProcessSettings::BloomConvolutionTexture %ls could have it's resolution lowered by a factor of %d to save memory.", *WarningTexturePathName, RecommendedKernelDownsscale);
 				bLogged = true;
 			}
 		}

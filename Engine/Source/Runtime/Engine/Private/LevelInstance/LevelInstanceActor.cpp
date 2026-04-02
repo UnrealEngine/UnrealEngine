@@ -257,7 +257,7 @@ bool ALevelInstance::SetWorldAsset(TSoftObjectPtr<UWorld> InWorldAsset)
 	FString Reason;
 	if (!ULevelInstanceSubsystem::CanUseWorldAsset(this, InWorldAsset, &Reason))
 	{
-		UE_LOG(LogLevelInstance, Warning, TEXT("%s"), *Reason);
+		UE_LOGF(LogLevelInstance, Warning, "%ls", *Reason);
 		return false;
 	}
 

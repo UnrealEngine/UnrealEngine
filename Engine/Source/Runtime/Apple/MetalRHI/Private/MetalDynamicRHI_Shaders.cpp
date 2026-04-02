@@ -146,7 +146,7 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
        }
 	   else
 	   {
-		   UE_LOG(LogMetal, Fatal, TEXT("mmapped array must be serialized via FStaticMemoryReader"));
+		   UE_LOGF(LogMetal, Fatal, "mmapped array must be serialized via FStaticMemoryReader");
 	   }
 #endif
 	};
@@ -172,7 +172,7 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
 	MapShaderLibraryFile(BinaryShaderFile, *MemOwner);
 	if (MemOwner->MappedRegion.IsValid())
 	{
-		UE_LOG(LogMetal, Display, TEXT("mmapping %s, %d bytes"), *BinaryShaderFile, MemOwner->MappedCacheFile->GetFileSize());
+		UE_LOGF(LogMetal, Display, "mmapping %ls, %d bytes", *BinaryShaderFile, MemOwner->MappedCacheFile->GetFileSize());
 		BinaryShaderAr = new FStaticMemoryReader(MemOwner->MappedRegion->GetMappedPtr(), MemOwner->MappedCacheFile->GetFileSize());
 	}
 
@@ -181,7 +181,7 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
 		TArray<uint8>& FileData = MemOwner->Mem;
 		if (FFileHelper::LoadFileToArray(FileData, *BinaryShaderFile))
 		{
-			UE_LOG(LogMetal, Display, TEXT("emulating mmapping %s, %d bytes!"), *BinaryShaderFile, FileData.Num());
+			UE_LOGF(LogMetal, Display, "emulating mmapping %ls, %d bytes!", *BinaryShaderFile, FileData.Num());
 			BinaryShaderAr = new FStaticMemoryReader(FileData.GetData(), FileData.Num());
 		}
 	}
@@ -227,12 +227,12 @@ FRHIShaderLibraryRef FMetalDynamicRHI::RHICreateShaderLibrary(EShaderPlatform Pl
         }
 		else
 		{
-		    UE_LOG(LogMetal, Display, TEXT("Unknown shader format for %s!"), *LibName);
+		    UE_LOGF(LogMetal, Display, "Unknown shader format for %ls!", *LibName);
 		}
     }
     else
     {
-        UE_LOG(LogMetal, Display, TEXT("No .metalmap file found for %s!"), *LibName);
+        UE_LOGF(LogMetal, Display, "No .metalmap file found for %ls!", *LibName);
     }
 
     return Result;

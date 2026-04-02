@@ -282,12 +282,12 @@ bool FDataflowOutput::EvaluateImpl(UE::Dataflow::FContext& Context) const
 {
 	if (HasFrozenValue())
 	{
-		UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowOutput::EvaluateImpl(): Node [%s], Output [%s] [FROZEN]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString());
+		UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowOutput::EvaluateImpl(): Node [%ls], Output [%ls] [FROZEN]", *GetOwningNode()->GetName().ToString(), *GetName().ToString());
 		return true;
 	}
 	else
 	{
-		UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowOutput::EvaluateImpl(): Node [%s], Output [%s]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString());
+		UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowOutput::EvaluateImpl(): Node [%ls], Output [%ls]", *GetOwningNode()->GetName().ToString(), *GetName().ToString());
 
 		if (Context.IsInCallstack(this))
 		{
@@ -298,12 +298,12 @@ bool FDataflowOutput::EvaluateImpl(UE::Dataflow::FContext& Context) const
 		// check if the cache has a valid version
 		if (Context.HasData(CacheKey(), OwningNode->GetTimestamp()))
 		{
-			UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FDataflowOutput::EvaluateImpl(): Context has data, NodeTimestamp [%ul], CacheTimestamp [%lu]"), OwningNode->GetTimestamp().Value, Context.GetTimestamp(CacheKey()).Value);
+			UE_LOGF(LogChaosDataflow, VeryVerbose, "FDataflowOutput::EvaluateImpl(): Context has data, NodeTimestamp [%ul], CacheTimestamp [%lu]", OwningNode->GetTimestamp().Value, Context.GetTimestamp(CacheKey()).Value);
 			return true;
 		}
 
 		// if not, add to the callstack and evaluate
-		UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowNode::Evaluate(): Node [%s], Output [%s], NodeTimestamp [%lu]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString(), OwningNode->GetTimestamp().Value);
+		UE_LOGF(LogChaosDataflow, Verbose, "FDataflowNode::Evaluate(): Node [%ls], Output [%ls], NodeTimestamp [%lu]", *GetOwningNode()->GetName().ToString(), *GetName().ToString(), OwningNode->GetTimestamp().Value);
 
 		UE::Dataflow::FContextScopedCallstack Callstack(Context, this);
 		OwningNode->Evaluate(Context, this);
@@ -328,7 +328,7 @@ void FDataflowOutput::Freeze(UE::Dataflow::FContext& Context, FInstancedProperty
 {
 	if (GetOwningNode() && Property)
 	{
-		UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowOutput::Freeze(): Node [%s], Output [%s]"), *GetOwningNode()->GetName().ToString(), *GetName().ToString());
+		UE_LOGF(LogChaosDataflow, Verbose, "FDataflowOutput::Freeze(): Node [%ls], Output [%ls]", *GetOwningNode()->GetName().ToString(), *GetName().ToString());
 
 		if (Evaluate(Context))
 		{

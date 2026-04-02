@@ -725,8 +725,8 @@ namespace Chaos::Filter
 			const uint32 SimMaskFilter = SimFilterData.Word3 & MaskFilterMask;
 			const uint32 SimChannelIndex = SimFilterData.Word3 & LegacyCollisionChannelMask;
 			const uint32 SimFlags = SimFilterData.Word3 & LegacySimFlagsMask;
-			UE_CLOG(QueryMaskFilter != SimMaskFilter, LogChaos, Warning, TEXT("Deserializing collision filters with different mask filters: Query(0x%X), Sim(0x%X). Query mask filter will be used."), QueryMaskFilter >> MaskFilterBitsOffset, SimMaskFilter >> MaskFilterBitsOffset);
-			UE_CLOG(QueryChannelIndex != SimChannelIndex, LogChaos, Warning, TEXT("Deserializing collision filters with different collision channels: Query(%d), Sim(%d). Query collision channel will be used."), QueryChannelIndex >> LegacyCollisionChannelBitsOffset, SimChannelIndex >> LegacyCollisionChannelBitsOffset);
+			UE_CLOGF(QueryMaskFilter != SimMaskFilter, LogChaos, Warning, "Deserializing collision filters with different mask filters: Query(0x%X), Sim(0x%X). Query mask filter will be used.", QueryMaskFilter >> MaskFilterBitsOffset, SimMaskFilter >> MaskFilterBitsOffset);
+			UE_CLOGF(QueryChannelIndex != SimChannelIndex, LogChaos, Warning, "Deserializing collision filters with different collision channels: Query(%d), Sim(%d). Query collision channel will be used.", QueryChannelIndex >> LegacyCollisionChannelBitsOffset, SimChannelIndex >> LegacyCollisionChannelBitsOffset);
 
 			const uint32 MaskFilter = QueryMaskFilter != 0 ? QueryMaskFilter : SimMaskFilter;
 			const uint32 ChannelIndex = QueryChannelIndex != 0 ? QueryChannelIndex : SimChannelIndex;
@@ -736,7 +736,7 @@ namespace Chaos::Filter
 		const uint32 QueryBlockMask = QueryFilterData.Word1;
 		const uint32 SimBlockMask = SimFilterData.Word1;
 		uint32 BlockMask = QueryBlockMask;
-		UE_CLOG(QueryBlockMask != SimBlockMask, LogChaos, Warning, TEXT("Deserializing collision filters with different block masks: Query(0x%X), Sim(0x%X). Query block mask will be used."), QueryBlockMask, SimBlockMask);
+		UE_CLOGF(QueryBlockMask != SimBlockMask, LogChaos, Warning, "Deserializing collision filters with different block masks: Query(0x%X), Sim(0x%X). Query block mask will be used.", QueryBlockMask, SimBlockMask);
 
 		FCombinedShapeFilterData CombinedShapeFilterData;
 		CombinedShapeFilterData.InstanceData.OwnerId = QueryFilterData.Word0;

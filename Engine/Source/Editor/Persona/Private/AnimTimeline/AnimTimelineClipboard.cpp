@@ -272,7 +272,7 @@ void FAnimTimelineClipboardUtilities::OverwriteOrAddCurvesFromClipboardContent(c
 		    // Exit on types not supported by animation controller
 		    if (InCurveCopyObj->CurveType != ERawCurveTrackTypes::RCT_Float && InCurveCopyObj->CurveType != ERawCurveTrackTypes::RCT_Transform)
 		    {
-			    UE_LOG(LogAnimation, Warning, TEXT("Attempting to paste curve { %s } of unsupported type { %s } by animation controller. "), *InCurveCopyObj->CurveName.ToString(), *UEnum::GetValueAsString(InCurveCopyObj->CurveType));
+			    UE_LOGF(LogAnimation, Warning, "Attempting to paste curve { %ls } of unsupported type { %ls } by animation controller. ", *InCurveCopyObj->CurveName.ToString(), *UEnum::GetValueAsString(InCurveCopyObj->CurveType));
 			    continue;
 		    }
 		    
@@ -280,7 +280,7 @@ void FAnimTimelineClipboardUtilities::OverwriteOrAddCurvesFromClipboardContent(c
 		    if (InCurveCopyObj->OriginName.Compare(Controller.GetModelInterface().GetObject()->GetOuter()->GetFName()) == 0 && Controller.GetModel()->FindCurve(InCurveCopyObj->GetAnimationCurveIdentifier()))
 		    {
 			    // Do nothing and exit.
-				UE_LOG(LogAnimation, Warning, TEXT("Attempting to paste already existing curve: %s"), *InCurveCopyObj->CurveName.ToString());
+				UE_LOGF(LogAnimation, Warning, "Attempting to paste already existing curve: %ls", *InCurveCopyObj->CurveName.ToString());
 		    }
 		    else
 		    {

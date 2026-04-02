@@ -156,7 +156,7 @@ bool UWorldPartitionStaticLightingBuilder::DeleteIntermediates()
 		bool bDeleteResult = IFileManager::Get().Delete(*FileName);
 		if (!bDeleteResult)
 		{
-			UE_LOG(LogWorldPartitionStaticLightingBuilder, Warning, TEXT("Could not delete intermediate file %s"), *FileName);
+			UE_LOGF(LogWorldPartitionStaticLightingBuilder, Warning, "Could not delete intermediate file %ls", *FileName);
 		}
 
 		bResult &= bDeleteResult;
@@ -210,7 +210,7 @@ bool UWorldPartitionStaticLightingBuilder::RunInternal(UWorld* World, const FCel
 				}
 				else
 				{
-					UE_LOG(LogWorldPartitionStaticLightingBuilder, Warning, TEXT("Could not locate owning cell descriptors (CellPackage %s) for HLOD actor %s"), *HLODActorDesc->CellLevelPackage.ToString(), *HLODIterator->GetActorLabelOrName().ToString());
+					UE_LOGF(LogWorldPartitionStaticLightingBuilder, Warning, "Could not locate owning cell descriptors (CellPackage %ls) for HLOD actor %ls", *HLODActorDesc->CellLevelPackage.ToString(), *HLODIterator->GetActorLabelOrName().ToString());
 				}
 			}
 		}
@@ -306,7 +306,7 @@ bool UWorldPartitionStaticLightingBuilder::DeleteStaticLightingData(UWorld* Worl
 	{
 		if (!Folder->IsMarkedAsDeleted())
 		{
-			UE_LOG(LogWorldPartitionStaticLightingBuilder, Log, TEXT("Deleting and saving ActorFolder %s"), *Folder->GetFullName());
+			UE_LOGF(LogWorldPartitionStaticLightingBuilder, Log, "Deleting and saving ActorFolder %ls", *Folder->GetFullName());
 			Folder->MarkAsDeleted();
 			PackagesToSave.Add(Folder->GetPackage());
 		}
@@ -314,17 +314,17 @@ bool UWorldPartitionStaticLightingBuilder::DeleteStaticLightingData(UWorld* Worl
 
 	if (bSaveWorld)
 	{
-		UE_LOG(LogWorldPartitionStaticLightingBuilder, Log, TEXT("Saving World %s to unreference MapBuildData"), *World->GetFullName());
+		UE_LOGF(LogWorldPartitionStaticLightingBuilder, Log, "Saving World %ls to unreference MapBuildData", *World->GetFullName());
 		TArray<UPackage*> Packages;
 		PackagesToSave.Add(World->GetPackage());
 	}	
 
 	bResult &= SavePackages(PackagesToSave, PackageHelper, true);
 	
-	UE_LOG(LogWorldPartitionStaticLightingBuilder, Log, TEXT("Deleting AMapBuildData Actors"));
+	UE_LOGF(LogWorldPartitionStaticLightingBuilder, Log, "Deleting AMapBuildData Actors");
 	for (FStaticLightingDescriptors::FActorPackage& PackageToDelete : PackagesToDelete)
 	{
-		UE_LOG(LogWorldPartitionStaticLightingBuilder, Log, TEXT("   => Deleting %s"), *PackageToDelete.PackageName.ToString());
+		UE_LOGF(LogWorldPartitionStaticLightingBuilder, Log, "   => Deleting %ls", *PackageToDelete.PackageName.ToString());
 		bResult &= DeletePackage(PackageToDelete, PackageHelper);
 	}
 
@@ -342,7 +342,7 @@ bool UWorldPartitionStaticLightingBuilder::Run(UWorld* World, const FCellInfo& I
 {
 	bool bRet = true;	
 
-	UE_LOG(LogWorldPartitionStaticLightingBuilder, Verbose, TEXT("Building Volumetric Lightmaps for %s"), *World->GetName());
+	UE_LOGF(LogWorldPartitionStaticLightingBuilder, Verbose, "Building Volumetric Lightmaps for %ls", *World->GetName());
 	 
 	// Invoke static lighting computation
 	FLightingBuildOptions LightingOptions;
@@ -354,7 +354,7 @@ bool UWorldPartitionStaticLightingBuilder::Run(UWorld* World, const FCellInfo& I
 	ULevelInstanceSubsystem* LevelInstanceSystem = World->GetSubsystem<ULevelInstanceSubsystem>();
 
 	auto BuildFailedDelegate = [&bLightingBuildFailed, &World]() {		
-		UE_LOG(LogWorldPartitionStaticLightingBuilder, Error, TEXT("[REPORT] Failed building lighting for %s"), *World->GetName());
+		UE_LOGF(LogWorldPartitionStaticLightingBuilder, Error, "[REPORT] Failed building lighting for %ls", *World->GetName());
 		bLightingBuildFailed = true;
 	};
 	
@@ -382,7 +382,7 @@ bool UWorldPartitionStaticLightingBuilder::Run(UWorld* World, const FCellInfo& I
 		AActor* Actor = *It;		
 
 		FGuid ActorGuid= Actor->GetActorInstanceGuid();
-		UE_LOG(LogWorldPartitionStaticLightingBuilder, Verbose, TEXT("Iterating Actor %s, ActorInstance Guid %s"), *Actor->GetActorNameOrLabel() , *ActorGuid.ToString());
+		UE_LOGF(LogWorldPartitionStaticLightingBuilder, Verbose, "Iterating Actor %ls, ActorInstance Guid %ls", *Actor->GetActorNameOrLabel() , *ActorGuid.ToString());
 
 		if (!Actor->GetIsSpatiallyLoaded())
 		{
@@ -459,7 +459,7 @@ bool UWorldPartitionStaticLightingBuilder::Finalize(UWorld* World, FPackageSourc
 {
 	bool bRet = true;
 
-	UE_LOG(LogWorldPartitionStaticLightingBuilder, Verbose, TEXT("Building Volumetric Lightmaps for %s"), *World->GetName());
+	UE_LOGF(LogWorldPartitionStaticLightingBuilder, Verbose, "Building Volumetric Lightmaps for %ls", *World->GetName());
 	 
 	//@todo_ow: potentially add a clear of the VLM data now if we know we'll be reloading it
 	// Fully load the global MapBuildData package that contains the VLM data, since it's using 
@@ -481,7 +481,7 @@ bool UWorldPartitionStaticLightingBuilder::Finalize(UWorld* World, FPackageSourc
 		LightingOptions.MappingsDirectory = MappingsDirectory;		
 
 		auto BuildFailedDelegate = [&bLightingBuildFailed, &World]() {
-			UE_LOG(LogWorldPartitionStaticLightingBuilder, Error, TEXT("[REPORT] Failed building lighting for %s"), *World->GetName());
+			UE_LOGF(LogWorldPartitionStaticLightingBuilder, Error, "[REPORT] Failed building lighting for %ls", *World->GetName());
 			bLightingBuildFailed = true;
 		};	
 
@@ -557,11 +557,11 @@ bool UWorldPartitionStaticLightingBuilder::DeleteStalePackages(FPackageSourceCon
 
 	for (FStaticLightingDescriptors::FActorPackage& ActorPackage : Descriptors.StaleMapDataActorsPackage)
 	{			
-		UE_LOG(LogWorldPartitionStaticLightingBuilder, Log, TEXT("Deleting AMapBuildData Actor %s, Associated CellPackage: %s"), *ActorPackage.PackageName.ToString(), *ActorPackage.AssociatedLevelPackage.ToString());
+		UE_LOGF(LogWorldPartitionStaticLightingBuilder, Log, "Deleting AMapBuildData Actor %ls, Associated CellPackage: %ls", *ActorPackage.PackageName.ToString(), *ActorPackage.AssociatedLevelPackage.ToString());
 		bool bDeleted = DeletePackage(ActorPackage, PackageHelper);
 		if (!bDeleted)
 		{
-			UE_LOG(LogWorldPartitionStaticLightingBuilder, Log, TEXT("Failed to delete AMapBuildData Actor %s"), *ActorPackage.PackageName.ToString());
+			UE_LOGF(LogWorldPartitionStaticLightingBuilder, Log, "Failed to delete AMapBuildData Actor %ls", *ActorPackage.PackageName.ToString());
 			bRet = false;
 		}
 	}
@@ -574,7 +574,7 @@ bool UWorldPartitionStaticLightingBuilder::RunForVLM(UWorld* World, const FCellI
 	bool bRet = true;
 	check (bBuildVLMOnly);
 
-	UE_LOG(LogWorldPartitionStaticLightingBuilder, Verbose, TEXT("Building Volumetric Lightmaps for %s"), *World->GetName());
+	UE_LOGF(LogWorldPartitionStaticLightingBuilder, Verbose, "Building Volumetric Lightmaps for %ls", *World->GetName());
 	 
 	// Invoke static lighting computation
 	FLightingBuildOptions LightingOptions;
@@ -583,7 +583,7 @@ bool UWorldPartitionStaticLightingBuilder::RunForVLM(UWorld* World, const FCellI
 	bool bLightingBuildFailed = false;
 
 	auto BuildFailedDelegate = [&bLightingBuildFailed, &World]() {
-		UE_LOG(LogWorldPartitionStaticLightingBuilder, Error, TEXT("[REPORT] Failed building lighting for %s"), *World->GetName());
+		UE_LOGF(LogWorldPartitionStaticLightingBuilder, Error, "[REPORT] Failed building lighting for %ls", *World->GetName());
 		bLightingBuildFailed = true;
 	};
 
@@ -651,7 +651,7 @@ void FStaticLightingDescriptors::InitializeFromWorld(UWorld* InWorld)
 			{
 				check(!ActorGuidsToDesc.Find(Actor.ActorGuid));
 
-				UE_LOG(LogWorldPartitionStaticLightingBuilder, Verbose, TEXT("Discovered ActorInstance Guid %s, Cell %s / Grid %s"), *Actor.ActorGuid.ToString(), *CellPackageNameStr, *Grid.Name.ToString());
+				UE_LOGF(LogWorldPartitionStaticLightingBuilder, Verbose, "Discovered ActorInstance Guid %ls, Cell %ls / Grid %ls", *Actor.ActorGuid.ToString(), *CellPackageNameStr, *Grid.Name.ToString());
 
 				FLightingActorDesc& LightingActorDesc = ActorGuidsToDesc.Add(Actor.ActorGuid);
 				LightingActorDesc.ActorGuid = Actor.ActorGuid;
@@ -851,10 +851,10 @@ bool FStaticLightingDescriptors::CreateAndUpdateActors()
 			DataActor->SetBounds(CellDesc.Bounds);
 			DataActor->MarkPackageDirty();
 
-			UE_LOG(LogWorldPartitionStaticLightingBuilder, Log, TEXT("Updated/Created AMapBuildData Actor %s"), *DataActor->GetName());
+			UE_LOGF(LogWorldPartitionStaticLightingBuilder, Log, "Updated/Created AMapBuildData Actor %ls", *DataActor->GetName());
 			for (FGuid ActorInstanceGuid : CellDesc.ActorInstanceGuids)
 			{
-				UE_LOG(LogWorldPartitionStaticLightingBuilder, Verbose, TEXT("  => ActorInstanceGuid %s"),  *ActorInstanceGuid.ToString());
+				UE_LOGF(LogWorldPartitionStaticLightingBuilder, Verbose, "  => ActorInstanceGuid %ls",  *ActorInstanceGuid.ToString());
 			}
 			DataActor->SetActorInstances(CellDesc.ActorInstanceGuids);
 		}
@@ -886,14 +886,14 @@ FAutoConsoleCommand MarkPackageDirtyNewMapBuildDataId(
 			{
 				if (LODInfo.bMapBuildDataChanged)
 				{
-					UE_LOG(LogEngine, Log, TEXT("Marking component %s's package dirty"), *StaticMeshComponent->GetFullName());
+					UE_LOGF(LogEngine, Log, "Marking component %ls's package dirty", *StaticMeshComponent->GetFullName());
 					StaticMeshComponent->MarkPackageDirty();
 				}
 			}
 
 			if (StaticMeshComponent->LODData.Num() == 0)
 			{
-				UE_LOG(LogEngine, Log, TEXT("Component %s has no LOD Data"), *StaticMeshComponent->GetFullName());
+				UE_LOGF(LogEngine, Log, "Component %ls has no LOD Data", *StaticMeshComponent->GetFullName());
 			}
 		}		
 		

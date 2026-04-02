@@ -484,7 +484,7 @@ void FAudioThumbnail::GenerateWaveformPreview(TArray<uint8>& OutData, TRange<flo
 	TArray<uint8> RawPCMData;
 	if (!SoundWave->GetImportedSoundWaveData(RawPCMData, SampleRate, NumChannels))
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("Failed to get sound wave data for: %s Waveform will not be visible."), *SoundWave->GetPathName());
+		UE_LOGF(LogMovieScene, Warning, "Failed to get sound wave data for: %ls Waveform will not be visible.", *SoundWave->GetPathName());
 		return;
 	}
 

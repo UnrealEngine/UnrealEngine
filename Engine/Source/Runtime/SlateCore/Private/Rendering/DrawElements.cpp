@@ -426,7 +426,7 @@ void FSlateCachedElementData::Empty()
 {
 	if (CachedElementLists.Num())
 	{
-		UE_LOG(LogSlate, Verbose, TEXT("Resetting cached element data.  Num: %d"), CachedElementLists.Num());
+		UE_LOGF(LogSlate, Verbose, "Resetting cached element data.  Num: %d", CachedElementLists.Num());
 	}
 
 #if WITH_SLATE_DEBUGGING

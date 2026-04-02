@@ -116,7 +116,7 @@ void FNavigationPath::SetGoalActorObservation(const AActor& ActorToObserve, floa
 	if (NavigationDataUsed.IsValid() == false)
 	{
 		// this mechanism is available only for navigation-generated paths
-		UE_LOG(LogNavigation, Warning, TEXT("Updating navigation path on goal actor's location change is available only for navigation-generated paths. Called for %s")
+		UE_LOGF(LogNavigation, Warning, "Updating navigation path on goal actor's location change is available only for navigation-generated paths. Called for %ls"
 			, *GetNameSafe(&ActorToObserve));
 		return;
 	}

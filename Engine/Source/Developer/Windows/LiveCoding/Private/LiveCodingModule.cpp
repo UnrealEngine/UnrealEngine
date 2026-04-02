@@ -112,7 +112,7 @@ public:
 			bEnabledMessage = true;
 			bHasReinstancingOccurred = true;
 			static const TCHAR* Message = TEXT("Object structure changes detected.  LiveCoding re-instancing isn't supported in builds without the editor");
-			UE_LOG(LogLiveCoding, Error, TEXT("%s"), Message);
+			UE_LOGF(LogLiveCoding, Error, "%ls", Message);
 #if WITH_ENGINE
 			if (GEngine)
 			{
@@ -593,7 +593,7 @@ void FLiveCodingModule::WaitForStartup()
 {
 	if (State == EState::Starting)
 	{
-		UE_LOG(LogLiveCoding, Display, TEXT("Waiting for console to start."));
+		UE_LOGF(LogLiveCoding, Display, "Waiting for console to start.");
 		FPlatformProcess::ConditionalSleep([this]() { return State != EState::Starting; });
 	}
 }
@@ -675,7 +675,7 @@ void FLiveCodingModule::HideConsole()
 {
 	if (HasStarted())
 	{
-		UE_LOG(LogLiveCoding, Display, TEXT("Console will be hidden but remain running in the background. Restart to disable completely."));
+		UE_LOGF(LogLiveCoding, Display, "Console will be hidden but remain running in the background. Restart to disable completely.");
 		LppSetActive(false);
 		LppSetVisible(false);
 	}
@@ -930,33 +930,33 @@ void FLiveCodingModule::AttemptSyncLivePatching()
 				{
 					if (!IsReinstancingEnabled())
 					{
-						UE_LOG(LogLiveCoding, Warning, TEXT("%s, %s"), *Success, TEXT("data type changes with re-instancing disabled is not supported and will likely lead to a crash"));
+						UE_LOGF(LogLiveCoding, Warning, "%ls, %ls", *Success, TEXT("data type changes with re-instancing disabled is not supported and will likely lead to a crash"));
 					}
 					else
 					{
 #if WITH_EDITOR
-						UE_LOG(LogLiveCoding, Warning, TEXT("%s, %s"), *Success, TEXT("data type changes may cause packaging to fail if assets reference the new or updated data types"));
+						UE_LOGF(LogLiveCoding, Warning, "%ls, %ls", *Success, TEXT("data type changes may cause packaging to fail if assets reference the new or updated data types"));
 #else
-						UE_LOG(LogLiveCoding, Warning, TEXT("%s, %s"), *Success, TEXT("data type changes may cause unexpected failures"));
+						UE_LOGF(LogLiveCoding, Warning, "%ls, %ls", *Success, TEXT("data type changes may cause unexpected failures"));
 #endif
 					}
 				}
 				else
 				{
-					UE_LOG(LogLiveCoding, Display, TEXT("%s"), *Success);
+					UE_LOGF(LogLiveCoding, Display, "%ls", *Success);
 				}
 				break;
 			case commands::PostCompileResult::NoChanges:
 				LastResults = ELiveCodingCompileResult::NoChanges;
-				UE_LOG(LogLiveCoding, Display, TEXT("%s, %s"), *Success, TEXT("no code changes detected"));
+				UE_LOGF(LogLiveCoding, Display, "%ls, %ls", *Success, TEXT("no code changes detected"));
 				break;
 			case commands::PostCompileResult::Cancelled:
 				LastResults = ELiveCodingCompileResult::Cancelled;
-				UE_LOG(LogLiveCoding, Error, TEXT("Live coding canceled"));
+				UE_LOGF(LogLiveCoding, Error, "Live coding canceled");
 				break;
 			case commands::PostCompileResult::Failure:
 				LastResults = ELiveCodingCompileResult::Failure;
-				UE_LOG(LogLiveCoding, Error, TEXT("Live coding failed, please see Live console for more information"));
+				UE_LOGF(LogLiveCoding, Error, "Live coding failed, please see Live console for more information");
 				break;
 			default:
 				LastResults = ELiveCodingCompileResult::Failure;
@@ -1074,7 +1074,7 @@ bool FLiveCodingModule::SetupConsolePath()
 			Args.Add(TEXT("Executable"), FText::FromString(GLiveCodingConsolePath));
 			const static FText FormatString = LOCTEXT("LiveCodingMissingExecutable", "Unable to start live coding session. Missing executable '{Executable}'. Use the LiveCoding.ConsolePath console variable to modify.");
 			EnableErrorText = FText::Format(FormatString, Args);
-			UE_LOG(LogLiveCoding, Error, TEXT("Unable to start live coding session. Missing executable '%s'. Use the LiveCoding.ConsolePath console variable to modify."), *GLiveCodingConsolePath);
+			UE_LOGF(LogLiveCoding, Error, "Unable to start live coding session. Missing executable '%ls'. Use the LiveCoding.ConsolePath console variable to modify.", *GLiveCodingConsolePath);
 			return false;
 		}
 
@@ -1112,7 +1112,7 @@ bool FLiveCodingModule::StartLiveCoding(ELiveCodingStartupMode StartupMode)
 		if (!CanEnableForSession())
 		{
 			EnableErrorText = LOCTEXT("NoLiveCodingCompileAfterHotReload", "Live Coding cannot be enabled while hot-reloaded modules are active. Please close the editor and build from your IDE before restarting.");
-			UE_LOG(LogLiveCoding, Error, TEXT("Unable to start live coding session. Some modules have already been hot reloaded."));
+			UE_LOGF(LogLiveCoding, Error, "Unable to start live coding session. Some modules have already been hot reloaded.");
 			State = EState::NotRunning;
 			return false;
 		}
@@ -1125,7 +1125,7 @@ bool FLiveCodingModule::StartLiveCoding(ELiveCodingStartupMode StartupMode)
 			Args.Add(TEXT("ProjectFile"), FText::FromString(SourceProject));
 			const static FText FormatString = LOCTEXT("LiveCodingMissingProjectFile", "Unable to start live coding session. Unable to find source project file '{ProjectFile}'.");
 			EnableErrorText = FText::Format(FormatString, Args);
-			UE_LOG(LogLiveCoding, Error, TEXT("Unable to start live coding session. Unable to find source project file '%s'."), *SourceProject);
+			UE_LOGF(LogLiveCoding, Error, "Unable to start live coding session. Unable to find source project file '%ls'.", *SourceProject);
 			State = EState::NotRunning;
 			return false;
 		}
@@ -1154,7 +1154,7 @@ bool FLiveCodingModule::StartLiveCoding(ELiveCodingStartupMode StartupMode)
 			return false;
 		}
 
-		UE_LOG(LogLiveCoding, Display, TEXT("Starting LiveCoding"));
+		UE_LOGF(LogLiveCoding, Display, "Starting LiveCoding");
 
 		// Enable external build system
 		LppUseExternalBuildSystem();
@@ -1292,7 +1292,7 @@ void FLiveCodingModule::SetBuildArguments()
 			FPlatformMisc::GetUBTPlatform(),
 			LexToString(FApp::GetBuildConfiguration()));
 
-		UE_LOG(LogLiveCoding, Display, TEXT("LiveCodingConsole Arguments: %s"), *Arguments);
+		UE_LOGF(LogLiveCoding, Display, "LiveCodingConsole Arguments: %ls", *Arguments);
 
 		FString SourceProject = SourceProjectVariable->GetString();
 		if (SourceProject.Len() > 0)
@@ -1674,7 +1674,7 @@ void LiveCodingEndCompile()
 // Invoked from LC_ClientCommandActions
 void LiveCodingPreCompile()
 {
-	UE_LOG(LogLiveCoding, Display, TEXT("Starting Live Coding compile."));
+	UE_LOGF(LogLiveCoding, Display, "Starting Live Coding compile.");
 	GIsCompileActive = true;
 	if (GLiveCodingModule != nullptr)
 	{

@@ -233,14 +233,14 @@ bool FSocketSubsystemAndroid::GetLocalAdapterAddresses(TArray<TSharedPtr<FIntern
 			for (const auto& SortedAddress : SortedAddresses)
 			{
 				OutAddresses.Add(SortedAddress.Address);
-				UE_LOG(LogSockets, Log, TEXT("(%s) Address %s"), GetSocketAPIName(), *SortedAddress.ToString());
+				UE_LOGF(LogSockets, Log, "(%ls) Address %ls", GetSocketAPIName(), *SortedAddress.ToString());
 			}
 			bSuccess = true;
 		}
 		else
 		{
 			int ErrNo = errno;
-			UE_LOG(LogSockets, Warning, TEXT("ioctl( ,SIOGCIFCONF, ) failed, errno=%d (%s)"), ErrNo, ANSI_TO_TCHAR(strerror(ErrNo)));
+			UE_LOGF(LogSockets, Warning, "ioctl( ,SIOGCIFCONF, ) failed, errno=%d (%ls)", ErrNo, ANSI_TO_TCHAR(strerror(ErrNo)));
 			bSuccess = false;
 		}
 

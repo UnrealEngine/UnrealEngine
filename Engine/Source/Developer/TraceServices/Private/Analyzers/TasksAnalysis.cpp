@@ -109,7 +109,7 @@ bool FTasksAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 			static bool bLogged = false;
 			if (!bLogged)
 			{
-				UE_LOG(LogTraceServices, Log, TEXT("An old TaskTrace format detected. Nested tasks will be ignored"));
+				UE_LOGF(LogTraceServices, Log, "An old TaskTrace format detected. Nested tasks will be ignored");
 				bLogged = true;
 			}
 			break;

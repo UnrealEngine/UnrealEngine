@@ -64,7 +64,7 @@ int32 Main(int32 Argc, TCHAR * Argv[])
 		WorkerVersionError += TEXT("] Worker Version: [");
 		WorkerVersionError += UE::Interchange::DispatcherCommandVersion::ToString();
 		WorkerVersionError += TEXT("]");
-		UE_LOG(LogInterchangeWorker, Error, TEXT("%s"), *WorkerVersionError);
+		UE_LOGF(LogInterchangeWorker, Error, "%ls", *WorkerVersionError);
 	}
 
  	if (!UE::Interchange::DispatcherCommandVersion::IsAPICompatible(Major, Minor, Patch, bLWCDisabled))
@@ -75,7 +75,7 @@ int32 Main(int32 Argc, TCHAR * Argv[])
 		WorkerVersionError += TEXT("] Worker Version: [");
 		WorkerVersionError += UE::Interchange::DispatcherCommandVersion::ToString();
 		WorkerVersionError += TEXT("]");
- 		UE_LOG(LogInterchangeWorker, Error, TEXT("%s"), *WorkerVersionError);
+ 		UE_LOGF(LogInterchangeWorker, Error, "%ls", *WorkerVersionError);
  	}
 
 	//FInterchangeWorkerImpl Scope

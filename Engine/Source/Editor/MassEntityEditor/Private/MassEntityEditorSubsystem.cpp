@@ -83,7 +83,7 @@ UMassEntityEditorSubsystem::~UMassEntityEditorSubsystem()
 {
 	if (EditorTickFunction)
 	{
-		UE_LOG(LogMass, Warning, TEXT("UMassEntityEditorSubsystem::EditorTickFunction still valid in the destructor indicating that UMassEntityEditorSubsystem::Deinitialize had not been called"));
+		UE_LOGF(LogMass, Warning, "UMassEntityEditorSubsystem::EditorTickFunction still valid in the destructor indicating that UMassEntityEditorSubsystem::Deinitialize had not been called");
 		StopAndCleanUp();
 	}
 }

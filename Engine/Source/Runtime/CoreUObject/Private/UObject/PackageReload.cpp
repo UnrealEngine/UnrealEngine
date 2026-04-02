@@ -417,10 +417,10 @@ void DumpExternalReferences(UObject* InObject, UPackage* InPackage)
 
 	if (ExternalRefDumps.Num() > 0)
 	{
-		UE_LOG(LogUObjectGlobals, Display, TEXT("ReloadPackage external references for '%s'."), *InObject->GetPathName());
+		UE_LOGF(LogUObjectGlobals, Display, "ReloadPackage external references for '%ls'.", *InObject->GetPathName());
 		for (const FString& ExternalRefDump : ExternalRefDumps)
 		{
-			UE_LOG(LogUObjectGlobals, Display, TEXT("    %s"), *ExternalRefDump);
+			UE_LOGF(LogUObjectGlobals, Display, "    %ls", *ExternalRefDump);
 		}
 	}
 }
@@ -434,7 +434,7 @@ UPackage* ValidateAndPreparePackageForReload(UPackage* InExistingPackage)
 	// We can't reload memory-only packages
 	if (InExistingPackage->HasAnyPackageFlags(PKG_InMemoryOnly))
 	{
-		UE_LOG(LogUObjectGlobals, Warning, TEXT("ReloadPackage cannot reload '%s' as it is marked PKG_InMemoryOnly."), *InExistingPackage->GetName());
+		UE_LOGF(LogUObjectGlobals, Warning, "ReloadPackage cannot reload '%ls' as it is marked PKG_InMemoryOnly.", *InExistingPackage->GetName());
 		return nullptr;
 	}
 
@@ -469,7 +469,7 @@ UPackage* LoadReplacementPackage(UPackage* InExistingPackage, const uint32 InLoa
 	UPackage* NewPackage = LoadPackage(Cast<UPackage>(InExistingPackage->GetOuter()), *ExistingPackageName, InLoadFlags);
 	if (!NewPackage)
 	{
-		UE_LOG(LogUObjectGlobals, Warning, TEXT("ReloadPackage cannot reload '%s' as the new package failed to load. The old package will be restored."), *ExistingPackageName);
+		UE_LOGF(LogUObjectGlobals, Warning, "ReloadPackage cannot reload '%ls' as the new package failed to load. The old package will be restored.", *ExistingPackageName);
 
 		// Make sure that the failed load attempt hasn't left any objects behind that would prevent the rename
 		if (UPackage* FailedPackage = FindObject<UPackage>(Cast<UPackage>(InExistingPackage->GetOuter()), *ExistingPackageName))
@@ -529,11 +529,11 @@ TSharedPtr<FPackageReloadedEvent> GeneratePackageReloadEvent(UPackage* InExistin
 			}
 			else if (ExistingObject->HasAnyFlags(RF_Transient))
 			{
-				UE_LOG(LogUObjectGlobals, Display, TEXT("ReloadPackage failed to find a replacement object for '%s' (transient) in the new package '%s'. Any existing references to this object will be nulled out."), *ExistingObject->GetPathName(InExistingPackage), *InNewPackage->GetName());
+				UE_LOGF(LogUObjectGlobals, Display, "ReloadPackage failed to find a replacement object for '%ls' (transient) in the new package '%ls'. Any existing references to this object will be nulled out.", *ExistingObject->GetPathName(InExistingPackage), *InNewPackage->GetName());
 			}
 			else
 			{
-				UE_LOG(LogUObjectGlobals, Warning, TEXT("ReloadPackage failed to find a replacement object for '%s' in the new package '%s'. Any existing references to this object will be nulled out."), *ExistingObject->GetPathName(InExistingPackage), *InNewPackage->GetName());
+				UE_LOGF(LogUObjectGlobals, Warning, "ReloadPackage failed to find a replacement object for '%ls' in the new package '%ls'. Any existing references to this object will be nulled out.", *ExistingObject->GetPathName(InExistingPackage), *InNewPackage->GetName());
 			}
 		}
 
@@ -624,7 +624,7 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 		Msg.Append(TEXT("\n"));
 		Msg.Append(FString::Printf(TEXT("\tAsset Name: %s"), *ReloadPackageData.PackageToReload->GetName()));
 	}
-	UE_LOG(LogUObjectGlobals, Log, TEXT("%s"), *Msg);
+	UE_LOGF(LogUObjectGlobals, Log, "%ls", *Msg);
 
 	FScopedSlowTask ReloadingPackagesSlowTask((float)InPackagesToReload.Num(), NSLOCTEXT("CoreUObject", "ReloadingPackages", "Reloading Packages"));
 	ReloadingPackagesSlowTask.MakeDialogDelayed(3.0f);
@@ -850,7 +850,7 @@ void ReloadPackages(const TArrayView<FReloadPackageData>& InPackagesToReload, TA
 		// Report any old packages that failed to purge
 		if (ExistingPackage && NewPackage)
 		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("ReloadPackage failed to purge the old package '%s'. This is unexpected, and likely means that it was still externally referenced."), *ExistingPackage->GetName());
+			UE_LOGF(LogUObjectGlobals, Warning, "ReloadPackage failed to purge the old package '%ls'. This is unexpected, and likely means that it was still externally referenced.", *ExistingPackage->GetName());
 
 			const bool bDumpExternalReferences = DO_GUARD_SLOW || (WITH_EDITOR && GIsEditor);
 			if (bDumpExternalReferences)

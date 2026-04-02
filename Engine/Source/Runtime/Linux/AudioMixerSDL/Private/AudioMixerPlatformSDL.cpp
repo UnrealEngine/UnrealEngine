@@ -59,14 +59,14 @@ namespace Audio
 	{
 		if (bInitialized)
 		{
-			UE_LOG(LogAudioMixerSDL, Error, TEXT("SDL Audio already initialized."));
+			UE_LOGF(LogAudioMixerSDL, Error, "SDL Audio already initialized.");
 			return false;
 		}
 
 		// If we're rendering offscreen, use the "dummy" SDL audio driver
 		if (FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")) && !getenv("SDL_AUDIODRIVER"))
 		{
-			UE_LOG(LogAudioMixerSDL, Log, TEXT("Hinting SDL to use 'dummy' audio driver."));
+			UE_LOGF(LogAudioMixerSDL, Log, "Hinting SDL to use 'dummy' audio driver.");
 			SDL_SetHint(SDL_HINT_AUDIO_DRIVER, "dummy");
 		}
 
@@ -74,12 +74,12 @@ namespace Audio
 		int32 Result = SDL_InitSubSystem(SDL_INIT_AUDIO);
 		if (Result < 0)
 		{
-			UE_LOG(LogAudioMixerSDL, Error, TEXT("SDL_InitSubSystem create failed: %d"), Result);
+			UE_LOGF(LogAudioMixerSDL, Error, "SDL_InitSubSystem create failed: %d", Result);
 			return false;
 		}
 
 		const char* DriverName = SDL_GetCurrentAudioDriver();
-		UE_LOG(LogAudioMixerSDL, Display, TEXT("Initialized SDL using %s platform API backend."), ANSI_TO_TCHAR(DriverName));
+		UE_LOGF(LogAudioMixerSDL, Display, "Initialized SDL using %ls platform API backend.", ANSI_TO_TCHAR(DriverName));
 
 		if (IAudioMixer::ShouldRecycleThreads())
 		{
@@ -118,7 +118,7 @@ namespace Audio
 	{
 		if (!bInitialized)
 		{
-			UE_LOG(LogAudioMixerSDL, Error, TEXT("SDL3 Audio is not initialized."));
+			UE_LOGF(LogAudioMixerSDL, Error, "SDL3 Audio is not initialized.");
 			return false;
 		}
 
@@ -241,11 +241,11 @@ namespace Audio
 			FString CurrentDeviceNameString = GetCurrentDeviceName();
 			if (OpenStreamParams.OutputDeviceIndex != AUDIO_MIXER_DEFAULT_DEVICE_INDEX || CurrentDeviceNameString.Len() <= 0)
 			{
-				UE_LOG(LogAudioMixerSDL, Log, TEXT("Opening %s audio device (device index %d)"), DeviceName ? ANSI_TO_TCHAR(DeviceName) : TEXT("default"), OpenStreamParams.OutputDeviceIndex);
+				UE_LOGF(LogAudioMixerSDL, Log, "Opening %ls audio device (device index %d)", DeviceName ? ANSI_TO_TCHAR(DeviceName) : TEXT("default"), OpenStreamParams.OutputDeviceIndex);
 			}
 			else
 			{
-				UE_LOG(LogAudioMixerSDL, Log, TEXT("Opening overridden '%s' audio device (device index %d)"), *CurrentDeviceNameString, OpenStreamParams.OutputDeviceIndex);
+				UE_LOGF(LogAudioMixerSDL, Log, "Opening overridden '%ls' audio device (device index %d)", *CurrentDeviceNameString, OpenStreamParams.OutputDeviceIndex);
 			}
 	
 			AudioStream = SDL_OpenAudioDeviceStream(AudioDeviceID, &AudioSpec, OnBufferEndWrapper, (void*)this);
@@ -253,7 +253,7 @@ namespace Audio
 			if (!AudioStream)
 			{
 				const char* ErrorText = SDL_GetError();
-				UE_LOG(LogAudioMixerSDL, Error, TEXT("%s"), ANSI_TO_TCHAR(ErrorText));
+				UE_LOGF(LogAudioMixerSDL, Error, "%ls", ANSI_TO_TCHAR(ErrorText));
 				return false;
 			}
 
@@ -399,7 +399,7 @@ namespace Audio
 			if (AudioStream != nullptr)
 			{
 				SDL_ResumeAudioStreamDevice(AudioStream);
-				UE_LOG(LogAudioMixerSDL, Display, TEXT("Resuming Audio"));
+				UE_LOGF(LogAudioMixerSDL, Display, "Resuming Audio");
 				bSuspended = false;
 	
 			}
@@ -413,7 +413,7 @@ namespace Audio
 			if (AudioStream != nullptr)
 			{
 				SDL_PauseAudioStreamDevice(AudioStream);
-				UE_LOG(LogAudioMixerSDL, Display, TEXT("Suspending Audio"));
+				UE_LOGF(LogAudioMixerSDL, Display, "Suspending Audio");
 				bSuspended = true;
 			}
 		}

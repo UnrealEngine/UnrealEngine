@@ -50,7 +50,7 @@ namespace UE::Private::UDynamicMeshLocal
 		FSlateNotificationManager::Get().AddNotification(Info);
 #endif
 
-		UE_LOG(LogGeometry, Warning, TEXT("%s"), *InMessage.ToString());
+		UE_LOGF(LogGeometry, Warning, "%ls", *InMessage.ToString());
 	}
 }
 
@@ -567,7 +567,7 @@ void UDynamicMesh::ImportCustomProperties(const TCHAR* SourceText, FFeedbackCont
 
 		// if we got here we failed. Rather than produce an empty mesh, we generate a small cube
 		UE::Private::UDynamicMeshLocal::DisplayCriticalWarningMessage(LOCTEXT("DynamicMeshPasteFailed", "Dynamic Mesh paste failed! See log for details."));
-		UE_LOG(LogGeometry, Warning, TEXT("UDynamicMesh text-based property serialization incomplete, generating box as placeholder. Try increasing geometry.DynamicMesh.TextBasedDupeTriThreshold, or geometry.DynamicMesh.DupeStashTimeout."))
+		UE_LOGF(LogGeometry, Warning, "UDynamicMesh text-based property serialization incomplete, generating box as placeholder. Try increasing geometry.DynamicMesh.TextBasedDupeTriThreshold, or geometry.DynamicMesh.DupeStashTimeout.")
 		FMinimalBoxMeshGenerator BoxGen;
 		BoxGen.Box = UE::Geometry::FOrientedBox3d(FVector3d::Zero(), 50.0 * FVector3d::One());
 		FDynamicMesh3 GenMesh(&BoxGen.Generate());
@@ -604,7 +604,7 @@ UDynamicMesh* UDynamicMeshPool::RequestMesh()
 	// This will allow them to be garbage-collected (eventually)
 	if (!ensure(AllCreatedMeshes.Num() < CVarDynamicMeshPoolMaxPoolSizeThreshold.GetValueOnAnyThread()))
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("UDynamicMeshPool Threshold of %d Allocated Meshes exceeded! Releasing references to all current meshes and forcing a garbage collection."), CVarDynamicMeshPoolMaxPoolSizeThreshold.GetValueOnAnyThread());
+		UE_LOGF(LogGeometry, Warning, "UDynamicMeshPool Threshold of %d Allocated Meshes exceeded! Releasing references to all current meshes and forcing a garbage collection.", CVarDynamicMeshPoolMaxPoolSizeThreshold.GetValueOnAnyThread());
 		AllCreatedMeshes.Reset();
 		// We generally expect the mesh pool to be used from game-thread blueprint code, but in case it is not, take extra care that ForceGarbageCollection is only called from the game thread
 		if (IsInGameThread())

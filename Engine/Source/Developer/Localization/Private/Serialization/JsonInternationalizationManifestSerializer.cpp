@@ -33,14 +33,14 @@ bool FJsonInternationalizationManifestSerializer::DeserializeManifestFromString(
 
 	if (Document.HasError())
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to parse manifest. %s."), *Document.GetError().CreateMessage(InStr));
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to parse manifest. %ls.", *Document.GetError().CreateMessage(InStr));
 		return false;
 	}
 
 	TOptional<UE::Json::FConstObject> RootObject = UE::Json::GetRootObject(Document.GetValue());
 	if (!RootObject.IsSet())
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to parse manifest. No root object."));
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to parse manifest. No root object.");
 		return false;
 	}
 
@@ -54,7 +54,7 @@ bool FJsonInternationalizationManifestSerializer::DeserializeManifestFromFile( c
 	FString FileContents;
 	if (!FFileHelper::LoadFileToString(FileContents, *InJsonFile))
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to load manifest '%s'."), *InJsonFile);
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to load manifest '%ls'.", *InJsonFile);
 		return false;
 	}
 
@@ -66,14 +66,14 @@ bool FJsonInternationalizationManifestSerializer::DeserializeManifestFromFile( c
 	{
 		// Have to load the file again as the JSON contents was rewritten by the insitu parse
 		ensure(FFileHelper::LoadFileToString(FileContents, *InJsonFile));
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to parse manifest '%s'. %s."), *InJsonFile, *Document.GetError().CreateMessage(FileContents));
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to parse manifest '%ls'. %ls.", *InJsonFile, *Document.GetError().CreateMessage(FileContents));
 		return false;
 	}
 
 	TOptional<UE::Json::FConstObject> RootObject = UE::Json::GetRootObject(Document.GetValue());
 	if (!RootObject.IsSet())
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to parse manifest '%s'. No root object."), *InJsonFile);
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to parse manifest '%ls'. No root object.", *InJsonFile);
 		return false;
 	}
 
@@ -100,7 +100,7 @@ bool FJsonInternationalizationManifestSerializer::SerializeManifestToFile( TShar
 	FString JsonString;
 	if (!SerializeManifestToString(Manifest, JsonString))
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to serialize manifest '%s'."), *InJsonFile);
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to serialize manifest '%ls'.", *InJsonFile);
 		return false;
 	}
 
@@ -108,7 +108,7 @@ bool FJsonInternationalizationManifestSerializer::SerializeManifestToFile( TShar
 	// TODO: Switch to UTF-8 by default, unless the file on-disk is already UTF-16
 	if (!FFileHelper::SaveStringToFile(JsonString, *InJsonFile, FFileHelper::EEncodingOptions::ForceUnicode))
 	{
-		UE_LOG(LogInternationalizationManifestSerializer, Error, TEXT("Failed to save manifest '%s'."), *InJsonFile);
+		UE_LOGF(LogInternationalizationManifestSerializer, Error, "Failed to save manifest '%ls'.", *InJsonFile);
 		return false;
 	}
 
@@ -299,7 +299,7 @@ bool FJsonInternationalizationManifestSerializer::JsonObjToManifest( UE::Json::F
 						bool bAddSuccessful = Manifest->AddSource(AccumulatedNamespace, Source, CommandContext);
 						if (!bAddSuccessful)
 						{
-							UE_LOG(LogInternationalizationManifestSerializer, Warning, TEXT("Could not add JSON entry to the Internationalization manifest: Namespace:%s SourceText:%s SourceData:%s"),
+							UE_LOGF(LogInternationalizationManifestSerializer, Warning, "Could not add JSON entry to the Internationalization manifest: Namespace:%ls SourceText:%ls SourceData:%ls",
 								*AccumulatedNamespace,
 								*Source.Text,
 								*FJsonInternationalizationMetaDataSerializer::MetadataToString(Source.MetadataObj));

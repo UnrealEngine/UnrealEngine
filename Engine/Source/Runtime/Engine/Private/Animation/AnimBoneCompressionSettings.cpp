@@ -242,13 +242,13 @@ bool UAnimBoneCompressionSettings::Compress(const FCompressibleAnimData& AnimSeq
 
 			const int32 MemorySavingsFromOriginal = RawSize - CurrentSize;
 			const FString CodecLabel = Context->Codec->Description.Len() == 0 ? Context->Codec->GetName() : Context->Codec->Description;
-			UE_LOG(LogAnimationCompression, Verbose, TEXT("- %s - bytes saved(%i) from previous(%i) MaxError(%.2f) bLowersError(%d) %s"),
+			UE_LOGF(LogAnimationCompression, Verbose, "- %ls - bytes saved(%i) from previous(%i) MaxError(%.2f) bLowersError(%d) %ls",
 				*CodecLabel, MemorySavingsFromOriginal, MemorySavingsFromPrevious, ErrorStats.MaxError, bLowersError, bKeepNewCompressionMethod ? TEXT("(**Best so far**)") : TEXT(""));
 
-			UE_LOG(LogAnimationCompression, Verbose, TEXT("    bReducesErrorBelowThreshold(%d) bHasAcceptableErrorAndSavesSpace(%d) bLowersErrorAndSavesSameOrBetter(%d)"),
+			UE_LOGF(LogAnimationCompression, Verbose, "    bReducesErrorBelowThreshold(%d) bHasAcceptableErrorAndSavesSpace(%d) bLowersErrorAndSavesSameOrBetter(%d)",
 				bReducesErrorBelowThreshold, bHasAcceptableErrorAndSavesSpace, bLowersErrorAndSavesSameOrBetter);
 
-			UE_LOG(LogAnimationCompression, Verbose, TEXT("    WinningCompressorError(%f) Settings ErrorThreshold(%f) ErrorThresholdToUse(%f) bForceBelowThreshold(%d) bErrorUnderThreshold(%d)"),
+			UE_LOGF(LogAnimationCompression, Verbose, "    WinningCompressorError(%f) Settings ErrorThreshold(%f) ErrorThresholdToUse(%f) bForceBelowThreshold(%d) bErrorUnderThreshold(%d)",
 				BestErrorStats.MaxError, ErrorThreshold, ErrorThresholdToUse, bForceBelowThreshold, bErrorUnderThreshold);
 		}
 	}
@@ -284,13 +284,13 @@ bool UAnimBoneCompressionSettings::Compress(const FCompressibleAnimData& AnimSeq
 
 	if (Success)
 	{
-		UE_LOG(LogAnimationCompression, Warning, TEXT("Compression took %f seconds (total: %f seconds) (error: %f cm)"), CompressionElapsedTime, TotalCompressionTimeSecs, OutCompressedData.AnimData->BoneCompressionErrorStats.MaxError);
-		UE_LOG(LogAnimationCompression, Warning, TEXT("Compression used codec '%s' (%.2f MB for %d sequences)"), *OutCompressedData.Codec->Description, double(TotalCompressedSize) / (1024.0 * 1024.0), TotalNumSequencesCompressed);
+		UE_LOGF(LogAnimationCompression, Warning, "Compression took %f seconds (total: %f seconds) (error: %f cm)", CompressionElapsedTime, TotalCompressionTimeSecs, OutCompressedData.AnimData->BoneCompressionErrorStats.MaxError);
+		UE_LOGF(LogAnimationCompression, Warning, "Compression used codec '%ls' (%.2f MB for %d sequences)", *OutCompressedData.Codec->Description, double(TotalCompressedSize) / (1024.0 * 1024.0), TotalNumSequencesCompressed);
 	}
 	else
 	{
-		UE_LOG(LogAnimationCompression, Warning, TEXT("Compression took %f seconds (total: %f seconds)"), CompressionElapsedTime, TotalCompressionTimeSecs);
-		UE_LOG(LogAnimationCompression, Warning, TEXT("Compression failed"));
+		UE_LOGF(LogAnimationCompression, Warning, "Compression took %f seconds (total: %f seconds)", CompressionElapsedTime, TotalCompressionTimeSecs);
+		UE_LOGF(LogAnimationCompression, Warning, "Compression failed");
 	}
 #endif
 

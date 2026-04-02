@@ -156,7 +156,7 @@ static FUintVector2 AddAssemblyNodeBoneInfluences(const FNaniteAssemblyNode& Nod
 		{
 			if (NumBoneInfluences == NANITE_MAX_CLUSTER_BONE_INFLUENCES)
 			{
-				UE_LOG(LogStaticMesh, Warning, TEXT("A Nanite Assembly part with too many bone influences encountered - clamped to %d."), NumBoneInfluences);
+				UE_LOGF(LogStaticMesh, Warning, "A Nanite Assembly part with too many bone influences encountered - clamped to %d.", NumBoneInfluences);
 				break;
 			}
 
@@ -252,7 +252,7 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 
 	if (bWarnNodesWithNoBoneInfluence)
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("A skinned Nanite Assembly was encountered with 1 or more parts that have no bone influences - this can lead to rendering artifacts."));
+		UE_LOGF(LogStaticMesh, Warning, "A skinned Nanite Assembly was encountered with 1 or more parts that have no bone influences - this can lead to rendering artifacts.");
 	}
 
 	// Merge parts' clusters into the assembly output, save the last mip level off for the mip tail.
@@ -271,7 +271,7 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 		{
 			// Not currently handled; unclear how to identify and de-duplicate common inner clusters
 			// TODO: Nanite-Assemblies: Assemblies of assemblies
-			UE_LOG(LogStaticMesh, Warning, TEXT("Failed to build Nanite assembly. Assemblies of assemblies is not currently supported."));
+			UE_LOGF(LogStaticMesh, Warning, "Failed to build Nanite assembly. Assemblies of assemblies is not currently supported.");
 			return false;
 		}
 
@@ -312,8 +312,8 @@ bool AddAssemblyParts( FIntermediateResources& AssemblyResources, const FInputAs
 	const int32 NumFinalTransforms = DAG.AssemblyInstanceData.Num();
 	if (NumFinalTransforms > NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS)
 	{
-		UE_LOG(LogStaticMesh, Error,
-			TEXT("Merged Nanite assembly has too many transforms (%d). Max is %d."),
+		UE_LOGF(LogStaticMesh, Error,
+			"Merged Nanite assembly has too many transforms (%d). Max is %d.",
 			NumFinalTransforms, NANITE_HIERARCHY_MAX_ASSEMBLY_TRANSFORMS);
 		return false;
 	}

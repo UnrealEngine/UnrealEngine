@@ -60,7 +60,7 @@ extern bool PlatformOpenGLThreadHasRenderingContext();
 	#define CHECK_EXPECTED_GL_THREAD() \
 		if (!PlatformOpenGLThreadHasRenderingContext()) \
 		{ \
-			UE_LOG(LogRHI, Fatal, TEXT("Potential use of GL context from incorrect thread. [IsInGameThread() = %d, IsInRenderingThread() = %d, IsInRHIThread() = %d, IsRunningRHIInSeparateThread() = %d]"), IsInGameThread(), IsInRenderingThread(), IsInRHIThread(), IsRunningRHIInSeparateThread()); \
+			UE_LOGF(LogRHI, Fatal, "Potential use of GL context from incorrect thread. [IsInGameThread() = %d, IsInRenderingThread() = %d, IsInRHIThread() = %d, IsRunningRHIInSeparateThread() = %d]", IsInGameThread(), IsInRenderingThread(), IsInRHIThread(), IsRunningRHIInSeparateThread()); \
 		}
 #else
 	#define CHECK_EXPECTED_GL_THREAD() 
@@ -87,7 +87,7 @@ extern bool PlatformOpenGLThreadHasRenderingContext();
 			, Line(InLine)
 		{
 #if ENABLE_VERIFY_GL_TRACE
-			UE_LOG(LogRHI, Log, TEXT("log before %s(%d): %s"), InFilename, InLine, ANSI_TO_TCHAR(InFunctionName));
+			UE_LOGF(LogRHI, Log, "log before %ls(%d): %ls", InFilename, InLine, ANSI_TO_TCHAR(InFunctionName));
 #endif
 			CheckForErrors(0);
 		}
@@ -95,7 +95,7 @@ extern bool PlatformOpenGLThreadHasRenderingContext();
 		~FOpenGLErrorScope()
 		{
 #if ENABLE_VERIFY_GL_TRACE
-			UE_LOG(LogRHI, Log, TEXT("log after  %s(%d): %s"), Filename, Line, ANSI_TO_TCHAR(FunctionName));
+			UE_LOGF(LogRHI, Log, "log after  %ls(%d): %ls", Filename, Line, ANSI_TO_TCHAR(FunctionName));
 
 #endif
 

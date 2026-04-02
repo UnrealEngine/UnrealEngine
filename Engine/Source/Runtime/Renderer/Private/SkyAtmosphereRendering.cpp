@@ -5,75 +5,25 @@
 =============================================================================*/
 
 #include "SkyAtmosphereRendering.h"
-#include "CoreMinimal.h"
 #include "BlueNoise.h"
 #include "CanvasTypes.h"
-#include "CommonRenderResources.h"
-#include "Containers/ArrayView.h"
-#include "Containers/StringView.h"
-#include "DataDrivenShaderPlatformInfo.h"
-#include "DistanceFieldLightingShared.h"
-#include "DynamicRHI.h"
-#include "Experimental/ConcurrentLinearAllocator.h"
-#include "ExtensibleUniformBuffer.h"
-#include "GlobalRenderResources.h"
-#include "GlobalShader.h"
-#include "HAL/IConsoleManager.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "DeferredShadingRenderer.h"
 #include "LightSceneInfo.h"
-#include "LightSceneProxy.h"
-#include "Logging/LogMacros.h"
-#include "Math/Color.h"
-#include "Math/RandomStream.h"
-#include "MeshMaterialShader.h"
-#include "Misc/LargeWorldCoordinates.h"
-#include "PipelineStateCache.h"
 #include "PixelShaderUtils.h"
-#include "PostProcess/PostProcessing.h"
-#include "ProfilingDebugging/CpuProfilerTrace.h"
-#include "ReadOnlyCVARCache.h"
-#include "RenderCommandTag.h"
-#include "RendererInterface.h"
-
-#include "RendererUtils.h"
-#include "RenderGraphBuilder.h"
-#include "RenderGraphUtils.h"
 #include "Rendering/SkyAtmosphereCommonData.h"
-#include "RenderingThread.h"
-#include "RenderResource.h"
-#include "RenderTargetPool.h"
-#include "RHI.h"
-#include "RHIBreadcrumbs.h"
-#include "RHIBufferInitializer.h"
-#include "RHICommandList.h"
-#include "RHIPipeline.h"
-#include "RHIResources.h"
-#include "RHIStaticStates.h"
-#include "RHIUtilities.h"
-#include "SceneInterface.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/SkyAtmosphereSceneProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
-#include "SceneRendering.h"
-#include "SceneTextures.h"
-#include "SceneTexturesConfig.h"
-#include "SceneTypes.h"
-#include "SceneUniformBuffer.h"
-#include "SceneView.h"
-#include "ScreenPass.h"
-#include "Shader.h"
-#include "ShaderParameterMacros.h"
-#include "ShaderParameterStruct.h"
-#include "ShaderParameterUtils.h"
-#include "ShowFlags.h"
-#include "Stats/Stats.h"
-#include "SystemTextures.h"
-#include "TextureFallbacks.h"
-#include "UnrealEngine.h"
-#include "VirtualShadowMaps/VirtualShadowMapArray.h"
-#include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
+#include "SceneRenderTargetParameters.h"
 #include "VolumeLighting.h"
 #include "VolumetricCloudRendering.h"
-#include "SceneViewState.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "RendererUtils.h"
+#include "ScreenPass.h"
+#include "UnrealEngine.h"
+#include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
+#include "VirtualShadowMaps/VirtualShadowMapClipmap.h"
 
 DEFINE_LOG_CATEGORY(LogSkyAtmosphereRendering)
 
@@ -283,6 +233,15 @@ static TAutoConsoleVariable<int32> CVarSkyAtmosphereAsyncCompute(
 	TEXT("SkyAtmosphere on async compute (default: false). When running on the async pipe, SkyAtmosphere LUT generation will overlap with the occlusion pass.\n When enabled, opaque shadow map sampling on atmosphere will be disabled to avoid race conditions because these textures can be created in an overlaping parallel thread."),
 	ECVF_RenderThreadSafe);
 
+////////////////////////////////////////////////////////////////////////// Memory Stomp Diagnostics
+
+static bool GSkyAtmosphereStompFatalLog = true;
+FAutoConsoleVariableRef CVarSkyAtmosphereStompFatalLog(
+	TEXT("r.SkyAtmosphere.StompFatalLog"), 
+	GSkyAtmosphereStompFatalLog,
+	TEXT("Log memory stomps as fatal errors for diagnostics purposes."),
+	ECVF_Default);
+
 DECLARE_GPU_STAT(SkyAtmosphereLUTs);
 DECLARE_GPU_STAT(SkyAtmosphere);
 DECLARE_GPU_STAT(SkyAtmosphereEditor);
@@ -393,7 +352,7 @@ static bool VirtualShadowMapSamplingSupported(EShaderPlatform ShaderPlatform)
 }
 
 
-bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const FVisibleLightInfoArray& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData)
+bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const TArray<FVisibleLightInfo, SceneRenderingAllocator>& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData)
 {
 	LightShadowData.LightVolumetricShadowSceneinfo0 = Scene.AtmosphereLights[0];
 	LightShadowData.LightVolumetricShadowSceneinfo1 = Scene.AtmosphereLights[1];
@@ -609,15 +568,22 @@ bool IsLightAtmospherePerPixelTransmittanceEnabled(const FScene* Scene, const FV
 FSkyAtmosphereRenderSceneInfo::FSkyAtmosphereRenderSceneInfo(FSkyAtmosphereSceneProxy& SkyAtmosphereSceneProxyIn)
 	:SkyAtmosphereSceneProxy(SkyAtmosphereSceneProxyIn)
 {
+	// Create a multiframe uniform buffer. A render command is used because FSkyAtmosphereRenderSceneInfo ctor is called on the Game thread.
+	TUniformBufferRef<FAtmosphereUniformShaderParameters>* AtmosphereUniformBufferPtr = &AtmosphereUniformBuffer;
+	FAtmosphereUniformShaderParameters* AtmosphereUniformShaderParametersPtr = &AtmosphereUniformShaderParameters;
 	CopyAtmosphereSetupToUniformShaderParameters(AtmosphereUniformShaderParameters, SkyAtmosphereSceneProxy.GetAtmosphereSetup());
-
-	// FSkyAtmosphereRenderSceneInfo must be created on the render thread to be able to create a multiframe uniform buffer. (see FScene::AddSkyAtmosphere)
-	check(IsInRenderingThread());
-	AtmosphereUniformBuffer = TUniformBufferRef<FAtmosphereUniformShaderParameters>::CreateUniformBufferImmediate(AtmosphereUniformShaderParameters, UniformBuffer_MultiFrame);
+	ENQUEUE_RENDER_COMMAND(FCreateUniformBuffer)(
+		[AtmosphereUniformBufferPtr, AtmosphereUniformShaderParametersPtr](FRHICommandListImmediate& RHICmdList)
+	{
+		*AtmosphereUniformBufferPtr = TUniformBufferRef<FAtmosphereUniformShaderParameters>::CreateUniformBufferImmediate(*AtmosphereUniformShaderParametersPtr, UniformBuffer_MultiFrame);
+	});
 }
 
 FSkyAtmosphereRenderSceneInfo::~FSkyAtmosphereRenderSceneInfo()
 {
+#if SKY_ATMOSPHERE_STOMP_GUARDS
+	MagicValue = DeletedMagicValue;
+#endif
 }
 
 void FSkyAtmosphereRenderSceneInfo::CreateDistantSkyLightLutBufferAndSRV(FRDGBuilder& GraphBuilder)
@@ -704,8 +670,28 @@ void FScene::RemoveSkyAtmosphere(FSkyAtmosphereSceneProxy* SkyAtmosphereScenePro
 				FPlatformAtomics::InterlockedDecrement(&Scene->NumUncachedStaticLightingInteractions);
 			}
 
+#if SKY_ATMOSPHERE_STOMP_GUARDS
+			if (SkyAtmosphereSceneProxy->RenderSceneInfo->WasDeleted())
+			{
+				if (GSkyAtmosphereStompFatalLog)
+				{
+					UE_LOGF(LogSkyAtmosphereRendering, Fatal, "SkyAtmosphereSceneProxy's RenderSceneInfo was previously deleted. Use after free detected!");
+				}
+				ensureMsgf(0, TEXT("SkyAtmosphereSceneProxy's RenderSceneInfo was previously deleted. Use after free detected!"));
+				return;
+			}
+			else if (!SkyAtmosphereSceneProxy->RenderSceneInfo->IsValid())
+			{
+				if (GSkyAtmosphereStompFatalLog)
+				{
+					UE_LOGF(LogSkyAtmosphereRendering, Fatal, "SkyAtmosphereSceneProxy's RenderSceneInfo memory stomp detected!");
+				}
+				ensureMsgf(0, TEXT("SkyAtmosphereSceneProxy's RenderSceneInfo memory stomp detected!"));
+				return;
+			}
+#endif
+
 			delete SkyAtmosphereSceneProxy->RenderSceneInfo;
-			SkyAtmosphereSceneProxy->RenderSceneInfo = nullptr;
 			Scene->SkyAtmosphereStack.RemoveSingle(SkyAtmosphereSceneProxy);
 
 			if (Scene->SkyAtmosphereStack.Num() > 0)
@@ -2048,7 +2034,7 @@ void FSceneRenderer::RenderSkyAtmosphereInternal(
 		float StartDepthZ = 0.1f;
 		if (SkyRC.bFastAerialPerspectiveDepthTest)
 		{
-			const FMatrix ProjectionMatrix = ViewMatrices.GetViewToClip();
+			const FMatrix ProjectionMatrix = ViewMatrices.GetProjectionMatrix();
 			float StartDepthViewCm;
 			if (ViewMatrices.IsPerspectiveProjection())
 			{

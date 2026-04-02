@@ -77,7 +77,7 @@ void USoundCue::CacheAggregateValues()
 #if WITH_EDITOR
 			if (!FMath::IsNearlyEqual(NewDuration, Duration) && FMath::IsNearlyZero(Duration))
 			{
-				UE_LOG(LogAudio, Display, TEXT("Cached duration for Sound Cue %s was zero and has changed. Consider manually Re-saving the asset"), *GetFullName());
+				UE_LOGF(LogAudio, Display, "Cached duration for Sound Cue %ls was zero and has changed. Consider manually Re-saving the asset", *GetFullName());
 			}
 #endif // #if WITH_EDITOR
 			Duration = NewDuration;
@@ -200,8 +200,8 @@ void USoundCue::PostLoad()
 #endif // WITH_EDITOR
 
 	// Warn if the Quality index is set to something that we can't support.
-	UE_CLOG(USoundCue::GetCachedQualityLevel() != CookedQualityIndex && CookedQualityIndex != INDEX_NONE, LogAudio, Verbose,
-		TEXT("'%s' is igoring Quality Setting '%s'(%d) as it was cooked with '%s'(%d)"),
+	UE_CLOGF(USoundCue::GetCachedQualityLevel() != CookedQualityIndex && CookedQualityIndex != INDEX_NONE, LogAudio, Verbose,
+		"'%ls' is igoring Quality Setting '%ls'(%d) as it was cooked with '%ls'(%d)",
 		*GetFullNameSafe(this),
 		*GetDefault<UAudioSettings>()->FindQualityNameByIndex(USoundCue::GetCachedQualityLevel()),
 		USoundCue::GetCachedQualityLevel(),
@@ -332,8 +332,8 @@ void USoundCue::EvaluateNodes(bool bAddToRoot)
 	};
 
 	// Only Evaluate nodes if we haven't been cooked, as cooked builds will hard-ref all SoundAssetReferences.	
-	UE_CLOG(CookedQualityIndex == INDEX_NONE, LogAudio, Verbose, TEXT("'%s', DOING EvaluateNodes as we are *NOT* cooked"), *GetName());
-	UE_CLOG(CookedQualityIndex != INDEX_NONE, LogAudio, Verbose, TEXT("'%s', SKIPPING EvaluateNodes as we *ARE* cooked"), *GetName());
+	UE_CLOGF(CookedQualityIndex == INDEX_NONE, LogAudio, Verbose, "'%ls', DOING EvaluateNodes as we are *NOT* cooked", *GetName());
+	UE_CLOGF(CookedQualityIndex != INDEX_NONE, LogAudio, Verbose, "'%ls', SKIPPING EvaluateNodes as we *ARE* cooked", *GetName());
 
 	if (CookedQualityIndex == INDEX_NONE)
 	{		
@@ -946,7 +946,7 @@ TArray<const TObjectPtr<UObject>*> FSoundCueParameterTransmitter::GetReferencedO
 	static bool bHasLoggedError = false;
 	if (!bHasLoggedError)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Do not call FSoundCueParameterTransmitter::GetReferencedObjects() as it is not thread safe."));
+		UE_LOGF(LogAudio, Error, "Do not call FSoundCueParameterTransmitter::GetReferencedObjects() as it is not thread safe.");
 		bHasLoggedError = true;
 	}
 

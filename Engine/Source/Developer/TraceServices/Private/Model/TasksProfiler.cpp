@@ -431,7 +431,7 @@ namespace TraceServices
 		TArray64<FWaitingForTasks>* Thread = WaitingThreads.Find(ThreadId);
 		if (Thread == nullptr)
 		{
-			UE_LOG(LogTraceServices, Log, TEXT("WaitingFinished task event (Thread %d, Timestamp %.6f) skipped."), ThreadId, Timestamp);
+			UE_LOGF(LogTraceServices, Log, "WaitingFinished task event (Thread %d, Timestamp %.6f) skipped.", ThreadId, Timestamp);
 			return;
 		}
 

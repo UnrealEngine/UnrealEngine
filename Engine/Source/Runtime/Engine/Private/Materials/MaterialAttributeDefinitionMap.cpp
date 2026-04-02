@@ -421,7 +421,7 @@ FMaterialAttributeDefintion* FMaterialAttributeDefinitionMap::Find(const FGuid& 
 		}
 	}
 
-	UE_LOG(LogMaterial, Warning, TEXT("Failed to find material attribute, AttributeID: %s."), *AttributeID.ToString(EGuidFormats::Digits));
+	UE_LOGF(LogMaterial, Warning, "Failed to find material attribute, AttributeID: %ls.", *AttributeID.ToString(EGuidFormats::Digits));
 	return Find(MP_MAX);
 }
 
@@ -432,7 +432,7 @@ FMaterialAttributeDefintion* FMaterialAttributeDefinitionMap::Find(EMaterialProp
 		return Attribute;
 	}
 
-	UE_LOG(LogMaterial, Warning, TEXT("Failed to find material attribute, PropertyType: %i."), (uint32)Property);
+	UE_LOGF(LogMaterial, Warning, "Failed to find material attribute, PropertyType: %i.", (uint32)Property);
 	return Find(MP_MAX);
 }
 

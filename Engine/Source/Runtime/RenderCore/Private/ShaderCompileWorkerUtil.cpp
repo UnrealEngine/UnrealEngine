@@ -47,7 +47,7 @@ static void ModalErrorOrLog(const FString& Title, const FString& Text, int64 Cur
 		{
 			if (!bModalReported.AtomicSet(true))
 			{
-				UE_LOG(LogShaders, Error, TEXT("%s\n%s"), *Text, *BadFile);
+				UE_LOGF(LogShaders, Error, "%ls\n%ls", *Text, *BadFile);
 
 				// Show dialog box with error message and request exit
 				FMessageDialog::Open(EAppMsgType::Ok, FText::FromString(Text), FText::FromString(Title));
@@ -62,12 +62,12 @@ static void ModalErrorOrLog(const FString& Title, const FString& Text, int64 Cur
 		}
 		else
 		{
-			UE_LOG(LogShaders, Fatal, TEXT("%s\n%s\n%s"), *Title, *Text, *BadFile);
+			UE_LOGF(LogShaders, Fatal, "%ls\n%ls\n%ls", *Title, *Text, *BadFile);
 		}
 	}
 	else
 	{
-		UE_LOG(LogShaders, Error, TEXT("%s\n%s\n%s"), *Title, *Text, *BadFile);
+		UE_LOGF(LogShaders, Error, "%ls\n%ls\n%ls", *Title, *Text, *BadFile);
 	}
 }
 
@@ -105,27 +105,27 @@ void FShaderCompileWorkerUtil::LogQueuedCompileJobs(const TArray<FShaderCommonCo
 {
 	if (NumProcessedJobs == -1)
 	{
-		UE_LOG(LogShaders, Error, TEXT("SCW %d Queued Jobs, Unknown number of processed jobs!"), QueuedJobs.Num());
+		UE_LOGF(LogShaders, Error, "SCW %d Queued Jobs, Unknown number of processed jobs!", QueuedJobs.Num());
 	}
 	else
 	{
-		UE_LOG(LogShaders, Error, TEXT("SCW %d Queued Jobs, Finished %d single jobs"), QueuedJobs.Num(), NumProcessedJobs);
+		UE_LOGF(LogShaders, Error, "SCW %d Queued Jobs, Finished %d single jobs", QueuedJobs.Num(), NumProcessedJobs);
 	}
 
 	for (int32 Index = 0; Index < QueuedJobs.Num(); ++Index)
 	{
 		if (FShaderCompileJob* SingleJob = QueuedJobs[Index]->GetSingleShaderJob())
 		{
-			UE_LOG(LogShaders, Error, TEXT("Job %d [Single] %s: %s"), Index, GetCompileJobSuccessText(SingleJob), *GetSingleJobCompilationDump(SingleJob));
+			UE_LOGF(LogShaders, Error, "Job %d [Single] %ls: %ls", Index, GetCompileJobSuccessText(SingleJob), *GetSingleJobCompilationDump(SingleJob));
 		}
 		else
 		{
 			FShaderPipelineCompileJob* PipelineJob = QueuedJobs[Index]->GetShaderPipelineJob();
-			UE_LOG(LogShaders, Error, TEXT("Job %d: Pipeline %s "), Index, PipelineJob->Key.ShaderPipeline->GetName());
+			UE_LOGF(LogShaders, Error, "Job %d: Pipeline %ls ", Index, PipelineJob->Key.ShaderPipeline->GetName());
 			for (int32 JobIndex = 0; JobIndex < PipelineJob->StageJobs.Num(); ++JobIndex)
 			{
 				FShaderCompileJob* StageJob = PipelineJob->StageJobs[JobIndex]->GetSingleShaderJob();
-				UE_LOG(LogShaders, Error, TEXT("PipelineJob %d %s: %s"), JobIndex, GetCompileJobSuccessText(StageJob), *GetSingleJobCompilationDump(StageJob));
+				UE_LOGF(LogShaders, Error, "PipelineJob %d %ls: %ls", JobIndex, GetCompileJobSuccessText(StageJob), *GetSingleJobCompilationDump(StageJob));
 			}
 		}
 	}

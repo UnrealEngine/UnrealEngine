@@ -88,7 +88,7 @@ int32 SwitchboardListenerMain()
 	}
 #endif
 
-	UE_LOG(LogSwitchboard, Display, TEXT("Initialized and listening"));
+	UE_LOGF(LogSwitchboard, Display, "Initialized and listening");
 
 	double LastTime = FPlatformTime::Seconds();
 	const float IdealFrameTime = 1.0f / 30.0f;
@@ -104,7 +104,7 @@ int32 SwitchboardListenerMain()
 		const double HitchThresholdSec = 0.5;
 		if (DeltaTime > HitchThresholdSec)
 		{
-			UE_LOG(LogSwitchboard, Warning, TEXT("Hitch detected; %.3f seconds since prior tick"), DeltaTime);
+			UE_LOGF(LogSwitchboard, Warning, "Hitch detected; %.3f seconds since prior tick", DeltaTime);
 		}
 
 		FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);

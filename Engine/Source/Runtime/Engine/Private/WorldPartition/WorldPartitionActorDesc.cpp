@@ -301,11 +301,11 @@ void FWorldPartitionActorDesc::Init(const FWorldPartitionActorDescInitData& Desc
 		{
 			if (Diff.Type == ECustomVersionDifference::Missing)
 			{
-				UE_LOG(LogWorldPartition, Fatal, TEXT("Missing custom version for actor descriptor '%s'"), *DescData.PackageName.ToString());
+				UE_LOGF(LogWorldPartition, Fatal, "Missing custom version for actor descriptor '%ls'", *DescData.PackageName.ToString());
 			}
 			else if (Diff.Type == ECustomVersionDifference::Invalid)
 			{
-				UE_LOG(LogWorldPartition, Fatal, TEXT("Invalid custom version for actor descriptor '%s'"), *DescData.PackageName.ToString());
+				UE_LOGF(LogWorldPartition, Fatal, "Invalid custom version for actor descriptor '%ls'", *DescData.PackageName.ToString());
 			}
 			else if (Diff.Type == ECustomVersionDifference::Newer)
 			{
@@ -319,7 +319,7 @@ void FWorldPartitionActorDesc::Init(const FWorldPartitionActorDescInitData& Desc
 				{
 					HeadCodeVersion = CurrentPtr->Version;
 				}
-				UE_LOG(LogWorldPartition, Fatal, TEXT("Newer custom version for actor descriptor '%s' (file: %d, head: %d)"), *DescData.PackageName.ToString(), PackageVersion, HeadCodeVersion);
+				UE_LOGF(LogWorldPartition, Fatal, "Newer custom version for actor descriptor '%ls' (file: %d, head: %d)", *DescData.PackageName.ToString(), PackageVersion, HeadCodeVersion);
 			}
 		}
 	
@@ -860,7 +860,7 @@ void FWorldPartitionActorDesc::Serialize(FArchive& Ar)
 			FGuid FixupContentBundleGuid = ContentBundlePaths::GetContentBundleGuidFromExternalActorPackagePath(ActorPackage.ToString());
 			if (ContentBundleGuid != FixupContentBundleGuid)
 			{
-				UE_LOG(LogWorldPartition, Log, TEXT("ActorDesc ContentBundleGuid was fixed up: %s"), *GetActorNameString());
+				UE_LOGF(LogWorldPartition, Log, "ActorDesc ContentBundleGuid was fixed up: %ls", *GetActorNameString());
 				ContentBundleGuid = FixupContentBundleGuid;
 			}
 		}
@@ -1088,18 +1088,18 @@ void FWorldPartitionActorDesc::FixupStreamingBounds()
 	{
 		if (bRuntimeBoundsContainsNaN)
 		{
-			UE_LOG(LogWorldPartition, Log, TEXT("Invalid runtime bounds for actor descriptor '%s', overwriting with editor bounds."), *ToString(EToStringMode::Compact));
+			UE_LOGF(LogWorldPartition, Log, "Invalid runtime bounds for actor descriptor '%ls', overwriting with editor bounds.", *ToString(EToStringMode::Compact));
 			RuntimeBounds = EditorBounds;			
 		}
 		else
 		{
-			UE_LOG(LogWorldPartition, Log, TEXT("Invalid editor bounds for actor descriptor '%s', overwriting with runtime bounds."), *ToString(EToStringMode::Compact));
+			UE_LOGF(LogWorldPartition, Log, "Invalid editor bounds for actor descriptor '%ls', overwriting with runtime bounds.", *ToString(EToStringMode::Compact));
 			EditorBounds = RuntimeBounds;			
 		}
 	}
 	else if (bRuntimeBoundsContainsNaN && bEditorBoundsContainsNaN)
 	{
-		UE_LOG(LogWorldPartition, Log, TEXT("Invalid streaming bounds for actor descriptor '%s'"), *ToString(EToStringMode::Compact));
+		UE_LOGF(LogWorldPartition, Log, "Invalid streaming bounds for actor descriptor '%ls'", *ToString(EToStringMode::Compact));
 		RuntimeBounds.Init();		
 		EditorBounds.Init();
 	}

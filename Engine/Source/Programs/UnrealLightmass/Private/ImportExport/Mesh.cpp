@@ -28,7 +28,7 @@ void FStaticMesh::Import( FLightmassImporter& Importer )
 	// import the shared data structure
 	Importer.ImportData( (FStaticMeshData*)this );
 
-	UE_LOG(LogLightmass, Verbose, TEXT("Importing a static mesh with %d LODs [%s]"), NumLODs, *Guid.ToString());
+	UE_LOGF(LogLightmass, Verbose, "Importing a static mesh with %d LODs [%ls]", NumLODs, *Guid.ToString());
 	checkf(NumLODs > 0, TEXT("Imported a static mesh with 0 LODs. Uhoh"));
 
 	// create the LODs

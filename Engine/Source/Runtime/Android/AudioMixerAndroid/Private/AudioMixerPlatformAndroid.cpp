@@ -372,7 +372,7 @@ namespace Audio
 
 		if (!bSuspended)
 		{
-			UE_LOG(LogAudioMixerAndroid, Display, TEXT("Suspending android audio renderer"));
+			UE_LOGF(LogAudioMixerAndroid, Display, "Suspending android audio renderer");
 
 			// set the player's state to paused
 			SLresult result = (*SL_PlayerPlayInterface)->SetPlayState(SL_PlayerPlayInterface, SL_PLAYSTATE_PAUSED);
@@ -389,7 +389,7 @@ namespace Audio
 		// set the player's state to paused
 		if (bSuspended)
 		{
-			UE_LOG(LogAudioMixerAndroid, Display, TEXT("Resuming android audio renderer"));
+			UE_LOGF(LogAudioMixerAndroid, Display, "Resuming android audio renderer");
 
 			SLresult result = (*SL_PlayerPlayInterface)->SetPlayState(SL_PlayerPlayInterface, SL_PLAYSTATE_PLAYING);
 			check(SL_RESULT_SUCCESS == result);

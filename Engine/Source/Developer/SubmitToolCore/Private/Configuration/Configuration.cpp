@@ -33,7 +33,7 @@ void FConfiguration::Init()
 	const FString BatchFileDir = EngineDir + TEXT("/Build/BatchFiles");
 
 	Configuration.Values.Add(TEXT("$(PackagedRoot)"), FPaths::ConvertRelativePathToFull(FPaths::EngineDir() + TEXT("..")));
-	UE_LOG(LogSubmitToolDebug, Log, TEXT("Packaged Root %s"), *FPaths::ConvertRelativePathToFull(FPaths::EngineDir() + TEXT("..")));
+	UE_LOGF(LogSubmitToolDebug, Log, "Packaged Root %ls", *FPaths::ConvertRelativePathToFull(FPaths::EngineDir() + TEXT("..")));
 
 #if PLATFORM_WINDOWS
 	Configuration.Values.Add(TEXT("$(ScriptExt)"), TEXT(".bat"));
@@ -44,7 +44,7 @@ void FConfiguration::Init()
 	Configuration.Values.Add(TEXT("$(RunUAT)"), BatchFileDir + TEXT("/RunUAT.sh"));
 	Configuration.Values.Add(TEXT("$(RunUBT)"), BatchFileDir + TEXT("/RunUBT.sh"));
 #else
-	UE_LOG(LogSubmitTool, Error, TEXT("Unknown platform, cannot resolve aliases $(RunUAT) and $(RunUBT)"));
+	UE_LOGF(LogSubmitTool, Error, "Unknown platform, cannot resolve aliases $(RunUAT) and $(RunUBT)");
 #endif
 
 	Configuration.Values.Add(TEXT("$(UBTPlatform)"), FGenericPlatformMisc::GetUBTPlatform());
@@ -84,18 +84,18 @@ void FConfiguration::AddOrUpdateEntry(const FString& Key, const FString& NewValu
 	{
 		if(Instance->Values.Contains(Key))
 		{
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Configuration succesfully updated entry with key %s, to %s"), *Key, *NewValue);
+			UE_LOGF(LogSubmitToolDebug, Log, "Configuration succesfully updated entry with key %ls, to %ls", *Key, *NewValue);
 			Instance->Values[Key] = NewValue;
 		}
 		else
 		{
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Configuration succesfully added entry with key %s, to %s"), *Key, *NewValue);
+			UE_LOGF(LogSubmitToolDebug, Log, "Configuration succesfully added entry with key %ls, to %ls", *Key, *NewValue);
 			Instance->Values.Add(Key, NewValue);
 		}
 	}
 	else
 	{
-		UE_LOG(LogSubmitTool, Log, TEXT("Configuration failed to update entry with key %s"), *Key);
+		UE_LOGF(LogSubmitTool, Log, "Configuration failed to update entry with key %ls", *Key);
 	}
 }
 

@@ -440,14 +440,14 @@ void FPathViewData::PopulateFullFolderTree(const FContentBrowserDataCompiledFilt
 			UContentBrowserDataSource* Source = InItemData.GetOwnerDataSource();
 			if (Source && !Source->IsFolderVisible(InItemData.GetVirtualPath(), EmptyFilter.FolderFlags, EmptyFilter.FolderFilter))
 			{
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Populate: skipping folder %s:%s that fails current pre-text filtering"),
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Populate: skipping folder %ls:%ls that fails current pre-text filtering",
 				 	*WriteToString<256>(OwningContentBrowserName),
 					*WriteToString<256>(Source->GetFName()),
 					*WriteToString<256>(InItemData.GetVirtualPath()));
 				return true; // continue enumerating
 			}
 
-			UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Populate: adding folder %s:%s"),
+			UE_LOGF(LogPathView, VeryVerbose, "[%ls] Populate: adding folder %ls:%ls",
 				*WriteToString<256>(OwningContentBrowserName),
 				*WriteToString<256>(Source->GetFName()),
 				*WriteToString<256>(InItemData.GetVirtualPath()));
@@ -483,9 +483,9 @@ void FPathViewData::PopulateWithFavorites(const FContentBrowserDataCompiledFilte
 				UContentBrowserDataSource* ItemDataSource = InItemData.GetOwnerDataSource();
 				if (!ItemDataSource->IsFolderVisible(InItemData.GetVirtualPath(), EmptyFilter.FolderFlags, EmptyFilter.FolderFilter))
 				{
-					UE_LOG(LogPathView,
+					UE_LOGF(LogPathView,
 						VeryVerbose,
-						TEXT("Hiding folder %s that fails current pre-text filtering"),
+						"Hiding folder %ls that fails current pre-text filtering",
 						*WriteToString<256>(InItemData.GetVirtualPath()));
 					return true; // continue enumerating
 				}
@@ -511,14 +511,14 @@ void FPathViewData::ProcessDataUpdates(TConstArrayView<FContentBrowserItemDataUp
 		UContentBrowserDataSource* ItemDataSource = InItemData.GetOwnerDataSource();
 		if (!ItemDataSource->DoesItemPassFilter(InItemData, CompiledDataFilter))
 		{
-			UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Fails compiled data filter"),
+			UE_LOGF(LogPathView, VeryVerbose, "[%ls] Fails compiled data filter",
 				*WriteToString<256>(OwningContentBrowserName));
 			return false;
 		}
 
 		if (!ContentBrowserData->IsFolderVisible(InItemData.GetVirtualPath(), EmptyFilter.FolderFlags, EmptyFilter.FolderFilter))
 		{
-			UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Fails folder visibility filter"),
+			UE_LOGF(LogPathView, VeryVerbose, "[%ls] Fails folder visibility filter",
 				*WriteToString<256>(OwningContentBrowserName));
 			return false;
 		}
@@ -542,7 +542,7 @@ void FPathViewData::ProcessDataUpdates(TConstArrayView<FContentBrowserItemDataUp
 		switch (ItemDataUpdate.GetUpdateType())
 		{
 			case EContentBrowserItemUpdateType::Added:
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Added item %s:%s"), *WriteToString<256>(OwningContentBrowserName), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Added item %ls:%ls", *WriteToString<256>(OwningContentBrowserName), 
 					*WriteToString<256>(ItemData.GetOwnerDataSource()->GetFName()),
 					*WriteToString<256>(ItemData.GetVirtualPath()));
 				if (DoesItemPassFilter(ItemData))
@@ -552,7 +552,7 @@ void FPathViewData::ProcessDataUpdates(TConstArrayView<FContentBrowserItemDataUp
 				break;
 
 			case EContentBrowserItemUpdateType::Modified:
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Modified item %s:%s"), *WriteToString<256>(OwningContentBrowserName), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Modified item %ls:%ls", *WriteToString<256>(OwningContentBrowserName), 
 					*WriteToString<256>(ItemData.GetOwnerDataSource()->GetFName()),
 					*WriteToString<256>(ItemData.GetVirtualPath()));
 				if (DoesItemPassFilter(ItemData))
@@ -571,7 +571,7 @@ void FPathViewData::ProcessDataUpdates(TConstArrayView<FContentBrowserItemDataUp
 
 			case EContentBrowserItemUpdateType::Moved:
 			{
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Moved item %s:%s->%s"), *WriteToString<256>(OwningContentBrowserName), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Moved item %ls:%ls->%ls", *WriteToString<256>(OwningContentBrowserName), 
 					*WriteToString<256>(ItemData.GetOwnerDataSource()->GetFName()),
 					*WriteToString<256>(ItemDataUpdate.GetPreviousVirtualPath()),
 					*WriteToString<256>(ItemData.GetVirtualPath()));
@@ -589,14 +589,14 @@ void FPathViewData::ProcessDataUpdates(TConstArrayView<FContentBrowserItemDataUp
 			break;
 
 			case EContentBrowserItemUpdateType::Removed:
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Removed item %s:%s"), *WriteToString<256>(OwningContentBrowserName), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Removed item %ls:%ls", *WriteToString<256>(OwningContentBrowserName), 
 					*WriteToString<256>(ItemData.GetOwnerDataSource()->GetFName()),
 					*WriteToString<256>(ItemData.GetVirtualPath()));
 				TryRemoveFolderItemInternal(ItemData);
 				break;
 
 			case EContentBrowserItemUpdateType::Unmounted:
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Unmounted item %s:%s"), *WriteToString<256>(OwningContentBrowserName),
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Unmounted item %ls:%ls", *WriteToString<256>(OwningContentBrowserName),
 					*WriteToString<256>(ItemData.GetOwnerDataSource()->GetFName()),
 					*WriteToString<256>(ItemData.GetVirtualPath()));
 				TryRemoveFolderItemInternal(ItemData);
@@ -788,7 +788,7 @@ TSharedRef<FTreeItem> FPathViewData::AddFolderItemInternal(FContentBrowserItemDa
 	TSharedPtr<FTreeItem> LeafItem = VirtualPathToItem.FindRef(ItemVirtualPath);
 	if (LeafItem.IsValid())
 	{
-		UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Appending data to existing item %s:%s"), 
+		UE_LOGF(LogPathView, VeryVerbose, "[%ls] Appending data to existing item %ls:%ls", 
 			*WriteToString<256>(OwningContentBrowserName),
 			*WriteToString<256>(OriginalDataSource->GetFName()),
 			*WriteToString<256>(ItemVirtualPath));
@@ -799,7 +799,7 @@ TSharedRef<FTreeItem> FPathViewData::AddFolderItemInternal(FContentBrowserItemDa
 		return LeafItem.ToSharedRef();
 	}
 
-	UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Creating new tree item for %s:%s"), 
+	UE_LOGF(LogPathView, VeryVerbose, "[%ls] Creating new tree item for %ls:%ls", 
 		*WriteToString<256>(OwningContentBrowserName),
 		*WriteToString<256>(OriginalDataSource->GetFName()),
 		*WriteToString<256>(ItemVirtualPath));
@@ -830,7 +830,7 @@ TSharedRef<FTreeItem> FPathViewData::AddFolderItemInternal(FContentBrowserItemDa
 			}
 			if (PathView == TEXTVIEW("/"))
 			{
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Adding root item %s:%.*s"), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Adding root item %ls:%.*ls", 
 					*WriteToString<256>(OwningContentBrowserName),
 					*WriteToString<256>(OriginalDataSource->GetFName()),
 					PathView.Len(), PathView.GetData());
@@ -844,7 +844,7 @@ TSharedRef<FTreeItem> FPathViewData::AddFolderItemInternal(FContentBrowserItemDa
 			bool bContinue = false;
 			if (!ParentItem.IsValid())
 			{
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Creating placeholder or virtual parent %s:%.*s"), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Creating placeholder or virtual parent %ls:%.*ls", 
 					*WriteToString<256>(OwningContentBrowserName),
 					*WriteToString<256>(OriginalDataSource->GetFName()),
 					PathView.Len(), PathView.GetData());
@@ -871,7 +871,7 @@ TSharedRef<FTreeItem> FPathViewData::AddFolderItemInternal(FContentBrowserItemDa
 			}
 			else
 			{
-				UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Found existing parent %.*s"), 
+				UE_LOGF(LogPathView, VeryVerbose, "[%ls] Found existing parent %.*ls", 
 					*WriteToString<256>(OwningContentBrowserName),
 					PathView.Len(), PathView.GetData());
 			}
@@ -951,7 +951,7 @@ void SPathView::PrivateRegisterAttributes(FSlateAttributeInitializer& AttributeI
 		static void HandleShowRedirectorsChanged(SWidget& OwningWidget)
 		{
 			SPathView& PathView = static_cast<SPathView&>(OwningWidget);
-			UE_LOG(LogPathView, Verbose, TEXT("PathView bShowRedirectors changed to %d"), PathView.bShowRedirectorsAttribute.Get());
+			UE_LOGF(LogPathView, Verbose, "PathView bShowRedirectors changed to %d", PathView.bShowRedirectorsAttribute.Get());
 			PathView.HandleSettingChanged("ShowRedirectors");
 		}
 		static void RequestTreeRefresh(SWidget& OwningWidget)
@@ -1428,7 +1428,7 @@ void SPathView::SetPluginPathFilterActive(const TSharedRef<FContentBrowserPlugin
 		bActive = !bActive;
 	}
 
-	UE_LOG(LogPathView, Verbose, TEXT("[%s] Setting%s plugin filter %s to %s"), 
+	UE_LOGF(LogPathView, Verbose, "[%ls] Setting%ls plugin filter %ls to %ls", 
 		*WriteToString<64>(OwningContentBrowserName), 
 		Filter->IsInverseFilter() ? TEXT(" inverse") : TEXT(""),
 		*Filter->GetName(), bActive ? TEXT("Active") : TEXT("Inactive"));
@@ -1624,7 +1624,7 @@ void SPathView::RenameFolderItem(const FContentBrowserItem& InItem)
 
 FContentBrowserDataCompiledFilter SPathView::CreateCompiledFolderFilter() const
 {
-	UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Creating folder filter"), *WriteToString<256>(OwningContentBrowserName));
+	UE_LOGF(LogPathView, VeryVerbose, "[%ls] Creating folder filter", *WriteToString<256>(OwningContentBrowserName));
 
 	const UContentBrowserSettings* ContentBrowserSettings = GetDefault<UContentBrowserSettings>();
 	bool bDisplayPluginFolders = ContentBrowserSettings->GetDisplayPluginFolders();
@@ -1640,7 +1640,7 @@ FContentBrowserDataCompiledFilter SPathView::CreateCompiledFolderFilter() const
 	DataFilter.ItemCategoryFilter = GetContentBrowserItemCategoryFilter();
 	DataFilter.ItemAttributeFilter = GetContentBrowserItemAttributeFilter();
 
-	UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] bDisplayPluginFolders:%d ItemCategoryFilter:%d ItemAttributeFilter:%d"), 
+	UE_LOGF(LogPathView, VeryVerbose, "[%ls] bDisplayPluginFolders:%d ItemCategoryFilter:%d ItemAttributeFilter:%d", 
 		*WriteToString<256>(OwningContentBrowserName), bDisplayPluginFolders, DataFilter.ItemCategoryFilter, DataFilter.ItemAttributeFilter);
 
 	TSharedPtr<FPathPermissionList> CombinedFolderPermissionList = ContentBrowserUtils::GetCombinedFolderPermissionList(FolderPermissionList, bAllowReadOnlyFolders ? nullptr : WritableFolderPermissionList);
@@ -1666,7 +1666,7 @@ FContentBrowserDataCompiledFilter SPathView::CreateCompiledFolderFilter() const
 				}
 				PluginFiltersString += PluginPathFilters->GetFilterAtIndex(i)->GetName();
 			}
-			UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Active plugin filters: %s"), 
+			UE_LOGF(LogPathView, VeryVerbose, "[%ls] Active plugin filters: %ls", 
 				*WriteToString<256>(OwningContentBrowserName), *PluginFiltersString);
 		});
 		TArray<TSharedRef<IPlugin>> Plugins = IPluginManager::Get().GetEnabledPluginsWithContent();
@@ -1686,7 +1686,7 @@ FContentBrowserDataCompiledFilter SPathView::CreateCompiledFolderFilter() const
 		}
 	}
 
-	UE_LOG(LogPathView, VeryVerbose, TEXT("Compiled folder permission list: %s"), CombinedFolderPermissionList.IsValid() ? *CombinedFolderPermissionList->ToString() : TEXT("null"));
+	UE_LOGF(LogPathView, VeryVerbose, "Compiled folder permission list: %ls", CombinedFolderPermissionList.IsValid() ? *CombinedFolderPermissionList->ToString() : TEXT("null"));
 
 	ContentBrowserUtils::AppendAssetFilterToContentBrowserFilter(FARFilter(), nullptr, CombinedFolderPermissionList, DataFilter);
 
@@ -2018,7 +2018,7 @@ void SPathView::LoadSettings(const FString& IniFilename, const FString& IniSecti
 		IContentBrowserDataModule::Get().GetSubsystem()->ConvertInternalPathToVirtual(Path, Path);
 	}
 
-	UE_LOG(LogPathView, Verbose, TEXT("[%s] LoadSettings: SelectedPaths: %s"), 
+	UE_LOGF(LogPathView, Verbose, "[%ls] LoadSettings: SelectedPaths: %ls", 
 		*WriteToString<256>(OwningContentBrowserName), *FString::JoinBy(NewSelectedPaths, TEXT(", "), UE_PROJECTION_MEMBER(FName, ToString)));
 
 	{
@@ -2065,7 +2065,7 @@ void SPathView::LoadSettings(const FString& IniFilename, const FString& IniSecti
 		TArray<FString> NewSelectedFilters;
 		if (FPathViewConfig* PathViewConfig = GetPathViewConfig())
 		{
-			UE_LOG(LogPathView, Verbose, TEXT("[%s] LoadSettings: Loading plugin filters from editor config: %s"), 
+			UE_LOGF(LogPathView, Verbose, "[%ls] LoadSettings: Loading plugin filters from editor config: %ls", 
 				*WriteToString<256>(OwningContentBrowserName), *FString::Join(NewSelectedFilters, TEXT(", ")));
 			NewSelectedFilters = PathViewConfig->PluginFilters;
 		}
@@ -2074,7 +2074,7 @@ void SPathView::LoadSettings(const FString& IniFilename, const FString& IniSecti
 			FString PluginFiltersString;
 			if (GConfig->GetString(*IniSection, *(SettingsString + TEXT(".PluginFilters")), PluginFiltersString, IniFilename))
 			{
-				UE_LOG(LogPathView, Verbose, TEXT("[%s] LoadSettings: Loading plugin filters from ini: %s"), 
+				UE_LOGF(LogPathView, Verbose, "[%ls] LoadSettings: Loading plugin filters from ini: %ls", 
 					*WriteToString<256>(OwningContentBrowserName), *PluginFiltersString);
 				PluginFiltersString.ParseIntoArray(NewSelectedFilters, TEXT(","), /*bCullEmpty*/ true);
 			}
@@ -2390,7 +2390,7 @@ void SPathView::RequestPopulation(FSimpleMulticastDelegate::FDelegate&& AfterPop
 void SPathView::Populate(const bool bIsRefreshingFilter)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(SPathView::Populate);
-	UE_LOG(LogPathView, Verbose, TEXT("Repopulating path view"));
+	UE_LOGF(LogPathView, Verbose, "Repopulating path view");
 
 	const bool bFilteringByText = !TreeData->GetFolderPathTextFilter().GetRawFilterText().IsEmpty();
 
@@ -2417,7 +2417,7 @@ void SPathView::Populate(const bool bIsRefreshingFilter)
 		return ExplicitlyAddPathToSelection(VirtualPath);
 		}))
 	{
-		UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Resetting pending initial paths as all are selected"), *WriteToString<256>(OwningContentBrowserName));
+		UE_LOGF(LogPathView, VeryVerbose, "[%ls] Resetting pending initial paths as all are selected", *WriteToString<256>(OwningContentBrowserName));
 		PendingInitialPaths.Reset();
 	}
 
@@ -2588,7 +2588,7 @@ void SPathView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUp
 	if (!Algo::AnyOf(InUpdatedItems,
 			[](const FContentBrowserItemDataUpdate& Update) { return Update.GetItemData().IsFolder(); }))
 	{
-		UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Skipping item data update because there were no folders present"), *WriteToString<256>(OwningContentBrowserName));
+		UE_LOGF(LogPathView, VeryVerbose, "[%ls] Skipping item data update because there were no folders present", *WriteToString<256>(OwningContentBrowserName));
 		return;
 	}
 
@@ -2600,7 +2600,7 @@ void SPathView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUp
 
 	const double HandleItemDataUpdatedStartTime = FPlatformTime::Seconds();
 	TreeData->ProcessDataUpdates(InUpdatedItems, CreateCompiledFolderFilter());
-	UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] PathView - HandleItemDataUpdated completed in %0.4f seconds for %d items"),
+	UE_LOGF(LogPathView, VeryVerbose, "[%ls] PathView - HandleItemDataUpdated completed in %0.4f seconds for %d items",
 		*WriteToString<256>(OwningContentBrowserName),
 		FPlatformTime::Seconds() - HandleItemDataUpdatedStartTime,
 		InUpdatedItems.Num());
@@ -2610,7 +2610,7 @@ void SPathView::HandleItemDataUpdated(TArrayView<const FContentBrowserItemDataUp
 		return ExplicitlyAddPathToSelection(VirtualPath);
 	}))
 	{
-		UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Resetting pending initial paths as all are selected"), *WriteToString<256>(OwningContentBrowserName));
+		UE_LOGF(LogPathView, VeryVerbose, "[%ls] Resetting pending initial paths as all are selected", *WriteToString<256>(OwningContentBrowserName));
 		PendingInitialPaths.Reset();
 	}
 }
@@ -2632,9 +2632,9 @@ void SPathView::HandleSettingChanged(FName PropertyName)
 		|| (PropertyName == GET_MEMBER_NAME_CHECKED(UContentBrowserSettings, bDisplayFriendlyNameForPluginFolders))
 		|| (PropertyName == NAME_None)) // @todo: Needed if PostEditChange was called manually, for now
 	{
-		UE_LOG(LogPathView,
+		UE_LOGF(LogPathView,
 			Log,
-			TEXT("[%s][PathView] HandleSettingChanged %s"),
+			"[%ls][PathView] HandleSettingChanged %ls",
 			*WriteToString<256>(OwningContentBrowserName),
 			*WriteToString<256>(PropertyName));
 		const bool bHadSelectedPath = TreeViewPtr->GetNumItemsSelected() > 0;
@@ -3138,7 +3138,7 @@ void SFavoritePathView::LoadSettings(const FString& IniFilename, const FString& 
 				}
 			}
 
-			UE_LOG(LogContentBrowser, Log, TEXT("Migrated %i editor favorites to project favorites"), FavoriteSettings->FavoriteItems.Num())
+			UE_LOGF(LogContentBrowser, Log, "Migrated %i editor favorites to project favorites", FavoriteSettings->FavoriteItems.Num())
 
 			// Discard previous data
 			GConfig->RemoveKey(*IniSection, TEXT("FavoritePaths"), IniFilename);
@@ -3385,7 +3385,7 @@ void SFavoritePathView::HandleItemDataUpdated(TArrayView<const FContentBrowserIt
 	}
 	if (FavoritePaths.Num() == 0)
 	{
-		UE_LOG(LogPathView, VeryVerbose, TEXT("[%s] Skipping item data update because there were no favorites present"), *WriteToString<256>(OwningContentBrowserName));
+		UE_LOGF(LogPathView, VeryVerbose, "[%ls] Skipping item data update because there were no favorites present", *WriteToString<256>(OwningContentBrowserName));
 		return;
 	}
 
@@ -3435,7 +3435,7 @@ void SFavoritePathView::HandleItemDataUpdated(TArrayView<const FContentBrowserIt
 		}
 	}
 
-	UE_LOG(LogPathView, VeryVerbose, TEXT("FavoritePathView - HandleItemDataUpdated completed in %0.4f seconds for %d items"), FPlatformTime::Seconds() - HandleItemDataUpdatedStartTime, InUpdatedItems.Num());
+	UE_LOGF(LogPathView, VeryVerbose, "FavoritePathView - HandleItemDataUpdated completed in %0.4f seconds for %d items", FPlatformTime::Seconds() - HandleItemDataUpdatedStartTime, InUpdatedItems.Num());
 }
 
 void SFavoritePathView::FixupFavoritesFromExternalChange(TArrayView<const AssetViewUtils::FMovedContentFolder> MovedFolders)

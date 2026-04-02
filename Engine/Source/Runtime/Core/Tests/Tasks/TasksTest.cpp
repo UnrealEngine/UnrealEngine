@@ -1303,7 +1303,7 @@ namespace UE { namespace TasksTests
 			}
 
 			//double Duration = FPlatformTime::Seconds() - StartTime;
-			//UE_LOG(LogTemp, Display, TEXT("Spawning %d empty trackable tasks took %f secs"), NumTasks, Duration);
+			//UE_LOGF(LogTemp, Display, "Spawning %d empty trackable tasks took %f secs", NumTasks, Duration);
 
 			Wait(Tasks);
 		}
@@ -1315,7 +1315,7 @@ namespace UE { namespace TasksTests
 			}
 
 			//double Duration = FPlatformTime::Seconds() - StartTime;
-			//UE_LOG(LogTemp, Display, TEXT("Spawning %d empty non-trackable tasks took %f secs"), NumTasks, Duration);
+			//UE_LOGF(LogTemp, Display, "Spawning %d empty non-trackable tasks took %f secs", NumTasks, Duration);
 		}
 	}
 
@@ -1335,7 +1335,7 @@ namespace UE { namespace TasksTests
 		Prereq.Trigger();
 
 		//double EndTime = FPlatformTime::Seconds();
-		//UE_LOG(LogTemp, Display, TEXT("Spawning %d empty non-trackable tasks took %f secs total, %f secs spawning and %f secs dispatching"), NumTasks, EndTime - StartTime, SpawnedTime - StartTime, EndTime - SpawnedTime);
+		//UE_LOGF(LogTemp, Display, "Spawning %d empty non-trackable tasks took %f secs total, %f secs spawning and %f secs dispatching", NumTasks, EndTime - StartTime, SpawnedTime - StartTime, EndTime - SpawnedTime);
 
 		Wait(Tasks);
 	}

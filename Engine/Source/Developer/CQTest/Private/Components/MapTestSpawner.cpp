@@ -74,7 +74,7 @@ TUniquePtr<FMapTestSpawner> FMapTestSpawner::CreateFromTempLevel(FTestCommandBui
 #if WITH_EDITOR
 	if (IsValid(GUnrealEd->PlayWorld))
 	{
-		UE_LOG(LogMapTest, Verbose, TEXT("Active PIE session '%s' needs to be shutdown before a creation of a new level can occur."), *GUnrealEd->PlayWorld->GetMapName());
+		UE_LOGF(LogMapTest, Verbose, "Active PIE session '%ls' needs to be shutdown before a creation of a new level can occur.", *GUnrealEd->PlayWorld->GetMapName());
 		GUnrealEd->EndPlayMap();
 	}
 
@@ -127,7 +127,7 @@ void FMapTestSpawner::AddWaitUntilLoadedCommand(FAutomationTestBase* TestRunner,
 	}
 	else
 	{
-		UE_LOG(LogMapTest, Warning, TEXT("CVar '%s' was not found. Defaulting to %f seconds."), CQTestConsoleVariables::MapTestTimeoutName, CQTestConsoleVariables::MapTestTimeout);
+		UE_LOGF(LogMapTest, Warning, "CVar '%ls' was not found. Defaulting to %f seconds.", CQTestConsoleVariables::MapTestTimeoutName, CQTestConsoleVariables::MapTestTimeout);
 		TimeoutValue = FTimespan::FromSeconds(CQTestConsoleVariables::MapTestTimeout);
 	}
 
@@ -179,7 +179,7 @@ void FMapTestSpawner::OnEndPlayMap()
 {
 	if (!IsValid(GEngine->GetCurrentPlayWorld()))
 	{
-		UE_LOG(LogMapTest, Verbose, TEXT("Play session has ended."));
+		UE_LOGF(LogMapTest, Verbose, "Play session has ended.");
 		GameWorld = nullptr;
 		PieWorld = nullptr;
 

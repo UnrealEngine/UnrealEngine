@@ -1285,7 +1285,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can run a lot of small download
 
 	const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
 
-	UE_LOG(LogHttp, Log, TEXT("%d small download requests spent %.2fs to complete!"), NumRequests, DurationInSeconds);
+	UE_LOGF(LogHttp, Log, "%d small download requests spent %.2fs to complete!", NumRequests, DurationInSeconds);
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 32 bits with good performance", HTTP_TAG)
@@ -1327,7 +1327,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 3
 
 	const double DurationInSeconds  = FPlatformTime::Seconds() - StartTime;
 
-	UE_LOG(LogHttp, Log, TEXT("%d GB of big download request spent %.2fs to complete!"), DataSizeInGB, DurationInSeconds);
+	UE_LOGF(LogHttp, Log, "%d GB of big download request spent %.2fs to complete!", DataSizeInGB, DurationInSeconds);
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 32 bits without stream delegate", HTTP_TAG)
@@ -1363,7 +1363,7 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Can download big file exceeds 3
 
 	const double DurationInSeconds = FPlatformTime::Seconds() - StartTime;
 
-	UE_LOG(LogHttp, Log, TEXT("%llu GB download without stream delegate spent %.2fs to complete!"), DataSizeInGB, DurationInSeconds);
+	UE_LOGF(LogHttp, Log, "%llu GB download without stream delegate spent %.2fs to complete!", DataSizeInGB, DurationInSeconds);
 }
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Streaming http upload from memory", HTTP_TAG)

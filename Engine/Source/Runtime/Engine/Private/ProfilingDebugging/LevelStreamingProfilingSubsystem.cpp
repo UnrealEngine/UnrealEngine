@@ -108,7 +108,7 @@ void ULevelStreamingProfilingSubsystem::Deinitialize()
 
 	if (!ReportWritingTask.IsCompleted())
 	{
-		UE_LOG(LogLevelStreamingProfiling, Log, TEXT("Waiting for report writing task to complete during Deinitialize for safety"));
+		UE_LOGF(LogLevelStreamingProfiling, Log, "Waiting for report writing task to complete during Deinitialize for safety");
 		ReportWritingTask.Wait();
 	}
 
@@ -173,7 +173,7 @@ TUniquePtr<ULevelStreamingProfilingSubsystem::FActiveLevel> ULevelStreamingProfi
 		case ELevelState::QueuedForRemoveFromWorld: 
 		case ELevelState::RemovingFromWorld: 
 		case ELevelState::RemovedFromWorld: 
-			UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Entered initial state %s without loaded level. %s %s"), 
+			UE_LOGF(LogLevelStreamingProfiling, Error, "Entered initial state %ls without loaded level. %ls %ls", 
 				EnumToString(InitialState),
 				*StreamingLevel->GetName(), 
 				*StreamingLevel->GetWorldAssetPackageName()
@@ -206,19 +206,19 @@ void ULevelStreamingProfilingSubsystem::StartTracking()
 {
 	if (!ReportWritingTask.IsCompleted())
 	{
-		UE_LOG(LogLevelStreamingProfiling, Warning, TEXT("StartTracking called while writing previous report - waiting for completion."));
+		UE_LOGF(LogLevelStreamingProfiling, Warning, "StartTracking called while writing previous report - waiting for completion.");
 		ReportWritingTask.Wait();
 	}
 	
 	if (bIsTracking)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Warning, TEXT("StartTracking called while already tracking"));
+		UE_LOGF(LogLevelStreamingProfiling, Warning, "StartTracking called while already tracking");
 	}
 	else
 	{
 		bIsTracking = true;
 
-		UE_LOG(LogLevelStreamingProfiling, Log, TEXT("Starting to track level streaming events"));
+		UE_LOGF(LogLevelStreamingProfiling, Log, "Starting to track level streaming events");
 
 		LevelStats.Reset();
 		ActiveLevels.Reset();
@@ -230,12 +230,12 @@ void ULevelStreamingProfilingSubsystem::StopTrackingAndReport()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_LevelStreamingProfilingSubsystem_StopTrackingAndReport);
 	if (!bIsTracking)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Warning, TEXT("StopTrackingAndReport called without StartTracking"));
+		UE_LOGF(LogLevelStreamingProfiling, Warning, "StopTrackingAndReport called without StartTracking");
 		return;
 	}
 
 	bIsTracking = false;
-	UE_LOG(LogLevelStreamingProfiling, Log, TEXT("Reporting level streaming stats"));
+	UE_LOGF(LogLevelStreamingProfiling, Log, "Reporting level streaming stats");
 
 	ReportWritingTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
 	[this]() 
@@ -330,7 +330,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelStreamingTargetStateChanged(UWorl
 		return;
 	}
 
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("OnLevelStreamingTargetStateChanged: %s %s. %s: %s -> %s (LoadedLevel: %s)"),
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "OnLevelStreamingTargetStateChanged: %ls %ls. %ls: %ls -> %ls (LoadedLevel: %ls)",
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName(),
 		::EnumToString(CurrentState),
@@ -353,7 +353,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelStreamingTargetStateChanged(UWorl
 		case ELevelStreamingState::MakingVisible:
 			return;
 		default:
-			UE_LOG(LogLevelStreamingProfiling, Warning, TEXT("Unexpected desired state LoadedNotVisible in current state %s"), ::EnumToString(CurrentState));
+			UE_LOGF(LogLevelStreamingProfiling, Warning, "Unexpected desired state LoadedNotVisible in current state %ls", ::EnumToString(CurrentState));
 			return;
 		}
 	case ELevelStreamingTargetState::LoadedVisible:
@@ -364,7 +364,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelStreamingTargetStateChanged(UWorl
 		case ELevelStreamingState::LoadedNotVisible:
 			return OnLevelQueuedForAddToWorld(World, StreamingLevel, LevelIfLoaded);
 		default:
-			UE_LOG(LogLevelStreamingProfiling, Warning, TEXT("Unexpected desired state LoadedVisible in current state %s"), ::EnumToString(CurrentState));
+			UE_LOGF(LogLevelStreamingProfiling, Warning, "Unexpected desired state LoadedVisible in current state %ls", ::EnumToString(CurrentState));
 			return;
 		}
 	case ELevelStreamingTargetState::Unloaded:
@@ -419,7 +419,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelStreamingStateChanged(UWorld* Wor
 	}
 #endif
 
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("OnLevelStreamingStateChanged: %s %s. %s -> %s (LoadedLevel: %s)"),
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "OnLevelStreamingStateChanged: %ls %ls. %ls -> %ls (LoadedLevel: %ls)",
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName(),
 		::EnumToString(PrevState),
@@ -438,7 +438,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelStreamingStateChanged(UWorld* Wor
 		}
 		else
 		{
-			UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Ignoring transition to Unloaded from previous state %s"), ::EnumToString(PrevState));
+			UE_LOGF(LogLevelStreamingProfiling, Verbose, "Ignoring transition to Unloaded from previous state %ls", ::EnumToString(PrevState));
 		}
 		break;
 	case ELevelStreamingState::FailedToLoad: 
@@ -459,12 +459,12 @@ void ULevelStreamingProfilingSubsystem::OnLevelStreamingStateChanged(UWorld* Wor
 			}
 			else
 			{
-				UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Ignoring transition to LoadedNotVisible from previous state %s because LoadedLevel is not yet available"),
+				UE_LOGF(LogLevelStreamingProfiling, Verbose, "Ignoring transition to LoadedNotVisible from previous state %ls because LoadedLevel is not yet available",
 					::EnumToString(PrevState));
 			}
 			break;
 		default:
-			UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Ignoring transition to LoadedNotVisible from previous state %s"), ::EnumToString(PrevState));
+			UE_LOGF(LogLevelStreamingProfiling, Verbose, "Ignoring transition to LoadedNotVisible from previous state %ls", ::EnumToString(PrevState));
 			break;
 		case ELevelStreamingState::MakingInvisible:
 			OnLevelFinishedRemoveFromWorld(World, StreamingLevel, LevelIfLoaded);
@@ -477,7 +477,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelStreamingStateChanged(UWorld* Wor
 		}
 		else
 		{
-			UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Ignoring transition to LoadedVisible from previous state %s"), ::EnumToString(PrevState));
+			UE_LOGF(LogLevelStreamingProfiling, Verbose, "Ignoring transition to LoadedVisible from previous state %ls", ::EnumToString(PrevState));
 		}
 		break;
 	case ELevelStreamingState::MakingVisible: 
@@ -496,10 +496,10 @@ void ULevelStreamingProfilingSubsystem::OnLevelQueuedForLoading(UWorld* World, c
 	if (Level.IsValid())
 	{
 		// TODO: If level is in state 'None', could consider keeping old load time if level is found in memory?
-		UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Streaming level %s queued for loading while already active."), 
+		UE_LOGF(LogLevelStreamingProfiling, Error, "Streaming level %ls queued for loading while already active.", 
 			*StreamingLevel->GetWorldAssetPackageName());
 	}
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s queued for loading"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls queued for loading", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	Level = MakeActiveLevel(StreamingLevel, ELevelState::QueuedForLoading);
@@ -511,13 +511,13 @@ void ULevelStreamingProfilingSubsystem::OnLevelUnqueuedForLoading(UWorld* World,
 	{
 		return;
 	}
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s unqueued for loading"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls unqueued for loading", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	int32 NumRemoved = ActiveLevels.Remove(StreamingLevel);
 	if (NumRemoved == 0)
 	{	
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s unqueued for loading when it wasn't tracked"), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls unqueued for loading when it wasn't tracked", 
 			*StreamingLevel->GetName(), 
 			*StreamingLevel->GetWorldAssetPackageName());
 	}
@@ -532,7 +532,7 @@ void ULevelStreamingProfilingSubsystem::OnStreamingLevelRemoved(UWorld* World, c
 	int32 NumRemoved = ActiveLevels.Remove(StreamingLevel);
 	if (NumRemoved != 0)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s removed entirely"), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls removed entirely", 
 			*StreamingLevel->GetName(), 
 			*StreamingLevel->GetWorldAssetPackageName());
 	}
@@ -548,17 +548,17 @@ void ULevelStreamingProfilingSubsystem::OnLevelStartedAsyncLoading(UWorld* World
 	TUniquePtr<FActiveLevel>& Level = ActiveLevels.FindOrAdd(StreamingLevel);
 	if (!Level.IsValid())
 	{
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s started loading while untracked."), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls started loading while untracked.", 
 			*StreamingLevel->GetWorldAssetPackageName());
 		Level = MakeActiveLevel(StreamingLevel, ELevelState::QueuedForLoading);
 	}
 
 	if (Level->State != ELevelState::QueuedForLoading)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Streaming level %s started loading in unexpected state %s"),
+		UE_LOGF(LogLevelStreamingProfiling, Error, "Streaming level %ls started loading in unexpected state %ls",
 			*StreamingLevel->GetWorldAssetPackageName(), EnumToString(Level->State));
 	}
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s started async loading"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls started async loading", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	double Time = FPlatformTime::Seconds();
@@ -576,7 +576,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelFinishedAsyncLoading(UWorld* Worl
 	TUniquePtr<FActiveLevel>& Level = ActiveLevels.FindOrAdd(StreamingLevel);
 	if (!Level.IsValid())
 	{
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s finished loading while untracked."), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls finished loading while untracked.", 
 			*StreamingLevel->GetWorldAssetPackageName());
 		Level = MakeActiveLevel(StreamingLevel, ELevelState::Loading, LoadedLevel);
 	}
@@ -584,7 +584,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelFinishedAsyncLoading(UWorld* Worl
 	double Time = FPlatformTime::Seconds();
 	if (Level->State == ELevelState::QueuedForLoading)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s finished async loading while queued - must have been found in memory."), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls finished async loading while queued - must have been found in memory.", 
 			*StreamingLevel->GetName(), 
 			*StreamingLevel->GetWorldAssetPackageName());
 		// Fill in stats so we calculate the time til now as queued time, and loading time as 0
@@ -594,13 +594,13 @@ void ULevelStreamingProfilingSubsystem::OnLevelFinishedAsyncLoading(UWorld* Worl
 	}
 	else if (Level->State != ELevelState::Loading)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Streaming level %s finished loading in unexpected state %s"),
+		UE_LOGF(LogLevelStreamingProfiling, Error, "Streaming level %ls finished loading in unexpected state %ls",
 			*StreamingLevel->GetWorldAssetPackageName(), EnumToString(Level->State));
 	}
 
 	if (!LoadedLevel)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s cancelled or failed async loading"), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls cancelled or failed async loading", 
 			*StreamingLevel->GetName(), 
 			*StreamingLevel->GetWorldAssetPackageName());
 		LevelStats[Level->StatsIndex].TimeLoading = Time - Level->StateStartTime;
@@ -609,7 +609,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelFinishedAsyncLoading(UWorld* Worl
 		return;
 	}
 
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s finished async loading"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls finished async loading", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	LevelStats[Level->StatsIndex].PackageNameOnDisk = LoadedLevel->GetOutermost()->GetLoadedPath().GetPackageFName();
@@ -630,7 +630,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelQueuedForAddToWorld(UWorld* World
 	if (!Level.IsValid())
 	{
 		// Level loaded before we started profiling 
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s queued for adding to world while untracked."), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls queued for adding to world while untracked.", 
 			*StreamingLevel->GetWorldAssetPackageName());
 		Level = MakeActiveLevel(StreamingLevel, ELevelState::Loaded, LoadedLevel);
 	}
@@ -649,11 +649,11 @@ void ULevelStreamingProfilingSubsystem::OnLevelQueuedForAddToWorld(UWorld* World
 	}
 	else if (Level->State != ELevelState::Loaded)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Streaming level %s queued for adding to world in unexpected state %s"),
+		UE_LOGF(LogLevelStreamingProfiling, Error, "Streaming level %ls queued for adding to world in unexpected state %ls",
 			*StreamingLevel->GetWorldAssetPackageName(), EnumToString(Level->State));
 	}
 
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s queued for adding to world"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls queued for adding to world", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	double Time = FPlatformTime::Seconds();
@@ -672,18 +672,18 @@ void ULevelStreamingProfilingSubsystem::OnLevelUnqueuedForAddToWorld(UWorld* Wor
 	if (!Level.IsValid())
 	{
 		// Level loaded before we started profiling 
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s unqueued for adding to world while untracked."), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls unqueued for adding to world while untracked.", 
 			*StreamingLevel->GetWorldAssetPackageName());
 		Level = MakeActiveLevel(StreamingLevel, ELevelState::Loaded, LoadedLevel);
 	}
 
 	if (Level->State != ELevelState::QueuedForAddToWorld)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Streaming level %s unqueud for adding to world in unexpected state %s"),
+		UE_LOGF(LogLevelStreamingProfiling, Error, "Streaming level %ls unqueud for adding to world in unexpected state %ls",
 			*StreamingLevel->GetWorldAssetPackageName(), EnumToString(Level->State));
 	}
 
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s unqueued for adding to world"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls unqueued for adding to world", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	double Time = FPlatformTime::Seconds();
@@ -702,18 +702,18 @@ void ULevelStreamingProfilingSubsystem::OnLevelStartedAddToWorld(UWorld* World, 
 	if (!Level.IsValid())
 	{
 		// Level loaded before we started profiling 
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s started adding to world while untracked."), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls started adding to world while untracked.", 
 			*StreamingLevel->GetWorldAssetPackageName());
 		Level = MakeActiveLevel(StreamingLevel, ELevelState::QueuedForAddToWorld, LoadedLevel);
 	}
 
 	if (Level->State != ELevelState::QueuedForAddToWorld)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Streaming level %s started adding to world in unexpected state %s"),
+		UE_LOGF(LogLevelStreamingProfiling, Error, "Streaming level %ls started adding to world in unexpected state %ls",
 			*StreamingLevel->GetWorldAssetPackageName(), EnumToString(Level->State));
 	}
 
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s started adding to world"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls started adding to world", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	double Time = FPlatformTime::Seconds();
@@ -735,18 +735,18 @@ void ULevelStreamingProfilingSubsystem::OnLevelFinishedAddToWorld(UWorld* World,
 	if (!Level.IsValid())
 	{
 		// Level was streaming in before we started tracking 
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s finished adding to world while untracked."), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls finished adding to world while untracked.", 
 			*StreamingLevel->GetWorldAssetPackageName());
 		Level = MakeActiveLevel(StreamingLevel, ELevelState::AddingToWorld, LoadedLevel);
 	}
 
 	if (Level->State != ELevelState::AddingToWorld)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Streaming level %s finished adding to world in unexpected state %s"),
+		UE_LOGF(LogLevelStreamingProfiling, Error, "Streaming level %ls finished adding to world in unexpected state %ls",
 			*StreamingLevel->GetWorldAssetPackageName(), EnumToString(Level->State));
 	}
 
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s finished adding to world"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls finished adding to world", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	double Time = FPlatformTime::Seconds();
@@ -773,7 +773,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelFinishedAddToWorld(UWorld* World,
 			}
 			if (MinDistance != MAX_dbl)
 			{
-				UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s %s streamed in at distance %.0f from cell bounds"), 
+				UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls %ls streamed in at distance %.0f from cell bounds", 
 					*StreamingLevel->GetName(), *StreamingLevel->GetWorldAssetPackageName(), MinDistance);
 				LevelStats[Level->StatsIndex].FinalStreamInDistance_Cell = FMath::Sqrt(MinDistance);
 				LevelStats[Level->StatsIndex].FinalStreamInLocation = Location;
@@ -791,7 +791,7 @@ void ULevelStreamingProfilingSubsystem::OnLevelFinishedAddToWorld(UWorld* World,
 			}
 			if (MinDistance != MAX_dbl)
 			{
-				UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s %s streamed in at distance %.0f from content bounds"), 
+				UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls %ls streamed in at distance %.0f from content bounds", 
 					*StreamingLevel->GetName(), *StreamingLevel->GetWorldAssetPackageName(), MinDistance);
 				LevelStats[Level->StatsIndex].FinalStreamInDistance_Content = FMath::Sqrt(MinDistance);
 			}
@@ -811,18 +811,18 @@ void ULevelStreamingProfilingSubsystem::OnLevelQueuedForRemoveFromWorld(UWorld* 
 	if (!Level.IsValid())
 	{
 		// Level loaded before we started profiling 
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s queued for removing from world while untracked."), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls queued for removing from world while untracked.", 
 			*StreamingLevel->GetWorldAssetPackageName());
 		Level = MakeActiveLevel(StreamingLevel, ELevelState::AddedToWorld, LoadedLevel);
 	}
 
 	if (Level->State != ELevelState::AddedToWorld)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Streaming level %s queued for removing from world in unexpected state %s"),
+		UE_LOGF(LogLevelStreamingProfiling, Error, "Streaming level %ls queued for removing from world in unexpected state %ls",
 			*StreamingLevel->GetWorldAssetPackageName(), EnumToString(Level->State));
 	}
 
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s queued for removing from world"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls queued for removing from world", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	double Time = FPlatformTime::Seconds();
@@ -841,18 +841,18 @@ void ULevelStreamingProfilingSubsystem::OnLevelUnqueuedForRemoveFromWorld(UWorld
 	if (!Level.IsValid())
 	{
 		// Level loaded before we started profiling 
-		UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s unqueued for removing from world while untracked."), 
+		UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls unqueued for removing from world while untracked.", 
 			*StreamingLevel->GetWorldAssetPackageName());
 		Level = MakeActiveLevel(StreamingLevel, ELevelState::QueuedForRemoveFromWorld, LoadedLevel);
 	}
 
 	if (Level->State != ELevelState::QueuedForRemoveFromWorld)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Streaming level %s unqueued for removing from world in unexpected state %s"),
+		UE_LOGF(LogLevelStreamingProfiling, Error, "Streaming level %ls unqueued for removing from world in unexpected state %ls",
 			*StreamingLevel->GetWorldAssetPackageName(), EnumToString(Level->State));
 	}
 
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s unqueued for removing from world"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls unqueued for removing from world", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	double Time = FPlatformTime::Seconds();
@@ -876,11 +876,11 @@ void ULevelStreamingProfilingSubsystem::OnLevelStartedRemoveFromWorld(UWorld* Wo
 
 	if (Level->State != ELevelState::QueuedForRemoveFromWorld)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Streaming level %s started removing from world in unexpected state %s"),
+		UE_LOGF(LogLevelStreamingProfiling, Error, "Streaming level %ls started removing from world in unexpected state %ls",
 			*StreamingLevel->GetWorldAssetPackageName(), EnumToString(Level->State));
 	}
 
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s started removing from world"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls started removing from world", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	double Time = FPlatformTime::Seconds();
@@ -909,11 +909,11 @@ void ULevelStreamingProfilingSubsystem::OnLevelFinishedRemoveFromWorld(UWorld* W
 
 	if (Level->State != ELevelState::RemovingFromWorld)
 	{
-		UE_LOG(LogLevelStreamingProfiling, Error, TEXT("Streaming level %s started removing from world in unexpected state %s"),
+		UE_LOGF(LogLevelStreamingProfiling, Error, "Streaming level %ls started removing from world in unexpected state %ls",
 			*StreamingLevel->GetWorldAssetPackageName(), EnumToString(Level->State));
 	}
 
-	UE_LOG(LogLevelStreamingProfiling, Verbose, TEXT("Streaming level %s: %s finished removing from world"), 
+	UE_LOGF(LogLevelStreamingProfiling, Verbose, "Streaming level %ls: %ls finished removing from world", 
 		*StreamingLevel->GetName(), 
 		*StreamingLevel->GetWorldAssetPackageName());
 	double Time = FPlatformTime::Seconds();

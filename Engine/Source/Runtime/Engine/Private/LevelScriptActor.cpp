@@ -104,7 +104,7 @@ void ALevelScriptActor::EnableInput(class APlayerController* PlayerController)
 {
 	if (PlayerController != NULL)
 	{
-		UE_LOG(LogLevel, Warning, TEXT("EnableInput on a LevelScript actor can not be specified for only one PlayerController.  Enabling for all PlayerControllers."));
+		UE_LOGF(LogLevel, Warning, "EnableInput on a LevelScript actor can not be specified for only one PlayerController.  Enabling for all PlayerControllers.");
 	}
 	bInputEnabled = true;
 }
@@ -113,7 +113,7 @@ void ALevelScriptActor::DisableInput(class APlayerController* PlayerController)
 {
 	if (PlayerController != NULL)
 	{
-		UE_LOG(LogLevel, Warning, TEXT("DisableInput on a LevelScript actor can not be specified for only one PlayerController.  Disabling for all PlayerControllers."));
+		UE_LOGF(LogLevel, Warning, "DisableInput on a LevelScript actor can not be specified for only one PlayerController.  Disabling for all PlayerControllers.");
 	}
 	bInputEnabled = false;
 }

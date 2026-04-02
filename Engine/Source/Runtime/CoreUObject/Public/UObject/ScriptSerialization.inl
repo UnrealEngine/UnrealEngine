@@ -667,7 +667,7 @@
 		default:
 		{
 			// This should never occur.
-			UE_LOG(LogScriptSerialization, Warning, TEXT("Error: Unknown bytecode 0x%02X; ignoring it"), (uint8)Expr );
+			UE_LOGF(LogScriptSerialization, Warning, "Error: Unknown bytecode 0x%02X; ignoring it", (uint8)Expr );
 			break;
 		}
 	}

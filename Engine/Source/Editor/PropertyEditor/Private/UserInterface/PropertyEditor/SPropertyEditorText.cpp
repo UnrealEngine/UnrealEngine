@@ -71,7 +71,7 @@ void SPropertyEditorText::Construct( const FArguments& InArgs, const TSharedRef<
 				{
 					const FString WarningId = OuterBaseClass->GetName() + TEXT(":") + *PropertyHandle->GetProperty()->GetName() + TEXT(":Static");
 				
-					UE_CLOG(!LoggedWarnings.Contains(WarningId), LogPropertyNode, Warning, TEXT("PropertyValidator ufunction '%s' on %s%s::%s must be a static function."),
+					UE_CLOGF(!LoggedWarnings.Contains(WarningId), LogPropertyNode, Warning, "PropertyValidator ufunction '%ls' on %ls%ls::%ls must be a static function.",
 						*PropertyValidatorFunctionName, OuterBaseClass->GetPrefixCPP(), *OuterBaseClass->GetName(), *PropertyHandle->GetProperty()->GetName());
 					LoggedWarnings.Add(WarningId);
 				}
@@ -81,7 +81,7 @@ void SPropertyEditorText::Construct( const FArguments& InArgs, const TSharedRef<
 				// Let the developer know that the function is missing.
 				const FString WarningId = OuterBaseClass->GetName() + TEXT(":") + *PropertyHandle->GetProperty()->GetName() + TEXT(":Missing");
 				
-				UE_CLOG(!LoggedWarnings.Contains(WarningId), LogPropertyNode, Warning, TEXT("PropertyValidator ufunction '%s' on %s%s::%s not found."),
+				UE_CLOGF(!LoggedWarnings.Contains(WarningId), LogPropertyNode, Warning, "PropertyValidator ufunction '%ls' on %ls%ls::%ls not found.",
 					*PropertyValidatorFunctionName, OuterBaseClass->GetPrefixCPP(), *OuterBaseClass->GetName(), *PropertyHandle->GetProperty()->GetName());
 				LoggedWarnings.Add(WarningId);
 			}

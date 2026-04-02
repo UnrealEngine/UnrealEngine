@@ -80,7 +80,7 @@ private:
 			if ((SolverActor = SolverActors.Find(Args[0])) != nullptr &&
 				(Solver = (*SolverActor)->GetSolver()) != nullptr)
 			{
-				UE_LOG(LogChaosDebug, Display, TEXT("%d"), (*SolverActor)->ChaosDebugSubstepControl.bPause);
+				UE_LOGF(LogChaosDebug, Display, "%d", (*SolverActor)->ChaosDebugSubstepControl.bPause);
 				return;
 			}
 			break;  // Invalid arguments
@@ -111,12 +111,12 @@ private:
 			}
 			break;  // Invalid arguments
 		}
-		UE_LOG(LogChaosDebug, Display, TEXT("Invalid arguments."));
-		UE_LOG(LogChaosDebug, Display, TEXT("Usage:"));
-		UE_LOG(LogChaosDebug, Display, TEXT("  p.Chaos.Solver.Pause [SolverName] [0|1|]"));
-		UE_LOG(LogChaosDebug, Display, TEXT("  SolverName  The Id name of the solver as shown by p.Chaos.Solver.List"));
-		UE_LOG(LogChaosDebug, Display, TEXT("  0|1|        Use either 0 to unpause, 1 to pause, or nothing to query"));
-		UE_LOG(LogChaosDebug, Display, TEXT("Example: p.Chaos.Solver.Pause ChaosSolverActor_3 1"));
+		UE_LOGF(LogChaosDebug, Display, "Invalid arguments.");
+		UE_LOGF(LogChaosDebug, Display, "Usage:");
+		UE_LOGF(LogChaosDebug, Display, "  p.Chaos.Solver.Pause [SolverName] [0|1|]");
+		UE_LOGF(LogChaosDebug, Display, "  SolverName  The Id name of the solver as shown by p.Chaos.Solver.List");
+		UE_LOGF(LogChaosDebug, Display, "  0|1|        Use either 0 to unpause, 1 to pause, or nothing to query");
+		UE_LOGF(LogChaosDebug, Display, "Example: p.Chaos.Solver.Pause ChaosSolverActor_3 1");
 	}
 
 	void Step(const TArray<FString>& Args)
@@ -137,11 +137,11 @@ private:
 			}
 			break;  // Invalid arguments
 		}
-		UE_LOG(LogChaosDebug, Display, TEXT("Invalid arguments."));
-		UE_LOG(LogChaosDebug, Display, TEXT("Usage:"));
-		UE_LOG(LogChaosDebug, Display, TEXT("  p.Chaos.Solver.Step [SolverName]"));
-		UE_LOG(LogChaosDebug, Display, TEXT("  SolverName  The Id name of the solver as shown by p.Chaos.Solver.List"));
-		UE_LOG(LogChaosDebug, Display, TEXT("Example: p.Chaos.Solver.Step ChaosSolverActor_3"));
+		UE_LOGF(LogChaosDebug, Display, "Invalid arguments.");
+		UE_LOGF(LogChaosDebug, Display, "Usage:");
+		UE_LOGF(LogChaosDebug, Display, "  p.Chaos.Solver.Step [SolverName]");
+		UE_LOGF(LogChaosDebug, Display, "  SolverName  The Id name of the solver as shown by p.Chaos.Solver.List");
+		UE_LOGF(LogChaosDebug, Display, "Example: p.Chaos.Solver.Step ChaosSolverActor_3");
 #endif
 	}
 
@@ -163,11 +163,11 @@ private:
 			}
 			break;  // Invalid arguments
 		}
-		UE_LOG(LogChaosDebug, Display, TEXT("Invalid arguments."));
-		UE_LOG(LogChaosDebug, Display, TEXT("Usage:"));
-		UE_LOG(LogChaosDebug, Display, TEXT("  p.Chaos.Solver.Substep [SolverName]"));
-		UE_LOG(LogChaosDebug, Display, TEXT("  SolverName  The Id name of the solver as shown by p.Chaos.Solver.List"));
-		UE_LOG(LogChaosDebug, Display, TEXT("Example: p.Chaos.Solver.Substep ChaosSolverActor_3"));
+		UE_LOGF(LogChaosDebug, Display, "Invalid arguments.");
+		UE_LOGF(LogChaosDebug, Display, "Usage:");
+		UE_LOGF(LogChaosDebug, Display, "  p.Chaos.Solver.Substep [SolverName]");
+		UE_LOGF(LogChaosDebug, Display, "  SolverName  The Id name of the solver as shown by p.Chaos.Solver.List");
+		UE_LOGF(LogChaosDebug, Display, "Example: p.Chaos.Solver.Substep ChaosSolverActor_3");
 #endif
 	}
 
@@ -622,7 +622,7 @@ bool AChaosSolverActor::CanEditChange(const FProperty* InProperty) const
 #if !UE_BUILD_SHIPPING
 void SerializeForPerfTest(const TArray< FString >&, UWorld* World, FOutputDevice&)
 {
-	UE_LOG(LogChaos, Log, TEXT("Serializing for perf test:"));
+	UE_LOGF(LogChaos, Log, "Serializing for perf test:");
 	
 	const FString FileName("ChaosPerf");
 	//todo(mlentine): use this once chaos solver actors are in

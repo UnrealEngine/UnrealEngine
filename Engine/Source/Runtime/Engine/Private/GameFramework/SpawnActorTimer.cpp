@@ -28,7 +28,7 @@ void FSpawnActorTimer::Start()
 	if(!bIsRecordingSpawnActorTimes)
 	{
 		bIsRecordingSpawnActorTimes = true;
-		UE_LOG(LogSpawnActorTimer, Log, TEXT("Starting SpawnActorTimer"));
+		UE_LOGF(LogSpawnActorTimer, Log, "Starting SpawnActorTimer");
 	}
 }
 
@@ -58,7 +58,7 @@ void FSpawnActorTimer::IncrementFrameCount()
 
 void FSpawnActorTimer::OutputSpawnTimings()
 {
-	UE_LOG(LogSpawnActorTimer, Log, TEXT("==============="));
+	UE_LOGF(LogSpawnActorTimer, Log, "===============");
 
 	double SpawnActorTotalTime = 0.f;
 
@@ -110,12 +110,12 @@ void FSpawnActorTimer::OutputSpawnTimings()
 	// Now print out each entry
 	for(FSpawnActorAggregateStats& AggStat : AggregateStats)
 	{
-		UE_LOG(LogSpawnActorTimer, Log, TEXT("%s,%f,%f,%d"), *AggStat.ClassName.ToString(), AggStat.AverageSpawnTime, AggStat.TotalSpawnTime, AggStat.NumSpawned);
+		UE_LOGF(LogSpawnActorTimer, Log, "%ls,%f,%f,%d", *AggStat.ClassName.ToString(), AggStat.AverageSpawnTime, AggStat.TotalSpawnTime, AggStat.NumSpawned);
 	}
 
-	UE_LOG(LogSpawnActorTimer, Log, TEXT("%d Spawns over %d frames"), SpawnActorInfos.Num(), FrameCount);
-	UE_LOG(LogSpawnActorTimer, Log, TEXT("Average spawn time per frame: %f"), (SpawnActorTotalTime/(double)FrameCount) * 1000.f);
-	UE_LOG(LogSpawnActorTimer, Log, TEXT("==============="));
+	UE_LOGF(LogSpawnActorTimer, Log, "%d Spawns over %d frames", SpawnActorInfos.Num(), FrameCount);
+	UE_LOGF(LogSpawnActorTimer, Log, "Average spawn time per frame: %f", (SpawnActorTotalTime/(double)FrameCount) * 1000.f);
+	UE_LOGF(LogSpawnActorTimer, Log, "===============");
 }
 
 FSpawnActorTimer& FSpawnActorTimer::Get()
@@ -142,7 +142,7 @@ void FSpawnActorTimer::ReportSpawnActor(FName ClassName, FName ActorName, double
 				FSpawnActorTimingInfo* ExistingInfo = IncompleteSpawnActorMap.Find(ActorName);
 				if (ExistingInfo != nullptr)
 				{
-					UE_LOG(LogSpawnActorTimer, Warning, TEXT("Trying to start deferred spawn for '%s', but already an incomplete entry!"), *ActorName.ToString());
+					UE_LOGF(LogSpawnActorTimer, Warning, "Trying to start deferred spawn for '%ls', but already an incomplete entry!", *ActorName.ToString());
 				}
 				else
 				{

@@ -317,7 +317,7 @@ void FDynamicSpriteEmitterDataBase::BuildViewFillData(
 
 	if (DynamicVertexBuffer.IsRenderAlarmLoggingEnabled())
 	{
-		UE_LOG(LogParticles, Warning, TEXT("Panic logging.  Allocated %u bytes for Resource: %s, Owner: %s"), InVertexCount * InVertexSize, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
+		UE_LOGF(LogParticles, Warning, "Panic logging.  Allocated %u bytes for Resource: %ls, Owner: %ls", InVertexCount * InVertexSize, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
 	}
 
 	Data.VertexData = DynamicVertexAllocation.Buffer;
@@ -341,7 +341,7 @@ void FDynamicSpriteEmitterDataBase::BuildViewFillData(
 
 		if (DynamicVertexBuffer.IsRenderAlarmLoggingEnabled())
 		{
-			UE_LOG(LogParticles, Warning, TEXT("Panic logging.  Allocated %u bytes for Resource: %s, Owner: %s"), InVertexCount * InDynamicParameterVertexStride, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
+			UE_LOGF(LogParticles, Warning, "Panic logging.  Allocated %u bytes for Resource: %ls, Owner: %ls", InVertexCount * InDynamicParameterVertexStride, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
 		}
 
 		Data.DynamicParameterData = DynamicParameterAllocation->Buffer;
@@ -726,7 +726,7 @@ void FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 			Allocation = DynamicVertexBuffer.Allocate( InstanceFactor * ParticleCount * VertexSize * NumVerticesPerParticleInBuffer );
 			if (DynamicVertexBuffer.IsRenderAlarmLoggingEnabled())
 			{
-				UE_LOG(LogParticles, Warning, TEXT("Panic logging.  Allocated %u bytes for Resource: %s, Owner: %s"), InstanceFactor * ParticleCount * VertexSize * NumVerticesPerParticleInBuffer, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
+				UE_LOGF(LogParticles, Warning, "Panic logging.  Allocated %u bytes for Resource: %ls, Owner: %ls", InstanceFactor * ParticleCount * VertexSize * NumVerticesPerParticleInBuffer, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
 			}
 
 			if (bUsesDynamicParameter)
@@ -735,7 +735,7 @@ void FDynamicSpriteEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 
 				if (DynamicVertexBuffer.IsRenderAlarmLoggingEnabled())
 				{
-					UE_LOG(LogParticles, Warning, TEXT("Panic logging.  Allocated %u bytes for Resource: %s, Owner: %s"), InstanceFactor * ParticleCount * DynamicParameterVertexSize * NumVerticesPerParticleInBuffer, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
+					UE_LOGF(LogParticles, Warning, "Panic logging.  Allocated %u bytes for Resource: %ls, Owner: %ls", InstanceFactor * ParticleCount * DynamicParameterVertexSize * NumVerticesPerParticleInBuffer, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString())
 				}
 			}
 
@@ -1239,7 +1239,7 @@ void FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter(const FParticleSyste
 
 				if (DynamicVertexBuffer.IsRenderAlarmLoggingEnabled())
 				{
-					UE_LOG(LogParticles, Warning, TEXT("Panic logging.  Allocated %u bytes for Resource: %s, Owner: %s"), InstanceFactor * ParticleCount * DynamicParameterVertexStride, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString());
+					UE_LOGF(LogParticles, Warning, "Panic logging.  Allocated %u bytes for Resource: %ls, Owner: %ls", InstanceFactor * ParticleCount * DynamicParameterVertexStride, *Proxy->GetResourceName().ToString(), *Proxy->GetOwnerName().ToString());
 				}
 			}
 
@@ -1320,13 +1320,13 @@ void FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter(const FParticleSyste
 					if (Section.NumTriangles == 0)
 					{
 						//@todo. This should never occur, but it does occasionally.
-						UE_LOG(LogParticles, Warning, TEXT("Mesh section %i has 0 triangles (LOD %i)"), SectionIndex, GetMeshLODIndexFromProxy(Proxy));
+						UE_LOGF(LogParticles, Warning, "Mesh section %i has 0 triangles (LOD %i)", SectionIndex, GetMeshLODIndexFromProxy(Proxy));
 						continue;
 					}
 
 					if (MaterialProxy == nullptr)
 					{
-						UE_LOG(LogParticles, Warning, TEXT("Mesh section %i has a null material proxy (LOD %i)"), SectionIndex, GetMeshLODIndexFromProxy(Proxy));
+						UE_LOGF(LogParticles, Warning, "Mesh section %i has a null material proxy (LOD %i)", SectionIndex, GetMeshLODIndexFromProxy(Proxy));
 						continue;
 					}
 
@@ -1390,7 +1390,7 @@ void FDynamicMeshEmitterData::GetDynamicMeshElementsEmitter(const FParticleSyste
 
 				if (TotalTriangles == 0)
 				{
-					UE_LOG(LogParticles, Warning, TEXT("WARNING: particle mesh LOD %i has no triangles, but is reported as a valid LOD!"), GetMeshLODIndexFromProxy(Proxy));
+					UE_LOGF(LogParticles, Warning, "WARNING: particle mesh LOD %i has no triangles, but is reported as a valid LOD!", GetMeshLODIndexFromProxy(Proxy));
 				}
 			}
 		}
@@ -5067,7 +5067,7 @@ void FDynamicTrailsEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		if (OutTriangleCount != SourcePointer->PrimitiveCount)
 		{
-			UE_LOG(LogParticles, Log, TEXT("Data.OutTriangleCount = %4d vs. SourcePrimCount = %4d"), OutTriangleCount, SourcePointer->PrimitiveCount);
+			UE_LOGF(LogParticles, Log, "Data.OutTriangleCount = %4d vs. SourcePrimCount = %4d", OutTriangleCount, SourcePointer->PrimitiveCount);
 
 			int32 CheckTrailCount = 0;
 			int32 CheckTriangleCount = 0;
@@ -5081,12 +5081,12 @@ void FDynamicTrailsEmitterData::GetDynamicMeshElementsEmitter(const FParticleSys
 					continue;
 				}
 
-				UE_LOG(LogParticles, Log, TEXT("Trail %2d has %5d triangles"), TrailPayload->TrailIndex, TrailPayload->TriangleCount);
+				UE_LOGF(LogParticles, Log, "Trail %2d has %5d triangles", TrailPayload->TrailIndex, TrailPayload->TriangleCount);
 				CheckTriangleCount += TrailPayload->TriangleCount;
 				CheckTrailCount++;
 			}
-			UE_LOG(LogParticles, Log, TEXT("Total 'live' trail count = %d"), CheckTrailCount);
-			UE_LOG(LogParticles, Log, TEXT("\t%5d triangles total (not counting degens)"), CheckTriangleCount);
+			UE_LOGF(LogParticles, Log, "Total 'live' trail count = %d", CheckTrailCount);
+			UE_LOGF(LogParticles, Log, "\t%5d triangles total (not counting degens)", CheckTriangleCount);
 		}
 #endif
 		checkf(OutTriangleCount <= SourcePointer->PrimitiveCount, TEXT("Data.OutTriangleCount = %4d vs. SourcePrimCount = %4d"), OutTriangleCount, SourcePointer->PrimitiveCount);

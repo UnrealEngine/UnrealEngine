@@ -696,7 +696,7 @@ bool LoadKeyString(FArchive& Ar, FInlineStringBuffer& OutStrBuffer)
 			Passthru.Apply();
 		}
 
-		UE_CLOG(SaveNum > InlineStringSize, LogTextKey, VeryVerbose, TEXT("Key string '%s' was larger (%d) than the inline size (%d) and caused an allocation!"), OutStrBuffer.GetData(), SaveNum, InlineStringSize);
+		UE_CLOGF(SaveNum > InlineStringSize, LogTextKey, VeryVerbose, "Key string '%ls' was larger (%d) than the inline size (%d) and caused an allocation!", OutStrBuffer.GetData(), SaveNum, InlineStringSize);
 	}
 
 	return true;

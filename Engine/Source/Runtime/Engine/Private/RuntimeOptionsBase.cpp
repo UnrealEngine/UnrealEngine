@@ -83,7 +83,7 @@ void URuntimeOptionsBase::RegisterSupportedConsoleVariables(bool bDuringReload)
 		
 		if (IConsoleObject* ExistingObj = IConsoleManager::Get().FindConsoleObject(*FullyQualifiedName, /*bTrackFrequentCalls=*/ false))
 		{
-			UE_LOG(LogRuntimeOptionsBase, Error, TEXT("A conflicting CVar '%s' already exists when trying to register a runtime option for the property %s%s::%s"),
+			UE_LOGF(LogRuntimeOptionsBase, Error, "A conflicting CVar '%ls' already exists when trying to register a runtime option for the property %ls%ls::%ls",
 				*FullyQualifiedName,
 				GetClass()->GetPrefixCPP(),
 				*GetClass()->GetName(),
@@ -135,13 +135,13 @@ void URuntimeOptionsBase::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 	// Print out the post-reload active values for the properties
 	if (UE_LOG_ACTIVE(LogRuntimeOptionsBase, Verbose))
 	{
-		UE_LOG(LogRuntimeOptionsBase, Verbose, TEXT("After %s%s::PostReloadConfig:"), GetClass()->GetPrefixCPP(), *GetClass()->GetName());
+		UE_LOGF(LogRuntimeOptionsBase, Verbose, "After %ls%ls::PostReloadConfig:", GetClass()->GetPrefixCPP(), *GetClass()->GetName());
 		for (const FProperty* Property : TFieldRange<const FProperty>(GetClass()))
 		{
 			FString	Value;
 			Property->ExportText_InContainer(0, Value, this, this, this, 0);
 
-			UE_LOG(LogRuntimeOptionsBase, Verbose, TEXT("\t%s%s::%s = %s"), GetClass()->GetPrefixCPP(), *GetClass()->GetName(), *Property->GetName(), *Value);
+			UE_LOGF(LogRuntimeOptionsBase, Verbose, "\t%ls%ls::%ls = %ls", GetClass()->GetPrefixCPP(), *GetClass()->GetName(), *Property->GetName(), *Value);
 		}
 	}
 }

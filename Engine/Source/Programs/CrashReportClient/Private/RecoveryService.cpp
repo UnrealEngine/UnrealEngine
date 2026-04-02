@@ -24,7 +24,7 @@ bool FRecoveryService::CollectFiles(const FString& DestDir, bool bMetaDataOnly, 
 {
 	auto LogError = [](const TCHAR* Reason)
 	{
-		UE_LOG(CrashReportClientLog, Error, TEXT("Failed to collect recovery session file(s). %s"), Reason);
+		UE_LOGF(CrashReportClientLog, Error, "Failed to collect recovery session file(s). %ls", Reason);
 	};
 
 	if (!Server)
@@ -64,13 +64,13 @@ bool FRecoveryService::Startup()
 #endif
 	if (!IMessagingModule::Get().GetDefaultBus())
 	{
-		UE_LOG(CrashReportClientLog, Error, TEXT("MessageBus is not enabled in this configuration. Recovery service will be disabled!"));
+		UE_LOGF(CrashReportClientLog, Error, "MessageBus is not enabled in this configuration. Recovery service will be disabled!");
 		return false;
 	}
 
 	if (!IConcertSyncServerModule::IsAvailable())
 	{
-		UE_LOG(CrashReportClientLog, Error, TEXT("ConcertSyncServer Module is missing. Recovery service will be disabled!"));
+		UE_LOGF(CrashReportClientLog, Error, "ConcertSyncServer Module is missing. Recovery service will be disabled!");
 		return false;
 	}
 
@@ -78,7 +78,7 @@ bool FRecoveryService::Startup()
 	if (!Plugin || !Plugin->IsEnabled())
 	{
 		// The UdpMessaging plugin should be added to the {appname}.Target.cs build file.
-		UE_LOG(CrashReportClientLog, Error, TEXT("The 'UDP Messaging' plugin is disabled. The Concert server only supports UDP protocol. Recovery service will be disabled!"));
+		UE_LOGF(CrashReportClientLog, Error, "The 'UDP Messaging' plugin is disabled. The Concert server only supports UDP protocol. Recovery service will be disabled!");
 		return false;
 	}
 
@@ -98,7 +98,7 @@ bool FRecoveryService::Startup()
 	Server->SetFileSharingService(MakeShared<FConcertLocalFileSharingService>(Server->GetConcertServer()->GetRole()));
 	Server->Startup(ServerConfig, EConcertSyncSessionFlags::Default_DisasterRecoverySession);
 
-	UE_LOG(CrashReportClientLog, Display, TEXT("%s Initialized (Name: %s, Version: %d.%d, Role: %s)"), RecoveryServiceName, *Server->GetConcertServer()->GetServerInfo().ServerName, ENGINE_MAJOR_VERSION, ENGINE_MINOR_VERSION, *Server->GetConcertServer()->GetRole());
+	UE_LOGF(CrashReportClientLog, Display, "%ls Initialized (Name: %ls, Version: %d.%d, Role: %ls)", RecoveryServiceName, *Server->GetConcertServer()->GetServerInfo().ServerName, ENGINE_MAJOR_VERSION, ENGINE_MINOR_VERSION, *Server->GetConcertServer()->GetRole());
 	return true;
 }
 
@@ -108,7 +108,7 @@ void FRecoveryService::Shutdown()
 	{
 		Server->Shutdown();
 		Server.Reset();
-		UE_LOG(CrashReportClientLog, Display, TEXT("%s Shutdown"), RecoveryServiceName);
+		UE_LOGF(CrashReportClientLog, Display, "%ls Shutdown", RecoveryServiceName);
 	}
 }
 

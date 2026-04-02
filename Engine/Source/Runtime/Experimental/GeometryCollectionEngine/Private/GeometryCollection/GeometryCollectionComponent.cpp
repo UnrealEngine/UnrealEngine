@@ -1556,8 +1556,8 @@ bool UGeometryCollectionComponent::DoCustomNavigableGeometryExport(FNavigableGeo
 
 	if (RestCollection->bStripOnCook)
 	{
-		UE_LOG(LogGeometryCollectionComponent, Log,
-			TEXT("Collection data is set to be stripped on cook so there is nothing left to export. Make sure to use bUseRootProxyForNavigation with bStripOnCook for %s."), *GetFullNameSafe(GetOwner()));
+		UE_LOGF(LogGeometryCollectionComponent, Log,
+			"Collection data is set to be stripped on cook so there is nothing left to export. Make sure to use bUseRootProxyForNavigation with bStripOnCook for %ls.", *GetFullNameSafe(GetOwner()));
 	}
 	
 	TArray<FVector> OutVertexBuffer;
@@ -3555,7 +3555,7 @@ bool UGeometryCollectionComponent::HasVisibleGeometry() const
 
 void UGeometryCollectionComponent::TickComponent(float DeltaTime, enum ELevelTick TickType, FActorComponentTickFunction *ThisTickFunction)
 {
-	//UE_LOG(UGCC_LOG, Log, TEXT("GeometryCollectionComponent[%p]::TickComponent()"), this);
+	//UE_LOGF(UGCC_LOG, Log, "GeometryCollectionComponent[%p]::TickComponent()", this);
 	Super::TickComponent(DeltaTime, TickType, ThisTickFunction);
 
 	if (BrokenAndDecayedStates.HasAnyDecaying())
@@ -3613,7 +3613,7 @@ void UGeometryCollectionComponent::AsyncPhysicsTickComponent(float DeltaTime, fl
 
 void UGeometryCollectionComponent::OnRegister()
 {
-	//UE_LOG(UGCC_LOG, Log, TEXT("GeometryCollectionComponent[%p]::OnRegister()[%p]"), this,RestCollection );
+	//UE_LOGF(UGCC_LOG, Log, "GeometryCollectionComponent[%p]::OnRegister()[%p]", this,RestCollection );
 	ResetDynamicCollection();
 
 	bool bIsReplicated = false;
@@ -5012,7 +5012,7 @@ void UGeometryCollectionComponent::SendDynamicDataToSceneProxy()
 
 void UGeometryCollectionComponent::SendRenderDynamicData_Concurrent()
 {
-	//UE_LOG(UGCC_LOG, Log, TEXT("GeometryCollectionComponent[%p]::SendRenderDynamicData_Concurrent()"), this);
+	//UE_LOGF(UGCC_LOG, Log, "GeometryCollectionComponent[%p]::SendRenderDynamicData_Concurrent()", this);
 	Super::SendRenderDynamicData_Concurrent();
 
 	SendDynamicDataToSceneProxy();
@@ -5094,7 +5094,7 @@ void UGeometryCollectionComponent::SetRestCollection(const UGeometryCollection* 
 		UnregisterCustomRenderer();
 	}
 
-	//UE_LOG(UGCC_LOG, Log, TEXT("GeometryCollectionComponent[%p]::SetRestCollection()"), this);
+	//UE_LOGF(UGCC_LOG, Log, "GeometryCollectionComponent[%p]::SetRestCollection()", this);
 	if (RestCollectionIn)
 	{
 		RestCollection = RestCollectionIn;
@@ -6020,7 +6020,7 @@ FPhysScene_Chaos* UGeometryCollectionComponent::GetInnerChaosScene() const
 			return GWorld->GetPhysicsScene();
 		}
 
-		UE_LOG(LogPhysics, Error, TEXT("Failed to find valid UWorld in UGeometryCollectionComponent::GetInnerChaosScene"));
+		UE_LOGF(LogPhysics, Error, "Failed to find valid UWorld in UGeometryCollectionComponent::GetInnerChaosScene");
 		return nullptr;
 	}
 }

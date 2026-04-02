@@ -1641,13 +1641,13 @@ void UE::Geometry::Debug::ClearAllDebugMeshes()
 #if WITH_EDITOR
 	if (CVarDynamicMeshDebugMeshesEnabled.GetValueOnAnyThread() == false )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("ClearAllDebugMeshes() called but geometry.DynamicMesh.EnableDebugMeshes CVar is disabled"));
+		UE_LOGF(LogGeometry, Warning, "ClearAllDebugMeshes() called but geometry.DynamicMesh.EnableDebugMeshes CVar is disabled");
 		return;
 	}
 
 	UELocal::GlobalDebugMeshes.Reset();
 #else
-	UE_LOG(LogGeometry, Warning, TEXT("DynamicMesh3 Global Debug Mesh support is only available in-Editor"));
+	UE_LOGF(LogGeometry, Warning, "DynamicMesh3 Global Debug Mesh support is only available in-Editor");
 #endif
 }
 
@@ -1656,13 +1656,13 @@ void UE::Geometry::Debug::StashDebugMesh(const FDynamicMesh3& Mesh, FString Debu
 #if WITH_EDITOR
 	if (CVarDynamicMeshDebugMeshesEnabled.GetValueOnAnyThread() == false )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("StashDebugMesh() called but geometry.DynamicMesh.EnableDebugMeshes CVar is disabled"))
+		UE_LOGF(LogGeometry, Warning, "StashDebugMesh() called but geometry.DynamicMesh.EnableDebugMeshes CVar is disabled")
 		return;
 	}
 
 	UELocal::GlobalDebugMeshes.Add( DebugMeshName, MakeUnique<FDynamicMesh3>(Mesh) );
 #else
-	UE_LOG(LogGeometry, Warning, TEXT("DynamicMesh3 Global Debug Mesh support is only available in-Editor"));
+	UE_LOGF(LogGeometry, Warning, "DynamicMesh3 Global Debug Mesh support is only available in-Editor");
 #endif
 }
 
@@ -1671,7 +1671,7 @@ bool UE::Geometry::Debug::FetchDebugMesh(FString DebugMeshName, FDynamicMesh3& M
 #if WITH_EDITOR
 	if (CVarDynamicMeshDebugMeshesEnabled.GetValueOnAnyThread() == false )
 	{
-		UE_LOG(LogGeometry, Warning, TEXT("FetchDebugMesh() called but geometry.DynamicMesh.EnableDebugMeshes CVar is disabled"));
+		UE_LOGF(LogGeometry, Warning, "FetchDebugMesh() called but geometry.DynamicMesh.EnableDebugMeshes CVar is disabled");
 		return false;
 	}
 
@@ -1692,7 +1692,7 @@ bool UE::Geometry::Debug::FetchDebugMesh(FString DebugMeshName, FDynamicMesh3& M
 	}
 	return true;
 #else
-	UE_LOG(LogGeometry, Warning, TEXT("DynamicMesh3 Global Debug Mesh support is only available in-Editor"));
+	UE_LOGF(LogGeometry, Warning, "DynamicMesh3 Global Debug Mesh support is only available in-Editor");
 	return false;
 #endif
 }

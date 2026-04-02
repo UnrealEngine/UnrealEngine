@@ -262,17 +262,17 @@ public:
 	{
 		if (Level == EToolMessageLevel::UserNotification || Level == EToolMessageLevel::UserMessage)
 		{
-			UE_LOG(LogInteractiveToolsContext, Display, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogInteractiveToolsContext, Display, "%ls", *Message.ToString());
 			ToolsContext->PostToolNotificationMessage(Message);
 		}
 		else if (Level == EToolMessageLevel::UserWarning || Level == EToolMessageLevel::UserError)
 		{
-			UE_LOG(LogInteractiveToolsContext, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogInteractiveToolsContext, Warning, "%ls", *Message.ToString());
 			ToolsContext->PostToolWarningMessage(Message);
 		}
 		else
 		{
-			UE_LOG(LogInteractiveToolsContext, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogInteractiveToolsContext, Warning, "%ls", *Message.ToString());
 		}
 	}
 
@@ -1068,11 +1068,11 @@ void UModeManagerInteractiveToolsContext::UpdateStateWithoutRoutingInputKey(FEdi
 bool UModeManagerInteractiveToolsContext::InputKey(FEditorViewportClient* ViewportClient, FViewport* Viewport, FKey Key, EInputEvent Event)
 {
 #ifdef ENABLE_DEBUG_PRINTING
-	if (Event == IE_Pressed) { UE_LOG(LogInteractiveToolsContext, Warning, TEXT("PRESSED EVENT")); }
-	else if (Event == IE_Released) { UE_LOG(LogInteractiveToolsContext, Warning, TEXT("RELEASED EVENT")); }
-	else if (Event == IE_Repeat) { UE_LOG(LogInteractiveToolsContext, Warning, TEXT("REPEAT EVENT")); }
-	else if (Event == IE_Axis) { UE_LOG(LogInteractiveToolsContext, Warning, TEXT("AXIS EVENT")); }
-	else if (Event == IE_DoubleClick) { UE_LOG(LogInteractiveToolsContext, Warning, TEXT("DOUBLECLICK EVENT")); }
+	if (Event == IE_Pressed) { UE_LOGF(LogInteractiveToolsContext, Warning, "PRESSED EVENT"); }
+	else if (Event == IE_Released) { UE_LOGF(LogInteractiveToolsContext, Warning, "RELEASED EVENT"); }
+	else if (Event == IE_Repeat) { UE_LOGF(LogInteractiveToolsContext, Warning, "REPEAT EVENT"); }
+	else if (Event == IE_Axis) { UE_LOGF(LogInteractiveToolsContext, Warning, "AXIS EVENT"); }
+	else if (Event == IE_DoubleClick) { UE_LOGF(LogInteractiveToolsContext, Warning, "DOUBLECLICK EVENT"); }
 #endif
 
 	// Update the current state, then route result
@@ -1205,7 +1205,7 @@ bool UModeManagerInteractiveToolsContext::MouseEnter(FEditorViewportClient* View
 bool UModeManagerInteractiveToolsContext::MouseMove(FEditorViewportClient* ViewportClient, FViewport* Viewport, int32 x, int32 y)
 {
 #ifdef ENABLE_DEBUG_PRINTING
-	UE_LOG(LogInteractiveToolsContext, Warning, TEXT("HOVER %p"), ViewportClient);
+	UE_LOGF(LogInteractiveToolsContext, Warning, "HOVER %p", ViewportClient);
 #endif
 
 	UpdateMousePosition(ViewportClient, Viewport, x, y);
@@ -1244,7 +1244,7 @@ bool UModeManagerInteractiveToolsContext::LostFocus(FEditorViewportClient* InVie
 bool UModeManagerInteractiveToolsContext::MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport)
 {
 #ifdef ENABLE_DEBUG_PRINTING
-	UE_LOG(LogInteractiveToolsContext, Warning, TEXT("MOUSE LEAVE"));
+	UE_LOGF(LogInteractiveToolsContext, Warning, "MOUSE LEAVE");
 #endif
 
 	return false;
@@ -1281,7 +1281,7 @@ bool UModeManagerInteractiveToolsContext::CapturedMouseMove(FEditorViewportClien
 	if (bHasActiveMouseCapture)
 	{
 #ifdef ENABLE_DEBUG_PRINTING
-		UE_LOG(LogInteractiveToolsContext, Warning, TEXT("CAPTURED MOUSE MOVE"));
+		UE_LOGF(LogInteractiveToolsContext, Warning, "CAPTURED MOUSE MOVE");
 #endif
 
 		FInputDeviceState InputState = CurrentMouseState;

@@ -27,8 +27,7 @@
 #include "Installer/MessagePump.h"
 #include "BuildPatchProgress.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogManifestBuildStreamer, Log, All);
-DEFINE_LOG_CATEGORY(LogManifestBuildStreamer);
+DECLARE_LOG_CATEGORY_CLASS(LogManifestBuildStreamer, Log, All);
 
 namespace BuildPatchServices
 {
@@ -93,7 +92,7 @@ namespace BuildPatchServices
 					{
 						if (!ChunkReferenceTracker->PopReference(NextData.Guid))
 						{
-							UE_LOG(LogManifestBuildStreamer, Fatal, TEXT("Ordering failure, lost track of references."));
+							UE_LOGF(LogManifestBuildStreamer, Fatal, "Ordering failure, lost track of references.");
 						}
 						TopStackOffset = 0;
 						DataStack.Pop();
@@ -101,8 +100,7 @@ namespace BuildPatchServices
 				}
 				else
 				{
-					UE_LOG(LogManifestBuildStreamer, Error, TEXT("Could not get chunk data (%s)."), *NextData.Guid.ToString());
-					break;
+					UE_LOGF(LogManifestBuildStreamer, Fatal, "Could not get chunk data (%ls).", *NextData.Guid.ToString());
 				}
 			}
 		}
@@ -137,7 +135,7 @@ namespace BuildPatchServices
 			const FFileManifest* FileManifest = Dependencies.Manifest->GetFileManifest(BuildFile);
 			if (FileManifest == nullptr)
 			{
-				UE_LOG(LogManifestBuildStreamer, Fatal, TEXT("Could not get file manifest (%s)."), *BuildFile);
+				UE_LOGF(LogManifestBuildStreamer, Fatal, "Could not get file manifest (%ls).", *BuildFile);
 			}
 			for (const FChunkPart& ChunkPart : FileManifest->ChunkParts)
 			{

@@ -157,7 +157,7 @@ void UAssetGuideline::PostLoad()
 
 		if (!bAssetGuidelinesEnabled)
 		{
-			UE_LOG(LogAssetGuideline, Warning, TEXT("%s %s"), *TitleText.ToString(), *SubText.ToString());
+			UE_LOGF(LogAssetGuideline, Warning, "%ls %ls", *TitleText.ToString(), *SubText.ToString());
 			return;
 		}
 

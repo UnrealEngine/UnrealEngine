@@ -281,7 +281,7 @@ void FMemoryProvider::OnAnalysisCompleted()
 
 	bIsCompleted = true;
 
-	UE_LOG(LogTraceServices, Log, TEXT("[MemTags] Analysis completed (%u trackers, %u tag sets, %d tags)."), NumTrackers, NumTagSets, AvailableTags.Num());
+	UE_LOGF(LogTraceServices, Log, "[MemTags] Analysis completed (%u trackers, %u tag sets, %d tags).", NumTrackers, NumTagSets, AvailableTags.Num());
 }
 
 uint32 FMemoryProvider::GetTagSerial() const

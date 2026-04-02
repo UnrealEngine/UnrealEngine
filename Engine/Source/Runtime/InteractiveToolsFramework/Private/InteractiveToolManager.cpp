@@ -512,16 +512,16 @@ bool UInteractiveToolManager::PostActiveToolShutdownRequest(UInteractiveTool* To
 				FString ToolName = (Tool != nullptr) ? Tool->GetToolInfo().ToolDisplayName.ToString() : FString("(Null Tool)");
 				if ( bInToolSetup )
 				{
-					UE_LOG(LogTemp, Error, TEXT("[InteractiveToolManager] Tool %s Could not be Initialized"), *ToolName);
+					UE_LOGF(LogTemp, Error, "[InteractiveToolManager] Tool %ls Could not be Initialized", *ToolName);
 				}
 				else
 				{
-					UE_LOG(LogTemp, Error, TEXT("[InteractiveToolManager] Tool %s was Shut Down Automatically, no message provided"), *ToolName);
+					UE_LOGF(LogTemp, Error, "[InteractiveToolManager] Tool %ls was Shut Down Automatically, no message provided", *ToolName);
 				}
 			}
 			else
 			{
-				UE_LOG(LogTemp, Error, TEXT("[InteractiveToolManager] %s"), *UnexpectedShutdownMessage.ToString());
+				UE_LOGF(LogTemp, Error, "[InteractiveToolManager] %ls", *UnexpectedShutdownMessage.ToString());
 			}
 		}
 		else

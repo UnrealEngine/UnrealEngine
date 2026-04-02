@@ -74,7 +74,7 @@ bool UK2Node_ComponentBoundEvent::CanPasteHere(const UEdGraph* TargetGraph) cons
 	{
 		if (const UK2Node_Event* PreExistingNode = FKismetEditorUtilities::FindBoundEventForComponent(FBlueprintEditorUtils::FindBlueprintForGraph(TargetGraph), DelegatePropertyName, ComponentPropertyName))
 		{
-			//UE_LOG(LogBlueprint, Log, TEXT("Cannot paste event node (%s) directly because it is flagged as an internal event."), *GetFName().ToString());
+			//UE_LOGF(LogBlueprint, Log, "Cannot paste event node (%ls) directly because it is flagged as an internal event.", *GetFName().ToString());
 			bDisallowPaste = true;
 		}
 	}
@@ -304,7 +304,7 @@ void UK2Node_ComponentBoundEvent::Serialize(FArchive& Ar)
 
 			if (ParentClass && ComponentProperty)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("Repaired invalid component bound event in node %s."), *GetPathName());
+				UE_LOGF(LogBlueprint, Warning, "Repaired invalid component bound event in node %ls.", *GetPathName());
 				DelegateOwnerClass = ComponentProperty->PropertyClass;
 			}
 		}

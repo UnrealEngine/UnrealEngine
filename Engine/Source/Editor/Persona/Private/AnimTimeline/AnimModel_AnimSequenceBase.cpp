@@ -577,7 +577,7 @@ void FAnimModel_AnimSequenceBase::CopyToClipboard() const
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Failed to get create valid clipboard object for Animation Timeline while attempting to copy data"));
+			UE_LOGF(LogAnimation, Warning, "Failed to get create valid clipboard object for Animation Timeline while attempting to copy data");
 		}
 	}
 }
@@ -613,7 +613,7 @@ void FAnimModel_AnimSequenceBase::PasteDataFromClipboardToSelectedCurve()
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Failed to get valid clipboard for Animation Timeline while attempting to paste data"));
+		UE_LOGF(LogAnimation, Warning, "Failed to get valid clipboard for Animation Timeline while attempting to paste data");
 	}
 }
 
@@ -632,7 +632,7 @@ void FAnimModel_AnimSequenceBase::PasteFromClipboard()
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Failed to get valid clipboard for Animation Timeline while attempting to paste data"));
+		UE_LOGF(LogAnimation, Warning, "Failed to get valid clipboard for Animation Timeline while attempting to paste data");
 	}
 }
 

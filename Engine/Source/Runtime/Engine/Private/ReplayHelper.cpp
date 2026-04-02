@@ -134,7 +134,7 @@ void FReplayHelper::OnStartRecordingComplete(const FStartStreamingResult& Result
 
 	if (!bWasStartRecordingSuccessful)
 	{
-		UE_LOG(LogDemo, Warning, TEXT("FReplayRecordHelper::StartRecordingComplete: Failed"));
+		UE_LOGF(LogDemo, Warning, "FReplayRecordHelper::StartRecordingComplete: Failed");
 		NotifyReplayError(EReplayResult::StreamerError);
 		return;
 	}
@@ -297,7 +297,7 @@ void FReplayHelper::WriteNetworkDemoHeader(UNetConnection* Connection)
 	}
 	else
 	{
-		UE_LOG(LogDemo, Error, TEXT("WriteNetworkDemoHeader: Header archive is invalid."));
+		UE_LOGF(LogDemo, Error, "WriteNetworkDemoHeader: Header archive is invalid.");
 	}
 }
 
@@ -350,7 +350,7 @@ APlayerController* FReplayHelper::CreateSpectatorController(UNetConnection* Conn
 
 	if (ReplaySpectatorClass == nullptr)
 	{
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::CreateDemoPlayerController: Failed to load demo spectator class."));
+		UE_LOGF(LogDemo, Error, "FReplayHelper::CreateDemoPlayerController: Failed to load demo spectator class.");
 		return nullptr;
 	}
 
@@ -361,7 +361,7 @@ APlayerController* FReplayHelper::CreateSpectatorController(UNetConnection* Conn
 
 	if (NewDemoController == nullptr)
 	{
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::CreateDemoPlayerController: Failed to spawn demo spectator."));
+		UE_LOGF(LogDemo, Error, "FReplayHelper::CreateDemoPlayerController: Failed to spawn demo spectator.");
 		return nullptr;
 	}
 
@@ -419,7 +419,7 @@ bool FReplayHelper::ReadPlaybackDemoHeader(FString& Error)
 	if (!FileAr)
 	{
 		Error = FString::Printf(TEXT("Couldn't open demo file %s for reading"), *DemoURL.Map);
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadPlaybackDemoHeader: %s"), *Error);
+		UE_LOGF(LogDemo, Error, "FReplayHelper::ReadPlaybackDemoHeader: %ls", *Error);
 		NotifyReplayError(EReplayResult::ReplayNotFound);
 		return false;
 	}
@@ -433,7 +433,7 @@ bool FReplayHelper::ReadPlaybackDemoHeader(FString& Error)
 	if (FileAr->IsError())
 	{
 		Error = FString("Demo file is corrupt");
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadPlaybackDemoHeader: %s"), *Error);
+		UE_LOGF(LogDemo, Error, "FReplayHelper::ReadPlaybackDemoHeader: %ls", *Error);
 		NotifyReplayError(EReplayResult::Corrupt);
 		return false;
 	}
@@ -445,7 +445,7 @@ bool FReplayHelper::ReadPlaybackDemoHeader(FString& Error)
 
 	if (HasDeltaCheckpoints() && !ReplayStreamer->IsCheckpointTypeSupported(EReplayCheckpointType::Delta))
 	{
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadPlaybackDemoHeader: Replay has delta checkpoints but streamer does not support them."));
+		UE_LOGF(LogDemo, Error, "FReplayHelper::ReadPlaybackDemoHeader: Replay has delta checkpoints but streamer does not support them.");
 		NotifyReplayError(EReplayResult::UnsupportedCheckpoint);
 		return false;
 	}
@@ -463,7 +463,7 @@ bool FReplayHelper::ReadPlaybackDemoHeader(FString& Error)
 	
 	if (!Error.IsEmpty())
 	{
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadPlaybackDemoHeader: (Game Specific) %s"), *Error);
+		UE_LOGF(LogDemo, Error, "FReplayHelper::ReadPlaybackDemoHeader: (Game Specific) %ls", *Error);
 		NotifyReplayError(EReplayResult::GameSpecific);
 		return false;
 	}
@@ -494,7 +494,7 @@ void FReplayHelper::TickRecording(float DeltaSeconds, UNetConnection* Connection
 
 	if (FileAr == nullptr)
 	{
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::TickRecording: FileAr == nullptr"));
+		UE_LOGF(LogDemo, Error, "FReplayHelper::TickRecording: FileAr == nullptr");
 		NotifyReplayError(EReplayResult::MissingArchive);
 		return;
 	}
@@ -743,7 +743,7 @@ void FReplayHelper::SaveCheckpoint(UNetConnection* Connection)
 		CheckpointSaveContext.CheckpointDeletedNetStartupActors.Append(RecordingDeletedNetStartupActors);
 	}
 
-	UE_LOG(LogDemo, Log, TEXT("Starting checkpoint. Networked Actors: %i"), NetworkObjectList.GetAllObjects().Num());
+	UE_LOGF(LogDemo, Log, "Starting checkpoint. Networked Actors: %i", NetworkObjectList.GetAllObjects().Num());
 
 	// Do the first checkpoint tick now if we're not amortizing
 	if (GetCheckpointSaveMaxMSPerFrame() <= 0.0f)
@@ -1075,7 +1075,7 @@ void FReplayHelper::TickCheckpoint(UNetConnection* Connection)
 		const float TotalCheckpointTimeInMS = CheckpointSaveContext.TotalCheckpointReplicationTimeSeconds * 1000.0f;
 		const float TotalCheckpointTimeWithOverheadInMS = CheckpointSaveContext.TotalCheckpointSaveTimeSeconds * 1000.0f;
 
-		UE_LOG(LogDemo, Log, TEXT("Finished checkpoint. Checkpoint Actors: %i, GuidCacheSize: %i, TotalSize: %i, TotalCheckpointSaveFrames: %i, TotalCheckpointTimeInMS: %2.2f, TotalCheckpointTimeWithOverheadInMS: %2.2f"), CheckpointSaveContext.TotalCheckpointActors, CheckpointSaveContext.GuidCacheSize, TotalCheckpointSize, CheckpointSaveContext.TotalCheckpointSaveFrames, TotalCheckpointTimeInMS, TotalCheckpointTimeWithOverheadInMS);
+		UE_LOGF(LogDemo, Log, "Finished checkpoint. Checkpoint Actors: %i, GuidCacheSize: %i, TotalSize: %i, TotalCheckpointSaveFrames: %i, TotalCheckpointTimeInMS: %2.2f, TotalCheckpointTimeWithOverheadInMS: %2.2f", CheckpointSaveContext.TotalCheckpointActors, CheckpointSaveContext.GuidCacheSize, TotalCheckpointSize, CheckpointSaveContext.TotalCheckpointSaveFrames, TotalCheckpointTimeInMS, TotalCheckpointTimeWithOverheadInMS);
 
 		// we are done, out
 		CheckpointSaveContext.CheckpointSaveState = ECheckpointSaveState::Idle;
@@ -1371,7 +1371,7 @@ void FReplayHelper::WriteDemoFrame(UNetConnection* Connection, FArchive& Ar, TAr
 			Ar << PackageNameToLoad;
 			Ar << StreamingLevel->LevelTransform;
 
-			UE_LOG(LogDemo, Log, TEXT("WriteDemoFrame: StreamingLevel: %s, %s"), *PackageName, *PackageNameToLoad);
+			UE_LOGF(LogDemo, Log, "WriteDemoFrame: StreamingLevel: %ls, %ls", *PackageName, *PackageNameToLoad);
 		}
 
 		NewStreamingLevelsThisFrame.Empty();
@@ -1461,7 +1461,7 @@ void FReplayHelper::SaveExternalData(UNetConnection* Connection, FArchive& Ar)
 					}
 					else
 					{
-						UE_LOG(LogDemo, Warning, TEXT("SaveExternalData: Discarding external data for object with no net guid: %s"), *GetNameSafe(Object));
+						UE_LOGF(LogDemo, Warning, "SaveExternalData: Discarding external data for object with no net guid: %ls", *GetNameSafe(Object));
 					}
 				}
 			}
@@ -1530,7 +1530,7 @@ void FReplayHelper::CacheNetGuids(UNetConnection* Connection)
 			}
 		}
 
-		UE_LOG(LogDemo, Verbose, TEXT("CacheNetGuids: %d, %.1f ms"), NumValues, (FPlatformTime::Seconds() - StartTime) * 1000);
+		UE_LOGF(LogDemo, Verbose, "CacheNetGuids: %d, %.1f ms", NumValues, (FPlatformTime::Seconds() - StartTime) * 1000);
 	}
 }
 
@@ -1648,7 +1648,7 @@ bool FReplayHelper::SetExternalDataForObject(UNetConnection* Connection, UObject
 	}
 	else
 	{
-		UE_LOG(LogDemo, Warning, TEXT("SetExternalDataForObject: Discarding external data for object, already exists: %s"), *GetNameSafe(OwningObject));
+		UE_LOGF(LogDemo, Warning, "SetExternalDataForObject: Discarding external data for object, already exists: %ls", *GetNameSafe(OwningObject));
 	}
 
 	return false;
@@ -1817,7 +1817,7 @@ bool FReplayHelper::ReplicateActor(AActor* Actor, UNetConnection* Connection, bo
 
 	if (bMustReplicate && !HasDeltaCheckpoints() && Connection->Driver->OutBunches == OriginalOutBunches)
 	{
-		UE_LOG(LogDemo, Error, TEXT("DemoReplicateActor: bMustReplicate is true but nothing was sent: %s"), *GetNameSafe(Actor));
+		UE_LOGF(LogDemo, Error, "DemoReplicateActor: bMustReplicate is true but nothing was sent: %ls", *GetNameSafe(Actor));
 	}
 
 	return bDidReplicateActor;
@@ -1834,7 +1834,7 @@ bool FReplayHelper::ReadDemoFrame(UNetConnection* Connection, FArchive& Ar, TArr
 
 	if (Ar.IsError())
 	{
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadDemoFrame: Archive Error"));
+		UE_LOGF(LogDemo, Error, "FReplayHelper::ReadDemoFrame: Archive Error");
 		NotifyReplayError(EReplayResult::Serialization);
 		return false;
 	}
@@ -1955,13 +1955,13 @@ bool FReplayHelper::ReadDemoFrame(UNetConnection* Connection, FArchive& Ar, TArr
 
 			World->AddStreamingLevel(StreamingLevel);
 
-			UE_LOG(LogDemo, Log, TEXT("ReadDemoFrame: Loading streamingLevel: %s, %s"), *PackageName, *PackageNameToLoad);
+			UE_LOGF(LogDemo, Log, "ReadDemoFrame: Loading streamingLevel: %ls, %ls", *PackageName, *PackageNameToLoad);
 		}
 	}
 
 	if (Ar.IsError())
 	{
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadDemoFrame: Failed to read demo ServerDeltaTime"));
+		UE_LOGF(LogDemo, Error, "FReplayHelper::ReadDemoFrame: Failed to read demo ServerDeltaTime");
 		NotifyReplayError(EReplayResult::Serialization);
 		return false;
 	}
@@ -2024,7 +2024,7 @@ bool FReplayHelper::ReadDemoFrame(UNetConnection* Connection, FArchive& Ar, TArr
 			{
 			case EReadPacketState::Error:
 			{
-				UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadDemoFrame: ReadPacket failed."));
+				UE_LOGF(LogDemo, Error, "FReplayHelper::ReadDemoFrame: ReadPacket failed.");
 				NotifyReplayError(EReplayResult::Serialization);
 				return false;
 			}
@@ -2069,7 +2069,7 @@ const FReplayHelper::EReadPacketState FReplayHelper::ReadPacket(FArchive& Archiv
 
 	if (UNLIKELY(Archive.IsError()))
 	{
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadPacket: Failed to read demo OutBufferSize"));
+		UE_LOGF(LogDemo, Error, "FReplayHelper::ReadPacket: Failed to read demo OutBufferSize");
 		return EReadPacketState::Error;
 	}
 
@@ -2085,7 +2085,7 @@ const FReplayHelper::EReadPacketState FReplayHelper::ReadPacket(FArchive& Archiv
 	}
 	else if (UNLIKELY(BufferSize < 0))
 	{
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadPacket: OutBufferSize < 0"));
+		UE_LOGF(LogDemo, Error, "FReplayHelper::ReadPacket: OutBufferSize < 0");
 		return EReadPacketState::Error;
 	}
 
@@ -2101,7 +2101,7 @@ const FReplayHelper::EReadPacketState FReplayHelper::ReadPacket(FArchive& Archiv
 
 	if (UNLIKELY(Archive.IsError()))
 	{
-		UE_LOG(LogDemo, Error, TEXT("FReplayHelper::ReadPacket: Failed to read demo file packet"));
+		UE_LOGF(LogDemo, Error, "FReplayHelper::ReadPacket: Failed to read demo file packet");
 		return EReadPacketState::Error;
 	}
 
@@ -2200,7 +2200,7 @@ void FReplayHelper::AddOrUpdateEvent(const FString& Name, const FString& Group, 
 		ReplayStreamer->AddOrUpdateEvent(Name, SavedTimeMS, Group, Meta, Data);
 	}
 
-	UE_LOG(LogDemo, Verbose, TEXT("AddOrUpdateEvent %s.%s. Total: %i, Time: %2.2f"), *Group, *Name, Data.Num(), float(SavedTimeMS));
+	UE_LOGF(LogDemo, Verbose, "AddOrUpdateEvent %ls.%ls. Total: %i, Time: %2.2f", *Group, *Name, Data.Num(), float(SavedTimeMS));
 }
 
 void FReplayHelper::ReadDeletedStartupActors(UNetConnection* Connection, FArchive& Ar, TSet<FString>& DeletedStartupActors)
@@ -2278,7 +2278,7 @@ void FReplayHelper::RemoveActorFromCheckpoint(UNetConnection* Connection, AActor
 						&& (*PendingIndex >= CheckpointSaveContext.NextAmortizedItem)
 						&& (CheckpointSaveContext.PendingCheckpointActors[*PendingIndex].Actor.Get() == Actor))
 					{
-						UE_LOG(LogDemo, Verbose, TEXT("Removing actor while it is still in the PendingCheckpointActors list: %s"), *GetNameSafe(Actor));
+						UE_LOGF(LogDemo, Verbose, "Removing actor while it is still in the PendingCheckpointActors list: %ls", *GetNameSafe(Actor));
 
 						FRepActorsCheckpointParams Params
 						{
@@ -2320,9 +2320,9 @@ void FReplayHelper::NotifyActorDestroyed(UNetConnection* Connection, AActor* Act
 
 		// This was deleted due to a game interaction, which isn't supported for Rewindable actors (while recording).
 		// However, since the actor is going to be deleted imminently, we need to track it.
-		UE_CLOG(bActorRewindable, LogDemo, Warning, TEXT("Replay Rewindable Actor destroyed during recording. Replay may show artifacts (%s)"), *FullName);
+		UE_CLOGF(bActorRewindable, LogDemo, Warning, "Replay Rewindable Actor destroyed during recording. Replay may show artifacts (%ls)", *FullName);
 
-		UE_LOG(LogDemo, VeryVerbose, TEXT("NotifyActorDestroyed: adding actor to deleted startup list: %s"), *FullName);
+		UE_LOGF(LogDemo, VeryVerbose, "NotifyActorDestroyed: adding actor to deleted startup list: %ls", *FullName);
 		RecordingDeletedNetStartupActors.Add(FullName);
 
 		if (bDeltaCheckpoint)
@@ -2387,11 +2387,11 @@ UE::Net::EHandleNetResult FReplayResultHandler::HandleNetResult(UE::Net::FNetRes
 {
 	using namespace UE::Net;
 
-	UE_LOG(LogDemo, Error, TEXT("FReplayResultHandler::HandleNetResult:"));
+	UE_LOGF(LogDemo, Error, "FReplayResultHandler::HandleNetResult:");
 
 	for (FNetResult::FConstIterator It(InResult); It; ++It)
 	{
-		UE_LOG(LogDemo, Error, TEXT(" - %s"), ToCStr(It->DynamicToString()));
+		UE_LOGF(LogDemo, Error, " - %ls", ToCStr(It->DynamicToString()));
 	}
 
 	TNetResult<EReplayResult>* CastedResult = Cast<EReplayResult>(&InResult);

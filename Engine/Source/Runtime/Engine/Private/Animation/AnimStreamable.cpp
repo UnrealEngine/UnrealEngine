@@ -170,7 +170,7 @@ void UAnimStreamable::Serialize(FArchive& Ar)
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOG(LogAnimation, Fatal, TEXT("This platform requires cooked packages, and animation data was not cooked into %s."), *GetFullName());
+		UE_LOGF(LogAnimation, Fatal, "This platform requires cooked packages, and animation data was not cooked into %ls.", *GetFullName());
 	}
 
 #if WITH_EDITORONLY_DATA
@@ -351,7 +351,7 @@ void UAnimStreamable::GetAnimationPose(FAnimationPoseData& OutAnimationPoseData,
 #if WITH_EDITOR
 			CurveCompressedDataChunk = StreamableAnimData.Chunks[0].CompressedAnimSequence;
 #else
-			UE_LOG(LogAnimation, Warning, TEXT("Failed to get streamed compressed data Time: %.2f, ChunkIndex:%i, Anim: %s"), ExtractionContext.CurrentTime, 0, *GetFullName());
+			UE_LOGF(LogAnimation, Warning, "Failed to get streamed compressed data Time: %.2f, ChunkIndex:%i, Anim: %ls", ExtractionContext.CurrentTime, 0, *GetFullName());
 			return;
 #endif
 		}
@@ -375,14 +375,14 @@ void UAnimStreamable::GetAnimationPose(FAnimationPoseData& OutAnimationPoseData,
 				if (FallbackChunkIndex == ChunkIndex)
 				{
 					//Cannot get fallback
-					UE_LOG(LogAnimation, Warning, TEXT("Failed to get ANY streamed compressed data Time: %.2f, ChunkIndex:%i, Anim: %s"), ExtractionContext.CurrentTime, ChunkIndex, *GetFullName());
+					UE_LOGF(LogAnimation, Warning, "Failed to get ANY streamed compressed data Time: %.2f, ChunkIndex:%i, Anim: %ls", ExtractionContext.CurrentTime, ChunkIndex, *GetFullName());
 					return;
 				}
 				CompressedData = StreamingManager.GetLoadedChunk(this, FallbackChunkIndex, false);
 				ChunkCurrentTime = StreamableAnimData.Chunks[FallbackChunkIndex].SequenceLength;
 			}
 
-			UE_LOG(LogAnimation, Warning, TEXT("Failed to get streamed compressed data Time: %.2f, ChunkIndex:%i - Using Chunk %i Anim: %s"), ExtractionContext.CurrentTime, ChunkIndex, FallbackChunkIndex, *GetFullName());
+			UE_LOGF(LogAnimation, Warning, "Failed to get streamed compressed data Time: %.2f, ChunkIndex:%i - Using Chunk %i Anim: %ls", ExtractionContext.CurrentTime, ChunkIndex, FallbackChunkIndex, *GetFullName());
 #endif
 		}
 
@@ -634,7 +634,7 @@ float UAnimStreamable::GetChunkSizeSeconds(const ITargetPlatform* Platform) cons
 		}
 	}
 	
-	//UE_LOG(LogAnimation, Log, TEXT("Anim Chunk Size for platform %s : %.2f\n"), *Platform->DisplayName().ToString(), CVarPlatformChunkSizeSeconds);
+	//UE_LOGF(LogAnimation, Log, "Anim Chunk Size for platform %ls : %.2f\n", *Platform->DisplayName().ToString(), CVarPlatformChunkSizeSeconds);
 	return CVarPlatformChunkSizeSeconds;
 }
 

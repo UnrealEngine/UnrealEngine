@@ -39,7 +39,6 @@
 
 #include "Components/BrushComponent.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
-#include "PhysicalMaterials/PhysicalMaterialMask.h"
 #include "PhysicsEngine/PhysicsSettings.h"
 
 #define LOCTEXT_NAMESPACE "BodyInstance"
@@ -217,7 +216,7 @@ void FCollisionResponse::SetResponsesArray(const TArray<FResponseChannel>& InCha
 		{
 			if (InChannelResponses[I].Channel == InChannelResponses[J].Channel)
 			{
-				UE_LOG(LogCollision, Warning, TEXT("Collision Channel : Redundant name exists"));
+				UE_LOGF(LogCollision, Warning, "Collision Channel : Redundant name exists");
 			}
 		}
 	}
@@ -349,6 +348,7 @@ bool FCollisionResponse::operator==(const FCollisionResponse& Other) const
 
 FBodyInstance::FAsyncTermBodyPayload::FAsyncTermBodyPayload()
 : ActorHandle(DefaultPhysicsActorHandle())
+, bNotifyRigidBodyCollision(false)
 {
 }
 ////////////////////////////////////////////////////////////////////////////
@@ -1221,14 +1221,6 @@ static void GetSimulatingAndBlendWeight(const USkeletalMeshComponent* SkelMeshCo
 	}
 }
 
-namespace UE::Private
-{
-	static UObject* GetSourceObject(UPrimitiveComponent* InPrimitiveComp, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
-	{
-		return InPrimitiveComp ? InPrimitiveComp->GetOwner() : InBodyInstanceOwner ? InBodyInstanceOwner->GetSourceObject() : nullptr;
-	}
-}
-
 namespace Chaos::Private
 {
 	void FInitBodiesHelperBaseInternal::SetBodyInstanceExternalCollisionProfileBodySetup(FBodyInstance* BodyInstance, UBodySetup* ExternalCollisionProfileBodySetup)
@@ -1248,7 +1240,7 @@ FInitBodiesHelper<bCompileStatic, InAllocatorType>::FInitBodiesHelper(
 	UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene,
 	const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 	: FInitBodiesHelper<bCompileStatic, InAllocatorType>(InBodies, InTransforms, InBodySetup, InPrimitiveComp,
-		UE::Private::GetSourceObject(InPrimitiveComp, InBodyInstanceOwner),
+		InPrimitiveComp ? InPrimitiveComp->GetOwner() : InBodyInstanceOwner ? InBodyInstanceOwner->GetSourceObject() : nullptr,
 		InRBScene, InSpawnParams, InAggregate, InBodyInstanceOwner)
 {
 }
@@ -1292,8 +1284,9 @@ TInitBodiesHelperBase<InAllocatorType>::TInitBodiesHelperBase(TArray<FBodyInstan
 	class UBodySetup* InBodySetup, class UPrimitiveComponent* InPrimitiveComp, FPhysScene* InRBScene,
 	const FInitBodySpawnParams& InSpawnParams, FPhysicsAggregateHandle InAggregate, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 	// Forward to the other constructor
-	: TInitBodiesHelperBase<InAllocatorType>(InBodies, InTransforms, InBodySetup, InPrimitiveComp,
-		UE::Private::GetSourceObject(InPrimitiveComp, InBodyInstanceOwner),
+	: TInitBodiesHelperBase<InAllocatorType>(InBodies, InTransforms, InBodySetup,
+		InPrimitiveComp,
+		InPrimitiveComp ? InPrimitiveComp->GetOwner() : InBodyInstanceOwner ? InBodyInstanceOwner->GetSourceObject() : nullptr,
 		InRBScene, InSpawnParams, InAggregate, InBodyInstanceOwner)
 {
 }
@@ -1361,15 +1354,8 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapes_AssumesLocked(FBodyIns
 	ComplexPhysMats = Instance->GetComplexPhysicalMaterials(ComplexPhysMatMasks);
 
 	FBodyCollisionData BodyCollisionData;
-	if (const FBodyInstancePhysicsCreationInputs* Cached = Instance->GetAsyncPhysicsCreationInputs())
-	{
-		BodyCollisionData = Cached->ResolvedCollisionData;
-	}
-	else
-	{
-		Instance->BuildBodyFilterData(BodyCollisionData.CollisionFilterData);
-		FBodyInstance::BuildBodyCollisionFlags(BodyCollisionData.CollisionFlags, Instance->GetCollisionEnabled(), BodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);
-	}
+	Instance->BuildBodyFilterData(BodyCollisionData.CollisionFilterData);
+	FBodyInstance::BuildBodyCollisionFlags(BodyCollisionData.CollisionFlags, Instance->GetCollisionEnabled(), BodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);
 
 	bool bInitFail = false;
 
@@ -1386,12 +1372,6 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapes_AssumesLocked(FBodyIns
 
 UBodySetup* FBodyInstance::GetBodySetup() const
 {
-	if (const FBodyInstancePhysicsCreationInputs* Cached = GetAsyncPhysicsCreationInputs())
-	{
-		return Cached->ResolvedBodySetup;
-	}
-
-	FGCScopeGuard Guard;
 	if(UBodySetupCore* BodySetupCore = BodySetup.Get())
 	{
 		return CastChecked<UBodySetup>(BodySetupCore);
@@ -1418,7 +1398,7 @@ bool ValidateTransformScale(const FTransform& Transform, const FString& DebugNam
 {
 	if (Transform.GetScale3D().IsNearlyZero())
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Initialising Body : Scale3D is (nearly) zero: %s"), *DebugName);
+		UE_LOGF(LogPhysics, Warning, "Initialising Body : Scale3D is (nearly) zero: %ls", *DebugName);
 		return false;
 	}
 
@@ -1431,13 +1411,13 @@ bool ValidateTransformMirror(const FTransform& Transform, const FString& DebugNa
 	const float TransformDet = Transform.GetDeterminant();
 	if (TransformDet < 0.f && !bGenerateMirroredCollision)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Initialising Body : Body is mirrored but bGenerateMirroredCollision == false: %s"), *DebugName);
+		UE_LOGF(LogPhysics, Warning, "Initialising Body : Body is mirrored but bGenerateMirroredCollision == false: %ls", *DebugName);
 		return false;
 	}
 
 	if (TransformDet > 0.f && !bGenerateNonMirroredCollision)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Initialising Body : Body is not mirrored but bGenerateNonMirroredCollision == false: %s"), *DebugName);
+		UE_LOGF(LogPhysics, Warning, "Initialising Body : Body is not mirrored but bGenerateNonMirroredCollision == false: %ls", *DebugName);
 		return false;
 	}
 
@@ -1449,7 +1429,7 @@ bool ValidateTransformNaN(const FTransform& Transform, const FString& DebugName,
 #if !(UE_BUILD_SHIPPING)
 	if (Transform.ContainsNaN())
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Initialising Body : Bad transform - %s %s\n%s"), *DebugName, *BoneName.ToString(), *Transform.ToString());
+		UE_LOGF(LogPhysics, Warning, "Initialising Body : Bad transform - %ls %ls\n%ls", *DebugName, *BoneName.ToString(), *Transform.ToString());
 		return false;
 	}
 #endif
@@ -1487,7 +1467,7 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 			if (PrimitiveComp && PrimitiveComp->IsCollisionEnabled())
 #endif
 			{
-				UE_LOG(LogPhysics, Log, TEXT("Init of %d instances of Primitive Component %s failed. Does it have collision data available?"),
+				UE_LOGF(LogPhysics, Log, "Init of %d instances of Primitive Component %ls failed. Does it have collision data available?",
 					NumBodies, PrimitiveComp ? *PrimitiveComp->GetReadableName() : TEXT("null"));
 			}
 
@@ -1510,13 +1490,13 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 			if (bPreventInvalidBodyInstanceTransforms)
 			{
 				// NaNs are errors and we don't create the physics state
-				UE_LOG(LogPhysics, Error, TEXT("Rejecting BodyInstance %d on %s with an invalid transform"), BodyIdx , *SafeDebugName);
+				UE_LOGF(LogPhysics, Error, "Rejecting BodyInstance %d on %ls with an invalid transform", BodyIdx , *SafeDebugName);
 				return false;
 			}
 			else
 			{
 				// NaNs are errors but we still create the physics state. This will almost certainly cause problems later
-				UE_LOG(LogPhysics, Error, TEXT("Creating a BodyInstance %d on %s with an invalid transform which will likely lead to severe performance and behavioural problems in Physics"), BodyIdx , *SafeDebugName);
+				UE_LOGF(LogPhysics, Error, "Creating a BodyInstance %d on %ls with an invalid transform which will likely lead to severe performance and behavioural problems in Physics", BodyIdx , *SafeDebugName);
 			}
 		}
 
@@ -1588,7 +1568,7 @@ bool TInitBodiesHelperBase<InAllocatorType>::CreateShapesAndActors()
 			if(!PrimitiveComp || PrimitiveComp->IsCollisionEnabled())
 #endif
 			{
-				UE_LOG(LogPhysics, Log, TEXT("Init Instance %d of Primitive Component %s failed. Does it have collision data available?"), BodyIdx, *PrimitiveComp->GetReadableName());
+				UE_LOGF(LogPhysics, Log, "Init Instance %d of Primitive Component %ls failed. Does it have collision data available?", BodyIdx, *PrimitiveComp->GetReadableName());
 			}
 
 			Instance->ReleasePhysicsActor();
@@ -1664,7 +1644,7 @@ void TInitBodiesHelperBase<InAllocatorType>::InitBodies()
 								Body_External.SetShapeSimCollisionEnabled(ShapeIndex, false);
 							}
 						}
-						if (const UBodySetup* BS = BI->GetBodySetup())
+						if (const UBodySetupCore* BS = BI->BodySetup.Get())
 						{
 							for (int32 ShapeIndex = 0; ShapeIndex < NumShapes; ++ShapeIndex)
 							{
@@ -1681,16 +1661,14 @@ void TInitBodiesHelperBase<InAllocatorType>::InitBodies()
 					FPhysicsActorHandle ActorHandle = BI->GetPhysicsActor();
 					if (FPhysicsInterface::IsValid(ActorHandle))
 					{
-						// Resolve component pointer safely: cached map key on worker thread, weak ptr on game thread
-						const FBodyInstancePhysicsCreationInputs* Cached = BI->GetAsyncPhysicsCreationInputs();
-						if (UPrimitiveComponent* CompKey = Cached ? Cached->OwnerComponentMapKey : BI->OwnerComponent.Get())
+						PhysScene->AddToComponentMaps(BI->OwnerComponent.Get(), ActorHandle);
+					}
+					if (BI->bNotifyRigidBodyCollision)
+					{
+						if (UPrimitiveComponent* PrimComp = BI->OwnerComponent.Get())
 						{
-							PhysScene->AddToComponentMaps(CompKey, ActorHandle);
-
-							if (BI->bNotifyRigidBodyCollision)
-							{
-								PhysScene->RegisterForCollisionEvents(CompKey);
-							}
+							FPhysScene_Chaos* LocalPhysScene = PrimComp->GetWorld()->GetPhysicsScene();
+							LocalPhysScene->RegisterForCollisionEvents(PrimComp);
 						}
 					}
 				}
@@ -1767,7 +1745,16 @@ void FBodyInstance::InitBody(UBodySetup* Setup, const FTransform& Transform, UPr
 	Bodies.Add(this);
 	Transforms.Add(Transform);
 
-	UObject* SourceObjectToUse = InSourceObject ? InSourceObject : UE::Private::GetSourceObject(PrimComp, InBodyInstanceOwner);
+	UObject* SourceObjectToUse = InSourceObject;
+	if (!SourceObjectToUse && PrimComp)
+	{
+		SourceObjectToUse = PrimComp->GetOwner();
+	}
+	if (!SourceObjectToUse && InBodyInstanceOwner)
+	{
+		SourceObjectToUse = InBodyInstanceOwner->GetSourceObject();
+	}
+
 	bool bIsStatic = SpawnParams.bStaticPhysics;
 	if(bIsStatic)
 	{
@@ -1820,17 +1807,25 @@ FBodyInstance::FAsyncTermBodyPayload FBodyInstance::StartAsyncTermBody_GameThrea
 	TRACE_CPUPROFILER_EVENT_SCOPE(FBodyInstance::StartAsyncTermBody_GameThread);
 	SCOPE_CYCLE_COUNTER(STAT_TermBody);
 
-	// Capture the actor handle before nulling it - AsyncTermBody will release it on the worker thread.
+	// Prepare payload for async task before resetting the ActorHandle/OwnerComponent
 	FAsyncTermBodyPayload Payload;
 	Payload.ActorHandle = GetPhysicsActor();
-
-	// Null the actor so TermBody skips RemoveFromComponentMaps + ReleaseActor
-	// (those will be done async by AsyncTermBody using the captured handle).
+	Payload.OwnerComponent = OwnerComponent;
+	Payload.bNotifyRigidBodyCollision = bNotifyRigidBodyCollision;
 	SetPhysicsActor(nullptr);
+	OwnerComponent = nullptr;
+	BodyInstanceOwner = nullptr;
 
-	// TermBody handles everything else on GT: UnRegister, cleanup, DOFConstraint, per-shape overrides.
-	TermBody();
+	CurrentSceneState = BodyInstanceSceneState::NotAdded;
+	BodySetup = NULL;
+	ExternalCollisionProfileBodySetup = nullptr;
 
+	if (DOFConstraint)
+	{
+		DOFConstraint->TermConstraint();
+		FConstraintInstance::Free(DOFConstraint);
+		DOFConstraint = NULL;
+	}
 	return Payload;
 }
 
@@ -1838,14 +1833,24 @@ void FBodyInstance::AsyncTermBody(FAsyncTermBodyPayload& Payload)
 {
 	SCOPE_CYCLE_COUNTER(STAT_TermBody);
 
+	if (UPrimitiveComponent* PrimComp = Payload.OwnerComponent.Get())
+	{
+		if (FPhysScene_Chaos* PhysScene = PrimComp->GetWorld()->GetPhysicsScene())
+		{
+			if (FPhysicsInterface::IsValid(Payload.ActorHandle))
+			{
+				PhysScene->RemoveFromComponentMaps(Payload.ActorHandle);
+			}
+			if (Payload.bNotifyRigidBodyCollision)
+			{
+				PhysScene->UnRegisterForCollisionEvents(PrimComp);
+			}
+		}
+	}
+
 	if (FPhysicsInterface::IsValid(Payload.ActorHandle))
 	{
 		FPhysScene* PhysScene = static_cast<FPhysScene*>(FPhysicsInterface::GetCurrentScene(Payload.ActorHandle));
-		if (PhysScene)
-		{
-			PhysScene->RemoveFromComponentMaps(Payload.ActorHandle);
-		}
-		// ReleaseActor handles null PhysScene (falls back to direct delete)
 		FPhysicsInterface::ReleaseActor(Payload.ActorHandle, PhysScene);
 	}
 
@@ -1854,17 +1859,13 @@ void FBodyInstance::AsyncTermBody(FAsyncTermBodyPayload& Payload)
 
 /**
  *	Clean up the physics engine info for this instance.
- *	Can be called from a worker thread (see header comment for contract).
  */
 void FBodyInstance::TermBody(bool bNeverDeferRelease)
 {
 	SCOPE_CYCLE_COUNTER(STAT_TermBody);
 
-	const bool bIsGameThread = IsInGameThread();
-
-	// Welded bodies check - only on game thread.
-	// ShapeToBodiesMap is a non-thread-safe TSharedPtr and the error message dereferences OwnerComponent.
-	if (bIsGameThread && ShapeToBodiesMap != nullptr && !ShapeToBodiesMap->IsEmpty())
+	// It's bad if we're being terminated but there's still stuff welded to us
+	if (ShapeToBodiesMap != nullptr && !ShapeToBodiesMap->IsEmpty())
 	{
 		TStringBuilder<256> Builder;
 		int32 BodyIndex = 0;
@@ -1875,18 +1876,18 @@ void FBodyInstance::TermBody(bool bNeverDeferRelease)
 			Builder.Appendf(TEXT("\tBody[%d]: \'%s'\n"), BodyIndex, *Name);
 			++BodyIndex;
 		}
-		ensureMsgf(false, TEXT("Body %s is being terminated but has %d welded bodies:\n%s"), *GetNameSafe(OwnerComponent.Get()), ShapeToBodiesMap->Num(), Builder.ToString());
+		ensureMsgf(false, TEXT("Body %s is being terminated but has %d welded bodies:\n%s"), *OwnerComponent->GetName(), ShapeToBodiesMap->Num(), Builder.ToString());
 	}
 
-	// UnRegisterForCollisionEvents - game thread only.
-	// Worker-thread callers must UnRegister on GT before going async (see header comment for contract).
-	FPhysScene_Chaos* PhysScene = nullptr;
-	if (bIsGameThread)
+	if (UPrimitiveComponent* PrimComp = OwnerComponent.Get())
 	{
-		if (UPrimitiveComponent* PrimComp = OwnerComponent.Get())
+		if (FPhysScene_Chaos* PhysScene = PrimComp->GetWorld()->GetPhysicsScene())
 		{
-			PhysScene = PrimComp->GetWorld()->GetPhysicsScene();
-			if (bNotifyRigidBodyCollision && PhysScene)
+			if (FPhysicsInterface::IsValid(GetPhysicsActor()))
+			{
+				PhysScene->RemoveFromComponentMaps(GetPhysicsActor());
+			}
+			if (bNotifyRigidBodyCollision)
 			{
 				PhysScene->UnRegisterForCollisionEvents(PrimComp);
 			}
@@ -1895,15 +1896,6 @@ void FBodyInstance::TermBody(bool bNeverDeferRelease)
 
 	if (IsValidBodyInstance())
 	{
-		// Off game thread: get PhysScene from the actor handle (no UObject access needed)
-		if (!PhysScene)
-		{
-			PhysScene = static_cast<FPhysScene_Chaos*>(FPhysicsInterface::GetCurrentScene(GetPhysicsActor()));
-		}
-		if (PhysScene)
-		{
-			PhysScene->RemoveFromComponentMaps(GetPhysicsActor());
-		}
 		ReleasePhysicsActor();
 	}
 
@@ -1912,7 +1904,6 @@ void FBodyInstance::TermBody(bool bNeverDeferRelease)
 	CurrentSceneState = BodyInstanceSceneState::NotAdded;
 	BodySetup = NULL;
 	OwnerComponent = NULL;
-	BodyInstanceOwner = nullptr;
 	ExternalCollisionProfileBodySetup = nullptr;
 
 	// Reset per-shape runtime overrides
@@ -2202,7 +2193,7 @@ bool FBodyInstance::UpdateBodyScale(const FVector& InScale3D, bool bForceUpdate)
 
 	if (!IsValidBodyInstance())
 	{
-		//UE_LOG(LogPhysics, Log, TEXT("Body hasn't been initialized. Call InitBody to initialize."));
+		//UE_LOGF(LogPhysics, Log, "Body hasn't been initialized. Call InitBody to initialize.");
 		return false;
 	}
 
@@ -2530,7 +2521,7 @@ bool FBodyInstance::UpdateBodyScale(const FVector& InScale3D, bool bForceUpdate)
 				default:
 				{
 					CHAOS_ENSURE(false);
-					UE_LOG(LogPhysics, Warning, TEXT("UpdateBodyScale: Unimplemented ImplicitObject of type: %d skipped."), OuterType);
+					UE_LOGF(LogPhysics, Warning, "UpdateBodyScale: Unimplemented ImplicitObject of type: %d skipped.", OuterType);
 				}
 			}// end switch
 		}
@@ -2767,7 +2758,7 @@ void FBodyInstance::SetBodyTransform(const FTransform& NewTransform, ETeleportTy
 	extern bool GShouldLogOutAFrameOfSetBodyTransform;
 	if (GShouldLogOutAFrameOfSetBodyTransform == true)
 	{
-		UE_LOG(LogPhysics, Log, TEXT("SetBodyTransform: %s"), *GetBodyDebugName());
+		UE_LOGF(LogPhysics, Log, "SetBodyTransform: %ls", *GetBodyDebugName());
 	}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
@@ -2782,7 +2773,7 @@ void FBodyInstance::SetBodyTransform(const FTransform& NewTransform, ETeleportTy
 	{
 		if(!NewTransform.IsValid())
 		{
-			UE_LOG(LogPhysics, Warning, TEXT("FBodyInstance::SetBodyTransform: Trying to set new transform with bad data: %s"), *NewTransform.ToString());
+			UE_LOGF(LogPhysics, Warning, "FBodyInstance::SetBodyTransform: Trying to set new transform with bad data: %ls", *NewTransform.ToString());
 			return;
 		}
 
@@ -3152,45 +3143,17 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial() const
 	return GetSimplePhysicalMaterial(this, OwnerComponent, GetBodySetup(), BodyInstanceOwner);
 }
 
-namespace UE::Private
-{
-	const IPhysicsBodyInstanceOwner* GetEffectiveBodyInstanceOwner(const TWeakObjectPtr<UPrimitiveComponent>& InOwnerComp, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
-	{
-		// Use provided body instance owner if valid, else use component
-		const IPhysicsBodyInstanceOwner* EffectiveBodyInstanceOwner = InBodyInstanceOwner;
-		if (!EffectiveBodyInstanceOwner)
-		{
-			if (UPrimitiveComponent* OwnerPrimComponent = InOwnerComp.Get())
-			{
-				EffectiveBodyInstanceOwner = OwnerPrimComponent;
-				check(EffectiveBodyInstanceOwner);
-			}
-		}
-		return EffectiveBodyInstanceOwner;
-	}
-}
-
 UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> OwnerComp, TWeakObjectPtr<UBodySetup> BodySetupPtr, IPhysicsBodyInstanceOwner* BodyInstanceOwner)
 {
-	if (!ensure(BodyInstance))
-	{
-		return nullptr;
-	}
-
-	if (const FBodyInstancePhysicsCreationInputs* Cached = BodyInstance->GetAsyncPhysicsCreationInputs())
-	{
-		return Cached->ResolvedSimpleMaterial;
-	}
-
 	if(!GEngine || !GEngine->DefaultPhysMaterial)
 	{
-		UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::GetSimplePhysicalMaterial : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct."));
+		UE_LOGF(LogPhysics, Error, "FBodyInstance::GetSimplePhysicalMaterial : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct.");
 
 		return nullptr;
 	}
 
 	// Find the PhysicalMaterial we need to apply to the physics bodies.
-	// (LOW priority) Engine Mat, Material PhysMat, BodySetup Mat, Component/BodyInstanceOwner Override, Body Override (HIGH priority)
+	// (LOW priority) Engine Mat, Material PhysMat, BodySetup Mat, Component Override, Body Override (HIGH priority)
 	
 	UPhysicalMaterial* ReturnPhysMaterial = NULL;
 
@@ -3202,12 +3165,11 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 	}
 	else
 	{
-		// Component/BodyInstanceOwner override
-		const IPhysicsBodyInstanceOwner* EffectiveBodyInstanceOwner = UE::Private::GetEffectiveBodyInstanceOwner(OwnerComp, BodyInstanceOwner);
-		UPhysicalMaterial* BodyInstancePhysicalMaterialOverride = EffectiveBodyInstanceOwner ? EffectiveBodyInstanceOwner->GetPhysicsMaterialOverride() : nullptr;
-		if (BodyInstancePhysicalMaterialOverride)
+		// Component override
+		UPrimitiveComponent* OwnerPrimComponent = OwnerComp.Get();
+		if (OwnerPrimComponent && OwnerPrimComponent->BodyInstance.PhysMaterialOverride != NULL)
 		{
-			ReturnPhysMaterial = BodyInstancePhysicalMaterialOverride;
+			ReturnPhysMaterial = OwnerComp->BodyInstance.PhysMaterialOverride;
 			check(!ReturnPhysMaterial || ReturnPhysMaterial->IsValidLowLevel());
 		}
 		else
@@ -3222,10 +3184,19 @@ UPhysicalMaterial* FBodyInstance::GetSimplePhysicalMaterial(const FBodyInstance*
 			else
 			{
 				// See if the Material has a PhysicalMaterial
+				UMeshComponent* MeshComp = Cast<UMeshComponent>(OwnerPrimComponent);
 				UPhysicalMaterial* PhysMatFromMaterial = NULL;
-				if (UMaterialInterface* Material = EffectiveBodyInstanceOwner ? EffectiveBodyInstanceOwner->GetPhysicsMaterialBase() : nullptr)
+				if (MeshComp != NULL)
 				{
-					PhysMatFromMaterial = Material->GetPhysicalMaterial();
+					UMaterialInterface* Material = MeshComp->GetMaterial(0);
+					if (Material != NULL)
+					{
+						PhysMatFromMaterial = Material->GetPhysicalMaterial();
+					}
+				}
+				else if (BodyInstanceOwner)
+				{
+					PhysMatFromMaterial = BodyInstanceOwner->GetPhysicalMaterial();
 				}
 
 				if (PhysMatFromMaterial != NULL)
@@ -3272,29 +3243,15 @@ void FBodyInstance::GetComplexPhysicalMaterials(TArray<UPhysicalMaterial*>& OutP
 
 void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstance, TWeakObjectPtr<UPrimitiveComponent> OwnerComp, TArray<UPhysicalMaterial*>& OutPhysMaterials, TArray<FPhysicalMaterialMaskParams>* OutPhysMaterialMasks, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
 {
-	if (!ensure(BodyInstance))
-	{
-		return;
-	}
-
-	if (const FBodyInstancePhysicsCreationInputs* Cached = BodyInstance->GetAsyncPhysicsCreationInputs())
-	{
-		if (OutPhysMaterialMasks)
-		{
-			*OutPhysMaterialMasks = Cached->ResolvedComplexMasks;
-		}
-		OutPhysMaterials = Cached->ResolvedComplexMaterials;
-		return;
-	}
-
 	if(!GEngine || !GEngine->DefaultPhysMaterial)
 	{
-		UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::GetComplexPhysicalMaterials : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct."));
+		UE_LOGF(LogPhysics, Error, "FBodyInstance::GetComplexPhysicalMaterials : GEngine not initialized! Cannot call this during native CDO construction, wrap with if(!HasAnyFlags(RF_ClassDefaultObject)) or move out of constructor, material parameters will not be correct.");
+
 		return;
 	}
 
 	// Find the PhysicalMaterial we need to apply to the physics bodies.
-	// (LOW priority) Engine Mat, Material PhysMat, Component/BodyInstanceOwner Override, Body Override (HIGH priority)
+	// (LOW priority) Engine Mat, Material PhysMat, Component Override, Body Override (HIGH priority)
 	
 	// BodyInstance override
 	if (BodyInstance && BodyInstance->PhysMaterialOverride != nullptr)
@@ -3305,19 +3262,19 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 	}
 	else
 	{
-		// Component/BodyInstanceOwner override
-		if (const IPhysicsBodyInstanceOwner* EffectiveBodyInstanceOwner = UE::Private::GetEffectiveBodyInstanceOwner(OwnerComp, InBodyInstanceOwner))
+		// Component override
+		if (UPrimitiveComponent* OwnerPrimComponent = OwnerComp.Get())
 		{
-			if (UPhysicalMaterial* BodyInstancePhysicalMaterialOverride = EffectiveBodyInstanceOwner->GetPhysicsMaterialOverride())
+			if (OwnerPrimComponent->BodyInstance.PhysMaterialOverride != nullptr)
 			{
 				OutPhysMaterials.SetNum(1);
-				OutPhysMaterials[0] = BodyInstancePhysicalMaterialOverride;
+				OutPhysMaterials[0] = OwnerComp->BodyInstance.PhysMaterialOverride;
 				check(!OutPhysMaterials[0] || OutPhysMaterials[0]->IsValidLowLevel());
 			}
 			else
 			{
 				// See if the Material has a PhysicalMaterial
-				const int32 NumMaterials = EffectiveBodyInstanceOwner->GetNumMaterials();
+				const int32 NumMaterials = OwnerPrimComponent->GetNumMaterials();
 				OutPhysMaterials.SetNum(NumMaterials);
 
 				if (OutPhysMaterialMasks)
@@ -3328,7 +3285,7 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 				for (int32 MatIdx = 0; MatIdx < NumMaterials; MatIdx++)
 				{
 					UPhysicalMaterial* PhysMat = GEngine->DefaultPhysMaterial;
-					UMaterialInterface* Material = EffectiveBodyInstanceOwner->GetMaterial(MatIdx);
+					UMaterialInterface* Material = OwnerPrimComponent->GetMaterial(MatIdx);
 					if (Material)
 					{
 						PhysMat = Material->GetPhysicalMaterial();
@@ -3355,6 +3312,10 @@ void FBodyInstance::GetComplexPhysicalMaterials(const FBodyInstance* BodyInstanc
 					}
 				}
 			}
+		}
+		else if (InBodyInstanceOwner)
+		{
+			InBodyInstanceOwner->GetComplexPhysicalMaterials(OutPhysMaterials, OutPhysMaterialMasks);
 		}
 	}
 }
@@ -3531,24 +3492,6 @@ void FBodyInstance::ApplySerializedState(Chaos::FSerializedDataBufferPtr&& InSer
 	{
 		FChaosEngineInterface::ApplySerializedStateToParticle(Actor, MoveTemp(InSerializedState), DataContext);
 	}, LockContext, EPhysicsInterfaceScopedTransactionMode::Normal);
-
-	// Collision geometry and shape data are not serialized for Dstm (see PushToPhysicsStateImp). 
-	// So NonFrequentData (which is contains them) is marked as dirty to push those data into PT. 
-	// This ensures ShapesArray is populated before shape properties are updated
-	if (DataContext == Chaos::ESerializedDataContext::External)
-	{
-		MarkNonFrequentDirty();
-	}
-}
-
-void FBodyInstance::MarkNonFrequentDirty()
-{
-	FPhysicsActorHandle PhysicsActor = GetPhysicsActor();
-	if (PhysicsActor)
-	{
-		Chaos::FRigidBodyHandle_External& BodyExternal = PhysicsActor->GetGameThreadAPI();
-		BodyExternal.MarkNonFrequentDataDirty();
-	}
 }
 
 void FBodyInstance::SerializeState(Chaos::FSerializedDataBuffer& OutSerializedState, Chaos::ESerializedDataContext DataContext)
@@ -4380,7 +4323,7 @@ bool FBodyInstance::OverlapMulti(TArray<struct FOverlapResult>& InOutOverlaps, c
 
 	if ( !IsValidBodyInstance()  && (!WeldParent || !WeldParent->IsValidBodyInstance()))
 	{
-		UE_LOG(LogCollision, Log, TEXT("FBodyInstance::OverlapMulti : (%s) No physics data"), *GetBodyDebugName());
+		UE_LOGF(LogCollision, Log, "FBodyInstance::OverlapMulti : (%ls) No physics data", *GetBodyDebugName());
 		return false;
 	}
 
@@ -4484,7 +4427,7 @@ void FBodyInstance::LoadProfileData(bool bVerifyProfile)
 			}
 			else
 			{
-				UE_LOG(LogPhysics, Warning, TEXT("COLLISION PROFILE [%s] is not found"), *UseCollisionProfileName.ToString());
+				UE_LOGF(LogPhysics, Warning, "COLLISION PROFILE [%ls] is not found", *UseCollisionProfileName.ToString());
 				// if not nothing to do
 				InvalidateCollisionProfileName(); 
 			}
@@ -4585,12 +4528,12 @@ void FBodyInstance::ApplyMaterialToShape_AssumesLocked(const FPhysicsShapeHandle
 		{
 			if(SimplePhysMat)
 			{
-				UE_LOG(LogPhysics, Verbose, TEXT("FBodyInstance::ApplyMaterialToShape_AssumesLocked : PComplexMats is empty - falling back on simple physical material."));
+				UE_LOGF(LogPhysics, Verbose, "FBodyInstance::ApplyMaterialToShape_AssumesLocked : PComplexMats is empty - falling back on simple physical material.");
 				FPhysicsInterface::SetMaterials(InShape, {&SimplePhysMat, 1});
 			}
 			else
 			{
-				UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::ApplyMaterialToShape_AssumesLocked : PComplexMats is empty, and we do not have a valid simple material."));
+				UE_LOGF(LogPhysics, Error, "FBodyInstance::ApplyMaterialToShape_AssumesLocked : PComplexMats is empty, and we do not have a valid simple material.");
 			}
 		}
 
@@ -4602,7 +4545,7 @@ void FBodyInstance::ApplyMaterialToShape_AssumesLocked(const FPhysicsShapeHandle
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::ApplyMaterialToShape_AssumesLocked : No valid simple physics material found."));
+		UE_LOGF(LogPhysics, Error, "FBodyInstance::ApplyMaterialToShape_AssumesLocked : No valid simple physics material found.");
 	}
 }
 
@@ -4635,8 +4578,7 @@ bool FBodyInstance::ValidateTransform(const FTransform &Transform, const FString
 
 void FBodyInstance::InitDynamicProperties_AssumesLocked()
 {
-	UBodySetup* ResolvedSetup = GetBodySetup();
-	if (!ResolvedSetup)
+	if (!BodySetup.IsValid())
 	{
 		// This may be invalid following an undo if the BodySetup was a transient object (e.g. in Mesh Paint mode)
 		// Just exit gracefully if so.
@@ -4649,12 +4591,12 @@ void FBodyInstance::InitDynamicProperties_AssumesLocked()
 	{
 		return;
 	}
-
+	
 	if(FPhysicsInterface::IsDynamic(GetPhysicsActor()))
 	{
 		//A non simulated body may become simulated at runtime, so we need to compute its mass.
 		//However, this is not supported for complexAsSimple since a trimesh cannot itself be simulated, it can only be used for collision of other simple shapes.
-		if (ResolvedSetup->GetCollisionTraceFlag() != ECollisionTraceFlag::CTF_UseComplexAsSimple)
+		if (BodySetup->GetCollisionTraceFlag() != ECollisionTraceFlag::CTF_UseComplexAsSimple)
 		{
 			UpdateMassProperties();
 			UpdateDampingProperties();
@@ -4665,7 +4607,7 @@ void FBodyInstance::InitDynamicProperties_AssumesLocked()
 		else
 		{
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-			if (bSimulatePhysics && IsInGameThread())
+			if (bSimulatePhysics)
 			{
 				if(UPrimitiveComponent* OwnerComponentInst = OwnerComponent.Get())
 				{
@@ -4676,19 +4618,11 @@ void FBodyInstance::InitDynamicProperties_AssumesLocked()
 #endif
 		}
 
-		FVector InitialLinVel;
+		UPrimitiveComponent* OwnerComponentInst = OwnerComponent.Get();
+		const AActor* OwningActor = OwnerComponentInst ? OwnerComponentInst->GetOwner() : nullptr;
+
 		bool bComponentAwake = false;
-		if (const FBodyInstancePhysicsCreationInputs* Cached = GetAsyncPhysicsCreationInputs())
-		{
-			InitialLinVel = Cached->ResolvedInitialLinearVelocity;
-			bComponentAwake = Cached->bResolvedComponentAwake;
-		}
-		else
-		{
-			UPrimitiveComponent* OwnerComponentInst = OwnerComponent.Get();
-			const AActor* OwningActor = OwnerComponentInst ? OwnerComponentInst->GetOwner() : nullptr;
-			InitialLinVel = GetInitialLinearVelocity(OwningActor, bComponentAwake);
-		}
+		FVector InitialLinVel = GetInitialLinearVelocity(OwningActor, bComponentAwake);
 
 		if (ShouldInstanceSimulatingPhysics())
 		{
@@ -4719,10 +4653,6 @@ void FBodyInstance::InitDynamicProperties_AssumesLocked()
 			{
 				FPhysicsInterface::SetWakeCounter_AssumesLocked(GetPhysicsActor(), 0.0f);
 				FPhysicsInterface::PutToSleep_AssumesLocked(GetPhysicsActor());
-
-				// Initialising the velocity above will trigger a wake event on a sleeping actor so although the
-				// actor will stay sleeping the user will receive a wake event unless we clear it prior to simulation
-				FPhysicsInterface::ClearWakeEvent_AssumesLocked(GetPhysicsActor());
 			}
 		}
 
@@ -4732,71 +4662,60 @@ void FBodyInstance::InitDynamicProperties_AssumesLocked()
 
 void FBodyInstance::BuildBodyFilterData(FBodyCollisionFilterData& OutFilterData, const int32 ShapeIndex) const
 {
-	if (const FBodyInstancePhysicsCreationInputs* Cached = GetAsyncPhysicsCreationInputs())
-	{
-		OutFilterData = Cached->ResolvedCollisionData.CollisionFilterData;
-	}
-	else
-	{
-		FBodyInstance::BuildBodyFilterData(this, OwnerComponent.Get(), SourceObject.Get(), GetBodySetup(), OutFilterData, ShapeIndex);
-	}
-}
-
-void FBodyInstance::BuildBodyFilterData(const FBodyInstance* InInstance, UPrimitiveComponent* InOwnerComp, UObject* InSourceObj, UBodySetup* InSetup, FBodyCollisionFilterData& OutFilterData, const int32 InShapeIndex)
-{
 	// this can happen in landscape height field collision component
-	if(!InSetup)
+	if(!BodySetup.IsValid())
 	{
 		return;
 	}
 
-	AActor* ActorOwner = Cast<AActor>(InSourceObj);
-	if (!ActorOwner && InOwnerComp)
+	UPrimitiveComponent* OwnerComponentInst = OwnerComponent.Get();
+	AActor* ActorOwner = Cast<AActor>(SourceObject.Get());
+	if (!ActorOwner && OwnerComponentInst)
 	{
-		ActorOwner = InOwnerComp->GetOwner();
+		ActorOwner = OwnerComponentInst->GetOwner();
 	}
 
-	const bool bPhysicsStatic = !InOwnerComp || InOwnerComp->IsWorldGeometry();
+	const bool bPhysicsStatic = !OwnerComponentInst || OwnerComponentInst->IsWorldGeometry();
 
 	// Grab collision setting from body instance.
 	// If we're looking at a specific shape, intersect it with the shape's specific collision setting.
-	ECollisionEnabled::Type UseCollisionEnabled // this checks actor/component override.
-		= InShapeIndex == INDEX_NONE
-		? InInstance->GetCollisionEnabled()
-		: CollisionEnabledIntersection(InInstance->GetCollisionEnabled(), InInstance->GetShapeCollisionEnabled(InShapeIndex));
-	FCollisionResponseContainer UseResponse = InInstance->CollisionResponses.GetResponseContainer();
-	bool bUseNotifyRBCollision = InInstance->bNotifyRigidBodyCollision;
-	ECollisionChannel UseChannel = InInstance->ObjectType;
+	ECollisionEnabled::Type UseCollisionEnabled // this checks actor/component override. 
+		= ShapeIndex == INDEX_NONE
+		? GetCollisionEnabled()
+		: CollisionEnabledIntersection(GetCollisionEnabled(), GetShapeCollisionEnabled(ShapeIndex));
+	FCollisionResponseContainer UseResponse = CollisionResponses.GetResponseContainer();
+	bool bUseNotifyRBCollision = bNotifyRigidBodyCollision;
+	ECollisionChannel UseChannel = ObjectType;
 
 
-	bool bUseContactModification = InInstance->bContactModification;
+	bool bUseContactModification = bContactModification;
 
 	// @TODO: The skel mesh really shouldn't be the (pseudo-)authority here on the body's collision.
-	//        This block should ultimately be removed, and outside of this (in the skel component) we
+	//        This block should ultimately be removed, and outside of this (in the skel component) we 
 	//        should configure the bodies to reflect this desired behavior.
-	if(USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(InOwnerComp))
+	if(USkeletalMeshComponent* SkelMeshComp = Cast<USkeletalMeshComponent>(OwnerComponentInst))
 	{
-		if (CVarEnableDynamicPerBodyFilterHacks.GetValueOnAnyThread() && InInstance->bHACK_DisableCollisionResponse)
+		if (CVarEnableDynamicPerBodyFilterHacks.GetValueOnAnyThread() && bHACK_DisableCollisionResponse)
 		{
 			UseResponse.SetAllChannels(ECR_Ignore);
 			UseCollisionEnabled = ECollisionEnabled::PhysicsOnly;
 		}
-		else if(InSetup->CollisionReponse == EBodyCollisionResponse::BodyCollision_Enabled)
+		else if(BodySetup->CollisionReponse == EBodyCollisionResponse::BodyCollision_Enabled)
 		{
 			UseResponse.SetAllChannels(ECR_Block);
 		}
-		else if(InSetup->CollisionReponse == EBodyCollisionResponse::BodyCollision_Disabled)
+		else if(BodySetup->CollisionReponse == EBodyCollisionResponse::BodyCollision_Disabled)
 		{
 			UseResponse.SetAllChannels(ECR_Ignore);
 			UseCollisionEnabled = ECollisionEnabled::PhysicsOnly;		// this will prevent object traces hitting this as well
 		}
 
-		const bool bDisableSkelComponentOverride = CVarEnableDynamicPerBodyFilterHacks.GetValueOnAnyThread() && InInstance->bHACK_DisableSkelComponentFilterOverriding;
+		const bool bDisableSkelComponentOverride = CVarEnableDynamicPerBodyFilterHacks.GetValueOnAnyThread() && bHACK_DisableSkelComponentFilterOverriding;
 		if (bDisableSkelComponentOverride)
 		{
 			// if we are disabling the skeletal component override, we want the original body instance collision response
 			// this is to allow per body instance collision filtering instead of taking the data from the skeletal mesh
-			UseResponse = InInstance->CollisionResponses.GetResponseContainer();
+			UseResponse = CollisionResponses.GetResponseContainer();
 		}
 		else
 		{
@@ -4807,11 +4726,12 @@ void FBodyInstance::BuildBodyFilterData(const FBodyInstance* InInstance, UPrimit
 		bUseNotifyRBCollision = bUseNotifyRBCollision && SkelMeshComp->BodyInstance.bNotifyRigidBodyCollision;
 	}
 
-	if (InShapeIndex != INDEX_NONE)
+
+	if (ShapeIndex != INDEX_NONE)
 	{
 		// If we're looking at a specific shape, take the intersection of its collision responses
 		// with the base primitive component's collision responses.
-		FCollisionResponseContainer ShapeResponse = InInstance->GetShapeResponseToChannels(InShapeIndex, UseResponse);
+		FCollisionResponseContainer ShapeResponse = GetShapeResponseToChannels(ShapeIndex, UseResponse);
 		UseResponse = FCollisionResponseContainer::CreateMinContainer(UseResponse, ShapeResponse);
 	}
 
@@ -4820,10 +4740,11 @@ void FBodyInstance::BuildBodyFilterData(const FBodyInstance* InInstance, UPrimit
 	if((UseCollisionEnabled == ECollisionEnabled::NoCollision) && ActorOwner && (ActorOwner->IsA(AVolume::StaticClass()) == false))
 	{
 		UWorld* World = ActorOwner->GetWorld();
-		if(World && World->bEnableTraceCollision && InOwnerComp &&
-		   (InOwnerComp->IsA(UStaticMeshComponent::StaticClass()) || InOwnerComp->IsA(USkeletalMeshComponent::StaticClass()) || InOwnerComp->IsA(UBrushComponent::StaticClass())))
+		UPrimitiveComponent* PrimComp = OwnerComponentInst;
+		if(World && World->bEnableTraceCollision &&
+		   (PrimComp->IsA(UStaticMeshComponent::StaticClass()) || PrimComp->IsA(USkeletalMeshComponent::StaticClass()) || PrimComp->IsA(UBrushComponent::StaticClass())))
 		{
-			//UE_LOG(LogPhysics, Warning, TEXT("Enabling collision %s : %s"), *GetNameSafe(Owner), *GetNameSafe(InOwnerComp));
+			//UE_LOGF(LogPhysics, Warning, "Enabling collision %ls : %ls", *GetNameSafe(Owner), *GetNameSafe(OwnerComponent.Get()));
 			// clear all other channel just in case other people using those channels to do something
 			UseResponse.SetAllChannels(ECR_Ignore);
 			UseCollisionEnabled = ECollisionEnabled::QueryOnly;
@@ -4831,23 +4752,23 @@ void FBodyInstance::BuildBodyFilterData(const FBodyInstance* InInstance, UPrimit
 	}
 #endif
 
-	const bool bUseComplexAsSimple = (InSetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);
-	const bool bUseSimpleAsComplex = (InSetup->GetCollisionTraceFlag() == CTF_UseSimpleAsComplex);
+	const bool bUseComplexAsSimple = (BodySetup.Get()->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);
+	const bool bUseSimpleAsComplex = (BodySetup.Get()->GetCollisionTraceFlag() == CTF_UseSimpleAsComplex);
 
 	if(UseCollisionEnabled != ECollisionEnabled::NoCollision)
 	{
 		// CCD is determined by root body in case of welding
-		bool bRootCCD = (InInstance->WeldParent != nullptr) ? InInstance->WeldParent->bUseCCD : InInstance->bUseCCD;
+		bool bRootCCD = (WeldParent != nullptr) ? WeldParent->bUseCCD : bUseCCD;
 
-		uint32 SourceObjectID = InSourceObj ? InSourceObj->GetUniqueID() : ActorOwner ? ActorOwner->GetUniqueID() : 0;
-		uint32 CompID = (InOwnerComp != nullptr) ? InOwnerComp->GetUniqueID() : 0;
+		uint32 SourceObjectID = SourceObject.IsValid() ? SourceObject->GetUniqueID() : ActorOwner ? ActorOwner->GetUniqueID() : 0;
+		uint32 CompID = (OwnerComponentInst != nullptr) ? OwnerComponentInst->GetUniqueID() : 0;
 
 		FPhysicsFilterBuilder Builder;
 		Builder.SetOwnerID(SourceObjectID);
 		Builder.SetComponentID(CompID);
 		Builder.SetCollisionChannelIndex(UseChannel);
 		Builder.SetResponses(UseResponse);
-		Builder.SetMaskFilter(InInstance->MaskFilter);
+		Builder.SetMaskFilter(MaskFilter);
 		Builder.SetFlags(Chaos::EFilterFlags::CCD, bRootCCD && !bPhysicsStatic);
 		Builder.SetFlags(Chaos::EFilterFlags::ContactNotify, bUseNotifyRBCollision);
 		Builder.SetFlags(Chaos::EFilterFlags::StaticShape, bPhysicsStatic);
@@ -4950,7 +4871,7 @@ void FBodyInstance::UpdateSolverAsyncDeltaTime()
 {
 	if (bOverrideSolverAsyncDeltaTime && !bEnableOverrideSolverDeltaTime)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("FBodyInstance::SolverAsyncDeltaTime : Ignoring parameter because overriden by p.EnableOverrideSolverDeltaTime"));
+		UE_LOGF(LogPhysics, Warning, "FBodyInstance::SolverAsyncDeltaTime : Ignoring parameter because overriden by p.EnableOverrideSolverDeltaTime");
 		return;
 	}
 
@@ -4958,7 +4879,7 @@ void FBodyInstance::UpdateSolverAsyncDeltaTime()
 	{
 		if (SolverAsyncDeltaTime < 0.f)
 		{
-			UE_LOG(LogPhysics, Error, TEXT("FBodyInstance::SolverAsyncDeltaTime : Value must be greater than 0"));			
+			UE_LOGF(LogPhysics, Error, "FBodyInstance::SolverAsyncDeltaTime : Value must be greater than 0");			
 			return;
 		}
 
@@ -4966,7 +4887,7 @@ void FBodyInstance::UpdateSolverAsyncDeltaTime()
 
 		if (!Solver->IsUsingAsyncResults())
 		{
-			UE_LOG(LogPhysics, Warning, TEXT("FBodyInstance::SolverAsyncDeltaTime : Ignoring parameter because solver is not setup to use async results"));
+			UE_LOGF(LogPhysics, Warning, "FBodyInstance::SolverAsyncDeltaTime : Ignoring parameter because solver is not setup to use async results");
 			return;
 		}
 		else
@@ -5032,84 +4953,6 @@ FRecalculatedMassProperties& FBodyInstance::OnRecalculatedMassProperties()
 	}
 
 	return BodyInstanceDelegates->OnRecalculatedMassProperties;
-}
-
-const FBodyInstancePhysicsCreationInputs* FBodyInstance::GetAsyncPhysicsCreationInputs() const
-{
-	if (!IsInGameThread() && !IsInParallelGameThread() && PhysicsCreationInputs.IsValid())
-	{
-		return PhysicsCreationInputs.Get();
-	}
-	return nullptr;
-}
-
-const FBodyInstancePhysicsCreationInputsPtr& FBodyInstance::CachePhysicsCreationInputs(UPrimitiveComponent* InOwnerComponent, IPhysicsBodyInstanceOwner* InBodyInstanceOwner)
-{
-	check(IsInGameThread() || IsInParallelGameThread());
-	check(!PhysicsCreationInputs.IsValid());
-
-	// UPrimitiveComponent implements IPhysicsBodyInstanceOwner, so use it as fallback
-	if (!InBodyInstanceOwner)
-	{
-		InBodyInstanceOwner = InOwnerComponent;
-	}
-	check(InBodyInstanceOwner);
-
-	FBodyInstancePhysicsCreationInputsPtr NewPhysicsCreationInputs = MakeShared<FBodyInstancePhysicsCreationInputs, ESPMode::ThreadSafe>();
-	UBodySetup* OwnerBodySetup = InBodyInstanceOwner->GetPhysicsBodySetup();
-	NewPhysicsCreationInputs->ResolvedBodySetup = OwnerBodySetup;
-	NewPhysicsCreationInputs->ResolvedSimpleMaterial = FBodyInstance::GetSimplePhysicalMaterial(this, TWeakObjectPtr<UPrimitiveComponent>(), OwnerBodySetup, InBodyInstanceOwner);
-	FBodyInstance::GetComplexPhysicalMaterials(this, TWeakObjectPtr<UPrimitiveComponent>(), NewPhysicsCreationInputs->ResolvedComplexMaterials, &NewPhysicsCreationInputs->ResolvedComplexMasks, InBodyInstanceOwner);
-
-	// Pre-compute collision filter data (avoids OwnerComponent/SourceObject weak ptr access on worker thread)
-	UObject* SourceObj = UE::Private::GetSourceObject(InOwnerComponent, InBodyInstanceOwner);
-	FBodyInstance::BuildBodyFilterData(this, InOwnerComponent, SourceObj, OwnerBodySetup, NewPhysicsCreationInputs->ResolvedCollisionData.CollisionFilterData);
-	FBodyInstance::BuildBodyCollisionFlags(NewPhysicsCreationInputs->ResolvedCollisionData.CollisionFlags, GetCollisionEnabled(), OwnerBodySetup->GetCollisionTraceFlag() == CTF_UseComplexAsSimple);
-
-	// Pre-compute initial velocity for InitDynamicProperties (avoids OwnerComponent dereference on worker thread)
-	const AActor* OwningActor = InOwnerComponent ? InOwnerComponent->GetOwner() : nullptr;
-	bool bComponentAwake = false;
-	NewPhysicsCreationInputs->ResolvedInitialLinearVelocity = GetInitialLinearVelocity(OwningActor, bComponentAwake);
-	NewPhysicsCreationInputs->bResolvedComponentAwake = bComponentAwake;
-
-	// Cache component pointer as a map key only (rooted by the async job queue, safe to use as key on worker thread)
-	NewPhysicsCreationInputs->OwnerComponentMapKey = InOwnerComponent;
-
-	PhysicsCreationInputs = NewPhysicsCreationInputs;
-	return PhysicsCreationInputs;
-}
-
-void FBodyInstancePhysicsCreationInputs::GetReferencedObjects(TSet<UObject*>& OutReferencedObjects)
-{
-	if (ResolvedBodySetup)
-	{
-		OutReferencedObjects.Add(ResolvedBodySetup);
-	}
-
-	if (ResolvedSimpleMaterial)
-	{
-		OutReferencedObjects.Add(ResolvedSimpleMaterial);
-	}
-
-	for (UPhysicalMaterial* ComplexMaterial : ResolvedComplexMaterials)
-	{
-		if (ComplexMaterial)
-		{
-			OutReferencedObjects.Add(ComplexMaterial);
-		}
-	}
-
-	for (const FPhysicalMaterialMaskParams& Mask : ResolvedComplexMasks)
-	{
-		if (Mask.PhysicalMaterialMap)
-		{
-			OutReferencedObjects.Add(Mask.PhysicalMaterialMap);
-		}
-		if (Mask.PhysicalMaterialMask)
-		{
-			OutReferencedObjects.Add(Mask.PhysicalMaterialMask);
-		}
-	}
 }
 
 bool FBodyInstanceAsyncPhysicsTickHandle::IsValid() const

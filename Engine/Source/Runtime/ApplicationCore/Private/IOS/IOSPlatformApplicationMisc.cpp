@@ -210,7 +210,7 @@ void FIOSPlatformApplicationMisc::SetGamepadsBlockDeviceFeedback(bool bBlock)
 
 void FIOSPlatformApplicationMisc::ResetGamepadAssignments()
 {
-	UE_LOG(LogIOS, Warning, TEXT("Restting gamepad assignments is not allowed in IOS"))
+	UE_LOGF(LogIOS, Warning, "Restting gamepad assignments is not allowed in IOS")
 }
 
 void FIOSPlatformApplicationMisc::ResetGamepadAssignmentToController(int32 ControllerId)
@@ -330,13 +330,13 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDimens
 	}
 	else
 	{
-		UE_LOG(LogIOS, Warning, TEXT("ComputePhysicalScreenDimensions : Approximating ScreenDensity due to CVarPhysicalScreenDensity not set or unknown (%d)."), ScreenDensity);
+		UE_LOGF(LogIOS, Warning, "ComputePhysicalScreenDimensions : Approximating ScreenDensity due to CVarPhysicalScreenDensity not set or unknown (%d).", ScreenDensity);
 
 		const double NativeScale = [[UIScreen mainScreen] scale];
 		ScreenDensity = FMath::TruncToInt(163 * NativeScale);
 		if (ScreenDensity <= 0)
 		{
-			UE_LOG(LogIOS, Warning, TEXT("ComputePhysicalScreenDimensions : Incorrect ScreenDensity resulting in Unknown ScreenPhysicalAccuracy. ScreenDensity: %d"), ScreenDensity);
+			UE_LOGF(LogIOS, Warning, "ComputePhysicalScreenDimensions : Incorrect ScreenDensity resulting in Unknown ScreenPhysicalAccuracy. ScreenDensity: %d", ScreenDensity);
 			return EScreenPhysicalAccuracy::Unknown;
 		}
 
@@ -348,7 +348,7 @@ EScreenPhysicalAccuracy FIOSPlatformApplicationMisc::ComputePhysicalScreenDimens
 	OutScreenDimensions = NativeResolution / (float)ScreenDensity;
 	OutScreenSize = OutScreenDimensions.Size();
 
-	UE_LOG(LogIOS, Display, TEXT("ComputePhysicalScreenDimensions - NativeResolution: %s, ScreenDensity: %d, OutScreenDimensions (inches): %s, OutScreenSize (inches): %f"),
+	UE_LOGF(LogIOS, Display, "ComputePhysicalScreenDimensions - NativeResolution: %ls, ScreenDensity: %d, OutScreenDimensions (inches): %ls, OutScreenSize (inches): %f",
 		*NativeResolution.ToString(),
 		ScreenDensity,
 		*OutScreenDimensions.ToString(),

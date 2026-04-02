@@ -96,6 +96,7 @@
 	#include "HierarchicalLODUtilitiesModule.h"
 	#include "ObjectTools.h"
 	#include "Engine/LODActor.h"
+	#include "PIEPreviewDeviceProfileSelectorModule.h"
 	#include "StaticMeshCompiler.h"
 	#include "WorldPartition/DataLayer/WorldDataLayers.h"
 	#include "PieFixupSerializer.h"
@@ -132,6 +133,7 @@
 #include "Net/NetPing.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "ProfilingDebugging/CountersTrace.h"
+#include "Streaming/AsyncRegisterLevelContext.h"
 
 #include "Iris/ReplicationSystem/ReplicationSystem.h"
 #include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
@@ -200,17 +202,17 @@ static FAutoConsoleCommand CheckExternalActorsConsistency(
 			if (Percentage != CurrentPercentage)
 			{
 				Percentage = CurrentPercentage;
-				UE_LOG(LogWorld, Log, TEXT("Processing world packages (%02d%%)"), Percentage);
+				UE_LOGF(LogWorld, Log, "Processing world packages (%02d%%)", Percentage);
 			}
 		}
 
 		if (InconsistentWorlds.Num())
 		{
-			UE_LOG(LogWorld, Warning, TEXT("Found %d inconsistent worlds:"), InconsistentWorlds.Num());
+			UE_LOGF(LogWorld, Warning, "Found %d inconsistent worlds:", InconsistentWorlds.Num());
 
 			for (TPair<FName, uint32> InconsistentWorld : InconsistentWorlds)
 			{
-				UE_LOG(LogWorld, Warning, TEXT("\t %s (%d)"), *InconsistentWorld.Key.ToString(), InconsistentWorld.Value);
+				UE_LOGF(LogWorld, Warning, "\t %ls (%d)", *InconsistentWorld.Key.ToString(), InconsistentWorld.Value);
 			}
 		}
 	})
@@ -263,18 +265,6 @@ FAutoConsoleVariableRef CVarShouldInitWorldReleaseScene(
 	GShouldInitWorldReleaseScene,
 	TEXT("Set to false to revert to earlier behavior (causes leaking Scene and associated resources in certain situations)."),
 	ECVF_Default);
-
-UE::FTimeout UWorld::GetAddToWorldTimeout() const
-{
-	check(IsInGameThread());
-	return AddToWorldTimeout.Get(UE::FTimeout::Never());
-}
-
-UE::FTimeout UWorld::GetRemoveFromWorldTimeout() const
-{
-	check(IsInGameThread());
-	return RemoveFromWorldTimeout.Get(UE::FTimeout::Never());
-}
 
 // This cvar activates detection of incorrectly unregistered components after a world is cleaned-up.
 // This is important since components left as registered/renderstatecreated after their world is cleaned up will 
@@ -342,7 +332,7 @@ namespace UE::Private::World
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("Connection %s received an invalid client handshake id."), *Connection->GetName());
+				UE_LOGF(LogNet, Warning, "Connection %ls received an invalid client handshake id.", *Connection->GetName());
 			}
 		}
 	}
@@ -359,7 +349,7 @@ namespace UE::Private::World
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("Invalid local player id."));
+				UE_LOGF(LogNet, Warning, "Invalid local player id.");
 			}
 		}
 
@@ -806,6 +796,9 @@ FWorldDelegates::FLevelComponentsEvent FWorldDelegates::LevelComponentsCleared;
 FWorldDelegates::FLevelComponentsEvent FWorldDelegates::LevelComponentsUpdated;
 FWorldDelegates::FLevelOffsetEvent FWorldDelegates::PostApplyLevelOffset;
 FWorldDelegates::FLevelTransformEvent FWorldDelegates::PostApplyLevelTransform;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+FWorldDelegates::FWorldGetAssetTags FWorldDelegates::GetAssetTags;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 FWorldDelegates::FWorldGetAssetTagsWithContext FWorldDelegates::GetAssetTagsWithContext;
 FWorldDelegates::FOnWorldTickStart FWorldDelegates::OnWorldTickStart;
 FWorldDelegates::FOnWorldTickEnd FWorldDelegates::OnWorldTickEnd;
@@ -845,7 +838,6 @@ UWorld::UWorld( const FObjectInitializer& ObjectInitializer )
 #endif
 , bShouldTick(true)
 , bHasEverBeenInitialized(false)
-, bAllowLumenPrimitiveTrackingInPreviewWorld(false)
 , bIsBeingCleanedUp(false)
 , ActiveLevelCollectionIndex(INDEX_NONE)
 , AudioDeviceHandle()
@@ -1215,7 +1207,7 @@ bool UWorld::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 					DependantObjects.Add(Object);
 				}
 				return true;
-			}, EGetObjectsFlags::None);
+			}, false);
 						
 			Actor->SetPackageExternal(true);
 
@@ -1237,7 +1229,7 @@ bool UWorld::Rename(const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags)
 					FExternalPackageHelper::SetPackagingMode(Object, PersistentLevel, true);
 				}
 				return true;
-			}, EGetObjectsFlags::IncludeNestedObjects);
+			}, /*bIncludeNestedObjects*/ true);
 		}
 	}
 
@@ -1570,7 +1562,7 @@ void UWorld::FinishDestroy()
 {
 	if (bIsWorldInitialized)
 	{
-		UE_LOG(LogWorld, Warning, TEXT("UWorld::FinishDestroy called after InitWorld without calling CleanupWorld first."));
+		UE_LOGF(LogWorld, Warning, "UWorld::FinishDestroy called after InitWorld without calling CleanupWorld first.");
 	}
 
 	// Avoid cleanup if the world hasn't been initialized, e.g., the default object or a world object that got loaded
@@ -1588,15 +1580,11 @@ void UWorld::FinishDestroy()
 
 		if (FXSystem)
 		{
-			FFXSystemInterface::MarkPendingKill( FXSystem.Get() );
+			FFXSystemInterface::MarkPendingKill( FXSystem );
 			FXSystem = NULL;
 		}
 
 		ReleasePhysicsScene();
-
-#if WITH_STATE_STREAM
-		StateStreamManager->Game_DestroyLane(LaneId);
-#endif
 
 		if (Scene)
 		{
@@ -1613,6 +1601,7 @@ void UWorld::FinishDestroy()
 #if WITH_STATE_STREAM
 	if (StateStreamManager)
 	{
+		GetRendererModule().FreeStateStream(StateStreamManager);
 		StateStreamManager = nullptr;
 	}
 #endif
@@ -1643,7 +1632,7 @@ void UWorld::FinishDestroy()
 		{
 			bool bContainsAnotherWorld = false;
 			TArray<UObject*> PotentialWorlds;
-			GetObjectsWithPackage(WorldPackage, PotentialWorlds, EGetObjectsFlags::None);
+			GetObjectsWithPackage(WorldPackage, PotentialWorlds, false);
 			for (UObject* PotentialWorld : PotentialWorlds)
 			{
 				UWorld* World = Cast<UWorld>(PotentialWorld);
@@ -2049,7 +2038,7 @@ void UWorld::GetCollisionProfileChannelAndResponseParams(FName ProfileName, ECol
 	}
 
 	// No profile found
-	UE_LOG(LogPhysics, Warning, TEXT("COLLISION PROFILE [%s] is not found"), *ProfileName.ToString());
+	UE_LOGF(LogPhysics, Warning, "COLLISION PROFILE [%ls] is not found", *ProfileName.ToString());
 
 	CollisionChannel = ECC_WorldStatic;
 	ResponseParams = FCollisionResponseParams::DefaultResponseParam;
@@ -2196,12 +2185,12 @@ void UWorld::RepairSingletonActorOfClass(TSubclassOf<AActor> ActorClass)
 				{
 					if (FoundActor == CurrentActor)
 					{
-						UE_LOG(LogWorld, Log, TEXT("Extra '%s' actor found. Resave level %s to clean up."), *CurrentActor->GetPathName(), *PersistentLevel->GetPathName());
+						UE_LOGF(LogWorld, Log, "Extra '%ls' actor found. Resave level %ls to clean up.", *CurrentActor->GetPathName(), *PersistentLevel->GetPathName());
 						PersistentLevel->Actors[i] = nullptr;
 					}
 					else
 					{
-						UE_LOG(LogWorld, Log, TEXT("Extra '%s' actor found. Resave level %s and actor to cleanup."), *CurrentActor->GetPathName(), *PersistentLevel->GetPathName());
+						UE_LOGF(LogWorld, Log, "Extra '%ls' actor found. Resave level %ls and actor to cleanup.", *CurrentActor->GetPathName(), *PersistentLevel->GetPathName());
 						CurrentActor->Destroy();						
 					}
 				}
@@ -2280,7 +2269,7 @@ void UWorld::RepairWorldSettings()
 			AActor* Actor = PersistentLevel->Actors[Index];
 			if (Actor != nullptr && Actor->IsA<AWorldSettings>())
 			{
-				UE_LOG(LogWorld, Warning, TEXT("Extra World Settings '%s' actor found. Resave level %s to clean up."), *Actor->GetPathName(), *PersistentLevel->GetPathName());
+				UE_LOGF(LogWorld, Warning, "Extra World Settings '%ls' actor found. Resave level %ls to clean up.", *Actor->GetPathName(), *PersistentLevel->GetPathName());
 				Actor->Destroy();
 			}
 		}
@@ -2409,12 +2398,6 @@ void UWorld::InitWorld(const InitializationValues IVS)
 	{
 		return;
 	}
-	
-	// Skip Rescan on any cooked build, and also on PIE worlds in editor as Rescan is already computed and its result duplicated in the PIE world
-	if (WorldComposition && WorldType != EWorldType::PIE && !FPlatformProperties::RequiresCookedData())
-	{
-		WorldComposition->Rescan();
-	}
 
 	// This condition has to match the path that leads to GetRendererModule().AllocateScene below as that clobbers the Scene pointer
 	// However, we must call this before starting to create subsystem uobjects and such.
@@ -2455,15 +2438,12 @@ void UWorld::InitWorld(const InitializationValues IVS)
 		
 		// Save off the value used to create the scene, so this UWorld can recreate its scene later
 		bRequiresHitProxies = IVS.bRequiresHitProxies;
-		bAllowLumenPrimitiveTrackingInPreviewWorld = IVS.bAllowLumenPrimitiveTrackingInPreviewWorld;
 		GetRendererModule().AllocateScene(this, bRequiresHitProxies, IVS.bCreateFXSystem, GetFeatureLevel());
 	}
 
 #if WITH_STATE_STREAM
-	StateStreamManager = GetRendererModule().GetStateStreamManager();
-	LaneId = StateStreamManager->Game_CreateLane();
-	StateStreamManager->Game_SetLaneUserData(LaneId, Scene);
-	StateStreamManager->Game_BeginTick(LaneId);
+	StateStreamManager = GetRendererModule().AllocateStateStream(this);
+	StateStreamManager->Game_BeginTick();
 #endif
 
 	// Prepare AI systems
@@ -2607,7 +2587,7 @@ void UWorld::ReInitWorld()
 {
 	if (!IsInitialized())
 	{
-		UE_LOG(LogWorld, Warning, TEXT("ReInitWorld called on World %s, but it is not yet initialized. ReInitWorld will be ignored."), *GetPathName());
+		UE_LOGF(LogWorld, Warning, "ReInitWorld called on World %ls, but it is not yet initialized. ReInitWorld will be ignored.", *GetPathName());
 		return;
 	}
 
@@ -2623,7 +2603,6 @@ void UWorld::ReInitWorld()
 	IVS.bForceUseMovementComponentInNonGameWorld = bForceUseMovementComponentInNonGameWorld;
 	IVS.bTransactional = HasAnyFlags(RF_Transactional);
 	IVS.bCreateFXSystem = FXSystem != nullptr;
-	IVS.bAllowLumenPrimitiveTrackingInPreviewWorld = bAllowLumenPrimitiveTrackingInPreviewWorld;
 	// IVS.bCreateWorldPartition; // Only used in InitializeNewWorld, not needed by InitWorld
 	// IVS.DefaultGameMode; // Only used inInitializeNewWorld, not needed by InitWorld
 
@@ -2795,7 +2774,7 @@ void UWorld::MarkObjectsPendingKill()
 	{
 		Object->MarkAsGarbage();
 	};
-	ForEachObjectWithOuter(this, MarkObjectPendingKill, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+	ForEachObjectWithOuter(this, MarkObjectPendingKill, true, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 	MarkAsGarbage();
 	bMarkedObjectsPendingKill = true;
@@ -2960,7 +2939,7 @@ void UWorld::UpdateWorldComponents(bool bRerunConstructionScripts, bool bCurrent
 		}
 
 		static IConsoleVariable* PhysicsFieldEnableClipmapCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.PhysicsField.EnableField"));
-		if (PhysicsFieldEnableClipmapCVar && PhysicsFieldEnableClipmapCVar->GetInt() == 1)
+		if (PhysicsFieldEnableClipmapCVar && PhysicsFieldEnableClipmapCVar->GetInt() == 1 && Scene && !IsMobilePlatform(Scene->GetShaderPlatform()))
 		{
 			if (!PhysicsField)
 			{
@@ -3109,7 +3088,7 @@ bool UWorld::UpdateCullDistanceVolumes(AActor* ActorToUpdate, UPrimitiveComponen
 
 	if( Duration > 1.f )
 	{
-		UE_LOG(LogWorld, Log, TEXT("Updating cull distance volumes took %5.2f seconds"),Duration);
+		UE_LOGF(LogWorld, Log, "Updating cull distance volumes took %5.2f seconds",Duration);
 	}
 
 	return bUpdatedDrawDistances;
@@ -3270,15 +3249,15 @@ void UWorld::TransferBlueprintDebugReferences(UWorld* NewWorld)
 						else if(!NewTargetObject->IsA(ALevelScriptActor::StaticClass()))
 						{
 							// Let the ensure fire
-							UE_LOG(LogWorld, Warning, TEXT("Found object to debug in main world that isn't the correct type"));
-							UE_LOG(LogWorld, Warning, TEXT("  TargetBP path is %s"), *TargetBP->GetPathName());
-							UE_LOG(LogWorld, Warning, TEXT("  TargetBP gen class path is %s"), *TargetBP->GeneratedClass->GetPathName());
-							UE_LOG(LogWorld, Warning, TEXT("  NewTargetObject path is %s"), *NewTargetObject->GetPathName());
-							UE_LOG(LogWorld, Warning, TEXT("  NewTargetObject class path is %s"), *NewTargetObject->GetClass()->GetPathName());
+							UE_LOGF(LogWorld, Warning, "Found object to debug in main world that isn't the correct type");
+							UE_LOGF(LogWorld, Warning, "  TargetBP path is %ls", *TargetBP->GetPathName());
+							UE_LOGF(LogWorld, Warning, "  TargetBP gen class path is %ls", *TargetBP->GeneratedClass->GetPathName());
+							UE_LOGF(LogWorld, Warning, "  NewTargetObject path is %ls", *NewTargetObject->GetPathName());
+							UE_LOGF(LogWorld, Warning, "  NewTargetObject class path is %ls", *NewTargetObject->GetClass()->GetPathName());
 
 							const UObject* OldTargetObject = WeakTargetObject.Get();
-							UE_LOG(LogWorld, Warning, TEXT("  OldObject path is %s"), *OldTargetObject->GetPathName());
-							UE_LOG(LogWorld, Warning, TEXT("  OldObject class path is %s"), *OldTargetObject->GetClass()->GetPathName());
+							UE_LOGF(LogWorld, Warning, "  OldObject path is %ls", *OldTargetObject->GetPathName());
+							UE_LOGF(LogWorld, Warning, "  OldObject class path is %ls", *OldTargetObject->GetClass()->GetPathName());
 
 							ensureMsgf(false, TEXT("Failed to find an appropriate object to debug back in the editor world"));
 						}
@@ -3363,7 +3342,7 @@ static bool IsTimeLimitExceeded(const UE::FTimeout& Timeout, const TCHAR* Curren
 				if (DeltaMS > WarningLimit)
 				{
 					// Log if a single event took way too much time, this could also activate after an unrelated stall
-					UE_LOG(LogStreaming, Display, TEXT("UWorld::AddToWorld: %s for %s took (less than) %5.2f ms"), CurrentTask, *Level->GetOutermost()->GetName(), float(DeltaMS) );
+					UE_LOGF(LogStreaming, Display, "UWorld::AddToWorld: %ls for %ls took (less than) %5.2f ms", CurrentTask, *Level->GetOutermost()->GetName(), float(DeltaMS) );
 				}
 				LastElapsed = 0.0;
 			}
@@ -3539,11 +3518,11 @@ void UWorld::EnableActorTickAndUserCallbacks(bool bEnable)
 {
 	if (bEnable)
 	{
-		UE_LOG(LogWorld, Warning, TEXT("EnableActorTickAndUserCallbacks: Enabling actor ticking and actor user callbacks."));
+		UE_LOGF(LogWorld, Warning, "EnableActorTickAndUserCallbacks: Enabling actor ticking and actor user callbacks.");
 	}
 	else
 	{
-		UE_LOG(LogWorld, Warning, TEXT("EnableActorTickAndUserCallbacks: Disabling actor ticking and actor user callbacks."));
+		UE_LOGF(LogWorld, Warning, "EnableActorTickAndUserCallbacks: Disabling actor ticking and actor user callbacks.");
 	}
 
 	bEnableActorTickAndUserCallbacks = bEnable;
@@ -3725,9 +3704,6 @@ void UWorld::AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bC
 		bExecuteNextStep = !IsTimeLimitExceeded(Timeout, TEXT("computing time limit"), Level);
 	}
 
-	AddToWorldTimeout = Timeout;
-	ON_SCOPE_EXIT { AddToWorldTimeout.Reset(); };
-
 	// Don't make this level visible if it's currently being made invisible
 	if( bExecuteNextStep && !bIsLevelMakingVisible && !IsLevelMakingInvisible(Level) )
 	{
@@ -3743,6 +3719,7 @@ void UWorld::AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bC
 		
 		// Mark level as being in process of being made visible.
 		SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::MakingVisible);
+		FLevelRegistrationAccessor::CreateAsyncRegisterLevelContext(Level);
 
 		// Add to the UWorld's array of levels, which causes it to be rendered et al.
 		Levels.AddUnique( Level );
@@ -3858,6 +3835,15 @@ void UWorld::AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bC
 		// from disk rather than duplicated
 		const bool bRerunConstructionScript = !FPlatformProperties::RequiresCookedData() && (!bIsGameWorld || !Level->bHasRerunConstructionScripts);
 
+		FAsyncRegisterLevelContext* AsyncRegisterLevelContext = FLevelRegistrationAccessor::GetAsyncRegisterLevelContext(Level);
+		auto SetLevelContextCanLaunchNewTasks = [AsyncRegisterLevelContext](bool bValue)
+		{
+			if (AsyncRegisterLevelContext)
+			{
+				AsyncRegisterLevelContext->SetCanLaunchNewTasks(bValue);
+			}
+		};
+
 		// Incremental update components
 		{
 			// Prepare context used to store batch/parallelize AddPrimitive calls
@@ -3867,6 +3853,7 @@ void UWorld::AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bC
 
 			// Incrementally update components.
 			bool bTimeLimitExceeded = false;
+			bool bHasRunningTasks = false;
 			const int32 NumComponentsToUpdate = (!bConsiderTimeLimit || !bIsGameWorld || IsRunningCommandlet() ? 0 : GLevelStreamingComponentsRegistrationGranularity);
 			do
 			{
@@ -3876,8 +3863,21 @@ void UWorld::AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bC
 					break;
 				}
 				bTimeLimitExceeded = IsTimeLimitExceeded(Timeout, TEXT("updating components"), Level);
-			} while (!bTimeLimitExceeded);
+				bHasRunningTasks = AsyncRegisterLevelContext ? AsyncRegisterLevelContext->IsRunningAsync() : false;
+				if (AsyncRegisterLevelContext && bTimeLimitExceeded && bHasRunningTasks)
+				{
+					// Block level context to launch new tasks since we reached the time limit
+					SetLevelContextCanLaunchNewTasks(false);
+				}
+			} while (!bTimeLimitExceeded || bHasRunningTasks);
+			
+			// Block level context to launch new tasks since we exit the IncrementalUpdateComponents scope
+			SetLevelContextCanLaunchNewTasks(false);
 		}
+
+		check(!Level->bAreComponentsCurrentlyRegistered || !AsyncRegisterLevelContext || !AsyncRegisterLevelContext->HasRemainingWork());
+		// Allow level context to launch new tasks
+		SetLevelContextCanLaunchNewTasks(true);
 
 		// We are done once all components are attached.
 		Level->bAlreadyUpdatedComponents	= Level->bAreComponentsCurrentlyRegistered;
@@ -3984,6 +3984,7 @@ void UWorld::AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bC
 
 		// Finished making level visible - allow other levels to be added to the world.
 		SetLevelPendingVisibilityState(Level, ELevelPendingVisibilityState::None);
+		FLevelRegistrationAccessor::DestroyAsyncRegisterLevelContext(Level);
 
 		if (bIsGameWorld && !Level->bClientOnlyVisible)
 		{
@@ -4055,17 +4056,17 @@ void UWorld::AddToWorld(ULevel* Level, const FTransform& LevelTransform, bool bC
 			SortActorListTime + 
 			PerformLastStepTime;
 
-		UE_LOG(LogStreaming, Display, TEXT("Detailed AddToWorld stats for '%s' - Total %6.2fms"), *Level->GetOutermost()->GetName(), TotalTime * 1000 );
-		UE_LOG(LogStreaming, Display, TEXT("Move Actors             : %6.2f ms"), MoveActorTime * 1000 );
-		UE_LOG(LogStreaming, Display, TEXT("Shift Actors            : %6.2f ms"), ShiftActorsTime * 1000 );
-		UE_LOG(LogStreaming, Display, TEXT("Update Components       : %6.2f ms"), UpdateComponentsTime * 1000 );
-		UE_LOG(LogStreaming, Display, TEXT("Init BSP Phys           : %6.2f ms"), InitBSPPhysTime * 1000 );
-		UE_LOG(LogStreaming, Display, TEXT("Init Actor Phys         : %6.2f ms"), InitActorPhysTime * 1000 );
-		UE_LOG(LogStreaming, Display, TEXT("Init Actors             : %6.2f ms"), InitActorTime * 1000 );
-		UE_LOG(LogStreaming, Display, TEXT("Initialize              : %6.2f ms"), RouteActorInitializeTime * 1000 );
-		UE_LOG(LogStreaming, Display, TEXT("Cross Level Refs        : %6.2f ms"), CrossLevelRefsTime * 1000 );
-		UE_LOG(LogStreaming, Display, TEXT("Sort Actor List         : %6.2f ms"), SortActorListTime * 1000 );
-		UE_LOG(LogStreaming, Display, TEXT("Perform Last Step       : %6.2f ms"), PerformLastStepTime * 1000 );
+		UE_LOGF(LogStreaming, Display, "Detailed AddToWorld stats for '%ls' - Total %6.2fms", *Level->GetOutermost()->GetName(), TotalTime * 1000 );
+		UE_LOGF(LogStreaming, Display, "Move Actors             : %6.2f ms", MoveActorTime * 1000 );
+		UE_LOGF(LogStreaming, Display, "Shift Actors            : %6.2f ms", ShiftActorsTime * 1000 );
+		UE_LOGF(LogStreaming, Display, "Update Components       : %6.2f ms", UpdateComponentsTime * 1000 );
+		UE_LOGF(LogStreaming, Display, "Init BSP Phys           : %6.2f ms", InitBSPPhysTime * 1000 );
+		UE_LOGF(LogStreaming, Display, "Init Actor Phys         : %6.2f ms", InitActorPhysTime * 1000 );
+		UE_LOGF(LogStreaming, Display, "Init Actors             : %6.2f ms", InitActorTime * 1000 );
+		UE_LOGF(LogStreaming, Display, "Initialize              : %6.2f ms", RouteActorInitializeTime * 1000 );
+		UE_LOGF(LogStreaming, Display, "Cross Level Refs        : %6.2f ms", CrossLevelRefsTime * 1000 );
+		UE_LOGF(LogStreaming, Display, "Sort Actor List         : %6.2f ms", SortActorListTime * 1000 );
+		UE_LOGF(LogStreaming, Display, "Perform Last Step       : %6.2f ms", PerformLastStepTime * 1000 );
 	}
 #endif // PERF_TRACK_DETAILED_ASYNC_STATS
 
@@ -4098,9 +4099,6 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 		Timeout = ExternalTimeout.IsSet() ? ExternalTimeout.GetValue()
 			: UE::FTimeout(FMath::Max<double>(0.0, GLevelStreamingUnregisterComponentsTimeLimit - GRemoveFromWorldTimeCumul) / 1000.0);
 	}
-
-	RemoveFromWorldTimeout = Timeout;
-	ON_SCOPE_EXIT { RemoveFromWorldTimeout.Reset(); };
 
 	FScopeCycleCounterUObject ScopeContext(Level);
 	check(IsValid(Level));
@@ -4331,7 +4329,7 @@ void UWorld::RemoveFromWorld(ULevel* Level, bool bAllowIncrementalRemoval, const
 
 		Level->bIsDisassociatingLevel = false;
 #if PERF_TRACK_DETAILED_ASYNC_STATS
-		UE_LOG(LogStreaming, Display, TEXT("UWorld::RemoveFromWorld for %s took %5.2f ms"), *Level->GetOutermost()->GetName(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
+		UE_LOGF(LogStreaming, Display, "UWorld::RemoveFromWorld for %ls took %5.2f ms", *Level->GetOutermost()->GetName(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
 #endif // PERF_TRACK_DETAILED_ASYNC_STATS
 	}
 }
@@ -4611,7 +4609,7 @@ UWorld* UWorld::DuplicateWorldForPIE(const FString& PackageName, UWorld* OwningW
 	PIELevelWorld->ClearFlags(RF_Standalone);
 	EditorLevelWorld->TransferBlueprintDebugReferences(PIELevelWorld);
 
-	UE_LOG(LogWorld, Verbose, TEXT("PIE: Copying PIE streaming level from %s to %s. OwningWorld: %s"),
+	UE_LOGF(LogWorld, Verbose, "PIE: Copying PIE streaming level from %ls to %ls. OwningWorld: %ls",
 		*EditorLevelWorld->GetPathName(),
 		*PIELevelWorld->GetPathName(),
 		OwningWorld ? *OwningWorld->GetPathName() : TEXT("<null>"));
@@ -4843,7 +4841,7 @@ void UWorld::BlockTillLevelStreamingCompleted()
 	}
 
 	const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
-	UE_LOG(LogWorld, Verbose, TEXT("BlockTillLevelStreamingCompleted took %s seconds (MatchStarted %d)"), *FText::AsNumber(ElapsedTime).ToString(), bMatchStarted);
+	UE_LOGF(LogWorld, Verbose, "BlockTillLevelStreamingCompleted took %ls seconds (MatchStarted %d)", *FText::AsNumber(ElapsedTime).ToString(), bMatchStarted);
 }
 
 void UWorld::InternalUpdateStreamingState()
@@ -5015,7 +5013,7 @@ void UWorld::UpdateLevelStreaming(const TOptional<const UE::FTimeout>& ExternalT
 	LLM_SCOPE(ELLMTag::LoadMapMisc);
 
 	static bool bIsReentrant = false;
-	UE_CLOG(bIsReentrant, LogWorld, Fatal, TEXT("Attempted to call UWorld::UpdateLevelStreaming while already inside UWorld::UpdateLevelStreaming."));
+	UE_CLOGF(bIsReentrant, LogWorld, Fatal, "Attempted to call UWorld::UpdateLevelStreaming while already inside UWorld::UpdateLevelStreaming.");
 	TGuardValue<bool> ReentrantGuard(bIsReentrant, true);
 
 	// Reset counters
@@ -5921,7 +5919,7 @@ bool UWorld::SetGameMode(const FURL& InURL)
 		}
 		else
 		{
-			UE_LOG(LogWorld, Error, TEXT("Failed to spawn GameMode actor."));
+			UE_LOGF(LogWorld, Error, "Failed to spawn GameMode actor.");
 			return false;
 		}
 	}
@@ -5937,11 +5935,6 @@ void UWorld::InitializeActorsForPlay(const FURL& InURL, bool bResetTime, FRegist
 	check(bIsWorldInitialized);
 	SCOPED_BOOT_TIMING("UWorld::InitializeActorsForPlay");
 	double StartTime = FPlatformTime::Seconds();
-
-
-#if WITH_STATE_STREAM
-	FStateStreamLaneScope LaneScope(StateStreamManager, LaneId);
-#endif
 
 	// Don't reset time for seamless world transitions.
 	if (bResetTime)
@@ -5979,7 +5972,7 @@ void UWorld::InitializeActorsForPlay(const FURL& InURL, bool bResetTime, FRegist
 		// Check that paths are valid
 		if ( !IsNavigationRebuilt() )
 		{
-			UE_LOG(LogWorld, Warning, TEXT("*** WARNING - PATHS MAY NOT BE VALID ***"));
+			UE_LOGF(LogWorld, Warning, "*** WARNING - PATHS MAY NOT BE VALID ***");
 		}
 
 		if (GEngine != NULL)
@@ -5987,11 +5980,11 @@ void UWorld::InitializeActorsForPlay(const FURL& InURL, bool bResetTime, FRegist
 			// Lock the level.
 			if (IsPreviewWorld())
 			{
-				UE_LOG(LogWorld, Verbose, TEXT("Bringing preview %s up for play (max tick rate %i) at %s"), *GetFullName(), FMath::RoundToInt(GEngine->GetMaxTickRate(0, false)), *FDateTime::Now().ToString());
+				UE_LOGF(LogWorld, Verbose, "Bringing preview %ls up for play (max tick rate %i) at %ls", *GetFullName(), FMath::RoundToInt(GEngine->GetMaxTickRate(0, false)), *FDateTime::Now().ToString());
 			}
 			else
 			{
-				UE_LOG(LogWorld, Log, TEXT("Bringing %s up for play (max tick rate %i) at %s"), *GetFullName(), FMath::RoundToInt(GEngine->GetMaxTickRate(0, false)), *FDateTime::Now().ToString());
+				UE_LOGF(LogWorld, Log, "Bringing %ls up for play (max tick rate %i) at %ls", *GetFullName(), FMath::RoundToInt(GEngine->GetMaxTickRate(0, false)), *FDateTime::Now().ToString());
 			}
 		}
 
@@ -6113,11 +6106,11 @@ void UWorld::InitializeActorsForPlay(const FURL& InURL, bool bResetTime, FRegist
 
 	if(IsPreviewWorld())
 	{
-		UE_LOG(LogWorld, Verbose, TEXT("Bringing up preview level for play took: %f"), FPlatformTime::Seconds() - StartTime );
+		UE_LOGF(LogWorld, Verbose, "Bringing up preview level for play took: %f", FPlatformTime::Seconds() - StartTime );
 	}
 	else
 	{
-		UE_LOG(LogWorld, Log, TEXT("Bringing up level for play took: %f"), FPlatformTime::Seconds() - StartTime );
+		UE_LOGF(LogWorld, Log, "Bringing up level for play took: %f", FPlatformTime::Seconds() - StartTime );
 	}
 }
 
@@ -6125,11 +6118,11 @@ void UWorld::BeginTearingDown()
 {
 	if (bIsTearingDown)
 	{
-		UE_LOG(LogWorld, Warning, TEXT("BeginTearingDown called twice for %s!"), *GetOutermost()->GetName());
+		UE_LOGF(LogWorld, Warning, "BeginTearingDown called twice for %ls!", *GetOutermost()->GetName());
 	}
 	else
 	{
-		UE_LOG(LogWorld, Log, TEXT("BeginTearingDown for %s"), *GetOutermost()->GetName());
+		UE_LOGF(LogWorld, Log, "BeginTearingDown for %ls", *GetOutermost()->GetName());
 	}
 
 	bIsTearingDown = true;
@@ -6215,11 +6208,11 @@ void UWorld::CleanupWorld(bool bSessionEnded, bool bCleanupResources, UWorld* Ne
 		// streaming sublevels, and they never call InitWorld. (this is done by PrivateDestroyLevel when removing a
 		// streaming level from the Level List in the editor.)
 		bool bIsStreamingSubWorld = PersistentLevel && PersistentLevel->OwningWorld != this;
-		UE_CLOG(!bIsStreamingSubWorld, LogWorld, Warning, TEXT("UWorld::CleanupWorld called twice or called without InitWorld called first (%s)"), *GetName());
+		UE_CLOGF(!bIsStreamingSubWorld, LogWorld, Warning, "UWorld::CleanupWorld called twice or called without InitWorld called first (%ls)", *GetName());
 	}
 	if (HasBegunPlay())
 	{
-		UE_LOG(LogWorld, Warning, TEXT("UWorld::CleanupWorld called on a world that has begun play, missing call to EndPlay (%s)"), *GetName());
+		UE_LOGF(LogWorld, Warning, "UWorld::CleanupWorld called on a world that has begun play, missing call to EndPlay (%ls)", *GetName());
 	}
 
 	const bool bWorldChanged = NewWorld != this;
@@ -6250,11 +6243,11 @@ void ValidateComponentsRegistration(UWorld* World)
 	{
 		if (bIncorrectComponentUnregistrationIsFatal)
 		{
-			UE_LOG(LogWorld, Fatal, TEXT("Found components to be incorrectly unregistered: \n%s"), Errors.GetData());
+			UE_LOGF(LogWorld, Fatal, "Found components to be incorrectly unregistered: \n%ls", Errors.GetData());
 		}
 		else
 		{
-			UE_LOG(LogWorld, Error, TEXT("Found components to be incorrectly unregistered: \n%s"), Errors.GetData());
+			UE_LOGF(LogWorld, Error, "Found components to be incorrectly unregistered: \n%ls", Errors.GetData());
 		}
 	}
 
@@ -6289,11 +6282,11 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 		*GetName(), bSessionEnded ? TEXT("true") : TEXT("false"), bCleanupResources ? TEXT("true") : TEXT("false"));
 	if (IsRunningCommandlet())
 	{
-		UE_LOG(LogWorld, Verbose, TEXT("%s"), *Message);
+		UE_LOGF(LogWorld, Verbose, "%ls", *Message);
 	}
 	else
 	{
-		UE_LOG(LogWorld, Log, TEXT("%s"), *Message);
+		UE_LOGF(LogWorld, Log, "%ls", *Message);
 	}
 #endif
 
@@ -6349,7 +6342,7 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 #if WITH_STATE_STREAM
 	if (StateStreamManager)
 	{
-		StateStreamManager->Game_EndTick(RealTimeSeconds, LaneId);
+		StateStreamManager->Game_EndTick(RealTimeSeconds);
 	}
 #endif
 
@@ -6474,7 +6467,7 @@ void UWorld::CleanupWorldInternal(bool bSessionEnded, bool bCleanupResources, bo
 
 	if(FXSystem && bWorldChanged)
 	{
-		FFXSystemInterface::MarkPendingKill( FXSystem.Get() );
+		FFXSystemInterface::MarkPendingKill( FXSystem );
 		Scene->SetFXSystem(NULL);
 		FXSystem = NULL;
 	}
@@ -7069,19 +7062,19 @@ EAcceptConnection::Type UWorld::NotifyAcceptingConnection()
 	if( NetDriver->ServerConnection )
 	{
 		// We are a client and we don't welcome incoming connections.
-		UE_LOG(LogNet, Log, TEXT("NotifyAcceptingConnection: Client refused") );
+		UE_LOGF(LogNet, Log, "NotifyAcceptingConnection: Client refused" );
 		return EAcceptConnection::Reject;
 	}
 	else if( NextURL!=TEXT("") )
 	{
 		// Server is switching levels.
-		UE_LOG(LogNet, Log, TEXT("NotifyAcceptingConnection: Server %s refused"), *GetName() );
+		UE_LOGF(LogNet, Log, "NotifyAcceptingConnection: Server %ls refused", *GetName() );
 		return EAcceptConnection::Ignore;
 	}
 	else
 	{
 		// Server is up and running.
-		UE_CLOG(!NetDriver->DDoS.CheckLogRestrictions(), LogNet, Verbose, TEXT("NotifyAcceptingConnection: Server %s accept"), *GetName());
+		UE_CLOGF(!NetDriver->DDoS.CheckLogRestrictions(), LogNet, Verbose, "NotifyAcceptingConnection: Server %ls accept", *GetName());
 		return EAcceptConnection::Accept;
 	}
 }
@@ -7090,7 +7083,7 @@ void UWorld::NotifyAcceptedConnection( UNetConnection* Connection )
 {
 	check(NetDriver!=NULL);
 	check(NetDriver->ServerConnection==NULL);
-	UE_LOG(LogNet, Log, TEXT("NotifyAcceptedConnection: Name: %s, TimeStamp: %s, %s"), *GetName(), FPlatformTime::StrTimestamp(), *Connection->Describe() );
+	UE_LOGF(LogNet, Log, "NotifyAcceptedConnection: Name: %ls, TimeStamp: %ls, %ls", *GetName(), FPlatformTime::StrTimestamp(), *Connection->Describe() );
 	NETWORK_PROFILER( GNetworkProfiler.TrackEvent( TEXT( "OPEN" ), *( GetName() + TEXT( " " ) + Connection->LowLevelGetRemoteAddress() ), Connection ) );
 }
 
@@ -7106,13 +7099,13 @@ bool UWorld::NotifyAcceptingChannel( UChannel* Channel )
 		// We are a client and the server has just opened up a new channel.
 		if (Driver->ChannelDefinitionMap[Channel->ChName].bServerOpen)
 		{
-			//UE_LOG(LogWorld, Log, TEXT("NotifyAcceptingChannel %i/%s client %s"), Channel->ChIndex, *Channel->ChType.ToString(), *GetFullName() );
+			//UE_LOGF(LogWorld, Log, "NotifyAcceptingChannel %i/%ls client %ls", Channel->ChIndex, *Channel->ChType.ToString(), *GetFullName() );
 			return true;
 		}
 		else
 		{
 			// Unwanted channel type.
-			UE_LOG(LogNet, Log, TEXT("Client refusing unwanted channel of type %s"), *Channel->ChName.ToString() );
+			UE_LOGF(LogNet, Log, "Client refusing unwanted channel of type %ls", *Channel->ChName.ToString() );
 			return false;
 		}
 	}
@@ -7122,13 +7115,13 @@ bool UWorld::NotifyAcceptingChannel( UChannel* Channel )
 		if (Driver->ChannelDefinitionMap[Channel->ChName].bClientOpen)
 		{
 			// The client has opened initial channel.
-			UE_LOG(LogNet, Log, TEXT("NotifyAcceptingChannel %s %i server %s: Accepted"), *Channel->ChName.ToString(), Channel->ChIndex, *GetFullName() );
+			UE_LOGF(LogNet, Log, "NotifyAcceptingChannel %ls %i server %ls: Accepted", *Channel->ChName.ToString(), Channel->ChIndex, *GetFullName() );
 			return true;
 		}
 		else
 		{
 			// Client can't open any other kinds of channels.
-			UE_LOG(LogNet, Log, TEXT("NotifyAcceptingChannel %s %i server %s: Refused"), *Channel->ChName.ToString(), Channel->ChIndex, *GetFullName() );
+			UE_LOGF(LogNet, Log, "NotifyAcceptingChannel %ls %i server %ls: Refused", *Channel->ChName.ToString(), Channel->ChIndex, *GetFullName() );
 			return false;
 		}
 	}
@@ -7223,7 +7216,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 
 		// We are the client, traveling to a new map with the same server
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		UE_LOG(LogNet, Verbose, TEXT("Level client received: %s"), FNetControlMessageInfo::GetName(MessageType));
+		UE_LOGF(LogNet, Verbose, "Level client received: %ls", FNetControlMessageInfo::GetName(MessageType));
 #endif
 		switch (MessageType)
 		{
@@ -7232,7 +7225,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 				int32 NetPlayerIndexToClose;
 				if (FNetControlMessage<NMT_CloseChildConnection>::Receive(Bunch, NetPlayerIndexToClose))
 				{
-					UE_LOG(LogNet, Log, TEXT("Received NMT_CloseChildConnection with NetPlayerIndex %d on the client"), NetPlayerIndexToClose);
+					UE_LOGF(LogNet, Log, "Received NMT_CloseChildConnection with NetPlayerIndex %d on the client", NetPlayerIndexToClose);
 
 					if (UChildConnection* ChildConnection = Connection->GetChildConnectionWithNetPlayerIndex(NetPlayerIndexToClose))
 					{		
@@ -7241,7 +7234,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 					}
 					else
 					{
-						UE_LOG(LogNet, Warning, TEXT("Unable to find a child connection matching NetPlayerIndex %d"), NetPlayerIndexToClose);
+						UE_LOGF(LogNet, Warning, "Unable to find a child connection matching NetPlayerIndex %d", NetPlayerIndexToClose);
 					}
 				}
 				break;
@@ -7283,7 +7276,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 
 				if (FNetControlMessage<NMT_DebugText>::Receive(Bunch, Text))
 				{
-					UE_LOG(LogNet, Log, TEXT("%s received NMT_DebugText Text=[%s] Desc=%s DescRemote=%s"),
+					UE_LOGF(LogNet, Log, "%ls received NMT_DebugText Text=[%ls] Desc=%ls DescRemote=%ls",
 							*Connection->Driver->GetDescription(), *Text, *Connection->LowLevelDescribe(),
 							ToCStr(Connection->LowLevelGetRemoteAddress(true)));
 				}
@@ -7297,7 +7290,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 
 				if (FNetControlMessage<NMT_NetGUIDAssign>::Receive(Bunch, NetGUID, Path))
 				{
-					UE_LOG(LogNet, Verbose, TEXT("NMT_NetGUIDAssign  NetGUID %s. Path: %s. "), *NetGUID.ToString(), *Path);
+					UE_LOGF(LogNet, Verbose, "NMT_NetGUIDAssign  NetGUID %ls. Path: %ls. ", *NetGUID.ToString(), *Path);
 					Connection->PackageMap->ResolvePathAndAssignNetGUID(NetGUID, Path);
 				}
 
@@ -7309,12 +7302,12 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 	{
 		// We are the server.
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-		UE_LOG(LogNet, Verbose, TEXT("Level server received: %s"), FNetControlMessageInfo::GetName(MessageType));
+		UE_LOGF(LogNet, Verbose, "Level server received: %ls", FNetControlMessageInfo::GetName(MessageType));
 #endif
 		if ( !Connection->IsClientMsgTypeValid( MessageType ) )
 		{
 			// If we get here, either code is mismatched on the client side, or someone could be spoofing the client address
-			UE_LOG(LogNet, Error, TEXT( "IsClientMsgTypeValid FAILED (%i): Remote Address = %s" ), (int)MessageType,
+			UE_LOGF(LogNet, Error, "IsClientMsgTypeValid FAILED (%i): Remote Address = %ls", (int)MessageType,
 					ToCStr(Connection->LowLevelGetRemoteAddress(true)));
 			Bunch.SetError();
 			return;
@@ -7327,7 +7320,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 				int32 NetPlayerIndexToClose;
 				if (FNetControlMessage<NMT_CloseChildConnection>::Receive(Bunch, NetPlayerIndexToClose))
 				{
-					UE_LOG(LogNet, Log, TEXT("Received NMT_CloseChildConnection with NetPlayerIndex %d on the server"), NetPlayerIndexToClose);
+					UE_LOGF(LogNet, Log, "Received NMT_CloseChildConnection with NetPlayerIndex %d on the server", NetPlayerIndexToClose);
 
 					if (UChildConnection* ChildConnection = Connection->GetChildConnectionWithNetPlayerIndex(NetPlayerIndexToClose))
 					{		
@@ -7335,7 +7328,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 					}
 					else
 					{
-						UE_LOG(LogNet, Warning, TEXT("Unable to find a child connection matching NetPlayerIndex %d"), NetPlayerIndexToClose);
+						UE_LOGF(LogNet, Warning, "Unable to find a child connection matching NetPlayerIndex %d", NetPlayerIndexToClose);
 					}
 				}
 				break;
@@ -7363,7 +7356,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 						FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(LocalNetworkFeatures, LocalNetFeaturesDescription);
 						FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(RemoteNetworkFeatures, RemoteNetFeaturesDescription);
 
-						UE_LOG(LogNet, Log, TEXT("NotifyControlMessage: Client %s connecting with invalid version. LocalNetworkVersion: %u, RemoteNetworkVersion: %u, LocalNetFeatures=%s, RemoteNetFeatures=%s"),
+						UE_LOGF(LogNet, Log, "NotifyControlMessage: Client %ls connecting with invalid version. LocalNetworkVersion: %u, RemoteNetworkVersion: %u, LocalNetFeatures=%ls, RemoteNetFeatures=%ls",
 							*Connection->GetName(), 
 							LocalNetworkVersion, RemoteNetworkVersion,
 							LocalNetFeaturesDescription.ToString(), RemoteNetFeaturesDescription.ToString()
@@ -7403,7 +7396,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 							{
 								FString FailureMsg("Encryption token missing");
 
-								UE_LOG(LogNet, Warning, TEXT("%s: No EncryptionToken specified, disconnecting."), ToCStr(Connection->GetName()));
+								UE_LOGF(LogNet, Warning, "%ls: No EncryptionToken specified, disconnecting.", ToCStr(Connection->GetName()));
 
 								Connection->SendCloseReason(ENetCloseResult::EncryptionTokenMissing);
 								FNetControlMessage<NMT_Failure>::Send(Connection, FailureMsg);
@@ -7422,7 +7415,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 							{
 								FString FailureMsg("Encryption failure");
 
-								UE_LOG(LogNet, Warning, TEXT("%s: No delegate available to handle encryption token, disconnecting."),
+								UE_LOGF(LogNet, Warning, "%ls: No delegate available to handle encryption token, disconnecting.",
 										ToCStr(Connection->GetName()));
 
 								Connection->SendCloseReason(ENetCloseResult::EncryptionFailure);
@@ -7444,7 +7437,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 				if (FNetControlMessage<NMT_Netspeed>::Receive(Bunch, Rate))
 				{
 					Connection->CurrentNetSpeed = FMath::Clamp(Rate, 1800, NetDriver->MaxClientRate);
-					UE_LOG(LogNet, Log, TEXT("Client netspeed is %i"), Connection->CurrentNetSpeed);
+					UE_LOGF(LogNet, Log, "Client netspeed is %i", Connection->CurrentNetSpeed);
 				}
 
 				break;
@@ -7480,7 +7473,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 					for (; *NewRequestURL != '\0' && *NewRequestURL != '?' && *NewRequestURL != '#'; NewRequestURL++){}
 
 
-					UE_LOG(LogNet, Log, TEXT("Login request: %s userId: %s platform: %s"), NewRequestURL, UniqueIdRepl.IsValid() ? *UniqueIdRepl.ToDebugString() : TEXT("UNKNOWN"), *OnlinePlatformName);
+					UE_LOGF(LogNet, Log, "Login request: %ls userId: %ls platform: %ls", NewRequestURL, UniqueIdRepl.IsValid() ? *UniqueIdRepl.ToDebugString() : TEXT("UNKNOWN"), *OnlinePlatformName);
 
 					// Compromise for passing splitscreen playercount through to gameplay login code,
 					// without adding a lot of extra unnecessary complexity throughout the login code.
@@ -7492,7 +7485,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 					{
 						RequestURL = NewRequestURL;
 
-						UE_LOG( LogNet, Error, TEXT( "NMT_Login: Invalid URL %s" ), *RequestURL );
+						UE_LOGF( LogNet, Error, "NMT_Login: Invalid URL %ls", *RequestURL );
 						Bunch.SetError();
 						break;
 					}
@@ -7549,13 +7542,13 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 				{
 					// Spawn the player-actor for this network player.
 					FString ErrorMsg;
-					UE_LOG(LogNet, Log, TEXT("Join request: %s"), *Connection->RequestURL);
+					UE_LOGF(LogNet, Log, "Join request: %ls", *Connection->RequestURL);
 
 					FURL InURL( NULL, *Connection->RequestURL, TRAVEL_Absolute );
 
 					if ( !InURL.Valid )
 					{
-						UE_LOG( LogNet, Error, TEXT( "NMT_Login: Invalid URL %s" ), *Connection->RequestURL );
+						UE_LOGF( LogNet, Error, "NMT_Login: Invalid URL %ls", *Connection->RequestURL );
 						Bunch.SetError();
 						break;
 					}
@@ -7566,7 +7559,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 					if (Connection->PlayerController == NULL)
 					{
 						// Failed to connect.
-						UE_LOG(LogNet, Log, TEXT("Join failure: %s"), *ErrorMsg);
+						UE_LOGF(LogNet, Log, "Join failure: %ls", *ErrorMsg);
 						NETWORK_PROFILER(GNetworkProfiler.TrackEvent(TEXT("JOIN FAILURE"), *ErrorMsg, Connection));
 
 						Connection->SendCloseReason(ENetCloseResult::JoinFailure);
@@ -7577,7 +7570,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 					else
 					{
 						// Successfully in game.
-						UE_LOG(LogNet, Log, TEXT("Join succeeded: %s"), *Connection->PlayerController->PlayerState->GetPlayerName());
+						UE_LOGF(LogNet, Log, "Join succeeded: %ls", *Connection->PlayerController->PlayerState->GetPlayerName());
 						NETWORK_PROFILER(GNetworkProfiler.TrackEvent(TEXT("JOIN"), *Connection->PlayerController->PlayerState->GetPlayerName(), Connection));
 
 						Connection->SetClientLoginState(EClientLoginState::ReceivedJoin);
@@ -7595,7 +7588,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 						{
 							// tell the client to go to our current map
 							FString NewLevelName = GetOutermost()->GetName();
-							UE_LOG(LogNet, Log, TEXT("Client joined but was sent to another level. Asking client to travel to: '%s'"), *NewLevelName);
+							UE_LOGF(LogNet, Log, "Client joined but was sent to another level. Asking client to travel to: '%ls'", *NewLevelName);
 							LevelName = NewLevelName;
 						}
 						if (LevelName != TEXT(""))
@@ -7622,7 +7615,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 
 					for (; *NewRequestURL != '\0' && *NewRequestURL != '?' && *NewRequestURL != '#'; NewRequestURL++){}
 
-					UE_LOG(LogNet, Log, TEXT("Join splitscreen request: %s userId: %s parentUserId: %s"),
+					UE_LOGF(LogNet, Log, "Join splitscreen request: %ls userId: %ls parentUserId: %ls",
 						NewRequestURL,
 						SplitRequestUniqueIdRepl.IsValid() ? *SplitRequestUniqueIdRepl.ToString() : TEXT("Invalid"),
 						Connection->PlayerId.IsValid() ? *Connection->PlayerId.ToString() : TEXT("Invalid"));
@@ -7637,7 +7630,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 					{
 						SplitRequestURL = NewRequestURL;
 
-						UE_LOG(LogNet, Error, TEXT("NMT_JoinSplit: Invalid URL %s"), *SplitRequestURL);
+						UE_LOGF(LogNet, Error, "NMT_JoinSplit: Invalid URL %ls", *SplitRequestURL);
 						Bunch.SetError();
 						break;
 					}
@@ -7678,7 +7671,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 
 					if (!InURL.Valid)
 					{
-						UE_LOG(LogNet, Error, TEXT("NMT_JoinNoPawn: Invalid URL %s"), *Connection->RequestURL);
+						UE_LOGF(LogNet, Error, "NMT_JoinNoPawn: Invalid URL %ls", *Connection->RequestURL);
 						Bunch.SetError();
 						break;
 					}
@@ -7718,7 +7711,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 
 						if (!InURL.Valid)
 						{
-							UE_LOG(LogNet, Error, TEXT("NMT_JoinNoPawnSplit: Invalid URL %s"), *SplitRequestURL);
+							UE_LOGF(LogNet, Error, "NMT_JoinNoPawnSplit: Invalid URL %ls", *SplitRequestURL);
 							Bunch.SetError();
 							break;
 						}
@@ -7748,7 +7741,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 				}
 				else
 				{
-					UE_LOG(LogNet, Log, TEXT("Server doesn't support NMT_JoinNoPawnSplit (enable with UNetDriver::SetSupportForNoPawnConnection() or net.EnableSupportForNoPawnConnection)."));
+					UE_LOGF(LogNet, Log, "Server doesn't support NMT_JoinNoPawnSplit (enable with UNetDriver::SetSupportForNoPawnConnection() or net.EnableSupportForNoPawnConnection).");
 					FString Msg("Server doesn't support NMT_JoinNoPawnSplit.");
 					Connection->SendCloseReason(ENetCloseResult::JoinFailure);
 					FNetControlMessage<NMT_Failure>::Send(Connection, Msg);
@@ -7779,7 +7772,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 
 					if (!bSuccess)
 					{
-						UE_LOG(LogNet, Log, TEXT("Received invalid swap message with child index %i"), ChildIndex);
+						UE_LOGF(LogNet, Log, "Received invalid swap message with child index %i", ChildIndex);
 					}
 				}
 
@@ -7792,7 +7785,7 @@ void UWorld::NotifyControlMessage(UNetConnection* Connection, uint8 MessageType,
 
 				if (FNetControlMessage<NMT_DebugText>::Receive(Bunch, Text))
 				{
-					UE_LOG(LogNet, Log, TEXT("%s received NMT_DebugText Text=[%s] Desc=%s DescRemote=%s"),
+					UE_LOGF(LogNet, Log, "%ls received NMT_DebugText Text=[%ls] Desc=%ls DescRemote=%ls",
 							*Connection->Driver->GetDescription(), *Text, *Connection->LowLevelDescribe(),
 							ToCStr(Connection->LowLevelGetRemoteAddress(true)));
 				}
@@ -7812,7 +7805,7 @@ bool UWorld::PreLoginCheckError(UNetConnection* Connection, const FString& Error
 			return true;
 		}
 
-		UE_LOG(LogNet, Log, TEXT("PreLogin failure: %s"), *ErrorMsg);
+		UE_LOGF(LogNet, Log, "PreLogin failure: %ls", *ErrorMsg);
 		NETWORK_PROFILER(GNetworkProfiler.TrackEvent(TEXT("PRELOGIN FAILURE"), *ErrorMsg, Connection));
 		Connection->SendCloseReason(ENetCloseResult::PreLoginFailure);
 		FString ErrorMsgCopy(ErrorMsg); // Needed because Send() can't handle const FString.
@@ -7822,7 +7815,7 @@ bool UWorld::PreLoginCheckError(UNetConnection* Connection, const FString& Error
 	}
 	else
 	{
-		UE_LOG(LogNet, Log, TEXT("PreLogin failure: connection was null"));
+		UE_LOGF(LogNet, Log, "PreLogin failure: connection was null");
 	}
 
 	return false;
@@ -7869,13 +7862,13 @@ void UWorld::PreLoginCompleteSplit(const FString& ErrorMsg, TWeakObjectPtr<UNetC
 
 	const int32 LocalPlayerIdentifier = UE::Private::World::GetLocalPlayerIdentifier(JoinSplitURL);
 
-	UE_LOG(LogNet, Log, TEXT("JOINSPLIT: Join request: URL=%s"), *JoinSplitURL.ToString());
+	UE_LOGF(LogNet, Log, "JOINSPLIT: Join request: URL=%ls", *JoinSplitURL.ToString());
 	FString SpawnErrorMsg;
 	APlayerController* PC = SpawnPlayActor(ChildConn, ROLE_AutonomousProxy, JoinSplitURL, ChildConn->PlayerId, SpawnErrorMsg, NetPlayerIndex, LocalPlayerIdentifier);
 	if (PC == NULL)
 	{
 		// Failed to connect.
-		UE_LOG(LogNet, Log, TEXT("JOINSPLIT: Join failure: %s"), *SpawnErrorMsg);
+		UE_LOGF(LogNet, Log, "JOINSPLIT: Join failure: %ls", *SpawnErrorMsg);
 		NETWORK_PROFILER(GNetworkProfiler.TrackEvent(TEXT("JOINSPLIT FAILURE"), *SpawnErrorMsg, Connection));
 		// remove the child connection
 		Connection->Children.Remove(ChildConn);
@@ -7889,7 +7882,7 @@ void UWorld::PreLoginCompleteSplit(const FString& ErrorMsg, TWeakObjectPtr<UNetC
 	else
 	{
 		// Successfully spawned in game.
-		UE_LOG(LogNet, Log, TEXT("JOINSPLIT: Succeeded: %s PlayerId: %s"),
+		UE_LOGF(LogNet, Log, "JOINSPLIT: Succeeded: %ls PlayerId: %ls",
 			*ChildConn->PlayerController->PlayerState->GetPlayerName(),
 			*ChildConn->PlayerController->PlayerState->GetUniqueId().ToDebugString());
 	}
@@ -7942,7 +7935,7 @@ bool UWorld::Listen( FURL& InURL )
 	if( !NetDriver->InitListen( this, InURL, bReuseAddressAndPort, Error ) )
 	{
 		GEngine->BroadcastNetworkFailure(this, NetDriver, ENetworkFailure::NetDriverListenFailure, Error);
-		UE_LOG(LogWorld, Log,  TEXT("Failed to listen: %s"), *Error );
+		UE_LOGF(LogWorld, Log,  "Failed to listen: %ls", *Error );
 		GEngine->DestroyNamedNetDriver(this, NetDriver->NetDriverName);
 		NetDriver = nullptr;
 		FLevelCollection* SourceCollection = FindCollectionByType(ELevelCollectionType::DynamicSourceLevels);
@@ -7997,7 +7990,7 @@ void UWorld::PrepareMapChange(const TArray<FName>& LevelNames)
 	// Kick off async loading request for those maps.
 	if( !GEngine->PrepareMapChange(this, LevelNames) )
 	{
-		UE_LOG(LogWorld, Warning,TEXT("Preparing map change via %s was not successful: %s"), *GetFullName(), *GEngine->GetMapChangeFailureDescription(this) );
+		UE_LOGF(LogWorld, Warning,"Preparing map change via %ls was not successful: %ls", *GetFullName(), *GEngine->GetMapChangeFailureDescription(this) );
 	}
 }
 
@@ -8024,7 +8017,7 @@ void UWorld::CommitMapChange()
 	}
 	else
 	{
-		UE_LOG(LogWorld, Log, TEXT("AWorldSettings::CommitMapChange being called without a pending map change!"));
+		UE_LOGF(LogWorld, Log, "AWorldSettings::CommitMapChange being called without a pending map change!");
 	}
 }
 
@@ -8057,7 +8050,7 @@ bool UWorld::SetNewWorldOrigin(FIntVector InNewOriginLocation)
 		return false;
 	}
 	
-	UE_LOG(LogLevel, Log, TEXT("WORLD TRANSLATION BEGIN {%d, %d, %d} -> {%d, %d, %d}"), 
+	UE_LOGF(LogLevel, Log, "WORLD TRANSLATION BEGIN {%d, %d, %d} -> {%d, %d, %d}", 
 		OriginLocation.X, OriginLocation.Y, OriginLocation.Z, InNewOriginLocation.X, InNewOriginLocation.Y, InNewOriginLocation.Z);
 
 	const double MoveStartTime = FPlatformTime::Seconds();
@@ -8099,7 +8092,7 @@ bool UWorld::SetNewWorldOrigin(FIntVector InNewOriginLocation)
 	// Apply offset to components with no actor (like UGameplayStatics::SpawnEmitterAtLocation) 
 	{
 		TArray <UObject*> WorldChildren; 
-		GetObjectsWithOuter(this, WorldChildren, EGetObjectsFlags::None);
+		GetObjectsWithOuter(this, WorldChildren, false);
 
 		for (UObject* ChildObject : WorldChildren)
 		{
@@ -8150,7 +8143,7 @@ bool UWorld::SetNewWorldOrigin(FIntVector InNewOriginLocation)
 
 	const double CurrentTime = FPlatformTime::Seconds();
 	const double TimeTaken = CurrentTime - MoveStartTime;
-	UE_LOG(LogLevel, Log, TEXT("WORLD TRANSLATION END {%d, %d, %d} took %.4f ms"),
+	UE_LOGF(LogLevel, Log, "WORLD TRANSLATION END {%d, %d, %d} took %.4f ms",
 		OriginLocation.X, OriginLocation.Y, OriginLocation.Z, TimeTaken * 1000);
 	
 	return true;
@@ -8255,17 +8248,17 @@ bool FSeamlessTravelHandler::StartTravel(UWorld* InCurrentWorld, const FURL& InU
 
 	if (!InURL.Valid)
 	{
-		UE_LOG(LogWorld, Error, TEXT("Invalid travel URL specified"));
+		UE_LOGF(LogWorld, Error, "Invalid travel URL specified");
 		return false;
 	}
 	else
 	{
 		FLoadTimeTracker::Get().ResetRawLoadTimes();
-		UE_LOG(LogWorld, Log, TEXT("SeamlessTravel to: %s"), *InURL.Map);
+		UE_LOGF(LogWorld, Log, "SeamlessTravel to: %ls", *InURL.Map);
 		FString MapName = UWorld::RemovePIEPrefix(InURL.Map);
 		if (!FPackageName::DoesPackageExist(MapName))
 		{
-			UE_LOG(LogWorld, Error, TEXT("Unable to travel to '%s' - file not found"), *MapName);
+			UE_LOGF(LogWorld, Error, "Unable to travel to '%ls' - file not found", *MapName);
 			return false;
 			// @todo: might have to handle this more gracefully to handle downloading (might also need to send GUID and check it here!)
 		}
@@ -8280,7 +8273,7 @@ bool FSeamlessTravelHandler::StartTravel(UWorld* InCurrentWorld, const FURL& InU
 					PendingTravelURL = InURL;
 					return true;
 				}
-				UE_LOG(LogWorld, Warning, TEXT("Cancelling travel to '%s' to go to '%s' instead"), *PendingTravelURL.Map, *InURL.Map);
+				UE_LOGF(LogWorld, Warning, "Cancelling travel to '%ls' to go to '%ls' instead", *PendingTravelURL.Map, *InURL.Map);
 				CancelTravel();
 				bCancelledExisting = true;
 			}
@@ -8309,7 +8302,7 @@ bool FSeamlessTravelHandler::StartTravel(UWorld* InCurrentWorld, const FURL& InU
 			if (DefaultMapFinalName == CurrentMapName ||
 				DefaultMapFinalName == DestinationMapName)
 			{
-				UE_LOG(LogWorld, Log, TEXT("Already in default map or the default map is the destination, continuing to destination"));
+				UE_LOGF(LogWorld, Log, "Already in default map or the default map is the destination, continuing to destination");
 				bSwitchedToDefaultMap = true;
 				if (bCancelledExisting)
 				{
@@ -8352,7 +8345,7 @@ bool FSeamlessTravelHandler::StartTravel(UWorld* InCurrentWorld, const FURL& InU
 
 					if (!StartLoadingMap(TransitionMap))
 					{
-						UE_LOG(LogWorld, Error, TEXT("StartTravel: Invalid TransitionMap \"%s\""), *TransitionMap);
+						UE_LOGF(LogWorld, Error, "StartTravel: Invalid TransitionMap \"%ls\"", *TransitionMap);
 					}
 				}
 			}
@@ -8402,7 +8395,7 @@ void FSeamlessTravelHandler::CancelTravel()
 	
 		CurrentWorld = NULL;
 		bTransitionInProgress = false;
-		UE_LOG(LogWorld, Log, TEXT("----SeamlessTravel is cancelled!------"));
+		UE_LOGF(LogWorld, Log, "----SeamlessTravel is cancelled!------");
 	}
 }
 
@@ -8410,11 +8403,11 @@ void FSeamlessTravelHandler::SetPauseAtMidpoint(bool bNowPaused)
 {
 	if (!bTransitionInProgress)
 	{
-		UE_LOG(LogWorld, Warning, TEXT("Attempt to pause seamless travel when no transition is in progress"));
+		UE_LOGF(LogWorld, Warning, "Attempt to pause seamless travel when no transition is in progress");
 	}
 	else if (bSwitchedToDefaultMap && bNowPaused)
 	{
-		UE_LOG(LogWorld, Warning, TEXT("Attempt to pause seamless travel after started loading final destination"));
+		UE_LOGF(LogWorld, Warning, "Attempt to pause seamless travel after started loading final destination");
 	}
 	else
 	{
@@ -8482,18 +8475,18 @@ void FSeamlessTravelHandler::StartLoadingDestination()
 {
 	if (bTransitionInProgress && bSwitchedToDefaultMap)
 	{
-		UE_LOG(LogWorld, Log, TEXT("StartLoadingDestination to: %s"), *PendingTravelURL.Map);
+		UE_LOGF(LogWorld, Log, "StartLoadingDestination to: %ls", *PendingTravelURL.Map);
 
 		CurrentWorld->GetGameInstance()->PreloadContentForURL(PendingTravelURL);
 
 		if (!StartLoadingMap(PendingTravelURL.Map))
 		{
-			UE_LOG(LogWorld, Error, TEXT("StartLoadingDestination: Invalid destination map \"%s\""), *PendingTravelURL.Map);
+			UE_LOGF(LogWorld, Error, "StartLoadingDestination: Invalid destination map \"%ls\"", *PendingTravelURL.Map);
 		}
 	}
 	else
 	{
-		UE_LOG(LogWorld, Error, TEXT("Called StartLoadingDestination() when not ready! bTransitionInProgress: %u bSwitchedToDefaultMap: %u"), bTransitionInProgress, bSwitchedToDefaultMap);
+		UE_LOGF(LogWorld, Error, "Called StartLoadingDestination() when not ready! bTransitionInProgress: %u bSwitchedToDefaultMap: %u", bTransitionInProgress, bSwitchedToDefaultMap);
 		checkSlow(0);
 	}
 }
@@ -8622,7 +8615,7 @@ UWorld* FSeamlessTravelHandler::Tick()
 		{
 			// We are not going anywhere - this is the same world. 
 			FString Error = FString::Printf(TEXT("Travel aborted - new world is the same as current world" ) );
-			UE_LOG(LogWorld, Error, TEXT("%s"), *Error);
+			UE_LOGF(LogWorld, Error, "%ls", *Error);
 			// abort
 			CancelTravel();			
 		}
@@ -8630,7 +8623,7 @@ UWorld* FSeamlessTravelHandler::Tick()
 		{
 			// Package isn't a level
 			FString Error = FString::Printf(TEXT("Unable to travel to '%s' - package is not a level"), LoadedPackage ? *LoadedPackage->GetName() : *LoadedWorld->GetName());
-			UE_LOG(LogWorld, Error, TEXT("%s"), *Error);
+			UE_LOGF(LogWorld, Error, "%ls", *Error);
 			// abort
 			CancelTravel();
 			GEngine->BroadcastTravelFailure(CurrentWorld, ETravelFailure::NoLevel, Error);
@@ -8735,7 +8728,7 @@ UWorld* FSeamlessTravelHandler::Tick()
 				{
 					if (bManuallyMarkedKeep)
 					{
-						UE_LOG(LogWorld, Warning, TEXT("Actor '%s' was indicated to be kept but exists in level '%s', not the persistent level.  Actor will not travel."), *TheActor->GetName(), *TheActor->GetLevel()->GetOutermost()->GetName());
+						UE_LOGF(LogWorld, Warning, "Actor '%ls' was indicated to be kept but exists in level '%ls', not the persistent level.  Actor will not travel.", *TheActor->GetName(), *TheActor->GetLevel()->GetOutermost()->GetName());
 					}
 
 					TheActor->RouteEndPlay(EEndPlayReason::LevelTransition);
@@ -8909,7 +8902,7 @@ UWorld* FSeamlessTravelHandler::Tick()
 
 					// Process all subobjects, even unreferenced ones
 					ClearReferences(TheActor);
-					ForEachObjectWithOuter(TheActor, ClearReferences, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+					ForEachObjectWithOuter(TheActor, ClearReferences, true, RF_NoFlags, EInternalObjectFlags::Garbage);
 				}
 			}
 
@@ -8956,7 +8949,7 @@ UWorld* FSeamlessTravelHandler::Tick()
 			// PIE worlds should use the same feature level as the editor
 			if (CurrentContext.PIEWorldFeatureLevel != ERHIFeatureLevel::Num && LoadedWorld->GetFeatureLevel() != CurrentContext.PIEWorldFeatureLevel)
 			{
-				LoadedWorld->ShaderPlatformChanged(GShaderPlatformForFeatureLevel[CurrentContext.PIEWorldFeatureLevel]);
+				LoadedWorld->ChangeFeatureLevel(CurrentContext.PIEWorldFeatureLevel);
 			}
 #endif
 
@@ -9019,13 +9012,13 @@ UWorld* FSeamlessTravelHandler::Tick()
 			// send loading complete notifications for all local players
 			for (FLocalPlayerIterator It(GEngine, LoadedWorld); It; ++It)
 			{
-				UE_LOG(LogWorld, Log, TEXT("Sending NotifyLoadedWorld for LP: %s PC: %s"), *It->GetName(), It->PlayerController ? *It->PlayerController->GetName() : TEXT("NoPC"));
+				UE_LOGF(LogWorld, Log, "Sending NotifyLoadedWorld for LP: %ls PC: %ls", *It->GetName(), It->PlayerController ? *It->PlayerController->GetName() : TEXT("NoPC"));
 				if (It->PlayerController != nullptr)
 				{
 #if !UE_BUILD_SHIPPING
 					LOG_SCOPE_VERBOSITY_OVERRIDE(LogNet, ELogVerbosity::VeryVerbose);
 					LOG_SCOPE_VERBOSITY_OVERRIDE(LogNetTraffic, ELogVerbosity::VeryVerbose);
-					UE_LOG(LogNet, Verbose, TEXT("NotifyLoadedWorld Begin"));
+					UE_LOGF(LogNet, Verbose, "NotifyLoadedWorld Begin");
 #endif
 					It->PlayerController->NotifyLoadedWorld(LoadedWorldName, bSwitchedToDefaultMap);
 
@@ -9033,12 +9026,12 @@ UWorld* FSeamlessTravelHandler::Tick()
 					It->PlayerController->ServerNotifyLoadedWorld(SendLoadedWorldName);
 					It->CleanupViewState();
 #if !UE_BUILD_SHIPPING
-					UE_LOG(LogNet, Verbose, TEXT("NotifyLoadedWorld End"));
+					UE_LOGF(LogNet, Verbose, "NotifyLoadedWorld End");
 #endif
 				}
 				else
 				{
-					UE_LOG(LogNet, Error, TEXT("No Player Controller during seamless travel for LP: %s."), *It->GetName());
+					UE_LOGF(LogNet, Error, "No Player Controller during seamless travel for LP: %ls.", *It->GetName());
 					// @todo add some kind of travel back to main menu
 				}
 			}
@@ -9059,7 +9052,7 @@ UWorld* FSeamlessTravelHandler::Tick()
 				bTransitionInProgress = false;
 				
 				double TotalSeamlessTravelTime = FPlatformTime::Seconds() - SeamlessTravelStartTime;
-				UE_LOG(LogWorld, Log, TEXT("----SeamlessTravel finished in %.2f seconds ------"), TotalSeamlessTravelTime );
+				UE_LOGF(LogWorld, Log, "----SeamlessTravel finished in %.2f seconds ------", TotalSeamlessTravelTime );
 				FLoadTimeTracker::Get().DumpRawLoadTimes();
 
 				AGameModeBase* const GameMode = LoadedWorld->GetAuthGameMode();
@@ -9271,7 +9264,8 @@ bool UWorld::IsPlayInPreview() const
 bool UWorld::IsPlayInMobilePreview() const
 {
 #if WITH_EDITOR
-	if (FParse::Param(FCommandLine::Get(), TEXT("featureleveles31")))
+	if (FPIEPreviewDeviceModule::IsRequestingPreviewDevice()
+		|| FParse::Param(FCommandLine::Get(), TEXT("featureleveles31")))
 	{
 		return true;
 	}
@@ -9324,7 +9318,7 @@ FString UWorld::RemovePIEPrefix(const FString &Source, int32* OutPIEInstanceID)
 		int32 end = idx + LookFor.Len();
 		if ((end >= Source.Len()) || (Source[end] != '_'))
 		{
-			UE_LOG(LogWorld, Warning, TEXT("Looks like World path invalid PIE prefix (expected '_' characeter after PIE prefix): %s"), *Source);
+			UE_LOGF(LogWorld, Warning, "Looks like World path invalid PIE prefix (expected '_' characeter after PIE prefix): %ls", *Source);
 			return Source;
 		}
 		int32 PIEInstanceIDStartIndex = end + 1;
@@ -9332,13 +9326,13 @@ FString UWorld::RemovePIEPrefix(const FString &Source, int32* OutPIEInstanceID)
 		{
 			if ((Source[end] < '0') || (Source[end] > '9'))
 			{
-				UE_LOG(LogWorld, Warning, TEXT("Looks like World have invalid PIE prefix (PIE instance not number): %s"), *Source);
+				UE_LOGF(LogWorld, Warning, "Looks like World have invalid PIE prefix (PIE instance not number): %ls", *Source);
 				return Source;
 			}
 		}
 		if (end >= Source.Len())
 		{
-			UE_LOG(LogWorld, Warning, TEXT("Looks like World path invalid PIE prefix (can't find end of PIE prefix): %s"), *Source);
+			UE_LOGF(LogWorld, Warning, "Looks like World path invalid PIE prefix (can't find end of PIE prefix): %ls", *Source);
 			return Source;
 		}
 		if (OutPIEInstanceID && (end > PIEInstanceIDStartIndex))
@@ -9362,7 +9356,7 @@ UWorld* UWorld::FindWorldInPackage(UPackage* Package)
 	{
 		Result = Cast<UWorld>(Object);
 		return !Result;
-	}, EGetObjectsFlags::None);
+	}, false);
 	return Result;
 }
 
@@ -9373,7 +9367,7 @@ bool UWorld::IsWorldOrWorldExternalPackage(UPackage* Package)
 	{
 		bResult = !!Cast<UWorld>(Object) || !!Object->GetTypedOuter<UWorld>();
 		return !bResult;
-	}, EGetObjectsFlags::None);
+	}, false);
 	return bResult;
 }
 
@@ -9381,7 +9375,7 @@ UWorld* UWorld::FollowWorldRedirectorInPackage(UPackage* Package, UObjectRedirec
 {
 	UWorld* RetVal = nullptr;
 	TArray<UObject*> PotentialRedirectors;
-	GetObjectsWithPackage(Package, PotentialRedirectors, EGetObjectsFlags::None);
+	GetObjectsWithPackage(Package, PotentialRedirectors, false);
 	for (auto ObjIt = PotentialRedirectors.CreateConstIterator(); ObjIt; ++ObjIt)
 	{
 		UObjectRedirector* Redirector = Cast<UObjectRedirector>(*ObjIt);
@@ -9539,7 +9533,7 @@ void UWorld::SetNavigationSystem(UNavigationSystemBase* InNavigationSystem)
 		NavigationSystem->CleanUp(FNavigationSystem::ECleanupMode::CleanupWithWorld);
 	}
 
-	UE_LOG(LogNavigation, Verbose, TEXT("   %hs to %s"), __FUNCTION__, *GetNameSafe(NavigationSystem));
+	UE_LOGF(LogNavigation, Verbose, "   %s to %ls", __FUNCTION__, *GetNameSafe(NavigationSystem));
 	NavigationSystem = InNavigationSystem;
 }
 
@@ -9910,7 +9904,7 @@ void UWorld::SetActiveLevelCollection(int32 LevelCollectionIndex)
 		UNetDriver* TempNetDriver = GEngine->FindNamedNetDriver(this, NetDriver->NetDriverName);
 		if (TempNetDriver != NetDriver)
 		{
-			UE_LOG(LogWorld, Warning, TEXT("SetActiveLevelCollection attempted to use an out of date NetDriver: %s"), *(NetDriver->NetDriverName.ToString()));
+			UE_LOGF(LogWorld, Warning, "SetActiveLevelCollection attempted to use an out of date NetDriver: %ls", *(NetDriver->NetDriverName.ToString()));
 			NetDriver = TempNetDriver;
 		}
 	}
@@ -9920,7 +9914,7 @@ void UWorld::SetActiveLevelCollection(int32 LevelCollectionIndex)
 		UDemoNetDriver* TempDemoNetDriver = Cast<UDemoNetDriver>(GEngine->FindNamedNetDriver(this, DemoNetDriver->NetDriverName));
 		if (TempDemoNetDriver != DemoNetDriver)
 		{
-			UE_LOG(LogWorld, Warning, TEXT("SetActiveLevelCollection attempted to use an out of date DemoNetDriver: %s"), *(DemoNetDriver->NetDriverName.ToString()));
+			UE_LOGF(LogWorld, Warning, "SetActiveLevelCollection attempted to use an out of date DemoNetDriver: %ls", *(DemoNetDriver->NetDriverName.ToString()));
 			DemoNetDriver = TempDemoNetDriver;
 		}
 	}
@@ -9996,7 +9990,7 @@ static ULevel* DuplicateLevelWithPrefix(ULevel* InLevel, int32 InstanceID )
 	const double DuplicateEnd = FPlatformTime::Seconds();
 	const double TotalSeconds = ( DuplicateEnd - DuplicateStart );
 
-	UE_LOG( LogNet, Log, TEXT( "DuplicateLevelWithPrefix. TotalSeconds: %2.2f" ), TotalSeconds );
+	UE_LOGF( LogNet, Log, "DuplicateLevelWithPrefix. TotalSeconds: %2.2f", TotalSeconds );
 
 	return NewLevel;
 }
@@ -10014,7 +10008,7 @@ void UWorld::DuplicateRequestedLevels(const FName MapName)
 			ULevel* const DuplicatePersistentLevel = DuplicateLevelWithPrefix(PersistentLevel, 1);
 			if (!DuplicatePersistentLevel)
 			{
-				UE_LOG(LogWorld, Warning, TEXT("UWorld::DuplicateRequestedLevels: failed to duplicate persistent level %s. No duplicate level collection will be created."),
+				UE_LOGF(LogWorld, Warning, "UWorld::DuplicateRequestedLevels: failed to duplicate persistent level %ls. No duplicate level collection will be created.",
 					*GetFullNameSafe(PersistentLevel));
 				return;
 			}
@@ -10030,7 +10024,7 @@ void UWorld::DuplicateRequestedLevels(const FName MapName)
 					ULevel* DuplicatedLevel = DuplicateLevelWithPrefix(StreamingLevel->GetLoadedLevel(), 1);
 					if (!DuplicatedLevel)
 					{
-						UE_LOG(LogWorld, Warning, TEXT("UWorld::DuplicateRequestedLevels: failed to duplicate streaming level %s. No duplicate level collection will be created."),
+						UE_LOGF(LogWorld, Warning, "UWorld::DuplicateRequestedLevels: failed to duplicate streaming level %ls. No duplicate level collection will be created.",
 							*GetFullNameSafe(StreamingLevel->GetLoadedLevel()));
 						return;
 					}
@@ -10044,34 +10038,18 @@ void UWorld::DuplicateRequestedLevels(const FName MapName)
 		}
 		else
 		{
-			UE_LOG(LogWorld, Error, TEXT("UWorld::DuplicateRequestedLevels: Attempted to duplicate streaming levels for partitioned world. This is not a supported operation."));
+			UE_LOGF(LogWorld, Error, "UWorld::DuplicateRequestedLevels: Attempted to duplicate streaming levels for partitioned world. This is not a supported operation.");
 		}	
 	}
 }
 
 #if WITH_EDITOR
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UWorld::ChangeFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel, bool bShowSlowProgressDialog, bool /*bForceUpdate*/)
+void UWorld::ChangeFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel, bool bShowSlowProgressDialog, bool bForceUpdate)
 {
-	ShaderPlatformChanged(GShaderPlatformForFeatureLevel[InFeatureLevel], bShowSlowProgressDialog);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-void UWorld::ShaderPlatformChanged(EShaderPlatform InShaderPlatform, bool bShowSlowProgressDialog)
-{
-	if (InShaderPlatform == EShaderPlatform::SP_NumPlatforms)
+	if (InFeatureLevel != GetFeatureLevel() || bForceUpdate)
 	{
-		UE_LOG(LogWorld, Warning, TEXT("ShaderPlatformChanged called without a valid EShaderPlatform, defaulting to GMaxRHIShaderPlatform (%s). Please update the call site to pass an explicit EShaderPlatform."), *LexToString(GMaxRHIShaderPlatform));
-		InShaderPlatform = GMaxRHIShaderPlatform;
-	}
-
-	if (Scene && Scene->GetShaderPlatform() != InShaderPlatform)
-	{
-		ERHIFeatureLevel::Type InFeatureLevel = GetMaxSupportedFeatureLevel(InShaderPlatform);
-		FText FriendlyNamePreviewFrom = FDataDrivenShaderPlatformInfo::GetFriendlyName(Scene->GetShaderPlatform());
-		FText FriendlyNamePreviewTo = FDataDrivenShaderPlatformInfo::GetFriendlyName(InShaderPlatform);
-		UE_LOG(LogWorld, Log, TEXT("Changing Preview Shader Platform from %s to %s"), *FriendlyNamePreviewFrom.ToString(), *FriendlyNamePreviewTo.ToString());
-		FScopedSlowTask SlowTask(100.f, NSLOCTEXT("Engine", "ChangingPreviewRenderingLevelMessage", "Changing Preview Shader Platform"), bShowSlowProgressDialog);
+		UE_LOGF(LogWorld, Log, "Changing Feature Level (Enum) from %ls to %ls%ls", *LexToString(GetFeatureLevel()), *LexToString(InFeatureLevel), bForceUpdate ? TEXT(" (forced)") : TEXT(""));
+		FScopedSlowTask SlowTask(100.f, NSLOCTEXT("Engine", "ChangingPreviewRenderingLevelMessage", "Changing Preview Rendering Level"), bShowSlowProgressDialog);
 		SlowTask.MakeDialog();
 		{
 			SlowTask.EnterProgressFrame(10.0f);
@@ -10106,6 +10084,14 @@ void UWorld::ShaderPlatformChanged(EShaderPlatform InShaderPlatform, bool bShowS
 	}
 }
 
+void UWorld::ShaderPlatformChanged()
+{
+	if (Scene)
+	{
+		Scene->UpdateEarlyZPassMode();
+	}
+}
+
 void UWorld::RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcastChange)
 {
 	if (Scene)
@@ -10124,7 +10110,7 @@ void UWorld::RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcas
 		if (FXSystem)
 		{
 			bCreateFXSystem = true;
-			FFXSystemInterface::MarkPendingKill(FXSystem.Get());
+			FFXSystemInterface::MarkPendingKill(FXSystem);
 			FXSystem = nullptr;
 			Scene->SetFXSystem(nullptr);
 		}
@@ -10138,10 +10124,6 @@ void UWorld::RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcas
 
 		IRendererModule& RendererModule = GetRendererModule();
 		RendererModule.AllocateScene(this, bRequiresHitProxies, bCreateFXSystem, InFeatureLevel);
-		
-#if WITH_STATE_STREAM
-		StateStreamManager->Game_SetLaneUserData(LaneId, Scene);
-#endif
 
 		for (ULevel* Level : Levels)
 		{
@@ -10225,6 +10207,13 @@ void UWorld::OnAddExtraObjectsToDelete(const TArray<UObject*>& InObjectsToDelete
 	}
 }
 
+void UWorld::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	Super::GetAssetRegistryTags(OutTags);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+}
+
 void UWorld::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -10305,6 +10294,14 @@ void UWorld::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 		}
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	TArray<UObject::FAssetRegistryTag> DeprecatedTags;
+	FWorldDelegates::GetAssetTags.Broadcast(this, DeprecatedTags);
+	for (UObject::FAssetRegistryTag& Tag : DeprecatedTags)
+	{
+		Context.AddTag(MoveTemp(Tag));
+	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	FWorldDelegates::GetAssetTagsWithContext.Broadcast(this, Context);
 }
 
@@ -10611,7 +10608,7 @@ static TAutoConsoleVariable<FString> CVarPostProcessDebugProperty(
 				if (GPostProcessDebugProperty)
 				{
 					FString FullName = GPostProcessDebugProperty->GetFullName();
-					UE_LOG(LogWorld, Display, TEXT("Visualizing %s"), *FullName);
+					UE_LOGF(LogWorld, Display, "Visualizing %ls", *FullName);
 				}
 				else
 				{
@@ -10626,9 +10623,8 @@ static TAutoConsoleVariable<FString> CVarPostProcessDebugProperty(
 					}
 					FString ValidPropertyNames = StringBuilder.ToString();
 
-					UE_LOG(LogWorld, Error, 
-						   TEXT("Cannot find %s\n")
-						   TEXT("Valid property names are:\n%s"),
+					UE_LOGF(LogWorld, Error, 
+						   "Cannot find %ls\n" "Valid property names are:\n%ls",
 						   *NewPropertyName,
 						   *ValidPropertyNames);
 				}
@@ -10729,13 +10725,7 @@ static void DoPostProcessVolume(IInterface_PostProcessVolume* Volume, FVector Vi
 
 	if (LocalWeight > 0)
 	{
-		// Suppress blendables from post process volumes for runtime reflection captures.  Runtime reflection captures don't run post processing,
-		// and only support a singleton post process material to allow artists to apply things like color or directional tint adjustments.  Runtime
-		// reflection captures don't have an FSceneViewState to store MIDs, which would be required to handle generalized post process material
-		// blending, but generally we also don't want other post process materials by design.
-		const bool bAllowBlendables = !SceneView->IsRuntimeReflectionCapture();
-
-		SceneView->OverridePostProcessSettings(*VolumeProperties.Settings, LocalWeight, bAllowBlendables);
+		SceneView->OverridePostProcessSettings(*VolumeProperties.Settings, LocalWeight);
 	}
 
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
@@ -10749,8 +10739,6 @@ static void DoPostProcessVolume(IInterface_PostProcessVolume* Volume, FVector Vi
 
 void UWorld::AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneView)
 {
-	SCOPED_NAMED_EVENT(UWorld_AddPostProcessingSettings, FColor::Red);
-
 	OnBeginPostProcessSettings.Broadcast(ViewLocation, SceneView);
 
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE
@@ -10902,16 +10890,16 @@ void UWorld::BroadcastPostTickFlush(float DeltaTime)
 */
 static void DumpVisibleActors(UWorld* InWorld)
 {
-	UE_LOG(LogWorld, Log, TEXT("------ START DUMP VISIBLE ACTORS ------"));
+	UE_LOGF(LogWorld, Log, "------ START DUMP VISIBLE ACTORS ------");
 	for (FActorIterator ActorIterator(InWorld); ActorIterator; ++ActorIterator)
 	{
 		AActor* Actor = *ActorIterator;
 		if (Actor && Actor->WasRecentlyRendered(0.05f))
 		{
-			UE_LOG(LogWorld, Log, TEXT("Visible Actor : %s"), *Actor->GetFullName());
+			UE_LOGF(LogWorld, Log, "Visible Actor : %ls", *Actor->GetFullName());
 		}
 	}
-	UE_LOG(LogWorld, Log, TEXT("------ END DUMP VISIBLE ACTORS ------"));
+	UE_LOGF(LogWorld, Log, "------ END DUMP VISIBLE ACTORS ------");
 }
 
 static FAutoConsoleCommandWithWorld DumpVisibleActorsCmd(
@@ -10927,17 +10915,17 @@ static void DumpLevelCollections(UWorld* InWorld)
 		return;
 	}
 
-	UE_LOG(LogWorld, Log, TEXT("--- Dumping LevelCollections ---"));
+	UE_LOGF(LogWorld, Log, "--- Dumping LevelCollections ---");
 
 	for(const FLevelCollection& LC : InWorld->GetLevelCollections())
 	{
-		UE_LOG(LogWorld, Log, TEXT("%d: %d levels."), static_cast<int32>(LC.GetType()), LC.GetLevels().Num());
-		UE_LOG(LogWorld, Log, TEXT("  PersistentLevel: %s"), *GetFullNameSafe(LC.GetPersistentLevel()));
-		UE_LOG(LogWorld, Log, TEXT("  GameState: %s"), *GetFullNameSafe(LC.GetGameState()));
-		UE_LOG(LogWorld, Log, TEXT("  Levels:"));
+		UE_LOGF(LogWorld, Log, "%d: %d levels.", static_cast<int32>(LC.GetType()), LC.GetLevels().Num());
+		UE_LOGF(LogWorld, Log, "  PersistentLevel: %ls", *GetFullNameSafe(LC.GetPersistentLevel()));
+		UE_LOGF(LogWorld, Log, "  GameState: %ls", *GetFullNameSafe(LC.GetGameState()));
+		UE_LOGF(LogWorld, Log, "  Levels:");
 		for (const ULevel* Level : LC.GetLevels())
 		{
-			UE_LOG(LogWorld, Log, TEXT("    %s"), *GetFullNameSafe(Level));
+			UE_LOGF(LogWorld, Log, "    %ls", *GetFullNameSafe(Level));
 		}
 	}
 }
@@ -10987,6 +10975,22 @@ bool FAsyncPreRegisterDDCRequest::GetAsynchronousResults(TArray<uint8>& OutData)
 	return bResult;
 }
 #endif
+
+FString ToString(EWorldType::Type Type)
+{
+	switch (Type)
+	{
+	case EWorldType::None: return TEXT("None");
+	case EWorldType::Game: return TEXT("Game");
+	case EWorldType::Editor: return TEXT("Editor");
+	case EWorldType::PIE: return TEXT("PIE");
+	case EWorldType::EditorPreview: return TEXT("EditorPreview");
+	case EWorldType::GamePreview: return TEXT("GamePreview");
+	case EWorldType::GameRPC: return TEXT("GameRPC");
+	case EWorldType::Inactive: return TEXT("Inactive");
+	default: return TEXT("Unknown");
+	}
+}
 
 FString ENGINE_API ToString(ENetMode NetMode)
 {

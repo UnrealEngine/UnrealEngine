@@ -103,7 +103,7 @@ void USoundNodeMature::ParseNodes( FAudioDevice* AudioDevice, const UPTRINT Node
 				}
 				else
 				{
-					UE_LOG(LogAudio, Warning, TEXT( "SoundNodeMature(%s) has a child which is not eventually linked to a sound node wave" ), *GetPathName() );
+					UE_LOGF(LogAudio, Warning, "SoundNodeMature(%ls) has a child which is not eventually linked to a sound node wave", *GetPathName() );
 				}
 			}
 		}
@@ -131,7 +131,7 @@ void USoundNodeMature::ParseNodes( FAudioDevice* AudioDevice, const UPTRINT Node
 			}
 			else
 			{
-				UE_LOG(LogAudio, Warning, TEXT( "SoundNodeMature(%s): GEngine->bAllowMatureLanguage is false, no non-mature child sound exists" ), *GetPathName() );
+				UE_LOGF(LogAudio, Warning, "SoundNodeMature(%ls): GEngine->bAllowMatureLanguage is false, no non-mature child sound exists", *GetPathName() );
 			}
 		}
 	}

@@ -43,12 +43,12 @@ FAnimationAttributeIdentifier UAnimationAttributeIdentifierExtensions::CreateAtt
 								if (AnimSequence->GetDataModel()->FindAttribute(Identifier) == nullptr)
 								{
 									Identifier = FAnimationAttributeIdentifier();
-									UE_LOG(LogAnimation, Warning, TEXT("Attribute %s does not exists on AnimationAsset %s provided for CreateAttributeIdentifier"), *Identifier.ToString(), *AnimationAsset->GetName());
+									UE_LOGF(LogAnimation, Warning, "Attribute %ls does not exists on AnimationAsset %ls provided for CreateAttributeIdentifier", *Identifier.ToString(), *AnimationAsset->GetName());
 								}
 							}
 							else
 							{
-								UE_LOG(LogAnimation, Warning, TEXT("Cannot validate if Attribute %s exists on AnimationAsset %s because it is not an AnimationSequence"), *Identifier.ToString(), *AnimationAsset->GetName());
+								UE_LOGF(LogAnimation, Warning, "Cannot validate if Attribute %ls exists on AnimationAsset %ls because it is not an AnimationSequence", *Identifier.ToString(), *AnimationAsset->GetName());
 								Identifier = FAnimationAttributeIdentifier();
 							}
 						}
@@ -57,27 +57,27 @@ FAnimationAttributeIdentifier UAnimationAttributeIdentifierExtensions::CreateAtt
 					}
 					else
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("Bone name %s provided for CreateAttributeIdentifier does not exist on the Skeleton %s"), *BoneName.ToString(), *Skeleton->GetName());
+						UE_LOGF(LogAnimation, Warning, "Bone name %ls provided for CreateAttributeIdentifier does not exist on the Skeleton %ls", *BoneName.ToString(), *Skeleton->GetName());
 					}
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Skeleton for provided Animation Asset %s in CreateAttributeIdentifier is null"), *AnimationAsset->GetName());
+					UE_LOGF(LogAnimation, Warning, "Skeleton for provided Animation Asset %ls in CreateAttributeIdentifier is null", *AnimationAsset->GetName());
 				}
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Invalid Animation Asset provided for CreateAttributeIdentifier"));
+				UE_LOGF(LogAnimation, Warning, "Invalid Animation Asset provided for CreateAttributeIdentifier");
 			}
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Attribute type %s provided for CreateAttributeIdentifier has not been registered see AttributeTypes::RegisterType"), *AttributeType->GetName());
+			UE_LOGF(LogAnimation, Warning, "Attribute type %ls provided for CreateAttributeIdentifier has not been registered see AttributeTypes::RegisterType", *AttributeType->GetName());
 		}
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Invalid (null) Attribute type provided for CreateAttributeIdentifier"));
+		UE_LOGF(LogAnimation, Warning, "Invalid (null) Attribute type provided for CreateAttributeIdentifier");
 	}
 
 	return Identifier;

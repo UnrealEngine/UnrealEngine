@@ -281,7 +281,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 		// make sure it doesn't have any 
 		if (Iter->Name == CustomCollisionProfileName)
 		{
-			UE_LOG(LogCollisionProfile, Error, TEXT("Profiles contain invalid name : %s is reserved for internal use"), *CustomCollisionProfileName.ToString());
+			UE_LOGF(LogCollisionProfile, Error, "Profiles contain invalid name : %ls is reserved for internal use", *CustomCollisionProfileName.ToString());
 			Profiles.RemoveAt(Iter.GetIndex());
 		}
 	}
@@ -351,7 +351,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 			if (!Field)
 			{
 				// error - this is bad. This means somebody changed variable name without changing channel enum
-				UE_LOG(LogCollisionProfile, Error, TEXT("Variable (%s) isn't found for Channel (%s). \nPlease make sure you name matches between ECollisionChannel and FCollisionResponseContainer."), *DisplayName.ToString(), *EnumName);
+				UE_LOGF(LogCollisionProfile, Error, "Variable (%ls) isn't found for Channel (%ls). \nPlease make sure you name matches between ECollisionChannel and FCollisionResponseContainer.", *DisplayName.ToString(), *EnumName);
 			}
 
 #if WITH_EDITOR
@@ -417,7 +417,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 
 				if (TraceTypeMapping.Contains(EnumIndex) || ObjectTypeMapping.Contains(EnumIndex))
 				{
-					UE_LOG(LogCollisionProfile, Warning, TEXT("Cannot map multiple responses to the same collision channel (%d); ignoring '%s' "), EnumIndex, *DisplayValue);
+					UE_LOGF(LogCollisionProfile, Warning, "Cannot map multiple responses to the same collision channel (%d); ignoring '%ls' ", EnumIndex, *DisplayValue);
 					DefaultChannelResponses.RemoveAt(ChannelResponseIndex);
 					// decrement iterator so this index gets processed again (since we just removed an entry)
 					--ChannelResponseIndex;
@@ -475,7 +475,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 			else
 			{
 				// missing name
-				UE_LOG(LogCollisionProfile, Warning, TEXT("Name can't be empty for Channel (%d) "), EnumIndex );
+				UE_LOGF(LogCollisionProfile, Warning, "Name can't be empty for Channel (%d) ", EnumIndex );
 			}
 
 			// allow it to set default response
@@ -484,7 +484,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 		else
 		{
 			// you can't customize those channels
-			UE_LOG(LogCollisionProfile, Warning, TEXT("Default Setup doesn't allow for predefined engine channels (%d) "), EnumIndex);
+			UE_LOGF(LogCollisionProfile, Warning, "Default Setup doesn't allow for predefined engine channels (%d) ", EnumIndex);
 		}
 	}
 
@@ -554,7 +554,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 		else
 		{
 			// print error 
-			UE_LOG(LogCollisionProfile, Warning, TEXT("CollisionChannel Redirects : Name Can't be none (%s: %s)"), *OldName.ToString(), *NewName.ToString());
+			UE_LOGF(LogCollisionProfile, Warning, "CollisionChannel Redirects : Name Can't be none (%ls: %ls)", *OldName.ToString(), *NewName.ToString());
 		}
 	}
 
@@ -586,7 +586,7 @@ void UCollisionProfile::LoadProfileConfig(bool bForceInit)
 			else
 			{
 				// print error
-				UE_LOG(LogCollisionProfile, Warning, TEXT("ProfileRedirect (%s : %s) - New Name (\'%s\') isn't found "),
+				UE_LOGF(LogCollisionProfile, Warning, "ProfileRedirect (%ls : %ls) - New Name (\'%ls\') isn't found ",
 					*OldName.ToString(), *NewName.ToString(), *NewName.ToString());
 			}
 		}
@@ -653,7 +653,7 @@ void UCollisionProfile::FillProfileData(TArray<FCollisionResponseTemplate>& Prof
 				}
 				else
 				{
-					UE_LOG(LogCollisionProfile, Warning, TEXT("Profile (%s) ObjectTypeName (%s) is Trace Type. You can set Object Type Channel to Object Type."),
+					UE_LOGF(LogCollisionProfile, Warning, "Profile (%ls) ObjectTypeName (%ls) is Trace Type. You can set Object Type Channel to Object Type.",
 						*Template.Name.ToString(), *Template.ObjectTypeName.ToString());
 
 					ProfileList.RemoveAt(ProfileIndex);
@@ -663,7 +663,7 @@ void UCollisionProfile::FillProfileData(TArray<FCollisionResponseTemplate>& Prof
 			}
 			else
 			{
-				UE_LOG(LogCollisionProfile, Warning, TEXT("Profile (%s) ObjectTypeName (%s) is invalid. "), 
+				UE_LOGF(LogCollisionProfile, Warning, "Profile (%ls) ObjectTypeName (%ls) is invalid. ", 
 					*Template.Name.ToString(), *Template.ObjectTypeName.ToString());
 
 				ProfileList.RemoveAt(ProfileIndex);
@@ -712,7 +712,7 @@ int32 UCollisionProfile::LoadCustomResponses(FCollisionResponseTemplate& Templat
 		else
 		{
 			// print error
-			UE_LOG(LogCollisionProfile, Warning, TEXT("Profile (%s) - Custom Channel Name = \'%s\' hasn't been found"), 
+			UE_LOGF(LogCollisionProfile, Warning, "Profile (%ls) - Custom Channel Name = \'%ls\' hasn't been found", 
 				*Template.Name.ToString(), *Custom.Channel.ToString());
 		}
 	}

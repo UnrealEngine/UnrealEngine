@@ -87,13 +87,13 @@ namespace UE::Mass::Private
 		{
 			InOutReportedCycleHashes.Add(CycleHash);
 
-			UE_LOG(LogMassDependencies, Error, TEXT("Detected processing dependency cycle:"));
+			UE_LOGF(LogMassDependencies, Error, "Detected processing dependency cycle:");
 
 			for (const int32 CycleNodeIndex : CycleView)
 			{
 				if (const UMassProcessor* Processor = AllNodes[CycleNodeIndex].Processor)
 				{
-					UE_LOG(LogMassDependencies, Warning, TEXT("\t%s, group: %s, before: %s, after %s")
+					UE_LOGF(LogMassDependencies, Warning, "\t%ls, group: %ls, before: %ls, after %ls"
 						, *Processor->GetName()
 						, *Processor->GetExecutionOrder().ExecuteInGroup.ToString()
 						, *NameViewToString(Processor->GetExecutionOrder().ExecuteBefore)
@@ -102,7 +102,7 @@ namespace UE::Mass::Private
 				else
 				{
 					// group
-					UE_LOG(LogMassDependencies, Warning, TEXT("\tGroup %s"), *AllNodes[CycleNodeIndex].Name.ToString());
+					UE_LOGF(LogMassDependencies, Warning, "\tGroup %ls", *AllNodes[CycleNodeIndex].Name.ToString());
 				}
 			}
 		}
@@ -509,7 +509,7 @@ bool FMassProcessorDependencySolver::PerformSolverStep(FResourceUsage& ResourceU
 		// But that can't last forever, at some point we'll end up in a situation where every node left waits for 
 		// something that has been submitted already. Then we just pick one of the waiting ones (the one indicated by 
 		// FallbackAcceptedNodeIndex), "run it" and proceed.
-		UE_CLOG(AcceptedNodeIndex == INDEX_NONE, LogMassDependencies, Verbose, TEXT("No dependency-free node can be picked, due to resource requirements. Picking %s as the next node.")
+		UE_CLOGF(AcceptedNodeIndex == INDEX_NONE, LogMassDependencies, Verbose, "No dependency-free node can be picked, due to resource requirements. Picking %ls as the next node."
 			, *Node.Name.ToString());
 
 		ResourceUsage.SubmitNode(NodeIndex, Node);
@@ -566,12 +566,12 @@ int32 FMassProcessorDependencySolver::CreateNodes(UMassProcessor& Processor)
 	{
 		if (Processor.ShouldAllowMultipleInstances())
 		{
-			UE_LOG(LogMassDependencies, Warning, TEXT("%hs Processor %s, name %s, already registered. This processor class does suport duplicates, but individual instances need to have a unique name.")
+			UE_LOGF(LogMassDependencies, Warning, "%s Processor %ls, name %ls, already registered. This processor class does suport duplicates, but individual instances need to have a unique name."
 				, __FUNCTION__, *Processor.GetFullName(), *ProcName.ToString());
 		}
 		else
 		{
-			UE_LOG(LogMassDependencies, Warning, TEXT("%hs Processor %s already registered. Duplicates are not supported by this processor class.")
+			UE_LOGF(LogMassDependencies, Warning, "%s Processor %ls already registered. Duplicates are not supported by this processor class."
 				, __FUNCTION__, *ProcName.ToString());
 		}
 		return *NodeIndexPtr;
@@ -661,7 +661,7 @@ void FMassProcessorDependencySolver::BuildDependencies()
 				NodeIndexMap.Add(BeforeDependencyName, DependentNodeIndex);
 				AllNodes.Add({ BeforeDependencyName, nullptr, DependentNodeIndex });
 
-				UE_LOG(LogMassDependencies, Log, TEXT("Unable to find dependency \"%s\" declared by %s. Creating a dummy dependency node.")
+				UE_LOGF(LogMassDependencies, Log, "Unable to find dependency \"%ls\" declared by %ls. Creating a dummy dependency node."
 					, *BeforeDependencyName.ToString(), *AllNodes[NodeIndex].Name.ToString());
 			}
 			else
@@ -702,7 +702,7 @@ void FMassProcessorDependencySolver::BuildDependencies()
 				NodeIndexMap.Add(AfterDependencyName, PrerequisiteNodeIndex);
 				AllNodes.Add({ AfterDependencyName, nullptr, PrerequisiteNodeIndex });
 
-				UE_LOG(LogMassDependencies, Log, TEXT("Unable to find dependency \"%s\" declared by %s. Creating a dummy dependency node.")
+				UE_LOGF(LogMassDependencies, Log, "Unable to find dependency \"%ls\" declared by %ls. Creating a dummy dependency node."
 					, *AfterDependencyName.ToString(), *AllNodes[NodeIndex].Name.ToString());
 			}
 			else
@@ -760,7 +760,7 @@ void FMassProcessorDependencySolver::LogNode(const FNode& Node, int Indent)
 
 	if (Node.IsGroup())
 	{
-		UE_LOG(LogMassDependencies, Log, TEXT("%*s%s before:%s after:%s"), Indent, TEXT(""), *Node.Name.ToString()
+		UE_LOGF(LogMassDependencies, Log, "%*ls%ls before:%ls after:%ls", Indent, TEXT(""), *Node.Name.ToString()
 			, *NameViewToString(Node.ExecuteBefore)
 			, *NameViewToString(Node.ExecuteAfter));
 
@@ -772,7 +772,7 @@ void FMassProcessorDependencySolver::LogNode(const FNode& Node, int Indent)
 	else
 	{
 		CA_ASSUME(Node.Processor); // as implied by Node.IsGroup() == false
-		UE_LOG(LogMassDependencies, Log, TEXT("%*s%s before:%s after:%s"), Indent, TEXT(""), *Node.Name.ToString()
+		UE_LOGF(LogMassDependencies, Log, "%*ls%ls before:%ls after:%ls", Indent, TEXT(""), *Node.Name.ToString()
 			, *NameViewToString(Node.Processor->GetExecutionOrder().ExecuteBefore)
 			, *NameViewToString(Node.Processor->GetExecutionOrder().ExecuteAfter));
 	}
@@ -869,7 +869,7 @@ void FMassProcessorDependencySolver::Solve(TArray<FMassProcessorOrderInfo>& OutR
 
 		if (bStepSuccessful == false)
 		{
-			UE_LOG(LogMassDependencies, Error, TEXT("Encountered processing dependency cycle - cutting the chain at an arbitrary location."));
+			UE_LOGF(LogMassDependencies, Error, "Encountered processing dependency cycle - cutting the chain at an arbitrary location.");
 
 			// remove first dependency
 			// note that if we're in a cycle handling scenario every node does have some dependencies left
@@ -915,7 +915,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 		DependencyGraphFileName = InOutOptionalResult->DependencyGraphFileName;
 	}
 
-	UE_LOG(LogMassDependencies, Log, TEXT("Gathering dependencies data:"));
+	UE_LOGF(LogMassDependencies, Log, "Gathering dependencies data:");
 
 	AllNodes.Reset();
 	NodeIndexMap.Reset();
@@ -943,7 +943,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 	{
 		if (Processor == nullptr)
 		{
-			UE_LOG(LogMassDependencies, Warning, TEXT("%s nullptr found in Processors collection being processed"), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogMassDependencies, Warning, "%ls nullptr found in Processors collection being processed", ANSI_TO_TCHAR(__FUNCTION__));
 			continue;
 		}
 
@@ -965,7 +965,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 		}
 	}
 
-	UE_LOG(LogMassDependencies, Verbose, TEXT("Pruning processors..."));
+	UE_LOGF(LogMassDependencies, Verbose, "Pruning processors...");
 
 	int32 PrunedProcessorsCount = 0;
 	for (FNode& Node : AllNodes)
@@ -999,7 +999,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 			// prune the archetype-less processors
 			if (Node.ValidArchetypes.Num() == 0 && bDoQueryBasedPruning)
 			{
-				UE_LOG(LogMassDependencies, Verbose, TEXT("\t%s"), *Node.Processor->GetName());
+				UE_LOGF(LogMassDependencies, Verbose, "\t%ls", *Node.Processor->GetName());
 
 				if (InOutOptionalResult)
 				{
@@ -1014,7 +1014,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 		}
 	}
 
-	UE_LOG(LogMassDependencies, Verbose, TEXT("Number of processors pruned: %d"), PrunedProcessorsCount);
+	UE_LOGF(LogMassDependencies, Verbose, "Number of processors pruned: %d", PrunedProcessorsCount);
 
 	check(AllNodes.Num());
 	LogNode(AllNodes[0]);
@@ -1027,10 +1027,10 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 
 	Solve(OutResult);
 
-	UE_LOG(LogMassDependencies, Verbose, TEXT("Dependency order:"));
+	UE_LOGF(LogMassDependencies, Verbose, "Dependency order:");
 	for (const FMassProcessorOrderInfo& Info : OutResult)
 	{
-		UE_LOG(LogMassDependencies, Verbose, TEXT("\t%s"), *Info.Name.ToString());
+		UE_LOGF(LogMassDependencies, Verbose, "\t%ls", *Info.Name.ToString());
 	}
 
 	int32 MaxSequenceLength = 0;
@@ -1039,7 +1039,7 @@ void FMassProcessorDependencySolver::ResolveDependencies(TArray<FMassProcessorOr
 		MaxSequenceLength = FMath::Max(MaxSequenceLength, Node.SequencePositionIndex);
 	}
 
-	UE_LOG(LogMassDependencies, Verbose, TEXT("Max sequence length: %d"), MaxSequenceLength);
+	UE_LOGF(LogMassDependencies, Verbose, "Max sequence length: %d", MaxSequenceLength);
 
 	if (InOutOptionalResult)
 	{

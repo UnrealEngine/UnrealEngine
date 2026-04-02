@@ -338,7 +338,7 @@ static EConvertFromTypeResult SerializeWithConversion(FProperty* Property, const
 		case EConvertFromTypeResult::UseSerializeItem:
 			if (FName PropID = Property->GetID(); Tag.Type != PropID)
 			{
-				UE_LOG(LogClass, Warning, TEXT("Type mismatch in %s of %s - Previous (%s) Current(%s) in package: %s"),
+				UE_LOGF(LogClass, Warning, "Type mismatch in %ls of %ls - Previous (%ls) Current(%ls) in package: %ls",
 					*WriteToString<32>(Tag.Name), *WriteToString<32>(Property->GetOwnerClass()->GetFName()),
 					*WriteToString<32>(Tag.Type), *WriteToString<32>(PropID),
 					*Slot.GetUnderlyingArchive().GetArchiveName());
@@ -433,7 +433,7 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 
 	if (!Result)
 	{
-		UE_LOG(LogProperty, Warning, TEXT("Invalid value for %s"), *GetFullName());
+		UE_LOGF(LogProperty, Warning, "Invalid value for %ls", *GetFullName());
 		return EConvertFromTypeResult::CannotConvert;
 	}
 

@@ -144,17 +144,17 @@ bool EditorScriptingHelpers::CheckIfInEditorAndPIE()
 {
 	if (!IsInGameThread())
 	{
-		UE_LOG(LogUtils, Error, TEXT("You are not on the main thread."));
+		UE_LOGF(LogUtils, Error, "You are not on the main thread.");
 		return false;
 	}
 	if (!GIsEditor)
 	{
-		UE_LOG(LogUtils, Error, TEXT("You are not in the Editor."));
+		UE_LOGF(LogUtils, Error, "You are not in the Editor.");
 		return false;
 	}
 	if (GEditor->PlayWorld || GIsPlayInEditorWorld)
 	{
-		UE_LOG(LogUtils, Error, TEXT("The Editor is currently in a play mode."));
+		UE_LOGF(LogUtils, Error, "The Editor is currently in a play mode.");
 		return false;
 	}
 	return true;

@@ -573,7 +573,7 @@ void FMacPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 		}
 		else
 		{
-			UE_LOG(LogMac, Warning, TEXT("Failed to create NSString to copy text to the pasteboard."));
+			UE_LOGF(LogMac, Warning, "Failed to create NSString to copy text to the pasteboard.");
 		}
 	}
 }

@@ -58,8 +58,8 @@ void FDumpTransitionsHelper::DumpResourceTransition(const FName& ResourceName, c
 		ANSICHAR DumpCallstack[DumpCallstackSize] = { 0 };
 
 		FPlatformStackWalk::StackWalkAndDump(DumpCallstack, DumpCallstackSize, 2);
-		UE_LOG(LogRHI, Log, TEXT("%s transition to: %s"), *ResourceDumpName.ToString(), *GetRHIAccessName(TransitionType));
-		UE_LOG(LogRHI, Log, TEXT("%s"), ANSI_TO_TCHAR(DumpCallstack));
+		UE_LOGF(LogRHI, Log, "%ls transition to: %ls", *ResourceDumpName.ToString(), *GetRHIAccessName(TransitionType));
+		UE_LOGF(LogRHI, Log, "%ls", ANSI_TO_TCHAR(DumpCallstack));
 	}
 }
 
@@ -155,7 +155,7 @@ static void OnEnableConsole120FpsCVarRHIChanged(IConsoleVariable* Variable)
 		GEnableConsole120Fps = InternalEnableConsole120Fps;
 		// needs to update the FramePace since it updates the SyncInterval based on the RefreshRate.
 		FPlatformRHIFramePacer::SetFramePace(GEnableConsole120Fps ? 120 : 60);
-		UE_LOG(LogRHI, Log, TEXT("Console 120Fps = %d"), GEnableConsole120Fps);
+		UE_LOGF(LogRHI, Log, "Console 120Fps = %d", GEnableConsole120Fps);
 	}
 }
 
@@ -693,7 +693,7 @@ void DecodeRenderTargetMode(ESimpleRenderTargetMode Mode, ERenderTargetLoadActio
 		DepthLoadAction = ERenderTargetLoadAction::ELoad;
 		break;
 	default:
-		UE_LOG(LogRHI, Fatal, TEXT("Using a ESimpleRenderTargetMode that wasn't decoded in DecodeRenderTargetMode [value = %d]"), (int32)Mode);
+		UE_LOGF(LogRHI, Fatal, "Using a ESimpleRenderTargetMode that wasn't decoded in DecodeRenderTargetMode [value = %d]", (int32)Mode);
 	}
 
 	StencilLoadAction = DepthLoadAction;

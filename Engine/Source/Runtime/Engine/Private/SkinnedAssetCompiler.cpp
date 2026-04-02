@@ -217,7 +217,7 @@ void FSkinnedAssetCompilingManager::PostCompilation(USkinnedAsset* SkinnedAsset)
 		check(IsInGameThread());
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinnedAssetCompilingManager::PostCompilation);
 
-		UE_LOG(LogSkinnedAsset, Verbose, TEXT("Refreshing skinned asset %s because it is ready"), *SkinnedAsset->GetName());
+		UE_LOGF(LogSkinnedAsset, Verbose, "Refreshing skinned asset %ls because it is ready", *SkinnedAsset->GetName());
 
 		FObjectCacheContextScope ObjectCacheScope;
 
@@ -668,7 +668,7 @@ void FSkinnedAssetCompilingManager::OnPostReachabilityAnalysis()
 				USkinnedAsset* SkinnedMesh = Iterator->GetEvenIfUnreachable();
 				if (SkinnedMesh && SkinnedMesh->IsUnreachable())
 				{
-					UE_LOG(LogSkinnedAsset, Verbose, TEXT("Cancelling skinned mesh %s async compilation because it's being garbage collected"), *SkinnedMesh->GetName());
+					UE_LOGF(LogSkinnedAsset, Verbose, "Cancelling skinned mesh %ls async compilation because it's being garbage collected", *SkinnedMesh->GetName());
 
 					if (SkinnedMesh->TryCancelAsyncTasks())
 					{

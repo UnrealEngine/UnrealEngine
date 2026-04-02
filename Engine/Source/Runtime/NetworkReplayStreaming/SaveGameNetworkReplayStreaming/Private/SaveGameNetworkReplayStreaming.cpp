@@ -169,7 +169,7 @@ namespace SaveGameReplay
 			{
 				if (AreAnyTasksOutstanding())
 				{
-					UE_LOG(LogSaveGameReplay, Warning, TEXT("SaveGameReplay::FAsyncTaskManager::StartTask - New task attempted while processing pending task (NewTask = %s PendingTask = %s)"), *Description, *(OutstandingTask->GetDescription()));
+					UE_LOGF(LogSaveGameReplay, Warning, "SaveGameReplay::FAsyncTaskManager::StartTask - New task attempted while processing pending task (NewTask = %ls PendingTask = %ls)", *Description, *(OutstandingTask->GetDescription()));
 
 					TResult Result;
 					Result.Result = EStreamingOperationResult::UnfinishedTask;
@@ -183,7 +183,7 @@ namespace SaveGameReplay
 					}
 					else
 					{
-						UE_LOG(LogSaveGameReplay, Warning, TEXT("SaveGameReplay::FAsyncTaskManager::StartTask - Async work function was invalid (NewTask = %s)"), *Description);
+						UE_LOGF(LogSaveGameReplay, Warning, "SaveGameReplay::FAsyncTaskManager::StartTask - Async work function was invalid (NewTask = %ls)", *Description);
 
 						TResult Result;
 						Result.Result = EStreamingOperationResult::UnfinishedTask;
@@ -259,7 +259,7 @@ namespace SaveGameReplay
 		{
 			if (IsRunningDedicatedServer())
 			{
-				UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameReplayMoveFileHelper commands are client only."));
+				UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameReplayMoveFileHelper commands are client only.");
 				return;
 			}
 
@@ -270,7 +270,7 @@ namespace SaveGameReplay
 			}
 			else if (Params.Num() != 0)
 			{
-				UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameReplayMoveFileHelper commands take either a Streamer Override or no arguments."));
+				UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameReplayMoveFileHelper commands take either a Streamer Override or no arguments.");
 				return;
 			}
 
@@ -349,7 +349,7 @@ namespace SaveGameReplay
 
 			for (const FString& CurrentName : FoundFiles)
 			{
-				UE_LOG(LogSaveGameReplay, Log, TEXT("FSaveGameReplayMoveFileHelper::SanitizeNames - Handling %s"), *CurrentName);
+				UE_LOGF(LogSaveGameReplay, Log, "FSaveGameReplayMoveFileHelper::SanitizeNames - Handling %ls", *CurrentName);
 
 				FString NewName(CurrentName);
 				NewName.RemoveFromEnd(LocalFileExt);
@@ -357,7 +357,7 @@ namespace SaveGameReplay
 
 				if (!FileManager.Move(*FPaths::Combine(DemoPath, NewName), *FPaths::Combine(DemoPath, CurrentName)))
 				{
-					UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameReplayMoveFileHelper::SanitizeNames - Failed to sanitize %s"), *CurrentName);
+					UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameReplayMoveFileHelper::SanitizeNames - Failed to sanitize %ls", *CurrentName);
 				}
 			}
 		}
@@ -403,10 +403,10 @@ namespace SaveGameReplay
 			const uint32 Result = IFileManager::Get().Copy(*DestinationFileName, *SourceFileName);
 			if (0 != Result)
 			{
-				UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameReplayMoveFileHelper::CopyFile: Failed - from '%s' to '%s' error = %lu"), *SourceFileName, *DestinationFileName, Result);
+				UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameReplayMoveFileHelper::CopyFile: Failed - from '%ls' to '%ls' error = %lu", *SourceFileName, *DestinationFileName, Result);
 			}
 
-			UE_LOG(LogSaveGameReplay, Log, TEXT("FSaveGameReplayMoveFileHelper::CopyFile - from '%s' to '%s': Result = %d"), *SourceFileName, *DestinationFileName, Result);
+			UE_LOGF(LogSaveGameReplay, Log, "FSaveGameReplayMoveFileHelper::CopyFile - from '%ls' to '%ls': Result = %d", *SourceFileName, *DestinationFileName, Result);
 		}
 
 		static void SaveFile(const TSharedPtr<FMoveContext>& Context, const FString& SaveGameName, ISaveGameSystem* SaveGameSystem)
@@ -414,7 +414,7 @@ namespace SaveGameReplay
 			TArray<uint8> SaveData;
 			if (!SaveGameSystem->LoadGame(false, *SaveGameName, Context->UserIndex, SaveData))
 			{
-				UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameReplayMoveFileHelper::SaveFile: Failed to load save game %s"), *SaveGameName)
+				UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameReplayMoveFileHelper::SaveFile: Failed to load save game %ls", *SaveGameName)
 					return;
 			}
 
@@ -426,7 +426,7 @@ namespace SaveGameReplay
 
 			if (FileAR->IsError())
 			{
-				UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameReplayMoveFileHelper::SaveFile: Failed to save game %s to %s"), *SaveGameName, *DestinationFileName);
+				UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameReplayMoveFileHelper::SaveFile: Failed to save game %ls to %ls", *SaveGameName, *DestinationFileName);
 			}
 		}
 
@@ -434,7 +434,7 @@ namespace SaveGameReplay
 		{
 			const FCoreTexts& CoreTexts = FCoreTexts::Get();
 
-			UE_LOG(LogSaveGameReplay, Log, TEXT("FSaveGameReplayMoveFileHelper::OnEnumerateStreamsComplete: Success=%s NumFiles=%d"), *(Result.WasSuccessful() ? CoreTexts.True : CoreTexts.False).ToString(), Result.FoundStreams.Num());
+			UE_LOGF(LogSaveGameReplay, Log, "FSaveGameReplayMoveFileHelper::OnEnumerateStreamsComplete: Success=%ls NumFiles=%d", *(Result.WasSuccessful() ? CoreTexts.True : CoreTexts.False).ToString(), Result.FoundStreams.Num());
 
 			if (Result.WasSuccessful())
 			{
@@ -451,7 +451,7 @@ namespace SaveGameReplay
 						}
 						else
 						{
-							UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameReplayMoveFileHelper::OnEnumerateRecentStreamsComplete: Unable to get SaveGameSystem"));
+							UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameReplayMoveFileHelper::OnEnumerateRecentStreamsComplete: Unable to get SaveGameSystem");
 						}
 					}
 					else
@@ -466,7 +466,7 @@ namespace SaveGameReplay
 							},
 							[Context]()
 							{
-								UE_LOG(LogSaveGameReplay, Log, TEXT("FSaveGameReplayMoveFileHelper::OnEnumerateStreamsComplete: Async copy complete."));
+								UE_LOGF(LogSaveGameReplay, Log, "FSaveGameReplayMoveFileHelper::OnEnumerateStreamsComplete: Async copy complete.");
 
 								AsyncTask(ENamedThreads::GameThread, 
 									[Context]()
@@ -481,7 +481,7 @@ namespace SaveGameReplay
 			}
 			else
 			{
-				UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameReplayMoveFileHelper::OnEnumerateRecentStreamsComplete: Enumerate failed"));
+				UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameReplayMoveFileHelper::OnEnumerateRecentStreamsComplete: Enumerate failed");
 			}
 
 			MoveFilesInternal_PostEnumerate(Context);
@@ -503,12 +503,12 @@ namespace SaveGameReplay
 					},
 					[]()
 					{
-						UE_LOG(LogSaveGameReplay, Log, TEXT("FSaveGameReplayMoveFileHelper::OnEnumerateRecentStreamsComplete: Async copy complete."))
+						UE_LOGF(LogSaveGameReplay, Log, "FSaveGameReplayMoveFileHelper::OnEnumerateRecentStreamsComplete: Async copy complete.")
 					});
 			}
 			else
 			{
-				UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameReplayMoveFileHelper::OnEnumerateRecentStreamsComplete: Enumerate failed"))
+				UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameReplayMoveFileHelper::OnEnumerateRecentStreamsComplete: Enumerate failed")
 			}
 		}
 
@@ -532,7 +532,7 @@ namespace SaveGameReplay
 #if PLATFORM_MOVE_REQUIRES_LOWERCASE
 				if (ReplayFileName.Compare(ReplayFileName.ToLower(), ESearchCase::CaseSensitive) != 0)
 				{
-					UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameReplayMoveFileHelper::MoveFilesLocalInternal - Replay file %s is not lowercase, import will fail."), *ReplayFileName);
+					UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameReplayMoveFileHelper::MoveFilesLocalInternal - Replay file %ls is not lowercase, import will fail.", *ReplayFileName);
 				}
 #endif
 
@@ -544,7 +544,7 @@ namespace SaveGameReplay
 
 		static void MoveFiles(const TSharedPtr<INetworkReplayStreamer>& Streamer, const FString& DestinationDirectory, const FString& SourceDirectory, const int32 UserIndex)
 		{
-			UE_LOG(LogSaveGameReplay, Log, TEXT("FSaveGameReplayMoveFileHelper::MoveFiles: Moving files from %s to %s"), *FPaths::ConvertRelativePathToFull(SourceDirectory), *FPaths::ConvertRelativePathToFull(DestinationDirectory));
+			UE_LOGF(LogSaveGameReplay, Log, "FSaveGameReplayMoveFileHelper::MoveFiles: Moving files from %ls to %ls", *FPaths::ConvertRelativePathToFull(SourceDirectory), *FPaths::ConvertRelativePathToFull(DestinationDirectory));
 
 			MoveFilesInternal(MakeShareable(new FMoveContext(Streamer, SourceDirectory, DestinationDirectory, UserIndex)));
 		}
@@ -565,7 +565,7 @@ namespace SaveGameReplay
 				},
 				[]()
 				{
-					UE_LOG(LogSaveGameReplay, Log, TEXT("FSaveGameReplayMoveFileHelper::MoveFilesFromTemp: Async copy complete."))
+					UE_LOGF(LogSaveGameReplay, Log, "FSaveGameReplayMoveFileHelper::MoveFilesFromTemp: Async copy complete.")
 				});
 		}
 
@@ -715,7 +715,7 @@ void FSaveGameNetworkReplayStreamer::StartStreaming(const FStartStreamingParamet
 	}
 	else
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::StartStreaming - Invalid UserString"));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::StartStreaming - Invalid UserString");
 		Delegate.ExecuteIfBound(FStartStreamingResult());
 	}
 }
@@ -768,7 +768,7 @@ void FSaveGameNetworkReplayStreamer::StartStreaming_Internal(const FStartStreami
 
 	if (Params.bRecord)
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::StartStreaming: Cannot record directly to a save game, use KeepReplay() instead."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::StartStreaming: Cannot record directly to a save game, use KeepReplay() instead.");
 		return;
 	}
 
@@ -779,7 +779,7 @@ void FSaveGameNetworkReplayStreamer::StartStreaming_Internal(const FStartStreami
 	if (SaveExistsResult != ESaveExistsResult::OK)
 	{
 		PopulateStreamingResultFromSaveExistsResult(SaveExistsResult, Result);
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::StartStreaming: Replay does not exist or is invalid."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::StartStreaming: Replay does not exist or is invalid.");
 		return;
 	}
 
@@ -787,7 +787,7 @@ void FSaveGameNetworkReplayStreamer::StartStreaming_Internal(const FStartStreami
 	TArray<uint8> ReplayData;
 	if (!SaveGameSystem->LoadGame(/*bAttemptToUseUI=*/false, *Params.CustomName, UserIndex, ReplayData))
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::StartStreaming: Failed to load replay data."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::StartStreaming: Failed to load replay data.");
 		return;
 	}
 
@@ -800,7 +800,7 @@ void FSaveGameNetworkReplayStreamer::StartStreaming_Internal(const FStartStreami
 
 	if (!CopyAr.IsValid() || CopyAr->IsError())
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::StartStreaming: Failed to copy replay to local file."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::StartStreaming: Failed to copy replay to local file.");
 		return;
 	}
 
@@ -815,7 +815,7 @@ void FSaveGameNetworkReplayStreamer::DeleteFinishedStream(const FString& ReplayN
 	}
 	else
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::DeleteFinishedStream - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::DeleteFinishedStream - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FDeleteFinishedStreamResult());
 	}
 }
@@ -833,7 +833,7 @@ void FSaveGameNetworkReplayStreamer::DeleteFinishedStream(const FString& ReplayN
 	}
 	else
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::DeleteFinishedStream - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::DeleteFinishedStream - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FDeleteFinishedStreamResult());
 	}
 }
@@ -881,7 +881,7 @@ void FSaveGameNetworkReplayStreamer::DeleteFinishedStream_Internal(const FString
 	const bool bIsReplayName = ReplayName.Equals(InReplayName);
 	if (!bIsMetaName && !bIsReplayName)
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::DeleteFinishedStream: Invalid Replay name %s"), *InReplayName);
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::DeleteFinishedStream: Invalid Replay name %ls", *InReplayName);
 		Result.Result = EStreamingOperationResult::ReplayNotFound;
 		return;
 	}
@@ -901,7 +901,7 @@ void FSaveGameNetworkReplayStreamer::DeleteFinishedStream_Internal(const FString
 
 	if (!bDeletedMeta || !bDeletedReplay)
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::DeleteFinishedStream: Unable to delete replay or metadata %s (meta deleted = %d, replay deleted = %d)"), *InReplayName, bDeletedMeta, bDeletedReplay);
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::DeleteFinishedStream: Unable to delete replay or metadata %ls (meta deleted = %d, replay deleted = %d)", *InReplayName, bDeletedMeta, bDeletedReplay);
 		return;
 	}
 
@@ -910,7 +910,7 @@ void FSaveGameNetworkReplayStreamer::DeleteFinishedStream_Internal(const FString
 
 void FSaveGameNetworkReplayStreamer::KeepReplay(const FString& ReplayName, const bool bKeep, const FKeepReplayCallback& Delegate)
 {
-	UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::KeepReplay - Invalid UserIndex."));
+	UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::KeepReplay - Invalid UserIndex.");
 	Delegate.ExecuteIfBound(FKeepReplayResult());
 }
 
@@ -926,7 +926,7 @@ void FSaveGameNetworkReplayStreamer::KeepReplaySaved(const FString& ReplayName, 
 
 	if (UserIndex == INDEX_NONE)
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::KeepReplay - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::KeepReplay - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FKeepReplayResult());
 		return;
 	}
@@ -962,7 +962,7 @@ void FSaveGameNetworkReplayStreamer::KeepReplay_Internal(const FString& ReplayNa
 	if (IsSaveGameFileName(ReplayName))
 	{
 		// TODO: Maybe we should see whether or not the replay already exists, and change status accordingly?
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::KeepReplay: Requested to keep an already kept replay %s"), *ReplayName);
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::KeepReplay: Requested to keep an already kept replay %ls", *ReplayName);
 		return;
 	}
 
@@ -980,7 +980,7 @@ void FSaveGameNetworkReplayStreamer::KeepReplay_Internal(const FString& ReplayNa
 	const FString FullDemoFileName = GetDemoFullFilename(ReplayName);
 	if (!FPaths::FileExists(FullDemoFileName))
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::KeepReplay: Requested replay does not exist %s"), *ReplayName);
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::KeepReplay: Requested replay does not exist %ls", *ReplayName);
 		Result.Result = EStreamingOperationResult::ReplayNotFound;
 		return;
 	}
@@ -1001,7 +1001,7 @@ void FSaveGameNetworkReplayStreamer::KeepReplay_Internal(const FString& ReplayNa
 		// However, either (or both) may be in a bad state. Just skip this for now.
 		if (ReplaySaveFileStatus != MetaSaveFileStatus)
 		{
-			UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::KeepReplay: Mismatched save file statuses Index=%d ReplayStatus=%d MetaStatus=%d"), SaveSlot, static_cast<int32>(ReplaySaveFileStatus), static_cast<int32>(MetaSaveFileStatus));
+			UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::KeepReplay: Mismatched save file statuses Index=%d ReplayStatus=%d MetaStatus=%d", SaveSlot, static_cast<int32>(ReplaySaveFileStatus), static_cast<int32>(MetaSaveFileStatus));
 			continue;
 		}
 		// We've found an empty slot, stop searching
@@ -1013,7 +1013,7 @@ void FSaveGameNetworkReplayStreamer::KeepReplay_Internal(const FString& ReplayNa
 
 	if (SaveSlot == MaxNumReplays)
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::KeepReplay: No available save slots remain %s"), *ReplayName);
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::KeepReplay: No available save slots remain %ls", *ReplayName);
 		Result.Result = EStreamingOperationResult::NotEnoughSlots;
 		Result.RequiredSpace = MaxNumReplays;
 		return;
@@ -1079,27 +1079,27 @@ void FSaveGameNetworkReplayStreamer::KeepReplay_Internal(const FString& ReplayNa
 						}
 						else
 						{
-							UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::KeepReplay: Failed to save replay meta data to slot %s"), *ReplayName);
+							UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::KeepReplay: Failed to save replay meta data to slot %ls", *ReplayName);
 						}
 					}
 					else
 					{
-						UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::KeepReplay: Failed to save replay to slot %s"), *ReplayName);
+						UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::KeepReplay: Failed to save replay to slot %ls", *ReplayName);
 					}
 				}
 				else
 				{
-					UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::KeepReplay: Unable to generate meta data %s"), *ReplayName);
+					UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::KeepReplay: Unable to generate meta data %ls", *ReplayName);
 				}
 			}
 			else
 			{
-				UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::KeepReplay: Unable to grab meta data from replay %s"), *ReplayName);
+				UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::KeepReplay: Unable to grab meta data from replay %ls", *ReplayName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::KeepReplay: Unable to read StreamInfo"));
+			UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::KeepReplay: Unable to read StreamInfo");
 		}
 	}
 }
@@ -1112,7 +1112,7 @@ void FSaveGameNetworkReplayStreamer::RenameReplayFriendlyName(const FString& Rep
 	}
 	else
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::RenameReplayFriendlyName - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::RenameReplayFriendlyName - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FRenameReplayResult());
 	}
 }
@@ -1129,7 +1129,7 @@ void FSaveGameNetworkReplayStreamer::RenameReplayFriendlyName(const FString& Rep
 	}
 	else
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::RenameReplayFriendlyName - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::RenameReplayFriendlyName - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FRenameReplayResult());
 	}
 }
@@ -1184,7 +1184,7 @@ void FSaveGameNetworkReplayStreamer::RenameReplayFriendlyName_Internal(const FSt
 	FMemoryWriter MetaDataWriter(MetaDataBytes);
 	if (!SerializeMetaData(MetaDataWriter, MetaData))
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::RenameReplayFriendlyNameSaved: Failed to write meta data %s"), *ReplayName);
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::RenameReplayFriendlyNameSaved: Failed to write meta data %ls", *ReplayName);
 		return;
 	}
 
@@ -1198,7 +1198,7 @@ void FSaveGameNetworkReplayStreamer::RenameReplayFriendlyName_Internal(const FSt
 
 	if (!SaveGameSystem->SaveGame(/*bAttemptToUseUI=*/ false, *SanitizedNames.ReplayMetaName, UserIndex, MetaDataBytes))
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::RenameReplayFriendlyNameSaved: Failed to save meta data %ss"), *ReplayName);
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::RenameReplayFriendlyNameSaved: Failed to save meta data %lss", *ReplayName);
 		return;
 	}
 
@@ -1217,7 +1217,7 @@ void FSaveGameNetworkReplayStreamer::RenameReplay(const FString& ReplayName, con
 
 void FSaveGameNetworkReplayStreamer::RenameReplaySaved(const FString& ReplayName, const FString& NewName, const int32 UserIndex, const FRenameReplayCallback& Delegate)
 {
-	UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::RenameReplay: Is currently unsupported"));
+	UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::RenameReplay: Is currently unsupported");
 	FRenameReplayResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.ExecuteIfBound(Result);
@@ -1229,7 +1229,7 @@ void FSaveGameNetworkReplayStreamer::EnumerateStreams(const FNetworkReplayVersio
 
 	if (UserIndex == INDEX_NONE)
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::EnumerateStreams - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::EnumerateStreams - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FEnumerateStreamsResult());
 		return;
 	}
@@ -1278,7 +1278,7 @@ void FSaveGameNetworkReplayStreamer::EnumerateStreams_Internal(const FNetworkRep
 
 			if (EStreamingOperationResult::ReplayCorrupt == SaveFileStatus.Result || EStreamingOperationResult::ReplayCorrupt == MetaFileStatus.Result)
 			{
-				UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::EnumerateStreams: Found corrupted stream Index=%d"), i);
+				UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::EnumerateStreams: Found corrupted stream Index=%d", i);
 
 				// Just track the replay name, because we can delete both from that.
 				Result.CorruptedStreams.Add(ReplaySaveFileName);
@@ -1286,7 +1286,7 @@ void FSaveGameNetworkReplayStreamer::EnumerateStreams_Internal(const FNetworkRep
 			}
 			else if (SaveFileStatus.Result != MetaFileStatus.Result)
 			{
-				UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::EnumerateStreams: Mismatched result Index=%d ReplayResult=%d MetaResult=%d"), i, static_cast<int32>(SaveFileStatus.Result), static_cast<int32>(MetaFileStatus.Result));
+				UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::EnumerateStreams: Mismatched result Index=%d ReplayResult=%d MetaResult=%d", i, static_cast<int32>(SaveFileStatus.Result), static_cast<int32>(MetaFileStatus.Result));
 				continue;
 			}
 			// Can ignore cases where the files don't exist.
@@ -1297,7 +1297,7 @@ void FSaveGameNetworkReplayStreamer::EnumerateStreams_Internal(const FNetworkRep
 			// At this point, if the status isn't OK, it's due to an error.
 			else if (!SaveFileStatus.WasSuccessful())
 			{
-				UE_LOG(LogSaveGameReplay, Log, TEXT("FSaveGameNetworkReplayStreamer::EnumerateStreams: Error reading save files Index=%d Status=%d"), i, static_cast<int32>(SaveFileStatus.Result));
+				UE_LOGF(LogSaveGameReplay, Log, "FSaveGameNetworkReplayStreamer::EnumerateStreams: Error reading save files Index=%d Status=%d", i, static_cast<int32>(SaveFileStatus.Result));
 				continue;
 			}
 
@@ -1330,7 +1330,7 @@ void FSaveGameNetworkReplayStreamer::EnumerateEvents(const FString& ReplayName, 
 	}
 	else
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::EnumerateEvents - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::EnumerateEvents - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FEnumerateEventsResult());
 	}
 }
@@ -1347,7 +1347,7 @@ void FSaveGameNetworkReplayStreamer::EnumerateEvents(const FString& ReplayName, 
 	}
 	else
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::EnumerateEvents - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::EnumerateEvents - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FEnumerateEventsResult());
 	}
 }
@@ -1377,7 +1377,7 @@ void FSaveGameNetworkReplayStreamer::EnumerateEvents_Internal(const FString& Rep
 	const FString ConfigFilterGroup = CVarSaveGameFilterEventGroup.GetValueOnAnyThread();
 	if (!Group.IsEmpty() && !ConfigFilterGroup.IsEmpty() && Group.Equals(ConfigFilterGroup))
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::EnumerateEvents: Passed in group conflicts with configured value. CVar=%s | Group=%s"), *ConfigFilterGroup, *Group);
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::EnumerateEvents: Passed in group conflicts with configured value. CVar=%ls | Group=%ls", *ConfigFilterGroup, *Group);
 	}
 
 	const FString& UseGroup = Group.IsEmpty() ? ConfigFilterGroup : Group;
@@ -1424,7 +1424,7 @@ void FSaveGameNetworkReplayStreamer::RequestEventData(const FString& EventID, co
 	// Once a replay is saved, it's stream name will have changed.
 	// Therefore, the name encoded in the event won't be helpful.
 	// However, if the replay hasn't been saved yet, it still may be findable with it's original name.
-	UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::RequestEventData: No replay name available, defaulting to FLocalFileStreamFArchive::RequestEventData"));
+	UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::RequestEventData: No replay name available, defaulting to FLocalFileStreamFArchive::RequestEventData");
 	FLocalFileNetworkReplayStreamer::RequestEventData(EventID, Delegate);
 }
 
@@ -1436,7 +1436,7 @@ void FSaveGameNetworkReplayStreamer::RequestEventData(const FString& ReplayName,
 	}
 	else
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::RequestEventData - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::RequestEventData - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FRequestEventDataResult());
 	}
 }
@@ -1453,7 +1453,7 @@ void FSaveGameNetworkReplayStreamer::RequestEventData(const FString& ReplayName,
 	}
 	else
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::RequestEventData - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::RequestEventData - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FRequestEventDataResult());
 	}
 }
@@ -1514,7 +1514,7 @@ void FSaveGameNetworkReplayStreamer::RequestEventData_Internal(const FString& Re
 
 void FSaveGameNetworkReplayStreamer::RequestEventGroupData(const FString& Group, const FRequestEventGroupDataCallback& Delegate)
 {
-	UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::RequestEventGroupData: No replay name available, defaulting to FLocalFileStreamFArchive::RequestEventData"));
+	UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::RequestEventGroupData: No replay name available, defaulting to FLocalFileStreamFArchive::RequestEventData");
 	FLocalFileNetworkReplayStreamer::RequestEventGroupData(Group, Delegate);
 }
 
@@ -1526,7 +1526,7 @@ void FSaveGameNetworkReplayStreamer::RequestEventGroupData(const FString& Replay
 	}
 	else
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::RequestEventGroupData - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::RequestEventGroupData - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FRequestEventGroupDataResult());
 	}
 }
@@ -1543,7 +1543,7 @@ void FSaveGameNetworkReplayStreamer::RequestEventGroupData(const FString& Replay
 	}
 	else
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::RequestEventGroupData - Invalid UserIndex."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::RequestEventGroupData - Invalid UserIndex.");
 		Delegate.ExecuteIfBound(FRequestEventGroupDataResult());
 	}
 }
@@ -1650,7 +1650,7 @@ bool FSaveGameNetworkReplayStreamer::ReadMetaDataFromLocalStream(FArchive& Strea
 		{
 			if (LocalEvent.SizeInBytes > SaveGameReplay::MaxEventSize)
 			{
-				UE_LOG(LogSaveGameReplay, Error, TEXT("ReadMetaDataFromLocalStream: Event SizeInBytes > MaxEventSize (%d / %d)"), LocalEvent.SizeInBytes, SaveGameReplay::MaxEventSize);
+				UE_LOGF(LogSaveGameReplay, Error, "ReadMetaDataFromLocalStream: Event SizeInBytes > MaxEventSize (%d / %d)", LocalEvent.SizeInBytes, SaveGameReplay::MaxEventSize);
 				return false;
 			}
 
@@ -1666,7 +1666,7 @@ bool FSaveGameNetworkReplayStreamer::ReadMetaDataFromLocalStream(FArchive& Strea
 										
 					if (!DecryptBuffer(ReplayEventData, PlaintextData, FileReplayInfo.EncryptionKey))
 					{
-						UE_LOG(LogSaveGameReplay, Error, TEXT("FSaveGameNetworkReplayStreamer::ReadMetaDataFromLocalStream. DecryptBuffer failed."));
+						UE_LOGF(LogSaveGameReplay, Error, "FSaveGameNetworkReplayStreamer::ReadMetaDataFromLocalStream. DecryptBuffer failed.");
 						return false;
 					}
 
@@ -1674,7 +1674,7 @@ bool FSaveGameNetworkReplayStreamer::ReadMetaDataFromLocalStream(FArchive& Strea
 				}
 				else
 				{
-					UE_LOG(LogSaveGameReplay, Error, TEXT("FSaveGameNetworkReplayStreamer::ReadMetaDataFromLocalStream. Encrypted event but streamer does not support encryption."));
+					UE_LOGF(LogSaveGameReplay, Error, "FSaveGameNetworkReplayStreamer::ReadMetaDataFromLocalStream. Encrypted event but streamer does not support encryption.");
 					return false;
 				}
 			}
@@ -1707,21 +1707,21 @@ bool FSaveGameNetworkReplayStreamer::ReadMetaDataFromSaveGame(class ISaveGameSys
 	if (ESaveExistsResult::OK != ReplayMetaSaveFileStatus)
 	{
 		PopulateStreamingResultFromSaveExistsResult(ReplayMetaSaveFileStatus, OutResult);
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::ReadMetaDataFromSaveGame: Replay does not exist or is invalid."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::ReadMetaDataFromSaveGame: Replay does not exist or is invalid.");
 		return false;
 	}
 
 	TArray<uint8> MetaDataBytes;
 	if (!SaveGameSystem.LoadGame(/** bAttemptToUseUI= */ false, *SanitizedNames.ReplayMetaName, UserIndex, MetaDataBytes))
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::ReadMetaDataFromSaveGame: Failed to load replay."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::ReadMetaDataFromSaveGame: Failed to load replay.");
 		return false;
 	}
 
 	FMemoryReader MetaDataReader(MetaDataBytes);
 	if (!SerializeMetaData(MetaDataReader, OutMetaData))
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::EnumerateEvents: Failed to read meta data."));
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::EnumerateEvents: Failed to read meta data.");
 		return false;
 	}
 
@@ -1786,7 +1786,7 @@ bool FSaveGameNetworkReplayStreamer::SerializeVersionedMetaData(FArchive& Archiv
 
 		if (NumEvents > SaveGameReplay::MaxEvents)
 		{
-			UE_LOG(LogSaveGameReplay, Error, TEXT("SerializeVersionedMetaData: NumEvents > MaxEvents (%d / %d)"), NumEvents, SaveGameReplay::MaxEvents);
+			UE_LOGF(LogSaveGameReplay, Error, "SerializeVersionedMetaData: NumEvents > MaxEvents (%d / %d)", NumEvents, SaveGameReplay::MaxEvents);
 			Archive.SetError();
 			return false;
 		}
@@ -1812,7 +1812,7 @@ bool FSaveGameNetworkReplayStreamer::SerializeVersionedMetaData(FArchive& Archiv
 			{
 				if (EventDataSize > SaveGameReplay::MaxEventSize)
 				{
-					UE_LOG(LogSaveGameReplay, Error, TEXT("SerializeVersionedMetaData: EventDataSize > MaxEventSize (%d / %d)"), EventDataSize, SaveGameReplay::MaxEventSize);
+					UE_LOGF(LogSaveGameReplay, Error, "SerializeVersionedMetaData: EventDataSize > MaxEventSize (%d / %d)", EventDataSize, SaveGameReplay::MaxEventSize);
 					Archive.SetError();
 					return false;
 				}
@@ -1836,7 +1836,7 @@ bool FSaveGameNetworkReplayStreamer::StreamNameToSanitizedNames(const FString& S
 	const int32 ReplayIndex = GetReplayIndexFromName(StreamName);
 	if (INDEX_NONE == ReplayIndex)
 	{
-		UE_LOG(LogSaveGameReplay, Warning, TEXT("FSaveGameNetworkReplayStreamer::StreamNameToSanitizedNames: Failed to parse replay index from name %s"), *StreamName);
+		UE_LOGF(LogSaveGameReplay, Warning, "FSaveGameNetworkReplayStreamer::StreamNameToSanitizedNames: Failed to parse replay index from name %ls", *StreamName);
 		return false;
 	}
 
@@ -1920,7 +1920,7 @@ TSharedPtr<INetworkReplayStreamer> FSaveGameNetworkReplayStreamingFactory::Creat
 {
 	if (IPlatformFeaturesModule::Get().GetSaveGameSystem() == nullptr)
 	{
-		UE_LOG(LogSaveGameReplay, Error, TEXT("FSaveGameNetworkReplayStreamingFactory: Unable to get SaveGameSystem."));
+		UE_LOGF(LogSaveGameReplay, Error, "FSaveGameNetworkReplayStreamingFactory: Unable to get SaveGameSystem.");
 		return nullptr;
 	}
 

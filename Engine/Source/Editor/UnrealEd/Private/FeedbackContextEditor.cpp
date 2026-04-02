@@ -202,7 +202,7 @@ private:
 			{
 				if (Scope->DefaultMessage.IsEmpty())
 				{
-					UE_LOG(LogSlate, Warning, TEXT("An important slow task had no default message, if this is intended this warning can be ignored."));
+					UE_LOGF(LogSlate, Warning, "An important slow task had no default message, if this is intended this warning can be ignored.");
 				}
 
 				DynamicProgressIndices.Emplace(ReverseScopeIndex);
@@ -238,7 +238,7 @@ private:
 				{
 					if (Scope->DefaultMessage.IsEmpty())
 					{
-						UE_LOG(LogSlate, Warning, TEXT("A forced visible slow task had no default message, if this is intended this warning can be ignored."));
+						UE_LOGF(LogSlate, Warning, "A forced visible slow task had no default message, if this is intended this warning can be ignored.");
 					}
 
 					DynamicProgressIndices.EmplaceAt(InsertIndex, ScopeIndex);
@@ -463,7 +463,7 @@ void FFeedbackContextEditor::StartSlowTask( const FText& Task, bool bShowCancelB
 		// drag operations:
 		if(FSlateApplication::Get().IsDragDropping())
 		{
-			UE_LOG(LogSlate, Log, TEXT("Slow task dialog suppressed because a drag operation is in progress"));
+			UE_LOGF(LogSlate, Log, "Slow task dialog suppressed because a drag operation is in progress");
 			return;
 		}
 
@@ -511,7 +511,7 @@ void FFeedbackContextEditor::StartSlowTask( const FText& Task, bool bShowCancelB
 
 			if (bHaveOpenMenu)
 			{
-				UE_LOG(LogSlate, Log, TEXT("Prevented a slow task dialog from being summoned while a context menu was open"));
+				UE_LOGF(LogSlate, Log, "Prevented a slow task dialog from being summoned while a context menu was open");
 			}
 
 			if (!bProgressWindowShown && !bHaveOpenMenu)

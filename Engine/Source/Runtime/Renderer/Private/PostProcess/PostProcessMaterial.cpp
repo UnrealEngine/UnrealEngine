@@ -6,7 +6,7 @@
 
 #include "PostProcess/PostProcessMaterial.h"
 #include "DataDrivenShaderPlatformInfo.h"
-#include "LogRenderer.h"
+#include "RendererModule.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialRenderProxy.h"
@@ -84,14 +84,12 @@ static EMaterialCustomDepthPolicy GetMaterialCustomDepthPolicy(const FMaterialRe
 		// Custom stencil texture allocated and available.
 		if (GetCustomDepthMode() != ECustomDepthMode::EnabledWithStencil)
 		{
-			FString AssetNameString = Material->GetAssetName();
-			UE_LOGF(LogRenderer, Warning, "PostProcessMaterial %ls uses stencil test, but stencil not allocated. Set r.CustomDepth to 3 to allocate custom stencil.", *AssetNameString);
+			UE_LOGF(LogRenderer, Warning, "PostProcessMaterial %ls uses stencil test, but stencil not allocated. Set r.CustomDepth to 3 to allocate custom stencil.", *Material->GetAssetName());
 		}
 		else if (MaterialRenderProxy->GetBlendableLocation(Material) == BL_SceneColorAfterTonemapping)
 		{
 			// We can't support custom stencil after tonemapping due to target size differences
-			FString AssetNameString = Material->GetAssetName();
-			UE_LOGF(LogRenderer, Warning, "PostProcessMaterial %ls uses stencil test, but is set to blend After Tonemapping. This is not supported.", *AssetNameString);
+			UE_LOGF(LogRenderer, Warning, "PostProcessMaterial %ls uses stencil test, but is set to blend After Tonemapping. This is not supported.", *Material->GetAssetName());
 		}
 		else
 		{
@@ -261,6 +259,10 @@ public:
 
 		EBlendableLocation Location = EBlendableLocation(Parameters.MaterialParameters.BlendableLocation);
 		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL_BEFORE_TONEMAP"), (Location == BL_SceneColorAfterTonemapping || Location == BL_ReplacingTonemapper) ? 0 : 1);
+		// Post process SSR is always rendered at native resolution as if it was after tone mapping, so we need to account for the fact that it is independent from DRS.
+		// SSR input should not be affected by exposure so it should be specified separately from POST_PROCESS_MATERIAL_BEFORE_TONEMAP 
+		// in order to be able to make DRS independent CameraVector and WorldPosition nodes.
+		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL_SSRINPUT"), (Location == BL_SSRInput) ? 1 : 0);
 		OutEnvironment.SetDefine(TEXT("POST_PROCESS_DISABLE_PRE_EXPOSURE_SCALE"), Parameters.MaterialParameters.bDisablePreExposureScale ? 1 : 0);
 
 		if (IsMobilePlatform(Parameters.Platform))
@@ -547,9 +549,9 @@ FPostProcessMaterialParameters* GetPostProcessMaterialParameters(
 	PostProcessMaterialParameters->SceneWithoutSingleLayerWaterInvTextureSize = FVector2f(0.0f, 0.0f);
 	if (bHasValidSceneDepthWithoutWater)
 	{
-		const bool bIsInstancedStereo = View.IsInstancedStereo();
+		const bool bIsInstancedStereoSideBySide = View.bIsInstancedStereoEnabled && !View.bIsMobileMultiViewEnabled && IStereoRendering::IsStereoEyeView(View);
 		int32 WaterViewIndex = INDEX_NONE;
-		if (bIsInstancedStereo)
+		if (bIsInstancedStereoSideBySide)
 		{
 			WaterViewIndex = View.PrimaryViewIndex; // The instanced view does not have MinMaxUV initialized, instead the primary view MinMaxUV covers both eyes
 		}
@@ -991,13 +993,6 @@ FScreenPassTexture AddPostProcessMaterialPass(
 
 static bool IsPostProcessMaterialsEnabledForView(const FViewInfo& View)
 {
-	// Runtime reflection captures have a special case to support a singleton post processing material, even though
-	// post processing isn't enabled in the show flags.
-	if (View.IsRuntimeReflectionCapture())
-	{
-		return CVarPostProcessingDisableMaterials.GetValueOnRenderThread() == 0;
-	}
-
 	if (!View.Family->EngineShowFlags.PostProcessing ||
 		!View.Family->EngineShowFlags.PostProcessMaterial ||
 		View.Family->EngineShowFlags.VisualizeShadingModels ||

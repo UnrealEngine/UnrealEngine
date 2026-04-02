@@ -246,7 +246,7 @@ void FFindInstancedReferenceSubobjectHelper::ForEachInstancedSubObject(FInstance
 		else
 		{
 			// @todo figure out how to support verse property types
-			//UE_LOG(LogBlueprint, Error, TEXT("%s: Skipping unknow property type(%s)"), ANSI_TO_TCHAR(__FUNCTION__), *TargetProp->GetName());
+			//UE_LOGF(LogBlueprint, Error, "%ls: Skipping unknow property type(%ls)", ANSI_TO_TCHAR(__FUNCTION__), *TargetProp->GetName());
 		}
 	}
 }

@@ -1260,7 +1260,7 @@ namespace Math
 		const T CosAngle = FMath::Clamp(quat1 | quat2, T(-1.f), T(1.f));
 		const T Angle = FMath::Acos(CosAngle);
 
-		//UE_LOG(LogUnrealMath, Log,  TEXT("CosAngle: %f Angle: %f"), CosAngle, Angle );
+		//UE_LOGF(LogUnrealMath, Log,  "CosAngle: %f Angle: %f", CosAngle, Angle );
 
 		if ( FMath::Abs(Angle) < T(UE_KINDA_SMALL_NUMBER))
 		{
@@ -2223,7 +2223,7 @@ FVector FMath::ClosestPointOnTriangleToPoint(const FVector& Point, const FVector
 	case 6: //110 point C
 		return C;
 	default:
-		UE_LOG(LogUnrealMath, Log, TEXT("Impossible result in FMath::ClosestPointOnTriangleToPoint"));
+		UE_LOGF(LogUnrealMath, Log, "Impossible result in FMath::ClosestPointOnTriangleToPoint");
 		break;
 	}
 
@@ -2285,7 +2285,7 @@ FVector FMath::ComputeBaryCentric2D(const FVector& Point, const FVector& A, cons
 	FVector ToRet(0, 0, 0);
 	if (!ComputeBarycentricTri(Point, A, B, C, ToRet, UE_DOUBLE_SMALL_NUMBER))
 	{
-		UE_LOG(LogUnrealMath, Warning, TEXT("Small triangle detected in FMath::ComputeBaryCentric2D(); can't compute valid barycentric coordinate."));
+		UE_LOGF(LogUnrealMath, Warning, "Small triangle detected in FMath::ComputeBaryCentric2D(); can't compute valid barycentric coordinate.");
 	}
 	return ToRet;
 }
@@ -2397,7 +2397,7 @@ FVector FMath::ClosestPointOnTetrahedronToPoint(const FVector& Point, const FVec
 	case 14: //1110 Point	B
 		return Pt2;
 	default: //impossible (1111)
-		UE_LOG(LogUnrealMath, Log, TEXT("FMath::ClosestPointOnTetrahedronToPoint() : impossible result"));
+		UE_LOGF(LogUnrealMath, Log, "FMath::ClosestPointOnTetrahedronToPoint() : impossible result");
 		break;
 	}
 
@@ -3269,7 +3269,7 @@ bool SubEval( FString* pStr, float* pResult, int32 Prec )
 
 		if( V < 0 )
 		{
-			UE_LOG(LogUnrealMath, Log, TEXT("Expression Error : Can't take square root of negative number"));
+			UE_LOGF(LogUnrealMath, Log, "Expression Error : Can't take square root of negative number");
 			return 0;
 		}
 		else
@@ -3281,7 +3281,7 @@ bool SubEval( FString* pStr, float* pResult, int32 Prec )
 	}
 	else														// Error
 	{
-		UE_LOG(LogUnrealMath, Log, TEXT("Expression Error : No value recognized"));
+		UE_LOGF(LogUnrealMath, Log, "Expression Error : No value recognized");
 		return 0;
 	}
 PrecLoop:
@@ -3354,7 +3354,7 @@ PrecLoop:
 			{
 				if( W == 0 )
 				{
-					UE_LOG(LogUnrealMath, Log, TEXT("Expression Error : Division by zero isn't allowed"));
+					UE_LOGF(LogUnrealMath, Log, "Expression Error : Division by zero isn't allowed");
 					return 0;
 				}
 				else
@@ -3384,7 +3384,7 @@ PrecLoop:
 			{
 				if( W == 0 )
 				{
-					UE_LOG(LogUnrealMath, Log, TEXT("Expression Error : Modulo zero isn't allowed"));
+					UE_LOGF(LogUnrealMath, Log, "Expression Error : Modulo zero isn't allowed");
 					return 0;
 				}
 				else
@@ -3424,7 +3424,7 @@ PrecLoop:
 	}
 	else
 	{
-		UE_LOG(LogUnrealMath, Log, TEXT("Expression Error : Unrecognized Operator"));
+		UE_LOGF(LogUnrealMath, Log, "Expression Error : Unrecognized Operator");
 		return 0;
 	}
 }
@@ -3449,7 +3449,7 @@ bool FMath::Eval( FString Str, float& OutValue )
 
 	if( Brackets != 0 )
 	{
-		UE_LOG(LogUnrealMath, Log, TEXT("Expression Error : Mismatched brackets"));
+		UE_LOGF(LogUnrealMath, Log, "Expression Error : Mismatched brackets");
 		bResult = false;
 	}
 
@@ -3457,7 +3457,7 @@ bool FMath::Eval( FString Str, float& OutValue )
 	{
 		if( !SubEval( &Str, &OutValue, 0 ) )
 		{
-			UE_LOG(LogUnrealMath, Log, TEXT("Expression Error : Error in expression"));
+			UE_LOGF(LogUnrealMath, Log, "Expression Error : Error in expression");
 			bResult = false;
 		}
 	}

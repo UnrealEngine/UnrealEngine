@@ -1338,7 +1338,7 @@ void STraceStoreWindow::DeleteSelectedTraces()
 bool STraceStoreWindow::DeleteTrace(const TSharedPtr<FTraceViewModel>& TraceToDelete)
 {
 	FString TraceName = TraceToDelete->GetName();
-	UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Deleting \"%s\"..."), *TraceName);
+	UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Deleting \"%ls\"...", *TraceName);
 
 	if (TraceToDelete->IsLive())
 	{
@@ -1350,21 +1350,21 @@ bool STraceStoreWindow::DeleteTrace(const TSharedPtr<FTraceViewModel>& TraceToDe
 	FString TraceFile = TraceToDelete->GetUri();
 	if (!FPaths::FileExists(TraceFile) || !IFileManager::Get().Delete(*TraceFile))
 	{
-		UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to delete trace file (\"%s\")!"), *TraceFile);
+		UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to delete trace file (\"%ls\")!", *TraceFile);
 
 		FText Message = FText::Format(LOCTEXT("DeleteFailFmt", "Failed to delete \"{0}\"!"), FText::FromString(TraceName));
 		ShowFailMessage(Message);
 		return false;
 	}
 
-	UE_LOG(LogInsightsFrontend, Verbose, TEXT("[TraceStore] Deleted utrace file (\"%s\")."), *TraceFile);
+	UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Deleted utrace file (\"%ls\").", *TraceFile);
 
 	FString CacheFile = FPaths::ChangeExtension(TraceFile, TEXT("ucache"));
 	if (FPaths::FileExists(CacheFile))
 	{
 		if (IFileManager::Get().Delete(*CacheFile))
 		{
-			UE_LOG(LogInsightsFrontend, Verbose, TEXT("[TraceStore] Deleted ucache file (\"%s\")."), *CacheFile);
+			UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Deleted ucache file (\"%ls\").", *CacheFile);
 		}
 	}
 
@@ -1618,7 +1618,7 @@ void STraceStoreWindow::RefreshTraceList()
 		if (NewTracesChangeSerial != TracesChangeSerial || bSettingsChanged)
 		{
 			TracesChangeSerial = NewTracesChangeSerial;
-			//UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Syncing the trace list with StoreBrowser..."));
+			//UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Syncing the trace list with StoreBrowser...");
 
 			const TArray<TSharedPtr<FStoreBrowserTraceInfo>>& InTraces = StoreBrowser->GetTraces();
 			const TMap<uint32, TSharedPtr<FStoreBrowserTraceInfo>>& InTraceMap = StoreBrowser->GetTraceMap();
@@ -1683,7 +1683,7 @@ void STraceStoreWindow::RefreshTraceList()
 	const double Duration = StopwatchTotal.GetAccumulatedTime();
 	if ((Duration > 0.0001) && (UpdatedTraces > 0 || AddedTraces > 0 || RemovedTraces > 0))
 	{
-		UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] The trace list refreshed in %.0f ms (%d traces : %d updated, %d added, %d removed)."),
+		UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] The trace list refreshed in %.0f ms (%d traces : %d updated, %d added, %d removed).",
 			Duration * 1000.0, TraceViewModels.Num(), UpdatedTraces, AddedTraces, RemovedTraces);
 	}
 }
@@ -1753,7 +1753,7 @@ void STraceStoreWindow::UpdateTrace(FTraceViewModel& InOutTrace, const FStoreBro
 			(AutoStartConfigurationTypeFilter == EBuildConfiguration::Unknown || AutoStartConfigurationTypeFilter == InOutTrace.GetBuildConfiguration()) &&
 			(AutoStartTargetTypeFilter == EBuildTargetType::Unknown || AutoStartTargetTypeFilter == InOutTrace.GetBuildTarget()))
 		{
-			UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Auto starting analysis for trace with id 0x%08X..."), InOutTrace.GetId());
+			UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Auto starting analysis for trace with id 0x%08X...", InOutTrace.GetId());
 			AutoStartedSessions.Add(InOutTrace.GetId());
 			OpenTraceSession(InOutTrace.GetId());
 		}
@@ -1925,7 +1925,7 @@ void STraceStoreWindow::EnableAutoConnect()
 	AutoConnectEvent = CreateEvent(NULL, true, false, TEXT("Local\\UnrealInsightsAutoConnect"));
 	if (AutoConnectEvent == nullptr || GetLastError() != ERROR_SUCCESS)
 	{
-		UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to create AutoConnect event."));
+		UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to create AutoConnect event.");
 	}
 #elif PLATFORM_MAC || PLATFORM_LINUX
 	ensure(AutoConnectEvent == SEM_FAILED);
@@ -1933,7 +1933,7 @@ void STraceStoreWindow::EnableAutoConnect()
 	AutoConnectEvent = sem_open("/UnrealInsightsAutoConnect", O_CREAT | O_WRONLY | O_EXCL, 0644, 1);
 	if (AutoConnectEvent == SEM_FAILED)
 	{
-		UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to create AutoConnect semaphore: %d"), errno);
+		UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to create AutoConnect semaphore: %d", errno);
 	}
 #endif
 }
@@ -1955,7 +1955,7 @@ void STraceStoreWindow::DisableAutoConnect()
 		AutoConnectEvent = SEM_FAILED;
 		if (sem_unlink("/UnrealInsightsAutoConnect"))
 		{
-			UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to remove AutoConnect semaphore: %d"), errno);
+			UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to remove AutoConnect semaphore: %d", errno);
 		}
 	}
 #endif
@@ -2194,7 +2194,7 @@ void STraceStoreWindow::OpenTraceFile()
 
 void STraceStoreWindow::OpenTraceFile(const FString& InTraceFile)
 {
-	UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Start analysis (in separate process) for trace file: \"%s\""), *InTraceFile);
+	UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Start analysis (in separate process) for trace file: \"%ls\"", *InTraceFile);
 
 	FString CmdLine = TEXT("-OpenTraceFile=\"") + InTraceFile + TEXT("\"");
 
@@ -2229,7 +2229,7 @@ void STraceStoreWindow::OpenTraceSession(uint32 InTraceId)
 		return;
 	}
 
-	UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Start analysis (in separate process) for trace id: 0x%08X"), InTraceId);
+	UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Start analysis (in separate process) for trace id: 0x%08X", InTraceId);
 
 	FString CmdLine = FString::Printf(TEXT("-OpenTraceId=0x%X -Store=%u.%u.%u.%u:%u"),
 		InTraceId,
@@ -2860,7 +2860,7 @@ FReply STraceStoreWindow::AddWatchDir_Clicked()
 		{
 			FPaths::MakePlatformFilename(SelectedDirectory);
 
-			UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Adding monitored directory: \"%s\"..."), *SelectedDirectory);
+			UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Adding monitored directory: \"%ls\"...", *SelectedDirectory);
 
 			UE::Trace::FStoreClient* StoreClient = TraceStoreConnection->GetStoreClient();
 			if (!StoreClient ||

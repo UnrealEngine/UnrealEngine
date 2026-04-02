@@ -21,13 +21,13 @@ DefineAlgorithm(NavACD)
 
 	if (HasTag(TEXT("help")))
 	{
-		UE_LOG(LogGeometryProcessing, Display, TEXT("Navigation-Driven Approximate Convex Decomposition arguments:"));
-		UE_LOG(LogGeometryProcessing, Display, TEXT("-input: Path to input mesh"));
-		UE_LOG(LogGeometryProcessing, Display, TEXT("-output: Path to output mesh; convex hulls will be assigned separate groups and colors"));
-		UE_LOG(LogGeometryProcessing, Display, TEXT("-stats: If this tag is present, will output stats on a successful run (timings, hull counts)"));
-		UE_LOG(LogGeometryProcessing, Display, TEXT("-protect_unreachable: If this tag is present, will protect unreachable space where the min radius sphere could fit."));
-		UE_LOG(LogGeometryProcessing, Display, TEXT("-r: Navigable space min radius parameter, as a fraction of the longest bounding box axis"));
-		UE_LOG(LogGeometryProcessing, Display, TEXT("-t: Navigable space tolerance parameter, as a fraction of the longest bounding box axis"));
+		UE_LOGF(LogGeometryProcessing, Display, "Navigation-Driven Approximate Convex Decomposition arguments:");
+		UE_LOGF(LogGeometryProcessing, Display, "-input: Path to input mesh");
+		UE_LOGF(LogGeometryProcessing, Display, "-output: Path to output mesh; convex hulls will be assigned separate groups and colors");
+		UE_LOGF(LogGeometryProcessing, Display, "-stats: If this tag is present, will output stats on a successful run (timings, hull counts)");
+		UE_LOGF(LogGeometryProcessing, Display, "-protect_unreachable: If this tag is present, will protect unreachable space where the min radius sphere could fit.");
+		UE_LOGF(LogGeometryProcessing, Display, "-r: Navigable space min radius parameter, as a fraction of the longest bounding box axis");
+		UE_LOGF(LogGeometryProcessing, Display, "-t: Navigable space tolerance parameter, as a fraction of the longest bounding box axis");
 		return true;
 	}
 
@@ -50,8 +50,8 @@ DefineAlgorithm(NavACD)
 
 	if (HasTag("stats"))
 	{
-		UE_LOG(LogGeometryProcessing, Display, TEXT("Algorithm time (excluding file read/write): %f seconds"), EndTime - StartTime);
-		UE_LOG(LogGeometryProcessing, Display, TEXT("Number of hulls used: %d"), ConvexDecomposition.NumHulls());
+		UE_LOGF(LogGeometryProcessing, Display, "Algorithm time (excluding file read/write): %f seconds", EndTime - StartTime);
+		UE_LOGF(LogGeometryProcessing, Display, "Number of hulls used: %d", ConvexDecomposition.NumHulls());
 	}
 
 	// Write the decomposition to a single OBJ file, with a separate object name and vertex coloring per convex hull
@@ -60,7 +60,7 @@ DefineAlgorithm(NavACD)
 		std::ofstream FileStream(TCHAR_TO_ANSI(*Path));
 		if (!FileStream)
 		{
-			UE_LOG(LogGeometryProcessing, Error, TEXT("Failed to open output path: %s"), *Path);
+			UE_LOGF(LogGeometryProcessing, Error, "Failed to open output path: %ls", *Path);
 			Fail();
 		}
 		FileStream.precision(std::numeric_limits<double>::digits10);

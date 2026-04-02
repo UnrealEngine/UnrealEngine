@@ -186,7 +186,7 @@ public:
 
 				if (!FNFSMessageHeader::WrapAndSendPayload(Ar, FSimpleAbstractSocket_FSocket(Socket)))
 				{
-					UE_LOG(LogMultichannelTCP, Error, TEXT("Failed to send payload."));
+					UE_LOGF(LogMultichannelTCP, Error, "Failed to send payload.");
 
 					break;
 				}

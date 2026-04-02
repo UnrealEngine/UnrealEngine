@@ -124,7 +124,7 @@ void AGameModeBase::PreInitializeComponents()
 	// Fallback to default GameState if none was specified.
 	if (GameStateClass == nullptr)
 	{
-		UE_LOG(LogGameMode, Warning, TEXT("No GameStateClass was specified in %s (%s)"), *GetName(), *GetClass()->GetName());
+		UE_LOGF(LogGameMode, Warning, "No GameStateClass was specified in %ls (%ls)", *GetName(), *GetClass()->GetName());
 		GameStateClass = AGameStateBase::StaticClass();
 	}
 
@@ -240,7 +240,7 @@ bool AGameModeBase::ClearPause()
 
 	if (!AllowPausing() && Pausers.Num() > 0)
 	{
-		UE_LOG(LogGameMode, Log, TEXT("Clearing list of UnPause delegates for %s because game type is not pauseable"), *GetFName().ToString());
+		UE_LOGF(LogGameMode, Log, "Clearing list of UnPause delegates for %ls because game type is not pauseable", *GetFName().ToString());
 		Pausers.Reset();
 		bPauseCleared = true;
 	}
@@ -347,7 +347,7 @@ bool AGameModeBase::ShouldReset_Implementation(AActor* ActorToReset)
 
 void AGameModeBase::ResetLevel()
 {
-	UE_LOG(LogGameMode, Verbose, TEXT("Reset %s"), *GetName());
+	UE_LOGF(LogGameMode, Verbose, "Reset %ls", *GetName());
 
 	// Reset ALL controllers first
 	for (FConstControllerIterator Iterator = GetWorld()->GetControllerIterator(); Iterator; ++Iterator)
@@ -442,13 +442,13 @@ bool AGameModeBase::CanServerTravel(const FString& FURL, bool bAbsolute)
 
 	if (FURL.Contains(TEXT("%")))
 	{
-		UE_LOG(LogGameMode, Error, TEXT("CanServerTravel: FURL %s Contains illegal character '%%'."), *FURL);
+		UE_LOGF(LogGameMode, Error, "CanServerTravel: FURL %ls Contains illegal character '%%'.", *FURL);
 		return false;
 	}
 
 	if (FURL.Contains(TEXT(":")) || FURL.Contains(TEXT("\\")))
 	{
-		UE_LOG(LogGameMode, Error, TEXT("CanServerTravel: FURL %s blocked, contains : or \\"), *FURL);
+		UE_LOGF(LogGameMode, Error, "CanServerTravel: FURL %ls blocked, contains : or \\", *FURL);
 		return false;
 	}
 
@@ -467,7 +467,7 @@ bool AGameModeBase::CanServerTravel(const FString& FURL, bool bAbsolute)
 	FText InvalidPackageError;
 	if (MapName.StartsWith(TEXT("/")) && !FPackageName::IsValidLongPackageName(MapName, true, &InvalidPackageError))
 	{
-		UE_LOG(LogGameMode, Log, TEXT("CanServerTravel: FURL %s blocked (%s)"), *FURL, *InvalidPackageError.ToString());
+		UE_LOGF(LogGameMode, Log, "CanServerTravel: FURL %ls blocked (%ls)", *FURL, *InvalidPackageError.ToString());
 		return false;
 	}
 	
@@ -479,7 +479,7 @@ void AGameModeBase::ProcessServerTravel(const FString& URL, bool bAbsolute)
 #if WITH_SERVER_CODE
 	StartToLeaveMap();
 
-	UE_LOG(LogGameMode, Log, TEXT("ProcessServerTravel: %s"), *URL);
+	UE_LOGF(LogGameMode, Log, "ProcessServerTravel: %ls", *URL);
 	UWorld* World = GetWorld();
 	check(World);
 	FWorldContext& WorldContext = GEngine->GetWorldContextFromWorldChecked(World);
@@ -505,7 +505,7 @@ void AGameModeBase::ProcessServerTravel(const FString& URL, bool bAbsolute)
 	{
 		if (!UE::GameModeBase::Private::bAllowPIESeamlessTravel)
 		{
-			UE_LOG(LogGameMode, Warning, TEXT("ProcessServerTravel: Seamless travel is disabled in PIE, set net.AllowPIESeamlessTravel=1 to enable."));
+			UE_LOGF(LogGameMode, Warning, "ProcessServerTravel: Seamless travel is disabled in PIE, set net.AllowPIESeamlessTravel=1 to enable.");
 			bSeamless = false;
 		}
 	}
@@ -588,7 +588,7 @@ void AGameModeBase::SwapPlayerControllers(APlayerController* OldPC, APlayerContr
 	}
 	else
 	{
-		UE_LOG(LogGameMode, Warning, TEXT("SwapPlayerControllers: Invalid OldPC, invalid NewPC, or OldPC has no Player!"));
+		UE_LOGF(LogGameMode, Warning, "SwapPlayerControllers: Invalid OldPC, invalid NewPC, or OldPC has no Player!");
 	}
 }
 
@@ -623,7 +623,7 @@ void AGameModeBase::HandleSeamlessTravelPlayer(AController*& C)
 		}
 		else
 		{
-			UE_LOG(LogGameMode, Warning, TEXT("HandleSeamlessTravelPlayer: Failed to spawn new PlayerController for %s (old class %s)"), *PC->GetHumanReadableName(), *PC->GetClass()->GetName());
+			UE_LOGF(LogGameMode, Warning, "HandleSeamlessTravelPlayer: Failed to spawn new PlayerController for %ls (old class %ls)", *PC->GetHumanReadableName(), *PC->GetClass()->GetName());
 			PC->Destroy();
 			return;
 		}
@@ -722,7 +722,7 @@ APlayerController* AGameModeBase::Login(UPlayer* NewPlayer, ENetRole InRemoteRol
 	if (NewPlayerController == nullptr)
 	{
 		// Handle spawn failure.
-		UE_LOG(LogGameMode, Log, TEXT("Login: Couldn't spawn player controller of class %s"), PlayerControllerClass ? *PlayerControllerClass->GetName() : TEXT("NULL"));
+		UE_LOGF(LogGameMode, Log, "Login: Couldn't spawn player controller of class %ls", PlayerControllerClass ? *PlayerControllerClass->GetName() : TEXT("NULL"));
 		ErrorMessage = FString::Printf(TEXT("Failed to spawn player controller"));
 		return nullptr;
 	}
@@ -786,7 +786,7 @@ FString AGameModeBase::InitNewPlayer(APlayerController* NewPlayerController, con
 	FString ErrorMessage;
 	if (!UpdatePlayerStartSpot(NewPlayerController, Portal, ErrorMessage))
 	{
-		UE_LOG(LogGameMode, Warning, TEXT("InitNewPlayer: %s"), *ErrorMessage);
+		UE_LOGF(LogGameMode, Warning, "InitNewPlayer: %ls", *ErrorMessage);
 	}
 
 	// Set up spectating
@@ -815,7 +815,7 @@ void AGameModeBase::InitSeamlessTravelPlayer(AController* NewController)
 	FString ErrorMessage;
 	if (!UpdatePlayerStartSpot(NewController, TEXT(""), ErrorMessage))
 	{
-		UE_LOG(LogGameMode, Warning, TEXT("InitSeamlessTravelPlayer: %s"), *ErrorMessage);
+		UE_LOGF(LogGameMode, Warning, "InitSeamlessTravelPlayer: %ls", *ErrorMessage);
 	}
 
 	if (NewPC != nullptr)
@@ -937,7 +937,7 @@ void AGameModeBase::ReplicateStreamingStatus(APlayerController* PC)
 					const bool bTheLevelShouldBeVisible = TheLevel->ShouldBeVisible();
 					const bool bTheLevelShouldBeLoaded = TheLevel->ShouldBeLoaded();
 
-					UE_LOG(LogGameMode, Verbose, TEXT("ReplicateStreamingStatus: %s %i %i %i %s %i"),
+					UE_LOGF(LogGameMode, Verbose, "ReplicateStreamingStatus: %ls %i %i %i %ls %i",
 						*TheLevel->GetWorldAssetPackageName(),
 						bTheLevelShouldBeVisible,
 						LoadedLevel && LoadedLevel->bIsVisible,
@@ -1173,7 +1173,7 @@ AActor* AGameModeBase::FindPlayerStart_Implementation(AController* Player, const
 		}
 		else
 		{
-			UE_LOG(LogGameMode, Error, TEXT("FindPlayerStart: ShouldSpawnAtStartSpot returned true but the Player StartSpot was null."));
+			UE_LOGF(LogGameMode, Error, "FindPlayerStart: ShouldSpawnAtStartSpot returned true but the Player StartSpot was null.");
 		}
 	}
 
@@ -1181,7 +1181,7 @@ AActor* AGameModeBase::FindPlayerStart_Implementation(AController* Player, const
 	if (BestStart == nullptr)
 	{
 		// No player start found
-		UE_LOG(LogGameMode, Log, TEXT("FindPlayerStart: PATHS NOT DEFINED or NO PLAYERSTART with positive rating"));
+		UE_LOGF(LogGameMode, Log, "FindPlayerStart: PATHS NOT DEFINED or NO PLAYERSTART with positive rating");
 
 		// This is a bit odd, but there was a complex chunk of code that in the end always resulted in this, so we may as well just 
 		// short cut it down to this.  Basically we are saying spawn at 0,0,0 if we didn't find a proper player start
@@ -1231,7 +1231,7 @@ APawn* AGameModeBase::SpawnDefaultPawnAtTransform_Implementation(AController* Ne
 	APawn* ResultPawn = GetWorld()->SpawnActor<APawn>(PawnClass, SpawnTransform, SpawnInfo);
 	if (!ResultPawn)
 	{
-		UE_LOG(LogGameMode, Warning, TEXT("SpawnDefaultPawnAtTransform: Couldn't spawn Pawn of type %s at %s"), *GetNameSafe(PawnClass), *SpawnTransform.ToHumanReadableString());
+		UE_LOGF(LogGameMode, Warning, "SpawnDefaultPawnAtTransform: Couldn't spawn Pawn of type %ls at %ls", *GetNameSafe(PawnClass), *SpawnTransform.ToHumanReadableString());
 	}
 	return ResultPawn;
 }
@@ -1254,7 +1254,7 @@ void AGameModeBase::RestartPlayer(AController* NewPlayer)
 		if (NewPlayer->StartSpot != nullptr)
 		{
 			StartSpot = NewPlayer->StartSpot.Get();
-			UE_LOG(LogGameMode, Warning, TEXT("RestartPlayer: Player start not found, using last start spot"));
+			UE_LOGF(LogGameMode, Warning, "RestartPlayer: Player start not found, using last start spot");
 		}	
 	}
 
@@ -1270,17 +1270,17 @@ void AGameModeBase::RestartPlayerAtPlayerStart(AController* NewPlayer, AActor* S
 
 	if (!StartSpot)
 	{
-		UE_LOG(LogGameMode, Warning, TEXT("RestartPlayerAtPlayerStart: Player start not found"));
+		UE_LOGF(LogGameMode, Warning, "RestartPlayerAtPlayerStart: Player start not found");
 		return;
 	}
 
 	FRotator SpawnRotation = StartSpot->GetActorRotation();
 
-	UE_LOG(LogGameMode, Verbose, TEXT("RestartPlayerAtPlayerStart %s"), (NewPlayer && NewPlayer->PlayerState) ? *NewPlayer->PlayerState->GetPlayerName() : TEXT("Unknown"));
+	UE_LOGF(LogGameMode, Verbose, "RestartPlayerAtPlayerStart %ls", (NewPlayer && NewPlayer->PlayerState) ? *NewPlayer->PlayerState->GetPlayerName() : TEXT("Unknown"));
 
 	if (MustSpectate(Cast<APlayerController>(NewPlayer)))
 	{
-		UE_LOG(LogGameMode, Verbose, TEXT("RestartPlayerAtPlayerStart: Tried to restart a spectator-only player!"));
+		UE_LOGF(LogGameMode, Verbose, "RestartPlayerAtPlayerStart: Tried to restart a spectator-only player!");
 		return;
 	}
 
@@ -1319,11 +1319,11 @@ void AGameModeBase::RestartPlayerAtTransform(AController* NewPlayer, const FTran
 		return;
 	}
 
-	UE_LOG(LogGameMode, Verbose, TEXT("RestartPlayerAtTransform %s"), (NewPlayer && NewPlayer->PlayerState) ? *NewPlayer->PlayerState->GetPlayerName() : TEXT("Unknown"));
+	UE_LOGF(LogGameMode, Verbose, "RestartPlayerAtTransform %ls", (NewPlayer && NewPlayer->PlayerState) ? *NewPlayer->PlayerState->GetPlayerName() : TEXT("Unknown"));
 
 	if (MustSpectate(Cast<APlayerController>(NewPlayer)))
 	{
-		UE_LOG(LogGameMode, Verbose, TEXT("RestartPlayerAtTransform: Tried to restart a spectator-only player!"));
+		UE_LOGF(LogGameMode, Verbose, "RestartPlayerAtTransform: Tried to restart a spectator-only player!");
 		return;
 	}
 

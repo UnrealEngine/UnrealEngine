@@ -620,7 +620,7 @@ FORCEINLINE_DEBUGGABLE void CallARO(DispatcherType& Dispatcher, UObject* Instanc
 	Word.ObjectARO(Instance, Dispatcher.Collector);
 	if (!bCalledSuperARO)
 	{
-		UE_LOG(LogGarbage, Warning, TEXT("Class %s or a super class did not call Super::AddReferencedObjects"), *Instance->GetClass()->GetName());
+		UE_LOGF(LogGarbage, Warning, "Class %ls or a super class did not call Super::AddReferencedObjects", *Instance->GetClass()->GetName());
 	}
 #else
 	Word.ObjectARO(Instance, Dispatcher.Collector);
@@ -651,12 +651,12 @@ FORCEINLINE_DEBUGGABLE void CallSlowARO(DispatcherType& Dispatcher, uint32 SlowA
 
 FORCENOINLINE static void LogIllegalTypeFatal(EMemberType Type, uint32 Idx, UObject* Instance)
 {
-	UE_LOG(LogGarbage, Fatal, TEXT("Illegal GC object member type %d at %d, class:%s object:%s"), int(Type), Idx, Instance ? *GetNameSafe(Instance->GetClass()) : TEXT("Unknown"), *GetPathNameSafe(Instance));
+	UE_LOGF(LogGarbage, Fatal, "Illegal GC object member type %d at %d, class:%ls object:%ls", int(Type), Idx, Instance ? *GetNameSafe(Instance->GetClass()) : TEXT("Unknown"), *GetPathNameSafe(Instance));
 }
 
 FORCENOINLINE static void LogIllegalTypeFatal(EMemberType Type, uint32 Idx, uint8*)
 {
-	UE_LOG(LogGarbage, Fatal, TEXT("Illegal GC struct member type %d at %d"), int(Type), Idx);
+	UE_LOGF(LogGarbage, Fatal, "Illegal GC struct member type %d at %d", int(Type), Idx);
 }
 
 template<class DispatcherType>

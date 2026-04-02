@@ -51,7 +51,7 @@ struct FMovieSceneTimeController_FrameStep : FMovieSceneTimeController
 		TOptional<FQualifiedFrameTime> StartTimeIfPlaying = GetPlaybackStartTime();
 		if (!StartTimeIfPlaying.IsSet())
 		{
-			UE_LOG(LogMovieSceneCapture, VeryVerbose, TEXT("FMovieSceneTimeController_FrameStep::OnRequestCurrentTime = Paused at frame %d subframe %f"), InCurrentTime.Time.FrameNumber.Value, InCurrentTime.Time.GetSubFrame());
+			UE_LOGF(LogMovieSceneCapture, VeryVerbose, "FMovieSceneTimeController_FrameStep::OnRequestCurrentTime = Paused at frame %d subframe %f", InCurrentTime.Time.FrameNumber.Value, InCurrentTime.Time.GetSubFrame());
 			return InCurrentTime.Time;
 		}
 		else
@@ -69,7 +69,7 @@ struct FMovieSceneTimeController_FrameStep : FMovieSceneTimeController
 			DeltaTime = FFrameTime(0);
 
 			FFrameTime NewTime = StartTimeIfPlaying->ConvertTo(InCurrentTime.Rate) + StartTimeOffset;
-			UE_LOG(LogMovieSceneCapture, VeryVerbose, TEXT("FMovieSceneTimeController_FrameStep::OnRequestCurrentTime = Playing at frame %d subframe %f"), NewTime.FrameNumber.Value, NewTime.GetSubFrame());
+			UE_LOGF(LogMovieSceneCapture, VeryVerbose, "FMovieSceneTimeController_FrameStep::OnRequestCurrentTime = Playing at frame %d subframe %f", NewTime.FrameNumber.Value, NewTime.GetSubFrame());
 			return NewTime;
 		}
 	}
@@ -237,7 +237,7 @@ void UAutomatedLevelSequenceCapture::Initialize(TSharedPtr<FSceneViewport> InVie
 
 		if (DelayEveryFrame != PathTracerSamplePerPixel)
 		{
-			UE_LOG(LogMovieSceneCapture, Log, TEXT("Delay every frame overridden by path tracer sample per pixel: %f"), PathTracerSamplePerPixel);
+			UE_LOGF(LogMovieSceneCapture, Log, "Delay every frame overridden by path tracer sample per pixel: %f", PathTracerSamplePerPixel);
 
 			DelayEveryFrame = PathTracerSamplePerPixel;
 		}
@@ -320,11 +320,11 @@ void UAutomatedLevelSequenceCapture::Initialize(TSharedPtr<FSceneViewport> InVie
 				CustomStartFrame = FFrameRate::TransformTime(StartFrame, TickResolution, DisplayRate).CeilToFrame();
 				CustomEndFrame = FFrameRate::TransformTime(EndFrame, TickResolution, DisplayRate).CeilToFrame();
 				
-				UE_LOG(LogMovieSceneCapture, Log, TEXT("Found shot '%s' to capture. Setting custom start and end frames to %d and %d."), *ShotName, CustomStartFrame.Value, CustomEndFrame.Value);
+				UE_LOGF(LogMovieSceneCapture, Log, "Found shot '%ls' to capture. Setting custom start and end frames to %d and %d.", *ShotName, CustomStartFrame.Value, CustomEndFrame.Value);
 			}
 			else
 			{
-				UE_LOG(LogMovieSceneCapture, Error, TEXT("Could not find named shot '%s' to capture"), *ShotName);
+				UE_LOGF(LogMovieSceneCapture, Error, "Could not find named shot '%ls' to capture", *ShotName);
 			}
 		}
 	}
@@ -370,7 +370,7 @@ void UAutomatedLevelSequenceCapture::Initialize(TSharedPtr<FSceneViewport> InVie
 	}
 	else
 	{
-		UE_LOG(LogMovieSceneCapture, Error, TEXT("Could not find or create a Level Sequence Actor for this capture. Capturing will fail."));
+		UE_LOGF(LogMovieSceneCapture, Error, "Could not find or create a Level Sequence Actor for this capture. Capturing will fail.");
 	}
 
 	CaptureState = ELevelSequenceCaptureState::Setup;
@@ -663,23 +663,23 @@ void UAutomatedLevelSequenceCapture::OnTick(float DeltaSeconds)
 
 	if (GShaderCompilingManager && GShaderCompilingManager->GetNumRemainingJobs() > 0)
 	{
-		UE_LOG(LogMovieSceneCapture, Log, TEXT("[%d] Waiting for %d shaders to finish compiling..."), GFrameCounter, GShaderCompilingManager->GetNumRemainingJobs());
+		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Waiting for %d shaders to finish compiling...", GFrameCounter, GShaderCompilingManager->GetNumRemainingJobs());
 		GShaderCompilingManager->FinishAllCompilation();
-		UE_LOG(LogMovieSceneCapture, Log, TEXT("[%d] Done waiting for shaders to finish."), GFrameCounter);
+		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Done waiting for shaders to finish.", GFrameCounter);
 	}
 
 	if (GDistanceFieldAsyncQueue && GDistanceFieldAsyncQueue->GetNumOutstandingTasks() > 0)
 	{
-		UE_LOG(LogMovieSceneCapture, Log, TEXT("[%d] Waiting for %d Mesh Distance Fields to finish building..."), GFrameCounter, GDistanceFieldAsyncQueue->GetNumOutstandingTasks());
+		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Waiting for %d Mesh Distance Fields to finish building...", GFrameCounter, GDistanceFieldAsyncQueue->GetNumOutstandingTasks());
 		GDistanceFieldAsyncQueue->BlockUntilAllBuildsComplete();
-		UE_LOG(LogMovieSceneCapture, Log, TEXT("[%d] Done waiting for Mesh Distance Fields to build."), GFrameCounter);
+		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Done waiting for Mesh Distance Fields to build.", GFrameCounter);
 	}
 
 	if (GCardRepresentationAsyncQueue && GCardRepresentationAsyncQueue->GetNumOutstandingTasks() > 0)
 	{
-		UE_LOG(LogMovieSceneCapture, Log, TEXT("[%d] Waiting for %d Mesh Cards to finish building..."), GFrameCounter, GCardRepresentationAsyncQueue->GetNumOutstandingTasks());
+		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Waiting for %d Mesh Cards to finish building...", GFrameCounter, GCardRepresentationAsyncQueue->GetNumOutstandingTasks());
 		GCardRepresentationAsyncQueue->BlockUntilAllBuildsComplete();
-		UE_LOG(LogMovieSceneCapture, Log, TEXT("[%d] Done waiting for Mesh Cards to build."), GFrameCounter);
+		UE_LOGF(LogMovieSceneCapture, Log, "[%d] Done waiting for Mesh Cards to build.", GFrameCounter);
 	}
 
 	// Setup the automated capture
@@ -814,11 +814,11 @@ void UAutomatedLevelSequenceCapture::PauseFinished()
 
 	if (bIsAudioCapturePass)
 	{
-		UE_LOG(LogMovieSceneCapture, Log, TEXT("WarmUp pause finished. Resuming the capture of audio."));
+		UE_LOGF(LogMovieSceneCapture, Log, "WarmUp pause finished. Resuming the capture of audio.");
 	}
 	else
 	{
-		UE_LOG(LogMovieSceneCapture, Log, TEXT("WarmUp pause finished. Resuming the capture of images."));
+		UE_LOGF(LogMovieSceneCapture, Log, "WarmUp pause finished. Resuming the capture of images.");
 	}
 }
 
@@ -845,7 +845,7 @@ void UAutomatedLevelSequenceCapture::SequenceUpdated(const UMovieSceneSequencePl
 			{
 				if (bIsAudioCapturePass)
 				{
-					UE_LOG(LogMovieSceneCapture, Log, TEXT("Entering WarmUp pause, pausing audio capture."));
+					UE_LOGF(LogMovieSceneCapture, Log, "Entering WarmUp pause, pausing audio capture.");
 					if (AudioCaptureProtocol)
 					{
 						AudioCaptureProtocol->WarmUp();
@@ -853,7 +853,7 @@ void UAutomatedLevelSequenceCapture::SequenceUpdated(const UMovieSceneSequencePl
 				}
 				else
 				{
-					UE_LOG(LogMovieSceneCapture, Log, TEXT("Entering WarmUp pause, pausing image capture."));
+					UE_LOGF(LogMovieSceneCapture, Log, "Entering WarmUp pause, pausing image capture.");
 					if (ImageCaptureProtocol)
 					{
 						ImageCaptureProtocol->WarmUp();

@@ -118,7 +118,7 @@ void FWindowsPlatformApplicationMisc::PreInit()
 			// Note: Message dialog is automatically disabled in unattended mode, see implementation.
 			FMessageDialog::Open(EAppMsgType::Ok, MessageText, MessageTitle);
 
-			UE_LOG(LogWindows, Error, TEXT("%s"), *MessageText.ToString());
+			UE_LOGF(LogWindows, Error, "%ls", *MessageText.ToString());
 		}
 	}
 #endif	//WITH_EDITOR
@@ -305,12 +305,12 @@ void FWindowsPlatformApplicationMisc::SetHighDPIMode()
 
 			if (CurrentAwareness != PROCESS_PER_MONITOR_DPI_AWARE)
 			{
-				UE_LOG(LogInit, Log, TEXT("Setting process to per monitor DPI aware"));
+				UE_LOGF(LogInit, Log, "Setting process to per monitor DPI aware");
 				HRESULT Hr = SetProcessDpiAwareness(PROCESS_PER_MONITOR_DPI_AWARE); // PROCESS_PER_MONITOR_DPI_AWARE_VALUE
 																					// We dont care about this warning if we are in any kind of headless mode
 				if (Hr != S_OK)
 				{
-					UE_LOG(LogInit, Warning, TEXT("SetProcessDpiAwareness failed.  Error code %x"), Hr);
+					UE_LOGF(LogInit, Warning, "SetProcessDpiAwareness failed.  Error code %x", Hr);
 				}
 			}
 		}
@@ -434,15 +434,15 @@ void FWindowsPlatformApplicationMisc::ClipboardCopy(const TCHAR* Str)
 		FCString::Strncpy( Data, Str, (StrLen+1) );
 		GlobalUnlock( GlobalMem );
 		if( SetClipboardData( CF_UNICODETEXT, GlobalMem ) == NULL )
-			UE_LOG(LogWindows, Fatal,TEXT("SetClipboardData failed with error code %i"), (uint32)GetLastError() );
+			UE_LOGF(LogWindows, Fatal,"SetClipboardData failed with error code %i", (uint32)GetLastError() );
 		if (!CloseClipboard())
 		{
-			UE_LOG(LogWindows, Warning, TEXT("CloseClipboard failed with error code %i"), (uint32)GetLastError());
+			UE_LOGF(LogWindows, Warning, "CloseClipboard failed with error code %i", (uint32)GetLastError());
 		}
 	}
 	else
 	{
-		UE_LOG(LogWindows, Warning, TEXT("OpenClipboard failed with error code %i"), (uint32)GetLastError());
+		UE_LOGF(LogWindows, Warning, "OpenClipboard failed with error code %i", (uint32)GetLastError());
 	}
 }
 
@@ -484,13 +484,13 @@ void FWindowsPlatformApplicationMisc::ClipboardPaste(class FString& Result)
 		}
 		if (!CloseClipboard())
 		{
-			UE_LOG(LogWindows, Warning, TEXT("CloseClipboard failed with error code %i"), (uint32)GetLastError());
+			UE_LOGF(LogWindows, Warning, "CloseClipboard failed with error code %i", (uint32)GetLastError());
 		}
 	}
 	else 
 	{
 		Result=TEXT("");
-		UE_LOG(LogWindows, Warning, TEXT("OpenClipboard failed with error code %i"), (uint32)GetLastError());
+		UE_LOGF(LogWindows, Warning, "OpenClipboard failed with error code %i", (uint32)GetLastError());
 	}
 }
 

@@ -11,7 +11,7 @@ void FWinHttpWebSocketErrorHelper::LogWinHttpWebSocketCompleteUpgradeFailure(con
 {
 	// No errors are predefined in the documentation for this, but it can still possibly fail!
 
-	UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketCompleteUpgrade failed due to an unknown error (%u)"), ErrorCode);
+	UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketCompleteUpgrade failed due to an unknown error (%u)", ErrorCode);
 }
 
 void FWinHttpWebSocketErrorHelper::LogWinHttpWebSocketReceiveFailure(const uint32 ErrorCode)
@@ -19,19 +19,19 @@ void FWinHttpWebSocketErrorHelper::LogWinHttpWebSocketReceiveFailure(const uint3
 	switch (ErrorCode)
 	{
 		case ERROR_INVALID_OPERATION:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketReceive failed due to receive data due to a pending close or send operation, or the receive channel has already been closed"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketReceive failed due to receive data due to a pending close or send operation, or the receive channel has already been closed");
 			break;
 		case ERROR_INVALID_PARAMETER:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketReceive failed due to an invalid parameter"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketReceive failed due to an invalid parameter");
 			break;
 		case ERROR_WINHTTP_INVALID_SERVER_RESPONSE:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketReceive failed due to an internal error"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketReceive failed due to an internal error");
 			break;
 		case ERROR_WINHTTP_OPERATION_CANCELLED:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketReceive failed due to an internal error"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketReceive failed due to an internal error");
 			break;
 		default:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketReceive failed due to an unknown error (%u)"), ErrorCode);
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketReceive failed due to an unknown error (%u)", ErrorCode);
 			break;
 	}
 }
@@ -41,16 +41,16 @@ void FWinHttpWebSocketErrorHelper::LogWinHttpWebSocketSendFailure(const uint32 E
 	switch (ErrorCode)
 	{
 		case ERROR_INVALID_OPERATION:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketSend failed due to a pending send or close operation, or the send channel has already been closed"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketSend failed due to a pending send or close operation, or the send channel has already been closed");
 			break;
 		case ERROR_INVALID_PARAMETER:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketSend failed due to an invalid parameter"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketSend failed due to an invalid parameter");
 			break;
 		case ERROR_WINHTTP_TIMEOUT:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketSend failed due to a timeout"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketSend failed due to a timeout");
 			break;
 		default:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketSend failed due to an unknown error (%u)"), ErrorCode);
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketSend failed due to an unknown error (%u)", ErrorCode);
 			break;
 	}
 }
@@ -60,16 +60,16 @@ void FWinHttpWebSocketErrorHelper::LogWinHttpWebSocketCloseFailure(const uint32 
 	switch (ErrorCode)
 	{
 		case ERROR_INVALID_OPERATION:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketClose failed due to a pending send or close operation"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketClose failed due to a pending send or close operation");
 			break;
 		case ERROR_INVALID_PARAMETER:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketClose failed due to an invalid parameter"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketClose failed due to an invalid parameter");
 			break;
 		case ERROR_WINHTTP_INVALID_SERVER_RESPONSE:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketClose failed due to an invalid message from the server"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketClose failed due to an invalid message from the server");
 			break;
 		default:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketClose failed due to an unknown error (%u)"), ErrorCode);
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketClose failed due to an unknown error (%u)", ErrorCode);
 			break;
 	}
 }
@@ -79,13 +79,13 @@ void FWinHttpWebSocketErrorHelper::LogWinHttpWebSocketShutdownFailure(const uint
 	switch (ErrorCode)
 	{
 		case ERROR_IO_PENDING:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketShutdown will complete asynchronously"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketShutdown will complete asynchronously");
 			break;
 		case ERROR_WINHTTP_TIMEOUT:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketShutdown failed due to a timeout"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketShutdown failed due to a timeout");
 			break;
 		default:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketShutdown failed due to an unknown error (%u)"), ErrorCode);
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketShutdown failed due to an unknown error (%u)", ErrorCode);
 			break;
 	}
 }
@@ -95,16 +95,16 @@ void FWinHttpWebSocketErrorHelper::LogWinHttpWebSocketQueryCloseStatusFailure(co
 	switch (ErrorCode)
 	{
 		case ERROR_INSUFFICIENT_BUFFER:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketQueryCloseStatus failed as the error response did not fit into the provided buffer"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketQueryCloseStatus failed as the error response did not fit into the provided buffer");
 			break;
 		case ERROR_INVALID_OPERATION:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketQueryCloseStatus failed as a close frame has not been received yet"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketQueryCloseStatus failed as a close frame has not been received yet");
 			break;
 		case ERROR_INVALID_PARAMETER:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketQueryCloseStatus failed due to an invalid parameter"));
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketQueryCloseStatus failed due to an invalid parameter");
 			break;
 		default:
-			UE_LOG(LogWinHttp, Error, TEXT("WinHttpWebSocketQueryCloseStatus failed due an unknown error (%u)"), ErrorCode);
+			UE_LOGF(LogWinHttp, Error, "WinHttpWebSocketQueryCloseStatus failed due an unknown error (%u)", ErrorCode);
 			break;
 	}
 }

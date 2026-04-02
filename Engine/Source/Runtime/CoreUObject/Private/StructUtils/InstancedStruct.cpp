@@ -245,7 +245,7 @@ bool FInstancedStruct::Serialize(FArchive& Ar, UStruct* DefaultsStruct, const vo
 			// In this case we manually seek in the archive to skip its serialized content. 
 			// We don't want to rely on TaggedSerialization that will mark an error in the archive that
 			// may cause other serialization to fail (e.g. FArchive& operator<<(FArchive& Ar, TArray& A))
-			UE_LOG(LogCore, Warning, TEXT("Unable to find serialized UScriptStruct -> Advance %u bytes in the archive and reset to empty FInstancedStruct. SerializedProperty:%s LinkerRoot:%s"),
+			UE_LOGF(LogCore, Warning, "Unable to find serialized UScriptStruct -> Advance %u bytes in the archive and reset to empty FInstancedStruct. SerializedProperty:%ls LinkerRoot:%ls",
 				SerialSize,
 				*GetPathNameSafe(Ar.GetSerializedProperty()),
 				Ar.GetLinker() ? *GetPathNameSafe(Ar.GetLinker()->LinkerRoot) : TEXT("NoLinker"));
@@ -407,7 +407,7 @@ bool FInstancedStruct::SerializeFromMismatchedTag(const FPropertyTag& Tag, FStru
 					{
 						// We only expect a mismatch here if the underlying struct is no longer available!
 						UnderlyingArchive.SetCriticalError();
-						UE_LOG(LogCore, Error, TEXT("FStructVariant expected to read %lld bytes for struct %s but read %lld bytes!"), StructInstanceSerializedSize, *StructTypePtr->GetName(), StructInstanceEndOffset - StructInstanceStartOffset);
+						UE_LOGF(LogCore, Error, "FStructVariant expected to read %lld bytes for struct %ls but read %lld bytes!", StructInstanceSerializedSize, *StructTypePtr->GetName(), StructInstanceEndOffset - StructInstanceStartOffset);
 					}
 					UnderlyingArchive.Seek(ExpectedStructInstanceEndOffset);
 				}
@@ -550,7 +550,7 @@ bool FInstancedStruct::NetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSu
 
 			if (!IsValid())
 			{
-				UE_LOG(LogCore, Error, TEXT("FInstancedStruct::NetSerialize: Bad script struct serialized, cannot recover."));
+				UE_LOGF(LogCore, Error, "FInstancedStruct::NetSerialize: Bad script struct serialized, cannot recover.");
 				Ar.SetError();
 				bOutSuccess = false;
 			}

@@ -227,7 +227,7 @@ void FNullApplication::PollGameDeviceState(const float TimeDelta)
 			TSharedPtr<IInputDevice> Device = (*InputPluginIt)->CreateInputDevice(MessageHandler);
 			if (Device.IsValid())
 			{
-				UE_LOG(LogInit, Log, TEXT("Adding external input plugin."));
+				UE_LOGF(LogInit, Log, "Adding external input plugin.");
 				ExternalInputDevices.Add(MoveTemp(Device));
 			}
 		}
@@ -428,7 +428,7 @@ void FNullApplication::OnInputDeviceModuleRegistered(const FName& Type, IModular
 		TSharedPtr<IInputDevice> Device = Module->CreateInputDevice(MessageHandler);
 		if (Device.IsValid())
 		{
-			UE_LOG(LogInit, Log, TEXT("Adding external input plugin."));
+			UE_LOGF(LogInit, Log, "Adding external input plugin.");
 			ExternalInputDevices.Add(MoveTemp(Device));
 		}
 	}

@@ -445,7 +445,7 @@ public:
 			{
 				if (Found->DefaultEnable != bDefaultEnable)
 				{
-					UE_LOG(LogStatGroupEnableManager, Fatal, TEXT("Stat group %s was was defined both on and off by default."), *Group.ToString());
+					UE_LOGF(LogStatGroupEnableManager, Fatal, "Stat group %ls was was defined both on and off by default.", *Group.ToString());
 				}
 				TStatIdData** StatFound = Found->NamesInThisGroup.Find(Stat);
 				TStatIdData** StatFoundAlways = Found->AlwaysEnabledNamesInThisGroup.Find(Stat);
@@ -453,7 +453,7 @@ public:
 				{
 					if (StatFoundAlways)
 					{
-						UE_LOG(LogStatGroupEnableManager, Fatal, TEXT("Stat %s is both always enabled and not always enabled, so it was used for two different things."), *Stat.ToString());
+						UE_LOGF(LogStatGroupEnableManager, Fatal, "Stat %ls is both always enabled and not always enabled, so it was used for two different things.", *Stat.ToString());
 					}
 					return TStatId(*StatFound);
 				}
@@ -560,7 +560,7 @@ public:
 		FGroupEnable* Found = HighPerformanceEnable.Find(Group);
 		if (Found)
 		{
-			UE_LOG(LogStatGroupEnableManager, Display, TEXT("  %d  default %d %s"), !!Found->CurrentEnable, !!Found->DefaultEnable, *Group.ToString());
+			UE_LOGF(LogStatGroupEnableManager, Display, "  %d  default %d %ls", !!Found->CurrentEnable, !!Found->DefaultEnable, *Group.ToString());
 		}
 	}
 
@@ -568,16 +568,16 @@ public:
 	{
 		for (auto It = HighPerformanceEnable.CreateConstIterator(); It; ++It)
 		{
-			UE_LOG(LogStatGroupEnableManager, Display, TEXT("  %d  default %d %s"), !!It.Value().CurrentEnable, !!It.Value().DefaultEnable, *(It.Key().ToString()));
+			UE_LOGF(LogStatGroupEnableManager, Display, "  %d  default %d %ls", !!It.Value().CurrentEnable, !!It.Value().DefaultEnable, *(It.Key().ToString()));
 			if (bDetailed)
 			{
 				for (auto ItInner = It.Value().NamesInThisGroup.CreateConstIterator(); ItInner; ++ItInner)
 				{
-					UE_LOG(LogStatGroupEnableManager, Display, TEXT("      %d %s"), !ItInner.Value()->IsNone(), *ItInner.Key().ToString());
+					UE_LOGF(LogStatGroupEnableManager, Display, "      %d %ls", !ItInner.Value()->IsNone(), *ItInner.Key().ToString());
 				}
 				for (auto ItInner = It.Value().AlwaysEnabledNamesInThisGroup.CreateConstIterator(); ItInner; ++ItInner)
 				{
-					UE_LOG(LogStatGroupEnableManager, Display, TEXT("      (always enabled) %s"), *ItInner.Key().ToString());
+					UE_LOGF(LogStatGroupEnableManager, Display, "      (always enabled) %ls", *ItInner.Key().ToString());
 				}
 			}
 		}
@@ -595,7 +595,7 @@ public:
 		{
 			EnableForNewGroup.Add(MaybeGroupFName, Enable);
 			ListGroups();
-			UE_LOG(LogStatGroupEnableManager, Display, TEXT("Group Not Found %s"), *MaybeGroupFName.ToString());
+			UE_LOGF(LogStatGroupEnableManager, Display, "Group Not Found %ls", *MaybeGroupFName.ToString());
 			return NAME_None;
 		}
 		SetHighPerformanceEnableForGroup(MaybeGroupFName, Enable);
@@ -880,7 +880,7 @@ public:
 
 		if (CVarDumpStatPackets.GetValueOnAnyThread())
 		{
-			UE_LOG(LogStats, Log, TEXT("Packet from %x with %d messages"), Packet->ThreadId, Packet->StatMessages.Num());
+			UE_LOGF(LogStats, Log, "Packet from %x with %d messages", Packet->ThreadId, Packet->StatMessages.Num());
 		}
 
 		bReadyToProcess = Packet->ThreadType != EThreadType::Other;
@@ -1131,7 +1131,7 @@ void FThreadStats::FlushRegularStats(bool bHasBrokenCallstacks, bool bForceFlush
 		}
 		else
 		{
-			UE_LOG(LogStats, Verbose, TEXT("StatMessage Packet has more than %i messages.  Ignoring for the presize history."), (int32)PRESIZE_MAX_SIZE);
+			UE_LOGF(LogStats, Verbose, "StatMessage Packet has more than %i messages.  Ignoring for the presize history.", (int32)PRESIZE_MAX_SIZE);
 		}
 		FStatPacket* ToSend = new FStatPacket(Packet);
 		Exchange(ToSend->StatMessages, Packet.StatMessages);
@@ -1195,10 +1195,10 @@ void FThreadStats::FlushRawStats(bool bHasBrokenCallstacks /*= false*/, bool bFo
 		const float NumMessagesAsMB = float(NumMessages * sizeof(FStatMessage)) / 1024.0f / 1024.0f;
 		if (NumMessages > 524288)
 		{
-			UE_LOG(LogStats, Warning, TEXT("FlushRawStats NumMessages: %i (%.2f MB), Thread: %u"), NumMessages, NumMessagesAsMB, Packet.ThreadId);
+			UE_LOGF(LogStats, Warning, "FlushRawStats NumMessages: %i (%.2f MB), Thread: %u", NumMessages, NumMessagesAsMB, Packet.ThreadId);
 		}
 
-		UE_LOG(LogStats, Verbose, TEXT("FlushRawStats NumMessages: %i (%.2f MB), Thread: %u"), NumMessages, NumMessagesAsMB, Packet.ThreadId);
+		UE_LOGF(LogStats, Verbose, "FlushRawStats NumMessages: %i (%.2f MB), Thread: %u", NumMessages, NumMessagesAsMB, Packet.ThreadId);
 	}
 }
 
@@ -1219,7 +1219,7 @@ void FThreadStats::CheckForCollectingStartupStats()
 		{
 			CmdsArray[Index].TrimStartInline();
 			FString StatCmd = FString("stat ") + CmdsArray[Index];
-			UE_LOG(LogStatGroupEnableManager, Log, TEXT("Sending Stat Command '%s'"), *StatCmd);
+			UE_LOGF(LogStatGroupEnableManager, Log, "Sending Stat Command '%ls'", *StatCmd);
 			UE::Stats::DirectStatsCommand(*StatCmd);
 		}
 		int32 Index = CmdLine.Find(*StatCmds);
@@ -1303,7 +1303,7 @@ void FThreadStats::StartThread()
 
 	CheckForCollectingStartupStats();
 
-	UE_LOG(LogStats, Log, TEXT("Stats thread started at %f"), FPlatformTime::Seconds() - GStartTime);
+	UE_LOGF(LogStats, Log, "Stats thread started at %f", FPlatformTime::Seconds() - GStartTime);
 }
 
 void FThreadStats::StopThread()

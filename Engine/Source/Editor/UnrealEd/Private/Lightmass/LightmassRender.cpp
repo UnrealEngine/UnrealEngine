@@ -110,25 +110,25 @@ struct FLightmassMaterialCompiler : public FProxyMaterialCompiler
 
 	virtual int32 WorldPosition(EWorldPositionIncludedOffsets WorldPositionIncludedOffsets) override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered WorldPosition... Forcing constant (0.0f,0.0f,0.0f)."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered WorldPosition... Forcing constant (0.0f,0.0f,0.0f).");
 		return Compiler->Constant3(0.0f,0.0f,0.0f);
 	}
 
 	virtual int32 ObjectWorldPosition(EPositionOrigin OriginType) override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered ObjectWorldPosition... Forcing constant (0.0f,0.0f,0.0f)."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered ObjectWorldPosition... Forcing constant (0.0f,0.0f,0.0f).");
 		return Compiler->Constant3(0.0f,0.0f,0.0f);
 	}
 
 	virtual int32 ObjectRadius() override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered ObjectRadius... Forcing constant 500.0f."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered ObjectRadius... Forcing constant 500.0f.");
 		return Compiler->Constant(500);
 	}
 
 	virtual int32 ObjectBounds() override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered ObjectBounds... Forcing constant (0,0,0)."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered ObjectBounds... Forcing constant (0,0,0).");
 		return Compiler->Constant3(0,0,0);
 	}
 
@@ -149,43 +149,43 @@ struct FLightmassMaterialCompiler : public FProxyMaterialCompiler
 
 	virtual int32 CameraVector() override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered CameraVector... Forcing constant (0.0f,0.0f,1.0f)."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered CameraVector... Forcing constant (0.0f,0.0f,1.0f).");
 		return Compiler->Constant3(0.0f,0.0f,1.0f);
 	}
 
 	virtual int32 LightVector() override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered LightVector... Forcing constant (1.0f,0.0f,0.0f)."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered LightVector... Forcing constant (1.0f,0.0f,0.0f).");
 		return Compiler->Constant3(1.0f,0.0f,0.0f);
 	}
 
 	virtual int32 ReflectionVector() override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered ReflectionVector... Forcing constant (0.0f,0.0f,-1.0f)."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered ReflectionVector... Forcing constant (0.0f,0.0f,-1.0f).");
 		return Compiler->Constant3(0.0f,0.0f,-1.0f);
 	}
 
 	virtual int32 ReflectionAboutCustomWorldNormal(int32 CustomWorldNormal, int32 bNormalizeCustomWorldNormal) override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered ReflectionAboutCustomNormalVector... Forcing constant (0.0f,0.0f,-1.0f)."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered ReflectionAboutCustomNormalVector... Forcing constant (0.0f,0.0f,-1.0f).");
 		return Compiler->Constant3(0.0f,0.0f,-1.0f);
 	}
 
 	virtual int32 TransformVector(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A) override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered TransformVector... Passing thru source vector untouched."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered TransformVector... Passing thru source vector untouched.");
 		return A;
 	}
 
 	virtual int32 TransformPosition(EMaterialCommonBasis SourceCoordBasis, EMaterialCommonBasis DestCoordBasis, FTransformParameters& Parameters, int32 A) override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered TransformPosition... Passing thru source vector untouched."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered TransformPosition... Passing thru source vector untouched.");
 		return A;
 	}
 
 	virtual int32 VertexColor() override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered VertexColor... Forcing constant (1.0f,1.0f,1.0f,1.0f)."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered VertexColor... Forcing constant (1.0f,1.0f,1.0f,1.0f).");
 		return Compiler->Constant4(1.0f,1.0f,1.0f,1.0f);
 	}
 
@@ -206,13 +206,13 @@ struct FLightmassMaterialCompiler : public FProxyMaterialCompiler
 
 	virtual int32 RealTime(bool bPeriodic, float Period) override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered RealTime... Forcing constant 0.0f."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered RealTime... Forcing constant 0.0f.");
 		return Compiler->Constant(0.0f);
 	}
 
 	virtual int32 GameTime(bool bPeriodic, float Period) override
 	{
-		//UE_LOG(LogLightmassRender, Log, TEXT("Lightmass material compiler has encountered GameTime... Forcing constant 0.0f."));
+		//UE_LOGF(LogLightmassRender, Log, "Lightmass material compiler has encountered GameTime... Forcing constant 0.0f.");
 		return Compiler->Constant(0.0f);
 	}
 
@@ -741,7 +741,7 @@ public:
 				}
 				break;
 			default:
-				UE_LOG(LogLightmassRender, Error, TEXT("WillGenerateUniformData - cannot export a requested property for %s"), *(Material->GetPathName()));
+				UE_LOGF(LogLightmassRender, Error, "WillGenerateUniformData - cannot export a requested property for %ls", *(Material->GetPathName()));
 				break;
 			}
 		}
@@ -912,7 +912,7 @@ public:
 			}
 			default:
 			{
-				UE_LOG(LogLightmassRender, Error, TEXT("FLightmassMaterialProxy::WillFillData - cannot export a requested property for"));
+				UE_LOGF(LogLightmassRender, Error, "FLightmassMaterialProxy::WillFillData - cannot export a requested property for");
 			}
 			}
 		}
@@ -1131,7 +1131,7 @@ bool FLightmassMaterialRenderer::GenerateMaterialData(
 		!ShadingModels.HasShadingModel(MSM_PreintegratedSkin) &&
 		!ShadingModels.HasShadingModel(MSM_SubsurfaceProfile))
 	{
-		UE_LOG(LogLightmassRender, Warning, TEXT("LIGHTMASS: Material has an unsupported shading model: %d on %s"), 
+		UE_LOGF(LogLightmassRender, Warning, "LIGHTMASS: Material has an unsupported shading model: %d on %ls", 
 			(int32)ShadingModels.GetShadingModelField(),
 			*(InMaterial.GetPathName()));
 	}
@@ -1164,7 +1164,7 @@ bool FLightmassMaterialRenderer::GenerateMaterialData(
 	{
 		if (!GenerateMaterialPropertyData(InSceneInterface, InMaterial, InExportSettings, MaterialExportEntry.DiffuseMaterialProxy, MP_DiffuseColor, OutMaterialData.DiffuseSize, OutMaterialData.DiffuseSize, OutMaterialDiffuse))
 		{
-			UE_LOG(LogLightmassRender, Warning, TEXT("Failed to generate diffuse material samples for %s: %s"),
+			UE_LOGF(LogLightmassRender, Warning, "Failed to generate diffuse material samples for %ls: %ls",
 				*(InMaterial.GetLightingGuid().ToString()), *(InMaterial.GetPathName()));
 			bResult = false;
 			OutMaterialData.DiffuseSize = 0;
@@ -1176,7 +1176,7 @@ bool FLightmassMaterialRenderer::GenerateMaterialData(
 	{
 		if (!GenerateMaterialPropertyData(InSceneInterface, InMaterial, InExportSettings, MaterialExportEntry.EmissiveMaterialProxy, MP_EmissiveColor, OutMaterialData.EmissiveSize, OutMaterialData.EmissiveSize, OutMaterialEmissive))
 		{
-			UE_LOG(LogLightmassRender, Warning, TEXT("Failed to generate emissive material samples for %s: %s"),
+			UE_LOGF(LogLightmassRender, Warning, "Failed to generate emissive material samples for %ls: %ls",
 				*(InMaterial.GetLightingGuid().ToString()), *(InMaterial.GetPathName()));
 			bResult = false;
 			OutMaterialData.EmissiveSize = 0;
@@ -1189,7 +1189,7 @@ bool FLightmassMaterialRenderer::GenerateMaterialData(
 	{
 		if (!GenerateMaterialPropertyData(InSceneInterface, InMaterial, InExportSettings, MaterialExportEntry.OpacityMaterialProxy, MP_Opacity, OutMaterialData.TransmissionSize, OutMaterialData.TransmissionSize, OutMaterialTransmission))
 		{
-			UE_LOG(LogLightmassRender, Warning, TEXT("Failed to generate transmissive material samples for %s: %s"),
+			UE_LOGF(LogLightmassRender, Warning, "Failed to generate transmissive material samples for %ls: %ls",
 				*(InMaterial.GetLightingGuid().ToString()), *(InMaterial.GetPathName()));
 			bResult = false;
 			OutMaterialData.TransmissionSize = 0;
@@ -1201,7 +1201,7 @@ bool FLightmassMaterialRenderer::GenerateMaterialData(
 	{
 		if (!GenerateMaterialPropertyData(InSceneInterface, InMaterial, InExportSettings, MaterialExportEntry.NormalMaterialProxy, MP_Normal, OutMaterialData.NormalSize, OutMaterialData.NormalSize, OutMaterialNormal))
 		{
-			UE_LOG(LogLightmassRender, Warning, TEXT("Failed to generate normal material samples for %s: %s"),
+			UE_LOGF(LogLightmassRender, Warning, "Failed to generate normal material samples for %ls: %ls",
 				*(InMaterial.GetLightingGuid().ToString()), *(InMaterial.GetPathName()));
 			bResult = false;
 			OutMaterialData.NormalSize = 0;
@@ -1305,7 +1305,7 @@ bool FLightmassMaterialRenderer::GenerateMaterialPropertyData(
 		{
 			if (CreateRenderTarget(Format, InOutSizeX, InOutSizeY) == false)
 			{
-				UE_LOG(LogLightmassRender, Warning, TEXT("Failed to create %4dx%4d render target!"), InOutSizeX, InOutSizeY);
+				UE_LOGF(LogLightmassRender, Warning, "Failed to create %4dx%4d render target!", InOutSizeX, InOutSizeY);
 				bResult = false;
 			}
 			else
@@ -1364,7 +1364,7 @@ bool FLightmassMaterialRenderer::GenerateMaterialPropertyData(
 				// If we are going to allow non-F16 formats, then the storage will have to be aware of it!
 				if (RenderTarget->GameThread_GetRenderTargetResource()->ReadFloat16Pixels(OutMaterialSamples) == false)
 				{
-					UE_LOG(LogLightmassRender, Warning, TEXT("Failed to read Float16Pixels for 0x%08x property of %s: %s"),
+					UE_LOGF(LogLightmassRender, Warning, "Failed to read Float16Pixels for 0x%08x property of %ls: %ls",
 						(uint32)InMaterialProperty, *(InMaterial.GetLightingGuid().ToString()), *(InMaterial.GetPathName()));
 					bResult = false;
 				}
@@ -1377,7 +1377,7 @@ bool FLightmassMaterialRenderer::GenerateMaterialPropertyData(
 		}
 		else
 		{
-			UE_LOG(LogLightmassRender, Warning, TEXT("Failed to get render target format and size for 0x%08x property of %s: %s"),
+			UE_LOGF(LogLightmassRender, Warning, "Failed to get render target format and size for 0x%08x property of %ls: %ls",
 				(uint32)InMaterialProperty, *(InMaterial.GetLightingGuid().ToString()), *(InMaterial.GetPathName()));
 			bResult = false;
 		}

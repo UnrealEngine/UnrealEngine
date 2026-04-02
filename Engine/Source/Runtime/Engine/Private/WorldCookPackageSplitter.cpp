@@ -145,7 +145,7 @@ ICookPackageSplitter::FGenerationManifest FWorldCookPackageSplitter::ReportGener
 			{
 				if (SkipSaveGeneratorPackage.IsSet() && SkipSave.GetValue() != SkipSaveGeneratorPackage.GetValue())
 				{
-					UE_LOG(LogWorldPartition, Error, TEXT("[Cook][ReportGenerationManifest] At least 2 sub-splitters disagree on whether to skip the generator package save, which also means 2 sub-splitters are attempting to handle the same package. It will stay enabled as a consequence."));
+					UE_LOGF(LogWorldPartition, Error, "[Cook][ReportGenerationManifest] At least 2 sub-splitters disagree on whether to skip the generator package save, which also means 2 sub-splitters are attempting to handle the same package. It will stay enabled as a consequence.");
 					SkipSaveGeneratorPackage = false; // Do not skip, as this will avoid missing packages and be easier to debug for unconcerned users.
 				}
 				else

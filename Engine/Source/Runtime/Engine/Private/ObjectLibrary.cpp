@@ -534,7 +534,7 @@ int32 UObjectLibrary::LoadAssetsFromAssetData()
 
 			if (!LoadedObject)
 			{
-				UE_LOG(LogEngine, Warning, TEXT("Failed to load %s referenced in %s"), *Data.PackageName.ToString(), ObjectBaseClass ? *ObjectBaseClass->GetName() : TEXT("Unnamed"));
+				UE_LOGF(LogEngine, Warning, "Failed to load %ls referenced in %ls", *Data.PackageName.ToString(), ObjectBaseClass ? *ObjectBaseClass->GetName() : TEXT("Unnamed"));
 			}
 		}
 		else

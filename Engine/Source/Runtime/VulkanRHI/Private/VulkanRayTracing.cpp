@@ -76,7 +76,7 @@ DECLARE_CYCLE_STAT(TEXT("RTPSO Create Pipeline"), STAT_RTPSO_CreatePipeline, STA
 bool FVulkanRayTracingPlatform::CheckVulkanInstanceFunctions(VkInstance inInstance)
 {
 	bool bFoundAllEntryPoints = true;
-#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 #if UE_BUILD_DEBUG
 	ENUM_VK_ENTRYPOINTS_RAYTRACING(CHECK_VK_ENTRYPOINTS);
 #endif
@@ -1541,7 +1541,7 @@ void FVulkanDevice::InitializeRayTracing()
 		const VkPhysicalDeviceRayTracingPipelinePropertiesKHR& RayTracingPipelineProps = GetOptionalExtensionProperties().RayTracingPipelineProps;
 		if ((uint32)GVulkanRayTracingMaxShaderGroupStride > RayTracingPipelineProps.maxShaderGroupStride)
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Specified value for r.Vulkan.RayTracing.MaxShaderGroupStride is too large for this device! It will be capped."));
+			UE_LOGF(LogRHI, Warning, "Specified value for r.Vulkan.RayTracing.MaxShaderGroupStride is too large for this device! It will be capped.");
 		}
 		GVulkanRayTracingMaxShaderGroupStride = FMath::Min<VkDeviceSize>(RayTracingPipelineProps.maxShaderGroupStride, GVulkanRayTracingMaxShaderGroupStride);
 
@@ -1574,7 +1574,7 @@ static FVulkanUniformBuffer* GetDummyUB(FVulkanDevice& Device, uint32 UBLayoutHa
 		FVulkanUniformBuffer* DummyUB = new FVulkanUniformBuffer(Device, DummyLayout, DummyContent.GetData(), UniformBuffer_MultiFrame, EUniformBufferValidation::None);
 		DummyUBs.Add(UBLayoutHash, DummyUB);
 		const FString& LayoutName = DummyLayout->GetDebugName();
-		UE_LOG(LogRHI, Warning, TEXT("Vulkan ray tracing using DummyUB for %s."), LayoutName.IsEmpty() ? TEXT("<unknown>") : *LayoutName);
+		UE_LOGF(LogRHI, Warning, "Vulkan ray tracing using DummyUB for %ls.", LayoutName.IsEmpty() ? TEXT("<unknown>") : *LayoutName);
 		return DummyUB;
 	}
 	return nullptr;

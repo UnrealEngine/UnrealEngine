@@ -287,8 +287,8 @@ FConversion GetFloatingPointConversion(const UEdGraphPin& SourcePin, const UEdGr
 		}
 		else
 		{
-			UE_CLOG(!SourceStruct, LogK2Compiler, Warning, TEXT("Source pin '%s' had null struct object (%s)"), *SourcePin.GetName(), *SourcePin.GetOwningNode()->GetFullName());
-			UE_CLOG(!DestinationStruct, LogK2Compiler, Warning, TEXT("Destination pin '%s' had null struct object (%s)"), *DestinationPin.GetName(), *DestinationPin.GetOwningNode()->GetFullName());
+			UE_CLOGF(!SourceStruct, LogK2Compiler, Warning, "Source pin '%ls' had null struct object (%ls)", *SourcePin.GetName(), *SourcePin.GetOwningNode()->GetFullName());
+			UE_CLOGF(!DestinationStruct, LogK2Compiler, Warning, "Destination pin '%ls' had null struct object (%ls)", *DestinationPin.GetName(), *DestinationPin.GetOwningNode()->GetFullName());
 		}
 	}
 

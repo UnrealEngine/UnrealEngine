@@ -817,7 +817,7 @@ void SDockTab::CheckTabAllowed()
 		{
 			if (!Manager->GetTabPermissionList()->PassesFilter(LayoutIdentifier.TabType))
 			{
-				UE_LOG(LogSlate, Verbose, TEXT("Closing tab because type does not pass filter: %s"), *LayoutIdentifier.TabType.ToString());
+				UE_LOGF(LogSlate, Verbose, "Closing tab because type does not pass filter: %ls", *LayoutIdentifier.TabType.ToString());
 				RequestCloseTab();
 			}
 		}

@@ -315,10 +315,10 @@ void UExternalRpcRegistry::RegisterNewRoute(FExternalRouteInfo InRouteInfo, cons
 		{
 			if (!bOverrideIfBound)
 			{
-				UE_LOG(LogExternalRpcRegistry, Warning, TEXT("Route with friendly key %s already exists at location %s - skipping duplicate registration."), *RoutePortName.ToString(), *InRouteInfo.RoutePath.GetPath());
+				UE_LOGF(LogExternalRpcRegistry, Warning, "Route with friendly key %ls already exists at location %ls - skipping duplicate registration.", *RoutePortName.ToString(), *InRouteInfo.RoutePath.GetPath());
 				return;
 			}
-			UE_LOG(LogExternalRpcRegistry, Log, TEXT("Overwriting route at friendly key %s - from %s to %s "), *RoutePortName.ToString(), *RegisteredRoutes[RoutePortName].Handle->Path, *InRouteInfo.RoutePath.GetPath());
+			UE_LOGF(LogExternalRpcRegistry, Log, "Overwriting route at friendly key %ls - from %ls to %ls ", *RoutePortName.ToString(), *RegisteredRoutes[RoutePortName].Handle->Path, *InRouteInfo.RoutePath.GetPath());
 
 			HttpRouter->UnbindRoute(RegisteredRoutes[RoutePortName].Handle);
 		}
@@ -332,7 +332,7 @@ void UExternalRpcRegistry::RegisterNewRoute(FExternalRouteInfo InRouteInfo, cons
 		RouteDesc.ExpectedArguments = InRouteInfo.ExpectedArguments;
 		RouteDesc.RpcCategory = InRouteInfo.RpcCategory;
 		RegisteredRoutes.Add(RoutePortName, RouteDesc);
-		UE_LOG(LogExternalRpcRegistry, Log, TEXT("Route name %s was bound!"), *RoutePortName.ToString());
+		UE_LOGF(LogExternalRpcRegistry, Log, "Route name %ls was bound!", *RoutePortName.ToString());
 	}
 
 #endif
@@ -363,7 +363,7 @@ void UExternalRpcRegistry::CleanUpRoute(FName RouteName, bool bFailIfUnbound /* 
 			int DotIndex;
 			if (!RouteNameString.FindLastChar('.', DotIndex))
 			{
-				UE_LOG(LogExternalRpcRegistry, Warning, TEXT("Expected a .portnum in the route name %s when using multiport"), *RouteNameString);
+				UE_LOGF(LogExternalRpcRegistry, Warning, "Expected a .portnum in the route name %ls when using multiport", *RouteNameString);
 				check(!bFailIfUnbound);
 				return;
 			}
@@ -380,11 +380,11 @@ void UExternalRpcRegistry::CleanUpRoute(FName RouteName, bool bFailIfUnbound /* 
 		TSharedPtr<IHttpRouter> HttpRouter = FHttpServerModule::Get().GetHttpRouter(Port);
 		HttpRouter->UnbindRoute(RegisteredRoutes[RouteName].Handle);
 		RegisteredRoutes.Remove(RouteName);
-		UE_LOG(LogExternalRpcRegistry, Log, TEXT("Route name %s was unbound!"), *RouteName.ToString());
+		UE_LOGF(LogExternalRpcRegistry, Log, "Route name %ls was unbound!", *RouteName.ToString());
 	}
 	else
 	{
-		UE_LOG(LogExternalRpcRegistry, Warning, TEXT("Route name %s does not exist, could not unbind."), *RouteName.ToString());
+		UE_LOGF(LogExternalRpcRegistry, Warning, "Route name %ls does not exist, could not unbind.", *RouteName.ToString());
 		check(!bFailIfUnbound);
 	}
 

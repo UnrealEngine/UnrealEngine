@@ -380,7 +380,7 @@ void SSequencerFilterBar::CreateFilterWidgetsFromConfig()
 	FSequencerFilterBarConfig* const Config = SequencerSettings->FindTrackFilterBar(InstanceIdentifier);
 	if (!Config)
 	{
-		UE_LOG(LogSequencer, Error, TEXT("SSequencerFilterBar requires that you specify a FilterBarIdentifier to load settings"));
+		UE_LOGF(LogSequencer, Error, "SSequencerFilterBar requires that you specify a FilterBarIdentifier to load settings");
 		return;
 	}
 

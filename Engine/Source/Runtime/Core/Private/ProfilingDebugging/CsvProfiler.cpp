@@ -438,7 +438,7 @@ struct FCsvPersistentCustomStats
 			{
 				return static_cast<TCsvPersistentCustomStat<T>*>(*FindStat);
 			}
-			UE_LOG(LogCsvProfiler, Fatal, TEXT("Error: Custom stat %s was already registered with a different type"), *Name.ToString());
+			UE_LOGF(LogCsvProfiler, Fatal, "Error: Custom stat %ls was already registered with a different type", *Name.ToString());
 		}
 		// This will leak, and that's ok. These stats are intended to persist for the lifetime of the program
 		TCsvPersistentCustomStat<T>* NewStat = new TCsvPersistentCustomStat<T>(Name, CategoryIndex, bResetEachFrame);
@@ -574,7 +574,7 @@ static CSV_PROFILER_INLINE void ValidateFName(const FName& StatName)
 #if UE_FNAME_OUTLINE_NUMBER && !UE_BUILD_SHIPPING
 	if (StatName.GetNumber() > 0 && CVarNumberedFNamesStatsAreFatal.GetValueOnAnyThread())
 	{
-		UE_LOG(LogCsvProfiler, Fatal, TEXT("Numbered FName stats (suffixed _<number>) are not supported. Stat name: '%s'. Disable csv.NumberedFNamesStatsAreFatal to make this non-fatal"), *StatName.ToString());
+		UE_LOGF(LogCsvProfiler, Fatal, "Numbered FName stats (suffixed _<number>) are not supported. Stat name: '%ls'. Disable csv.NumberedFNamesStatsAreFatal to make this non-fatal", *StatName.ToString());
 	}
 #endif
 }
@@ -601,11 +601,11 @@ public:
 		}
 		else if (ConsoleVariable == nullptr)
 		{
-			UE_LOG(LogCsvProfiler, Log, TEXT("Skipping CVar %s - Not found"), *CVarName);
+			UE_LOGF(LogCsvProfiler, Log, "Skipping CVar %ls - Not found", *CVarName);
 		}
 		else if (Count == 0)
 		{
-			UE_LOG(LogCsvProfiler, Log, TEXT("Skipping CVar %s - No value specified"), *CVarName);
+			UE_LOGF(LogCsvProfiler, Log, "Skipping CVar %ls - No value specified", *CVarName);
 		}
 	}
 
@@ -672,17 +672,17 @@ public:
 
 			if (CVarABDataArray.Num() > 0)
 			{
-				UE_LOG(LogCsvProfiler, Log, TEXT("Initialized CSV Profiler A/B test")); 
+				UE_LOGF(LogCsvProfiler, Log, "Initialized CSV Profiler A/B test"); 
 				
 				int32 CVarValuesIndex = 0;
 				for (int32 Index = 0; Index < CVarABDataArray.Num(); ++Index)
 				{
 					const FCVarABData& CVarABData = CVarABDataArray[Index];
 
-					UE_LOG(LogCsvProfiler, Log, TEXT("  CVar %s [Original value: %s] AB Test with values:"), *CVarABData.CVarName, *CVarABData.OriginalValue);
+					UE_LOGF(LogCsvProfiler, Log, "  CVar %ls [Original value: %ls] AB Test with values:", *CVarABData.CVarName, *CVarABData.OriginalValue);
 					for (int32 i = 0; i < CVarABData.Count; ++i)
 					{
-						UE_LOG(LogCsvProfiler, Log, TEXT("    [%d] : %.2f"), i, CVarValues[CVarValuesIndex + i]);
+						UE_LOGF(LogCsvProfiler, Log, "    [%d] : %.2f", i, CVarValues[CVarValuesIndex + i]);
 					}
 
 					CVarValuesIndex += CVarABData.Count;
@@ -691,14 +691,14 @@ public:
 				FParse::Value(FCommandLine::Get(), TEXT("csvABTestStatFrameOffset="), StatFrameOffset);
 				FParse::Value(FCommandLine::Get(), TEXT("csvABTestSwitchDuration="), SwitchDuration);
 				bFastCVarSet = FParse::Param(FCommandLine::Get(), TEXT("csvABTestFastCVarSet"));
-				UE_LOG(LogCsvProfiler, Log, TEXT("Stat Offset: %d frames"), StatFrameOffset);
-				UE_LOG(LogCsvProfiler, Log, TEXT("Switch Duration : %d frames"), SwitchDuration);
-				UE_LOG(LogCsvProfiler, Log, TEXT("Fast cvar set: %s"), bFastCVarSet ? TEXT("Enabled") : TEXT("Disabled"));
+				UE_LOGF(LogCsvProfiler, Log, "Stat Offset: %d frames", StatFrameOffset);
+				UE_LOGF(LogCsvProfiler, Log, "Switch Duration : %d frames", SwitchDuration);
+				UE_LOGF(LogCsvProfiler, Log, "Fast cvar set: %ls", bFastCVarSet ? TEXT("Enabled") : TEXT("Disabled"));
 
 			}
 			else
 			{
-				UE_LOG(LogCsvProfiler, Log, TEXT("CSV Profiler A/B has not initialized"));
+				UE_LOGF(LogCsvProfiler, Log, "CSV Profiler A/B has not initialized");
 			}
 		}
 	}
@@ -750,7 +750,7 @@ public:
 			{
 				CVarABDataArray[Index].ConsoleVariable->Set(*CVarABDataArray[Index].OriginalValue);
 
-				UE_LOG(LogCsvProfiler, Log, TEXT("CSV Profiler A/B test - setting %s=%s"), *CVarABDataArray[Index].CVarName, *CVarABDataArray[Index].OriginalValue);
+				UE_LOGF(LogCsvProfiler, Log, "CSV Profiler A/B test - setting %ls=%ls", *CVarABDataArray[Index].CVarName, *CVarABDataArray[Index].OriginalValue);
 			}
 
 		}
@@ -832,9 +832,9 @@ public:
 		Result.CustomStatTimeNs = CustomStatTimer.GetTimeElapsed() * 1000000000.0 / double(IterationCount * 4);
 
 		double BenchTotalTimeMs = MainTimer.GetTimeElapsed() * 1000.0;
-		UE_LOG(LogCsvProfiler, Log, TEXT("Csv profiler benchmark completed (%d iterations). Time taken: %.2fms"), IterationCount, BenchTotalTimeMs );
-		UE_LOG(LogCsvProfiler, Log, TEXT("Timing stat ns: %.2fns"), Result.TimingStatTimeNs);
-		UE_LOG(LogCsvProfiler, Log, TEXT("Custom stat ns: %.2fns"), Result.CustomStatTimeNs);
+		UE_LOGF(LogCsvProfiler, Log, "Csv profiler benchmark completed (%d iterations). Time taken: %.2fms", IterationCount, BenchTotalTimeMs );
+		UE_LOGF(LogCsvProfiler, Log, "Timing stat ns: %.2fns", Result.TimingStatTimeNs);
+		UE_LOGF(LogCsvProfiler, Log, "Custom stat ns: %.2fns", Result.CustomStatTimeNs);
 
 		CSV_METADATA(TEXT("CsvBench_TimingStat_ns"), *LexToString(Result.TimingStatTimeNs));
 		CSV_METADATA(TEXT("CsvBench_CustomStat_ns"), *LexToString(Result.CustomStatTimeNs));
@@ -896,7 +896,7 @@ public:
 		{
 			if (FWildcardString::IsMatch(*DisabledCategory, *CategoryNames[CategoryIndex]))
 			{
-				UE_LOG(LogCsvProfiler, Log, TEXT("Config disabled category %s"), *CategoryNames[CategoryIndex]);
+				UE_LOGF(LogCsvProfiler, Log, "Config disabled category %ls", *CategoryNames[CategoryIndex]);
 				GCsvCategoriesEnabled[CategoryIndex] = false;
 			}
 		}
@@ -904,7 +904,7 @@ public:
 		{
 			if (FWildcardString::IsMatch(*EnabledCategory, *CategoryNames[CategoryIndex]))
 			{
-				UE_LOG(LogCsvProfiler, Log, TEXT("Config enabled category %s"), *CategoryNames[CategoryIndex]);
+				UE_LOGF(LogCsvProfiler, Log, "Config enabled category %ls", *CategoryNames[CategoryIndex]);
 				GCsvCategoriesEnabled[CategoryIndex] = true;
 			}
 		}
@@ -1174,7 +1174,7 @@ static void HandleCSVDeleteDefaultDirectoryCommand()
 {
 	if ((GCsvProfilerIsCapturing && IsContinuousWriteEnabled(true)) || GCsvProfilerIsWritingFile)
 	{
-		UE_LOG(LogCsvProfiler, Error, TEXT("CSV Profiler is writing file, ignoring command csv.DeleteDefaultDirectory"));
+		UE_LOGF(LogCsvProfiler, Error, "CSV Profiler is writing file, ignoring command csv.DeleteDefaultDirectory");
 	}
 	else
 	{
@@ -1850,7 +1850,7 @@ public:
 		{
 			if (!bInContinuousWrites)
 			{
-				UE_LOG(LogCsvProfiler, Error, TEXT("cvar csv.MaxFileSizeMB not supported unless the appropriate ContinuousWrites cvar is true. Ignoring MaxFileSizeMB."));
+				UE_LOGF(LogCsvProfiler, Error, "cvar csv.MaxFileSizeMB not supported unless the appropriate ContinuousWrites cvar is true. Ignoring MaxFileSizeMB.");
 				MaxFileBytes = 0;
 			}
 			else
@@ -2020,7 +2020,7 @@ private:
 						else
 						{
 							// Buffer was already large enough. Unknown error. Nothing we can do here but discard the data.
-							UE_LOG(LogCsvProfiler, Error, TEXT("CSV data compression failed."));
+							UE_LOGF(LogCsvProfiler, Error, "CSV data compression failed.");
 							BytesInBuffer = 0;
 							return;
 						}
@@ -2052,7 +2052,7 @@ private:
 			CurrentBytesWritten += NumBytes;
 			if (PreviousBytesWritten < MaxFileBytes && CurrentBytesWritten >= MaxFileBytes)
 			{
-				UE_LOG(LogCsvProfiler, Log, TEXT("CSV Profiler will no longer write values due to exceeding csv.MaxFileSizeMB. %llu written of %llu max bytes)"), CurrentBytesWritten, MaxFileBytes);
+				UE_LOGF(LogCsvProfiler, Log, "CSV Profiler will no longer write values due to exceeding csv.MaxFileSizeMB. %llu written of %llu max bytes)", CurrentBytesWritten, MaxFileBytes);
 			}
 		}
 	}
@@ -2468,7 +2468,7 @@ FCsvStatSeries::FCsvStatSeries(EType InSeriesType, const FCsvStatID& InStatID, F
 	// Name validation
 	if (CVarCsvStatNameValidation.GetValueOnAnyThread() > 0 && GCsvStatNameValidator != nullptr && !GCsvStatNameValidator->IsNameValid(Name))
 	{
-		UE_LOG(LogCsvProfiler, Warning, TEXT("Stat name '%s' contains invalid characters. Valid characters are: '%s'"), *Name, *GCsvStatNameValidator->GetValidCharacters());
+		UE_LOGF(LogCsvProfiler, Warning, "Stat name '%ls' contains invalid characters. Valid characters are: '%ls'", *Name, *GCsvStatNameValidator->GetValidCharacters());
 		if (CVarCsvStatNameValidation.GetValueOnAnyThread() == 2)
 		{
 			Name = GCsvStatNameValidator->SanitizeName(Name);
@@ -3278,7 +3278,7 @@ public:
 			AffinityMask = FPlatformAffinity::GetTaskGraphThreadMask();
 		}
 #endif
-		UE_LOG(LogCsvProfiler, Display, TEXT("Starting CSV processing thread with priority %s"), GetThreadPriorityNameFromIndex(GCsvThreadPriorityIndex));
+		UE_LOGF(LogCsvProfiler, Display, "Starting CSV processing thread with priority %ls", GetThreadPriorityNameFromIndex(GCsvThreadPriorityIndex));
 		CurrentThreadPriority = GetThreadPriorityFromIndex(GCsvThreadPriorityIndex);
 		Thread = FForkProcessHelper::CreateForkableThread(this, TEXT("CSVProfiler"), 0, CurrentThreadPriority, AffinityMask);
 	}
@@ -3393,7 +3393,7 @@ public:
 				CSV_EVENT(CsvProfiler, TEXT("GT Stall"));
 				CSV_SCOPED_TIMING_STAT_EXCLUSIVE(CsvProfiler_Stall);
 				CSV_SCOPED_TIMING_STAT(CsvProfiler, Stall);
-				UE_LOG(LogCsvProfiler, Warning, TEXT("Game thread stalled waiting for CSV processing thread to catch up!"));
+				UE_LOGF(LogCsvProfiler, Warning, "Game thread stalled waiting for CSV processing thread to catch up!");
 				// Stall until the next update
 				do
 				{
@@ -3444,7 +3444,7 @@ private:
 		EThreadPriority DesiredThreadPriority = GetThreadPriorityFromIndex(ThreadPriIndex);
 		if (DesiredThreadPriority != CurrentThreadPriority)
 		{
-			UE_LOG(LogCsvProfiler, Display, TEXT("Setting CSV processing thread priority to %s%s"), GetThreadPriorityNameFromIndex(ThreadPriIndex), bThreadPriorityBoost ? TEXT(" - Boost active") : TEXT(""));
+			UE_LOGF(LogCsvProfiler, Display, "Setting CSV processing thread priority to %ls%ls", GetThreadPriorityNameFromIndex(ThreadPriIndex), bThreadPriorityBoost ? TEXT(" - Boost active") : TEXT(""));
 			FPlatformProcess::SetThreadPriority(DesiredThreadPriority);
 			CurrentThreadPriority = DesiredThreadPriority;
 		}
@@ -3488,9 +3488,9 @@ private:
 					bHasGtStallLock = true;
 					StallCounter = 2;
 					double StatEntriesProcessedPerSecond = (double)TotalStatEntriesProcessed / TotalProcessingTime;
-					UE_LOG(LogCsvProfiler, Warning, TEXT("Stats coming in faster than we can process them! GT stalled until we can catch up!"));
-					UE_LOG(LogCsvProfiler, Warning, TEXT("Avg processing rate: %.0f stat entries per second (timestamps+custom stats)"), StatEntriesProcessedPerSecond);
-					UE_LOG(LogCsvProfiler, Warning, TEXT("Check CsvProfiler/* stats to see current rates. Run with -csvStatCounts to report per-stat counts"));
+					UE_LOGF(LogCsvProfiler, Warning, "Stats coming in faster than we can process them! GT stalled until we can catch up!");
+					UE_LOGF(LogCsvProfiler, Warning, "Avg processing rate: %.0f stat entries per second (timestamps+custom stats)", StatEntriesProcessedPerSecond);
+					UE_LOGF(LogCsvProfiler, Warning, "Check CsvProfiler/* stats to see current rates. Run with -csvStatCounts to report per-stat counts");
 					// Temporarily boost thread priority since the GT is waiting
 					bThreadPriorityBoost = true;
 					SlowUpdateEscalationCount = 0;
@@ -3932,11 +3932,11 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 {
 	if (GCsvProfilerIsCapturing)
 	{
-		UE_LOG(LogCsvProfiler, Warning, TEXT("Capture start requested, but a capture was already running"));
+		UE_LOGF(LogCsvProfiler, Warning, "Capture start requested, but a capture was already running");
 		return;
 	}
 
-	UE_LOG(LogCsvProfiler, Display, TEXT("Capture Starting"));
+	UE_LOGF(LogCsvProfiler, Display, "Capture Starting");
 	if (GConfig)
 	{
 		// Update categories from the config. The config may have changed if there were hotfixes
@@ -3978,7 +3978,7 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 	TSharedPtr<FArchive> OutputFile = MakeShareable(IFileManager::Get().CreateFileWriter(*OutputFilename));
 	if (!OutputFile)
 	{
-		UE_LOG(LogCsvProfiler, Error, TEXT("Failed to create CSV file \"%s\". Capture will not start."), *OutputFilename);
+		UE_LOGF(LogCsvProfiler, Error, "Failed to create CSV file \"%ls\". Capture will not start.", *OutputFilename);
 		return;
 	}
 
@@ -3996,7 +3996,7 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 		// If we're capturing from boot, set the start time to GStartTime 
 		// This ensures the first time and boot timings are relative to GStartTime
 		check(GFrameNumber==1);
-		UE_LOG(LogCsvProfiler, Log, TEXT("Doing a boot time capture. Start time offset %.2f"), FPlatformTime::Seconds()-GStartTime);
+		UE_LOGF(LogCsvProfiler, Log, "Doing a boot time capture. Start time offset %.2f", FPlatformTime::Seconds()-GStartTime);
 		CaptureStartTime = GStartTime;
 		// Note: we have to remove the platform time offset when converting between absolute seconds and clock cycles
         // Warning: this won't work on unix (see comment in the else case below). First frame timing will be inaccurate there when capturing from boot
@@ -4026,7 +4026,7 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 		ProcessingThread = new FCsvProfilerProcessingThread(*this);
 		if (ProcessingThread->IsValid() == false)
 		{
-			UE_LOG(LogCsvProfiler, Error, TEXT("CSV Processing Thread could not be created due to being in a single-thread environment "));
+			UE_LOGF(LogCsvProfiler, Error, "CSV Processing Thread could not be created due to being in a single-thread environment ");
 			delete ProcessingThread;
 			ProcessingThread = nullptr;
 			GCsvUseProcessingThread = false;
@@ -4037,7 +4037,7 @@ void FCsvProfiler::BeginCaptureInternal(const FCsvCaptureCommand& CurrentCommand
 	CsvGUID = FGuid::NewGuid();
 	FString CsvIdString = CsvGUID.ToString();
 	SetMetadataInternal(TEXT("CsvID"), *CsvIdString);
-	UE_LOG(LogCsvProfiler, Display, TEXT("Capture started. CSV ID: %s"), *CsvIdString);
+	UE_LOGF(LogCsvProfiler, Display, "Capture started. CSV ID: %ls", *CsvIdString);
 
 	int32 TargetFPS = FPlatformMisc::GetMaxRefreshRate();
 	static IConsoleVariable* CsvTargetFrameRateCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("csv.TargetFrameRateOverride"));
@@ -4224,7 +4224,7 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 			return false;
 		}
 
-		UE_LOG(LogCsvProfiler, Display, TEXT("Capture Stop requested"));
+		UE_LOGF(LogCsvProfiler, Display, "Capture Stop requested");
 
 		// signal external profiler that we are done
 		OnCSVProfileEndDelegate.Broadcast();
@@ -4276,7 +4276,7 @@ bool FCsvProfiler::TryEndCaptureInternal(const FCsvCaptureCommand& CurrentComman
 	bool bCaptureEnded = true;
 	if (OutputFilename.IsEmpty())
 	{
-		UE_LOG(LogCsvProfiler, Warning, TEXT("Capture Stop requested, but no capture was running!"));
+		UE_LOGF(LogCsvProfiler, Warning, "Capture Stop requested, but no capture was running!");
 	}
 	else
 	{
@@ -4395,7 +4395,7 @@ void FCsvProfiler::BeginCapture(int InNumFramesToCapture,
 	FCsvCaptureCommand CurrentCommand;
 	if (CommandQueue.Peek(CurrentCommand) && CurrentCommand.CommandType == ECsvCommandType::Start)
 	{
-		UE_LOG(LogCsvProfiler, Warning, TEXT("BeginCapture() called, but there is already a pending start command. Ignoring!"));
+		UE_LOGF(LogCsvProfiler, Warning, "BeginCapture() called, but there is already a pending start command. Ignoring!");
 		return;
 	}
 
@@ -4405,7 +4405,7 @@ void FCsvProfiler::BeginCapture(int InNumFramesToCapture,
 	// Check if we actually have valid TLS data before starting the profile
 	if (!FCsvProfilerThreadData::IsTlsSlotInitialized())
 	{
-		UE_LOG(LogCsvProfiler, Error, TEXT("Failed to allocate TLS! Not starting the CSV capture"));
+		UE_LOGF(LogCsvProfiler, Error, "Failed to allocate TLS! Not starting the CSV capture");
 	}
 	else
 	{
@@ -4438,7 +4438,7 @@ TSharedFuture<FString> FCsvProfiler::EndCapture(FGraphEventRef EventToSignal)
 
 	if (!IsCapturing())
 	{
-		UE_LOG(LogCsvProfiler, Warning, TEXT("EndCapture() called, but no capture was in progress. Ignoring!"));
+		UE_LOGF(LogCsvProfiler, Warning, "EndCapture() called, but no capture was in progress. Ignoring!");
 		return {};
 	}
 
@@ -4446,13 +4446,13 @@ TSharedFuture<FString> FCsvProfiler::EndCapture(FGraphEventRef EventToSignal)
 	FCsvCaptureCommand CurrentCommand;
 	if (CommandQueue.Peek(CurrentCommand) && CurrentCommand.CommandType == ECsvCommandType::Stop)
 	{
-		UE_LOG(LogCsvProfiler, Warning, TEXT("EndCapture() called, but there is already a pending stop command. Ignoring!"));
+		UE_LOGF(LogCsvProfiler, Warning, "EndCapture() called, but there is already a pending stop command. Ignoring!");
 		return CurrentCommand.Future;
 	}
 
 	if (CommandQueue.Peek(CurrentCommand) && CurrentCommand.CommandType == ECsvCommandType::Start)
 	{
-		UE_LOG(LogCsvProfiler, Warning, TEXT("EndCapture() called, but there is already a pending start command!"));
+		UE_LOGF(LogCsvProfiler, Warning, "EndCapture() called, but there is already a pending start command!");
 	}
 
 	// Fire before we copy the metadata so it gives other systems a chance to write any final information.
@@ -4495,7 +4495,7 @@ void FCsvProfiler::FinalizeCsvFile()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FCsvProfiler_FinalizeCsvFile);
 	check(IsInCsvProcessingThread());
 
-	UE_LOG(LogCsvProfiler, Display, TEXT("Capture Ending"));
+	UE_LOGF(LogCsvProfiler, Display, "Capture Ending");
 
 	double FinalizeStartTime = FPlatformTime::Seconds();
 
@@ -4516,14 +4516,14 @@ void FCsvProfiler::FinalizeCsvFile()
 	// TODO - Probably need to clear the frame boundaries after each completed CSV row
 	GFrameBoundaries.Clear();
 
-	UE_LOG(LogCsvProfiler, Display, TEXT("Capture Ended. Writing CSV to file : %s"), *OutputFilename);
-	UE_LOG(LogCsvProfiler, Display, TEXT("  Frames : %d"), CaptureEndFrameCount);
-	UE_LOG(LogCsvProfiler, Display, TEXT("  Peak memory usage  : %.2fMB"), float(MemoryBytesAtEndOfCapture) / (1024.0f * 1024.0f));
+	UE_LOGF(LogCsvProfiler, Display, "Capture Ended. Writing CSV to file : %ls", *OutputFilename);
+	UE_LOGF(LogCsvProfiler, Display, "  Frames : %d", CaptureEndFrameCount);
+	UE_LOGF(LogCsvProfiler, Display, "  Peak memory usage  : %.2fMB", float(MemoryBytesAtEndOfCapture) / (1024.0f * 1024.0f));
 
 	OnCSVProfileFinished().Broadcast(OutputFilename);
 
 	float FinalizeDuration = float(FPlatformTime::Seconds() - FinalizeStartTime);
-	UE_LOG(LogCsvProfiler, Display, TEXT("  CSV finalize time : %.3f seconds"), FinalizeDuration);
+	UE_LOGF(LogCsvProfiler, Display, "  CSV finalize time : %.3f seconds", FinalizeDuration);
 
 	GCsvProfilerIsWritingFile = false;
 }
@@ -4782,7 +4782,7 @@ void FCsvProfiler::RecordEvent(int32 CategoryIndex, const FString& EventText, bo
 		}
 		if (bLog)
 		{
-			UE_LOG(LogCsvProfiler, Display, TEXT("CSVEvent \"%s\" [Frame %d]"), *FullEventText, FCsvProfiler::Get()->GetCaptureFrameNumber());
+			UE_LOGF(LogCsvProfiler, Display, "CSVEvent \"%ls\" [Frame %d]", *FullEventText, FCsvProfiler::Get()->GetCaptureFrameNumber());
 		}
 #if CSV_PROFILER_ALLOW_DEBUG_FEATURES
 		if (bAllowDelegate)
@@ -4877,7 +4877,7 @@ void FCsvProfiler::SetMetadataInternal(const TCHAR* Key, const TCHAR* Value, boo
 		UE::TScopeLock Lock(MetadataCS);
 		if (CurrentMetadataMap.Contains(KeyLower))
 		{
-			UE_LOG(LogCsvProfiler, Display, TEXT("Metadata unset : %s"), *KeyLower);
+			UE_LOGF(LogCsvProfiler, Display, "Metadata unset : %ls", *KeyLower);
 			CurrentMetadataMap.Remove(KeyLower);
 		}
 	}
@@ -4890,14 +4890,14 @@ void FCsvProfiler::SetMetadataInternal(const TCHAR* Key, const TCHAR* Value, boo
 			check(!KeyLower.Contains(TEXT(",")));
 			if (ValueStr.ReplaceInline(TEXT(","), TEXT("&#44;")) > 0)
 			{
-				UE_LOG(LogCsvProfiler, Warning, TEXT("Metadata value sanitized due to invalid characters: %s=\"%s\""), *KeyLower, Value);
+				UE_LOGF(LogCsvProfiler, Warning, "Metadata value sanitized due to invalid characters: %ls=\"%ls\"", *KeyLower, Value);
 			}
 		}
 		// Only log if the metadata changed, to prevent logspam 
 		UE::TScopeLock Lock(MetadataCS);
 		if (!CurrentMetadataMap.Contains(KeyLower) || CurrentMetadataMap[KeyLower] != ValueStr)
 		{
-			UE_LOG(LogCsvProfiler, Display, TEXT("Metadata set : %s=\"%s\""), *KeyLower, *ValueStr);
+			UE_LOGF(LogCsvProfiler, Display, "Metadata set : %ls=\"%ls\"", *KeyLower, *ValueStr);
 		}
 		CurrentMetadataMap.FindOrAdd(KeyLower) = ValueStr;
 	}
@@ -4910,16 +4910,14 @@ void FCsvProfiler::RecordEventAtTimestamp(int32 CategoryIndex, const FString& Ev
 		LLM_SCOPE(ELLMTag::CsvProfiler);
 		if (bLog)
 		{
-			UE_LOG(LogCsvProfiler, Display, TEXT("CSVEvent [Frame %d] : \"%s\""), FCsvProfiler::Get()->GetCaptureFrameNumber(), *EventText);
+			UE_LOGF(LogCsvProfiler, Display, "CSVEvent [Frame %d] : \"%ls\"", FCsvProfiler::Get()->GetCaptureFrameNumber(), *EventText);
 		}
 		FCsvProfilerThreadData::Get().AddEventWithTimestamp(EventText, CategoryIndex,Cycles64);
 
 		if (IsContinuousWriteEnabled(false))
 		{
-			UE_LOG(LogCsvProfiler, Warning, 
-				TEXT("RecordEventAtTimestamp is not compatible with continuous CSV writing. ")
-				TEXT("Some events may be missing in the output file. Set 'csv.ContinuousWrites' ")
-				TEXT("to 0 to ensure events recorded with specific timestamps are captured correctly."));
+			UE_LOGF(LogCsvProfiler, Warning, 
+				"RecordEventAtTimestamp is not compatible with continuous CSV writing. " "Some events may be missing in the output file. Set 'csv.ContinuousWrites' " "to 0 to ensure events recorded with specific timestamps are captured correctly.");
 		}
 	}
 }
@@ -5181,7 +5179,7 @@ void FCsvProfiler::InitInternal()
 		case 0: CVarCsvCompressionMode->Set(0); break;
 		case 1: CVarCsvCompressionMode->Set(1); break;
 		default:
-			UE_LOG(LogCsvProfiler, Warning, TEXT("Invalid command line compression mode \"%d\"."), CompressionMode);
+			UE_LOGF(LogCsvProfiler, Warning, "Invalid command line compression mode \"%d\".", CompressionMode);
 			break;
 		}
 	}
@@ -5222,11 +5220,11 @@ void FCsvProfiler::InitInternal()
 
 					if ( bModuloCommand )
 					{
-						UE_LOG(LogCsvProfiler, Display, TEXT("Added CsvExecCommand (repeating) - Modulo: %d : %s"), Frame, *CommandStr);
+						UE_LOGF(LogCsvProfiler, Display, "Added CsvExecCommand (repeating) - Modulo: %d : %ls", Frame, *CommandStr);
 					}
 					else
 					{
-						UE_LOG(LogCsvProfiler, Display, TEXT("Added CsvExecCommand - frame %d : %s"), Frame, *CommandStr);
+						UE_LOGF(LogCsvProfiler, Display, "Added CsvExecCommand - frame %d : %ls", Frame, *CommandStr);
 					}
 
 				}
@@ -5267,7 +5265,7 @@ void FCsvProfiler::InitInternal()
 						EventDesc.EventWildcard = EventStr;
 						EventDesc.Cmds.Add(CommandStr);
 					}
-					UE_LOG(LogCsvProfiler, Display, TEXT("Added CsvEventExecCommand - event \"%s\" : %s"), *EventStr, *CommandStr);
+					UE_LOGF(LogCsvProfiler, Display, "Added CsvEventExecCommand - event \"%ls\" : %ls", *EventStr, *CommandStr);
 				}
 			}
 		}
@@ -5353,11 +5351,11 @@ bool FCsvProfiler::EnableCategoryByString(const FString& CategoryName) const
 	int32 Category = FCsvCategoryData::Get()->GetCategoryIndex(CategoryName);
 	if (Category >= 0)
 	{
-		UE_LOG(LogCsvProfiler, Log, TEXT("Enabled category %s"), *CategoryName);
+		UE_LOGF(LogCsvProfiler, Log, "Enabled category %ls", *CategoryName);
 		GCsvCategoriesEnabled[Category] = true;
 		return true;
 	}
-	UE_LOG(LogCsvProfiler, Warning, TEXT("Error: Can't find category %s"), *CategoryName);
+	UE_LOGF(LogCsvProfiler, Warning, "Error: Can't find category %ls", *CategoryName);
 	return false;
 }
 

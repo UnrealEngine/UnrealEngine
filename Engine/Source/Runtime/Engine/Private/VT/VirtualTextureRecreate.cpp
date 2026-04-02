@@ -22,7 +22,7 @@ namespace VirtualTexture
 	// Note that for pool size scale changes, there will be a transition period (with high memory watermark) where new pools are created before old pools are released.
 	void Recreate()
 	{
-		UE_LOG(LogVirtualTexturing, Display, TEXT("Recreating virtual texture pools."));
+		UE_LOGF(LogVirtualTexturing, Display, "Recreating virtual texture pools.");
 
 		// Reinit streaming virtual textures.
 		for (TObjectIterator<UTexture> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
@@ -58,7 +58,7 @@ namespace VirtualTexture
 
 	void Recreate(TConstArrayView< TEnumAsByte<EPixelFormat> > InFormat)
 	{
-		UE_LOG(LogVirtualTexturing, Display, TEXT("Recreating virtual texture pools for formats."));
+		UE_LOGF(LogVirtualTexturing, Display, "Recreating virtual texture pools for formats.");
 
 		// Reinit streaming virtual textures that match one of our passed in format arrays.
 		for (TObjectIterator<UTexture> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)

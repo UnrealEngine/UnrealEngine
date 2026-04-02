@@ -142,11 +142,11 @@ private:
 		{
 			if (RepSystemCount > 0)
 			{
-				UE_LOG(LogIris, Warning, TEXT("FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() called while there are %d active ReplicationSystems. If polymorphic types are registered we may have corrupt data. A restart of the ReplicationSystem or NetDriver is recommended. Total loaded modules: %u."), RepSystemCount, LoadedModulesCount);
+				UE_LOGF(LogIris, Warning, "FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() called while there are %d active ReplicationSystems. If polymorphic types are registered we may have corrupt data. A restart of the ReplicationSystem or NetDriver is recommended. Total loaded modules: %u.", RepSystemCount, LoadedModulesCount);
 			}
 			else
 			{
-				UE_LOG(LogIris, Display, TEXT("FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() called while there are %d active ReplicationSystems. This is %s. Total loaded modules: %u."), RepSystemCount, (RepSystemCount == 0 ? TEXT("good") : TEXT("unexpected")), LoadedModulesCount);
+				UE_LOGF(LogIris, Display, "FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() called while there are %d active ReplicationSystems. This is %ls. Total loaded modules: %u.", RepSystemCount, (RepSystemCount == 0 ? TEXT("good") : TEXT("unexpected")), LoadedModulesCount);
 			}
 
 			BroadcastModulesUpdatedHandle.Reset();
@@ -175,7 +175,7 @@ private:
 		}
 		else if (RepSystemCount == 0)
 		{
-			UE_LOG(LogIris, Display, TEXT("FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() not called when creating ReplicationSystem since no additional modules have been loaded since last broadcast. This is good. Total loaded modules: %u."), LoadedModulesCount);
+			UE_LOGF(LogIris, Display, "FInternalNetSerializerDelegates::BroadcastLoadedModulesUpdated() not called when creating ReplicationSystem since no additional modules have been loaded since last broadcast. This is good. Total loaded modules: %u.", LoadedModulesCount);
 		}
 
 		// Update RepSystemCount after broadcasting such that we get logging ideally saying there weren't any active replication systems.

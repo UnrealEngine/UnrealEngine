@@ -65,7 +65,6 @@
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/RemoteExecutor.h"
-#include "UObject/RemoteObject.h"
 #include "UObject/RemoteObjectTransfer.h"
 #include "UObject/UObjectMigrationContext.h"
 #endif
@@ -445,11 +444,11 @@ bool AActor::CheckActorComponents() const
 		}
 		if (!IsValidChecked(Inner))
 		{
-			UE_LOG(LogCheckComponents, Warning, TEXT("Component is invalid. Me = %s, Component = %s"), *this->GetFullName(), *Inner->GetFullName());
+			UE_LOGF(LogCheckComponents, Warning, "Component is invalid. Me = %ls, Component = %ls", *this->GetFullName(), *Inner->GetFullName());
 		}
 		if (Inner->IsTemplate() && !IsTemplate())
 		{
-			UE_LOG(LogCheckComponents, Error, TEXT("Component is a template but I am not. Me = %s, Component = %s"), *this->GetFullName(), *Inner->GetFullName());
+			UE_LOGF(LogCheckComponents, Error, "Component is a template but I am not. Me = %ls, Component = %ls", *this->GetFullName(), *Inner->GetFullName());
 			bResult = false;
 		}
 	}
@@ -462,16 +461,16 @@ bool AActor::CheckActorComponents() const
 		}
 		if (Inner->GetOuter() != this)
 		{
-			UE_LOG(LogCheckComponents, Error, TEXT("SerializedComponent does not have me as an outer. Me = %s, Component = %s"), *this->GetFullName(), *Inner->GetFullName());
+			UE_LOGF(LogCheckComponents, Error, "SerializedComponent does not have me as an outer. Me = %ls, Component = %ls", *this->GetFullName(), *Inner->GetFullName());
 			bResult = false;
 		}
 		if (!IsValidChecked(Inner))
 		{
-			UE_LOG(LogCheckComponents, Warning, TEXT("SerializedComponent is invalid. Me = %s, Component = %s"), *this->GetFullName(), *Inner->GetFullName());
+			UE_LOGF(LogCheckComponents, Warning, "SerializedComponent is invalid. Me = %ls, Component = %ls", *this->GetFullName(), *Inner->GetFullName());
 		}
 		if (Inner->IsTemplate() && !IsTemplate())
 		{
-			UE_LOG(LogCheckComponents, Error, TEXT("SerializedComponent is a template but I am not. Me = %s, Component = %s"), *this->GetFullName(), *Inner->GetFullName());
+			UE_LOGF(LogCheckComponents, Error, "SerializedComponent is a template but I am not. Me = %ls, Component = %ls", *this->GetFullName(), *Inner->GetFullName());
 			bResult = false;
 		}
 	}
@@ -535,7 +534,7 @@ void AActor::ResetOwnedComponents(EAddComponentForReplicationBehavior Type)
 				AddComponentForReplication(Component, Type);
 			}
 		}
-	}, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+	}, true, RF_NoFlags, EInternalObjectFlags::Garbage);
 }
 
 void AActor::PostInitProperties()
@@ -634,7 +633,7 @@ void AActor::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 #if WITH_EDITOR
-	// Always call FixupDataLayers() on PreSave so that DataLayerAssets SoftObjectPtrs internal WeakPtrs get resolved before UE::IsSavingPackage() gets set to true preventing resolving.
+	// Always call FixupDataLayers() on PreSave so that DataLayerAssets SoftObjectPtrs internal WeakPtrs get resolved before GIsSavingPackage gets set to true preventing resolving.
 	FixupDataLayers();
 #endif
 }
@@ -801,7 +800,7 @@ bool AActor::TeleportTo( const FVector& DestLocation, const FRotator& DestRotati
 		if (NewLocation.ContainsNaN() || PrevLocation.ContainsNaN())
 		{
 			bTeleportSucceeded = false;
-			UE_LOG(LogActor, Log,  TEXT("Attempted to teleport to NaN"));
+			UE_LOGF(LogActor, Log,  "Attempted to teleport to NaN");
 		}
 
 		if ( bTeleportSucceeded )
@@ -922,6 +921,15 @@ void AActor::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+#if !UE_STRIP_DEPRECATED_PROPERTIES
+bool AActor::IsReadyForFinishDestroy()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return Super::IsReadyForFinishDestroy() && DetachFence.IsFenceComplete();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+#endif
+
 void AActor::Serialize(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
@@ -1036,7 +1044,7 @@ void AActor::Serialize(FArchive& Ar)
 			FGuid FixupContentBundleGuid = ContentBundlePaths::GetContentBundleGuidFromExternalActorPackagePath(GetPackage()->GetFName().ToString());
 			if (ContentBundleGuid != FixupContentBundleGuid)
 			{
-				UE_LOG(LogActor, Log, TEXT("Actor ContentBundleGuid was fixed up: %s"), *GetName());
+				UE_LOGF(LogActor, Log, "Actor ContentBundleGuid was fixed up: %ls", *GetName());
 				ContentBundleGuid = FixupContentBundleGuid;
 			}
 		}
@@ -1072,9 +1080,6 @@ void AActor::Serialize(FArchive& Ar)
 		Ar << CreationTime;
 		Ar << CurrentLifespan;
 		Ar << MigrationFlags;
-		Ar << OwnedComponents;
-
-		UE::RemoteObject::Serialization::Network::SerializeRPCQueue(this, Ar);
 
 		if (Ar.IsLoading())
 		{
@@ -1218,7 +1223,7 @@ void AActor::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
 
 	if (RootComponent && bHadRoot && OldRoot != RootComponent && OldRoot->IsIn(this))
 	{
-		UE_LOG(LogActor, Log, TEXT("Root component has changed, relocating new root component to old position %s->%s"), *OldRoot->GetFullName(), *GetRootComponent()->GetFullName());
+		UE_LOGF(LogActor, Log, "Root component has changed, relocating new root component to old position %ls->%ls", *OldRoot->GetFullName(), *GetRootComponent()->GetFullName());
 		GetRootComponent()->SetRelativeRotation_Direct(OldRotation);
 		GetRootComponent()->SetRelativeLocation_Direct(OldTranslation);
 		GetRootComponent()->SetRelativeScale3D_Direct(OldScale);
@@ -1236,7 +1241,7 @@ void AActor::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
 		// Attach old root to new root, if the user did not do something on their own during construction that differs from the serialized value.
 		if (OldRoot->GetAttachParent() == OldRootParent && OldRoot->GetAttachParent() != RootComponent)
 		{
-			UE_LOG(LogActor, Log, TEXT("--- Attaching old root to new root %s->%s"), *OldRoot->GetFullName(), *GetRootComponent()->GetFullName());
+			UE_LOGF(LogActor, Log, "--- Attaching old root to new root %ls->%ls", *OldRoot->GetFullName(), *GetRootComponent()->GetFullName());
 			OldRoot->SetupAttachment(RootComponent);
 		}
 
@@ -1248,9 +1253,6 @@ void AActor::PostLoadSubobjects(FObjectInstancingGraph* OuterInstanceGraph)
 }
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-
-// Initialize the static delegate
-decltype(AActor::GetPreferredServerDelegate) AActor::GetPreferredServerDelegate;
 
 static USceneComponent* FixupNativeActorComponents(AActor* Actor);
 
@@ -1292,13 +1294,14 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 	TGuardValue<ITransaction*> SuppressTransaction(GUndo, nullptr);
 	if (MigrationContext.MigrationSide == EObjectMigrationSide::Send)
 	{
+		EObjectMigrationSendType MigrationSendType = MigrationContext.GetObjectMigrationSendType(this);
+		UE_LOGF(LogActor, Verbose, "%s: Send %ls (LocalSrvId: %ls. DstSrvId: %ls. HasOwnership: %d. MigrationType: %ls)", __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString(), bHasOwnership, ToString(MigrationSendType));
 		ensureMsgf(MigrationContext.RemoteServerId != LocalServerId, TEXT("%hs: Sending Object %s from %s to %s but destination is the same as the Local Server Id."), __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString());
 
 		// Remove the actor and it's sub-objects from the network id cache since these objects are now considered remote. It's assumed that the
 		// network id cache will borrow any objects that are not in the cache but are considered remote.
 		//
 		// Loan is an exception because the server is still retaining ownership of this object and can still be dereferenced.
-		const EObjectMigrationSendType MigrationSendType = MigrationContext.GetObjectMigrationSendType(this);
 		if (MigrationSendType != EObjectMigrationSendType::Loan)
 		{
 			GetWorld()->GetNetDriver()->RemoveObjectFromNetworkIdCache(this);
@@ -1356,8 +1359,18 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 	}
 	else if (MigrationContext.MigrationSide == EObjectMigrationSide::Receive)
 	{
+		EObjectMigrationRecvType MigrationRecvType = MigrationContext.GetObjectMigrationRecvType(this);
+		UE_LOGF(LogActor, Verbose, "%s: Recv %ls (LocalSrvId: %ls. FromSrvId: %ls. HasOwnership: %d. MigrationType: %ls)", __func__, *GetName(), *LocalServerId.ToString(), *MigrationContext.RemoteServerId.ToString(), bHasOwnership, ToString(MigrationRecvType));
+
 		// Build up the list of Components we have again (even if we previously owned this object, it could have been mutated)
 		EAddComponentForReplicationBehavior AddComponentForRepType = EAddComponentForReplicationBehavior::NeverAdd;
+		
+		// NOTE: This is unnecessary because  UActorComponent::PostMigrate() will explicitly defer start replication for itself.
+		//if (MigrationRecvType == EObjectMigrationRecvType::AssignedOwnership)
+		//{
+		//	AddComponentForRepType = EAddComponentForReplicationBehavior::Deferred;
+		//}
+
 		ResetOwnedComponents(AddComponentForRepType);
 
 		// We can get rid of this check further down the road...
@@ -1377,12 +1390,10 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		}
 
 		// If we're being passed ownership, register us with the global systems
-		const EObjectMigrationRecvType MigrationRecvType = MigrationContext.GetObjectMigrationRecvType(this);
 		if (MigrationRecvType == EObjectMigrationRecvType::AssignedOwnership)
 		{
 			ensureMsgf(!bActorIsBeingDestroyed, TEXT("We do not want to be assigned ownership of Actors that have already been destroyed. We do not yet know what to do with it."));
 
-			// Any queued up RPCs will be processed when the deferred start replication is processed.
 			UE::Net::FDeferredReplicationSystemCalls::StartReplicatingActorDefer(this);
 
 			// Each component will be in charge of registering itself in its own PostMigrate, but we must register
@@ -1395,20 +1406,6 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		}
 		else if (MigrationRecvType == EObjectMigrationRecvType::ReturnedLoan)
 		{
-			// Only process queued RPCs if the actor is already registered with Iris (otherwise they will be ignored).
-			// If not yet registered, the RPCs will be processed in FlushDeferred.
-			if (UReplicationSystem* ReplicationSystem = GetNetDriver()->GetReplicationSystem())
-			{
-				if (const UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
-				{
-					const UE::Net::FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(this);
-					if (RefHandle.IsValid())
-					{
-						UE::RemoteObject::Serialization::Network::ProcessRPCQueue(this);
-					}
-				}
-			}
-
 			FActorLoanedState LoanedState = RemoteObjects_ActorLoanedStates.GetAndRemoveAnnotation(this);
 			if (bActorIsBeingDestroyed)
 			{
@@ -1416,7 +1413,7 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 				if (!LoanedState.bActorWasDestroyed)
 				{
 					ensureMsgf(IsPendingKillPending(), TEXT("%hs: We thought %s was destroyed while on loan, but our received state does not match a destroyed Actor"), __func__, *GetName());
-					UE_LOG(LogActor, Warning, TEXT("%hs: Destroying %s back on owning server (it was destroyed while loaned-out)"), __func__, *GetName());
+					UE_LOGF(LogActor, Warning, "%s: Destroying %ls back on owning server (it was destroyed while loaned-out)", __func__, *GetName());
 
 					// Destroy it again on the owning server, as it needs to be deregistered from our systems
 					bActorIsBeingDestroyed = false;
@@ -1455,31 +1452,6 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 bool AActor::IsMigrationRoot() const
 {
 	return true;
-}
-
-FRemoteServerId AActor::GetPreferredRemoteServer() const
-{
-	if (GetPreferredServerDelegate.IsBound())
-	{
-		// Only use spatial lookup if the actor has a local, valid, movable root component.
-		// Access RootComponent TObjectPtr without dereferencing — GetResidence() and
-		// nullptr checks are non-dereferencing. Only call .Get() once confirmed Local.
-		if (RootComponent.GetResidence() == EResidence::Local)
-		{
-			// Using a BP-generated default scene root.  This happens when a C++ class in inherited in Blueprint
-			// and no other components are added.  So we want to treat these actors as having no root component
-			// because they effectively have no transform thus should not be migrated.
-			const bool bBlueprintHasRootComponent = (RootComponent.GetFName() != USceneComponent::GetDefaultSceneRootVariableName());
-
-			USceneComponent* Root = RootComponent.Get();
-			if (Root && Root->IsRegistered() && Root->Mobility == EComponentMobility::Movable
-				&& bBlueprintHasRootComponent)
-			{
-				return GetPreferredServerDelegate.Execute(this);
-			}
-		}
-	}
-	return UE::RemoteObject::Handle::GetOwnerServerId(this);
 }
 
 #endif // UE_WITH_REMOTE_OBJECT_HANDLE
@@ -1791,7 +1763,7 @@ AActor* AActor::FindActorInPackage(UPackage* InPackage, bool bEvenIfPendingKill)
 			}
 		}
 		return !Actor;
-	}, EGetObjectsFlags::None, bEvenIfPendingKill ? RF_NoFlags : RF_MirroredGarbage);
+	}, false, bEvenIfPendingKill ? RF_NoFlags : RF_MirroredGarbage);
 	return Actor;
 }
 
@@ -1806,7 +1778,8 @@ void AActor::PreSaveFromRoot(FObjectPreSaveRootContext ObjectSaveContext)
 
 			// Process objects found in the actor package
 			TArray<UObject*> Objects;
-			GetObjectsWithPackage(ActorExternalPackage, Objects, EGetObjectsFlags::None, RF_NoFlags, EInternalObjectFlags::Garbage);
+			const bool bIncludeNestedSubobjects = false;
+			GetObjectsWithPackage(ActorExternalPackage, Objects, bIncludeNestedSubobjects, RF_NoFlags, EInternalObjectFlags::Garbage);
 
 			UPackage* ActorPackage = GetPackage();
 			for (UObject* Object : Objects)
@@ -1866,7 +1839,7 @@ bool AActor::Rename( const TCHAR* InName, UObject* NewOuter, ERenameFlags Flags 
 				bShouldSetPackageExternal = bChangingOuters || IsMainPackageActor();
 				// If we are changing outers always change the external package because the outer chain has an impact on the filename
 				// but if we are not changing outers only change the external flag if the actor is the main actor in a package. (this is to avoid Child Actors creating packages)
-				if (bShouldSetPackageExternal && !bIsPIEPackage)
+				if (bShouldSetPackageExternal)
 				{
 					bool bLevelPackageWasDirty = MyLevel->GetPackage()->IsDirty();
 					SetPackageExternal(false, MyLevel->IsUsingExternalActors());
@@ -2087,8 +2060,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// PreReplication is only called on the server, except when we're recording a Client Replay.
 		// In that case we call PreReplication on the locally controlled Character as well.
-		const bool bRoleReplicates = (LocalRole == ROLE_Authority) || NetDriver->IsReplicationOfActorsWithAnyRoleEnabled();
-		if (bRoleReplicates || ((LocalRole == ROLE_AutonomousProxy) && World && World->IsRecordingClientReplay()))
+		if ((LocalRole == ROLE_Authority) || ((LocalRole == ROLE_AutonomousProxy) && World && World->IsRecordingClientReplay()))
 		{
 			PreReplication(DummyRepChangedPropertyTracker);
 		}
@@ -2146,13 +2118,13 @@ void AActor::GetComponentsBoundingCylinder(float& OutCollisionRadius, float& Out
 		}
 		else
 		{
-			UE_LOG(LogActor, Log, TEXT("WARNING AActor::GetComponentsBoundingCylinder : Called on default object '%s'. Will likely return zero size."), *this->GetPathName());
+			UE_LOGF(LogActor, Log, "WARNING AActor::GetComponentsBoundingCylinder : Called on default object '%ls'. Will likely return zero size.", *this->GetPathName());
 		}
 	}
 #elif !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	if (IsTemplate())
 	{
-		UE_LOG(LogActor, Log, TEXT("WARNING AActor::GetComponentsBoundingCylinder : Called on default object '%s'. Will likely return zero size."), *this->GetPathName());
+		UE_LOGF(LogActor, Log, "WARNING AActor::GetComponentsBoundingCylinder : Called on default object '%ls'. Will likely return zero size.", *this->GetPathName());
 	}
 #endif
 
@@ -2336,7 +2308,7 @@ bool AActor::CheckStillInWorld()
 			Box.Min.Y < -HALF_WORLD_MAX || Box.Max.Y > HALF_WORLD_MAX ||
 			Box.Min.Z < -HALF_WORLD_MAX || Box.Max.Z > HALF_WORLD_MAX )
 		{
-			UE_LOG(LogActor, Warning, TEXT("%s is outside the world bounds!"), *GetName());
+			UE_LOGF(LogActor, Warning, "%ls is outside the world bounds!", *GetName());
 			OutsideWorldBounds();
 			// not safe to use physics or collision at this point
 			SetActorEnableCollision(false);
@@ -2591,7 +2563,7 @@ bool AActor::WasRecentlyRendered(float Tolerance) const
 
 float AActor::GetLastRenderTime() const
 {
-	if (LastRenderTime.HasAlwaysVisibleComponents())
+	if (LastRenderTime.NumAlwaysVisibleComponents.load(std::memory_order_relaxed) > 0)
 	{
 		if (const UWorld* World = GetWorld())
 		{
@@ -2607,7 +2579,7 @@ void AActor::SetOwner(AActor* NewOwner)
 	{
 		if (NewOwner != nullptr && NewOwner->IsOwnedBy(this))
 		{
-			UE_LOG(LogActor, Error, TEXT("SetOwner(): Failed to set '%s' owner of '%s' because it would cause an Owner loop"), *NewOwner->GetName(), *GetName());
+			UE_LOGF(LogActor, Error, "SetOwner(): Failed to set '%ls' owner of '%ls' because it would cause an Owner loop", *NewOwner->GetName(), *GetName());
 			return;
 		}
 
@@ -3749,7 +3721,7 @@ void AActor::ForceNetRelevant()
 {
 	if ( !NeedsLoadForClient() )
 	{
-		UE_LOG(LogSpawn, Warning, TEXT("ForceNetRelevant called for actor that doesn't load on client: %s" ), *GetFullName() );
+		UE_LOGF(LogSpawn, Warning, "ForceNetRelevant called for actor that doesn't load on client: %ls", *GetFullName() );
 		return;
 	}
 
@@ -4231,7 +4203,7 @@ static USceneComponent* FixupNativeActorComponents(AActor* Actor)
 		Actor->GetComponents(SceneComponents);
 		if (SceneComponents.Num() > 0)
 		{
-			UE_LOG(LogActor, Warning, TEXT("%s has natively added scene component(s), but none of them were set as the actor's RootComponent - picking one arbitrarily"), *Actor->GetFullName());
+			UE_LOGF(LogActor, Warning, "%ls has natively added scene component(s), but none of them were set as the actor's RootComponent - picking one arbitrarily", *Actor->GetFullName());
 	
 			// if the user forgot to set one of their native components as the root, 
 			// we arbitrarily pick one for them (otherwise the SCS could attempt to 
@@ -4474,7 +4446,7 @@ void AActor::PostActorConstruction()
 				}
 				else
 				{
-					UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because of collision at the spawn location [%s] for [%s]"), *AdjustedLocation.ToString(), *GetClass()->GetName());
+					UE_LOGF(LogSpawn, Warning, "SpawnActor failed because of collision at the spawn location [%ls] for [%ls]", *AdjustedLocation.ToString(), *GetClass()->GetName());
 					Destroy();
 				}
 			}
@@ -4482,7 +4454,7 @@ void AActor::PostActorConstruction()
 			case ESpawnActorCollisionHandlingMethod::DontSpawnIfColliding:
 				if (World->EncroachingBlockingGeometry(this, GetActorLocation(), GetActorRotation()))
 				{
-					UE_LOG(LogSpawn, Warning, TEXT("SpawnActor failed because of collision at the spawn location [%s] for [%s]"), *GetActorLocation().ToString(), *GetClass()->GetName());
+					UE_LOGF(LogSpawn, Warning, "SpawnActor failed because of collision at the spawn location [%ls] for [%ls]", *GetActorLocation().ToString(), *GetClass()->GetName());
 					Destroy();
 				}
 				break;
@@ -4502,7 +4474,7 @@ void AActor::PostActorConstruction()
 			{
 				if (!bActorInitialized)
 				{
-					UE_LOG(LogActor, Fatal, TEXT("%s failed to route PostInitializeComponents.  Please call Super::PostInitializeComponents() in your <className>::PostInitializeComponents() function. "), *GetFullName());
+					UE_LOGF(LogActor, Fatal, "%ls failed to route PostInitializeComponents.  Please call Super::PostInitializeComponents() in your <className>::PostInitializeComponents() function. ", *GetFullName());
 				}
 
 				bool bRunBeginPlay = !bDeferBeginPlayAndUpdateOverlaps && (BeginPlayCallDepth > 0 || World->HasBegunPlay());
@@ -4549,7 +4521,7 @@ void AActor::SetReplicates(bool bInReplicates)
 
 	if (GetLocalRole() != ROLE_Authority)
 	{
-		UE_LOG(LogActor, Warning, TEXT("SetReplicates called on actor '%s' that is not valid for having its role modified."), *GetName());
+		UE_LOGF(LogActor, Warning, "SetReplicates called on actor '%ls' that is not valid for having its role modified.", *GetName());
 	}
 	else if (bReplicates != bInReplicates || RemoteRole != ExpectedRemoteRole) 
 	{
@@ -4643,7 +4615,7 @@ void AActor::SetAutonomousProxy(const bool bInAutonomousProxy, const bool bAllow
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("SetAutonomousProxy called on a unreplicated actor '%s"), *GetName());
+		UE_LOGF(LogActor, Warning, "SetAutonomousProxy called on a unreplicated actor '%ls", *GetName());
 	}
 }
 
@@ -4663,7 +4635,7 @@ void AActor::PostNetInit()
 {
 	if(RemoteRole != ROLE_Authority)
 	{
-		UE_LOG(LogActor, Warning, TEXT("AActor::PostNetInit %s Remoterole: %d"), *GetName(), (int)RemoteRole);
+		UE_LOGF(LogActor, Warning, "AActor::PostNetInit %ls Remoterole: %d", *GetName(), (int)RemoteRole);
 	}
 
 	if (!HasActorBegunPlay())
@@ -4744,8 +4716,7 @@ void AActor::DispatchBeginPlay(bool bFromLevelStreaming)
 		UE::Net::FReplicationSystemUtil::StartReplicatingActor(this);
 
 #if UE_SUPPORT_FOR_ACTOR_TICK_DISABLE
-		// If we're loading from level streaming, allow a BeginPlay since it may spawn additional Actors
-		if (bFromLevelStreaming || World->IsActorTickAndUserCallbacksEnabled())
+		if (World->IsActorTickAndUserCallbacksEnabled())
 #endif
 		{
 			BeginPlay();
@@ -5328,7 +5299,7 @@ bool AActor::Destroy( bool bNetForce, bool bShouldModifyLevel )
 		}
 		else
 		{
-			UE_LOG(LogSpawn, Warning, TEXT("Destroying %s, which doesn't have a valid world pointer"), *GetPathName());
+			UE_LOGF(LogSpawn, Warning, "Destroying %ls, which doesn't have a valid world pointer", *GetPathName());
 		}
 	}
 
@@ -5596,7 +5567,7 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 				if ((Function->FunctionFlags & (FUNC_NetServer | FUNC_NetClient | FUNC_NetMulticast)) == 0)
 				{
 					// Calling a Remote function (client or server) with no owning player, absorb these.
-					UE_LOG(LogNet, Error, TEXT("GetFunctionCallspace calling a Remote function without owner, absorbing: %s"), *Function->GetName());
+					UE_LOGF(LogNet, Error, "GetFunctionCallspace calling a Remote function without owner, absorbing: %ls", *Function->GetName());
 					return FunctionCallspace::Absorbed;
 				}
 
@@ -5629,7 +5600,7 @@ int32 AActor::GetFunctionCallspace( UFunction* Function, FFrame* Stack )
 	{
 		if (!bIsServer)
 		{
-			UE_LOG(LogNet, Warning, TEXT("Client is absorbing remote function %s on actor %s because RemoteRole is ROLE_None"), *Function->GetName(), *GetName() );
+			UE_LOGF(LogNet, Warning, "Client is absorbing remote function %ls on actor %ls because RemoteRole is ROLE_None", *Function->GetName(), *GetName() );
 		}
 
 		DEBUG_CALLSPACE(TEXT("GetFunctionCallspace RemoteRole None absorbed %s"), *Function->GetName());
@@ -5670,7 +5641,7 @@ void AActor::DispatchPhysicsCollisionHit(const FRigidBodyCollisionInfo& MyInfo, 
 	{
 		FString MyName = MyInfo.Component ? FString(*MyInfo.Component->GetPathName()) : FString();
 		FString OtherName = OtherInfo.Component ? FString(*OtherInfo.Component->GetPathName()) : FString();
-		UE_LOG(LogPhysics, Log,  TEXT("COLLIDE! %s - %s"), *MyName, *OtherName );
+		UE_LOGF(LogPhysics, Log,  "COLLIDE! %ls - %ls", *MyName, *OtherName );
 	}
 #endif
 
@@ -6146,7 +6117,7 @@ void AActor::IncrementalPreRegisterComponents()
 				PreRegisteredParents.Add(NonPreRegisteredParentComponent, &bParentAlreadyHandled);
 				if (bParentAlreadyHandled)
 				{
-					UE_LOG(LogActor, Error, TEXT("AActor::IncrementalPreRegisterComponents parent component '%s' cannot be pre-registered in actor '%s'"), *GetPathNameSafe(NonPreRegisteredParentComponent), *GetPathName());
+					UE_LOGF(LogActor, Error, "AActor::IncrementalPreRegisterComponents parent component '%ls' cannot be pre-registered in actor '%ls'", *GetPathNameSafe(NonPreRegisteredParentComponent), *GetPathName());
 					break;
 				}
 
@@ -6218,7 +6189,7 @@ bool AActor::IncrementalRegisterComponents(int32 NumComponentsToRegister, FRegis
 				RegisteredParents.Add(UnregisteredParentComponent, &bParentAlreadyHandled);
 				if (bParentAlreadyHandled)
 				{
-					UE_LOG(LogActor, Error, TEXT("AActor::IncrementalRegisterComponents parent component '%s' cannot be registered in actor '%s'"), *GetPathNameSafe(UnregisteredParentComponent), *GetPathName());
+					UE_LOGF(LogActor, Error, "AActor::IncrementalRegisterComponents parent component '%ls' cannot be registered in actor '%ls'", *GetPathNameSafe(UnregisteredParentComponent), *GetPathName());
 					break;
 				}
 
@@ -6565,7 +6536,7 @@ void AActor::SetLifeSpan( float InLifespan )
 			// This should not cause any issues since the actor is about to be destroyed.
 			if (GetLevel() && GetLevel()->bIsBeingRemoved)
 			{
-				UE_LOG(LogActor, Log, TEXT("AActor::SetLifeSpan call on Actor %s was ignored (level is already being removed)."), *GetName());
+				UE_LOGF(LogActor, Log, "AActor::SetLifeSpan call on Actor %ls was ignored (level is already being removed).", *GetName());
 			}
 			else
 			{
@@ -6960,7 +6931,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	NetUpdateFrequency = Frequency;
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-	UE_LOG(LogNet, Verbose, TEXT("AActor::SetNetUpdateFrequency(): %s Frequency=%f HasActorBegunPlay()=%d"), *this->GetFullName(), Frequency, HasActorBegunPlay());
+	UE_LOGF(LogNet, Verbose, "AActor::SetNetUpdateFrequency(): %ls Frequency=%f HasActorBegunPlay()=%d", *this->GetFullName(), Frequency, HasActorBegunPlay());
 
 	if (IsActorInitialized())
 	{
@@ -7152,6 +7123,10 @@ TArray<const UDataLayerInstance*> AActor::GetDataLayerInstancesInternal(bool bUs
 		if (UDataLayerManager* DataLayerManager = bUseLevelContext ? UDataLayerManager::GetDataLayerManager(this) : UDataLayerManager::GetDataLayerManager(GetWorld()))
 		{
 			DataLayerInstances += DataLayerManager->GetDataLayerInstances(GetDataLayerAssets());
+
+			PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			DataLayerInstances += DataLayerManager->GetDataLayerInstances(DataLayers);
+			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 
 		if (bIncludeParentDataLayers)

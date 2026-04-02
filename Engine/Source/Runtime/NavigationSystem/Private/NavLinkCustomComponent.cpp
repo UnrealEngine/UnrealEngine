@@ -180,7 +180,7 @@ void UNavLinkCustomComponent::UpdateLinkId(FNavLinkId NewUniqueId)
 	}
 
 #if WITH_EDITOR
-	UE_CLOG(NewUniqueId.IsLegacyId(), LogNavLink, Verbose, TEXT("%hs Navlink using LinkUserId id %llu [%s] is being updated with old style link ID. Please move to the new system. See FNavLinkId::GenerateUniqueId()"), __FUNCTION__, CustomLinkId.GetId(), *GetFullName());
+	UE_CLOGF(NewUniqueId.IsLegacyId(), LogNavLink, Verbose, "%s Navlink using LinkUserId id %llu [%ls] is being updated with old style link ID. Please move to the new system. See FNavLinkId::GenerateUniqueId()", __FUNCTION__, CustomLinkId.GetId(), *GetFullName());
 #endif
 
 	CustomLinkId = NewUniqueId;
@@ -261,7 +261,7 @@ void UNavLinkCustomComponent::OnRegister()
 		// duplicated UNavLinkCustomComponent in different Level Instances (in the editor world). 
 		// For cooked data this is not a problem as the Level Instances are expanded in to actual instances of actors and components so we can cook the in game value for the CustomLinkId.
 		CustomLinkId = FNavLinkId::GenerateUniqueId(AuxiliaryCustomLinkId, Owner->GetActorInstanceGuid());
-		UE_LOG(LogNavLink, VeryVerbose, TEXT("%hs navlink id generated %llu [%s]."), __FUNCTION__, CustomLinkId.GetId(), *GetFullName());
+		UE_LOGF(LogNavLink, VeryVerbose, "%s navlink id generated %llu [%ls].", __FUNCTION__, CustomLinkId.GetId(), *GetFullName());
 
 		if (OldCustomLinkId != CustomLinkId)
 		{
@@ -290,7 +290,7 @@ void UNavLinkCustomComponent::OnRegister()
 	{
 		CustomLinkId = FNavLinkId::GenerateUniqueId(AuxiliaryCustomLinkId, FGuid::NewGuid());
 
-		UE_LOG(LogNavLink, VeryVerbose, TEXT("%hs incremental navlink id generated %llu [%s]."), __FUNCTION__, CustomLinkId.GetId(), *GetFullName());
+		UE_LOGF(LogNavLink, VeryVerbose, "%s incremental navlink id generated %llu [%ls].", __FUNCTION__, CustomLinkId.GetId(), *GetFullName());
 	}
 #endif // WITH_EDITOR
 

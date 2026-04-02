@@ -909,7 +909,7 @@ struct FMallocBinned::Private
 				if (Allocator.FreedPageBlocks[i].ByteSize == NewSize)
 				{
 					void* Ret = Allocator.FreedPageBlocks[i].Ptr;
-					UE_CLOG(!Ret, LogMemory, Fatal, TEXT("OS memory allocation cache has been corrupted!"));
+					UE_CLOGF(!Ret, LogMemory, Fatal, "OS memory allocation cache has been corrupted!");
 					OutActualSize = Allocator.FreedPageBlocks[i].ByteSize;
 					Allocator.CachedTotal -= Allocator.FreedPageBlocks[i].ByteSize;
 					if (i < Allocator.FreedPageBlocksNum - 1)
@@ -927,7 +927,7 @@ struct FMallocBinned::Private
 				if (Allocator.FreedPageBlocks[i].ByteSize >= NewSize && Allocator.FreedPageBlocks[i].ByteSize * 3 <= NewSize * 4)
 				{
 					void* Ret = Allocator.FreedPageBlocks[i].Ptr;
-					UE_CLOG(!Ret, LogMemory, Fatal, TEXT("OS memory allocation cache has been corrupted!"));
+					UE_CLOGF(!Ret, LogMemory, Fatal, "OS memory allocation cache has been corrupted!");
 					OutActualSize = Allocator.FreedPageBlocks[i].ByteSize;
 					Allocator.CachedTotal -= Allocator.FreedPageBlocks[i].ByteSize;
 					if (i < Allocator.FreedPageBlocksNum - 1)
@@ -965,7 +965,7 @@ struct FMallocBinned::Private
 		void* Ptr = ::malloc(NewSize);
 		if (Ptr == nullptr)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("malloc failure allocating %d, error code: %d"), NewSize, errno);
+			UE_LOGF(LogTemp, Warning, "malloc failure allocating %d, error code: %d", NewSize, errno);
 		}
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, Ptr, NewSize));
 		return Ptr;

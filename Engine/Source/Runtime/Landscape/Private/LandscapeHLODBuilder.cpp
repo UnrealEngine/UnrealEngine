@@ -259,7 +259,7 @@ static UMaterialInterface* BakeLandscapeMaterial(const FHLODBuildContext& InHLOD
 	// Validate that the flatten material expects world space normals
 	if (LandscapeMaterial->bTangentSpaceNormal)
 	{
-		UE_LOG(LogHLODBuilder, Error, TEXT("Landscape flatten material %s should use world space normals rather than tangent space normals."), *LandscapeMaterial->GetName());
+		UE_LOGF(LogHLODBuilder, Error, "Landscape flatten material %ls should use world space normals rather than tangent space normals.", *LandscapeMaterial->GetName());
 	}
 
 	FMaterialProxySettings MaterialProxySettings;
@@ -361,7 +361,7 @@ TArray<UActorComponent*> ULandscapeHLODBuilder::Build(const FHLODBuildContext& I
 			// It's possible for landscape proxies to have no mesh data, in this case the export will fail...
 			if (!LandscapeProxy->ExportToRawMesh(ExportParams, *MeshDescription))
 			{
-				UE_LOG(LogHLODBuilder, Display, TEXT("Skipping HLOD builder for landscape proxy '%s' as it failed to export a mesh!"), *LandscapeProxy->GetFullName());
+				UE_LOGF(LogHLODBuilder, Display, "Skipping HLOD builder for landscape proxy '%ls' as it failed to export a mesh!", *LandscapeProxy->GetFullName());
 				continue;
 			}
 

@@ -141,7 +141,7 @@ namespace UE::Mass::Debug
 			{
 				if (Args.Num() != 2)
 				{
-					UE_LOG(LogConsoleResponse, Display, TEXT("Error: Expecting 2 parameters"));
+					UE_LOGF(LogConsoleResponse, Display, "Error: Expecting 2 parameters");
 					return;
 				}
 
@@ -149,13 +149,13 @@ namespace UE::Mass::Debug
 				int32 LastID = INDEX_NONE;
 				if (!LexTryParseString<int32>(FirstID, *Args[0]))
 				{
-					UE_LOG(LogConsoleResponse, Display, TEXT("Error: first parameter must be an integer"));
+					UE_LOGF(LogConsoleResponse, Display, "Error: first parameter must be an integer");
 					return;
 				}
 			
 				if (!LexTryParseString<int32>(LastID, *Args[1]))
 				{
-					UE_LOG(LogConsoleResponse, Display, TEXT("Error: second parameter must be an integer"));
+					UE_LOGF(LogConsoleResponse, Display, "Error: second parameter must be an integer");
 					return;
 				}
 
@@ -428,20 +428,20 @@ namespace UE::Mass::Debug
 	{
 		if (Args.Num() != 1)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("Error: Expecting 1 parameter"));
+			UE_LOGF(LogConsoleResponse, Display, "Error: Expecting 1 parameter");
 			return;
 		}
 
 		int32 ID = INDEX_NONE;
 		if (!LexTryParseString<int32>(ID, *Args[0]))
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("Error: parameter must be an integer"));
+			UE_LOGF(LogConsoleResponse, Display, "Error: parameter must be an integer");
 			return;
 		}
 
 		if (!World)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("Error: invalid world"));
+			UE_LOGF(LogConsoleResponse, Display, "Error: invalid world");
 			return;
 		}
 
@@ -449,7 +449,7 @@ namespace UE::Mass::Debug
 		FMassEntityHandle EntityToDestroy = EntityManager.CreateEntityIndexHandle(ID);
 		if (!EntityToDestroy.IsSet())
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("Error: cannot find entity for this index"));
+			UE_LOGF(LogConsoleResponse, Display, "Error: cannot find entity for this index");
 			return;
 		}
 
@@ -465,7 +465,7 @@ namespace UE::Mass::Debug
 		{
 			if (!World)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: invalid world"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: invalid world");
 				return;
 			}
 
@@ -481,7 +481,7 @@ namespace UE::Mass::Debug
 			FMassEntityHandle EntityToDebug = EntityManager.CreateEntityIndexHandle(ID);
 			if (!EntityToDebug.IsSet() && ID != INDEX_NONE)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Cannot find entity for this index, clearing current selection"));
+				UE_LOGF(LogConsoleResponse, Display, "Cannot find entity for this index, clearing current selection");
 				return;
 			}
 
@@ -514,13 +514,13 @@ namespace UE::Mass::Debug
 		{
 			if (!World)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: invalid world"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: invalid world");
 				return;
 			}
 
 			if (Args.Num() == 0)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("No fragment types indicated"));
+				UE_LOGF(LogConsoleResponse, Display, "No fragment types indicated");
 			}
 			else
 			{
@@ -536,13 +536,13 @@ namespace UE::Mass::Debug
 						}
 						else
 						{
-							UE_LOG(LogConsoleResponse, Display, TEXT("Warning: Unable to find element type %s"), *PartialFragmentName);
+							UE_LOGF(LogConsoleResponse, Display, "Warning: Unable to find element type %ls", *PartialFragmentName);
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogConsoleResponse, Display, TEXT("Warning: No entity selected, no break points set"));
+					UE_LOGF(LogConsoleResponse, Display, "Warning: No entity selected, no break points set");
 				}
 			}
 		}
@@ -557,13 +557,13 @@ namespace UE::Mass::Debug
 		{
 			if (!World)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("Error: invalid world"));
+				UE_LOGF(LogConsoleResponse, Display, "Error: invalid world");
 				return;
 			}
 
 			if (Args.Num() == 0)
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("No fragment types indicated"));
+				UE_LOGF(LogConsoleResponse, Display, "No fragment types indicated");
 			}
 			else
 			{
@@ -581,7 +581,7 @@ namespace UE::Mass::Debug
 					}
 					else
 					{
-						UE_LOG(LogConsoleResponse, Display, TEXT("Warning: Unable to find element type %s"), *PartialFragmentName);
+						UE_LOGF(LogConsoleResponse, Display, "Warning: Unable to find element type %ls", *PartialFragmentName);
 					}
 				}
 			}

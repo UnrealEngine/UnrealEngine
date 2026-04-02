@@ -432,7 +432,7 @@ namespace VulkanRHI
 		{
 			VULKAN_REPORT_LOG(TEXT("VULKANRHI: %s"), *DebugLog.Inner);
 			//GLog->Flush();
-			//UE_LOG(LogVulkanRHI, Display, TEXT("Vulkan Wrapper Log:\n%s"), *DebugLog);
+			//UE_LOGF(LogVulkanRHI, Display, "Vulkan Wrapper Log:\n%ls", *DebugLog);
 			//GLog->Flush();
 			DebugLog = TEXT("");
 		}

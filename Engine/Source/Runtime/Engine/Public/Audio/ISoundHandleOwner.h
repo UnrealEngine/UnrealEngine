@@ -26,10 +26,10 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Couldn't create Sound Handle because we didn't pass through a valid sound!"));
+			UE_LOGF(LogAudio, Warning, "Couldn't create Sound Handle because we didn't pass through a valid sound!");
 		}
 		
-		UE_LOG(LogAudio, Warning, TEXT("Couldn't create Sound Handle because we couldn't find any ISoundHandleSystems!"));
+		UE_LOGF(LogAudio, Warning, "Couldn't create Sound Handle because we couldn't find any ISoundHandleSystems!");
 		return Audio::EResult::Failure;
 	}
 	

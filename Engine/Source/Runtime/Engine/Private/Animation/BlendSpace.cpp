@@ -558,14 +558,14 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 		{
 			// recalculate AnimLength based on weight of target animations - this is used for scaling animation later (change speed)
 			PreInterpAnimLength = GetAnimationLengthFromSampleData(*Instance.BlendSpace.BlendSampleDataCache);
-			UE_LOG(LogAnimation, Verbose, TEXT("BlendSpace(%s) - FilteredBlendInput(%s) : PreAnimLength(%0.5f) "), *GetName(), *FilteredBlendInput.ToString(), PreInterpAnimLength);
+			UE_LOGF(LogAnimation, Verbose, "BlendSpace(%ls) - FilteredBlendInput(%ls) : PreAnimLength(%0.5f) ", *GetName(), *FilteredBlendInput.ToString(), PreInterpAnimLength);
 		}
 
 		float FilterMultiplier = ComputeAxisScaleFactor(BlendSpacePosition, FilteredBlendInput);
 		if (FilterMultiplier != 1.0f)
 		{
 			Instance.DeltaTimeRecord->Delta *= FilterMultiplier;
-			UE_LOG(LogAnimation, Verbose, TEXT("BlendSpace(%s) - FilteredBlendInput(%s) : FilteredBlendInput(%s), FilterMultiplier(%0.2f)"),
+			UE_LOGF(LogAnimation, Verbose, "BlendSpace(%ls) - FilteredBlendInput(%ls) : FilteredBlendInput(%ls), FilterMultiplier(%0.2f)",
 				*GetName(), *BlendSpacePosition.ToString(), *FilteredBlendInput.ToString(), FilterMultiplier);
 		}
 
@@ -623,7 +623,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 		if (Context.IsLeader())
 		{
 			// advance current time - blend spaces hold normalized time as when dealing with changing anim length it would be possible to go backwards
-			UE_LOG(LogAnimation, Verbose, TEXT("BlendSpace(%s) - FilteredBlendInput(%s) : AnimLength(%0.5f) "), *GetName(), *FilteredBlendInput.ToString(), NewAnimLength);
+			UE_LOGF(LogAnimation, Verbose, "BlendSpace(%ls) - FilteredBlendInput(%ls) : AnimLength(%0.5f) ", *GetName(), *FilteredBlendInput.ToString(), NewAnimLength);
 
 			// Set context's data before updating time position.
 			Context.SetPreviousAnimationPositionRatio(NormalizedCurrentTime);
@@ -753,8 +753,8 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 				float CurrentTime = NormalizedCurrentTime * NewAnimLength;
 				FAnimationRuntime::AdvanceTime(Instance.bLooping, Instance.DeltaTimeRecord->Delta, /*inout*/ CurrentTime, NewAnimLength);
 				NormalizedCurrentTime = NewAnimLength ? (CurrentTime / NewAnimLength) : 0.0f;
-				UE_LOG(LogAnimMarkerSync, Log, 
-					TEXT("Leader (%s) (bCanDoMarkerSync == false)  - PreviousTime (%0.2f), CurrentTime (%0.2f), MoveDelta (%0.2f) "), 
+				UE_LOGF(LogAnimMarkerSync, Log, 
+					"Leader (%ls) (bCanDoMarkerSync == false)  - PreviousTime (%0.2f), CurrentTime (%0.2f), MoveDelta (%0.2f) ", 
 					*GetName(), NormalizedPreviousTime, NormalizedCurrentTime, Instance.DeltaTimeRecord->Delta);
 			}
 
@@ -800,8 +800,8 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 				NormalizedPreviousTime = Context.GetPreviousAnimationPositionRatio();
 				NormalizedCurrentTime = Context.GetAnimationPositionRatio();
 					
-				UE_LOG(LogAnimMarkerSync, Log, 
-					TEXT("Follower (%s) (bCanDoMarkerSync == false) - PreviousTime (%0.2f), CurrentTime (%0.2f), MoveDelta (%0.2f) "), 
+				UE_LOGF(LogAnimMarkerSync, Log, 
+					"Follower (%ls) (bCanDoMarkerSync == false) - PreviousTime (%0.2f), CurrentTime (%0.2f), MoveDelta (%0.2f) ", 
 					*GetName(), NormalizedPreviousTime, NormalizedCurrentTime, Instance.DeltaTimeRecord->Delta);
 			}
 		}
@@ -894,7 +894,7 @@ void UBlendSpace::TickAssetPlayer(FAnimTickRecord& Instance, struct FAnimNotifyQ
 						// Capture the final adjusted delta time and previous frame time as an asset player record
 						SampleEntry.DeltaTimeRecord.Set(PrevSampleDataTime, DeltaTimePosition);
 
-						UE_LOG(LogAnimation, Verbose, TEXT("%d. Blending animation(%s) with %f weight at time %0.2f"), I + 1, *Sample.Animation->GetName(), SampleEntry.GetClampedWeight(), CurrentSampleDataTime);
+						UE_LOGF(LogAnimation, Verbose, "%d. Blending animation(%ls) with %f weight at time %0.2f", I + 1, *Sample.Animation->GetName(), SampleEntry.GetClampedWeight(), CurrentSampleDataTime);
 					}
 				}
 			}
@@ -1623,7 +1623,7 @@ void UBlendSpace::ValidateSampleData()
 			{
 				if (IsRunningGame())
 				{
-					UE_LOG(LogAnimation, Error, TEXT("[%s : %d] - Missing Sample Animation"), *GetFullName(), SampleIndex + 1);
+					UE_LOGF(LogAnimation, Error, "[%ls : %d] - Missing Sample Animation", *GetFullName(), SampleIndex + 1);
 				}
 				else
 				{
@@ -1656,7 +1656,7 @@ void UBlendSpace::ValidateSampleData()
 						Message->AddToken(FAssetNameToken::Create(Sample.Animation->GetPathName(), FText::FromString(Sample.Animation->GetName())));
 						Message->AddToken(FTextToken::Create(LOCTEXT("EmptyAnimationData_SingleFrameBlendingNotInBounds", "single frame blending index is out of bounds. Recommend adjusting it.")));
 						
-						UE_LOG(LogAnimation, Warning, TEXT("[%s : %d] - single frame blending index: [%d] is out of bounds"), *GetFullName(), SampleIndex + 1, Sample.FrameIndexToSample);
+						UE_LOGF(LogAnimation, Warning, "[%ls : %d] - single frame blending index: [%d] is out of bounds", *GetFullName(), SampleIndex + 1, Sample.FrameIndexToSample);
 					} 
 					else
 					{
@@ -2082,7 +2082,7 @@ float UBlendSpace::GetAnimationLengthFromSampleData(const TArray<FBlendSampleDat
 					// apply rate scale to get actual playback time
 					BlendAnimLength += (Sample.GetSamplePlayLength() / ((MultipliedSampleRateScale) != 0.0f ? FMath::Abs(MultipliedSampleRateScale) : 1.0f)) * SampleDataList[I].GetClampedWeight();
 
-					UE_LOG(LogAnimation, Verbose, TEXT("[%d] - Sample Animation(%s) : Weight(%0.5f) "), I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
+					UE_LOGF(LogAnimation, Verbose, "[%d] - Sample Animation(%ls) : Weight(%0.5f) ", I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
 				}
 			}
 		}
@@ -2108,7 +2108,7 @@ float UBlendSpace::GetAnimationLengthFromSampleData(const TArray<FBlendSampleDat
 					const float SampleNormalizedSpeed = (SampleAnimLength != 0.0f) ? (SamplePlayRate / SampleAnimLength) : 0.0f;
 					BlendedNormalizedSpeed += SampleNormalizedSpeed * SampleWeight;
 
-					UE_LOG(LogAnimation, Verbose, TEXT("[%d] - Sample Animation(%s) : Weight(%0.5f) "), I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
+					UE_LOGF(LogAnimation, Verbose, "[%d] - Sample Animation(%ls) : Weight(%0.5f) ", I + 1, *Sample.Animation->GetName(), SampleDataList[I].GetClampedWeight());
 				}
 			}
 		}
@@ -2400,7 +2400,7 @@ bool UBlendSpace::IsSameSamplePoint(const FVector& SamplePointA, const FVector& 
 #else
 	if (DimensionIndices.Num() == 0 || DimensionIndices.Num() > 3)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Unhandled dimensionality in samples: %d"), DimensionIndices.Num());
+		UE_LOGF(LogAnimation, Warning, "Unhandled dimensionality in samples: %d", DimensionIndices.Num());
 		return false;
 	}
 	for (int32 iDim = 0; iDim != DimensionIndices.Num(); ++iDim)
@@ -2480,7 +2480,7 @@ void UBlendSpace::GetRawSamplesFromBlendInput(const FVector& BlendInput, TArray<
 		GetRawSamplesFromBlendInput2D(BlendInput, OutBlendSamples);
 		break;
 	default:
-		UE_LOG(LogAnimation, Warning, TEXT("Unhandled dimensionality in samples: %d"), DimensionIndices.Num());
+		UE_LOGF(LogAnimation, Warning, "Unhandled dimensionality in samples: %d", DimensionIndices.Num());
 		break;
 	}
 }
@@ -2817,7 +2817,7 @@ void UBlendSpace::ResampleData()
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Found %d dimensions from the samples"), DimensionIndices.Num());
+		UE_LOGF(LogAnimation, Warning, "Found %d dimensions from the samples", DimensionIndices.Num());
 	}
 }
 
@@ -2832,7 +2832,7 @@ void UBlendSpace::ResampleData1D()
 	const FBlendParameter& BlendParameter = GetBlendParameter(Index0);
 	LineElementGenerator.Init(BlendParameter);
 
-	UE_LOG(LogAnimation, Log, TEXT("Resampling data in 1D - %d samples"), SampleData.Num());
+	UE_LOGF(LogAnimation, Log, "Resampling data in 1D - %d samples", SampleData.Num());
 
 	if (SampleData.Num())
 	{
@@ -2887,7 +2887,7 @@ void UBlendSpace::ResampleData2D()
 
 	EmptyGridElements();
 
-	UE_LOG(LogAnimation, Log, TEXT("Resampling data in 2D - %d samples"), GetNumberOfBlendSamples());
+	UE_LOGF(LogAnimation, Log, "Resampling data in 2D - %d samples", GetNumberOfBlendSamples());
 	if (GetNumberOfBlendSamples())
 	{
 		bool bAllSamplesValid = true;
@@ -2956,7 +2956,7 @@ void FBlendSpaceData::GetSamples1D(
 
 #ifdef DEBUG_LOG_BLENDSPACE_TRIANGULATION
 	static int32 Count = 0;
-	UE_LOG(LogAnimation, Warning, TEXT("%d Starting segment search with cached index %d"), Count++, InOutSegmentIndex);
+	UE_LOGF(LogAnimation, Warning, "%d Starting segment search with cached index %d", Count++, InOutSegmentIndex);
 #endif
 
 	if (InOutSegmentIndex < 0 || InOutSegmentIndex >= Segments.Num())
@@ -2967,7 +2967,7 @@ void FBlendSpaceData::GetSamples1D(
 	for (int32 Attempt = 0; Attempt != Segments.Num(); ++Attempt)
 	{
 #ifdef DEBUG_LOG_BLENDSPACE_TRIANGULATION
-		UE_LOG(LogAnimation, Warning, TEXT("Segment index: %d"), InOutSegmentIndex);
+		UE_LOGF(LogAnimation, Warning, "Segment index: %d", InOutSegmentIndex);
 #endif
 		const FBlendSpaceSegment& Segment = Segments[InOutSegmentIndex];
 		if (P < Segment.Vertices[0])
@@ -3007,7 +3007,7 @@ void FBlendSpaceData::GetSamples1D(
 			return;
 		}
 	}
-	UE_LOG(LogAnimation, Warning, TEXT("Unable to find BlendSpace segment"));
+	UE_LOGF(LogAnimation, Warning, "Unable to find BlendSpace segment");
 }
 
 void FBlendSpaceData::GetSamples2D(
@@ -3066,7 +3066,7 @@ void FBlendSpaceData::GetSamples2D(
 
 #ifdef DEBUG_LOG_BLENDSPACE_TRIANGULATION
 	static int32 Count = 0;
-	UE_LOG(LogAnimation, Warning, TEXT("%d Starting triangulation search with cached index %d"), Count++, InOutTriangleIndex);
+	UE_LOGF(LogAnimation, Warning, "%d Starting triangulation search with cached index %d", Count++, InOutTriangleIndex);
 #endif
 
 	// Where available, start from the the previous/cached result. Also see
@@ -3081,7 +3081,7 @@ void FBlendSpaceData::GetSamples2D(
 	for (int32 Attempt = 0 ; Attempt != Triangles.Num() ; ++Attempt)
 	{
 #ifdef DEBUG_LOG_BLENDSPACE_TRIANGULATION
-		UE_LOG(LogAnimation, Warning, TEXT("Triangle index: %d"), InOutTriangleIndex);
+		UE_LOGF(LogAnimation, Warning, "Triangle index: %d", InOutTriangleIndex);
 #endif
 		const FBlendSpaceTriangle* Triangle = &Triangles[InOutTriangleIndex];
 		// Look for the edge which has the target point most outside it
@@ -3123,7 +3123,7 @@ void FBlendSpaceData::GetSamples2D(
 			for (int32 PerimeterAttempt = 0; PerimeterAttempt != Triangles.Num(); ++PerimeterAttempt)
 			{
 #ifdef DEBUG_LOG_BLENDSPACE_TRIANGULATION
-				UE_LOG(LogAnimation, Warning, TEXT("Perimeter Triangle index: %d"), InOutTriangleIndex);
+				UE_LOGF(LogAnimation, Warning, "Perimeter Triangle index: %d", InOutTriangleIndex);
 #endif
 				const FBlendSpaceTriangleEdgeInfo& EdgeInfo = Triangle->EdgeInfo[StartIndex];
 				FVector2D Start = Triangle->Vertices[StartIndex];
@@ -3187,7 +3187,7 @@ void FBlendSpaceData::GetSamples2D(
 			InOutTriangleIndex = EdgeInfo.NeighbourTriangleIndex;
 		}
 	}
-	UE_LOG(LogAnimation, Warning, TEXT("Unable to find BlendSpace triangle"));
+	UE_LOGF(LogAnimation, Warning, "Unable to find BlendSpace triangle");
 }
 
 float FBlendSample::GetSamplePlayLength() const
@@ -3218,7 +3218,7 @@ void FBlendSpaceData::GetSamples(
 	case 2:
 		return GetSamples2D(OutWeightedSamples, InDimensionIndices, InNormalizedSamplePosition, InOutTriangulationIndex);
 	default:
-		UE_LOG(LogAnimation, Warning, TEXT("Unhandled number of dimensions in BlendSpace: %d"), InDimensionIndices.Num());
+		UE_LOGF(LogAnimation, Warning, "Unhandled number of dimensions in BlendSpace: %d", InDimensionIndices.Num());
 		OutWeightedSamples.Reset();
 		break;
 	}

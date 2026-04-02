@@ -288,7 +288,7 @@ void UNNEModelData::Serialize(FArchive& Ar)
 				Ar << Data_Size32Bits;
 				ModelData.Add(Name, MakeShared<UE::NNE::FSharedModelData>(MakeSharedBufferFromArray(MoveTemp(Data_Size32Bits)), 0));
 			}
-			UE_LOG(LogNNE, Warning, TEXT("[DEPRECATION] The asset %s (v0) is deprecated. Please right-click the asset and select 'Save' to update it to the latest version."), *this->GetName());
+			UE_LOGF(LogNNE, Warning, "[DEPRECATION] The asset %ls (v0) is deprecated. Please right-click the asset and select 'Save' to update it to the latest version.", *this->GetName());
 			break;
 
 		case UE::NNE::ModelData::Version::V1:
@@ -309,7 +309,7 @@ void UNNEModelData::Serialize(FArchive& Ar)
 				Ar << Data_Size32Bits;
 				ModelData.Add(Name, MakeShared<UE::NNE::FSharedModelData>(MakeSharedBufferFromArray(MoveTemp(Data_Size32Bits)), 0));
 			}
-			UE_LOG(LogNNE, Warning, TEXT("[DEPRECATION] The asset %s (v1) is deprecated. Please right-click the asset and select 'Save' to update it to the latest version."), *this->GetName());
+			UE_LOGF(LogNNE, Warning, "[DEPRECATION] The asset %ls (v1) is deprecated. Please right-click the asset and select 'Save' to update it to the latest version.", *this->GetName());
 			break;
 
 		case UE::NNE::ModelData::Version::V2:
@@ -416,7 +416,7 @@ void UNNEModelData::Serialize(FArchive& Ar)
 			break;
 
 		default:
-			UE_LOG(LogNNE, Error, TEXT("Unknown asset version %d: Deserialisation failed, please reimport the original model."), Ar.CustomVer(UE::NNE::ModelData::GUID));
+			UE_LOGF(LogNNE, Error, "Unknown asset version %d: Deserialisation failed, please reimport the original model.", Ar.CustomVer(UE::NNE::ModelData::GUID));
 			break;
 		}
 	}
@@ -591,10 +591,10 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::GetModelData(const FString&
 	TArrayView<const FString> TargetRuntimesNames = GetTargetRuntimes();
 	if (!TargetRuntimesNames.IsEmpty() && !TargetRuntimesNames.Contains(RuntimeName))
 	{
-		UE_LOG(LogNNE, Error, TEXT("Runtime '%s' is not among the target runtimes. Target runtimes are: "), *RuntimeName);
+		UE_LOGF(LogNNE, Error, "Runtime '%ls' is not among the target runtimes. Target runtimes are: ", *RuntimeName);
 		for (const FString& TargetRuntimesName : TargetRuntimesNames)
 		{
-			UE_LOG(LogNNE, Error, TEXT("- %s"), *TargetRuntimesName);
+			UE_LOGF(LogNNE, Error, "- %ls", *TargetRuntimesName);
 		}
 		return TSharedPtr<UE::NNE::FSharedModelData>();
 	}
@@ -608,7 +608,7 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::GetModelData(const FString&
 	// After this point FileData is required to either get the cache id or recreate it from scratch
 	if (FileData.Num() < 1)
 	{
-		UE_LOG(LogNNE, Error, TEXT("Cannot create model data from empty file data."));
+		UE_LOGF(LogNNE, Error, "Cannot create model data from empty file data.");
 		return TSharedPtr<UE::NNE::FSharedModelData>();
 	}
 
@@ -662,20 +662,20 @@ TSharedPtr<UE::NNE::FSharedModelData> UNNEModelData::CreateModelData(const FStri
 		}
 		else if (CanCreateModelDataStatus == INNERuntime::ECanCreateModelDataStatus::FailFileIdNotSupported)
 		{
-			UE_LOG(LogNNE, Display, TEXT("Runtime %s does not support Filetype: %s, skipping the model data creation for model with id %s "), *RuntimeName, *FileType, *FileId.ToString(EGuidFormats::Digits).ToLower());
+			UE_LOGF(LogNNE, Display, "Runtime %ls does not support Filetype: %ls, skipping the model data creation for model with id %ls ", *RuntimeName, *FileType, *FileId.ToString(EGuidFormats::Digits).ToLower());
 		}
 		else
 		{
-			UE_LOG(LogNNE, Warning, TEXT("Runtime %s cannot create the model data with id %s (Filetype: %s)"), *RuntimeName, *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
+			UE_LOGF(LogNNE, Warning, "Runtime %ls cannot create the model data with id %ls (Filetype: %ls)", *RuntimeName, *FileId.ToString(EGuidFormats::Digits).ToLower(), *FileType);
 		}
 	}
 	else
 	{
-		UE_LOG(LogNNE, Error, TEXT("No runtime '%s' found. Valid runtimes are: "), *RuntimeName);
+		UE_LOGF(LogNNE, Error, "No runtime '%ls' found. Valid runtimes are: ", *RuntimeName);
 		TArray<FString> Runtimes = UE::NNE::GetAllRuntimeNames();
 		for (int32 i = 0; i < Runtimes.Num(); i++)
 		{
-			UE_LOG(LogNNE, Error, TEXT("- %s"), *Runtimes[i]);
+			UE_LOGF(LogNNE, Error, "- %ls", *Runtimes[i]);
 		}
 	}
 	return TSharedPtr<UE::NNE::FSharedModelData>();

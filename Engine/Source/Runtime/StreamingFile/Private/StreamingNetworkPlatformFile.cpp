@@ -318,11 +318,11 @@ bool FStreamingNetworkPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCH
 
 			if (bResult == false && !bAllowCaching)
 			{
-				UE_LOG(LogStreamingPlatformFile, Display, TEXT("Platform supports local caching, but requires explicitly specifying -AllowCaching to use it."));
+				UE_LOGF(LogStreamingPlatformFile, Display, "Platform supports local caching, but requires explicitly specifying -AllowCaching to use it.");
 			}
 			bResult = bResult || !bAllowCaching;
 		}
-		UE_CLOG(bResult, LogStreamingPlatformFile, Display, TEXT("Using streaming network file system."));
+		UE_CLOGF(bResult, LogStreamingPlatformFile, Display, "Using streaming network file system.");
 	}
 
 	return bResult;
@@ -334,7 +334,7 @@ bool FStreamingNetworkPlatformFile::InitializeInternal(IPlatformFile* Inner, con
 	// look for the commandline that will read files from over the network
 	if (HostIP == nullptr)
 	{
-		UE_LOG(LogStreamingPlatformFile, Error, TEXT("No Host IP specified in the commandline."));
+		UE_LOGF(LogStreamingPlatformFile, Error, "No Host IP specified in the commandline.");
 		bIsUsable = false;
 
 		return false;
@@ -344,7 +344,7 @@ bool FStreamingNetworkPlatformFile::InitializeInternal(IPlatformFile* Inner, con
 	int32 OverridePort;
 	if (FParse::Value(FCommandLine::Get(), TEXT("fileserverport="), OverridePort))
 	{
-		UE_LOG(LogStreamingPlatformFile, Display, TEXT("Overriding file server port: %d"), OverridePort);
+		UE_LOGF(LogStreamingPlatformFile, Display, "Overriding file server port: %d", OverridePort);
 		FileServerPort = OverridePort;
 	}
 
@@ -370,14 +370,14 @@ bool FStreamingNetworkPlatformFile::InitializeInternal(IPlatformFile* Inner, con
 			uint8* FileContents = (uint8*)FMemory::Malloc(TestFileHandle->Size());
 			if (!TestFileHandle->Read(FileContents, TestFileHandle->Size()))
 			{
-				UE_LOG(LogStreamingPlatformFile, Fatal, TEXT("Could not read test file %s."), *TestSyncFile);
+				UE_LOGF(LogStreamingPlatformFile, Fatal, "Could not read test file %ls.", *TestSyncFile);
 			}
 			FMemory::Free(FileContents);
 			delete TestFileHandle;
 		}
 		else
 		{
-			UE_LOG(LogStreamingPlatformFile, Fatal, TEXT("Could not open test file %s."), *TestSyncFile);
+			UE_LOGF(LogStreamingPlatformFile, Fatal, "Could not open test file %ls.", *TestSyncFile);
 		}
 
 		FCommandLine::AddToSubprocessCommandLine( *FString::Printf( TEXT("-StreamingHostIP=%s"), HostIP ), ECommandLineArgumentFlags::AllContexts );

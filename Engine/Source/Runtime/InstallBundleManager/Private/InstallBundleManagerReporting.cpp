@@ -408,14 +408,14 @@ void FInstallManagerBundleReportCache::Load(FInstallManagerBundleReportCacheDone
 				FString JSONStringOnDisk;
 				if (FFileHelper::LoadFileToString(JSONStringOnDisk, *ReportFilename))
 				{
-					UE_LOG(LogInstallBundleManager, Display, TEXT("Reading InstallManagerBundleReportCache: %s"), *ReportFilename);
+					UE_LOGF(LogInstallBundleManager, Display, "Reading InstallManagerBundleReportCache: %ls", *ReportFilename);
 					const bool bSuccess = NewReport->FromJson(JSONStringOnDisk);
 					ensureAlwaysMsgf(bSuccess, TEXT("Invalid JSON found while parsing InstallManagerBundleReportCache: %s"), *ReportFilename);
 					++NewReport->LoadedCount;
 				}
 				else
 				{
-					UE_LOG(LogInstallBundleManager, Warning, TEXT("Failed to read: %s"), *ReportFilename);
+					UE_LOGF(LogInstallBundleManager, Warning, "Failed to read: %ls", *ReportFilename);
 				}
 			}
 		},

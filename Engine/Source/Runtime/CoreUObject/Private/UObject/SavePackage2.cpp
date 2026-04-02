@@ -22,7 +22,6 @@
 #include "Misc/MessageDialog.h"
 #include "Misc/Optional.h"
 #include "Misc/PackageAccessTracking.h"
-#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/PackageName.h"
 #include "Misc/PathViews.h"
 #include "Misc/RedirectCollector.h"
@@ -84,7 +83,7 @@ FSavePackageContext::~FSavePackageContext()
 
 // defined in UObjectGlobals.cpp
 extern const FName NAME_UniqueObjectNameForCooking;
-COREUOBJECT_API extern bool GetOutputCookingWarnings();
+COREUOBJECT_API extern bool GOutputCookingWarnings;
 
 namespace
 {
@@ -105,12 +104,6 @@ static FAutoConsoleVariableRef CVar_MemoryMappedBulkDataAlignment(
 	TEXT("Any other non-zero value - overrides the memory mapped data alignment, implies padding")
 );
 
-bool GValidateVirtualExportsFileOffset = true;
-static FAutoConsoleVariableRef CVarValidateVirtualExportsFileOffset(
-	TEXT("save.ValidateVirtualExportsFileOffset"),
-	GValidateVirtualExportsFileOffset,
-	TEXT("When true additional validation will be run when saving a package file."));
-
 ESavePackageResult WriteAdditionalFiles(FSaveContext& SaveContext, FScopedSlowTask& SlowTask, int64& VirtualExportsFileOffset);
 
 ESavePackageResult ReturnSuccessOrCancel()
@@ -129,7 +122,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 	}
 
 	// Check recursive save package call
-	if (UE::IsSavingPackage() && !SaveContext.IsConcurrent())
+	if (GIsSavingPackage && !SaveContext.IsConcurrent())
 	{
 		ensureMsgf(false, TEXT("Recursive SavePackage() is not supported"));
 		return ESavePackageResult::Error;
@@ -149,7 +142,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 			// Don't save packages marked as editor-only.
 			if (SaveContext.GetPackage()->HasAnyPackageFlags(PKG_EditorOnly))
 			{
-				UE_CLOG(SaveContext.IsGenerateSaveError(), LogSavePackage, Verbose, TEXT("Package marked as editor-only: %s. Package will not be saved."), *SaveContext.GetPackage()->GetName());
+				UE_CLOGF(SaveContext.IsGenerateSaveError(), LogSavePackage, Verbose, "Package marked as editor-only: %ls. Package will not be saved.", *SaveContext.GetPackage()->GetName());
 				return ESavePackageResult::ContainsEditorOnlyData;
 			}
 		}
@@ -179,7 +172,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 		{
 			if (SaveContext.IsFixupStandaloneFlags() && !Asset->GetExternalPackage() && EnumHasAnyFlags(TopLevelFlags, RF_Standalone))
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("The Asset %s being saved is missing the RF_Standalone flag; adding it."), *Asset->GetPathName());
+				UE_LOGF(LogSavePackage, Warning, "The Asset %ls being saved is missing the RF_Standalone flag; adding it.", *Asset->GetPathName());
 				Asset->SetFlags(RF_Standalone);
 				check(Asset->HasAnyFlags(TopLevelFlags));
 			}
@@ -206,7 +199,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 				}
 				else
 				{
-					UE_LOG(LogSavePackage, Warning, TEXT("%s"), *ErrorText.ToString());
+					UE_LOGF(LogSavePackage, Warning, "%ls", *ErrorText.ToString());
 				}
 
 				return ESavePackageResult::Error;
@@ -274,7 +267,7 @@ ESavePackageResult ValidatePackage(FSaveContext& SaveContext)
 			}
 			else
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("%s"), *FString::Printf(TEXT("Filename is too long (%d characters); this may interfere with cooking for consoles. Unreal filenames should be no longer than %d characters. Filename value: %s"), BaseFilename.Len(), MaxFilenameLength, *BaseFilename));
+				UE_LOGF(LogSavePackage, Warning, "%ls", *FString::Printf(TEXT("Filename is too long (%d characters); this may interfere with cooking for consoles. Unreal filenames should be no longer than %d characters. Filename value: %s"), BaseFilename.Len(), MaxFilenameLength, *BaseFilename));
 			}
 		}
 	}
@@ -297,7 +290,7 @@ void EnsurePackageLocalization(UPackage* InPackage, const FSaveContext& InSaveCo
 		else
 		{
 			// In any case, we need to ensure that we have a package localization namespace as the package loading will need it
-			// We need to do this before entering the UE::IsSavingPackage() block as it may change the package meta-data
+			// We need to do this before entering the GIsSavingPackage block as it may change the package meta-data
 			TextNamespaceUtil::EnsurePackageNamespace(InPackage);
 		}
 	}
@@ -307,10 +300,10 @@ void EnsurePackageLocalization(UPackage* InPackage, const FSaveContext& InSaveCo
 void PreSavePackage(FSaveContext& SaveContext)
 {
 #if WITH_EDITOR
-	// If the in memory package filename is different the filename we are saving it to and if the save context allows for it,
-	// regenerate a new persistent id for the package.
+	// if the in memory package filename is different the filename we are saving it to,
+	// regenerate a new persistent id for it.
 	UPackage* Package = SaveContext.GetPackage();
-	if (!SaveContext.ShouldKeepPersistentGUID() && !Package->GetLoadedPath().IsEmpty() && Package->GetLoadedPath() != SaveContext.GetTargetPackagePath())
+	if (!SaveContext.IsProceduralSave() && !SaveContext.IsFromAutoSave() && !Package->GetLoadedPath().IsEmpty() && Package->GetLoadedPath() != SaveContext.GetTargetPackagePath())
 	{
 		Package->SetPersistentGuid(FGuid::NewGuid());
 	}
@@ -432,7 +425,7 @@ AUTORTFM_DISABLE ESavePackageResult HarvestPackage(FSaveContext& SaveContext)
 					TryHarvestRootObject(InObject);
 				}
 				return true;
-			}, EGetObjectsFlags::IncludeNestedObjects, RF_Transient);
+			}, true/*bIncludeNestedObjects */, RF_Transient);
 	}
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	Verse::FAllocationContext Context = Verse::FAllocationContextPromise{};
@@ -643,7 +636,7 @@ ESavePackageResult ValidateRealms(FSaveContext& SaveContext)
 			}
 			else
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogSavePackage, Error, "%ls", *ErrorMessage);
 			}
 
 		}
@@ -671,7 +664,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 	// Check if we gathered any exports
 	if (SaveContext.GetExports().Num() == 0 && SaveContext.GetCellExports().Num() == 0)
 	{
-		UE_CLOG(SaveContext.IsGenerateSaveError(), LogSavePackage, Verbose, TEXT("No exports found (or all exports are editor-only) for %s. Package will not be saved."), SaveContext.GetFilename());
+		UE_CLOGF(SaveContext.IsGenerateSaveError(), LogSavePackage, Verbose, "No exports found (or all exports are editor-only) for %ls. Package will not be saved.", SaveContext.GetFilename());
 		return SaveContext.IsCooking() ? ESavePackageResult::ContainsEditorOnlyData : ESavePackageResult::Error;
 	}
 
@@ -691,7 +684,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 			}
 			else
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogSavePackage, Error, "%ls", *ErrorMessage);
 			}
 			return ESavePackageResult::Error;
 		}
@@ -718,7 +711,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 		if (!bContainsMap)
 		{
 			ensureMsgf(false, TEXT("Attempting to save a map package '%s' that does not contain a map object."), *SaveContext.GetPackage()->GetName());
-			UE_LOG(LogSavePackage, Error, TEXT("Attempting to save a map package '%s' that does not contain a map object."), *SaveContext.GetPackage()->GetName());
+			UE_LOGF(LogSavePackage, Error, "Attempting to save a map package '%ls' that does not contain a map object.", *SaveContext.GetPackage()->GetName());
 
 			if (SaveContext.IsGenerateSaveError())
 			{
@@ -732,49 +725,46 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 #if WITH_EDITOR
 	if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectSupportEnabled())
 	{
-		if (!UE::FPropertyBagRepository::IsPropertyBagPlaceholderObjectFeatureEnabled(UE::FPropertyBagRepository::EPlaceholderObjectFeature::AllowSavingPlaceholderExports))
+		TArray<const UObject*, TInlineAllocator<16>> PlaceholderExports;
+		const TSet<FTaggedExport>& AllExports = SaveContext.GetExports();
+		for (const FTaggedExport& Export : AllExports)
 		{
-			TArray<const UObject*, TInlineAllocator<16>> PlaceholderExports;
-			const TSet<FTaggedExport>& AllExports = SaveContext.GetExports();
-			for (const FTaggedExport& Export : AllExports)
+			if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Export.Obj))
 			{
-				if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderObject(Export.Obj))
+				PlaceholderExports.Add(Export.Obj);
+			}
+			else if (const UStruct* TypeExport = Cast<UStruct>(Export.Obj))
+			{
+				if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(TypeExport))
 				{
-					PlaceholderExports.Add(Export.Obj);
+					PlaceholderExports.Add(TypeExport);
 				}
-				else if (const UStruct* TypeExport = Cast<UStruct>(Export.Obj))
+			}
+		}
+
+		if (PlaceholderExports.Num() == AllExports.Num())
+		{
+			// If all exports are placeholders, allow this to pass as editor-only data (e.g. a placeholder type package).
+			return ESavePackageResult::ContainsEditorOnlyData;
+		}
+		else if (PlaceholderExports.Num() > 0)
+		{
+			for (const UObject* PlaceholderExport : PlaceholderExports)
+			{
+				check(PlaceholderExport);
+				UObject* Outer = PlaceholderExport->GetOuter();
+				FString ErrorMessage = FString::Printf(TEXT("Saving illegal placeholder object in package '%s'. Object Name '%s', Class '%s', Outer '%s', Outer Class '%s', Full Path '%s'. You might have unresolved classes or compilation failures to fix."), *SaveContext.GetPackage()->GetName(), *PlaceholderExport->GetName(), *PlaceholderExport->GetClass()->GetName(), Outer ? *Outer->GetName() : TEXT("None"), Outer ? *Outer->GetClass()->GetName() : TEXT("None"), *PlaceholderExport->GetFullName());
+				if (SaveContext.IsGenerateSaveError())
 				{
-					if (UE::FPropertyBagRepository::IsPropertyBagPlaceholderType(TypeExport))
-					{
-						PlaceholderExports.Add(TypeExport);
-					}
+					SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
+				}
+				else
+				{
+					UE_LOGF(LogSavePackage, Error, "%ls", *ErrorMessage);
 				}
 			}
 
-			if (PlaceholderExports.Num() == AllExports.Num())
-			{
-				// If all exports are placeholders, allow this to pass as editor-only data (e.g. a placeholder type package).
-				return ESavePackageResult::ContainsEditorOnlyData;
-			}
-			else if (PlaceholderExports.Num() > 0)
-			{
-				for (const UObject* PlaceholderExport : PlaceholderExports)
-				{
-					check(PlaceholderExport);
-					UObject* Outer = PlaceholderExport->GetOuter();
-					FString ErrorMessage = FString::Printf(TEXT("Saving illegal placeholder object in package '%s'. Object Name '%s', Class '%s', Outer '%s', Outer Class '%s', Full Path '%s'. You might have unresolved classes or compilation failures to fix."), *SaveContext.GetPackage()->GetName(), *PlaceholderExport->GetName(), *PlaceholderExport->GetClass()->GetName(), Outer ? *Outer->GetName() : TEXT("None"), Outer ? *Outer->GetClass()->GetName() : TEXT("None"), *PlaceholderExport->GetFullName());
-					if (SaveContext.IsGenerateSaveError())
-					{
-						SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
-					}
-					else
-					{
-						UE_LOG(LogSavePackage, Error, TEXT("%s"), *ErrorMessage);
-					}
-				}
-
-				return ESavePackageResult::Error;
-			}
+			return ESavePackageResult::Error;
 		}
 	}
 #endif
@@ -801,7 +791,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 
 	// Cooking checks
 #if WITH_EDITOR && !UE_FNAME_OUTLINE_NUMBER
-	if (GetOutputCookingWarnings())
+	if (GOutputCookingWarnings)
 	{
 		// check the name list for UniqueObjectNameForCooking cooking. Since check is a fast check for any NAME_UniqueObjectNameForCooking
 		// we can only perform this check when UE_FNAME_OUTLINE_NUMBER=0 as otherwise all prefixed names will have a unique ComparisonIndex
@@ -814,7 +804,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 				if (NameInUse.GetComparisonIndex() == UniqueObjectNameForCookingComparisonId)
 				{
 					UObject* Outer = Export.Obj->GetOuter();
-					UE_LOG(LogSavePackage, Warning, TEXT("Saving object into cooked package %s which was created at cook time, Object Name %s, Full Path %s, Class %s, Outer %s, Outer class %s"), SaveContext.GetFilename(), *NameInUse.ToString(), *Export.Obj->GetFullName(), *Export.Obj->GetClass()->GetName(), Outer ? *Outer->GetName() : TEXT("None"), Outer ? *Outer->GetClass()->GetName() : TEXT("None"));
+					UE_LOGF(LogSavePackage, Warning, "Saving object into cooked package %ls which was created at cook time, Object Name %ls, Full Path %ls, Class %ls, Outer %ls, Outer class %ls", SaveContext.GetFilename(), *NameInUse.ToString(), *Export.Obj->GetFullName(), *Export.Obj->GetClass()->GetName(), Outer ? *Outer->GetName() : TEXT("None"), Outer ? *Outer->GetClass()->GetName() : TEXT("None"));
 				}
 			}
 		}
@@ -885,14 +875,14 @@ ESavePackageResult ValidateIllegalReferences(FSaveContext& SaveContext, TArray<U
 
 		FString ErrorMessage = FString::Printf(TEXT("%s%s%s"), *ErrorPrologue, *ReferenceDescription, *ErrorEpilogue);
 
-		UE_LOG(LogSavePackage, Warning, TEXT("%s"), *CulpritDiagnostics);
+		UE_LOGF(LogSavePackage, Warning, "%ls", *CulpritDiagnostics);
 		if (SaveContext.IsGenerateSaveError())
 		{
 			SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *ErrorMessage);
 		}
 		else
 		{
-			UE_LOG(LogSavePackage, Error, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogSavePackage, Error, "%ls", *ErrorMessage);
 		}
 		return ESavePackageResult::Error;
 	}
@@ -908,7 +898,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 
 	TArray<UObject*> TopLevelObjects;
 	UPackage* Package = SaveContext.GetPackage();
-	GetObjectsWithPackage(Package, TopLevelObjects, EGetObjectsFlags::None);
+	GetObjectsWithPackage(Package, TopLevelObjects, false);
 	auto IsInAnyTopLevelObject = [&TopLevelObjects](UObject* InObject) -> bool
 	{
 		for (UObject* TopObject : TopLevelObjects)
@@ -1020,7 +1010,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 		{
 			ensureAlwaysMsgf(Import == ImportPackage, TEXT("Found an import refrence %s in a prestream package %s while saving package %s"), *Import.GetName(), *ImportPackage.GetName(), *PackageName);
 			// These are not errors
-			UE_LOG(LogSavePackage, Display, TEXT("Prestreaming package %s "), *ImportPackage.GetPathName());
+			UE_LOGF(LogSavePackage, Display, "Prestreaming package %ls ", *ImportPackage.GetPathName()); //-V595
 			continue;
 		}
 
@@ -1034,7 +1024,7 @@ ESavePackageResult ValidateImports(FSaveContext& SaveContext)
 		{
 			if (!SaveContext.IsTransient(Import) || !Import->IsNative())
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("Bad Object=%s"), *Import->GetFullName());
+				UE_LOGF(LogSavePackage, Warning, "Bad Object=%ls", *Import->GetFullName());
 			}
 			else
 			{
@@ -1175,7 +1165,7 @@ ESavePackageResult CreateLinker(FSaveContext& SaveContext)
 				FText ErrorText = FText::Format(
 					NSLOCTEXT("SavePackage", "CouldNotCreateSaveFile", "Could not create temporary save filename {Name}."),
 					Arguments);
-				UE_LOG(LogSavePackage, Error, TEXT("%s"), *ErrorText.ToString());
+				UE_LOGF(LogSavePackage, Error, "%ls", *ErrorText.ToString());
 				if (SaveContext.IsGenerateSaveError())
 				{
 					SaveContext.GetError()->Logf(ELogVerbosity::Error, TEXT("%s"), *ErrorText.ToString());
@@ -1187,7 +1177,7 @@ ESavePackageResult CreateLinker(FSaveContext& SaveContext)
 		else // IsTextFormat
 		{
 #if !WITH_TEXT_ARCHIVE_SUPPORT
-			UE_LOG(LogSavePackage, Error, TEXT("Could not save package to text format. Text Archive Support is not compiled into this version of the editor executable."));
+			UE_LOGF(LogSavePackage, Error, "Could not save package to text format. Text Archive Support is not compiled into this version of the editor executable.");
 			return ESavePackageResult::Error;
 #else
 			// TODO: Remove the use of the file FArchive in LinkerSave in the text format case; it is unused because
@@ -1197,7 +1187,7 @@ ESavePackageResult CreateLinker(FSaveContext& SaveContext)
 			SaveContext.SetTempFilename(TempFilename);
 			if (!LinkerSave->TryAssignFileSaver(TempFilename, bByteSwapping, bSaveUnversioned))
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("Could not create temporary save filename %s."), *TempFilename);
+				UE_LOGF(LogSavePackage, Error, "Could not create temporary save filename %ls.", *TempFilename);
 				return ESavePackageResult::Error;
 			}
 
@@ -1635,7 +1625,7 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 				check(Archetype);
 				check(Archetype->IsA(Export.Object->HasAnyFlags(RF_ClassDefaultObject) ? ObjClass->GetSuperClass() : ObjClass));
 				Export.TemplateIndex = Linker->MapObject(Archetype);
-				UE_CLOG(Export.TemplateIndex.IsNull(), LogSavePackage, Fatal, TEXT("%s was an archetype of %s but returned a null index mapping the object."), *Archetype->GetFullName(), *Export.Object->GetFullName());
+				UE_CLOGF(Export.TemplateIndex.IsNull(), LogSavePackage, Fatal, "%ls was an archetype of %ls but returned a null index mapping the object.", *Archetype->GetFullName(), *Export.Object->GetFullName());
 				check(!Export.TemplateIndex.IsNull());
 			}
 
@@ -1701,27 +1691,17 @@ ESavePackageResult BuildLinker(FSaveContext& SaveContext)
 
 			for (FObjectExport& Export : Linker->ExportMap)
 			{
-				if (!Export.ClassIndex.IsNull())
+				if (!Export.ClassIndex.IsNull() && Export.ClassIndex.IsImport())
 				{
-					UObject* ClassObject = nullptr;
-					if (Export.ClassIndex.IsExport())
+					FObjectImport& ClassImport = Linker->ImportMap[Export.ClassIndex.ToImport()];
+
+					if (ClassImport.XObject)
 					{
-						FObjectExport& ClassExport = Linker->ExportMap[Export.ClassIndex.ToExport()];
-						ClassObject = ClassExport.Object;
-					}
-					else
-					{
-						FObjectImport& ClassImport = Linker->ImportMap[Export.ClassIndex.ToImport()];
-						ClassObject = ClassImport.XObject;
-					}
-					
-					if (ClassObject)
-					{
-						UStruct* Struct = Cast<UStruct>(ClassObject);
+						UStruct* Struct = Cast<UStruct>(ClassImport.XObject);
 						if (Struct)
 						{
-							const FPackageIndex PackageIndex = Linker->MapObject(ClassObject);
-							// This should always be in the linker tables already.
+							const FPackageIndex PackageIndex = Linker->MapObject(ClassImport.XObject);
+							// This should always be in the import table already.
 							if (ensureMsgf(!PackageIndex.IsNull(), TEXT("%s: Struct object: '%s' is not mapped"), *Linker->LinkerRoot->GetFullName(), *Struct->GetFullName()))
 							{
 								// Skip already processed class imports.
@@ -1846,16 +1826,16 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 			}
 			if (!Index.IsNull() && (SaveContext.IsTransient(ToTest) && !ToTest->IsNative()))
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("A dependency '%s' of '%s' is in the linker table, but is transient. We will keep the dependency anyway (%d)."), *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
+				UE_LOGF(LogSavePackage, Warning, "A dependency '%ls' of '%ls' is in the linker table, but is transient. We will keep the dependency anyway (%d).", *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
 			}
 			if (!Index.IsNull() && !IsValid(ToTest))
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("A dependency '%s' of '%s' is in the linker table, but is pending kill or garbage. We will keep the dependency anyway (%d)."), *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
+				UE_LOGF(LogSavePackage, Warning, "A dependency '%ls' of '%ls' is in the linker table, but is pending kill or garbage. We will keep the dependency anyway (%d).", *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
 			}
 			bool bIncludedInHarvest = SaveContext.IsIncluded(ToTest);
 			if (bMandatory && !bIncludedInHarvest)
 			{
-				UE_LOG(LogSavePackage, Warning, TEXT("A dependency '%s' of '%s' was filtered, but is mandatory. This indicates a problem with editor only stripping. We will keep the dependency anyway (%d)."), *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
+				UE_LOGF(LogSavePackage, Warning, "A dependency '%ls' of '%ls' was filtered, but is mandatory. This indicates a problem with editor only stripping. We will keep the dependency anyway (%d).", *ToTest.GetFullName(), *ForObj->GetFullName(), CallSite);
 				bIncludedInHarvest = true;
 			}
 			if (bIncludedInHarvest)
@@ -1867,8 +1847,8 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 				}
 				else if (!SaveContext.IsUnsaveable(ToTest, SaveContext.GetCachedObjectStatus(ToTest)))
 				{
-					UE_CLOG(Outermost->HasAnyPackageFlags(PKG_CompiledIn), LogSavePackage, Verbose, TEXT("A compiled in dependency '%s' of '%s' was not actually in the linker tables and so will be ignored (%d)."), *ToTest->GetFullName(), *ForObj->GetFullName(), CallSite);
-					UE_CLOG(!Outermost->HasAnyPackageFlags(PKG_CompiledIn), LogSavePackage, Fatal, TEXT("A dependency '%s' of '%s' was not actually in the linker tables and so will be ignored (%d)."), *ToTest->GetFullName(), *ForObj->GetFullName(), CallSite);
+					UE_CLOGF(Outermost->HasAnyPackageFlags(PKG_CompiledIn), LogSavePackage, Verbose, "A compiled in dependency '%ls' of '%ls' was not actually in the linker tables and so will be ignored (%d).", *ToTest->GetFullName(), *ForObj->GetFullName(), CallSite);
+					UE_CLOGF(!Outermost->HasAnyPackageFlags(PKG_CompiledIn), LogSavePackage, Fatal, "A dependency '%ls' of '%ls' was not actually in the linker tables and so will be ignored (%d).", *ToTest->GetFullName(), *ForObj->GetFullName(), CallSite);
 				}
 			}
 			check(!bMandatory);
@@ -2192,7 +2172,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 				AddArcForDepChecking(false, Index, false);
 			}
 		}
-		UE_LOG(LogSavePackage, VeryVerbose, TEXT("Saved %d dependencies for %d exports."), Linker->Summary.PreloadDependencyCount, Linker->ExportMap.Num());
+		UE_LOGF(LogSavePackage, VeryVerbose, "Saved %d dependencies for %d exports.", Linker->Summary.PreloadDependencyCount, Linker->ExportMap.Num());
 
 		for (int32 CellExportIndex = 0; CellExportIndex < Linker->CellExportMap.Num(); ++CellExportIndex)
 		{
@@ -2929,7 +2909,7 @@ ESavePackageResult WriteExports(FStructuredArchive::FRecord& StructuredArchiveRo
 		{
 			if (Linker.bUpdatingLoadedPath)
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("Save bulk data '%s' FAILED, reason '%s'"),
+				UE_LOGF(LogSavePackage, Error, "Save bulk data '%ls' FAILED, reason '%ls'",
 					SaveContext.GetFilename(), TEXT("SAVE_BulkDataByReference is incompatible with bUpdatingLoadedPath"));
 				return ESavePackageResult::Error;
 			}
@@ -3080,7 +3060,7 @@ ESavePackageResult WriteAdditionalExportFiles(FSaveContext& SaveContext)
 			FileInfo.PackageName = SaveContext.GetPackage()->GetFName();
 			FileInfo.Filename = *Writer.GetArchiveName();
 
-			UE_LOG(LogSavePackage, Verbose, TEXT("SavePackage writing additional file '%s' due to package '%s'."), *FileInfo.Filename, *FileInfo.PackageName.ToString());
+			UE_LOGF(LogSavePackage, Verbose, "SavePackage writing additional file '%ls' due to package '%ls'.", *FileInfo.Filename, *FileInfo.PackageName.ToString());
 
 			FIoBuffer FileData(FIoBuffer::AssumeOwnership, Writer.ReleaseOwnership(), Size);
 
@@ -3203,8 +3183,8 @@ ESavePackageResult UpdatePackageHeader(FStructuredArchive::FRecord& StructuredAr
 			{
 				if (Linker->Summary.GetCustomVersionContainer().GetVersion(LinkerCustomVer.Key) == nullptr)
 				{
-					UE_LOG(LogSavePackage, Error,
-						TEXT("Unexpected custom version \"%s\" found when saving %s. This usually happens when export tagging and final serialization paths differ. Package will not be saved."),
+					UE_LOGF(LogSavePackage, Error,
+						"Unexpected custom version \"%ls\" found when saving %ls. This usually happens when export tagging and final serialization paths differ. Package will not be saved.",
 						*LinkerCustomVer.GetFriendlyName().ToString(), *Linker->LinkerRoot->GetName());
 					bNewCustomVersionsUsed = true;
 				}
@@ -3305,8 +3285,8 @@ static bool TryCalculateSavedHashAndWriteItBackToFile(const FString& Filename,
 	int64 HashEnd = Summary.PayloadTocOffset > 0 ? Summary.PayloadTocOffset : -1;
 	if (!UE::SavePackageUtilities::TryHashFile(Filename, OutSavedHash, 0 /* RangeStart */, HashEnd))
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("Error writing PackageSaveHash for '%.*s': Could not hash file %s."),
+		UE_LOGF(LogSavePackage, Error,
+			"Error writing PackageSaveHash for '%.*ls': Could not hash file %ls.",
 			PackageDebugName.Len(), PackageDebugName.GetData(), *Filename);
 		return false;
 	}
@@ -3315,8 +3295,8 @@ static bool TryCalculateSavedHashAndWriteItBackToFile(const FString& Filename,
 	TUniquePtr<FArchive> ReopenedFile(IFileManager::Get().CreateFileWriter(*Filename, FILEWRITE_Append));
 	if (!ReopenedFile)
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("Error writing PackageSaveHash for '%.*s': Could not open for writing file %s."),
+		UE_LOGF(LogSavePackage, Error,
+			"Error writing PackageSaveHash for '%.*ls': Could not open for writing file %ls.",
 			PackageDebugName.Len(), PackageDebugName.GetData(), *Filename);
 		return false;
 	}
@@ -3337,8 +3317,8 @@ static bool TryCalculateSavedHashAndWriteItBackToFile(const FString& Filename,
 
 	if (ReopenedFile->IsError())
 	{
-		UE_LOG(LogSavePackage, Error,
-			TEXT("Error writing PackageSaveHash for '%.*s': Write failed to file %s."),
+		UE_LOGF(LogSavePackage, Error,
+			"Error writing PackageSaveHash for '%.*ls': Write failed to file %ls.",
 			PackageDebugName.Len(), PackageDebugName.GetData(), *Filename);
 		return false;
 	}
@@ -3426,7 +3406,7 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 			// Destroy archives used for saving, closing file handle.
 			if (SaveContext.CloseLinkerArchives() == false)
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("Error writing temp file '%s' for '%s'"),
+				UE_LOGF(LogSavePackage, Error, "Error writing temp file '%ls' for '%ls'",
 					**TempFilename, SaveContext.GetFilename());
 				return ESavePackageResult::Error;
 			}
@@ -3453,7 +3433,7 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 			{
 				if (SaveContext.IsGenerateSaveError())
 				{
-					UE_LOG(LogSavePackage, Error, TEXT("%s"),
+					UE_LOGF(LogSavePackage, Error, "%ls",
 						*FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
 					SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"),
 						*FText::Format(NSLOCTEXT("Core", "SaveWarning", "Error saving '{0}'"),
@@ -3461,7 +3441,7 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 				}
 				else
 				{
-					UE_LOG(LogSavePackage, Warning, TEXT("Error saving '%s'"), SaveContext.GetFilename());
+					UE_LOGF(LogSavePackage, Warning, "Error saving '%ls'", SaveContext.GetFilename());
 				}
 				return FinalizeResult;
 			}
@@ -3471,7 +3451,7 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 			// Destroy archives used for saving, closing file handle.
 			if (SaveContext.CloseLinkerArchives() == false)
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("Error writing temp file '%s' for '%s'"),
+				UE_LOGF(LogSavePackage, Error, "Error writing temp file '%ls' for '%ls'",
 					SaveContext.GetTempFilename().IsSet() ? *SaveContext.GetTempFilename().GetValue() : TEXT("UNKNOWN"), SaveContext.GetFilename());
 				return ESavePackageResult::Error;
 			}
@@ -3499,12 +3479,12 @@ ESavePackageResult FinalizeFile(FStructuredArchive::FRecord& StructuredArchiveRo
 			{
 				if (SaveContext.IsGenerateSaveError())
 				{
-					UE_LOG(LogSavePackage, Error, TEXT("%s"), *FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
+					UE_LOGF(LogSavePackage, Error, "%ls", *FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
 					SaveContext.GetError()->Logf(ELogVerbosity::Warning, TEXT("%s"), *FText::Format(NSLOCTEXT("Core", "SaveWarning", "Error saving '{0}'"), FText::FromString(FString(SaveContext.GetFilename()))).ToString());
 				}
 				else
 				{
-					UE_LOG(LogSavePackage, Warning, TEXT("%s"), *FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
+					UE_LOGF(LogSavePackage, Warning, "%ls", *FString::Printf(TEXT("Error saving '%s'"), SaveContext.GetFilename()));
 				}
 				return FinalizeResult;
 			}
@@ -3840,17 +3820,10 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	{
 		return SaveContext.Result;
 	}
-
 	if (PackageWriter)
 	{
 		checkf(SaveContext.GetLinker()->Tell() == EndOfExportsOffset,
 			TEXT("The writing of additional files is not allowed to append to the LinkerSave when using a PackageWriter."));
-	}
-	else
-	{
-		ensureMsgf(!GValidateVirtualExportsFileOffset || SaveContext.GetLinker()->Tell() == VirtualExportsFileOffset,
-			TEXT("VirtualExportsFileOffset is no longer in sync (%lld vs %lld) when writing out '%s'"),
-			VirtualExportsFileOffset, SaveContext.GetLinker()->Tell(), * SaveContext.GetPackage()->GetName());
 	}
 
 	// Store the package header and export size of the non optional realm
@@ -3903,7 +3876,7 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 /**
  * InnerSave is the portion of Save that can be safely run concurrently
  */
-AUTORTFM_DISABLE ESavePackageResult InnerSaveInternal(FSaveContext& SaveContext)
+AUTORTFM_DISABLE ESavePackageResult InnerSave(FSaveContext& SaveContext)
 {
 	// Create slow task dialog if needed
 	const int32 TotalSaveSteps = 3;
@@ -3926,10 +3899,10 @@ AUTORTFM_DISABLE ESavePackageResult InnerSaveInternal(FSaveContext& SaveContext)
 		return SaveContext.Result;
 	}
 
-	// @todo: Need to adjust UE::IsSavingPackage() to properly prevent generating reference once, package harvesting is done
-	// UE::IsSavingPackage() is too harsh however, since it should be scope only to the current package.
+	// @todo: Need to adjust GIsSavingPackage to properly prevent generating reference once, package harvesting is done
+	// GIsSavingPackage is too harsh however, since it should be scope only to the current package.
 	//
-	// Note: ValidateIllegalReferences will temporarily override FScopedSavingFlag's setting of UE::IsSavingPackage()
+	// Note: ValidateIllegalReferences will temporarily override FScopedSavingFlag's setting of GIsSavingPackage
 	// when illegal references are detected.
 	FScopedSavingFlag IsSavingFlag(SaveContext.IsConcurrent(), SaveContext.GetPackage());
 
@@ -4009,26 +3982,36 @@ FText GetSlowTaskStatusMessage(const FSaveContext& SaveContext)
 	return FText::Format(NSLOCTEXT("Core", "SavingFile", "Saving file: {CleanFilename}..."), Args);
 }
 
-void BeginSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
+} // end namespace
+
+FSavePackageResultStruct UPackage::Save(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename,
+	const FSavePackageArgs& SaveArgs)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPackage::BeginSave);
+	AutoRTFM::UnreachableIfClosed("TODO: Mark this function as AUTORTFM_DISABLED and fixup callers");
 
-	if (SlowTask)
-	{
-		SlowTask->EnterProgressFrame();
-	}
+	TRACE_CPUPROFILER_EVENT_SCOPE(UPackage::Save);
+	UE_LOG_CONTEXT("Package", FSoftObjectPath(InPackage));
 
+	COOK_STAT(FScopedDurationTimer FuncSaveTimer(FSavePackageStats::SavePackageTimeSec));
+	COOK_STAT(FSavePackageStats::NumPackagesSaved++);
+	UE_SCOPED_COOK_STAT(InPackage->GetFName(), EPackageEventStatType::SavePackage);
+
+	FSaveContext SaveContext(InPackage, InAsset, InFilename, SaveArgs);
+
+	// Create the slow task dialog if needed
+	const int32 TotalSaveSteps = 8;
+	FScopedSlowTask SlowTask(TotalSaveSteps, GetSlowTaskStatusMessage(SaveContext), SaveContext.IsUsingSlowTask());
+	SlowTask.MakeDialogDelayed(3.0f, SaveContext.IsFromAutoSave());
+
+	SlowTask.EnterProgressFrame();
 	SaveContext.Result = ValidatePackage(SaveContext);
 	if (SaveContext.Result != ESavePackageResult::Success)
 	{
-		return;
+		return SaveContext.Result;
 	}
 
 	// Ensures
-	if (SlowTask)
-	{
-		SlowTask->EnterProgressFrame();
-	}
+	SlowTask.EnterProgressFrame();
 	{
 		if (!SaveContext.IsConcurrent())
 		{
@@ -4046,10 +4029,7 @@ void BeginSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 	}
 
 	// PreSave Asset
-	if (SlowTask)
-	{
-		SlowTask->EnterProgressFrame();
-	}
+	SlowTask.EnterProgressFrame();
 	PreSavePackage(SaveContext);
 	if (SaveContext.GetAsset() && !SaveContext.IsConcurrent())
 	{
@@ -4059,10 +4039,7 @@ void BeginSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 		SaveContext.SetPreSaveCleanup(ObjectSaveContext.bCleanupRequired);
 	}
 
-	if (SlowTask)
-	{
-		SlowTask->EnterProgressFrame();
-	}
+	SlowTask.EnterProgressFrame();
 	if (!SaveContext.IsConcurrent())
 	{
 		// Route Presave only if not calling concurrently or if the PackageWriter claims already completed, in those case they should be handled separately already
@@ -4073,7 +4050,7 @@ void BeginSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 			SaveContext.Result = RoutePresave(SaveContext);
 			if (SaveContext.Result != ESavePackageResult::Success)
 			{
-				return;
+				return SaveContext.Result;
 			}
 		}
 
@@ -4084,34 +4061,25 @@ void BeginSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 		SaveContext.Result = BeginCachePlatformCookedData(SaveContext);
 		if (SaveContext.Result != ESavePackageResult::Success)
 		{
-			return;
+			return SaveContext.Result;
 		}
 
 		// If we're writing to the existing file call ResetLoaders on the Package so that we drop the handle to the file on disk and can write to it
 		// This might end flushing async loading for this package
 		ResetLoadersForSave(SaveContext.GetPackage(), SaveContext.GetFilename());
 	}
-}
 
-AUTORTFM_DISABLE void InnerSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPackage::InnerSave);
-
-	SaveContext.Result = InnerSaveInternal(SaveContext);
-
-	// in case of failure or cancellation, do not exit here, still run cleanup (e.g. PostSaveRoot)
-}
-
-void EndSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPackage::EndSave);
-
-	// PostSave Package - edit in memory package and send events if save was successful
-	if (SlowTask)
+	SlowTask.EnterProgressFrame();
 	{
-		SlowTask->EnterProgressFrame();
+		// @todo: Once GIsSavingPackage is reworked we should reinstore the saving flag here for the gc lock
+		//FScopedSavingFlag IsSavingFlag(SaveContext.IsConcurrent());
+		SaveContext.Result = InnerSave(SaveContext);
+
+		// in case of failure or cancellation, do not exit here, still run cleanup (e.g. PostSaveRoot)
 	}
 
+	// PostSave Asset
+	SlowTask.EnterProgressFrame();
 	if (SaveContext.GetPostSaveRootRequired() && SaveContext.GetAsset())
 	{
 		SaveContext.GetObjectSaveContext().ObjectSaveContextPhase = EObjectSaveContextPhase::PostSave;
@@ -4120,124 +4088,11 @@ void EndSave(FSaveContext& SaveContext, FScopedSlowTask* SlowTask = nullptr)
 	}
 
 	// PostSave Package - edit in memory package and send events if save was successful
-	if (SlowTask)
-	{
-		SlowTask->EnterProgressFrame();
-	}
-	PostSavePackage(SaveContext);
-}
-
-} // end namespace
-
-#define COOK_SAVEPACKAGE_SCOPE(Package) \
-	UE_LOG_CONTEXT("Package", FSoftObjectPath(Package)); \
-	COOK_STAT(FScopedDurationTimer FuncSaveTimer(FSavePackageStats::SavePackageTimeSec)); \
-	UE_SCOPED_COOK_STAT(Package->GetFName(), EPackageEventStatType::SavePackage); \
-	UE_TRACK_REFERENCING_PACKAGE_SCOPED(Package, PackageAccessTrackingOps::NAME_Save);
-
-UE::Tasks::TTask<FSavePackageResultStruct> UPackage::SaveAsync(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename,
-	const FSavePackageArgs& SaveArgs)
-{
-	AutoRTFM::UnreachableIfClosed("TODO: Mark this function as AUTORTFM_DISABLED and fixup callers");
-
-	COOK_STAT(FSavePackageStats::NumPackagesSaved++);
-
-	auto SaveContext = MakeShared<FSaveContext>(InPackage, InAsset, InFilename, SaveArgs);
-
-	// It's important to know if the request was aborted after BeginSave. We cannot
-	// just look for errors in the context because if BeginSave didn't error out,
-	// we need to execute both InnerSave and EndSave even if InnerSave fails.
-	auto AbortFlag = MakeShared<bool>(false);
-	auto BeginTask =
-		UE::Tasks::Launch(
-			TEXT("BeginSave"),
-			[SaveContext, AbortFlag]()
-			{
-				AutoRTFM::UnreachableIfClosed("This should never get called under autortfm");
-
-				COOK_SAVEPACKAGE_SCOPE(SaveContext->GetPackage());
-
-				BeginSave(*SaveContext);
-
-				*AbortFlag = (SaveContext->Result != ESavePackageResult::Success);
-			},
-			LowLevelTasks::ETaskPriority::Normal,
-			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
-		);
-
-	// Can run on any thread
-	auto InnerTask =
-		UE::Tasks::Launch(
-			TEXT("InnerSave"),
-			[SaveContext, AbortFlag]()
-			{
-				if (!*AbortFlag)
-				{
-					AutoRTFM::UnreachableIfClosed("This should never get called under autortfm");
-
-					COOK_SAVEPACKAGE_SCOPE(SaveContext->GetPackage());
-
-					InnerSave(*SaveContext);
-				}
-			},
-			BeginTask
-		);
-	
-	auto EndTask =
-		UE::Tasks::Launch(
-			TEXT("EndSave"),
-			[SaveContext, AbortFlag]()
-			{
-				if (!*AbortFlag)
-				{
-					AutoRTFM::UnreachableIfClosed("This should never get called under autortfm");
-
-					COOK_SAVEPACKAGE_SCOPE(SaveContext->GetPackage());
-
-					EndSave(*SaveContext);
-				}
-
-				return SaveContext->GetFinalResult();
-			},
-			InnerTask,
-			LowLevelTasks::ETaskPriority::Normal,
-			UE::Tasks::EExtendedTaskPriority::GameThreadHiPri
-		);
-
-	return EndTask;
-}
-
-FSavePackageResultStruct UPackage::Save(UPackage* InPackage, UObject* InAsset, const TCHAR* InFilename,
-	const FSavePackageArgs& SaveArgs)
-{
-	AutoRTFM::UnreachableIfClosed("TODO: Mark this function as AUTORTFM_DISABLED and fixup callers");
-
-	TRACE_CPUPROFILER_EVENT_SCOPE(UPackage::Save);
-
-	COOK_SAVEPACKAGE_SCOPE(InPackage);
-	COOK_STAT(FSavePackageStats::NumPackagesSaved++);
-
-	FSaveContext SaveContext(InPackage, InAsset, InFilename, SaveArgs);
-
-	// Create the slow task dialog if needed
-	const int32 TotalSaveSteps = 8;
-	FScopedSlowTask SlowTask(TotalSaveSteps, GetSlowTaskStatusMessage(SaveContext), SaveContext.IsUsingSlowTask());
-	SlowTask.MakeDialogDelayed(3.0f, SaveContext.IsFromAutoSave());
-
-	BeginSave(SaveContext, &SlowTask);
-	if (SaveContext.Result != ESavePackageResult::Success)
-	{
-		return SaveContext.Result;
-	}
-
 	SlowTask.EnterProgressFrame();
-	InnerSave(SaveContext, &SlowTask);
-	EndSave(SaveContext, &SlowTask);
-
+	PostSavePackage(SaveContext);
 	return SaveContext.GetFinalResult();
 }
 
-#undef COOK_SAVEPACKAGE_SCOPE
 
 ESavePackageResult UPackage::SaveConcurrent(TArrayView<FPackageSaveInfo> InPackages, const FSavePackageArgs& SaveArgs, TArray<FSavePackageResultStruct>& OutResults)
 {
@@ -4296,14 +4151,14 @@ ESavePackageResult UPackage::SaveConcurrent(TArrayView<FPackageSaveInfo> InPacka
 	SlowTask.EnterProgressFrame();
 	{
 		SCOPED_SAVETIMER(UPackage_SaveConcurrent);
-		// @todo: Once UE::IsSavingPackage() is reworked we should reinstore the saving flag here for the gc lock
-		// Passing in false here so that UE::IsSavingPackage() is set to true on top of locking the GC
+		// @todo: Once GIsSavingPackage is reworked we should reinstore the saving flag here for the gc lock
+		// Passing in false here so that GIsSavingPackage is set to true on top of locking the GC
 		//FScopedSavingFlag IsSavingFlag(false);
 
 		// Concurrent Part
 		ParallelFor(PackageSaveContexts.Num(), [&PackageSaveContexts] AUTORTFM_DISABLE (int32 PackageIdx)
 			{
-				InnerSaveInternal(PackageSaveContexts[PackageIdx]);
+				InnerSave(PackageSaveContexts[PackageIdx]);
 			});
 	}
 

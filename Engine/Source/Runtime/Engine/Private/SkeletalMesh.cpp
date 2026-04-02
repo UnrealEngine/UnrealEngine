@@ -121,6 +121,13 @@ static TAutoConsoleVariable<int32> CVarMemoryForSkeletalMeshAssetCompile(
 	TEXT("Memory in MiB set aside for a SkeletalMeshAsset compile job\n"),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarSkeletalMeshAllowDisposingSkinWeightProfileBuffers(
+	TEXT("r.SkeletalMesh.AllowDisposingSkinWeightProfileBuffers"),
+	false,
+	TEXT("Allow external disposal of skin weight profile render buffers.\n"),
+	ECVF_Default);
+
+
 const TCHAR* GSkeletalMeshMinLodQualityLevelCVarName = TEXT("r.SkeletalMesh.MinLodQualityLevel");
 const TCHAR* GSkeletalMeshMinLodQualityLevelScalabilitySection = TEXT("ViewDistanceQuality");
 int32 GSkeletalMeshMinLodQualityLevel = -1;
@@ -773,9 +780,9 @@ void USkeletalMesh::RecacheNaniteAssemblyReferences(bool bWaitForAsyncCompile)
 		USkeletalMesh* Ref = (USkeletalMesh*)StaticLoadAsset(USkeletalMesh::StaticClass(), PartData.MeshObjectPath.GetAssetPath());
 		if (Ref == nullptr)
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogSkeletalMesh, Warning,
-				TEXT("Failed to load skeletal mesh %s when precaching Nanite Assembly references for %s."),
+				"Failed to load skeletal mesh %ls when precaching Nanite Assembly references for %ls.",
 				*PartData.MeshObjectPath.GetAssetPathString(), *GetPathName()
 			);
 		}
@@ -827,21 +834,9 @@ const TArray<TObjectPtr<USkeletalMesh>>& USkeletalMesh::GetCachedNaniteAssemblyR
 
 #if WITH_EDITOR
 
-void USkeletalMesh::CacheClothDependencies()
-{
-	ClothDependencyCache.Reset();
-	for (UClothingAssetBase* const ClothingAsset : GetMeshClothingAssets())
-	{
-		if (USkinnedAsset* const Dependency = ClothingAsset ? ClothingAsset->GetSkinnedAssetDependency() : nullptr)
-		{
-			ClothDependencyCache.AddUnique(Dependency);
-		}
-	}
-}
-
 bool USkeletalMesh::HasCompileDependencies() const
 {
-	return IsNaniteAssembly() || ClothDependencyCache.Num();
+	return IsNaniteAssembly();
 }
 
 bool USkeletalMesh::HasAnyDependenciesCompiling() const
@@ -853,35 +848,19 @@ bool USkeletalMesh::HasAnyDependenciesCompiling() const
 			return true;
 		}
 	}
-	for (const TWeakObjectPtr<USkinnedAsset>& Dependency : ClothDependencyCache)
-	{
-		if (USkinnedAsset* const ResolvedDependency = Dependency.Get())
-		{
-			if (ResolvedDependency && ResolvedDependency->IsCompiling())
-			{
-				return true;
-			}
-		}
-	}
+
 	return false;
 }
 
 TArray<USkinnedAsset*> USkeletalMesh::GetSkinnedAssetDependencies() const
 {
 	TArray<USkinnedAsset*> Deps;
-	Deps.Reserve(AssemblyReferenceCache.Num() + ClothDependencyCache.Num());
+	Deps.Reserve(AssemblyReferenceCache.Num());
 	for (USkeletalMesh* SkeletalMesh : GetCachedNaniteAssemblyReferences())
 	{
 		if (SkeletalMesh)
 		{
 			Deps.Add(SkeletalMesh);
-		}
-	}
-	for (const TWeakObjectPtr<USkinnedAsset>& Dependency : ClothDependencyCache)
-	{
-		if (USkinnedAsset* const ResolvedDependency = Dependency.Get())
-		{
-			Deps.Add(ResolvedDependency);
 		}
 	}
 	return Deps;
@@ -2050,6 +2029,12 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 
 	Ar << GetRefSkeleton();
 
+	if (Ar.IsLoading())
+	{
+		const bool bRebuildNameMap = false;
+		GetRefSkeleton().RebuildRefSkeleton(GetSkeleton(), bRebuildNameMap);
+	}
+
 #if WITH_EDITORONLY_DATA
 	// Serialize the source model (if we want editor data)
 	if (!StripFlags.IsEditorDataStripped())
@@ -2095,6 +2080,25 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 						LocalSkeletalMeshRenderData = &::GetPlatformSkeletalMeshRenderData(this, RunningPlatform, bIsSerializeSaving);
 					}
 #endif
+					int32 MaxBonesPerChunk = LocalSkeletalMeshRenderData->GetMaxBonesPerSection();
+
+					TArray<FName> DesiredShaderFormats;
+					Ar.CookingTarget()->GetAllTargetedShaderFormats(DesiredShaderFormats);
+
+					for (int32 FormatIndex = 0; FormatIndex < DesiredShaderFormats.Num(); ++FormatIndex)
+					{
+						const EShaderPlatform LegacyShaderPlatform = ShaderFormatToLegacyShaderPlatform(DesiredShaderFormats[FormatIndex]);
+						const ERHIFeatureLevel::Type FeatureLevelType = GetMaxSupportedFeatureLevel(LegacyShaderPlatform);
+
+						int32 MaxNrBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(Ar.CookingTarget());
+						if (MaxBonesPerChunk > MaxNrBones)
+						{
+							FString FeatureLevelName;
+							GetFeatureLevelName(FeatureLevelType, FeatureLevelName);
+							UE_LOGF(LogSkeletalMesh, Warning, "Skeletal mesh %ls has a LOD section with %d bones and the maximum supported number for feature level %ls is %d.\n!This mesh will not be rendered on the specified platform!",
+								*GetFullName(), MaxBonesPerChunk, *FeatureLevelName, MaxNrBones);
+						}
+					}
 				}
 				LocalSkeletalMeshRenderData->Serialize(Ar, this);
 			}
@@ -2356,14 +2360,13 @@ void USkeletalMesh::Build()
 		FQueuedThreadPool* SkeletalMeshThreadPool = FSkinnedAssetCompilingManager::Get().GetThreadPool();
 		EQueuedWorkPriority BasePriority = FSkinnedAssetCompilingManager::Get().GetBasePriority(this);
 		check(AsyncTask == nullptr);
-		int64 RequiredMemory = 1024 * 1024 * static_cast<int64>(CVarMemoryForSkeletalMeshAssetCompile.GetValueOnAnyThread());
 		AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
 		if (!HasAnyDependenciesCompiling())
 		{
-			AsyncTask->StartBackgroundTask(SkeletalMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkeletalMesh"));
+			AsyncTask->StartBackgroundTask(SkeletalMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait);
 		}
 
-		if (HasCompileDependencies())
+		if (IsNaniteAssembly())
 		{
 			FSkinnedAssetCompilingManager::Get().AddSkinnedAssetsWithDependencies({ this });
 		}
@@ -2393,13 +2396,11 @@ void USkeletalMesh::BeginBuildInternal(FSkinnedAssetBuildContext& Context)
 	{
 		RecacheNaniteAssemblyReferences(false);
 	}
-
-	CacheClothDependencies();
-
+	
 	// Make sure the InlineReductionCacheDatas structure has enough room for all available LODs. Since the reduction can happen on multiple threads
 	// this has to happen before we trigger the mesh build.
 	GetImportedModel()->InlineReductionCacheDatas.SetNum(GetNumSourceModels());
-
+	
 	// Flush the resource release commands to the rendering thread to ensure that the build doesn't occur while a resource is still
 	// allocated, and potentially accessing the USkeletalMesh.
 	ReleaseResourcesFence.Wait();
@@ -2471,8 +2472,6 @@ FEvent* USkeletalMesh::LockPropertiesUntil()
 	// compilation ongoing plus any dependency (i.e. UGroomBindings).
 	FAssetCompilingManager::Get().FinishCompilationForObjects({ this });
 
-	CacheClothDependencies();
-
 	//Use the async task compile to lock the properties
 	FSkinnedAsyncTaskContext Context(Event);
 	BeginAsyncTaskInternal(Context);
@@ -2481,7 +2480,7 @@ FEvent* USkeletalMesh::LockPropertiesUntil()
 	EQueuedWorkPriority BasePriority = FSkinnedAssetCompilingManager::Get().GetBasePriority(this);
 	check(AsyncTask == nullptr);
 
-	int64 RequiredMemory = 1024 * 1024 * static_cast<int64>(CVarMemoryForSkeletalMeshAssetCompile.GetValueOnAnyThread());
+	int64 RequiredMemory = 1024 * 1024 * CVarMemoryForSkeletalMeshAssetCompile.GetValueOnAnyThread();
 
 	AsyncTask = MakeUnique<FSkinnedAssetAsyncBuildTask>(this, MoveTemp(Context));
 	if (!HasAnyDependenciesCompiling())
@@ -2489,7 +2488,7 @@ FEvent* USkeletalMesh::LockPropertiesUntil()
 		AsyncTask->StartBackgroundTask(SkeletalMeshThreadPool, BasePriority, EQueuedWorkFlags::DoNotRunInsideBusyWait, RequiredMemory, TEXT("SkeletalMeshAsset"));
 	}
 
-	if (HasCompileDependencies())
+	if (IsNaniteAssembly())
 	{
 		FSkinnedAssetCompilingManager::Get().AddSkinnedAssetsWithDependencies({ this });
 	}
@@ -2571,7 +2570,7 @@ void USkeletalMesh::CalculateInvRefMatrices()
 				ZAxis.IsNearlyZero(UE_SMALL_NUMBER))
 			{
 				// this is not allowed, warn them 
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Reference Pose for asset %s for joint (%s) includes NIL matrix. Zero scale isn't allowed on ref pose. "), *GetPathName(), *GetRefSkeleton().GetBoneName(b).ToString());
+				UE_LOGF(LogSkeletalMesh, Warning, "Reference Pose for asset %ls for joint (%ls) includes NIL matrix. Zero scale isn't allowed on ref pose. ", *GetPathName(), *GetRefSkeleton().GetBoneName(b).ToString());
 			}
 
 			// Precompute inverse so we can use from-refpose-skin vertices.
@@ -2962,7 +2961,7 @@ bool USkeletalMesh::CommitMeshDescription(
 						}
 						else
 						{
-							UE_LOG(LogSkeletalMesh, Error, TEXT("Skeletal Mesh (%s) : Commit mesh description, cannot create a morph target name %s because a subobject of class %s already exist"), *GetPathName(), *(MorphTargetName.ToString()), *(Obj->GetClass()->GetName()));
+							UE_LOGF(LogSkeletalMesh, Error, "Skeletal Mesh (%ls) : Commit mesh description, cannot create a morph target name %ls because a subobject of class %ls already exist", *GetPathName(), *(MorphTargetName.ToString()), *(Obj->GetClass()->GetName()));
 						}
 					}
 					else
@@ -3187,43 +3186,6 @@ void USkeletalMesh::ClearMeshDescriptionAndBulkData(const int32 InLODIndex)
 	}
 
 	return GetSourceModel(InLODIndex).ClearAllMeshData();
-}
-
-void USkeletalMesh::Clear()
-{
-	if (!GetMorphTargets().IsEmpty())
-	{
-		UnregisterAllMorphTarget();
-	}
-
-#if WITH_EDITORONLY_DATA
-	if (FSkeletalMeshModel* ImportedResource = GetImportedModel())
-	{
-		ImportedResource->EmptyOriginalReductionSourceMeshData();
-		ImportedResource->LODModels.Empty();
-		ImportedResource->InlineReductionCacheDatas.Empty();
-	}
-#endif
-
-	SetNumSourceModels(0);
-	GetMaterials().Empty();
-	GetRefSkeleton().Empty();
-	SetSkeleton(nullptr);
-	SetPhysicsAsset(nullptr);
-	GetRefBasesInvMatrix().Empty();
-	GetCachedComposedRefPoseMatrices().Empty();
-	GetMeshOnlySocketList().Empty();
-	GetNodeMappingData().Empty();
-	GetMeshClothingAssets().Empty();
-	SetHasActiveClothingAssets(false);
-	GetSkinWeightProfiles().Empty();
-
-	ReleaseResources();
-#if WITH_EDITOR
-	InvalidateDeriveDataCacheGUID();
-#else
-	RebuildSocketMap();
-#endif
 }
 
 
@@ -3922,20 +3884,6 @@ void USkeletalMesh::BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 		MeshClothingAsset->ConditionalPostLoad();
 	}
 
-	// Update the clothing asset dependencies, this is used to access the cloth skinned asset dependencies during the async build
-	CacheClothDependencies();
-
-	// Ensure inner skinned asset dependencies are PostLoaded
-	// Notes: This is so they register with the compiling manager before this mesh enters the dependency queue.
-	//        Unlike the ConditionalPostLoad above, these are standalone assets whose RF_NeedsPostLoad flag is reliably managed by the linker.
-	for (const TWeakObjectPtr<USkinnedAsset>& Dependency : ClothDependencyCache)
-	{
-		if (USkinnedAsset* const ResolvedDependency = Dependency.Get())
-		{
-			ResolvedDependency->ConditionalPostLoad();
-		}
-	}
-
 	if (!GetOutermost()->bIsCookedForEditor)
 	{
 		// If LODInfo is missing - create array of correct size.
@@ -4152,39 +4100,9 @@ void USkeletalMesh::DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConst
 void USkeletalMesh::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
-	
-	// Rebuild the ref skeleton to match the skeleton
-	if (GetSkeleton())
-	{
-		GetSkeleton()->ConditionalPostLoad();
-	
-		constexpr bool bRebuildNameMap = false;
-		GetRefSkeleton().RebuildRefSkeleton(GetSkeleton(), bRebuildNameMap);
-	}
-	
 	Super::PostLoad();
-}
 
-#if WITH_EDITOR
-void USkeletalMesh::PrepareDerivedDataForActiveTargetPlatforms()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(USkeletalMesh::PrepareDerivedDataForActiveTargetPlatforms);
-
-	ITargetPlatformManagerModule& TargetPlatformManager = GetTargetPlatformManagerRef();
-	ITargetPlatform* RunningPlatform = TargetPlatformManager.GetRunningTargetPlatform();
-	const TArray<ITargetPlatform*>& TargetPlatforms = TargetPlatformManager.GetActiveTargetPlatforms();
-	for (int32 PlatformIndex = 0; PlatformIndex < TargetPlatforms.Num(); ++PlatformIndex)
-	{
-		ITargetPlatform* Platform = TargetPlatforms[PlatformIndex];
-		if (Platform != RunningPlatform)
-		{
-			// Make sure to cache platform data so it doesn't happen lazily during serialization of the skeletal mesh
-			constexpr bool bIsSerializeSaving = false;
-			::GetPlatformSkeletalMeshRenderData(this, Platform, bIsSerializeSaving);
-		}
-	}
 }
-#endif
 
 void USkeletalMesh::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Context)
 {
@@ -4236,9 +4154,6 @@ void USkeletalMesh::ExecutePostLoadInternal(FSkinnedAssetPostLoadContext& Contex
 			CacheDerivedData(&Context);
 			Context.bHasCachedDerivedData = true;
 		}
-
-		// Additionally cache derived data for any other platforms we care about.
-		PrepareDerivedDataForActiveTargetPlatforms();
 	}
 
 	// check the MinLOD values are all within range
@@ -4437,7 +4352,7 @@ void USkeletalMesh::FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context
 			PerQualityLevelData.Default = PerPlatformData.Default;
 
 			// iterate over all platform and platform group entry: ex: XBOXONE = 2, CONSOLE=1, MOBILE = 3
-			if (PerQualityLevelData.PerQuality.Num() == 0)
+			if (PerQualityLevelData.PerQuality.Num() == 0) //-V547
 			{
 				TMap<FName, int32> SortedPerPlatforms = PerPlatformData.PerPlatform;
 				SortedPerPlatforms.KeySort([&](const FName& A, const FName& B) { return (PlatformGroupNameArray.Contains(A) > PlatformGroupNameArray.Contains(B)); });
@@ -4644,7 +4559,8 @@ void USkeletalMesh::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 
 		if (MaxBoneInfluencesLODModel)
 		{
-			// Note: the max bone influences value may be affected by project settings such as r.GPUSkin.UnlimitedBoneInfluences.
+			// Note that this value is clamped to FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones, so it's affected
+			// by project settings such as r.GPUSkin.UnlimitedBoneInfluences.
 			MaxBoneInfluencesString = FString::FromInt(MaxBoneInfluencesLODModel->GetMaxBoneInfluences());
 		}
 	}
@@ -4729,14 +4645,14 @@ void USkeletalMesh::DebugVerifySkeletalMeshLOD()
 			if (DefaultScreenSize <= 0.1f)
 			{
 				// too small
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("SkelMeshLOD (%s) : ScreenSize for LOD %d may be too small (%0.5f)"), *GetPathName(), LODIndex, DefaultScreenSize);
+				UE_LOGF(LogSkeletalMesh, Warning, "SkelMeshLOD (%ls) : ScreenSize for LOD %d may be too small (%0.5f)", *GetPathName(), LODIndex, DefaultScreenSize);
 			}
 		}
 	}
 	else
 	{
 		// no LODInfo
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("SkelMeshLOD (%s) : LOD does not exist"), *GetPathName());
+		UE_LOGF(LogSkeletalMesh, Warning, "SkelMeshLOD (%ls) : LOD does not exist", *GetPathName());
 	}
 }
 
@@ -4785,7 +4701,7 @@ bool USkeletalMesh::RegisterMorphTarget(UMorphTarget* MorphTarget, bool bInvalid
 		{
 			if (RegisteredMorphTargets[Index]->GetFName() == MorphTargetName )
 			{
-				UE_LOG( LogSkeletalMesh, Verbose, TEXT("RegisterMorphTarget: %s already exists, replacing"), *MorphTarget->GetName() );
+				UE_LOGF( LogSkeletalMesh, Verbose, "RegisterMorphTarget: %ls already exists, replacing", *MorphTarget->GetName() );
 				RegisteredMorphTargets[Index] = MorphTarget;
 				bRegistered = true;
 				break;
@@ -4833,7 +4749,7 @@ void USkeletalMesh::UnregisterMorphTarget(UMorphTarget* MorphTarget, bool bInval
 				return;
 			}
 		}
-		UE_LOG( LogSkeletalMesh, Log, TEXT("UnregisterMorphTarget: %s not found."), *MorphTarget->GetName() );
+		UE_LOGF( LogSkeletalMesh, Log, "UnregisterMorphTarget: %ls not found.", *MorphTarget->GetName() );
 	}
 }
 
@@ -5071,7 +4987,7 @@ void USkeletalMesh::AddSocket(USkeletalMeshSocket* InSocket, bool bAddToSkeleton
 	// The socket needs to be owned already by this skeletal mesh.
 	if (InSocket->GetOuter() != this)
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to add socket as the socket its outer should be %s but is %s."), *GetFullName(), *InSocket->GetOuter()->GetFullName());
+		UE_LOGF(LogSkeletalMesh, Error, "Failed to add socket as the socket its outer should be %ls but is %ls.", *GetFullName(), *InSocket->GetOuter()->GetFullName());
 		return;
 	}
 
@@ -5099,7 +5015,7 @@ void USkeletalMesh::AddSocket(USkeletalMeshSocket* InSocket, bool bAddToSkeleton
 		}))
 		{
 			// Socket already exists
-			UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to add socket as a socket with name %s already exist."), *InSocket->BoneName.ToString());
+			UE_LOGF(LogSkeletalMesh, Error, "Failed to add socket as a socket with name %ls already exist.", *InSocket->BoneName.ToString());
 			return;
 		}
 	}
@@ -5114,7 +5030,7 @@ void USkeletalMesh::AddSocket(USkeletalMeshSocket* InSocket, bool bAddToSkeleton
 	}
 	else if (ReferenceSkeleton.FindBoneIndex(InSocket->BoneName) == INDEX_NONE)
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to add socket as the provided bone name %s does not exist."), *InSocket->BoneName.ToString());
+		UE_LOGF(LogSkeletalMesh, Error, "Failed to add socket as the provided bone name %ls does not exist.", *InSocket->BoneName.ToString());
 		return;
 	}
 
@@ -5725,7 +5641,7 @@ void USkeletalMesh::ValidateBoneWeights(const ITargetPlatform* TargetPlatform)
 			int32 MaxBoneInfluences = ImportLODModel.GetMaxBoneInfluences();
 			if (MaxBoneInfluences > 12 )
 			{
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Mesh: %s has more than 12 max bone influences, it has: %d"), *GetFullName(), MaxBoneInfluences);
+				UE_LOGF(LogSkeletalMesh, Warning, "Mesh: %ls has more than 12 max bone influences, it has: %d", *GetFullName(), MaxBoneInfluences);
 			}
 		}
 	}
@@ -5733,21 +5649,11 @@ void USkeletalMesh::ValidateBoneWeights(const ITargetPlatform* TargetPlatform)
 
 void USkeletalMesh::BeginCacheForCookedPlatformData(const ITargetPlatform* TargetPlatform)
 {
-}
-
-bool USkeletalMesh::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetPlatform)
-{
-	if (IsCompiling())
-	{
-		return false;
-	}
-
 	LLM_SCOPE(ELLMTag::SkeletalMesh);
 	// Make sure to cache platform data so it doesn't happen lazily during serialization of the skeletal mesh
 	constexpr bool bIsSerializeSaving = false;
 	::GetPlatformSkeletalMeshRenderData(this, TargetPlatform, bIsSerializeSaving);
 	ValidateBoneWeights(TargetPlatform);
-	return true;
 }
 
 void USkeletalMesh::ClearAllCachedCookedPlatformData()
@@ -5920,10 +5826,8 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	TmpPartialKeySuffix = GetImportedModel()->GetLODModelIdString();
 	KeySuffix += TmpPartialKeySuffix;
 
-	//Add the max gpu bone per section (deprecated, kept for DDC key backward compatibility)
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	//Add the max gpu bone per section
 	const int32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(TargetPlatform);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	KeySuffix += FString::FromInt(MaxGPUSkinBones);
 
 	TmpPartialKeySuffix = TEXT("");
@@ -6051,14 +5955,14 @@ void USkeletalMesh::RemoveMeshSection(int32 InLodIndex, int32 InSectionIndex)
 	// Need a mesh resource
 	if (GetImportedModel() == nullptr)
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to remove skeletal mesh section, ImportedResource is invalid."));
+		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, ImportedResource is invalid.");
 		return;
 	}
 
 	// Need a valid LOD
 	if (!GetImportedModel()->LODModels.IsValidIndex(InLodIndex))
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to remove skeletal mesh section, LOD%d does not exist in the mesh"), InLodIndex);
+		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, LOD%d does not exist in the mesh", InLodIndex);
 		return;
 	}
 
@@ -6067,7 +5971,7 @@ void USkeletalMesh::RemoveMeshSection(int32 InLodIndex, int32 InSectionIndex)
 	// Need a valid section
 	if (!LodModel.Sections.IsValidIndex(InSectionIndex))
 	{
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to remove skeletal mesh section, Section %d does not exist in LOD%d."), InSectionIndex, InLodIndex);
+		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, Section %d does not exist in LOD%d.", InSectionIndex, InLodIndex);
 		return;
 	}
 
@@ -6079,7 +5983,7 @@ void USkeletalMesh::RemoveMeshSection(int32 InLodIndex, int32 InSectionIndex)
 	if(UserSectionToDisableData.HasClothingData())
 	{
 		// Can't remove this, clothing currently relies on it
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Failed to remove skeletal mesh section, clothing is currently bound to Lod%d Section %d, unbind clothing before removal."), InLodIndex, InSectionIndex);
+		UE_LOGF(LogSkeletalMesh, Warning, "Failed to remove skeletal mesh section, clothing is currently bound to Lod%d Section %d, unbind clothing before removal.", InLodIndex, InSectionIndex);
 		return;
 	}
 
@@ -6678,12 +6582,15 @@ bool USkeletalMesh::RemoveSkinWeightProfiles(TConstArrayView<FName> InProfileNam
 
 void USkeletalMesh::ReleaseSkinWeightProfileResources()
 {
-	// This assumes that skin weights buffers are not used anywhere
-	if (FSkeletalMeshRenderData* RenderData = GetResourceForRendering())
+	if (CVarSkeletalMeshAllowDisposingSkinWeightProfileBuffers.GetValueOnAnyThread())
 	{
-		for (FSkeletalMeshLODRenderData& LODData : RenderData->LODRenderData)
+		// This assumes that skin weights buffers are not used anywhere
+		if (FSkeletalMeshRenderData* RenderData = GetResourceForRendering())
 		{
-			LODData.SkinWeightProfilesData.ReleaseResources();
+			for (FSkeletalMeshLODRenderData& LODData : RenderData->LODRenderData)
+			{
+				LODData.SkinWeightProfilesData.ReleaseResources();
+			}
 		}
 	}
 }
@@ -7082,7 +6989,7 @@ void USkeletalMeshSocket::SetSocketParent(USkeletalMesh* InSkeletalMesh, FName I
 {
 	if (!InSkeletalMesh)
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: No skeletal mesh asset given."));
+		UE_LOGF(LogSkeletalMesh, Error, "SetSocketParent: No skeletal mesh asset given.");
 		return;
 	}
 
@@ -7099,7 +7006,7 @@ void USkeletalMeshSocket::SetSocketParent(USkeletalMesh* InSkeletalMesh, FName I
 	{
 		if (InSkeletalMesh->GetRefSkeleton().FindBoneIndex(InBoneName) == INDEX_NONE)
 		{
-			UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: The owning skeletal asset (%s) does not contain any bone named '%s'."),
+			UE_LOGF(LogSkeletalMesh, Error, "SetSocketParent: The owning skeletal asset (%ls) does not contain any bone named '%ls'.",
 				*InSkeletalMesh->GetName(), *BoneName.ToString());
 			return;
 		}
@@ -7109,14 +7016,14 @@ void USkeletalMeshSocket::SetSocketParent(USkeletalMesh* InSkeletalMesh, FName I
 		const USkeleton* Skeleton = InSkeletalMesh->GetSkeleton();
 		if (Skeleton->GetReferenceSkeleton().FindBoneIndex(InBoneName) == INDEX_NONE)
 		{
-			UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: The owning skeleton (%s) does not contain any bone named '%s'."),
+			UE_LOGF(LogSkeletalMesh, Error, "SetSocketParent: The owning skeleton (%ls) does not contain any bone named '%ls'.",
 				*InSkeletalMesh->GetName(), *BoneName.ToString());
 			return;
 		}
 	}
 	else
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("SetSocketParent: Neither the skeletal asset (%s) nor its skeleton are the owners of this socket (%s)."),
+		UE_LOGF(LogSkeletalMesh, Error, "SetSocketParent: Neither the skeletal asset (%ls) nor its skeleton are the owners of this socket (%ls).",
 			*InSkeletalMesh->GetName(), *SocketName.ToString());
 	}
 	

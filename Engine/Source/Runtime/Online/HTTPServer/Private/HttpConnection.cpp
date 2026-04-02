@@ -85,8 +85,8 @@ void FHttpConnection::ChangeState(EHttpConnectionState NewState)
 	check(EHttpConnectionState::Destroyed != State);
 	check(NewState != State);
 
-	UE_LOG(LogHttpConnection, Verbose,
-				 TEXT("ChangingState: %d => %d"), int(State), int(NewState));
+	UE_LOGF(LogHttpConnection, Verbose,
+				 "ChangingState: %d => %d", int(State), int(NewState));
 	State = NewState;
 }
 
@@ -110,8 +110,8 @@ void FHttpConnection::BeginRead(float DeltaTime)
 	}
 	else
 	{
-		UE_LOG(LogHttpConnection, Verbose,
-			TEXT("SecondsWaitingForReadableSocket\t [%d][%u]-%u : %f"),
+		UE_LOGF(LogHttpConnection, Verbose,
+			"SecondsWaitingForReadableSocket\t [%d][%u]-%u : %f",
 				OriginPort, ConnectionId, LastRequestNumber, ReadContext.GetSecondsWaitingForReadableSocket());
 
 		ReadContext.ResetSecondsWaitingForReadableSocket();
@@ -176,8 +176,8 @@ void FHttpConnection::CompleteRead(const TSharedPtr<FHttpServerRequest>& Request
 		TSharedPtr<FHttpConnection> SharedThisPtr = WeakThisPtr.Pin();
 		if (SharedThisPtr.IsValid())
 		{
-			UE_LOG(LogHttpConnection, Verbose,
-				TEXT("EndProcessRequest\t [%d][%u]-%u : %u"),
+			UE_LOGF(LogHttpConnection, Verbose,
+				"EndProcessRequest\t [%d][%u]-%u : %u",
 						 OriginPortCapture, ConnectionIdCapture, LastRequestNumberCapture, int(Response->Code));
 
 			// Ensure this result callback was called at least once
@@ -202,8 +202,8 @@ void FHttpConnection::ProcessRequest(const TSharedPtr<FHttpServerRequest>& Reque
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpConnection_ProcessRequest);
 	TransferState(EHttpConnectionState::Reading, EHttpConnectionState::AwaitingProcessing);
 
-	UE_LOG(LogHttpConnection, Verbose,
-		TEXT("BeginProcessRequest\t [%d][%u]-%u : %s"), 
+	UE_LOGF(LogHttpConnection, Verbose,
+		"BeginProcessRequest\t [%d][%u]-%u : %ls", 
 		OriginPort, ConnectionId, LastRequestNumber, *Request->RelativePath.GetPath());
 
 	bool bRequestHandled = false;
@@ -212,7 +212,7 @@ void FHttpConnection::ProcessRequest(const TSharedPtr<FHttpServerRequest>& Reque
 	{
 		if (!RequestHandlerPtr->IsBound())
 		{
-			UE_LOG(LogHttpConnection, Verbose, TEXT("Skipping an unbound FHttpRequestHandler."));
+			UE_LOGF(LogHttpConnection, Verbose, "Skipping an unbound FHttpRequestHandler.");
 			continue;
 		}
 
@@ -325,13 +325,13 @@ void FHttpConnection::Destroy(EConnectionDestroyReason Reason)
 		}
 		Socket = nullptr;
 
-		UE_LOG(LogHttpConnection, Verbose, TEXT("ConnectionDestroyed, Reason: %s"), LexToString(Reason));
+		UE_LOGF(LogHttpConnection, Verbose, "ConnectionDestroyed, Reason: %ls", LexToString(Reason));
 	}
 }
 
 void FHttpConnection::HandleReadError(EHttpServerResponseCodes ErrorCode, const TCHAR* ErrorCodeStr)
 {
-	UE_LOG(LogHttpConnection, Error, TEXT("%s"), ErrorCodeStr);
+	UE_LOGF(LogHttpConnection, Error, "%ls", ErrorCodeStr);
 
 	// Forcibly Reply
 	bKeepAlive = false;
@@ -343,7 +343,7 @@ void FHttpConnection::HandleReadError(EHttpServerResponseCodes ErrorCode, const 
 	}
 	else
 	{
-		UE_LOG(LogHttpConnection, Verbose, TEXT("Http Request is null, unable to parse version."));
+		UE_LOGF(LogHttpConnection, Verbose, "Http Request is null, unable to parse version.");
 		Response->HttpVersion = HttpVersion::EHttpServerHttpVersion::HTTP_VERSION_UNKNOWN;
 	}
 
@@ -352,7 +352,7 @@ void FHttpConnection::HandleReadError(EHttpServerResponseCodes ErrorCode, const 
 
 void FHttpConnection::HandleWriteError(const TCHAR* ErrorCodeStr)
 {
-	UE_LOG(LogHttpConnection, Error, TEXT("%s"), ErrorCodeStr);
+	UE_LOGF(LogHttpConnection, Error, "%ls", ErrorCodeStr);
 
 	// Forcibly Close
 	bKeepAlive = false;

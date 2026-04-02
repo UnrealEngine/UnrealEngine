@@ -281,7 +281,7 @@ void UUserInterfaceSettings::ForceLoadResources(bool bForceLoadEverything) const
 			}
 			else
 			{
-				UE_LOG(LogLoad, Warning, TEXT("UUserInterfaceSettings::ForceLoadResources: Failed to load cursor resource %d."), i);
+				UE_LOGF(LogLoad, Warning, "UUserInterfaceSettings::ForceLoadResources: Failed to load cursor resource %d.", i);
 			}
 		}
 

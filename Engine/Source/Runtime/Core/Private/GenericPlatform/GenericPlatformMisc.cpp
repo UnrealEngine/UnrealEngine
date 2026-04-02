@@ -111,8 +111,8 @@ struct FLogNameEventStats
 		int32 LogCount = (MaxOutput < 0) ? NamedEventsMap.Num() : MaxOutput;
 		float CurrentFrameCount = (float)GFrameCounter;
 		
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("*********Log Named Events *********"));
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("******* Top %i NamedEvents"), LogCount);
+		UE_LOGF(LogGenericPlatformMisc, Log, "*********Log Named Events *********");
+		UE_LOGF(LogGenericPlatformMisc, Log, "******* Top %i NamedEvents", LogCount);
 		
 		if (SortingType == EOutputSort::SORTTYPE_Total)
 		{
@@ -134,15 +134,15 @@ struct FLogNameEventStats
 		{
 			if (Index <= LogCount)
 			{
-				UE_LOG(LogGenericPlatformMisc, Log, TEXT("%s : Max: %lu Total: %lu Avg: %f"), *(Pair.Key.ToString()), Pair.Value.MaxFrameCount, Pair.Value.Total, (float)Pair.Value.Total / (CurrentFrameCount - (float)StartFrame));
+				UE_LOGF(LogGenericPlatformMisc, Log, "%ls : Max: %lu Total: %lu Avg: %f", *(Pair.Key.ToString()), Pair.Value.MaxFrameCount, Pair.Value.Total, (float)Pair.Value.Total / (CurrentFrameCount - (float)StartFrame));
 			}
 			Total += Pair.Value.Total;
 			Index++;
 		}
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("***********************************"));
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("Total Unique NamedEvents: %i"), NamedEventsMap.Num());
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("Average NamedEvents per frame: %f"), (float)Total / (CurrentFrameCount - (float)StartFrame));
-		UE_LOG(LogGenericPlatformMisc, Log, TEXT("*********Log Named Events *********"));
+		UE_LOGF(LogGenericPlatformMisc, Log, "***********************************");
+		UE_LOGF(LogGenericPlatformMisc, Log, "Total Unique NamedEvents: %i", NamedEventsMap.Num());
+		UE_LOGF(LogGenericPlatformMisc, Log, "Average NamedEvents per frame: %f", (float)Total / (CurrentFrameCount - (float)StartFrame));
+		UE_LOGF(LogGenericPlatformMisc, Log, "*********Log Named Events *********");
 	}
 
 	void Reset()
@@ -168,7 +168,7 @@ struct FLogNameEventStats
 		}
 		else
 		{
-			UE_LOG(LogGenericPlatformMisc, Log, TEXT("LogNamadEvent: Bad Sort argument. Option: Avg, Spike or Total"));
+			UE_LOGF(LogGenericPlatformMisc, Log, "LogNamadEvent: Bad Sort argument. Option: Avg, Spike or Total");
 		}
 	}
 
@@ -249,7 +249,7 @@ static FAutoConsoleCommand GLogNamedEventsCmd(
 				}
 				else
 				{
-					UE_LOG(LogGenericPlatformMisc, Log, TEXT("LogNamadEvent: Bad argument. Option: Reset, Dump, Sort [Avg,Sort,Total] or MaxOutput [int]"));
+					UE_LOGF(LogGenericPlatformMisc, Log, "LogNamadEvent: Bad argument. Option: Reset, Dump, Sort [Avg,Sort,Total] or MaxOutput [int]");
 				}
 			}
 		}
@@ -532,7 +532,7 @@ FString FGenericPlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 
 void FGenericPlatformMisc::SetEnvironmentVar(const TCHAR* VariableName, const TCHAR* Value)
 {
-	UE_LOG(LogGenericPlatformMisc, Error, TEXT("SetEnvironmentVar not implemented for this platform: %s = %s"), VariableName, Value);
+	UE_LOGF(LogGenericPlatformMisc, Error, "SetEnvironmentVar not implemented for this platform: %ls = %ls", VariableName, Value);
 }
 
 const TCHAR* FGenericPlatformMisc::GetPathVarDelimiter()
@@ -596,12 +596,12 @@ void FGenericPlatformMisc::SubmitErrorReport( const TCHAR* InErrorHist, EErrorRe
 			FParse::Value( FCommandLine::Get(), TEXT("AutomatedPerfTesting="), FromCommandLine );
 			if (FApp::IsUnattended() && FromCommandLine != 0 && FParse::Param(FCommandLine::Get(), TEXT("KillAllPopUpBlockingWindows")))
 			{
-				UE_LOG(LogGenericPlatformMisc, Error, TEXT("This platform does not implement KillAllPopUpBlockingWindows"));
+				UE_LOGF(LogGenericPlatformMisc, Error, "This platform does not implement KillAllPopUpBlockingWindows");
 			}
 		}
 		else
 		{
-			UE_LOG(LogGenericPlatformMisc, Error, TEXT("This platform cannot submit a crash report. Report was:\n%s"), InErrorHist);
+			UE_LOGF(LogGenericPlatformMisc, Error, "This platform cannot submit a crash report. Report was:\n%ls", InErrorHist);
 		}
 	}
 }
@@ -1136,7 +1136,7 @@ bool FGenericPlatformMisc::HasSeparateChannelForDebugOutput()
 
 void FGenericPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
 {
-	UE_LOG(LogGenericPlatformMisc, Log,  TEXT("FPlatformMisc::RequestExit(%i, %s)"), Force,
+	UE_LOGF(LogGenericPlatformMisc, Log,  "FPlatformMisc::RequestExit(%i, %ls)", Force,
 		CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 	if( Force )
 	{
@@ -1154,20 +1154,20 @@ void FGenericPlatformMisc::RequestExit( bool Force, const TCHAR* CallSite)
 
 bool FGenericPlatformMisc::RestartApplicationWithCmdLine(const char* CmdLine)
 {
-	UE_LOG(LogInit, Display, TEXT("Restart application (with cmdnline) is not supported or implemented in current platform"));
+	UE_LOGF(LogInit, Display, "Restart application (with cmdnline) is not supported or implemented in current platform");
 	return false;
 }
 
 bool FGenericPlatformMisc::RestartApplication()
 {
-	UE_LOG(LogInit, Display, TEXT("Restart application is not supported or implemented in current platform"));
+	UE_LOGF(LogInit, Display, "Restart application is not supported or implemented in current platform");
 	return false;
 }
 
 void FGenericPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, const TCHAR* CallSite)
 {
 	// Generic implementation will ignore the return code - this may be important, so warn.
-	UE_LOG(LogGenericPlatformMisc, Warning, TEXT("FPlatformMisc::RequestExitWithStatus(%i, %d) - return code will be ignored by the generic implementation."), Force, ReturnCode);
+	UE_LOGF(LogGenericPlatformMisc, Warning, "FPlatformMisc::RequestExitWithStatus(%i, %d) - return code will be ignored by the generic implementation.", Force, ReturnCode);
 
 	return FPlatformMisc::RequestExit(Force, CallSite);
 }
@@ -1264,7 +1264,7 @@ const TCHAR* LexToString( EAppReturnType::Type Value )
 EAppReturnType::Type FGenericPlatformMisc::MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption )
 {
 	// a message box typically conveys important information, so try to make sure at least one message reaches the user
-	UE_LOG(LogGenericPlatformMisc, Warning, TEXT("MessageBox: %s : %s"), Caption, Text);
+	UE_LOGF(LogGenericPlatformMisc, Warning, "MessageBox: %ls : %ls", Caption, Text);
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("MessageBox: %s : %s\n"), Caption, Text);
 
 	switch(MsgType)
@@ -1408,7 +1408,7 @@ static void MakeEngineDir(FString& OutEngineDir)
 	}
 
 	// Temporary work-around for legacy dependency on ../../../ (re Lightmass)
-	UE_LOG(LogGenericPlatformMisc, Warning, TEXT("Failed to determine engine directory: Defaulting to %s"), *OutEngineDir);
+	UE_LOGF(LogGenericPlatformMisc, Warning, "Failed to determine engine directory: Defaulting to %ls", *OutEngineDir);
 #endif
 
 	OutEngineDir = MoveTemp(DefaultEngineDir);
@@ -1489,7 +1489,7 @@ bool FGenericPlatformMisc::IsPreferredInputDevice(const TCHAR* DeviceName)
 
 	const FString CurrentPreferredInputAPIs = FGenericPlatformMisc::GetCurrentPreferredInputDevices();
 
-	UE_CLOG(CurrentPreferredInputAPIs.IsEmpty(), LogGenericPlatformMisc, Warning, TEXT("bEnablePreferredInputAPIPreferences is true, but no default preferred APIs were provided. Please fill out DefaultPreferredInputAPIList in the input settings for this to have any affect"));
+	UE_CLOGF(CurrentPreferredInputAPIs.IsEmpty(), LogGenericPlatformMisc, Warning, "bEnablePreferredInputAPIPreferences is true, but no default preferred APIs were provided. Please fill out DefaultPreferredInputAPIList in the input settings for this to have any affect");
 	
 	// If the given device is contained in our comma-seperated string value, then it is preferred
 	return CurrentPreferredInputAPIs.Contains(DeviceName);
@@ -1499,7 +1499,7 @@ void FGenericPlatformMisc::SetPreferredInputDevices(const TCHAR* DeviceNames)
 {
 	GConfig->SetString(TEXT("GamepadAPIPreference"), TEXT("PreferredAPI"), DeviceNames, GGameUserSettingsIni);
 
-	UE_LOG(LogGenericPlatformMisc, Log, TEXT("Changed preferred gamepad API to '%s'"), DeviceNames);
+	UE_LOGF(LogGenericPlatformMisc, Log, "Changed preferred gamepad API to '%ls'", DeviceNames);
 }
 
 void FGenericPlatformMisc::ResetPreferredInputDevicesToDefault()
@@ -1515,7 +1515,7 @@ void FGenericPlatformMisc::ResetPreferredInputDevicesToDefault()
 		SetPreferredInputDevices(*DefaultPreferredAPIs);
 	}
 
-	UE_LOG(LogGenericPlatformMisc, Log, TEXT("Changed preferred gamepad API to '%s'"), *DefaultPreferredAPIs);
+	UE_LOGF(LogGenericPlatformMisc, Log, "Changed preferred gamepad API to '%ls'", *DefaultPreferredAPIs);
 }
 
 FString FGenericPlatformMisc::GetCurrentPreferredInputDevices()
@@ -2287,7 +2287,7 @@ bool FGenericPlatformMisc::FileExistsInPlatformPackage(const FString& RelativePa
 {
 	if (!FPathViews::IsRelativePath(RelativePath))
 	{
-		UE_LOG(LogGenericPlatformMisc, Warning, TEXT("FileExistsInPlatformPackage: expected a relative path, but received %s"), *RelativePath);
+		UE_LOGF(LogGenericPlatformMisc, Warning, "FileExistsInPlatformPackage: expected a relative path, but received %ls", *RelativePath);
 		return false;
 	}
 
@@ -2418,20 +2418,20 @@ void FGenericPlatformMisc::SanitizeSystemWideMutexName(FString& InName)
 void FGenericPlatformMisc::ShowConsoleWindow()
 {
 #if !UE_BUILD_SHIPPING
-	UE_LOG(LogGenericPlatformMisc, Log, TEXT("Show console is not supported or implemented in current platform"));
+	UE_LOGF(LogGenericPlatformMisc, Log, "Show console is not supported or implemented in current platform");
 #endif
 }
 
 FDelegateHandle FGenericPlatformMisc::AddNetworkListener(FCoreDelegates::FOnNetworkConnectionChanged::FDelegate&& InNewDelegate)
 {
-	UE_LOG(LogGenericPlatformMisc, Warning, TEXT("FGenericPlatformMisc::AddNetworkListener not implemented for this platform"));
+	UE_LOGF(LogGenericPlatformMisc, Warning, "FGenericPlatformMisc::AddNetworkListener not implemented for this platform");
 
 	return FDelegateHandle();
 }
 
 bool FGenericPlatformMisc::RemoveNetworkListener(FDelegateHandle Handle)
 {
-	UE_LOG(LogGenericPlatformMisc, Warning, TEXT("FGenericPlatformMisc::RemoveNetworkListener not implemented for this platform"));
+	UE_LOGF(LogGenericPlatformMisc, Warning, "FGenericPlatformMisc::RemoveNetworkListener not implemented for this platform");
 
 	return false;
 }

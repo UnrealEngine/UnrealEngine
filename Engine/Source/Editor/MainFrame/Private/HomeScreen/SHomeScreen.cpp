@@ -1086,7 +1086,7 @@ void SHomeScreen::OnOpenGettingStartedProject()
 	else
 	{
 		FString ErrorString = FailReasonOpen.ToString();
-		UE_LOG(LogTemp, Log, TEXT("%s"), *ErrorString);
+		UE_LOGF(LogTemp, Log, "%ls", *ErrorString);
 		FMessageDialog::Open(EAppMsgType::Ok, FailReasonOpen);
 	}
 }

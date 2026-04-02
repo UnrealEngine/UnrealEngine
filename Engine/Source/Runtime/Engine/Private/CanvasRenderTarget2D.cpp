@@ -176,7 +176,7 @@ void UCanvasRenderTarget2D::OnSampleCountChanged()
 
 	if (bAutoGenerateMips && SampleCount != ETextureRenderTargetSampleCount::RTSC_1)
 	{
-		UE_LOG(LogTexture, Warning, TEXT("Auto-generate mips is not supported with sample counts above 1, disabling."));
+		UE_LOGF(LogTexture, Warning, "Auto-generate mips is not supported with sample counts above 1, disabling.");
 		bAutoGenerateMips = false;
 	}
 }

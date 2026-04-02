@@ -496,18 +496,18 @@ public:
 						FText Reason;
 						if (TargetPlatform->RequiresTempTarget(false, BuildConfiguration, false, Reason))
 						{
-							UE_LOG(LogLauncherProfile, Log, TEXT("Project requires temp target (%s)"), *Reason.ToString());
+							UE_LOGF(LogLauncherProfile, Log, "Project requires temp target (%ls)", *Reason.ToString());
 							ReceiptDir = FPaths::GetPath(FPaths::GetProjectFilePath());
 						}
 						else
 						{
-							UE_LOG(LogLauncherProfile, Log, TEXT("Project does not require temp target"));
+							UE_LOGF(LogLauncherProfile, Log, "Project does not require temp target");
 							ReceiptDir = FPaths::EngineDir();
 						}
 					}
 					else
 					{
-						UE_LOG(LogLauncherProfile, Log, TEXT("Unable to find any targets for platform %s - forcing build"), *TargetPlatformName);
+						UE_LOGF(LogLauncherProfile, Log, "Unable to find any targets for platform %ls - forcing build", *TargetPlatformName);
 						bBuild = true;
 						break;
 					}

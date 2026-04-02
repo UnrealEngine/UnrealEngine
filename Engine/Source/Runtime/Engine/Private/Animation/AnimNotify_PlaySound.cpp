@@ -38,7 +38,7 @@ void UAnimNotify_PlaySound::Notify(class USkeletalMeshComponent* MeshComp, class
 	{
 		if (!Sound->IsOneShot())
 		{
-			UE_LOG(LogAudio, Warning, TEXT("PlaySound notify: Anim %s tried to play a sound asset which is not a one-shot: '%s'. Spawning suppressed."), *GetNameSafe(Animation), *GetNameSafe(Sound));
+			UE_LOGF(LogAudio, Warning, "PlaySound notify: Anim %ls tried to play a sound asset which is not a one-shot: '%ls'. Spawning suppressed.", *GetNameSafe(Animation), *GetNameSafe(Sound));
 			return;
 		}
 

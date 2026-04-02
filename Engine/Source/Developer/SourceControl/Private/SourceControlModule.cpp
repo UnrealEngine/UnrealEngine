@@ -414,7 +414,7 @@ void FSourceControlModule::SetProvider( const FName& InName )
 		}
 	}
 
-	UE_LOG(LogSourceControl, Fatal, TEXT("Tried to set unknown revision control provider: %s"), *InName.ToString());
+	UE_LOGF(LogSourceControl, Fatal, "Tried to set unknown revision control provider: %ls", *InName.ToString());
 }
 
 void FSourceControlModule::ClearCurrentSourceControlProvider()
@@ -537,7 +537,7 @@ void FSourceControlModule::OnAssetsCanDelete(const TArray<UObject*>& InObjects, 
 				if (!SCCState->CanDelete())
 				{
 					OutCanDeleteAssetResult.Set(false);
-					UE_LOG(LogSourceControl, Warning, TEXT("Asset(s) can't be deleted because at least one is currently checked out by another user and/or not at latest."));
+					UE_LOGF(LogSourceControl, Warning, "Asset(s) can't be deleted because at least one is currently checked out by another user and/or not at latest.");
 					return;
 				}
 			}

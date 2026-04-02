@@ -1266,7 +1266,7 @@ void LogPSOMissInfo(
 	}
 #endif // PSO_PRECACHING_TRACKING
 
-	UE_LOG(LogEngine, Log, TEXT("%s\n"), StringBuilder.ToString());
+	UE_LOGF(LogEngine, Log, "%ls\n", StringBuilder.ToString());
 }
 
 void LogPSOMissInfo(
@@ -1299,7 +1299,7 @@ void LogPSOMissInfo(
 #endif // PSO_PRECACHING_TRACKING
 	*/
 
-	UE_LOG(LogEngine, Log, TEXT("%s\n"), StringBuilder.ToString());
+	UE_LOGF(LogEngine, Log, "%ls\n", StringBuilder.ToString());
 }
 
 namespace PSOCollectorStats

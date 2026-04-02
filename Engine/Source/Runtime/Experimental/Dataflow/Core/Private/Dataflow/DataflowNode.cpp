@@ -1120,7 +1120,7 @@ FDataflowOutput& FDataflowNode::RegisterOutputConnectionInternal(const UE::Dataf
 
 uint32 FDataflowNode::GetValueHash()
 {
-	//UE_LOG(LogChaos, Warning, TEXT("%s"), *GetName().ToString())
+	//UE_LOGF(LogChaos, Warning, "%ls", *GetName().ToString())
 
 	uint32 Hash = 0;
 	if (const TUniquePtr<FStructOnScope> ScriptOnStruct = TUniquePtr<FStructOnScope>(NewStructOnScope()))
@@ -1149,7 +1149,7 @@ uint32 FDataflowNode::GetValueHash()
 					if (Property->PropertyFlags & CPF_HasGetValueTypeHash)
 					{
 						// uint32 CrcHash = FCrc::MemCrc32(PropertyIt.Value(), Property->ElementSize);
-						// UE_LOG(LogChaos, Warning, TEXT("( %lu \t%s"), (unsigned long)CrcHash, *Property->GetName())
+						// UE_LOGF(LogChaos, Warning, "( %lu \t%ls", (unsigned long)CrcHash, *Property->GetName())
 
 						if (Property->PropertyFlags & CPF_TObjectPtr)
 						{
@@ -1184,8 +1184,8 @@ void FDataflowNode::ValidateProperties()
 							// See Note : [CacheContextPropertySupport]
 							FString StructPropertyName;
 							StructProperty->GetName(StructPropertyName);
-							UE_LOG(LogChaos, Warning, 
-								TEXT("Dataflow: Context caching disable for graphs with node '%s' due to non-hashed UPROPERTY '%s'."), 
+							UE_LOGF(LogChaos, Warning, 
+								"Dataflow: Context caching disable for graphs with node '%ls' due to non-hashed UPROPERTY '%ls'.", 
 								*GetName().ToString(), *StructPropertyName)
 						}
 					}
@@ -1229,7 +1229,7 @@ bool FDataflowNode::ValidateConnections()
 				{
 					if (!FindInput(PropertyIt.Value()))
 					{
-						UE_LOG(LogChaos, Warning, TEXT("Missing dataflow RegisterInputConnection in constructor for (%s:%s)"), *GetName().ToString(), *PropName.ToString())
+						UE_LOGF(LogChaos, Warning, "Missing dataflow RegisterInputConnection in constructor for (%ls:%ls)", *GetName().ToString(), *PropName.ToString())
 							bHasValidConnections = false;
 						ensure(false);
 					}
@@ -1239,7 +1239,7 @@ bool FDataflowNode::ValidateConnections()
 					const FDataflowOutput* const OutputConnection = FindOutput(PropertyIt.Value());
 					if(!OutputConnection)
 					{
-						UE_LOG(LogChaos, Warning, TEXT("Missing dataflow RegisterOutputConnection in constructor for (%s:%s)"), *GetName().ToString(),*PropName.ToString());
+						UE_LOGF(LogChaos, Warning, "Missing dataflow RegisterOutputConnection in constructor for (%ls:%ls)", *GetName().ToString(),*PropName.ToString());
 						bHasValidConnections = false;
 						ensure(false);
 					}
@@ -1261,7 +1261,7 @@ bool FDataflowNode::ValidateConnections()
 						const FDataflowInput* const PassthroughConnectionInput = OutputConnection->GetPassthroughInput();
 						if (PassthroughConnectionInput == nullptr)
 						{
-							UE_LOG(LogChaos, Warning, TEXT("Missing DataflowPassthrough registration for (%s:%s)"), *GetName().ToString(), *PropName.ToString());
+							UE_LOGF(LogChaos, Warning, "Missing DataflowPassthrough registration for (%ls:%ls)", *GetName().ToString(), *PropName.ToString());
 							bHasValidConnections = false;
 							ensure(false);
 
@@ -1272,28 +1272,28 @@ bool FDataflowNode::ValidateConnections()
 
 						if(PassthroughConnectionInput != PassthroughConnectionInputFromMetadata)
 						{
-							UE_LOG(LogChaos, Warning, TEXT("Mismatch in declared and registered DataflowPassthrough connection; (%s:%s vs %s)"), *GetName().ToString(), *FullPassthroughName, *PassthroughConnectionInput->GetName().ToString());
+							UE_LOGF(LogChaos, Warning, "Mismatch in declared and registered DataflowPassthrough connection; (%ls:%ls vs %ls)", *GetName().ToString(), *FullPassthroughName, *PassthroughConnectionInput->GetName().ToString());
 							bHasValidConnections = false;
 							ensure(false);
 						}
 
 						if(!PassthroughConnectionInputFromMetadata)
 						{
-							UE_LOG(LogChaos, Warning, TEXT("Incorrect DataflowPassthrough Connection set for (%s:%s)"), *GetName().ToString(), *PropName.ToString());
+							UE_LOGF(LogChaos, Warning, "Incorrect DataflowPassthrough Connection set for (%ls:%ls)", *GetName().ToString(), *PropName.ToString());
 							bHasValidConnections = false;
 							ensure(false);
 						}
 
 						else if(OutputConnection->GetType() != PassthroughConnectionInput->GetType())
 						{
-							UE_LOG(LogChaos, Warning, TEXT("DataflowPassthrough connection types mismatch for (%s:%s)"), *GetName().ToString(), *PropName.ToString());
+							UE_LOGF(LogChaos, Warning, "DataflowPassthrough connection types mismatch for (%ls:%ls)", *GetName().ToString(), *PropName.ToString());
 							bHasValidConnections = false;
 							ensure(false);
 						}
 					}
 					else if(OutputConnection->GetPassthroughInput()) 
 					{
-						UE_LOG(LogChaos, Warning, TEXT("Missing DataflowPassthrough declaration for (%s:%s)"), *GetName().ToString(), *PropName.ToString());
+						UE_LOGF(LogChaos, Warning, "Missing DataflowPassthrough declaration for (%ls:%ls)", *GetName().ToString(), *PropName.ToString());
 						bHasValidConnections = false;
 						ensure(false);
 					}
@@ -1312,7 +1312,7 @@ bool FDataflowNode::ValidateConnections()
 					if (!Property->HasMetaData(FDataflowNode::DataflowInput))
 					{
 						ensure(false);
-						UE_LOG(LogChaos, Warning, TEXT("Missing dataflow DataflowInput declaration for (%s:%s)"), *GetName().ToString(), *Property->GetFName().ToString());
+						UE_LOGF(LogChaos, Warning, "Missing dataflow DataflowInput declaration for (%ls:%ls)", *GetName().ToString(), *Property->GetFName().ToString());
 					}
 				}
 			}
@@ -1326,7 +1326,7 @@ bool FDataflowNode::ValidateConnections()
 					if (!Property->HasMetaData(FDataflowNode::DataflowOutput))
 					{
 						ensure(false);
-						UE_LOG(LogChaos, Warning, TEXT("Missing dataflow DataflowOutput declaration for (%s:%s)"), *GetName().ToString(), *Property->GetFName().ToString());
+						UE_LOGF(LogChaos, Warning, "Missing dataflow DataflowOutput declaration for (%ls:%ls)", *GetName().ToString(), *Property->GetFName().ToString());
 					}
 				}
 			}

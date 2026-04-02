@@ -3044,7 +3044,7 @@ public:
 				{
 					if (FXSystem->GetParticleSimulationResources()->SupportTileResizing())
 					{
-						UE_LOG(LogParticles, Warning, TEXT("Cascade doesn't support gpu sorting with particle gpu simulation resources resizing"));
+						UE_LOGF(LogParticles, Warning, "Cascade doesn't support gpu sorting with particle gpu simulation resources resizing");
 					}
 					else
 					{ 
@@ -3583,8 +3583,8 @@ FGPUSpriteParticleEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FF
 		}
 		
 #if TRACK_TILE_ALLOCATIONS
-		UE_LOG(LogParticles,VeryVerbose,
-			TEXT("%s|%s|0x%016x [Init] %d tiles"),
+		UE_LOGF(LogParticles,VeryVerbose,
+			"%ls|%ls|0x%016x [Init] %d tiles",
 			*Component->GetName(),*Component->Template->GetName(),(PTRINT)this, AllocatedTiles.Num());
 #endif // #if TRACK_TILE_ALLOCATIONS
 
@@ -3732,7 +3732,7 @@ FGPUSpriteParticleEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FF
 	#if STATS
 				if (NewParticleCount > FXConsoleVariables::GPUSpawnWarningThreshold)
 				{
-					UE_LOG(LogParticles,Warning,TEXT("Spawning %d GPU particles in one frame[%d]: %s/%s"),
+					UE_LOGF(LogParticles,Warning,"Spawning %d GPU particles in one frame[%d]: %ls/%ls",
 						NewParticleCount,
 						GFrameNumber,
 						*SpriteTemplate->GetOuter()->GetName(),
@@ -3876,7 +3876,7 @@ FGPUSpriteParticleEmitterInstance(IParticleEmitterInstanceOwner& InComponent, FF
 	{
 		if ( !GIsEditor )
 		{
-			UE_LOG(LogParticles, Warning, TEXT("ForceUpdateBoundingBox called on a GPU sprite emitter outside of the Editor!") );
+			UE_LOGF(LogParticles, Warning, "ForceUpdateBoundingBox called on a GPU sprite emitter outside of the Editor!" );
 			return;
 		}
 
@@ -4047,8 +4047,8 @@ private:
 					}
 					AllocatedTiles.Reset();
 #if TRACK_TILE_ALLOCATIONS
-					UE_LOG(LogParticles, VeryVerbose,
-						TEXT("%s|%s|0x%016p [ReleaseSimulationResources] %d tiles"),
+					UE_LOGF(LogParticles, VeryVerbose,
+						"%ls|%ls|0x%016p [ReleaseSimulationResources] %d tiles",
 						*Component.GetName(), *Component.Template->GetName(), (PTRINT)this, AllocatedTiles.Num());
 #endif // #if TRACK_TILE_ALLOCATIONS
 				}
@@ -4118,8 +4118,8 @@ private:
 					if (NewTile == INDEX_NONE)
 					{
 						// Out of particle tiles.
-						UE_LOG(LogParticles,Warning,
-							TEXT("Failed to allocate tiles for %s! %d new particles truncated to %d."),
+						UE_LOGF(LogParticles,Warning,
+							"Failed to allocate tiles for %ls! %d new particles truncated to %d.",
 							*Component.GetTemplate()->GetName(), NumNewParticles, ParticleIndex);
 						return ParticleIndex;
 					}
@@ -4501,24 +4501,24 @@ void DumpTileAllocations()
 		const TSet<FGPUSpriteParticleEmitterInstance*>& Emitters = It.Value();
 		int32 TotalAllocatedTiles = 0;
 
-		UE_LOG(LogParticles,Display,TEXT("---------- GPU Particle Tile Allocations : FXSystem=0x%016x ----------"), (PTRINT)FXSystem);
+		UE_LOGF(LogParticles,Display,"---------- GPU Particle Tile Allocations : FXSystem=0x%016x ----------", (PTRINT)FXSystem);
 		for (TSet<FGPUSpriteParticleEmitterInstance*>::TConstIterator It(Emitters); It; ++It)
 		{
 			FGPUSpriteParticleEmitterInstance* Emitter = *It;
 			int32 TileCount = Emitter->GetAllocatedTileCount();
-			UE_LOG(LogParticles,Display,
-				TEXT("%s|%s|0x%016x %d tiles"),
+			UE_LOGF(LogParticles,Display,
+				"%ls|%ls|0x%016x %d tiles",
 				*Emitter->Component->GetName(),*Emitter->Component->Template->GetName(),(PTRINT)Emitter, TileCount);
 			TotalAllocatedTiles += TileCount;
 		}
 
-		UE_LOG(LogParticles,Display,TEXT("---"));
-		UE_LOG(LogParticles,Display,TEXT("Total Allocated: %d"), TotalAllocatedTiles);
-		UE_LOG(LogParticles,Display,TEXT("Free (est.): %d"), FXSystem->GetParticleSimulationResources()->GetAllocatedTileCount() - TotalAllocatedTiles);
+		UE_LOGF(LogParticles,Display,"---");
+		UE_LOGF(LogParticles,Display,"Total Allocated: %d", TotalAllocatedTiles);
+		UE_LOGF(LogParticles,Display,"Free (est.): %d", FXSystem->GetParticleSimulationResources()->GetAllocatedTileCount() - TotalAllocatedTiles);
 		if (FXSystem)
 		{
-			UE_LOG(LogParticles,Display,TEXT("Free (actual): %d"), FXSystem->GetParticleSimulationResources()->GetFreeTileCount());
-			UE_LOG(LogParticles,Display,TEXT("Leaked: %d"), FXSystem->GetParticleSimulationResources()->GetAllocatedTileCount() - TotalAllocatedTiles - FXSystem->GetParticleSimulationResources()->GetFreeTileCount());
+			UE_LOGF(LogParticles,Display,"Free (actual): %d", FXSystem->GetParticleSimulationResources()->GetFreeTileCount());
+			UE_LOGF(LogParticles,Display,"Leaked: %d", FXSystem->GetParticleSimulationResources()->GetAllocatedTileCount() - TotalAllocatedTiles - FXSystem->GetParticleSimulationResources()->GetFreeTileCount());
 		}
 	}
 }
@@ -4548,8 +4548,8 @@ void FFXSystem::InitGPUSimulation()
 
 void FFXSystem::DestroyGPUSimulation()
 {
-	UE_LOG(LogParticles,Verbose,
-		TEXT("Destroying %d GPU particle simulations for FXSystem 0x%p"),
+	UE_LOGF(LogParticles,Verbose,
+		"Destroying %d GPU particle simulations for FXSystem 0x%p",
 		GPUSimulations.Num(),
 		this
 		);

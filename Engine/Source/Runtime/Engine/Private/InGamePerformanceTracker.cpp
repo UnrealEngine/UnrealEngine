@@ -52,7 +52,7 @@ void FInGamePerformanceTracker::Tick()
 		History.NextFrame();
 	}
 
-	//UE_LOG(LogInGamePerformanceTracker, Log, TEXT("%s - %6.4f"), *Name.ToString(), GetAverageTimeSeconds());
+	//UE_LOGF(LogInGamePerformanceTracker, Log, "%ls - %6.4f", *Name.ToString(), GetAverageTimeSeconds());
 }	
 
 void FInGamePerformanceTracker::EnterTimedSection()

@@ -71,7 +71,7 @@ bool FUbaHordeAgent::BeginCommunication()
 
 	// Let's try to read the response from the server. It should be an Attach message.
 	EAgentMessageType Type = AgentChannel->ReadResponse(5000);
-	UE_LOG(LogUbaHordeAgent, Verbose, TEXT("Got a response from the server: Type=0x%08X"), (int)Type);
+	UE_LOGF(LogUbaHordeAgent, Verbose, "Got a response from the server: Type=0x%08X", (int)Type);
 
 	if (Type == EAgentMessageType::None) // Timed out
 	{
@@ -117,7 +117,7 @@ bool FUbaHordeAgent::UploadBinaries(const FString& BundleDirectory, const char* 
 
 			if (Locator.IsEmpty())
 			{
-				UE_LOG(LogUbaHordeAgent, Error, TEXT("Cannot upload binaries to Horde agent with empty locator"));
+				UE_LOGF(LogUbaHordeAgent, Error, "Cannot upload binaries to Horde agent with empty locator");
 				return nullptr;
 			}
 
@@ -137,7 +137,7 @@ bool FUbaHordeAgent::UploadBinaries(const FString& BundleDirectory, const char* 
 				}
 				else
 				{
-					UE_LOG(LogUbaHordeAgent, Error, TEXT("Cannot read blob file for Horde agent upload: %s"), *Path);
+					UE_LOGF(LogUbaHordeAgent, Error, "Cannot read blob file for Horde agent upload: %ls", *Path);
 					return nullptr;
 				}
 			}
@@ -159,7 +159,7 @@ bool FUbaHordeAgent::UploadBinaries(const FString& BundleDirectory, const char* 
 				// If the cancel event was triggered, stop waiting for channel messages
 				if (CancelEvent != nullptr && CancelEvent->Wait(0))
 				{
-					UE_LOG(LogUbaHordeAgent, Log, TEXT("Uploading UBA agent binaries has been canceled"));
+					UE_LOGF(LogUbaHordeAgent, Log, "Uploading UBA agent binaries has been canceled");
 					return false;
 				}
 				continue;
@@ -176,7 +176,7 @@ bool FUbaHordeAgent::UploadBinaries(const FString& BundleDirectory, const char* 
 
 		TArray<UTF8CHAR> LocatorData(BlobRequest.Locator.GetData(), BlobRequest.Locator.Len());
 		LocatorData.Add(UTF8CHAR('\0'));
-		UE_LOG(LogUbaHordeAgent, Verbose, TEXT("Response [ReadBlob]: Locator=%s, Offset=%d, Length=%d"), UTF8_TO_TCHAR(LocatorData.GetData()), BlobRequest.Offset, BlobRequest.Length);
+		UE_LOGF(LogUbaHordeAgent, Verbose, "Response [ReadBlob]: Locator=%ls, Offset=%d, Length=%d", UTF8_TO_TCHAR(LocatorData.GetData()), BlobRequest.Offset, BlobRequest.Length);
 
 		FArchive* Archive = FindOrAddBlobFile(BlobRequest);
 		if (Archive == nullptr)
@@ -251,7 +251,7 @@ void FUbaHordeAgent::Poll(bool LogReports, FString* OutResponseText)
 				auto ResponseString = StringCast<TCHAR>(ResponseData.GetData());
 				if (ResponseString.Length() > 0)
 				{
-					UE_LOG(LogUbaHordeAgent, Log, TEXT("Response [ExecuteOutput]: %s"), ResponseString.Get());
+					UE_LOGF(LogUbaHordeAgent, Log, "Response [ExecuteOutput]: %ls", ResponseString.Get());
 				}
 
 				if (OutResponseText)
@@ -271,7 +271,7 @@ void FUbaHordeAgent::Poll(bool LogReports, FString* OutResponseText)
 				{
 					const int32* ResponseData = reinterpret_cast<const int32*>(ChildChannel->GetResponseData());
 					const int32 ExecuteExitCode = ResponseData[0];
-					UE_LOG(LogUbaHorde, Log, TEXT("Response [ExecuteResult]: ExitCode=%d"), ExecuteExitCode);
+					UE_LOGF(LogUbaHorde, Log, "Response [ExecuteResult]: ExitCode=%d", ExecuteExitCode);
 				}
 				bIsValid = false;
 			}
@@ -282,8 +282,8 @@ void FUbaHordeAgent::Poll(bool LogReports, FString* OutResponseText)
 		{
 			AgentMessage::FException Ex;
 			ChildChannel->ReadException(Ex);
-			UE_LOG(LogUbaHorde, Log, TEXT("EXCEPTION Message: %s"), *FString(Ex.Message));
-			UE_LOG(LogUbaHorde, Log, TEXT("EXCEPTION Description: %s"), *FString(Ex.Description));
+			UE_LOGF(LogUbaHorde, Log, "EXCEPTION Message: %ls", *FString(Ex.Message));
+			UE_LOGF(LogUbaHorde, Log, "EXCEPTION Description: %ls", *FString(Ex.Description));
 		}
 		break;
 

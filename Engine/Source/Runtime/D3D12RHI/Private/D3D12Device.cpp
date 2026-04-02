@@ -615,8 +615,8 @@ D3D12_RESOURCE_ALLOCATION_INFO FD3D12Device::GetResourceAllocationInfoUncached(c
 		if (Result.SizeInBytes == UINT64_MAX)
 		{
 			// The description provided caused an error per the docs. This will almost certainly crash outside this fn.
-			UE_LOG(LogD3D12RHI, Error, TEXT("D3D12 GetResourceAllocationInfo failed - likely a resource was requested that has invalid allocation info (e.g. is an invalid texture size)"));
-			UE_LOG(LogD3D12RHI, Error, TEXT("     W %llu H %d depth %d mips %d pf %d"), InDesc.Width, InDesc.Height, InDesc.DepthOrArraySize, InDesc.MipLevels, InDesc.PixelFormat);
+			UE_LOGF(LogD3D12RHI, Error, "D3D12 GetResourceAllocationInfo failed - likely a resource was requested that has invalid allocation info (e.g. is an invalid texture size)");
+			UE_LOGF(LogD3D12RHI, Error, "     W %llu H %d depth %d mips %d pf %d", InDesc.Width, InDesc.Height, InDesc.DepthOrArraySize, InDesc.MipLevels, InDesc.PixelFormat);
 		}
 	}
 	return Result;

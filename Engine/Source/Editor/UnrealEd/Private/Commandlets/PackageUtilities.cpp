@@ -128,12 +128,12 @@ bool NormalizePackageNames( TArray<FString> PackageNames, TArray<FString>& Packa
 			{
 				if (!FPackageName::TryGetMountPointForPath(Path, UnusedPackagePath, UnusedFilePath, UnusedRelPath))
 				{
-					UE_LOG(LogPackageUtilities, Warning,
-						TEXT("Engine.ini:[Core.System]:Paths entry '%s' is not mounted. Skipping it."), *Path);
+					UE_LOGF(LogPackageUtilities, Warning,
+						"Engine.ini:[Core.System]:Paths entry '%ls' is not mounted. Skipping it.", *Path);
 					continue;
 				}
 				FString SearchWildcard = Path / PackageWildcard;
-				UE_LOG(LogPackageUtilities, Log, TEXT("Searching using wildcard: '%s'"), *SearchWildcard);
+				UE_LOGF(LogPackageUtilities, Log, "Searching using wildcard: '%ls'", *SearchWildcard);
 				SearchDirectoryRecursive(SearchWildcard, PackageNames, PackagePathNames);
 			}
 		}
@@ -160,7 +160,7 @@ bool NormalizePackageNames( TArray<FString> PackageNames, TArray<FString>& Packa
 
 	if ( PackagePathNames.Num() == 0 )
 	{
-		UE_LOG(LogPackageUtilities, Log, TEXT("No packages found using '%s'!"), *PackageWildcard);
+		UE_LOGF(LogPackageUtilities, Log, "No packages found using '%ls'!", *PackageWildcard);
 		return false;
 	}
 
@@ -340,13 +340,13 @@ bool FContentHelper::ClearAssetSet(FName InSetName, ECollectionShareType::Type I
 {
 	if (bInitialized == false)
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper is not initialized."));
+		UE_LOGF(LogPackageUtilities, Warning, "Collection Helper is not initialized.");
 		return false;
 	}
 
 	if ( AssetSetPolicy::DestroyAssetSet( *CollectionContainer, InSetName, InSetType ) == false)
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to destroy collection %s."), *InSetName.ToString());
+		UE_LOGF(LogPackageUtilities, Warning, "Collection Helper failed to destroy collection %ls.", *InSetName.ToString());
 		return false;
 	}
 
@@ -362,7 +362,7 @@ bool FContentHelper::AssignSetContent(FName InSetName, ECollectionShareType::Typ
 
 	if (bInitialized == false)
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper is not initialized."));
+		UE_LOGF(LogPackageUtilities, Warning, "Collection Helper is not initialized.");
 		return false;
 	}
 
@@ -408,7 +408,7 @@ bool FContentHelper::AssignSetContent(FName InSetName, ECollectionShareType::Typ
 					{
 						if (AssetSetPolicy::RemoveAssetsFromSet(*CollectionContainer, InSetName, InType, TrueRemoveList) == false)
 						{
-							UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to remove assets from collection %s."), *InSetName.ToString());
+							UE_LOGF(LogPackageUtilities, Warning, "Collection Helper failed to remove assets from collection %ls.", *InSetName.ToString());
 							bResult = false;
 						}
 					}
@@ -416,7 +416,7 @@ bool FContentHelper::AssignSetContent(FName InSetName, ECollectionShareType::Typ
 					{
 						if (AssetSetPolicy::AddAssetsToSet(*CollectionContainer, InSetName, InType, TrueAddList) == false)
 						{
-							UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to add assets to collection %s."), *InSetName.ToString());
+							UE_LOGF(LogPackageUtilities, Warning, "Collection Helper failed to add assets to collection %ls.", *InSetName.ToString());
 							bResult = false;
 						}
 					}
@@ -428,7 +428,7 @@ bool FContentHelper::AssignSetContent(FName InSetName, ECollectionShareType::Typ
 					if (bAddCompleteInAssetList == false)
 					{
 						// this is a problem!!!
-						UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to clear assets for collection %s."), *InSetName.ToString());
+						UE_LOGF(LogPackageUtilities, Warning, "Collection Helper failed to clear assets for collection %ls.", *InSetName.ToString());
 						bResult = false;
 					}
 				}
@@ -439,7 +439,7 @@ bool FContentHelper::AssignSetContent(FName InSetName, ECollectionShareType::Typ
 				// Just add 'em all...
 				if (AssetSetPolicy::AddAssetsToSet(*CollectionContainer, InSetName, InType, InAssetList) == false)
 				{
-					UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to add assets to collection %s."), *InSetName.ToString());
+					UE_LOGF(LogPackageUtilities, Warning, "Collection Helper failed to add assets to collection %ls.", *InSetName.ToString());
 					bResult = false;
 				}
 			}
@@ -447,7 +447,7 @@ bool FContentHelper::AssignSetContent(FName InSetName, ECollectionShareType::Typ
 	}
 	else
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to create collection %s."), *InSetName.ToString());
+		UE_LOGF(LogPackageUtilities, Warning, "Collection Helper failed to create collection %ls.", *InSetName.ToString());
 		bResult = false;
 	}
 
@@ -462,7 +462,7 @@ bool FContentHelper::UpdateSetContent(FName InSetName, ECollectionShareType::Typ
 
 	if (bInitialized == false)
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper is not initialized."));
+		UE_LOGF(LogPackageUtilities, Warning, "Collection Helper is not initialized.");
 		return false;
 	}
 
@@ -496,7 +496,7 @@ bool FContentHelper::UpdateSetContent(FName InSetName, ECollectionShareType::Typ
 				{
 					if (AssetSetPolicy::RemoveAssetsFromSet(*CollectionContainer, InSetName, InType, TrueRemoveList) == false)
 					{
-						UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to remove assets from collection %s."), *InSetName.ToString());
+						UE_LOGF(LogPackageUtilities, Warning, "Collection Helper failed to remove assets from collection %ls.", *InSetName.ToString());
 						bResult = false;
 					}
 				}
@@ -514,7 +514,7 @@ bool FContentHelper::UpdateSetContent(FName InSetName, ECollectionShareType::Typ
 				{
 					if (AssetSetPolicy::AddAssetsToSet(*CollectionContainer, InSetName, InType, TrueAddList) == false)
 					{
-						UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to add assets to collection %s."), *InSetName.ToString());
+						UE_LOGF(LogPackageUtilities, Warning, "Collection Helper failed to add assets to collection %ls.", *InSetName.ToString());
 						bResult = false;
 					}
 				}
@@ -524,7 +524,7 @@ bool FContentHelper::UpdateSetContent(FName InSetName, ECollectionShareType::Typ
 				// Just add 'em all...
 				if (AssetSetPolicy::AddAssetsToSet(*CollectionContainer, InSetName, InType, InAddList) == false)
 				{
-					UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to add assets to collection %s."), *InSetName.ToString());
+					UE_LOGF(LogPackageUtilities, Warning, "Collection Helper failed to add assets to collection %ls.", *InSetName.ToString());
 					bResult = false;
 				}
 			}
@@ -532,7 +532,7 @@ bool FContentHelper::UpdateSetContent(FName InSetName, ECollectionShareType::Typ
 	}
 	else
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper failed to create collection %s."), *InSetName.ToString());
+		UE_LOGF(LogPackageUtilities, Warning, "Collection Helper failed to create collection %ls.", *InSetName.ToString());
 		bResult = false;
 	}
 
@@ -545,7 +545,7 @@ bool FContentHelper::QuerySetContent(FName InSetName, ECollectionShareType::Type
 {
 	if (bInitialized == false)
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT("Collection Helper is not initialized."));
+		UE_LOGF(LogPackageUtilities, Warning, "Collection Helper is not initialized.");
 		return false;
 	}
 
@@ -666,15 +666,15 @@ bool ULoadPackageCommandlet::ParseLoadListFile(FString& LoadListFilename, TArray
 
 		while (FParse::Line(&Ptr, StrLine))
 		{
-			//UE_LOG(LogPackageUtilities, Log, TEXT("Read in: %s"), *StrLine);
+			//UE_LOGF(LogPackageUtilities, Log, "Read in: %ls", *StrLine);
 			Tokens.AddUnique(StrLine);
 		}
 
 		// debugging...
-		//UE_LOG(LogPackageUtilities, Log, TEXT("\nPACKAGES TO LOAD:"));
+		//UE_LOGF(LogPackageUtilities, Log, "\nPACKAGES TO LOAD:");
 		for (int32 TokenIdx = 0; TokenIdx < Tokens.Num(); TokenIdx++)
 		{
-			//UE_LOG(LogPackageUtilities, Log, TEXT("\t%s"), *(Tokens(TokenIdx)));
+			//UE_LOGF(LogPackageUtilities, Log, "\t%ls", *(Tokens(TokenIdx)));
 		}
 		return (Tokens.Num() > 0);
 	}
@@ -702,7 +702,7 @@ int32 ULoadPackageCommandlet::Main( const FString& Params )
 		if (FParse::Value(*(Tokens[TokenIdx]), TEXT("LOADLIST="), LoadListFilename))
 		{
 			// Found one - this will be a list of packages to load
-			//UE_LOG(LogPackageUtilities, Log, TEXT("LoadList in file %s"), *LoadListFilename);
+			//UE_LOGF(LogPackageUtilities, Log, "LoadList in file %ls", *LoadListFilename);
 
 			TArray<FString> TempTokens;
 			if (ParseLoadListFile(LoadListFilename, TempTokens) == true)
@@ -726,7 +726,7 @@ int32 ULoadPackageCommandlet::Main( const FString& Params )
 
 	if ( Tokens.Num() == 0 )
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT("You must specify a package name (multiple files can be delimited by spaces) or wild-card, or specify -all to include all registered packages"));
+		UE_LOGF(LogPackageUtilities, Warning, "You must specify a package name (multiple files can be delimited by spaces) or wild-card, or specify -all to include all registered packages");
 		return 1;
 	}
 
@@ -761,7 +761,7 @@ int32 ULoadPackageCommandlet::Main( const FString& Params )
 		TArray<FString> TokenFiles;
 		if ( !NormalizePackageNames( Unused, TokenFiles, Tokens[TokenIndex], PackageFilter) )
 		{
-			UE_LOG(LogPackageUtilities, Display, TEXT("No packages found for parameter %i: '%s'"), TokenIndex, *Tokens[TokenIndex]);
+			UE_LOGF(LogPackageUtilities, Display, "No packages found for parameter %i: '%ls'", TokenIndex, *Tokens[TokenIndex]);
 			continue;
 		}
 
@@ -770,7 +770,7 @@ int32 ULoadPackageCommandlet::Main( const FString& Params )
 
 	if ( FilesInPath.Num() == 0 )
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT("No files found."));
+		UE_LOGF(LogPackageUtilities, Warning, "No files found.");
 		return 1;
 	}
 
@@ -782,7 +782,7 @@ int32 ULoadPackageCommandlet::Main( const FString& Params )
 	{
 		const FString& Filename = FilesInPath[FileIndex];
 
-		UE_LOG(LogPackageUtilities, Display, TEXT("Loading %s"), *Filename );
+		UE_LOGF(LogPackageUtilities, Display, "Loading %ls", *Filename );
 
 		FPackagePath PackagePath = FPackagePath::FromLocalPath(Filename);
 		FString PackageName = PackagePath.GetPackageName();
@@ -805,7 +805,7 @@ int32 ULoadPackageCommandlet::Main( const FString& Params )
 			UPackage* Package = LoadPackage(nullptr, PackagePath, LOAD_None );
 			if(Package == nullptr)
 			{
-				UE_LOG(LogPackageUtilities, Error, TEXT("Error loading %s!"), *Filename );
+				UE_LOGF(LogPackageUtilities, Error, "Error loading %ls!", *Filename );
 			}
 		}
 		if (!bFast || FileIndex % 100 == 99)
@@ -816,7 +816,7 @@ int32 ULoadPackageCommandlet::Main( const FString& Params )
 	GIsEditor = GIsServer = GIsClient = true;
 	if (bCheckForLegacyPackages)
 	{
-		UE_LOG(LogPackageUtilities, Log, TEXT("%d minimum UE version number."), MinVersion );
+		UE_LOGF(LogPackageUtilities, Log, "%d minimum UE version number.", MinVersion );
 	}
 
 	return 0;
@@ -1314,7 +1314,7 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 		{
 			if ( Linker->Summary.GatherableTextDataOffset > 0 )
 			{
-				UE_LOG(LogPackageUtilities, Warning,TEXT("Failed to load gatherable text data for package %s!"), *LinkerName.ToString());
+				UE_LOGF(LogPackageUtilities, Warning,"Failed to load gatherable text data for package %ls!", *LinkerName.ToString());
 			}
 		}
 	}
@@ -1350,14 +1350,14 @@ void FPkgInfoReporter_Log::GeneratePackageReport( FLinkerLoad* InLinker /*=nullp
 			}
 			else
 			{
-				UE_LOG(LogPackageUtilities, Warning,TEXT("%s has no thumbnail map!"), *LinkerName.ToString());
+				UE_LOGF(LogPackageUtilities, Warning,"%ls has no thumbnail map!", *LinkerName.ToString());
 			}
 		}
 		else
 		{
 			if ( Linker->Summary.ThumbnailTableOffset > 0 )
 			{
-				UE_LOG(LogPackageUtilities, Warning,TEXT("Failed to load thumbnails for package %s!"), *LinkerName.ToString());
+				UE_LOGF(LogPackageUtilities, Warning,"Failed to load thumbnails for package %ls!", *LinkerName.ToString());
 			}
 		}
 	}
@@ -1551,7 +1551,7 @@ int32 UPkgInfoCommandlet::Main( const FString& Params )
 
 			if ( PerTokenFilesInPath.Num() == 0 )
 			{
-				UE_LOG(LogPackageUtilities, Warning, TEXT("No packages found using '%s'!"), *PackageWildcard);
+				UE_LOGF(LogPackageUtilities, Warning, "No packages found using '%ls'!", *PackageWildcard);
 				continue;
 			}
 
@@ -1564,12 +1564,12 @@ int32 UPkgInfoCommandlet::Main( const FString& Params )
 	{
 		if (!OutputFilename.IsEmpty())
 		{
-			UE_LOG(LogPackageUtilities, Warning, TEXT("-dumptopath is not supported with -dumptofile, ignoring -dumptopath."));
+			UE_LOGF(LogPackageUtilities, Warning, "-dumptopath is not supported with -dumptofile, ignoring -dumptopath.");
 			OutputPath.Empty();
 		}
 		else if (RelPathSibling.IsEmpty())
 		{
-			UE_LOG(LogPackageUtilities, Warning, TEXT("-dumptopath is only supported with -AllPackagesIn, ignoring -dumptopath."));
+			UE_LOGF(LogPackageUtilities, Warning, "-dumptopath is only supported with -AllPackagesIn, ignoring -dumptopath.");
 			OutputPath.Empty();
 		}
 		else
@@ -1588,7 +1588,7 @@ int32 UPkgInfoCommandlet::Main( const FString& Params )
 			PackageOutputFilename = Filename;
 			if (!FPaths::MakePathRelativeTo(PackageOutputFilename, *RelPathSibling))
 			{
-				UE_LOG(LogPackageUtilities, Error, TEXT("Package filename '%s' is not a child path of root content path '%s', unable to create Outputfile, skipping the file."),
+				UE_LOGF(LogPackageUtilities, Error, "Package filename '%ls' is not a child path of root content path '%ls', unable to create Outputfile, skipping the file.",
 					*Filename, *FPaths::GetPath(RelPathSibling));
 				continue;
 			}
@@ -1652,13 +1652,13 @@ int32 UPkgInfoCommandlet::Main( const FString& Params )
 				}
 				else
 				{
-					UE_LOG(LogPackageUtilities, Error, TEXT("Unable to fully load package %s"), *Filename);
+					UE_LOGF(LogPackageUtilities, Error, "Unable to fully load package %ls", *Filename);
 					bDumpProperties = false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogPackageUtilities, Error, TEXT("Unable to create archive for package %s"), *Filename);
+				UE_LOGF(LogPackageUtilities, Error, "Unable to create archive for package %ls", *Filename);
 				bDumpProperties = false;
 			}
 		}
@@ -1803,21 +1803,21 @@ struct CompressAnimationsFunctor
 				// Checked out by other.. fail :(
 				if( SourceControlState->IsCheckedOutOther() )
 				{
-					UE_LOG(LogPackageUtilities, Warning, TEXT("Package (%s) checked out by other, skipping."), *PackageFileName);
+					UE_LOGF(LogPackageUtilities, Warning, "Package (%ls) checked out by other, skipping.", *PackageFileName);
 					PackagesThatCouldNotBeSavedList.Add( PackageFileName );
 					return;
 				}
 				// Package not at head revision
 				else if ( !SourceControlState->IsCurrent() )
 				{
-					UE_LOG(LogPackageUtilities, Warning, TEXT("Package (%s) is not at head revision, skipping."), *PackageFileName );
+					UE_LOGF(LogPackageUtilities, Warning, "Package (%ls) is not at head revision, skipping.", *PackageFileName );
 					PackagesThatCouldNotBeSavedList.Add( PackageFileName );
 					return;
 				}
 				// Package marked for delete
 				else if ( SourceControlState->IsDeleted() )
 				{
-					UE_LOG(LogPackageUtilities, Warning, TEXT("Package (%s) is marked for delete, skipping."), *PackageFileName );
+					UE_LOGF(LogPackageUtilities, Warning, "Package (%ls) is marked for delete, skipping.", *PackageFileName );
 					PackagesThatCouldNotBeSavedList.Add( PackageFileName );
 					return;
 				}
@@ -1825,7 +1825,7 @@ struct CompressAnimationsFunctor
 			// not allowed to auto check out :(
 			else
 			{
-				UE_LOG(LogPackageUtilities, Warning, TEXT("Package (%s) cannot be checked out. Switch AUTOCHECKOUTPACKAGES not set. Skip."), *PackageFileName);
+				UE_LOGF(LogPackageUtilities, Warning, "Package (%ls) cannot be checked out. Switch AUTOCHECKOUTPACKAGES not set. Skip.", *PackageFileName);
 				PackagesThatCouldNotBeSavedList.AddUnique( PackageFileName );
 				return;
 			}
@@ -1833,7 +1833,7 @@ struct CompressAnimationsFunctor
 
 		if (bSkipCinematicPackages && (PackageFileName.Contains(TEXT("CINE"))))
 		{
-			UE_LOG(LogPackageUtilities, Warning, TEXT("Package (%s) name contains 'cine' and switch SKIPCINES is set. Skip."), *PackageFileName);
+			UE_LOGF(LogPackageUtilities, Warning, "Package (%ls) name contains 'cine' and switch SKIPCINES is set. Skip.", *PackageFileName);
 			PackagesThatCouldNotBeSavedList.AddUnique( PackageFileName );
 			return;
 		}
@@ -1859,13 +1859,13 @@ struct CompressAnimationsFunctor
 			// We're only interested in new animations.
 			if( !bForceCompression && AnimSeq->CompressCommandletVersion == CompressCommandletVersion )
 			{
-				UE_LOG(LogPackageUtilities, Warning, TEXT("Same CompressCommandletVersion (%i) skip animation: %s (%s)"), CompressCommandletVersion, *AnimSeq->GetName(), *AnimSeq->GetFullName());
+				UE_LOGF(LogPackageUtilities, Warning, "Same CompressCommandletVersion (%i) skip animation: %ls (%ls)", CompressCommandletVersion, *AnimSeq->GetName(), *AnimSeq->GetFullName());
 				continue;
 			}
 
 			if( !bForceCompression && bSkipLongAnimations && (AnimSeq->GetNumberOfSampledKeys() > 300) )
 			{
-				UE_LOG(LogPackageUtilities, Warning, TEXT("Animation (%s) has more than 300 keys (%i keys) and SKIPLONGANIMS switch is set. Skipping."), *AnimSeq->GetName(), AnimSeq->GetNumberOfSampledKeys());
+				UE_LOGF(LogPackageUtilities, Warning, "Animation (%ls) has more than 300 keys (%i keys) and SKIPLONGANIMS switch is set. Skipping.", *AnimSeq->GetName(), AnimSeq->GetNumberOfSampledKeys());
 				continue;
 			}
 
@@ -1873,7 +1873,7 @@ struct CompressAnimationsFunctor
 
 			if (Skeleton == nullptr)
 			{
-				UE_LOG(LogPackageUtilities, Warning, TEXT("Animation (%s) is missing its skeleton. Skipping."), *AnimSeq->GetName());
+				UE_LOGF(LogPackageUtilities, Warning, "Animation (%ls) is missing its skeleton. Skipping.", *AnimSeq->GetName());
 				continue;
 			}
 
@@ -1922,7 +1922,7 @@ struct CompressAnimationsFunctor
 					// then replace preview mesh with this one, as it's a better match.
 					if( BestSkeletalMeshMatch != DefaultSkeletalMesh && HighestRatio > DefaultMatchRatio )
 					{
-						UE_LOG(LogPackageUtilities, Warning, TEXT("Found more suitable preview mesh for %s (%s): %s (%f) instead of %s (%f)."), 
+						UE_LOGF(LogPackageUtilities, Warning, "Found more suitable preview mesh for %ls (%ls): %ls (%f) instead of %ls (%f).", 
 							*AnimSeq->GetName(), *AnimSet->GetFullName(), *BestSkeletalMeshMatch->GetFName().ToString(), HighestRatio, *AnimSet->PreviewSkelMeshName.ToString(), DefaultMatchRatio);
 
 						// We'll now use this one from now on as it's a better fit.
@@ -1935,7 +1935,7 @@ struct CompressAnimationsFunctor
 				}
 				else
 				{
-					UE_LOG(LogPackageUtilities, Warning, TEXT("Could not find suitable mesh for %s (%s) !!! Default was %s"), 
+					UE_LOGF(LogPackageUtilities, Warning, "Could not find suitable mesh for %ls (%ls) !!! Default was %ls", 
 							*AnimSeq->GetName(), *AnimSet->GetFullName(), *AnimSet->PreviewSkelMeshName.ToString());
 				}
 			}
@@ -1959,13 +1959,13 @@ struct CompressAnimationsFunctor
 				continue;
 			}
 
-			UE_LOG(LogPackageUtilities, Warning, TEXT("Compressing animation '%s' [#%d / %d in package '%s']"),
+			UE_LOGF(LogPackageUtilities, Warning, "Compressing animation '%ls' [#%d / %d in package '%ls']",
 				*AnimSeq->GetName(),
 				ActiveAnimationIndex,
 				NumAnimationsInPackage,
 				*PackageFileName);
 
-			UE_LOG(LogPackageUtilities, Warning, TEXT("%s (%s) Resetting with to default compression settings."), *AnimSeq->GetName(), *AnimSeq->GetFullName());
+			UE_LOGF(LogPackageUtilities, Warning, "%ls (%ls) Resetting with to default compression settings.", *AnimSeq->GetName(), *AnimSeq->GetFullName());
 
 			UE::Anim::IAnimSequenceCompilingManager::FinishCompilation({ AnimSeq });
 
@@ -1994,10 +1994,10 @@ struct CompressAnimationsFunctor
 			{
 				// Save dirty package every 10 minutes at least, to avoid losing work in case of a crash on very large packages.
 				const double CurrentTime = FPlatformTime::Seconds();
-				UE_LOG(LogPackageUtilities, Warning, TEXT("Time since last save: %f seconds"), (CurrentTime - LastSaveTime) );
+				UE_LOGF(LogPackageUtilities, Warning, "Time since last save: %f seconds", (CurrentTime - LastSaveTime) );
 				if( (CurrentTime - LastSaveTime) > 10.f * 60.f )
 				{
-					UE_LOG(LogPackageUtilities, Warning, TEXT("It's been over 10 minutes (%f seconds), try to save package."), (CurrentTime - LastSaveTime) );
+					UE_LOGF(LogPackageUtilities, Warning, "It's been over 10 minutes (%f seconds), try to save package.", (CurrentTime - LastSaveTime) );
 					bool bCorrectlySaved = false;
 
 					SourceControlState = SourceControl.GetProvider().GetState(Package, EStateCacheUsage::ForceUpdate);
@@ -2012,11 +2012,11 @@ struct CompressAnimationsFunctor
 						if( SavePackageHelper( Package, PackageFileName ) == true )
 						{
 							bCorrectlySaved = true;
-							UE_LOG(LogPackageUtilities, Display, TEXT("Correctly saved:  [%s]."), *PackageFileName );
+							UE_LOGF(LogPackageUtilities, Display, "Correctly saved:  [%ls].", *PackageFileName );
 						}
 						else
 						{
-							UE_LOG(LogPackageUtilities, Error, TEXT("Error saving [%s]"), *PackageFileName );
+							UE_LOGF(LogPackageUtilities, Error, "Error saving [%ls]", *PackageFileName );
 						}
 					}
 
@@ -2024,7 +2024,7 @@ struct CompressAnimationsFunctor
 					if( !bCorrectlySaved )
 					{
 						PackagesThatCouldNotBeSavedList.AddUnique( PackageFileName );
-						UE_LOG(LogPackageUtilities, Warning, TEXT("%s couldn't be saved, so abort this package, don't waste time on it."), *PackageFileName );
+						UE_LOGF(LogPackageUtilities, Warning, "%ls couldn't be saved, so abort this package, don't waste time on it.", *PackageFileName );
 						// Abort!
 						return;
 					}
@@ -2061,11 +2061,11 @@ struct CompressAnimationsFunctor
 				if( SavePackageHelper( Package, PackageFileName ) == true )
 				{
 					bCorrectlySaved = true;
-					UE_LOG(LogPackageUtilities, Display, TEXT("Correctly saved:  [%s]."), *PackageFileName );
+					UE_LOGF(LogPackageUtilities, Display, "Correctly saved:  [%ls].", *PackageFileName );
 				}
 				else
 				{
-					UE_LOG(LogPackageUtilities, Warning, TEXT("Error saving [%s]"), *PackageFileName );
+					UE_LOGF(LogPackageUtilities, Warning, "Error saving [%ls]", *PackageFileName );
 				}
 			}
 
@@ -2101,24 +2101,24 @@ int32 UCompressAnimationsCommandlet::Main( const FString& Params )
 
 	if (bAnalyze)
 	{
-		UE_LOG(LogPackageUtilities, Display, TEXT("Analyzing content for uncompressed animations..."));
+		UE_LOGF(LogPackageUtilities, Display, "Analyzing content for uncompressed animations...");
 		DoActionToAllPackages<UAnimSequence, CompressAnimationsFunctor>(this, ParamsUpperCase);
 
-		UE_LOG(LogPackageUtilities, Display, TEXT("Done analyzing. Potential canditates: %i"), AnalyzeCompressionCandidates);
+		UE_LOGF(LogPackageUtilities, Display, "Done analyzing. Potential canditates: %i", AnalyzeCompressionCandidates);
 	}
 	else
 	{
 		// Then do the animation recompression
-		UE_LOG(LogPackageUtilities, Display, TEXT("Recompressing all animations..."));
+		UE_LOGF(LogPackageUtilities, Display, "Recompressing all animations...");
 		DoActionToAllPackages<UAnimSequence, CompressAnimationsFunctor>(this, ParamsUpperCase);
 
 		int32 NumPackagesThatCouldNotBeSaved = PackagesThatCouldNotBeSavedList.Num();
 		if (NumPackagesThatCouldNotBeSaved > 0)
 		{
-			UE_LOG(LogPackageUtilities, Warning, TEXT("\n*** Packages that could not be recompressed: %i"), PackagesThatCouldNotBeSavedList.Num());
+			UE_LOGF(LogPackageUtilities, Warning, "\n*** Packages that could not be recompressed: %i", PackagesThatCouldNotBeSavedList.Num());
 			for(int32 i=0; i<NumPackagesThatCouldNotBeSaved; i++)
 			{
-				UE_LOG(LogPackageUtilities, Warning, TEXT("\t%s"), *PackagesThatCouldNotBeSavedList[i]);
+				UE_LOGF(LogPackageUtilities, Warning, "\t%ls", *PackagesThatCouldNotBeSavedList[i]);
 			}
 		}
 	}
@@ -2144,7 +2144,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 // 	FString PackageWildcard;
 // 	if (!FParse::Token(Parms, PackageWildcard, 0))
 // 	{
-// 		UE_LOG(LogPackageUtilities, Warning, TEXT("Syntax: replaceactor <file/wildcard> <Package.Class to remove> <Package.Class to replace with>"));
+// 		UE_LOGF(LogPackageUtilities, Warning, "Syntax: replaceactor <file/wildcard> <Package.Class to remove> <Package.Class to replace with>");
 // 		return 1;
 // 	}
 
@@ -2153,7 +2153,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 // 	IFileManager::Get().FindFiles(FilesInPath, *PackageWildcard, 1, 0);
 // 	if (FilesInPath.Num() == 0)
 // 	{
-// 		UE_LOG(LogPackageUtilities, Error, TEXT("No packages found matching %s!"), *PackageWildcard);
+// 		UE_LOGF(LogPackageUtilities, Error, "No packages found matching %ls!", *PackageWildcard);
 // 		return 2;
 // 	}
 
@@ -2173,7 +2173,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 //	}
 	if( !PackageList.Num() )
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT( "Found no packages to run UReplaceActorCommandlet on!" ) );
+		UE_LOGF(LogPackageUtilities, Warning, "Found no packages to run UReplaceActorCommandlet on!" );
 		return 0;
 	}
 
@@ -2190,14 +2190,14 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 	FString ClassName;
 	if (!FParse::Token(Parms, ClassName, 0))
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT("Syntax: replaceactor <file/wildcard> <Package.Class to remove> <Package.Class to replace with>"));
+		UE_LOGF(LogPackageUtilities, Warning, "Syntax: replaceactor <file/wildcard> <Package.Class to remove> <Package.Class to replace with>");
 		return 1;
 	}
 
 	UClass* ClassToReplace = (UClass*)StaticLoadObject(UClass::StaticClass(), NULL, *ClassName, NULL, LOAD_NoWarn | LOAD_Quiet, NULL);
 	if (ClassToReplace == NULL)
 	{
-		UE_LOG(LogPackageUtilities, Error, TEXT("Invalid class to remove: %s"), *ClassName);
+		UE_LOGF(LogPackageUtilities, Error, "Invalid class to remove: %ls", *ClassName);
 		return 4;
 	}
 	else
@@ -2207,14 +2207,14 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 
 	if (!FParse::Token(Parms, ClassName, 0))
 	{
-		UE_LOG(LogPackageUtilities, Warning, TEXT("Syntax: replaceactor <file/wildcard> <Package.Class to remove> <Package.Class to replace with>"));
+		UE_LOGF(LogPackageUtilities, Warning, "Syntax: replaceactor <file/wildcard> <Package.Class to remove> <Package.Class to replace with>");
 		return 1;
 	}
 
 	UClass* ReplaceWithClass = (UClass*)StaticLoadObject(UClass::StaticClass(), NULL, *ClassName, NULL, LOAD_NoWarn | LOAD_Quiet, NULL);
 	if (ReplaceWithClass == NULL)
 	{
-		UE_LOG(LogPackageUtilities, Error, TEXT("Invalid class to replace with: %s"), *ClassName);
+		UE_LOGF(LogPackageUtilities, Error, "Invalid class to replace with: %ls", *ClassName);
 		return 5;
 	}
 	else
@@ -2254,17 +2254,17 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 		// skip if read-only
   		if( !bAutoCheckOut && SourceControlState.IsValid() && SourceControlState->CanCheckout() )
   		{
-  			UE_LOG(LogPackageUtilities, Warning, TEXT("Skipping %s: the file can be checked out, but auto check out is disabled"), *FileName);
+  			UE_LOGF(LogPackageUtilities, Warning, "Skipping %ls: the file can be checked out, but auto check out is disabled", *FileName);
   			continue;
  		}
  		else if(bIsAutoSave)
 		{
-			UE_LOG(LogPackageUtilities, Warning, TEXT("Skipping %s (non map)"), *FileName);
+			UE_LOGF(LogPackageUtilities, Warning, "Skipping %ls (non map)", *FileName);
 			continue;
 		}
 		else if ( bAutoCheckOut && SourceControlState.IsValid() && !SourceControlState->IsCurrent() )
 		{
-			UE_LOG(LogPackageUtilities, Warning, TEXT("Skipping %s (Newer version exists in revision control)"), *PackageName );
+			UE_LOGF(LogPackageUtilities, Warning, "Skipping %ls (Newer version exists in revision control)", *PackageName );
 			continue;
 		}
 		else
@@ -2278,7 +2278,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 			}
 
 			// load the package
-			UE_LOG(LogPackageUtilities, Display, TEXT("Loading %s..."), *FileName); 
+			UE_LOGF(LogPackageUtilities, Display, "Loading %ls...", *FileName); 
 			UPackage* Package = LoadPackage(NULL, *FileName, LOAD_None);
 
 			// load the world we're interested in
@@ -2287,7 +2287,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 			// this is the case where .uasset objects have class references (e.g. prefabs, animnodes, etc)
 			if( World == NULL )
 			{
-				UE_LOG(LogPackageUtilities, Display, TEXT("%s (not a map)"), *FileName);
+				UE_LOGF(LogPackageUtilities, Display, "%ls (not a map)", *FileName);
 				for( FThreadSafeObjectIterator It; It; ++It )
 				{
 					UObject* OldObject = *It;
@@ -2299,7 +2299,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 						FArchiveReplaceObjectRef<UClass> ReplaceAr(OldObject, ReplaceMap);
 						if( ReplaceAr.GetCount() > 0 )
 						{
-							UE_LOG(LogPackageUtilities, Display, TEXT("Replaced %i class references in an Object: %s"), ReplaceAr.GetCount(), *OldObject->GetName() );
+							UE_LOGF(LogPackageUtilities, Display, "Replaced %i class references in an Object: %ls", ReplaceAr.GetCount(), *OldObject->GetName() );
 							Package->MarkPackageDirty();
 						}
 					}
@@ -2312,7 +2312,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 						SourceControl.GetProvider().Execute(ISourceControlOperation::Create<FCheckOut>(), Package);
 					}
 
-					UE_LOG(LogPackageUtilities, Display, TEXT("Saving %s..."), *FileName);
+					UE_LOGF(LogPackageUtilities, Display, "Saving %ls...", *FileName);
 					FSavePackageArgs SaveArgs;
 					SaveArgs.TopLevelFlags = RF_Standalone;
 					SaveArgs.Error = GWarn;
@@ -2342,7 +2342,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 					if (OldActor->GetClass() == ClassToReplace)
 					{
 						// replace an instance of the old actor
-						UE_LOG(LogPackageUtilities, Display, TEXT("Replacing actor %s"), *OldActor->GetName());
+						UE_LOGF(LogPackageUtilities, Display, "Replacing actor %ls", *OldActor->GetName());
 						bIsDirty = true;
 						// make sure we spawn the new actor in the same level as the old
 						//@warning: this relies on the outer of an actor being the level
@@ -2384,7 +2384,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 						FArchiveReplaceObjectRef<AActor> ReplaceAr(World, ReplaceMap);
 						if (ReplaceAr.GetCount() > 0)
 						{
-							UE_LOG(LogPackageUtilities, Display, TEXT("Replaced %i actor references in %s"), ReplaceAr.GetCount(), *It->GetName());
+							UE_LOGF(LogPackageUtilities, Display, "Replaced %i actor references in %ls", ReplaceAr.GetCount(), *It->GetName());
 							Package->MarkPackageDirty();
 						}
 					}
@@ -2396,7 +2396,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 						FArchiveReplaceObjectRef<UClass> ReplaceAr(*It, ReplaceMap);
 						if (ReplaceAr.GetCount() > 0)
 						{
-							UE_LOG(LogPackageUtilities, Display, TEXT("Replaced %i class references in actor %s"), ReplaceAr.GetCount(), *It->GetName());
+							UE_LOGF(LogPackageUtilities, Display, "Replaced %i class references in actor %ls", ReplaceAr.GetCount(), *It->GetName());
 							Package->MarkPackageDirty();
 							bIsDirty = true;
 						}
@@ -2415,7 +2415,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 						SourceControl.GetProvider().Execute(ISourceControlOperation::Create<FCheckOut>(), Package);
 					}
 
-					UE_LOG(LogPackageUtilities, Display, TEXT("Saving %s..."), *FileName);
+					UE_LOGF(LogPackageUtilities, Display, "Saving %ls...", *FileName);
 					FSavePackageArgs SaveArgs;
 					SaveArgs.TopLevelFlags = RF_NoFlags;
 					SaveArgs.Error = GWarn;
@@ -2430,7 +2430,7 @@ int32 UReplaceActorCommandlet::Main(const FString& Params)
 		}
 
 		// get rid of the loaded world
-		UE_LOG(LogPackageUtilities, Display, TEXT("GCing..."));
+		UE_LOGF(LogPackageUtilities, Display, "GCing...");
 		CollectGarbage(RF_NoFlags);
 	}
 

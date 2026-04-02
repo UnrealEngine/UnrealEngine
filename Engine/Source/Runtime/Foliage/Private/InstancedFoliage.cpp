@@ -2224,7 +2224,7 @@ void FFoliageInfo::CheckValid()
 		
 	if (MismatchCount != 0)
 	{
-		UE_LOG(LogInstancedFoliage, Log, TEXT("transform mismatch: %d"), MismatchCount);
+		UE_LOGF(LogInstancedFoliage, Log, "transform mismatch: %d", MismatchCount);
 	}
 #endif
 

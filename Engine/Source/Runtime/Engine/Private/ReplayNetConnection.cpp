@@ -111,13 +111,13 @@ void UReplayNetConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketT
 
 	if (CountBytes == 0)
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UReplayNetConnection::LowLevelSend: Ignoring empty packet."));
+		UE_LOGF(LogDemo, Warning, "UReplayNetConnection::LowLevelSend: Ignoring empty packet.");
 		return;
 	}
 
 	if (CountBytes > MAX_REPLAY_PACKET)
 	{
-		UE_LOG(LogDemo, Fatal, TEXT("UReplayNetConnection::LowLevelSend: CountBytes > MAX_REPLAY_PACKET."));
+		UE_LOGF(LogDemo, Fatal, "UReplayNetConnection::LowLevelSend: CountBytes > MAX_REPLAY_PACKET.");
 	}
 
 	TrackSendForProfiler(Data, CountBytes);
@@ -142,7 +142,7 @@ void UReplayNetConnection::LowLevelSend(void* Data, int32 CountBits, FOutPacketT
 	}
 	else
 	{
-		UE_LOG(LogDemo, Warning, TEXT("UReplayNetConnection::LowLevelSend - Missing rep context."));
+		UE_LOGF(LogDemo, Warning, "UReplayNetConnection::LowLevelSend - Missing rep context.");
 	}
 }
 

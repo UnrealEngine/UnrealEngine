@@ -109,7 +109,7 @@ void FAnimGroupInstance::Finalize(const FAnimGroupInstance* PreviousGroup)
 	// Reset follower records if the previous group is non-existent, the group leader changed, or the montage leader disappears
 	if (!PreviousGroup || PreviousGroup->GroupLeaderIndex != GroupLeaderIndex || (PreviousGroup->MontageLeaderWeight > 0.f && MontageLeaderWeight == 0.f))
 	{
-		UE_LOG(LogAnimMarkerSync, Log, TEXT("Resetting Marker Sync Groups"));
+		UE_LOGF(LogAnimMarkerSync, Log, "Resetting Marker Sync Groups");
 
 		for (int32 RecordIndex = GroupLeaderIndex + 1; RecordIndex < ActivePlayers.Num(); ++RecordIndex)
 		{
@@ -488,7 +488,7 @@ bool UAnimationAsset::ReplaceSkeleton(USkeleton* NewSkeleton, bool bConvertSpace
 
 			if (AnimAsset->GetSkeleton() != GetSkeleton())
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("AnimationAsset referencing asset using different skeleton. This will generate undeterministic builds and may cause additional warnings from undeterministic ordering of skeleton conforming. Please Fix the Asset : AnimationAsset: [%s] (Skeleton: [%s]) - ReferencedAsset : [%s] (Skeleton: [%s]) (Conforming Skeleton from [%s] to [%s]"),
+				UE_LOGF(LogAnimation, Warning, "AnimationAsset referencing asset using different skeleton. This will generate undeterministic builds and may cause additional warnings from undeterministic ordering of skeleton conforming. Please Fix the Asset : AnimationAsset: [%ls] (Skeleton: [%ls]) - ReferencedAsset : [%ls] (Skeleton: [%ls]) (Conforming Skeleton from [%ls] to [%ls]",
 					*GetPathName(),
 					*GetSkeleton()->GetPathName(),
 					*AnimAsset->GetPathName(),
@@ -617,14 +617,14 @@ void UAnimationAsset::ValidateParentAsset()
 		if (ParentAsset->GetSkeleton() != GetSkeleton())
 		{
 			// parent asset changed skeleton, so we'll have to discard parent asset
-			UE_LOG(LogAnimation, Warning, TEXT("%s: ParentAsset %s linked to different skeleton. Removing the reference."), *GetName(), *GetNameSafe(ParentAsset));
+			UE_LOGF(LogAnimation, Warning, "%ls: ParentAsset %ls linked to different skeleton. Removing the reference.", *GetName(), *GetNameSafe(ParentAsset));
 			ParentAsset = nullptr;
 			Modify();
 		}
 		else if (ParentAsset->StaticClass() != StaticClass())
 		{
 			// parent asset changed skeleton, so we'll have to discard parent asset
-			UE_LOG(LogAnimation, Warning, TEXT("%s: ParentAsset %s class type doesn't match. Removing the reference."), *GetName(), *GetNameSafe(ParentAsset));
+			UE_LOGF(LogAnimation, Warning, "%ls: ParentAsset %ls class type doesn't match. Removing the reference.", *GetName(), *GetNameSafe(ParentAsset));
 			ParentAsset = nullptr;
 			Modify();
 		}
@@ -691,9 +691,9 @@ void UAnimationAsset::ValidateSkeleton()
 #if WITH_EDITOR
 		// reset Skeleton
 		ReplaceSkeleton(Skeleton);
-		UE_LOG(LogAnimation, Verbose, TEXT("Needed to reset skeleton. Resave this asset to speed up load time: %s"), *GetPathNameSafe(this));
+		UE_LOGF(LogAnimation, Verbose, "Needed to reset skeleton. Resave this asset to speed up load time: %ls", *GetPathNameSafe(this));
 #else
-		UE_LOG(LogAnimation, Warning, TEXT("Skeleton GUID is out-of-date, this should have been updated during cook. %s"), *GetPathNameSafe(this));
+		UE_LOGF(LogAnimation, Warning, "Skeleton GUID is out-of-date, this should have been updated during cook. %ls", *GetPathNameSafe(this));
 #endif
 	}
 }

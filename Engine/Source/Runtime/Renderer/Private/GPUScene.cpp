@@ -5,13 +5,12 @@
 =============================================================================*/
 
 #include "GPUScene.h"
-#include "Skinning/SkinningSceneExtension.h"
 #include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHI.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
-#include "LogRenderer.h"
+#include "RendererModule.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Rendering/NaniteResources.h"
 #include "Async/ParallelFor.h"
@@ -141,16 +140,16 @@ static TAutoConsoleVariable<int32> CVarGPUSceneLightsAsyncSetup(
 
 static TAutoConsoleVariable<int32> CVarGPUSceneInstanceDataTileSizeLog2(
 	TEXT("r.GPUScene.InstanceDataTileSizeLog2"),
-	12,
+	-1,
 	TEXT("Log2 of tile size used for the instance data in number of instances. \n")
-	TEXT("  <0 indicates no tiling and disables reserved resources. \n")
-	TEXT("  >0 (default) will use the given tile-size and attempt to use reserved resources, but falls back to a regular buffer if not available."),
+	TEXT("  <0 (default) indicates no tiling and disables reserved resources. \n")
+	TEXT("  >0 will use the given tile-size and attempt to use reserved resources, but falls back to a regular buffer if not available."),
 	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<bool> CVarGPUSceneUseReservedResources(
 	TEXT("r.GPUScene.UseReservedResources"),
-	true,
+	false,
 	TEXT("Turning this on makes all GPU-Scene buffers default to using reserved resource allocations."),
 	ECVF_ReadOnly);
 
@@ -533,10 +532,10 @@ struct FUploadDataSourceAdapterScenePrimitives
 	TArray<EPrimitiveDirtyState> PrimitiveDirtyState;
 };
 
-void FGPUScene::SetEnabled(EShaderPlatform InShaderPlatform)
+void FGPUScene::SetEnabled(ERHIFeatureLevel::Type InFeatureLevel)
 {
-	ShaderPlatform = InShaderPlatform;
-	bIsEnabled = UseGPUScene(ShaderPlatform);
+	FeatureLevel = InFeatureLevel;
+	bIsEnabled = UseGPUScene(GMaxRHIShaderPlatform, FeatureLevel);
 }
 
 FGPUScene::FGPUScene(FScene &InScene)
@@ -556,8 +555,7 @@ FGPUScene::FGPUScene(FScene &InScene)
 			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("  Max allocated ID %d, max instance buffer size: %dM"), MaxInstancesDuringPrevUpdate, MAX_INSTANCE_ID >> 20)));
 			if (!bLoggedInstanceOverflow )
 			{
-				UE_LOGF(LogRenderer, Warning, "GPU-Scene Instance data overflow detected, reduce instance count to avoid rendering artifacts.\n"
-					" Max allocated ID %d (%0.3fM), instance buffer size: %dM", MaxInstancesDuringPrevUpdate, double(MaxInstancesDuringPrevUpdate) / (1024.0 * 1024.0),  MAX_INSTANCE_ID >> 20);
+				UE_LOGF(LogRenderer, Warning, "GPU-Scene Instance data overflow detected, reduce instance count to avoid rendering artifacts.\n" " Max allocated ID %d (%0.3fM), instance buffer size: %dM", MaxInstancesDuringPrevUpdate, double(MaxInstancesDuringPrevUpdate) / (1024.0 * 1024.0),  MAX_INSTANCE_ID >> 20);
 				bLoggedInstanceOverflow = true;
 			}
 		}
@@ -572,8 +570,7 @@ FGPUScene::FGPUScene(FScene &InScene)
 			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("  Buffer size requested %dM, max instance buffer size (in float4s): %dM"), uint32(InstancePayloadDataSizeReserveUnclamped >> 20), MaxPayloadBufferSizeInFloat4 >> 20)));
 			if (!bLoggedPayloadBufferOverflow )
 			{
-				UE_LOGF(LogRenderer, Warning, "GPU-Scene Payload data overflow detected, reduce instance count and/or e.g, use of custom data to avoid rendering artifacts and potentially crashes (depending on the use of payload data).\n"
-					" Attempted allocation (POT) %dM, instance buffer size: %dM", uint32(InstancePayloadDataSizeReserveUnclamped >> 20),  MaxPayloadBufferSizeInFloat4 >> 20);
+				UE_LOGF(LogRenderer, Warning, "GPU-Scene Payload data overflow detected, reduce instance count and/or e.g, use of custom data to avoid rendering artifacts and potentially crashes (depending on the use of payload data).\n" " Attempted allocation (POT) %dM, instance buffer size: %dM", uint32(InstancePayloadDataSizeReserveUnclamped >> 20),  MaxPayloadBufferSizeInFloat4 >> 20);
 				bLoggedPayloadBufferOverflow = true;
 			}
 		}
@@ -587,8 +584,7 @@ FGPUScene::FGPUScene(FScene &InScene)
 			OutMessages.Add(FCoreDelegates::EOnScreenMessageSeverity::Warning, FText::FromString(FString::Printf(TEXT("  Max allocated ID %d, light buffer capacity: %d"), MaxLightsDuringPrevUpdate, NumGPULights)));
 			if (!bLoggedLightOverflow)
 			{
-				UE_LOGF(LogRenderer, Warning, "GPU-Scene Light data overflow detected, reduce light count to avoid rendering artifacts.\n"
-					" Max allocated ID %d, light buffer capacity: %d", MaxLightsDuringPrevUpdate, NumGPULights);
+				UE_LOGF(LogRenderer, Warning, "GPU-Scene Light data overflow detected, reduce light count to avoid rendering artifacts.\n" " Max allocated ID %d, light buffer capacity: %d", MaxLightsDuringPrevUpdate, NumGPULights);
 				bLoggedLightOverflow = true;
 			}
 		}
@@ -668,13 +664,13 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 		{
 			SCOPED_NAMED_EVENT(UpdateGPUScene_Lights, FColor::Green);
 			const bool bAllowStaticLighting = IsStaticLightingAllowed();
-			const uint32 Flags = RenderRectLightsAsSpotLights(FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform)) ? ELightShaderParameterFlags::RectAsSpotLight : 0u;
+			const uint32 Flags = RenderRectLightsAsSpotLights(FeatureLevel) ? ELightShaderParameterFlags::RectAsSpotLight : 0u;
 
 			ChangeSet.SceneLightInfoUpdates.ForEachCommand(ESceneUpdateCommandFilter::AddedUpdated, [&](const FUpdateLightCommand& UpdateLightCommand)
 				{
-					FLightSceneId Index = UpdateLightCommand.GetSceneInfo()->Id;
+					int32 Index = UpdateLightCommand.GetSceneInfo()->Id;
 
-					if (!ensureMsgf(Index.GetIndex() < NumGPULights, TEXT("Index is out-of-range. Either Light Id = %d is incorrect or MAX_LIGHT_ID was exceeded."), Index.GetIndex()))
+					if (!ensureMsgf(Index < NumGPULights, TEXT("Index is out-of-range. Either Light Id = %d is incorrect or MAX_LIGHT_ID was exceeded."), Index))
 					{
 						return;
 					}
@@ -684,10 +680,10 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 					FLightSceneData LightData;
 					InitLightData(LightInfoCompact, bAllowStaticLighting, Flags, LightData);
 
-					LightDataUploader->Add(LightData, Index.GetIndex());
+					LightDataUploader->Add(LightData, Index);
 
 #if DO_CHECK
-					LightDataArray[Index.GetIndex()] = LightData;
+					LightDataArray[Index] = LightData;
 #endif
 				});
 
@@ -696,10 +692,9 @@ void FGPUScene::UpdateGPULights(FRDGBuilder& GraphBuilder, const UE::Tasks::FTas
 			{
 				FLightSceneData LightData;
 
-				FLightSceneId PersistentLightSceneId { Index };
-				if (Scene.Lights.IsValidIndex(PersistentLightSceneId))
+				if (Scene.Lights.IsAllocated(Index))
 				{
-					const FLightSceneInfoCompact& LightInfoCompact = Scene.Lights[PersistentLightSceneId];
+					const FLightSceneInfoCompact& LightInfoCompact = Scene.Lights[Index];
 
 					InitLightData(LightInfoCompact, bAllowStaticLighting, Flags, LightData);
 
@@ -766,11 +761,11 @@ void FGPUScene::InitLightData(const FLightSceneInfoCompact& LightInfoCompact, bo
 	DataOut.InverseExposureBlend = LightParams.InverseExposureBlend;
 }
 
-void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const UE::Tasks::FTask& UpdateTaskPrerequisites, const FUpdateFromComputeCommands& UpdatesFromCompute, FSceneExtensionsUpdaters& SceneExtensionsUpdaters)
+void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB, FRDGExternalAccessQueue& ExternalAccessQueue, const UE::Tasks::FTask& UpdateTaskPrerequisites, const FUpdateFromComputeCommands& UpdatesFromCompute)
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	check(bIsEnabled == UseGPUScene(Scene.GetShaderPlatform()));
+	check(bIsEnabled == UseGPUScene(GMaxRHIShaderPlatform, Scene.GetFeatureLevel()));
 	
 	check(DynamicPrimitivesOffset >= Scene.Primitives.Num());
 
@@ -885,7 +880,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 
 	FUploadDataSourceAdapterScenePrimitives& Adapter = *GraphBuilder.AllocObject<FUploadDataSourceAdapterScenePrimitives>(Scene, SceneFrameNumber, MoveTemp(PrimitivesToUpdate), MoveTemp(PrimitiveDirtyState));
 	
-	FRegisteredBuffers BufferState = UpdateBufferAllocations(GraphBuilder);
+	FRegisteredBuffers BufferState = UpdateBufferAllocations(GraphBuilder, SceneUB);
 
 	// Run a pass that clears (Sets ID to invalid) any instances that need it
 	AddClearInstancesPass(GraphBuilder, Scene.InstanceCullingOcclusionQueryRenderer);
@@ -903,9 +898,7 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 	}
 
 	// Update instance data using GPU compute.
-	auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>();
-
-	if (!UpdatesFromCompute.IsEmpty() || SkinningUpdater)
+	if (!UpdatesFromCompute.IsEmpty())
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "UpdateGPUScene UpdateInstancesFromCompute");
 
@@ -926,19 +919,14 @@ void FGPUScene::UpdateInternal(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueu
 
 			Command.Payload.GPUSceneWriter.Execute(GraphBuilder, Params);
 		}
-
-		if (SkinningUpdater)
-		{
-			SkinningUpdater->ResolveAttachments(GraphBuilder, Params);
-		}
 	}
 }
 
-FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& GraphBuilder)
+FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB)
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	check(bIsEnabled == UseGPUScene(Scene.GetShaderPlatform()));
+	check(bIsEnabled == UseGPUScene(GMaxRHIShaderPlatform, Scene.GetFeatureLevel()));
 
 	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
 
@@ -1015,6 +1003,16 @@ FGPUScene::FRegisteredBuffers FGPUScene::UpdateBufferAllocations(FRDGBuilder& Gr
 	CommonParameters.GPUSceneMaxAllocatedInstanceId = InstanceSceneDataAllocator.GetMaxSize();
 	CommonParameters.GPUSceneMaxPersistentPrimitiveIndex = Scene.GetMaxPersistentPrimitiveIndex();
 	CommonParameters.GPUSceneNumLightmapDataItems = GetNumLightmapDataItems();
+
+	FGPUSceneResourceParameters ShaderParameters;
+	ShaderParameters.CommonParameters = CommonParameters;
+	ShaderParameters.GPUSceneInstanceSceneData = GraphBuilder.CreateSRV(BufferState.InstanceSceneDataBuffer);
+	ShaderParameters.GPUSceneInstancePayloadData = GraphBuilder.CreateSRV(BufferState.InstancePayloadDataBuffer);
+	ShaderParameters.GPUScenePrimitiveSceneData = GraphBuilder.CreateSRV(BufferState.PrimitiveBuffer);
+	ShaderParameters.GPUSceneLightmapData = GraphBuilder.CreateSRV(BufferState.LightmapDataBuffer);
+	ShaderParameters.GPUSceneLightData = GraphBuilder.CreateSRV(BufferState.LightDataBuffer);
+
+	SceneUB.Set(SceneUB::GPUScene, ShaderParameters);
 
 	if (bInBeginEndBlock)
 	{
@@ -1163,7 +1161,7 @@ void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffer
 {
 	LLM_SCOPE_BYTAG(GPUScene);
 
-	ensure(bIsEnabled == UseGPUScene(Scene.GetShaderPlatform()));
+	ensure(bIsEnabled == UseGPUScene(GMaxRHIShaderPlatform, Scene.GetFeatureLevel()));
 
 	const int32 NumPrimitiveDataUploads = UploadDataSourceAdapter.NumPrimitivesToUpload();
 
@@ -1235,7 +1233,7 @@ void FGPUScene::UploadGeneral(FRDGBuilder& GraphBuilder, const FRegisteredBuffer
 
 	const bool bExecuteInParallel = ParallelExecuteThreshold > 0 && (TaskContext.NumInstancePayloadDataUploads > ParallelExecuteThreshold || TaskContext.NumPrimitiveDataUploads > ParallelExecuteThreshold);
 
-	GraphBuilder.AddCommandListSetupTask([&TaskContext, &UploadDataSourceAdapter, bExecuteInParallel, FeatureLevel = FDataDrivenShaderPlatformInfo::GetMaxFeatureLevel(ShaderPlatform)](FRHICommandListBase& RHICmdList)
+	GraphBuilder.AddCommandListSetupTask([&TaskContext, &UploadDataSourceAdapter, bExecuteInParallel, FeatureLevel = FeatureLevel](FRHICommandListBase& RHICmdList)
 	{
 		SCOPED_NAMED_EVENT(UpdateGPUScene_Primitives, FColor::Green);
 
@@ -1642,7 +1640,7 @@ void FGPUScene::UploadDynamicPrimitiveShaderDataForViewInternal(FRDGBuilder& Gra
 			Collector.UploadData->InstancePayloadDataOffset,
 			SceneFrameNumber);
 
-		FRegisteredBuffers BufferState = UpdateBufferAllocations(GraphBuilder);
+		FRegisteredBuffers BufferState = UpdateBufferAllocations(GraphBuilder, View.GetSceneUniforms());
 
 		// Run a pass that clears (Sets ID to invalid) any instances that need it.
 		AddClearInstancesPass(GraphBuilder, Scene.InstanceCullingOcclusionQueryRenderer);
@@ -1780,21 +1778,19 @@ void FGPUScene::AddPrimitiveToUpdate(FPersistentPrimitiveIndex PersistentPrimiti
 }
 
 
-void FGPUScene::Update(FRDGBuilder& GraphBuilder, FRDGExternalAccessQueue& ExternalAccessQueue, const FUpdateFromComputeCommands& UpdatesFromCompute, const UE::Tasks::FTask& UpdateTaskPrerequisites, FSceneExtensionsUpdaters& SceneExtensionsUpdaters)
+void FGPUScene::Update(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUB, FRDGExternalAccessQueue& ExternalAccessQueue, const FUpdateFromComputeCommands& UpdatesFromCompute, const UE::Tasks::FTask& UpdateTaskPrerequisites)
 {
-	if (!bIsEnabled)
+	if (bIsEnabled)
 	{
-		return;
+		RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
+
+		ensure(!bInBeginEndBlock);
+
+		// Default state when updated (no "dynamic primitives" pushed)
+		DynamicPrimitivesOffset = Scene.GetMaxPersistentPrimitiveIndex();
+
+		UpdateInternal(GraphBuilder, SceneUB, ExternalAccessQueue, UpdateTaskPrerequisites, UpdatesFromCompute);
 	}
-
-	RDG_GPU_MASK_SCOPE(GraphBuilder, FRHIGPUMask::All());
-
-	ensure(!bInBeginEndBlock);
-
-	// Default state when updated (no "dynamic primitives" pushed)
-	DynamicPrimitivesOffset = Scene.GetMaxPersistentPrimitiveIndex();
-
-	UpdateInternal(GraphBuilder, ExternalAccessQueue, UpdateTaskPrerequisites, UpdatesFromCompute, SceneExtensionsUpdaters);
 }
 
 void FGPUScene::UploadDynamicPrimitiveShaderDataForView(FRDGBuilder& GraphBuilder, FViewInfo& View, bool bRayTracing, UE::Renderer::Private::IShadowInvalidatingInstances *ShadowInvalidatingInstances)
@@ -2292,7 +2288,7 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return UseGPUScene(Parameters.Platform);
+		return UseGPUScene(Parameters.Platform, GetMaxSupportedFeatureLevel(Parameters.Platform));
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -2322,7 +2318,7 @@ void FGPUScene::AddUpdatePrimitiveIdsPass(FRDGBuilder& GraphBuilder, FInstanceGP
 #else
 		PassParameters->GPUSceneWriterUB = GetWriteParameters(GraphBuilder, nullptr, false);
 #endif
-		auto ComputeShader = GetGlobalShaderMap(ShaderPlatform)->GetShader<FGPUSceneSetInstancePrimitiveIdCS>();
+		auto ComputeShader = GetGlobalShaderMap(FeatureLevel)->GetShader<FGPUSceneSetInstancePrimitiveIdCS>();
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -2506,8 +2502,8 @@ void FGPUScene::AddClearInstancesPass(FRDGBuilder& GraphBuilder, FInstanceCullin
 	}
 
 #if LOG_INSTANCE_ALLOCATIONS
-	UE_LOGF(LogTemp, Warning, "AddClearInstancesPass(ClearIdData): \n%s",  *ClearRangesStr);
-	UE_LOGF(LogTemp, Warning, "AddClearInstancesPass(InitializeIdData): \n%s",  *InitializeRangesStr);
+	UE_LOGF(LogTemp, Warning, "AddClearInstancesPass(ClearIdData): \n%ls",  *ClearRangesStr);
+	UE_LOGF(LogTemp, Warning, "AddClearInstancesPass(InitializeIdData): \n%ls",  *InitializeRangesStr);
 #endif
 	AddUpdatePrimitiveIdsPass(GraphBuilder, ClearIdData);
 	AddUpdatePrimitiveIdsPass(GraphBuilder, InitializeIdData);

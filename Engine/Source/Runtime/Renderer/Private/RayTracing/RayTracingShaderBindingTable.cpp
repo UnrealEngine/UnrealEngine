@@ -5,7 +5,7 @@
 #include "RayTracingScene.h"
 #include "RayTracing.h"
 #include "RayTracingGeometry.h"
-#include "LogRenderer.h"
+#include "RendererModule.h"
 
 #if RHI_RAYTRACING
 
@@ -210,7 +210,7 @@ FRayTracingShaderBindingDataOneFrameArray FRayTracingShaderBindingTable::GetDirt
 					DirtyBindings.Add(VisibleBinding);
 					DirtyRecordIndex = false;
 
-					//UE_LOG(LogRenderer, Log, TEXT("Marking SBT Record %d NOT dirty anymore"), VisibleBinding.SBTRecordIndex);
+					//UE_LOGF(LogRenderer, Log, "Marking SBT Record %d NOT dirty anymore", VisibleBinding.SBTRecordIndex);
 				}
 				else if (GValidatePersistentBindings)
 				{
@@ -301,7 +301,7 @@ void FRayTracingShaderBindingTable::CheckPersistentRHI(FRHICommandListBase& RHIC
 	bool bRecreate = !UseRayTracingPersistentSBTs();
 	if (UseRayTracingPersistentSBTs())
 	{
-		TStringBuilder<256> Reason;
+		FStringBuilderBase Reason;
 		auto NewDifferent = [&Reason](const TCHAR* MemberName, uint32 CurrentValue, uint32 NewValue)
 		{
 			if (CurrentValue != NewValue)
@@ -332,7 +332,7 @@ void FRayTracingShaderBindingTable::CheckPersistentRHI(FRHICommandListBase& RHIC
 
 		if (bRecreate)
 		{			
-			UE_LOG(LogRenderer, Log, TEXT("Recreating Persistent SBTs due to initializer changes: %s"), *Reason);
+			UE_LOGF(LogRenderer, Log, "Recreating Persistent SBTs due to initializer changes: %ls", Reason.ToString());
 		}
 	}
 
@@ -396,7 +396,7 @@ void FRayTracingShaderBindingTable::MarkDirty(FRayTracingSBTAllocation* SBTAlloc
 	for (uint32 Index = 0; Index < SBTAllocation->NumRecords; ++Index)
 	{
 		DirtyPersistentRecords[SBTAllocation->BaseRecordIndex + Index] = true;
-		//UE_LOG(LogRenderer, Log, TEXT("Marking SBT Record %d dirty"), SBTAllocation->BaseRecordIndex + Index);
+		//UE_LOGF(LogRenderer, Log, "Marking SBT Record %d dirty", SBTAllocation->BaseRecordIndex + Index);
 	}
 }
 
@@ -418,7 +418,7 @@ void FRayTracingShaderBindingTable::MarkSet(FRayTracingSBTAllocation* SBTAllocat
 		check(bValue || !PersistentRecordsToClear[RecordIndex]);
 		PersistentRecordsToClear[RecordIndex] = !bValue;
 
-		//UE_LOG(LogRenderer, Log, TEXT("Update set SBT record data for RecordIndex %d with new value: %d"), RecordIndex, bValue ? 1 : 0);
+		//UE_LOGF(LogRenderer, Log, "Update set SBT record data for RecordIndex %d with new value: %d", RecordIndex, bValue ? 1 : 0);
 	}
 }
 
@@ -450,6 +450,7 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRangeInte
 FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uint32 SegmentCount, const FRHIRayTracingGeometry* Geometry, FRayTracingCachedMeshCommandFlags Flags)
 {
 	ensure(!bStaticAllocationsLocked);
+	check(Geometry != nullptr);
 
 	// No allocation if we are not rendering decals and all segments are decals
 	if (RayTracing::ShouldExcludeDecals() && Flags.bAllSegmentsDecal)
@@ -483,7 +484,6 @@ FRayTracingSBTAllocation* FRayTracingShaderBindingTable::AllocateStaticRange(uin
 	if (Allocation.RefCount == 0)
 	{		
 		Allocation.Allocation = AllocateStaticRangeInternal(AllocatedLayers, SegmentCount, Geometry, Flags);
-		Allocation.Allocation->bDeduplicate = true;
 	}
 	else
 	{
@@ -507,7 +507,8 @@ void FRayTracingShaderBindingTable::FreeStaticRange(FRayTracingSBTAllocation* Al
 
 	TotalStaticAllocationCount--;
 
-	if (Allocation->bDeduplicate)
+	// If geometry is stored then it could have been deduplicated and we can build the allocation key again
+	if (Allocation->Geometry)
 	{
 		FAllocationKey Key;
 		Key.Geometry = Allocation->Geometry;

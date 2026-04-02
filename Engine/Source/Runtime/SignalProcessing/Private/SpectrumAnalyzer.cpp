@@ -734,11 +734,11 @@ namespace Audio
 		{
 			if (FFFTFactory::AreFFTSettingsSupported(FFTSettings))
 			{
-				UE_LOG(LogSignalProcessing, Error, TEXT("Failed to create fft for supported settings."))
+				UE_LOGF(LogSignalProcessing, Error, "Failed to create fft for supported settings.")
 			}
 			else
 			{
-				UE_LOG(LogSignalProcessing, Warning, TEXT("FFT Settings are unsupported."))
+				UE_LOGF(LogSignalProcessing, Warning, "FFT Settings are unsupported.")
 			}
 			FFTScaling = EFFTScaling::None;
 

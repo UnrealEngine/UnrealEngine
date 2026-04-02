@@ -456,7 +456,7 @@ void FVulkanPendingGfxState::PrepareForDraw(FVulkanCommandListContext& Context)
 					{
 						uint64 VertexShaderKey = GetCurrentShaderKey(ShaderStage::Vertex);
 						FVulkanVertexShader* VertexShader = Device.GetShaderFactory().LookupShader<FVulkanVertexShader>(VertexShaderKey);
-						UE_LOG(LogVulkanRHI, Warning, TEXT("Missing input assembly binding on location %d in Vertex shader '%s'"),
+						UE_LOGF(LogVulkanRHI, Warning, "Missing input assembly binding on location %d in Vertex shader '%ls'",
 							CurrBinding.binding,
 							VertexShader ? *VertexShader->GetDebugName() : TEXT("Null"));
 						ensure(0);
@@ -1002,7 +1002,7 @@ void FVulkanDescriptorSetCache::AddCachedPool()
 		}
 
 		// Don't write 'error' as it confuses reporting; it's a perf warning more than an actual error
-		UE_LOG(LogVulkanRHI, Display, TEXT("FVulkanDescriptorSetCache::AddCachedPool() MaxDescriptorSets Delta/Err: %f. Tolerance: [%f..%f]."),	Error, MinErrorTolerance, MaxErrorTolerance);
+		UE_LOGF(LogVulkanRHI, Display, "FVulkanDescriptorSetCache::AddCachedPool() MaxDescriptorSets Delta/Err: %f. Tolerance: [%f..%f].",	Error, MinErrorTolerance, MaxErrorTolerance);
 		FreePool.Reset();
 	}
 	
@@ -1044,7 +1044,7 @@ void FVulkanDescriptorSetCache::GC()
 		const uint32 RemoveIndex = (CachedPools.Num() - 1);
 		if (FreePool)
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("FVulkanDescriptorSetCache::GC() Free Pool is not empty! Too small r.Vulkan.DSetCacheTargetSetsPerPool?"));
+			UE_LOGF(LogVulkanRHI, Warning, "FVulkanDescriptorSetCache::GC() Free Pool is not empty! Too small r.Vulkan.DSetCacheTargetSetsPerPool?");
 		}
 		FreePool = MoveTemp(CachedPools[RemoveIndex]);
 		CachedPools.RemoveAt(RemoveIndex, EAllowShrinking::No);
@@ -1153,7 +1153,7 @@ float FVulkanDescriptorSetCache::FCachedPool::CalcAllocRatio() const
 	float AllocRatio = (static_cast<float>(SetCache.Num()) / static_cast<float>(Pool.GetMaxDescriptorSets()));
 	if (AllocRatio < MinAllocRatio)
 	{
-		UE_LOG(LogVulkanRHI, Warning, TEXT("FVulkanDescriptorSetCache::FCachedPool::CalcAllocRatio() Pool Allocation Ratio is too low: %f. Using: %f."), AllocRatio, MinAllocRatio);
+		UE_LOGF(LogVulkanRHI, Warning, "FVulkanDescriptorSetCache::FCachedPool::CalcAllocRatio() Pool Allocation Ratio is too low: %f. Using: %f.", AllocRatio, MinAllocRatio);
 		AllocRatio = MinAllocRatio;
 	}
 	return AllocRatio;

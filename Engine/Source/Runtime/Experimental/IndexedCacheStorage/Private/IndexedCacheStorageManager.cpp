@@ -97,7 +97,7 @@ public:
 		 
 		check(EarlyStartupSize == 0 || RequestNumberOfBytes == EarlyStartupSize);
 
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("CreateCacheStorage request for %ull bytes at cache %d. Current state %s"), RequestNumberOfBytes, CacheIndex, LexToString(CacheStorageState));
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "CreateCacheStorage request for %ull bytes at cache %d. Current state %ls", RequestNumberOfBytes, CacheIndex, LexToString(CacheStorageState));
 
 		WaitForPredicateWhileLocked([this]()->bool 
 		{ 
@@ -113,18 +113,18 @@ public:
 		//	return true;
 		//}
 
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("CreateCacheStorage creating cache %d with %ull bytes"), CacheIndex, RequestNumberOfBytes);
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "CreateCacheStorage creating cache %d with %ull bytes", CacheIndex, RequestNumberOfBytes);
 		bool bCacheExists = IIndexedCacheStorage::Get().CreateCacheStorage(RequestNumberOfBytes, CacheIndex);
 		
 		if (bCacheExists)
 		{
 			CacheStorageState = ECacheStorageState::Created;
-			UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("CreateCacheStorage created cache %d at %s. Current state %s"), CacheIndex, *MountName, LexToString(CacheStorageState));
+			UE_LOGF(LogIndexedCacheStorageManager, Display, "CreateCacheStorage created cache %d at %ls. Current state %ls", CacheIndex, *MountName, LexToString(CacheStorageState));
 		}
 		else
 		{
 			CacheStorageState = ECacheStorageState::Deleted;
-			UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("CreateCacheStorage failed to create cache %d at %s. Current state %s"), CacheIndex, *MountName, LexToString(CacheStorageState));
+			UE_LOGF(LogIndexedCacheStorageManager, Error, "CreateCacheStorage failed to create cache %d at %ls. Current state %ls", CacheIndex, *MountName, LexToString(CacheStorageState));
 		}
 
 		NotifyWaitersWhileLocked();
@@ -136,7 +136,7 @@ public:
 	{
 		UE::TUniqueLock Lock(Mutex);
 		 
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("DestroyCacheStorage request at cache %d. Current state %s"), CacheIndex, LexToString(CacheStorageState));
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "DestroyCacheStorage request at cache %d. Current state %ls", CacheIndex, LexToString(CacheStorageState));
 
 		WaitForPredicateWhileLocked([this]()->bool 
 		{ 
@@ -147,22 +147,22 @@ public:
 
 		if (CacheStorageState == ECacheStorageState::Deleted)
 		{
-			UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("DestroyCacheStorage skipped deletion of cache %d at %s"), CacheIndex, *MountName);
+			UE_LOGF(LogIndexedCacheStorageManager, Display, "DestroyCacheStorage skipped deletion of cache %d at %ls", CacheIndex, *MountName);
 			return;
 		}
 
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("DestroyCacheStorage deleting cache %d"), CacheIndex);
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "DestroyCacheStorage deleting cache %d", CacheIndex);
 		bool bCachedDestroyed = IIndexedCacheStorage::Get().DestroyCacheStorage(CacheIndex);
 		
 		if (bCachedDestroyed)
 		{
 			CacheStorageState = ECacheStorageState::Deleted;
-			UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("DestroyCacheStorage deleted cache %d at %s. Current state %s"), CacheIndex, *MountName, LexToString(CacheStorageState));
+			UE_LOGF(LogIndexedCacheStorageManager, Display, "DestroyCacheStorage deleted cache %d at %ls. Current state %ls", CacheIndex, *MountName, LexToString(CacheStorageState));
 		}
 		else
 		{
 			CacheStorageState = ECacheStorageState::Created;
-			UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("DestroyCacheStorage failed to delete cache %d at %s. Current state %s"), CacheIndex, *MountName, LexToString(CacheStorageState));
+			UE_LOGF(LogIndexedCacheStorageManager, Error, "DestroyCacheStorage failed to delete cache %d at %ls. Current state %ls", CacheIndex, *MountName, LexToString(CacheStorageState));
 		}
 
 		NotifyWaitersWhileLocked();
@@ -172,20 +172,20 @@ public:
 	{
 		UE::TUniqueLock Lock(Mutex);
 
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("GetCacheStorageInfo request at cache %d. Current state %s"), CacheIndex, LexToString(CacheStorageState));
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "GetCacheStorageInfo request at cache %d. Current state %ls", CacheIndex, LexToString(CacheStorageState));
 
 		uint64 CurrentDataSize = 0;
 		uint64 CurrentJournalSize = 0;
 
 		if (CacheStorageState == ECacheStorageState::Deleted)
 		{
-			UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("GetCacheStorageInfo cache %d is empty"), CacheIndex);
+			UE_LOGF(LogIndexedCacheStorageManager, Display, "GetCacheStorageInfo cache %d is empty", CacheIndex);
 			return CurrentDataSize;
 		}
 		
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("GetCacheStorageInfo cache %d"), CacheIndex);
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "GetCacheStorageInfo cache %d", CacheIndex);
 		IIndexedCacheStorage::Get().GetCacheStorageInfo(CacheIndex, CurrentDataSize, CurrentJournalSize);
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("GetCacheStorageInfo cache %d = data %llu bytes / journal %llu bytes"), CacheIndex, CurrentDataSize, CurrentJournalSize);
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "GetCacheStorageInfo cache %d = data %llu bytes / journal %llu bytes", CacheIndex, CurrentDataSize, CurrentJournalSize);
 		
 		NotifyWaitersWhileLocked();
 
@@ -196,12 +196,12 @@ public:
 	{
 		UE::TUniqueLock Lock(Mutex);
 
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("MountCacheStorage request at cache %d. Current state %s"), CacheIndex, LexToString(CacheStorageState));
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "MountCacheStorage request at cache %d. Current state %ls", CacheIndex, LexToString(CacheStorageState));
 
 		if (CacheStorageState == ECacheStorageState::Deleted)
 		{
 			check(MountRefCount == 0);
-			UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("MountCacheStorage skip mount for cache %d deleted"), CacheIndex);
+			UE_LOGF(LogIndexedCacheStorageManager, Display, "MountCacheStorage skip mount for cache %d deleted", CacheIndex);
 			return FString();
 		}
 
@@ -209,7 +209,7 @@ public:
 		if (CacheStorageState == ECacheStorageState::Mounted)
 		{
 			check(MountRefCount > 0);
-			UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("MountCacheStorage skip mount for cache %d already mounted (%d)"), CacheIndex, MountRefCount);
+			UE_LOGF(LogIndexedCacheStorageManager, Display, "MountCacheStorage skip mount for cache %d already mounted (%d)", CacheIndex, MountRefCount);
 			++MountRefCount;
 			return MountedPath;
 		}
@@ -217,7 +217,7 @@ public:
 		check(MountRefCount == 0);
 		check(CacheStorageState == ECacheStorageState::Created);
 
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("MountCacheStorage mounting cache %d at %s"), CacheIndex, *MountedPath);
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "MountCacheStorage mounting cache %d at %ls", CacheIndex, *MountedPath);
 		bool bMounted = IIndexedCacheStorage::Get().MountCacheStorage(MountedPath, CacheIndex, MountName);
 		
 		check(MountRefCount == 0);
@@ -226,12 +226,12 @@ public:
 		{
 			CacheStorageState = ECacheStorageState::Mounted;
 			MountRefCount = 1;
-			UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("MountCacheStorage mounted cache %d at %s. Current state %s"), CacheIndex, *MountedPath, LexToString(CacheStorageState));
+			UE_LOGF(LogIndexedCacheStorageManager, Display, "MountCacheStorage mounted cache %d at %ls. Current state %ls", CacheIndex, *MountedPath, LexToString(CacheStorageState));
 		}
 		else
 		{
 			CacheStorageState = ECacheStorageState::Created;
-			UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("MountCacheStorage failed to mount cache %d at %s. Current state %s"), CacheIndex, *MountedPath, LexToString(CacheStorageState));
+			UE_LOGF(LogIndexedCacheStorageManager, Error, "MountCacheStorage failed to mount cache %d at %ls. Current state %ls", CacheIndex, *MountedPath, LexToString(CacheStorageState));
 		}
 
 		NotifyWaitersWhileLocked();
@@ -243,12 +243,12 @@ public:
 	{
 		UE::TUniqueLock Lock(Mutex);
 
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("UnmountCacheStorage request at cache %d. Current state %s"), CacheIndex, LexToString(CacheStorageState));
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "UnmountCacheStorage request at cache %d. Current state %ls", CacheIndex, LexToString(CacheStorageState));
 
 		if (CacheStorageState == ECacheStorageState::Deleted || CacheStorageState == ECacheStorageState::Created)
 		{
 			check(MountRefCount == 0);
-			UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("UnmountCacheStorage skip unmount for cache %d already unmounted"), CacheIndex);
+			UE_LOGF(LogIndexedCacheStorageManager, Display, "UnmountCacheStorage skip unmount for cache %d already unmounted", CacheIndex);
 			return;
 		}
 
@@ -258,15 +258,15 @@ public:
 		if (MountRefCount > 1)
 		{
 			--MountRefCount;
-			UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("UnmountCacheStorage cache %d still mounted (%d)"), CacheIndex, MountRefCount);
+			UE_LOGF(LogIndexedCacheStorageManager, Display, "UnmountCacheStorage cache %d still mounted (%d)", CacheIndex, MountRefCount);
 			return;
 		}
 
 		FString MountedPath = GetMountPath();
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("UnmountCacheStorage unmounting cache %d at %s"), CacheIndex, *MountedPath);
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "UnmountCacheStorage unmounting cache %d at %ls", CacheIndex, *MountedPath);
 		IIndexedCacheStorage::Get().UnmountCacheStorage(*MountName);
 		CacheStorageState = ECacheStorageState::Created;
-		UE_LOG(LogIndexedCacheStorageManager, Display, TEXT("UnmountCacheStorage unmounted cache %d at %s. Current state %s"), CacheIndex, *MountedPath, LexToString(CacheStorageState));
+		UE_LOGF(LogIndexedCacheStorageManager, Display, "UnmountCacheStorage unmounted cache %d at %ls. Current state %ls", CacheIndex, *MountedPath, LexToString(CacheStorageState));
 
 		check(MountRefCount == 1);
 		MountRefCount = 0;
@@ -462,14 +462,14 @@ bool GetIniParameters(FString& OutIniName, FString& OutIniSection, FString& OutI
 		ConfigStringArrayNameSize[1].Len() == 0 ||
 		ConfigStringArrayNameSize[2].Len() == 0 )
 	{
-		UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("Error while parsing %s: expecting OutIniName:[OutIniSection]:OutIniKey"), *IniString);
+		UE_LOGF(LogIndexedCacheStorageManager, Error, "Error while parsing %ls: expecting OutIniName:[OutIniSection]:OutIniKey", *IniString);
 		return false;
 	}
 
 	FStringView IniSectionView = ConfigStringArrayNameSize[1];
 	if (IniSectionView[0] != TEXT('[') || IniSectionView[IniSectionView.Len()-1] != TEXT(']'))
 	{
-		UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("Error while parsing ini section %.*s"), IniSectionView.Len(), IniSectionView.GetData());
+		UE_LOGF(LogIndexedCacheStorageManager, Error, "Error while parsing ini section %.*ls", IniSectionView.Len(), IniSectionView.GetData());
 		return false;
 	}
 
@@ -540,19 +540,19 @@ void FIndexedCacheStorageManager::Initialize()
 		{
 			if (StorageName.Len() == 0)
 			{
-				UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("Found empty Name in [IndexedCacheStorage]:Storage"));
+				UE_LOGF(LogIndexedCacheStorageManager, Error, "Found empty Name in [IndexedCacheStorage]:Storage");
 				continue;
 			}
 
 			if (StorageIndex <= 0 || StorageIndex >= (int32)NumIndexedCacheEntries)
 			{
-				UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("Found invalid Index in [IndexedCacheStorage]:Storage: %d, max allowed = %d"), StorageIndex, NumIndexedCacheEntries - 1);
+				UE_LOGF(LogIndexedCacheStorageManager, Error, "Found invalid Index in [IndexedCacheStorage]:Storage: %d, max allowed = %d", StorageIndex, NumIndexedCacheEntries - 1);
 				continue;
 			}
 
 			if (StorageMount.Len() == 0)
 			{
-				UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("Found empty Mount in [IndexedCacheStorage]:Storage"));
+				UE_LOGF(LogIndexedCacheStorageManager, Error, "Found empty Mount in [IndexedCacheStorage]:Storage");
 				continue;
 			}
 
@@ -562,7 +562,7 @@ void FIndexedCacheStorageManager::Initialize()
 			int32& ExistingStorageIndex = StorageNameToStorageIndex.FindOrAdd(StorageName, 0);
 			if (ExistingStorageIndex > 0)
 			{
-				UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("Found an existing entry with name %s in [IndexedCacheStorage]:Storage"), *StorageName);
+				UE_LOGF(LogIndexedCacheStorageManager, Error, "Found an existing entry with name %ls in [IndexedCacheStorage]:Storage", *StorageName);
 				continue;
 			}
 			ExistingStorageIndex = StorageIndex;
@@ -582,8 +582,8 @@ void FIndexedCacheStorageManager::Initialize()
 						EarlyStartupSize = ParseSizeParam(EarlyStartupSizeStr);
 						if (EarlyStartupSize == 0)
 						{
-							UE_LOG(LogIndexedCacheStorageManager, Error, 
-								   TEXT("%s%s specified, but no %s:%s exists in the %s ini file"), PropertyEarlyStartup, *EarlyStartupIniPath, *IniSection, *IniKey, *IniName);
+							UE_LOGF(LogIndexedCacheStorageManager, Error, 
+								   "%ls%ls specified, but no %ls:%ls exists in the %ls ini file", PropertyEarlyStartup, *EarlyStartupIniPath, *IniSection, *IniKey, *IniName);
 						}
 					}
 					else if(TArray<FString> EarlyStartupIniPathArray; 
@@ -598,8 +598,8 @@ void FIndexedCacheStorageManager::Initialize()
 								const uint64 ParsedSize = ParseSizeParam(EarlyStartupSizeStr);
 								if (ParsedSize == 0)
 								{
-									UE_LOG(LogIndexedCacheStorageManager, Error,
-										TEXT("%s%s specified, but no %s:%s exists in the %s ini file"), PropertyEarlyStartup, *IniPath, *IniSection, *IniKey, *IniName);
+									UE_LOGF(LogIndexedCacheStorageManager, Error,
+										"%ls%ls specified, but no %ls:%ls exists in the %ls ini file", PropertyEarlyStartup, *IniPath, *IniSection, *IniKey, *IniName);
 								}
 								EarlyStartupSize += ParsedSize;
 							}
@@ -608,8 +608,8 @@ void FIndexedCacheStorageManager::Initialize()
 								const uint64 ParsedSize = ParseSizeParam(IniPath);
 								if (ParsedSize == 0)
 								{
-									UE_LOG(LogIndexedCacheStorageManager, Error,
-										TEXT("%s%s specified, but no does not specify a usable value"), PropertyEarlyStartup, *IniPath);
+									UE_LOGF(LogIndexedCacheStorageManager, Error,
+										"%ls%ls specified, but no does not specify a usable value", PropertyEarlyStartup, *IniPath);
 								}
 								EarlyStartupSize += ParsedSize;
 							}
@@ -626,7 +626,7 @@ void FIndexedCacheStorageManager::Initialize()
 			else
 			{
 				const FString& ExistingName = IndexedCacheEntriesMetaData[StorageIndex]->GetMountName();
-				UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("Found an existing entry named %s with at cache %d for name %s in [IndexedCacheStorage]:Storage"), *ExistingName, StorageIndex, *StorageName);
+				UE_LOGF(LogIndexedCacheStorageManager, Error, "Found an existing entry named %ls with at cache %d for name %ls in [IndexedCacheStorage]:Storage", *ExistingName, StorageIndex, *StorageName);
 			}
 		}
 	}
@@ -655,7 +655,7 @@ uint64 FIndexedCacheStorageManager::GetCacheEarlyStartupSize(int32 CacheIndex)
 	FCacheStorageMetaData* CacheStorageMetaData = GetCacheStorageMetaData(CacheIndex);
 	if (CacheStorageMetaData == nullptr)
 	{
-		UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("GetCacheEarlyStartupSize skip invalid cache %d"), CacheIndex);
+		UE_LOGF(LogIndexedCacheStorageManager, Error, "GetCacheEarlyStartupSize skip invalid cache %d", CacheIndex);
 		return 0;
 	}
 
@@ -676,7 +676,7 @@ bool FIndexedCacheStorageManager::CreateCacheStorage(uint64 RequestNumberOfBytes
 	FCacheStorageMetaData* CacheStorageMetaData = GetCacheStorageMetaData(CacheIndex);
 	if (CacheStorageMetaData == nullptr)
 	{
-		UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("CreateCacheStorage skip invalid cache %d"), CacheIndex);
+		UE_LOGF(LogIndexedCacheStorageManager, Error, "CreateCacheStorage skip invalid cache %d", CacheIndex);
 		return false;
 	}
 
@@ -688,7 +688,7 @@ void FIndexedCacheStorageManager::DestroyCacheStorage(int32 CacheIndex)
 	FCacheStorageMetaData* CacheStorageMetaData = GetCacheStorageMetaData(CacheIndex);
 	if (CacheStorageMetaData == nullptr)
 	{
-		UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("DestroyCacheStorage skip invalid cache %d"), CacheIndex);
+		UE_LOGF(LogIndexedCacheStorageManager, Error, "DestroyCacheStorage skip invalid cache %d", CacheIndex);
 		return;
 	}
 
@@ -700,7 +700,7 @@ uint64 FIndexedCacheStorageManager::GetCacheStorageCapacity(int32 CacheIndex)
 	FCacheStorageMetaData* CacheStorageMetaData = GetCacheStorageMetaData(CacheIndex);
 	if (CacheStorageMetaData == nullptr)
 	{
-		UE_LOG(LogIndexedCacheStorageManager, Warning, TEXT("GetCacheStorageCapacity skip invalid cache %d"), CacheIndex);
+		UE_LOGF(LogIndexedCacheStorageManager, Warning, "GetCacheStorageCapacity skip invalid cache %d", CacheIndex);
 		return 0;
 	}
 
@@ -712,7 +712,7 @@ FString FIndexedCacheStorageManager::MountCacheStorage(int32 CacheIndex)
 	FCacheStorageMetaData* CacheStorageMetaData = GetCacheStorageMetaData(CacheIndex);
 	if (CacheStorageMetaData == nullptr)
 	{
-		UE_LOG(LogIndexedCacheStorageManager, Warning, TEXT("MountCacheStorage skip invalid cache %d"), CacheIndex);
+		UE_LOGF(LogIndexedCacheStorageManager, Warning, "MountCacheStorage skip invalid cache %d", CacheIndex);
 		return FString();
 	}
 
@@ -724,7 +724,7 @@ void FIndexedCacheStorageManager::UnmountCacheStorage(int32 CacheIndex)
 	FCacheStorageMetaData* CacheStorageMetaData = GetCacheStorageMetaData(CacheIndex);
 	if (CacheStorageMetaData == nullptr)
 	{
-		UE_LOG(LogIndexedCacheStorageManager, Warning, TEXT("UnmountCacheStorage skip invalid cache %d"), CacheIndex);
+		UE_LOGF(LogIndexedCacheStorageManager, Warning, "UnmountCacheStorage skip invalid cache %d", CacheIndex);
 		return;
 	}
 
@@ -736,7 +736,7 @@ FString FIndexedCacheStorageManager::GetMountName(int32 CacheIndex)
 	const FCacheStorageMetaData* CacheStorageMetaData = GetCacheStorageMetaData(CacheIndex);
 	if (CacheStorageMetaData == nullptr)
 	{
-		UE_LOG(LogIndexedCacheStorageManager, Warning, TEXT("GetMountName skip invalid cache %d"), CacheIndex);
+		UE_LOGF(LogIndexedCacheStorageManager, Warning, "GetMountName skip invalid cache %d", CacheIndex);
 		return FString();
 	}
 
@@ -748,7 +748,7 @@ FString FIndexedCacheStorageManager::GetMountPath(int32 CacheIndex)
 	const FCacheStorageMetaData* CacheStorageMetaData = GetCacheStorageMetaData(CacheIndex);
 	if (CacheStorageMetaData == nullptr)
 	{
-		UE_LOG(LogIndexedCacheStorageManager, Warning, TEXT("GetMountPath skip invalid cache %d"), CacheIndex);
+		UE_LOGF(LogIndexedCacheStorageManager, Warning, "GetMountPath skip invalid cache %d", CacheIndex);
 		return FString();
 	}
 
@@ -786,7 +786,7 @@ static FAutoConsoleCommand GCopyFiles(
 	{
 		if (Args.IsEmpty())
 		{
-			UE_LOG(LogIndexedCacheStorageManager, Error, TEXT("usage: ics.CopyFiles <DestDir>"));
+			UE_LOGF(LogIndexedCacheStorageManager, Error, "usage: ics.CopyFiles <DestDir>");
 			return;
 		}
 
@@ -829,7 +829,7 @@ static void ListFiles()
 	TArray<int32> CacheIndices;
 	CollectCacheIndices(CacheIndices);
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("Listing cache files ..."));
+	UE_LOGF(LogConsoleResponse, Display, "Listing cache files ...");
 
 	AsyncTask(
 		ENamedThreads::AnyBackgroundThreadNormalTask, [CacheIndices]() mutable
@@ -852,14 +852,14 @@ static void ListFiles()
 						if (StatData.bIsValid)
 						{
 							int64 FileSize = !StatData.bIsDirectory ? StatData.FileSize : 0;
-							UE_LOG(LogConsoleResponse, Display, TEXT("%10llu %s%c"), FileSize, FileOrDir, (StatData.bIsDirectory ? TEXT('/') : TEXT('\0')));
+							UE_LOGF(LogConsoleResponse, Display, "%10llu %ls%c", FileSize, FileOrDir, (StatData.bIsDirectory ? TEXT('/') : TEXT('\0')));
 						}
 						return true;
 					}
 				);
 			}
 
-			UE_LOG(LogConsoleResponse, Display, TEXT("Listing cache files done"));
+			UE_LOGF(LogConsoleResponse, Display, "Listing cache files done");
 
 		}
 	);
@@ -877,7 +877,7 @@ static void CopyFiles(const FString& InTargetDirectory)
 
 	FString TargetDirectory(InTargetDirectory);
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("Copy files to %s ..."), *TargetDirectory);
+	UE_LOGF(LogConsoleResponse, Display, "Copy files to %ls ...", *TargetDirectory);
 
 	AsyncTask(
 		ENamedThreads::AnyBackgroundThreadNormalTask, [CacheIndices, TargetDirectory]() mutable
@@ -936,12 +936,12 @@ static void CopyFiles(const FString& InTargetDirectory)
 
 				for	(int32 SourceFileIndex = 0; SourceFileIndex < SourceFiles.Num(); ++SourceFileIndex)
 				{
-					UE_LOG(LogConsoleResponse, Display, TEXT("[%d/%d] %s -> %s"), SourceFileIndex+1, SourceFiles.Num(), *SourceFiles[SourceFileIndex], *DestFiles[SourceFileIndex]);
+					UE_LOGF(LogConsoleResponse, Display, "[%d/%d] %ls -> %ls", SourceFileIndex+1, SourceFiles.Num(), *SourceFiles[SourceFileIndex], *DestFiles[SourceFileIndex]);
 					IFileManager::Get().Copy(*DestFiles[SourceFileIndex], *SourceFiles[SourceFileIndex]);
 				}
 			}
 
-			UE_LOG(LogConsoleResponse, Display, TEXT("Copy files to %s done"), *TargetDirectory);
+			UE_LOGF(LogConsoleResponse, Display, "Copy files to %ls done", *TargetDirectory);
 		}
 	);
 }

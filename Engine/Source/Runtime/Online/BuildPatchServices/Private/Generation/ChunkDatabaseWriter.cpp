@@ -9,11 +9,9 @@
 #include "Core/AsyncHelpers.h"
 #include "Data/ChunkData.h"
 #include "Common/FileSystem.h"
-#include "Common/StatsCollector.h"
 #include "Installer/InstallerError.h"
 #include "Installer/ChunkReferenceTracker.h"
 #include "Installer/ChunkSource.h"
-#include "Installer/Statistics/FileConstructorStatistics.h"
 #include "Interfaces/IBuildInstaller.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogChunkDatabaseWriter, Log, All);
@@ -23,16 +21,6 @@ namespace BuildPatchServices
 {
 	// Using initial data buffer of 2MB.
 	static const int32 DataMessageBufferSize = 1024 * 1024 * 2;
-
-	uint64 CountTotalChunks(const FChunkDbWriterConfig& Configuration)
-	{
-		uint64 NumDataMessages = 0;
-		for (const FChunkDatabaseFile& ChunkDatabaseFile : Configuration.ChunkDatabaseList)
-		{
-			NumDataMessages += ChunkDatabaseFile.DataList.Num();
-		}
-		return NumDataMessages;
-	}
 
 	struct FDataMessage
 	{
@@ -46,7 +34,7 @@ namespace BuildPatchServices
 		{
 			if (Filename.IsEmpty() || MessageId >= 0)
 			{
-				UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Created action message with no filename or position as ID, WILL RESULT IN ERROR."));
+				UE_LOGF(LogChunkDatabaseWriter, Error, "Created action message with no filename or position as ID, WILL RESULT IN ERROR.");
 			}
 		}
 
@@ -56,7 +44,7 @@ namespace BuildPatchServices
 		{
 			if (InPos < 0)
 			{
-				UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Created data message with message ID, WILL RESULT IN ERROR."));
+				UE_LOGF(LogChunkDatabaseWriter, Error, "Created data message with message ID, WILL RESULT IN ERROR.");
 			}
 			Memory.Reset(DataMessageBufferSize);
 		}
@@ -74,65 +62,38 @@ namespace BuildPatchServices
 		: public IChunkDatabaseWriter
 	{
 	public:
-		FChunkDatabaseWriter(FChunkDbWriterConfig Configuration, IChunkSource& ChunkSource, IFileSystem& FileSystem, IInstallerError& InstallerError, IChunkReferenceTracker& ChunkReferenceTracker, IChunkDataSerialization& ChunkDataSerialization, IFileConstructorStat& FileConstructorStat, TFunction<void(float)> OnProgress, TFunction<void(bool)> OnComplete);
+		FChunkDatabaseWriter(IChunkSource* ChunkSource, IFileSystem* FileSystem, IInstallerError* InstallerError, IChunkReferenceTracker* ChunkReferenceTracker, IChunkDataSerialization* ChunkDataSerialization, TArray<FChunkDatabaseFile> ChunkDatabaseList, TFunction<void(bool)> OnComplete);
 
 		~FChunkDatabaseWriter();
-
-		// IControllable interface begin.
-		virtual void SetPaused(bool bInIsPaused) override
-		{
-			bIsPaused = bInIsPaused;
-		}
-
-		virtual void Abort() override
-		{
-			bShouldCancel = true;
-		}
-
-		virtual void Reset() override
-		{
-			bShouldCancel = false;
-		}
-		// IControllable interface end.
 
 	private:
 		void ProcessingWorkerThread();
 		void OutputWorkerThread();
-		void HandleProgress(float Progress);
-		void HandleComplete(bool bSuccess);
 
 	private:
-		const FChunkDbWriterConfig Configuration;
-		const uint64 TotalNumChunks;
-		IChunkSource& ChunkSource;
-		IFileSystem& FileSystem;
-		IInstallerError& InstallerError;
-		IChunkReferenceTracker& ChunkReferenceTracker;
-		IChunkDataSerialization& ChunkDataSerialization;
-		IFileConstructorStat& FileConstructorStat;
-		TFunction<void(float)> OnProgressFn;
-		TFunction<void(bool)> OnCompleteFn;
+		IChunkSource* ChunkSource;
+		IFileSystem* FileSystem;
+		IInstallerError* InstallerError;
+		IChunkReferenceTracker* ChunkReferenceTracker;
+		IChunkDataSerialization* ChunkDataSerialization;
+		TArray<FChunkDatabaseFile> ChunkDatabaseList;
+		TFunction<void(bool)> OnComplete;
 		TFuture<void> ProcessingWorkerFuture;
 		TFuture<void> OutputWorkerFuture;
-		FThreadSafeBool bIsPaused;
 		FThreadSafeBool bShouldCancel;
 		FThreadSafeBool bProcessingComplete;
 		TQueue<TSharedPtr<FDataMessage, ESPMode::ThreadSafe>, EQueueMode::Spsc> DataPipe;
-		FThreadSafeCounter MessageCount;
 		FEvent* ThreadTrigger;
 	};
 
-	FChunkDatabaseWriter::FChunkDatabaseWriter(FChunkDbWriterConfig InConfiguration, IChunkSource& InChunkSource, IFileSystem& InFileSystem, IInstallerError& InInstallerError, IChunkReferenceTracker& InChunkReferenceTracker, IChunkDataSerialization& InChunkDataSerialization, IFileConstructorStat& InFileConstructorStat, TFunction<void(float)> InOnProgress, TFunction<void(bool)> InOnComplete)
-		: Configuration(InConfiguration)
-		, TotalNumChunks(CountTotalChunks(Configuration))
-		, ChunkSource(InChunkSource)
+	FChunkDatabaseWriter::FChunkDatabaseWriter(IChunkSource* InChunkSource, IFileSystem* InFileSystem, IInstallerError* InInstallerError, IChunkReferenceTracker* InChunkReferenceTracker, IChunkDataSerialization* InChunkDataSerialization, TArray<FChunkDatabaseFile> InChunkDatabaseList, TFunction<void(bool)> InOnComplete)
+		: ChunkSource(InChunkSource)
 		, FileSystem(InFileSystem)
 		, InstallerError(InInstallerError)
 		, ChunkReferenceTracker(InChunkReferenceTracker)
 		, ChunkDataSerialization(InChunkDataSerialization)
-		, FileConstructorStat(InFileConstructorStat)
-		, OnProgressFn(MoveTemp(InOnProgress))
-		, OnCompleteFn(MoveTemp(InOnComplete))
+		, ChunkDatabaseList(MoveTemp(InChunkDatabaseList))
+		, OnComplete(MoveTemp(InOnComplete))
 		, bShouldCancel(false)
 		, bProcessingComplete(false)
 	{
@@ -160,15 +121,14 @@ namespace BuildPatchServices
 		bool bSuccess = true;
 
 		// For every entry in the provided ChunkDatabaseList, create the chunkdb, and send serialized data to the output thread for it.
-		for (int32 ChunkDatabaseIdx = 0; ChunkDatabaseIdx < Configuration.ChunkDatabaseList.Num() && bSuccess && !bShouldCancel && !InstallerError.HasError(); ++ChunkDatabaseIdx)
+		for (int32 ChunkDatabaseIdx = 0; ChunkDatabaseIdx < ChunkDatabaseList.Num() && bSuccess && !bShouldCancel && !InstallerError->HasError(); ++ChunkDatabaseIdx)
 		{
-			const FChunkDatabaseFile& ChunkDatabaseFile = Configuration.ChunkDatabaseList[ChunkDatabaseIdx];
-			UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Start processing chunk database %s"), *ChunkDatabaseFile.DatabaseFilename);
+			const FChunkDatabaseFile& ChunkDatabaseFile = ChunkDatabaseList[ChunkDatabaseIdx];
+			UE_LOGF(LogChunkDatabaseWriter, Log, "Start processing chunk database %ls", *ChunkDatabaseFile.DatabaseFilename);
 
 			// Send file create message.
-			const FString CreateFilename = ChunkDatabaseFile.DatabaseFilename + (Configuration.bUseTempFile ? TEXT("tmp") : TEXT(""));
-			DataPipe.Enqueue(MakeShareable(new FDataMessage(CreateFilename, FDataMessage::CreateFileId)));
-			MessageCount.Increment();
+			const FString TmpDatabaseFilename = ChunkDatabaseFile.DatabaseFilename + TEXT("tmp");
+			DataPipe.Enqueue(MakeShareable(new FDataMessage(TmpDatabaseFilename, FDataMessage::CreateFileId)));
 			ThreadTrigger->Trigger();
 
 			// Populate header with all required entries.
@@ -177,32 +137,21 @@ namespace BuildPatchServices
 			{
 				return FChunkLocation{DataId, 0, 0};
 			});
-
-			// Write the initial header.
-			TUniquePtr<FDataMessage> DataMessage;
-			TUniquePtr<FMemoryWriter> MemoryWriter;
-			uint64 LastHeaderWrite = 0;
 			int64 FileDataPos = 0;
-			auto SendHeaderMessage = [&]()
-			{
-				DataMessage.Reset(new FDataMessage(0));
-				MemoryWriter.Reset(new FMemoryWriter(DataMessage->Memory));
-				ChunkDbHeader.DataSize = FileDataPos - ChunkDbHeader.HeaderSize;
-				*MemoryWriter << ChunkDbHeader;
-				int64 NumBytesSent = DataMessage->Memory.Num();
-				DataPipe.Enqueue(MakeShareable(DataMessage.Release()));
-				MessageCount.Increment();
-				ThreadTrigger->Trigger();
-				LastHeaderWrite = FStatsCollector::GetCycles();
-				return NumBytesSent;
-			};
-			FileDataPos = SendHeaderMessage();
+
+			// Write the header.
+			TUniquePtr<FDataMessage> DataMessage(new FDataMessage(FileDataPos));
+			TUniquePtr<FMemoryWriter> MemoryWriter(new FMemoryWriter(DataMessage->Memory));
+			*MemoryWriter << ChunkDbHeader;
+			FileDataPos += DataMessage->Memory.Num();
+			DataPipe.Enqueue(MakeShareable(DataMessage.Release()));
+			ThreadTrigger->Trigger();
 
 			// Serialize and write each of the chunk files.
-			for (int32 ChunkDataIdx = 0; ChunkDataIdx < ChunkDatabaseFile.DataList.Num() && bSuccess && !bShouldCancel && !InstallerError.HasError(); ChunkDataIdx++)
+			for (int32 ChunkDataIdx = 0; ChunkDataIdx < ChunkDatabaseFile.DataList.Num() && bSuccess && !bShouldCancel && !InstallerError->HasError(); ChunkDataIdx++)
 			{
 				const FGuid& ChunkDataId = ChunkDatabaseFile.DataList[ChunkDataIdx];
-				IChunkDataAccess* ChunkDataAccess = ChunkSource.Get(ChunkDataId);
+				IChunkDataAccess* ChunkDataAccess = ChunkSource->Get(ChunkDataId);
 				bSuccess = ChunkDataAccess != nullptr;
 				if (bSuccess)
 				{
@@ -211,25 +160,14 @@ namespace BuildPatchServices
 					MemoryWriter.Reset(new FMemoryWriter(DataMessage->Memory));
 
 					// Write to message.
-					EChunkSaveResult SaveResult;
-					if (Configuration.bReserialise)
-					{
-						SaveResult = ChunkDataSerialization.SaveToArchive(*MemoryWriter, ChunkDataAccess);
-					}
-					else
-					{
-						FScopeLockedChunkData LockedChunkData(ChunkDataAccess);
-						*MemoryWriter << *LockedChunkData.GetHeader();
-						MemoryWriter->Serialize(LockedChunkData.GetData(), LockedChunkData.GetHeader()->DataSizeCompressed);
-						SaveResult = MemoryWriter->IsError() ? EChunkSaveResult::SerializationError : EChunkSaveResult::Success;
-					}
+					EChunkSaveResult SaveResult = ChunkDataSerialization->SaveToArchive(*MemoryWriter, ChunkDataAccess);
 					bSuccess = SaveResult == EChunkSaveResult::Success;
 					if (!bSuccess)
 					{
 						const TCHAR* ErrorCode = SaveResult == EChunkSaveResult::FileCreateFail ? ConstructionErrorCodes::FileCreateFail
 						                       : SaveResult == EChunkSaveResult::SerializationError ? ConstructionErrorCodes::SerializationError
 						                       : ConstructionErrorCodes::UnknownFail;
-						InstallerError.SetError(EBuildPatchInstallError::FileConstructionFail, ErrorCode);
+						InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ErrorCode);
 					}
 
 					// Set the positional data in the header.
@@ -240,102 +178,69 @@ namespace BuildPatchServices
 					// Advance file position.
 					FileDataPos += Location.ByteSize;
 
-					// Wait while behind
-					while (MessageCount.GetValue() > Configuration.BufferEnqueueMax && !bShouldCancel)
-					{
-						FPlatformProcess::Sleep(0.1f);
-					}
-
 					// Send the data message.
 					DataPipe.Enqueue(MakeShareable(DataMessage.Release()));
-					MessageCount.Increment();
 					ThreadTrigger->Trigger();
 
 					// Pop the chunk we just saved out.
-					bSuccess = ChunkReferenceTracker.PopReference(ChunkDataId);
+					bSuccess = ChunkReferenceTracker->PopReference(ChunkDataId);
 					if (!bSuccess)
 					{
-						InstallerError.SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::ChunkReferenceTracking);
-					}
-					else if (Configuration.HeaderUpdateFrequency > 0.0f)
-					{
-						// Check if we should update the header to disk.
-						uint64 CurrentCycles = FStatsCollector::GetCycles();
-						if (Configuration.HeaderUpdateFrequency <= FStatsCollector::CyclesToSeconds(CurrentCycles - LastHeaderWrite))
-						{
-							SendHeaderMessage();
-						}
+						InstallerError->SetError(EBuildPatchInstallError::InitializationError, InitializationErrorCodes::ChunkReferenceTracking);
 					}
 				}
 				if (!bSuccess)
 				{
-					UE_LOG(LogChunkDatabaseWriter, Error, TEXT("    Failed chunk %s"), *ChunkDataId.ToString());
+					UE_LOGF(LogChunkDatabaseWriter, Error, "    Failed chunk %ls", *ChunkDataId.ToString());
 					// We set a catch all error here, which only applies if our own loop above, or the chunk source, did not already set its specific error condition.
-					InstallerError.SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::UnknownFail);
-				}
-				// Wait while paused
-				while (bIsPaused && !bShouldCancel)
-				{
-					FPlatformProcess::Sleep(0.5f);
+					InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::UnknownFail);
 				}
 			}
 			if (bSuccess)
 			{
 				// Write back the header with all chunk positions now filled out accurately.
-				SendHeaderMessage();
+				ChunkDbHeader.DataSize = FileDataPos - ChunkDbHeader.HeaderSize;
+				DataMessage.Reset(new FDataMessage(0));
+				MemoryWriter.Reset(new FMemoryWriter(DataMessage->Memory));
+				*MemoryWriter << ChunkDbHeader;
+				DataPipe.Enqueue(MakeShareable(DataMessage.Release()));
+				ThreadTrigger->Trigger();
 			}
 
 			// Send file rename message.
-			if (Configuration.bUseTempFile)
-			{
-				DataPipe.Enqueue(MakeShareable(new FDataMessage(ChunkDatabaseFile.DatabaseFilename, FDataMessage::RenameFileId)));
-				MessageCount.Increment();
-				ThreadTrigger->Trigger();
-			}
+			DataPipe.Enqueue(MakeShareable(new FDataMessage(ChunkDatabaseFile.DatabaseFilename, FDataMessage::RenameFileId)));
+			ThreadTrigger->Trigger();
 		}
 
 		// Mark completed.
 		bProcessingComplete = true;
 		ThreadTrigger->Trigger();
-		UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Processer complete! bSuccess:%d"), bSuccess);
+		UE_LOGF(LogChunkDatabaseWriter, Log, "Processer complete! bSuccess:%d", bSuccess);
 	}
 
 	void FChunkDatabaseWriter::OutputWorkerThread()
 	{
 		bool bSuccess = true;
-		const float TotalNumChunksFloat = TotalNumChunks;
-		float ProcessedNumChunksFloat = 0;
+
 		TArray<FString> FilesCreated;
 		TSharedPtr<FDataMessage, ESPMode::ThreadSafe> DataMessage;
 		TUniquePtr<FArchive> CurrentFile;
-		while (bSuccess && !bShouldCancel && !InstallerError.HasError())
+		while (bSuccess && !bShouldCancel && !InstallerError->HasError())
 		{
 			// See if we have a message.
 			if (DataPipe.Dequeue(DataMessage))
 			{
-				MessageCount.Decrement();
 				// Process a file create message.
 				if (DataMessage->DataInfo == FDataMessage::CreateFileId)
 				{
-					if (CurrentFile.IsValid())
-					{
-						FileConstructorStat.OnFileCompleted(CurrentFile->GetArchiveName(), !CurrentFile->IsError());
-					}
-					UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Writing chunk database %s"), *DataMessage->Filename);
-					ISpeedRecorder::FRecord ActivityRecord;
-					FileConstructorStat.OnFileStarted(DataMessage->Filename, 0);
-					FileConstructorStat.OnBeforeAdminister();
-					ActivityRecord.CyclesStart = FStatsCollector::GetCycles();
-					CurrentFile = FileSystem.CreateFileWriter(*DataMessage->Filename);
-					ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
-					ActivityRecord.Size = 0;
-					FileConstructorStat.OnAfterAdminister(ActivityRecord);
+					UE_LOGF(LogChunkDatabaseWriter, Log, "Writing chunk database %ls", *DataMessage->Filename);
+					CurrentFile = FileSystem->CreateFileWriter(*DataMessage->Filename);
 					FilesCreated.Add(DataMessage->Filename);
 					if (CurrentFile.IsValid() == false)
 					{
 						bSuccess = false;
-						UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Failed to create file with name %s"), *DataMessage->Filename);
-						InstallerError.SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::FileCreateFail);
+						UE_LOGF(LogChunkDatabaseWriter, Error, "Failed to create file with name %ls", *DataMessage->Filename);
+						InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::FileCreateFail);
 					}
 				}
 				// Process a data serialize.
@@ -343,24 +248,9 @@ namespace BuildPatchServices
 				{
 					if (CurrentFile->Tell() != DataMessage->DataInfo)
 					{
-						ISpeedRecorder::FRecord ActivityRecord;
-						FileConstructorStat.OnBeforeAdminister();
-						ActivityRecord.CyclesStart = FStatsCollector::GetCycles();
 						CurrentFile->Seek(DataMessage->DataInfo);
-						ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
-						ActivityRecord.Size = 0;
-						FileConstructorStat.OnAfterAdminister(ActivityRecord);
 					}
-					ISpeedRecorder::FRecord ActivityRecord;
-					FileConstructorStat.OnBeforeWrite();
-					ActivityRecord.CyclesStart = FStatsCollector::GetCycles();
 					CurrentFile->Serialize(DataMessage->Memory.GetData(), DataMessage->Memory.Num());
-					ActivityRecord.Size = DataMessage->Memory.Num();
-					ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
-					FileConstructorStat.OnAfterWrite(ActivityRecord);
-					FileConstructorStat.OnFileProgress(CurrentFile->GetArchiveName(), CurrentFile->TotalSize());
-					ProcessedNumChunksFloat += 1.0f;
-					HandleProgress(ProcessedNumChunksFloat / TotalNumChunksFloat);
 				}
 				// Process a file rename message.
 				else if (CurrentFile.IsValid() && DataMessage->DataInfo == FDataMessage::RenameFileId)
@@ -368,30 +258,23 @@ namespace BuildPatchServices
 					const FString OldFilename = CurrentFile->GetArchiveName();
 					bSuccess = CurrentFile->Close();
 					CurrentFile.Reset();
-					FileConstructorStat.OnFileCompleted(OldFilename, bSuccess);
 					if (bSuccess)
 					{
-						ISpeedRecorder::FRecord ActivityRecord;
-						FileConstructorStat.OnBeforeAdminister();
-						ActivityRecord.CyclesStart = FStatsCollector::GetCycles();
-						FileSystem.MoveFile(*DataMessage->Filename, *OldFilename);
-						ActivityRecord.CyclesEnd = FStatsCollector::GetCycles();
-						ActivityRecord.Size = 0;
-						FileConstructorStat.OnAfterAdminister(ActivityRecord);
-						UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Chunk database complete, renamed %s"), *DataMessage->Filename);
+						FileSystem->MoveFile(*DataMessage->Filename, *OldFilename);
+						UE_LOGF(LogChunkDatabaseWriter, Log, "Chunk database complete, renamed %ls", *DataMessage->Filename);
 					}
 					else
 					{
-						UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Serialisation error reported on file close %s"), *OldFilename);
-						InstallerError.SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::SerializationError);
+						UE_LOGF(LogChunkDatabaseWriter, Error, "Serialisation error reported on file close %ls", *OldFilename);
+						InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::SerializationError);
 					}
 				}
 				// An error if we do not have a file open and we were sent any message other than create.
 				else
 				{
 					bSuccess = false;
-					UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Output fail, message without a file"));
-					InstallerError.SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::MissingFileInfo);
+					UE_LOGF(LogChunkDatabaseWriter, Error, "Output fail, message without a file");
+					InstallerError->SetError(EBuildPatchInstallError::FileConstructionFail, ConstructionErrorCodes::MissingFileInfo);
 				}
 			}
 			// Quit if no more messages
@@ -408,62 +291,33 @@ namespace BuildPatchServices
 		}
 
 		// Close the last open file.
-		if (CurrentFile.IsValid())
-		{
-			FileConstructorStat.OnFileCompleted(CurrentFile->GetArchiveName(), !CurrentFile->IsError());
-		}
 		CurrentFile.Reset();
 
 		// Check whether the process was canceled or an error occurred.
-		bSuccess = bSuccess && !bShouldCancel && !InstallerError.HasError();
-		UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Writer complete! bSuccess:%d"), bSuccess);
+		bSuccess = bSuccess && !bShouldCancel && !InstallerError->HasError();
+		UE_LOGF(LogChunkDatabaseWriter, Log, "Writer complete! bSuccess:%d", bSuccess);
 
 		// Delete any created files if we failed.
-		if (!bSuccess && Configuration.bDeleteFilesOnFailure)
+		if (!bSuccess)
 		{
-			UE_LOG(LogChunkDatabaseWriter, Error, TEXT("Chunkdb generation failed. All created files will be deleted."));
+			UE_LOGF(LogChunkDatabaseWriter, Error, "Chunkdb generation failed. All created files will be deleted.");
 			for (const FString& FileToDelete : FilesCreated)
 			{
-				FileSystem.DeleteFile(*FileToDelete);
-				UE_LOG(LogChunkDatabaseWriter, Log, TEXT("Deleted %s"), *FileToDelete);
+				FileSystem->DeleteFile(*FileToDelete);
+				UE_LOGF(LogChunkDatabaseWriter, Log, "Deleted %ls", *FileToDelete);
 			}
 		}
 
 		// We're done so call the complete callback.
-		HandleComplete(bSuccess);
+		AsyncHelpers::ExecuteOnGameThread(OnComplete, bSuccess).Wait();
 	}
 
-	void FChunkDatabaseWriter::HandleProgress(float Progress)
-	{
-		if (Configuration.bCallbackOnMainThread)
-		{
-			AsyncHelpers::ExecuteOnGameThread(OnProgressFn, Progress).Wait();
-		}
-		else
-		{
-			OnProgressFn(Progress);
-		}
-	}
-
-	void FChunkDatabaseWriter::HandleComplete(bool bSuccess)
-	{
-		if (Configuration.bCallbackOnMainThread)
-		{
-			AsyncHelpers::ExecuteOnGameThread(OnCompleteFn, bSuccess).Wait();
-		}
-		else
-		{
-			OnCompleteFn(bSuccess);
-		}
-	}
-
-	IChunkDatabaseWriter* FChunkDatabaseWriterFactory::Create(FChunkDbWriterConfig Configuration, IChunkSource* ChunkSource, IFileSystem* FileSystem, IInstallerError* InstallerError, IChunkReferenceTracker* ChunkReferenceTracker, IChunkDataSerialization* ChunkDataSerialization, IFileConstructorStat* FileConstructorStat, TFunction<void(float)> OnProgress, TFunction<void(bool)> OnComplete)
+	IChunkDatabaseWriter* FChunkDatabaseWriterFactory::Create(IChunkSource* ChunkSource, IFileSystem* FileSystem, IInstallerError* InstallerError, IChunkReferenceTracker* ChunkReferenceTracker, IChunkDataSerialization* ChunkDataSerialization, TArray<FChunkDatabaseFile> ChunkDatabaseList, TFunction<void(bool)> OnComplete)
 	{
 		check(ChunkSource != nullptr);
 		check(FileSystem != nullptr);
 		check(InstallerError != nullptr);
 		check(ChunkReferenceTracker != nullptr);
-		check(FileConstructorStat != nullptr);
-		return new FChunkDatabaseWriter(MoveTemp(Configuration), *ChunkSource, *FileSystem, *InstallerError, *ChunkReferenceTracker, *ChunkDataSerialization, *FileConstructorStat, MoveTemp(OnProgress), MoveTemp(OnComplete));
+		return new FChunkDatabaseWriter(ChunkSource, FileSystem, InstallerError, ChunkReferenceTracker, ChunkDataSerialization, MoveTemp(ChunkDatabaseList), MoveTemp(OnComplete));
 	}
 }

@@ -131,7 +131,7 @@ static void InitializeNodeHelper(UBTCompositeNode* ParentNode, UBTNode* NodeOb,
 		{
 			if (CompositeOb->Services[ServiceIndex] == NULL)
 			{
-				UE_LOG(LogBehaviorTree, Warning, TEXT("%s has missing service node! (parent: %s)"),
+				UE_LOGF(LogBehaviorTree, Warning, "%ls has missing service node! (parent: %ls)",
 					*TreeAsset.GetName(), *UBehaviorTreeTypes::DescribeNodeHelper(CompositeOb));
 
 				CompositeOb->Services.RemoveAt(ServiceIndex, EAllowShrinking::No);
@@ -158,7 +158,7 @@ static void InitializeNodeHelper(UBTCompositeNode* ParentNode, UBTNode* NodeOb,
 			{
 				if (ChildInfo.Decorators[DecoratorIndex] == NULL)
 				{
-					UE_LOG(LogBehaviorTree, Warning, TEXT("%s has missing decorator node! (parent: %s, branch: %d)"),
+					UE_LOGF(LogBehaviorTree, Warning, "%ls has missing decorator node! (parent: %ls, branch: %d)",
 						*TreeAsset.GetName(), *UBehaviorTreeTypes::DescribeNodeHelper(CompositeOb), ChildIndex);
 
 					ChildInfo.Decorators.RemoveAt(DecoratorIndex, EAllowShrinking::No);
@@ -189,7 +189,7 @@ static void InitializeNodeHelper(UBTCompositeNode* ParentNode, UBTNode* NodeOb,
 				{
 					if (SubtreeAsset.RootDecorators[DecoratorIndex] == NULL)
 					{
-						UE_LOG(LogBehaviorTree, Warning, TEXT("%s can't inject decorator from %s! (parent: %s, branch: %d)"),
+						UE_LOGF(LogBehaviorTree, Warning, "%ls can't inject decorator from %ls! (parent: %ls, branch: %d)",
 							*TreeAsset.GetName(), *SubtreeAsset.GetName(),
 							*UBehaviorTreeTypes::DescribeNodeHelper(CompositeOb), ChildIndex);
 						continue;
@@ -229,7 +229,7 @@ static void InitializeNodeHelper(UBTCompositeNode* ParentNode, UBTNode* NodeOb,
 				{
 					if (ChildInfo.ChildTask->Services[ServiceIndex] == NULL)
 					{
-						UE_LOG(LogBehaviorTree, Warning, TEXT("%s has missing service node! (parent: %s)"),
+						UE_LOGF(LogBehaviorTree, Warning, "%ls has missing service node! (parent: %ls)",
 							*TreeAsset.GetName(), *UBehaviorTreeTypes::DescribeNodeHelper(ChildInfo.ChildTask));
 
 						ChildInfo.ChildTask->Services.RemoveAt(ServiceIndex, EAllowShrinking::No);
@@ -385,7 +385,7 @@ struct FNodeClassCounter
 	{
 		for (auto Iterator : NodeClassUsage)
 		{
-			UE_LOG(LogBehaviorTree, Display, TEXT("%s%s%s(%s)%s%d")
+			UE_LOGF(LogBehaviorTree, Display, "%ls%ls%ls(%ls)%ls%d"
 				, Separator
 				, *Iterator.Key->GetName()
 				, Separator
@@ -462,20 +462,20 @@ void UBehaviorTreeManager::DumpUsageStats() const
 		}
 	}
 
-	UE_LOG(LogBehaviorTree, Display, TEXT("----------------------UBehaviorTreeManager::DumpUsageStats----------------------\nBehavior Trees:"));
+	UE_LOGF(LogBehaviorTree, Display, "----------------------UBehaviorTreeManager::DumpUsageStats----------------------\nBehavior Trees:");
 
 	// get all BTNode classes
 	
 	for (TObjectIterator<UBehaviorTree> It; It; ++It)
 	{
 		FNodeClassCounter TreeNodeCounter;
-		UE_LOG(LogBehaviorTree, Display, TEXT("--- %s ---"), *(It->GetName()));
+		UE_LOGF(LogBehaviorTree, Display, "--- %ls ---", *(It->GetName()));
 		StatNodeUsage(It->RootNode, TreeNodeCounter);
 		TreeNodeCounter.Print();
 		AllNodesCounter.Append(TreeNodeCounter);
 	}
 	
-	UE_LOG(LogBehaviorTree, Display, TEXT("--- Total Nodes usage:"));
+	UE_LOGF(LogBehaviorTree, Display, "--- Total Nodes usage:");
 	AllNodesCounter.Print(TEXT(","));
 }
 

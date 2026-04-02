@@ -52,7 +52,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogLowLevelTests, Log, VeryVerbose);
 // "Sending unrecognized selector to object" uncaught exception in any method in FIOSPlatformMisc that tries to get the delegate  
 + (IOSAppDelegate*)GetDelegate
 {
-	UE_LOG(LogLowLevelTests, Error, TEXT("Attempt to access to IOSAppDelegate methods. Those are only available if ApplicationCore is present"));
+	UE_LOGF(LogLowLevelTests, Error, "Attempt to access to IOSAppDelegate methods. Those are only available if ApplicationCore is present");
 	return nil;
 }
 @end

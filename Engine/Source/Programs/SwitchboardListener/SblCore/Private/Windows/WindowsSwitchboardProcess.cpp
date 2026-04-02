@@ -15,7 +15,7 @@ namespace UE::SwitchboardListener::Private
 		const DWORD ErrorCode = GetLastError();
 		TCHAR ErrorMessage[512];
 		FWindowsPlatformMisc::GetSystemErrorMessage(ErrorMessage, 512, ErrorCode);
-		UE_LOG(LogWindows, Warning, TEXT("%s failed: %s (0x%08x)"), ErrorContext, ErrorMessage, ErrorCode);
+		UE_LOGF(LogWindows, Warning, "%ls failed: %ls (0x%08x)", ErrorContext, ErrorMessage, ErrorCode);
 	}
 }
 
@@ -175,9 +175,9 @@ FWindowsSwitchboardProcess::FCreateProcResult FWindowsSwitchboardProcess::Create
 		{
 			// These errors are common enough that we want some available memory information
 			FPlatformMemoryStats Stats = FPlatformMemory::GetStats();
-			UE_LOG(LogWindows, Warning, TEXT("Mem used: %.2f MB, OS Free %.2f MB"), Stats.UsedPhysical / 1048576.0f, Stats.AvailablePhysical / 1048576.0f);
+			UE_LOGF(LogWindows, Warning, "Mem used: %.2f MB, OS Free %.2f MB", Stats.UsedPhysical / 1048576.0f, Stats.AvailablePhysical / 1048576.0f);
 		}
-		UE_LOG(LogWindows, Warning, TEXT("URL: %s"), *CommandLine);
+		UE_LOGF(LogWindows, Warning, "URL: %ls", *CommandLine);
 
 		return {};
 	}

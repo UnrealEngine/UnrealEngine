@@ -264,7 +264,7 @@ public:
 			{
 				if (Registrant.bHasChanged && Registrant.OldSingleton != nullptr)
 				{
-					UE_LOG(LogClass, Log, TEXT("%s %s Reload."), GetRegistryName(), *Registrant.OldSingleton->GetName());
+					UE_LOGF(LogClass, Log, "%ls %ls Reload.", GetRegistryName(), *Registrant.OldSingleton->GetName());
 
 					// Reset the cached class construct info.
 					Registrant.Info->InnerSingleton = nullptr;

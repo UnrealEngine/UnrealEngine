@@ -288,7 +288,7 @@ bool FShaderCompileThreadRunnableBase::WorkerStateHeartbeat(uint64 InWorkerState
 	const double ElapsedTimeSinceWorkerStateChanged = CurrentTimestamp - WorkerStateChangeTimestamp;
 	if (ElapsedTimeSinceWorkerStateChanged > (double)GShaderWorkerStateChangeHeartbeat)
 	{
-		UE_LOG(LogShaderCompilers, Warning, TEXT("No shader compile worker state change in %.2f seconds"), ElapsedTimeSinceWorkerStateChanged);
+		UE_LOGF(LogShaderCompilers, Warning, "No shader compile worker state change in %.2f seconds", ElapsedTimeSinceWorkerStateChanged);
 		WorkerStateChangeTimestamp = CurrentTimestamp;
 		return false;
 	}
@@ -387,7 +387,7 @@ void FShaderCompileThreadRunnable::OnMachineResourcesChanged()
 		const double CurrentTime = FPlatformTime::Seconds();
 		if (CurrentTime > MaxTimeToWait)
 		{
-			UE_LOG(LogShaderCompilers, Warning, TEXT("OnMachineResourcesChanged timedout waiting %.0f seconds for WorkerInfos to complete. Workers will remain allocated."),
+			UE_LOGF(LogShaderCompilers, Warning, "OnMachineResourcesChanged timedout waiting %.0f seconds for WorkerInfos to complete. Workers will remain allocated.",
 				(float)(CurrentTime - StartTime));
 			break;
 		}
@@ -434,7 +434,7 @@ uint32 FShaderCompileThreadRunnableBase::Run()
 		{
 			CompilingLoop();
 		}
-		UE_LOG(LogShaderCompilers, Display, TEXT("Exiting %s"), GetThreadName());
+		UE_LOGF(LogShaderCompilers, Display, "Exiting %ls", GetThreadName());
 	}
 	Manager->OnShaderCompilingThreadStopped(this);
 
@@ -462,7 +462,7 @@ int32 FShaderCompileThreadRunnable::PullTasksFromQueue()
 				GShaderCompilerStats->RegisterLocalWorkerIdleTime(WorkerIdleTime);
 				if (Manager->bLogJobCompletionTimes)
 				{
-					UE_LOG(LogShaderCompilers, Display, TEXT("  Worker (%d/%d) started working after being idle for %fs"), WorkerIndex + 1, WorkerInfos.Num(), WorkerIdleTime);
+					UE_LOGF(LogShaderCompilers, Display, "  Worker (%d/%d) started working after being idle for %fs", WorkerIndex + 1, WorkerInfos.Num(), WorkerIdleTime);
 				}
 			}
 		};
@@ -525,8 +525,8 @@ int32 FShaderCompileThreadRunnable::PullTasksFromQueue()
 
 			if (NumPickedupBackloggedJobs > 0)
 			{
-				UE_LOG(
-					LogShaderCompilers, Verbose, TEXT("Picked up %d backlogged compile %s and distributed them over %d %s"),
+				UE_LOGF(
+					LogShaderCompilers, Verbose, "Picked up %d backlogged compile %ls and distributed them over %d %ls",
 					NumPickedupBackloggedJobs,
 					NumPickedupBackloggedJobs == 1 ? TEXT("job") : TEXT("jobs"),
 					NumWorkersToPickupBacklog,
@@ -561,7 +561,7 @@ int32 FShaderCompileThreadRunnable::PullTasksFromQueue()
 					NumPendingJobs = Manager->AllJobs.GetNumPendingJobs(JobPriority);
 					if (NumPendingJobs > 0)
 					{
-						UE_LOG(LogShaderCompilers, Verbose, TEXT("Worker (%d/%d): shaders left to compile %i"), WorkerIndex + 1, WorkerInfos.Num(), NumPendingJobs);
+						UE_LOGF(LogShaderCompilers, Verbose, "Worker (%d/%d): shaders left to compile %i", WorkerIndex + 1, WorkerInfos.Num(), NumPendingJobs);
 
 						int32 MaxNumJobs = 1;
 						// high priority jobs go in 1 per "batch", unless the engine is still starting up
@@ -591,7 +591,7 @@ int32 FShaderCompileThreadRunnable::PullTasksFromQueue()
 	{
 		if (NumJobsStarted[PriorityIndex] > 0)
 		{
-			UE_LOG(LogShaderCompilers, Verbose, TEXT("Started %d 'Local' shader compile jobs with '%s' priority"),
+			UE_LOGF(LogShaderCompilers, Verbose, "Started %d 'Local' shader compile jobs with '%ls' priority",
 				NumJobsStarted[PriorityIndex],
 				ShaderCompileJobPriorityToString((EShaderCompileJobPriority)PriorityIndex));
 		}
@@ -699,12 +699,12 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 				RetryCount++;
 				if (TransferFile == nullptr)
 				{
-					UE_LOG(LogShaderCompilers, Warning, TEXT("Could not create the shader compiler transfer file '%s', retrying..."), *TransferFileName);
+					UE_LOGF(LogShaderCompilers, Warning, "Could not create the shader compiler transfer file '%ls', retrying...", *TransferFileName);
 				}
 			}
 			if (TransferFile == nullptr)
 			{
-				UE_LOG(LogShaderCompilers, Fatal, TEXT("Could not create the shader compiler transfer file '%s'."), *TransferFileName);
+				UE_LOGF(LogShaderCompilers, Fatal, "Could not create the shader compiler transfer file '%ls'.", *TransferFileName);
 			}
 			check(TransferFile);
 
@@ -714,7 +714,7 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 				uint64 TotalDiskSpace = 0;
 				uint64 FreeDiskSpace = 0;
 				FPlatformMisc::GetDiskTotalAndFreeSpace(TransferFileName, TotalDiskSpace, FreeDiskSpace);
-				UE_LOG(LogShaderCompilers, Error, TEXT("Could not write the shader compiler transfer filename to '%s' (Free Disk Space: %llu."), *TransferFileName, FreeDiskSpace);
+				UE_LOGF(LogShaderCompilers, Error, "Could not write the shader compiler transfer filename to '%ls' (Free Disk Space: %llu.", *TransferFileName, FreeDiskSpace);
 			}
 			delete TransferFile;
 
@@ -729,7 +729,7 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 				FString ArchivePath = ArchiveDir / ArchiveName;
 				if (!IFileManager::Get().Copy(*ArchivePath, *TransferFileName))
 				{
-					UE_LOG(LogInit, Error, TEXT("Could not copy file %s to %s"), *TransferFileName, *ArchivePath);
+					UE_LOGF(LogInit, Error, "Could not copy file %ls to %ls", *TransferFileName, *ArchivePath);
 					ensure(false);
 				}
 			}
@@ -742,7 +742,7 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 				uint64 TotalDiskSpace = 0;
 				uint64 FreeDiskSpace = 0;
 				FPlatformMisc::GetDiskTotalAndFreeSpace(TransferFileName, TotalDiskSpace, FreeDiskSpace);
-				UE_LOG(LogShaderCompilers, Error, TEXT("Could not rename the shader compiler transfer filename to '%s' from '%s' (Free Disk Space: %llu)."), *ProperTransferFileName, *TransferFileName, FreeDiskSpace);
+				UE_LOGF(LogShaderCompilers, Error, "Could not rename the shader compiler transfer filename to '%ls' from '%ls' (Free Disk Space: %llu).", *ProperTransferFileName, *TransferFileName, FreeDiskSpace);
 			}
 		}
 	};
@@ -762,7 +762,7 @@ void FShaderCompileThreadRunnable::WriteNewTasks()
 		const double IODuration = FPlatformTime::Seconds() - StartIOWork;
 		if (IODuration > GShaderCompilerTooLongIOThresholdSeconds)
 		{
-			UE_LOG(LogShaderCompilers, Display, TEXT("FShaderCompileThreadRunnable::WriteNewTasks() took too long (%.3f seconds, threshold is %.3f s), will parallelize next time."), IODuration, GShaderCompilerTooLongIOThresholdSeconds);
+			UE_LOGF(LogShaderCompilers, Display, "FShaderCompileThreadRunnable::WriteNewTasks() took too long (%.3f seconds, threshold is %.3f s), will parallelize next time.", IODuration, GShaderCompilerTooLongIOThresholdSeconds);
 			bParallelizeIO = true;
 		}
 	}
@@ -823,7 +823,7 @@ bool FShaderCompileThreadRunnable::LaunchWorkersIfNeeded()
 					}
 					else
 					{
-						UE_LOG(LogShaderCompilers, Error, TEXT("ShaderCompileWorker terminated unexpectedly, return code %d! Falling back to directly compiling which will be very slow.  Thread %u."), ReturnCode, WorkerIndex);
+						UE_LOGF(LogShaderCompilers, Error, "ShaderCompileWorker terminated unexpectedly, return code %d! Falling back to directly compiling which will be very slow.  Thread %u.", ReturnCode, WorkerIndex);
 						FShaderCompileWorkerUtil::LogQueuedCompileJobs(CurrentWorkerInfo.QueuedJobs, -1);
 
 						bAbandonWorkers = true;
@@ -849,7 +849,7 @@ bool FShaderCompileThreadRunnable::LaunchWorkersIfNeeded()
 	const double FinishTime = FPlatformTime::Seconds();
 	if (NumberLaunched > 0 && (FinishTime - CurrentTime) >= 10.0)
 	{
-		UE_LOG(LogShaderCompilers, Warning, TEXT("Performance Warning: It took %f seconds to launch %d ShaderCompileWorkers"), FinishTime - CurrentTime, NumberLaunched);
+		UE_LOGF(LogShaderCompilers, Warning, "Performance Warning: It took %f seconds to launch %d ShaderCompileWorkers", FinishTime - CurrentTime, NumberLaunched);
 	}
 
 	return bAbandonWorkers;
@@ -949,7 +949,7 @@ int32 FShaderCompileThreadRunnable::ReadAvailableResults()
 		const double IODuration = FPlatformTime::Seconds() - StartIOWork;
 		if (IODuration > GShaderCompilerTooLongIOThresholdSeconds)
 		{
-			UE_LOG(LogShaderCompilers, Display, TEXT("FShaderCompileThreadRunnable::ReadAvailableResults() took too long (%.3f seconds, threshold is %.3f s), will parallelize next time."), IODuration, GShaderCompilerTooLongIOThresholdSeconds);
+			UE_LOGF(LogShaderCompilers, Display, "FShaderCompileThreadRunnable::ReadAvailableResults() took too long (%.3f seconds, threshold is %.3f s), will parallelize next time.", IODuration, GShaderCompilerTooLongIOThresholdSeconds);
 			bParallelizeIO = true;
 		}
 	}
@@ -997,12 +997,8 @@ void FShaderCompileThreadRunnable::PrintWorkerMemoryUsageWithLockTaken()
 		if (FPlatformProcess::TryGetMemoryUsage(ProcHandle, MemoryStats))
 		{
 			NumValidWorkers++;
-			UE_LOG(LogShaderCompilers, Display,
-				TEXT("ShaderCompileWorker [%d/%d] MemoryStats:")
-				TEXT("\n\t     UsedPhysical %llu (%.2f GiB)")
-				TEXT("\n\t PeakUsedPhysical %llu (%.2f GiB)")
-				TEXT("\n\t      UsedVirtual %llu (%.2f GiB)")
-				TEXT("\n\t  PeakUsedVirtual %llu (%.2f GiB)"),
+			UE_LOGF(LogShaderCompilers, Display,
+				"ShaderCompileWorker [%d/%d] MemoryStats:" "\n\t     UsedPhysical %llu (%.2f GiB)" "\n\t PeakUsedPhysical %llu (%.2f GiB)" "\n\t      UsedVirtual %llu (%.2f GiB)" "\n\t  PeakUsedVirtual %llu (%.2f GiB)",
 				Iter + 1,
 				End,
 				MemoryStats.UsedPhysical, double(MemoryStats.UsedPhysical) / Gibibyte,
@@ -1020,12 +1016,8 @@ void FShaderCompileThreadRunnable::PrintWorkerMemoryUsageWithLockTaken()
 
 	if (NumValidWorkers > 0)
 	{
-		UE_LOG(LogShaderCompilers, Display,
-			TEXT("Sum of MemoryStats for %d ShaderCompileWorker(s):")
-			TEXT("\n\t     UsedPhysical %llu (%.2f GiB)")
-			TEXT("\n\t PeakUsedPhysical %llu (%.2f GiB)")
-			TEXT("\n\t      UsedVirtual %llu (%.2f GiB)")
-			TEXT("\n\t  PeakUsedVirtual %llu (%.2f GiB)"),
+		UE_LOGF(LogShaderCompilers, Display,
+			"Sum of MemoryStats for %d ShaderCompileWorker(s):" "\n\t     UsedPhysical %llu (%.2f GiB)" "\n\t PeakUsedPhysical %llu (%.2f GiB)" "\n\t      UsedVirtual %llu (%.2f GiB)" "\n\t  PeakUsedVirtual %llu (%.2f GiB)",
 			NumValidWorkers,
 			TotalMemoryStats.UsedPhysical, double(TotalMemoryStats.UsedPhysical) / Gibibyte,
 			TotalMemoryStats.PeakUsedPhysical, double(TotalMemoryStats.PeakUsedPhysical) / Gibibyte,
@@ -1161,7 +1153,7 @@ void FShaderCompileThreadRunnable::DiscardWorkerOutputFile(int32 WorkerIndex)
 	const FString OutputFileNameAndPath = FPaths::Combine(GetWorkingDirectoryForWorker(WorkerIndex), GWorkerOutputFilename);
 	if (IFileManager::Get().FileExists(*OutputFileNameAndPath))
 	{
-		UE_LOG(LogShaderCompilers, Verbose, TEXT("Discard stale worker output file: %s"), *OutputFileNameAndPath);
+		UE_LOGF(LogShaderCompilers, Verbose, "Discard stale worker output file: %ls", *OutputFileNameAndPath);
 		IFileManager::Get().Delete(*OutputFileNameAndPath);
 	}
 }
@@ -1543,7 +1535,7 @@ FShaderCompileMemoryUsage FShaderCompileThreadRunnable::GetExternalWorkerMemoryU
 
 static void ReportShaderCompileWorkerDiagnostics(const TArray<TUniquePtr<FShaderCompileWorkerInfo>>& InWorkerInfos)
 {
-	UE_LOG(LogShaderCompilers, Display, TEXT("======= ShaderCompileWorker Diagnostics ======="));
+	UE_LOGF(LogShaderCompilers, Display, "======= ShaderCompileWorker Diagnostics =======");
 
 	FString JobDiagnostics;
 
@@ -1559,8 +1551,8 @@ static void ReportShaderCompileWorkerDiagnostics(const TArray<TUniquePtr<FShader
 				WorkerInfo->QueuedJobs[JobIndex]->AppendDiagnostics(JobDiagnostics, JobIndex, WorkerInfo->QueuedJobs.Num(), TEXT("  "));
 			}
 
-			UE_LOG(
-				LogShaderCompilers, Display, TEXT("Worker [%d/%d]: bAvailable=%d, bComplete=%d, bIssuedTasksToWorker=%d, bLaunchedWorker=%d\n%s"),
+			UE_LOGF(
+				LogShaderCompilers, Display, "Worker [%d/%d]: bAvailable=%d, bComplete=%d, bIssuedTasksToWorker=%d, bLaunchedWorker=%d\n%ls",
 				WorkerIndex + 1, InWorkerInfos.Num(), (int32)WorkerInfo->bAvailable, (int32)WorkerInfo->bComplete, (int32)WorkerInfo->bIssuedTasksToWorker, (int32)WorkerInfo->bLaunchedWorker, *JobDiagnostics
 			);
 		}
@@ -1665,7 +1657,7 @@ int32 FShaderCompileThreadRunnable::CompilingLoop()
 			Manager->NumSingleThreadedRunsBeforeRetry--;
 			if (Manager->NumSingleThreadedRunsBeforeRetry == 0)
 			{
-				UE_LOG(LogShaderCompilers, Display, TEXT("Retry shader compiling through workers."));
+				UE_LOGF(LogShaderCompilers, Display, "Retry shader compiling through workers.");
 				Manager->bAllowCompilingThroughWorkers = true;
 			}
 		}
@@ -1724,7 +1716,7 @@ void FShaderCompileThreadRunnable::UpdateDynamicSCWMemoryBudget(const FShaderCom
 
 		if(MemoryAvailable < MinMemoryAvailable)
 		{
-			UE_LOG(LogShaderCompilers, Display, TEXT("Memory available for shader compilation is low, %dMiB. Shader compilation speed will be slow."), MemoryAvailable / (1024ull * 1024ull));
+			UE_LOGF(LogShaderCompilers, Display, "Memory available for shader compilation is low, %dMiB. Shader compilation speed will be slow.", MemoryAvailable / (1024ull * 1024ull));
 			MinMemoryAvailable = MemoryAvailable;
 		}
 	}

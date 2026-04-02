@@ -98,7 +98,7 @@ bool UNetObjectGridFilter::AddObject(UE::Net::FInternalNetRefIndex ObjectNetInde
 	if (!AddCellInfoForObject(ObjectLocationInfo, Params.InstanceProtocol))
 	{
 		// Too big an object. We expect it to be costly to move it across cells.
-		UE_LOG(LogIris, Warning, TEXT("ReplicatedObject %s cull distance %f is above the max %f. Object will become always relevant instead"), *NetRefHandleManager->PrintObjectFromIndex(ObjectNetIndex), PerObjectInfo.GetCullDistance(), MaxNetCullDistance);
+		UE_LOGF(LogIris, Warning, "ReplicatedObject %ls cull distance %f is above the max %f. Object will become always relevant instead", *NetRefHandleManager->PrintObjectFromIndex(ObjectNetIndex), PerObjectInfo.GetCullDistance(), MaxNetCullDistance);
 		RemoveObject(ObjectNetIndex, ObjectLocationInfo);
 		return false;
 	}

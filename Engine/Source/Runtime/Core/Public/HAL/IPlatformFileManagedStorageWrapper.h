@@ -220,7 +220,7 @@ public:
 			FWriteScopeLock ScopeLock(FileSizesLock);
 			FileSizes.AddByHash(KeyHash, Filename, FileSize);
 
-			UE_LOG(LogPlatformFileManagedStorage, Verbose, TEXT("File %s is added to category %s"), *Filename, *CategoryName);
+			UE_LOGF(LogPlatformFileManagedStorage, Verbose, "File %ls is added to category %ls", *Filename, *CategoryName);
 		}
 
 		return Result;
@@ -237,7 +237,7 @@ public:
 
 			UsedQuota -= OldSize;
 
-			UE_LOG(LogPlatformFileManagedStorage, Verbose, TEXT("File %s is removed from category %s"), *Filename, *CategoryName);
+			UE_LOGF(LogPlatformFileManagedStorage, Verbose, "File %ls is removed from category %ls", *Filename, *CategoryName);
 
 			return true;
 		}
@@ -394,14 +394,14 @@ public:
 							{
 								if (!ensureAlways(StatData.FileSize >= 0))
 								{
-									UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Invalid File Size for %s!"), FilenameOrDirectory);
+									UE_LOGF(LogPlatformFileManagedStorage, Error, "Invalid File Size for %ls!", FilenameOrDirectory);
 								}
 								
 								Man.AddOrUpdateFile(File, StatData.FileSize);
 							}
 							else
 							{
-								UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Invalid Stat Data for %s!"), FilenameOrDirectory);
+								UE_LOGF(LogPlatformFileManagedStorage, Error, "Invalid Stat Data for %ls!", FilenameOrDirectory);
 							}
 						}
 					}
@@ -414,12 +414,12 @@ public:
 
 			for (const FString& RootDir : FPersistentStorageManager::Get().GetRootDirectories())
 			{
-				UE_LOG(LogPlatformFileManagedStorage, Display, TEXT("Scan directory %s"), *RootDir);
+				UE_LOGF(LogPlatformFileManagedStorage, Display, "Scan directory %ls", *RootDir);
 
 				IPlatformFile::GetPlatformPhysical().IterateDirectoryRecursively(*RootDir, Visitor);
 			}
 
-			UE_LOG(LogPlatformFileManagedStorage, Display, TEXT("Done scanning root directories"));
+			UE_LOGF(LogPlatformFileManagedStorage, Display, "Done scanning root directories");
 		});
 
 		bInitialized = true;
@@ -742,7 +742,7 @@ public:
 		bool bIsFileCategoryFull = Result != EPersistentStorageManagerFileSizeFlags::None;
 		if (bIsFileCategoryFull)
 		{
-			UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Failed to write to file %s.  The category of the file has reach quota limit in peristent storage."), *File.FullFilename);
+			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to write to file %ls.  The category of the file has reach quota limit in peristent storage.", *File.FullFilename);
 			return false;
 		}
 
@@ -811,7 +811,7 @@ public:
 
 		if (Manager.AddOrUpdateFile(File, NewSize, EPersistentStorageManagerFileSizeFlags::RespectQuota) != EPersistentStorageManagerFileSizeFlags::None)
 		{
-			UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Failed to truncate file %s.  The category of the file has reach quota limit in peristent storage."), *File.FullFilename);
+			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to truncate file %ls.  The category of the file has reach quota limit in peristent storage.", *File.FullFilename);
 			return false;
 		}
 
@@ -916,12 +916,12 @@ public:
 		{
 			if (!BaseClass::FileExists(Filenames[i]))
 			{
-				UE_LOG(LogPlatformFileManagedStorage, Display, TEXT("Removing deleted file %s."), *(FileLocks[i].Key.FullFilename));
+				UE_LOGF(LogPlatformFileManagedStorage, Display, "Removing deleted file %ls.", *(FileLocks[i].Key.FullFilename));
 				Manager.RemoveFileFromManager(FileLocks[i].Key);
 			}
 			else
 			{
-				UE_LOG(LogPlatformFileManagedStorage, Warning, TEXT("Not removing deleted file %s. It still exists on disk."), *(FileLocks[i].Key.FullFilename));
+				UE_LOGF(LogPlatformFileManagedStorage, Warning, "Not removing deleted file %ls. It still exists on disk.", *(FileLocks[i].Key.FullFilename));
 			}
 		}
 
@@ -952,7 +952,7 @@ public:
 		EPersistentStorageManagerFileSizeFlags Result = Manager.AddOrUpdateFile(ManagedTo, SizeFrom, EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfLess | EPersistentStorageManagerFileSizeFlags::RespectQuota);
 		if (EnumHasAnyFlags(Result, EPersistentStorageManagerFileSizeFlags::RespectQuota))
 		{
-			UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Failed to move file to %s.  The target category of the destination has reach quota limit in peristent storage."), To);
+			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to move file to %ls.  The target category of the destination has reach quota limit in peristent storage.", To);
 			return false;
 		}
 
@@ -1019,7 +1019,7 @@ public:
 
 		if (Manager.IsCategoryForFileFull(ManagedFile))
 		{
-			UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Failed to open file %s for write.  The category of the file has reach quota limit in peristent storage."), Filename);
+			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to open file %ls for write.  The category of the file has reach quota limit in peristent storage.", Filename);
 			return nullptr;
 		}
 
@@ -1066,7 +1066,7 @@ public:
 		EPersistentStorageManagerFileSizeFlags Result = Manager.AddOrUpdateFile(ManagedTo, SizeFrom, EPersistentStorageManagerFileSizeFlags::OnlyUpdateIfLess | EPersistentStorageManagerFileSizeFlags::RespectQuota);
 		if (EnumHasAnyFlags(Result, EPersistentStorageManagerFileSizeFlags::RespectQuota))
 		{
-			UE_LOG(LogPlatformFileManagedStorage, Error, TEXT("Failed to copy file to %s.  The category of the destination has reach quota limit in peristent storage."), To);
+			UE_LOGF(LogPlatformFileManagedStorage, Error, "Failed to copy file to %ls.  The category of the destination has reach quota limit in peristent storage.", To);
 			return false;
 		}
 

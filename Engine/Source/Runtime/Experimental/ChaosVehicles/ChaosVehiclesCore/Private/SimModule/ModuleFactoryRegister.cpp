@@ -68,7 +68,7 @@ namespace Chaos
 		}
 		else
 		{
-			UE_LOG(LogTemp, Error, TEXT("No factory registered for hashed type %d"), TypeNameHash);
+			UE_LOGF(LogTemp, Error, "No factory registered for hashed type %d", TypeNameHash);
 		}
 
 		return nullptr;

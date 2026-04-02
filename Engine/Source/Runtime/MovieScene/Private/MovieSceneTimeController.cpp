@@ -54,7 +54,7 @@ void FMovieSceneTimeController::PlayerStatusChanged(EMovieScenePlayerStatus::Typ
 
 void FMovieSceneTimeController::PrepareToPlay(const FQualifiedFrameTime& InStartTime)
 {
-	UE_LOG(LogMovieScene, VeryVerbose, TEXT("TimeController PrepareToPlay: Sequence started preparing: frame %d, subframe %f. Frame rate: %f fps."), InStartTime.Time.FrameNumber.Value, InStartTime.Time.GetSubFrame(), InStartTime.Rate.AsDecimal());
+	UE_LOGF(LogMovieScene, VeryVerbose, "TimeController PrepareToPlay: Sequence started preparing: frame %d, subframe %f. Frame rate: %f fps.", InStartTime.Time.FrameNumber.Value, InStartTime.Time.GetSubFrame(), InStartTime.Rate.AsDecimal());
 
 	OnPrepareToPlay(InStartTime);
 }
@@ -66,7 +66,7 @@ bool FMovieSceneTimeController::IsReadyToPlay()
 
 void FMovieSceneTimeController::StartPlaying(const FQualifiedFrameTime& InStartTime)
 {
-	UE_LOG(LogMovieScene, VeryVerbose, TEXT("TimeController Start: Sequence started: frame %d, subframe %f. Frame rate: %f fps."), InStartTime.Time.FrameNumber.Value, InStartTime.Time.GetSubFrame(), InStartTime.Rate.AsDecimal());
+	UE_LOGF(LogMovieScene, VeryVerbose, "TimeController Start: Sequence started: frame %d, subframe %f. Frame rate: %f fps.", InStartTime.Time.FrameNumber.Value, InStartTime.Time.GetSubFrame(), InStartTime.Rate.AsDecimal());
 
 	PlaybackStartTime = InStartTime;
 	OnStartPlaying(InStartTime);
@@ -74,7 +74,7 @@ void FMovieSceneTimeController::StartPlaying(const FQualifiedFrameTime& InStartT
 
 void FMovieSceneTimeController::StopPlaying(const FQualifiedFrameTime& InStopTime)
 {
-	UE_LOG(LogMovieScene, VeryVerbose, TEXT("TimeController Start: Sequence stopped."));
+	UE_LOGF(LogMovieScene, VeryVerbose, "TimeController Start: Sequence stopped.");
 
 	OnStopPlaying(InStopTime);
 	PlaybackStartTime.Reset();
@@ -135,7 +135,7 @@ FFrameTime FMovieSceneTimeController_ExternalClock::OnRequestCurrentTime(const F
 	FFrameTime NewTime   = StartTime + CurrentSequenceTimeSeconds * InCurrentTime.Rate;
 
 #if !NO_LOGGING
-	UE_LOG(LogMovieScene, VeryVerbose, TEXT("TimeController Clock Start Time: %f, Clock Now: %f, Dilation Offset: %f, Sequence Start Time: frame %d, subframe %f, Sequence Offset Seconds: %f, Sequence Now: frame %d, subframe %f"),
+	UE_LOGF(LogMovieScene, VeryVerbose, "TimeController Clock Start Time: %f, Clock Now: %f, Dilation Offset: %f, Sequence Start Time: frame %d, subframe %f, Sequence Offset Seconds: %f, Sequence Now: frame %d, subframe %f",
 		StartedTime, CurrentTime, AccumulatedDilation, StartTime.FrameNumber.Value, StartTime.GetSubFrame(), CurrentSequenceTimeSeconds, NewTime.FrameNumber.Value, NewTime.GetSubFrame());
 #endif
 

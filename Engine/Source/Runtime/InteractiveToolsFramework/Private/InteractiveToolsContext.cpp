@@ -267,7 +267,7 @@ bool UInteractiveToolsContext::StartTool(EToolSide WhichSide, const FString& Too
 {
 	if (ToolManager->SelectActiveToolType(WhichSide, ToolTypeIdentifier) == false)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("ToolManager: Unknown Tool Type %s"), *ToolTypeIdentifier);
+		UE_LOGF(LogTemp, Warning, "ToolManager: Unknown Tool Type %ls", *ToolTypeIdentifier);
 		return false;
 	}
 	else

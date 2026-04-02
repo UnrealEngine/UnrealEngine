@@ -47,11 +47,11 @@ void FWindowsErrorOutputDevice::Serialize( const TCHAR* Msg, ELogVerbosity::Type
 		ErrorBuffer[0] = TCHAR('\0');
 		if (LastError == 0)
 		{
-			UE_LOG(LogWindows, Log, TEXT("Windows GetLastError: %s (%i)"), FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, LastError), LastError);
+			UE_LOGF(LogWindows, Log, "Windows GetLastError: %ls (%i)", FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, LastError), LastError);
 		}
 		else
 		{
-			UE_LOG(LogWindows, Error, TEXT("Windows GetLastError: %s (%i)"), FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, LastError), LastError);
+			UE_LOGF(LogWindows, Error, "Windows GetLastError: %ls (%i)", FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, LastError), LastError);
 		}
 
 		// CheckVerifyFailedImpl writes GErrorHist including a callstack and then calls GError->Logf with only the
@@ -64,7 +64,7 @@ void FWindowsErrorOutputDevice::Serialize( const TCHAR* Msg, ELogVerbosity::Type
 	}
 	else
 	{
-		UE_LOG(LogWindows, Error, TEXT("Error reentered: %s"), Msg );
+		UE_LOGF(LogWindows, Error, "Error reentered: %ls", Msg );
 	}
 
 	if( GIsGuarded )
@@ -98,7 +98,7 @@ void FWindowsErrorOutputDevice::HandleError()
 	int32 NewCallCount = FPlatformAtomics::InterlockedIncrement(&CallCount);
 	if (NewCallCount != 1)
 	{
-		UE_LOG(LogWindows, Error, TEXT("HandleError re-entered.") );
+		UE_LOGF(LogWindows, Error, "HandleError re-entered." );
 		return;
 	}
 	

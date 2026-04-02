@@ -122,7 +122,7 @@ void SolveTwoBoneIK(const FVector& RootPos, const FVector& JointPos, const FVect
 		}
 	}
 
-	//UE_LOG(LogAnimationCore, Log, TEXT("UpperLimb : %0.2f, LowerLimb : %0.2f, MaxLimb : %0.2f"), UpperLimbLength, LowerLimbLength, MaxLimbLength);
+	//UE_LOGF(LogAnimationCore, Log, "UpperLimb : %0.2f, LowerLimb : %0.2f, MaxLimb : %0.2f", UpperLimbLength, LowerLimbLength, MaxLimbLength);
 
 	if (bAllowStretching)
 	{

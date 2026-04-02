@@ -54,7 +54,7 @@ void FSocketAndroid::AcquireMulticastLock()
     if (AndroidThunkCpp_AcquireWifiManagerMulticastLock())
     {
         bIsMulticastLockAcquired = true;
-		UE_LOG(LogSockets, VeryVerbose, TEXT("WifiManager.MulticastLock succesfully aquired"));
+		UE_LOGF(LogSockets, VeryVerbose, "WifiManager.MulticastLock succesfully aquired");
     }
     else
 #endif
@@ -63,7 +63,7 @@ void FSocketAndroid::AcquireMulticastLock()
         if (!bAlreadyLoggedFailure) 
         { 
             bAlreadyLoggedFailure = true;
-    		UE_LOG(LogSockets, Warning, TEXT("Failed to acquire WifiManager.MulticastLock. Is multicast/broadcast support for Android enabled in AndroidRuntimeSettings?"));
+    		UE_LOGF(LogSockets, Warning, "Failed to acquire WifiManager.MulticastLock. Is multicast/broadcast support for Android enabled in AndroidRuntimeSettings?");
         }
     }
 }
@@ -73,7 +73,7 @@ void FSocketAndroid::ReleaseMulticastLock()
 #if USE_ANDROID_JNI
     if (bIsMulticastLockAcquired)
     {
-	    UE_LOG(LogSockets, VeryVerbose, TEXT("Releasing WifiManager.MulticastLock"));
+	    UE_LOGF(LogSockets, VeryVerbose, "Releasing WifiManager.MulticastLock");
         extern void AndroidThunkCpp_ReleaseWifiManagerMulticastLock();
         AndroidThunkCpp_ReleaseWifiManagerMulticastLock();
         bIsMulticastLockAcquired = false;

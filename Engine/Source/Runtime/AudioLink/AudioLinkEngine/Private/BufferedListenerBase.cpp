@@ -88,8 +88,8 @@ void FBufferedListenerBase::OnBufferReceived(const FBufferFormat& InFormat, TArr
 		// Push the data into the circular buffer.
 		SamplesPushed = CircularBuffer.Push(InBuffer.GetData(), InBuffer.Num());
 
-		UE_LOG(LogAudioLink, VeryVerbose,
-			TEXT("FBufferedListenerBase::OnBufferReceived()(post-push), SamplesPushed=%d, InBuffer.Num()=%d, LocklessCircularBuffer.Num()=%d, LocklessCircularBuffer.Remainder()=%d, LocklessCircularBuffer.Capacity()=%d, This=0x%p"),
+		UE_LOGF(LogAudioLink, VeryVerbose,
+			"FBufferedListenerBase::OnBufferReceived()(post-push), SamplesPushed=%d, InBuffer.Num()=%d, LocklessCircularBuffer.Num()=%d, LocklessCircularBuffer.Remainder()=%d, LocklessCircularBuffer.Capacity()=%d, This=0x%p",
 			SamplesPushed, InBuffer.Num(), CircularBuffer.Num(), CircularBuffer.Remainder(), CircularBuffer.GetCapacity(), this);
 	}
 
@@ -99,8 +99,8 @@ void FBufferedListenerBase::OnBufferReceived(const FBufferFormat& InFormat, TArr
 		// Prevent log spam by limiting to 1:100 logs.
 		static const int32 NumLogMessagesToSkip = 100;
 		static int32 LogPacifier = 0;
-		UE_CLOG(LogPacifier++ % NumLogMessagesToSkip == 0, LogAudioLink,
-			Verbose, TEXT("FBufferedListenerBase: Overflow by '%d' Samples in Buffer Listener"), InBuffer.Num() - SamplesPushed);
+		UE_CLOGF(LogPacifier++ % NumLogMessagesToSkip == 0, LogAudioLink,
+			Verbose, "FBufferedListenerBase: Overflow by '%d' Samples in Buffer Listener", InBuffer.Num() - SamplesPushed);
 	}
 }
 

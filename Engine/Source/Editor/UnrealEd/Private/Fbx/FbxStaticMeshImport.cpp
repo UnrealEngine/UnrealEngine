@@ -477,7 +477,7 @@ bool UnFbx::FFbxImporter::BuildStaticMeshFromGeometry(FbxNode* Node, UStaticMesh
 	if (!Mesh->IsTriangleMesh())
 	{
 		if(!GIsAutomationTesting)
-		UE_LOG(LogFbx, Display, TEXT("Triangulating static mesh %s"), *FbxNodeName);
+		UE_LOGF(LogFbx, Display, "Triangulating static mesh %ls", *FbxNodeName);
 
 		const bool bReplace = true;
 		FbxNodeAttribute* ConvertedNode = GeometryConverter->Triangulate(Mesh, bReplace);
@@ -776,7 +776,7 @@ bool UnFbx::FFbxImporter::BuildStaticMeshFromGeometry(FbxNode* Node, UStaticMesh
 				// Skip invalid edges, i.e. one of the ends is invalid, or degenerated ones
 				if(EdgeStartVertexIndex == -1 || EdgeEndVertexIndex == -1 || EdgeStartVertexIndex == EdgeEndVertexIndex)
 				{
-					UE_LOG(LogFbx, Warning, TEXT("Skipping invalid edge on mesh %s"), *FString(Mesh->GetName()));
+					UE_LOGF(LogFbx, Warning, "Skipping invalid edge on mesh %ls", *FString(Mesh->GetName()));
 					continue;
 				}
 				FVertexID EdgeVertexStart(EdgeStartVertexIndex + VertexOffset);
@@ -2823,7 +2823,7 @@ bool UnFbx::FFbxImporter::ImportCollisionModels(UStaticMesh* StaticMesh, const F
 		if (!FbxMesh->IsTriangleMesh())
 		{
 			FString NodeName = MakeName(Node->GetName());
-			UE_LOG(LogFbx, Display, TEXT("Triangulating mesh %s for collision model"), *NodeName);
+			UE_LOGF(LogFbx, Display, "Triangulating mesh %ls for collision model", *NodeName);
 
 			const bool bReplace = true;
 			FbxNodeAttribute* ConvertedNode = GeometryConverter->Triangulate(FbxMesh, bReplace); // not in place ! the old mesh is still there

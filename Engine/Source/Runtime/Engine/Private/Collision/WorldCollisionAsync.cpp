@@ -757,14 +757,14 @@ void UWorld::ResetAsyncTrace()
 	if(AsyncTraceDelegateThresholdTimeSeconds > 0.0f && Timer.GetTime() > AsyncTraceDelegateThresholdTimeSeconds && FPlatformTime::Seconds() > AsyncDelegateHitchLoggingLastTimestamp + AsyncTraceCVars::AsyncTraceDelegateLoggingIntervalSeconds)
 	{
 		AsyncDelegateHitchLoggingLastTimestamp = FPlatformTime::Seconds();
-		UE_LOG(LogWorldCollision , Log, TEXT("ResetAsyncTrace has exceeded budget [Time:%f (s) Budget: %f (s) Over: %f] - Dumping Trace Delegates"), Timer.GetTime(), AsyncTraceDelegateThresholdTimeSeconds, Timer.GetTime() - AsyncTraceDelegateThresholdTimeSeconds);
+		UE_LOGF(LogWorldCollision , Log, "ResetAsyncTrace has exceeded budget [Time:%f (s) Budget: %f (s) Over: %f] - Dumping Trace Delegates", Timer.GetTime(), AsyncTraceDelegateThresholdTimeSeconds, Timer.GetTime() - AsyncTraceDelegateThresholdTimeSeconds);
 
 #if CSV_PROFILER
 		const FCsvProfiler* CSVProfiler = FCsvProfiler::Get();
 
 		if (CSVProfiler && CSVProfiler->IsCapturing())
 		{
-			UE_LOG(LogWorldCollision, Log, TEXT("ResetAsyncTrace for CSVFrame %d"), CSVProfiler->GetCaptureFrameNumber());
+			UE_LOGF(LogWorldCollision, Log, "ResetAsyncTrace for CSVFrame %d", CSVProfiler->GetCaptureFrameNumber());
 		}
 #endif //CSV_PROFILER
 
@@ -773,7 +773,7 @@ void UWorld::ResetAsyncTrace()
 			const FTraceDatum& TraceData = FBufferIndexPair(Idx).DatumLookupChecked(DataBufferExecuted.TraceData);
 			const FName TraceTag = TraceData.CollisionParams.CollisionQueryParam.TraceTag;
 			const UObject* DelegateObject = TraceData.Delegate.GetUObject();
-			UE_LOG(LogWorldCollision, Log, TEXT("--  Trace  -- TraceTag: %s Object: %s"), *TraceTag.ToString(), DelegateObject ? *DelegateObject->GetName() : TEXT("nullptr"));
+			UE_LOGF(LogWorldCollision, Log, "--  Trace  -- TraceTag: %ls Object: %ls", *TraceTag.ToString(), DelegateObject ? *DelegateObject->GetName() : TEXT("nullptr"));
 		}
 
 		for (int32 Idx = 0; Idx != DataBufferExecuted.NumQueuedOverlapData; ++Idx)
@@ -781,7 +781,7 @@ void UWorld::ResetAsyncTrace()
 			const FOverlapDatum& TraceData = FBufferIndexPair(Idx).DatumLookupChecked(DataBufferExecuted.OverlapData);
 			const FName TraceTag = TraceData.CollisionParams.CollisionQueryParam.TraceTag;
 			const UObject* DelegateObject = TraceData.Delegate.GetUObject();
-			UE_LOG(LogWorldCollision, Log, TEXT("-- Overlap -- TraceTag: %s Object: %s"), *TraceTag.ToString(), DelegateObject ? *DelegateObject->GetName() : TEXT("nullptr"));
+			UE_LOGF(LogWorldCollision, Log, "-- Overlap -- TraceTag: %ls Object: %ls", *TraceTag.ToString(), DelegateObject ? *DelegateObject->GetName() : TEXT("nullptr"));
 		}
 	}
 #endif //!UE_BUILD_SHIPPING

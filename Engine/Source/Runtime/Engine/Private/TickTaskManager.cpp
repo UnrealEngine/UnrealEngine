@@ -939,7 +939,7 @@ public:
 	{
 		if (bLogTicks)
 		{
-			UE_LOG(LogTick, Log, TEXT("tick %6llu ---------------------------------------- Release tick group %d"),(uint64)GFrameCounter, (int32)WorldTickGroup);
+			UE_LOGF(LogTick, Log, "tick %6llu ---------------------------------------- Release tick group %d",(uint64)GFrameCounter, (int32)WorldTickGroup);
 		}
 		checkSlow(WorldTickGroup >= 0 && WorldTickGroup < TG_MAX);
 
@@ -1079,7 +1079,7 @@ public:
 
 		if (bLogTicks)
 		{
-			UE_LOG(LogTick, Log, TEXT("tick %6llu ---------------------------------------- Start Frame"),(uint64)GFrameCounter);
+			UE_LOGF(LogTick, Log, "tick %6llu ---------------------------------------- Start Frame",(uint64)GFrameCounter);
 		}
 
 		if (bSingleThreadMode)
@@ -1118,7 +1118,7 @@ public:
 	{
 		if (bLogTicks)
 		{
-			UE_LOG(LogTick, Log, TEXT("tick %6llu ---------------------------------------- End Frame"),(uint64)GFrameCounter);
+			UE_LOGF(LogTick, Log, "tick %6llu ---------------------------------------- End Frame",(uint64)GFrameCounter);
 		}
 
 		// Clear out batched tick data but leave allocated for next frame
@@ -1555,7 +1555,7 @@ public:
 		for (TSet<FTickFunction*>::TIterator It(NewlySpawnedTickFunctions); It; ++It)
 		{
 			FTickFunction* TickFunction = *It;
-			UE_LOG(LogTick, Error, TEXT("Could not tick newly spawned in 100 iterations; runaway recursive spawing. Tick is %s."), *TickFunction->DiagnosticMessage());
+			UE_LOGF(LogTick, Error, "Could not tick newly spawned in 100 iterations; runaway recursive spawing. Tick is %ls.", *TickFunction->DiagnosticMessage());
 
 			if (TickFunction->TickInterval > 0.f)
 			{
@@ -1661,7 +1661,7 @@ public:
 			for (TSet<FTickFunction*>::TIterator It(NewlySpawnedTickFunctions); It; ++It)
 			{
 				FTickFunction* TickFunction = *It;
-				UE_LOG(LogTick, Error, TEXT("Newly spawned tick function was added after tick groups have been run. Tick is %s."), *TickFunction->DiagnosticMessage());
+				UE_LOGF(LogTick, Error, "Newly spawned tick function was added after tick groups have been run. Tick is %ls.", *TickFunction->DiagnosticMessage());
 			}
 
 			ensureMsgf(false, TEXT("Newly spawned tick functions were added after tick groups have been run. See log for details."));
@@ -2326,7 +2326,7 @@ private:
 
 		if (bFilterCoolingDown && InWorld->TickGroup >= 0 && InWorld->TickGroup < TG_NewlySpawned)
 		{
-			UE_LOG(LogTick, Warning, TEXT("GetEnabledTickFunctionCounts is filtering results before TickGroups have finished. TickFunctions with a cooldown interval may be missing."));
+			UE_LOGF(LogTick, Warning, "GetEnabledTickFunctionCounts is filtering results before TickGroups have finished. TickFunctions with a cooldown interval may be missing.");
 		}
 
 		const float WorldTimeSeconds = InWorld->GetTimeSeconds();
@@ -2511,7 +2511,7 @@ void FTickFunction::SetPriorityIncludingPrerequisites(bool bInHighPriority)
 
 void FTickFunction::LogTickFunction(ENamedThreads::Type CurrentThread, bool bLogPrerequisites, int32 Indent)
 {
-	UE_LOG(LogTick, Log, TEXT("%stick %s [%1d, %1d] %6llu %2d %s"), FCString::Spc(Indent * 2), bHighPriority ? TEXT("*") : TEXT(" "), (int32)GetActualTickGroup(), (int32)GetActualEndTickGroup(), (uint64)GFrameCounter, (int32)CurrentThread, *DiagnosticMessage());
+	UE_LOGF(LogTick, Log, "%lstick %ls [%1d, %1d] %6llu %2d %ls", FCString::Spc(Indent * 2), bHighPriority ? TEXT("*") : TEXT(" "), (int32)GetActualTickGroup(), (int32)GetActualEndTickGroup(), (uint64)GFrameCounter, (int32)CurrentThread, *DiagnosticMessage());
 	if (bLogPrerequisites)
 	{
 		ShowPrerequistes();
@@ -2530,7 +2530,7 @@ void FTickFunction::ShowPrerequistes(int32 Indent)
 	{
 		if (Prereq.PrerequisiteTickFunction)
 		{
-			UE_LOG(LogTick, Log, TEXT("%s prereq %s"), FCString::Spc(Indent * 2), *Prereq.PrerequisiteTickFunction->DiagnosticMessage());
+			UE_LOGF(LogTick, Log, "%ls prereq %ls", FCString::Spc(Indent * 2), *Prereq.PrerequisiteTickFunction->DiagnosticMessage());
 			Prereq.PrerequisiteTickFunction->ShowPrerequistes(Indent + 1);
 		}
 	}
@@ -2655,7 +2655,7 @@ void FTickFunction::QueueTickFunction(FTickTaskSequencer& TTS, const struct FTic
 				if (Prereq->InternalData->TickQueuedGFrameCounter.load(std::memory_order_relaxed) != CurrentFrameCounter)
 				{
 					// This can only happen if the prerequisite is is partially queued in the current stack
-					UE_LOG(LogTick, Warning, TEXT("While processing prerequisites for %s, could not use %s because it would form a cycle."), *DiagnosticMessage(), *Prereq->DiagnosticMessage());
+					UE_LOGF(LogTick, Warning, "While processing prerequisites for %ls, could not use %ls because it would form a cycle.", *DiagnosticMessage(), *Prereq->DiagnosticMessage());
 				}
 				else if (Prereq->InternalData->TaskState == ETickTaskState::NotQueued)
 				{
@@ -2744,7 +2744,7 @@ void FTickFunction::QueueTickFunctionParallel(const struct FTickContext& TickCon
 					}
                     else if (StackForCycleDetection.Contains(Prereq))
                     {
-                        UE_LOG(LogTick, Warning, TEXT("While processing prerequisites for %s, could use %s because it would form a cycle."), *DiagnosticMessage(), *Prereq->DiagnosticMessage());
+                        UE_LOGF(LogTick, Warning, "While processing prerequisites for %ls, could use %ls because it would form a cycle.", *DiagnosticMessage(), *Prereq->DiagnosticMessage());
                     }
 					else if (Prereq->IsTickFunctionRegistered())
 					{
@@ -2752,7 +2752,7 @@ void FTickFunction::QueueTickFunctionParallel(const struct FTickContext& TickCon
 						Prereq->QueueTickFunctionParallel(TickContext, StackForCycleDetection);
 						if (!Prereq->IsCompletionHandleValid())
 						{
-							//ok UE_LOG(LogTick, Warning, TEXT("While processing prerequisites for %s, could use %s because it is disabled."),*DiagnosticMessage(), *Prereq->DiagnosticMessage());
+							//ok UE_LOGF(LogTick, Warning, "While processing prerequisites for %ls, could use %ls because it is disabled.",*DiagnosticMessage(), *Prereq->DiagnosticMessage());
 						}
 						else
 						{
@@ -2897,7 +2897,7 @@ static void RemoveTestTickFunctions(const TArray<FString>& Args)
 {
 	if (TestTickFunctions.Num() || IndirectTestTickFunctions.Num())
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Removing Test Tick Functions."));
+		UE_LOGF(LogConsoleResponse, Display, "Removing Test Tick Functions.");
 		TestTickFunctions.Empty(NumTestTickFunctions);
 		for (int32 Index = 0; Index < IndirectTestTickFunctions.Num(); Index++)
 		{
@@ -2911,7 +2911,7 @@ static void AddTestTickFunctions(const TArray<FString>& Args, UWorld* InWorld)
 {
 	RemoveTestTickFunctions(Args);
 	ULevel* Level = InWorld->GetCurrentLevel();
-	UE_LOG(LogConsoleResponse, Display, TEXT("Adding 1000 ticks in a cache coherent fashion."));
+	UE_LOGF(LogConsoleResponse, Display, "Adding 1000 ticks in a cache coherent fashion.");
 
 
 	TestTickFunctions.Reserve(NumTestTickFunctions);
@@ -2925,7 +2925,7 @@ static void AddIndirectTestTickFunctions(const TArray<FString>& Args, UWorld* In
 {
 	RemoveTestTickFunctions(Args);
 	ULevel* Level = InWorld->GetCurrentLevel();
-	UE_LOG(LogConsoleResponse, Display, TEXT("Adding 1000 ticks in a cache coherent fashion."));
+	UE_LOGF(LogConsoleResponse, Display, "Adding 1000 ticks in a cache coherent fashion.");
 	TArray<FTestTickFunction*> Junk;
 	for (int32 Index = 0; Index < NumTestTickFunctions; Index++)
 	{

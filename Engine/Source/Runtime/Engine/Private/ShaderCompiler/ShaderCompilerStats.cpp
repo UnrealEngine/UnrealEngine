@@ -96,7 +96,7 @@ void FShaderCompilerStats::WriteStats(FOutputDevice* Ar)
 					StatWriter.CycleRow();
 					if(GLogShaderCompilerStats)
 					{
-						UE_LOG(LogShaderCompilers, Log, TEXT("SHADERSTATS %s, %u, %u, %u, %u, %u, %u\n"), *Path, Platform, SingleStats.Compiled, SingleStats.Cooked, SingleStats.PermutationCompilations.Num(), SingleStats.CompiledDouble, SingleStats.CookedDouble);
+						UE_LOGF(LogShaderCompilers, Log, "SHADERSTATS %ls, %u, %u, %u, %u, %u, %u\n", *Path, Platform, SingleStats.Compiled, SingleStats.Cooked, SingleStats.PermutationCompilations.Num(), SingleStats.CompiledDouble, SingleStats.CookedDouble);
 					}
 				}
 			}
@@ -265,15 +265,15 @@ void FShaderCompilerStats::WriteStatSummary()
 		return;
 	}
 
-	UE_LOG(LogShaderCompilers, Display, TEXT("================================================"));
+	UE_LOGF(LogShaderCompilers, Display, "================================================");
 
 	const TCHAR* AggregatedSuffix = bMultiProcessAggregated ? TEXT(" (aggregated across all cook processes)") : TEXT("");
 
 	// Only log cache stats if the cache has been queried at least once (this will always be 0 if the job cache is disabled)
 	if (Counters.TotalCacheSearchAttempts > 0)
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("=== FShaderJobCache stats%s ==="), AggregatedSuffix);
-		UE_LOG(LogShaderCompilers, Display, TEXT("Total job queries %s, among them cache hits %s (%.2f%%), DDC hits %s (%.2f%%), Duplicates %s (%.2f%%)"),
+		UE_LOGF(LogShaderCompilers, Display, "=== FShaderJobCache stats%ls ===", AggregatedSuffix);
+		UE_LOGF(LogShaderCompilers, Display, "Total job queries %ls, among them cache hits %ls (%.2f%%), DDC hits %ls (%.2f%%), Duplicates %ls (%.2f%%)",
 			*FormatNumber(Counters.TotalCacheSearchAttempts),
 			*FormatNumber(Counters.TotalCacheHits),
 			100.0 * static_cast<double>(Counters.TotalCacheHits) / static_cast<double>(Counters.TotalCacheSearchAttempts),
@@ -282,7 +282,7 @@ void FShaderCompilerStats::WriteStatSummary()
 			*FormatNumber(Counters.TotalCacheDuplicates),
 			100.0 * static_cast<double>(Counters.TotalCacheDuplicates) / static_cast<double>(Counters.TotalCacheSearchAttempts));
 
-		UE_LOG(LogShaderCompilers, Display, TEXT("Tracking %s distinct input hashes that result in %s distinct outputs (%.2f%%)"),
+		UE_LOGF(LogShaderCompilers, Display, "Tracking %ls distinct input hashes that result in %ls distinct outputs (%.2f%%)",
 			*FormatNumber(Counters.UniqueCacheInputHashes),
 			*FormatNumber(Counters.UniqueCacheOutputs),
 			(Counters.UniqueCacheInputHashes > 0) ? 100.0 * static_cast<double>(Counters.UniqueCacheOutputs) / static_cast<double>(Counters.UniqueCacheInputHashes) : 0.0);
@@ -291,32 +291,32 @@ void FShaderCompilerStats::WriteStatSummary()
 
 		if (Counters.CacheMemBudget > 0)
 		{
-			UE_LOG(LogShaderCompilers, Display, TEXT("RAM used: %s of %s budget. Usage: %.2f%%"),
+			UE_LOGF(LogShaderCompilers, Display, "RAM used: %ls of %ls budget. Usage: %.2f%%",
 				*FText::AsMemory(Counters.CacheMemUsed, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString(),
 				*FText::AsMemory(Counters.CacheMemBudget, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString(),
 				100.0 * Counters.CacheMemUsed / Counters.CacheMemBudget);
 		}
 		else
 		{
-			UE_LOG(LogShaderCompilers, Display, TEXT("RAM used: %s, no memory limit set"), *FText::AsMemory(Counters.CacheMemUsed, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
+			UE_LOGF(LogShaderCompilers, Display, "RAM used: %ls, no memory limit set", *FText::AsMemory(Counters.CacheMemUsed, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
 		}
 	}
 
 	const double TotalTimeAtLeastOneJobWasInFlight = GetTimeShaderCompilationWasActive();
 
-	UE_LOG(LogShaderCompilers, Display, TEXT("=== Shader Compilation stats%s ==="), AggregatedSuffix);
-	UE_LOG(LogShaderCompilers, Display, TEXT("Shaders Compiled: %s"), *FormatNumber(TotalCompiled));
+	UE_LOGF(LogShaderCompilers, Display, "=== Shader Compilation stats%ls ===", AggregatedSuffix);
+	UE_LOGF(LogShaderCompilers, Display, "Shaders Compiled: %ls", *FormatNumber(TotalCompiled));
 
 	FScopeLock Lock(&CompileStatsLock);	// make a local copy for all the stats?
-	UE_LOG(LogShaderCompilers, Display, TEXT("Jobs assigned %s, completed %s (%s)"), 
+	UE_LOGF(LogShaderCompilers, Display, "Jobs assigned %ls, completed %ls (%ls)", 
 		*FormatNumber(Counters.JobsAssigned),
 		*FormatNumber(Counters.JobsCompleted),
 		*PrintJobsCompletedPercentageToString(Counters.JobsAssigned, Counters.JobsCompleted));
 
 	if (Counters.LargestViolationMemorySizeInBytes > 0)
 	{
-		UE_LOG(LogShaderCompilers, Display,
-			TEXT("Shader compilation violated current memory limit by %d MiB (%lld bytes). Total worker count %d."),
+		UE_LOGF(LogShaderCompilers, Display,
+			"Shader compilation violated current memory limit by %d MiB (%lld bytes). Total worker count %d.",
 			static_cast<int32>(Counters.LargestViolationMemorySizeInBytes / 1024 / 1024),
 			Counters.LargestViolationMemorySizeInBytes,
 			Counters.LargestViolationWorkerCount);
@@ -324,18 +324,18 @@ void FShaderCompilerStats::WriteStatSummary()
 
 	if (Counters.TimesLocalWorkersWereIdle > 0.0)
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("Average time worker was idle: %.2f s"), Counters.AccumulatedLocalWorkerIdleTime / Counters.TimesLocalWorkersWereIdle);
+		UE_LOGF(LogShaderCompilers, Display, "Average time worker was idle: %.2f s", Counters.AccumulatedLocalWorkerIdleTime / Counters.TimesLocalWorkersWereIdle);
 	}
 
 	if (Counters.JobsAssigned > 0)
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("Time job spent in pending queue: average %.2f s, longest %.2f s"), Counters.AccumulatedPendingTime / (double)Counters.JobsAssigned, Counters.MaxPendingTime);
+		UE_LOGF(LogShaderCompilers, Display, "Time job spent in pending queue: average %.2f s, longest %.2f s", Counters.AccumulatedPendingTime / (double)Counters.JobsAssigned, Counters.MaxPendingTime);
 	}
 
 	if (Counters.JobsCompleted > 0)
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("Job execution time: average %.2f s, max %.2f s"), Counters.AccumulatedJobExecutionTime / (double)Counters.JobsCompleted, Counters.MaxJobExecutionTime);
-		UE_LOG(LogShaderCompilers, Display, TEXT("Job life time (pending + execution): average %.2f s, max %.2f"), Counters.AccumulatedJobLifeTime / (double)Counters.JobsCompleted, Counters.MaxJobLifeTime);
+		UE_LOGF(LogShaderCompilers, Display, "Job execution time: average %.2f s, max %.2f s", Counters.AccumulatedJobExecutionTime / (double)Counters.JobsCompleted, Counters.MaxJobExecutionTime);
+		UE_LOGF(LogShaderCompilers, Display, "Job life time (pending + execution): average %.2f s, max %.2f", Counters.AccumulatedJobLifeTime / (double)Counters.JobsCompleted, Counters.MaxJobLifeTime);
 	}
 
 	if (Counters.NumAccumulatedShaderCodes > 0)
@@ -345,10 +345,10 @@ void FShaderCompilerStats::WriteStatSummary()
 		const FString AvgCodeSizeStr = FText::AsMemory((uint64)((double)Counters.AccumulatedShaderCodeSize / (double)Counters.NumAccumulatedShaderCodes)).ToString();
 		const FString MinCodeSizeStr = FText::AsMemory((uint64)Counters.MinShaderCodeSize).ToString();
 		const FString MaxCodeSizeStr = FText::AsMemory((uint64)Counters.MaxShaderCodeSize).ToString();
-		UE_LOG(LogShaderCompilers, Display, TEXT("Shader code size: total %s, numShaders %s, average %s, min %s, max %s"), *TotalCodeSizeStr, *NumShadersStr, *AvgCodeSizeStr, *MinCodeSizeStr, *MaxCodeSizeStr);
+		UE_LOGF(LogShaderCompilers, Display, "Shader code size: total %ls, numShaders %ls, average %ls, min %ls, max %ls", *TotalCodeSizeStr, *NumShadersStr, *AvgCodeSizeStr, *MinCodeSizeStr, *MaxCodeSizeStr);
 	}
 
-	UE_LOG(LogShaderCompilers, Display, TEXT("Time at least one job was in flight (either pending or executed): %.2f s"), TotalTimeAtLeastOneJobWasInFlight);
+	UE_LOGF(LogShaderCompilers, Display, "Time at least one job was in flight (either pending or executed): %.2f s", TotalTimeAtLeastOneJobWasInFlight);
 
 	// print stats about the batches
 	if (Counters.LocalJobBatchesSeen > 0 && Counters.DistributedJobBatchesSeen > 0)
@@ -356,7 +356,7 @@ void FShaderCompilerStats::WriteStatSummary()
 		int64 JobBatchesSeen = Counters.LocalJobBatchesSeen + Counters.DistributedJobBatchesSeen;
 		double TotalJobsReportedInJobBatches = Counters.TotalJobsReportedInLocalJobBatches + Counters.TotalJobsReportedInDistributedJobBatches;
 
-		UE_LOG(LogShaderCompilers, Display, TEXT("Jobs were issued in %s batches (%s local, %s distributed), average %.2f jobs/batch (%.2f jobs/local batch. %.2f jobs/distributed batch)"),
+		UE_LOGF(LogShaderCompilers, Display, "Jobs were issued in %ls batches (%ls local, %ls distributed), average %.2f jobs/batch (%.2f jobs/local batch. %.2f jobs/distributed batch)",
 			*FormatNumber(JobBatchesSeen), *FormatNumber(Counters.LocalJobBatchesSeen), *FormatNumber(Counters.DistributedJobBatchesSeen),
 			static_cast<double>(TotalJobsReportedInJobBatches) / static_cast<double>(JobBatchesSeen),
 			static_cast<double>(Counters.TotalJobsReportedInLocalJobBatches) / static_cast<double>(Counters.LocalJobBatchesSeen),
@@ -365,18 +365,18 @@ void FShaderCompilerStats::WriteStatSummary()
 	}
 	else if (Counters.LocalJobBatchesSeen > 0)
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("Jobs were issued in %s batches (only local compilation was used), average %.2f jobs/batch"), 
+		UE_LOGF(LogShaderCompilers, Display, "Jobs were issued in %ls batches (only local compilation was used), average %.2f jobs/batch", 
 			*FormatNumber(Counters.LocalJobBatchesSeen), static_cast<double>(Counters.TotalJobsReportedInLocalJobBatches) / static_cast<double>(Counters.LocalJobBatchesSeen));
 	}
 	else if (Counters.DistributedJobBatchesSeen > 0)
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("Jobs were issued in %s batches (only distributed compilation was used), average %.2f jobs/batch"),
+		UE_LOGF(LogShaderCompilers, Display, "Jobs were issued in %ls batches (only distributed compilation was used), average %.2f jobs/batch",
 			*FormatNumber(Counters.DistributedJobBatchesSeen), static_cast<double>(Counters.TotalJobsReportedInDistributedJobBatches) / static_cast<double>(Counters.DistributedJobBatchesSeen));
 	}
 
 	if (TotalTimeAtLeastOneJobWasInFlight > 0.0)
 	{
-		UE_LOG(LogShaderCompilers, Display, TEXT("Average processing rate: %.2f jobs/sec"), (double)Counters.JobsCompleted / TotalTimeAtLeastOneJobWasInFlight);
+		UE_LOGF(LogShaderCompilers, Display, "Average processing rate: %.2f jobs/sec", (double)Counters.JobsCompleted / TotalTimeAtLeastOneJobWasInFlight);
 	}
 
 	if (ShaderTimings.Num())
@@ -390,13 +390,13 @@ void FShaderCompilerStats::WriteStatSummary()
 			TotalThreadPreprocessTimeForAllShaders += Iter.Value().TotalPreprocessTime;
 		}
 
-		UE_LOG(LogShaderCompilers, Display, TEXT("Total thread time: %s s"), *FormatNumber(TotalThreadTimeForAllShaders));
-		UE_LOG(LogShaderCompilers, Display, TEXT("Total thread preprocess time: %s s"), *FormatNumber(TotalThreadPreprocessTimeForAllShaders));
-		UE_LOG(LogShaderCompilers, Display, TEXT("Percentage time preprocessing: %.2f%%"), TotalThreadTimeForAllShaders > 0.0 ? (TotalThreadPreprocessTimeForAllShaders / TotalThreadTimeForAllShaders) * 100.0 : 0.0);
+		UE_LOGF(LogShaderCompilers, Display, "Total thread time: %ls s", *FormatNumber(TotalThreadTimeForAllShaders));
+		UE_LOGF(LogShaderCompilers, Display, "Total thread preprocess time: %ls s", *FormatNumber(TotalThreadPreprocessTimeForAllShaders));
+		UE_LOGF(LogShaderCompilers, Display, "Percentage time preprocessing: %.2f%%", TotalThreadTimeForAllShaders > 0.0 ? (TotalThreadPreprocessTimeForAllShaders / TotalThreadTimeForAllShaders) * 100.0 : 0.0);
 
 		if (Counters.MaxRemoteAgents > 0)
 		{
-			UE_LOG(LogShaderCompilers, Display, TEXT("Highest number of remote agents active in parallel: %u (%u active cores peak)"), Counters.MaxRemoteAgents, Counters.MaxActiveAgentCores);
+			UE_LOGF(LogShaderCompilers, Display, "Highest number of remote agents active in parallel: %u (%u active cores peak)", Counters.MaxRemoteAgents, Counters.MaxActiveAgentCores);
 		}
 
 		if (TotalTimeAtLeastOneJobWasInFlight > 0.0)
@@ -404,11 +404,11 @@ void FShaderCompilerStats::WriteStatSummary()
 			double EffectiveParallelization = TotalThreadTimeForAllShaders / TotalTimeAtLeastOneJobWasInFlight;
 			if (Counters.DistributedJobBatchesSeen == 0)
 			{
-				UE_LOG(LogShaderCompilers, Display, TEXT("Effective parallelization: %.2f (times faster than compiling all shaders on one thread). Compare with number of workers: %d - %f"), EffectiveParallelization, GShaderCompilingManager->GetNumLocalWorkers(), EffectiveParallelization/(double)GShaderCompilingManager->GetNumLocalWorkers());
+				UE_LOGF(LogShaderCompilers, Display, "Effective parallelization: %.2f (times faster than compiling all shaders on one thread). Compare with number of workers: %d - %f", EffectiveParallelization, GShaderCompilingManager->GetNumLocalWorkers(), EffectiveParallelization/(double)GShaderCompilingManager->GetNumLocalWorkers());
 			}
 			else
 			{
-				UE_LOG(LogShaderCompilers, Display, TEXT("Effective parallelization: %.2f (times faster than compiling all shaders on one thread). Distributed compilation was used."), EffectiveParallelization);
+				UE_LOGF(LogShaderCompilers, Display, "Effective parallelization: %.2f (times faster than compiling all shaders on one thread). Distributed compilation was used.", EffectiveParallelization);
 			}
 		}
 
@@ -417,14 +417,14 @@ void FShaderCompilerStats::WriteStatSummary()
 		ShaderTimings.ValueSort([](const FShaderTimings& A, const FShaderTimings& B) { return A.AverageCompileTime > B.AverageCompileTime; });
 
 		const int32 MaxShadersToPrint = FMath::Min(ShaderTimings.Num(), GMaxShaderStatsToLog);
-		UE_LOG(LogShaderCompilers, Display, TEXT("Top %d most expensive shader types by average time:"), MaxShadersToPrint);
+		UE_LOGF(LogShaderCompilers, Display, "Top %d most expensive shader types by average time:", MaxShadersToPrint);
 
 		int32 Idx = 0;
 		for (TMap<FString, FShaderTimings>::TConstIterator Iter(ShaderTimings); Iter; ++Iter)
 		{
 			const FShaderTimings& Timings = Iter.Value();
 
-			UE_LOG(LogShaderCompilers, Display, TEXT("%60s (compiled %4d times, average %4.2f sec, max %4.2f sec, min %4.2f sec)"), *Iter.Key(), Timings.NumCompiled, Timings.AverageCompileTime, Timings.MaxCompileTime, Timings.MinCompileTime);
+			UE_LOGF(LogShaderCompilers, Display, "%60ls (compiled %4d times, average %4.2f sec, max %4.2f sec, min %4.2f sec)", *Iter.Key(), Timings.NumCompiled, Timings.AverageCompileTime, Timings.MaxCompileTime, Timings.MinCompileTime);
 			if (++Idx >= MaxShadersToPrint)
 			{
 				break;
@@ -439,14 +439,14 @@ void FShaderCompilerStats::WriteStatSummary()
 		// sort by total time
 		ShaderTimings.ValueSort([](const FShaderTimings& A, const FShaderTimings& B) { return A.TotalCompileTime > B.TotalCompileTime; });
 
-		UE_LOG(LogShaderCompilers, Display, TEXT("Top %d shader types by total compile time:"), MaxShadersToPrint);
+		UE_LOGF(LogShaderCompilers, Display, "Top %d shader types by total compile time:", MaxShadersToPrint);
 
 		Idx = 0;
 		for (TMap<FString, FShaderTimings>::TConstIterator Iter(ShaderTimings); Iter; ++Iter)
 		{
 			const FShaderTimings& Timings = Iter.Value();
 
-			UE_LOG(LogShaderCompilers, Display, TEXT("%60s - %.2f%% of total time (compiled %4d times, average %4.2f sec, max %4.2f sec, min %4.2f sec)"), 
+			UE_LOGF(LogShaderCompilers, Display, "%60ls - %.2f%% of total time (compiled %4d times, average %4.2f sec, max %4.2f sec, min %4.2f sec)", 
 				*Iter.Key(), 100.0 * Timings.TotalCompileTime / TotalThreadTimeForAllShaders, Timings.NumCompiled, Timings.AverageCompileTime, Timings.MaxCompileTime, Timings.MinCompileTime);
 			if (++Idx >= MaxShadersToPrint)
 			{
@@ -470,7 +470,7 @@ void FShaderCompilerStats::WriteStatSummary()
 
 	MaterialCounters.WriteStatSummary(AggregatedSuffix);
 
-	UE_LOG(LogShaderCompilers, Display, TEXT("================================================"));
+	UE_LOGF(LogShaderCompilers, Display, "================================================");
 }
 
 void FShaderCompilerStats::GatherAnalytics(const FString& BaseName, TArray<FAnalyticsEventAttribute>& Attributes)
@@ -1052,15 +1052,15 @@ void FShaderCompilerMaterialCounters::WriteStatSummary(const TCHAR* AggregatedSu
 		return  (int)round(Val / FMath::Max(1e-6, MaterialTranslateTotalTimeSec) * 100);
 	};
 
-	UE_LOG(LogShaderCompilers, Display, TEXT("=== Material stats%s ==="), AggregatedSuffix);
-	UE_LOG(LogShaderCompilers, Display, TEXT("Materials Cooked:        %d"), NumMaterialsCooked);
-	UE_LOG(LogShaderCompilers, Display, TEXT("Materials Translated:    %d"), MaterialTranslateCalls);
-	UE_LOG(LogShaderCompilers, Display, TEXT("Material Total Translate Time: %.2f s"), MaterialTranslateTotalTimeSec);
-	UE_LOG(LogShaderCompilers, Display, TEXT("Material Translation Only: %.2f s (%d%%)"), MaterialTranslateTranslationOnlyTimeSec, CalcTimePercentage(MaterialTranslateTranslationOnlyTimeSec));
-	UE_LOG(LogShaderCompilers, Display, TEXT("Material DDC Serialization Only: %.2f s (%d%%)"), MaterialTranslateSerializationOnlyTimeSec, CalcTimePercentage(MaterialTranslateSerializationOnlyTimeSec));
+	UE_LOGF(LogShaderCompilers, Display, "=== Material stats%ls ===", AggregatedSuffix);
+	UE_LOGF(LogShaderCompilers, Display, "Materials Cooked:        %d", NumMaterialsCooked);
+	UE_LOGF(LogShaderCompilers, Display, "Materials Translated:    %d", MaterialTranslateCalls);
+	UE_LOGF(LogShaderCompilers, Display, "Material Total Translate Time: %.2f s", MaterialTranslateTotalTimeSec);
+	UE_LOGF(LogShaderCompilers, Display, "Material Translation Only: %.2f s (%d%%)", MaterialTranslateTranslationOnlyTimeSec, CalcTimePercentage(MaterialTranslateTranslationOnlyTimeSec));
+	UE_LOGF(LogShaderCompilers, Display, "Material DDC Serialization Only: %.2f s (%d%%)", MaterialTranslateSerializationOnlyTimeSec, CalcTimePercentage(MaterialTranslateSerializationOnlyTimeSec));
 
 	int HitsPercentage = MaterialTranslateCalls ? (int)roundf(float(MaterialCacheHits) / MaterialTranslateCalls * 100) : 0;
-	UE_LOG(LogShaderCompilers, Display, TEXT("Material Cache Hits: %d (%d%%)"), MaterialCacheHits, HitsPercentage);
+	UE_LOGF(LogShaderCompilers, Display, "Material Cache Hits: %d (%d%%)", MaterialCacheHits, HitsPercentage);
 }
 
 void FShaderCompilerMaterialCounters::GatherAnalytics(TArray<FAnalyticsEventAttribute>& Attributes)

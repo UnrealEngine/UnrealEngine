@@ -152,7 +152,7 @@ FIbmLiveStreaming::FIbmLiveStreaming()
 	// so thus initialize it or destroy it accordingly, but at the time of writing, rtmp_c_getinstance
 	// logs an error if the internal instance is not set, so we avoid using rtmp_c_getinstance to keep
 	// the logs clean.
-	UE_LOG(IbmLiveStreaming, Log, TEXT("Creating rtmpc object"));
+	UE_LOGF(IbmLiveStreaming, Log, "Creating rtmpc object");
 	RTMPCData* rtmp_c = rtmp_c_alloc(502, 1, 1, "Windows", "Windows device", TCHAR_TO_ANSI(*FGuid::NewGuid().ToString()), "en");
 	check(rtmp_c);
 	rtmp_c->appFlavor = AppFlavorUstream;
@@ -165,9 +165,9 @@ FIbmLiveStreaming::~FIbmLiveStreaming()
 
 	RTMPCData* rtmp_c = rtmp_c_getinstance();
 	check(rtmp_c);
-	UE_LOG(IbmLiveStreaming, Verbose, TEXT("Stopping rtmp_c instance"));
+	UE_LOGF(IbmLiveStreaming, Verbose, "Stopping rtmp_c instance");
 	rtmp_c_stop(rtmp_c);
-	UE_LOG(IbmLiveStreaming, Verbose, TEXT("Freeing rtmp_c instance"));
+	UE_LOGF(IbmLiveStreaming, Verbose, "Freeing rtmp_c instance");
 	rtmp_c_free(rtmp_c);
 }
 
@@ -186,7 +186,7 @@ void FIbmLiveStreaming::CustomLogMsg(const char* Msg)
 	FString FinalMsg(Msg);
 	// IBM RTMP Ingest appends a \n to the end of the string. We need to remove it so we don't have empty lines in our logs
 	FinalMsg.TrimEndInline();
-	UE_LOG(IbmLiveStreaming, Verbose, TEXT("IBMRTMPIngest: %s"), *FinalMsg);
+	UE_LOGF(IbmLiveStreaming, Verbose, "IBMRTMPIngest: %ls", *FinalMsg);
 }
 
 bool FIbmLiveStreaming::CheckState(const wchar_t* FuncName, EState ExpectedState)
@@ -197,7 +197,7 @@ bool FIbmLiveStreaming::CheckState(const wchar_t* FuncName, EState ExpectedState
 	}
 	else
 	{
-		UE_LOG(IbmLiveStreaming, Error, TEXT("%s: Wrong state (%d instead of %d)"), FuncName, static_cast<int>(State.Load()), static_cast<int>(ExpectedState));
+		UE_LOGF(IbmLiveStreaming, Error, "%ls: Wrong state (%d instead of %d)", FuncName, static_cast<int>(State.Load()), static_cast<int>(ExpectedState));
 		return false;
 	}
 }
@@ -210,7 +210,7 @@ bool FIbmLiveStreaming::CheckState(const wchar_t* FuncName, EState ExpectedState
 	}
 	else
 	{
-		UE_LOG(IbmLiveStreaming, Error, TEXT("%s: Wrong state (%d instead of [%d..%d])"), FuncName, static_cast<int>(State.Load()), static_cast<int>(ExpectedStateMin), static_cast<int>(ExpectedStateMax));
+		UE_LOGF(IbmLiveStreaming, Error, "%ls: Wrong state (%d instead of [%d..%d])", FuncName, static_cast<int>(State.Load()), static_cast<int>(ExpectedStateMin), static_cast<int>(ExpectedStateMax));
 		return false;
 	}
 }
@@ -238,7 +238,7 @@ bool FIbmLiveStreaming::Start()
 		CVarLiveStreamingClientSecret.GetValueOnAnyThread().IsEmpty() ||
 		CVarLiveStreamingChannel.GetValueOnAnyThread().IsEmpty())
 	{
-		UE_LOG(IbmLiveStreaming, Error, TEXT("ClientId/ClientSecret/Channel not specified."));
+		UE_LOGF(IbmLiveStreaming, Error, "ClientId/ClientSecret/Channel not specified.");
 		return false;
 	}
 
@@ -266,7 +266,7 @@ bool FIbmLiveStreaming::Start(const FString& ClientId, const FString& ClientSecr
 
 	if (!((AudioSampleRate == 44100 || AudioSampleRate == 48000) && (AudioNumChannels == 2)))
 	{
-		UE_LOG(IbmLiveStreaming, Error, TEXT("Unsupported audio settings"));
+		UE_LOGF(IbmLiveStreaming, Error, "Unsupported audio settings");
 		return false;
 	}
 
@@ -282,8 +282,8 @@ bool FIbmLiveStreaming::Start(const FString& ClientId, const FString& ClientSecr
 	Config.AudioNumChannels = AudioNumChannels;
 	Config.AudioBitrate = AudioBitrate;
 
-	UE_LOG(IbmLiveStreaming, Log,
-		TEXT("Initializing with ClientId=%s, ClientSecret=%s, Channel=%s, AudioSampleRate=%d, AudioNumChannels=%d"),
+	UE_LOGF(IbmLiveStreaming, Log,
+		"Initializing with ClientId=%ls, ClientSecret=%ls, Channel=%ls, AudioSampleRate=%d, AudioNumChannels=%d",
 		*ClientId, *ClientSecret, *Channel, AudioSampleRate, AudioNumChannels);
 
 	FFormData FormData;
@@ -295,7 +295,7 @@ bool FIbmLiveStreaming::Start(const FString& ClientId, const FString& ClientSecr
 
 	if (!HttpRequest->ProcessRequest())
 	{
-		UE_LOG(IbmLiveStreaming, Error, TEXT("Failed to initialize request to get access token"));
+		UE_LOGF(IbmLiveStreaming, Error, "Failed to initialize request to get access token");
 		return false;
 	}
 
@@ -314,7 +314,7 @@ bool FIbmLiveStreaming::GetJsonField(const TSharedPtr<FJsonObject>& JsonObject, 
 	}
 	else
 	{
-		UE_LOG(IbmLiveStreaming, Error, TEXT("Json field '%s' not found or not a string"), *FieldName);
+		UE_LOGF(IbmLiveStreaming, Error, "Json field '%ls' not found or not a string", *FieldName);
 		return false;
 	}
 }
@@ -327,7 +327,7 @@ bool FIbmLiveStreaming::GetJsonField(const TSharedPtr<FJsonObject>& JsonObject, 
 	}
 	else
 	{
-		UE_LOG(IbmLiveStreaming, Error, TEXT("Json field '%s' not found or not an object"), *FieldName);
+		UE_LOGF(IbmLiveStreaming, Error, "Json field '%ls' not found or not an object", *FieldName);
 		return false;
 	}
 }
@@ -336,10 +336,10 @@ void FIbmLiveStreaming::OnProcessRequestComplete(FHttpRequestPtr SourceHttpReque
 {
 	FString Content = HttpResponse->GetContentAsString();
 	EHttpResponseCodes::Type ResponseCode = (EHttpResponseCodes::Type) HttpResponse->GetResponseCode();
-	UE_LOG(IbmLiveStreaming, Verbose, TEXT("Ingest reply: Code %d, Content= %s"), (int)ResponseCode, *Content);
+	UE_LOGF(IbmLiveStreaming, Verbose, "Ingest reply: Code %d, Content= %ls", (int)ResponseCode, *Content);
 	if (!EHttpResponseCodes::IsOk(ResponseCode))
 	{
-		UE_LOG(IbmLiveStreaming, Error, TEXT("Http Request failed."));
+		UE_LOGF(IbmLiveStreaming, Error, "Http Request failed.");
 		State = EState::None;
 		return;
 	}
@@ -348,7 +348,7 @@ void FIbmLiveStreaming::OnProcessRequestComplete(FHttpRequestPtr SourceHttpReque
 	TSharedPtr<FJsonObject> JsonObject = MakeShareable(new FJsonObject());
 	if (!(FJsonSerializer::Deserialize(JsonReader, JsonObject) && JsonObject.IsValid()))
 	{
-		UE_LOG(IbmLiveStreaming, Error, TEXT("Failed to deserialize http request reply as json."));
+		UE_LOGF(IbmLiveStreaming, Error, "Failed to deserialize http request reply as json.");
 		State = EState::None;
 		return;
 	}
@@ -362,7 +362,7 @@ void FIbmLiveStreaming::OnProcessRequestComplete(FHttpRequestPtr SourceHttpReque
 			State = EState::None;
 			return;
 		}
-		UE_LOG(IbmLiveStreaming, Verbose, TEXT("Token: %s, Type:%s"), *AccessToken, *TokenType);
+		UE_LOGF(IbmLiveStreaming, Verbose, "Token: %ls, Type:%ls", *AccessToken, *TokenType);
 
 		//
 		// Fire up the next stage's http request
@@ -374,7 +374,7 @@ void FIbmLiveStreaming::OnProcessRequestComplete(FHttpRequestPtr SourceHttpReque
 		HttpRequest->SetHeader(TEXT("Authorization"), TokenType + " " + AccessToken);
 		if (!HttpRequest->ProcessRequest())
 		{
-			UE_LOG(IbmLiveStreaming, Error, TEXT("Failed to initialize IBMRTMP Ingest"));
+			UE_LOGF(IbmLiveStreaming, Error, "Failed to initialize IBMRTMP Ingest");
 			State = EState::None;
 			return;
 		}
@@ -392,13 +392,13 @@ void FIbmLiveStreaming::OnProcessRequestComplete(FHttpRequestPtr SourceHttpReque
 			State = EState::None;
 			return;
 		}
-		UE_LOG(IbmLiveStreaming, Verbose, TEXT("rtmp_url: %s, streaming_key: %s"), *RtmpUrl, *Ingest.StreamingKey);
+		UE_LOGF(IbmLiveStreaming, Verbose, "rtmp_url: %ls, streaming_key: %ls", *RtmpUrl, *Ingest.StreamingKey);
 
 		TArray<FString> Tokens;
 		RtmpUrl.ParseIntoArray(Tokens, TEXT("/"));
 		if (Tokens.Num() != 4)
 		{
-			UE_LOG(IbmLiveStreaming, Error, TEXT("Failed to initialize IBMRTMP Ingest. 'rtmp_url' field doesn't have the expected format."));
+			UE_LOGF(IbmLiveStreaming, Error, "Failed to initialize IBMRTMP Ingest. 'rtmp_url' field doesn't have the expected format.");
 			State = EState::None;
 			return;
 		}
@@ -480,7 +480,7 @@ void FIbmLiveStreaming::Stop()
 	}
 
 	check(IsInGameThread());
-	UE_LOG(IbmLiveStreaming, Log, TEXT("Stopping"));
+	UE_LOGF(IbmLiveStreaming, Log, "Stopping");
 
 	if (!CheckState(__FUNCTIONW__, EState::GettingAccessToken, EState::Connected))
 	{
@@ -504,7 +504,7 @@ void FIbmLiveStreaming::FinishStopOnGameThread()
 {
 	check(IsInGameThread());
 
-	UE_LOG(IbmLiveStreaming, Log, TEXT("Finalizing stop on game thread"));
+	UE_LOGF(IbmLiveStreaming, Log, "Finalizing stop on game thread");
 
 	FGameplayMediaEncoder::Get()->UnregisterListener(this);
 
@@ -665,7 +665,7 @@ void FIbmLiveStreaming::InjectVideo(uint32 TimestampMs, const TArrayView<uint8>&
 {
 	SCOPE_CYCLE_COUNTER(STAT_FIbmLiveStreaming_InjectVideo);
 
-	UE_LOG(IbmLiveStreaming, Verbose, TEXT("Injecting Video. TimestampMs=%u, Size=%u, bIsKeyFrame=%s"), TimestampMs, DataView.Num(), bIsKeyFrame ? TEXT("true"):TEXT("false"));
+	UE_LOGF(IbmLiveStreaming, Verbose, "Injecting Video. TimestampMs=%u, Size=%u, bIsKeyFrame=%ls", TimestampMs, DataView.Num(), bIsKeyFrame ? TEXT("true"):TEXT("false"));
 
 	//
 	// From IBM's sample...
@@ -702,7 +702,7 @@ void FIbmLiveStreaming::InjectVideo(uint32 TimestampMs, const TArrayView<uint8>&
 		double Elapsed = Now - FpsCalculationStartTime;
 		if (Elapsed >= 4.0f)
 		{
-			UE_LOG(IbmLiveStreaming, Verbose, TEXT("LiveStreaming Framerate = %3.2f"),
+			UE_LOGF(IbmLiveStreaming, Verbose, "LiveStreaming Framerate = %3.2f",
 				(VideoPacketsSent - FpsCalculationStartVideoPackets) / Elapsed);
 			FpsCalculationStartVideoPackets = VideoPacketsSent;
 			FpsCalculationStartTime = Now;
@@ -715,7 +715,7 @@ void FIbmLiveStreaming::InjectAudio(uint32 TimestampMs, const TArrayView<uint8>&
 {
 	SCOPE_CYCLE_COUNTER(STAT_FIbmLiveStreaming_InjectAudio);
 
-	UE_LOG(IbmLiveStreaming, Verbose, TEXT("Injecting Audio. TimestampMs=%u, Size=%u"), TimestampMs, DataView.Num());
+	UE_LOGF(IbmLiveStreaming, Verbose, "Injecting Audio. TimestampMs=%u, Size=%u", TimestampMs, DataView.Num());
 
 	//
 	// From IBM's sample
@@ -817,13 +817,13 @@ void FIbmLiveStreaming::StopFromSocketThread()
 
 void FIbmLiveStreaming::OnConnectionErrorImpl(RTMPModuleConnect* Module, RTMPEvent Evt, void* RejectInfoObj)
 {
-	UE_LOG(IbmLiveStreaming, Error, TEXT("%s: Connect failed. Reason: %d"), __FUNCTIONW__, Module->rejectReason);
+	UE_LOGF(IbmLiveStreaming, Error, "%ls: Connect failed. Reason: %d", __FUNCTIONW__, Module->rejectReason);
 	StopFromSocketThread();
 }
 
 void FIbmLiveStreaming::OnConnectionSuccessImpl(RTMPModuleConnect* Module)
 {
-	UE_LOG(IbmLiveStreaming, Log, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(IbmLiveStreaming, Log, "%ls", __FUNCTIONW__);
 	check(State == EState::Connecting);
 
 	{
@@ -837,7 +837,7 @@ void FIbmLiveStreaming::OnConnectionSuccessImpl(RTMPModuleConnect* Module)
 
 void FIbmLiveStreaming::OnStreamPublishedImpl(RTMPModuleBroadcaster* Module)
 {
-	UE_LOG(IbmLiveStreaming, Log, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(IbmLiveStreaming, Log, "%ls", __FUNCTIONW__);
 	check(State == EState::Connected);
 
 	{
@@ -849,19 +849,19 @@ void FIbmLiveStreaming::OnStreamPublishedImpl(RTMPModuleBroadcaster* Module)
 
 void FIbmLiveStreaming::OnStreamDeletedImpl(RTMPModuleBroadcaster* Module)
 {
-	UE_LOG(IbmLiveStreaming, Log, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(IbmLiveStreaming, Log, "%ls", __FUNCTIONW__);
 	StopFromSocketThread();
 }
 
 void FIbmLiveStreaming::OnStreamErrorImpl(RTMPModuleBroadcaster* Module)
 {
-	UE_LOG(IbmLiveStreaming, Log, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(IbmLiveStreaming, Log, "%ls", __FUNCTIONW__);
 	StopFromSocketThread();
 }
 
 void FIbmLiveStreaming::OnStopPublishImpl(RTMPModuleBroadcaster* Module)
 {
-	UE_LOG(IbmLiveStreaming, Log, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(IbmLiveStreaming, Log, "%ls", __FUNCTIONW__);
 
 	{
 		FScopeLock Lock(&CtxMutex);
@@ -871,13 +871,13 @@ void FIbmLiveStreaming::OnStopPublishImpl(RTMPModuleBroadcaster* Module)
 
 void FIbmLiveStreaming::OnStreamBandwidthChangedImpl(RTMPModuleBroadcaster* Module, uint32 Bandwidth, bool bQueueWasEmpty)
 {
-	UE_LOG(IbmLiveStreaming, Verbose, TEXT("%s"), __FUNCTIONW__);
+	UE_LOGF(IbmLiveStreaming, Verbose, "%ls", __FUNCTIONW__);
 	check(State == EState::Connected);
 
 	// if debugger is stopped on a breakpoint and then resumed, measured b/w will be very small. just ignore it
 	if (Bandwidth <= Config.AudioBitrate)
 	{
-		UE_LOG(IbmLiveStreaming, Warning, TEXT("low traffic detected (%.3f Mbps), have debugger been stopped on breakpoint?"), Bandwidth / 10000000.0);
+		UE_LOGF(IbmLiveStreaming, Warning, "low traffic detected (%.3f Mbps), have debugger been stopped on breakpoint?", Bandwidth / 10000000.0);
 		return;
 	}
 
@@ -962,7 +962,7 @@ void FIbmLiveStreaming::OnStreamBandwidthChangedImpl(RTMPModuleBroadcaster* Modu
 		CurrentBitrate > VideoBandwidth * BitrateProximityTolerance)
 	{
 		NewVideoFramerate = HardcodedVideoFPS;
-		UE_LOG(IbmLiveStreaming, Verbose, TEXT("framerate control special case: switching to %dFPS"), NewVideoFramerate);
+		UE_LOGF(IbmLiveStreaming, Verbose, "framerate control special case: switching to %dFPS", NewVideoFramerate);
 	}
 
 	if (NewVideoBitrate)
@@ -975,8 +975,8 @@ void FIbmLiveStreaming::OnStreamBandwidthChangedImpl(RTMPModuleBroadcaster* Modu
 		FGameplayMediaEncoder::Get()->SetVideoFramerate(NewVideoFramerate);
 	}
 
-	UE_LOG(IbmLiveStreaming, Verbose,
-		TEXT("reported b/w %.3f Mbps, video b/w %.3f, queue empty %d, configured bitrate %.3f, new bitrate %.3f, configured %dFPS, new %dFPS"),
+	UE_LOGF(IbmLiveStreaming, Verbose,
+		"reported b/w %.3f Mbps, video b/w %.3f, queue empty %d, configured bitrate %.3f, new bitrate %.3f, configured %dFPS, new %dFPS",
 		Bandwidth / 1000000.0, VideoBandwidth / 1000000.0, bQueueWasEmpty, CurrentBitrate / 1000000.0,
 		NewVideoBitrate ? NewVideoBitrate / 1000000.0 : -1.0,
 		CurrentFramerate, NewVideoFramerate ? NewVideoFramerate : -1);

@@ -339,7 +339,7 @@ void FDbgHelpResolver::ResolveSymbol(uint64 Address, FResolvedSymbol& Target)
 	FModuleEntry* Entry = GetModuleForAddress(Address);
 	if (!Entry)
 	{
-		UE_LOG(LogDbgHelp, Warning, TEXT("No module mapped to address 0x%llX."), Address);
+		UE_LOGF(LogDbgHelp, Warning, "No module mapped to address 0x%llX.", Address);
 		UpdateResolvedSymbol(Target,
 			ESymbolQueryResult::NotFound,
 			GUnknownModuleTextDbgHelp,
@@ -478,11 +478,11 @@ void FDbgHelpResolver::LoadModuleSymbols(FModule* Module, const TCHAR* OverrideS
 
 		if (!SymSetSearchPathW((HANDLE)Handle, UserSearchPath.ToString()))
 		{
-			UE_LOG(LogDbgHelp, Warning, TEXT("Unable to set symbol search path to '%s'."), UserSearchPath.ToString());
+			UE_LOGF(LogDbgHelp, Warning, "Unable to set symbol search path to '%ls'.", UserSearchPath.ToString());
 		}
 		TCHAR OutPath[1024];
 		SymGetSearchPathW((HANDLE) Handle, OutPath, 1024);
-		UE_LOG(LogDbgHelp, Display, TEXT("Search path: %s"), OutPath);
+		UE_LOGF(LogDbgHelp, Display, "Search path: %ls", OutPath);
 	}
 
 	// Attempt to load symbols

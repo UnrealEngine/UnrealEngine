@@ -137,7 +137,7 @@ void FScopedCurveChange::FinalizeChangesForNewUndoSystem()
 	FAutoScopedDurationTimer TimeMeasurement;
 	const auto LogPerfData = [this, &TimeMeasurement](SIZE_T InAllocationSize)
 	{
-		UE_CLOG(CVarLogUndoKeyChangeSize.GetValueOnAnyThread(), LogCurveEditor, Log, TEXT("Change'%s' --- Undo size: %s ---\t Diff: Time %f ms, %s"),
+		UE_CLOGF(CVarLogUndoKeyChangeSize.GetValueOnAnyThread(), LogCurveEditor, Log, "Change'%ls' --- Undo size: %ls ---\t Diff: Time %f ms, %ls",
 			GUndo ? *GUndo->GetContext().Title.ToString() : *Description.ToString(),
 			*FText::AsMemory(InAllocationSize).ToString(),
 			FTimespan::FromSeconds(TimeMeasurement.GetTime()).GetTotalMilliseconds(),

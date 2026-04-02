@@ -518,7 +518,7 @@ bool FAnalyticsSessionSummaryManager::AggregateSummaries(const FString& InProces
 			RenamedKey = FString::Printf(TEXT("%s_%d"), *KeyToRename, Index++);
 		} while (ExistingKeys.Contains(RenamedKey));
 
-		UE_LOG(LogAnalyticsSessionSummary, Warning, TEXT("Renamed key '%s' from process '%s' as '%s'. Reason: %s"), *KeyToRename, *FromProcess, *RenamedKey, Reason);
+		UE_LOGF(LogAnalyticsSessionSummary, Warning, "Renamed key '%ls' from process '%ls' as '%ls'. Reason: %ls", *KeyToRename, *FromProcess, *RenamedKey, Reason);
 		return RenamedKey;
 	};
 

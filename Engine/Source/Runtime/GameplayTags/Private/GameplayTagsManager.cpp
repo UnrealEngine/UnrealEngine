@@ -151,7 +151,7 @@ namespace GameplayTagUtil
 		FString TagDumpFilename = FPaths::ProjectSavedDir() / Filename;
 		if (!FFileHelper::SaveStringArrayToFile(Lines, *TagDumpFilename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
-			UE_LOG(LogGameplayTags, Display, TEXT("Wrote Tag Dump: %s"), *TagDumpFilename);
+			UE_LOGF(LogGameplayTags, Display, "Wrote Tag Dump: %ls", *TagDumpFilename);
 		}
 	}	
 
@@ -178,7 +178,7 @@ namespace GameplayTagUtil
 		FString DumpFilename = FPaths::ProjectSavedDir() / Filename;
 		if (!FFileHelper::SaveStringArrayToFile(Lines, *DumpFilename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
-			UE_LOG(LogGameplayTags, Display, TEXT("Wrote RegisteredSearchPaths Dump: %s"), *DumpFilename);
+			UE_LOGF(LogGameplayTags, Display, "Wrote RegisteredSearchPaths Dump: %ls", *DumpFilename);
 		}
 	}
 
@@ -196,7 +196,7 @@ namespace GameplayTagUtil
 		FString DumpFilename = FPaths::ProjectSavedDir() / Filename;
 		if (!FFileHelper::SaveStringArrayToFile(Lines, *DumpFilename, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM))
 		{
-			UE_LOG(LogGameplayTags, Display, TEXT("Wrote RestrictedGameplayTagSourceNames Dump: %s"), *DumpFilename);
+			UE_LOGF(LogGameplayTags, Display, "Wrote RestrictedGameplayTagSourceNames Dump: %ls", *DumpFilename);
 		}
 	}
 #endif
@@ -564,7 +564,7 @@ void UGameplayTagsManager::AddTagsFromAdditionalLooseIniFiles(const TArray<FStri
 
 		FGameplayTagSource* FoundSource = FindOrAddTagSource(TagSource, EGameplayTagSourceType::TagList);
 
-		UE_CLOG(GAMEPLAYTAGS_VERBOSE, LogGameplayTags, Display, TEXT("Loading Tag File: %s"), *IniFilePath);
+		UE_CLOGF(GAMEPLAYTAGS_VERBOSE, LogGameplayTags, Display, "Loading Tag File: %ls", *IniFilePath);
 
 		if (FoundSource && FoundSource->SourceTagList)
 		{
@@ -717,7 +717,7 @@ void UGameplayTagsManager::ConstructGameplayTagTree()
 				}
 				else
 				{
-					UE_LOG(LogGameplayTags, Warning, TEXT("%s was found in the CommonlyReplicatedTags list but doesn't appear to be a valid tag!"), *TagName.ToString());
+					UE_LOGF(LogGameplayTags, Warning, "%ls was found in the CommonlyReplicatedTags list but doesn't appear to be a valid tag!", *TagName.ToString());
 				}
 			}
 
@@ -804,7 +804,7 @@ void UGameplayTagsManager::ConstructNetIndex()
 	// This should never be smaller than NetIndexTrueBitNum
 	NetIndexFirstBitSegment = FMath::Min<int32>(GetDefault<UGameplayTagsSettings>()->NetIndexFirstBitSegment, NetIndexTrueBitNum);
 
-	UE_CLOG(PrintNetIndiceAssignment, LogGameplayTags, Display, TEXT("Assigning NetIndices to %d tags."), NetworkGameplayTagNodeIndex.Num() );
+	UE_CLOGF(PrintNetIndiceAssignment, LogGameplayTags, Display, "Assigning NetIndices to %d tags.", NetworkGameplayTagNodeIndex.Num() );
 
 	NetworkGameplayTagNodeIndexHash = 0;
 
@@ -816,15 +816,15 @@ void UGameplayTagsManager::ConstructNetIndex()
 
 			NetworkGameplayTagNodeIndexHash = FCrc::StrCrc32(*NetworkGameplayTagNodeIndex[i]->GetCompleteTagString().ToLower(), NetworkGameplayTagNodeIndexHash);
 
-			UE_CLOG(PrintNetIndiceAssignment, LogGameplayTags, Display, TEXT("Assigning NetIndex (%d) to Tag (%s)"), i, *NetworkGameplayTagNodeIndex[i]->GetCompleteTag().ToString());
+			UE_CLOGF(PrintNetIndiceAssignment, LogGameplayTags, Display, "Assigning NetIndex (%d) to Tag (%ls)", i, *NetworkGameplayTagNodeIndex[i]->GetCompleteTag().ToString());
 		}
 		else
 		{
-			UE_LOG(LogGameplayTags, Warning, TEXT("TagNode Indice %d is invalid!"), i);
+			UE_LOGF(LogGameplayTags, Warning, "TagNode Indice %d is invalid!", i);
 		}
 	}
 
-	UE_LOG(LogGameplayTags, Log, TEXT("NetworkGameplayTagNodeIndexHash is %x"), NetworkGameplayTagNodeIndexHash);
+	UE_LOGF(LogGameplayTags, Log, "NetworkGameplayTagNodeIndexHash is %x", NetworkGameplayTagNodeIndexHash);
 }
 
 FName UGameplayTagsManager::GetTagNameFromNetIndex(FGameplayTagNetIndex Index) const
@@ -902,7 +902,7 @@ bool UGameplayTagsManager::ShouldUnloadTags() const
 
 		if (PIEWorldContext && !MutableDefault->AllowGameTagUnloading)
 		{
-			UE_LOG(LogGameplayTags, Warning, TEXT("Ignoring request to unload tags during Play In Editor because AllowGameTagUnloading=false"));
+			UE_LOGF(LogGameplayTags, Warning, "Ignoring request to unload tags during Play In Editor because AllowGameTagUnloading=false");
 			return false;
 		}
 	}
@@ -1253,12 +1253,12 @@ void UGameplayTagsManager::AddTagTableRow(const FGameplayTagTableRow& TagRow, FN
 			if (FixedString.Len() == 0)
 			{
 				// No way to fix it
-				UE_LOG(LogGameplayTags, Error, TEXT("Invalid tag %s from source %s: %s!"), *FullTagString, *SourceName.ToString(), *ErrorText.ToString());
+				UE_LOGF(LogGameplayTags, Error, "Invalid tag %ls from source %ls: %ls!", *FullTagString, *SourceName.ToString(), *ErrorText.ToString());
 				return;
 			}
 			else
 			{
-				UE_LOG(LogGameplayTags, Error, TEXT("Invalid tag %s from source %s: %s! Replacing with %s, you may need to modify InvalidTagCharacters"), *FullTagString, *SourceName.ToString(), *ErrorText.ToString(), *FixedString);
+				UE_LOGF(LogGameplayTags, Error, "Invalid tag %ls from source %ls: %ls! Replacing with %ls, you may need to modify InvalidTagCharacters", *FullTagString, *SourceName.ToString(), *ErrorText.ToString(), *FixedString);
 				FullTagString.Reset();
 				FullTagString << FixedString;
 				OriginalTagName = FName(*FixedString);
@@ -1561,7 +1561,7 @@ void UGameplayTagsManager::PrintReplicationIndices()
 {
 	VerifyNetworkIndex();
 
-	UE_LOG(LogGameplayTags, Display, TEXT("::PrintReplicationIndices (TOTAL %d)"), GameplayTagNodeMap.Num());
+	UE_LOGF(LogGameplayTags, Display, "::PrintReplicationIndices (TOTAL %d)", GameplayTagNodeMap.Num());
 
 	UE::TScopeLock Lock(GameplayTagMapCritical);
 
@@ -1570,7 +1570,7 @@ void UGameplayTagsManager::PrintReplicationIndices()
 		FGameplayTag Tag = It.Key;
 		TSharedPtr<FGameplayTagNode> Node = It.Value;
 
-		UE_LOG(LogGameplayTags, Display, TEXT("Tag %s NetIndex: %d"), *Tag.ToString(), Node->GetNetIndex());
+		UE_LOGF(LogGameplayTags, Display, "Tag %ls NetIndex: %d", *Tag.ToString(), Node->GetNetIndex());
 	}
 
 }
@@ -1580,32 +1580,32 @@ void UGameplayTagsManager::PrintReplicationFrequencyReport()
 {
 	VerifyNetworkIndex();
 
-	UE_LOG(LogGameplayTags, Warning, TEXT("================================="));
-	UE_LOG(LogGameplayTags, Warning, TEXT("Gameplay Tags Replication Report"));
+	UE_LOGF(LogGameplayTags, Warning, "=================================");
+	UE_LOGF(LogGameplayTags, Warning, "Gameplay Tags Replication Report");
 
-	UE_LOG(LogGameplayTags, Warning, TEXT("\nTags replicated solo:"));
+	UE_LOGF(LogGameplayTags, Warning, "\nTags replicated solo:");
 	ReplicationCountMap_SingleTags.ValueSort(TGreater<int32>());
 	for (auto& It : ReplicationCountMap_SingleTags)
 	{
-		UE_LOG(LogGameplayTags, Warning, TEXT("%s - %d"), *It.Key.ToString(), It.Value);
+		UE_LOGF(LogGameplayTags, Warning, "%ls - %d", *It.Key.ToString(), It.Value);
 	}
 	
 	// ---------------------------------------
 
-	UE_LOG(LogGameplayTags, Warning, TEXT("\nTags replicated in containers:"));
+	UE_LOGF(LogGameplayTags, Warning, "\nTags replicated in containers:");
 	ReplicationCountMap_Containers.ValueSort(TGreater<int32>());
 	for (auto& It : ReplicationCountMap_Containers)
 	{
-		UE_LOG(LogGameplayTags, Warning, TEXT("%s - %d"), *It.Key.ToString(), It.Value);
+		UE_LOGF(LogGameplayTags, Warning, "%ls - %d", *It.Key.ToString(), It.Value);
 	}
 
 	// ---------------------------------------
 
-	UE_LOG(LogGameplayTags, Warning, TEXT("\nAll Tags replicated:"));
+	UE_LOGF(LogGameplayTags, Warning, "\nAll Tags replicated:");
 	ReplicationCountMap.ValueSort(TGreater<int32>());
 	for (auto& It : ReplicationCountMap)
 	{
-		UE_LOG(LogGameplayTags, Warning, TEXT("%s - %d"), *It.Key.ToString(), It.Value);
+		UE_LOGF(LogGameplayTags, Warning, "%ls - %d", *It.Key.ToString(), It.Value);
 	}
 
 	TMap<int32, int32> SavingsMap;
@@ -1634,7 +1634,7 @@ void UGameplayTagsManager::PrintReplicationFrequencyReport()
 			int32 Savings = (NetIndexTrueBitNum - ExpectedCostBits) * It.Value;
 			BaselineCost += NetIndexTrueBitNum * It.Value;
 
-			//UE_LOG(LogGameplayTags, Warning, TEXT("[Bits: %d] Tag %s would save %d bits"), Bits, *It.Key.ToString(), Savings);
+			//UE_LOGF(LogGameplayTags, Warning, "[Bits: %d] Tag %ls would save %d bits", Bits, *It.Key.ToString(), Savings);
 			ExpectedNetIndex++;
 			TotalSavings += Savings;
 		}
@@ -1651,21 +1651,21 @@ void UGameplayTagsManager::PrintReplicationFrequencyReport()
 			BestBits = It.Key;
 		}
 
-		UE_LOG(LogGameplayTags, Warning, TEXT("%d bits would save %d (%.2f)"), It.Key, It.Value, (float)It.Value / (float)BaselineCost);
+		UE_LOGF(LogGameplayTags, Warning, "%d bits would save %d (%.2f)", It.Key, It.Value, (float)It.Value / (float)BaselineCost);
 	}
 
-	UE_LOG(LogGameplayTags, Warning, TEXT("\nSuggested config:"));
+	UE_LOGF(LogGameplayTags, Warning, "\nSuggested config:");
 
 	// Write out a nice copy pastable config
 	int32 Count=0;
 	for (auto& It : ReplicationCountMap)
 	{
-		UE_LOG(LogGameplayTags, Warning, TEXT("+CommonlyReplicatedTags=%s"), *It.Key.ToString());
+		UE_LOGF(LogGameplayTags, Warning, "+CommonlyReplicatedTags=%ls", *It.Key.ToString());
 
 		if (Count == FMath::Pow(2.f, BestBits))
 		{
 			// Print a blank line out, indicating tags after this are not necessary but still may be useful if the user wants to manually edit the list.
-			UE_LOG(LogGameplayTags, Warning, TEXT(""));
+			UE_LOGF(LogGameplayTags, Warning, "");
 		}
 
 		if (Count++ >= FMath::Pow(2.f, BestBits+1))
@@ -1674,9 +1674,9 @@ void UGameplayTagsManager::PrintReplicationFrequencyReport()
 		}
 	}
 
-	UE_LOG(LogGameplayTags, Warning, TEXT("NetIndexFirstBitSegment=%d"), BestBits);
+	UE_LOGF(LogGameplayTags, Warning, "NetIndexFirstBitSegment=%d", BestBits);
 
-	UE_LOG(LogGameplayTags, Warning, TEXT("================================="));
+	UE_LOGF(LogGameplayTags, Warning, "=================================");
 }
 
 void UGameplayTagsManager::NotifyTagReplicated(FGameplayTag Tag, bool WasInContainer)
@@ -2697,7 +2697,7 @@ void UGameplayTagsManager::DoneAddingNativeTags()
 		
 		FSimpleMulticastDelegate& AddNativeTagsDelegate = OnLastChanceToAddNativeTags();
 
-		UE_CLOG(GAMEPLAYTAGS_VERBOSE, LogGameplayTags, Display, TEXT("UGameplayTagsManager::DoneAddingNativeTags. DelegateIsBound: %d"), (int32)AddNativeTagsDelegate.IsBound());
+		UE_CLOGF(GAMEPLAYTAGS_VERBOSE, LogGameplayTags, Display, "UGameplayTagsManager::DoneAddingNativeTags. DelegateIsBound: %d", (int32)AddNativeTagsDelegate.IsBound());
 		AddNativeTagsDelegate.Broadcast();
 		AddNativeTagsDelegate.Clear();
 

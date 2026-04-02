@@ -122,8 +122,8 @@ FRequestCluster::FRequestCluster(UCookOnTheFlyServer& InCOTFS, EReachability Exp
 		{
 			if (PlatformData->bAllowIncrementalResults != bAllowIncrementalResults)
 			{
-				UE_LOG(LogCook, Warning,
-					TEXT("Full build is requested for some platforms but not others, but this is not supported. All platforms will be built full."));
+				UE_LOGF(LogCook, Warning,
+					"Full build is requested for some platforms but not others, but this is not supported. All platforms will be built full.");
 				bAllowIncrementalResults = false;
 			}
 		}
@@ -459,7 +459,7 @@ void FRequestCluster::FetchPackageNames(const FCookerTimer& CookerTimer, bool& b
 		{
 			LogCookerMessage(FString::Printf(TEXT("Could not find package at file %s!"),
 				*OriginalName.ToString()), EMessageSeverity::Error);
-			UE_LOG(LogCook, Error, TEXT("Could not find package at file %s!"), *OriginalName.ToString());
+			UE_LOGF(LogCook, Error, "Could not find package at file %ls!", *OriginalName.ToString());
 			FCompletionCallback CompletionCallback(MoveTemp(Request.GetCompletionCallback()));
 			if (CompletionCallback)
 			{
@@ -645,7 +645,7 @@ void FRequestCluster::OnBeforePlatformAddedToSession(const ITargetPlatform* Targ
 	bool bComplete;
 	while (Process(CookerTimer, bComplete), !bComplete)
 	{
-		UE_LOG(LogCook, Display, TEXT("Waiting for RequestCluster to finish before adding platform to session."));
+		UE_LOGF(LogCook, Display, "Waiting for RequestCluster to finish before adding platform to session.");
 		FPlatformProcess::Sleep(.001f);
 	}
 }
@@ -656,8 +656,8 @@ void FRequestCluster::OnRemoveSessionPlatform(const ITargetPlatform* TargetPlatf
 	bool bComplete;
 	while (Process(CookerTimer, bComplete), !bComplete)
 	{
-		UE_LOG(LogCook, Display,
-			TEXT("Waiting for RequestCluster to finish before removing platform from session."));
+		UE_LOGF(LogCook, Display,
+			"Waiting for RequestCluster to finish before removing platform from session.");
 		FPlatformProcess::Sleep(.001f);
 	}
 }
@@ -1057,7 +1057,7 @@ void FRequestCluster::FGraphSearch::TickExploration(bool& bOutDone)
 
 		if (RunawayLoopCount++ > RunawayLoopUpperBound)
 		{
-			UE_LOG(LogCook, Fatal, TEXT("Infinite loop detected in FRequestCluster::TickExploration's AsyncQueueResults."));
+			UE_LOGF(LogCook, Fatal, "Infinite loop detected in FRequestCluster::TickExploration's AsyncQueueResults.");
 		}
 	}
 
@@ -1082,7 +1082,7 @@ void FRequestCluster::FGraphSearch::TickExploration(bool& bOutDone)
 
 		if (RunawayLoopCount++ > RunawayLoopUpperBound)
 		{
-			UE_LOG(LogCook, Fatal, TEXT("Infinite loop detected in FRequestCluster::TickExploration's VisitVertexQueue."));
+			UE_LOGF(LogCook, Fatal, "Infinite loop detected in FRequestCluster::TickExploration's VisitVertexQueue.");
 		}
 	}
 
@@ -1091,7 +1091,7 @@ void FRequestCluster::FGraphSearch::TickExploration(bool& bOutDone)
 		++RunAwayTickLoopCount;
 		if (RunAwayTickLoopCount++ > 2 * Cluster.ClusterPackages.Num()*Cluster.GetNumFetchPlatforms())
 		{
-			UE_LOG(LogCook, Fatal, TEXT("Infinite loop detected in reentrant calls to FRequestCluster::TickExploration."));
+			UE_LOGF(LogCook, Fatal, "Infinite loop detected in reentrant calls to FRequestCluster::TickExploration.");
 		}
 		LastActivityTime = FPlatformTime::Seconds();
 		bOutDone = false;
@@ -1150,7 +1150,7 @@ void FRequestCluster::FGraphSearch::TickExploration(bool& bOutDone)
 		++RunAwayTickLoopCount;
 		if (RunAwayTickLoopCount++ > 2 * Cluster.ClusterPackages.Num() * Cluster.GetNumFetchPlatforms())
 		{
-			UE_LOG(LogCook, Fatal, TEXT("Infinite loop detected in FRequestCluster::PendingTransitiveBuildDependencyVertices."));
+			UE_LOGF(LogCook, Fatal, "Infinite loop detected in FRequestCluster::PendingTransitiveBuildDependencyVertices.");
 		}
 		return;
 	}
@@ -1202,10 +1202,8 @@ void FRequestCluster::FGraphSearch::ResolveTransitiveBuildDependencyCycle()
 	}
 	check(FirstVertex); // This function should not be called if PendingTransitiveBuildDependencyVertices is empty.
 	PendingTransitiveBuildDependencyVertices.Empty();
-	UE_LOG(LogCook, Verbose,
-		TEXT("Cycle detected in the graph of transitive build dependencies.")
-		TEXT(" No vertices in the cycle are invalidated by their direct dependencies, so marking them all as incrementally skippable.")
-		TEXT("\n\tVertex in the cycle: %s"),
+	UE_LOGF(LogCook, Verbose,
+		"Cycle detected in the graph of transitive build dependencies." " No vertices in the cycle are invalidated by their direct dependencies, so marking them all as incrementally skippable." "\n\tVertex in the cycle: %ls",
 		*FirstVertex->GetPackageName().ToString());
 }
 
@@ -1222,9 +1220,8 @@ void FRequestCluster::FGraphSearch::UpdateDisplay()
 			NumPendingRequestsInBatches += Batch->NumPendingRequests;
 		}
 
-		UE_LOG(LogCook, Warning,
-			TEXT("FRequestCluster waited more than %.0lfs for previous build results from the oplog. ")
-			TEXT("NumPendingBatches == %d, NumPendingRequestsInBatches == %d. Continuing to wait..."),
+		UE_LOGF(LogCook, Warning,
+			"FRequestCluster waited more than %.0lfs for previous build results from the oplog. " "NumPendingBatches == %d, NumPendingRequestsInBatches == %d. Continuing to wait...",
 			WarningTimeout, NumBatches, NumPendingRequestsInBatches);
 		LastActivityTime = FPlatformTime::Seconds();
 	}
@@ -1703,10 +1700,8 @@ bool FRequestCluster::FGraphSearch::FExploreEdgesContext::TryCalculateIncrementa
 					// as not incrementally unmodified, the same as any package that is not cooked, so mark this
 					// package as not incrementally unmodified.
 					// This is an unexpected data layout however, so log it as a warning.
-					UE_LOG(LogCook, Warning,
-						TEXT("TransitiveBuildDependency to non-existent package.")
-						TEXT(" Package %s has a transitive build dependency on package %s, which does not exist or is not mounted.")
-						TEXT(" Package %s will be marked as not incrementally skippable and will be recooked."),
+					UE_LOGF(LogCook, Warning,
+						"TransitiveBuildDependency to non-existent package." " Package %ls has a transitive build dependency on package %ls, which does not exist or is not mounted." " Package %ls will be marked as not incrementally skippable and will be recooked.",
 						*Vertex->GetPackageName().ToString(), *TransitiveBuildPackageName.ToString(),
 						*Vertex->GetPackageName().ToString());
 					ModifiedTransitiveBuildDependency = TransitiveBuildPackageName;
@@ -2330,7 +2325,7 @@ void FRequestCluster::FGraphSearch::FExploreEdgesContext::ProcessPlatformAttachm
 				if ((GCookProgressDisplay & (int32)ECookProgressDisplayMode::Instigators) && !bReportedInstigator)
 				{
 					bReportedInstigator = true;
-					UE_LOG(LogCook, Display, TEXT("Incrementally Skipped %s, Instigator: { %s }"),
+					UE_LOGF(LogCook, Display, "Incrementally Skipped %ls, Instigator: { %ls }",
 						*WriteToString<256>(PackageData->GetPackageName()),
 						*PackageData->GetInstigator(EReachability::Runtime).ToString());
 				}
@@ -2848,8 +2843,8 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 		}
 		else
 		{
-			UE_LOG(LogCook, Verbose,
-				TEXT("Package %s is referenced but is in the never cook package list, discarding request"),
+			UE_LOGF(LogCook, Verbose,
+				"Package %ls is referenced but is in the never cook package list, discarding request",
 				*NameBuffer);
 			OutReason = ESuppressCookReason::NeverCook;
 			bOutCookable = false;
@@ -2891,7 +2886,7 @@ void FRequestCluster::IsRequestCookable(const ITargetPlatform* Platform, const F
 				}
 				if (bIsReferenceAnError)
 				{
-					UE_LOG(LogCook, Error, TEXT("Uncooked Engine or Game content %s is being referenced by DLC!"), *NameBuffer);
+					UE_LOGF(LogCook, Error, "Uncooked Engine or Game content %ls is being referenced by DLC!", *NameBuffer);
 				}
 				OutReason = ESuppressCookReason::NotInCurrentPlugin;
 				bOutCookable = false;

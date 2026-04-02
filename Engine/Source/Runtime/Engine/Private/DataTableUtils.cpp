@@ -64,7 +64,7 @@ void AssignStringToPropertyDirect(const FString& InString, const FProperty* InPr
 					FString StringToImport = Enum->GetNameStringByIndex(EnumEntryIndex);
 					if (!Enum->IsA<UUserDefinedEnum>())
 					{
-						UE_LOG(LogDataTable, Warning, TEXT("Could not a find matching enum entry for '%s', but did find a matching display name. Will import using the enum entry corresponding to that display name ('%s')"), *InString, *StringToImport);
+						UE_LOGF(LogDataTable, Warning, "Could not a find matching enum entry for '%ls', but did find a matching display name. Will import using the enum entry corresponding to that display name ('%ls')", *InString, *StringToImport);
 					}
 					DoImportText(StringToImport);
 					bNeedsImport = false;
@@ -255,7 +255,7 @@ FString DataTableUtils::AssignStringToProperty(const FString& InString, const FP
 
 				if (InProp->ArrayDim != Values.Num())
 				{
-					UE_LOG(LogDataTable, Warning, TEXT("%s - Array is %d elements large, but we have %d values to import"), *InProp->GetName(), InProp->ArrayDim, Values.Num());
+					UE_LOGF(LogDataTable, Warning, "%ls - Array is %d elements large, but we have %d values to import", *InProp->GetName(), InProp->ArrayDim, Values.Num());
 				}
 
 				for (int32 Index = 0; Index < InProp->ArrayDim; ++Index)
@@ -268,7 +268,7 @@ FString DataTableUtils::AssignStringToProperty(const FString& InString, const FP
 			}
 			else
 			{
-				UE_LOG(LogDataTable, Warning, TEXT("%s - Malformed array string. It must start with '(' and end with ')'"), *InProp->GetName());
+				UE_LOGF(LogDataTable, Warning, "%ls - Malformed array string. It must start with '(' and end with ')'", *InProp->GetName());
 			}
 		}
 	}

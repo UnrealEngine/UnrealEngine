@@ -276,14 +276,14 @@ namespace StorageServer
 
 			if (Header.Magic != FILE_MAGIC)
 			{
-				UE_LOG(LogCacheJournal, Warning, TEXT("Journal file has wrong magic number, the journal is corrupt"));
+				UE_LOGF(LogCacheJournal, Warning, "Journal file has wrong magic number, the journal is corrupt");
 				InvalidateAll();
 				return false;
 			}
 
 			if (Header.Version != JOURNAL_VERSION)
 			{
-				UE_LOG(LogCacheJournal, Warning, TEXT("Journal file is of different version %d, supported %d"), Header.Version, JOURNAL_VERSION);
+				UE_LOGF(LogCacheJournal, Warning, "Journal file is of different version %d, supported %d", Header.Version, JOURNAL_VERSION);
 				InvalidateAll();
 				return false;
 			}
@@ -304,7 +304,7 @@ namespace StorageServer
 
 			if (!JournalFileHandle->ReadAt(SerializationBuffer.GetData(), SerializationBuffer.Num(), PageOffset))
 			{
-				UE_LOG(LogCacheJournal, Warning, TEXT("Failed to read page header from section in journal file"));
+				UE_LOGF(LogCacheJournal, Warning, "Failed to read page header from section in journal file");
 				return false;
 			}
 
@@ -313,14 +313,14 @@ namespace StorageServer
 
 			if (PageHeader.Magic != PAGE_MAGIC)
 			{
-				UE_LOG(LogCacheJournal, Warning, TEXT("Section has wrong magic number, the journal is corrupt"));
+				UE_LOGF(LogCacheJournal, Warning, "Section has wrong magic number, the journal is corrupt");
 				InvalidateAll();
 				return false;
 			}
 
 			if (PageHeader.PageSize > JOURNAL_PAGE_SIZE || PageHeader.DataSize >= PageHeader.PageSize)
 			{
-				UE_LOG(LogCacheJournal, Warning, TEXT("Section has wrong size, the journal is corrupt"));
+				UE_LOGF(LogCacheJournal, Warning, "Section has wrong size, the journal is corrupt");
 				InvalidateAll();
 				return false;
 			}
@@ -329,7 +329,7 @@ namespace StorageServer
 
 			if (!JournalFileHandle->ReadAt(SerializationBuffer.GetData(), SerializationBuffer.Num(), PageOffset + FJournalPageHeader::SerializedSize))
 			{
-				UE_LOG(LogCacheJournal, Warning, TEXT("Failed to read page from section in journal file."));
+				UE_LOGF(LogCacheJournal, Warning, "Failed to read page from section in journal file.");
 				InvalidateAll();
 				return false;
 			}
@@ -338,7 +338,7 @@ namespace StorageServer
 
 			if (DataHash != PageHeader.DataHash)
 			{
-				UE_LOG(LogCacheJournal, Warning, TEXT("Page has invalid data hash, the journal is corrupt."));
+				UE_LOGF(LogCacheJournal, Warning, "Page has invalid data hash, the journal is corrupt.");
 				InvalidateAll();
 				return false;
 			}
@@ -353,7 +353,7 @@ namespace StorageServer
 				Page = &ChunkInfoPages.Add_GetRef({ PageHeader.PageSize, GMaxChunkInfoEntries }); // TODO GMaxChunkInfoEntries ?
 				break;
 			default:
-				UE_LOG(LogCacheJournal, Warning, TEXT("Unknown page type in journal file."));
+				UE_LOGF(LogCacheJournal, Warning, "Unknown page type in journal file.");
 				InvalidateAll();
 				return false;
 			}
@@ -439,12 +439,12 @@ namespace StorageServer
 
 		if (InvalidChunkIds.Num() > 0)
 		{
-			UE_LOG(LogCacheJournal, Warning, TEXT("There were %d invalid zen cache journal entries."), InvalidChunkIds.Num());
+			UE_LOGF(LogCacheJournal, Warning, "There were %d invalid zen cache journal entries.", InvalidChunkIds.Num());
 		}
 
 		if (DuplicateChunkIds.Num() > 0)
 		{
-			UE_LOG(LogCacheJournal, Warning, TEXT("There were %d duplicate chunk id entries."), DuplicateChunkIds.Num());
+			UE_LOGF(LogCacheJournal, Warning, "There were %d duplicate chunk id entries.", DuplicateChunkIds.Num());
 		}
 	}
 

@@ -1622,7 +1622,7 @@ void UBlueprint::BeginCacheForCookedPlatformData(const ITargetPlatform *TargetPl
 
 		if (NumCookedComponents > 0)
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("%s: Cooked %d component(s) in %.02g ms"), *GetName(), NumCookedComponents, (FPlatformTime::Seconds() - StartTime) * 1000.0);
+			UE_LOGF(LogBlueprint, Log, "%ls: Cooked %d component(s) in %.02g ms", *GetName(), NumCookedComponents, (FPlatformTime::Seconds() - StartTime) * 1000.0);
 		}
 	}
 }
@@ -1897,7 +1897,7 @@ ETimelineSigType UBlueprint::GetTimelineSignatureForFunctionByName(const FName& 
 		FObjectPropertyBase* ObjProperty = FindFProperty<FObjectPropertyBase>(SkeletonGeneratedClass, ObjectPropertyName);
 		if(ObjProperty == NULL)
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("GetTimelineSignatureForFunction: Object Property '%s' not found."), *ObjectPropertyName.ToString());
+			UE_LOGF(LogBlueprint, Log, "GetTimelineSignatureForFunction: Object Property '%ls' not found.", *ObjectPropertyName.ToString());
 			return ETS_InvalidSignature;
 		}
 
@@ -1907,14 +1907,14 @@ ETimelineSigType UBlueprint::GetTimelineSignatureForFunctionByName(const FName& 
 	UFunction* Function = FindUField<UFunction>(UseClass, FunctionName);
 	if(Function == NULL)
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("GetTimelineSignatureForFunction: Function '%s' not found in class '%s'."), *FunctionName.ToString(), *UseClass->GetName());
+		UE_LOGF(LogBlueprint, Log, "GetTimelineSignatureForFunction: Function '%ls' not found in class '%ls'.", *FunctionName.ToString(), *UseClass->GetName());
 		return ETS_InvalidSignature;
 	}
 
 	return UTimelineComponent::GetTimelineSignatureForFunction(Function);
 
 
-	//UE_LOG(LogBlueprint, Log, TEXT("GetTimelineSignatureForFunction: No SkeletonGeneratedClass in Blueprint '%s'."), *GetName());
+	//UE_LOGF(LogBlueprint, Log, "GetTimelineSignatureForFunction: No SkeletonGeneratedClass in Blueprint '%ls'.", *GetName());
 	//return ETS_InvalidSignature;
 }
 
@@ -2074,7 +2074,7 @@ bool UBlueprint::ChangeOwnerOfTemplates()
 			if (!isValid)
 			{
 				check(Outer);
-				UE_LOG(LogBlueprint, Warning, TEXT("ChangeOwnerOfTemplates: Cannot generate a deterministic new name. Old name: %s New outer: %s"), *Name, *Outer->GetName());
+				UE_LOGF(LogBlueprint, Warning, "ChangeOwnerOfTemplates: Cannot generate a deterministic new name. Old name: %ls New outer: %ls", *Name, *Outer->GetName());
 			}
 		}
 
@@ -2187,7 +2187,7 @@ bool UBlueprint::ChangeOwnerOfTemplates()
 	}
 	else
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("ChangeOwnerOfTemplates: No BlueprintGeneratedClass in %s"), *GetName());
+		UE_LOGF(LogBlueprint, Log, "ChangeOwnerOfTemplates: No BlueprintGeneratedClass in %ls", *GetName());
 	}
 	return !bIsStillStale;
 }

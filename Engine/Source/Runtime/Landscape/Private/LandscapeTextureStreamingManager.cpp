@@ -141,7 +141,7 @@ void FLandscapeTextureStreamingManager::UnrequestTextureFullyStreamedIn(UTexture
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("Texture Streaming Manager received more Unrequests than Requests to stream texture %s"), *Texture->GetName());
+			UE_LOGF(LogLandscape, Warning, "Texture Streaming Manager received more Unrequests than Requests to stream texture %ls", *Texture->GetName());
 		}
 	}
 }
@@ -271,6 +271,6 @@ FLandscapeTextureStreamingManager::~FLandscapeTextureStreamingManager()
 
 	if (RemainingRequests > 0)
 	{
-		UE_LOG(LogLandscape, Display, TEXT("At destruction, the Landscape Texture Streaming Manager still has streaming requests for %d Textures, this may indicate failure to clean them up."), RemainingRequests);
+		UE_LOGF(LogLandscape, Display, "At destruction, the Landscape Texture Streaming Manager still has streaming requests for %d Textures, this may indicate failure to clean them up.", RemainingRequests);
 	}
 }

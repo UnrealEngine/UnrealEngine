@@ -330,7 +330,7 @@ void FCborStructSerializerBackend::WriteProperty(const FStructSerializerState& S
 	// Unsupported
 	else
 	{
-		UE_LOG(LogSerialization, Verbose, TEXT("FCborStructSerializerBackend: Property %s cannot be serialized, because its type (%s) is not supported"), *State.ValueProperty->GetFName().ToString(), *State.ValueType->GetFName().ToString());
+		UE_LOGF(LogSerialization, Verbose, "FCborStructSerializerBackend: Property %ls cannot be serialized, because its type (%ls) is not supported", *State.ValueProperty->GetFName().ToString(), *State.ValueType->GetFName().ToString());
 	}
 
 }

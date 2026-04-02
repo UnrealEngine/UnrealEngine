@@ -208,7 +208,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Error, TEXT("Asset cannot be opened: %s"), *AssetData.GetObjectPathString());
+				UE_LOGF(LogAnimation, Error, "Asset cannot be opened: %ls", *AssetData.GetObjectPathString());
 			}
 		}
 	}

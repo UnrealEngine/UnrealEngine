@@ -653,7 +653,7 @@ private:
 				continue;
 			}
 			
-			UE_LOG(LogJson, Fatal, TEXT("Could not print Json Value, unrecognized type."));
+			UE_LOGF(LogJson, Fatal, "Could not print Json Value, unrecognized type.");
 		}
 
 		if (bCloseWriter)

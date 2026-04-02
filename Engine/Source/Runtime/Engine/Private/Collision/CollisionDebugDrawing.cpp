@@ -38,7 +38,7 @@ ENGINE_API void DrawLineTraces(const UWorld* InWorld, const FVector& Start, cons
 		NormalEnd = NormalStart + (Hit.ImpactNormal * CollisionDebugDrawing::NormalLength);
 		DrawDebugDirectionalArrow(InWorld, NormalStart, NormalEnd, 5.f, NormalColor, false, Lifetime);
 
-		UE_LOG(LogCollision, Log, TEXT("  %d: T=%f C='%s' BLOCK=%d"), HitIdx, Hit.Time, *GetPathNameSafe(Hit.Component.Get()), Hit.bBlockingHit);
+		UE_LOGF(LogCollision, Log, "  %d: T=%f C='%ls' BLOCK=%d", HitIdx, Hit.Time, *GetPathNameSafe(Hit.Component.Get()), Hit.bBlockingHit);
 	}
 }
 
@@ -61,7 +61,7 @@ ENGINE_API void DrawSphereSweeps(const UWorld* InWorld, const FVector& Start, co
 		NormalEnd = NormalStart + (Hit.ImpactNormal * CollisionDebugDrawing::NormalLength);
 		DrawDebugDirectionalArrow(InWorld, NormalStart, NormalEnd, 5.f, NormalColor, false, Lifetime);
 
-		//UE_LOG(LogCollision, Log, TEXT("  %d: T=%f C='%s' BLOCK=%d"), HitIdx, Hit.Time, Hit.Component ? *Hit.Component->GetPathName() : TEXT("NOCOMP"), Hit.bBlockingHit);
+		//UE_LOGF(LogCollision, Log, "  %d: T=%f C='%ls' BLOCK=%d", HitIdx, Hit.Time, Hit.Component ? *Hit.Component->GetPathName() : TEXT("NOCOMP"), Hit.bBlockingHit);
 	}
 }
 
@@ -96,7 +96,7 @@ ENGINE_API void DrawBoxSweeps(const UWorld* InWorld, const FVector& Start, const
 		NormalEnd = NormalStart + (Hit.ImpactNormal * CollisionDebugDrawing::NormalLength);
 		DrawDebugDirectionalArrow(InWorld, NormalStart, NormalEnd, 5.f, NormalColor, false, Lifetime);
 
-		//UE_LOG(LogCollision, Log, TEXT("  %d: T=%f C='%s' BLOCK=%d"), HitIdx, Hit.Time, Hit.Component ? *Hit.Component->GetPathName() : TEXT("NOCOMP"), Hit.bBlockingHit);
+		//UE_LOGF(LogCollision, Log, "  %d: T=%f C='%ls' BLOCK=%d", HitIdx, Hit.Time, Hit.Component ? *Hit.Component->GetPathName() : TEXT("NOCOMP"), Hit.bBlockingHit);
 	}
 }
 
@@ -138,7 +138,7 @@ ENGINE_API void DrawCapsuleSweeps(const UWorld* InWorld, const FVector& Start, c
 		NormalEnd = NormalStart + (Hit.ImpactNormal * CollisionDebugDrawing::NormalLength);
 		DrawDebugDirectionalArrow(InWorld, NormalStart, NormalEnd, 5.f, FColor(255, 255, 0), false, Lifetime);
 
-		//UE_LOG(LogCollision, Log, TEXT("  %d: T=%f C='%s' BLOCK=%d"), HitIdx, Hit.Time, Hit.Component ? *Hit.Component->GetPathName() : TEXT("NOCOMP"), Hit.bBlockingHit);
+		//UE_LOGF(LogCollision, Log, "  %d: T=%f C='%ls' BLOCK=%d", HitIdx, Hit.Time, Hit.Component ? *Hit.Component->GetPathName() : TEXT("NOCOMP"), Hit.bBlockingHit);
 	}
 }
 
@@ -157,7 +157,7 @@ ENGINE_API void DrawBoxOverlap(const UWorld* InWorld, const FVector& Pos, const 
 			DrawDebugDirectionalArrow(InWorld, Pos, Overlap.Component->GetComponentLocation(), 5.f, OverlapColor, false, Lifetime);
 		}
 
-		//UE_LOG(LogCollision, Log, TEXT("  %d: C='%s' BLOCK=%d"), OverlapIdx, Overlap.Component ? *Overlap.Component->GetPathName() : TEXT("NOCOMP"), Overlap.bBlockingHit);
+		//UE_LOGF(LogCollision, Log, "  %d: C='%ls' BLOCK=%d", OverlapIdx, Overlap.Component ? *Overlap.Component->GetPathName() : TEXT("NOCOMP"), Overlap.bBlockingHit);
 	}
 }
 
@@ -176,7 +176,7 @@ ENGINE_API void DrawSphereOverlap(const UWorld* InWorld, const FVector& Pos, con
 			DrawDebugDirectionalArrow(InWorld, Pos, Overlap.Component->GetComponentLocation(), 5.f, OverlapColor, false, Lifetime);
 		}
 
-		//UE_LOG(LogCollision, Log, TEXT("  %d: C='%s' BLOCK=%d"), OverlapIdx, Overlap.Component ? *Overlap.Component->GetPathName() : TEXT("NOCOMP"), Overlap.bBlockingHit);
+		//UE_LOGF(LogCollision, Log, "  %d: C='%ls' BLOCK=%d", OverlapIdx, Overlap.Component ? *Overlap.Component->GetPathName() : TEXT("NOCOMP"), Overlap.bBlockingHit);
 	}
 }
 
@@ -195,7 +195,7 @@ ENGINE_API void DrawCapsuleOverlap(const UWorld* InWorld,const FVector& Pos, con
 			DrawDebugDirectionalArrow(InWorld, Pos, Overlap.Component->GetComponentLocation(), 5.f, OverlapColor, false, Lifetime);
 		}
 
-		//UE_LOG(LogCollision, Log, TEXT("  %d: C='%s' BLOCK=%d"), OverlapIdx, Overlap.Component ? *Overlap.Component->GetPathName() : TEXT("NOCOMP"), Overlap.bBlockingHit);
+		//UE_LOGF(LogCollision, Log, "  %d: C='%ls' BLOCK=%d", OverlapIdx, Overlap.Component ? *Overlap.Component->GetPathName() : TEXT("NOCOMP"), Overlap.bBlockingHit);
 	}
 }
 

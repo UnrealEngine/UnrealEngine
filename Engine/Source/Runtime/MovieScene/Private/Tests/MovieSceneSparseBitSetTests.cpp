@@ -61,7 +61,7 @@ namespace UE::MovieScene::Tests
 		const int32 InitialSeed = SeedOverride == 0 ? FMath::Rand() : SeedOverride;
 		FRandomStream Random(InitialSeed);
 
-		UE_LOG(LogMovieScene, Display, TEXT("Running tests for %s with a random seed %i..."), GetGeneratedTypeName<SparseBitSet>(), InitialSeed);
+		UE_LOGF(LogMovieScene, Display, "Running tests for %ls with a random seed %i...", GetGeneratedTypeName<SparseBitSet>(), InitialSeed);
 
 		TSet<uint32> SetIndices;
 		const int32 Num = Random.RandHelper(static_cast<int32>(FMath::Min(InBitSet.GetMaxNumBits(), 128u)));

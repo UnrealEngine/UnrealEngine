@@ -224,7 +224,7 @@ private:
 		{
 			if (!(GeometryParticle->UniqueIdx() == Payload.UniqueIdx()))
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Query Dangling handle detected on game Thread. Payload Id: %d, Particle Id: %d"), Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
+				UE_LOGF(LogChaos, Warning, "Query Dangling handle detected on game Thread. Payload Id: %d, Particle Id: %d", Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
 				ensureMsgf(false, TEXT("Query dangling handle detected on game Thread. Payload Id: %d, Particle Id: %d"), Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
 				return true;
 			}
@@ -233,7 +233,7 @@ private:
 		{
 			if (GeometryParticle->GetHandleIdx() == INDEX_NONE || !(GeometryParticle->UniqueIdx() == Payload.UniqueIdx()))
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Query Dangling handle detected on Physics Thread. Payload Id: %d, Particle Id: %d"), Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
+				UE_LOGF(LogChaos, Warning, "Query Dangling handle detected on Physics Thread. Payload Id: %d, Particle Id: %d", Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
 				ensureMsgf(false, TEXT("Query dangling handle detected on Physics Thread. Payload Id: %d, Particle Id: %d"), Payload.UniqueIdx().Idx, GeometryParticle->UniqueIdx().Idx);
 				return true;
 			}

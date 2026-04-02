@@ -386,7 +386,7 @@ void UWorldComposition::CaclulateTilesAbsolutePositions()
 			FWorldCompositionTile* NextParentTile = FindTileByName(NextParentTileName);
 			if (NextParentTile && VisitedParents.Find(NextParentTileName) != nullptr)
 			{
-				UE_LOG(LogWorldComposition, Warning, TEXT("World composition tile (%s) has a cycled parent (%s)"), *Tile.PackageName.ToString(), *NextParentTileName.ToString());
+				UE_LOGF(LogWorldComposition, Warning, "World composition tile (%ls) has a cycled parent (%ls)", *Tile.PackageName.ToString(), *NextParentTileName.ToString());
 				NextParentTile = nullptr;
 				ParentTile->Info.ParentTilePackageName = FName(NAME_None).ToString();
 			}

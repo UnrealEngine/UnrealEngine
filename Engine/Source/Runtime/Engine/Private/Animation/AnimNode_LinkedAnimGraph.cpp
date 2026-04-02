@@ -404,7 +404,7 @@ void FAnimNode_LinkedAnimGraph::DynamicLink(UAnimInstance* InOwningAnimInstance)
 						}
 						else
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Unable to dynamically link input pose %s."), *AnimBlueprintFunction.InputPoseNames[InputPoseIndex].ToString());
+							UE_LOGF(LogAnimation, Warning, "Unable to dynamically link input pose %ls.", *AnimBlueprintFunction.InputPoseNames[InputPoseIndex].ToString());
 						}
 					}
 
@@ -414,7 +414,7 @@ void FAnimNode_LinkedAnimGraph::DynamicLink(UAnimInstance* InOwningAnimInstance)
 					}
 					else
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("Unable to dynamically link root %s."), *FunctionToLink.ToString());
+						UE_LOGF(LogAnimation, Warning, "Unable to dynamically link root %ls.", *FunctionToLink.ToString());
 					}
 
 					break;
@@ -454,7 +454,7 @@ void FAnimNode_LinkedAnimGraph::DynamicUnlink(UAnimInstance* InOwningAnimInstanc
 						}
 						else
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Unable to dynamically unlink input pose %s."), *AnimBlueprintFunction.InputPoseNames[InputPoseIndex].ToString());
+							UE_LOGF(LogAnimation, Warning, "Unable to dynamically unlink input pose %ls.", *AnimBlueprintFunction.InputPoseNames[InputPoseIndex].ToString());
 						}
 					}
 

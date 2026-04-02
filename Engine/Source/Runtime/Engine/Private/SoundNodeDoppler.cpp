@@ -71,7 +71,7 @@ float USoundNodeDoppler::GetDopplerPitchMultiplier(float& CurrentPitchScale, boo
 	// factor in user-specified intensity
 	float const FinalPitchScale = ((PitchScale - 1.f) * DopplerIntensity) + 1.f;
 
-	//UE_LOG(LogAudio, Log, TEXT("Applying doppler pitchscale %f, raw scale %f, deltaspeed was %f"), FinalPitchScale, PitchScale, ListenerVelMagAwayFromSource - SourceVelMagTorwardListener);
+	//UE_LOGF(LogAudio, Log, "Applying doppler pitchscale %f, raw scale %f, deltaspeed was %f", FinalPitchScale, PitchScale, ListenerVelMagAwayFromSource - SourceVelMagTorwardListener);
 
 	if (bSmooth)
 	{

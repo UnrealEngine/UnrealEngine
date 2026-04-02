@@ -58,7 +58,7 @@ void FDirectoryWatchRequestLinux::Shutdown()
 			// If this was last watch descriptor for this directory, rm the inotify watch.
 			if (!GWatchDescriptorsToWatchInfo.Contains(WatchDescriptor))
 			{
-				UE_LOG(LogDirectoryWatcher, VeryVerbose, TEXT("- inotify_rm_watch(%d)"), WatchDescriptor);
+				UE_LOGF(LogDirectoryWatcher, VeryVerbose, "- inotify_rm_watch(%d)", WatchDescriptor);
 
 				inotify_rm_watch(GFileDescriptor, WatchDescriptor);
 			}
@@ -91,7 +91,7 @@ bool FDirectoryWatchRequestLinux::Init(const FString& InDirectory, uint32 Flags)
 	bWatchSubtree = (Flags & IDirectoryWatcher::WatchOptions::IgnoreChangesInSubtree) == 0;
 	bEndWatchRequestInvoked = false;
 
-	UE_LOG(LogDirectoryWatcher, Verbose, TEXT("Adding watch for directory tree '%s'"), *WatchDirectory);
+	UE_LOGF(LogDirectoryWatcher, Verbose, "Adding watch for directory tree '%ls'", *WatchDirectory);
 
 	if (GFileDescriptor == -1)
 	{
@@ -104,7 +104,7 @@ bool FDirectoryWatchRequestLinux::Init(const FString& InDirectory, uint32 Flags)
 			}
 			else
 			{
-				UE_LOG(LogDirectoryWatcher, Error, TEXT("Failed to init inotify (errno=%d, %s)"), errno, UTF8_TO_TCHAR(strerror(errno)));
+				UE_LOGF(LogDirectoryWatcher, Error, "Failed to init inotify (errno=%d, %ls)", errno, UTF8_TO_TCHAR(strerror(errno)));
 			}
 			return false;
 		}
@@ -230,7 +230,7 @@ void FDirectoryWatchRequestLinux::WatchDirectoryTree(const FString & RootAbsolut
 		return;
 	}
 
-	UE_LOG(LogDirectoryWatcher, VeryVerbose, TEXT("Watching tree '%s'"), *RootAbsolutePath);
+	UE_LOGF(LogDirectoryWatcher, VeryVerbose, "Watching tree '%ls'", *RootAbsolutePath);
 
 	TArray<FString> AllFiles;
 	if (bWatchSubtree)
@@ -276,13 +276,13 @@ void FDirectoryWatchRequestLinux::WatchDirectoryTree(const FString & RootAbsolut
 				}
 				else
 				{
-					UE_LOG(LogDirectoryWatcher, Warning, TEXT("inotify_add_watch cannot watch folder %s (errno = %d, %s)"),
+					UE_LOGF(LogDirectoryWatcher, Warning, "inotify_add_watch cannot watch folder %ls (errno = %d, %ls)",
 							*FolderName, errno, UTF8_TO_TCHAR(strerror(errno)));
 				}
 			}
 			else
 			{
-				UE_LOG(LogDirectoryWatcher, VeryVerbose, TEXT("+ Added WatchDescriptor %d for '%s'"), WatchDescriptor, *FolderName);
+				UE_LOGF(LogDirectoryWatcher, VeryVerbose, "+ Added WatchDescriptor %d for '%ls'", WatchDescriptor, *FolderName);
 
 				// Set the inotify watch descriptor -> folder name mapping
 				FWatchInfo WatchInfo{ FolderName, *this };
@@ -299,7 +299,7 @@ void FDirectoryWatchRequestLinux::UnwatchDirectoryTree(const FString& RootAbsolu
 {
 	checkf(IsInGameThread(), TEXT("INotify operations only support on main thread"));
 
-	UE_LOG(LogDirectoryWatcher, VeryVerbose, TEXT("Unwatching tree '%s'"), *RootAbsolutePath);
+	UE_LOGF(LogDirectoryWatcher, VeryVerbose, "Unwatching tree '%ls'", *RootAbsolutePath);
 
 	for (auto MapIt = GWatchDescriptorsToWatchInfo.CreateIterator(); MapIt; ++MapIt)
 	{
@@ -314,7 +314,7 @@ void FDirectoryWatchRequestLinux::UnwatchDirectoryTree(const FString& RootAbsolu
 
 		if (WatchInfo.FolderName.StartsWith(RootAbsolutePath, ESearchCase::CaseSensitive))
 		{
-			UE_LOG(LogDirectoryWatcher, VeryVerbose, TEXT("- Removing WatchDescriptor %d for '%s'"), WatchDescriptor, *WatchInfo.FolderName);
+			UE_LOGF(LogDirectoryWatcher, VeryVerbose, "- Removing WatchDescriptor %d for '%ls'", WatchDescriptor, *WatchInfo.FolderName);
 
 			PathNameHashSet.Remove(GetPathNameHash(WatchInfo.FolderName));
 
@@ -328,13 +328,13 @@ void FDirectoryWatchRequestLinux::UnwatchDirectoryTree(const FString& RootAbsolu
 				// delete the descriptor
 				int RetVal = inotify_rm_watch(GFileDescriptor, WatchDescriptor);
 
-				UE_LOG(LogDirectoryWatcher, VeryVerbose, TEXT("- inotify_rm_watch(%d): %d"), WatchDescriptor, RetVal ? errno : 0);
+				UE_LOGF(LogDirectoryWatcher, VeryVerbose, "- inotify_rm_watch(%d): %d", WatchDescriptor, RetVal ? errno : 0);
 
 				// This function may be called when root path has been deleted, and inotify_rm_watch() will fail
 				// with an EINVAL when removing a watch on a deleted file.
 				if (RetVal == -1 && errno != EINVAL)
 				{
-					UE_LOG(LogDirectoryWatcher, Warning, TEXT("inotify_rm_watch cannot remove descriptor %d for folder '%s' (errno = %d, %s)"),
+					UE_LOGF(LogDirectoryWatcher, Warning, "inotify_rm_watch cannot remove descriptor %d for folder '%ls' (errno = %d, %ls)",
 							WatchDescriptor, *WatchInfo.FolderName, errno, ANSI_TO_TCHAR(strerror(errno)));
 				}
 			}
@@ -385,7 +385,7 @@ void FDirectoryWatchRequestLinux::ProcessNotifyChanges(const FString& FolderName
 	FFileChangeData::EFileChangeAction Action = FFileChangeData::FCA_Unknown;
 	FString AffectedFile = FolderName / UTF8_TO_TCHAR(Event->name);
 
-	UE_LOG(LogDirectoryWatcher, VeryVerbose, TEXT("Event: WatchDescriptor %d, mask 0x%08x, EventPath: '%s' Event Name: '%s' Len: %u %s"),
+	UE_LOGF(LogDirectoryWatcher, VeryVerbose, "Event: WatchDescriptor %d, mask 0x%08x, EventPath: '%ls' Event Name: '%ls' Len: %u %ls",
 		WatchDescriptor, Event->mask, *FolderName, UTF8_TO_TCHAR(Event->name), Event->len, *INotifyFlagsToStr(Event->mask));
 
 	if ((Event->mask & IN_CREATE) || (Event->mask & IN_MOVED_TO))
@@ -473,7 +473,7 @@ void FDirectoryWatchRequestLinux::ProcessAllINotifyChanges()
 		// If the non-blocking read() found no events to read, then it returns -1 with errno set to EAGAIN.
 		if (Len == -1 && errno != EAGAIN)
 		{
-			UE_LOG(LogDirectoryWatcher, Error, TEXT("FDirectoryWatchRequestLinux::ProcessAllINotifyChanges() read() error (errno = %d, %s)"),
+			UE_LOGF(LogDirectoryWatcher, Error, "FDirectoryWatchRequestLinux::ProcessAllINotifyChanges() read() error (errno = %d, %ls)",
 				errno, ANSI_TO_TCHAR(strerror(errno)));
 			break;
 		}
@@ -630,7 +630,7 @@ static void INotifyParseFDDir(const FString& Executable, int Pid, uint32 &INotif
 		if (Pid == getpid())
 #endif
 		{
-			UE_LOG(LogDirectoryWatcher, Warning, TEXT("  %s (pid %d) watches:%u instances:%u"), *ExeName, Pid, INotifyCount, INotifyInstances);
+			UE_LOGF(LogDirectoryWatcher, Warning, "  %ls (pid %d) watches:%u instances:%u", *ExeName, Pid, INotifyCount, INotifyInstances);
 		}
 
 		INotifyCountTotal += INotifyCount;
@@ -673,7 +673,7 @@ static void INotifyDumpProcessStats()
 		closedir(dir_proc);
 	}
 
-	UE_LOG(LogDirectoryWatcher, Warning, TEXT("Total inotify Watches:%u Instances:%u"), INotifyCountTotal, INotifyInstancesTotal);
+	UE_LOGF(LogDirectoryWatcher, Warning, "Total inotify Watches:%u Instances:%u", INotifyCountTotal, INotifyInstancesTotal);
 }
 
 void FDirectoryWatchRequestLinux::DumpINotifyErrorDetails(TMap<FString, FDirectoryWatchRequestLinux*>& RequestMap)
@@ -686,7 +686,7 @@ void FDirectoryWatchRequestLinux::DumpINotifyErrorDetails(TMap<FString, FDirecto
 		}
 		GDumpedError = true;
 
-		UE_LOG(LogDirectoryWatcher, Warning, TEXT("inotify error: %s"), *GINotifyErrorMsg);
+		UE_LOGF(LogDirectoryWatcher, Warning, "inotify error: %ls", *GINotifyErrorMsg);
 	}
 	GDumpStats = false;
 
@@ -695,17 +695,17 @@ void FDirectoryWatchRequestLinux::DumpINotifyErrorDetails(TMap<FString, FDirecto
 	uint32 MaxUserInstances = get_inotify_procfs_value("max_user_instances");
 	uint32 MaxUserWatches = get_inotify_procfs_value("max_user_watches");
 
-	UE_LOG(LogDirectoryWatcher, Warning, TEXT("inotify limits"));
-	UE_LOG(LogDirectoryWatcher, Warning, TEXT("  max_queued_events: %u"), MaxQueuedEvents);
-	UE_LOG(LogDirectoryWatcher, Warning, TEXT("  max_user_instances: %u"), MaxUserInstances);
-	UE_LOG(LogDirectoryWatcher, Warning, TEXT("  max_user_watches: %u"), MaxUserWatches);
+	UE_LOGF(LogDirectoryWatcher, Warning, "inotify limits");
+	UE_LOGF(LogDirectoryWatcher, Warning, "  max_queued_events: %u", MaxQueuedEvents);
+	UE_LOGF(LogDirectoryWatcher, Warning, "  max_user_instances: %u", MaxUserInstances);
+	UE_LOGF(LogDirectoryWatcher, Warning, "  max_user_watches: %u", MaxUserWatches);
 #endif
 
-	UE_LOG(LogDirectoryWatcher, Warning, TEXT("inotify per-process stats"));
+	UE_LOGF(LogDirectoryWatcher, Warning, "inotify per-process stats");
 	INotifyDumpProcessStats();
 
 	uint32 Count = 0;
-	UE_LOG(LogDirectoryWatcher, Warning, TEXT("Current watch requests"));
+	UE_LOGF(LogDirectoryWatcher, Warning, "Current watch requests");
 
 	for (auto MapIt = RequestMap.CreateConstIterator(); MapIt; ++MapIt)
 	{
@@ -714,7 +714,7 @@ void FDirectoryWatchRequestLinux::DumpINotifyErrorDetails(TMap<FString, FDirecto
 
 		if (!IPlatformFile::GetPlatformPhysical().DirectoryExists(*WatchRequest.WatchDirectory))
 		{
-			UE_LOG(LogDirectoryWatcher, Warning, TEXT("  %s: %u watches (dir does not exist)"),
+			UE_LOGF(LogDirectoryWatcher, Warning, "  %ls: %u watches (dir does not exist)",
 					*WatchRequest.WatchDirectory, WatchRequest.PathNameHashSet.Num());
 		}
 		else
@@ -730,14 +730,14 @@ void FDirectoryWatchRequestLinux::DumpINotifyErrorDetails(TMap<FString, FDirecto
 						});
 			}
 
-			UE_LOG(LogDirectoryWatcher, Warning, TEXT("  %s: %u watches (%u total dirs)"),
+			UE_LOGF(LogDirectoryWatcher, Warning, "  %ls: %u watches (%u total dirs)",
 					*WatchRequest.WatchDirectory, WatchRequest.PathNameHashSet.Num(), DirCount);
 
 			Count += WatchRequest.PathNameHashSet.Num();
 		}
 	}
 
-	UE_LOG(LogDirectoryWatcher, Warning, TEXT("Total UE inotify Watches:%u WatchDescriptors:%u Instances:%u "),
+	UE_LOGF(LogDirectoryWatcher, Warning, "Total UE inotify Watches:%u WatchDescriptors:%u Instances:%u ",
 			Count, GWatchDescriptorsToWatchInfo.Num(), RequestMap.Num());
 }
 
@@ -747,7 +747,7 @@ static bool INotifyCommandHandler(UWorld* InWorld, const TCHAR* Cmd, FOutputDevi
 {
 	if (FParse::Command(&Cmd, TEXT("DumpINotifyStats")))
 	{
-		UE_LOG(LogDirectoryWatcher, Warning, TEXT("Dumping inotify stats"));
+		UE_LOGF(LogDirectoryWatcher, Warning, "Dumping inotify stats");
 		GDumpStats = true;
 		return true;
 	}

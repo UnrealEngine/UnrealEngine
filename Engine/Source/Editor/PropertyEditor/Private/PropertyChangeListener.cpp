@@ -232,7 +232,7 @@ bool FPropertyChangeListener::ScanForChanges( bool bRecacheNewValues )
 		if( bChanged )
 		{
 			// The value has changed.  Call a delegate to notify users
-			UE_LOG( LogPropertyNode, Verbose, TEXT("Property changed: %s"), *ValueCache.GetPropertyNode()->GetProperty()->GetName() );
+			UE_LOGF( LogPropertyNode, Verbose, "Property changed: %ls", *ValueCache.GetPropertyNode()->GetProperty()->GetName() );
 			TSharedPtr<FPropertyNode> PropertyNode = ValueCache.GetPropertyNode();
 
 			// Find the root most object parent as that contains the main object(s) being changed

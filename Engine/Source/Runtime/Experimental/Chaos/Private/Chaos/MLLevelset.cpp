@@ -270,7 +270,7 @@ void FMLLevelSet::GetInteriorCells(TArray<TVec3<int32>>& InteriorCells, const FR
 /** This function should not be called. MLLevelSets are only BatchPhiWithNormal friendly */
 FReal FMLLevelSet::SignedDistance(const FVec3& x) const
 {
-	UE_LOG(LogChaos, Error, TEXT("FMLLevelSet::PhiWithNormal cannot be used for single queries. Use FMLLevelSet::BatchPhiWithNormal() instead."));
+	UE_LOGF(LogChaos, Error, "FMLLevelSet::PhiWithNormal cannot be used for single queries. Use FMLLevelSet::BatchPhiWithNormal() instead.");
 	return UE_DOUBLE_BIG_NUMBER;
 }
 
@@ -448,12 +448,12 @@ void FMLLevelSet::BuildNNEModel(const TArray<int32>& ModelArchitectureActivation
 		}
 		else
 		{
-			UE_LOG(LogChaos, Error, TEXT("MLLevelSet::BuildNNEModel - Model is not valid."));
+			UE_LOGF(LogChaos, Error, "MLLevelSet::BuildNNEModel - Model is not valid.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogChaos, Error, TEXT("MLLevelSet::BuildNNEModel - NNE Runtime is NOT valid."));
+		UE_LOGF(LogChaos, Error, "MLLevelSet::BuildNNEModel - NNE Runtime is NOT valid.");
 	}
 
 	LoadMLModelWeightsFromString(ModelWeightsString, ModelWeightArray);
@@ -469,7 +469,7 @@ void FMLLevelSet::BuildNNEModel(TObjectPtr<UNNEModelData> InNNEModelData, TShare
 	}
 	else
 	{
-		UE_LOG(LogChaos, Error, TEXT("MLLevelSet::BuildNNEModel - NNE Runtime is NOT valid."));
+		UE_LOGF(LogChaos, Error, "MLLevelSet::BuildNNEModel - NNE Runtime is NOT valid.");
 	}
 }
 
@@ -494,7 +494,7 @@ const bool FMLLevelSet::IsFTransformArraysDifferent(TArray<FTransform>& FTransfo
 
 FReal FMLLevelSet::PhiWithNormal(const FVec3& x, FVec3& Normal) const
 {
-	UE_LOG(LogChaos, Error, TEXT("FMLLevelSet::PhiWithNormal() cannot be used for single queries. Use FMLLevelSet::BatchPhiWithNormal() instead."));
+	UE_LOGF(LogChaos, Error, "FMLLevelSet::PhiWithNormal() cannot be used for single queries. Use FMLLevelSet::BatchPhiWithNormal() instead.");
 	return UE_DOUBLE_BIG_NUMBER;
 }
 

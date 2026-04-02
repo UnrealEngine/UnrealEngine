@@ -235,7 +235,7 @@ void FActorFolderSet::Add(UActorFolder* InActorFolder)
 		{
 			if (AddedFolderPath.IsEqual(Folder->GetPath(), ENameCase::IgnoreCase))
 			{
-				UE_LOG(LogLevel, Error, TEXT("Adding duplicate actor folder %s with path %s."), *InActorFolder->GetName(), *AddedFolderPath.ToString());
+				UE_LOGF(LogLevel, Error, "Adding duplicate actor folder %ls with path %ls.", *InActorFolder->GetName(), *AddedFolderPath.ToString());
 				break;
 			}
 		}
@@ -1373,7 +1373,7 @@ void ULevel::PostLoad()
 			if (Linker && Linker->IsPackageRelocated())
 			{
 				const FString LevelPackageName = GetPackage()->GetName();
-				UE_LOG(LogLevel, Error, TEXT("The level %s was moved on disk without the editor knowing it. This might cause some loading issues and some saving issue like an actor potentialy stomping the file of another actor."), *LevelPackageName);
+				UE_LOGF(LogLevel, Error, "The level %ls was moved on disk without the editor knowing it. This might cause some loading issues and some saving issue like an actor potentialy stomping the file of another actor.", *LevelPackageName);
 
 				if (GIsEditor)
 				{
@@ -1463,7 +1463,7 @@ void ULevel::PostLoad()
 							return true;
 						}, EGetObjectsFlags::None);
 
-					UE_CLOG(!bFoundActor, LogLevel, Error, TEXT("Failed to load Actor for External Actor Package %s"), *ActorPackageName);
+					UE_CLOGF(!bFoundActor, LogLevel, Error, "Failed to load Actor for External Actor Package %ls", *ActorPackageName);
 				}
 			}
 		}
@@ -1744,7 +1744,7 @@ static void SortActorsHierarchy(TArray<TObjectPtr<AActor>>& Actors, ULevel* Leve
 				}
 				else
 				{
-					UE_LOG(LogLevel, Warning, TEXT("Detected duplicate WorldSettings actor - UE-62934"));
+					UE_LOGF(LogLevel, Warning, "Detected duplicate WorldSettings actor - UE-62934");
 				}
 			}
 			// The default brush is expected to be the second element in the sorted Actors array
@@ -1767,7 +1767,7 @@ static void SortActorsHierarchy(TArray<TObjectPtr<AActor>>& Actors, ULevel* Leve
 					}
 					VisitedActorLoop += Actor->GetName();
 
-					UE_LOG(LogLevel, Warning, TEXT("Found loop in attachment hierarchy: %s"), *VisitedActorLoop);
+					UE_LOGF(LogLevel, Warning, "Found loop in attachment hierarchy: %ls", *VisitedActorLoop);
 					// Once we find a loop, depth is mostly meaningless, so we'll treat the "end" of the loop as 0
 				}
 				else
@@ -1817,7 +1817,7 @@ static void SortActorsHierarchy(TArray<TObjectPtr<AActor>>& Actors, ULevel* Leve
 	const double ElapsedTime = FPlatformTime::Seconds() - StartTime;
 	if (ElapsedTime > 1.0 && !FApp::IsUnattended())
 	{
-		UE_LOG(LogLevel, Warning, TEXT("SortActorsHierarchy(%s) took %f seconds (CalcAttachDepth: %f StableSort: %f)"), Level ? *GetNameSafe(Level->GetOutermost()) : TEXT("??"), ElapsedTime, CalcAttachDepthTime, StableSortTime);
+		UE_LOGF(LogLevel, Warning, "SortActorsHierarchy(%ls) took %f seconds (CalcAttachDepth: %f StableSort: %f)", Level ? *GetNameSafe(Level->GetOutermost()) : TEXT("??"), ElapsedTime, CalcAttachDepthTime, StableSortTime);
 	}
 
 	// Since all the null entries got sorted to the end, lop them off right now
@@ -2616,7 +2616,7 @@ uint16 ULevel::RegisterStreamableTexture(UTexture* InTexture)
 			// Detect that another texture with the same guid was registered
 			int32 Index = StreamingTextures.Find(*InTexture->GetPathName());
 			check(Index == INDEX_NONE);
-			UE_LOG(LogLevel, Warning, TEXT("Another streamable texture %s was already registered with the same guid. Texture %s needs to be resaved."), *StreamingTextures[ExistingTextureIndex].ToString(), *InTexture->GetPathName());
+			UE_LOGF(LogLevel, Warning, "Another streamable texture %ls was already registered with the same guid. Texture %ls needs to be resaved.", *StreamingTextures[ExistingTextureIndex].ToString(), *InTexture->GetPathName());
 			InTexture->Modify();
 			InTexture->SetLightingGuid();
 		}
@@ -2637,8 +2637,8 @@ uint16 ULevel::RegisterStreamableTexture(const FString& InTextureName, const FGu
 	const int32 TextureGuidIndex = StreamingTextureGuids.Find(InTextureGuid);
 	if (TextureNameIndex != TextureGuidIndex)
 	{
-		UE_CLOG(TextureNameIndex != INDEX_NONE, LogLevel, Warning, TEXT("Failed to register streamable texture Name = %s Guid = %s: An entry already exists for this Name with a different Guid = %s. Consider rebuilding texture streaming."), *InTextureName, *InTextureGuid.ToString(), *StreamingTextureGuids[TextureNameIndex].ToString());
-		UE_CLOG(TextureGuidIndex != INDEX_NONE, LogLevel, Warning, TEXT("Failed to register streamable texture Name = %s Guid = %s: An entry already exists for this Guid with a different Name = %s. Consider modifying & resaving one of these textures (will change its guid) and rebuilding texture streaming."), *InTextureName, *InTextureGuid.ToString(), *StreamingTextures[TextureGuidIndex].ToString());
+		UE_CLOGF(TextureNameIndex != INDEX_NONE, LogLevel, Warning, "Failed to register streamable texture Name = %ls Guid = %ls: An entry already exists for this Name with a different Guid = %ls. Consider rebuilding texture streaming.", *InTextureName, *InTextureGuid.ToString(), *StreamingTextureGuids[TextureNameIndex].ToString());
+		UE_CLOGF(TextureGuidIndex != INDEX_NONE, LogLevel, Warning, "Failed to register streamable texture Name = %ls Guid = %ls: An entry already exists for this Guid with a different Name = %ls. Consider modifying & resaving one of these textures (will change its guid) and rebuilding texture streaming.", *InTextureName, *InTextureGuid.ToString(), *StreamingTextures[TextureGuidIndex].ToString());
 		return InvalidRegisteredStreamableTexture;
 	}
 	else if (TextureNameIndex != INDEX_NONE)
@@ -3426,7 +3426,7 @@ void ULevel::FixupActorFolders()
 				UActorFolder* NewParent = DuplicateFolders.FindChecked(FolderToDelete);
 				// First move duplicate folder under the single folder we keep. Use a unique name to avoid dealing with name clash
 				const FFolder OldFolder = FolderToDelete->GetFolder();
-				UE_LOG(LogLevel, Log, TEXT("Merging duplicate actor folder %s."), *OldFolder.GetPath().ToString());
+				UE_LOGF(LogLevel, Log, "Merging duplicate actor folder %ls.", *OldFolder.GetPath().ToString());
 
 				// Since we can't rename to a dest with the same parent hierarchy, do it in 2 passes.
 				// For example: If we want to rename A/B to A/B/B_Dup123, we need to :
@@ -3508,7 +3508,7 @@ void ULevel::OnLevelLoaded()
 			const bool bInitializeForEditor = !bIsOwningWorldGameWorld;
 			const bool bInitializeForGame = bIsOwningWorldGameWorld;
 
-			UE_LOG(LogWorldPartition, Log, TEXT("ULevel::OnLevelLoaded(%s)(bIsOwningWorldGameWorld=%d, bIsOwningWorldPartitioned=%d, InitializeForMainWorld=%d, InitializeForEditor=%d, InitializeForGame=%d)"), 
+			UE_LOGF(LogWorldPartition, Log, "ULevel::OnLevelLoaded(%ls)(bIsOwningWorldGameWorld=%d, bIsOwningWorldPartitioned=%d, InitializeForMainWorld=%d, InitializeForEditor=%d, InitializeForGame=%d)", 
 				*GetTypedOuter<UWorld>()->GetName(), bIsOwningWorldGameWorld ? 1 : 0, bIsOwningWorldPartitioned ? 1 : 0, bIsMainWorldLevel ? 1 : 0, bInitializeForEditor ? 1 : 0, bInitializeForGame ? 1 : 0);
 
 			if (bIsMainWorldLevel || bInitializeForEditor)
@@ -3561,9 +3561,9 @@ void ULevel::BuildStreamingData(UWorld* World, ULevel* TargetLevel/*=NULL*/, UTe
 		//@todo : handle UpdateSpecificTextureOnly
 	}
 
-	UE_LOG(LogLevel, Verbose, TEXT("ULevel::BuildStreamingData took %.3f seconds."), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(LogLevel, Verbose, "ULevel::BuildStreamingData took %.3f seconds.", FPlatformTime::Seconds() - StartTime);
 #else
-	UE_LOG(LogLevel, Fatal,TEXT("ULevel::BuildStreamingData should not be called on a console"));
+	UE_LOGF(LogLevel, Fatal,"ULevel::BuildStreamingData should not be called on a console");
 #endif
 }
 
@@ -3876,7 +3876,7 @@ void ULevel::RouteActorInitialize(int32 NumActorsToProcess)
 						Actor->PostInitializeComponents();
 						if (!Actor->IsActorInitialized() && IsValidChecked(Actor))
 						{
-							UE_LOG(LogActor, Fatal, TEXT("%s failed to route PostInitializeComponents. Please call Super::PostInitializeComponents() in your <className>::PostInitializeComponents() function."), *Actor->GetFullName());
+							UE_LOGF(LogActor, Fatal, "%ls failed to route PostInitializeComponents. Please call Super::PostInitializeComponents() in your <className>::PostInitializeComponents() function.", *Actor->GetFullName());
 						}
 					}
 				}
@@ -4312,7 +4312,7 @@ bool ULevel::SetUseActorFolders(bool bInEnabled, bool bInInteractiveMode)
 
 	if (!bInEnabled)
 	{
-		UE_LOG(LogLevel, Warning, TEXT("Disabling actor folder objects is not supported."));
+		UE_LOGF(LogLevel, Warning, "Disabling actor folder objects is not supported.");
 		if (bInteractiveMode)
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("DisableActorFoldersNotSupported", "Disabling actor folder objects is not supported."));
@@ -4330,7 +4330,7 @@ bool ULevel::SetUseActorFolders(bool bInEnabled, bool bInInteractiveMode)
 			{
 				FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("UseCommandletForActorFoldersOnWorldPartition", "Enabling actor folder objects on a partitioned world requires using the WorldPartitionBuilderCommandlet with the WorldPartitionResaveActorsBuilder (see log for details)."));
 			}
-			UE_LOG(LogLevel, Warning, TEXT("To enable actor folder objects, run WorldPartitionBuilderCommandlet with these options: '-Builder=WorldPartitionResaveActorsBuilder -EnableActorFolders'"));
+			UE_LOGF(LogLevel, Warning, "To enable actor folder objects, run WorldPartitionBuilderCommandlet with these options: '-Builder=WorldPartitionResaveActorsBuilder -EnableActorFolders'");
 			return false;
 		}
 	}
@@ -4345,7 +4345,7 @@ bool ULevel::SetUseActorFolders(bool bInEnabled, bool bInInteractiveMode)
 		{
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("UseActorFoldersSaveMap", "You need to save the level before enabling the `Use Actor Folder Objects` option."));
 		}
-		UE_LOG(LogLevel, Warning, TEXT("You need to save the level before enabling the `Use Actor Folder Objects` option."));
+		UE_LOGF(LogLevel, Warning, "You need to save the level before enabling the `Use Actor Folder Objects` option.");
 		return false;
 	}
 
@@ -5068,7 +5068,7 @@ void ULevel::RepairLevelScript()
 
 		if (!SiblingLSAs.IsEmpty())
 		{
-			UE_LOG(LogLevel, Error, TEXT("Detected more than one LevelScriptActor in map '%s'. This can lead to duplicate level blueprint operations during play."), *GetPathName());
+			UE_LOGF(LogLevel, Error, "Detected more than one LevelScriptActor in map '%ls'. This can lead to duplicate level blueprint operations during play.", *GetPathName());
 
 			FNotificationInfo Info(LOCTEXT("MultipleLSAsPopupTitle", "Map Corruption: Multiple Level Script Actors"));
 			Info.ExpireDuration = 10.0f;
@@ -5138,7 +5138,7 @@ void ULevel::RegenerateLevelScriptActor()
 	}
 	else
 	{
-		UE_LOG(LogLevel, Error, TEXT("Skipped regeneration of LevelScriptActor due to blueprint '%s' having no spawnable class. A probable cause is that the blueprint is deriving from an invalid class, and may not function."), *LevelScriptBlueprint->GetName());
+		UE_LOGF(LogLevel, Error, "Skipped regeneration of LevelScriptActor due to blueprint '%ls' having no spawnable class. A probable cause is that the blueprint is deriving from an invalid class, and may not function.", *LevelScriptBlueprint->GetName());
 	}
 }
 
@@ -5154,7 +5154,7 @@ void ULevel::RemoveExtraLevelScriptActors()
 			{
 				for (ALevelScriptActor* LSA : ExtraLSAs)
 				{
-					UE_LOG(LogLevel, Log, TEXT("Deleting extra LevelScriptActor: %s"), *LSA->GetPathName());
+					UE_LOGF(LogLevel, Log, "Deleting extra LevelScriptActor: %ls", *LSA->GetPathName());
 					EditorActorSubsystem->DestroyActor(LSA);
 				}
 			}

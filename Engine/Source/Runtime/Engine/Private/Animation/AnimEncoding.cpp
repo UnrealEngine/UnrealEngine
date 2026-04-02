@@ -276,7 +276,7 @@ void AnimEncodingLegacyBase::ByteSwapOut(
 		}
 		else
 		{
-			UE_LOG(LogAnimationCompression, Fatal, TEXT("%i: unknown or unsupported animation format"), (int32)CompressedData.KeyEncodingFormat );
+			UE_LOGF(LogAnimationCompression, Fatal, "%i: unknown or unsupported animation format", (int32)CompressedData.KeyEncodingFormat );
 		};
 
 		// Like the compressed byte stream, pad the serialization stream to four bytes.
@@ -309,7 +309,7 @@ void AnimEncodingLegacyBase::ByteSwapOut(
 			}
 			else
 			{
-				UE_LOG(LogAnimationCompression, Fatal, TEXT("%i: unknown or unsupported animation format"), (int32)CompressedData.KeyEncodingFormat );
+				UE_LOGF(LogAnimationCompression, Fatal, "%i: unknown or unsupported animation format", (int32)CompressedData.KeyEncodingFormat );
 			};
 
 			// Like the compressed byte stream, pad the serialization stream to four bytes.
@@ -611,7 +611,7 @@ void AnimationFormat_SetInterfaceLinks(CompressedDataType& CompressedData)
 				break;
 
 			default:
-				UE_LOG(LogAnimationCompression, Fatal, TEXT("%i: unknown or unsupported translation compression"), (int32)CompressedData.TranslationCompressionFormat );
+				UE_LOGF(LogAnimationCompression, Fatal, "%i: unknown or unsupported translation compression", (int32)CompressedData.TranslationCompressionFormat );
 		};
 
 		// setup rotation codec
@@ -640,7 +640,7 @@ void AnimationFormat_SetInterfaceLinks(CompressedDataType& CompressedData)
 				break;
 
 			default:
-				UE_LOG(LogAnimationCompression, Fatal, TEXT("%i: unknown or unsupported rotation compression"), (int32)CompressedData.RotationCompressionFormat );
+				UE_LOGF(LogAnimationCompression, Fatal, "%i: unknown or unsupported rotation compression", (int32)CompressedData.RotationCompressionFormat );
 		};
 
 		// setup Scale codec
@@ -660,7 +660,7 @@ void AnimationFormat_SetInterfaceLinks(CompressedDataType& CompressedData)
 			break;
 
 		default:
-			UE_LOG(LogAnimationCompression, Fatal, TEXT("%i: unknown or unsupported Scale compression"), (int32)CompressedData.ScaleCompressionFormat );
+			UE_LOGF(LogAnimationCompression, Fatal, "%i: unknown or unsupported Scale compression", (int32)CompressedData.ScaleCompressionFormat );
 		};
 	}
 	else if (CompressedData.KeyEncodingFormat == AKF_VariableKeyLerp)
@@ -690,7 +690,7 @@ void AnimationFormat_SetInterfaceLinks(CompressedDataType& CompressedData)
 				break;
 
 			default:
-				UE_LOG(LogAnimationCompression, Fatal, TEXT("%i: unknown or unsupported translation compression"), (int32)CompressedData.TranslationCompressionFormat );
+				UE_LOGF(LogAnimationCompression, Fatal, "%i: unknown or unsupported translation compression", (int32)CompressedData.TranslationCompressionFormat );
 		};
 
 		// setup rotation codec
@@ -719,7 +719,7 @@ void AnimationFormat_SetInterfaceLinks(CompressedDataType& CompressedData)
 				break;
 
 			default:
-				UE_LOG(LogAnimationCompression, Fatal, TEXT("%i: unknown or unsupported rotation compression"), (int32)CompressedData.RotationCompressionFormat );
+				UE_LOGF(LogAnimationCompression, Fatal, "%i: unknown or unsupported rotation compression", (int32)CompressedData.RotationCompressionFormat );
 		};
 
 		// setup Scale codec
@@ -739,7 +739,7 @@ void AnimationFormat_SetInterfaceLinks(CompressedDataType& CompressedData)
 			break;
 
 		default:
-			UE_LOG(LogAnimationCompression, Fatal, TEXT("%i: unknown or unsupported Scale compression"), (int32)CompressedData.ScaleCompressionFormat );
+			UE_LOGF(LogAnimationCompression, Fatal, "%i: unknown or unsupported Scale compression", (int32)CompressedData.ScaleCompressionFormat );
 		};
 	}
 	else if (CompressedData.KeyEncodingFormat == AKF_PerTrackCompression)
@@ -759,7 +759,7 @@ void AnimationFormat_SetInterfaceLinks(CompressedDataType& CompressedData)
 	}
 	else
 	{
-		UE_LOG(LogAnimationCompression, Fatal, TEXT("%i: unknown or unsupported animation format"), (int32)CompressedData.KeyEncodingFormat );
+		UE_LOGF(LogAnimationCompression, Fatal, "%i: unknown or unsupported animation format", (int32)CompressedData.KeyEncodingFormat );
 	}
 }
 

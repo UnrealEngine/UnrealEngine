@@ -328,7 +328,7 @@ void UUserDefinedStructEditorData::ReinitializeDefaultInstance(FString* OutLog)
 						const FString Message = FString::Printf(TEXT("Cannot parse value. Property: %s String: \"%s\" ")
 							, *Property->GetDisplayNameText().ToString()
 							, *VarDesc->CurrentDefaultValue);
-						UE_LOG(LogClass, Warning, TEXT("UUserDefinedStructEditorData::RecreateDefaultInstance %s Struct: %s "), *Message, *GetPathNameSafe(ScriptStruct));
+						UE_LOGF(LogClass, Warning, "UUserDefinedStructEditorData::RecreateDefaultInstance %ls Struct: %ls ", *Message, *GetPathNameSafe(ScriptStruct));
 						if (OutLog)
 						{
 							OutLog->Append(Message);

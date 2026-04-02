@@ -1019,7 +1019,7 @@ void FActorMode::OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutliner
 				TArray<AActor*> MovedActors;
 				if (!EditorLevelUtils::MoveActorsToLevel(InActorsToMove, InDestLevel, bWarnAboutReferences, bWarnAboutRenaming, bMoveAllOrFail, &MovedActors))
 				{
-					UE_LOG(LogActorMode, Warning, TEXT("Failed to move actors because not all actors could be moved"));
+					UE_LOGF(LogActorMode, Warning, "Failed to move actors because not all actors could be moved");
 				}
 				// Once moved, update actors folder path
 				for (AActor* Actor : MovedActors)

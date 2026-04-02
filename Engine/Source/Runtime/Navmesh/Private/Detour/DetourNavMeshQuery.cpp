@@ -3369,7 +3369,7 @@ dtStatus dtNavMeshQuery::raycast(dtPolyRef startRef, const dtReal* startPos, con
 								 dtReal* t, dtReal* hitNormal, dtPolyRef* path, int* pathCount, const int maxPath) const
 {
 	dtAssert(m_nav);
-	UE_CLOG(m_nav == nullptr, LogDebugRaycastCrash, Fatal, TEXT("dtNavMeshQuery::raycast doesn't have valid navmesh!"));
+	UE_CLOGF(m_nav == nullptr, LogDebugRaycastCrash, Fatal, "dtNavMeshQuery::raycast doesn't have valid navmesh!");
 	
 	*t = 0;
 	if (pathCount)

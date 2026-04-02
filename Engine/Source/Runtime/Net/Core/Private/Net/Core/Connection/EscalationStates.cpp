@@ -17,7 +17,7 @@ void FEscalationState::ValidateConfigInternal()
 
 	if (AutoEscalateTime > 0 && AutoEscalateTime < CooloffTime)
 	{
-		UE_LOG(LogNetCore, Warning, TEXT("FEscalationState: AutoEscalateTime must be larger than CooloffTime."));
+		UE_LOGF(LogNetCore, Warning, "FEscalationState: AutoEscalateTime must be larger than CooloffTime.");
 	}
 }
 
@@ -27,7 +27,7 @@ void FEscalationState::ValidateTimePeriod(int8& Value, const TCHAR* PropertyName
 
 	if (Value < BaseValue || Value > 16)
 	{
-		UE_LOG(LogNetCore, Warning, TEXT("FEscalationState: %s '%i' must be between %i and 16. Clamping."),
+		UE_LOGF(LogNetCore, Warning, "FEscalationState: %ls '%i' must be between %i and 16. Clamping.",
 				PropertyName, Value, BaseValue);
 
 		constexpr int8 MaxValue = 16;
@@ -148,7 +148,7 @@ void FEscalationManager::InitConfig(FStateConfigParms ConfigParms)
 		}
 		else
 		{
-			UE_LOG(LogNetCore, Warning, TEXT("Escalation Manager enabled, but no EscalationSeverity states specified! Disabling."));
+			UE_LOGF(LogNetCore, Warning, "Escalation Manager enabled, but no EscalationSeverity states specified! Disabling.");
 
 			bEnabled = false;
 		}
@@ -289,7 +289,7 @@ EEscalateResult FEscalationManager::UpdateSeverity(ESeverityUpdate Update, EEsca
 		{
 			const TStructOnScope<FEscalationState>& NewState = EscalationSeverity[NewStateIdx];
 
-			UE_LOG(LogNetCore, Warning, TEXT("Updated '%s' severity state for '%s' from '%s' to '%s' (Reason: %s%s)"),
+			UE_LOGF(LogNetCore, Warning, "Updated '%ls' severity state for '%ls' from '%ls' to '%ls' (Reason: %ls%ls)",
 					ToCStr(NewState.GetStruct()->GetName()), ToCStr(ManagerContext), ToCStr(OldState->GetStateName()),
 					ToCStr(NewState->GetStateName()), LexToString(Reason),
 					ToCStr(!ReasonContext.IsEmpty() ? FString::Printf(TEXT(", %s"), *ReasonContext) : TEXT("")));

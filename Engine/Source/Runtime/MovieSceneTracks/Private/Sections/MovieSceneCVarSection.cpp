@@ -36,7 +36,7 @@ void FMovieSceneCVarOverrides::SetFromString(const FString& InString)
 		if (OutArray.Num() != 2)
 		{
 			// Not sure what format it's in.
-			UE_LOG(LogMovieScene, Warning, TEXT("Could not parse \"%s\" into a key/value pair. Expected format: \"foo=5.5\" or \"foo 5.5\"!"), *Line);
+			UE_LOGF(LogMovieScene, Warning, "Could not parse \"%ls\" into a key/value pair. Expected format: \"foo=5.5\" or \"foo 5.5\"!", *Line);
 			continue;
 		}
 

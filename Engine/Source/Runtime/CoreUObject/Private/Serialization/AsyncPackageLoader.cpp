@@ -59,7 +59,7 @@ public:
 
 	void Replay(IAsyncPackageLoader& PackageLoader)
 	{
-		UE_LOG(LogStreaming, Log, TEXT("NotifyRegistrationEvent: Replay %d entries"), RecordedEvents.Num());
+		UE_LOGF(LogStreaming, Log, "NotifyRegistrationEvent: Replay %d entries", RecordedEvents.Num());
 		for (const FRecordedEvent& Event : RecordedEvents)
 		{
 			PackageLoader.NotifyRegistrationEvent(Event.PackageName, Event.Name, Event.NotifyRegistrationType, Event.NotifyRegistrationPhase, Event.RegisterFunc, Event.bDynamic, Event.FinishedObject);
@@ -93,9 +93,9 @@ static void LoadPackageCommand(const TArray<FString>& Args)
 {
 	for (const FString& PackageName : Args)
 	{
-		UE_LOG(LogStreaming, Display, TEXT("LoadPackageCommand: %s - Requested"), *PackageName);
+		UE_LOGF(LogStreaming, Display, "LoadPackageCommand: %ls - Requested", *PackageName);
 		UPackage* Package = LoadPackage(nullptr, *PackageName, LOAD_None);
-		UE_LOG(LogStreaming, Display, TEXT("LoadPackageCommand: %s - %s"),
+		UE_LOGF(LogStreaming, Display, "LoadPackageCommand: %ls - %ls",
 			*PackageName, (Package != nullptr) ? TEXT("Loaded") : TEXT("Failed"));
 	}
 }
@@ -104,11 +104,11 @@ static void LoadPackageAsyncCommand(const TArray<FString>& Args)
 {
 	for (const FString& PackageName : Args)
 	{
-		UE_LOG(LogStreaming, Display, TEXT("LoadPackageAsyncCommand: %s - Requested"), *PackageName);
+		UE_LOGF(LogStreaming, Display, "LoadPackageAsyncCommand: %ls - Requested", *PackageName);
 		LoadPackageAsync(PackageName, FLoadPackageAsyncDelegate::CreateLambda(
 			[](const FName& PackageName, UPackage* Package, EAsyncLoadingResult::Type Result)
 		{
-			UE_LOG(LogStreaming, Display, TEXT("LoadPackageAsyncCommand: %s - %s"),
+			UE_LOGF(LogStreaming, Display, "LoadPackageAsyncCommand: %ls - %ls",
 				*PackageName.ToString(), (Package != nullptr) ? TEXT("Loaded") : TEXT("Failed"));
 		}
 		));
@@ -294,11 +294,11 @@ void FlushAsyncLoading(TConstArrayView<int32> RequestIds)
 			TStringBuilder<1024> Buffer;
 			if (LastFrameNumber != GFrameNumber)
 			{
-				UE_LOG(LogStreaming, Display, TEXT("FlushAsyncLoading(%s): %d QueuedPackages, %d AsyncPackages"), *Buffer.Join(RequestIds, TEXT(",")), GPackageLoader->GetNumQueuedPackages(), GPackageLoader->GetNumAsyncPackages());
+				UE_LOGF(LogStreaming, Display, "FlushAsyncLoading(%ls): %d QueuedPackages, %d AsyncPackages", *Buffer.Join(RequestIds, TEXT(",")), GPackageLoader->GetNumQueuedPackages(), GPackageLoader->GetNumAsyncPackages());
 			}
 			else
 			{
-				UE_LOG(LogStreaming, Log, TEXT("FlushAsyncLoading(%s): %d QueuedPackages, %d AsyncPackages"), *Buffer.Join(RequestIds, TEXT(",")), GPackageLoader->GetNumQueuedPackages(), GPackageLoader->GetNumAsyncPackages());
+				UE_LOGF(LogStreaming, Log, "FlushAsyncLoading(%ls): %d QueuedPackages, %d AsyncPackages", *Buffer.Join(RequestIds, TEXT(",")), GPackageLoader->GetNumQueuedPackages(), GPackageLoader->GetNumAsyncPackages());
 			}
 			LastFrameNumber = GFrameNumber;
 		}
@@ -519,7 +519,7 @@ struct FTrackAsyncLoadRequests
 		FOutputDeviceFile Out(*Filename, true);
 		Out.SetSuppressEventTag(true);
 
-		UE_LOG(LogStreaming, Display, TEXT("Dumping async load requests & callstacks to %s"), *Filename);
+		UE_LOGF(LogStreaming, Display, "Dumping async load requests & callstacks to %ls", *Filename);
 
 		FScopeLock Lock(&CritSec);
 		StackTracker.DumpStackTraces(CVarTrackAsyncLoadRequests_Threshhold->GetInt(), Out);
@@ -573,7 +573,7 @@ static FPackagePath GetLoadPackageAsyncPackagePath(FStringView InPackageNameOrFi
 		{
 			if (FPackagePath::TryFromMountedName(ExportTextPackagePath, PackagePath))
 			{
-				UE_LOG(LogStreaming, Warning, TEXT("Deprecation warning: calling LoadPackage with the export text format of a package name (ClassName'PackageName') is deprecated and will be removed in a future release."));
+				UE_LOGF(LogStreaming, Warning, "Deprecation warning: calling LoadPackage with the export text format of a package name (ClassName'PackageName') is deprecated and will be removed in a future release.");
 			}
 		}
 	}
@@ -594,7 +594,7 @@ static FPackagePath GetLoadPackageAsyncPackagePath(FStringView InPackageNameOrFi
 int32 LoadPackageAsync(const FPackagePath& InPackagePath, FLoadPackageAsyncOptionalParams InOptionalParams)
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
-	UE_CLOG(!GAsyncLoadingAllowed && !IsInAsyncLoadingThread(), LogStreaming, Fatal, TEXT("Requesting async load of \"%s\" when async loading is not allowed (after shutdown). Please fix higher level code."), *InPackagePath.GetDebugName());
+	UE_CLOGF(!GAsyncLoadingAllowed && !IsInAsyncLoadingThread(), LogStreaming, Fatal, "Requesting async load of \"%ls\" when async loading is not allowed (after shutdown). Please fix higher level code.", *InPackagePath.GetDebugName());
 #if DO_TRACK_ASYNC_LOAD_REQUESTS
 	FTrackAsyncLoadRequests::Get().TrackRequest(InPackagePath.GetDebugName(), nullptr, InOptionalParams.PackagePriority);
 #endif
@@ -611,7 +611,7 @@ int32 LoadPackageAsync(const FPackagePath& InPackagePath,
 		uint32 LoadFlags /*=LOAD_None*/)
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
-	UE_CLOG(!GAsyncLoadingAllowed && !IsInAsyncLoadingThread(), LogStreaming, Fatal, TEXT("Requesting async load of \"%s\" when async loading is not allowed (after shutdown). Please fix higher level code."), *InPackagePath.GetDebugName());
+	UE_CLOGF(!GAsyncLoadingAllowed && !IsInAsyncLoadingThread(), LogStreaming, Fatal, "Requesting async load of \"%ls\" when async loading is not allowed (after shutdown). Please fix higher level code.", *InPackagePath.GetDebugName());
 #if DO_TRACK_ASYNC_LOAD_REQUESTS
 	FTrackAsyncLoadRequests::Get().TrackRequest(InPackagePath.GetDebugName(), nullptr, InPackagePriority);
 #endif
@@ -660,7 +660,7 @@ void CancelAsyncLoading()
 {
 	LLM_SCOPE(ELLMTag::AsyncLoading);
 	// Cancelling async loading while loading is suspend will result in infinite stall
-	UE_CLOG(GetAsyncPackageLoader().IsAsyncLoadingSuspended(), LogStreaming, Fatal, TEXT("Cannot Cancel Async Loading while async loading is suspended."));
+	UE_CLOGF(GetAsyncPackageLoader().IsAsyncLoadingSuspended(), LogStreaming, Fatal, "Cannot Cancel Async Loading while async loading is suspended.");
 	GetAsyncPackageLoader().CancelLoading();
 
 	if (!IsEngineExitRequested())
@@ -776,7 +776,7 @@ void IsTimeLimitExceededPrint(
 			EstimatedTimeForThisStep = (CurrentTime - LastTestTime) * 1000.0;
 		}
 		LastPrintStartTime = InTickStartTime;
-		UE_LOG(LogStreaming, Warning, TEXT("IsTimeLimitExceeded: %s %s Load Time %5.2fms   Last Step Time %5.2fms"),
+		UE_LOGF(LogStreaming, Warning, "IsTimeLimitExceeded: %ls %ls Load Time %5.2fms   Last Step Time %5.2fms",
 			InLastTypeOfWorkPerformed ? InLastTypeOfWorkPerformed : TEXT("unknown"),
 			InLastObjectWorkWasPerformedOn ? *InLastObjectWorkWasPerformedOn->GetFullName() : TEXT("nullptr"),
 			(CurrentTime - InTickStartTime) * 1000,

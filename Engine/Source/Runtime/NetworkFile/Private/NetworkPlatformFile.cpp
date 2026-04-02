@@ -83,12 +83,12 @@ bool FNetworkPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine
 	Connection = CookOnTheFlyModule.GetDefaultServerConnection();
 	if (!Connection.IsValid())
 	{
-		UE_LOG(LogNetworkPlatformFile, Warning, TEXT("No COTF server connection."));
+		UE_LOGF(LogNetworkPlatformFile, Warning, "No COTF server connection.");
 		return false;
 	}
 	if (!InitializeInternal(Inner, *Connection->GetHost()))
 	{
-		UE_LOG(LogNetworkPlatformFile, Warning, TEXT("Failed to initialize %s."), *Connection->GetHost());
+		UE_LOGF(LogNetworkPlatformFile, Warning, "Failed to initialize %ls.", *Connection->GetHost());
 		return false;
 	}
 	Connection->OnMessage().AddRaw(this, &FNetworkPlatformFile::OnCookOnTheFlyMessage);
@@ -102,7 +102,7 @@ bool FNetworkPlatformFile::InitializeInternal(IPlatformFile* Inner, const TCHAR*
 	InnerPlatformFile = Inner;
 	if (HostIP == NULL)
 	{
-		UE_LOG(LogNetworkPlatformFile, Error, TEXT("No Host IP specified in the commandline."));
+		UE_LOGF(LogNetworkPlatformFile, Error, "No Host IP specified in the commandline.");
 		bIsUsable = false;
 		return false;
 	}
@@ -163,7 +163,7 @@ bool FNetworkPlatformFile::SendPayloadAndReceiveResponse(TArray<uint8>& In, TArr
 
 	if (!Response.IsOk())
 	{
-		UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to send 'NetworkPlatformFile' request"));
+		UE_LOGF(LogCookOnTheFly, Warning, "Failed to send 'NetworkPlatformFile' request");
 		return false;
 	}
 
@@ -171,7 +171,7 @@ bool FNetworkPlatformFile::SendPayloadAndReceiveResponse(TArray<uint8>& In, TArr
 	
 	if (!IntFitsIn<int32, int64>(ResponsePayload->TotalSize()))
 	{
-		UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to parse 'CookOnTheFlyResponse' because the payload was too large"));
+		UE_LOGF(LogCookOnTheFly, Warning, "Failed to parse 'CookOnTheFlyResponse' because the payload was too large");
 		return false;
 	}
 	
@@ -192,7 +192,7 @@ void FNetworkPlatformFile::OnCookOnTheFlyMessage(const UE::Cook::FCookOnTheFlyMe
 
 		if (!IntFitsIn<int32, int64>(PayloadReader->TotalSize()))
 		{
-			UE_LOG(LogCookOnTheFly, Warning, TEXT("Failed to parse 'CookOnTheFlyMessage' because the payload was too large"));
+			UE_LOGF(LogCookOnTheFly, Warning, "Failed to parse 'CookOnTheFlyMessage' because the payload was too large");
 			return;
 		}
 
@@ -251,14 +251,14 @@ void FNetworkPlatformFile::InitializeAfterSetActive()
 			InnerPlatformFile->DeleteFile(*TestSyncFile);
 			if (InnerPlatformFile->FileExists(*TestSyncFile))
 			{
-				UE_LOG(LogNetworkPlatformFile, Error, TEXT("Could not delete file sync test file %s."), *TestSyncFile);
+				UE_LOGF(LogNetworkPlatformFile, Error, "Could not delete file sync test file %ls.", *TestSyncFile);
 			}
 
 			EnsureFileIsLocal(TestSyncFile);
 
 			if (!InnerPlatformFile->FileExists(*TestSyncFile) || InnerPlatformFile->FileSize(*TestSyncFile) < 1)
 			{
-				UE_LOG(LogNetworkPlatformFile, Fatal, TEXT("Could not sync test file %s."), *TestSyncFile);
+				UE_LOGF(LogNetworkPlatformFile, Fatal, "Could not sync test file %ls.", *TestSyncFile);
 			}
 		}
 	}
@@ -289,7 +289,7 @@ void FNetworkPlatformFile::ProcessServerCachedFilesResponse(FArrayReader& Respon
 		}
 	}
 
-	UE_LOG(LogNetworkPlatformFile, Display, TEXT("Received '%d' cached file(s) from server"), ServerCachedFiles.Num());
+	UE_LOGF(LogNetworkPlatformFile, Display, "Received '%d' cached file(s) from server", ServerCachedFiles.Num());
 
 	bool bDeleteAllFiles = true;
 	// Check the stored cooked version
@@ -313,8 +313,8 @@ void FNetworkPlatformFile::ProcessServerCachedFilesResponse(FArrayReader& Respon
 					}
 					else
 					{
-						UE_LOG(LogNetworkPlatformFile, Display,
-							TEXT("Engine version mismatch: Server %d.%d, Stored %d.%d\n"),
+						UE_LOGF(LogNetworkPlatformFile, Display,
+							"Engine version mismatch: Server %d.%d, Stored %d.%d\n",
 							ServerPackageVersion.ToValue(), ServerPackageLicenseeVersion,
 							StoredPackageCookedVersion.ToValue(), StoredPackageCookedLicenseeVersion);
 					}
@@ -324,7 +324,7 @@ void FNetworkPlatformFile::ProcessServerCachedFilesResponse(FArrayReader& Respon
 	}
 	else
 	{
-		UE_LOG(LogNetworkPlatformFile, Display, TEXT("Cooked version file missing: %s\n"), *CookedVersionFile);
+		UE_LOGF(LogNetworkPlatformFile, Display, "Cooked version file missing: %ls\n", *CookedVersionFile);
 	}
 
 	TMap<FString, FDateTime> ClientLocalFiles;
@@ -342,7 +342,7 @@ void FNetworkPlatformFile::ProcessServerCachedFilesResponse(FArrayReader& Respon
 		ClientLocalFiles = MoveTemp(Visitor.FileTimes);
 	}
 
-	UE_LOG(LogNetworkPlatformFile, Display, TEXT("Found '%d' locally cached file(s)"), ClientLocalFiles.Num());
+	UE_LOGF(LogNetworkPlatformFile, Display, "Found '%d' locally cached file(s)", ClientLocalFiles.Num());
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("DeleteLocalCache")))
 	{
@@ -351,7 +351,7 @@ void FNetworkPlatformFile::ProcessServerCachedFilesResponse(FArrayReader& Respon
 
 	if (bDeleteAllFiles)
 	{
-		UE_LOG(LogNetworkPlatformFile, Display, TEXT("Deleting all '%d' cached file(s) due to missing cooked version file..."), ClientLocalFiles.Num());
+		UE_LOGF(LogNetworkPlatformFile, Display, "Deleting all '%d' cached file(s) due to missing cooked version file...", ClientLocalFiles.Num());
 
 		// Make sure the config file exists...
 		InnerPlatformFile->CreateDirectoryTree(*(FPaths::GeneratedConfigDir()));
@@ -364,7 +364,7 @@ void FNetworkPlatformFile::ProcessServerCachedFilesResponse(FArrayReader& Respon
 		}
 		else
 		{
-			UE_LOG(LogNetworkPlatformFile, Warning, TEXT("Failed to write cooked version file '%s'"), *CookedVersionFile);
+			UE_LOGF(LogNetworkPlatformFile, Warning, "Failed to write cooked version file '%ls'", *CookedVersionFile);
 		}
 	}
 
@@ -376,7 +376,7 @@ void FNetworkPlatformFile::ProcessServerCachedFilesResponse(FArrayReader& Respon
 
 		if (bDeleteFile)
 		{
-			UE_LOG(LogNetworkPlatformFile, Display, TEXT("Deleting cached file '%s'"), *Filename);
+			UE_LOGF(LogNetworkPlatformFile, Display, "Deleting cached file '%ls'", *Filename);
 		}
 		else
 		{
@@ -389,16 +389,16 @@ void FNetworkPlatformFile::ProcessServerCachedFilesResponse(FArrayReader& Respon
 
 				if (bDeleteFile)
 				{
-					UE_LOG(LogNetworkPlatformFile, Display, TEXT("Deleting outdated cached file '%s' with time difference '%.3f's"), *Filename, TimeDiffInSeconds);
+					UE_LOGF(LogNetworkPlatformFile, Display, "Deleting outdated cached file '%ls' with time difference '%.3f's", *Filename, TimeDiffInSeconds);
 				}
 				else
 				{
-					UE_LOG(LogNetworkPlatformFile, Display, TEXT("Keeping cached file '%s' with time difference '%.3f's"), *Filename, TimeDiffInSeconds);
+					UE_LOGF(LogNetworkPlatformFile, Display, "Keeping cached file '%ls' with time difference '%.3f's", *Filename, TimeDiffInSeconds);
 				}
 			}
 			else
 			{
-				UE_LOG(LogNetworkPlatformFile, Display, TEXT("Deleting cached file '%s' missing on server"), *Filename);
+				UE_LOGF(LogNetworkPlatformFile, Display, "Deleting cached file '%ls' missing on server", *Filename);
 				bDeleteFile = true;
 			}
 		}
@@ -414,7 +414,7 @@ void FNetworkPlatformFile::ProcessServerCachedFilesResponse(FArrayReader& Respon
 		}
 	}
 
-	UE_LOG(LogNetworkPlatformFile, Display, TEXT("Deleted '%d' of '%d' cached file(s)"), NumDeleted, ClientLocalFiles.Num());
+	UE_LOGF(LogNetworkPlatformFile, Display, "Deleted '%d' of '%d' cached file(s)", NumDeleted, ClientLocalFiles.Num());
 }
 
 FNetworkPlatformFile::~FNetworkPlatformFile()
@@ -506,7 +506,7 @@ IFileHandle* FNetworkPlatformFile::OpenRead(const TCHAR* Filename, bool bAllowWr
 	IFileHandle* Result = InnerPlatformFile->OpenRead(Filename, bAllowWrite);
 
 	ThisTime = 1000.0f * float(FPlatformTime::Seconds() - StartTime);
-	//UE_LOG(LogNetworkPlatformFile, Display, TEXT("Open local file %6.2fms"), ThisTime);
+	//UE_LOGF(LogNetworkPlatformFile, Display, "Open local file %6.2fms", ThisTime);
 	return Result;
 }
 
@@ -867,14 +867,14 @@ void FNetworkPlatformFile::ProcessServerInitialResponse(FArrayReader& InResponse
 	InResponse << ServerEnginePlatformExtensionsDir;
 	InResponse << ServerProjectPlatformExtensionsDir;
 
-	UE_LOG(LogNetworkPlatformFile, Display, TEXT("    Server EngineDir      = %s"), *ServerEngineDir);
-	UE_LOG(LogNetworkPlatformFile, Display, TEXT("     Local EngineDir      = %s"), *FPaths::EngineDir());
-	UE_LOG(LogNetworkPlatformFile, Display, TEXT("    Server ProjectDir     = %s"), *ServerProjectDir);
-	UE_LOG(LogNetworkPlatformFile, Display, TEXT("     Local ProjectDir     = %s"), *FPaths::ProjectDir());
-	UE_LOG(LogNetworkPlatformFile, Display, TEXT("    Server EnginePlatformExtDir = %s"), *ServerEnginePlatformExtensionsDir);
-	UE_LOG(LogNetworkPlatformFile, Display, TEXT("     Local EnginePlatformExtDir = %s"), *UnsafeEnginePlatformExtensionDir());
-	UE_LOG(LogNetworkPlatformFile, Display, TEXT("    Server ProjectPlatformExtDir = %s"), *ServerProjectPlatformExtensionsDir);
-	UE_LOG(LogNetworkPlatformFile, Display, TEXT("     Local ProjectPlatformExtDir = %s"), *UnsafeProjectPlatformExtensionDir());
+	UE_LOGF(LogNetworkPlatformFile, Display, "    Server EngineDir      = %ls", *ServerEngineDir);
+	UE_LOGF(LogNetworkPlatformFile, Display, "     Local EngineDir      = %ls", *FPaths::EngineDir());
+	UE_LOGF(LogNetworkPlatformFile, Display, "    Server ProjectDir     = %ls", *ServerProjectDir);
+	UE_LOGF(LogNetworkPlatformFile, Display, "     Local ProjectDir     = %ls", *FPaths::ProjectDir());
+	UE_LOGF(LogNetworkPlatformFile, Display, "    Server EnginePlatformExtDir = %ls", *ServerEnginePlatformExtensionsDir);
+	UE_LOGF(LogNetworkPlatformFile, Display, "     Local EnginePlatformExtDir = %ls", *UnsafeEnginePlatformExtensionDir());
+	UE_LOGF(LogNetworkPlatformFile, Display, "    Server ProjectPlatformExtDir = %ls", *ServerProjectPlatformExtensionsDir);
+	UE_LOGF(LogNetworkPlatformFile, Display, "     Local ProjectPlatformExtDir = %ls", *UnsafeProjectPlatformExtensionDir());
 
 	// Receive a list of files and their timestamps.
 	TMap<FString, FDateTime> ServerFileMap;
@@ -999,7 +999,7 @@ public:
 
 					if (!FileHandle)
 					{
-						UE_LOG(LogNetworkPlatformFile, Fatal, TEXT("Could not open file for writing '%s'."), *TempFilename);
+						UE_LOGF(LogNetworkPlatformFile, Fatal, "Could not open file for writing '%ls'.", *TempFilename);
 					}
 
 					// now write the file from bytes pulled from the archive
@@ -1007,7 +1007,7 @@ public:
 					uint64 RemainingData = FileSize;
 					if (!FileHandle->Write(FileArchive->GetData() + FileArchive->Tell(), FileSize))
 					{
-						UE_LOG(LogNetworkPlatformFile, Fatal, TEXT("Could not write '%s'."), *TempFilename);
+						UE_LOGF(LogNetworkPlatformFile, Fatal, "Could not write '%ls'.", *TempFilename);
 					}
 					FileArchive->Seek(FileArchive->Tell() + FileSize);
 
@@ -1020,7 +1020,7 @@ public:
 
 					if (InnerPlatformFile.FileSize(*TempFilename) != FileSize)
 					{
-						UE_LOG(LogNetworkPlatformFile, Fatal, TEXT("Did not write '%s'."), *TempFilename);
+						UE_LOGF(LogNetworkPlatformFile, Fatal, "Did not write '%ls'.", *TempFilename);
 					}
 				}
 
@@ -1033,7 +1033,7 @@ public:
 			    FDateTime CheckTime = InnerPlatformFile.GetTimeStamp(*Filename);
 			    if (CheckTime < ServerTimeStamp)
 			    {
-				    UE_LOG(LogNetworkPlatformFile, Fatal, TEXT("Could Not Set Timestamp '%s'  %s < %s."), *Filename, *CheckTime.ToString(), *ServerTimeStamp.ToString());
+				    UE_LOGF(LogNetworkPlatformFile, Fatal, "Could Not Set Timestamp '%ls'  %ls < %ls.", *Filename, *CheckTime.ToString(), *ServerTimeStamp.ToString());
 			    }
 			}
 
@@ -1104,7 +1104,7 @@ void AsyncReadUnsolicitedFiles(int32 InNumUnsolictedFiles, FNetworkPlatformFile&
 				TUniquePtr<FArrayReader> UnsolictedResponse(new FArrayReader);
 				if (!NetworkFile.ReceiveResponse(*UnsolictedResponse))
 				{
-					UE_LOG(LogNetworkPlatformFile, Fatal, TEXT("Receive failure!"));
+					UE_LOGF(LogNetworkPlatformFile, Fatal, "Receive failure!");
 					return;
 				}
 				FString UnsolictedReplyFile;
@@ -1167,7 +1167,7 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 	float ThisTime;
 	StartTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogNetworkPlatformFile, Verbose, TEXT("Searching for %s locally "), *Filename);
+	UE_LOGF(LogNetworkPlatformFile, Verbose, "Searching for %ls locally ", *Filename);
 
 	{
 		FScopeLock ScopeLock(&SynchronizationObject);
@@ -1202,7 +1202,7 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 	FScopeLock ScopeLock(&SynchronizationObject);
 	ThisTime = 1000.0f * float(FPlatformTime::Seconds() - StartTime);
 	TotalWaitForAsyncUnsolicitedPackages += ThisTime;
-	//UE_LOG(LogNetworkPlatformFile, Display, TEXT("Lock and wait for old async writes %6.2fms"), ThisTime);
+	//UE_LOGF(LogNetworkPlatformFile, Display, "Lock and wait for old async writes %6.2fms", ThisTime);
 
 	if (CachedLocalFiles.Find(Filename) != NULL)
 	{
@@ -1210,7 +1210,7 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 		return;
 	}
 
-	UE_LOG(LogNetworkPlatformFile, Verbose, TEXT("Attempting to get %s from server"), *Filename);
+	UE_LOGF(LogNetworkPlatformFile, Verbose, "Attempting to get %ls from server", *Filename);
 
 	// even if an error occurs later, we still want to remember not to try again
 	CachedLocalFiles.Add(Filename);
@@ -1221,7 +1221,7 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 	if (InnerPlatformFile->FileExists(*Filename))
 	{
 		++TotalFilesFoundLocally;
-		UE_LOG(LogNetworkPlatformFile, Verbose, TEXT("File %s exists locally but wasn't in cache"), *Filename);
+		UE_LOGF(LogNetworkPlatformFile, Verbose, "File %ls exists locally but wasn't in cache", *Filename);
 		return;
 	}
 
@@ -1230,7 +1230,7 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 	
 
 	ThisTime = 1000.0f * float(FPlatformTime::Seconds() - StartTime);
-	//UE_LOG(LogNetworkPlatformFile, Display, TEXT("Check for local file %6.2fms - %s"), ThisTime, *Filename);
+	//UE_LOGF(LogNetworkPlatformFile, Display, "Check for local file %6.2fms - %ls", ThisTime, *Filename);
 
 	// this is a bit of a waste if we aren't doing cook on the fly, but we assume missing asset files are relatively rare
 	FString Extension = FPaths::GetExtension(Filename, true);
@@ -1243,7 +1243,7 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 		// Uncomment this to have the server file list dumped
 		// the first time a file requested is not found.
 
-		UE_LOG(LogNetworkPlatformFile, Verbose, TEXT("Didn't find %s in server files list"), *Filename);
+		UE_LOGF(LogNetworkPlatformFile, Verbose, "Didn't find %ls in server files list", *Filename);
 
 #if 0
 		static bool sb_DumpedServer = false;
@@ -1280,7 +1280,7 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 	FNetworkFileArchive Payload(NFS_Messages::SyncFile);
 	Payload << (FString&)Filename;
 
-	UE_LOG(LogNetworkPlatformFile, Log, TEXT("Requesting file %s"), *Filename);
+	UE_LOGF(LogNetworkPlatformFile, Log, "Requesting file %ls", *Filename);
 
 	StartTime = FPlatformTime::Seconds();
 
@@ -1288,12 +1288,12 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 	FArrayReader Response;
 	if (!SendPayloadAndReceiveResponse(Payload, Response))
 	{
-		UE_LOG(LogNetworkPlatformFile, Fatal, TEXT("Receive failure!"));
+		UE_LOGF(LogNetworkPlatformFile, Fatal, "Receive failure!");
 		return;
 	}
 	ThisTime = 1000.0f * float(FPlatformTime::Seconds() - StartTime);
 	TotalNetworkSyncTime += ThisTime;
-	//UE_LOG(LogNetworkPlatformFile, Display, TEXT("Send and receive %6.2fms"), ThisTime);
+	//UE_LOGF(LogNetworkPlatformFile, Display, "Send and receive %6.2fms", ThisTime);
 
 	StartTime = FPlatformTime::Seconds();
 
@@ -1308,11 +1308,11 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 
 	if (ServerTimeStamp != FDateTime::MinValue())  // if the file didn't actually exist on the server, don't create a zero byte file
 	{
-		UE_LOG(LogNetworkPlatformFile, Verbose, TEXT("Succeeded in getting %s from server"), *Filename);
+		UE_LOGF(LogNetworkPlatformFile, Verbose, "Succeeded in getting %ls from server", *Filename);
 	}
 	else
 	{
-		UE_LOG(LogNetworkPlatformFile, Verbose, TEXT("File not found %s from server"), *Filename);
+		UE_LOGF(LogNetworkPlatformFile, Verbose, "File not found %ls from server", *Filename);
 	}
 
 	// write the file in chunks, synchronously
@@ -1348,7 +1348,7 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 				FArrayReader UnsolictedResponse;
 				if (!ReceiveResponse(UnsolictedResponse))
 				{
-					UE_LOG(LogNetworkPlatformFile, Fatal, TEXT("Receive failure!"));
+					UE_LOGF(LogNetworkPlatformFile, Fatal, "Receive failure!");
 					return;
 				}
 				FString UnsolictedReplyFile;
@@ -1370,7 +1370,7 @@ void FNetworkPlatformFile::EnsureFileIsLocal(const FString& Filename)
 	
 	ThisTime = 1000.0f * float(FPlatformTime::Seconds() - StartTime);
 	TotalWriteTime += ThisTime;
-	//UE_LOG(LogNetworkPlatformFile, Display, TEXT("Write file to local %6.2fms"), ThisTime);
+	//UE_LOGF(LogNetworkPlatformFile, Display, "Write file to local %6.2fms", ThisTime);
 }
 
 static FString NetworkPlatformFileEndChop("/");
@@ -1462,7 +1462,7 @@ void FNetworkPlatformFile::PerformHeartbeat()
 		FString LocalFileName = UpdatedFiles[FileIndex];
 		ConvertServerFilenameToClientFilename( LocalFileName );
 
-		UE_LOG(LogNetworkPlatformFile, Log, TEXT("Server updated file '%s', deleting local copy %s"), *UpdatedFiles[FileIndex], *LocalFileName);
+		UE_LOGF(LogNetworkPlatformFile, Log, "Server updated file '%ls', deleting local copy %ls", *UpdatedFiles[FileIndex], *LocalFileName);
 
 		FString PackageName;
 		if (FPackageName::TryConvertFilenameToLongPackageName(LocalFileName, PackageName))
@@ -1471,7 +1471,7 @@ void FNetworkPlatformFile::PerformHeartbeat()
 		}
 		else
 		{
-			UE_LOG(LogNetworkPlatformFile, Log, TEXT("Unable to convert filename to package name %s"), *LocalFileName);
+			UE_LOGF(LogNetworkPlatformFile, Log, "Unable to convert filename to package name %ls", *LocalFileName);
 		}
 
 		OnFileUpdated(LocalFileName);
@@ -1487,7 +1487,7 @@ void FNetworkPlatformFile::OnFileUpdated(const FString& LocalFileName)
 {
 	if (InnerPlatformFile->FileExists(*LocalFileName) && InnerPlatformFile->DeleteFile(*LocalFileName) == false)
 	{
-		UE_LOG(LogNetworkPlatformFile, Error, TEXT("Failed to delete %s, someone is probably accessing without FNetworkPlatformFile, or we need better thread protection"), *LocalFileName);
+		UE_LOGF(LogNetworkPlatformFile, Error, "Failed to delete %ls, someone is probably accessing without FNetworkPlatformFile, or we need better thread protection", *LocalFileName);
 	}
 	CachedLocalFiles.Remove(LocalFileName);
 	ServerFiles.AddFileOrDirectory(LocalFileName, FDateTime::UtcNow());

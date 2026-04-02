@@ -114,7 +114,7 @@ void FTimecodeDetailsCustomization::OnTimecodeTextCommitted(const FText& InText,
 		}
 		else
 		{
-			UE_LOG(LogTemp, Error, TEXT("Unexpected timecode format. Expected 4 values, got %d"), Splits.Num());
+			UE_LOGF(LogTemp, Error, "Unexpected timecode format. Expected 4 values, got %d", Splits.Num());
 		}
 	}
 }

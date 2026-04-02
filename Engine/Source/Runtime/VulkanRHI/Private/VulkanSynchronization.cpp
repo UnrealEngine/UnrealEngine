@@ -256,7 +256,7 @@ uint64 FVulkanSemaphore::GetTimelineSemaphoreValue()
 	VERIFYVULKANRESULT(VulkanRHI::vkGetSemaphoreCounterValueKHR(Device.GetHandle(), SemaphoreHandle, (uint64_t*)&Value));
 	if (Value == MAX_uint64)
 	{
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Timeline semaphore value is MAX_uint64 (this can happen when the device is lost)."));
+		UE_LOGF(LogVulkanRHI, Warning, "Timeline semaphore value is MAX_uint64 (this can happen when the device is lost).");
 	}
 	return Value;
 }

@@ -648,7 +648,7 @@ void FEnumEditorUtils::UpgradeDisplayNamesFromMetaData(UUserDefinedEnum* Enum)
 #if USE_STABLE_LOCALIZATION_KEYS
 		if (bDidUpgradeDisplayNames)
 		{
-			UE_LOG(LogClass, Warning, TEXT("Enum '%s' was upgraded to use FText to store its display name data. Please re-save this asset to avoid issues with localization and determinstic cooking."), *Enum->GetPathName());
+			UE_LOGF(LogClass, Warning, "Enum '%ls' was upgraded to use FText to store its display name data. Please re-save this asset to avoid issues with localization and determinstic cooking.", *Enum->GetPathName());
 		}
 #endif // USE_STABLE_LOCALIZATION_KEYS
 	}

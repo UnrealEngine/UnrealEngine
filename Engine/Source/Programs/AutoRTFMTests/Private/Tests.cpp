@@ -33,7 +33,7 @@ TEST_CASE("Tests.UE_LOG")
 {
 	AutoRTFM::Testing::Commit([&]
 	{
-		UE_LOG(LogAutoRTFMTests, Display, TEXT("Testing this works!"));
+		UE_LOGF(LogAutoRTFMTests, Display, "Testing this works!");
 	});
 }
 

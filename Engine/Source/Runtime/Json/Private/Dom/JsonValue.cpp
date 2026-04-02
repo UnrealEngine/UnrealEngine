@@ -415,11 +415,11 @@ void FJsonValue::ErrorMessage(const FString& InType) const
 {
 	if (IsNull())
 	{
-		UE_LOG(LogJson, Warning, TEXT("Json Value of type '%s' used as a '%s'."), *GetType(), *InType);
+		UE_LOGF(LogJson, Warning, "Json Value of type '%ls' used as a '%ls'.", *GetType(), *InType);
 	}
 	else
 	{
-		UE_LOG(LogJson, Error, TEXT("Json Value of type '%s' used as a '%s'."), *GetType(), *InType);
+		UE_LOGF(LogJson, Error, "Json Value of type '%ls' used as a '%ls'.", *GetType(), *InType);
 	}
 }
 

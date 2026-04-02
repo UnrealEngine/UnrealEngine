@@ -80,7 +80,7 @@ namespace Audio
 		// Fail if the Wave has been flagged to contain an error
 		if (InArgs.SoundWave->HasError())
 		{
-			UE_LOG(LogAudioMixer, VeryVerbose, TEXT("FMixerSourceBuffer::Create failed as '%s' is flagged as containing errors"), *InArgs.SoundWave->GetName());
+			UE_LOGF(LogAudioMixer, VeryVerbose, "FMixerSourceBuffer::Create failed as '%ls' is flagged as containing errors", *InArgs.SoundWave->GetName());
 			return {};
 		}
 

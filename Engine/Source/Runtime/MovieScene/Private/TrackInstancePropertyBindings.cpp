@@ -162,7 +162,7 @@ void ResolvePropertyRecursive(void* BasePointer, UStruct* InStruct, TArrayView<c
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *PropertyStep.Property->GetName(), *FArrayProperty::StaticClass()->GetName());
+			UE_LOGF(LogMovieScene, Error, "Mismatch in property evaluation. %ls is not of type: %ls", *PropertyStep.Property->GetName(), *FArrayProperty::StaticClass()->GetName());
 			OutResolutionState.bIsValid = false;
 		}
 	}
@@ -605,7 +605,7 @@ void FTrackInstancePropertyBindings::CallFunctionForEnum(UObject& InRuntimeObjec
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
+			UE_LOGF(LogMovieScene, Error, "Mismatch in property evaluation. %ls is not of type: %ls", *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
 		}
 	}
 }
@@ -682,7 +682,7 @@ int64 FTrackInstancePropertyBindings::GetCurrentValueForEnum(const UObject& Obje
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
+			UE_LOGF(LogMovieScene, Error, "Mismatch in property evaluation. %ls is not of type: %ls", *Property->GetName(), *FEnumProperty::StaticClass()->GetName());
 		}
 	}
 
@@ -714,7 +714,7 @@ template<> void FTrackInstancePropertyBindings::CallFunction<bool>(UObject& InRu
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FBoolProperty::StaticClass()->GetName());
+			UE_LOGF(LogMovieScene, Error, "Mismatch in property evaluation. %ls is not of type: %ls", *Property->GetName(), *FBoolProperty::StaticClass()->GetName());
 		}
 	}
 }
@@ -731,7 +731,7 @@ template<> bool FTrackInstancePropertyBindings::TryGetPropertyValue<bool>(const 
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FBoolProperty::StaticClass()->GetName());
+			UE_LOGF(LogMovieScene, Error, "Mismatch in property evaluation. %ls is not of type: %ls", *Property->GetName(), *FBoolProperty::StaticClass()->GetName());
 		}
 	}
 
@@ -777,7 +777,7 @@ template<> void FTrackInstancePropertyBindings::CallFunction<UObject*>(UObject& 
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FObjectPropertyBase::StaticClass()->GetName());
+			UE_LOGF(LogMovieScene, Error, "Mismatch in property evaluation. %ls is not of type: %ls", *Property->GetName(), *FObjectPropertyBase::StaticClass()->GetName());
 		}
 	}
 }
@@ -794,7 +794,7 @@ template<> bool FTrackInstancePropertyBindings::TryGetPropertyValue<UObject*>(co
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Error, TEXT("Mismatch in property evaluation. %s is not of type: %s"), *Property->GetName(), *FObjectPropertyBase::StaticClass()->GetName());
+			UE_LOGF(LogMovieScene, Error, "Mismatch in property evaluation. %ls is not of type: %ls", *Property->GetName(), *FObjectPropertyBase::StaticClass()->GetName());
 		}
 	}
 

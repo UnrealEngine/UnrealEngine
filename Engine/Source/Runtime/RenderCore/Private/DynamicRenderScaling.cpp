@@ -137,7 +137,7 @@ FBudget::FBudget(const TCHAR* InName, FHeuristicSettings (*InHeuristicSettingsGe
 #if !UE_BUILD_SHIPPING
 	if (GRDSGlobalListLinkSize > TMap<float>::kInlineAllocatedBudgets)
 	{
-		UE_LOG(LogRendererCore, Warning, TEXT("Consider bumping DynamicRenderScaling::TMap::kInlineAlloactedBudgets to %d."), GRDSGlobalListLinkSize);
+		UE_LOGF(LogRendererCore, Warning, "Consider bumping DynamicRenderScaling::TMap::kInlineAlloactedBudgets to %d.", GRDSGlobalListLinkSize);
 	}
 #endif
 

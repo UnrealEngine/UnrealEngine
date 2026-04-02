@@ -64,7 +64,7 @@ FCollisionObjectQueryParams ConfigureCollisionObjectParams(const TArray<TEnumAsB
 		}
 		else
 		{
-			UE_LOG(LogBlueprintUserMessages, Warning, TEXT("%d isn't valid object type"), (int32)Channel);
+			UE_LOGF(LogBlueprintUserMessages, Warning, "%d isn't valid object type", (int32)Channel);
 		}
 	}
 

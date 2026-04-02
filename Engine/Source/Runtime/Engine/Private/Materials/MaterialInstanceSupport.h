@@ -46,7 +46,7 @@ public:
 
 			if (Material->GetReentrantFlag(bIsInGameThread) == true)
 			{
-				UE_LOG(LogMaterial, Warning, TEXT("InMaterial: %s GameThread: %d RenderThread: %d"), *InMaterial->GetFullName(), IsInGameThread(), IsInRenderingThread());
+				UE_LOGF(LogMaterial, Warning, "InMaterial: %ls GameThread: %d RenderThread: %d", *InMaterial->GetFullName(), IsInGameThread(), IsInRenderingThread());
 				check(!Material->GetReentrantFlag(bIsInGameThread));
 			}
 			Material->SetReentrantFlag(true, bIsInGameThread);

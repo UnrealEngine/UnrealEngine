@@ -562,7 +562,7 @@ bool FEDLCookChecker::CheckForCyclesInner(TSet<FEDLNodeID>& Visited, TSet<FEDLNo
 			Stack.Remove(Visit);
 		}
 	}
-	UE_CLOG(bResult && Stack.Contains(FailNode), LogSavePackage, Error, TEXT("Cycle Node %s"), *Nodes[Visit].ToString(*this));
+	UE_CLOGF(bResult && Stack.Contains(FailNode), LogSavePackage, Error, "Cycle Node %ls", *Nodes[Visit].ToString(*this));
 	return bResult;
 }
 
@@ -817,15 +817,15 @@ void FEDLCookChecker::Verify(const TFunction<void(UE::FLogRecord&& Record)>& Mes
 			FEDLNodeID FailNode;
 			if (Accumulator.CheckForCyclesInner(Visited, Stack, NodeData.ID, FailNode))
 			{
-				UE_LOG(LogSavePackage, Error, TEXT("----- %s contained a cycle (listed above)."), *Accumulator.Nodes[FailNode].ToString(Accumulator));
+				UE_LOGF(LogSavePackage, Error, "----- %ls contained a cycle (listed above).", *Accumulator.Nodes[FailNode].ToString(Accumulator));
 				bHadCycle = true;
 			}
 		}
 		if (bHadCycle)
 		{
-			UE_LOG(LogSavePackage, Fatal, TEXT("EDL dep graph contained a cycle (see errors, above). This is fatal at runtime so it is fatal at cook time."));
+			UE_LOGF(LogSavePackage, Fatal, "EDL dep graph contained a cycle (see errors, above). This is fatal at runtime so it is fatal at cook time.");
 		}
-		UE_LOG(LogSavePackage, Display, TEXT("Took %fs to verify the EDL loading graph."), float(FPlatformTime::Seconds() - StartTime));
+		UE_LOGF(LogSavePackage, Display, "Took %fs to verify the EDL loading graph.", float(FPlatformTime::Seconds() - StartTime));
 	}
 }
 

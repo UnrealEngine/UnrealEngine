@@ -158,7 +158,7 @@ void FSequenceInstance::InitializeLegacyEvaluator()
 		{
 			if (ILegacyPlayerProviderPlaybackCapability* LegacyPlayerProvider = SharedPlaybackState->FindCapability<ILegacyPlayerProviderPlaybackCapability>())
 			{
-				UE_LOG(LogMovieScene, Log, TEXT("Initializing a legacy player for sequence '%s'."), *GetNameSafe(SharedPlaybackState->GetRootSequence()));
+				UE_LOGF(LogMovieScene, Log, "Initializing a legacy player for sequence '%ls'.", *GetNameSafe(SharedPlaybackState->GetRootSequence()));
 				Player = LegacyPlayerProvider->CreateLegacyPlayer(SharedPlaybackState);
 				if (Player)
 				{
@@ -168,7 +168,7 @@ void FSequenceInstance::InitializeLegacyEvaluator()
 		}
 		if (!Player)
 		{
-			UE_LOG(LogMovieScene, Log, TEXT("Initializing a default legacy player for sequence '%s'."), *GetNameSafe(SharedPlaybackState->GetRootSequence()));
+			UE_LOGF(LogMovieScene, Log, "Initializing a default legacy player for sequence '%ls'.", *GetNameSafe(SharedPlaybackState->GetRootSequence()));
 			InitializeLegacyPlayer();
 			Player = LegacyPlayer.Get();
 			if (ensure(Player))
@@ -477,7 +477,7 @@ void FSequenceInstance::DestroyImmediately()
 	
 	if (!Ledger.IsEmpty() && ensure(Linker))
 	{
-		UE_LOG(LogMovieSceneECS, Verbose, TEXT("Instance being destroyed without first having been finished by calling Finish()"));
+		UE_LOGF(LogMovieSceneECS, Verbose, "Instance being destroyed without first having been finished by calling Finish()");
 		Ledger.UnlinkEverything(Linker, EUnlinkEverythingMode::CleanGarbage);
 	}
 

@@ -1569,7 +1569,7 @@ public:
 		bool Registered = FAutomationTestFramework::Get().RegisterAutomationTestTags( InTestFullName, InTags );
 		if (!Registered)
 		{
-			UE_LOG(LogAutomationTestFramework, Warning, TEXT("Tag registration already exists for test '%s', existing value was not overridden"), *TestFullName);
+			UE_LOGF(LogAutomationTestFramework, Warning, "Tag registration already exists for test '%ls', existing value was not overridden", *TestFullName);
 		}
 	}
 
@@ -4834,7 +4834,7 @@ public:
 		// Stop further commands and log error so the test fails.
 		FAutomationTestFramework::Get().DequeueAllCommands();
 		// Must log here so that Gauntlet can also pick up the error for its report. Otherwise, it will only show up in the Automation log.
-		UE_LOG(LogLatentCommands, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogLatentCommands, Error, "%ls", *ErrorMessage);
 		GetCurrentTest()->AddError(ErrorMessage);
 	}
 
@@ -4879,17 +4879,17 @@ public:
 		// auto-logging for limited retries and unlimited retries
 		if (bHasUnlimitedRetries)
 		{
-			UE_LOG(LogLatentCommands, Log, TEXT("%s Executing Attempt %d."), *GetTestAndCommandName(), CurrentIteration);
+			UE_LOGF(LogLatentCommands, Log, "%ls Executing Attempt %d.", *GetTestAndCommandName(), CurrentIteration);
 		}
 		else
 		{
-			UE_LOG(LogLatentCommands, Log, TEXT("%s Executing Attempt %d of %d."), *GetTestAndCommandName(), CurrentIteration, MaxRetries);
+			UE_LOGF(LogLatentCommands, Log, "%ls Executing Attempt %d of %d.", *GetTestAndCommandName(), CurrentIteration, MaxRetries);
 		}
 
 		if (Execute())
 		{
 			// completion log message, logs total time taken.
-			UE_LOG(LogLatentCommands, Log, TEXT("%s Completed Successfully, total run time: %f seconds."), *GetTestAndCommandName(), GetCurrentRunTime());
+			UE_LOGF(LogLatentCommands, Log, "%ls Completed Successfully, total run time: %f seconds.", *GetTestAndCommandName(), GetCurrentRunTime());
 
 			return true;
 		}
@@ -4925,10 +4925,8 @@ protected:
 		if (bHasUnlimitedRetries)
 		{
 			// Must log here so that Gauntlet can also pick up the error for its report. Otherwise, it will only show up in the Automation log.
-			UE_LOG(LogLatentCommands, Warning,
-				TEXT("%s has been set to Unlimited retries. Will be using MaxTotalRunTime to prevent ")
-				TEXT("running forever. Default time is set at 300 seconds. If this is not enough time, ")
-				TEXT("make sure to override this in your Execute() loop."), *GetTestAndCommandName());
+			UE_LOGF(LogLatentCommands, Warning,
+				"%ls has been set to Unlimited retries. Will be using MaxTotalRunTime to prevent " "running forever. Default time is set at 300 seconds. If this is not enough time, " "make sure to override this in your Execute() loop.", *GetTestAndCommandName());
 		}
 	}
 

@@ -113,7 +113,7 @@ void FShaderParametersMetadata::FMember::GenerateShaderParameterType(
 		Result = TEXT("FDescriptorRange");
 		break;
 	default:
-		UE_LOG(LogShaders, Fatal, TEXT("Unrecognized uniform buffer struct member base type."));
+		UE_LOGF(LogShaders, Fatal, "Unrecognized uniform buffer struct member base type.");
 	};
 
 	// Generate the type dimensions for vectors and matrices.
@@ -678,11 +678,8 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 
 			if (BaseType == UBMT_BOOL)
 			{
-				UE_LOG(LogRendererCore, Fatal,
-					TEXT("%sbool are actually illegal in shader parameter structure, ")
-					TEXT("because bool type in HLSL means using scalar register to store binary information. ")
-					TEXT("Boolean information should always be packed explicitly in bitfield to reduce memory footprint, ")
-					TEXT("and use HLSL comparison operators to translate into clean SGPR, to have minimal VGPR footprint."), *GetMemberErrorPrefix());
+				UE_LOGF(LogRendererCore, Fatal,
+					"%lsbool are actually illegal in shader parameter structure, " "because bool type in HLSL means using scalar register to store binary information. " "Boolean information should always be packed explicitly in bitfield to reduce memory footprint, " "and use HLSL comparison operators to translate into clean SGPR, to have minimal VGPR footprint.", *GetMemberErrorPrefix());
 			}
 
 			if (BaseType == UBMT_REFERENCED_STRUCT || BaseType == UBMT_RDG_UNIFORM_BUFFER)
@@ -691,7 +688,7 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 
 				if (!bAllowUniformBufferReferences)
 				{
-					UE_LOG(LogRendererCore, Fatal, TEXT("%sShader parameter struct reference can only be done in shader parameter structs."), *GetMemberErrorPrefix());
+					UE_LOGF(LogRendererCore, Fatal, "%lsShader parameter struct reference can only be done in shader parameter structs.", *GetMemberErrorPrefix());
 				}
 			}
 			else if (BaseType == UBMT_NESTED_STRUCT || BaseType == UBMT_INCLUDED_STRUCT)
@@ -700,23 +697,23 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 
 				if (!bAllowStructureInlining)
 				{
-					UE_LOG(LogRendererCore, Fatal, TEXT("%sShader parameter struct is not known inline other structures."), *GetMemberErrorPrefix());
+					UE_LOGF(LogRendererCore, Fatal, "%lsShader parameter struct is not known inline other structures.", *GetMemberErrorPrefix());
 				}
 				else if (ChildStruct->GetUseCase() != EUseCase::ShaderParameterStruct && UseCase == EUseCase::ShaderParameterStruct)
 				{
-					UE_LOG(LogRendererCore, Fatal, TEXT("%sCan only nest or include shader parameter struct define with BEGIN_SHADER_PARAMETER_STRUCT(), but %s is not."), *GetMemberErrorPrefix(), ChildStruct->GetStructTypeName());
+					UE_LOGF(LogRendererCore, Fatal, "%lsCan only nest or include shader parameter struct define with BEGIN_SHADER_PARAMETER_STRUCT(), but %ls is not.", *GetMemberErrorPrefix(), ChildStruct->GetStructTypeName());
 				}
 			}
 
 			if (UseCase != EUseCase::ShaderParameterStruct && IsShaderParameterTypeIgnoredByRHI(BaseType))
 			{
-				UE_LOG(LogRendererCore, Fatal, TEXT("Shader parameter %s is not allowed in a uniform buffer."), *GetMemberErrorPrefix());
+				UE_LOGF(LogRendererCore, Fatal, "Shader parameter %ls is not allowed in a uniform buffer.", *GetMemberErrorPrefix());
 			}
 
 			const bool bTypeCanBeArray = (bAllowResourceArrays && (bIsRHIResource || bIsRDGResource)) || bIsVariableNativeType || BaseType == UBMT_NESTED_STRUCT;
 			if (bIsArray && !bTypeCanBeArray)
 			{
-				UE_LOG(LogRendererCore, Fatal, TEXT("%sNot allowed to be an array."), *GetMemberErrorPrefix());
+				UE_LOGF(LogRendererCore, Fatal, "%lsNot allowed to be an array.", *GetMemberErrorPrefix());
 			}
 
 			// Validate the shader binding type.
@@ -726,7 +723,7 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 
 				if (BindingType == EShaderCodeResourceBindingType::Invalid)
 				{
-					UE_LOG(LogRendererCore, Warning, TEXT("%sUnknown shader parameter type %s."), *GetMemberErrorPrefix(), ShaderType);
+					UE_LOGF(LogRendererCore, Warning, "%lsUnknown shader parameter type %ls.", *GetMemberErrorPrefix(), ShaderType);
 				}
 
 				bool bIsValidBindingType = false;
@@ -808,9 +805,9 @@ void FShaderParametersMetadata::InitializeLayout(FRHIUniformBufferLayoutInitiali
 				if (!bIsValidBindingType)
 				{
 					const TCHAR* CurrentMacroName = GetShaderParameterMacroName(BaseType);
-					UE_LOG(
+					UE_LOGF(
 						LogRendererCore, Warning,
-						TEXT("%sUnable to bind a shader parameter type %s with a %s."),
+						"%lsUnable to bind a shader parameter type %ls with a %ls.",
 						*GetMemberErrorPrefix(), ShaderType, CurrentMacroName);
 				}
 			}

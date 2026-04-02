@@ -61,7 +61,7 @@ struct FShaderParameterStructBindingContext
 			{
 				if (!RenderTargetBindingSlotCppName.IsEmpty())
 				{
-					UE_LOG(LogShaders, Fatal, TEXT("Render target binding slots collision: %s & %s"),
+					UE_LOGF(LogShaders, Fatal, "Render target binding slots collision: %ls & %ls",
 						*RenderTargetBindingSlotCppName, *CppName);
 				}
 				RenderTargetBindingSlotCppName = CppName;
@@ -161,7 +161,7 @@ struct FShaderParameterStructBindingContext
 
 				if (ShaderGlobalScopeBindings.Contains(ElementShaderBindingName))
 				{
-					UE_LOG(LogShaders, Fatal, TEXT("%s can't bind shader parameter %s, because it has already be bound by %s."), *CppName, *ElementShaderBindingName, **ShaderGlobalScopeBindings.Find(ShaderBindingName));
+					UE_LOGF(LogShaders, Fatal, "%ls can't bind shader parameter %ls, because it has already be bound by %ls.", *CppName, *ElementShaderBindingName, **ShaderGlobalScopeBindings.Find(ShaderBindingName));
 				}
 
 				TOptional<FParameterAllocation> ParameterAllocation = ParametersMap->FindParameterAllocation(ElementShaderBindingName);
@@ -185,7 +185,7 @@ struct FShaderParameterStructBindingContext
 
 					if (uint32(ParameterAllocation->Size) > ByteSize)
 					{
-						UE_LOG(LogShaders, Fatal, TEXT("The size required to bind shader %s's (Permutation Id %d) struct %s parameter %s is %i bytes, smaller than %s's %i bytes."),
+						UE_LOGF(LogShaders, Fatal, "The size required to bind shader %ls's (Permutation Id %d) struct %ls parameter %ls is %i bytes, smaller than %ls's %i bytes.",
 							Shader->GetTypeUnfrozen()->GetName(), PermutationId, StructMetaData.GetStructTypeName(),
 							*ElementShaderBindingName, ParameterAllocation->Size, *CppName, ByteSize);
 					}
@@ -230,10 +230,8 @@ struct FShaderParameterStructBindingContext
 
 						if (ParameterAllocation->Size != 1)
 						{
-							UE_LOG(LogShaders, Fatal,
-								TEXT("Error with shader %s's (Permutation Id %d) parameter %s is %i bytes, cpp name = %s.")
-								TEXT("The shader compiler should give precisely which elements of an array did not get compiled out, ")
-								TEXT("for optimal automatic render graph pass dependency with ClearUnusedGraphResources()."),
+							UE_LOGF(LogShaders, Fatal,
+								"Error with shader %ls's (Permutation Id %d) parameter %ls is %i bytes, cpp name = %ls." "The shader compiler should give precisely which elements of an array did not get compiled out, " "for optimal automatic render graph pass dependency with ClearUnusedGraphResources().",
 								Shader->GetTypeUnfrozen()->GetName(), PermutationId,
 								*ElementShaderBindingName, ParameterAllocation->Size, *CppName);
 						}
@@ -396,7 +394,7 @@ void FShaderParameterBindings::BindForRootShaderParameters(const FShader* Shader
 			}
 		}
 
-		UE_LOG(LogShaders, Fatal, TEXT("%s"), *ErrorString);
+		UE_LOGF(LogShaders, Fatal, "%ls", *ErrorString);
 	}
 }
 
@@ -473,8 +471,8 @@ void EmitNullShaderParameterFatalError(const TShaderRef<FShader>& Shader, const 
 
 	const TCHAR* ShaderClassName = Shader.GetType()->GetName();
 
-	UE_LOG(LogShaders, Fatal,
-		TEXT("%s's required shader parameter %s::%s was not set."),
+	UE_LOGF(LogShaders, Fatal,
+		"%ls's required shader parameter %ls::%ls was not set.",
 		ShaderClassName,
 		ParametersMetadata->GetStructTypeName(),
 		*MemberName);

@@ -94,20 +94,20 @@ void FCpuProfilerAnalyzer::OnAnalysisEnd()
 		{
 			break;
 		}
-		UE_LOG(LogTraceServices, Warning, TEXT("[CpuProfiler] Timer defined %u times! (id=%d name=\"%s\")"), KV.Value.Count, KV.Value.Id, (const TCHAR*)KV.Key);
+		UE_LOGF(LogTraceServices, Warning, "[CpuProfiler] Timer defined %u times! (id=%d name=\"%ls\")", KV.Value.Count, KV.Value.Id, (const TCHAR*)KV.Key);
 		bPossibleOutputEventTypeIssue = true;
 	}
 	if (bPossibleOutputEventTypeIssue)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[CpuProfiler] Possible incorrect use of FCpuProfilerTrace::OutputEventType()!"));
+		UE_LOGF(LogTraceServices, Warning, "[CpuProfiler] Possible incorrect use of FCpuProfilerTrace::OutputEventType()!");
 	}
 
 	if (NumTimerWarnings > 0)
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[CpuProfiler] Number of timer/metadata warnings: %u"), NumTimerWarnings);
+		UE_LOGF(LogTraceServices, Warning, "[CpuProfiler] Number of timer/metadata warnings: %u", NumTimerWarnings);
 	}
 
-	UE_LOG(LogTraceServices, Log, TEXT("[CpuProfiler] Analysis completed (%d threads, %d timers, %d spec ids, %llu scopes, %llu bytes, %.1f bytes/scope)."),
+	UE_LOGF(LogTraceServices, Log, "[CpuProfiler] Analysis completed (%d threads, %d timers, %d spec ids, %llu scopes, %llu bytes, %.1f bytes/scope).",
 		ThreadStatesMap.Num(),
 		ScopeNameToTimerIdMap.Num(),
 		SpecIdToTimerIdMap.Num(),
@@ -668,7 +668,7 @@ void FCpuProfilerAnalyzer::DispatchPendingEvents(
 			ThreadState.bShouldIgnorePendingEvents = true;
 			PendingCursor += RemainingPending;
 			RemainingPending = 0;
-			UE_LOG(LogTraceServices, Error, TEXT("[CpuProfiler] Detected non-monotonically increasing timestamp. Further CPU timing events with metadata are ignored on thread %u."), ThreadState.ThreadId);
+			UE_LOGF(LogTraceServices, Error, "[CpuProfiler] Detected non-monotonically increasing timestamp. Further CPU timing events with metadata are ignored on thread %u.", ThreadState.ThreadId);
 			break;
 		}
 
@@ -781,7 +781,7 @@ void FCpuProfilerAnalyzer::OnCpuScopeEnter(const FOnEventContext& Context)
 		// When this happens we further ignore all pending events on this thread.
 		// The issue can occur in late connect trace sessions with trace protocol <= 6 (i.e. the scoped events have relative timestamps).
 		ThreadState.bShouldIgnorePendingEvents = true;
-		UE_LOG(LogTraceServices, Error, TEXT("[CpuProfiler] Detected scope enter event non-monotonically increasing timestamp. Further CPU timing events with metadata are ignored on thread %u."), ThreadState.ThreadId);
+		UE_LOGF(LogTraceServices, Error, "[CpuProfiler] Detected scope enter event non-monotonically increasing timestamp. Further CPU timing events with metadata are ignored on thread %u.", ThreadState.ThreadId);
 	}
 }
 
@@ -818,7 +818,7 @@ void FCpuProfilerAnalyzer::OnCpuScopeLeave(const FOnEventContext& Context)
 		// When this happens we further ignore all pending events on this thread.
 		// The issue can occur in late connect trace sessions with trace protocol <= 6 (i.e. the scoped events have relative timestamps).
 		ThreadState.bShouldIgnorePendingEvents = true;
-		UE_LOG(LogTraceServices, Error, TEXT("[CpuProfiler] Detected scope leave event with non-monotonically increasing timestamp. Further CPU timing events with metadata are ignored on thread %u."), ThreadState.ThreadId);
+		UE_LOGF(LogTraceServices, Error, "[CpuProfiler] Detected scope leave event with non-monotonically increasing timestamp. Further CPU timing events with metadata are ignored on thread %u.", ThreadState.ThreadId);
 	}
 }
 
@@ -1001,7 +1001,7 @@ void FCpuProfilerAnalyzer::OnMetadataSpec(const FOnEventContext& Context)
 				{
 					const FMetadataSpec* PreviousMetadataSpec = TimingProfilerProvider->GetMetadataSpec(PreviousTimer->MetadataSpecId);
 					check(PreviousMetadataSpec);
-					UE_LOG(LogTraceServices, Warning, TEXT("[CpuProfiler] MetadataSpec -- de-duplicated timer for SpecId %u -- old: %u (%s) metadata=\"%s\" (%d fields) --> new: %u (%s) metadata=\"%s\" (%d fields) !!!"),
+					UE_LOGF(LogTraceServices, Warning, "[CpuProfiler] MetadataSpec -- de-duplicated timer for SpecId %u -- old: %u (%ls) metadata=\"%ls\" (%d fields) --> new: %u (%ls) metadata=\"%ls\" (%d fields) !!!",
 						SpecId,
 						PreviousTimer->Id, PreviousTimer->Name, PreviousMetadataSpec->Format, PreviousMetadataSpec->FieldNames.Num(),
 						TimerId, *Name, Spec.Format, Spec.FieldNames.Num());
@@ -1162,7 +1162,7 @@ void FCpuProfilerAnalyzer::SetTimerName(uint32 SpecId, uint32 TimerId, const TCH
 	const TCHAR* NewTimerName = GetTimerName(TimerId);
 	if (PrevTimerName != nullptr && PrevTimerName != NewTimerName && PrevTimerName[0] != TEXT('<'))
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[CpuProfiler] --> SetTimerName(SpecId=%u, TimerId=%u, Name=\"%s\") : name was \"%s\" !!!"), SpecId, TimerId, TimerName, PrevTimerName);
+		UE_LOGF(LogTraceServices, Warning, "[CpuProfiler] --> SetTimerName(SpecId=%u, TimerId=%u, Name=\"%ls\") : name was \"%ls\" !!!", SpecId, TimerId, TimerName, PrevTimerName);
 	}
 	else
 	{

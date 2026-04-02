@@ -253,7 +253,7 @@ public :
 #if DEBUG_NETWORK_PHYSICS
 			if (bResetSolver)
 			{
-				UE_LOG(LogChaos, Warning, TEXT("		Unable to extract data at frame %d while rewinding the simulation"), ExtractFrame);
+				UE_LOGF(LogChaos, Warning, "		Unable to extract data at frame %d while rewinding the simulation", ExtractFrame);
 			}
 #endif
 			const int32 MinFrameIndex = ClosestData(ExtractFrame, true);
@@ -278,7 +278,7 @@ public :
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if DEBUG_NETWORK_PHYSICS
-				UE_LOG(LogChaos, Log, TEXT("		Interpolating data between frame %d and %d - > [%d]"), DataHistory[MinFrameIndex].LocalFrame, DataHistory[MaxFrameIndex].LocalFrame, ExtractedData.LocalFrame);
+				UE_LOGF(LogChaos, Log, "		Interpolating data between frame %d and %d - > [%d]", DataHistory[MinFrameIndex].LocalFrame, DataHistory[MaxFrameIndex].LocalFrame, ExtractedData.LocalFrame);
 #endif
 				return true;
 			}
@@ -294,14 +294,14 @@ public :
 				ExtractedData.bDataAltered = true; // This history entry is now altered and doesn't correspond to the source entry
 
 #if DEBUG_NETWORK_PHYSICS
-				UE_LOG(LogChaos, Log, TEXT("		Setting data to frame %d"), DataHistory[MinFrameIndex].LocalFrame);
+				UE_LOGF(LogChaos, Log, "		Setting data to frame %d", DataHistory[MinFrameIndex].LocalFrame);
 #endif
 				return true;
 			}
 			else
 			{
 #if DEBUG_NETWORK_PHYSICS
-				UE_LOG(LogChaos, Log, TEXT("		Failed to find data bounds : Min = %d | Max = %d"), MinFrameIndex, MaxFrameIndex);
+				UE_LOGF(LogChaos, Log, "		Failed to find data bounds : Min = %d | Max = %d", MinFrameIndex, MaxFrameIndex);
 #endif
 				return false;
 			}

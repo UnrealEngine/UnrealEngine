@@ -51,7 +51,7 @@ int64 FNumericProperty::ReadEnumAsInt64(FStructuredArchive::FSlot Slot, const US
 
 	if (!Enum)
 	{
-		UE_LOG(LogClass, Warning, TEXT("Failed to find enum '%s' when converting property '%s' during property loading - setting to 0"), *EnumTypeName.ToString(), *Tag.Name.ToString());
+		UE_LOGF(LogClass, Warning, "Failed to find enum '%ls' when converting property '%ls' during property loading - setting to 0", *EnumTypeName.ToString(), *Tag.Name.ToString());
 		return 0;
 	}
 
@@ -63,10 +63,10 @@ int64 FNumericProperty::ReadEnumAsInt64(FStructuredArchive::FSlot Slot, const US
 	{
 		int64 ReplacementValue = Enum->HasAnyEnumFlags(EEnumFlags::Flags) ? 0 : Enum->GetMaxEnumValue();
 
-		UE_LOG(
+		UE_LOGF(
 			LogClass,
 			Warning,
-			TEXT("Failed to find valid enum value '%s' for enum type '%s' when converting property '%s' during property loading - setting to '%s'"),
+			"Failed to find valid enum value '%ls' for enum type '%ls' when converting property '%ls' during property loading - setting to '%ls'",
 			*EnumName.ToString(),
 			*Enum->GetName(),
 			*Tag.Name.ToString(),

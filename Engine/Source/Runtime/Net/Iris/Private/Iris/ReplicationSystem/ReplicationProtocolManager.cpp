@@ -134,7 +134,7 @@ FReplicationInstanceProtocol* FReplicationProtocolManager::CreateInstanceProtoco
 	if (UniquePushBasedOwners.GetOwnerCount() > 1U)
 	{
 		InstanceTraits |= EReplicationInstanceProtocolTraits::IsMultiObjectInstance;
-		UE_LOG(LogIris, Warning, TEXT("Currently we do not support pushbased dirtiness for multiowner instances"));
+		UE_LOGF(LogIris, Warning, "Currently we do not support pushbased dirtiness for multiowner instances");
 	}
 	else if (EnumHasAnyFlags(AccumulatedTraits, EReplicationFragmentTraits::HasPushBasedDirtiness))
 	{
@@ -258,14 +258,14 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 		const FReplicationProtocolIdentifier NewProtocolId = CalculateProtocolIdentifier(Fragments);
 		if (NewProtocolId != ProtocolId)
 		{
-			UE_LOG(LogIris, Warning, TEXT("FReplicationProtocolManager::CreateReplicationProtocol Id mismatch when creating protocol named %s with in ProtocolId:0x%x Calculated ProtocolId:0x%x"), DebugName, ProtocolId, NewProtocolId);
+			UE_LOGF(LogIris, Warning, "FReplicationProtocolManager::CreateReplicationProtocol Id mismatch when creating protocol named %ls with in ProtocolId:0x%x Calculated ProtocolId:0x%x", DebugName, ProtocolId, NewProtocolId);
  #if UE_NET_ENABLE_PROTOCOLMANAGER_LOG
  			if (UE_LOG_ACTIVE(LogIris, Warning))
  			{
  				TStringBuilder<4096> StringBuilder;
  				FragmentListToString(StringBuilder, Fragments);
 
- 				UE_LOG(LogIris, Warning, TEXT("%s"), StringBuilder.ToString());
+ 				UE_LOGF(LogIris, Warning, "%ls", StringBuilder.ToString());
  			}
  #endif
 			ensureMsgf(NewProtocolId == ProtocolId, TEXT("FReplicationProtocolManager::CreateReplicationProtocol Id mismatch when creating protocol named %s with in ProtocolId:0x%x Calculated ProtocolId:0x%x"), DebugName, ProtocolId, NewProtocolId);
@@ -276,7 +276,7 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 	// Template key should be valid unless the protocol doesn't use one.
 	if (Params.bHasTemplateKey && !IsValid(Params.TemplateKey))
 	{
-		UE_LOG(LogIris, Error, TEXT("Cannot create replication protocol %s due to invalid template"), DebugName);
+		UE_LOGF(LogIris, Error, "Cannot create replication protocol %ls due to invalid template", DebugName);
 		check(Params.bHasTemplateKey == false || IsValid(Params.TemplateKey));
 		return nullptr;
 	}
@@ -326,7 +326,7 @@ const FReplicationProtocol* FReplicationProtocolManager::CreateReplicationProtoc
 					const int32 RepIndex = static_cast<int32>(&MemberIndex - Info.Descriptor->MemberRepIndexToMemberIndexDescriptors);
 					if (MemberIndex.MemberIndex != FReplicationStateMemberRepIndexToMemberIndexDescriptor::InvalidEntry)
 					{
-						//UE_LOG(LogIris, VeryVerbose, TEXT("Mapping Property: %s:%s repindex %d memberindex %d to fragment %d"), *GetNameSafe(Owner), Info.Descriptor->MemberDebugDescriptors[MemberIndex.MemberIndex].DebugName->Name, RepIndex, MemberIndex.MemberIndex, FragmentIndex)					
+						//UE_LOGF(LogIris, VeryVerbose, "Mapping Property: %ls:%ls repindex %d memberindex %d to fragment %d", *GetNameSafe(Owner), Info.Descriptor->MemberDebugDescriptors[MemberIndex.MemberIndex].DebugName->Name, RepIndex, MemberIndex.MemberIndex, FragmentIndex)					
 						OwnerRepIndicesToFragment[OwnerId][RepIndex].FragmentIndex = (uint16)FragmentIndex;
 					}
 				}

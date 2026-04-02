@@ -57,12 +57,12 @@ bool FGenericPlatformSymbolication::SaveSymbolDatabaseForBinary(FString TargetFo
 		}
 		else
 		{
-			UE_LOG( LogGenericPlatformSymbolication, Error, TEXT( "Unable to write debug symbols to output file." ) );
+			UE_LOGF( LogGenericPlatformSymbolication, Error, "Unable to write debug symbols to output file." );
 		}
 	}
 	else
 	{
-		UE_LOG( LogGenericPlatformSymbolication, Error, TEXT( "Unable to serialise debug symbols." ) );
+		UE_LOGF( LogGenericPlatformSymbolication, Error, "Unable to serialise debug symbols." );
 	}
 	
 	return bOk;

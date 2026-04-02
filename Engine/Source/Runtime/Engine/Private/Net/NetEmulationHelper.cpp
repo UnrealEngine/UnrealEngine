@@ -135,16 +135,16 @@ FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic([](const TArra
 
 			if (SubObject)
 			{
-				UE_LOG(LogNetTraffic, Log, TEXT("      Dropped unreliable RPC %s::%s : %s"), *GetFullNameSafe(Actor), *GetNameSafe(SubObject), *GetNameSafe(Function));
+				UE_LOGF(LogNetTraffic, Log, "      Dropped unreliable RPC %ls::%ls : %ls", *GetFullNameSafe(Actor), *GetNameSafe(SubObject), *GetNameSafe(Function));
 			}
 			else
 			{
-				UE_LOG(LogNetTraffic, Log, TEXT("      Dropped unreliable RPC %s : %s"), *GetFullNameSafe(Actor), *GetNameSafe(Function));
+				UE_LOGF(LogNetTraffic, Log, "      Dropped unreliable RPC %ls : %ls", *GetFullNameSafe(Actor), *GetNameSafe(Function));
 			}
 		}
 	});
 
-	UE_LOG(LogNetTraffic, Warning, TEXT("Will start dropping %.2f%% of all unreliable RPCs"), DropPercentage);
+	UE_LOGF(LogNetTraffic, Warning, "Will start dropping %.2f%% of all unreliable RPCs", DropPercentage);
 }));
 
 FAutoConsoleCommandWithWorldArgsAndOutputDevice NetEmulationDropUnreliableOfActorClassFunction(TEXT("NetEmulation.DropUnreliableOfActorClass"),
@@ -161,7 +161,7 @@ FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic([](const TArra
 
 	if (Args.Num() < 1)
 	{
-		UE_LOG(LogNet, Warning, TEXT("No class name parameter passed to NetEmulation.DropUnreliableOfActorClass"));
+		UE_LOGF(LogNet, Warning, "No class name parameter passed to NetEmulation.DropUnreliableOfActorClass");
 		return;
 	}
 
@@ -203,17 +203,17 @@ FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic([](const TArra
 
 				if (SubObject)
 				{
-					UE_LOG(LogNetTraffic, Log, TEXT("      Dropped unreliable RPC %s::%s : %s"), *GetFullNameSafe(Actor), *GetNameSafe(SubObject), *GetNameSafe(Function));
+					UE_LOGF(LogNetTraffic, Log, "      Dropped unreliable RPC %ls::%ls : %ls", *GetFullNameSafe(Actor), *GetNameSafe(SubObject), *GetNameSafe(Function));
 				}
 				else
 				{
-					UE_LOG(LogNetTraffic, Log, TEXT("      Dropped unreliable RPC %s : %s"), *GetFullNameSafe(Actor), *GetNameSafe(Function));
+					UE_LOGF(LogNetTraffic, Log, "      Dropped unreliable RPC %ls : %ls", *GetFullNameSafe(Actor), *GetNameSafe(Function));
 				}
 			}
 		}
 	});
 
-	UE_LOG(LogNetTraffic, Warning, TEXT("Will start dropping %.2f%% of all unreliable RPCs of actors of class: %s"), DropPercentage, *ClassNameParam);
+	UE_LOGF(LogNetTraffic, Warning, "Will start dropping %.2f%% of all unreliable RPCs of actors of class: %ls", DropPercentage, *ClassNameParam);
 }));
 
 FAutoConsoleCommandWithWorldArgsAndOutputDevice NetEmulationDropUnreliableRPCFunction(TEXT("NetEmulation.DropUnreliableRPC"),
@@ -230,7 +230,7 @@ FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic([](const TArra
 
 	if (Args.Num() < 1)
 	{
-		UE_LOG(LogNet, Warning, TEXT("No RPC name parameter passed to NetEmulation.DropUnreliableRPC"));
+		UE_LOGF(LogNet, Warning, "No RPC name parameter passed to NetEmulation.DropUnreliableRPC");
 		return;
 	}
 
@@ -263,17 +263,17 @@ FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic([](const TArra
 
 				if (SubObject)
 				{
-					UE_LOG(LogNetTraffic, Log, TEXT("      Dropped unreliable RPC %s::%s : %s"), *GetFullNameSafe(Actor), *GetNameSafe(SubObject), *GetNameSafe(Function));
+					UE_LOGF(LogNetTraffic, Log, "      Dropped unreliable RPC %ls::%ls : %ls", *GetFullNameSafe(Actor), *GetNameSafe(SubObject), *GetNameSafe(Function));
 				}
 				else
 				{
-					UE_LOG(LogNetTraffic, Log, TEXT("      Dropped unreliable RPC %s : %s"), *GetFullNameSafe(Actor), *GetNameSafe(Function));
+					UE_LOGF(LogNetTraffic, Log, "      Dropped unreliable RPC %ls : %ls", *GetFullNameSafe(Actor), *GetNameSafe(Function));
 				}
 			}
 		}
 	});
 
-	UE_LOG(LogNetTraffic, Warning, TEXT("Will start dropping %.2f%% of all unreliable RPCs named: %s"), DropPercentage, *RPCNameParam);
+	UE_LOGF(LogNetTraffic, Warning, "Will start dropping %.2f%% of all unreliable RPCs named: %ls", DropPercentage, *RPCNameParam);
 }));
 
 FAutoConsoleCommandWithWorldArgsAndOutputDevice NetEmulationDropUnreliableOfSubObjectClassFunction(TEXT("NetEmulation.DropUnreliableOfSubObjectClass"),
@@ -290,7 +290,7 @@ FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic([](const TArra
 
 	if (Args.Num() < 1)
 	{
-		UE_LOG(LogNet, Warning, TEXT("No SubObject name parameter passed to NetEmulation.DropUnreliableOfSubObjectClass"));
+		UE_LOGF(LogNet, Warning, "No SubObject name parameter passed to NetEmulation.DropUnreliableOfSubObjectClass");
 		return;
 	}
 
@@ -330,12 +330,12 @@ FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic([](const TArra
 			{
 				bOutBlockSendRPC = true;
 
-				UE_LOG(LogNetTraffic, Log, TEXT("      Dropped unreliable RPC %s::%s : %s"), *GetFullNameSafe(Actor), *GetNameSafe(SubObject), *GetNameSafe(Function));
+				UE_LOGF(LogNetTraffic, Log, "      Dropped unreliable RPC %ls::%ls : %ls", *GetFullNameSafe(Actor), *GetNameSafe(SubObject), *GetNameSafe(Function));
 			}
 		}
 	});
 
-	UE_LOG(LogNetTraffic, Warning, TEXT("Will start dropping %.2f%% of all unreliable RPCs for subobjects: %s"), DropPercentage, *SubObjectClassNameParam);
+	UE_LOGF(LogNetTraffic, Warning, "Will start dropping %.2f%% of all unreliable RPCs for subobjects: %ls", DropPercentage, *SubObjectClassNameParam);
 }));
 
 #define BUILD_NETEMULATION_CONSOLE_COMMAND(CommandName, CommandHelp) FAutoConsoleCommandWithWorldAndArgs NetEmulation##CommandName(TEXT("NetEmulation."#CommandName), TEXT(CommandHelp), \
@@ -423,7 +423,7 @@ bool FPacketSimulationSettings::LoadEmulationProfile(const TCHAR* ProfileName)
 	bool bSectionExists = GConfig->GetSection(*SectionName, SectionConfigs, GEngineIni);
 	if (!bSectionExists)
 	{
-		UE_LOG(LogNet, Log, TEXT("EmulationProfile [%s] was not found in %s. Packet settings were not changed"), *SectionName, *GEngineIni);
+		UE_LOGF(LogNet, Log, "EmulationProfile [%ls] was not found in %ls. Packet settings were not changed", *SectionName, *GEngineIni);
 		return false;
 	}
 
@@ -448,7 +448,7 @@ bool FPacketSimulationSettings::LoadEmulationProfile(const TCHAR* ProfileName)
 			}
 			else
 			{
-				UE_LOG(LogNet, Warning, TEXT("FPacketSimulationSettings::LoadEmulationProfile could not find property named %s"), *VarName);
+				UE_LOGF(LogNet, Warning, "FPacketSimulationSettings::LoadEmulationProfile could not find property named %ls", *VarName);
 			}
 		}
 	}
@@ -541,83 +541,83 @@ bool FPacketSimulationSettings::ParseSettings(const TCHAR* Cmd, const TCHAR* Opt
 	FString EmulationProfileName;
 	if (FParse::Value(Cmd, TEXT("PktEmulationProfile="), EmulationProfileName))
 	{
-		UE_LOG(LogNet, Log, TEXT("Applying EmulationProfile %s"), *EmulationProfileName);
+		UE_LOGF(LogNet, Log, "Applying EmulationProfile %ls", *EmulationProfileName);
 		bParsed = LoadEmulationProfile(*EmulationProfileName);
 	}
 	if (ParseHelper(Cmd, TEXT("PktLoss="), PktLoss, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktLoss set to %d"), PktLoss);
+		UE_LOGF(LogNet, Log, "PktLoss set to %d", PktLoss);
 	}
 	if (ParseHelper(Cmd, TEXT("PktLossMinSize="), PktLossMinSize, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktLossMinSize set to %d"), PktLossMinSize);
+		UE_LOGF(LogNet, Log, "PktLossMinSize set to %d", PktLossMinSize);
 	}
 	if (ParseHelper(Cmd, TEXT("PktLossMaxSize="), PktLossMaxSize, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktLossMaxSize set to %d"), PktLossMaxSize);
+		UE_LOGF(LogNet, Log, "PktLossMaxSize set to %d", PktLossMaxSize);
 	}
 	if (ParseHelper(Cmd, TEXT("PktOrder="), PktOrder, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktOrder set to %d"), PktOrder);
+		UE_LOGF(LogNet, Log, "PktOrder set to %d", PktOrder);
 	}
 	if (ParseHelper(Cmd, TEXT("PktLag="), PktLag, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktLag set to %d"), PktLag);
+		UE_LOGF(LogNet, Log, "PktLag set to %d", PktLag);
 	}
 	if (ParseHelper(Cmd, TEXT("PktDup="), PktDup, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktDup set to %d"), PktDup);
+		UE_LOGF(LogNet, Log, "PktDup set to %d", PktDup);
 	}
 	if (ParseHelper(Cmd, TEXT("PktLagVariance="), PktLagVariance, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktLagVariance set to %d"), PktLagVariance);
+		UE_LOGF(LogNet, Log, "PktLagVariance set to %d", PktLagVariance);
 	}
 	if (ParseHelper(Cmd, TEXT("PktLagMin="), PktLagMin, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktLagMin set to %d"), PktLagMin);
+		UE_LOGF(LogNet, Log, "PktLagMin set to %d", PktLagMin);
 	}
 	if (ParseHelper(Cmd, TEXT("PktLagMax="), PktLagMax, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktLagMax set to %d"), PktLagMax);
+		UE_LOGF(LogNet, Log, "PktLagMax set to %d", PktLagMax);
 	}
 	if (ParseHelper(Cmd, TEXT("PktIncomingLagMin="), PktIncomingLagMin, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktIncomingLagMin set to %d"), PktIncomingLagMin);
+		UE_LOGF(LogNet, Log, "PktIncomingLagMin set to %d", PktIncomingLagMin);
 	}
 	if (ParseHelper(Cmd, TEXT("PktIncomingLagMax="), PktIncomingLagMax, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktIncomingLagMax set to %d"), PktIncomingLagMax);
+		UE_LOGF(LogNet, Log, "PktIncomingLagMax set to %d", PktIncomingLagMax);
 	}
 	if (ParseHelper(Cmd, TEXT("PktIncomingLoss="), PktIncomingLoss, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktIncomingLoss set to %d"), PktIncomingLoss);
+		UE_LOGF(LogNet, Log, "PktIncomingLoss set to %d", PktIncomingLoss);
 	}
 	if (ParseHelper(Cmd, TEXT("PktJitter="), PktJitter, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktJitter set to %d"), PktJitter);
+		UE_LOGF(LogNet, Log, "PktJitter set to %d", PktJitter);
 	}
 	if (ParseHelper(Cmd, TEXT("PktBufferBloatInMS="), PktBufferBloatInMS, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktBufferBloatInMS set to %d"), PktBufferBloatInMS);
+		UE_LOGF(LogNet, Log, "PktBufferBloatInMS set to %d", PktBufferBloatInMS);
 	}
 	if (ParseHelper(Cmd, TEXT("PktIncomingBufferBloatInMS="), PktIncomingBufferBloatInMS, OptionalQualifier))
 	{
 		bParsed = true;
-		UE_LOG(LogNet, Log, TEXT("PktIncomingBufferBloatInMS set to %d"), PktIncomingBufferBloatInMS);
+		UE_LOGF(LogNet, Log, "PktIncomingBufferBloatInMS set to %d", PktIncomingBufferBloatInMS);
 	}
 
 	ValidateSettings();

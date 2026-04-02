@@ -108,7 +108,7 @@ struct FAITest_SimpleBT : public FAITestBase
 				}
 			}
 
-			UE_LOG(LogBehaviorTreeTest, Error, TEXT("Test scenario failed to produce expected results!\nExecution log: %s\nExpected values: %s"), *DescriptionResult, *DescriptionExpected);
+			UE_LOGF(LogBehaviorTreeTest, Error, "Test scenario failed to produce expected results!\nExecution log: %ls\nExpected values: %ls", *DescriptionResult, *DescriptionExpected);
 		}
 		return bMatch;
 	}

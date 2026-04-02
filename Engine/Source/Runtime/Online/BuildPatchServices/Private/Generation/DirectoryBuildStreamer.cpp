@@ -9,15 +9,6 @@
 #include "Core/RingBuffer.h"
 #include "Common/FileSystem.h"
 
-#if PLATFORM_MAC || PLATFORM_LINUX
-#include <sys/stat.h>
-#include <unistd.h>
-#endif
-
-#if BPS_WITH_OPENSSL
-#include <openssl/sha.h>
-#endif
-
 DECLARE_LOG_CATEGORY_EXTERN(LogBuildStreamer, Log, All);
 DEFINE_LOG_CATEGORY(LogBuildStreamer);
 
@@ -29,11 +20,10 @@ namespace BuildPatchServices
 		FileBufferSize = 1024 * 1024 * 10,      // 10 MiB
 		StreamBufferSize = 1024 * 1024 * 100    // 100 MiB
 	};
-	static_assert(StreamBufferSize > (FileBufferSize * 2), "Stream buffers should be able to take at least two enqueues without a dequeue.");
 
 	static bool IsUnixExecutable(const TCHAR* Filename)
 	{
-#if PLATFORM_MAC || PLATFORM_LINUX
+#if PLATFORM_MAC
 		struct stat FileInfo;
 		if (stat(TCHAR_TO_UTF8(Filename), &FileInfo) == 0)
 		{
@@ -45,257 +35,15 @@ namespace BuildPatchServices
 
 	static FString GetSymlinkTarget(const TCHAR* Filename)
 	{
-#if PLATFORM_MAC || PLATFORM_LINUX
-		ANSICHAR SymlinkTarget[PLATFORM_MAX_FILEPATH_LENGTH_DEPRECATED] = { 0 };
-		if (readlink(TCHAR_TO_UTF8(Filename), SymlinkTarget, PLATFORM_MAX_FILEPATH_LENGTH_DEPRECATED) != -1)
+#if PLATFORM_MAC
+		ANSICHAR SymlinkTarget[MAC_MAX_PATH] = { 0 };
+		if (readlink(TCHAR_TO_UTF8(Filename), SymlinkTarget, MAC_MAX_PATH) != -1)
 		{
 			return UTF8_TO_TCHAR(SymlinkTarget);
 		}
 #endif
 		return TEXT("");
 	}
-
-	class FSHA256
-	{
-	public:
-		enum { DigestSize = 32 };
-		FSHA256()
-		{
-			SHA256_Init(&ShaContext);
-		}
-
-		void Update(const uint8* Data, uint64 ByteSize)
-		{
-			SHA256_Update(&ShaContext, Data, ByteSize);
-		}
-
-		void Final()
-		{
-			SHA256_Final(Digest.GetData(), &ShaContext);
-		}
-
-		void GetHash(uint8* OutHash)
-		{
-			FMemory::Memcpy(OutHash, Digest.GetData(), DigestSize);
-		}
-
-	private:
-		// Stub noops for platforms without OPENSSL.
-#if !BPS_WITH_OPENSSL
-		struct SHA256_CTX {};
-		void SHA256_Init(SHA256_CTX*) {}
-		void SHA256_Update(SHA256_CTX*, const uint8*, uint64) {}
-		void SHA256_Final(const uint8*, SHA256_CTX*) {}
-#endif // !BPS_WITH_OPENSSL
-
-	private:
-		SHA256_CTX ShaContext;
-		TArray<uint8, TFixedAllocator<DigestSize>> Digest;
-	};
-
-	struct FMIMETypeLookup
-	{
-	public:
-		enum { NumTypes = 11 };
-		FMIMETypeLookup()
-		{
-			int32 i = 0;
-			const char* NoWild = "nnnnnnnnnnnn";
-			// gif detection
-			const TCHAR* GifName = TEXT("image/gif");
-			const uint8* GifSig1 = (const uint8*)"\x47\x49\x46\x38\x37\x61";
-			const uint8* GifSig2 = (const uint8*)"\x47\x49\x46\x38\x39\x61";
-			Names[i] = GifName; Signatures[i] = GifSig1; Wildcards[i] = NoWild; SignatureSizes[i] = 6; SignatureOffsets[i++] = 0;
-			Names[i] = GifName; Signatures[i] = GifSig2; Wildcards[i] = NoWild; SignatureSizes[i] = 6; SignatureOffsets[i++] = 0;
-			// png detection
-			const TCHAR* PngName = TEXT("image/png");
-			const uint8* PngSig = (const uint8*)"\x89\x50\x4E\x47\x0D\x0A\x1A\x0A";
-			Names[i] = PngName; Signatures[i] = PngSig; Wildcards[i] = NoWild; SignatureSizes[i] = 8; SignatureOffsets[i++] = 0;
-			// tif detection
-			const TCHAR* TifName = TEXT("image/tiff");
-			const uint8* TifSig1 = (const uint8*)"\x49\x49\x2A\x00";
-			const uint8* TifSig2 = (const uint8*)"\x4D\x4D\x00\x2A";
-			Names[i] = TifName; Signatures[i] = TifSig1; Wildcards[i] = NoWild; SignatureSizes[i] = 4; SignatureOffsets[i++] = 0;
-			Names[i] = TifName; Signatures[i] = TifSig2; Wildcards[i] = NoWild; SignatureSizes[i] = 4; SignatureOffsets[i++] = 0;
-			// bmp detection
-			const TCHAR* BmpName = TEXT("image/bmp");
-			const uint8* BmpSig = (const uint8*)"\x42\x4D";
-			Names[i] = BmpName; Signatures[i] = BmpSig; Wildcards[i] = NoWild; SignatureSizes[i] = 2; SignatureOffsets[i++] = 0;
-			// jpg detection
-			const TCHAR* JpgName = TEXT("image/jpeg");
-			const uint8* JpgSig1 = (const uint8*)"\xFF\xD8\xFF\xDB";
-			const uint8* JpgSig2 = (const uint8*)"\xFF\xD8\xFF\xE0\x00\x10\x4A\x46\x49\x46\x00\x01";
-			const uint8* JpgSig3 = (const uint8*)"\xFF\xD8\xFF\xEE";
-			const uint8* JpgSig4 = (const uint8*)"\xFF\xD8\xFF\xE1??\x45\x78\x69\x66\x00\x00";
-			const char* JpgWild4 = "nnnnyynnnnnn";
-			Names[i] = JpgName; Signatures[i] = JpgSig1; Wildcards[i] = NoWild;   SignatureSizes[i] = 4;  SignatureOffsets[i++] = 0;
-			Names[i] = JpgName; Signatures[i] = JpgSig2; Wildcards[i] = NoWild;   SignatureSizes[i] = 12; SignatureOffsets[i++] = 0;
-			Names[i] = JpgName; Signatures[i] = JpgSig3; Wildcards[i] = NoWild;   SignatureSizes[i] = 4;  SignatureOffsets[i++] = 0;
-			Names[i] = JpgName; Signatures[i] = JpgSig4; Wildcards[i] = JpgWild4; SignatureSizes[i] = 12; SignatureOffsets[i++] = 0;
-			// exe/dll detection
-			const TCHAR* ExeName = TEXT("application/vnd.microsoft.portable-executable");
-			const uint8* ExeSig = (const uint8*)"\x4D\x5A";
-			Names[i] = ExeName; Signatures[i] = ExeSig; Wildcards[i] = NoWild;   SignatureSizes[i] = 2;  SignatureOffsets[i++] = 0;
-		}
-
-		const TCHAR* Names[NumTypes];
-		const uint8* Signatures[NumTypes];
-		const char* Wildcards[NumTypes];
-		uint8  SignatureSizes[NumTypes];
-		uint8  SignatureOffsets[NumTypes];
-	};
-
-	class FMIMEType
-	{
-	public:
-		FMIMEType()
-			: bCalculated(false)
-		{
-		}
-
-		void Update(const uint8* Data, uint64 ByteSize)
-		{
-			if (!bCalculated)
-			{
-				bCalculated = true;
-				for (int32 MIMEIdx = 0; MIMEIdx < FMIMETypeLookup::NumTypes; ++MIMEIdx)
-				{
-					const int32 SigSize = MIMETypeLookup.SignatureSizes[MIMEIdx];
-					const int32 SigOffset = MIMETypeLookup.SignatureOffsets[MIMEIdx];
-					const int32 SizeNeeded = SigOffset + SigSize;
-					check(SigSize >= 0);
-					if (SizeNeeded <= ByteSize)
-					{
-						bool bMatched = true;
-						for (int32 ByteIdx = 0; ByteIdx < SigSize; ByteIdx++)
-						{
-							if (MIMETypeLookup.Wildcards[MIMEIdx][ByteIdx] == 'n' && MIMETypeLookup.Signatures[MIMEIdx][ByteIdx] != Data[SigOffset + ByteIdx])
-							{
-								bMatched = false;
-								break;
-							}
-						}
-						if (bMatched)
-						{
-							MIMEType = MIMETypeLookup.Names[MIMEIdx];
-							return;
-						}
-					}
-				}
-			}
-		}
-
-		const FString& GetMIMEType()
-		{
-			return MIMEType;
-		}
-
-	private:
-		static const FMIMETypeLookup MIMETypeLookup;
-		FString MIMEType;
-		bool bCalculated;
-	};
-	const FMIMETypeLookup FMIMEType::MIMETypeLookup;
-
-	class FAsyncFileHahser
-	{
-	public:
-		FAsyncFileHahser(const FDirectoryBuildStreamerConfig& InConfig)
-			: Config(InConfig)
-		{
-			DataCopy.SetNumUninitialized(BuildPatchServices::FileBufferSize);
-		}
-
-		void AsyncUpdate(const uint8* Data, uint64 ByteSize)
-		{
-			check(ByteSize <= BuildPatchServices::FileBufferSize);
-			Wait();
-			FMemory::Memcpy(DataCopy.GetData(), Data, ByteSize);
-			HashFutures[0] = Async(EAsyncExecution::ThreadPool, [this, ByteSize]() { FileSHA1Hasher.Update(DataCopy.GetData(), ByteSize); });
-			if (Config.bDetectMimeType)
-			{
-				HashFutures[1] = Async(EAsyncExecution::ThreadPool, [this, ByteSize]() { MIMETypeCalc.Update(DataCopy.GetData(), ByteSize); });
-			}
-			if (Config.bCalculateMD5)
-			{
-				HashFutures[2] = Async(EAsyncExecution::ThreadPool, [this, ByteSize]() { FileMD5Hasher.Update(DataCopy.GetData(), ByteSize); });
-			}
-			if (Config.bCalculateSHA256)
-			{
-				HashFutures[3] = Async(EAsyncExecution::ThreadPool, [this, ByteSize]() { FileSHA256Hasher.Update(DataCopy.GetData(), ByteSize); });
-			}
-		}
-
-		void Final()
-		{
-			Wait();
-			FileSHA1Hasher.Final();
-			if (Config.bCalculateSHA256)
-			{
-				FileSHA256Hasher.Final();
-			}
-			// We do not call final on MD5 here, as the setting of the value will call final internally.
-		}
-
-		void GetHash(FMD5Hash& MD5Hash)
-		{
-			if (Config.bCalculateMD5)
-			{
-				MD5Hash.Set(FileMD5Hasher);
-			}
-			else
-			{
-				FMemory::Memzero(MD5Hash);
-			}
-		}
-
-		void GetHash(FSHAHash& SHA1Hash)
-		{
-			FileSHA1Hasher.GetHash(SHA1Hash.Hash);
-		}
-
-		void GetHash(FSHA256Signature& SHA256Hash)
-		{
-			if (Config.bCalculateSHA256)
-			{
-				FileSHA256Hasher.GetHash(SHA256Hash.Signature);
-			}
-			else
-			{
-				FMemory::Memzero(SHA256Hash);
-			}
-		}
-
-		void GetMime(FString& MIMEType)
-		{
-			if (Config.bDetectMimeType)
-			{
-				MIMEType = MIMETypeCalc.GetMIMEType();
-			}
-			else
-			{
-				MIMEType.Empty();
-			}
-		}
-
-	private:
-		void Wait()
-		{
-			for (TFuture<void>& HashFuture : HashFutures)
-			{
-				HashFuture.Wait();
-			}
-		}
-
-	private:
-		const FDirectoryBuildStreamerConfig& Config;
-		FSHA1 FileSHA1Hasher;
-		FMIMEType MIMETypeCalc;
-		FMD5 FileMD5Hasher;
-		FSHA256 FileSHA256Hasher;
-		TFuture<void> HashFutures[4];
-		TArray<uint8> DataCopy;
-	};
 
 	class FDataStream
 	{
@@ -331,6 +79,9 @@ namespace BuildPatchServices
 		// IBuildStreamer interface end.
 
 		// IDirectoryBuildStreamer interface begin.
+		virtual bool GetFileSpan(uint64 StartingIdx, FFileSpan& FileSpan) const override;
+		virtual TArray<FString> GetEmptyFiles() const override;
+		virtual TArray<FString> GetAllFilenames() const override;
 		virtual uint64 GetBuildSize() const override;
 		virtual TArray<FFileSpan> GetAllFiles() const override;
 		virtual bool HasAborted() const override;
@@ -338,15 +89,26 @@ namespace BuildPatchServices
 
 	private:
 		void ReadData();
+		void AddFile(FFileSpan FileSpan);
+		void AddEmptyFile(FString Filename);
+		void SetFileHash(uint64 StartIdx, FSHA1& FileHash);
+		void ReadInputFileList(TArray<FString>& AllFiles);
+		void StripIgnoredFiles(TArray<FString>& AllFiles);
+		void SetEnumeratedFiles(const TArray<FString>& AllFiles);
 
 	private:
 		const FDirectoryBuildStreamerConfig Config;
 		const FDirectoryBuildStreamerDependencies Dependencies;
 		FDataStream DataStream;
 		mutable FCriticalSection FilesCS;
-		TArray<FFileSpan> Files;
+		TMap<uint64, FFileSpan> Files;
+		mutable FCriticalSection EnumeratedFilesCS;
+		TArray<FString> EnumeratedFiles;
+		TSet<FString> EmptyFiles;
+		mutable FSHA1 EmptyHasher; // FSHA1 is not const correct.
 		TFuture<void> Future;
 		FThreadSafeBool bShouldAbort;
+		FThreadSafeBool bFilesEnumerated;
 	};
 
 	FDataStream::FDataStream()
@@ -439,7 +201,9 @@ namespace BuildPatchServices
 		: Config(MoveTemp(InConfig))
 		, Dependencies(MoveTemp(InDependencies))
 		, bShouldAbort(false)
+		, bFilesEnumerated(false)
 	{
+		EmptyHasher.Final();
 		TFunction<void()> Task = [this]() { ReadData(); };
 		Future = Async(EAsyncExecution::Thread, MoveTemp(Task));
 	}
@@ -447,13 +211,42 @@ namespace BuildPatchServices
 	FDirectoryBuildStreamer::~FDirectoryBuildStreamer()
 	{
 		bShouldAbort = true;
-		DataStream.Clear();
 		Future.Wait();
 	}
 
 	uint32 FDirectoryBuildStreamer::DequeueData(uint8* Buffer, uint32 ReqSize, bool WaitForData /*= true*/)
 	{
 		return DataStream.DequeueData(Buffer, ReqSize, WaitForData);
+	}
+
+	bool FDirectoryBuildStreamer::GetFileSpan(uint64 StartingIdx, FFileSpan& FileSpan) const
+	{
+		FScopeLock ScopeLock(&FilesCS);
+		if (Files.Contains(StartingIdx))
+		{
+			FileSpan = Files[StartingIdx];
+			return true;
+		}
+		return false;
+	}
+
+	TArray<FString> FDirectoryBuildStreamer::GetEmptyFiles() const
+	{
+		FScopeLock ScopeLock(&FilesCS);
+		return EmptyFiles.Array();
+	}
+
+	TArray<FString> FDirectoryBuildStreamer::GetAllFilenames() const
+	{
+		while (!bFilesEnumerated && !bShouldAbort)
+		{
+			FPlatformProcess::Sleep(0.1f);
+		}
+		TArray<FString> AllFiles;
+		EnumeratedFilesCS.Lock();
+		AllFiles.Append(EnumeratedFiles);
+		EnumeratedFilesCS.Unlock();
+		return AllFiles;
 	}
 
 	bool FDirectoryBuildStreamer::IsEndOfData() const
@@ -469,9 +262,17 @@ namespace BuildPatchServices
 
 	TArray<FFileSpan> FDirectoryBuildStreamer::GetAllFiles() const
 	{
+		TArray<FFileSpan> AllFiles;
 		check(DataStream.IsEndOfStream());
 		FScopeLock ScopeLock(&FilesCS);
-		return Files;
+		Files.GenerateValueArray(AllFiles);
+		for(const FString& EmptyFile : EmptyFiles)
+		{
+			FFileSpan FileSpan(EmptyFile, 0, 0, false, TEXT(""));
+			EmptyHasher.GetHash(FileSpan.SHAHash.Hash);
+			AllFiles.Add(MoveTemp(FileSpan));
+		}
+		return AllFiles;
 	}
 
 	bool FDirectoryBuildStreamer::HasAborted() const
@@ -494,39 +295,64 @@ namespace BuildPatchServices
 		// Clear the build stream
 		DataStream.Clear();
 
+		// Enumerate build files
+		TArray<FString> AllFiles;
+		uint32 FileEnumerationStart = FStatsCollector::GetCycles();
+		if (Config.InputListFile.IsEmpty())
+		{
+			Dependencies.FileSystem->FindFilesRecursively(AllFiles, *Config.BuildRoot);
+		}
+		else
+		{
+			ReadInputFileList(AllFiles);
+		}
+		uint32 FileEnumerationEnd = FStatsCollector::GetCycles();
+		uint32 FileEnumerationTime = FileEnumerationEnd - FileEnumerationStart;
+		UE_LOGF(LogBuildStreamer, Log, "Enumerated %d files in %ls", AllFiles.Num(), *FPlatformTime::PrettyTime(FStatsCollector::CyclesToSeconds(FileEnumerationTime)));
+
+		// Remove the files that appear in the ignore list
+		AllFiles.Sort();
+		StripIgnoredFiles(AllFiles);
+
+		// Preserve our sorted, stripped list of files, so it can be retrieved later via GetAllFilenames().
+		SetEnumeratedFiles(AllFiles);
+
+		// Track file hashes
+		FSHA1 FileHash;
+
 		// Allocate our file read buffer
 		uint8* FileReadBuffer = new uint8[BuildPatchServices::FileBufferSize];
 
-		for (const FString& BuildFile : Config.BuildFiles)
+		for (FString& SourceFile : AllFiles)
 		{
-			FAsyncFileHahser Hasher(Config);
-
 			if (bShouldAbort)
 			{
 				break;
 			}
 
 			// Read the file
-			const FString SourceFile = Config.BuildRoot / BuildFile;
 			FStatsCollector::AccumulateTimeBegin(TempValue);
 			TUniquePtr<FArchive> FileReader = Dependencies.FileSystem->CreateFileReader(*SourceFile);
-			uint32 LastError = FileReader.IsValid() ? 0 : FPlatformMisc::GetLastError();
 			bool bIsUnixExe = IsUnixExecutable(*SourceFile);
-			FString SymlinkTarget = Config.bFollowSymlinks ? TEXT("") : GetSymlinkTarget(*SourceFile);
+			FString SymlinkTarget = GetSymlinkTarget(*SourceFile);
 			FStatsCollector::AccumulateTimeEnd(StatFileOpenTime, TempValue);
-			// Not being able to load a required file from the build is a hard error.
-			if (SymlinkTarget.IsEmpty() && !FileReader.IsValid())
+			// Not being able to load a required file from the build would be fatal, hard fault.
+			if(!FileReader.IsValid())
 			{
-				UE_LOG(LogBuildStreamer, Error, TEXT("Failed to open file reader for %s (%u)"), *SourceFile, LastError);
+				UE_LOGF(LogBuildStreamer, Error, "Failed to open file reader for %ls", *SourceFile);
 				bShouldAbort = true;
 				break;
 			}
 
+			// Make SourceFile the format we want it in and start a new file.
+			FPaths::MakePathRelativeTo(SourceFile, *(Config.BuildRoot + TEXT("/")));
+			int64 FileSize = FileReader->TotalSize();
 			// Process files that have bytes.
-			uint64 FileStartIdx = DataStream.TotalDataPushed();
-			int64 FileSize = SymlinkTarget.IsEmpty() ? FileReader->TotalSize() : 0;
 			if (FileSize > 0)
 			{
+				FileHash.Reset();
+				uint64 FileStartIdx = DataStream.TotalDataPushed();
+				AddFile(FFileSpan(SourceFile, FileSize, FileStartIdx, bIsUnixExe, SymlinkTarget));
 				while (!FileReader->AtEnd() && !bShouldAbort)
 				{
 					// Read data file
@@ -537,9 +363,9 @@ namespace BuildPatchServices
 					FStatsCollector::AccumulateTimeEnd(StatFileReadTime, TempValue);
 					FStatsCollector::Accumulate(StatTotalDataRead, ReadLen);
 
-					// Kick off hashing.
+					// Hash data file
 					FStatsCollector::AccumulateTimeBegin(TempValue);
-					Hasher.AsyncUpdate(FileReadBuffer, ReadLen);
+					FileHash.Update(FileReadBuffer, ReadLen);
 					FStatsCollector::AccumulateTimeEnd(StatFileHashTime, TempValue);
 
 					// Copy into data stream
@@ -551,19 +377,14 @@ namespace BuildPatchServices
 					FStatsCollector::Set(StatDataAccessSpeed, *StatTotalDataRead / FStatsCollector::CyclesToSeconds(*StatFileOpenTime + *StatFileReadTime));
 					FStatsCollector::Set(StatPotentialThroughput, *StatTotalDataRead / FStatsCollector::CyclesToSeconds(*StatFileOpenTime + *StatFileReadTime + *StatFileHashTime));
 				}
+				FileHash.Final();
+				SetFileHash(FileStartIdx, FileHash);
 			}
-			// Finalise hashing.
-			FStatsCollector::AccumulateTimeBegin(TempValue);
-			Hasher.Final();
-			FStatsCollector::AccumulateTimeEnd(StatFileHashTime, TempValue);
-			// Save the file span.
-			FFileSpan FileSpan(BuildFile, FileSize, FileStartIdx, bIsUnixExe, SymlinkTarget);
-			Hasher.GetHash(FileSpan.MD5Hash);
-			Hasher.GetHash(FileSpan.SHA1Hash);
-			Hasher.GetHash(FileSpan.SHA256Hash);
-			Hasher.GetMime(FileSpan.MIMEType);
-			FScopeLock ScopeLock(&FilesCS);
-			Files.Add(FileSpan);
+			// Special case zero byte files.
+			else if (FileSize == 0)
+			{
+				AddEmptyFile(SourceFile);
+			}
 			FileReader->Close();
 		}
 
@@ -572,6 +393,105 @@ namespace BuildPatchServices
 
 		// Deallocate our file read buffer
 		delete[] FileReadBuffer;
+	}
+
+	void FDirectoryBuildStreamer::AddFile(FFileSpan FileSpan)
+	{
+		FScopeLock ScopeLock(&FilesCS);
+		Files.Add(FileSpan.StartIdx, MoveTemp(FileSpan));
+	}
+
+	void FDirectoryBuildStreamer::AddEmptyFile(FString Filename)
+	{
+		FScopeLock ScopeLock(&FilesCS);
+		EmptyFiles.Add(MoveTemp(Filename));
+	}
+
+	void FDirectoryBuildStreamer::SetFileHash(uint64 StartIdx, FSHA1& FileHash)
+	{
+		FScopeLock ScopeLock(&FilesCS);
+		FileHash.GetHash(Files[StartIdx].SHAHash.Hash);
+	}
+
+	void FDirectoryBuildStreamer::ReadInputFileList(TArray<FString>& AllFiles)
+	{
+		FString InputFileList;
+		FFileHelper::LoadFileToString(InputFileList, *Config.InputListFile);
+
+		TArray<FString> InputFiles;
+		InputFileList.ParseIntoArrayLines(InputFiles, true);
+
+		for (FString& InputFile : InputFiles)
+		{
+			InputFile.TrimStartAndEndInline();
+			if (InputFile.Len() > 0)
+			{
+				FString FullInputFile = Config.BuildRoot / InputFile;
+				FPaths::NormalizeFilename(FullInputFile);
+				AllFiles.Add(FullInputFile);
+			}
+		}
+	}
+
+	void FDirectoryBuildStreamer::StripIgnoredFiles(TArray<FString>& AllFiles)
+	{
+		struct FRemoveMatchingStrings
+		{
+			const TSet<FString>& IgnoreList;
+			FRemoveMatchingStrings(const TSet<FString>& InIgnoreList)
+				: IgnoreList(InIgnoreList) {}
+
+			bool operator()(const FString& RemovalCandidate) const
+			{
+				const bool bRemove = IgnoreList.Contains(RemovalCandidate);
+				if (bRemove)
+				{
+					UE_LOGF(LogBuildStreamer, Log, "    - %ls", *RemovalCandidate);
+				}
+				return bRemove;
+			}
+		};
+
+		UE_LOGF(LogBuildStreamer, Log, "Stripping ignorable files");
+		const int32 OriginalNumFiles = AllFiles.Num();
+		FString IgnoreFileList;
+		FFileHelper::LoadFileToString(IgnoreFileList, *Config.IgnoreListFile);
+		TArray< FString > IgnoreFiles;
+		IgnoreFileList.ParseIntoArrayLines(IgnoreFiles, true);
+
+		// Normalize all paths first
+		for (FString& Filename : AllFiles)
+		{
+			FPaths::NormalizeFilename(Filename);
+		}
+		for (FString& Filename : IgnoreFiles)
+		{
+			int32 TabLocation = Filename.Find(TEXT("\t"), ESearchCase::CaseSensitive);
+			if (TabLocation != INDEX_NONE)
+			{
+				// Strip tab separated timestamp if it exists
+				Filename.LeftInline(TabLocation, EAllowShrinking::No);
+			}
+			Filename = Config.BuildRoot / Filename;
+			FPaths::NormalizeFilename(Filename);
+		}
+
+		// Convert ignore list to set
+		TSet<FString> IgnoreSet(MoveTemp(IgnoreFiles));
+
+		// Filter file list
+		FRemoveMatchingStrings FileFilter(IgnoreSet);
+		AllFiles.RemoveAll(FileFilter);
+
+		const int32 NewNumFiles = AllFiles.Num();
+		UE_LOGF(LogBuildStreamer, Log, "Stripped %d ignorable file(s)", (OriginalNumFiles - NewNumFiles));
+	}
+
+	void FDirectoryBuildStreamer::SetEnumeratedFiles(const TArray<FString>& AllFiles)
+	{
+		FScopeLock ScopeLock(&EnumeratedFilesCS);
+		EnumeratedFiles = AllFiles;
+		bFilesEnumerated = true;
 	}
 
 	IDirectoryBuildStreamer* FBuildStreamerFactory::Create(FDirectoryBuildStreamerConfig Config, FDirectoryBuildStreamerDependencies Dependencies)

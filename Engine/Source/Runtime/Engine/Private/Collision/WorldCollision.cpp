@@ -364,7 +364,7 @@ bool UWorld::ComponentOverlapMulti(TArray<struct FOverlapResult>& OutOverlaps, c
 	}
 	else
 	{
-		UE_LOG(LogCollision, Log, TEXT("ComponentOverlapMulti : No PrimComp"));
+		UE_LOGF(LogCollision, Log, "ComponentOverlapMulti : No PrimComp");
 		return false;
 	}
 }
@@ -378,7 +378,7 @@ bool UWorld::ComponentOverlapMultiByChannel(TArray<struct FOverlapResult>& OutOv
 
 	if (!PrimComp)
 	{
-		UE_LOG(LogCollision, Log, TEXT("ComponentOverlapMultiByChannel : No PrimComp"));
+		UE_LOGF(LogCollision, Log, "ComponentOverlapMultiByChannel : No PrimComp");
 		return false;
 	}
 
@@ -408,7 +408,7 @@ bool UWorld::ComponentOverlapMultiByChannel(TArray<struct FOverlapResult>& OutOv
 
 	if (PhysicsObjects.IsEmpty())
 	{
-		UE_LOG(LogCollision, Log, TEXT("UWorld::ComponentOverlapMultiByChannel : (%s) No physics data"), *PrimComp->GetName());
+		UE_LOGF(LogCollision, Log, "UWorld::ComponentOverlapMultiByChannel : (%ls) No physics data", *PrimComp->GetName());
 		return false;
 	}
 
@@ -465,7 +465,7 @@ bool UWorld::ComponentSweepMulti(TArray<struct FHitResult>& OutHits, class UPrim
 	}
 	else
 	{
-		UE_LOG(LogCollision, Log, TEXT("ComponentSweepMulti : No PrimComp"));
+		UE_LOGF(LogCollision, Log, "ComponentSweepMulti : No PrimComp");
 		return false;
 	}
 }
@@ -481,7 +481,7 @@ bool UWorld::ComponentSweepMultiByChannel(TArray<struct FHitResult>& OutHits, cl
 
 	if (PrimComp == NULL)
 	{
-		UE_LOG(LogCollision, Log, TEXT("ComponentSweepMultiByChannel : No PrimComp"));
+		UE_LOGF(LogCollision, Log, "ComponentSweepMultiByChannel : No PrimComp");
 		return false;
 	}
 

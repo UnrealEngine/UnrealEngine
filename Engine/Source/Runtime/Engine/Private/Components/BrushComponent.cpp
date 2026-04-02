@@ -732,7 +732,7 @@ void UBrushComponent::BuildSimpleBrushCollision()
 	AActor* Owner = GetOwner();
 	if(!Owner)
 	{
-		UE_LOG(LogBrushComponent, Warning, TEXT("BuildSimpleBrushCollision: BrushComponent with no Owner!") );
+		UE_LOGF(LogBrushComponent, Warning, "BuildSimpleBrushCollision: BrushComponent with no Owner!" );
 		return;
 	}
 

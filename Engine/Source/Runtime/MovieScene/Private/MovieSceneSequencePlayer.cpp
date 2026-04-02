@@ -323,7 +323,7 @@ void UMovieSceneSequencePlayer::PlayInternal()
 	if (!IsPlaying() && Sequence && CanPlay() && TimeControllerState == ETimeControllerState::ReadyToPlay)
 	{
 		const FString SequenceName = GetSequenceName(true);
-		UE_LOG(LogMovieScene, Verbose, TEXT("PlayInternal - %s (current status: %s)"), *SequenceName, *UEnum::GetValueAsString(Status));
+		UE_LOGF(LogMovieScene, Verbose, "PlayInternal - %ls (current status: %ls)", *SequenceName, *UEnum::GetValueAsString(Status));
 
 		// Set playback status to playing before any calls to update the position
 		Status = EMovieScenePlayerStatus::Playing;
@@ -379,7 +379,7 @@ void UMovieSceneSequencePlayer::Pause()
 	}
 
 	const FString SequenceName = GetSequenceName(true);
-	UE_LOG(LogMovieScene, Verbose, TEXT("Pause - %s (current status: %s)"), *SequenceName, *UEnum::GetValueAsString(Status));
+	UE_LOGF(LogMovieScene, Verbose, "Pause - %ls (current status: %ls)", *SequenceName, *UEnum::GetValueAsString(Status));
 
 	if (IsPlaying())
 	{
@@ -395,7 +395,7 @@ void UMovieSceneSequencePlayer::Pause()
 			this->UpdateNetworkSyncProperties();
 
 			const FString SequenceName = this->GetSequenceName(true);
-			UE_LOG(LogMovieScene, Verbose, TEXT("Paused - %s"), *SequenceName);
+			UE_LOGF(LogMovieScene, Verbose, "Paused - %ls", *SequenceName);
 
 			if (this->OnPause.IsBound())
 			{
@@ -456,7 +456,7 @@ void UMovieSceneSequencePlayer::StopInternal(FFrameTime TimeToResetTo)
 	}
 
 	const FString SequenceName = GetSequenceName(true);
-	UE_LOG(LogMovieScene, Verbose, TEXT("StopInternal - %s (at: %s, current status: %s)"), *SequenceName, *LexToString(TimeToResetTo), *UEnum::GetValueAsString(Status));
+	UE_LOGF(LogMovieScene, Verbose, "StopInternal - %ls (at: %ls, current status: %ls)", *SequenceName, *LexToString(TimeToResetTo), *UEnum::GetValueAsString(Status));
 
 	// We may have been waiting for our time controller to tell us it was ready to play,
 	// so TimeControllerState may be ETimeControllerState::PreparingToPlay. Here we reset that back to its
@@ -514,7 +514,7 @@ void UMovieSceneSequencePlayer::StopInternal(FFrameTime TimeToResetTo)
 			this->UpdateNetworkSyncProperties();
 
 			const FString SequenceName = this->GetSequenceName(true);
-			UE_LOG(LogMovieScene, Verbose, TEXT("Stopped - %s"), *SequenceName);
+			UE_LOGF(LogMovieScene, Verbose, "Stopped - %ls", *SequenceName);
 
 			if (this->HasAuthority())
 			{
@@ -622,7 +622,7 @@ void UMovieSceneSequencePlayer::SetFrameRate(FFrameRate FrameRate)
 	if (!FrameRate.IsValid() || FrameRate.Numerator <= 0)
 	{
 		const FString SequenceName = GetSequenceName(true);
-		UE_LOG(LogMovieScene, Error, TEXT("Attempting to set sequence %s with an invalid frame rate: %s"), *SequenceName, *FrameRate.ToPrettyText().ToString());
+		UE_LOGF(LogMovieScene, Error, "Attempting to set sequence %ls with an invalid frame rate: %ls", *SequenceName, *FrameRate.ToPrettyText().ToString());
 		return;
 	}
 
@@ -631,7 +631,7 @@ void UMovieSceneSequencePlayer::SetFrameRate(FFrameRate FrameRate)
 	{
 		if (MovieScene->GetEvaluationType() == EMovieSceneEvaluationType::FrameLocked && !FrameRate.IsMultipleOf(MovieScene->GetTickResolution()))
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("Attempting to play back a sequence with tick resolution of %f ticks per second frame locked to %f fps, which is not a multiple of the resolution."), MovieScene->GetTickResolution().AsDecimal(), FrameRate.AsDecimal());
+			UE_LOGF(LogMovieScene, Warning, "Attempting to play back a sequence with tick resolution of %f ticks per second frame locked to %f fps, which is not a multiple of the resolution.", MovieScene->GetTickResolution().AsDecimal(), FrameRate.AsDecimal());
 		}
 	}
 
@@ -735,7 +735,7 @@ void UMovieSceneSequencePlayer::RestoreState()
 {
 	if (PlaybackSettings.FinishCompletionStateOverride != EMovieSceneCompletionModeOverride::ForceRestoreState)
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("Attempting to restore pre-animated state for a player that was not set to capture pre-animated state. Please set PlaybackSettings.FinishCompletionStateOverride to ForceRestoreState"));
+		UE_LOGF(LogMovieScene, Warning, "Attempting to restore pre-animated state for a player that was not set to capture pre-animated state. Please set PlaybackSettings.FinishCompletionStateOverride to ForceRestoreState");
 	}
 
 	RestorePreAnimatedState();
@@ -745,7 +745,7 @@ void UMovieSceneSequencePlayer::SetCompletionModeOverride(EMovieSceneCompletionM
 {
 	if (IsPlaying() && PlaybackSettings.FinishCompletionStateOverride != EMovieSceneCompletionModeOverride::ForceRestoreState && CompletionModeOverride == EMovieSceneCompletionModeOverride::ForceRestoreState)
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("Attempting to set completion mode override to force restore state while the sequence is already playing. Force restore state must be set before starting playback."));
+		UE_LOGF(LogMovieScene, Warning, "Attempting to set completion mode override to force restore state while the sequence is already playing. Force restore state must be set before starting playback.");
 	}
 
 	PlaybackSettings.FinishCompletionStateOverride = CompletionModeOverride;
@@ -953,13 +953,13 @@ void UMovieSceneSequencePlayer::Initialize(UMovieSceneSequence* InSequence)
 		FFrameRate                TickResolution    = MovieScene->GetTickResolution();
 		FFrameRate                DisplayRate       = MovieScene->GetDisplayRate();
 
-		UE_LOG(LogMovieScene, Verbose, TEXT("Initialize - MovieSceneSequence: %s, TickResolution: %s, DisplayRate: %s"), *InSequence->GetName(), *TickResolution.ToPrettyText().ToString(), *DisplayRate.ToPrettyText().ToString());
+		UE_LOGF(LogMovieScene, Verbose, "Initialize - MovieSceneSequence: %ls, TickResolution: %ls, DisplayRate: %ls", *InSequence->GetName(), *TickResolution.ToPrettyText().ToString(), *DisplayRate.ToPrettyText().ToString());
 
 		if (!TickResolution.IsValid() || TickResolution.Numerator <= 0)
 		{
 			const FString SequenceName = GetSequenceName(true);
 			const FFrameRate DefaultTickResolution(60000, 1);
-			UE_LOG(LogMovieScene, Error, TEXT("Attempting to set sequence %s with an invalid tick resolution: %s, defaulting to: %s"), *SequenceName, *TickResolution.ToPrettyText().ToString(), *DefaultTickResolution.ToPrettyText().ToString());
+			UE_LOGF(LogMovieScene, Error, "Attempting to set sequence %ls with an invalid tick resolution: %ls, defaulting to: %ls", *SequenceName, *TickResolution.ToPrettyText().ToString(), *DefaultTickResolution.ToPrettyText().ToString());
 			TickResolution = DefaultTickResolution;
 		}
 
@@ -967,7 +967,7 @@ void UMovieSceneSequencePlayer::Initialize(UMovieSceneSequence* InSequence)
 		{
 			const FString SequenceName = GetSequenceName(true);
 			const FFrameRate DefaultDisplayRate(30, 1);
-			UE_LOG(LogMovieScene, Error, TEXT("Attempting to set sequence %s with an invalid display rate: %s, defaulting to: %s"), *SequenceName, *DisplayRate.ToPrettyText().ToString(), *DefaultDisplayRate.ToPrettyText().ToString());
+			UE_LOGF(LogMovieScene, Error, "Attempting to set sequence %ls with an invalid display rate: %ls, defaulting to: %ls", *SequenceName, *DisplayRate.ToPrettyText().ToString(), *DefaultDisplayRate.ToPrettyText().ToString());
 			DisplayRate = DefaultDisplayRate;
 		}
 
@@ -1241,7 +1241,7 @@ void UMovieSceneSequencePlayer::UpdateTimeCursorPosition_Internal(FFrameTime New
 		{
 			bWarnZeroDuration = false;
 			const FString SequenceName = GetSequenceName(true);
-			UE_LOG(LogMovieScene, Warning, TEXT("Attempting to play back sequence %s with zero duration"), *SequenceName);
+			UE_LOGF(LogMovieScene, Warning, "Attempting to play back sequence %ls with zero duration", *SequenceName);
 		}
 		return;
 	}
@@ -1366,8 +1366,8 @@ void UMovieSceneSequencePlayer::UpdateTimeCursorPosition_Internal(FFrameTime New
 			const FString SequenceName = GetSequenceName(true);
 			if (bHasAuthorityToFinish)
 			{
-				UE_LOG(LogMovieScene, Verbose,
-						TEXT("Finishing sequence %s at frame %s since we have authority."),
+				UE_LOGF(LogMovieScene, Verbose,
+						"Finishing sequence %ls at frame %ls since we have authority.",
 						*SequenceName, *LexToString(NewPosition));
 				FinishPlaybackInternal(NewPosition);
 
@@ -1378,8 +1378,8 @@ void UMovieSceneSequencePlayer::UpdateTimeCursorPosition_Internal(FFrameTime New
 			}
 			else
 			{
-				UE_LOG(LogMovieScene, Verbose, 
-						TEXT("Keeping sequence %s at frame %s while waiting for playback finish from server."),
+				UE_LOGF(LogMovieScene, Verbose, 
+						"Keeping sequence %ls at frame %ls while waiting for playback finish from server.",
 						*SequenceName, *LexToString(NewPosition));
 			}
 
@@ -1446,7 +1446,7 @@ void UMovieSceneSequencePlayer::UpdateMovieSceneInstance(FMovieSceneEvaluationRa
 {
 	if (Observer && !Observer->CanObserveSequence())
 	{
-		UE_LOG(LogMovieScene, Error, TEXT("Refusing to update an unobservable sequence! Did it become unobservable during playback?"));
+		UE_LOGF(LogMovieScene, Error, "Refusing to update an unobservable sequence! Did it become unobservable during playback?");
 		return;
 	}
 
@@ -1461,7 +1461,7 @@ void UMovieSceneSequencePlayer::UpdateMovieSceneInstance(FMovieSceneEvaluationRa
 	{
 		const FQualifiedFrameTime CurrentTime = GetCurrentTime();
 		const FString SequenceName = GetSequenceName(true);
-		UE_LOG(LogMovieScene, VeryVerbose, TEXT("Evaluating sequence %s at frame %d, subframe %f (%f fps)."), *SequenceName, CurrentTime.Time.FrameNumber.Value, CurrentTime.Time.GetSubFrame(), CurrentTime.Rate.AsDecimal());
+		UE_LOGF(LogMovieScene, VeryVerbose, "Evaluating sequence %ls at frame %d, subframe %f (%f fps).", *SequenceName, CurrentTime.Time.FrameNumber.Value, CurrentTime.Time.GetSubFrame(), CurrentTime.Rate.AsDecimal());
 	}
 #endif
 
@@ -1807,7 +1807,7 @@ void UMovieSceneSequencePlayer::RPC_ExplicitServerUpdateEvent_Implementation(EUp
 	{
 		const FFrameTime CurrentTime = PlayPosition.GetCurrentPosition();
 		const FString SequenceName = GetSequenceName(true);
-		UE_LOG(LogMovieScene, Verbose, TEXT("Explicit update event for sequence %s %s @ %s. Server has moved to %s @ %s."),
+		UE_LOGF(LogMovieScene, Verbose, "Explicit update event for sequence %ls %ls @ %ls. Server has moved to %ls @ %ls.",
 			*SequenceName,
 			*UEnum::GetValueAsString(Status.GetValue()), *LexToString(CurrentTime),
 			*UEnum::GetValueAsString(NetSyncProps.LastKnownStatus.GetValue()), *LexToString(MarkerTime));
@@ -1852,7 +1852,7 @@ void UMovieSceneSequencePlayer::RPC_OnStopEvent_Implementation(FFrameTime Stoppe
 	{
 		const FFrameTime CurrentTime = PlayPosition.GetCurrentPosition();
 		const FString SequenceName = GetSequenceName(true);
-		UE_LOG(LogMovieSceneRepl, Verbose, TEXT("Explicit Stop() event for sequence %s %s @ frame %d, subframe %f. Server has stopped at frame %d, subframe %f."),
+		UE_LOGF(LogMovieSceneRepl, Verbose, "Explicit Stop() event for sequence %ls %ls @ frame %d, subframe %f. Server has stopped at frame %d, subframe %f.",
 			*SequenceName, *UEnum::GetValueAsString(Status.GetValue()),
 			CurrentTime.FrameNumber.Value, CurrentTime.GetSubFrame(),
 			StoppedTime.FrameNumber.Value, StoppedTime.GetSubFrame());
@@ -1889,7 +1889,7 @@ void UMovieSceneSequencePlayer::RPC_OnStopEvent_Implementation(FFrameTime Stoppe
 	// Now do the last bit of catch-up for the current loop.
 	if (PlayPosition.GetCurrentPosition() < StoppedTime)
 	{
-		UE_LOG(LogMovieSceneRepl, Verbose, TEXT("Catching up to explicit stop time %s"), *LexToString(StoppedTime));
+		UE_LOGF(LogMovieSceneRepl, Verbose, "Catching up to explicit stop time %ls", *LexToString(StoppedTime));
 		SetPlaybackPosition(FMovieSceneSequencePlaybackParams(StoppedTime, UpdatePositionMethod));
 	}
 
@@ -1913,7 +1913,7 @@ void UMovieSceneSequencePlayer::RPC_OnFinishPlaybackEvent_Implementation(FFrameT
 	}
 
 	const FString SequenceName = GetSequenceName(true);
-	UE_LOG(LogMovieScene, Verbose, TEXT("Received RPC event to finish sequence %s at frame %s."), *SequenceName, *LexToString(StoppedTime));
+	UE_LOGF(LogMovieScene, Verbose, "Received RPC event to finish sequence %ls at frame %ls.", *SequenceName, *LexToString(StoppedTime));
 
 	// Update our serial number
 	AdvanceClientSerialNumberTo(NewSerialNumber);
@@ -1943,8 +1943,8 @@ void UMovieSceneSequencePlayer::PostNetReceive()
 #if !NO_LOGGING
 		const FFrameTime CurrentTime = PlayPosition.GetCurrentPosition();
 		const FString SequenceName = GetSequenceName(true);
-		UE_LOG(LogMovieSceneRepl, Verbose, 
-				TEXT("Ignoring network update with old serial (%d < %d) for sequence %s %s @ %s. Server was %s @ %s."),
+		UE_LOGF(LogMovieSceneRepl, Verbose, 
+				"Ignoring network update with old serial (%d < %d) for sequence %ls %ls @ %ls. Server was %ls @ %ls.",
 				NetSyncProps.LastKnownSerialNumber, SerialNumber, *SequenceName,
 				*UEnum::GetValueAsString(Status.GetValue()), *LexToString(CurrentTime),
 				*UEnum::GetValueAsString(NetSyncProps.LastKnownStatus.GetValue()), *LexToString(NetSyncProps.LastKnownPosition));
@@ -1991,7 +1991,7 @@ void UMovieSceneSequencePlayer::PostNetReceive()
 		{
 			const FFrameTime CurrentTime = PlayPosition.GetCurrentPosition();
 			const FString SequenceName = GetSequenceName(true);
-			UE_LOG(LogMovieSceneRepl, Verbose, TEXT("Ignoring network update for unobservable sequence %s %s @ %s. Server is %s @ %s."),
+			UE_LOGF(LogMovieSceneRepl, Verbose, "Ignoring network update for unobservable sequence %ls %ls @ %ls. Server is %ls @ %ls.",
 				*SequenceName,
 				*UEnum::GetValueAsString(Status.GetValue()), *LexToString(CurrentTime),
 				*UEnum::GetValueAsString(NetSyncProps.LastKnownStatus.GetValue()), *LexToString(NetSyncProps.LastKnownPosition));
@@ -2005,7 +2005,7 @@ void UMovieSceneSequencePlayer::PostNetReceive()
 	{
 		const FFrameTime CurrentTime = PlayPosition.GetCurrentPosition();
 		const FString SequenceName = GetSequenceName(true);
-		UE_LOG(LogMovieSceneRepl, VeryVerbose, TEXT("Network sync for sequence %s %s @ %s. Server is %s @ %s."),
+		UE_LOGF(LogMovieSceneRepl, VeryVerbose, "Network sync for sequence %ls %ls @ %ls. Server is %ls @ %ls.",
 			*SequenceName,
 			*UEnum::GetValueAsString(Status.GetValue()), *LexToString(CurrentTime),
 			*UEnum::GetValueAsString(NetSyncProps.LastKnownStatus.GetValue()), *LexToString(NetSyncProps.LastKnownPosition));
@@ -2150,7 +2150,7 @@ void UMovieSceneSequencePlayer::UpdateNetworkSync()
 			{
 				const FFrameTime CurrentTime = PlayPosition.GetCurrentPosition();
 				const FString SequenceName = GetSequenceName(true);
-				UE_LOG(LogMovieSceneRepl, Log, TEXT("Correcting de-synced play position for sequence %s %s @ %s. Server is %s @ %s, (smoothed: %s). Client ping is %.2fms."),
+				UE_LOGF(LogMovieSceneRepl, Log, "Correcting de-synced play position for sequence %ls %ls @ %ls. Server is %ls @ %ls, (smoothed: %ls). Client ping is %.2fms.",
 					*SequenceName, 
 					*UEnum::GetValueAsString(Status.GetValue()), *LexToString(CurrentTime),
 					*UEnum::GetValueAsString(NetSyncProps.LastKnownStatus.GetValue()), *LexToString(NetSyncProps.LastKnownPosition),

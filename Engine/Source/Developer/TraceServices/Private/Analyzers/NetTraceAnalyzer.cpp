@@ -228,7 +228,7 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 	const uint8 GameInstanceId = EventData.GetValue<uint8>("GameInstanceId");
 	const uint8 PacketType =  EventData.GetValue<uint8>("PacketType");
 
-	//UE_LOG(LogNetTrace, Display, TEXT("FNetTraceAnalyzer::HandlePacketContentEvent: GameInstanceId: %u, ConnectionId: %u, %s"), (uint32)GameInstanceId, (uint32)ConnectionId, PacketType ? TEXT("Incoming") : TEXT("Outgoing"));
+	//UE_LOGF(LogNetTrace, Display, "FNetTraceAnalyzer::HandlePacketContentEvent: GameInstanceId: %u, ConnectionId: %u, %ls", (uint32)GameInstanceId, (uint32)ConnectionId, PacketType ? TEXT("Incoming") : TEXT("Outgoing"));
 
 	TSharedRef<FNetTraceGameInstanceState> GameInstanceState = GetOrCreateActiveGameInstanceState(GameInstanceId);
 	FNetTraceConnectionState* ConnectionState = GetActiveConnectionState(GameInstanceId, ConnectionId);
@@ -314,7 +314,7 @@ void FNetTraceAnalyzer::HandlePacketContentEvent(const FOnEventContext& Context,
 					}
 					else
 					{
-						UE_LOG(LogNetTrace, Warning, TEXT("PacketContentEvent GameInstanceId: %u, ConnectionId: %u %s, Missing NameIndex: %llu"), (uint32)GameInstanceId, (uint32)ConnectionId, ConnectionMode ? TEXT("Incoming") : TEXT("Outgoing"), DecodedNameOrObjectId);
+						UE_LOGF(LogNetTrace, Warning, "PacketContentEvent GameInstanceId: %u, ConnectionId: %u %ls, Missing NameIndex: %llu", (uint32)GameInstanceId, (uint32)ConnectionId, ConnectionMode ? TEXT("Incoming") : TEXT("Outgoing"), DecodedNameOrObjectId);
 					}
 				}
 
@@ -592,7 +592,7 @@ void FNetTraceAnalyzer::HandlePacketEvent(const FOnEventContext& Context, const 
 	ConnectionState->CurrentPacketBitOffset[ConnectionMode] = 0U;
 	ConnectionState->CurrentPacketStatsStartIndex[ConnectionMode] = static_cast<uint32>(ConnectionData.PacketStats.Num());
 
-	//UE_LOG(LogNetTrace, Log, TEXT("PacketEvent GameInstanceId: %u, ConnectionId: %u, %s, Seq: %u PacketBits: %u"), (uint32)GameInstanceId, (uint32)ConnectionId, ConnectionMode ? TEXT("Incoming") : TEXT("Outgoing"), SequenceNumber, Packet.ContentSizeInBits);
+	//UE_LOGF(LogNetTrace, Log, "PacketEvent GameInstanceId: %u, ConnectionId: %u, %ls, Seq: %u PacketBits: %u", (uint32)GameInstanceId, (uint32)ConnectionId, ConnectionMode ? TEXT("Incoming") : TEXT("Outgoing"), SequenceNumber, Packet.ContentSizeInBits);
 }
 
 void FNetTraceAnalyzer::FlushFrameStatsCounters(FNetTraceAnalyzer::FNetTraceGameInstanceState& GameInstanceState)
@@ -793,7 +793,7 @@ void FNetTraceAnalyzer::HandleConnectionUpdatedEvent(const FOnEventContext& Cont
 	else
 	{
 		// Incomplete trace?  Ignore?
-		UE_LOG(LogNetTrace, Warning, TEXT("Connection %d is missing"), ConnectionId);
+		UE_LOGF(LogNetTrace, Warning, "Connection %d is missing", ConnectionId);
 	}
 
 }
@@ -817,7 +817,7 @@ void FNetTraceAnalyzer::HandleConnectionClosedEvent(const FOnEventContext& Conte
 	else
 	{
 		// Incomplete trace?  Ignore?
-		UE_LOG(LogNetTrace, Warning, TEXT("Connection %d is missing"), ConnectionId);
+		UE_LOGF(LogNetTrace, Warning, "Connection %d is missing", ConnectionId);
 	}
 }
 

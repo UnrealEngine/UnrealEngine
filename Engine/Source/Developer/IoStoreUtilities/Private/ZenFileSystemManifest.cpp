@@ -277,7 +277,7 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 		FString ContentDir = Plugin->GetContentDir();
 		FString LocalizationDir = ContentDir / TEXT("Localization");
 		FString ConfigDir = BaseDir / TEXT("Config");
-		UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Plugin '%s': BaseDir: '%s'"), *PluginName, *BaseDir);
+		UE_LOGF(LogZenFileSystemManifest, Verbose, "Plugin '%ls': BaseDir: '%ls'", *PluginName, *BaseDir);
 
 		FString ClientRoot;
 		FString LocalRoot;
@@ -292,7 +292,7 @@ int32 FZenFileSystemManifest::Generate(const FString& MetadataDirectoryPath,
 		{
 			FString ExtensionLocalizationDir = ExtensionBaseDir / TEXT("Content") / TEXT("Localization");
 			FString ExtensionConfigDir = ExtensionBaseDir / TEXT("Config");
-			UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Plugin '%s': ExtensionBaseDir: '%s'"), *PluginName, *ExtensionBaseDir);
+			UE_LOGF(LogZenFileSystemManifest, Verbose, "Plugin '%ls': ExtensionBaseDir: '%ls'", *PluginName, *ExtensionBaseDir);
 
 			Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, ExtensionBaseDir, false, &PluginFilter);
 			Generator.AddFilesFromDirectory(ClientRoot, LocalRoot, ExtensionLocalizationDir, true, &LocalizationFilter);
@@ -661,8 +661,8 @@ bool FManifestGenerator::TryAddFilesFromFlexDirectory(const FString& FullOrProje
 	}
 	else
 	{
-		UE_LOG(LogZenFileSystemManifest, Warning,
-			TEXT("Ignoring additional folder to stage that is not relative to the engine or project directory: %s"),
+		UE_LOGF(LogZenFileSystemManifest, Warning,
+			"Ignoring additional folder to stage that is not relative to the engine or project directory: %ls",
 			*FullOrProjectRelativePath);
 		return false;
 	}
@@ -678,8 +678,8 @@ void FManifestGenerator::AddFilesFromExtensionDirectories(const TCHAR* Extension
 		{
 			if (!LocalDir.StartsWith(EngineDir))
 			{
-				UE_LOG(LogZenFileSystemManifest, Warning,
-					TEXT("GetExtensionDirs on root directory '%s' unexpectedly returned folder '%s' that is not a subdirectory of the root directory."),
+				UE_LOGF(LogZenFileSystemManifest, Warning,
+					"GetExtensionDirs on root directory '%ls' unexpectedly returned folder '%ls' that is not a subdirectory of the root directory.",
 					*EngineDir, *LocalDir);
 				continue;
 			}
@@ -695,8 +695,8 @@ void FManifestGenerator::AddFilesFromExtensionDirectories(const TCHAR* Extension
 		{
 			if (!LocalDir.StartsWith(ProjectDir))
 			{
-				UE_LOG(LogZenFileSystemManifest, Warning,
-					TEXT("GetExtensionDirs on root directory '%s' unexpectedly returned folder '%s' that is not a subdirectory of the root directory."),
+				UE_LOGF(LogZenFileSystemManifest, Warning,
+					"GetExtensionDirs on root directory '%ls' unexpectedly returned folder '%ls' that is not a subdirectory of the root directory.",
 					*ProjectDir, *LocalDir);
 				continue;
 			}
@@ -750,17 +750,17 @@ TArray<TSharedRef<IPlugin>> FManifestGenerator::GetApplicablePlugins()
 			const FString& PluginName = Plugin->GetName();
 			if (bSkipDisabledPlugins && !Plugin->IsEnabled())
 			{
-				UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Skipping plugin '%s' because it is disabled."), *PluginName);
+				UE_LOGF(LogZenFileSystemManifest, Verbose, "Skipping plugin '%ls' because it is disabled.", *PluginName);
 				return true;
 			}
 			const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
 			if (!Descriptor.SupportsTargetPlatform(UBTPlatformString))
 			{
-				UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("Skipping plugin '%s' because it is not supported on platform '%s'."),
+				UE_LOGF(LogZenFileSystemManifest, Verbose, "Skipping plugin '%ls' because it is not supported on platform '%ls'.",
 					*PluginName, *Manifest.TargetPlatform.PlatformName());
 				for (const FString& SupportedTargetPlatform : Descriptor.SupportedTargetPlatforms)
 				{
-					UE_LOG(LogZenFileSystemManifest, Verbose, TEXT("       '%s' supports platform '%s'"),
+					UE_LOGF(LogZenFileSystemManifest, Verbose, "       '%ls' supports platform '%ls'",
 						*PluginName, *SupportedTargetPlatform);
 				}
 				return true;
@@ -777,15 +777,15 @@ TArray<TSharedRef<IPlugin>> FManifestGenerator::GetApplicablePlugins()
 					// are enabled on the target, but only if we are cooking game or engine.
 					if (Plugin->GetLoadedFrom() == EPluginLoadedFrom::Engine && !ReferencedPlugins->bReferencesEngine)
 					{
-						UE_LOG(LogZenFileSystemManifest, Verbose,
-							TEXT("Skipping plugin '%s' because it is a code-only Engine plugin, and we did not cook /Engine."),
+						UE_LOGF(LogZenFileSystemManifest, Verbose,
+							"Skipping plugin '%ls' because it is a code-only Engine plugin, and we did not cook /Engine.",
 							*PluginName);
 						return true;
 					}
 					if (Plugin->GetLoadedFrom() == EPluginLoadedFrom::Project && !ReferencedPlugins->bReferencesGame)
 					{
-						UE_LOG(LogZenFileSystemManifest, Verbose,
-							TEXT("Skipping plugin '%s' because it is a code-only Project plugin, and we did not cook /Game."),
+						UE_LOGF(LogZenFileSystemManifest, Verbose,
+							"Skipping plugin '%ls' because it is a code-only Project plugin, and we did not cook /Game.",
 							*PluginName);
 						return true;
 					}
@@ -794,8 +794,8 @@ TArray<TSharedRef<IPlugin>> FManifestGenerator::GetApplicablePlugins()
 				{
 					if (!ReferencedPlugins->ReferencedPlugins.Contains(Plugin->GetName()))
 					{
-						UE_LOG(LogZenFileSystemManifest, Verbose,
-							TEXT("Skipping plugin '%s' because we did not cook any content from it."),
+						UE_LOGF(LogZenFileSystemManifest, Verbose,
+							"Skipping plugin '%ls' because we did not cook any content from it.",
 							*PluginName);
 						return true;
 					}
@@ -876,7 +876,7 @@ FString FManifestGenerator::GetInternationalizationPresetPath()
 	}
 	else
 	{
-		UE_LOG(LogZenFileSystemManifest, Warning, TEXT("Failed reading internationalization preset setting, defaulting to English"));
+		UE_LOGF(LogZenFileSystemManifest, Warning, "Failed reading internationalization preset setting, defaulting to English");
 		InternationalizationPresetPath = TEXT("English");
 	}
 	return FString(InternationalizationPresetPath);

@@ -113,7 +113,6 @@
 #include "UObject/SavePackage.h"
 #include "Misc/MapErrors.h"
 #include "UObject/FortniteReleaseBranchCustomObjectVersion.h"
-#include "MaterialEditorUtilities.h"
 #endif
 #include "ShaderCodeLibrary.h"
 #include "String/ParseTokens.h"
@@ -364,13 +363,13 @@ void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Ar
 	CachedData.AppendReferencedFunctionIdsTo(OutId.ReferencedFunctions);
 	CachedData.AppendReferencedParameterCollectionIdsTo(OutId.ReferencedParameterCollections);
 
-	OutId.ExternalCodeReferencesHash = CachedData.GetExternalCodeReferencesHash();
+	CachedData.GetExternalCodeReferencesHash(OutId.ExternalCodeReferencesHash);
 
-	OutId.TextureReferencesHash = Material->GetForceRecompileTextureIdsHash();
+	Material->GetForceRecompileTextureIdsHash(OutId.TextureReferencesHash);
 
 	if (MaterialInstance)
 	{
-		OutId.BasePropertyOverridesHash = MaterialInstance->GetBasePropertyOverridesHash();
+		MaterialInstance->GetBasePropertyOverridesHash(OutId.BasePropertyOverridesHash);
 
 		FStaticParameterSet CompositedStaticParameters;
 		MaterialInstance->GetStaticParameterValues(CompositedStaticParameters);
@@ -808,18 +807,28 @@ void UMaterialInterface::PostLoadDefaultMaterials()
 
 void UMaterialInterface::AssertDefaultMaterialsExist()
 {
-	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+#if (USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME)
+	if (!GIsInitialLoad || !GEventDrivenLoaderEnabled)
+#endif
 	{
-		check(GDefaultMaterials[Domain] != NULL);
+		for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+		{
+			check(GDefaultMaterials[Domain] != NULL);
+		}
 	}
 }
 
 void UMaterialInterface::AssertDefaultMaterialsPostLoaded()
 {
-	for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+#if (USE_EVENT_DRIVEN_ASYNC_LOAD_AT_BOOT_TIME)
+	if (!GIsInitialLoad || !GEventDrivenLoaderEnabled)
+#endif
 	{
-		check(GDefaultMaterials[Domain] != NULL);
-		check(!GDefaultMaterials[Domain]->HasAnyFlags(RF_NeedPostLoad));
+		for (int32 Domain = 0; Domain < MD_MAX; ++Domain)
+		{
+			check(GDefaultMaterials[Domain] != NULL);
+			check(!GDefaultMaterials[Domain]->HasAnyFlags(RF_NeedPostLoad));
+		}
 	}
 }
 
@@ -1490,8 +1499,13 @@ void UMaterial::ClearNumericParameterDefault(EMaterialParameterType Type, const 
 
 void UMaterial::RecacheUniformExpressions(bool bRecreateUniformBuffer) const
 {
+	bool bUsingNewLoader = EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME && GEventDrivenLoaderEnabled;
+
 	// Ensure that default material is available before caching expressions.
-	UMaterial::GetDefaultMaterial(MD_Surface);
+	if (!bUsingNewLoader)
+	{
+		UMaterial::GetDefaultMaterial(MD_Surface);
+	}
 
 	if (DefaultMaterialInstance)
 	{
@@ -1534,7 +1548,6 @@ uint32 UMaterial::GetUsageFlags() const
 	UsageFlags |= bUsedWithEditorCompositing ? (1u << MATUSAGE_EditorCompositing) : 0;
 	UsageFlags |= bUsedWithNeuralNetworks ? (1u << MATUSAGE_NeuralNetworks) : 0;
 	UsageFlags |= bUsedWithMeshDeformer ? (1u << MATUSAGE_MeshDeformer) : 0;
-	UsageFlags |= bUsedWithInstancedSkinnedMesh ? (1u << MATUSAGE_InstancedSkinnedMesh) : 0;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return UsageFlags;
 }
@@ -1571,8 +1584,7 @@ bool UMaterial::GetUsageByFlag(EMaterialUsage Usage) const
 		case MATUSAGE_EditorCompositing: UsageValue = bUsedWithEditorCompositing; break;
 		case MATUSAGE_NeuralNetworks: UsageValue = bUsedWithNeuralNetworks; break;
 		case MATUSAGE_MeshDeformer: UsageValue = bUsedWithMeshDeformer; break;
-		case MATUSAGE_InstancedSkinnedMesh: UsageValue = bUsedWithInstancedSkinnedMesh; break;
-		default: UE_LOG(LogMaterial, Fatal,TEXT("Unknown material usage: %u"), (int32)Usage);
+		default: UE_LOGF(LogMaterial, Fatal,"Unknown material usage: %u", (int32)Usage);
 	};
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return UsageValue;
@@ -1851,11 +1863,7 @@ void UMaterial::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
 		{
 			bUsedWithMeshDeformer = NewValue; break;
 		}
-		case MATUSAGE_InstancedSkinnedMesh:
-		{
-			bUsedWithInstancedSkinnedMesh = NewValue; break;
-		}
-		default: UE_LOG(LogMaterial, Fatal, TEXT("Unknown material usage: %u"), (int32)Usage);
+		default: UE_LOGF(LogMaterial, Fatal, "Unknown material usage: %u", (int32)Usage);
 	};
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
@@ -1886,7 +1894,7 @@ bool UMaterial::SetMaterialUsage(EMaterialUsage Usage)
 			//Do not warn the user during automation testing
 			if (!GIsAutomationTesting)
 			{
-				UE_LOG(LogMaterial, Display, TEXT("Material %s needed to set usage flag %s"), *GetPathName(), *GetUsageName(Usage));
+				UE_LOGF(LogMaterial, Display, "Material %ls needed to set usage flag %ls", *GetPathName(), *GetUsageName(Usage));
 			}
 
 			// Open a material update context so this material can be modified safely.
@@ -1932,11 +1940,11 @@ bool UMaterial::SetMaterialUsage(EMaterialUsage Usage)
 			const uint32 UsageFlagBit = (1u << Usage);
 			if ((UsageFlagWarnings & UsageFlagBit) == 0)
 			{
-				UE_LOG(LogMaterial, Warning, TEXT("Material %s missing usage flag %s! Default Material will be used in game."), *GetPathName(), *GetUsageName(Usage));
+				UE_LOGF(LogMaterial, Warning, "Material %ls missing usage flag %ls! Default Material will be used in game.", *GetPathName(), *GetUsageName(Usage));
 
 				if (bAutomaticallySetUsageInEditor)
 				{
-					UE_LOG(LogMaterial, Warning, TEXT("     The material will recompile every editor launch until resaved."));
+					UE_LOGF(LogMaterial, Warning, "     The material will recompile every editor launch until resaved.");
 				}
 #if WITH_EDITOR
 				else if (GEditor && !GEditor->IsPlaySessionInProgress())
@@ -2062,23 +2070,7 @@ void UMaterialInterface::OverrideBlendableSettings(class FSceneView& View, float
 
 	//	should we use UMaterial::GetDefaultMaterial(Domain) instead of skipping the material
 
-	if (!Base || Base->MaterialDomain != MD_PostProcess)
-	{
-		return;
-	}
-
-	if (View.IsRuntimeReflectionCapture())
-	{
-		// Runtime reflection captures support applying a post process material, even when no View.State is set.
-		// These can't use a MID because they have no View.State to store it on, but since it's a singleton material,
-		// it can't blend, and so it doesn't need one.  The "const_cast" is unavoidable here, as FPostProcessMaterialNode
-		// supports modification of the material interface when it's a MID, forcing the member to be non-const, but it
-		// won't actually be modified when not a MID.
-		FPostProcessMaterialNode MaterialNode(const_cast<UMaterialInterface*>(this), GetBlendableLocation(Base), 0, false);
-		Dest.BlendableManager.PushBlendableData(1.0f, MaterialNode);
-		return;
-	}
-	else if(!View.State)
+	if(!Base || Base->MaterialDomain != MD_PostProcess || !View.State)
 	{
 		return;
 	}
@@ -2256,12 +2248,8 @@ void UMaterial::UpdateCachedExpressionData()
 
 	if (bLoadedCachedExpressionData)
 	{
-		const FMaterialCachedExpressionData& UsedCachedData = GetCachedExpressionData();
-		// Try to always use Editor Only Data textures in Editor, if it exists
-		if (UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures.Num() != 0)
-		{
-			ReferencedDefaultTextures = UsedCachedData.EditorOnlyData->EditorReferencedDefaultTextures;
-		}
+		// Always use Cached Data textures in Editor
+		ReferencedDefaultTextures = CachedExpressionData->EditorOnlyData->EditorReferencedDefaultTextures;
 
 		// Don't need to rebuild cached data if it was serialized
 		return;
@@ -2482,7 +2470,7 @@ static FAutoConsoleVariable GCompileMaterialsForShaderFormatCVar(
 	);
 
 #if WITH_EDITOR
-uint64 UMaterial::GetForceRecompileTextureIdsHash() const
+void UMaterial::GetForceRecompileTextureIdsHash(FSHAHash &TextureReferencesHash)
 {
 	TArray<UTexture*> ForceRecompileTextures;
 	for (const UMaterialExpression *MaterialExpression : GetExpressions())
@@ -2501,17 +2489,21 @@ uint64 UMaterial::GetForceRecompileTextureIdsHash() const
 	if (ForceRecompileTextures.Num() <= 0)
 	{
 		//There is no Texture that trig a recompile of the material, nothing to add to the hash
-		return 0u;
+		return;
 	}
 
-	FXxHash64Builder TextureCompileDependencies;
+	FSHA1 TextureCompileDependencies;
+	FString OriginalHash = TextureReferencesHash.ToString();
+	TextureCompileDependencies.UpdateWithString(*OriginalHash, OriginalHash.Len());
 
 	for (UTexture *ForceRecompileTexture : ForceRecompileTextures)
 	{
-		TextureCompileDependencies.Update(&ForceRecompileTexture->GetLightingGuid(), sizeof(FGuid));
+		FString TextureGuidString = ForceRecompileTexture->GetLightingGuid().ToString();
+		TextureCompileDependencies.UpdateWithString(*TextureGuidString, TextureGuidString.Len());
 	}
 
-	return TextureCompileDependencies.Finalize().Hash;
+	TextureCompileDependencies.Final();
+	TextureCompileDependencies.GetHash(&TextureReferencesHash.Hash[0]);
 }
 
 bool UMaterial::IsTextureForceRecompileCacheRessource(UTexture *Texture)
@@ -2918,25 +2910,17 @@ void UMaterial::ReleaseResourcesAndMutateDDCKey(const FGuid& TransformationId)
 	}
 }
 
-const FParameterGroupData* UMaterial::GetSortingGroup(const FString& InGroupName)
+bool UMaterial::AttemptInsertNewGroupName(const FString & InNewName)
 {
 #if WITH_EDITOR
 	UMaterialEditorOnlyData* LocalData = GetEditorOnlyData();
 	if (LocalData)
 	{
-		return LocalData->ParameterGroupData.FindByKey(InGroupName);
-	}
-#endif
-	return nullptr;
-}
+		FParameterGroupData* ParameterGroupDataElement = LocalData->ParameterGroupData.FindByPredicate([&InNewName](const FParameterGroupData& DataElement)
+		{
+			return InNewName == DataElement.GroupName;
+		});
 
-bool UMaterial::AttemptInsertNewGroupName(const FString& InNewName)
-{
-#if WITH_EDITOR
-	UMaterialEditorOnlyData* LocalData = GetEditorOnlyData();
-	if (LocalData)
-	{
-		FParameterGroupData* ParameterGroupDataElement = LocalData->ParameterGroupData.FindByKey(InNewName);
 		if (ParameterGroupDataElement == nullptr)
 		{
 			FParameterGroupData NewGroupData;
@@ -4573,11 +4557,6 @@ void UMaterial::PostLoad()
 	// cooked materials will not have any expressions in them, so this will obliterate the saved cached expression data
 	if (!GetOutermost()->bIsCookedForEditor)
 	{
-		// Fix up if we are missing expressions
-		if (GetExpressions().Num() == 0)
-		{
-			FMaterialEditorUtilities::InitExpressions(this);
-		}
 		UpdateCachedExpressionData();
 	}
 	else
@@ -4831,20 +4810,24 @@ void UMaterial::DumpDebugInfo(FOutputDevice& OutputDevice) const
 
 TObjectPtr<UObject> UMaterial::GetDefaultTextureAtIdx(const int32 InIdx, TMicRecursionGuard RecursionGuard)
 {
-	const TArrayView<const TObjectPtr<UObject>> UsedDefaultTextures = GetReferencedTextures();
+#if WITH_EDITORONLY_DATA
+	const TArray<TObjectPtr<UObject>>& UsedTextures = GetDefaultTextures();
+#else
+	const TArray<TObjectPtr<UObject>>& UsedTextures = ReferencedDefaultTextures;
+#endif
 
-	if (!UsedDefaultTextures.IsValidIndex(InIdx))
+	if (!UsedTextures.IsValidIndex(InIdx))
 	{
 		static bool bWarnedOnce = false;
 		if (!bWarnedOnce)
 		{
-			UE_LOG(LogMaterial, Warning, TEXT("%s: Requesting an invalid TextureIndex! (%u / %u)"), *GetName(), InIdx, UsedDefaultTextures.Num());
+			UE_LOGF(LogMaterial, Warning, "%ls: Requesting an invalid TextureIndex! (%u / %u)", *GetName(), InIdx, UsedTextures.Num());
 			bWarnedOnce = true;
 		}
 		return nullptr;
 	}
 
-	return UsedDefaultTextures[InIdx];
+	return UsedTextures[InIdx];
 }
 
 void UMaterial::SaveShaderStableKeys(const class ITargetPlatform* TP)
@@ -4886,7 +4869,7 @@ void UMaterial::GetShaderTypes(EShaderPlatform ShaderPlatform, const ITargetPlat
 
 	for (FMaterialResource* Resource : NewResourcesToCache)
 	{
-		Resource->GetShaderTypes(LayoutParams, OutShaderInfo, FConservativeShaderParameters(Resource));
+		Resource->GetShaderTypes(LayoutParams, OutShaderInfo);
 		delete Resource;
 	}
 
@@ -5024,12 +5007,12 @@ bool UMaterial::IsCachedCookedPlatformDataLoaded( const ITargetPlatform* TargetP
 	{
 		TStringBuilder<2048> CookStateInfo;
 		AppendCompileStateDebugInfo(CookStateInfo);
-		UE_LOG(LogMaterial, VeryVerbose, TEXT("Material [%s] Cook State:"), *GetName());
+		UE_LOGF(LogMaterial, VeryVerbose, "Material [%ls] Cook State:", *GetName());
 
 		UE::String::ParseTokens(CookStateInfo.ToView(), TEXT('\n'),
 			[](FStringView Line)
 			{
-				UE_LOG(LogMaterial, VeryVerbose, TEXT("%.*s"), Line.Len(), Line.GetData());
+				UE_LOGF(LogMaterial, VeryVerbose, "%.*ls", Line.Len(), Line.GetData());
 			}, UE::String::EParseTokensOptions::SkipEmpty);
 	}
 	
@@ -5374,6 +5357,9 @@ void UMaterial::PostEditChangePropertyInternal(FPropertyChangedEvent& PropertyCh
 	// Check for distortion in material 
 	bUsesDistortion = RefractionMethod != RM_None;
 
+	//If we can be sure this material would be the same opaque as it is masked then allow it to be assumed opaque.
+	bCanMaskedBeAssumedOpaque = !EditorOnly->OpacityMask.Expression && !(EditorOnly->OpacityMask.UseConstant && EditorOnly->OpacityMask.Constant < 0.999f) && !bUseMaterialAttributes;
+
 	// If BLEND_TranslucentColoredTransmittance is selected while Substrate is not enabled, force BLEND_Translucent blend mode
 	if (!Substrate::IsSubstrateEnabled() && BlendMode == BLEND_TranslucentColoredTransmittance)
 	{
@@ -5609,7 +5595,7 @@ void UMaterial::RebuildShadingModelField()
 			ShadingModel = MSM_Unlit;
 			ShadingModels.AddShadingModel(MSM_Unlit);
 			CancelOutstandingCompilation();
-			UE_LOG(LogMaterial, Error, TEXT("%s: Substrate - Cyclic graph detected when we only support acyclic graph."), *GetName());
+			UE_LOGF(LogMaterial, Error, "%ls: Substrate - Cyclic graph detected when we only support acyclic graph.", *GetName());
 			return;
 		}
 
@@ -5617,7 +5603,7 @@ void UMaterial::RebuildShadingModelField()
 		if (!SubstrateMaterialInfo.IsValid() && !SubstrateMaterialInfo.HasShadingModelFromExpression() )
 		{
 			bSanitizeMaterial = true;
-			UE_LOG(LogMaterial, Error, TEXT("%s: Material information is invalid."), *GetName());
+			UE_LOGF(LogMaterial, Error, "%ls: Material information is invalid.", *GetName());
 		}
 
 		if (SubstrateMaterialInfo.HasShadingModel(SSM_Decal))
@@ -5726,7 +5712,7 @@ void UMaterial::RebuildShadingModelField()
 			{
 				// Clear the material to default Lit
 				bSanitizeMaterial = true;
-				UE_LOG(LogMaterial, Error, TEXT("%s: Material has more than a single material represented."), *GetName());
+				UE_LOGF(LogMaterial, Error, "%ls: Material has more than a single material represented.", *GetName());
 			}
 		}
 
@@ -5825,7 +5811,7 @@ void UMaterial::RebuildShadingModelField()
 				ShadingModel = MSM_SubsurfaceProfile;
 				if (BlendMode != EBlendMode::BLEND_Opaque && BlendMode != EBlendMode::BLEND_Masked)
 				{
-					UE_LOG(LogMaterial, Error, TEXT("%s: Material has subsurface data, and its blending mode is not set to Opaque or Masked. Forcing blend mode to Opaque."), *GetName());
+					UE_LOGF(LogMaterial, Error, "%ls: Material has subsurface data, and its blending mode is not set to Opaque or Masked. Forcing blend mode to Opaque.", *GetName());
 					BlendMode = EBlendMode::BLEND_Opaque;
 				}
 			}
@@ -6298,7 +6284,7 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 
 	if (ShadersToRecompile.Num())
 	{
-		UE_LOG(LogShaders, Display, TEXT("Received %d shaders to compile."), ShadersToRecompile.Num());
+		UE_LOGF(LogShaders, Display, "Received %d shaders to compile.", ShadersToRecompile.Num());
 	}
 
 	// Group all shader types we need to compile by material so we can issue them all in a single call.
@@ -6317,8 +6303,8 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 	TSet<FString> MaterialsFailingToLoad;
 	for (const FODSCRequestPayload& payload : ShadersToRecompile)
 	{
-		UE_LOG(LogShaders, Verbose, TEXT(""));
-		UE_LOG(LogShaders, Verbose, TEXT("Material:    %s "), *payload.MaterialName);
+		UE_LOGF(LogShaders, Verbose, "");
+		UE_LOGF(LogShaders, Verbose, "Material:    %ls ", *payload.MaterialName);
 
 		UMaterialInterface* MaterialInterface = nullptr;
 		if (ODSCCustomLoadMaterial)
@@ -6348,12 +6334,12 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 
 			if (VFType)
 			{
-				UE_LOG(LogShaders, Verbose, TEXT("VF Type:     %s "), *payload.VertexFactoryName);
+				UE_LOGF(LogShaders, Verbose, "VF Type:     %ls ", *payload.VertexFactoryName);
 			}
 
 			if (PipelineType)
 			{
-				UE_LOG(LogShaders, Verbose, TEXT("Pipeline Type: %s"), *payload.PipelineName);
+				UE_LOGF(LogShaders, Verbose, "Pipeline Type: %ls", *payload.PipelineName);
 
 				Shaders.VFTypes.Add(VFType);
 				Shaders.PipelineTypes.Add(PipelineType);
@@ -6366,7 +6352,7 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 					const FShaderType* ShaderType = FShaderType::GetShaderTypeByName(*ShaderTypeName);
 					if (ShaderType)
 					{
-						UE_LOG(LogShaders, Verbose, TEXT("\tShader Type: %s"), *ShaderTypeName);
+						UE_LOGF(LogShaders, Verbose, "\tShader Type: %ls", *ShaderTypeName);
 
 						Shaders.VFTypes.Add(VFType);
 						Shaders.PipelineTypes.Add(nullptr);
@@ -6430,12 +6416,12 @@ void UMaterial::CompileODSCMaterialsForRemoteRecompile(TArray<FODSCRequestPayloa
 		}
 	}
 
-	UE_LOG(LogShaders, Display, TEXT("Sending %d shaders, %d pipelines for %d shader maps"), NumShaders, NumShaderPipelines, NumShaderMaps);
+	UE_LOGF(LogShaders, Display, "Sending %d shaders, %d pipelines for %d shader maps", NumShaders, NumShaderPipelines, NumShaderMaps);
 
 	// Report errors last to ensure visibility: some messages may have been output during shader compilation
 	for (FString& MaterialFailingToLoad : MaterialsFailingToLoad)
 	{
-		UE_LOG(LogShaders, Warning, TEXT("Failed to load %s, skipping shader reloading"), *MaterialFailingToLoad);
+		UE_LOGF(LogShaders, Warning, "Failed to load %ls, skipping shader reloading", *MaterialFailingToLoad);
 	}
 }
 #endif // WITH_EDITOR
@@ -7312,25 +7298,16 @@ bool UMaterial::CheckInValidStateForCompilation(class FMaterialCompiler* Compile
 	bool bSuccess = true;
 	
 	// Check and report errors due to duplicate parameters set to distinct values.
-	for (const auto& Param : CachedExpressionData->ParameterExpressionsAndValues)
+	if (!CachedExpressionData->DuplicateParameterErrors.IsEmpty())
 	{
-		const FString ParamName = Param.Key.ToString();
-		const FMaterialCachedExpressionData::FParamExpressionsValues& ParameterExpressionsValues = Param.Value;
-		if (ParameterExpressionsValues.bHasDuplicatesWithDifferentValues)
+		for (const TPair<TObjectPtr<UMaterialExpression>, FString>& Error : CachedExpressionData->DuplicateParameterErrors)
 		{
-			bSuccess = false;
-			for (const auto& ExpressionsValues : ParameterExpressionsValues.ExpressionsValues)
-			{
-				UMaterialExpression* Expression = ExpressionsValues.Get<0>();
-				const FString& ParamValue = ExpressionsValues.Get<1>();
-
-				FString ErrorMessage = FString::Printf(TEXT("Parameter %s with default value %s from asset %s has duplicates with different default values."),
-					*ParamName, *ParamValue, *Expression->GetAssetPathName());
-
-				Compiler->AppendExpressionError(Expression,  *ErrorMessage);
-			}
+			Compiler->AppendExpressionError(Error.Get<0>(), *Error.Get<1>());
 		}
+
+		bSuccess = false;
 	}
+
 	return bSuccess;
 }
 
@@ -7396,7 +7373,7 @@ static void ListSceneColorMaterials()
 			if (MatRes && MatRes->RequiresSceneColorCopy_GameThread())
 			{
 				UMaterial* BaseMat = Mat->GetMaterial();
-				UE_LOG(LogConsoleResponse, Display, TEXT("[TransPass=%d][FeatureLevel=%s] %s"),
+				UE_LOGF(LogConsoleResponse, Display, "[TransPass=%d][FeatureLevel=%ls] %ls",
 					BaseMat ? (int32)BaseMat->TranslucencyPass : (int32)MTP_MAX,
 					*FeatureLevelName,
 					*Mat->GetPathName()
@@ -7405,7 +7382,7 @@ static void ListSceneColorMaterials()
 			}
 		}
 	});
-	UE_LOG(LogConsoleResponse,Display,TEXT("%d loaded materials read from scene color."),NumSceneColorMaterials);
+	UE_LOGF(LogConsoleResponse,Display,"%d loaded materials read from scene color.",NumSceneColorMaterials);
 }
 
 static FAutoConsoleCommand CmdListSceneColorMaterials(

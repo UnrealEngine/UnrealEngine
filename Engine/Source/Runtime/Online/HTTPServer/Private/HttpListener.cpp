@@ -43,16 +43,16 @@ bool FHttpListener::StartListening()
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
 	if (nullptr == SocketSubsystem)
 	{
-		UE_LOG(LogHttpListener, Error, 
-			TEXT("HttpListener - SocketSubsystem Initialization Failed"));
+		UE_LOGF(LogHttpListener, Error, 
+			"HttpListener - SocketSubsystem Initialization Failed");
 		return false;
 	}
 
 	FUniqueSocket NewSocket = SocketSubsystem->CreateUniqueSocket(NAME_Stream, TEXT("HttpListenerSocket"));
 	if (!NewSocket)
 	{
-		UE_LOG(LogHttpListener, Error, 
-			TEXT("HttpListener - Unable to allocate stream socket"));
+		UE_LOGF(LogHttpListener, Error, 
+			"HttpListener - Unable to allocate stream socket");
 		return false;
 	}
 
@@ -75,8 +75,8 @@ bool FHttpListener::StartListening()
 		BindAddress->SetIp(*(Config.BindAddress), bIsValidAddress);
 		if (!bIsValidAddress)
 		{
-			UE_LOG(LogHttpListener, Error,
-				TEXT("HttpListener detected invalid bind address (%s:%u)"),
+			UE_LOGF(LogHttpListener, Error,
+				"HttpListener detected invalid bind address (%ls:%u)",
 				*Config.BindAddress, ListenPort);
 			return false;
 		}
@@ -84,8 +84,8 @@ bool FHttpListener::StartListening()
 
 	if (!BindAddress->IsPortValid(ListenPort))
 	{
-		UE_LOG(LogHttpListener, Error,
-			TEXT("HttpListener detected invalid port %u"),
+		UE_LOGF(LogHttpListener, Error,
+			"HttpListener detected invalid port %u",
 			ListenPort);
 		return false;
 	}
@@ -98,8 +98,8 @@ bool FHttpListener::StartListening()
 
 	if (!NewSocket->Bind(*BindAddress))
 	{
-		UE_LOG(LogHttpListener, Error, 
-		TEXT("HttpListener unable to bind to %s"),
+		UE_LOGF(LogHttpListener, Error, 
+		"HttpListener unable to bind to %ls",
 			*BindAddress->ToString(true));
 		return false;
 	}
@@ -108,22 +108,22 @@ bool FHttpListener::StartListening()
 	NewSocket->SetSendBufferSize(Config.BufferSize, ActualBufferSize);
 	if (ActualBufferSize < Config.BufferSize)
 	{
-		UE_LOG(LogHttpListener, Log, 
-			TEXT("HttpListener unable to set desired buffer size (%d): Limited to %d"),
+		UE_LOGF(LogHttpListener, Log, 
+			"HttpListener unable to set desired buffer size (%d): Limited to %d",
 			Config.BufferSize, ActualBufferSize);
 	}
 
 	if (!NewSocket->Listen(Config.ConnectionsBacklogSize))
 	{
-		UE_LOG(LogHttpListener, Error, 
-			TEXT("HttpListener unable to listen on socket"));
+		UE_LOGF(LogHttpListener, Error, 
+			"HttpListener unable to listen on socket");
 		return false;
 	}
 
 	bIsListening = true;
 	ListenSocket = MoveTemp(NewSocket);
-	UE_LOG(LogHttpListener, Log, 
-		TEXT("Created new HttpListener on %s"), 
+	UE_LOGF(LogHttpListener, Log, 
+		"Created new HttpListener on %ls", 
 		*BindAddress->ToString(true));
 	return true;
 }
@@ -135,8 +135,8 @@ void FHttpListener::StopListening()
 	// Tear down our top-level listener first
 	if (ListenSocket)
 	{
-		UE_LOG(LogHttpListener, Log,
-			TEXT("HttpListener stopping listening on Port %u"), ListenPort);
+		UE_LOGF(LogHttpListener, Log,
+			"HttpListener stopping listening on Port %u", ListenPort);
 
 		ListenSocket.Reset();
 	}
@@ -193,8 +193,8 @@ void FHttpListener::AcceptConnections()
 		bool bHasPendingConnection = false;
 		if (!ListenSocket->HasPendingConnection(bHasPendingConnection))
 		{
-			UE_LOG(LogHttpListener, 
-				Error, TEXT("ListenSocket failed to query pending connection"));
+			UE_LOGF(LogHttpListener, 
+				Error, "ListenSocket failed to query pending connection");
 			return;
 		}
 
@@ -213,8 +213,8 @@ void FHttpListener::AcceptConnections()
 					ErrorCode = SocketSubsystem->GetLastErrorCode();
 					ErrorStr = SocketSubsystem->GetSocketError();
 				}
-				UE_LOG(LogHttpListener, Error,
-					TEXT("Error accepting expected connection [%d] %s"), (int32)ErrorCode, *ErrorStr);
+				UE_LOGF(LogHttpListener, Error,
+					"Error accepting expected connection [%d] %ls", (int32)ErrorCode, *ErrorStr);
 				return;
 			}
 

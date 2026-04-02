@@ -100,7 +100,7 @@ void FNavigationOctree::DemandLazyDataGathering(FNavigationRelevantData& Element
 			const double DeltaTime = FPlatformTime::Seconds() - StartTime;
 			if (DeltaTime > GatheringNavModifiersTimeLimitWarning)
 			{
-				UE_LOG(LogNavigation, Warning, TEXT("The time (%f sec) for gathering navigation data on a navigation element exceeded the time limit (%f sec) | Element = %s"),
+				UE_LOGF(LogNavigation, Warning, "The time (%f sec) for gathering navigation data on a navigation element exceeded the time limit (%f sec) | Element = %ls",
 					DeltaTime,
 					GatheringNavModifiersTimeLimitWarning,
 					*ElementData.SourceElement->GetName());
@@ -158,7 +158,7 @@ void FNavigationOctree::AddNode(const FBox& Bounds, FNavigationOctreeElement& Oc
 	const TSharedRef<const FNavigationElement>& ElementRef = OctreeElement.Data->SourceElement;
 	const FNavigationElement& SourceElement = ElementRef.Get();
 
-	UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs: '%s' bounds: [%s]"), __FUNCTION__, *SourceElement.GetName(), *Bounds.ToString());
+	UE_LOGF(LogNavigation, VeryVerbose, "%s: '%ls' bounds: [%ls]", __FUNCTION__, *SourceElement.GetName(), *Bounds.ToString());
 
 #if !UE_BUILD_SHIPPING
 	if (UE::NavigationOctree::Private::bValidateConsistencyWhenAddingNode)
@@ -172,13 +172,13 @@ void FNavigationOctree::AddNode(const FBox& Bounds, FNavigationOctreeElement& Oc
 			// or during that frame since an update would have refreshed the pending DirtyElement.
 			if (const FBox NewBounds = NavRelevantInterface->GetNavigationBounds(); !Bounds.Equals(NewBounds))
 			{
-				UE_LOG(LogNavigation, Warning, TEXT("%hs: '%s' bounds changed between element's creation and its addition to the octree: [%s] --> [%s]"),
+				UE_LOGF(LogNavigation, Warning, "%s: '%ls' bounds changed between element's creation and its addition to the octree: [%ls] --> [%ls]",
 					__FUNCTION__, *SourceElement.GetName(), *Bounds.ToString(), *NewBounds.ToString());
 			}
 
 			if (const UObject* NewParent = NavRelevantInterface->GetNavigationParent(); NewParent != SourceElement.GetNavigationParent())
 			{
-				UE_LOG(LogNavigation, Warning, TEXT("%hs: '%s' parent changed between element's creation and its addition to the octree: [%s] --> [%s]"),
+				UE_LOGF(LogNavigation, Warning, "%s: '%ls' parent changed between element's creation and its addition to the octree: [%ls] --> [%ls]",
 					__FUNCTION__, *SourceElement.GetName(), *GetNameSafe(SourceElement.GetNavigationParent().Get()), *GetNameSafe(NewParent));
 			}
 		}
@@ -187,7 +187,7 @@ void FNavigationOctree::AddNode(const FBox& Bounds, FNavigationOctreeElement& Oc
 
 	if (UNLIKELY(!Bounds.IsValid || Bounds.GetSize().IsNearlyZero()))
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("%hs: %s bounds, ignoring %s."), __FUNCTION__, !Bounds.IsValid ? TEXT("Invalid") : TEXT("Empty"), *SourceElement.GetFullName());
+		UE_LOGF(LogNavigation, Warning, "%s: %ls bounds, ignoring %ls.", __FUNCTION__, !Bounds.IsValid ? TEXT("Invalid") : TEXT("Empty"), *SourceElement.GetFullName());
 		return;
 	}
 
@@ -229,7 +229,7 @@ void FNavigationOctree::AddNode(const FBox& Bounds, FNavigationOctreeElement& Oc
 			{
 				if (const double DeltaTime = FPlatformTime::Seconds() - StartTime; DeltaTime > GatheringNavModifiersTimeLimitWarning)
 				{
-					UE_LOG(LogNavigation, Warning, TEXT("The time (%f sec) for gathering navigation data on a navigation element exceeded the time limit (%f sec) | Element = %s"),
+					UE_LOGF(LogNavigation, Warning, "The time (%f sec) for gathering navigation data on a navigation element exceeded the time limit (%f sec) | Element = %ls",
 						DeltaTime,
 						GatheringNavModifiersTimeLimitWarning,
 						*SourceElement.GetName());

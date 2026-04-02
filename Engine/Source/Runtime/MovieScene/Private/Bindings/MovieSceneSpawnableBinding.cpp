@@ -33,7 +33,7 @@ UObject* UMovieSceneSpawnableBindingBase::SpawnObject(const FGuid& BindingId, in
 
 	if (WorldContext == nullptr)
 	{
-		UE_LOG(LogMovieScene, Warning, TEXT("Can't find world to spawn '%s' into, defaulting to Persistent level"), *MovieScene.GetName());
+		UE_LOGF(LogMovieScene, Warning, "Can't find world to spawn '%ls' into, defaulting to Persistent level", *MovieScene.GetName());
 
 		WorldContext = GWorld;
 	}

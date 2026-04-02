@@ -115,6 +115,7 @@ bool HasTemporalDenoiser()
 #include "RayTracingDefinitions.h"
 #include "RayTracingTypes.h"
 #include "RenderGraphDefinitions.h"
+#include "RendererPrivate.h"
 #include "PostProcess/PostProcessMaterial.h"
 #include <limits>
 
@@ -159,10 +160,10 @@ namespace {
 
 	TAutoConsoleVariable<int32> CVarPathTracingDenoiserPrepassRankedLuminanceVariance(
 		TEXT("r.PathTracing.Denoiser.Prepass.RankedLuminanceVariance"),
-		0,
+		1,
 		TEXT("Select the luminance type when calculating the variance:\n")
-		TEXT("0: use default luminance to estimate variance (Most clarity but may preserve some noise if variance is too high).\n")
-		TEXT("1: Use channel ranked luminance when calculating variance (better in high variance and low motion scene, e.g., dawn, dusk, or low lighting).\n"),
+		TEXT("0: use default luminance to estimate variance.\n")
+		TEXT("1: Use channel ranked luminance when calculating variance.\n"),
 		ECVF_RenderThreadSafe
 	);
 
@@ -1435,8 +1436,8 @@ static void BlurDistanceMetrics(FRDGBuilder& GraphBuilder,
 		const int NumOfBlurPass = 2;
 		const FReprojectionBulrPassInfo BlurPassInfos[NumOfBlurPass] =
 		{
-			{TEXT("Blur0"),	Context.DistanceTextures[TextureId],						  TempBuffer},
-			{TEXT("Blur1"),							 TempBuffer, Context.DistanceTextures[TextureId]}
+			{TEXT("PathTracing::Denoising::Blur0"),	Context.DistanceTextures[TextureId],						  TempBuffer},
+			{TEXT("PathTracing::Denoising::Blur1"),							 TempBuffer, Context.DistanceTextures[TextureId]}
 		};
 
 		for (int i = 0; i < BlurSize; ++i) 
@@ -1461,7 +1462,7 @@ static void BlurDistanceMetrics(FRDGBuilder& GraphBuilder,
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("PathTracing::Denoising::%s %dx%d Mip=%d (DistPatch %d/%d)",
+					RDG_EVENT_NAME("%s %dx%d Mip=%d (DistPatch %d/%d)",
 						BlurPassInfos[PassIndex].Name,
 						Context.TargetViewport.Extent.X,
 						Context.TargetViewport.Extent.Y,
@@ -2043,7 +2044,7 @@ void PathTracingSpatialTemporalDenoising(FRDGBuilder& GraphBuilder,
 
 			if (IsSourceTargetDimensionMatch)
 			{
-				UE_LOGF(LogPathTracingDenoising, Log, "Using temporal denoising for frame %d", SpatialTemporalDenoisingContext.FrameIndex);
+				UE_LOGF(LogPathTracingDenoising, Log, "Using temporal denoising for frame %i", SpatialTemporalDenoisingContext.FrameIndex);
 
 				if (TemporalDenoiserType == ETemporalDenoiserType::BUILTIN_TEMPORAL_DENOISER)
 				{

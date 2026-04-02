@@ -57,7 +57,7 @@ protected:
 			case TPri_SlightlyBelowNormal: return 14;
 			case TPri_Num:
 			default:
-				UE_LOG(LogHAL, Fatal, TEXT("Unknown Priority passed to FRunnableThreadPThread::TranslateThreadPriority()"));
+				UE_LOGF(LogHAL, Fatal, "Unknown Priority passed to FRunnableThreadPThread::TranslateThreadPriority()");
 				return 15;
 		}
 	}
@@ -129,13 +129,13 @@ protected:
 				const size_t StackSize = (size_t)InStackSize;
 				if (pthread_attr_setstacksize(ThreadAttr, StackSize) != 0)
 				{
-					UE_LOG(LogHAL, Log, TEXT("Failed to change pthread stack size to %d bytes"), (int)InStackSize);
+					UE_LOGF(LogHAL, Log, "Failed to change pthread stack size to %d bytes", (int)InStackSize);
 				}
 				return true;
 			}
 			else
 			{
-				UE_LOG(LogHAL, Log, TEXT("Failed to init thread attr"));
+				UE_LOGF(LogHAL, Log, "Failed to init thread attr");
 			}
 		}
 
@@ -158,7 +158,7 @@ protected:
 		// Move the thread to the specified processors if requested
 		if (!*OutThreadCreated)
 		{
-			UE_LOG(LogHAL, Log, TEXT("Failed to create thread! (err=%d, %s)"), ThreadErrno, UTF8_TO_TCHAR(strerror(ThreadErrno)));
+			UE_LOGF(LogHAL, Log, "Failed to create thread! (err=%d, %ls)", ThreadErrno, UTF8_TO_TCHAR(strerror(ThreadErrno)));
 		}
 
 		return *OutThreadCreated;
@@ -283,7 +283,7 @@ public:
 		{
 			int JoinResult = pthread_join(Thread, nullptr);
 
-			UE_CLOG(JoinResult != 0, LogHAL, Warning, TEXT("Failed to join thread %u (%s). (err=%d, %s)"), ThreadID, *ThreadName, JoinResult, UTF8_TO_TCHAR(strerror(JoinResult)));
+			UE_CLOGF(JoinResult != 0, LogHAL, Warning, "Failed to join thread %u (%ls). (err=%d, %ls)", ThreadID, *ThreadName, JoinResult, UTF8_TO_TCHAR(strerror(JoinResult)));
 
 			bDidExitOK = (JoinResult == 0);
 			bThreadStartedAndNotCleanedUp = false;
@@ -300,7 +300,7 @@ public:
 		{
 			int JoinResult = pthread_join(Thread, nullptr);
 
-			UE_CLOG(JoinResult != 0, LogHAL, Warning, TEXT("Failed to join thread %u (%s). (err=%d, %s)"), ThreadID, *ThreadName, JoinResult, UTF8_TO_TCHAR(strerror(JoinResult)));
+			UE_CLOGF(JoinResult != 0, LogHAL, Warning, "Failed to join thread %u (%ls). (err=%d, %ls)", ThreadID, *ThreadName, JoinResult, UTF8_TO_TCHAR(strerror(JoinResult)));
 
 			bThreadStartedAndNotCleanedUp = false;
 		}

@@ -372,7 +372,7 @@ public:
 	{
 		if constexpr (bLogPermutations)
 		{
-			UE_LOG(LogShaders, Verbose, TEXT("		%s = %d"), TDimension::DefineName, TDimension::ToDefineValue(PermutationVector.DimensionValue));
+			UE_LOGF(LogShaders, Verbose, "		%ls = %d", TDimension::DefineName, TDimension::ToDefineValue(PermutationVector.DimensionValue));
 		}
 
 		OutEnvironment.SetDefine(TDimension::DefineName, TDimension::ToDefineValue(PermutationVector.DimensionValue));

@@ -1443,7 +1443,7 @@ void FAsyncSHAVerify::DoWork()
 	// default to success
 	bool bFailedHashLookup = false;
 
-	UE_LOG(LogSHA, Log, TEXT("FAsyncSHAVerify running for hash [%s]"),*Pathname );
+	UE_LOGF(LogSHA, Log, "FAsyncSHAVerify running for hash [%ls]",*Pathname );
 
 	// if we stored a filename to use to get the hash, get it now
 	if (Pathname.Len() > 0)
@@ -1507,11 +1507,11 @@ void FAsyncSHAVerify::DoWork()
 void appOnFailSHAVerification(const TCHAR* FailedPathname, bool bFailedDueToMissingHash)
 {
 #if !DISABLE_AUTHENTICATION_FOR_DEV
-	UE_LOG(LogSecureHash, Fatal,TEXT("SHA Verification failed for '%s'. Reason: %s"), 
+	UE_LOGF(LogSecureHash, Fatal,"SHA Verification failed for '%ls'. Reason: %ls", 
 		FailedPathname ? FailedPathname : TEXT("Unknown file"),
 		bFailedDueToMissingHash ? TEXT("Missing hash") : TEXT("Bad hash"));
 #else
-	UE_LOG(LogSHA, Log, TEXT("SHA Verification failed for '%s'. Reason: %s"), 
+	UE_LOGF(LogSHA, Log, "SHA Verification failed for '%ls'. Reason: %ls", 
 		FailedPathname ? FailedPathname : TEXT("Unknown file"),
 		bFailedDueToMissingHash ? TEXT("Missing hash") : TEXT("Bad hash"));
 #endif

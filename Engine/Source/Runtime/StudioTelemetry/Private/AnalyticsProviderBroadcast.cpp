@@ -40,7 +40,7 @@ FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 
 	if (FParse::Value(FCommandLine::Get(), TEXT("ST_Provider="), ProviderName))
 	{
-		UE_LOG(LogAnalytics, Display, TEXT("Selected Telemetry Provider %s"), *ProviderName);
+		UE_LOGF(LogAnalytics, Display, "Selected Telemetry Provider %ls", *ProviderName);
 	}
 	
 	if (GConfig->GetSectionNames(GEngineIni, SectionNames))
@@ -59,7 +59,7 @@ FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 
 				if (Enabled == false)
 				{
-					UE_LOG(LogAnalytics, Display, TEXT("Provider %s is disabled for this application"), *ProviderSection);
+					UE_LOGF(LogAnalytics, Display, "Provider %ls is disabled for this application", *ProviderSection);
 					continue;
 				}
 
@@ -107,7 +107,7 @@ FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 				else
 				{
 					// Must always specify a usage type
-					UE_LOG(LogAnalytics, Warning, TEXT("There must be a valid UsageType specified for analytics provider %s"), *ProviderSection);
+					UE_LOGF(LogAnalytics, Warning, "There must be a valid UsageType specified for analytics provider %ls", *ProviderSection);
 					continue;
 				}
 				
@@ -121,12 +121,12 @@ FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 
 					if ( Name.IsEmpty() )
 					{ 
-						UE_LOG(LogAnalytics, Error, TEXT("There must be a valid Name specified for analytics provider %s."), *ProviderSection);
+						UE_LOGF(LogAnalytics, Error, "There must be a valid Name specified for analytics provider %ls.", *ProviderSection);
 						continue;
 					}
 					else if (Providers.Find(Name) )
 					{
-						UE_LOG(LogAnalytics, Warning, TEXT("An analytics provider with name %s already exists."), *Name);
+						UE_LOGF(LogAnalytics, Warning, "An analytics provider with name %ls already exists.", *Name);
 						continue;
 					}
 
@@ -141,17 +141,17 @@ FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 	
 					if (AnalyticsProvider.IsValid())
 					{
-						UE_LOG(LogAnalytics, Display, TEXT("Created an analytics provider %s from module %s configuration %s [%s]"), *Name, *ProviderModuleName, *GEngineIni, *ProviderSection);
+						UE_LOGF(LogAnalytics, Display, "Created an analytics provider %ls from module %ls configuration %ls [%ls]", *Name, *ProviderModuleName, *GEngineIni, *ProviderSection);
 						Providers.Add(Name, AnalyticsProvider);
 					}
 					else
 					{
-						UE_LOG(LogAnalytics, Warning, TEXT("Unable to create an analytics provider %s from module %s configuration %s [%s]"), *Name, *ProviderModuleName, *GEngineIni, *ProviderSection);
+						UE_LOGF(LogAnalytics, Warning, "Unable to create an analytics provider %ls from module %ls configuration %ls [%ls]", *Name, *ProviderModuleName, *GEngineIni, *ProviderSection);
 					}
 				}
 				else
 				{
-					UE_LOG(LogAnalytics, Warning, TEXT("There must be a valid ProviderModule specified for analytics provider %s"), *ProviderSection);
+					UE_LOGF(LogAnalytics, Warning, "There must be a valid ProviderModule specified for analytics provider %ls", *ProviderSection);
 				}
 			}
 		}
@@ -160,7 +160,7 @@ FAnalyticsProviderBroadcast::FAnalyticsProviderBroadcast()
 	if (ProviderName.Len() && Providers.IsEmpty())
 	{
 		// We were looking to use a named provider which did not exist so raise a warning
-		UE_LOG(LogAnalytics, Warning, TEXT("Unable to find a named analytics provider %s"), *ProviderName);
+		UE_LOGF(LogAnalytics, Warning, "Unable to find a named analytics provider %ls", *ProviderName);
 	}
 }
 
@@ -284,7 +284,7 @@ static void CheckForDuplicateAttributes(const FString& EventName, const TArray<F
 
 			if (IsDuplicateAttribute)
 			{	
-				UE_LOG(LogAnalytics, Warning, TEXT("Duplicate Attributes %s Found For Event %s"), *AttributeName, *EventName);
+				UE_LOGF(LogAnalytics, Warning, "Duplicate Attributes %ls Found For Event %ls", *AttributeName, *EventName);
 			}
 
 			check(!IsDuplicateAttribute);

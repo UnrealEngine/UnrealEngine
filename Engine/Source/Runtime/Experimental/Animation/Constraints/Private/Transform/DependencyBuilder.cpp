@@ -72,7 +72,7 @@ void LogDependency( const FString& InDescription, const UTransformableHandle* In
 		return;
 	}
 
-	UE_LOG(LogTemp, Warning, TEXT("%s: '%s' is parent of '%s' so '%s' must tick before '%s'"),
+	UE_LOGF(LogTemp, Warning, "%ls: '%ls' is parent of '%ls' so '%ls' must tick before '%ls'",
 		*InDescription,
 		*GetHandleLabel(InParentHandle), *GetHandleLabel(InChildHandle),
 		*GetConstraintLabel(InParentConstraint), *GetConstraintLabel(InChildConstraint));
@@ -91,7 +91,7 @@ void LogIndirectDependency(const UTransformableHandle* InParentHandle, const UTr
 		return;
 	}
 
-	UE_LOG(LogTemp, Warning, TEXT("Self Indirect Dependency: '%s' has a lower hierarchy depth compared to '%s' so '%s' must tick before '%s'"),
+	UE_LOGF(LogTemp, Warning, "Self Indirect Dependency: '%ls' has a lower hierarchy depth compared to '%ls' so '%ls' must tick before '%ls'",
 		*GetHandleLabel(InParentHandle), *GetHandleLabel(InChildHandle),
 		*GetConstraintLabel(InParentConstraint), *GetConstraintLabel(InChildConstraint));
 }
@@ -109,7 +109,7 @@ void LogAttachmentDependency( const FString& InDescription, const UTransformable
 		return;
 	}
 
-	UE_LOG(LogTemp, Warning, TEXT("%s: '%s' is an attach parent of '%s' so '%s' must tick before '%s'"),
+	UE_LOGF(LogTemp, Warning, "%ls: '%ls' is an attach parent of '%ls' so '%ls' must tick before '%ls'",
 		*InDescription,
 		*GetHandleLabel(InAttachHandle), *GetHandleLabel(InChildHandle),
 		*GetConstraintLabel(InAttachConstraint), *GetConstraintLabel(InChildConstraint));
@@ -385,7 +385,7 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 							FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(LastConstraintSharingSameTarget->ConstraintID, InConstraint->ConstraintID);
 							if (bDebugDependencies)
 							{
-								UE_LOG(LogTemp, Warning, TEXT("Creation Order Dependency: '%s' must tick before '%s' to respect creation order."),
+								UE_LOGF(LogTemp, Warning, "Creation Order Dependency: '%ls' must tick before '%ls' to respect creation order.",
 								   *GetConstraintLabel(LastConstraintSharingSameTarget), *GetConstraintLabel(InConstraint));
 							}
 							break;
@@ -458,7 +458,7 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 							FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(LastConstraintSharingSameTarget->ConstraintID, InConstraint->ConstraintID);
 							if (bDebugDependencies)
 							{
-								UE_LOG(LogTemp, Warning, TEXT("Creation Order Dependency: '%s' must tick before '%s' to respect creation order."),
+								UE_LOGF(LogTemp, Warning, "Creation Order Dependency: '%ls' must tick before '%ls' to respect creation order.",
 								   *GetConstraintLabel(LastConstraintSharingSameTarget), *GetConstraintLabel(InConstraint));
 							}
 							break;
@@ -497,7 +497,7 @@ void FDependencyBuilder::BuildExternalDependencies(UWorld* InWorld, UTickableTra
 				FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(InConstraint->ConstraintID, ConstraintSharingParentTarget->ConstraintID);
 				if (bDebugDependencies)
 				{
-					UE_LOG(LogTemp, Warning, TEXT("External Dependency: '%s' must tick before '%s' as it acts on its parent."),
+					UE_LOGF(LogTemp, Warning, "External Dependency: '%ls' must tick before '%ls' as it acts on its parent.",
 					   *GetConstraintLabel(InConstraint), *GetConstraintLabel(ConstraintSharingParentTarget));
 				}
 			}
@@ -522,7 +522,7 @@ bool FDependencyBuilder::BuildDependencies(UWorld* InWorld, UTickableTransformCo
 
 	if (bDebugDependencies)
 	{
-		UE_LOG(LogTemp, Warning, TEXT("Building dependencies for '%s' ..."), *GetConstraintLabel(InConstraint));
+		UE_LOGF(LogTemp, Warning, "Building dependencies for '%ls' ...", *GetConstraintLabel(InConstraint));
 	}
 
 	const UTransformableHandle* ParentHandle = InConstraint->ParentTRSHandle.Get();
@@ -538,7 +538,7 @@ bool FDependencyBuilder::BuildDependencies(UWorld* InWorld, UTickableTransformCo
 		const FGuid LastChildConstraintID = ChildParentConstraints.Last()->ConstraintID;
 		if (bDebugDependencies)
 		{
-			UE_LOG(LogTemp, Warning, TEXT("Order Dependency: tick after last constraint."));
+			UE_LOGF(LogTemp, Warning, "Order Dependency: tick after last constraint.");
 		}
 		FConstraintsManagerController::Get(InWorld).SetConstraintsDependencies(LastChildConstraintID, InConstraint->ConstraintID);
 	}
@@ -581,7 +581,7 @@ bool FDependencyBuilder::BuildDependencies(UWorld* InWorld, UTickableTransformCo
 	// warn for possible cycles
 	if (FConstraintCycleChecker::IsCycling(InConstraint->ChildTRSHandle))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("A cycle has been formed while creating %s."), *InConstraint->GetName());
+		UE_LOGF(LogTemp, Warning, "A cycle has been formed while creating %ls.", *InConstraint->GetName());
 	}
 
 	// invalidate graph

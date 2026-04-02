@@ -101,20 +101,20 @@ void FNullHttpRequest::SetContentAsString(const FString& ContentString)
 
 bool FNullHttpRequest::SetContentAsStreamedFile(const FString& Filename)
 {
-	UE_LOG(LogHttp, Warning, TEXT("FNullHttpRequest::SetContentAsStreamedFile is not implemented"));
+	UE_LOGF(LogHttp, Warning, "FNullHttpRequest::SetContentAsStreamedFile is not implemented");
 	return false;
 }
 
 bool FNullHttpRequest::SetContentFromStream(TSharedRef<FArchive, ESPMode::ThreadSafe> Stream)
 {
 	// TODO: Not implemented.
-	UE_LOG(LogHttp, Warning, TEXT("FNullHttpRequest::SetContentFromStream is not implemented"));
+	UE_LOGF(LogHttp, Warning, "FNullHttpRequest::SetContentFromStream is not implemented");
 	return false;
 }
 
 bool FNullHttpRequest::SetResponseBodyReceiveStream(TSharedRef<FArchive> Stream)
 {
-	UE_LOG(LogHttp, Warning, TEXT("FNullHttpRequest::SetResponseBodyReceiveStream is not implemented"));
+	UE_LOGF(LogHttp, Warning, "FNullHttpRequest::SetResponseBodyReceiveStream is not implemented");
 	return false;
 }
 
@@ -144,7 +144,7 @@ bool FNullHttpRequest::ProcessRequest()
 	ElapsedTime = 0;
 	CompletionStatus = EHttpRequestStatus::Processing;
 
-	UE_LOG(LogHttp, Log, TEXT("Start request. %p %s url=%s"), this, *GetVerb(), *GetURL());
+	UE_LOGF(LogHttp, Log, "Start request. %p %ls url=%ls", this, *GetVerb(), *GetURL());
 	return true;
 }
 
@@ -191,7 +191,7 @@ void FNullHttpRequest::Tick(float DeltaSeconds)
 		const float HttpTimeout = GetTimeout().Get(FHttpModule::Get().GetHttpTotalTimeout());
 		if (HttpTimeout > 0 && ElapsedTime >= HttpTimeout)
 		{
-			UE_LOG(LogHttp, Warning, TEXT("Timeout processing Http request. %p"),
+			UE_LOGF(LogHttp, Warning, "Timeout processing Http request. %p",
 				this);
 
 			FinishedRequest();
@@ -209,7 +209,7 @@ void FNullHttpRequest::FinishedRequest()
 	CompletionStatus = EHttpRequestStatus::Failed;
 	FailureReason = EHttpFailureReason::Other;
 
-	UE_LOG(LogHttp, Log, TEXT("Finished request %p. no response %s url=%s elapsed=%.3f"),
+	UE_LOGF(LogHttp, Log, "Finished request %p. no response %ls url=%ls elapsed=%.3f",
 		this, *GetVerb(), *GetURL(), ElapsedTime);
 
 	OnProcessRequestComplete().ExecuteIfBound(SharedThis(this), NULL, false);

@@ -541,7 +541,7 @@ void UReplicationBridge::StopReplicatingNetRefHandle(FNetRefHandle Handle, EEndR
 		// This allows us the apply any received updates before we cut off this object
 		if (IsInReceiveUpdate())
 		{
-			UE_LOG(LogIris, Verbose, TEXT("Delayed request to StopReplicating %s (flags: %s) because it was called while inside ReceiveUpdate"), *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(EndReplicationFlags));
+			UE_LOGF(LogIris, Verbose, "Delayed request to StopReplicating %ls (flags: %ls) because it was called while inside ReceiveUpdate", *NetRefHandleManager->PrintObjectFromNetRefHandle(Handle), *LexToString(EndReplicationFlags));
 		
 			// Detect if we have diverging EndReplicationFlags for the same netobject
 	#if DO_ENSURE

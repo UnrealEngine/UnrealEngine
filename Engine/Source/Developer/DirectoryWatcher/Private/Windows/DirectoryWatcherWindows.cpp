@@ -65,7 +65,7 @@ bool FDirectoryWatcherWindows::RegisterDirectoryChangedCallback_Handle( const FS
 			uint32 Error = GetLastError();
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Error);
-			UE_LOG(LogDirectoryWatcher, Warning, TEXT("Failed to begin reading directory changes for %s. Error: %s (0x%08x)"), *DirectoryFullPath, ErrorMsg, Error);
+			UE_LOGF(LogDirectoryWatcher, Warning, "Failed to begin reading directory changes for %ls. Error: %ls (0x%08x)", *DirectoryFullPath, ErrorMsg, Error);
 
 			delete Request;
 			NumRequests--;

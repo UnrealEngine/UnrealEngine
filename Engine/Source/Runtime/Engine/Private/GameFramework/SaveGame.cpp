@@ -13,7 +13,7 @@ ULocalPlayerSaveGame* ULocalPlayerSaveGame::LoadOrCreateSaveGameForLocalPlayer(T
 
 	if (!ensure(LocalPlayer))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("LoadOrCreateSaveGameForLocalPlayer called with null or remote player controller!"));
+		UE_LOGF(LogPlayerManagement, Error, "LoadOrCreateSaveGameForLocalPlayer called with null or remote player controller!");
 		return nullptr;
 	}
 
@@ -24,19 +24,19 @@ ULocalPlayerSaveGame* ULocalPlayerSaveGame::LoadOrCreateSaveGameForLocalPlayer(T
 {
 	if (!ensure(LocalPlayer))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("LoadOrCreateSaveGame called with null local player!"));
+		UE_LOGF(LogPlayerManagement, Error, "LoadOrCreateSaveGame called with null local player!");
 		return nullptr;
 	}
 
 	if (!ensure(SaveGameClass))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("LoadOrCreateSaveGame called with null SaveGameClass!"));
+		UE_LOGF(LogPlayerManagement, Error, "LoadOrCreateSaveGame called with null SaveGameClass!");
 		return nullptr;
 	}
 
 	if (!ensure(SlotName.Len() > 0))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("LoadOrCreateSaveGame called with empty slot name!"));
+		UE_LOGF(LogPlayerManagement, Error, "LoadOrCreateSaveGame called with empty slot name!");
 		return nullptr;
 	}
 
@@ -61,7 +61,7 @@ bool ULocalPlayerSaveGame::AsyncLoadOrCreateSaveGameForLocalPlayer(TSubclassOf<U
 
 	if (!ensure(LocalPlayer))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("AsyncLoadOrCreateSaveGameForLocalPlayer called with null or remote player controller!"));
+		UE_LOGF(LogPlayerManagement, Error, "AsyncLoadOrCreateSaveGameForLocalPlayer called with null or remote player controller!");
 		return false;
 	}
 
@@ -79,19 +79,19 @@ bool ULocalPlayerSaveGame::AsyncLoadOrCreateSaveGameForLocalPlayer(TSubclassOf<U
 {
 	if (!ensure(LocalPlayer))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("AsyncLoadOrCreateSaveGame called with null local player!"));
+		UE_LOGF(LogPlayerManagement, Error, "AsyncLoadOrCreateSaveGame called with null local player!");
 		return false;
 	}
 
 	if (!ensure(SaveGameClass))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("AsyncLoadOrCreateSaveGame called with null SaveGameClass!"));
+		UE_LOGF(LogPlayerManagement, Error, "AsyncLoadOrCreateSaveGame called with null SaveGameClass!");
 		return false;
 	}
 
 	if (!ensure(SlotName.Len() > 0))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("AsyncLoadOrCreateSaveGame called with empty slot name!"));
+		UE_LOGF(LogPlayerManagement, Error, "AsyncLoadOrCreateSaveGame called with empty slot name!");
 		return false;
 	}
 	
@@ -113,7 +113,7 @@ ULocalPlayerSaveGame* ULocalPlayerSaveGame::ProcessLoadedSave(USaveGame* BaseSav
 	ULocalPlayerSaveGame* LoadedSave = Cast<ULocalPlayerSaveGame>(BaseSave);
 	if (BaseSave && (!LoadedSave || !LoadedSave->IsA(SaveGameClass.Get())))
 	{
-		UE_LOG(LogPlayerManagement, Warning, TEXT("ProcessLoadedSave found invalid save game object %s in slot %s for player %d!"), *GetNameSafe(LoadedSave), *SlotName, UserIndex);
+		UE_LOGF(LogPlayerManagement, Warning, "ProcessLoadedSave found invalid save game object %ls in slot %ls for player %d!", *GetNameSafe(LoadedSave), *SlotName, UserIndex);
 		LoadedSave = nullptr;
 	}
 
@@ -144,7 +144,7 @@ bool ULocalPlayerSaveGame::SaveGameToSlotForLocalPlayer()
 	// Subclasses can override this to add additional checks like if one is in progress
 	if (!ensure(GetLocalPlayer()))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("SaveGameToSlotForLocalPlayer called with null local player!"));
+		UE_LOGF(LogPlayerManagement, Error, "SaveGameToSlotForLocalPlayer called with null local player!");
 		return false;
 	}
 
@@ -152,7 +152,7 @@ bool ULocalPlayerSaveGame::SaveGameToSlotForLocalPlayer()
 	FString RequestSlotName = GetSaveSlotName();
 	if (!ensure(RequestSlotName.Len() > 0))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("SaveGameToSlotForLocalPlayer called with empty slot name!"));
+		UE_LOGF(LogPlayerManagement, Error, "SaveGameToSlotForLocalPlayer called with empty slot name!");
 		return false;
 	}
 
@@ -170,7 +170,7 @@ bool ULocalPlayerSaveGame::AsyncSaveGameToSlotForLocalPlayer()
 	// Subclasses can override this to add additional checks like if one is in progress
 	if (!ensure(GetLocalPlayer()))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("AsyncSaveGameToSlotForLocalPlayer called with null local player!"));
+		UE_LOGF(LogPlayerManagement, Error, "AsyncSaveGameToSlotForLocalPlayer called with null local player!");
 		return false;
 	}
 	
@@ -178,7 +178,7 @@ bool ULocalPlayerSaveGame::AsyncSaveGameToSlotForLocalPlayer()
 	FString RequestSlotName = GetSaveSlotName();
 	if (!ensure(RequestSlotName.Len() > 0))
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("AsyncSaveGameToSlotForLocalPlayer called with empty slot name!"));
+		UE_LOGF(LogPlayerManagement, Error, "AsyncSaveGameToSlotForLocalPlayer called with empty slot name!");
 		return false;
 	}
 
@@ -337,7 +337,7 @@ void ULocalPlayerSaveGame::HandlePreSave()
 	SavedDataVersion = GetLatestDataVersion();
 	CurrentSaveRequest++;
 
-	UE_LOG(LogPlayerManagement, Verbose, TEXT("Starting to save game %s request %d to slot %s for user %d"), *GetName(), CurrentSaveRequest, *GetSaveSlotName(), GetPlatformUserIndex());
+	UE_LOGF(LogPlayerManagement, Verbose, "Starting to save game %ls request %d to slot %ls for user %d", *GetName(), CurrentSaveRequest, *GetSaveSlotName(), GetPlatformUserIndex());
 }
 
 void ULocalPlayerSaveGame::HandlePostSave(bool bSuccess)
@@ -345,11 +345,11 @@ void ULocalPlayerSaveGame::HandlePostSave(bool bSuccess)
 	// Override for error handling
 	if (bSuccess)
 	{
-		UE_LOG(LogPlayerManagement, Verbose, TEXT("Successfully saved game %s request %d to slot %s for user %d"), *GetName(), LastSuccessfulSaveRequest, *GetSaveSlotName(), GetPlatformUserIndex());
+		UE_LOGF(LogPlayerManagement, Verbose, "Successfully saved game %ls request %d to slot %ls for user %d", *GetName(), LastSuccessfulSaveRequest, *GetSaveSlotName(), GetPlatformUserIndex());
 	}
 	else
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("Failed to save game %s request %d to slot %s for user %d!"), *GetName(), LastErrorSaveRequest, *GetSaveSlotName(), GetPlatformUserIndex());
+		UE_LOGF(LogPlayerManagement, Error, "Failed to save game %ls request %d to slot %ls for user %d!", *GetName(), LastErrorSaveRequest, *GetSaveSlotName(), GetPlatformUserIndex());
 	}
 
 	OnPostSave(bSuccess);

@@ -308,7 +308,7 @@ public:
 			const FText WritableFileWarning = FText::Format(NSLOCTEXT("UnrealEd", "Warning_WritablePackagesNotCheckedOut", "The following assets are writable on disk but not checked out from revision control:\n{0}"),
 				FText::FromString(FString::Join(LongPackageNames, TEXT("\n"))));
 
-			UE_LOG(LogFileHelpers, Warning, TEXT("%s"), *WritableFileWarning.ToString());
+			UE_LOGF(LogFileHelpers, Warning, "%ls", *WritableFileWarning.ToString());
 			if (bUseDialog)
 			{
 				FSuppressableWarningDialog::FSetupInfo Info(WritableFileWarning, NSLOCTEXT("UnrealEd", "Warning_WritablePackagesNotCheckedOutTitle", "Writable Assets Not Checked Out"), "WritablePackagesNotCheckedOut");
@@ -637,7 +637,7 @@ static TMap<FName, FString> LevelFilenames;
 void FEditorFileUtils::RegisterLevelFilename(UObject* Object, const FString& NewLevelFilename)
 {
 	const FName PackageName(*Object->GetOutermost()->GetName());
-	//UE_LOG(LogFileHelpers, Log, TEXT("RegisterLevelFilename: package %s to name %s"), *PackageName, *NewLevelFilename );
+	//UE_LOGF(LogFileHelpers, Log, "RegisterLevelFilename: package %ls to name %ls", *PackageName, *NewLevelFilename );
 	FString* ExistingFilenamePtr = LevelFilenames.Find( PackageName );
 	if ( ExistingFilenamePtr )
 	{
@@ -673,7 +673,7 @@ FString FEditorFileUtils::GetFilename(const FName& PackageName)
 	FString* Result = LevelFilenames.Find( PackageName );
 	if ( !Result )
 	{
-		//UE_LOG(LogFileHelpers, Log, TEXT("GetFilename with package %s, returning EMPTY"), *PackageName );
+		//UE_LOGF(LogFileHelpers, Log, "GetFilename with package %ls, returning EMPTY", *PackageName );
 		return FString(TEXT(""));
 	}
 	// Verify that the file still exists, if it does not, reset the level filename
@@ -688,7 +688,7 @@ FString FEditorFileUtils::GetFilename(const FName& PackageName)
 		}
 	}
 
-	//UE_LOG(LogFileHelpers, Log, TEXT("GetFilename with package %s, returning %s"), *PackageName, **Result );
+	//UE_LOGF(LogFileHelpers, Log, "GetFilename with package %ls, returning %ls", *PackageName, **Result );
 	return *Result;
 }
 
@@ -3414,7 +3414,7 @@ bool FEditorFileUtils::SaveMap(UWorld* InWorld, const FString& Filename )
 								SaveOutput );
 
 	// Track time spent saving map.
-	UE_LOG(LogFileHelpers, Log, TEXT("Saving map '%s' took %.3f"), *FPaths::GetBaseFilename(Filename), FPlatformTime::Seconds() - SaveStartTime );
+	UE_LOGF(LogFileHelpers, Log, "Saving map '%ls' took %.3f", *FPaths::GetBaseFilename(Filename), FPlatformTime::Seconds() - SaveStartTime );
 
 	return bLevelWasSaved;
 }
@@ -3480,7 +3480,7 @@ EAutosaveContentPackagesResult::Type FEditorFileUtils::AutosaveMapEx(const FStri
 			if ( Package->IsDirty() && (bForceIfNotInList || DirtyPackagesForAutoSave.Contains(Package)) )
 			{
 				const FString AutosaveFilename = GetAutoSaveFilename(Package, AbsoluteAutosaveDir, AutosaveIndex, FPackageName::GetMapPackageExtension());
-				//UE_LOG(LogFileHelpers, Log,  TEXT("Autosaving '%s'"), *AutosaveFilename );
+				//UE_LOGF(LogFileHelpers, Log,  "Autosaving '%ls'", *AutosaveFilename );
 				const bool bLevelWasSaved = SaveWorld( World, &AutosaveFilename,
 					NULL, NULL,
 					false, true,
@@ -3493,7 +3493,7 @@ EAutosaveContentPackagesResult::Type FEditorFileUtils::AutosaveMapEx(const FStri
 
 				if( bLevelWasSaved == false )
 				{
-					UE_LOG(LogFileHelpers, Log, TEXT("Editor autosave (incl. sublevels) failed for file '%s' which belongs to world '%s'. Aborting autosave."), *FinalFilename, *EditorContext.World()->GetOutermost()->GetName() );
+					UE_LOGF(LogFileHelpers, Log, "Editor autosave (incl. sublevels) failed for file '%ls' which belongs to world '%ls'. Aborting autosave.", *FinalFilename, *EditorContext.World()->GetOutermost()->GetName() );
 					return EAutosaveContentPackagesResult::Failure;
 				}
 
@@ -3544,11 +3544,11 @@ EAutosaveContentPackagesResult::Type FEditorFileUtils::AutosaveMapEx(const FStri
 		// Track time spent saving map.
 		double ThisTime = FPlatformTime::Seconds() - SaveStartTime;
 		TotalSaveTime += ThisTime;
-		UE_LOG(LogFileHelpers, Log, TEXT("Editor autosave (incl. external actors) for '%s' took %.3f"), *EditorContext.World()->GetOutermost()->GetName(), ThisTime  );
+		UE_LOGF(LogFileHelpers, Log, "Editor autosave (incl. external actors) for '%ls' took %.3f", *EditorContext.World()->GetOutermost()->GetName(), ThisTime  );
 	}
 	if( bResult == true )
 	{
-		UE_LOG(LogFileHelpers, Log, TEXT("Editor autosave (incl. sublevels & external actors) for all levels took %.3f"), TotalSaveTime );
+		UE_LOGF(LogFileHelpers, Log, "Editor autosave (incl. sublevels & external actors) for all levels took %.3f", TotalSaveTime );
 	}
 	return bResult ? EAutosaveContentPackagesResult::Success : EAutosaveContentPackagesResult::NothingToDo;
 }
@@ -3647,7 +3647,7 @@ EAutosaveContentPackagesResult::Type FEditorFileUtils::AutosaveContentPackagesEx
 	
 	if ( bSavedPkgs )
 	{	
-		UE_LOG(LogFileHelpers, Log, TEXT("Auto-saving content packages took %.3f"), FPlatformTime::Seconds() - SaveStartTime );
+		UE_LOGF(LogFileHelpers, Log, "Auto-saving content packages took %.3f", FPlatformTime::Seconds() - SaveStartTime );
 	}
 
 	return bSavedPkgs ? EAutosaveContentPackagesResult::Success : EAutosaveContentPackagesResult::NothingToDo;
@@ -4163,7 +4163,7 @@ static bool InternalSavePackagesFast(const TArray<UPackage*>& PackagesToSave, bo
 		{
 			// we don't want to pop up a message box about failing to save packages if they cancel
 			// instead warn here so there is some trace in the log and also unattended builds can find it
-			UE_LOG(LogFileHelpers, Warning, TEXT("Cancelled saving package %s"), *Package->GetName());
+			UE_LOGF(LogFileHelpers, Warning, "Cancelled saving package %ls", *Package->GetName());
 		}
 		else if (SaveStatus == InternalSavePackageResult::Continue || SaveStatus == InternalSavePackageResult::Error)
 		{
@@ -4730,12 +4730,12 @@ FEditorFileUtils::EPromptReturnCode FEditorFileUtils::PromptForCheckoutAndSave(c
 					}
 					else
 					{
-						UE_LOG(LogFileHelpers, Warning, TEXT("PromptForCheckoutAndSave attempted to open the save dialog with a compiled in package: %s"), *CurPackage->GetName());
+						UE_LOGF(LogFileHelpers, Warning, "PromptForCheckoutAndSave attempted to open the save dialog with a compiled in package: %ls", *CurPackage->GetName());
 					}
 				}
 				else
 				{
-					UE_LOG(LogFileHelpers, Warning, TEXT("PromptForCheckoutAndSave attempted to open the save dialog with the transient package"));
+					UE_LOGF(LogFileHelpers, Warning, "PromptForCheckoutAndSave attempted to open the save dialog with the transient package");
 				}
 			}
 			else
@@ -4835,13 +4835,13 @@ FEditorFileUtils::EPromptReturnCode FEditorFileUtils::PromptForCheckoutAndSave(c
 					if (CurPackage->HasAnyPackageFlags(PKG_CompiledIn))
 					{
 						PkgIter.RemoveCurrent();
-						UE_LOG(LogFileHelpers, Warning, TEXT("PromptForCheckoutAndSave attempted to save a compiled in package: %s"), *CurPackage->GetName());
+						UE_LOGF(LogFileHelpers, Warning, "PromptForCheckoutAndSave attempted to save a compiled in package: %ls", *CurPackage->GetName());
 					}
 				}
 				else
 				{
 					PkgIter.RemoveCurrent();
-					UE_LOG(LogFileHelpers, Warning, TEXT("PromptForCheckoutAndSave attempted to save the transient package"));
+					UE_LOGF(LogFileHelpers, Warning, "PromptForCheckoutAndSave attempted to save the transient package");
 				}
 			}
 			else
@@ -5357,7 +5357,7 @@ void FEditorFileUtils::FindAllSubmittablePackageFiles(TMap<FString, FSourceContr
 		FString FailureReason;
 		if (!FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageName, &FailureReason))
 		{
-			UE_LOG(LogFileHelpers, Warning, TEXT("%s"), *FailureReason);
+			UE_LOGF(LogFileHelpers, Warning, "%ls", *FailureReason);
 			continue;
 		}
 
@@ -5977,7 +5977,7 @@ static bool InternalCheckoutAndSavePackages(const TArray<UPackage*>& PackagesToS
 	}
 	else
 	{
-		UE_LOG(LogFileHelpers, Log, TEXT("%s"), *LOCTEXT("NoAssetsToSave", "All files are already saved.").ToString());
+		UE_LOGF(LogFileHelpers, Log, "%ls", *LOCTEXT("NoAssetsToSave", "All files are already saved.").ToString());
 	}
 
 	return bResult;

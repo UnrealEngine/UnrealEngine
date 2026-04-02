@@ -31,13 +31,13 @@ bool FUncontrolledChangelist::Deserialize(const TSharedRef<FJsonObject> InJsonVa
 
 	if (!InJsonValue->TryGetStringField(GUID_NAME, TempStr))
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Cannot get field %s."), GUID_NAME);
+		UE_LOGF(LogSourceControl, Error, "Cannot get field %ls.", GUID_NAME);
 		return false;
 	}
 
 	if (!FGuid::Parse(TempStr, Guid))
 	{
-		UE_LOG(LogSourceControl, Error, TEXT("Cannot parse Guid %s."), *TempStr);
+		UE_LOGF(LogSourceControl, Error, "Cannot parse Guid %ls.", *TempStr);
 		return false;
 	}
 

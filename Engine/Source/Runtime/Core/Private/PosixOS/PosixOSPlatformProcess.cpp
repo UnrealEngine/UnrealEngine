@@ -90,7 +90,7 @@ public:
 		if (flock(fd, LOCK_EX | LOCK_NB) != 0)
 		{
 			close(fd);
-			UE_LOG(LogHAL, Error, TEXT("Another instance is running, unable to create sentinel file %s. Will not create or remove sentinel in this process"), *SavedFilename);
+			UE_LOGF(LogHAL, Error, "Another instance is running, unable to create sentinel file %ls. Will not create or remove sentinel in this process", *SavedFilename);
 			fd = -1;
 			return false;
 		}
@@ -100,7 +100,7 @@ public:
 		ftruncate(fd, 0);
 		write(fd, Convert.Get(), Convert.Length());
 		
-		UE_LOG(LogHAL, Display, TEXT("Created sentinel %s"), *SavedFilename);				
+		UE_LOGF(LogHAL, Display, "Created sentinel %ls", *SavedFilename);				
 		return true;
 	}
 	
@@ -121,7 +121,7 @@ protected:
 		int TempFd = open(TCHAR_TO_UTF8(*Filename), O_RDWR, 0666);
 		if (TempFd == -1)
 		{
-			UE_LOG(LogHAL, Error, TEXT("Didn't expect open to fail %s"), *Filename);		
+			UE_LOGF(LogHAL, Error, "Didn't expect open to fail %ls", *Filename);		
 			return false;
 		}
 		// attempt to get an exclusive lock - if is able to, if it can that means another process

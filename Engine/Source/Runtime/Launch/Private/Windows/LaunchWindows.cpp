@@ -25,10 +25,10 @@ static void ASanErrorCallback(const char* ErrorStr)
 {
 	if (GIsCriticalError)
 	{
-		UE_LOG(LogASan, Warning, TEXT("Critical error raised prior to ASan error; engine memory may be unstable in this state!"));
+		UE_LOGF(LogASan, Warning, "Critical error raised prior to ASan error; engine memory may be unstable in this state!");
 	}
 	/* Marking the end of sanitizer report for Gauntlet. */
-	UE_LOG(LogASan, Fatal, TEXT("ASan Error: %s\nEnd of Address Sanitizer report"), ANSI_TO_TCHAR(ErrorStr));
+	UE_LOGF(LogASan, Fatal, "ASan Error: %ls\nEnd of Address Sanitizer report", ANSI_TO_TCHAR(ErrorStr));
 }
 
 #endif
@@ -74,7 +74,7 @@ void InvalidParameterHandler(const TCHAR* Expression,
 							 uint32 Line, 
 							 uintptr_t Reserved)
 {
-	UE_LOG(LogLaunchWindows, Fatal,TEXT("SECURE CRT: Invalid parameter detected.\nExpression: %s Function: %s. File: %s Line: %d\n"), 
+	UE_LOGF(LogLaunchWindows, Fatal,"SECURE CRT: Invalid parameter detected.\nExpression: %ls Function: %ls. File: %ls Line: %d\n", 
 		Expression ? Expression : TEXT("Unknown"), 
 		Function ? Function : TEXT("Unknown"), 
 		File ? File : TEXT("Unknown"), 

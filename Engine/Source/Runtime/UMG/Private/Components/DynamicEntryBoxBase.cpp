@@ -373,13 +373,13 @@ UUserWidget* UDynamicEntryBoxBase::CreateEntryInternal(TSubclassOf<UUserWidget> 
 		});
 	if (bHasResursiveUserWidget)
 	{
-		UE_LOG(LogSlate, Error, TEXT("'%s' cannot be added to DynamicEntry '%s' because it is already a child and it would create a recurssion.")
+		UE_LOGF(LogSlate, Error, "'%ls' cannot be added to DynamicEntry '%ls' because it is already a child and it would create a recurssion."
 			, *InEntryClass->GetName()
 			, *DynamicEntryBoxBaseCreateEntryInternal::RecursiveDetection.Last()->GetName());
 #if 0
 		for (TSubclassOf<UUserWidget> RecursiveItem : DynamicEntryBoxBaseCreateEntryInternal::RecursiveDetection)
 		{
-			UE_LOG(LogSlate, Log, TEXT("%s"), *RecursiveItem->GetName());
+			UE_LOGF(LogSlate, Log, "%ls", *RecursiveItem->GetName());
 		}
 #endif
 		return nullptr;

@@ -293,18 +293,18 @@ public:
 			if (OldPri == ECVF_SetByConsoleVariablesIni || OldPri == ECVF_SetByCommandline || OldPri == ECVF_SetBySystemSettingsIni || OldPri == ECVF_SetByHotfix)
 			{
 				// Set by an ini that has to be hand edited, a deliberate fail
-				UE_LOG(LogConsoleManager, Verbose, TEXT("%s"), *Message);
+				UE_LOGF(LogConsoleManager, Verbose, "%ls", *Message);
 			}
 			else if (NewPri == ECVF_SetByScalability && OldPri == ECVF_SetByDeviceProfile)
 			{
 				// Set by a device profile and attempted to update in scalability,
 				// not a warning but very helpful to know when this happens
-				UE_LOG(LogConsoleManager, Log, TEXT("%s"), *Message);
+				UE_LOGF(LogConsoleManager, Log, "%ls", *Message);
 			}
 			else
 			{
 				// Treat as a warning unless we're intentionally ignoring this priority interaction		
-				UE_LOG(LogConsoleManager, Warning, TEXT("%s"), *Message);
+				UE_LOGF(LogConsoleManager, Warning, "%ls", *Message);
 			}
 		}
 
@@ -378,8 +378,8 @@ protected: // -----------------------------------------
 				if(!bWarnedAboutThreadSafety)
 				{
 					FString CVarName = ConsoleManager.FindConsoleObjectName(this);
-					UE_LOG(LogConsoleManager, Warning,
-						TEXT("Console variable '%s' used in the render thread. Rendering artifacts could happen. Use ECVF_RenderThreadSafe or don't use in render thread."),
+					UE_LOGF(LogConsoleManager, Warning,
+						"Console variable '%ls' used in the render thread. Rendering artifacts could happen. Use ECVF_RenderThreadSafe or don't use in render thread.",
 						CVarName.IsEmpty() ? TEXT("unknown?") : *CVarName
 						);
 					bWarnedAboutThreadSafety = true;
@@ -629,7 +629,7 @@ bool IConsoleManager::VisitPlatformCVarsForEmulation(FName PlatformName, const F
 		int32 WasSetBy = CVarSetByMap.FindOrAdd(Name);
 		if (SetByInt < WasSetBy)
 		{
-			UE_LOG(LogConsoleManager, Log, TEXT("Skipping CVar %s=%s while visiting another platform, because it was already visited with a higher priority"), *Name, *Value);
+			UE_LOGF(LogConsoleManager, Log, "Skipping CVar %ls=%ls while visiting another platform, because it was already visited with a higher priority", *Name, *Value);
 			return;
 		}
 
@@ -655,7 +655,7 @@ bool IConsoleManager::VisitPlatformCVarsForEmulation(FName PlatformName, const F
 			}
 			if (!FCoreDelegates::GatherDeviceProfileCVars.IsBound())
 			{
-				UE_LOG(LogConsoleManager, Warning, TEXT("Attempted to get CVars for another platform before FCoreDelegates::GatherDeviceProfileCVars was bound to a callback. CVar values are likely incorrect."));
+				UE_LOGF(LogConsoleManager, Warning, "Attempted to get CVars for another platform before FCoreDelegates::GatherDeviceProfileCVars was bound to a callback. CVar values are likely incorrect.");
 				continue;
 			}
 
@@ -663,12 +663,12 @@ bool IConsoleManager::VisitPlatformCVarsForEmulation(FName PlatformName, const F
 			FConfigSection* NewSection = new FConfigSection();
 			bDeleteSection = true;
 
-			UE_LOG(LogConsoleManager, Verbose, TEXT("Gathering device profile cvars for %s, platform config %s"), *DeviceProfileName, *PlatformName.ToString());
+			UE_LOGF(LogConsoleManager, Verbose, "Gathering device profile cvars for %ls, platform config %ls", *DeviceProfileName, *PlatformName.ToString());
 			// run the delegate (this code can't get into DP code directly, so we use a delegate), and walk over the results
 			for (TPair<FName, FString>& Pair : FCoreDelegates::GatherDeviceProfileCVars.Execute(DeviceProfileName))
 			{
 				NewSection->Add(Pair);
-				UE_LOG(LogConsoleManager, Verbose, TEXT("   %s = %s"), *Pair.Key.ToString(), *Pair.Value);
+				UE_LOGF(LogConsoleManager, Verbose, "   %ls = %ls", *Pair.Key.ToString(), *Pair.Value);
 			}
             
             Section = NewSection;
@@ -1014,11 +1014,8 @@ public:
 			Resolved.Flags = (EConsoleVariableFlags)(HighestSetBy | ExtraFlags);
 			if (HighestSetBy == SETBY_ERROR)
 			{
-				UE_LOG(LogConsoleManager, Display, 
-					TEXT("Trying to Replace Cvar=%s Set By Constructor Value implicitly by calling SetWithCurrentPriority or ReplaceCurrentPriorityAndTag.\n")
-					TEXT("This is not allowed, possible solutions:\n")
-					TEXT("1. Use SetWithCurrentPriority or ReplaceCurrentPriorityAndTag with explicit MinPriority and MaxPriority values, with MinPriority >= ECVF_SetByScalability.\n")
-					TEXT("2. Use explicit Set, Cvar->Set(<Value>, <SetByPriority>)"),
+				UE_LOGF(LogConsoleManager, Display, 
+					"Trying to Replace Cvar=%ls Set By Constructor Value implicitly by calling SetWithCurrentPriority or ReplaceCurrentPriorityAndTag.\n" "This is not allowed, possible solutions:\n" "1. Use SetWithCurrentPriority or ReplaceCurrentPriorityAndTag with explicit MinPriority and MaxPriority values, with MinPriority >= ECVF_SetByScalability.\n" "2. Use explicit Set, Cvar->Set(<Value>, <SetByPriority>)",
 					*IConsoleManager::Get().FindConsoleObjectName(this));
 			}
 		}
@@ -1235,7 +1232,7 @@ protected:
 
 			NewSetBy = (EConsoleVariableFlags)(NewSetBy | UnsetFlags);
 
-			UE_LOG(LogConsoleManager, Verbose, TEXT(" |-> Unsetting %s, now %s"), *IConsoleManager::Get().FindConsoleObjectName(this),
+			UE_LOGF(LogConsoleManager, Verbose, " |-> Unsetting %ls, now %ls", *IConsoleManager::Get().FindConsoleObjectName(this),
 				*TTypeToString<T>::ToString(MaxValue.GetValueOnGameThread()));
 
 			// and force it to the new value and call any set callbacks
@@ -2543,7 +2540,7 @@ IConsoleObject* FConsoleManager::FindConsoleObject(const TCHAR* Name, bool bTrac
 			// we test for equal to avoid log spam
 			if(bEarlyAppPhase && CVar->FindCallCount == 500)
 			{
-				UE_LOG(LogConsoleManager, Warning, TEXT("Performance warning: Console object named '%s' shows many (%d) FindConsoleObject() calls (consider caching e.g. using static)"), Name, CVar->FindCallCount);
+				UE_LOGF(LogConsoleManager, Warning, "Performance warning: Console object named '%ls' shows many (%d) FindConsoleObject() calls (consider caching e.g. using static)", Name, CVar->FindCallCount);
 			}
 		}
 		else// if (bEarlyAppPhase || GFrameCounter == 1000)
@@ -2555,15 +2552,15 @@ IConsoleObject* FConsoleManager::FindConsoleObject(const TCHAR* Name, bool bTrac
 			FName CVarName(Name);
 			if (PerNameNullFindCallCount.FindOrAdd(Name)++ == 30)
 			{
-				UE_LOG(LogConsoleManager, Warning, TEXT("Performance warning: Many (%d) failed FindConsoleObject() for '%s'. "), PerNameNullFindCallCount[Name], Name);
+				UE_LOGF(LogConsoleManager, Warning, "Performance warning: Many (%d) failed FindConsoleObject() for '%ls'. ", PerNameNullFindCallCount[Name], Name);
 			}
 
 			if(NullFindCallCount == 500)
 			{
-				UE_LOG(LogConsoleManager, Warning, TEXT( "Performance warning: Many (%d) failed FindConsoleObject() across all CVars. Fail counts per name:"), NullFindCallCount);
+				UE_LOGF(LogConsoleManager, Warning, "Performance warning: Many (%d) failed FindConsoleObject() across all CVars. Fail counts per name:", NullFindCallCount);
 				for (TPair<FName, uint32> Entry : PerNameNullFindCallCount)
 				{
-					UE_LOG(LogConsoleManager, Warning, TEXT("   %s : %d"), *Entry.Key.ToString(), Entry.Value);
+					UE_LOGF(LogConsoleManager, Warning, "   %ls : %d", *Entry.Key.ToString(), Entry.Value);
 				}
 			}
 		}
@@ -2922,7 +2919,7 @@ void FConsoleManager::OnCreatedPlatformCVar(IConsoleVariable* MainVariable, TSha
 		{
 			PlatformVariable->Set(*Value->Key, Value->Value);
 
-			UE_LOG(LogConsoleManager, Verbose, TEXT("Setting delayed platform cvar value, %s = %s, at priority %s"), *UnknownCVarKey, *Value->Key, GetConsoleVariableSetByName(Value->Value));
+			UE_LOGF(LogConsoleManager, Verbose, "Setting delayed platform cvar value, %ls = %ls, at priority %ls", *UnknownCVarKey, *Value->Key, GetConsoleVariableSetByName(Value->Value));
 		}
 
 		UnknownCVarCache.Remove(UnknownCVarKey);
@@ -3308,7 +3305,7 @@ IConsoleObject* FConsoleManager::AddConsoleObject(const TCHAR* Name, IConsoleObj
 			// NOTE: The reason we don't assert here is because when using HotReload, locally-initialized static console variables will be
 			//       re-registered, and it's desirable for the new variables to clobber the old ones.  Because this happen outside of the
 			//       reload stack frame (IsActiveReload()=true), we can't detect and handle only those cases, so we opt to warn instead.
-			UE_LOG(LogConsoleManager, Warning, TEXT( "Console object named '%s' already exists but is being registered again, but we weren't expected it to be! (FConsoleManager::AddConsoleObject)"), Name );
+			UE_LOGF(LogConsoleManager, Warning, "Console object named '%ls' already exists but is being registered again, but we weren't expected it to be! (FConsoleManager::AddConsoleObject)", Name );
 		}
 
 		IConsoleVariable* ExistingVar = ExistingObj->AsVariable();
@@ -3323,7 +3320,7 @@ IConsoleObject* FConsoleManager::AddConsoleObject(const TCHAR* Name, IConsoleObj
 		// never allowed to replace a command with a variable or vice-versa
 		if( ExistingType != NewType )
 		{
-			UE_LOG(LogConsoleManager, Fatal, TEXT( "Console object named '%s' can't be replaced with the new one of different type!"), Name );
+			UE_LOGF(LogConsoleManager, Fatal, "Console object named '%ls' can't be replaced with the new one of different type!", Name );
 		}
 
 		if( ExistingVar && Var )
@@ -3695,7 +3692,7 @@ void FConsoleManager::LoadAllPlatformCVars(FName PlatformName, const FString& De
 			FString UnknownCVarKey = MakeUnknownCVarKey(CVarName, PlatformKey);
 			UnknownCVarCache.Add(UnknownCVarKey, { CVarValue, (EConsoleVariableFlags)SetBy });
 
-			UE_LOG(LogConsoleManager, Verbose, TEXT("Loaded %s@%s = %s, but the main CVar doesn't exist!"), *CVarName, *PlatformKey.ToString(), *CVarValue);
+			UE_LOGF(LogConsoleManager, Verbose, "Loaded %ls@%ls = %ls, but the main CVar doesn't exist!", *CVarName, *PlatformKey.ToString(), *CVarValue);
 			return;
 		}
 		
@@ -3705,7 +3702,7 @@ void FConsoleManager::LoadAllPlatformCVars(FName PlatformName, const FString& De
 		// now cache the passed in value
 		PlatformCVar->SetOtherPlatformValue(*CVarValue, (EConsoleVariableFlags)SetBy, NAME_None);
 		
-		UE_LOG(LogConsoleManager, Verbose, TEXT("Loading %s@%s = %s [get = %s]"), *CVarName, *PlatformKey.ToString(),
+		UE_LOGF(LogConsoleManager, Verbose, "Loading %ls@%ls = %ls [get = %ls]", *CVarName, *PlatformKey.ToString(),
 			   *CVarValue, *CVar->GetPlatformValueVariable(*PlatformName.ToString())->GetString());
 		
 	});
@@ -3719,7 +3716,7 @@ void FConsoleManager::PreviewPlatformCVars(FName PlatformName, const FString& De
 
 void FConsoleManager::StompPlatformCVars(FName PlatformName, const FString& DeviceProfileName, FName Tag, EConsoleVariableFlags SetBy, EConsoleVariableFlags RequiredFlags, EConsoleVariableFlags DisallowedFlags)
 {
-	UE_LOG(LogConsoleManager, Display, TEXT("Previewing/Stomping CVars for Platform '%s', DeviceProfile '%s', ModeTag '%s'"), *PlatformName.ToString(), *DeviceProfileName, *Tag.ToString());
+	UE_LOGF(LogConsoleManager, Display, "Previewing/Stomping CVars for Platform '%ls', DeviceProfile '%ls', ModeTag '%ls'", *PlatformName.ToString(), *DeviceProfileName, *Tag.ToString());
 
 	LoadAllPlatformCVars(PlatformName, DeviceProfileName.Len() ? DeviceProfileName : PlatformName.ToString());
 
@@ -3749,7 +3746,7 @@ void FConsoleManager::StompPlatformCVars(FName PlatformName, const FString& Devi
 					TSharedPtr<IConsoleVariable> PlatformCVar = CVar->GetPlatformValueVariable(PlatformKey, GSpecialDPNameForPremadePlatformKey);
 					CVar->Set(*PlatformCVar->GetString(), Flags, Tag);
 
-					UE_LOG(LogConsoleManager, Display, TEXT("  |-> Setting %s = %s"), *Pair.Key, *PlatformCVar->GetString());
+					UE_LOGF(LogConsoleManager, Display, "  |-> Setting %ls = %ls", *Pair.Key, *PlatformCVar->GetString());
 				}
 			}
 		}
@@ -4787,11 +4784,11 @@ protected:
 		// always spit to log
 		if (bIsError)
 		{
-			UE_LOG(LogConsoleManager, Error, TEXT("%s"), *Msg.ToString());
+			UE_LOGF(LogConsoleManager, Error, "%ls", *Msg.ToString());
 		}
 		else
 		{
-			UE_LOG(LogConsoleManager, Warning, TEXT("%s"), *Msg.ToString());
+			UE_LOGF(LogConsoleManager, Warning, "%ls", *Msg.ToString());
 		}
 	}
 
@@ -4844,7 +4841,7 @@ protected:
 						ensureMsgf(false, TEXT("%s"), *Message.ToString());
 						break;
 					case EShadowCVarBehavior::Assert:
-						UE_LOG(LogConsoleManager, Fatal, TEXT("%s"), *Message.ToString());
+						UE_LOGF(LogConsoleManager, Fatal, "%ls", *Message.ToString());
 						break;
 					}
 				}
@@ -4912,7 +4909,7 @@ protected:
 					ensureAlwaysMsgf(false, TEXT("%s"), *Message.ToString());
 					break;
 				case EShadowCVarBehavior::Assert:
-					UE_LOG(LogConsoleManager, Fatal, TEXT("%s"), *Message.ToString());
+					UE_LOGF(LogConsoleManager, Fatal, "%ls", *Message.ToString());
 					break;
 				}
 			}

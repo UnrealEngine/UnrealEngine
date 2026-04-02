@@ -240,12 +240,12 @@ void FMemberReference::InitFieldRedirectMap()
 
 					if (OldParamValuesList.Num() != NewParamValuesList.Num())
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Unequal lengths for old and new param values for  param redirect '%s' to '%s'."), *(OldParam.ToString()), *(NewParam.ToString()));
+						UE_LOGF(LogBlueprint, Warning, "Unequal lengths for old and new param values for  param redirect '%ls' to '%ls'.", *(OldParam.ToString()), *(NewParam.ToString()));
 					}
 
 					if (CustomValueMapping.Len() > 0 && (OldParamValuesList.Num() > 0 || NewParamValuesList.Num() > 0))
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Both Custom and Automatic param value remapping specified for param redirect '%s' to '%s'.  Only Custom will be applied."), *(OldParam.ToString()), *(NewParam.ToString()));
+						UE_LOGF(LogBlueprint, Warning, "Both Custom and Automatic param value remapping specified for param redirect '%ls' to '%ls'.  Only Custom will be applied.", *(OldParam.ToString()), *(NewParam.ToString()));
 					}
 
 					FCoreRedirect* Redirect = new (NewRedirects) FCoreRedirect(ECoreRedirectFlags::Type_Property, OldParam.ToString(), NewParam.ToString());
@@ -256,7 +256,7 @@ void FMemberReference::InitFieldRedirectMap()
 						Redirect->ValueChanges.Add(OldParamValuesList[i], NewParamValuesList[i]);
 						if (CurSize == Redirect->ValueChanges.Num())
 						{
-							UE_LOG(LogBlueprint, Warning, TEXT("Duplicate old param value '%s' for param redirect '%s' to '%s'."), *(OldParamValuesList[i]), *(OldParam.ToString()), *(NewParam.ToString()));
+							UE_LOGF(LogBlueprint, Warning, "Duplicate old param value '%ls' for param redirect '%ls' to '%ls'.", *(OldParamValuesList[i]), *(OldParam.ToString()), *(NewParam.ToString()));
 						}
 					}
 				}			
@@ -336,7 +336,7 @@ TFieldType* FMemberReference::ResolveMemberImpl(UClass* SelfScope, TFieldTypeCla
 
 	if (bSelfContext && SelfScope == nullptr)
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("FMemberReference::ResolveMember (%s) bSelfContext == true, but no scope supplied!"), *MemberName.ToString());
+		UE_LOGF(LogBlueprint, Warning, "FMemberReference::ResolveMember (%ls) bSelfContext == true, but no scope supplied!", *MemberName.ToString());
 	}
 
 	// Check if the member reference is function scoped
@@ -492,7 +492,7 @@ TFieldType* FMemberReference::ResolveMemberImpl(UClass* SelfScope, TFieldTypeCla
 			ReturnField = ResolveUFunctionImpl<TFieldType>(MemberName);
 			if (ReturnField != nullptr)
 			{
-				UE_LOG(LogBlueprint, Display, TEXT("Generic delegate signature ref (%s). Explicitly setting it to: '%s'. Make sure this is correct (there could be multiple native delegate types with this name)."), *MemberName.ToString(), *ReturnField->GetPathName());
+				UE_LOGF(LogBlueprint, Display, "Generic delegate signature ref (%ls). Explicitly setting it to: '%ls'. Make sure this is correct (there could be multiple native delegate types with this name).", *MemberName.ToString(), *ReturnField->GetPathName());
 				MemberParent = ReturnField->GetOutermost();
 			}
 		}
@@ -572,7 +572,7 @@ TFieldType* FindRemappedFieldImpl(FName FieldClassOutermostName, FName FieldClas
 
 				if (!SearchClass)
 				{
-					UE_LOG(LogBlueprint, Log, TEXT("UK2Node:  Unable to find updated field name for '%s' on unknown class '%s'."), *InitialName.ToString(), *ClassName);
+					UE_LOGF(LogBlueprint, Log, "UK2Node:  Unable to find updated field name for '%ls' on unknown class '%ls'.", *InitialName.ToString(), *ClassName);
 					return nullptr;
 				}
 			}
@@ -587,17 +587,17 @@ TFieldType* FindRemappedFieldImpl(FName FieldClassOutermostName, FName FieldClas
 				if (bInitialScopeMustBeOwnerOfFieldForParentScopeRedirect &&
 					TestRemapClass != InitialScope && !InitialScope->IsChildOf(SearchClass))
 				{
-					UE_LOG(LogBlueprint, Log, TEXT("UK2Node:  Unable to update field. Remapped field '%s' in not owned by given scope. Scope: '%s', Owner: '%s'."), *InitialName.ToString(), *InitialScope->GetName(), *NewFieldName.ToString());
+					UE_LOGF(LogBlueprint, Log, "UK2Node:  Unable to update field. Remapped field '%ls' in not owned by given scope. Scope: '%ls', Owner: '%ls'.", *InitialName.ToString(), *InitialScope->GetName(), *NewFieldName.ToString());
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Log, TEXT("UK2Node:  Fixed up old field '%s' to new name '%s' on class '%s'."), *InitialName.ToString(), *NewFieldName.ToString(), *SearchClass->GetName());
+					UE_LOGF(LogBlueprint, Log, "UK2Node:  Fixed up old field '%ls' to new name '%ls' on class '%ls'.", *InitialName.ToString(), *NewFieldName.ToString(), *SearchClass->GetName());
 					return NewField;
 				}
 			}
 			else
 			{
-				UE_LOG(LogBlueprint, Log, TEXT("UK2Node:  Unable to find updated field name for '%s' on class '%s'."), *InitialName.ToString(), *SearchClass->GetName());
+				UE_LOGF(LogBlueprint, Log, "UK2Node:  Unable to find updated field name for '%ls' on class '%ls'.", *InitialName.ToString(), *SearchClass->GetName());
 			}
 
 			return nullptr;

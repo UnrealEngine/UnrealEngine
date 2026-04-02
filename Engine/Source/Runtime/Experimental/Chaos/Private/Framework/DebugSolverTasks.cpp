@@ -57,7 +57,7 @@ namespace Chaos
 		{
 			if (bNeedsDebugThreadRunning)
 			{
-				UE_LOG(LogChaosThread, Verbose, TEXT("[Physics Thread] Spawning new debug thread"));
+				UE_LOGF(LogChaosThread, Verbose, "[Physics Thread] Spawning new debug thread");
 				// Spawn a new debug thread running the solver step
 				*DebugSolverTask = new FAsyncTask<FDebugSolverTask>(StepFunction, DebugSubstep);
 				(*DebugSolverTask)->StartBackgroundTask();
@@ -65,11 +65,11 @@ namespace Chaos
 			else
 			{
 				// Delete AsyncTask
-				UE_LOG(LogChaosThread, Verbose, TEXT("[Physics Thread] Removing debug thread"));
+				UE_LOGF(LogChaosThread, Verbose, "[Physics Thread] Removing debug thread");
 				(*DebugSolverTask)->EnsureCompletion(false);
 				delete *DebugSolverTask;
 				*DebugSolverTask = nullptr;
-				UE_LOG(LogChaosThread, Verbose, TEXT("[Physics Thread] Completed and deleted debug thread"));
+				UE_LOGF(LogChaosThread, Verbose, "[Physics Thread] Completed and deleted debug thread");
 			}
 		}
 
@@ -88,7 +88,7 @@ namespace Chaos
 
 #if TODO_REIMPLEMENT_DEBUG_SUBSTEP
 		// Reinit debug substep
-		UE_LOG(LogChaosThread, Verbose, TEXT("[Physics Thread] Initializing debug thread"));
+		UE_LOGF(LogChaosThread, Verbose, "[Physics Thread] Initializing debug thread");
 		Solver->GetDebugSubstep().Initialize();
 #endif
 	}
@@ -102,11 +102,11 @@ namespace Chaos
 		if (bFound && DebugSolverTask)
 		{
 			// Unpause debug thread and exit
-			UE_LOG(LogChaosThread, Verbose, TEXT("[Physics Thread] Shutting down debug thread"));
+			UE_LOGF(LogChaosThread, Verbose, "[Physics Thread] Shutting down debug thread");
 			Solver->GetDebugSubstep().Release();  // A call to Release() here means it won't debug substep until another call to Initialize() is made.
 
 			// Wait for thread completion and delete the task
-			UE_LOG(LogChaosThread, Verbose, TEXT("[Physics Thread] Deleting debug async task"));
+			UE_LOGF(LogChaosThread, Verbose, "[Physics Thread] Deleting debug async task");
 			DebugSolverTask->EnsureCompletion(false);
 			delete DebugSolverTask;
 		}
@@ -120,13 +120,13 @@ namespace Chaos
 		for (auto& SolverTask: SolverToTaskMap)
 		{
 			// Shutdown debug task if needed
-			UE_LOG(LogChaosThread, Verbose, TEXT("[Physics Thread] Shutting debug thread"));
+			UE_LOGF(LogChaosThread, Verbose, "[Physics Thread] Shutting debug thread");
 			SolverTask.Key->GetDebugSubstep().Shutdown();  // A call to Shutdown() here means it will be able to debug substep again , even without another call to Initialize() made (eg. switch back and forth between threading modes).
 
 			// Wait for thread completion and delete the task
 			if (SolverTask.Value)
 			{
-				UE_LOG(LogChaosThread, Verbose, TEXT("[Physics Thread] Deleting debug async task"));
+				UE_LOGF(LogChaosThread, Verbose, "[Physics Thread] Deleting debug async task");
 				SolverTask.Value->EnsureCompletion(false);
 				delete SolverTask.Value;
 				SolverTask.Value = nullptr;

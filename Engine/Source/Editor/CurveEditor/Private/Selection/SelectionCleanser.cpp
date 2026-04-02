@@ -54,7 +54,7 @@ void FSelectionCleanser::PostUndo(bool bSuccess)
 		// To fix this, we have to loop through all of our curve models, and re-select only the key handles that were
 		// previously selected that still exist. Ugly, but reasonably functional.
 		const bool bHadStaleKeys = CleanseSelection(CurveEditorPin.ToSharedRef(), CurveEditorPin->Selection) == ECleanseResult::HadStaleKeys;
-		UE_CLOG(bHadStaleKeys, LogCurveEditor, Warning, TEXT("Curve Editor had stale keys after undo & redo. Investigate."));
+		UE_CLOGF(bHadStaleKeys, LogCurveEditor, Warning, "Curve Editor had stale keys after undo & redo. Investigate.");
 	}
 }
 

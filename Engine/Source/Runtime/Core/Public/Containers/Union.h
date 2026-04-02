@@ -395,7 +395,7 @@ private:
 
 	static void FatalErrorUndefinedSubtype()
 	{
-		UE_LOG(LogUnion, Fatal, TEXT("Unrecognized TUnion subtype"));
+		UE_LOGF(LogUnion, Fatal, "Unrecognized TUnion subtype");
 	}
 };
 

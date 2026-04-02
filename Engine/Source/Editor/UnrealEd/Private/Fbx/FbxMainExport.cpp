@@ -380,19 +380,19 @@ void FFbxExporter::WriteToFile(const TCHAR* Filename)
 	// normals when importing to an earlier version of the plugin
 	if (!Exporter->SetFileExportVersion(CompatibilitySetting, FbxSceneRenamer::eNone))
 	{
-		UE_LOG(LogFbx, Warning, TEXT("Call to KFbxExporter::SetFileExportVersion(FBX_2013_00_COMPATIBLE) to export 2013 fbx file format failed.\n"));
+		UE_LOGF(LogFbx, Warning, "Call to KFbxExporter::SetFileExportVersion(FBX_2013_00_COMPATIBLE) to export 2013 fbx file format failed.\n");
 	}
 
 	// Initialize the exporter by providing a filename.
 	if( !Exporter->Initialize(TCHAR_TO_UTF8(Filename), FileFormat, SdkManager->GetIOSettings()) )
 	{
-		UE_LOG(LogFbx, Warning, TEXT("Call to KFbxExporter::Initialize() failed.\n"));
-		UE_LOG(LogFbx, Warning, TEXT("Error returned: %hs\n\n"), Exporter->GetStatus().GetErrorString() );
+		UE_LOGF(LogFbx, Warning, "Call to KFbxExporter::Initialize() failed.\n");
+		UE_LOGF(LogFbx, Warning, "Error returned: %s\n\n", Exporter->GetStatus().GetErrorString() );
 		return;
 	}
 
 	FbxManager::GetFileFormatVersion(Major, Minor, Revision);
-	UE_LOG(LogFbx, Log, TEXT("FBX version number for this version of the FBX SDK is %d.%d.%d\n\n"), Major, Minor, Revision);
+	UE_LOGF(LogFbx, Log, "FBX version number for this version of the FBX SDK is %d.%d.%d\n\n", Major, Minor, Revision);
 
 	// Export the scene.
 	Status = Exporter->Export(Scene); 
@@ -1053,7 +1053,7 @@ void FFbxExporter::ExportBSP( UModel* Model, bool bSelectedOnly )
 			FBSPExportData* ExportData = BrushToMeshMap.Find( BrushActor );
 			if( NULL == ExportData )
 			{
-				UE_LOG(LogFbx, Fatal, TEXT("Error in FBX export of BSP."));
+				UE_LOGF(LogFbx, Fatal, "Error in FBX export of BSP.");
 				return;
 			}
 
@@ -3612,7 +3612,7 @@ void FFbxExporter::ExportLevelSequenceBaked3DTransformTrack(IAnimTrackAdapter& A
 
 	if (!InterrogatedComponent)
 	{
-		UE_LOG(LogFbx, Warning, TEXT("Export transform track for %s failed because could not find suitable scene component"), *BoundObject->GetName());
+		UE_LOGF(LogFbx, Warning, "Export transform track for %ls failed because could not find suitable scene component", *BoundObject->GetName());
 		return;
 	}
 

@@ -92,7 +92,7 @@ void ReadSurfaceDataInternal(FMetalDevice* Device, FRHITexture* TextureRHI, FInt
 	
 	if(!Texture)
 	{
-		UE_LOG(LogRHI, Error, TEXT("Trying to read from an uninitialised texture."));
+		UE_LOGF(LogRHI, Error, "Trying to read from an uninitialised texture.");
 		return;
 	}
 
@@ -298,7 +298,7 @@ bool FMetalDynamicRHI::RHIReadViewportDataDirect(uint32& OutWidth, uint32& OutHe
     {
 		OutData.Empty();
 
-		UE_LOG(LogRHI, Error, TEXT("Trying to read from an uninitialised texture."));
+		UE_LOGF(LogRHI, Error, "Trying to read from an uninitialised texture.");
         return false;
     }
 
@@ -354,14 +354,14 @@ void FMetalDynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect
     }
     if(!Texture)
     {
-        UE_LOG(LogRHI, Error, TEXT("Trying to read from an uninitialised texture."));
+        UE_LOGF(LogRHI, Error, "Trying to read from an uninitialised texture.");
         return;
     }
     
 	// verify the input image format (but don't crash)
 	if (Surface->GetDesc().Format != PF_FloatRGBA)
 	{
-		UE_LOG(LogRHI, Log, TEXT("Trying to read non-FloatRGBA surface."));
+		UE_LOGF(LogRHI, Log, "Trying to read non-FloatRGBA surface.");
 	}
 
 	if (TextureRHI->GetTextureCube())
@@ -434,14 +434,14 @@ void FMetalDynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI,FIntRec
 	MTL::Texture* Texture = Surface->Texture.get();
 	if(!Texture)
 	{
-		UE_LOG(LogRHI, Error, TEXT("Trying to read from an uninitialised texture."));
+		UE_LOGF(LogRHI, Error, "Trying to read from an uninitialised texture.");
 		return;
 	}
 	
 	// verify the input image format (but don't crash)
 	if (Surface->GetDesc().Format != PF_FloatRGBA)
 	{
-		UE_LOG(LogRHI, Log, TEXT("Trying to read non-FloatRGBA surface."));
+		UE_LOGF(LogRHI, Log, "Trying to read non-FloatRGBA surface.");
 	}
 	
 	// allocate output space

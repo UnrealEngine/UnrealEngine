@@ -146,7 +146,7 @@ void UDerivedDataCacheCommandlet::MaybeMarkPackageAsAlreadyLoaded(UPackage* Pack
 {
 	if (ProcessedPackages.Contains(Package->GetFName()))
 	{
-		UE_LOG(LogDerivedDataCacheCommandlet, Verbose, TEXT("Marking %s already loaded."), *Package->GetName());
+		UE_LOGF(LogDerivedDataCacheCommandlet, Verbose, "Marking %ls already loaded.", *Package->GetName());
 		Package->SetPackageFlags(PKG_ReloadingForCooker);
 	}
 }
@@ -175,11 +175,11 @@ static void WaitForCompilationToFinish(bool& bInOutHadActivity)
 		int32 AssetCount = CompilingManager->GetNumRemainingAssets();
 		if (AssetCount > 0)
 		{
-			UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("Waiting for %d %s to finish."), AssetCount, *FText::Format(CompilingManager->GetAssetNameFormat(), FText::AsNumber(AssetCount)).ToString());
+			UE_LOGF(LogDerivedDataCacheCommandlet, Display, "Waiting for %d %ls to finish.", AssetCount, *FText::Format(CompilingManager->GetAssetNameFormat(), FText::AsNumber(AssetCount)).ToString());
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("Done waiting for %s to finish."), *FText::Format(CompilingManager->GetAssetNameFormat(), FText::AsNumber(100)).ToString());
+			UE_LOGF(LogDerivedDataCacheCommandlet, Display, "Done waiting for %ls to finish.", *FText::Format(CompilingManager->GetAssetNameFormat(), FText::AsNumber(100)).ToString());
 		}
 	};
 
@@ -237,7 +237,7 @@ void UDerivedDataCacheCommandlet::CacheLoadedPackages(UPackage* CurrentPackage, 
 		{
 			if ((PackageFilter & NORMALIZE_ExcludeEnginePackages) != 0 && NewPackage->GetName().StartsWith(TEXT("/Engine")))
 			{
-				UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("Skipping %s as Engine package"), *NewPackageName.ToString());
+				UE_LOGF(LogDerivedDataCacheCommandlet, Display, "Skipping %ls as Engine package", *NewPackageName.ToString());
 
 				// Add it so we don't convert the FName to a string everytime we encounter this package
 				ProcessedPackages.Add(NewPackageName);
@@ -245,7 +245,7 @@ void UDerivedDataCacheCommandlet::CacheLoadedPackages(UPackage* CurrentPackage, 
 			}
 			else if (NewPackage == CurrentPackage || !PackagesToProcess.Contains(NewPackageName))
 			{
-				UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("Processing %s"), *NewPackageName.ToString());
+				UE_LOGF(LogDerivedDataCacheCommandlet, Display, "Processing %ls", *NewPackageName.ToString());
 
 				ProcessedPackages.Add(NewPackageName);
 				OutNewProcessedPackages.Add(NewPackageName);
@@ -414,7 +414,7 @@ void UDerivedDataCacheCommandlet::FinishCachingObjects()
 			if (CurrentTime - LastActivityTime >= DDCCommandletMaxWaitSeconds)
 			{
 				UObject* Object = CachingObjects.CreateIterator()->Value.ObjectValidityReference.Get();
-				UE_LOG(LogDerivedDataCacheCommandlet, Warning, TEXT("Timed out for %.2lfs waiting for %d objects to finish caching. First object: %s."),
+				UE_LOGF(LogDerivedDataCacheCommandlet, Warning, "Timed out for %.2lfs waiting for %d objects to finish caching. First object: %ls.",
 					DDCCommandletMaxWaitSeconds, CachingObjects.Num(), Object ? *Object->GetFullName() : TEXT("Unknown deleted object"));
 				break;
 			}
@@ -460,7 +460,7 @@ void UDerivedDataCacheCommandlet::CacheWorldPackages(UWorld* World, uint8 Packag
 	{
 		if (AActor* Actor = ActorDescInstance->GetActor())
 		{
-			UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("Loaded actor %s"), *Actor->GetName());
+			UE_LOGF(LogDerivedDataCacheCommandlet, Display, "Loaded actor %ls", *Actor->GetName());
 			CacheLoadedPackages(Actor->GetPackage(), PackageFilter, OutNewProcessedPackages);
 		}
 		return true;
@@ -569,7 +569,7 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 				if (!CollectionManager.TryParseCollectionPath(Collection, &CollectionContainer, &CollectionName, &ShareType) ||
 					!CollectionContainer->CollectionExists(CollectionName, ShareType))
 				{
-					UE_LOG(LogDerivedDataCacheCommandlet, Error, TEXT("Found no collections for command line argument %s"), *Collection);
+					UE_LOGF(LogDerivedDataCacheCommandlet, Error, "Found no collections for command line argument %ls", *Collection);
 					continue;
 				}
 
@@ -611,7 +611,7 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 		// Add defaults if we haven't specifically found anything on the command line 
 		if (Tokens.IsEmpty() && CommandLinePackageNames.IsEmpty())
 		{
-			UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("Adding default search tokens for all assets and maps"));
+			UE_LOGF(LogDerivedDataCacheCommandlet, Display, "Adding default search tokens for all assets and maps");
 
 			Tokens.Add(FString("*") + FPackageName::GetAssetPackageExtension());
 			Tokens.Add(FString("*") + FPackageName::GetMapPackageExtension());
@@ -647,7 +647,7 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 			TokenFiles.Reset();
 			if (!NormalizePackageNames(Unused, TokenFiles, Tokens[TokenIndex], PackageFilter))
 			{
-				UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("No packages found for parameter %i: '%s'"), TokenIndex, *Tokens[TokenIndex]);
+				UE_LOGF(LogDerivedDataCacheCommandlet, Display, "No packages found for parameter %i: '%ls'", TokenIndex, *Tokens[TokenIndex]);
 				continue;
 			}
 
@@ -663,7 +663,7 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 			FString FailureReason;
 			if (!FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageName, &FailureReason))
 			{
-				UE_LOG(LogDerivedDataCacheCommandlet, Error, TEXT("Unable to resolve filename %s to package name because: %s"), *Filename, *FailureReason);
+				UE_LOGF(LogDerivedDataCacheCommandlet, Error, "Unable to resolve filename %ls to package name because: %ls", *Filename, *FailureReason);
 				continue;
 			}
 			PackagePaths.Emplace(MoveTemp(Filename), FName(*PackageName));
@@ -673,7 +673,7 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 		{
 			if (!NormalizePackageNames(CommandLinePackageNames, Unused, TEXT(""), PackageFilter))
 			{
-				UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("Failed to normalize command line package names"));
+				UE_LOGF(LogDerivedDataCacheCommandlet, Display, "Failed to normalize command line package names");
 			}
 			else
 			{
@@ -686,7 +686,7 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 					}
 					else
 					{
-						UE_LOG(LogDerivedDataCacheCommandlet, Warning, TEXT("Unable to resolve filename from package name %s"), *PackageName);
+						UE_LOGF(LogDerivedDataCacheCommandlet, Warning, "Unable to resolve filename from package name %ls", *PackageName);
 						continue;
 					}
 				}
@@ -705,7 +705,7 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 			}
 			else
 			{
-				UE_LOG(LogCook, Warning, TEXT("'ProjectSettings -> Project -> Packaging -> Test directories to not search' has invalid element '%s'"), *DirToNotSearch.Path);
+				UE_LOGF(LogCook, Warning, "'ProjectSettings -> Project -> Packaging -> Test directories to not search' has invalid element '%ls'", *DirToNotSearch.Path);
 			}
 		}
 
@@ -729,15 +729,15 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 
 		if (PackagePaths.Num() == 0)
 		{
-			UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("No packages found to load from command line arguments."));
+			UE_LOGF(LogDerivedDataCacheCommandlet, Display, "No packages found to load from command line arguments.");
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("%d packages to load from command line arguments"), PackagePaths.Num());
+			UE_LOGF(LogDerivedDataCacheCommandlet, Display, "%d packages to load from command line arguments", PackagePaths.Num());
 			for( int32 Index=0; Index < PackagePaths.Num(); ++Index)
 			{
 				const TPair<FString, FName>& Pair = PackagePaths[Index];
-				UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT(" %d) %s"), Index + 1, *Pair.Get<1>().ToString());
+				UE_LOGF(LogDerivedDataCacheCommandlet, Display, " %d) %ls", Index + 1, *Pair.Get<1>().ToString());
 			}
 		}
 
@@ -792,15 +792,15 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 
 			if (StartingPackageCount == PackagePaths.Num())
 			{
-				UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("No packages found to load from startup soft references."));
+				UE_LOGF(LogDerivedDataCacheCommandlet, Display, "No packages found to load from startup soft references.");
 			}
 			else
 			{
-				UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("%d packages to load from startup soft references"), PackagePaths.Num() - StartingPackageCount);
+				UE_LOGF(LogDerivedDataCacheCommandlet, Display, "%d packages to load from startup soft references", PackagePaths.Num() - StartingPackageCount);
 				for (int32 Index = StartingPackageCount; Index < PackagePaths.Num(); ++Index)
 				{
 					const TPair<FString, FName>& Pair = PackagePaths[Index];
-					UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT(" %d) %s"), Index + 1 - StartingPackageCount, *Pair.Get<1>().ToString());
+					UE_LOGF(LogDerivedDataCacheCommandlet, Display, " %d) %ls", Index + 1 - StartingPackageCount, *Pair.Get<1>().ToString());
 				}
 			}
 		}
@@ -828,15 +828,15 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 
 			if (PackagePaths.Num() == 0)
 			{
-				UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("No packages to process after subset split!"));
+				UE_LOGF(LogDerivedDataCacheCommandlet, Display, "No packages to process after subset split!");
 			}
 			else
 			{
-				UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("%d packages to load after subset split"), PackagePaths.Num());
+				UE_LOGF(LogDerivedDataCacheCommandlet, Display, "%d packages to load after subset split", PackagePaths.Num());
 				for (int32 Index = 0; Index < PackagePaths.Num(); ++Index)
 				{
 					const TPair<FString, FName>& Pair = PackagePaths[Index];
-					UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT(" %d) %s"), Index + 1, *Pair.Get<1>().ToString());
+					UE_LOGF(LogDerivedDataCacheCommandlet, Display, " %d) %ls", Index + 1, *Pair.Get<1>().ToString());
 				}
 			}
 		}
@@ -859,12 +859,12 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 				continue;
 			}
 
-			UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("Loading (%d) %s"), ++PackageOrder, *Filename);
+			UE_LOGF(LogDerivedDataCacheCommandlet, Display, "Loading (%d) %ls", ++PackageOrder, *Filename);
 
 			UPackage* Package = LoadPackage(NULL, *Filename, LOAD_None);
 			if (Package == NULL)
 			{
-				UE_LOG(LogDerivedDataCacheCommandlet, Error, TEXT("Error loading %s!"), *Filename);
+				UE_LOGF(LogDerivedDataCacheCommandlet, Error, "Error loading %ls!", *Filename);
 				bLastPackageWasMap = false;
 			}
 			else
@@ -910,17 +910,17 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 
 						if (FPackageName::DoesPackageExist(SoftRefName.ToString(), &SoftRefFilename))
 						{
-							UE_LOG(LogDerivedDataCacheCommandlet, Log, TEXT("Package '%s' queueing soft reference '%s' for later processing"), *NewProcessedPackage.ToString(), *SoftRefName.ToString());
+							UE_LOGF(LogDerivedDataCacheCommandlet, Log, "Package '%ls' queueing soft reference '%ls' for later processing", *NewProcessedPackage.ToString(), *SoftRefName.ToString());
 							PackagePaths.Push(TPair<FString, FName>(SoftRefFilename, SoftRefName));
 						}
 						else
 						{
-							UE_LOG(LogDerivedDataCacheCommandlet, Warning, TEXT("Package '%s' failed to find soft reference '%s'"), *NewProcessedPackage.ToString(), *SoftRefName.ToString());
+							UE_LOGF(LogDerivedDataCacheCommandlet, Warning, "Package '%ls' failed to find soft reference '%ls'", *NewProcessedPackage.ToString(), *SoftRefName.ToString());
 						}
 					}
 					else
 					{
-						UE_LOG(LogDerivedDataCacheCommandlet, Verbose, TEXT("Package '%s' skipping soft reference '%s': %s, %s "), 
+						UE_LOGF(LogDerivedDataCacheCommandlet, Verbose, "Package '%ls' skipping soft reference '%ls': %ls, %ls ", 
 							*NewProcessedPackage.ToString(),
 							*SoftRefName.ToString(),									 
 							PackagesToProcess.Contains(SoftRefName) ? TEXT("ALREADY QUEUED") : TEXT("NOT QUEUED"),
@@ -938,13 +938,13 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 				const double StartGCTime = FPlatformTime::Seconds();
 				if (NumProcessedSinceLastGC >= GCInterval || PackagePaths.IsEmpty())
 				{
-					UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("GC (Full)..."));
+					UE_LOGF(LogDerivedDataCacheCommandlet, Display, "GC (Full)...");
 					CollectGarbage(RF_NoFlags);
 					NumProcessedSinceLastGC = 0;
 				}
 				else
 				{
-					UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("GC..."));
+					UE_LOGF(LogDerivedDataCacheCommandlet, Display, "GC...");
 					CollectGarbage(RF_Standalone);
 				}
 				GCTime += FPlatformTime::Seconds() - StartGCTime;
@@ -960,7 +960,7 @@ int32 UDerivedDataCacheCommandlet::Main( const FString& Params )
 
 	GetDerivedDataCacheRef().WaitForQuiescence(true);
 
-	UE_LOG(LogDerivedDataCacheCommandlet, Display, TEXT("BeginCacheTime=%.2lfs, FinishCacheTime=%.2lfs, GCTime=%.2lfs."), BeginCacheTime, FinishCacheTime, GCTime);
+	UE_LOGF(LogDerivedDataCacheCommandlet, Display, "BeginCacheTime=%.2lfs, FinishCacheTime=%.2lfs, GCTime=%.2lfs.", BeginCacheTime, FinishCacheTime, GCTime);
 
 	return 0;
 }

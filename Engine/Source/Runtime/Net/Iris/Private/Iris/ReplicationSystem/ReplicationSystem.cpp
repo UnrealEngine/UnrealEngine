@@ -676,10 +676,10 @@ public:
 	{
 		if (!ensure(!ReplicationSystemInternal.AreFilterChangesBlocked()))
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogIris,
 				Error,
-				TEXT("CreateFilter() called while filter changes are blocked; filter %s not created"),
+				"CreateFilter() called while filter changes are blocked; filter %ls not created",
 				*Definition.FilterName.ToString());
 
 			return nullptr;
@@ -692,7 +692,7 @@ public:
 	{
 		if (ReplicationSystemInternal.AreFilterChangesBlocked())
 		{
-			UE_LOG(LogIris, Warning, TEXT("DestroyFilter() called while filter changes are blocked; filter %s not destroyed"), *Name.ToString());
+			UE_LOGF(LogIris, Warning, "DestroyFilter() called while filter changes are blocked; filter %ls not destroyed", *Name.ToString());
 			return;
 		}
 
@@ -707,14 +707,14 @@ public:
 		// Invalid or out of bounds ID?
 		if (ConnectionId == UE::Net::InvalidConnectionId || ConnectionId >= Connections.GetMaxConnectionCount())
 		{
-			UE_LOG(LogIris, Error, TEXT("UReplicationSystem::AddConnection called with a bad connection Id: %u. Max connection count: %u."), ConnectionId, Connections.GetMaxConnectionCount());
+			UE_LOGF(LogIris, Error, "UReplicationSystem::AddConnection called with a bad connection Id: %u. Max connection count: %u.", ConnectionId, Connections.GetMaxConnectionCount());
 			return;
 		}
 
 		// Already registered?
 		if (Connections.IsValidConnection(ConnectionId))
 		{
-			UE_LOG(LogIris, Error, TEXT("UReplicationSystem::AddConnection called with already added connection Id: %u."), ConnectionId);
+			UE_LOGF(LogIris, Error, "UReplicationSystem::AddConnection called with already added connection Id: %u.", ConnectionId);
 			return;
 		}
 
@@ -777,7 +777,7 @@ public:
 		FReplicationConnections& Connections = ReplicationSystemInternal.GetConnections();
 		if (!Connections.IsValidConnection(ConnectionId))
 		{
-			UE_LOG(LogIris, Error, TEXT("UReplicationSystem::RemoveConnection called for connection ID that isn't added: %u."), ConnectionId);
+			UE_LOGF(LogIris, Error, "UReplicationSystem::RemoveConnection called for connection ID that isn't added: %u.", ConnectionId);
 		}
 
 		{
@@ -1264,13 +1264,13 @@ void UReplicationSystem::NotifyStreamingLevelUnload(const UObject* Level)
 
 void UReplicationSystem::PreSeamlessTravelGarbageCollect()
 {
-	UE_LOG(LogIris, Verbose, TEXT("UReplicationSystem::PreSeamlessTravelGarbageCollect IsServer: %d"), IsServer());
+	UE_LOGF(LogIris, Verbose, "UReplicationSystem::PreSeamlessTravelGarbageCollect IsServer: %d", IsServer());
 	Impl->ReplicationSystemInternal.PreSeamlessTravelGarbageCollect();
 }
 
 void UReplicationSystem::PostSeamlessTravelGarbageCollect()
 {
-	UE_LOG(LogIris, Verbose, TEXT("UReplicationSystem::PostSeamlessTravelGarbageCollect IsServer: %d"), IsServer());
+	UE_LOGF(LogIris, Verbose, "UReplicationSystem::PostSeamlessTravelGarbageCollect IsServer: %d", IsServer());
 	CollectGarbage();
 	Impl->ReplicationSystemInternal.PostSeamlessTravelGarbageCollect();
 }
@@ -1434,7 +1434,7 @@ UDataStream* UReplicationSystem::OpenDataStream(uint32 ConnectionId, FName Name)
 {
 	if (!IsServer())
 	{
-		UE_LOG(LogIris, Error, TEXT("DataStream %s can only be opened from server"), *Name.ToString());
+		UE_LOGF(LogIris, Error, "DataStream %ls can only be opened from server", *Name.ToString());
 		return nullptr;
 	}
 
@@ -1591,7 +1591,7 @@ bool UReplicationSystem::SetRPCSendPolicyFlags(const UFunction* Function, UE::Ne
 		return false;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("SetRPCSendPolicyFlags %s::%s => %s "), *GetNameSafe(Function->GetOuterUClass()), *GetNameSafe(Function), LexToString(SendFlags));
+	UE_LOGF(LogIris, Verbose, "SetRPCSendPolicyFlags %ls::%ls => %ls ", *GetNameSafe(Function->GetOuterUClass()), *GetNameSafe(Function), LexToString(SendFlags));
 
 	Impl->AttachmentSendPolicyFlags.Add(FObjectKey(Function), SendFlags);
 	return true;
@@ -2262,7 +2262,7 @@ void UReplicationSystem::SetCullDistanceOverride(FNetRefHandle Handle, float Cul
 		return;
 	}
 
-	UE_LOG(LogIrisNetCull, Verbose, TEXT("UReplicationSystem::SetCullDistanceOverride: %s will be overridden to %f. Previous cull distance: %f"),
+	UE_LOGF(LogIrisNetCull, Verbose, "UReplicationSystem::SetCullDistanceOverride: %ls will be overridden to %f. Previous cull distance: %f",
 		*Impl->ReplicationSystemInternal.GetNetRefHandleManager().PrintObjectFromIndex(ObjectInternalIndex),
 		CullDistance,
 		Impl->ReplicationSystemInternal.GetWorldLocations().GetCullDistance(ObjectInternalIndex));
@@ -2283,7 +2283,7 @@ void UReplicationSystem::ClearCullDistanceOverride(FNetRefHandle Handle)
 
 	const bool bWasCullDistanceOverriden = Impl->ReplicationSystemInternal.GetWorldLocations().ClearCullDistanceOverride(ObjectInternalIndex);
 	
-	UE_CLOG(bWasCullDistanceOverriden, LogIrisNetCull, Verbose, TEXT("UReplicationSystem::ClearCullDistanceOverride: %s is no longer overridden. Now using cull distance: %f"),
+	UE_CLOGF(bWasCullDistanceOverriden, LogIrisNetCull, Verbose, "UReplicationSystem::ClearCullDistanceOverride: %ls is no longer overridden. Now using cull distance: %f",
 		*Impl->ReplicationSystemInternal.GetNetRefHandleManager().PrintObjectFromNetRefHandle(Handle),
 		Impl->ReplicationSystemInternal.GetWorldLocations().GetCullDistance(ObjectInternalIndex));
 }
@@ -2388,7 +2388,7 @@ UReplicationSystem* FReplicationSystemFactory::CreateReplicationSystem(const URe
 
 	if (!Params.ReplicationBridge)
 	{
-		UE_LOG(LogIris, Error, TEXT("Cannot create ReplicationSystem without a ReplicationBridge"));
+		UE_LOGF(LogIris, Error, "Cannot create ReplicationSystem without a ReplicationBridge");
 		return nullptr;
 	}
 
@@ -2406,7 +2406,7 @@ UReplicationSystem* FReplicationSystemFactory::CreateReplicationSystem(const URe
 
 		const uint32 ReplicationSystemId = static_cast<uint32>(NewSystemIndex);
 
-		UE_LOG(LogIris, Display, TEXT("Iris ReplicationSystem[%i]: %s (0x%p) is created"), ReplicationSystemId, *ReplicationSystem->GetName(), ReplicationSystem);
+		UE_LOGF(LogIris, Display, "Iris ReplicationSystem[%i]: %ls (0x%p) is created", ReplicationSystemId, *ReplicationSystem->GetName(), ReplicationSystem);
 
 		ReplicationSystem->Init(ReplicationSystemId, Params);
 
@@ -2431,7 +2431,7 @@ void FReplicationSystemFactory::DestroyReplicationSystem(UReplicationSystem* Sys
 
 	const uint32 Id = System->GetId();
 
-	UE_LOG(LogIris, Display, TEXT("Iris ReplicationSystem[%i]: %s (0x%p) is about to be destroyed"), Id, *System->GetName(), System);
+	UE_LOGF(LogIris, Display, "Iris ReplicationSystem[%i]: %ls (0x%p) is about to be destroyed", Id, *System->GetName(), System);
 
 	if (Id < static_cast<uint32>(ReplicationSystems.Num()))
 	{

@@ -43,7 +43,7 @@ namespace UE::NNEEditor::Private
 			}
 			else
 			{
-				UE_LOG(LogNNE, Warning, TEXT("Casting asset to UNNEModelData failed"));
+				UE_LOGF(LogNNE, Warning, "Casting asset to UNNEModelData failed");
 			}
 		}
 		if (!Models.IsEmpty())

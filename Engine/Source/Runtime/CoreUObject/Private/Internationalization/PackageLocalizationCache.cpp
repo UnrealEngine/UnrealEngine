@@ -54,12 +54,12 @@ void FPackageLocalizationCultureCache::ConditionalUpdateCache_NoLock()
 				LocalizedRootPaths.Add(LocalizedRootPath);
 				NewSourceToLocalizedPaths.FindOrAdd(SourceRootPath).Add(LocalizedRootPath);
 			}
-			UE_LOG(LogPackageLocalizationCache, Verbose, TEXT("Processing localized package path '%s'..."), *LocalizedRootPath);
+			UE_LOGF(LogPackageLocalizationCache, Verbose, "Processing localized package path '%ls'...", *LocalizedRootPath);
 		}
 	}
 	OwnerCache->FindLocalizedPackages(NewSourceToLocalizedPaths, SourcePackagesToLocalizedPackages);
 
-	UE_LOG(LogPackageLocalizationCache, Log, TEXT("Processed %d localized package path(s) for %d prioritized culture(s) in %0.6f seconds"), PendingSourceRootPathsToSearch.Num(), PrioritizedCultureNames.Num(), FPlatformTime::Seconds() - CacheStartTime);
+	UE_LOGF(LogPackageLocalizationCache, Log, "Processed %d localized package path(s) for %d prioritized culture(s) in %0.6f seconds", PendingSourceRootPathsToSearch.Num(), PrioritizedCultureNames.Num(), FPlatformTime::Seconds() - CacheStartTime);
 
 	PendingSourceRootPathsToSearch.Empty();
 }
@@ -181,7 +181,7 @@ FName FPackageLocalizationCultureCache::FindLocalizedPackageName(const FName InS
 	const TArray<FName>* const FoundPrioritizedLocalizedPackageNames = SourcePackagesToLocalizedPackages.Find(InSourcePackageName);
 	const FName LocalizedPackageName = (FoundPrioritizedLocalizedPackageNames) ? (*FoundPrioritizedLocalizedPackageNames)[0] : NAME_None;
 
-	UE_CLOG(!LocalizedPackageName.IsNone(), LogPackageLocalizationCache, Verbose, TEXT("Found localized package '%s' for source package '%s'"), *LocalizedPackageName.ToString(), *InSourcePackageName.ToString());
+	UE_CLOGF(!LocalizedPackageName.IsNone(), LogPackageLocalizationCache, Verbose, "Found localized package '%ls' for source package '%ls'", *LocalizedPackageName.ToString(), *InSourcePackageName.ToString());
 
 	return LocalizedPackageName;
 }
@@ -207,12 +207,12 @@ FPackageLocalizationCache::FPackageLocalizationCache()
 
 					if (AssetClassGroupPair)
 					{
-						UE_CLOG(AssetClassGroupPair->Value != ClassName.GetAssetName(), LogPackageLocalizationCache, Warning, TEXT("Class '%s' was already assigned to asset group '%s', ignoring request to assign it to '%s' from the %s configuration."), *ClassName.ToString(), *AssetClassGroupPair->Value.ToString(), *GroupName.ToString(), InConfigLogName);
+						UE_CLOGF(AssetClassGroupPair->Value != ClassName.GetAssetName(), LogPackageLocalizationCache, Warning, "Class '%ls' was already assigned to asset group '%ls', ignoring request to assign it to '%ls' from the %ls configuration.", *ClassName.ToString(), *AssetClassGroupPair->Value.ToString(), *GroupName.ToString(), InConfigLogName);
 					}
 					else
 					{
 						AssetClassesToAssetGroups.Add(MakeTuple(ClassName, GroupName));
-						UE_LOG(LogPackageLocalizationCache, Log, TEXT("Assigning class '%s' to asset group '%s' from the %s configuration."), *ClassName.ToString(), *GroupName.ToString(), InConfigLogName);
+						UE_LOGF(LogPackageLocalizationCache, Log, "Assigning class '%ls' to asset group '%ls' from the %ls configuration.", *ClassName.ToString(), *GroupName.ToString(), InConfigLogName);
 					}
 				}
 			}

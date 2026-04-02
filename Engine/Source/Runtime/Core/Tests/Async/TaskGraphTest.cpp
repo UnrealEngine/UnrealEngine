@@ -45,7 +45,7 @@ namespace OldTaskGraphTests
 
 	void PrintResult(double& StartTime, double& QueueTime, double& EndTime, FThreadSafeCounter& Counter, FThreadSafeCounter& Cycles, const TCHAR* Message)
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Total %6.3fms   %6.3fms queue   %6.3fms wait   %6.3fms work   : %s")
+		UE_LOGF(LogConsoleResponse, Display, "Total %6.3fms   %6.3fms queue   %6.3fms wait   %6.3fms work   : %ls"
 			, float(1000.0 * (EndTime - StartTime)), float(1000.0 * (QueueTime - StartTime)), float(1000.0 * (EndTime - QueueTime)), float(FPlatformTime::GetSecondsPerCycle() * double(Cycles.GetValue()) * 1000.0)
 			, Message
 		);
@@ -67,7 +67,7 @@ namespace OldTaskGraphTests
 
 		if (!FTaskGraphInterface::IsMultithread())
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("WARNING: TaskGraphBenchmark disabled for non multi-threading platforms"));
+			UE_LOGF(LogConsoleResponse, Display, "WARNING: TaskGraphBenchmark disabled for non multi-threading platforms");
 			return;
 		}
 
@@ -365,7 +365,7 @@ namespace OldTaskGraphTests
 
 		if (!FTaskGraphInterface::IsMultithread())
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("WARNING: TestLockFree disabled for non multi-threading platforms"));
+			UE_LOGF(LogConsoleResponse, Display, "WARNING: TestLockFree disabled for non multi-threading platforms");
 			return;
 		}
 
@@ -375,7 +375,7 @@ namespace OldTaskGraphTests
 		const int32 MinWorkersForTest = 2; // With less than two threads we're not testing threading at all, so the test is pointless.
 		if (NumWorkers < MinWorkersForTest)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("WARNING: TestLockFree disabled for current machine because of not enough worker threads.  Need %d, have %d."), MinWorkersForTest, NumWorkers);
+			UE_LOGF(LogConsoleResponse, Display, "WARNING: TestLockFree disabled for current machine because of not enough worker threads.  Need %d, have %d.", MinWorkersForTest, NumWorkers);
 			return;
 		}
 
@@ -395,7 +395,7 @@ namespace OldTaskGraphTests
 		for (int32 Iter = 0; Iter < OuterIters; Iter++)
 		{
 			{
-				UE_LOG(LogTemp, Display, TEXT("******************************* Iter FIFO %d"), Iter);
+				UE_LOGF(LogTemp, Display, "******************************* Iter FIFO %d", Iter);
 				FTestRigFIFO Rig;
 				for (int32 Index = 0; Index < 1000; Index++)
 				{
@@ -409,7 +409,7 @@ namespace OldTaskGraphTests
 					{
 						if (Index % 200000 == 1)
 						{
-							//UE_LOG(LogTemp, Log, TEXT("%8d iters thread=%d"), Index, int32(WorkerIndex));
+							//UE_LOGF(LogTemp, Log, "%8d iters thread=%d", Index, int32(WorkerIndex));
 						}
 						if (Stream.FRand() < .03f)
 						{
@@ -510,11 +510,11 @@ namespace OldTaskGraphTests
 					delete Item;
 				}
 
-				UE_LOG(LogTemp, Display, TEXT("******************************* Pass FTestRigFIFO"));
+				UE_LOGF(LogTemp, Display, "******************************* Pass FTestRigFIFO");
 
 			}
 			{
-				UE_LOG(LogTemp, Display, TEXT("******************************* Iter LIFO %d"), Iter);
+				UE_LOGF(LogTemp, Display, "******************************* Iter LIFO %d", Iter);
 				FTestRigLIFO Rig;
 				for (int32 Index = 0; Index < 1000; Index++)
 				{
@@ -528,7 +528,7 @@ namespace OldTaskGraphTests
 					{
 						if (Index % 200000 == 1)
 						{
-							//UE_LOG(LogTemp, Log, TEXT("%8d iters thread=%d"), Index, int32(WorkerIndex));
+							//UE_LOGF(LogTemp, Log, "%8d iters thread=%d", Index, int32(WorkerIndex));
 						}
 						if (Stream.FRand() < .03f)
 						{
@@ -629,7 +629,7 @@ namespace OldTaskGraphTests
 					delete Item;
 				}
 
-				UE_LOG(LogTemp, Display, TEXT("******************************* Pass FTestRigLIFO"));
+				UE_LOGF(LogTemp, Display, "******************************* Pass FTestRigLIFO");
 
 			}
 		}
@@ -648,12 +648,12 @@ namespace OldTaskGraphTests
 
 	static void TestLowToHighPri(const TArray<FString>& Args)
 	{
-		UE_LOG(LogTemp, Display, TEXT("Starting latency test...."));
+		UE_LOGF(LogTemp, Display, "Starting latency test....");
 
 		auto ForegroundTask = [](uint64 StartCycles)
 		{
 			float Latency = float(double(FPlatformTime::Cycles64() - StartCycles) * FPlatformTime::GetSecondsPerCycle64() * 1000.0 * 1000.0);
-			//UE_LOG(LogTemp, Display, TEXT("Latency %6.2fus"), Latency);
+			//UE_LOGF(LogTemp, Display, "Latency %6.2fus", Latency);
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Latency %6.2fus\r\n"), Latency);
 		};
 
@@ -720,7 +720,7 @@ namespace TaskGraphTests
 			FGraphEventRef Event = FFunctionGraphTask::CreateAndDispatchWhenReady(
 				[]
 				{
-					//UE_LOG(LogTemp, Log, TEXT("Main task"));
+					//UE_LOGF(LogTemp, Log, "Main task");
 				}
 			);
 			while (!Event->IsComplete() && FTaskGraphInterface::Get().GetNumWorkerThreads() != 0) // in single-threaded mode tasks are executed only when waited for
@@ -731,7 +731,7 @@ namespace TaskGraphTests
 		{	// task completes after it's waited for
 			FGraphEventRef Event = FFunctionGraphTask::CreateAndDispatchWhenReady([]()
 				{
-					//UE_LOG(LogTemp, Log, TEXT("Main task"));
+					//UE_LOGF(LogTemp, Log, "Main task");
 					FPlatformProcess::Sleep(0.1f); // pause for a bit to let waiting start
 				}
 			);
@@ -783,7 +783,7 @@ namespace TaskGraphTests
 			FGraphEventRef Prereq = FFunctionGraphTask::CreateAndDispatchWhenReady(
 				[]
 				{
-					//UE_LOG(LogTemp, Log, TEXT("Prereq"));
+					//UE_LOGF(LogTemp, Log, "Prereq");
 				}
 			);
 			Prereq->SetDebugName(TEXT("Prereq"));
@@ -793,7 +793,7 @@ namespace TaskGraphTests
 				[&Prereq](ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 				{
 					MyCompletionGraphEvent->DontCompleteUntil(Prereq);
-					//UE_LOG(LogTemp, Log, TEXT("Main task"));
+					//UE_LOGF(LogTemp, Log, "Main task");
 				}
 			);
 			Event->SetDebugName(TEXT("MainEvent"));
@@ -1179,7 +1179,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TUniquePtr<int64> Res = MakeUnique<int64>();
 		FGraphEventRef ResEvent = Fib(N, Res.Get());
 		ResEvent->Wait();
-		UE_LOG(LogTemp, Display, TEXT("Fibonacci(%d) = %d"), N, *Res);
+		UE_LOGF(LogTemp, Display, "Fibonacci(%d) = %d", N, *Res);
 	}
 
 	template<uint32 NumTasks>
@@ -1220,7 +1220,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			//double Duration = FPlatformTime::Seconds() - StartTime;
-			//UE_LOG(LogTemp, Display, TEXT("Spawning %d empty trackable tasks took %f secs"), NumTasks, Duration);
+			//UE_LOGF(LogTemp, Display, "Spawning %d empty trackable tasks took %f secs", NumTasks, Duration);
 
 			FTaskGraphInterface::Get().WaitUntilTasksComplete(MoveTemp(Tasks));
 		}
@@ -1232,7 +1232,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			}
 
 			//double Duration = FPlatformTime::Seconds() - StartTime;
-			//UE_LOG(LogTemp, Display, TEXT("Spawning %d empty non-trackable tasks took %f secs"), NumTasks, Duration);
+			//UE_LOGF(LogTemp, Display, "Spawning %d empty non-trackable tasks took %f secs", NumTasks, Duration);
 		}
 	}
 
@@ -1250,7 +1250,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		Trigger->DispatchSubsequents();
 
 		//double EndTime = FPlatformTime::Seconds();
-		//UE_LOG(LogTemp, Display, TEXT("Spawning %d empty non-trackable tasks took %f secs total, %f secs spawning and %f secs dispatching"), NumTasks, EndTime - StartTime, SpawnedTime - StartTime, EndTime - SpawnedTime);
+		//UE_LOGF(LogTemp, Display, "Spawning %d empty non-trackable tasks took %f secs total, %f secs spawning and %f secs dispatching", NumTasks, EndTime - StartTime, SpawnedTime - StartTime, EndTime - SpawnedTime);
 
 		//FTaskGraphInterface::Get().WaitUntilTasksComplete(MoveTemp(Tasks));
 	}

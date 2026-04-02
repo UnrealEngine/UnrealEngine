@@ -50,7 +50,7 @@ static void ValidateCurveExistence(const FGenericCurveChangeData& InDeltaChange,
 	// Hitting this means that the transaction contains data for FCurveModel that no longer is in the FCurveEditor. See CL description.
 	// See also FCurveEditorInitParams::ResolveCurveModelDelegate.
 	ensureMsgf(bAllExist, TEXT("The curve change references some curves that do not exist in FCurveEditor. Investigate."));
-	UE_CLOG(!bAllExist, LogCurveEditor, Warning, TEXT("The curve change references some curves that do not exist in FCurveEditor. Investigate."));
+	UE_CLOGF(!bAllExist, LogCurveEditor, Warning, "The curve change references some curves that do not exist in FCurveEditor. Investigate.");
 }
 
 /**

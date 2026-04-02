@@ -80,7 +80,7 @@ const TCHAR* LexToString(EMode Mode)
 template<typename CommandType>
 TUniquePtr<UE::Virtualization::FCommand> CreateCommand(const FString& ModeName, const TCHAR* CmdLine)
 {
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Attempting to initialize command '%s'..."), *ModeName);
+	UE_LOGF(LogVirtualizationTool, Display, "Attempting to initialize command '%ls'...", *ModeName);
 
 	TUniquePtr<UE::Virtualization::FCommand> Command = MakeUnique<CommandType>(ModeName);
 	if (Command->Initialize(CmdLine))
@@ -120,14 +120,14 @@ EInitResult FUnrealVirtualizationToolApp::Initialize()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(Initialize);
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Initializing..."));
+	UE_LOGF(LogVirtualizationTool, Display, "Initializing...");
 
 	// Display the log path to the user so that they can more easily find it
 	// Note that ::GetAbsoluteLogFilename does not always return an absolute filename
 	FString LogFilePath = FGenericPlatformOutputDevices::GetAbsoluteLogFilename();
 	LogFilePath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*LogFilePath);
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Logging process to '%s'"), *LogFilePath);
+	UE_LOGF(LogVirtualizationTool, Display, "Logging process to '%ls'", *LogFilePath);
 
 	if (!TryLoadModules())
 	{
@@ -149,7 +149,7 @@ EInitResult FUnrealVirtualizationToolApp::Initialize()
 	{
 		TArray<FString> Packages = CurrentCommand->GetPackages();
 
-		UE_LOG(LogVirtualizationTool, Display, TEXT("\tFound %d package file(s)"), Packages.Num());
+		UE_LOGF(LogVirtualizationTool, Display, "\tFound %d package file(s)", Packages.Num());
 
 		if (!TrySortFilesByProject(Packages))
 		{
@@ -159,7 +159,7 @@ EInitResult FUnrealVirtualizationToolApp::Initialize()
 		FilterProjectsForCommand();
 	}
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Initialization complete"));
+	UE_LOGF(LogVirtualizationTool, Display, "Initialization complete");
 
 	return EInitResult::Success;
 }
@@ -173,7 +173,7 @@ EProcessResult FUnrealVirtualizationToolApp::Run()
 	EProcessResult Result = ProcessProjects(OutputArray);
 	if (Result != EProcessResult::Success)
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Command '%s' failed!"), *CurrentCommand->GetName());
+		UE_LOGF(LogVirtualizationTool, Error, "Command '%ls' failed!", *CurrentCommand->GetName());
 		return Result;
 	}
 
@@ -181,7 +181,7 @@ EProcessResult FUnrealVirtualizationToolApp::Run()
 	{
 		if (!CurrentCommand->ProcessOutput(OutputArray))
 		{
-			UE_LOG(LogVirtualizationTool, Error, TEXT("Command '%s' failed!"), *CurrentCommand->GetName());
+			UE_LOGF(LogVirtualizationTool, Error, "Command '%ls' failed!", *CurrentCommand->GetName());
 			return EProcessResult::Error;
 		}
 	}
@@ -189,13 +189,13 @@ EProcessResult FUnrealVirtualizationToolApp::Run()
 	{
 		if (!TryWriteChildProcessOutputFile(ChildProcessId, OutputArray))
 		{
-			UE_LOG(LogVirtualizationTool, Error, TEXT("Command '%s' failed!"), *CurrentCommand->GetName());
+			UE_LOGF(LogVirtualizationTool, Error, "Command '%ls' failed!", *CurrentCommand->GetName());
 			return EProcessResult::Error;
 		}
 	}
 
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Command '%s' succeeded!"), *CurrentCommand->GetName());
+	UE_LOGF(LogVirtualizationTool, Display, "Command '%ls' succeeded!", *CurrentCommand->GetName());
 	return EProcessResult::Success;
 }
 
@@ -205,17 +205,17 @@ EProcessResult FUnrealVirtualizationToolApp::ProcessProjects(TArray<TUniquePtr<F
 
 	if (Projects.IsEmpty())
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("No projects requiring processing were found for the '%s' command"), *CurrentCommand->GetName());
+		UE_LOGF(LogVirtualizationTool, Display, "No projects requiring processing were found for the '%ls' command", *CurrentCommand->GetName());
 		return EProcessResult::Success;
 	}
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Running the '%s' command..."), *CurrentCommand->GetName());
+	UE_LOGF(LogVirtualizationTool, Display, "Running the '%ls' command...", *CurrentCommand->GetName());
 
 	OutputArray.Reserve(Projects.Num());
 
 	for (const FProject& Project : Projects)
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("Processing project: %s"), *Project.GetProjectFilePath());
+		UE_LOGF(LogVirtualizationTool, Display, "Processing project: %ls", *Project.GetProjectFilePath());
 
 		const FString ProjectPath = FPaths::ConvertRelativePathToFull(FPaths::GetProjectFilePath());
 
@@ -225,7 +225,7 @@ EProcessResult FUnrealVirtualizationToolApp::ProcessProjects(TArray<TUniquePtr<F
 			{
 				// If we are a child process then the correct project path should have been provided and so
 				// this check is mostly a paranoid check to make sure things are working as we expect.
-				UE_LOG(LogVirtualizationTool, Error, TEXT("The child process was created with project path '%s' but expected '%s'"), *ProjectPath, *Project.GetProjectFilePath());
+				UE_LOGF(LogVirtualizationTool, Error, "The child process was created with project path '%ls' but expected '%ls'", *ProjectPath, *Project.GetProjectFilePath());
 				return EProcessResult::Error;
 			}
 
@@ -257,27 +257,27 @@ EProcessResult FUnrealVirtualizationToolApp::ProcessProjects(TArray<TUniquePtr<F
 
 void FUnrealVirtualizationToolApp::PrintCmdLineHelp() const
 {
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Usage:"));
+	UE_LOGF(LogVirtualizationTool, Display, "Usage:");
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Commands:"));
+	UE_LOGF(LogVirtualizationTool, Display, "Commands:");
 	// TODO: If the commands were registered in some way we could automate this
 	FVirtualizeCommand::PrintCmdLineHelp(); 
 	FRehydrateCommand::PrintCmdLineHelp();
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Legacy Commands:"));
-	UE_LOG(LogVirtualizationTool, Display, TEXT("-Mode=Changelist -ClientSpecName=<name> [optional] -Changelist=<number> -nosubmit [optional]"));
-	UE_LOG(LogVirtualizationTool, Display, TEXT("-Mode=PackageList -Path=<string>"));
+	UE_LOGF(LogVirtualizationTool, Display, "Legacy Commands:");
+	UE_LOGF(LogVirtualizationTool, Display, "-Mode=Changelist -ClientSpecName=<name> [optional] -Changelist=<number> -nosubmit [optional]");
+	UE_LOGF(LogVirtualizationTool, Display, "-Mode=PackageList -Path=<string>");
 	
-	UE_LOG(LogVirtualizationTool, Display, TEXT(""));
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Global Options:"));
-	UE_LOG(LogVirtualizationTool, Display, TEXT("\t-MinimalLogging (demote log messages with 'display' verbosity to 'log' verbosity except those using the LogVirtualizationTool category)"));
+	UE_LOGF(LogVirtualizationTool, Display, "");
+	UE_LOGF(LogVirtualizationTool, Display, "Global Options:");
+	UE_LOGF(LogVirtualizationTool, Display, "\t-MinimalLogging (demote log messages with 'display' verbosity to 'log' verbosity except those using the LogVirtualizationTool category)");
 }
 
 bool FUnrealVirtualizationToolApp::TryLoadModules()
 {
 	if (FModuleManager::Get().LoadModule(TEXT("Virtualization"), ELoadModuleFlags::LogFailures) == nullptr)
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to load the 'Virtualization' module"));
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to load the 'Virtualization' module");
 	}
 
 	return true;
@@ -287,7 +287,7 @@ bool FUnrealVirtualizationToolApp::TryInitEnginePlugins()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(TryInitEnginePlugins);
 
-	UE_LOG(LogVirtualizationTool, Log, TEXT("Loading Engine Plugins"));
+	UE_LOGF(LogVirtualizationTool, Log, "Loading Engine Plugins");
 
 	auto LoadPlugin = [](const FString& PlugInName) -> bool
 		{
@@ -298,7 +298,7 @@ bool FUnrealVirtualizationToolApp::TryInitEnginePlugins()
 			TSharedPtr<IPlugin> Plugin = PluginMgr.FindPlugin(PlugInName);
 			if (Plugin == nullptr || !Plugin->IsEnabled())
 			{
-				UE_LOG(LogVirtualizationTool, Error, TEXT("The plugin '%s' is disabled."), *PlugInName);
+				UE_LOGF(LogVirtualizationTool, Error, "The plugin '%ls' is disabled.", *PlugInName);
 				return false;
 			}
 
@@ -317,20 +317,20 @@ EInitResult FUnrealVirtualizationToolApp::TryParseCmdLine()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(TryParseCmdLine);
 
-	UE_LOG(LogVirtualizationTool, Log, TEXT("Parsing the commandline"));
+	UE_LOGF(LogVirtualizationTool, Log, "Parsing the commandline");
 
 	const TCHAR* CmdLine = FCommandLine::Get();
 
 	if (CmdLine == nullptr || CmdLine[0] == TEXT('\0'))
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("No commandline parameters found!"));
+		UE_LOGF(LogVirtualizationTool, Error, "No commandline parameters found!");
 		PrintCmdLineHelp();
 		return EInitResult::Error;
 	}
 
 	if (FParse::Param(CmdLine, TEXT("Help")) || FParse::Param(CmdLine, TEXT("?")))
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("Commandline help requested"));
+		UE_LOGF(LogVirtualizationTool, Display, "Commandline help requested");
 		PrintCmdLineHelp();
 		return EInitResult::EarlyOut;
 	}
@@ -360,7 +360,7 @@ EInitResult FUnrealVirtualizationToolApp::TryParseCmdLine()
 	FString ModeAsString;
 	if (!FParse::Value(CmdLine, TEXT("-Mode="), ModeAsString))
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to find cmdline switch 'Mode', this is a required parameter!"));
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to find cmdline switch 'Mode', this is a required parameter!");
 		PrintCmdLineHelp();
 		return EInitResult::Error;
 	}
@@ -417,7 +417,7 @@ EInitResult FUnrealVirtualizationToolApp::CreateCommandFromString(const FString&
 			break;
 		case EMode::Unknown:
 		default:
-			UE_LOG(LogVirtualizationTool, Error, TEXT("Unexpected value for the cmdline switch 'Mode', this is a required parameter!"));
+			UE_LOGF(LogVirtualizationTool, Error, "Unexpected value for the cmdline switch 'Mode', this is a required parameter!");
 			PrintCmdLineHelp();
 			return EInitResult::Error;
 
@@ -434,7 +434,7 @@ bool FUnrealVirtualizationToolApp::TrySortFilesByProject(const TArray<FString>& 
 		return true;
 	}
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("\tSorting files by project..."));
+	UE_LOGF(LogVirtualizationTool, Display, "\tSorting files by project...");
 
 	TArray<FString> ProjectExtensions = { TEXT(".uproject"), TEXT(".uefnproject") };
 	for (const FString& PackagePath : Packages)
@@ -456,7 +456,7 @@ bool FUnrealVirtualizationToolApp::TrySortFilesByProject(const TArray<FString>& 
 		}
 	}
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("\tFound the following project(s):"));
+	UE_LOGF(LogVirtualizationTool, Display, "\tFound the following project(s):");
 
 	int32 TotalPackagesAssigned = 0;
 	for (const FProject& Project : Projects)
@@ -467,7 +467,7 @@ bool FUnrealVirtualizationToolApp::TrySortFilesByProject(const TArray<FString>& 
 
 	if (TotalPackagesAssigned != Packages.Num())
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("\tCould not find a project for %d package(s) which will be ignored"), Packages.Num() - TotalPackagesAssigned);
+		UE_LOGF(LogVirtualizationTool, Display, "\tCould not find a project for %d package(s) which will be ignored", Packages.Num() - TotalPackagesAssigned);
 	}
 
 	return true;
@@ -539,7 +539,7 @@ bool FUnrealVirtualizationToolApp::TryReadChildProcessOutputFile(const FGuid& Ch
 	FString JsonText;
 	if (!FFileHelper::LoadFileToString(JsonText, FilePath.ToString()))
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Could not open child process output file '%s'"), FilePath.ToString());
+		UE_LOGF(LogVirtualizationTool, Error, "Could not open child process output file '%ls'", FilePath.ToString());
 		return false;
 	}
 
@@ -547,7 +547,7 @@ bool FUnrealVirtualizationToolApp::TryReadChildProcessOutputFile(const FGuid& Ch
 	TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(JsonText);
 	if (!FJsonSerializer::Deserialize(Reader, JsonRootObject) || !JsonRootObject.IsValid())
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to parse child process output file '%s'"), FilePath.ToString());
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to parse child process output file '%ls'", FilePath.ToString());
 		return false;
 	}
 
@@ -564,14 +564,14 @@ bool FUnrealVirtualizationToolApp::TryReadChildProcessOutputFile(const FGuid& Ch
 
 			if (!OutputValue->TryGetObject(OutputObject))
 			{
-				UE_LOG(LogVirtualizationTool, Error, TEXT("Invalid syntax found in child process output file '%s'"), FilePath.ToString());
+				UE_LOGF(LogVirtualizationTool, Error, "Invalid syntax found in child process output file '%ls'", FilePath.ToString());
 				return false;
 			}
 
 			check(OutputObject != nullptr);
 			if (!Output->FromJson(*OutputObject))
 			{
-				UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to read FCommandOutput from the child process output file '%s'"), FilePath.ToString());
+				UE_LOGF(LogVirtualizationTool, Error, "Failed to read FCommandOutput from the child process output file '%ls'", FilePath.ToString());
 				return false;
 			}
 
@@ -580,7 +580,7 @@ bool FUnrealVirtualizationToolApp::TryReadChildProcessOutputFile(const FGuid& Ch
 	}
 	else
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Invalid syntax found in child process output file '%s'"), FilePath.ToString());
+		UE_LOGF(LogVirtualizationTool, Error, "Invalid syntax found in child process output file '%ls'", FilePath.ToString());
 		return false;
 	}
 
@@ -610,7 +610,7 @@ bool FUnrealVirtualizationToolApp::TryWriteChildProcessOutputFile(const FString&
 
 	if (!Writer->Close())
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("Failed to create child process output file json document"));
+		UE_LOGF(LogVirtualizationTool, Display, "Failed to create child process output file json document");
 		return false;
 	}
 
@@ -619,7 +619,7 @@ bool FUnrealVirtualizationToolApp::TryWriteChildProcessOutputFile(const FString&
 
 	if (!FFileHelper::SaveStringToFile(JsonTcharText, FilePath.ToString()))
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("Failed to create child process output file '%s'"), FilePath.ToString());
+		UE_LOGF(LogVirtualizationTool, Display, "Failed to create child process output file '%ls'", FilePath.ToString());
 		return false;
 	}
 
@@ -628,12 +628,12 @@ bool FUnrealVirtualizationToolApp::TryWriteChildProcessOutputFile(const FString&
 
 bool FUnrealVirtualizationToolApp::TryReadChildProcessInputFile(const FString& InputPath)
 {
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Parsing child process input file..."));
+	UE_LOGF(LogVirtualizationTool, Display, "Parsing child process input file...");
 
 	FString JsonText;
 	if (!FFileHelper::LoadFileToString(JsonText, *InputPath))
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Could not open child process input file '%s'"), *InputPath);
+		UE_LOGF(LogVirtualizationTool, Error, "Could not open child process input file '%ls'", *InputPath);
 		return false;
 	}
 
@@ -641,7 +641,7 @@ bool FUnrealVirtualizationToolApp::TryReadChildProcessInputFile(const FString& I
 	TSharedRef<TJsonReader<TCHAR>> Reader = TJsonReaderFactory<TCHAR>::Create(JsonText);
 	if (!FJsonSerializer::Deserialize(Reader, JsonRootObject) || !JsonRootObject.IsValid())
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to parse child process input file '%s'"), *InputPath);
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to parse child process input file '%ls'", *InputPath);
 		return false;
 	}
 
@@ -651,13 +651,13 @@ bool FUnrealVirtualizationToolApp::TryReadChildProcessInputFile(const FString& I
 
 		if (CreateCommandFromString(CommandName, TEXT("")) != EInitResult::Success)
 		{
-			UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to create command '%s'"), *CommandName);
+			UE_LOGF(LogVirtualizationTool, Error, "Failed to create command '%ls'", *CommandName);
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to find 'CommandName' in child process input file '%s'"), *InputPath);
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to find 'CommandName' in child process input file '%ls'", *InputPath);
 		return false;
 	}
 
@@ -670,13 +670,13 @@ bool FUnrealVirtualizationToolApp::TryReadChildProcessInputFile(const FString& I
 		}
 		else
 		{
-			UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to serialize project data from child process input file '%s'"), *InputPath);
+			UE_LOGF(LogVirtualizationTool, Error, "Failed to serialize project data from child process input file '%ls'", *InputPath);
 			return false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to find 'ProjectData' in child process input file '%s'"), *InputPath);
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to find 'ProjectData' in child process input file '%ls'", *InputPath);
 		return false;
 	}
 
@@ -686,7 +686,7 @@ bool FUnrealVirtualizationToolApp::TryReadChildProcessInputFile(const FString& I
 	}
 	else
 	{
-		UE_LOG(LogVirtualizationTool, Error, TEXT("Failed to find 'ProjectData' in child process input file '%s'"), *InputPath);
+		UE_LOGF(LogVirtualizationTool, Error, "Failed to find 'ProjectData' in child process input file '%ls'", *InputPath);
 		return false;
 	}
 
@@ -717,7 +717,7 @@ bool FUnrealVirtualizationToolApp::TryWriteChildProcessInputFile(const FGuid& Ch
 
 	if (!Writer->Close())
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("Failed to create child process input file json document"));
+		UE_LOGF(LogVirtualizationTool, Display, "Failed to create child process input file json document");
 		return false;
 	}
 
@@ -725,7 +725,7 @@ bool FUnrealVirtualizationToolApp::TryWriteChildProcessInputFile(const FGuid& Ch
 
 	if (!FFileHelper::SaveStringToFile(JsonTcharText, OutPath.ToString()))
 	{
-		UE_LOG(LogVirtualizationTool, Display, TEXT("Failed to save child process input file '%s'"), OutPath.ToString());
+		UE_LOGF(LogVirtualizationTool, Display, "Failed to save child process input file '%ls'", OutPath.ToString());
 		return false;
 	}
 
@@ -750,7 +750,7 @@ void FUnrealVirtualizationToolApp::CleanUpChildProcessFiles(const FGuid& ChildPr
 			TStringBuilder<MAX_SPRINTF> SystemErrorMsg;
 			UE::Virtualization::Utils::GetFormattedSystemError(SystemErrorMsg);
 
-			UE_LOG(LogVirtualizationTool, Warning, TEXT("Failed to clean up temp file '%s' due to: %s"), FilePath.ToString(), SystemErrorMsg.ToString());
+			UE_LOGF(LogVirtualizationTool, Warning, "Failed to clean up temp file '%ls' due to: %ls", FilePath.ToString(), SystemErrorMsg.ToString());
 		}
 	}
 }
@@ -759,7 +759,7 @@ EProcessResult FUnrealVirtualizationToolApp::LaunchChildProcess(const FCommand& 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(LaunchChildProcess);
 
-	UE_LOG(LogVirtualizationTool, Display, TEXT("Launching and waiting on a new instance of the tool..."));
+	UE_LOGF(LogVirtualizationTool, Display, "Launching and waiting on a new instance of the tool...");
 
 	const FGuid ChildProcessId = FGuid::NewGuid();
 
@@ -821,13 +821,13 @@ EProcessResult FUnrealVirtualizationToolApp::LaunchChildProcess(const FCommand& 
 		int32 ReturnCode = INDEX_NONE;
 		if (!FPlatformProcess::GetProcReturnCode(Handle, &ReturnCode))
 		{
-			UE_LOG(LogVirtualizationTool, Display, TEXT("Failed to retrieve the return value of the child process"));
+			UE_LOGF(LogVirtualizationTool, Display, "Failed to retrieve the return value of the child process");
 			return EProcessResult::Error;
 		}
 
 		if (ReturnCode != 0)
 		{
-			UE_LOG(LogVirtualizationTool, Display, TEXT("Child process failed with error code: %d"), ReturnCode);
+			UE_LOGF(LogVirtualizationTool, Display, "Child process failed with error code: %d", ReturnCode);
 			return EProcessResult::ChildProcessError;
 		}
 	}

@@ -157,7 +157,7 @@ void FLevelStreamingGCHelper::PrepareStreamedOutLevelForGC(ULevel* InLevel)
 		NumberOfPreparedStreamedOutActorsForGC += InLevel->Actors.Num();
 
 		UPackage* LevelPackage = InLevel->GetOutermost();
-		UE_LOG(LogStreaming, Log, TEXT("PrepareStreamedOutLevelsForGC called on '%s'"), *LevelPackage->GetName());
+		UE_LOGF(LogStreaming, Log, "PrepareStreamedOutLevelsForGC called on '%ls'", *LevelPackage->GetName());
 
 		for (const FWorldContext& Context : GEngine->GetWorldContexts())
 		{
@@ -255,13 +255,13 @@ void FLevelStreamingGCHelper::VerifyLevelsGotRemovedByGC()
 				{
 					if (bIsAsyncLoading && Object->HasAnyInternalFlags(EInternalObjectFlags::Async | EInternalObjectFlags_AsyncLoading))
 					{
-						UE_LOG(LogGarbage, Display, TEXT("Level object %s isn't released by async loading yet, "
-							"it will get garbage collected next time instead."),
+						UE_LOGF(LogGarbage, Display, "Level object %ls isn't released by async loading yet, "
+							"it will get garbage collected next time instead.",
 							*Object->GetFullName());
 					}
 					else
 					{
-						UE_LOG(LogGarbage, Warning, TEXT("Level object %s didn't get garbage collected! Trying to find culprit, though this might crash. Try increasing stack size if it does. Referenced by:"), *Object->GetFullName());
+						UE_LOGF(LogGarbage, Warning, "Level object %ls didn't get garbage collected! Trying to find culprit, though this might crash. Try increasing stack size if it does. Referenced by:", *Object->GetFullName());
 						FReferenceChainSearch RefChainSearch(Object, EReferenceChainSearchMode::Shortest | EReferenceChainSearchMode::PrintResults);
 						FailCount++;
 					}
@@ -269,7 +269,7 @@ void FLevelStreamingGCHelper::VerifyLevelsGotRemovedByGC()
 			}
 			if (FailCount > 0)
 			{
-				UE_LOG(LogGarbage, Error, TEXT("Streamed out levels were not completely garbage collected! Please see previous log entries."));
+				UE_LOGF(LogGarbage, Error, "Streamed out levels were not completely garbage collected! Please see previous log entries.");
 				// If not forcing verify, consider errors as fatal
 				check(GLevelStreamingForceVerifyLevelsGotRemovedByGC);
 			}

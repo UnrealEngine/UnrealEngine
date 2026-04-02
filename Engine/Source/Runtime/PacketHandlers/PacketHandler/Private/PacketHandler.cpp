@@ -103,7 +103,7 @@ namespace UE
 		if ( UE_JOIN(__TimeGuard_MSElapsed_,Name) > UE_JOIN(__TimeGuard_ThresholdMS_, Name) ) \
 		{ \
 			FString ReportName = NameStringCode; \
-			UE_LOG(PacketHandlerLog, Warning, TEXT("PacketHandler: %s - %s took %.2fms!"), TEXT(#Name), *ReportName, UE_JOIN(__TimeGuard_MSElapsed_,Name)); \
+			UE_LOGF(PacketHandlerLog, Warning, "PacketHandler: %ls - %ls took %.2fms!", TEXT(#Name), *ReportName, UE_JOIN(__TimeGuard_MSElapsed_,Name)); \
 			UE::Net::DecrementTimeguardLimit(); \
 		} \
 	}
@@ -117,7 +117,7 @@ OutType IntCastLog(InType In)
 {
 	bool bFitsIn = IntFitsIn<OutType, InType>(In);
 	ensureMsgf(bFitsIn, TEXT("PacketHandler: Loss of data caused by truncated cast"));
-	UE_CLOG(!bFitsIn, PacketHandlerLog, Warning, TEXT("PacketHandler: Loss of data caused by truncated cast"));
+	UE_CLOGF(!bFitsIn, PacketHandlerLog, Warning, "PacketHandler: Loss of data caused by truncated cast");
 	return static_cast<OutType>(In);
 }
 
@@ -256,7 +256,7 @@ void PacketHandler::Initialize(UE::Handler::Mode InMode, uint32 InMaxPacketBits,
 		}
 		else
 		{
-			UE_LOG(PacketHandlerLog, Warning, TEXT("PacketHandler encryption component is configured as %s, but it won't be used because the cvar net.AllowEncryption is false."), *EncryptionComponentName);
+			UE_LOGF(PacketHandlerLog, Warning, "PacketHandler encryption component is configured as %ls, but it won't be used because the cvar net.AllowEncryption is false.", *EncryptionComponentName);
 		}
 	}
 
@@ -266,7 +266,7 @@ void PacketHandler::Initialize(UE::Handler::Mode InMode, uint32 InMaxPacketBits,
 
 	if (bEnableReliability && !ReliabilityComponent.IsValid())
 	{
-		UE_LOG(PacketHandlerLog, Warning, TEXT("bEnableReliability for PacketHandlerComponents is deprecated. For fully-reliable data, use reliable RPCs or a separate connection with a reliable protocol."));
+		UE_LOGF(PacketHandlerLog, Warning, "bEnableReliability for PacketHandlerComponents is deprecated. For fully-reliable data, use reliable RPCs or a separate connection with a reliable protocol.");
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		TSharedPtr<HandlerComponent> NewComponent = MakeShareable(new ReliabilityHandlerComponent);
@@ -380,7 +380,7 @@ void PacketHandler::AddHandler(TSharedPtr<HandlerComponent>& NewHandler, bool bD
 
 	if (bNameAlreadyExists)
 	{
-		UE_LOG(PacketHandlerLog, Warning, TEXT("Packet handler already contains a component with name %s."), *NewHandler->GetName().ToString());
+		UE_LOGF(PacketHandlerLog, Warning, "Packet handler already contains a component with name %ls.", *NewHandler->GetName().ToString());
 		return;
 	}
 
@@ -465,7 +465,7 @@ TSharedPtr<HandlerComponent> PacketHandler::AddHandler(const FString& ComponentS
 				}
 				else
 				{
-					UE_LOG(PacketHandlerLog, Warning, TEXT("Unable to load HandlerComponent factory: %s"), *ComponentName);
+					UE_LOGF(PacketHandlerLog, Warning, "Unable to load HandlerComponent factory: %ls", *ComponentName);
 				}
 			}
 			// @todo #JohnB: Deprecate non-factory components eventually
@@ -480,14 +480,14 @@ TSharedPtr<HandlerComponent> PacketHandler::AddHandler(const FString& ComponentS
 
 				if (!ReturnVal.IsValid())
 				{
-					UE_LOG(PacketHandlerLog, Warning, TEXT("Unable to Load Module: %s"), *ComponentName);
+					UE_LOGF(PacketHandlerLog, Warning, "Unable to Load Module: %ls", *ComponentName);
 				}
 			}
 
 
 			if (ReturnVal.IsValid())
 			{
-				UE_LOG(PacketHandlerLog, Log, TEXT("Loaded PacketHandler component: %s (%s)"), *ComponentName,
+				UE_LOGF(PacketHandlerLog, Log, "Loaded PacketHandler component: %ls (%ls)", *ComponentName,
 						*ComponentOptions);
 
 				AddHandler(ReturnVal, bDeferInitialize);
@@ -495,7 +495,7 @@ TSharedPtr<HandlerComponent> PacketHandler::AddHandler(const FString& ComponentS
 		}
 		else
 		{
-			UE_LOG(PacketHandlerLog, Warning, TEXT("PacketHandlerComponent 'ReliabilityHandlerComponent' is internal-only."));
+			UE_LOGF(PacketHandlerLog, Warning, "PacketHandlerComponent 'ReliabilityHandlerComponent' is internal-only.");
 		}
 	}
 
@@ -616,8 +616,8 @@ EIncomingResult PacketHandler::Incoming_Internal(FReceivedPacketView& PacketView
 			ReturnVal = EIncomingResult::Error;
 
 #if !UE_BUILD_SHIPPING
-			UE_CLOG((DDoS == nullptr || !DDoS->CheckLogRestrictions()), PacketHandlerLog, Error,
-					TEXT("PacketHandler parsing packet with zero's in last byte."));
+			UE_CLOGF((DDoS == nullptr || !DDoS->CheckLogRestrictions()), PacketHandlerLog, Error,
+					"PacketHandler parsing packet with zero's in last byte.");
 #endif
 		}
 	}
@@ -752,7 +752,7 @@ EIncomingResult PacketHandler::Incoming_Internal(FReceivedPacketView& PacketView
 			}
 		}
 
-		UE_LOG(PacketHandlerLog, Log, TEXT("PacketHandler::Incoming: CRC Dump: NetConnection: %s, Component: %s, Socket: %08X"),
+		UE_LOGF(PacketHandlerLog, Log, "PacketHandler::Incoming: CRC Dump: NetConnection: %ls, Component: %ls, Socket: %08X",
 				(ReturnVal == EIncomingResult::Success ? *FString::Printf(TEXT("%08X"), NetConnectionCRC) : TEXT("Error")),
 				*HandlerCRCStr, SocketCRC);
 	}
@@ -925,7 +925,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			SocketCRCStr.Appendf(TEXT("%08X"), FCrc::MemCrc32(ReturnVal.Data, FMath::DivideAndRoundUp(ReturnVal.CountBits, 8)));
 		}
 
-		UE_LOG(PacketHandlerLog, Log, TEXT("PacketHandler::Outgoing: CRC Dump: NetConnection: %08X, Component: %s, Socket: %s"),
+		UE_LOGF(PacketHandlerLog, Log, "PacketHandler::Outgoing: CRC Dump: NetConnection: %08X, Component: %ls, Socket: %ls",
 				NetConnectionCRC, *HandlerCRCStr, *SocketCRCStr);
 	}
 #endif
@@ -956,7 +956,7 @@ void PacketHandler::LogHandlerComponentList()
 		{
 			HandlerComponent& CurComponent = *HandlerComponents[i];
 
-			UE_LOG(PacketHandlerLog, Log, TEXT("Handler: %s SupportsParallel: %s"), *CurComponent.GetName().ToString(), CurComponent.SupportsParallelConnectionOutgoing() ? TEXT("TRUE") : TEXT("FALSE"));
+			UE_LOGF(PacketHandlerLog, Log, "Handler: %ls SupportsParallel: %ls", *CurComponent.GetName().ToString(), CurComponent.SupportsParallelConnectionOutgoing() ? TEXT("TRUE") : TEXT("FALSE"));
 		}
 	}
 }
@@ -1114,9 +1114,9 @@ void PacketHandler::HandlerInitialized()
 				// Don't allow this to be missed in shipping - but allow it during development,
 				// as this is valid when developing new HandlerComponent's
 #if UE_BUILD_SHIPPING
-				UE_LOG(PacketHandlerLog, Fatal, TEXT("Some HandlerComponents require bEnableReliability!!!"));
+				UE_LOGF(PacketHandlerLog, Fatal, "Some HandlerComponents require bEnableReliability!!!");
 #else
-				UE_LOG(PacketHandlerLog, Warning, TEXT("Some HandlerComponents require bEnableReliability!!!"));
+				UE_LOGF(PacketHandlerLog, Warning, "Some HandlerComponents require bEnableReliability!!!");
 #endif
 
 				break;

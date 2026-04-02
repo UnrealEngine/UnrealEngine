@@ -285,7 +285,7 @@ void UBodySetup::GetCookInfo(FCookBodySetupInfo& OutCookInfo, EPhysXMeshCookFlag
 			FTransform ConvexTransform = ConvexElem.GetTransform();
 			if (!ConvexTransform.IsValid())
 			{
-				UE_LOG(LogPhysics, Warning, TEXT("UBodySetup::GetCookInfoConvex: [%s] ConvexElem[%d] has invalid transform"), *GetPathNameSafe(GetOuter()), ElementIndex);
+				UE_LOGF(LogPhysics, Warning, "UBodySetup::GetCookInfoConvex: [%ls] ConvexElem[%d] has invalid transform", *GetPathNameSafe(GetOuter()), ElementIndex);
 				ConvexTransform = FTransform::Identity;
 			}
 
@@ -336,7 +336,7 @@ void UBodySetup::GetCookInfo(FCookBodySetupInfo& OutCookInfo, EPhysXMeshCookFlag
 			const int32 NumVerts = TriangleMeshDesc.Vertices.Num();
 			if (NumIndices == 0 || NumVerts == 0 || TriangleMeshDesc.MaterialIndices.Num() > NumIndices)
 			{
-				UE_LOG(LogPhysics, Warning, TEXT("UBodySetup::GetCookInfo: Triangle data from '%s' invalid (%d verts, %d indices)."), *CDPObj->GetPathName(), NumVerts, NumIndices);
+				UE_LOGF(LogPhysics, Warning, "UBodySetup::GetCookInfo: Triangle data from '%ls' invalid (%d verts, %d indices).", *CDPObj->GetPathName(), NumVerts, NumIndices);
 				OutCookInfo.bTriMeshError = true;
 			}
 
@@ -350,7 +350,7 @@ void UBodySetup::GetCookInfo(FCookBodySetupInfo& OutCookInfo, EPhysXMeshCookFlag
 		}
 		else
 		{
-			UE_LOG(LogPhysics, Warning, TEXT("UBodySetup::GetCookInfo: ContainsPhysicsTriMeshData returned true, but GetPhysicsTriMeshData returned false. This inconsistency should be fixed for asset '%s'"), *CDPObj->GetPathName());
+			UE_LOGF(LogPhysics, Warning, "UBodySetup::GetCookInfo: ContainsPhysicsTriMeshData returned true, but GetPhysicsTriMeshData returned false. This inconsistency should be fixed for asset '%ls'", *CDPObj->GetPathName());
 		}
 	}
 
@@ -652,7 +652,7 @@ void UBodySetup::FinishCreatingPhysicsMeshes_Chaos(TArray<Chaos::FConvexPtr>& Co
 					CHAOS_LOG(LogPhysics, Warning, TEXT("InReader.ConvexImplicitObjects.Num() [%d], AggGeom.ConvexElems.Num() [%d]"),
 						   ConvexImplicits.Num(), AggGeom.ConvexElems.Num());
 				}
-				UE_LOG(LogPhysics, Warning, TEXT("TConvex Name:%s, Element [%d] has no Geometry"), *FullName, ElementIndex);
+				UE_LOGF(LogPhysics, Warning, "TConvex Name:%ls, Element [%d] has no Geometry", *FullName, ElementIndex);
 			}
 		}
 		ConvexImplicits.Reset();
@@ -857,7 +857,7 @@ void UBodySetup::Serialize(FArchive& Ar)
 	{
 		MarkPackageDirty();
 		FString PathName = GetPathName();
-		UE_LOG(LogPhysics, Log, TEXT("FIX GUID FOR: %s"), *PathName);
+		UE_LOGF(LogPhysics, Log, "FIX GUID FOR: %ls", *PathName);
 		// For the autocreated guid for an old version, we construct it to a constant value; this is important
 		// for determinism during cooking if a legacy BodySetup is encountered during cooking. The BodySetupGuid is used
 		// as a change-indicator for the BodySetup's DDC key, so this constant value would ordinarily be a problem, but
@@ -905,7 +905,7 @@ void UBodySetup::Serialize(FArchive& Ar)
 						if(PhysDataReader.ConvexMeshes.Num() != AggGeom.ConvexElems.Num() || PhysDataReader.TriMeshes.Num() != TriMeshes.Num())
 						{
 							// Cooked data doesn't match our current geo
-							UE_LOG(LogPhysics, Warning, TEXT("Body setup cooked data for component %s does not match uncooked geo. Convex: %d, %d, Trimesh: %d, %d"), Outer ? *Outer->GetName() : TEXT("None"), AggGeom.ConvexElems.Num(), PhysDataReader.ConvexMeshes.Num(), TriMeshes.Num(), PhysDataReader.TriMeshes.Num());
+							UE_LOGF(LogPhysics, Warning, "Body setup cooked data for component %ls does not match uncooked geo. Convex: %d, %d, Trimesh: %d, %d", Outer ? *Outer->GetName() : TEXT("None"), AggGeom.ConvexElems.Num(), PhysDataReader.ConvexMeshes.Num(), TriMeshes.Num(), PhysDataReader.TriMeshes.Num());
 						}
 					}
 				}
@@ -1195,7 +1195,7 @@ float GetClosestPointAndNormalImpl(const UBodySetup* BodySetup, const FVector& W
 
 	if (NumShapeTested > 0 && ClosestDist == FLT_MAX)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("GetClosestPointAndNormalImpl ClosestDist for BodySetup %s is coming back as FLT_MAX. WorldPosition = %s, LocalToWorld = %s"), *BodySetup->GetFullName(), *WorldPosition.ToString(), *LocalToWorld.ToHumanReadableString());
+		UE_LOGF(LogPhysics, Warning, "GetClosestPointAndNormalImpl ClosestDist for BodySetup %ls is coming back as FLT_MAX. WorldPosition = %ls, LocalToWorld = %ls", *BodySetup->GetFullName(), *WorldPosition.ToString(), *LocalToWorld.ToHumanReadableString());
 	}
 
 	return ClosestDist;
@@ -1244,7 +1244,7 @@ bool UBodySetup::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* TargetP
 
 	if (CookResult.CookResult == EBodySetupCookResult::FailedToLock)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Multiple writes to BodySetup bulk data detected during cook for setup: %s"), *GetPathName());
+		UE_LOGF(LogPhysics, Warning, "Multiple writes to BodySetup bulk data detected during cook for setup: %ls", *GetPathName());
 		return false;
 	}
 	if (CookResult.CookResult == EBodySetupCookResult::DataFormatProviderUnavailable)
@@ -1411,7 +1411,7 @@ UBodySetup::EBodySetupCookResult TryGetDDCBuiltData(FByteBulkData* OutResult, TU
 	}
 	else if(!bInIsRuntime)	//only want to warn if DDC cooking failed - if it's really trying to use runtime and we can't, the runtime cooker code will catch it
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Attempt to build physics data for %s when we are unable to."), *InSetup->GetPathName());
+		UE_LOGF(LogPhysics, Warning, "Attempt to build physics data for %ls when we are unable to.", *InSetup->GetPathName());
 		return UBodySetup::EBodySetupCookResult::FailedToCook;
 	}
 

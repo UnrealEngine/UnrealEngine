@@ -46,7 +46,7 @@ namespace Audio
 
 			if (bReportFailure && InvalidReverbEffect != SoundEffectSubmix)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Failed to update reverb parameters on Default Reverb Submix. Ensure first submix effect is supported type"));
+				UE_LOGF(LogAudioMixer, Error, "Failed to update reverb parameters on Default Reverb Submix. Ensure first submix effect is supported type");
 				InvalidReverbEffect = SoundEffectSubmix;
 			}
 		}
@@ -83,7 +83,7 @@ namespace Audio
 
 			if (bReportFailure && InvalidEQEffect != SoundEffectSubmix)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Failed to update EQ parameters on legacy Default EQ Submix. Ensure first submix effect is supported type"));
+				UE_LOGF(LogAudioMixer, Error, "Failed to update EQ parameters on legacy Default EQ Submix. Ensure first submix effect is supported type");
 				InvalidEQEffect = SoundEffectSubmix;
 			}
 		}

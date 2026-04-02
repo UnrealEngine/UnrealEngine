@@ -63,7 +63,6 @@
 #if PLATFORM_LINUX || PLATFORM_MAC
 #include <sys/wait.h>
 #include <semaphore.h>
-#include <unistd.h>
 #endif
 
 #if UE_TRACE_MINIMAL_ENABLED
@@ -162,7 +161,7 @@ public:
 	FString GetSecureHost() const;
 	uint16 GetSecurePort() const;
 #endif
-	bool Stop(const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
+	bool Stop();
 	void OnClosed();
 	void FreezeReadOnlyChannels();
 	void ResumeChannels();
@@ -175,14 +174,12 @@ public:
 	void StartWorkerThread();
 	void StartEndFrameUpdate();
 	void RegisterEndFrameCallbacks();
-	bool WriteSnapshot(const TCHAR* InFilePath, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint32 MaxSize);
-	bool SendSnapshot(const TCHAR* InHost, uint32 InPort, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint32 MaxSize);
+	bool WriteSnapshot(const TCHAR* InFilePath, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
+	bool SendSnapshot(const TCHAR* InHost, uint32 InPort, const FTraceAuxiliary::FLogCategoryAlias& LogCategory);
 	void AddCommandlineChannels(const TCHAR* ChannelList);
 	void ResetCommandlineChannels();
 	void UpdateStats();
 	void EmitStats(const UE::Trace::FStatistics& Stats);
-	void SetHasPanicked() { bHasPanicked = true; };
-	bool GetHasPanicked() { return bHasPanicked; };
 
 	// True if this is parent process with forking requested before forking.
 	bool IsParentProcessAndPreFork();
@@ -220,7 +217,6 @@ private:
 	bool bWorkerThreadStarted = false;
 	bool bTruncateFile = false;
 	bool bReadOnlyChannelsFrozen = false;
-	bool bHasPanicked = false;
 	FString PausedPreset;
 	FDelegateHandle EndFrameUpdateHandle;
 	FDelegateHandle OnGetOnScreenMessageHandle;
@@ -257,7 +253,6 @@ static FDelegateHandle GOnPostForkHandle;
 // Whether to start tracing automatically at start or wait to initiate via Console Command.
 // This value can also be set by passing '-traceautostart=[0|1]' on command line.
 static bool GTraceAutoStart = UE_TRACE_AUTOSTART ? true : false;
-static bool GTraceFileTimestamps = false;
 
 ////////////////////////////////////////////////////////////////////////////////
 bool FTraceAuxiliaryImpl::IsParentProcessAndPreFork()
@@ -485,7 +480,7 @@ bool FTraceAuxiliaryImpl::EnableChannel(ChannelType ChannelIdentifier, const FTr
 		}
 	}
 
-	UE_CLOG(bIsEnabled, LogTrace, Verbose, TEXT("Enabled channel '%s'."), ChannelName.ToString());
+	UE_CLOGF(bIsEnabled, LogTrace, Verbose, "Enabled channel '%ls'.", ChannelName.ToString());
 	return bIsEnabled;
 }
 
@@ -547,7 +542,7 @@ bool FTraceAuxiliaryImpl::DisableChannel(ChannelType ChannelIdentifier, const FT
 		}
 	}
 
-	UE_CLOG(!bIsEnabled, LogTrace, Verbose, TEXT("Disabled channel '%s'."), ChannelName.ToString());
+	UE_CLOGF(!bIsEnabled, LogTrace, Verbose, "Disabled channel '%ls'.", ChannelName.ToString());
 	return bIsEnabled;
 }
 
@@ -566,11 +561,6 @@ uint32 FTraceAuxiliaryImpl::HashChannelName(const TCHAR* Name)
 ////////////////////////////////////////////////////////////////////////////////
 bool FTraceAuxiliaryImpl::Connect(FTraceAuxiliary::EConnectionType Type, const TCHAR* Parameter, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint16 SendFlags)
 {
-	if (bHasPanicked)
-	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("Trace has panicked, cannot start new trace."));
-		return false;
-	}
 	// Connect to trace server or write to a file, but only if we're not already tracing.
 	if (UE::Trace::IsTracing())
 	{
@@ -636,22 +626,17 @@ bool FTraceAuxiliaryImpl::Connect(FTraceAuxiliary::EConnectionType Type, const T
 bool FTraceAuxiliaryImpl::ConnectRelay(UPTRINT Handle, UE::Trace::IoWriteFunc WriteFunc, UE::Trace::IoCloseFunc CloseFunc, uint16 SendFlags)
 {
 	check(WriteFunc && CloseFunc);
-	if (bHasPanicked)
-	{
-		UE_LOG(LogTrace, Warning, TEXT("Trace has panicked, cannot start new trace."));
-		return false;
-	}
 
 	if (UE::Trace::IsTracing())
 	{
-		UE_LOG(LogTrace, Warning, TEXT("Already tracing!"));
+		UE_LOGF(LogTrace, Warning, "Already tracing!");
 		return true;
 	}
 
 	const bool bConnected = UE::Trace::RelayTo(Handle, WriteFunc, CloseFunc, SendFlags);
 	if (bConnected)
 	{
-		UE_LOG(LogTrace, Display, TEXT("Trace started (connected to relay endpoint)."));
+		UE_LOGF(LogTrace, Display, "Trace started (connected to relay endpoint).");
 
 		FTraceAuxiliary::EConnectionType StartedType = FTraceAuxiliary::EConnectionType::Relay;
 		FString StartedDest = FString::Printf(TEXT("Relay endpoint (Handle: 0x%llx)"), Handle);
@@ -667,7 +652,7 @@ bool FTraceAuxiliaryImpl::ConnectRelay(UPTRINT Handle, UE::Trace::IoWriteFunc Wr
 	}
 	else
 	{
-		UE_LOG(LogTrace, Error, TEXT("Trace failed to connect relay endpoint!"));
+		UE_LOGF(LogTrace, Error, "Trace failed to connect relay endpoint!");
 	}
 	return bConnected;
 }
@@ -699,13 +684,13 @@ bool FTraceAuxiliaryImpl::InitSecure()
 		FAnsiString CAPathAnsi(CAPath);
 		FAnsiString PrivateKeyPathAnsi(PrivateKeyPath);
 
-		UE_LOG(LogTrace, Verbose, TEXT("Initializing secure trace."));
+		UE_LOGF(LogTrace, Verbose, "Initializing secure trace.");
 		UE::Trace::FSecureTraceSettings Settings;
 
 		// Setup how to connect to outside peers
 		if (SecureHost.IsEmpty())
 		{
-			UE_LOG(LogTrace, Display, TEXT("No secure host specified, public IP will be used."));
+			UE_LOGF(LogTrace, Display, "No secure host specified, public IP will be used.");
 		}
 		if (SecurePortInt32 > 0 && SecurePortInt32 < UINT16_MAX)
 		{
@@ -713,7 +698,7 @@ bool FTraceAuxiliaryImpl::InitSecure()
 		}
 		else
 		{
-			UE_LOG(LogTrace, Display, TEXT("No secure port specified, system will assign port."));
+			UE_LOGF(LogTrace, Display, "No secure port specified, system will assign port.");
 			Settings.Port = 0;
 		}
 
@@ -722,24 +707,24 @@ bool FTraceAuxiliaryImpl::InitSecure()
 		{
 			//todo: Verify files exists and are readable
 			Settings.Mode = UE::Trace::ESecureTraceMode::CertificateFile;
-			UE_LOG(LogTrace, Verbose, TEXT("Using certificate '%hs' and key '%hs'"), *CAPathAnsi, *PrivateKeyPathAnsi);
+			UE_LOGF(LogTrace, Verbose, "Using certificate '%s' and key '%s'", *CAPathAnsi, *PrivateKeyPathAnsi);
 			Settings.CertificatePath = *CAPathAnsi;
 			Settings.PrivateKeyPath = *PrivateKeyPathAnsi;
 		}
 		else if (bUsePreSharedKeys)
 		{
 			Settings.Mode = UE::Trace::ESecureTraceMode::PreSharedKeys;
-			UE_LOG(LogTrace, Verbose, TEXT("Secure trace mode: Using pre shared keys"));
+			UE_LOGF(LogTrace, Verbose, "Secure trace mode: Using pre shared keys");
 		}
 		else
 		{
 			Settings.Mode = UE::Trace::ESecureTraceMode::SelfSigned;
-			UE_LOG(LogTrace, Verbose, TEXT("Secure trace mode: Using self signed certificate"));
+			UE_LOGF(LogTrace, Verbose, "Secure trace mode: Using self signed certificate");
 		}
 
 		if (!UE::Trace::SecureInitialize(Settings))
 		{
-			UE_LOG(LogTrace, Error, TEXT("Secure trace initialization failed."));
+			UE_LOGF(LogTrace, Error, "Secure trace initialization failed.");
 			return false;
 		}
 		bSecureInit = true;
@@ -750,11 +735,6 @@ bool FTraceAuxiliaryImpl::InitSecure()
 ////////////////////////////////////////////////////////////////////////////////
 bool FTraceAuxiliaryImpl::ConnectSecure(FTraceAuxiliary::FSecureOptions& InOptions, uint16 SendFlags)
 {
-	if (bHasPanicked)
-	{
-		UE_LOG(LogTrace, Warning, TEXT("Trace has panicked, cannot start new trace."));
-		return false;
-	}
 	UE::Trace::FSecureTraceOptions SecureOptions;
 	if (!InOptions.AuthorizationToken.IsEmpty())
 	{
@@ -808,13 +788,8 @@ uint16 FTraceAuxiliaryImpl::GetSecurePort() const
 #endif // UE_TRACE_ALLOW_SECURE_TRACING
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FTraceAuxiliaryImpl::Stop(const FTraceAuxiliary::FLogCategoryAlias& LogCategory)
+bool FTraceAuxiliaryImpl::Stop()
 {
-	if (bHasPanicked)
-	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("Trace has panicked, cannot stop trace."));
-		return false;
-	}
 	if (IsParentProcessAndPreFork())
 	{
 		return false;
@@ -1024,14 +999,6 @@ bool FTraceAuxiliaryImpl::FinalizeFilePath(const TCHAR* InPath, FString& OutPath
 		WritePath = FPaths::SetExtension(WritePath, TEXT(".utrace"));
 	}
 
-	// Append timestamp to filename if requested via -tracefiletimestamps
-	if (GTraceFileTimestamps)
-	{
-		const FString BasePath = FPaths::GetBaseFilename(WritePath, false); // false = include path
-		const FDateTime Now = FDateTime::Now();
-		WritePath = FString::Printf(TEXT("%s_%s.utrace"), *BasePath, *Now.ToString(TEXT("%Y%m%d_%H%M%S")));
-	}
-
 	// Finally make sure the path is platform friendly
 	IFileManager& FileManager = IFileManager::Get();
 	FString NativePath = FileManager.ConvertToAbsolutePathForExternalAppForWrite(*WritePath);
@@ -1215,7 +1182,7 @@ bool FTraceAuxiliaryImpl::WriteToFile(const TCHAR* Path, const FTraceAuxiliary::
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FTraceAuxiliaryImpl::WriteSnapshot(const TCHAR* InFilePath, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint32 MaxTailSize)
+bool FTraceAuxiliaryImpl::WriteSnapshot(const TCHAR* InFilePath, const FTraceAuxiliary::FLogCategoryAlias& LogCategory)
 {
 	double StartTime = FPlatformTime::Seconds();
 
@@ -1227,7 +1194,7 @@ bool FTraceAuxiliaryImpl::WriteSnapshot(const TCHAR* InFilePath, const FTraceAux
 
 	UE_LOG_REF(LogCategory, Log, TEXT("Writing trace snapshot to '%s'..."), *NativePath);
 
-	const bool bResult = UE::Trace::WriteSnapshotTo(*NativePath, MaxTailSize);
+	const bool bResult = UE::Trace::WriteSnapshotTo(*NativePath);
 
 	if (bResult)
 	{
@@ -1244,7 +1211,7 @@ bool FTraceAuxiliaryImpl::WriteSnapshot(const TCHAR* InFilePath, const FTraceAux
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FTraceAuxiliaryImpl::SendSnapshot(const TCHAR* InHost, uint32 InPort, const FTraceAuxiliary::FLogCategoryAlias& LogCategory, uint32 MaxTailSize)
+bool FTraceAuxiliaryImpl::SendSnapshot(const TCHAR* InHost, uint32 InPort, const FTraceAuxiliary::FLogCategoryAlias& LogCategory)
 {
 	double StartTime = FPlatformTime::Seconds();
 
@@ -1256,7 +1223,7 @@ bool FTraceAuxiliaryImpl::SendSnapshot(const TCHAR* InHost, uint32 InPort, const
 
 	UE_LOG_REF(LogCategory, Log, TEXT("Sending trace snapshot to '%s'..."), InHost);
 
-	const bool bResult = UE::Trace::SendSnapshotTo(InHost, InPort, MaxTailSize);
+	const bool bResult = UE::Trace::SendSnapshotTo(InHost, InPort);
 
 	if (bResult)
 	{
@@ -1399,7 +1366,7 @@ void TraceAuxiliaryOnCloseCallback()
 void TraceAuxiliaryOnMessageCallback(const UE::Trace::FMessageEvent& Message)
 {
 	#define LOG_WITH_VERBOSITY(Verbosity, Text) \
-		UE_LOG(LogTrace, Verbosity, TEXT("%s"), Text)
+		UE_LOGF(LogTrace, Verbosity, "%ls", Text)
 
 	TStringBuilder<128> LogStr;
 	if (Message.Description)
@@ -1424,7 +1391,6 @@ void TraceAuxiliaryOnMessageCallback(const UE::Trace::FMessageEvent& Message)
 		break;
 	case UE::Trace::EMessageType::PanicError:
 		LOG_WITH_VERBOSITY(Warning, Msg);
-		GTraceAuxiliary.SetHasPanicked();
 		break;
 	default:
 		{
@@ -1497,7 +1463,7 @@ static void TraceAuxiliaryConnectEpilogue()
 	TStringBuilder<128> Channels;
 	GTraceAuxiliary.GetActiveChannelsString(Channels);
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("Enabled channels: %s"), Channels.ToString());
+	UE_LOGF(LogConsoleResponse, Display, "Enabled channels: %ls", Channels.ToString());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1505,7 +1471,7 @@ static void TraceAuxiliarySend(const TArray<FString>& Args)
 {
 	if (Args.Num() < 1)
 	{
-		UE_LOG(LogConsoleResponse, Warning, TEXT("No host name given. Usage: Trace.Send <Host> [ChannelSet]"));
+		UE_LOGF(LogConsoleResponse, Warning, "No host name given. Usage: Trace.Send <Host> [ChannelSet]");
 		return;
 	}
 
@@ -1545,7 +1511,7 @@ static void TraceAuxiliaryFile(const TArray<FString>& Args)
 	}
 	else if (Args.Num() > 2)
 	{
-		UE_LOG(LogConsoleResponse, Warning, TEXT("Invalid arguments. Usage: Trace.File [Path] [ChannelSet]"));
+		UE_LOGF(LogConsoleResponse, Warning, "Invalid arguments. Usage: Trace.File [Path] [ChannelSet]");
 		return;
 	}
 
@@ -1558,92 +1524,86 @@ static void TraceAuxiliaryFile(const TArray<FString>& Args)
 ////////////////////////////////////////////////////////////////////////////////
 static void TraceAuxiliaryStart(const TArray<FString>& Args)
 {
-	UE_LOG(LogConsoleResponse, Warning, TEXT("'Trace.Start' is being deprecated in favor of 'Trace.File'."));
+	UE_LOGF(LogConsoleResponse, Warning, "'Trace.Start' is being deprecated in favor of 'Trace.File'.");
 	TraceAuxiliaryFile(Args);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 static void TraceAuxiliaryStop()
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("Tracing stopped."));
-	GTraceAuxiliary.Stop(LogConsoleResponse);
+	UE_LOGF(LogConsoleResponse, Display, "Tracing stopped.");
+	GTraceAuxiliary.Stop();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 static void TraceAuxiliaryPause()
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("Tracing paused."));
+	UE_LOGF(LogConsoleResponse, Display, "Tracing paused.");
 	GTraceAuxiliary.PauseChannels();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 static void TraceAuxiliaryResume()
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("Tracing resumed."));
+	UE_LOGF(LogConsoleResponse, Display, "Tracing resumed.");
 	GTraceAuxiliary.ResumeChannels();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
 static void TraceAuxiliaryStatus()
 {
-	UE_LOG(LogConsoleResponse, Display, TEXT("Trace status ----------------------------------------------------------"));
-	if (GTraceAuxiliary.GetHasPanicked())
+	UE_LOGF(LogConsoleResponse, Display, "Trace status ----------------------------------------------------------");
+
+	// Status of data connection
+	TStringBuilder<256> ConnectionStr;
+	FGuid SessionGuid, TraceGuid;
+	if (GTraceAuxiliary.IsConnected(SessionGuid, TraceGuid))
 	{
-		UE_LOG(LogConsoleResponse, Error, TEXT("Trace is in panic mode and no longer useable."));
-	}
-	else
-	{
-		// Status of data connection
-		TStringBuilder<256> ConnectionStr;
-		FGuid SessionGuid, TraceGuid;
-		if (GTraceAuxiliary.IsConnected(SessionGuid, TraceGuid))
+		const FString Dest = GTraceAuxiliary.GetDest();
+		if (!Dest.IsEmpty())
 		{
-			const FString Dest = GTraceAuxiliary.GetDest();
-			if (!Dest.IsEmpty())
-			{
-				ConnectionStr.Appendf(TEXT("Tracing to '%s', "), *Dest);
-				ConnectionStr.Appendf(TEXT("session %s trace %s"), *SessionGuid.ToString(), *TraceGuid.ToString());
-			}
-			else
-			{
-				// If GTraceAux doesn't know about the target but we are still tracing this is an externally initiated connection
-				// (e.g. connection command from Insights).
-				ConnectionStr = TEXT("Tracing to unknown target (externally set)");
-			}
+			ConnectionStr.Appendf(TEXT("Tracing to '%s', "), *Dest);
+			ConnectionStr.Appendf(TEXT("session %s trace %s"), *SessionGuid.ToString(), *TraceGuid.ToString());
 		}
 		else
 		{
-			ConnectionStr = TEXT("Not tracing");
+			// If GTraceAux doesn't know about the target but we are still tracing this is an externally initiated connection
+			// (e.g. connection command from Insights).
+			ConnectionStr = TEXT("Tracing to unknown target (externally set)");
 		}
-		UE_LOG(LogConsoleResponse, Display, TEXT("Connection: %s"), ConnectionStr.ToString());
 	}
+	else
+	{
+		ConnectionStr = TEXT("Not tracing");
+	}
+	UE_LOGF(LogConsoleResponse, Display, "Connection: %ls", ConnectionStr.ToString());
 
 	// Stats
 	UE::Trace::FStatistics Stats;
 	UE::Trace::GetStatistics(Stats);
 	constexpr double MiB = 1.0 / (1024.0 * 1024.0);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Memory Used: %.02f MiB"),
+	UE_LOGF(LogConsoleResponse, Display, "Memory Used: %.02f MiB",
 		double(Stats.MemoryUsed) * MiB);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Block Pool: %.02f MiB"),
+	UE_LOGF(LogConsoleResponse, Display, "Block Pool: %.02f MiB",
 		double(Stats.BlockPoolAllocated) * MiB);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Fixed Buffers: %.02f MiB"),
+	UE_LOGF(LogConsoleResponse, Display, "Fixed Buffers: %.02f MiB",
 		double(Stats.FixedBufferAllocated) * MiB);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Shared Buffers: %.02f MiB"),
+	UE_LOGF(LogConsoleResponse, Display, "Shared Buffers: %.02f MiB",
 		double(Stats.SharedBufferAllocated) * MiB);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Important Events Cache: %.02f MiB (%.02f MiB used + %0.02f MiB unused | %0.02f MiB waste)"),
+	UE_LOGF(LogConsoleResponse, Display, "Important Events Cache: %.02f MiB (%.02f MiB used + %0.02f MiB unused | %0.02f MiB waste)",
 		double(Stats.CacheAllocated) * MiB,
 		double(Stats.CacheUsed) * MiB,
 		double(Stats.CacheAllocated - Stats.CacheUsed) * MiB,
 		double(Stats.CacheWaste) * MiB);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Emitted: %.02f MiB"),
+	UE_LOGF(LogConsoleResponse, Display, "Emitted: %.02f MiB",
 		double(Stats.BytesEmitted) * MiB);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Traced: %.02f MiB"),
+	UE_LOGF(LogConsoleResponse, Display, "Traced: %.02f MiB",
 		double(Stats.BytesTraced) * MiB);
 	int64 BytesEmittedNotTraced = int64(Stats.BytesEmitted) - int64(Stats.BytesTraced);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Emitted - Traced: %.02f MiB (%lli bytes)"),
+	UE_LOGF(LogConsoleResponse, Display, "Emitted - Traced: %.02f MiB (%lli bytes)",
 		double(BytesEmittedNotTraced) * MiB,
 		BytesEmittedNotTraced);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Sent: %.02f MiB"),
+	UE_LOGF(LogConsoleResponse, Display, "Sent: %.02f MiB",
 		double(Stats.BytesSent) * MiB);
 
 	// Channels
@@ -1679,10 +1639,10 @@ static void TraceAuxiliaryStatus()
 		FAnsiStringView NameView = FAnsiStringView(Name).LeftChop(7); // Remove "Channel" suffix
 		EnumerateUser[bEnabled ? 0 : 1].AddChannel(NameView);
 	}, EnumerateUserData);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Enabled channels: %s"), EnumerateUserData[0].Count == 0 ? TEXT("<none>") : EnumerateUserData[0].ChannelsStr.ToString());
-	UE_LOG(LogConsoleResponse, Display, TEXT("Available channels: %s"), EnumerateUserData[1].ChannelsStr.ToString());
+	UE_LOGF(LogConsoleResponse, Display, "Enabled channels: %ls", EnumerateUserData[0].Count == 0 ? TEXT("<none>") : EnumerateUserData[0].ChannelsStr.ToString());
+	UE_LOGF(LogConsoleResponse, Display, "Available channels: %ls", EnumerateUserData[1].ChannelsStr.ToString());
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("-----------------------------------------------------------------------"));
+	UE_LOGF(LogConsoleResponse, Display, "-----------------------------------------------------------------------");
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1690,14 +1650,14 @@ static void TraceAuxiliaryEnableChannels(const TArray<FString>& Args)
 {
 	if (Args.Num() == 0)
 	{
-		UE_LOG(LogConsoleResponse, Warning, TEXT("Need to provide at least one channel."));
+		UE_LOGF(LogConsoleResponse, Warning, "Need to provide at least one channel.");
 		return;
 	}
 	GTraceAuxiliary.EnableChannels(*Args[0], LogConsoleResponse);
 
 	TStringBuilder<128> EnabledChannels;
 	GTraceAuxiliary.GetActiveChannelsString(EnabledChannels);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Enabled channels: %s"), EnabledChannels.ToString());
+	UE_LOGF(LogConsoleResponse, Display, "Enabled channels: %ls", EnabledChannels.ToString());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1714,7 +1674,7 @@ static void TraceAuxiliaryDisableChannels(const TArray<FString>& Args)
 
 	TStringBuilder<128> EnabledChannels;
 	GTraceAuxiliary.GetActiveChannelsString(EnabledChannels);
-	UE_LOG(LogConsoleResponse, Display, TEXT("Enabled channels: %s"), EnabledChannels.ToString());
+	UE_LOGF(LogConsoleResponse, Display, "Enabled channels: %ls", EnabledChannels.ToString());
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1728,11 +1688,11 @@ static void TraceAuxiliarySnapshotFile(const TArray<FString>& Args)
 	}
 	else if (Args.Num() > 1)
 	{
-		UE_LOG(LogConsoleResponse, Warning, TEXT("Invalid arguments. Usage: Trace.SnapshotFile [Path]"));
+		UE_LOGF(LogConsoleResponse, Warning, "Invalid arguments. Usage: Trace.SnapshotFile [Path]");
 		return;
 	}
 
-	GTraceAuxiliary.WriteSnapshot(FilePath, LogConsoleResponse, 0);
+	GTraceAuxiliary.WriteSnapshot(FilePath, LogConsoleResponse);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1751,11 +1711,11 @@ static void TraceAuxiliarySnapshotSend(const TArray<FString>& Args)
 	}
 	if (Args.Num() > 2)
 	{
-		UE_LOG(LogConsoleResponse, Warning, TEXT("Invalid arguments. Usage: Trace.SnapshotSend <Host> <Port>"));
+		UE_LOGF(LogConsoleResponse, Warning, "Invalid arguments. Usage: Trace.SnapshotSend <Host> <Port>");
 		return;
 	}
 
-	GTraceAuxiliary.SendSnapshot(Host, Port, LogConsoleResponse, 0);
+	GTraceAuxiliary.SendSnapshot(Host, Port, LogConsoleResponse);
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1934,7 +1894,6 @@ static bool StartFromCommandlineArguments(const TCHAR* CommandLine)
 	// Setup options
 	FTraceAuxiliary::FOptions Opts;
 	Opts.bTruncateFile = FParse::Param(CommandLine, TEXT("tracefiletrunc"));
-	GTraceFileTimestamps = FParse::Param(CommandLine, TEXT("tracefiletimestamps"));
 
 	// Find if a connection type is specified
 	FString Parameter;
@@ -1954,7 +1913,7 @@ static bool StartFromCommandlineArguments(const TCHAR* CommandLine)
 		Type = FTraceAuxiliary::EConnectionType::File;
 		if (Parameter.IsEmpty())
 		{
-			UE_LOG(LogTrace, Warning, TEXT("Empty parameter to 'tracefile' argument. Using default filename."));
+			UE_LOGF(LogTrace, Warning, "Empty parameter to 'tracefile' argument. Using default filename.");
 			Target = nullptr;
 		}
 		else
@@ -2133,7 +2092,7 @@ uint16 FTraceAuxiliary::GetSecurePort()
 bool FTraceAuxiliary::Stop()
 {
 #if UE_TRACE_MINIMAL_ENABLED
-	return GTraceAuxiliary.Stop(LogTrace);
+	return GTraceAuxiliary.Stop();
 #else
 	return false;
 #endif
@@ -2168,22 +2127,22 @@ bool FTraceAuxiliary::Resume()
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FTraceAuxiliary::WriteSnapshot(const TCHAR* InFilePath, uint32 MaxTailSize)
+bool FTraceAuxiliary::WriteSnapshot(const TCHAR* InFilePath)
 {
 #if UE_TRACE_MINIMAL_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_WriteSnapshot);
-	return GTraceAuxiliary.WriteSnapshot(InFilePath, LogTrace, MaxTailSize);
+	return GTraceAuxiliary.WriteSnapshot(InFilePath, LogTrace);
 #else
 	return true;
 #endif
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-bool FTraceAuxiliary::SendSnapshot(const TCHAR* Host, uint32 Port, uint32 MaxTailSize)
+bool FTraceAuxiliary::SendSnapshot(const TCHAR* Host, uint32 Port)
 {
 #if UE_TRACE_MINIMAL_ENABLED
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTraceAux_SendSnapshot);
-	return GTraceAuxiliary.SendSnapshot(Host, Port, LogTrace, MaxTailSize);
+	return GTraceAuxiliary.SendSnapshot(Host, Port, LogTrace);
 #else
 	return true;
 #endif
@@ -2195,7 +2154,7 @@ static void TraceAuxiliaryAddPostForkCallback(const TCHAR* CommandLine)
 {
 	if (GTraceAutoStart)
 	{
-		UE_LOG(LogTrace, Display, TEXT("Trace not started in parent because forking is expected. Use -NoFakeForking to trace parent."));
+		UE_LOGF(LogTrace, Display, "Trace not started in parent because forking is expected. Use -NoFakeForking to trace parent.");
 	}
 
 	checkf(!GOnPostForkHandle.IsValid(), TEXT("TraceAuxiliaryAddPostForkCallback should only be called once."));
@@ -2340,11 +2299,11 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	UE::Trace::SetMessageCallback(&TraceAuxiliaryOnMessageCallback);
 
 	FParse::Bool(CommandLine, TEXT("-traceautostart="), GTraceAutoStart);
-	UE_LOG(LogTrace, Verbose, TEXT("Trace auto start = %d."), GTraceAutoStart);
+	UE_LOGF(LogTrace, Verbose, "Trace auto start = %d.", GTraceAutoStart);
 
 	if (GTraceAuxiliary.IsParentProcessAndPreFork())
 	{
-		UE_LOG(LogTrace, Log, TEXT("Trace initialization skipped for parent process (pre fork)."));
+		UE_LOGF(LogTrace, Log, "Trace initialization skipped for parent process (pre fork).");
 
 		GTraceAuxiliary.DisableChannels(nullptr, LogTrace);
 
@@ -2356,7 +2315,7 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	// Only set this post fork if used.
 	bInitialized = true;
 
-	UE_LOG(LogTrace, Log, TEXT("Initializing trace..."));
+	UE_LOGF(LogTrace, Log, "Initializing trace...");
 
 	// Trace out information about this session. This is done before initialization,
 	// so that it is always sent (all channels are enabled prior to initialization).
@@ -2502,7 +2461,7 @@ void FTraceAuxiliary::Initialize(const TCHAR* CommandLine)
 	}
 
 	GTraceAuxiliary.FreezeReadOnlyChannels();
-	UE_LOG(LogTrace, Log, TEXT("Finished trace initialization."));
+	UE_LOGF(LogTrace, Log, "Finished trace initialization.");
 #endif //UE_TRACE_MINIMAL_ENABLED
 }
 
@@ -2712,7 +2671,7 @@ void FTraceAuxiliary::TryAutoConnect()
 		HANDLE KnownEvent = ::OpenEvent(EVENT_ALL_ACCESS, false, TEXT("Local\\UnrealInsightsAutoConnect"));
 		if (KnownEvent != nullptr)
 		{
-			UE_LOG(LogTrace, Display, TEXT("Unreal Insights instance detected, auto-connecting to local trace server..."));
+			UE_LOGF(LogTrace, Display, "Unreal Insights instance detected, auto-connecting to local trace server...");
 			GTraceAuxiliary.StartWorkerThread();
 			Start(EConnectionType::Network, TEXT("127.0.0.1"), GTraceAuxiliary.HasCommandlineChannels() ? nullptr : TEXT("default"), nullptr);
 			::CloseHandle(KnownEvent);
@@ -2724,7 +2683,7 @@ void FTraceAuxiliary::TryAutoConnect()
 		sem_t* AutoConnectSemaphore = sem_open("/UnrealInsightsAutoConnect", O_RDONLY);
 		if (AutoConnectSemaphore != SEM_FAILED)
 		{
-			UE_LOG(LogTrace, Display, TEXT("Unreal Insights instance detected, auto-connecting to local trace server..."));
+			UE_LOGF(LogTrace, Display, "Unreal Insights instance detected, auto-connecting to local trace server...");
 			Start(EConnectionType::Network, TEXT("127.0.0.1"), GTraceAuxiliary.HasCommandlineChannels() ? nullptr : TEXT("default"), nullptr);
 			sem_close(AutoConnectSemaphore);
 		}
@@ -2750,7 +2709,7 @@ bool LaunchTraceServerCommand(ELaunchTraceServerCommand Command, bool bAddSponso
 	FString FilePath = FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries/Win64/UnrealTraceServer.exe"));
 	if (!FPaths::FileExists(FilePath))
 	{
-		UE_LOG(LogCore, Display, TEXT("UTS: The Unreal Trace Server binary is not available ('%s')"), *FilePath);
+		UE_LOGF(LogCore, Display, "UTS: The Unreal Trace Server binary is not available ('%ls')", *FilePath);
 		return false;
 	}
 
@@ -2798,14 +2757,14 @@ bool LaunchTraceServerCommand(ELaunchTraceServerCommand Command, bool bAddSponso
 		DWORD LastError = GetLastError();
 		TCHAR ErrorBuffer[1024];
 		FWindowsPlatformMisc::GetSystemErrorMessage(ErrorBuffer, UE_ARRAY_COUNT(ErrorBuffer), LastError);
-		UE_LOG(LogCore, Warning, TEXT("UTS: Unable to launch the Unreal Trace Server with '%s'. %s Error: 0x%X (%u)"), *CreateProcArgs, ErrorBuffer, LastError, LastError);
+		UE_LOGF(LogCore, Warning, "UTS: Unable to launch the Unreal Trace Server with '%ls'. %ls Error: 0x%X (%u)", *CreateProcArgs, ErrorBuffer, LastError, LastError);
 		return false;
 	}
 
 	bool bSuccess = false;
 	if (WaitForSingleObject(ProcessInfo.hProcess, 5000) == WAIT_TIMEOUT)
 	{
-		UE_LOG(LogCore, Warning, TEXT("UTS: Timed out waiting for the Unreal Trace Server process to start"));
+		UE_LOGF(LogCore, Warning, "UTS: Timed out waiting for the Unreal Trace Server process to start");
 	}
 	else
 	{
@@ -2813,17 +2772,17 @@ bool LaunchTraceServerCommand(ELaunchTraceServerCommand Command, bool bAddSponso
 		GetExitCodeProcess(ProcessInfo.hProcess, &ExitCode);
 		if (ExitCode)
 		{
-			UE_LOG(LogCore, Warning, TEXT("UTS: Unreal Trace Server process returned an error (0x%08x)"), ExitCode);
+			UE_LOGF(LogCore, Warning, "UTS: Unreal Trace Server process returned an error (0x%08x)", ExitCode);
 		}
 		else
 		{
 			if (Command == ELaunchTraceServerCommand::Kill)
 			{
-				UE_LOG(LogCore, Log, TEXT("UTS: Unreal Trace Server was stopped"));
+				UE_LOGF(LogCore, Log, "UTS: Unreal Trace Server was stopped");
 			}
 			else
 			{
-				UE_LOG(LogCore, Log, TEXT("UTS: Unreal Trace Server launched successfully"));
+				UE_LOGF(LogCore, Log, "UTS: Unreal Trace Server launched successfully");
 			}
 			bSuccess = true;
 		}
@@ -2855,7 +2814,7 @@ static bool LaunchTraceServerCommand(ELaunchTraceServerCommand Command, bool bAd
 
 	if (access(*BinPath, F_OK) < 0)
 	{
-		UE_LOG(LogCore, Display, TEXT("UTS: The Unreal Trace Server binary is not available ('%s')"), ANSI_TO_TCHAR(*BinPath));
+		UE_LOGF(LogCore, Display, "UTS: The Unreal Trace Server binary is not available ('%ls')", ANSI_TO_TCHAR(*BinPath));
 		return false;
 	}
 
@@ -2879,7 +2838,7 @@ static bool LaunchTraceServerCommand(ELaunchTraceServerCommand Command, bool bAd
 	pid_t UtsPid = fork();
 	if (UtsPid < 0)
 	{
-		UE_LOG(LogCore, Warning, TEXT("UTS: Unable to fork (errno: %d)"), errno);
+		UE_LOGF(LogCore, Warning, "UTS: Unable to fork (errno: %d)", errno);
 		return false;
 	}
 	else if (UtsPid == 0)
@@ -2898,7 +2857,7 @@ static bool LaunchTraceServerCommand(ELaunchTraceServerCommand Command, bool bAd
 		int32 WaitRet = waitpid(UtsPid, &WaitStatus, 0);
 		if (WaitRet < 0)
 		{
-			UE_LOG(LogCore, Warning, TEXT("UTS: waitpid() error (errno: %d)"), errno);
+			UE_LOGF(LogCore, Warning, "UTS: waitpid() error (errno: %d)", errno);
 			return false;
 		}
 	}
@@ -2907,18 +2866,18 @@ static bool LaunchTraceServerCommand(ELaunchTraceServerCommand Command, bool bAd
 	int32 UtsRet = WEXITSTATUS(WaitStatus);
 	if (UtsRet)
 	{
-		UE_LOG(LogCore, Warning, TEXT("UTS: Unreal Trace Server process returned an error (0x%08x)"), UtsRet);
+		UE_LOGF(LogCore, Warning, "UTS: Unreal Trace Server process returned an error (0x%08x)", UtsRet);
 		return false;
 	}
 	else
 	{
 		if (Command == ELaunchTraceServerCommand::Kill)
 		{
-			UE_LOG(LogCore, Log, TEXT("UTS: Unreal Trace Server was stopped"));
+			UE_LOGF(LogCore, Log, "UTS: Unreal Trace Server was stopped");
 		}
 		else
 		{
-			UE_LOG(LogCore, Log, TEXT("UTS: Unreal Trace Server launched successfully"));
+			UE_LOGF(LogCore, Log, "UTS: Unreal Trace Server launched successfully");
 		}
 		return true;
 	}

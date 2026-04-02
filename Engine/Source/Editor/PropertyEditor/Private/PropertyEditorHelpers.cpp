@@ -1476,12 +1476,12 @@ namespace PropertyEditorHelpers
 			}
 			else
 			{
-				UE_LOG(LogPropertyNode, Error, TEXT("Found object '%s' instead of a class."), *Object->GetFullName());
+				UE_LOGF(LogPropertyNode, Error, "Found object '%ls' instead of a class.", *Object->GetFullName());
 			}
 		}
 		else
 		{
-			UE_LOG(LogPropertyNode, Error, TEXT("Unable to load class '%s'."), *ClassPath);
+			UE_LOGF(LogPropertyNode, Error, "Unable to load class '%ls'.", *ClassPath);
 		}
 
 		return nullptr;

@@ -161,7 +161,7 @@ bool FTagValidator::ValidateTag(const FTag* InTag, const TArray<TSharedPtr<FUser
 
 		if(bIsTagValid)
 		{
-			UE_LOG(LogValidators, Log, TEXT("[%s] Tag %s is valid"), *GetValidatorName(), *InTag->Definition.GetTagId());
+			UE_LOGF(LogValidators, Log, "[%ls] Tag %ls is valid", *GetValidatorName(), *InTag->Definition.GetTagId());
 		}
 	}
 

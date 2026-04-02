@@ -22,7 +22,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogOnlineTests, Log, Log);
 
 #define UE_LOG_ONLINETESTS(Verbosity, Format, ...) \
 { \
-	UE_LOG(LogOnlineTests, Verbosity, TEXT("OnlineTests: %s"), *FString::Printf(Format, ##__VA_ARGS__)); \
+	UE_LOGF(LogOnlineTests, Verbosity, "OnlineTests: %ls", *FString::Printf(Format, ##__VA_ARGS__)); \
 }
 
 static const FTimespan TICK_DURATION = FTimespan::FromMilliseconds(1);

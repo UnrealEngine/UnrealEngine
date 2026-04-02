@@ -449,7 +449,7 @@ bool UParticleModule::ConvertFloatDistribution(UDistributionFloat* FloatDist, UD
 	}
 	else
 	{
-		UE_LOG(LogParticles, Log, TEXT("UParticleModule::ConvertFloatDistribution> Invalid distribution?"));
+		UE_LOGF(LogParticles, Log, "UParticleModule::ConvertFloatDistribution> Invalid distribution?");
 		return false;
 	}
 
@@ -521,7 +521,7 @@ bool UParticleModule::ConvertVectorDistribution(UDistributionVector* VectorDist,
 	}
 	else
 	{
-		UE_LOG(LogParticles, Log, TEXT("UParticleModule::ConvertVectorDistribution> Invalid distribution?"));
+		UE_LOGF(LogParticles, Log, "UParticleModule::ConvertVectorDistribution> Invalid distribution?");
 		return false;
 	}
 
@@ -553,7 +553,7 @@ UParticleModule* UParticleModule::GenerateLODModule(UParticleLODLevel* SourceLOD
 			{
 				FString NameDump;
 				GetName(NameDump);
-				UE_LOG(LogParticles, Log, TEXT("ERROR - GenerateFromLODLevel - Failed to generate LOD module values for %s!"), *NameDump);
+				UE_LOGF(LogParticles, Log, "ERROR - GenerateFromLODLevel - Failed to generate LOD module values for %ls!", *NameDump);
 				NewModule = NULL;
 			}
 		}
@@ -877,16 +877,16 @@ private:
 		{
 			if (Obj->GetOuter() != Outer )
 			{
-				UE_LOG(LogParticles, Verbose, TEXT("Bad Module Distribution %s not in %s (resave asset will fix this)"), *GetFullNameSafe(Obj), *GetFullNameSafe(Outer));
+				UE_LOGF(LogParticles, Verbose, "Bad Module Distribution %ls not in %ls (resave asset will fix this)", *GetFullNameSafe(Obj), *GetFullNameSafe(Outer));
 				UObject *New = (UObject*)FindObjectWithOuter(Outer, Obj->GetClass(), Obj->GetFName());
 				if (New)
 				{
-					UE_LOG(LogParticles, Verbose, TEXT("      Replacing with Found %s"), *GetFullNameSafe(New));
+					UE_LOGF(LogParticles, Verbose, "      Replacing with Found %ls", *GetFullNameSafe(New));
 				}
 				else
 				{
 					New = NewObject<UObject>(Outer, Obj->GetClass(), Obj->GetFName(), RF_NoFlags, Obj);
-					UE_LOG(LogParticles, Verbose, TEXT("      Replacing with New %s"), *GetFullNameSafe(New));
+					UE_LOGF(LogParticles, Verbose, "      Replacing with New %ls", *GetFullNameSafe(New));
 				}
 				Obj = New;
 			}
@@ -1022,7 +1022,7 @@ void UParticleModuleOrientationAxisLock::PostEditChangeProperty(FPropertyChanged
 	if (LODLevel)
 	{
 		// The outer is incorrect - warn the user and handle it
-		UE_LOG(LogParticles, Warning, TEXT("UParticleModuleOrientationAxisLock has an incorrect outer... run FixupEmitters on package %s"),
+		UE_LOGF(LogParticles, Warning, "UParticleModuleOrientationAxisLock has an incorrect outer... run FixupEmitters on package %ls",
 			*(OuterObj->GetOutermost()->GetPathName()));
 		OuterObj = LODLevel->GetOuter();
 		UParticleEmitter* Emitter = Cast<UParticleEmitter>(OuterObj);
@@ -1118,7 +1118,7 @@ void UParticleModuleRequired::Serialize(FStructuredArchive::FRecord Record)
 
 		if (FPlatformProperties::RequiresCookedData() && !bCooked && UnderlyingArchive.IsLoading())
 		{
-			UE_LOG(LogParticles, Fatal, TEXT("This platform requires cooked packages, and this SubUV animation does not contain cooked data %s."), *GetName());
+			UE_LOGF(LogParticles, Fatal, "This platform requires cooked packages, and this SubUV animation does not contain cooked data %ls.", *GetName());
 		}
 
 		if (bCooked)
@@ -3549,7 +3549,7 @@ void UParticleModuleTypeDataMesh::OnMeshChanged()
 	if (LODLevel)
 	{
 		// The outer is incorrect - warn the user and handle it
-		UE_LOG(LogParticles, Warning, TEXT("UParticleModuleTypeDataMesh has an incorrect outer... run FixupEmitters on package %s"),
+		UE_LOGF(LogParticles, Warning, "UParticleModuleTypeDataMesh has an incorrect outer... run FixupEmitters on package %ls",
 			*(OuterObj->GetOutermost()->GetPathName()));
 		OuterObj = LODLevel->GetOuter();
 		UParticleEmitter* Emitter = Cast<UParticleEmitter>(OuterObj);
@@ -5002,8 +5002,8 @@ void UParticleModuleTypeDataGpu::Build( FParticleEmitterBuildInfo& EmitterBuildI
 
 FParticleEmitterInstance* UParticleModuleTypeDataGpu::CreateInstance(UParticleEmitter* InEmitterParent, IParticleEmitterInstanceOwner& InComponent)
 {
-	UE_LOG(LogParticles,Verbose,
-		TEXT("Create GPU Sprite Emitter @ %fs %s"), InComponent.GetWorldTimeSeconds(),
+	UE_LOGF(LogParticles,Verbose,
+		"Create GPU Sprite Emitter @ %fs %ls", InComponent.GetWorldTimeSeconds(),
 		InComponent.GetTemplate() != NULL ? *InComponent.GetTemplate()->GetName() : TEXT("NULL"));
 
 	FParticleEmitterInstance* Instance = NULL;

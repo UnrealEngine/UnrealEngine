@@ -545,7 +545,7 @@ void FSubsurfaceProfileTexture::CreateTexture(FRHICommandListImmediate& RHICmdLi
 		else
 		{
 			DifffuseMeanFreePathInMm = (Data.MeanFreePathColor * Data.MeanFreePathDistance) * CmToMm;
-			UE_LOG(LogSubsurfaceProfile, Warning, TEXT("DMFP has already been upgraded to MFP. Should not reach here."));
+			UE_LOGF(LogSubsurfaceProfile, Warning, "DMFP has already been upgraded to MFP. Should not reach here.");
 		}
 
 		SetupSurfaceAlbedoAndDiffuseMeanFreePath(Data.SurfaceAlbedo, DifffuseMeanFreePathInMm);
@@ -585,7 +585,7 @@ void FSubsurfaceProfileTexture::CreateTexture(FRHICommandListImmediate& RHICmdLi
 		}
 		else
 		{
-			UE_LOG(LogSubsurfaceProfile, Warning, TEXT("Dipole model has already been upgraded to Burley. Should not reach here."));
+			UE_LOGF(LogSubsurfaceProfile, Warning, "Dipole model has already been upgraded to Burley. Should not reach here.");
 		}
 
 		ComputeTransmissionProfileBurley(&TextureRow[BSSS_TRANSMISSION_PROFILE_OFFSET], BSSS_TRANSMISSION_PROFILE_SIZE, 
@@ -727,33 +727,33 @@ int32 FSubsurfaceProfileTexture::FindAllocationId(const USubsurfaceProfile* InPr
 void FSubsurfaceProfileTexture::Dump()
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	UE_LOG(LogSubsurfaceProfile, Log, TEXT("USubsurfaceProfileManager::Dump"));
+	UE_LOGF(LogSubsurfaceProfile, Log, "USubsurfaceProfileManager::Dump");
 	for (int32 i = 0; i < SubsurfaceProfileEntries.Num(); ++i)
 	{
 		// + 1 as the Id is one higher than the array index, 0 is used for the default profile (not assigned)
-		UE_LOG(LogSubsurfaceProfile, Log, TEXT("  %d. AllocationId=%d, Pointer=%p"), i, i + 1, SubsurfaceProfileEntries[i].Profile);
+		UE_LOGF(LogSubsurfaceProfile, Log, "  %d. AllocationId=%d, Pointer=%p", i, i + 1, SubsurfaceProfileEntries[i].Profile);
 
 		{
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     SurfaceAlbedo=%f %f %f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     SurfaceAlbedo=%f %f %f",
 				SubsurfaceProfileEntries[i].Settings.SurfaceAlbedo.R, SubsurfaceProfileEntries[i].Settings.SurfaceAlbedo.G, SubsurfaceProfileEntries[i].Settings.SurfaceAlbedo.B);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     MeanFreePathColor=%f %f %f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     MeanFreePathColor=%f %f %f",
 				SubsurfaceProfileEntries[i].Settings.MeanFreePathColor.R, SubsurfaceProfileEntries[i].Settings.MeanFreePathColor.G, SubsurfaceProfileEntries[i].Settings.MeanFreePathColor.B);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     MeanFreePathDistance=%f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     MeanFreePathDistance=%f",
 				SubsurfaceProfileEntries[i].Settings.MeanFreePathDistance);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     WorldUnitScale=%f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     WorldUnitScale=%f",
 				SubsurfaceProfileEntries[i].Settings.WorldUnitScale);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     Tint=%f %f %f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     Tint=%f %f %f",
 				SubsurfaceProfileEntries[i].Settings.Tint.R, SubsurfaceProfileEntries[i].Settings.Tint.G, SubsurfaceProfileEntries[i].Settings.Tint.B);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     Boundary Color Bleed=%f %f %f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     Boundary Color Bleed=%f %f %f",
 				SubsurfaceProfileEntries[i].Settings.BoundaryColorBleed.R, SubsurfaceProfileEntries[i].Settings.BoundaryColorBleed.G, SubsurfaceProfileEntries[i].Settings.BoundaryColorBleed.B);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     TransmissionTintColor=%f %f %f"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     TransmissionTintColor=%f %f %f",
 				SubsurfaceProfileEntries[i].Settings.TransmissionTintColor.R, SubsurfaceProfileEntries[i].Settings.TransmissionTintColor.G, SubsurfaceProfileEntries[i].Settings.TransmissionTintColor.B);
-			UE_LOG(LogSubsurfaceProfile, Log, TEXT("     %s"),
+			UE_LOGF(LogSubsurfaceProfile, Log, "     %ls",
 				SubsurfaceProfileEntries[i].Settings.Implementation == ESubsurfaceImplementationTechniqueHint::SIH_AFIS?TEXT("AFIS") : TEXT("Separable"));
 		}
 	}
 
-	UE_LOG(LogSubsurfaceProfile, Log, TEXT(""));
+	UE_LOGF(LogSubsurfaceProfile, Log, "");
 #endif
 }
 

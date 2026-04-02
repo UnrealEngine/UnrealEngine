@@ -169,7 +169,7 @@ static void OnOutput(FString Message)
 {
 	OutputMessage += Message;
 	OutputMessage += "\n";
-	UE_LOG(LogTemp, Log, TEXT("%s"), *Message);
+	UE_LOGF(LogTemp, Log, "%ls", *Message);
 }
 
 void FIOSTargetSettingsCustomization::UpdateStatus()
@@ -1657,7 +1657,7 @@ FReply FIOSTargetSettingsCustomization::OnGenerateSSHKey(bool IsPrimary)
 
 	if (!FPaths::DirectoryExists(CwRsyncPath))
 	{
-		UE_LOG(LogIOSTargetSettings, Error, TEXT("cwRsync is not installed correctly"));
+		UE_LOGF(LogIOSTargetSettings, Error, "cwRsync is not installed correctly");
 	}
 
 	FString CygwinPath = TEXT("/cygdrive/") + FString(Path).Replace(TEXT(":"), TEXT("")).Replace(TEXT("\\"), TEXT("/"));

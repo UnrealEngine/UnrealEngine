@@ -30,7 +30,7 @@ bool FCookOnTheFlyClientConnectionBase::Initialize()
 	FArrayReader HandshakeRequestPayload;
 	if (!ReceivePayload(HandshakeRequestPayload))
 	{
-		UE_LOG(LogCookOnTheFlyNetworkServer, Warning, TEXT("Failed to receive handshake payload"));
+		UE_LOGF(LogCookOnTheFlyNetworkServer, Warning, "Failed to receive handshake payload");
 		return false;
 	}
 
@@ -45,12 +45,12 @@ bool FCookOnTheFlyClientConnectionBase::Initialize()
 		// figure out the best matching target platform for the set of valid ones
 		for (int32 TPIndex = 0; TPIndex < TargetPlatformNames.Num() && !TargetPlatform; TPIndex++)
 		{
-			UE_LOG(LogCookOnTheFlyNetworkServer, Verbose, TEXT("    Possible Target Platform from client: %s"), *TargetPlatformNames[TPIndex]);
+			UE_LOGF(LogCookOnTheFlyNetworkServer, Verbose, "    Possible Target Platform from client: %ls", *TargetPlatformNames[TPIndex]);
 
 			// look for a matching target platform
 			for (int32 ActiveTPIndex = 0; ActiveTPIndex < Owner.ActiveTargetPlatforms.Num(); ActiveTPIndex++)
 			{
-				UE_LOG(LogCookOnTheFlyNetworkServer, Verbose, TEXT("   Checking against: %s"), *Owner.ActiveTargetPlatforms[ActiveTPIndex]->PlatformName());
+				UE_LOGF(LogCookOnTheFlyNetworkServer, Verbose, "   Checking against: %ls", *Owner.ActiveTargetPlatforms[ActiveTPIndex]->PlatformName());
 				if (Owner.ActiveTargetPlatforms[ActiveTPIndex]->PlatformName() == TargetPlatformNames[TPIndex])
 				{
 					TargetPlatform = Owner.ActiveTargetPlatforms[ActiveTPIndex];
@@ -65,15 +65,15 @@ bool FCookOnTheFlyClientConnectionBase::Initialize()
 		if (!TargetPlatform)
 		{
 			// reject client we can't cook/compile shaders for you!
-			UE_LOG(LogCookOnTheFlyNetworkServer, Warning, TEXT("Unable to find target platform for client, terminating client connection!"));
+			UE_LOGF(LogCookOnTheFlyNetworkServer, Warning, "Unable to find target platform for client, terminating client connection!");
 
 			for (int32 TPIndex = 0; TPIndex < TargetPlatformNames.Num(); TPIndex++)
 			{
-				UE_LOG(LogCookOnTheFlyNetworkServer, Warning, TEXT("    Target platforms from client: %s"), *TargetPlatformNames[TPIndex]);
+				UE_LOGF(LogCookOnTheFlyNetworkServer, Warning, "    Target platforms from client: %ls", *TargetPlatformNames[TPIndex]);
 			}
 			for (int32 ActiveTPIndex = 0; ActiveTPIndex < Owner.ActiveTargetPlatforms.Num(); ActiveTPIndex++)
 			{
-				UE_LOG(LogCookOnTheFlyNetworkServer, Warning, TEXT("    Active target platforms on server: %s"), *Owner.ActiveTargetPlatforms[ActiveTPIndex]->PlatformName());
+				UE_LOGF(LogCookOnTheFlyNetworkServer, Warning, "    Active target platforms on server: %ls", *Owner.ActiveTargetPlatforms[ActiveTPIndex]->PlatformName());
 			}
 			bIsOk = false;
 		}
@@ -144,7 +144,7 @@ uint32 FCookOnTheFlyClientConnectionBase::Run()
 		FArrayReader Payload;
 		if (!ReceivePayload(Payload))
 		{
-			UE_LOG(LogCookOnTheFlyNetworkServer, Warning, TEXT("ReceivePayload failed"));
+			UE_LOGF(LogCookOnTheFlyNetworkServer, Warning, "ReceivePayload failed");
 			break;
 		}
 		ProcessPayload(Payload);

@@ -257,7 +257,7 @@ public:
 
 		if (Data == nullptr)
 		{
-			UE_LOG(LogRHI, Fatal, TEXT("Failed to lock buffer: Resource %u, Size %u, Offset %u, bReadOnly %d, bUseMapBuffer %d, glError (0x%x)"), 
+			UE_LOGF(LogRHI, Fatal, "Failed to lock buffer: Resource %u, Size %u, Offset %u, bReadOnly %d, bUseMapBuffer %d, glError (0x%x)", 
 				(uint32)Resource, 
 				InSize, 
 				InOffset, 
@@ -330,7 +330,7 @@ public:
 
 		if (Data == nullptr)
 		{
-			UE_LOG(LogRHI, Fatal, TEXT("Failed to lock buffer (write only): Resource %u, Size %u, Offset %u, bUseMapBuffer %d, glError (0x%x)"), 
+			UE_LOGF(LogRHI, Fatal, "Failed to lock buffer (write only): Resource %u, Size %u, Offset %u, bUseMapBuffer %d, glError (0x%x)", 
 				(uint32)Resource, 
 				InSize, 
 				InOffset, 
@@ -466,7 +466,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogRHI, Warning, TEXT("Destroying TOpenGLBuffer without returning memory to the driver; possibly called RHIMapStagingSurface() but didn't call RHIUnmapStagingSurface()? Resource %u"), Resource);
+					UE_LOGF(LogRHI, Warning, "Destroying TOpenGLBuffer without returning memory to the driver; possibly called RHIMapStagingSurface() but didn't call RHIUnmapStagingSurface()? Resource %u", Resource);
 				}
 			}
 

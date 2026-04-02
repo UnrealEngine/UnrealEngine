@@ -127,7 +127,7 @@ void FModularFeaturePlatformBackgroundHttp::CacheModularFeature()
 		{
 			//Should still be nullptr but explicitly setting it here as a sanity check
 			CachedModularFeature = nullptr;
-			UE_LOG(LogBackgroundHttpModularFeature, Display, TEXT("BackgroundHttpModularFeature module not set, falling back to generic implementation."));
+			UE_LOGF(LogBackgroundHttpModularFeature, Display, "BackgroundHttpModularFeature module not set, falling back to generic implementation.");
 			return;
 		}
 
@@ -143,17 +143,17 @@ void FModularFeaturePlatformBackgroundHttp::CacheModularFeature()
 			if (IModularFeatures::Get().IsModularFeatureAvailable(GetModularFeatureName()))
 			{
 				CachedModularFeature = &(IModularFeatures::Get().GetModularFeature<IBackgroundHttpModularFeature>(GetModularFeatureName()));
-				UE_LOG(LogBackgroundHttpModularFeature, Display, TEXT("Using BackgroundHTTPModularFeature module: %s for ModularFeatureName: %s"), *CachedModularFeature->GetDebugModuleName(), *(GetModularFeatureName().ToString()));
+				UE_LOGF(LogBackgroundHttpModularFeature, Display, "Using BackgroundHTTPModularFeature module: %ls for ModularFeatureName: %ls", *CachedModularFeature->GetDebugModuleName(), *(GetModularFeatureName().ToString()));
 			}
 			else
 			{
-				UE_LOG(LogBackgroundHttpModularFeature, Display, TEXT("Module %s exists but is not available/registered for ModularFeatureName: %s"), *ModuleName, *(GetModularFeatureName().ToString()));
+				UE_LOGF(LogBackgroundHttpModularFeature, Display, "Module %ls exists but is not available/registered for ModularFeatureName: %ls", *ModuleName, *(GetModularFeatureName().ToString()));
 			}
 		}
 		
 		if (nullptr == CachedModularFeature)
 		{
-			UE_LOG(LogBackgroundHttpModularFeature, Display, TEXT("Using Generic Implementation as ModularFeature: %s is not registered or available"), *(GetModularFeatureName().ToString()));
+			UE_LOGF(LogBackgroundHttpModularFeature, Display, "Using Generic Implementation as ModularFeature: %ls is not registered or available", *(GetModularFeatureName().ToString()));
 		}
 	}
 }

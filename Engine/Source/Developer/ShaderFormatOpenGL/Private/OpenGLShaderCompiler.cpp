@@ -130,7 +130,7 @@ static void PlatformInitPixelFormatForDevice(HDC DeviceContext)
 	int32 PixelFormat = ChoosePixelFormat(DeviceContext, &PixelFormatDesc);
 	if (!PixelFormat || !SetPixelFormat(DeviceContext, PixelFormat, &PixelFormatDesc))
 	{
-		UE_LOG(LogOpenGLShaderCompiler, Fatal,TEXT("Failed to set pixel format for device context."));
+		UE_LOGF(LogOpenGLShaderCompiler, Fatal,"Failed to set pixel format for device context.");
 	}
 }
 
@@ -252,7 +252,7 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 
 			// Check that all of the entry points have been initialized.
 			bool bFoundAllEntryPoints = true;
-			#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogOpenGLShaderCompiler, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+			#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogOpenGLShaderCompiler, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 			ENUM_GL_ENTRYPOINTS(CHECK_GL_ENTRYPOINTS);
 			checkf(bFoundAllEntryPoints, TEXT("Failed to find all OpenGL entry points."));
 		}
@@ -336,7 +336,7 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 
 		if (SDL_GL_LoadLibrary(NULL))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Unable to dynamically load libGL: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Unable to dynamically load libGL: %ls", ANSI_TO_TCHAR(SDL_GetError()));
 		}
 
 		if (glCreateShader == nullptr)
@@ -347,29 +347,29 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 
 			// Check that all of the entry points have been initialized.
 			bool bFoundAllEntryPoints = true;
-			#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == nullptr) { bFoundAllEntryPoints = false; UE_LOG(LogOpenGLShaderCompiler, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+			#define CHECK_GL_ENTRYPOINTS(Type,Func) if (Func == nullptr) { bFoundAllEntryPoints = false; UE_LOGF(LogOpenGLShaderCompiler, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 			ENUM_GL_ENTRYPOINTS(CHECK_GL_ENTRYPOINTS);
 			checkf(bFoundAllEntryPoints, TEXT("Failed to find all OpenGL entry points."));
 		}
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, InMajorVersion))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Failed to set GL major version: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL major version: %ls", ANSI_TO_TCHAR(SDL_GetError()));
 		}
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, InMinorVersion))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Failed to set GL minor version: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL minor version: %ls", ANSI_TO_TCHAR(SDL_GetError()));
 		}
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_FORWARD_COMPATIBLE_FLAG))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Failed to set GL flags: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL flags: %ls", ANSI_TO_TCHAR(SDL_GetError()));
 		}
 
 		if	(SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Failed to set GL mask/profile: %s"), ANSI_TO_TCHAR(SDL_GetError()));
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Failed to set GL mask/profile: %ls", ANSI_TO_TCHAR(SDL_GetError()));
 		}
 
 		// Create a dummy context to verify opengl support.
@@ -383,7 +383,7 @@ static void PlatformInitOpenGL(void*& ContextPtr, void*& PrevContextPtr, int InM
 		}
 		else
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("OpenGL %d.%d not supported by driver"), InMajorVersion, InMinorVersion);
+			UE_LOGF(LogOpenGLShaderCompiler, Fatal, "OpenGL %d.%d not supported by driver", InMajorVersion, InMinorVersion);
 			return;
 		}
 
@@ -580,12 +580,12 @@ void BuildShaderOutputInternal(
 	CrossCompiler::FHlslccHeader CCHeader;
 	if (!CCHeader.Read(USFSource, SourceLen))
 	{
-		UE_LOG(LogOpenGLShaderCompiler, Error, TEXT("Bad hlslcc header found"));
+		UE_LOGF(LogOpenGLShaderCompiler, Error, "Bad hlslcc header found");
 	}
 
 	if (*USFSource != '#')
 	{
-		UE_LOG(LogOpenGLShaderCompiler, Error, TEXT("Bad hlslcc header found! Missing '#'!"));
+		UE_LOGF(LogOpenGLShaderCompiler, Error, "Bad hlslcc header found! Missing '#'!");
 	}
 
 	FOpenGLCodeHeader Header = {0};
@@ -612,7 +612,7 @@ void BuildShaderOutputInternal(
 		Header.FrequencyMarker = 0x4353;
 		break;
 	default:
-		UE_LOG(LogOpenGLShaderCompiler, Fatal, TEXT("Invalid shader frequency: %d"), (int32)Frequency);
+		UE_LOGF(LogOpenGLShaderCompiler, Fatal, "Invalid shader frequency: %d", (int32)Frequency);
 	}
 
 	static const FString AttributePrefix = TEXT("in_ATTRIBUTE");
@@ -2837,7 +2837,7 @@ static bool CompileToGlslWithShaderConductor(
 		const char* OptArgs[] = { "--reduce-const-array-to-struct", "--convert-composite-to-op-access-chain-pass"};
 		if (!CompilerContext.OptimizeSpirv(SpirvData, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Error, TEXT("Failed to apply reduce-const-array-to-struct for Android"));
+			UE_LOGF(LogOpenGLShaderCompiler, Error, "Failed to apply reduce-const-array-to-struct for Android");
 			return false;
 		} 
 	}
@@ -2848,7 +2848,7 @@ static bool CompileToGlslWithShaderConductor(
 		const char* OptArgs[] = {"--adv-interface-variable-scalar-replacement=skip-matrices"};
 		if (!CompilerContext.OptimizeSpirv(SpirvData, OptArgs, UE_ARRAY_COUNT(OptArgs)))
 		{
-			UE_LOG(LogOpenGLShaderCompiler, Error, TEXT("Failed to apply interface-variable-scalar-replacement for Android"));
+			UE_LOGF(LogOpenGLShaderCompiler, Error, "Failed to apply interface-variable-scalar-replacement for Android");
 			return false;
 		}
 	}

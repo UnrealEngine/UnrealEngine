@@ -392,14 +392,14 @@ ULevelStreamingLevelInstance* ULevelStreamingLevelInstance::LoadInstance(ILevelI
 #if WITH_EDITOR
 	if (!ULevelInstanceSubsystem::CheckForLoop(LevelInstance))
 	{
-		UE_LOG(LogLevelInstance, Error, TEXT("Failed to load LevelInstance Actor '%s' because that would cause a loop. Run Map Check for more details."), *LevelInstanceActor->GetPathName());
+		UE_LOGF(LogLevelInstance, Error, "Failed to load LevelInstance Actor '%ls' because that would cause a loop. Run Map Check for more details.", *LevelInstanceActor->GetPathName());
 		return nullptr;
 	}
 
 	FPackagePath WorldAssetPath;
 	if (!FPackagePath::TryFromPackageName(LevelInstance->GetWorldAssetPackage(), WorldAssetPath) || !FPackageName::DoesPackageExist(WorldAssetPath))
 	{
-		UE_LOG(LogLevelInstance, Error, TEXT("Failed to load LevelInstance Actor '%s' because it refers to an invalid package ('%s'). Run Map Check for more details."), *LevelInstanceActor->GetPathName(), *LevelInstance->GetWorldAsset().GetLongPackageName());
+		UE_LOGF(LogLevelInstance, Error, "Failed to load LevelInstance Actor '%ls' because it refers to an invalid package ('%ls'). Run Map Check for more details.", *LevelInstanceActor->GetPathName(), *LevelInstance->GetWorldAsset().GetLongPackageName());
 		return nullptr;
 	}
 #endif
@@ -511,7 +511,7 @@ void ULevelStreamingLevelInstance::UnloadInstance(ULevelStreamingLevelInstance* 
 			if(Obj->HasAnyFlags(RF_Transactional))
 			{
 				bResetTrans = true;
-				UE_LOG(LogLevelInstance, Warning, TEXT("Found RF_Transactional object '%s' while unloading Level Instance."), *Obj->GetPathName());
+				UE_LOGF(LogLevelInstance, Warning, "Found RF_Transactional object '%ls' while unloading Level Instance.", *Obj->GetPathName());
 				return false;
 			}
 			return true;

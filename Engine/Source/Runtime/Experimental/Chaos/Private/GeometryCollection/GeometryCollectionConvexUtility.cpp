@@ -2163,7 +2163,7 @@ void FGeometryCollectionConvexUtility::GenerateClusterConvexHullsFromLeafOrChild
 	{
 		if (TransformIndex < 0 || TransformIndex >= SimulationTypeAttribute.Num())
 		{
-			UE_LOG(LogChaos, Warning, TEXT("Transform Index %d out of bounds [0,%d)"), TransformIndex, SimulationTypeAttribute.Num());
+			UE_LOGF(LogChaos, Warning, "Transform Index %d out of bounds [0,%d)", TransformIndex, SimulationTypeAttribute.Num());
 			continue;
 		}
 		// only do this for clusters, unless we allow merging for leaf hulls too
@@ -2560,8 +2560,8 @@ bool FGeometryCollectionConvexUtility::CopyConvexHulls(FManagedArrayCollection& 
 
 	if (TransformIndices.Num() != SourceTransformIndices.Num())
 	{
-		UE_LOG(LogChaos, Warning,
-			TEXT("Attempted to copy convex hulls failed because the source and target transform indices array did not have the same length (%d vs %d)"), 
+		UE_LOGF(LogChaos, Warning,
+			"Attempted to copy convex hulls failed because the source and target transform indices array did not have the same length (%d vs %d)", 
 			TransformIndices.Num(), SourceTransformIndices.Num());
 		return false;
 	}
@@ -2575,8 +2575,8 @@ bool FGeometryCollectionConvexUtility::CopyConvexHulls(FManagedArrayCollection& 
 
 	if (!FromConvexHullAttribute.IsValid() || !FromTransformToConvexIndicesAttribute.IsValid())
 	{
-		UE_LOG(LogChaos, Warning,
-			TEXT("Failed to copy convex hulls: Hull attributes not found on source collection"));
+		UE_LOGF(LogChaos, Warning,
+			"Failed to copy convex hulls: Hull attributes not found on source collection");
 		return false;
 	}
 
@@ -2590,15 +2590,15 @@ bool FGeometryCollectionConvexUtility::CopyConvexHulls(FManagedArrayCollection& 
 		int32 ToTransformIdx = TransformIndices[ToTransferIdx];
 		if (!ToTransformToConvexIndices.IsValidIndex(ToTransformIdx))
 		{
-			UE_LOG(LogChaos, Warning,
-				TEXT("Invalid transform index: %d"),
+			UE_LOGF(LogChaos, Warning,
+				"Invalid transform index: %d",
 				ToTransformIdx);
 			continue;
 		}
 		if (!FromTransformToConvexIndicesAttribute.Get().IsValidIndex(FromTransformIdx))
 		{
-			UE_LOG(LogChaos, Warning,
-				TEXT("Invalid source transform index: %d"),
+			UE_LOGF(LogChaos, Warning,
+				"Invalid source transform index: %d",
 				FromTransformIdx);
 			continue;
 		}

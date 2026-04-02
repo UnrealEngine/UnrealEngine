@@ -144,7 +144,7 @@ void FNavigationDirtyAreasController::AddAreas(const TConstArrayView<FBox> NewAr
 			// If the area is from the addition or removal of elements caused by level loading/unloading and it's already in the base navmesh ignore the dirtiness.
 			if (const bool bIsIncludedInBaseNavmesh = (DirtyElement && DirtyElement->bIsInBaseNavmesh) || (SourceElement && SourceElement->IsInBaseNavigationData()))
 			{
-				UE_LOG(LogNavigationDirtyArea, VeryVerbose, TEXT("Ignoring dirtyness (visibility changed and in base navmesh). (element: %s from: %s)"),
+				UE_LOGF(LogNavigationDirtyArea, VeryVerbose, "Ignoring dirtyness (visibility changed and in base navmesh). (element: %ls from: %ls)",
 					*GetFullNameSafe(SourceElement.Get()), *DebugReason.ToString());
 				return;
 			}
@@ -215,11 +215,11 @@ void FNavigationDirtyAreasController::AddAreas(const TConstArrayView<FBox> NewAr
 
 		if (ShouldReportOversizedDirtyArea() && BoundsSize.GetMax() > DirtyAreaWarningSizeThreshold)
 		{
-			UE_LOG(LogNavigationDirtyArea, Warning, TEXT("Adding an oversized dirty area: %s | Threshold: %.2f"), *DumpExtraInfo(), DirtyAreaWarningSizeThreshold);
+			UE_LOGF(LogNavigationDirtyArea, Warning, "Adding an oversized dirty area: %ls | Threshold: %.2f", *DumpExtraInfo(), DirtyAreaWarningSizeThreshold);
 		}
 		else
 		{
-			UE_LOG(LogNavigationDirtyArea, VeryVerbose, TEXT("Adding dirty area object: %s"), *DumpExtraInfo());
+			UE_LOGF(LogNavigationDirtyArea, VeryVerbose, "Adding dirty area object: %ls", *DumpExtraInfo());
 		}
 #endif // !UE_BUILD_SHIPPING
 
@@ -229,8 +229,8 @@ void FNavigationDirtyAreasController::AddAreas(const TConstArrayView<FBox> NewAr
 		}
 	}
 	
-	UE_CLOG(NumInvalidBounds > 0 || NumEmptyBounds > 0, LogNavigationDirtyArea, Warning,
-		TEXT("Skipped some dirty area creation due to: %d invalid bounds, %d empty bounds (element: %s, from: %s)"),
+	UE_CLOGF(NumInvalidBounds > 0 || NumEmptyBounds > 0, LogNavigationDirtyArea, Warning,
+		"Skipped some dirty area creation due to: %d invalid bounds, %d empty bounds (element: %ls, from: %ls)",
 		NumInvalidBounds, NumEmptyBounds, *GetFullNameSafe(SourceElement.Get()), *DebugReason.ToString());
 }
 
@@ -278,7 +278,7 @@ bool FNavigationDirtyAreasController::ShouldReportOversizedDirtyArea() const
 void FNavigationDirtyAreasController::Reset()
 {
 	// discard all pending dirty areas, we are going to rebuild navmesh anyway 
-	UE_LOG(LogNavigationDirtyArea, VeryVerbose, TEXT("%hs: Reseting All Dirty Areas. DirtyAreas.Num = [%d]"),__FUNCTION__, DirtyAreas.Num());
+	UE_LOGF(LogNavigationDirtyArea, VeryVerbose, "%s: Reseting All Dirty Areas. DirtyAreas.Num = [%d]",__FUNCTION__, DirtyAreas.Num());
 
 	DirtyAreas.Reset();
 #if !UE_BUILD_SHIPPING

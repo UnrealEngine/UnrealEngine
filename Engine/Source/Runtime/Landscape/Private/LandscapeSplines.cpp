@@ -130,7 +130,7 @@ struct FLandscapeFixSplines
 			}
 		}
 
-		UE_LOG(LogLandscape, Display, TEXT("Landscape.FixSplines: %s"), bFixed ? TEXT("Splines fixed") : TEXT("Nothing to fix"));
+		UE_LOGF(LogLandscape, Display, "Landscape.FixSplines: %ls", bFixed ? TEXT("Splines fixed") : TEXT("Nothing to fix"));
 	}
 };
 
@@ -840,19 +840,19 @@ void ULandscapeSplinesComponent::CopyToSplineComponent(USplineComponent* SplineC
 	{
 		if (!ensure(NumIterations < MAX_ITERATIONS))
 		{
-			UE_LOG(LogLandscape, Error, TEXT("%s Reached Max Iterations. Exiting."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Error, "%ls Reached Max Iterations. Exiting.", ANSI_TO_TCHAR(__FUNCTION__));
 			break;
 		}
 		
 		if (!ensure(CurrentSegment != nullptr))
 		{
-			UE_LOG(LogLandscape, Error, TEXT("%s Current Segment is nullptr. Exiting."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Error, "%ls Current Segment is nullptr. Exiting.", ANSI_TO_TCHAR(__FUNCTION__));
 			break;
 		}
 
 		if (!ensure(!VisitedSegments.Contains(CurrentSegment)))
 		{
-			UE_LOG(LogLandscape, Error, TEXT("%s Current Segment was already visited. Exiting."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Error, "%ls Current Segment was already visited. Exiting.", ANSI_TO_TCHAR(__FUNCTION__));
 			break;
 		}
 
@@ -942,7 +942,7 @@ void ULandscapeSplinesComponent::CopyToSplineComponent(USplineComponent* SplineC
 				}
 			}
 			
-			UE_LOG(LogLandscape, Verbose, TEXT("%s Could not find next segment or all segments have been traversed."), ANSI_TO_TCHAR(__FUNCTION__));
+			UE_LOGF(LogLandscape, Verbose, "%ls Could not find next segment or all segments have been traversed.", ANSI_TO_TCHAR(__FUNCTION__));
 			break;
 		}
 
@@ -2624,7 +2624,7 @@ void ULandscapeSplineControlPoint::DeleteSplinePoints()
 	Modify();
 
 	ULandscapeSplinesComponent* OuterSplines = GetOuterChecked();
-	UE_LOG(LogLandscape, Verbose, TEXT("ULandscapeSplineControlPoint::DeleteSplinePoints removing %s from spline actor %s"), *GetName(), *OuterSplines->GetOwner()->GetActorNameOrLabel());
+	UE_LOGF(LogLandscape, Verbose, "ULandscapeSplineControlPoint::DeleteSplinePoints removing %ls from spline actor %ls", *GetName(), *OuterSplines->GetOwner()->GetActorNameOrLabel());
 
 	Points.Reset();
 	Bounds = FBox(ForceInit);
@@ -3672,7 +3672,7 @@ void ULandscapeSplineSegment::DeleteSplinePoints()
 	Modify();
 
 	ULandscapeSplinesComponent* OuterSplines = GetOuterChecked();
-	UE_LOG(LogLandscape, Verbose, TEXT("ULandscapeSplineSegment::DeleteSplinePoints removing %s from spline actor %s"), *GetName(), *OuterSplines->GetOwner()->GetActorNameOrLabel());
+	UE_LOGF(LogLandscape, Verbose, "ULandscapeSplineSegment::DeleteSplinePoints removing %ls from spline actor %ls", *GetName(), *OuterSplines->GetOwner()->GetActorNameOrLabel());
 
 	SplineInfo.Reset();
 	Points.Reset();
@@ -3893,7 +3893,7 @@ void ULandscapeInfo::MoveControlPoint(ULandscapeSplineControlPoint* InControlPoi
 	}
 	check(InControlPoint->GetOuterULandscapeSplinesComponent() == FromSplineComponent);
 
-	UE_LOG(LogLandscape, Display, TEXT("ULandscapeInfo::MoveControlPoint:  move %s, from %s, to %s."),
+	UE_LOGF(LogLandscape, Display, "ULandscapeInfo::MoveControlPoint:  move %ls, from %ls, to %ls.",
 		*InControlPoint->GetName(), *FromSplineComponent->GetOwner()->GetActorNameOrLabel(), *ToSplineComponent->GetOwner()->GetActorNameOrLabel());
 
 	ToSplineComponent->Modify();
@@ -3968,7 +3968,7 @@ void ULandscapeInfo::MoveSegment(ULandscapeSplineSegment* InSegment, TScriptInte
 	}
 	check(InSegment->GetOuterULandscapeSplinesComponent() == FromSplineComponent);
 
-	UE_LOG(LogLandscape, Display, TEXT("ULandscapeInfo::MoveSegment:  move %s, from %s, to %s."),
+	UE_LOGF(LogLandscape, Display, "ULandscapeInfo::MoveSegment:  move %ls, from %ls, to %ls.",
 		*InSegment->GetName(), *FromSplineComponent->GetOwner()->GetActorNameOrLabel(), *ToSplineComponent->GetOwner()->GetActorNameOrLabel());
 
 	ToSplineComponent->Modify();
@@ -4044,7 +4044,7 @@ void ULandscapeInfo::MoveSpline(ULandscapeSplineControlPoint* InControlPoint, TS
 		return;
 	}
 
-	UE_LOG(LogLandscape, Display, TEXT("ULandscapeInfo::MoveSpline - ControlPoint %s. Deleting actor %s. Merging spline data to %s."),
+	UE_LOGF(LogLandscape, Display, "ULandscapeInfo::MoveSpline - ControlPoint %ls. Deleting actor %ls. Merging spline data to %ls.",
 		*InControlPoint->GetName(), *FromSplineComponent->GetOwner()->GetActorNameOrLabel(), *Cast<AActor>(InNewOwner.GetObject())->GetActorNameOrLabel());
 
 	bUpdateBounds = true;

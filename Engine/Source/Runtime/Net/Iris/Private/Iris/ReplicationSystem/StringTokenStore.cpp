@@ -98,7 +98,7 @@ const TCHAR* FStringTokenStore::ResolveToken(FNetToken Token, const FNetTokenSto
 		}
 		else
 		{
-			UE_LOG(LogNetToken, Error, TEXT("FStringTokenStore::ResolveToken failed to resolve %s in NetTokenDataStore: %s"), *Token.ToString(), *GetTokenStoreName().ToString());
+			UE_LOGF(LogNetToken, Error, "FStringTokenStore::ResolveToken failed to resolve %ls in NetTokenDataStore: %ls", *Token.ToString(), *GetTokenStoreName().ToString());
 		}
 	}
 

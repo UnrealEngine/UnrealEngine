@@ -405,7 +405,7 @@ void UCheatManager::DestroyPawns(TSubclassOf<APawn> aClass)
 
 void UCheatManager::Summon( const FString& ClassName )
 {
-	UE_LOG(LogCheatManager, Log, TEXT("Fabricate %s"), *ClassName );
+	UE_LOGF(LogCheatManager, Log, "Fabricate %ls", *ClassName );
 
 	bool bIsValidClassName = true;
 	FString FailureReason;
@@ -482,7 +482,7 @@ void UCheatManager::Summon( const FString& ClassName )
 	
 	if ( !bSpawnedActor )
 	{
-		UE_LOG(LogCheatManager, Warning, TEXT("Failed to summon %s. Reason: %s"), *ClassName, *FailureReason);
+		UE_LOGF(LogCheatManager, Warning, "Failed to summon %ls. Reason: %ls", *ClassName, *FailureReason);
 	}
 }
 
@@ -809,7 +809,7 @@ void UCheatManager::TickCollisionDebug()
 				if(bHit)
 				{
 					AddCapsuleSweepDebugInfo(ViewLoc, End, Result.ImpactPoint, Result.Normal, Result.ImpactNormal, Result.Location, DebugCapsuleHalfHeight, DebugCapsuleRadius, false, (Result.bStartPenetrating && Result.bBlockingHit)? true: false);
-					UE_LOG(LogCollision, Log, TEXT("Collision component (%s) : Actor (%s)"), *GetNameSafe(Result.Component.Get()), *Result.HitObjectHandle.GetName());
+					UE_LOGF(LogCollision, Log, "Collision component (%ls) : Actor (%ls)", *GetNameSafe(Result.Component.Get()), *Result.HitObjectHandle.GetName());
 				}
 			}
 		}
@@ -1005,7 +1005,7 @@ void UCheatManager::TestCollisionDistance()
 				FColor DrawColor(255*NormalizedDistance, 255*(1-NormalizedDistance), 0);
 				DrawDebugLine(GetWorld(), ViewLoc, ClosestPoint, DrawColor, true);
 
-				UE_LOG(LogCheatManager, Log, TEXT("Distance to (%s) is %0.2f"), *Volume->GetName(), Distance);
+				UE_LOGF(LogCheatManager, Log, "Distance to (%ls) is %0.2f", *Volume->GetName(), Distance);
 			}
 		}
 	}
@@ -1029,15 +1029,15 @@ void UCheatManager::DumpChatState()
 
 void UCheatManager::DumpVoiceMutingState()
 {
-	UE_LOG(LogCheatManager, Display, TEXT(""));
-	UE_LOG(LogCheatManager, Display, TEXT("-------------------------------------------------------------"));
-	UE_LOG(LogCheatManager, Display, TEXT(""));
+	UE_LOGF(LogCheatManager, Display, "");
+	UE_LOGF(LogCheatManager, Display, "-------------------------------------------------------------");
+	UE_LOGF(LogCheatManager, Display, "");
 
 	// Log the online view of the voice state
 	UOnlineEngineInterface::Get()->DumpVoiceState(GetWorld());
 
 	// For each player list their gameplay mutes and system wide mutes
-	UE_LOG(LogCheatManager, Display, TEXT("\n%s"), *DumpMutelistState(GetWorld()));
+	UE_LOGF(LogCheatManager, Display, "\n%ls", *DumpMutelistState(GetWorld()));
 }
 
 UWorld* UCheatManager::GetWorld() const
@@ -1090,7 +1090,7 @@ void UCheatManager::BugItGoString(const FString& TheLocation, const FString& The
 
 void UCheatManager::BugItWorker( FVector TheLocation, FRotator TheRotation )
 {
-	UE_LOG(LogCheatManager, Log,  TEXT("BugItGo to: %s %s"), *TheLocation.ToString(), *TheRotation.ToString() );
+	UE_LOGF(LogCheatManager, Log,  "BugItGo to: %ls %ls", *TheLocation.ToString(), *TheRotation.ToString() );
 
 	// ghost so we can go anywhere
 	Ghost();
@@ -1143,10 +1143,10 @@ void UCheatManager::BugIt( const FString& ScreenShotDescription )
 void UCheatManager::BugItStringCreator( FVector ViewLocation, FRotator ViewRotation, FString& GoString, FString& LocString )
 {
 	GoString = FString::Printf(TEXT("BugItGo %f %f %f %f %f %f"), ViewLocation.X, ViewLocation.Y, ViewLocation.Z, ViewRotation.Pitch, ViewRotation.Yaw, ViewRotation.Roll);
-	UE_LOG(LogCheatManager, Log, TEXT("%s"), *GoString);
+	UE_LOGF(LogCheatManager, Log, "%ls", *GoString);
 
 	LocString = FString::Printf(TEXT("?BugLoc=%s?BugRot=%s"), *ViewLocation.ToString(), *ViewRotation.ToString());
-	UE_LOG(LogCheatManager, Log, TEXT("%s"), *LocString);
+	UE_LOGF(LogCheatManager, Log, "%ls", *LocString);
 }
 
 void UCheatManager::FlushLog()
@@ -1248,7 +1248,7 @@ void UCheatManager::CheatScript(FString ScriptName)
 	}
 	else
 	{
-		UE_LOG(LogCheatManager, Warning, TEXT("Can't find section 'CheatScript.%s' in DefaultGame.ini"), *ScriptName);
+		UE_LOGF(LogCheatManager, Warning, "Can't find section 'CheatScript.%ls' in DefaultGame.ini", *ScriptName);
 	}
 }
 
@@ -1344,7 +1344,7 @@ void UCheatManager::SpawnServerStatReplicator()
 		SpawnInfo.Name = FName("ServerStatReplicatorInst");
 		SpawnInfo.Owner = PlayerController;
 		GameModeBase->ServerStatReplicator = GetWorld()->SpawnActor<AServerStatReplicator>(SpawnInfo);
-		UE_LOG(LogCheatManager, Log, TEXT("Spawned stat replicator (%s) for owner (%s)"),
+		UE_LOGF(LogCheatManager, Log, "Spawned stat replicator (%ls) for owner (%ls)",
 			*GameModeBase->ServerStatReplicator->GetName(), *PlayerController->GetName());
 	}
 }
@@ -1354,7 +1354,7 @@ void UCheatManager::DestroyServerStatReplicator()
 	AGameModeBase* GameModeBase = GetWorld()->GetAuthGameMode();
 	if (GameModeBase != nullptr && GameModeBase->ServerStatReplicator != nullptr)
 	{
-		UE_LOG(LogCheatManager, Log, TEXT("Destroying stat replicator (%s)"), *GameModeBase->ServerStatReplicator->GetName());
+		UE_LOGF(LogCheatManager, Log, "Destroying stat replicator (%ls)", *GameModeBase->ServerStatReplicator->GetName());
 		GameModeBase->ServerStatReplicator->Destroy(true);
 		GameModeBase->ServerStatReplicator = nullptr;
 

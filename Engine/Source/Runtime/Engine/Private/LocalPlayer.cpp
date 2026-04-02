@@ -340,7 +340,7 @@ void ULocalPlayer::SendSplitJoin(TArray<FString>& Options, UNetDriver* NetDriver
 {
 	if (NetDriver == NULL || NetDriver->ServerConnection == NULL || NetDriver->ServerConnection->GetConnectionState() != USOCK_Open)
 	{
-		UE_LOG(LogPlayerManagement, Warning, TEXT("SendSplitJoin(): Not connected to a server"));
+		UE_LOGF(LogPlayerManagement, Warning, "SendSplitJoin(): Not connected to a server");
 	}
 	else if (!bSentSplitJoin)
 	{
@@ -569,18 +569,8 @@ public:
 
 		if (bPrintHelp)
 		{
-			UE_LOG(LogConsoleResponse,Display,
-				TEXT("Locks the player view and rendering time.\n")
-				TEXT("r.LockView ?\n")
-				TEXT("   Displays this message.\n")
-				TEXT("r.LockView\n")
-				TEXT("   Toggles whether the view is currently locked.\n")
-				TEXT("r.LockView <name>\n")
-				TEXT("   Locks the view at the named location. If there is no stored view with that name the current view is stored with that name.\n")
-				TEXT("r.LockView x y z pitch yaw roll\n")
-				TEXT("   Locks the view at the specified location and rotation.\n")
-				TEXT("r.LockView <name> x y z pitch yaw roll\n")
-				TEXT("   Locks the view at the specified location and rotation and stores it with the specified name.\n")
+			UE_LOGF(LogConsoleResponse,Display,
+				"Locks the player view and rendering time.\n" "r.LockView ?\n" "   Displays this message.\n" "r.LockView\n" "   Toggles whether the view is currently locked.\n" "r.LockView <name>\n" "   Locks the view at the named location. If there is no stored view with that name the current view is stored with that name.\n" "r.LockView x y z pitch yaw roll\n" "   Locks the view at the specified location and rotation.\n" "r.LockView <name> x y z pitch yaw roll\n" "   Locks the view at the specified location and rotation and stores it with the specified name.\n"
 				);
 		}
 	}
@@ -688,7 +678,7 @@ private:
 			bFirst = false;
 		}
 		FPlatformApplicationMisc::ClipboardCopy(*LockedViewsStr);
-		UE_LOG(LogConsoleResponse,Display,TEXT("%s"),*LockedViewsStr);
+		UE_LOGF(LogConsoleResponse,Display,"%ls",*LockedViewsStr);
 	}
 
 	static FAutoConsoleCommand CmdCopyLockedViews;
@@ -1321,7 +1311,7 @@ bool ULocalPlayer::HandleDNCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 		NewNote.Rotation = PlayerController->GetControlRotation();
 		NewNote.Comment = Comment;
-		UE_LOG(LogPlayerManagement, Log, TEXT("Note Dropped: (%3.2f,%3.2f,%3.2f) - '%s'"), NewNote.Location.X, NewNote.Location.Y, NewNote.Location.Z, *NewNote.Comment);
+		UE_LOGF(LogPlayerManagement, Log, "Note Dropped: (%3.2f,%3.2f,%3.2f) - '%ls'", NewNote.Location.X, NewNote.Location.Y, NewNote.Location.Z, *NewNote.Comment);
 	}
 	return true;
 }
@@ -1399,7 +1389,7 @@ bool ULocalPlayer::HandleListSkelMeshesCommand( const TCHAR* Cmd, FOutputDevice&
 			// Dump information about skeletal mesh.
 			FSkeletalMeshRenderData* SkelMeshRenderData = SkeletalMesh->GetResourceForRendering();
 			check(SkelMeshRenderData->LODRenderData.Num());
-			UE_LOG(LogPlayerManagement, Log, TEXT("%5i Vertices for LOD 0 of %s"), SkelMeshRenderData->LODRenderData[0].GetNumVertices(),*SkeletalMesh->GetFullName());
+			UE_LOGF(LogPlayerManagement, Log, "%5i Vertices for LOD 0 of %ls", SkelMeshRenderData->LODRenderData[0].GetNumVertices(),*SkeletalMesh->GetFullName());
 
 			// Dump all instances.
 			for( int32 InstanceIndex=0; InstanceIndex<SkeletalMeshComponents.Num(); InstanceIndex++ )
@@ -1410,16 +1400,16 @@ bool ULocalPlayer::HandleListSkelMeshesCommand( const TCHAR* Cmd, FOutputDevice&
 				check(World);
 				float TimeSinceLastRender = World->GetTimeSeconds() - SkeletalMeshComponent->GetLastRenderTime();
 
-				UE_LOG(LogPlayerManagement, Log, TEXT("%s%2i  Component    : %s"),
+				UE_LOGF(LogPlayerManagement, Log, "%ls%2i  Component    : %ls",
 					(TimeSinceLastRender > 0.5) ? TEXT(" ") : TEXT("*"),
 					InstanceIndex,
 					*SkeletalMeshComponent->GetFullName() );
 				if( SkeletalMeshComponent->GetOwner() )
 				{
-					UE_LOG(LogPlayerManagement, Log, TEXT("     Owner        : %s"),*SkeletalMeshComponent->GetOwner()->GetFullName());
+					UE_LOGF(LogPlayerManagement, Log, "     Owner        : %ls",*SkeletalMeshComponent->GetOwner()->GetFullName());
 				}
-				UE_LOG(LogPlayerManagement, Log, TEXT("     LastRender   : %f"), TimeSinceLastRender);
-				UE_LOG(LogPlayerManagement, Log, TEXT("     CullDistance : %f   Distance: %f   Location: (%7.1f,%7.1f,%7.1f)"),
+				UE_LOGF(LogPlayerManagement, Log, "     LastRender   : %f", TimeSinceLastRender);
+				UE_LOGF(LogPlayerManagement, Log, "     CullDistance : %f   Distance: %f   Location: (%7.1f,%7.1f,%7.1f)",
 					SkeletalMeshComponent->CachedMaxDrawDistance,
 					FVector::Dist( PlayerLocation, SkeletalMeshComponent->Bounds.Origin ),
 					SkeletalMeshComponent->Bounds.Origin.X,
@@ -1436,14 +1426,14 @@ bool ULocalPlayer::HandleListPawnComponentsCommand( const TCHAR* Cmd, FOutputDev
 	for( TObjectIterator<APawn> It; It; ++It )
 	{
 		APawn *Pawn = *It;
-		UE_LOG(LogPlayerManagement, Log, TEXT("Components for pawn: %s (collision component: %s)"),*Pawn->GetName(),*Pawn->GetRootComponent()->GetName());
+		UE_LOGF(LogPlayerManagement, Log, "Components for pawn: %ls (collision component: %ls)",*Pawn->GetName(),*Pawn->GetRootComponent()->GetName());
 
 		int32 CompIdx = 0;
 		for (UActorComponent* Comp : Pawn->GetComponents())
 		{
 			if (Comp && Comp->IsRegistered())
 			{
-				UE_LOG(LogPlayerManagement, Log, TEXT("  %d: %s"),CompIdx,*Comp->GetName());
+				UE_LOGF(LogPlayerManagement, Log, "  %d: %ls",CompIdx,*Comp->GetName());
 			}
 			++CompIdx;
 		}
@@ -1469,12 +1459,12 @@ bool ULocalPlayer::HandleToggleDrawEventsCommand( const TCHAR* Cmd, FOutputDevic
 	if( GetEmitDrawEvents() )
 	{
 		SetEmitDrawEvents(false);
-		UE_LOG(LogEngine, Warning, TEXT("Draw events are now DISABLED"));
+		UE_LOGF(LogEngine, Warning, "Draw events are now DISABLED");
 	}
 	else
 	{
 		SetEmitDrawEvents(true);
-		UE_LOG(LogEngine, Warning, TEXT("Draw events are now ENABLED"));
+		UE_LOGF(LogEngine, Warning, "Draw events are now ENABLED");
 	}
 #endif
 	return true;
@@ -1654,7 +1644,7 @@ void ULocalPlayer::ExecMacro( const TCHAR* Filename, FOutputDevice& Ar )
 	FString Text;
 	if (FFileHelper::LoadFileToString(Text, Filename))
 	{
-		UE_LOG(LogPlayerManagement, Log, TEXT("Execing %s"), Filename);
+		UE_LOGF(LogPlayerManagement, Log, "Execing %ls", Filename);
 		const TCHAR* Data = *Text;
 		FString Line;
 		while( FParse::Line(&Data, Line) )
@@ -1672,7 +1662,7 @@ void ULocalPlayer::SetControllerId( int32 NewControllerId )
 {
 	if ( ControllerId != NewControllerId )
 	{
-		UE_LOG(LogPlayerManagement, Log, TEXT("%s changing ControllerId from %i to %i"), *GetFName().ToString(), ControllerId, NewControllerId);
+		UE_LOGF(LogPlayerManagement, Log, "%ls changing ControllerId from %i to %i", *GetFName().ToString(), ControllerId, NewControllerId);
 
 		const int32 CurrentControllerId = ControllerId;
 

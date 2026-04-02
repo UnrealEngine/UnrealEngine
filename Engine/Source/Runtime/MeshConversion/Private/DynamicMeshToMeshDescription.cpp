@@ -1292,7 +1292,7 @@ void FDynamicMeshToMeshDescription::ConvertPolygroupLayers(const FDynamicMesh3* 
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("FDynamicMeshToMeshDescription::ConvertPolygroupLayers - could not create attribute named %s"), *LayerName.ToString());
+			UE_LOGF(LogTemp, Warning, "FDynamicMeshToMeshDescription::ConvertPolygroupLayers - could not create attribute named %ls", *LayerName.ToString());
 		}
 	}
 }
@@ -1340,7 +1340,7 @@ void FDynamicMeshToMeshDescription::ConvertWeightLayers(const FDynamicMesh3* Mes
 		}
 		else
 		{
-			UE_LOG(LogTemp, Warning, TEXT("FDynamicMeshToMeshDescription::ConvertWeightLayers - could not create attribute named %s"), *LayerName.ToString());
+			UE_LOGF(LogTemp, Warning, "FDynamicMeshToMeshDescription::ConvertWeightLayers - could not create attribute named %ls", *LayerName.ToString());
 		}
 	}
 }

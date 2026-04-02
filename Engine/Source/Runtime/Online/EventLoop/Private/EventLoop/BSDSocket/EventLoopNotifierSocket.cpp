@@ -137,7 +137,7 @@ void FEventLoopNotifierSocket::Notify()
 		if (write(FileDescriptorWrite, "1", 1) == SOCKET_RESULT_FAILED)
 		{
 			int Err = errno;
-			UE_CLOG(Err != EAGAIN, LogEventLoop, Warning, TEXT("Failed to notify by socket fd write %d with error %d"), FileDescriptorWrite, Err);
+			UE_CLOGF(Err != EAGAIN, LogEventLoop, Warning, "Failed to notify by socket fd write %d with error %d", FileDescriptorWrite, Err);
 		}
 	}
 }

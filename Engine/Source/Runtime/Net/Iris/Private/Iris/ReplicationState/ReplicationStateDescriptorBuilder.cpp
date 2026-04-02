@@ -2492,7 +2492,7 @@ EMemberPropertyTraits FPropertyReplicationStateDescriptorBuilder::GetFastArrayPr
 				// Invalidate FastArrayItem if it has a custom NetSerializer which we currently do not support, the workaround is to wrap the struct with the custom netserializer in a struct
 				if (IsStructWithCustomSerializer(Struct))
 				{
-					UE_LOG(LogIris, Error, TEXT("FPropertyReplicationStateDescriptorBuilder found unsupported custom NetSerializers for FastArrayItems %s"), *Struct->GetName());
+					UE_LOGF(LogIris, Error, "FPropertyReplicationStateDescriptorBuilder found unsupported custom NetSerializers for FastArrayItems %ls", *Struct->GetName());
 					ensureMsgf(false, TEXT("FPropertyReplicationStateDescriptorBuilder Iris does not support custom NetSerializers for FastArrayItems %s, if required use a property in the struct wrapping the custom NetSerializer"), *Struct->GetName());
 
 					return EMemberPropertyTraits::None;
@@ -2629,7 +2629,7 @@ TRefCountPtr<const FReplicationStateDescriptor> FReplicationStateDescriptorBuild
 			// Warn if we did not find a custom NetSerializer for a struct that has overridden NetSerialize or NetDeltaSerialize, unless it is marked as supporting the default StructNetSerializer
 			if (!Parameters.SkipCheckForCustomNetSerializerForStruct && bIsAllowedToWarn && bWarnAboutStructsWithCustomSerialization && !FPropertyReplicationStateDescriptorBuilder::CanStructUseStructNetSerializer(InStruct->GetFName()))
 			{
-				UE_LOG(LogIris, Warning, TEXT("Generating descriptor for struct %s that has custom serialization."), ToCStr(InStruct->GetName()));
+				UE_LOGF(LogIris, Warning, "Generating descriptor for struct %ls that has custom serialization.", ToCStr(InStruct->GetName()));
 			}
 		}
 
@@ -2681,7 +2681,7 @@ TRefCountPtr<const FReplicationStateDescriptor> FReplicationStateDescriptorBuild
 		if (bAllMembersAreReplicated && PropertyCount == 0U)
 		{
 			// Warn if someone tries to replicate a struct with no properties for which we do not have a custom NetSerialzier.
-			UE_CLOG(bWarnAboutStructPropertiesWithSuspectedNotReplicatedProperties, LogIris, Warning, TEXT("FReplicationStateDescriptorBuilder ::CreateDescriptorForStruct a replicated struct WITH no replicated properties must have a CustomNetSerializer. Struct: %s."), ToCStr(InStruct->GetName()));
+			UE_CLOGF(bWarnAboutStructPropertiesWithSuspectedNotReplicatedProperties, LogIris, Warning, "FReplicationStateDescriptorBuilder ::CreateDescriptorForStruct a replicated struct WITH no replicated properties must have a CustomNetSerializer. Struct: %ls.", ToCStr(InStruct->GetName()));
 			bAllMembersAreReplicated = false;
 		}
 	}
@@ -2791,7 +2791,7 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 
 	if (!IsValid(InObjectClass))
 	{
-		UE_LOG(LogIris, Error, TEXT("Trying to create descriptor for invalid class %s"), *GetNameSafe(InObjectClass));
+		UE_LOGF(LogIris, Error, "Trying to create descriptor for invalid class %ls", *GetNameSafe(InObjectClass));
 		return 0U;
 	}
 
@@ -2915,7 +2915,7 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 				else if (EnumHasAnyFlags(MemberProperty.Traits, EMemberPropertyTraits::IsFastArray))
 				{
 					// FastArrayProperties should use a custom replication fragment
-					UE_LOG(LogIris, Error, TEXT("FReplicationStateDescriptorBuilder::CreateDescriptorsForClass FFastArray property %s not registered and won't be replicated."), *Property->GetFullName());
+					UE_LOGF(LogIris, Error, "FReplicationStateDescriptorBuilder::CreateDescriptorsForClass FFastArray property %ls not registered and won't be replicated.", *Property->GetFullName());
 					ensureMsgf(false, TEXT("FReplicationStateDescriptorBuilder::CreateDescriptorsForClass FFastArray property %s not registered! Usually this means a call to SetupIrisSupport is needed in the module's Build.cs file."), *Property->GetFullName());
 					continue;
 				}
@@ -2976,7 +2976,7 @@ SIZE_T FReplicationStateDescriptorBuilder::CreateDescriptorsForClass(FResult& Cr
 			}
 			else
 			{
-				UE_LOG(LogIris, Error, TEXT("FPropertyReplicationStateDescriptorBuilder: Failed to find expected property %s.%s"), ToCStr(InObjectClass->GetName()), *FName(ReplicationStateDescriptorBuilder_NAME_NetCullDistanceSquared).ToString());
+				UE_LOGF(LogIris, Error, "FPropertyReplicationStateDescriptorBuilder: Failed to find expected property %ls.%ls", ToCStr(InObjectClass->GetName()), *FName(ReplicationStateDescriptorBuilder_NAME_NetCullDistanceSquared).ToString());
 				ensure(false);
 			}
 		}

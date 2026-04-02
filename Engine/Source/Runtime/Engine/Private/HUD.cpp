@@ -745,7 +745,7 @@ void AHUD::DrawDebugTextList()
 				DebugCanvas->DrawItem(TextItem, FVector2D(FMath::CeilToFloat(ScreenLoc.X), FMath::CeilToFloat(ScreenLoc.Y)));
 			}
 
-			UE_LOG(LogHUD, VeryVerbose, TEXT("[%f] %s: \"%s\" Loc: [%s] ")
+			UE_LOGF(LogHUD, VeryVerbose, "[%f] %ls: \"%ls\" Loc: [%ls] "
 				, GetWorld()->GetTimeSeconds()
 				, *GetNameSafe(DebugTextList[Idx].SrcActor)
 				, *DebugTextList[Idx].DebugText
@@ -1354,7 +1354,7 @@ void AHUD::AddHitBox(FVector2D Position, FVector2D Size, FName Name, bool bConsu
 	}
 	else
 	{
-		UE_LOG(LogHUD, Warning, TEXT("Failed to add hitbox named %s as a hitbox with this name already exists"), *Name.ToString());
+		UE_LOGF(LogHUD, Warning, "Failed to add hitbox named %ls as a hitbox with this name already exists", *Name.ToString());
 	}
 }
 

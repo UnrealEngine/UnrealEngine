@@ -54,7 +54,7 @@ bool FBuiltInHttpClientPlatformSocket::Recv(uint8* Data, const uint64 DataSize, 
 
 		if (!ConnectionBuffer.Put(Buffer, BytesRead))
 		{
-			UE_LOG(LogStorageServerPlatformBackend, Display, TEXT("Couldn't fit the received data in the connection buffer"));
+			UE_LOGF(LogStorageServerPlatformBackend, Display, "Couldn't fit the received data in the connection buffer");
 		}
 	}
 
@@ -79,7 +79,7 @@ bool FBuiltInHttpClientPlatformSocket::Recv(uint8* Data, const uint64 DataSize, 
 
 			if (TotalBytesRead > DataSize)
 			{
-				UE_LOG(LogStorageServerPlatformBackend, Display, TEXT("Exceeded what was supposed to be downloaded"));
+				UE_LOGF(LogStorageServerPlatformBackend, Display, "Exceeded what was supposed to be downloaded");
 			}
 		}
 
@@ -160,7 +160,7 @@ IBuiltInHttpClientSocket* FBuiltInHttpClientPlatformSocketPool::AcquireSocket(fl
 		{
 			if ((TimeoutSeconds != -1.f) && (WaitingFor > TimeoutSeconds))
 			{
-				UE_LOG(LogStorageServerPlatformBackend, Error, TEXT("Platform connection timed out"));
+				UE_LOGF(LogStorageServerPlatformBackend, Error, "Platform connection timed out");
 				break;
 			}
 
@@ -200,7 +200,7 @@ void FBuiltInHttpClientPlatformSocketPool::ReleaseSocket(IBuiltInHttpClientSocke
 
 		if (PendingDataSize > 0)
 		{
-			UE_LOG(LogStorageServerPlatformBackend, Fatal, TEXT("Socket was not fully drained"));
+			UE_LOGF(LogStorageServerPlatformBackend, Fatal, "Socket was not fully drained");
 		}
 
 		delete Socket;

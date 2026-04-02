@@ -283,7 +283,7 @@ UPackageTools::UPackageTools(const FObjectInitializer& ObjectInitializer)
 				else
 				{
 					bSuccessfullyCompleted = false;
-					UE_LOG(LogPackageTools, Log, TEXT("Aborting operation as %s was not fully loaded."),*TopLevelPackage->GetName());
+					UE_LOGF(LogPackageTools, Log, "Aborting operation as %ls was not fully loaded.",*TopLevelPackage->GetName());
 					break;
 				}
 			}

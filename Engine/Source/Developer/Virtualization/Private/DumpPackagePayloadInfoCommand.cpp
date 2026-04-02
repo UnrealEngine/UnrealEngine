@@ -40,7 +40,7 @@ void LogPackageError(FArchive* Ar, const TCHAR* DebugName)
 {
 	if (Ar == nullptr)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Could not find the package file: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Could not find the package file: '%ls'", DebugName);
 		return;
 	}
 
@@ -49,24 +49,24 @@ void LogPackageError(FArchive* Ar, const TCHAR* DebugName)
 
 	if (Ar->IsError())
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Could not find load the package summary from disk: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Could not find load the package summary from disk: '%ls'", DebugName);
 		return;
 	}
 
 	if (Summary.Tag != PACKAGE_FILE_TAG)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Package summary seems to be corrupted: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Package summary seems to be corrupted: '%ls'", DebugName);
 		return;
 	}
 
 	int32 PackageVersion = Summary.GetFileVersionUE().ToValue();
 	if (PackageVersion >= (int32)EUnrealEngineObjectUE5Version::PAYLOAD_TOC)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Package trailer is missing from the package file: '%s'"), DebugName);
+		UE_LOGF(LogVirtualization, Error, "Package trailer is missing from the package file: '%ls'", DebugName);
 		return;
 	}
 
-	UE_LOG(LogVirtualization, Error, TEXT("Package is tool old (version %d) to have a package trailer (version %d): '%s'"), PackageVersion, int(EUnrealEngineObjectUE5Version::PAYLOAD_TOC), DebugName);
+	UE_LOGF(LogVirtualization, Error, "Package is tool old (version %d) to have a package trailer (version %d): '%ls'", PackageVersion, int(EUnrealEngineObjectUE5Version::PAYLOAD_TOC), DebugName);
 }
 
 void LogPackageError(const FPackagePath& Path)
@@ -95,7 +95,7 @@ void DumpPackagePayloadInfo(const TArray<FString>& Args)
 {
 	if (Args.Num() == 0)
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Command 'DumpPackagePayloadInfo' called without any arguments"));
+		UE_LOGF(LogVirtualization, Error, "Command 'DumpPackagePayloadInfo' called without any arguments");
 		return;
 	}
 
@@ -139,27 +139,27 @@ void DumpPackagePayloadInfo(const TArray<FString>& Args)
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("Arg '%s' could not be converted to a valid package path"), *Arg);
+			UE_LOGF(LogVirtualization, Error, "Arg '%ls' could not be converted to a valid package path", *Arg);
 			continue;
 		}
 
 		TArray<FIoHash> LocalPayloadIds = Trailer.GetPayloads(UE::EPayloadStorageType::Local);
 		TArray<FIoHash> VirtualizedPayloadIds = Trailer.GetPayloads(UE::EPayloadStorageType::Virtualized);
 
-		UE_LOG(LogVirtualization, Display, TEXT("")); // Blank line to make the output easier to read
-		UE_LOG(LogVirtualization, Display, TEXT("Package: '%s' has %d local and %d virtualized payloads"), *Path.GetDebugName(), LocalPayloadIds.Num(), VirtualizedPayloadIds.Num());
+		UE_LOGF(LogVirtualization, Display, ""); // Blank line to make the output easier to read
+		UE_LOGF(LogVirtualization, Display, "Package: '%ls' has %d local and %d virtualized payloads", *Path.GetDebugName(), LocalPayloadIds.Num(), VirtualizedPayloadIds.Num());
 
 		if (LocalPayloadIds.Num() > 0)
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("LocalPayloads:"));
-			UE_LOG(LogVirtualization, Display, TEXT("Index | %-40s | SizeOnDisk | FilterReason"), TEXT("PayloadIdentifier"));
+			UE_LOGF(LogVirtualization, Display, "LocalPayloads:");
+			UE_LOGF(LogVirtualization, Display, "Index | %-40ls | SizeOnDisk | FilterReason", TEXT("PayloadIdentifier"));
 			for (int32 Index = 0; Index < LocalPayloadIds.Num(); ++Index)
 			{
 				FPayloadInfo Info = Trailer.GetPayloadInfo(LocalPayloadIds[Index]);
 
 				Info.FilterFlags = UE::Virtualization::Utils::FixFilterFlags(PathString, Info.CompressedSize, Info.FilterFlags);
 
-				UE_LOG(LogVirtualization, Display, TEXT("%02d    | %s | %-10s | %s"),
+				UE_LOGF(LogVirtualization, Display, "%02d    | %ls | %-10ls | %ls",
 					Index,
 					*LexToString(LocalPayloadIds[Index]),
 					*BytesToString(Info.CompressedSize),
@@ -169,12 +169,12 @@ void DumpPackagePayloadInfo(const TArray<FString>& Args)
 
 		if (VirtualizedPayloadIds.Num() > 0)
 		{
-			UE_LOG(LogVirtualization, Display, TEXT("VirtualizedPayloads:"));
-			UE_LOG(LogVirtualization, Display, TEXT("Index|\t%-40s|\tFilterReason"), TEXT("PayloadIdentifier"));
+			UE_LOGF(LogVirtualization, Display, "VirtualizedPayloads:");
+			UE_LOGF(LogVirtualization, Display, "Index|\t%-40ls|\tFilterReason", TEXT("PayloadIdentifier"));
 			for (int32 Index = 0; Index < VirtualizedPayloadIds.Num(); ++Index)
 			{
 				FPayloadInfo Info = Trailer.GetPayloadInfo(VirtualizedPayloadIds[Index]);
-				UE_LOG(LogVirtualization, Display, TEXT("%02d:  |\t%s|\t%s"), Index, *LexToString(VirtualizedPayloadIds[Index]), *LexToString(Info.FilterFlags));
+				UE_LOGF(LogVirtualization, Display, "%02d:  |\t%ls|\t%ls", Index, *LexToString(VirtualizedPayloadIds[Index]), *LexToString(Info.FilterFlags));
 			}
 		}
 	}

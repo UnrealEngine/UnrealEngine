@@ -152,7 +152,7 @@ bool FMessageBridge::IsLocal() const
 
 void FMessageBridge::ReceiveMessage(const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_LOG(LogMessaging, Verbose, TEXT("Received %s message from %s"), *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString());
+	UE_LOGF(LogMessaging, Verbose, "Received %ls message from %ls", *Context->GetMessageTypePathName().ToString(), *Context->GetSender().ToString());
 
 	if (!Enabled)
 	{
@@ -224,7 +224,7 @@ void FMessageBridge::ReceiveTransportMessage(const TSharedRef<IMessageContext, E
 	if (UE_GET_LOG_VERBOSITY(LogMessaging) >= ELogVerbosity::Verbose)
 	{
 		FString RecipientStr = FString::JoinBy(Context->GetRecipients(), TEXT("+"), &FMessageAddress::ToString);
-		UE_LOG(LogMessaging, Verbose, TEXT("FMessageBridge::ReceiveTransportMessage: Received %s from %s for %s"),
+		UE_LOGF(LogMessaging, Verbose, "FMessageBridge::ReceiveTransportMessage: Received %ls from %ls for %ls",
 			*Context->GetMessageTypePathName().ToString(),
 			*Context->GetSender().ToString(),
 			*RecipientStr);
@@ -238,14 +238,14 @@ void FMessageBridge::ReceiveTransportMessage(const TSharedRef<IMessageContext, E
 	// discard expired messages
 	if (Context->GetExpiration() < FDateTime::UtcNow())
 	{
-		UE_LOG(LogMessaging, Verbose, TEXT("FMessageBridge::ReceiveTransportMessage: Message expired. Discarding"));
+		UE_LOGF(LogMessaging, Verbose, "FMessageBridge::ReceiveTransportMessage: Message expired. Discarding");
 		return;
 	}
 
 	// register newly discovered endpoints
 	if (!AddressBook.Contains(Context->GetSender()))
 	{
-		UE_LOG(LogMessaging, Verbose, TEXT("FMessageBridge::ReceiveTransportMessage: Registering new sender %s"), *Context->GetMessageTypePathName().ToString());
+		UE_LOGF(LogMessaging, Verbose, "FMessageBridge::ReceiveTransportMessage: Registering new sender %ls", *Context->GetMessageTypePathName().ToString());
 
 		AddressBook.Add(Context->GetSender(), NodeId);
 		Bus->Register(Context->GetSender(), AsShared());

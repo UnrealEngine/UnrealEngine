@@ -196,7 +196,7 @@ bool UBlackboardComponent::InitializeBlackboard(UBlackboardData& NewAsset)
 	}
 	else
 	{
-		UE_LOG(LogBlackboard, Error, TEXT("Blackboard asset (%s) has errors and can't be used!"), *GetNameSafe(BlackboardAsset));
+		UE_LOGF(LogBlackboard, Error, "Blackboard asset (%ls) has errors and can't be used!", *GetNameSafe(BlackboardAsset));
 	}
 
 	return bBlackboardMemoryInitialized;
@@ -226,8 +226,8 @@ void UBlackboardComponent::DestroyValues()
 				}
 				else
 				{
-					UE_LOG(LogBlackboard, Warning, 
-						   TEXT("DestroyValues skipping key '%s' - no memory allocated. Blackboard asset (%s) may have failed initialization."), 
+					UE_LOGF(LogBlackboard, Warning, 
+						   "DestroyValues skipping key '%ls' - no memory allocated. Blackboard asset (%ls) may have failed initialization.", 
 						   *It->Keys[KeyIndex].EntryName.ToString(), *GetNameSafe(BlackboardAsset));
 				}
 			}

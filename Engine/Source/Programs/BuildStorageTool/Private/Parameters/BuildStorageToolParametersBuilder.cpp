@@ -36,7 +36,7 @@ FGeneralParameters FBuildStorageToolParametersBuilder::BuildGeneralParameters()
 		if(!Errors.IsEmpty())
 		{
 			// TODO: Do we want to do more then just log a error here? 
-			UE_LOG(LogBuildStorageTool, Error, TEXT("Error loading parameter file %s"), *Errors);
+			UE_LOGF(LogBuildStorageTool, Error, "Error loading parameter file %ls", *Errors);
 		}
 	}
 

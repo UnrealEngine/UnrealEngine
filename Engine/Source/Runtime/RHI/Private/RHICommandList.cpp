@@ -280,7 +280,7 @@ void FRHICommandListBase::FinishRecording()
 			BufferList.Append(Buffer->GetName().ToString());
 		}
 
-		UE_LOG(LogRHI, Fatal, TEXT("Detected pending buffer uploads on RHICmdList submission: %s"), BufferList.ToString());
+		UE_LOGF(LogRHI, Fatal, "Detected pending buffer uploads on RHICmdList submission: %ls", BufferList.ToString());
 	}
 	if (PendingTextureUploads.Num() > 0)
 	{
@@ -295,7 +295,7 @@ void FRHICommandListBase::FinishRecording()
 			TextureList.Append(Texture->GetName().ToString());
 		}
 
-		UE_LOG(LogRHI, Fatal, TEXT("Detected pending texture uploads on RHICmdList submission: %s"), TextureList.ToString());
+		UE_LOGF(LogRHI, Fatal, "Detected pending texture uploads on RHICmdList submission: %ls", TextureList.ToString());
 	}
 
 	// "Complete" the dispatch event.
@@ -1954,7 +1954,7 @@ void FRHICommandListExecutor::WaitOnRHIThreadFence(FGraphEventRef& Fence)
 		if (FTaskGraphInterface::Get().IsThreadProcessingTasks(RenderThread_Local))
 		{
 			// this is a deadlock. RT tasks must be done by now or they won't be done. We could add a third queue...
-			UE_LOG(LogRHI, Fatal, TEXT("Deadlock in WaitOnRHIThreadFence."));
+			UE_LOGF(LogRHI, Fatal, "Deadlock in WaitOnRHIThreadFence.");
 		}
 		FTaskGraphInterface::Get().WaitUntilTaskCompletes(Fence, RenderThread_Local);
 	}
@@ -2504,7 +2504,7 @@ void FRHICommandListExecutor::CleanupGraphEvents()
 
 void FRHICommandListBase::InvalidBufferFatalError(const FRHIBufferCreateDesc& CreateDesc)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("Attempt to create zero-sized buffer '%s', owner '%s', usage 0x%x, stride %u."),
+	UE_LOGF(LogRHI, Fatal, "Attempt to create zero-sized buffer '%ls', owner '%ls', usage 0x%x, stride %u.",
 		   CreateDesc.DebugName ? CreateDesc.DebugName : TEXT("(nullptr)"),
 		   *CreateDesc.OwnerName.ToString(),
 		   static_cast<uint32>(CreateDesc.Usage), CreateDesc.Stride

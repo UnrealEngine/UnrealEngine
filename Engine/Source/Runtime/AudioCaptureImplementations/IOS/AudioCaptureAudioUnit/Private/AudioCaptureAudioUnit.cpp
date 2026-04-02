@@ -117,7 +117,7 @@ bool Audio::FAudioCaptureAudioUnitStream::OpenAudioCaptureStream(const FAudioCap
 		case kRemoteIODeviceIndex:
 		{
 			bIsHardwareVoiceProcessingSupported	= false;
-			UE_CLOG(InParams.bUseHardwareAEC, LogAudioCaptureCore, Warning, TEXT("Hardware support is only available for VoiceProcessing IO Audio Component (DeviceIndex = %d)"), kVoiceProcessingIODeviceIndex);
+			UE_CLOGF(InParams.bUseHardwareAEC, LogAudioCaptureCore, Warning, "Hardware support is only available for VoiceProcessing IO Audio Component (DeviceIndex = %d)", kVoiceProcessingIODeviceIndex);
 			break;
 		}
 		case kVoiceProcessingIODeviceIndex:
@@ -296,7 +296,7 @@ void Audio::FAudioCaptureAudioUnitStream::SetHardwareFeatureEnabled(EHardwareInp
 {
 	if (IOUnit == nil || !bIsHardwareVoiceProcessingSupported)
 	{
-		UE_CLOG(!bIsHardwareVoiceProcessingSupported, LogAudioCaptureCore, Warning, TEXT("Hardware support is only available for VoiceProcessing IO Audio Component (DeviceIndex = %d)"), kVoiceProcessingIODeviceIndex);
+		UE_CLOGF(!bIsHardwareVoiceProcessingSupported, LogAudioCaptureCore, Warning, "Hardware support is only available for VoiceProcessing IO Audio Component (DeviceIndex = %d)", kVoiceProcessingIODeviceIndex);
 		return;
 	}
 

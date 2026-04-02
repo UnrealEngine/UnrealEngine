@@ -999,7 +999,7 @@ namespace UE::Constraints::Private
 void ShowSpawnableWarning(const FText& InNotification)
 {
 	// output log notification
-	UE_LOG(LogTemp, Warning, TEXT("%s"), *InNotification.ToString());
+	UE_LOGF(LogTemp, Warning, "%ls", *InNotification.ToString());
 
 	// editor notification
 	FNotificationInfo Info(InNotification);

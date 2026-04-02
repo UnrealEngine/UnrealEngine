@@ -728,7 +728,7 @@ static const TCHAR* ImportProperties(
 						}
 						else
 						{
-							UE_LOG(LogEditorObject, Log, TEXT("Could not reuse component instance %s, name clash?"), *ComponentTemplate->GetFullName());
+							UE_LOGF(LogEditorObject, Log, "Could not reuse component instance %ls, name clash?", *ComponentTemplate->GetFullName());
 							ComponentTemplate->Rename(nullptr, nullptr, REN_DontCreateRedirectors); // just abandon the existing component, we are going to create
 							OldComponent = ComponentTemplate;
 						}
@@ -1398,7 +1398,7 @@ static const TCHAR* ImportCreateSubObjectsStep(
 
 					if (!bIsOkToReuse)
 					{
-						UE_LOG(LogEditorObject, Log, TEXT("Could not reuse component instance %s, name clash?"), *ComponentTemplate->GetFullName());
+						UE_LOGF(LogEditorObject, Log, "Could not reuse component instance %ls, name clash?", *ComponentTemplate->GetFullName());
 						ComponentTemplate->Rename(nullptr, nullptr, REN_DontCreateRedirectors); // just abandon the existing component, we are going to create
 						OldComponent = ComponentTemplate;
 						ComponentTemplate = nullptr;

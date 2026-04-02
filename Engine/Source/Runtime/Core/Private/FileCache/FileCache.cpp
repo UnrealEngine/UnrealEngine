@@ -323,8 +323,8 @@ void FileCache_PostIoStoreCompressionBlockSize(uint32 InCompressionBlockSize, FS
 		if (InCompressionBlockSize != CacheSlotID::GetSize())
 		{
 			UE_LOG(LogStreamingFileCache, Warning, TEXT("IoStore container %s has a different block sizes than FileCache (%d vs %" INT64_FMT ")!"), *InContainerFilePath, InCompressionBlockSize, CacheSlotID::GetSize());
-			UE_LOG(LogStreamingFileCache, Warning, TEXT("	Check your IoStore compression block size (Project Settings -> 'Package Compression Commandline Options'"));
-			UE_LOG(LogStreamingFileCache, Warning, TEXT("	and your File Cache block size (fc.BlockSize cvar). They should match!"));
+			UE_LOGF(LogStreamingFileCache, Warning, "	Check your IoStore compression block size (Project Settings -> 'Package Compression Commandline Options'");
+			UE_LOGF(LogStreamingFileCache, Warning, "	and your File Cache block size (fc.BlockSize cvar). They should match!");
 		}
 		return;
 	}
@@ -358,16 +358,16 @@ FFileCache::FFileCache(int32 NumSlots)
 	uint32 IoStoreCompressionBlockSize = GIoStoreCompressionBlockSize.load();
 	if (bIoStoreCompressionBlockSizeMultiple.load())
 	{
-		UE_LOG(LogStreamingFileCache, Warning, TEXT("IoStore containers have multiple compression block sizes! This means the FileCache block size must be misaligned with at least one!"));
-		UE_LOG(LogStreamingFileCache, Warning, TEXT("	Check your IoStore compression block size (Project Settings -> 'Package Compression Commandline Options'"));
-		UE_LOG(LogStreamingFileCache, Warning, TEXT("	and your File Cache block size (fc.BlockSize cvar). They should match!"));
+		UE_LOGF(LogStreamingFileCache, Warning, "IoStore containers have multiple compression block sizes! This means the FileCache block size must be misaligned with at least one!");
+		UE_LOGF(LogStreamingFileCache, Warning, "	Check your IoStore compression block size (Project Settings -> 'Package Compression Commandline Options'");
+		UE_LOGF(LogStreamingFileCache, Warning, "	and your File Cache block size (fc.BlockSize cvar). They should match!");
 	}
 	else if (IoStoreCompressionBlockSize && // If we load without any iostore containers (i.e. editor) we don't need to warn.
 		IoStoreCompressionBlockSize != CacheSlotID::GetSize())
 	{
 		UE_LOG(LogStreamingFileCache, Warning, TEXT("IoStore containers have a different block sizes than FileCache (%d vs %" INT64_FMT ")!"), IoStoreCompressionBlockSize, CacheSlotID::GetSize());
-		UE_LOG(LogStreamingFileCache, Warning, TEXT("	Check your IoStore compression block size (Project Settings -> 'Package Compression Commandline Options'"));
-		UE_LOG(LogStreamingFileCache, Warning, TEXT("	and your File Cache block size (fc.BlockSize cvar). They should match!"));
+		UE_LOGF(LogStreamingFileCache, Warning, "	Check your IoStore compression block size (Project Settings -> 'Package Compression Commandline Options'");
+		UE_LOGF(LogStreamingFileCache, Warning, "	and your File Cache block size (fc.BlockSize cvar). They should match!");
 	}
 #endif // !UE_BUILD_SHIPPING
 

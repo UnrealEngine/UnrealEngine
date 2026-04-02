@@ -151,7 +151,7 @@ void FTraceInsightsModule::ShutdownModule()
 	}
 	else // Some component(s) failed to release the references to Session shared ptr!
 	{
-		UE_LOG(TraceInsights, Warning, TEXT("The analysis Session is still referenced! Force delete!"));
+		UE_LOGF(TraceInsights, Warning, "The analysis Session is still referenced! Force delete!");
 		const TraceServices::IAnalysisSession* SessionPtr = Session.Get();
 		Session.Reset();
 		delete SessionPtr;
@@ -210,14 +210,14 @@ FString FTraceInsightsModule::GetDefaultStoreDir()
 
 	if (!StoreClient)
 	{
-		UE_LOG(TraceInsights, Error, TEXT("Failed to connect to the store client."));
+		UE_LOGF(TraceInsights, Error, "Failed to connect to the store client.");
 		return FString("");
 	}
 
 	const FStoreClient::FStatus* Status = StoreClient->GetStatus();
 	if (!Status)
 	{
-		UE_LOG(TraceInsights, Error, TEXT("Failed to get the status of the store client."));
+		UE_LOGF(TraceInsights, Error, "Failed to get the status of the store client.");
 		return FString("");
 	}
 

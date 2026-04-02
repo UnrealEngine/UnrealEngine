@@ -79,14 +79,14 @@ static void CheckHitResultNormal(const FHitResult& OutResult, const TCHAR* Messa
 
 	if(!OutResult.bStartPenetrating && !OutResult.Normal.IsNormalized())
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("(%s) Non-normalized OutResult.Normal from hit conversion: %s (Component- %s)"), Message, *OutResult.Normal.ToString(), *OutResult.Component->GetFullName());
-		UE_LOG(LogPhysics, Warning, TEXT("Start Loc(%s), End Loc(%s), Hit Loc(%s), ImpactNormal(%s) NormalPreSafeNormalize(%s)"), *Start.ToString(), *End.ToString(), *OutResult.Location.ToString(), *OutResult.ImpactNormal.ToString(), *NormalPreSafeNormalize.ToString() );
+		UE_LOGF(LogPhysics, Warning, "(%ls) Non-normalized OutResult.Normal from hit conversion: %ls (Component- %ls)", Message, *OutResult.Normal.ToString(), *OutResult.Component->GetFullName());
+		UE_LOGF(LogPhysics, Warning, "Start Loc(%ls), End Loc(%ls), Hit Loc(%ls), ImpactNormal(%ls) NormalPreSafeNormalize(%ls)", *Start.ToString(), *End.ToString(), *OutResult.Location.ToString(), *OutResult.ImpactNormal.ToString(), *NormalPreSafeNormalize.ToString() );
 		if (Geom)
 		{
 			if (GetType(*Geom) == ECollisionShapeType::Capsule)
 			{
 				const FPhysicsCapsuleGeometry& Capsule = (FPhysicsCapsuleGeometry&)*Geom;
-				UE_LOG(LogPhysics, Warning, TEXT("Capsule radius (%f), Capsule Halfheight (%f)"), GetRadius(Capsule), GetHalfHeight(Capsule));
+				UE_LOGF(LogPhysics, Warning, "Capsule radius (%f), Capsule Halfheight (%f)", GetRadius(Capsule), GetHalfHeight(Capsule));
 			}
 		}
 		ensure(OutResult.Normal.IsNormalized());
@@ -384,7 +384,7 @@ EConvertQueryResult ConvertQueryImpactHitImp(const UWorld* World, const THitLoca
 		{
 #if ENABLE_NAN_DIAGNOSTIC
 			SetHitResultFromShapeAndFaceIndex(*GTShape, *GTActor, InternalFaceIndex, OutResult.ImpactPoint, OutResult, bReturnPhysMat);
-			UE_LOG(LogCore, Error, TEXT("ConvertQueryImpactHit() NaN details:\n>> Actor:%s (%s)\n>> Component:%s\n>> Item:%d\n>> BoneName:%s\n>> Time:%f\n>> Distance:%f\n>> Location:%s\n>> bIsBlocking:%d\n>> bStartPenetrating:%d"),
+			UE_LOGF(LogCore, Error, "ConvertQueryImpactHit() NaN details:\n>> Actor:%ls (%ls)\n>> Component:%ls\n>> Item:%d\n>> BoneName:%ls\n>> Time:%f\n>> Distance:%f\n>> Location:%ls\n>> bIsBlocking:%d\n>> bStartPenetrating:%d",
 				*OutResult.GetHitObjectHandle().GetName(), OutResult.HasValidHitObjectHandle() ? *OutResult.GetHitObjectHandle().FetchActor()->GetPathName() : TEXT("no path"),
 				*GetNameSafe(OutResult.GetComponent()), OutResult.Item, *OutResult.BoneName.ToString(),
 				OutResult.Time, OutResult.Distance, *OutResult.Location.ToString(), OutResult.bBlockingHit ? 1 : 0, OutResult.bStartPenetrating ? 1 : 0);
@@ -404,7 +404,7 @@ EConvertQueryResult ConvertQueryImpactHitImp(const UWorld* World, const THitLoca
 	{
 #if ENABLE_NAN_DIAGNOSTIC
 		SetHitResultFromShapeAndFaceIndex(*GTShape, *GTActor, InternalFaceIndex, OutResult.ImpactPoint, OutResult, bReturnPhysMat);
-		UE_LOG(LogCore, Error, TEXT("ConvertQueryImpactHit() NaN details:\n>> Actor:%s (%s)\n>> Component:%s\n>> Item:%d\n>> BoneName:%s\n>> Time:%f\n>> Distance:%f\n>> Location:%s\n>> bIsBlocking:%d\n>> bStartPenetrating:%d"),
+		UE_LOGF(LogCore, Error, "ConvertQueryImpactHit() NaN details:\n>> Actor:%ls (%ls)\n>> Component:%ls\n>> Item:%d\n>> BoneName:%ls\n>> Time:%f\n>> Distance:%f\n>> Location:%ls\n>> bIsBlocking:%d\n>> bStartPenetrating:%d",
 			*OutResult.GetHitObjectHandle().GetName(), OutResult.HasValidHitObjectHandle() ? *OutResult.GetHitObjectHandle().FetchActor()->GetPathName() : TEXT("no path"),
 			*GetNameSafe(OutResult.GetComponent()), OutResult.Item, *OutResult.BoneName.ToString(),
 			OutResult.Time, OutResult.Distance, *OutResult.Location.ToString(), OutResult.bBlockingHit ? 1 : 0, OutResult.bStartPenetrating ? 1 : 0);
@@ -599,7 +599,7 @@ static bool ConvertOverlappedShapeToImpactHit(const UWorld* World, const THitLoc
 		else
 		{
 			OutResult.ImpactPoint = StartLoc;
-			UE_LOG(LogPhysics, Verbose, TEXT("Warning: ConvertOverlappedShapeToImpactHit: MTD returned NaN :( position: %s"), *HitPosition.ToString());
+			UE_LOGF(LogPhysics, Verbose, "Warning: ConvertOverlappedShapeToImpactHit: MTD returned NaN :( position: %ls", *HitPosition.ToString());
 		}
 	}
 	else
@@ -627,7 +627,7 @@ static bool ConvertOverlappedShapeToImpactHit(const UWorld* World, const THitLoc
 		OutResult.PenetrationDepth = 0.f;
 		if (!bFiniteNormal)
 		{
-			UE_LOG(LogPhysics, Verbose, TEXT("Warning: ConvertOverlappedShapeToImpactHit: MTD returned NaN :( normal: %s"), *HitNormal.ToString());
+			UE_LOGF(LogPhysics, Verbose, "Warning: ConvertOverlappedShapeToImpactHit: MTD returned NaN :( normal: %ls", *HitNormal.ToString());
 		}
 	}
 

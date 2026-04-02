@@ -208,7 +208,7 @@ void FLightmassProcessor::ImportIrradianceTasks(bool& bGenerateSkyShadowing, TAr
 		}
 		else
 		{
-			UE_LOG(LogVolumetricLightmapImport, Fatal,  TEXT("Error, failed to import volumetric lightmap %s with error code %d"), *ChannelName, Channel );
+			UE_LOGF(LogVolumetricLightmapImport, Fatal,  "Error, failed to import volumetric lightmap %ls with error code %d", *ChannelName, Channel );
 		}
 
 		delete Element;
@@ -1540,8 +1540,8 @@ void FLightmassProcessor::ImportVolumetricLightmap()
 		 */
 
 		double ImportTime = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogVolumetricLightmapImport, Log, TEXT("Imported Volumetric Lightmap in %.3fs"), ImportTime);
-		UE_LOG(LogVolumetricLightmapImport, Log, TEXT("     Indirection Texture %ux%ux%u = %.1fMb"),
+		UE_LOGF(LogVolumetricLightmapImport, Log, "Imported Volumetric Lightmap in %.3fs", ImportTime);
+		UE_LOGF(LogVolumetricLightmapImport, Log, "     Indirection Texture %ux%ux%u = %.1fMb",
 			CurrentLevelData.IndirectionTextureDimensions.X,
 			CurrentLevelData.IndirectionTextureDimensions.Y,
 			CurrentLevelData.IndirectionTextureDimensions.Z,
@@ -1604,11 +1604,11 @@ void FLightmassProcessor::ImportVolumetricLightmap()
 				MaximumBrickMemoryMb);
 		}
 
-		UE_LOG(LogVolumetricLightmapImport, Log, TEXT("     BrickData (all levels) %.1fMb%s"),
+		UE_LOGF(LogVolumetricLightmapImport, Log, "     BrickData (all levels) %.1fMb%ls",
 			BrickDataSize / 1024.0f / 1024.0f,
 			*TrimmedString);
 
-		UE_LOG(LogVolumetricLightmapImport, Log, TEXT("     Bricks at depth"));
+		UE_LOGF(LogVolumetricLightmapImport, Log, "     Bricks at depth");
 
 		const float TotalVolume = VolumetricLightmapSettings.VolumeSize.X * VolumetricLightmapSettings.VolumeSize.Y * VolumetricLightmapSettings.VolumeSize.Z;
 
@@ -1619,13 +1619,13 @@ void FLightmassProcessor::ImportVolumetricLightmap()
 			const TArray<const FImportedVolumetricLightmapBrick*>& BricksAtCurrentDepth = BricksByDepth[CurrentDepth];
 			const double CurrentDepthBrickVolume = CurrentDepthBrickSize.X * CurrentDepthBrickSize.Y * CurrentDepthBrickSize.Z;
 
-			UE_LOG(LogVolumetricLightmapImport, Log, TEXT("         %u: %.1f%% covering %.1f%% of volume"),
+			UE_LOGF(LogVolumetricLightmapImport, Log, "         %u: %.1f%% covering %.1f%% of volume",
 				CurrentDepth,
 				100.0f * BricksAtCurrentDepth.Num() / TotalNumBricks,
 				100.0f * BricksAtCurrentDepth.Num() * CurrentDepthBrickVolume / TotalVolume);
 		}
 
-		UE_LOG(LogVolumetricLightmapImport, Log, TEXT("     Bricks in each level"));
+		UE_LOGF(LogVolumetricLightmapImport, Log, "     Bricks in each level");
 
 		for (auto Pair : SubLevelTotalBricks)
 		{
@@ -1642,11 +1642,11 @@ void FLightmassProcessor::ImportVolumetricLightmap()
 
 			if (Level && Level->IsPersistentLevel())
 			{
-				UE_LOG(LogVolumetricLightmapImport, Log, TEXT("         %s \t\t\t %d bricks \t %.1f%% (Persistent Level)"), *LevelName, Pair.Value, 100.0f * Pair.Value / TotalNumBricks);
+				UE_LOGF(LogVolumetricLightmapImport, Log, "         %ls \t\t\t %d bricks \t %.1f%% (Persistent Level)", *LevelName, Pair.Value, 100.0f * Pair.Value / TotalNumBricks);
 			}
 			else
 			{
-				UE_LOG(LogVolumetricLightmapImport, Log, TEXT("         %s \t\t\t %d bricks \t %.1f%%"), *LevelName, Pair.Value, 100.0f * Pair.Value / TotalNumBricks);
+				UE_LOGF(LogVolumetricLightmapImport, Log, "         %ls \t\t\t %d bricks \t %.1f%%", *LevelName, Pair.Value, 100.0f * Pair.Value / TotalNumBricks);
 			}
 		}
 	}

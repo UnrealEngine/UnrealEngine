@@ -864,7 +864,7 @@ void FSlateMacMenu::UpdateCachedState()
 						else
 						{
 							const FName ActionName = MenuEntryBlock->GetAction().IsValid() ? MenuEntryBlock->GetAction()->GetCommandName() : NAME_None;
-							UE_LOG(LogMac, Warning, TEXT("Unsupported type of menu widget in FSlateMacMenu::UpdateCachedState(): %s, %s, %s"),
+							UE_LOGF(LogMac, Warning, "Unsupported type of menu widget in FSlateMacMenu::UpdateCachedState(): %ls, %ls, %ls",
 								   *Widget->GetType().ToString(), *MenuEntryBlock->GetExtensionHook().ToString(), *ActionName.ToString());
 						}
 					}

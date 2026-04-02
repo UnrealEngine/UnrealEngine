@@ -978,7 +978,7 @@ bool UnFbx::FFbxImporter::RetrievePoseFromBindPose(const TArray<FbxNode*>& NodeA
 				if(CurrentPose->IsValidBindPoseVerbose(Current, pMissingAncestors, pMissingDeformers, pMissingDeformersAncestors, pWrongMatrices, 0.0001, &Status))
 				{
 					PoseArray.Add(CurrentPose);
-					UE_LOG(LogFbx, Log, TEXT("Valid bind pose for Pose (%s) - %s"), *PoseName, *FString(Current->GetName()));
+					UE_LOGF(LogFbx, Log, "Valid bind pose for Pose (%ls) - %ls", *PoseName, *FString(Current->GetName()));
 					break;
 				}
 				else
@@ -1000,7 +1000,7 @@ bool UnFbx::FFbxImporter::RetrievePoseFromBindPose(const TArray<FbxNode*>& NodeA
 					if(CurrentPose->IsValidBindPose(Current))
 					{
 						PoseArray.Add(CurrentPose);
-						UE_LOG(LogFbx, Log, TEXT("Valid bind pose for Pose (%s) - %s"), *PoseName, *FString(Current->GetName()));
+						UE_LOGF(LogFbx, Log, "Valid bind pose for Pose (%ls) - %ls", *PoseName, *FString(Current->GetName()));
 						break;
 					}
 					else
@@ -1023,14 +1023,14 @@ bool UnFbx::FFbxImporter::RetrievePoseFromBindPose(const TArray<FbxNode*>& NodeA
 						if(ParentNode && CurrentPose->IsValidBindPose(ParentNode))
 						{
 							PoseArray.Add(CurrentPose);
-							UE_LOG(LogFbx, Log, TEXT("Valid bind pose for Pose (%s) - %s"), *PoseName, *FString(Current->GetName()));
+							UE_LOGF(LogFbx, Log, "Valid bind pose for Pose (%ls) - %ls", *PoseName, *FString(Current->GetName()));
 							break;
 						}
 						else
 						{
 							FString ErrorString = Status.GetErrorString();
 							if (!GIsAutomationTesting)
-								UE_LOG(LogFbx, Warning, TEXT("Not valid bind pose for Pose (%s) - Node %s : %s"), *PoseName, *FString(Current->GetName()), *ErrorString);
+								UE_LOGF(LogFbx, Warning, "Not valid bind pose for Pose (%ls) - Node %ls : %ls", *PoseName, *FString(Current->GetName()), *ErrorString);
 						}
 					}
 				}
@@ -1105,7 +1105,7 @@ bool UnFbx::FFbxImporter::ImportBones(TArray<FbxNode*>& NodeArray, FSkeletalMesh
 		if(RetrievePoseFromBindPose(NodeArray, PoseArray) == false)
 		{
 			if (!GIsAutomationTesting)
-				UE_LOG(LogFbx, Warning, TEXT("Getting valid bind pose failed. Try to recreate bind pose"));
+				UE_LOGF(LogFbx, Warning, "Getting valid bind pose failed. Try to recreate bind pose");
 			// if failed, delete bind pose, and retry.
 			const int32 PoseCount = Scene->GetPoseCount();
 			for(int32 PoseIndex = PoseCount-1; PoseIndex >= 0; --PoseIndex)
@@ -1124,12 +1124,12 @@ bool UnFbx::FFbxImporter::ImportBones(TArray<FbxNode*>& NodeArray, FSkeletalMesh
 			if ( RetrievePoseFromBindPose(NodeArray, PoseArray) == false)
 			{
 				if (!GIsAutomationTesting)
-					UE_LOG(LogFbx, Warning, TEXT("Recreating bind pose failed."));
+					UE_LOGF(LogFbx, Warning, "Recreating bind pose failed.");
 			}
 			else
 			{
 				if (!GIsAutomationTesting)
-					UE_LOG(LogFbx, Warning, TEXT("Recreating bind pose succeeded."));
+					UE_LOGF(LogFbx, Warning, "Recreating bind pose succeeded.");
 			}
 		}
 
@@ -2018,7 +2018,7 @@ USkeletalMesh* UnFbx::FFbxImporter::ImportSkeletalMesh(FImportSkeletalMeshArgs &
 
 	if (!GIsAutomationTesting)
 	{
-		UE_LOG(LogFbx, Log, TEXT("Bones digested - %i  Depth of hierarchy - %i"), SkeletalMesh->GetRefSkeleton().GetNum(), SkeletalDepth);
+		UE_LOGF(LogFbx, Log, "Bones digested - %i  Depth of hierarchy - %i", SkeletalMesh->GetRefSkeleton().GetNum(), SkeletalDepth);
 	}
 
 	// process bone influences from import data
@@ -3456,7 +3456,7 @@ bool UnFbx::FFbxImporter::FillSkelMeshImporterFromFbx( FSkeletalMeshImportData& 
 
 	if (!Mesh->IsTriangleMesh())
 	{
-		UE_LOG(LogFbx, Log, TEXT("Triangulating skeletal mesh %s"), UTF8_TO_TCHAR(Node->GetName()));
+		UE_LOGF(LogFbx, Log, "Triangulating skeletal mesh %ls", UTF8_TO_TCHAR(Node->GetName()));
 		
 		const bool bReplace = true;
 		FbxNodeAttribute* ConvertedNode = GeometryConverter->Triangulate(Mesh, bReplace);
@@ -4245,7 +4245,7 @@ void UnFbx::FFbxImporter::InsertNewLODToBaseSkeletalMesh(USkeletalMesh* InSkelet
 					else
 					{
 						//If the material is wrong log and pick the zero index
-						UE_LOG(LogFbx, Display, TEXT("Insert LOD, invalid material rematch: LOD [%d] Section[%d]- Skeletalmesh:[%s]"), DesiredLOD, SectionIndex, *BaseSkeletalMesh->GetFullName());
+						UE_LOGF(LogFbx, Display, "Insert LOD, invalid material rematch: LOD [%d] Section[%d]- Skeletalmesh:[%ls]", DesiredLOD, SectionIndex, *BaseSkeletalMesh->GetFullName());
 						ExistRemapMaterialIndex = 0;
 					}
 				}
@@ -4947,7 +4947,7 @@ void UnFbx::FFbxImporter::AddTokenizedErrorMessage(TSharedRef<FTokenizedMessage>
 	else
 	{
 		// if not found, use normal log
-		UE_LOG(LogFbx, Warning, TEXT("%s"), *(Error->ToText().ToString()));
+		UE_LOGF(LogFbx, Warning, "%ls", *(Error->ToText().ToString()));
 	}
 }
 

@@ -89,7 +89,7 @@ bool UNetSubObjectFactory::FillDynamicHeader(UE::Net::FNetDynamicSubObjectCreati
 
 		if (!DynamicHeader->TemplateReference.GetRefHandle().IsStatic())
 		{
-			UE_LOG(LogIris, Error, TEXT("Archetype %s for subobject %s (%s) should be a stable name otherwise the client can't use it"), *GetNameSafe(Archetype), *Bridge->PrintObjectFromNetRefHandle(Handle), *GetNameSafe(SubObject->GetClass()->GetAuthoritativeClass()));
+			UE_LOGF(LogIris, Error, "Archetype %ls for subobject %ls (%ls) should be a stable name otherwise the client can't use it", *GetNameSafe(Archetype), *Bridge->PrintObjectFromNetRefHandle(Handle), *GetNameSafe(SubObject->GetClass()->GetAuthoritativeClass()));
 			return false;
 		}
 	}
@@ -117,7 +117,7 @@ bool UNetSubObjectFactory::FillDynamicHeader(UE::Net::FNetDynamicSubObjectCreati
 			// If the Outer is not net-referenceable, use the RootObject instead
 			if (!DynamicHeader->OuterReference.IsValid())
 			{
-				UE_CLOG(bWarnWhenOuterIsReplaced, LogIris, Warning, TEXT("UNetSubObjectFactory::CreateAndFillHeader subobject: %s has an Outer: %s that is not stable or replicated. Clients will use RootObject: %s as the Outer instead"), 
+				UE_CLOGF(bWarnWhenOuterIsReplaced, LogIris, Warning, "UNetSubObjectFactory::CreateAndFillHeader subobject: %ls has an Outer: %ls that is not stable or replicated. Clients will use RootObject: %ls as the Outer instead", 
 					*Bridge->PrintObjectFromNetRefHandle(Handle), 
 					*GetNameSafe(OuterObject),
 					*GetNameSafe(RootObject));
@@ -173,13 +173,13 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 				const FString SubObjectReferenceStr = Bridge->DescribeObjectReference(SubObjectHeader->ObjectReference, Context.ResolveContext);
 				const FString OwnerStr = Bridge->PrintObjectFromNetRefHandle(Context.RootObjectOfSubObject);
 				const FString RootObjectStr = GetPathNameSafe(Bridge->GetReplicatedObject(Context.RootObjectOfSubObject));
-				UE_LOG(LogIris, Error, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader %s: Failed to find static or stable name object referenced by SubObject: %s, Owner: %s, RootObject: %s"), *Context.Handle.ToString(), *SubObjectReferenceStr, *OwnerStr, *RootObjectStr);
+				UE_LOGF(LogIris, Error, "UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader %ls: Failed to find static or stable name object referenced by SubObject: %ls, Owner: %ls, RootObject: %ls", *Context.Handle.ToString(), *SubObjectReferenceStr, *OwnerStr, *RootObjectStr);
 				InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Static subobject not found. SubObjectReference: %s, Owner: %s, RootObject: %s"), *SubObjectReferenceStr, *OwnerStr, *RootObjectStr);
 			}
 			return InstantiateResult;
 		}
 
-		UE_LOG(LogIris, Verbose, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader %s: Found static or stable name SubObject using path %s"), *Context.Handle.ToString(), ToCStr(SubObject->GetPathName()));
+		UE_LOGF(LogIris, Verbose, "UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader %ls: Found static or stable name SubObject using path %ls", *Context.Handle.ToString(), ToCStr(SubObject->GetPathName()));
 
 		return FInstantiateResult{ .Instance = SubObject };
 	}
@@ -198,7 +198,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 		if (UE_LOG_ACTIVE(LogIris, Error))
 		{
 			const FString TemplateReferenceStr = Bridge->DescribeObjectReference(SubObjectHeader->TemplateReference, Context.ResolveContext);
-			UE_LOG(LogIris, Error, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Unable to resolve template: %s, cannot instantiate dynamic subobject %s"), *TemplateReferenceStr, *Context.Handle.ToString());
+			UE_LOGF(LogIris, Error, "UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Unable to resolve template: %ls, cannot instantiate dynamic subobject %ls", *TemplateReferenceStr, *Context.Handle.ToString());
 			InstantiateResult.FailureDiagnosticMessage = FString::Printf(TEXT("Dynamic subobject template not found. TemplateReference: %s"), *TemplateReferenceStr);
 		}
 
@@ -226,7 +226,7 @@ UNetSubObjectFactory::FInstantiateResult UNetSubObjectFactory::InstantiateReplic
 			// Fallback to the rootobject instead
 			OuterObject = RootObject;
 
-			UE_CLOG(bWarnWhenOuterIsReplaced, LogIris, Warning, TEXT("UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Failed to find Outer %s for dynamic subobject %s (template: %s). Original outer will be replaced with %s instead."), *Bridge->DescribeObjectReference(SubObjectHeader->OuterReference, Context.ResolveContext), *Context.Handle.ToString(), *GetNameSafe(Template), *GetNameSafe(RootObject));
+			UE_CLOGF(bWarnWhenOuterIsReplaced, LogIris, Warning, "UNetSubObjectFactory::InstantiateReplicatedObjectFromHeader Failed to find Outer %ls for dynamic subobject %ls (template: %ls). Original outer will be replaced with %ls instead.", *Bridge->DescribeObjectReference(SubObjectHeader->OuterReference, Context.ResolveContext), *Context.Handle.ToString(), *GetNameSafe(Template), *GetNameSafe(RootObject));
 		}
 	}
 

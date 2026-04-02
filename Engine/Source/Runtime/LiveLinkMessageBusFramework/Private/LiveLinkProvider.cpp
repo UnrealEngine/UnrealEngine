@@ -561,7 +561,7 @@ void FLiveLinkProvider::HandlePingMessage(const FLiveLinkPingMessage& Message, c
 {
 	if (Message.LiveLinkVersion < LIVELINK_SupportedVersion)
 	{
-		UE_LOG(LogLiveLinkMessageBus, Warning, TEXT("A unsupported version of LiveLink is trying to communicate. Requested version: '%d'. Supported version: '%d'."), Message.LiveLinkVersion, LIVELINK_SupportedVersion)
+		UE_LOGF(LogLiveLinkMessageBus, Warning, "A unsupported version of LiveLink is trying to communicate. Requested version: '%d'. Supported version: '%d'.", Message.LiveLinkVersion, LIVELINK_SupportedVersion)
 		return;
 	}
 
@@ -574,7 +574,7 @@ void FLiveLinkProvider::HandleConnectMessage(const FLiveLinkConnectMessage& Mess
 
 	if (Message.LiveLinkVersion < LIVELINK_SupportedVersion)
 	{
-		UE_LOG(LogLiveLinkMessageBus, Error, TEXT("A unsupported version of LiveLink is trying to connect. Requested version: '%d'. Supported version: '%d'."), Message.LiveLinkVersion, LIVELINK_SupportedVersion)
+		UE_LOGF(LogLiveLinkMessageBus, Error, "A unsupported version of LiveLink is trying to connect. Requested version: '%d'. Supported version: '%d'.", Message.LiveLinkVersion, LIVELINK_SupportedVersion)
 		return;
 	}
 

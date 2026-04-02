@@ -154,7 +154,7 @@ public:
 						}
 						else
 						{
-							UE_LOG(LogStreaming, Display, TEXT("A previously loaded cached package `%s` was garbage collected, and we are having to reload it."), *PackagePathAsString);
+							UE_LOGF(LogStreaming, Display, "A previously loaded cached package `%ls` was garbage collected, and we are having to reload it.", *PackagePathAsString);
 						}
 					}
 				}
@@ -221,7 +221,7 @@ public:
 								{
 									for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
 									{
-										UE_LOG(LogStreaming, Display, TEXT("Ignoring aborted load for package '%s'"), *Payload.PackagePath.GetDebugNameWithExtension());
+										UE_LOGF(LogStreaming, Display, "Ignoring aborted load for package '%ls'", *Payload.PackagePath.GetDebugNameWithExtension());
 									}
 									
 									TransactionallyDeferredLoadPackages.Empty();
@@ -421,11 +421,11 @@ public:
 					{
 						AutoRTFM::OnRetry([this, RequestIdsClone = ::MoveTemp(RequestIdsClone)]() mutable
 						{
-							UE_LOG(LogStreaming, Display, TEXT("A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry."));
+							UE_LOGF(LogStreaming, Display, "A call to `FlushLoading` that is flushing non-cached packages is causing Verse to abort and retry.");
 							DrainTransactionallyDeferredLoadPackages(&RequestIdsClone, true);
 							UpdateMaxFlushedRequestId(RequestIdsClone);
 							WrappedPackageLoader->FlushLoading(RequestIdsClone);
-							UE_LOG(LogStreaming, Display, TEXT("`FlushLoading` has completed after Verse aborted, and we are now retrying."));
+							UE_LOGF(LogStreaming, Display, "`FlushLoading` has completed after Verse aborted, and we are now retrying.");
 						});
 						AutoRTFM::CascadingRetryTransaction();
 					});
@@ -740,7 +740,7 @@ private:
 		{
 			for (const FTransactionallyDeferredLoadPackagePayload& Payload : TransactionallyDeferredLoadPackages)
 			{
-				UE_LOG(LogStreaming, Display, TEXT("Loading and caching '%s' in the transactionally-safe async loader."), *Payload.PackagePath.GetDebugNameWithExtension());
+				UE_LOGF(LogStreaming, Display, "Loading and caching '%ls' in the transactionally-safe async loader.", *Payload.PackagePath.GetDebugNameWithExtension());
 			}
 		}
 

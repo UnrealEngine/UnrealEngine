@@ -48,7 +48,7 @@ void FUProjectDictionary::Refresh()
 					}
 					else
 					{
-						UE_LOG(LogUProjectInfo, Warning, TEXT("Project search path '%s' is not under root directory, ignoring."), *Entry);
+						UE_LOGF(LogUProjectInfo, Warning, "Project search path '%ls' is not under root directory, ignoring.", *Entry);
 					}
 				}
 			}
@@ -140,10 +140,10 @@ FUProjectDictionary& FUProjectDictionary::GetDefault()
 	static bool bHaveLoggedProjects = false;
 	if(!bHaveLoggedProjects)
 	{
-		UE_LOG(LogUProjectInfo, Verbose, TEXT("Found projects:"));
+		UE_LOGF(LogUProjectInfo, Verbose, "Found projects:");
 		for(TMap<FString, FString>::TConstIterator Iter(DefaultDictionary.ShortProjectNameDictionary); Iter; ++Iter)
 		{
-			UE_LOG(LogUProjectInfo, Verbose, TEXT("    %s: \"%s\""), *Iter.Key(), *Iter.Value());
+			UE_LOGF(LogUProjectInfo, Verbose, "    %ls: \"%ls\"", *Iter.Key(), *Iter.Value());
 		}
 		bHaveLoggedProjects = true;
 	}

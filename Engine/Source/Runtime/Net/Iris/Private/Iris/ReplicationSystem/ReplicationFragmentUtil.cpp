@@ -60,7 +60,7 @@ uint32 FReplicationFragmentUtil::CreateAndRegisterFragmentsForObject(const FCrea
 
 		if (!IsValid(DefaultStateSource))
 		{
-			UE_LOG(LogIris, Error, TEXT("FPropertyReplicationFragment::CreateAndRegisterFragmentsForObject: Invalid object archetype for object %s, default state will use the CDO"), *GetFullNameSafe(Params.ObjectInstance));
+			UE_LOGF(LogIris, Error, "FPropertyReplicationFragment::CreateAndRegisterFragmentsForObject: Invalid object archetype for object %ls, default state will use the CDO", *GetFullNameSafe(Params.ObjectInstance));
 			DefaultStateSource = ObjectClass->GetDefaultObject();
 		}
 

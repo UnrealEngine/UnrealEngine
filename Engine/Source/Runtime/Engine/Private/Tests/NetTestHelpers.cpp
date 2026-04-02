@@ -498,7 +498,7 @@ void FTestWorlds::TickServerAndDrop()
 	NetDriver->PacketSimulationSettings.PktLoss = 0;
 	NetDriver->OnPacketSimulationSettingsChanged();
 #else
-	UE_LOG(LogNet, Error, TEXT("FTestWorlds::TickServerAndDrop does not work called without NetDriver Simulation Settings"));
+	UE_LOGF(LogNet, Error, "FTestWorlds::TickServerAndDrop does not work called without NetDriver Simulation Settings");
 #endif
 }
 
@@ -517,7 +517,7 @@ void FTestWorlds::TickClientsAndDrop()
 		NetDriver->OnPacketSimulationSettingsChanged();
 	}
 #else
-	UE_LOG(LogNet, Error, TEXT("FTestWorlds::TickClientsAndDrop does not work without NetDriver Simulation Settings"));
+	UE_LOGF(LogNet, Error, "FTestWorlds::TickClientsAndDrop does not work without NetDriver Simulation Settings");
 #endif
 }
 
@@ -533,7 +533,7 @@ void FTestWorlds::TickServerAndDelay(uint32 NumFramesToDelay)
 	NetDriver->PacketSimulationSettings.PktFrameDelay = 0;
 	NetDriver->OnPacketSimulationSettingsChanged();
 #else
-	UE_LOG(LogNet, Error, TEXT("FTestWorlds::TickServerAndDelay does not work without NetDriver Simulation Settings"));
+	UE_LOGF(LogNet, Error, "FTestWorlds::TickServerAndDelay does not work without NetDriver Simulation Settings");
 #endif
 }
 
@@ -552,7 +552,7 @@ void FTestWorlds::TickClientsAndDelay(uint32 NumFramesToDelay)
 		NetDriver->OnPacketSimulationSettingsChanged();
 	}
 #else
-	UE_LOG(LogNet, Error, TEXT("FTestWorlds::TickClientsAndDelay does not work without NetDriver Simulation Settings"));
+	UE_LOGF(LogNet, Error, "FTestWorlds::TickClientsAndDelay does not work without NetDriver Simulation Settings");
 #endif
 }
 

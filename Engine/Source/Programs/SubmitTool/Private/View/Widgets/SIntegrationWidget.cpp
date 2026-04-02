@@ -266,7 +266,7 @@ TSharedRef<SWidget> SIntegrationWidget::BuildOptions()
 		default:
 			bExpandsTwoColumns = false;
 			Widget = SNullWidget::NullWidget;
-			UE_LOG(LogSubmitTool, Error, TEXT("Invalid type specified for Integration Option"));
+			UE_LOGF(LogSubmitTool, Error, "Invalid type specified for Integration Option");
 			break;
 		}
 

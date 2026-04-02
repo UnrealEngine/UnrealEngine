@@ -27,7 +27,7 @@ FAutoConsoleCommand FMetaDataUtilities::DumpAllConsoleCommand = FAutoConsoleComm
 
 void FMetaDataUtilities::DumpMetaData(UPackage* Package)
 {
-	UE_LOG(LogMetaData, Log, TEXT("METADATA %s"), *Package->GetName());
+	UE_LOGF(LogMetaData, Log, "METADATA %ls", *Package->GetName());
 	FMetaData& PackageMetaData = Package->GetMetaData();
 
 	for (TMap< FSoftObjectPath, TMap<FName, FString> >::TIterator It(PackageMetaData.ObjectMetaDataMap); It; ++It)
@@ -38,7 +38,7 @@ void FMetaDataUtilities::DumpMetaData(UPackage* Package)
 			FName Key = MetaDataIt.Key();
 			if (Key != FName("ToolTip"))
 			{
-				UE_LOG(LogMetaData, Log, TEXT("%s: %s=%s"), *It.Key().ToString(), *MetaDataIt.Key().ToString(), *MetaDataIt.Value());
+				UE_LOGF(LogMetaData, Log, "%ls: %ls=%ls", *It.Key().ToString(), *MetaDataIt.Key().ToString(), *MetaDataIt.Value());
 			}
 		}
 	}
@@ -48,7 +48,7 @@ void FMetaDataUtilities::DumpMetaData(UPackage* Package)
 		FName Key = MetaDataIt.Key();
 		if (Key != FName("ToolTip"))
 		{
-			UE_LOG(LogMetaData, Log, TEXT("Root: %s=%s"), *MetaDataIt.Key().ToString(), *MetaDataIt.Value());
+			UE_LOGF(LogMetaData, Log, "Root: %ls=%ls", *MetaDataIt.Key().ToString(), *MetaDataIt.Value());
 		}
 	}
 }
@@ -158,13 +158,13 @@ void UDEPRECATED_MetaData::Serialize(FArchive& Ar)
 			const bool bLoadFromLinker = (NULL != Ar.GetLinker());
 			if (bLoadFromLinker && HasAnyFlags(RF_LoadCompleted))
 			{
-				UE_LOG(LogMetaData, Verbose, TEXT("Metadata was already loaded by linker. %s"), *GetFullName());
+				UE_LOGF(LogMetaData, Verbose, "Metadata was already loaded by linker. %ls", *GetFullName());
 			}
 			else
 			{
 				if (bLoadFromLinker && ObjectMetaDataMap.Num())
 				{
-					UE_LOG(LogMetaData, Verbose, TEXT("Metadata: Some values, filled while serialization, may be lost. %s"), *GetFullName());
+					UE_LOGF(LogMetaData, Verbose, "Metadata: Some values, filled while serialization, may be lost. %ls", *GetFullName());
 				}
 				Swap(ObjectMetaDataMap, TempMap);
 			}
@@ -178,13 +178,13 @@ void UDEPRECATED_MetaData::Serialize(FArchive& Ar)
 			const bool bLoadFromLinker = (NULL != Ar.GetLinker());
 			if (bLoadFromLinker && HasAnyFlags(RF_LoadCompleted))
 			{
-				UE_LOG(LogMetaData, Verbose, TEXT("Root metadata was already loaded by linker. %s"), *GetFullName());
+				UE_LOGF(LogMetaData, Verbose, "Root metadata was already loaded by linker. %ls", *GetFullName());
 			}
 			else
 			{
 				if (bLoadFromLinker && RootMetaDataMap.Num())
 				{
-					UE_LOG(LogMetaData, Verbose, TEXT("Metadata: Some root values, filled while serialization, may be lost. %s"), *GetFullName());
+					UE_LOGF(LogMetaData, Verbose, "Metadata: Some root values, filled while serialization, may be lost. %ls", *GetFullName());
 				}
 				Swap(RootMetaDataMap, TempMap);
 			}
@@ -208,7 +208,7 @@ void UDEPRECATED_MetaData::Serialize(FArchive& Ar)
 					RemappedKeys.Add( { NewKey, MoveTemp(PairIt->Value) });
 					PairIt.RemoveCurrent();
 
-					UE_LOG(LogMetaData, Verbose, TEXT("Remapping old metadata key '%s' to new key '%s' on object '%s'."), *OldKey.ToString(), *NewKey.ToString(), *ObjectIt.Key().Get()->GetPathName());
+					UE_LOGF(LogMetaData, Verbose, "Remapping old metadata key '%ls' to new key '%ls' on object '%ls'.", *OldKey.ToString(), *NewKey.ToString(), *ObjectIt.Key().Get()->GetPathName());
 				}
 			}
 
@@ -229,7 +229,7 @@ void UDEPRECATED_MetaData::Serialize(FArchive& Ar)
 				PairIt.RemoveCurrent();
 				RootMetaDataMap.Add(NewKey, Value);
 
-				UE_LOG(LogMetaData, Verbose, TEXT("Remapping old metadata key '%s' to new key '%s' on root."), *OldKey.ToString(), *NewKey.ToString());
+				UE_LOGF(LogMetaData, Verbose, "Remapping old metadata key '%ls' to new key '%ls' on root.", *OldKey.ToString(), *NewKey.ToString());
 			}
 		}
 
@@ -537,7 +537,7 @@ void FMetaData::RemoveMetaDataOutsidePackage(UPackage* MetaDataPackage)
 		UObject* ObjectToRemove = ObjPtr.Get();
 		if ((ObjectToRemove != NULL) && (ObjectToRemove->GetPackage() != GetTransientPackage()))
 		{
-			UE_LOG(LogMetaData, Log, TEXT("Removing '%s' ref from Metadata '%s'"), *ObjectToRemove->GetPathName(), *MetaDataPackage->GetPathName());
+			UE_LOGF(LogMetaData, Log, "Removing '%ls' ref from Metadata '%ls'", *ObjectToRemove->GetPathName(), *MetaDataPackage->GetPathName());
 		}
 		ObjectMetaDataMap.Remove( ObjPath );
 	}

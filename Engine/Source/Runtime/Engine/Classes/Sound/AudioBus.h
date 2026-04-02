@@ -32,22 +32,10 @@ namespace AudioBusUtils
 		case 6:	return EAudioBusChannels::FivePointOne;
 		case 8:	return EAudioBusChannels::SevenPointOne;
 		default:
-		{
-			// Channel count doesn't map to a standard bus configuration (e.g. CAT formats like 4.1).
-			// Clamp to the nearest supported configuration rather than crashing. (UE-370803)
-			// Log once to avoid spam if unexpectedly called from a hot path.
-			static bool bLoggedOnce = false;
-			if (!bLoggedOnce)
-			{
-				bLoggedOnce = true;
-				UE_LOG(LogCore, Warning, TEXT("AudioBus channel count %d is not a supported configuration (1, 2, 4, 6, 8). Clamping to nearest supported format for visualization."), InValue);
-			}
-			if (InValue <= 1)      return EAudioBusChannels::Mono;
-			else if (InValue <= 2) return EAudioBusChannels::Stereo;
-			else if (InValue <= 4) return EAudioBusChannels::Quad;
-			else if (InValue <= 6) return EAudioBusChannels::FivePointOne;
-			else                   return EAudioBusChannels::SevenPointOne;
-		}
+			// TODO alex.perez: LogAudio undeclared identifier, is it ok to add the header that has LogAudio, or should we move this function to another place?
+			//UE_LOGF(LogAudio, Error, "Number of channels: %d not available in AudioBusChannels configurations. Make sure that the number of channels used is 1, 2, 4, 6 or 8.", InValue);
+			check(false);
+			return EAudioBusChannels::Mono;
 		}
 	};
 }

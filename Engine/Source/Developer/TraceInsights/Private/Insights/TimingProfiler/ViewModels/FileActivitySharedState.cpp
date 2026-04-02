@@ -264,7 +264,7 @@ void FFileActivitySharedState::Tick(Timing::ITimingViewSession& InSession, const
 		}
 
 		Stopwatch.Stop();
-		UE_LOG(LogTimingProfiler, Log, TEXT("[IO] Enumerated %s events (%s file activities) in %s."),
+		UE_LOGF(LogTimingProfiler, Log, "[IO] Enumerated %ls events (%ls file activities) in %ls.",
 			*FText::AsNumber(AllIoEvents.Num()).ToString(),
 			*FText::AsNumber(FileActivities.Num()).ToString(),
 			*FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
@@ -277,7 +277,7 @@ void FFileActivitySharedState::Tick(Timing::ITimingViewSession& InSession, const
 		AllIoEvents.Sort([](const FIoTimingEvent& A, const FIoTimingEvent& B) { return A.StartTime < B.StartTime; });
 
 		Stopwatch.Stop();
-		UE_LOG(LogTimingProfiler, Log, TEXT("[IO] Sorted file activities and events in %s."), *FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
+		UE_LOGF(LogTimingProfiler, Log, "[IO] Sorted file activities and events in %ls.", *FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
 
 		if (FileActivities.Num() > 0)
 		{
@@ -354,7 +354,7 @@ void FFileActivitySharedState::Tick(Timing::ITimingViewSession& InSession, const
 			}
 
 			Stopwatch.Stop();
-			UE_LOG(LogTimingProfiler, Log, TEXT("[IO] Computed layout for file activities in %s."), *FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
+			UE_LOGF(LogTimingProfiler, Log, "[IO] Computed layout for file activities in %ls.", *FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
 
 			//////////////////////////////////////////////////
 
@@ -367,7 +367,7 @@ void FFileActivitySharedState::Tick(Timing::ITimingViewSession& InSession, const
 			}
 
 			Stopwatch.Stop();
-			UE_LOG(LogTimingProfiler, Log, TEXT("[IO] Updated depth for events in %s."), *FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
+			UE_LOGF(LogTimingProfiler, Log, "[IO] Updated depth for events in %ls.", *FormatTimeAuto(Stopwatch.GetAccumulatedTime()));
 		}
 	}
 }

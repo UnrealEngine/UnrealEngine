@@ -722,12 +722,12 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("GetChannelValues:: Invalid number of channels"));
+			UE_LOGF(LogMovieScene, Warning, "GetChannelValues:: Invalid number of channels");
 			return Values;
 		}
 		if (StartIndex < 0 || EndIndex >= NumChannels || EndIndex < StartIndex)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("GetChannelValues:: Invalid Start/End indices"));
+			UE_LOGF(LogMovieScene, Warning, "GetChannelValues:: Invalid Start/End indices");
 			return Values;
 		}
 		
@@ -872,13 +872,13 @@ public:
 	{
 		if (Channels.Num() < 2 || Channels.Num() != Sections.Num())
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeChannels:: Invalid number of channels"));
+			UE_LOGF(LogMovieScene, Warning, "MergeChannels:: Invalid number of channels");
 			return false;
 		}
 		//for overrides since the need to evaluate the full value we only support 2 sections
 		if (MergeAlgorithm == FChannelMergeAlgorithm::Override && Sections.Num() != 2)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeChannels:: Can only do Override Blend with two sections"));
+			UE_LOGF(LogMovieScene, Warning, "MergeChannels:: Can only do Override Blend with two sections");
 			return false;
 		}
 		using ChannelValueType = typename ChannelType::ChannelValueType;
@@ -1041,24 +1041,24 @@ public:
 		TArrayView<ChannelType*> TopChannels = BT.TopSection->GetChannelProxy().GetChannels<ChannelType>();
 		if (TopChannels.Num() != BaseChannels.Num())
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid number of channels"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid number of channels");
 			return false;
 		}
 		if (BT.BaseStartIndex < 0 || BT.BaseEndIndex >= BaseChannels.Num() || BT.BaseEndIndex < BT.BaseStartIndex)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid Start/End indices");
 			return false;
 		}
 
 		if (BT.TopStartIndex < 0 || BT.TopEndIndex >= BaseChannels.Num() || BT.TopEndIndex < BT.TopStartIndex)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid Start/End indices");
 			return false;
 		}
 
 		if ((BT.BaseEndIndex - BT.BaseStartIndex) != (BT.TopEndIndex - BT.TopStartIndex))
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid Start/End indices");
 			return false;
 		}
 
@@ -1090,7 +1090,7 @@ public:
 			if (MergeChannels(ChannelIndex, Channels, Sections, Range,
 				MergeAlgorithm, TrackSections, Increment) == false)
 			{
-				UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Could not merge channels"));
+				UE_LOGF(LogMovieScene, Warning, "MergeSections:: Could not merge channels");
 				return false;
 			}
 		}
@@ -1131,7 +1131,7 @@ public:
 		TArrayView<ChannelType*> BaseChannels = BaseSection->GetChannelProxy().GetChannels<ChannelType>();
 		if (StartIndex < 0 || EndIndex >= BaseChannels.Num() || EndIndex < StartIndex)
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid Start/End indices"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid Start/End indices");
 			return false;
 		}
 		if (BaseChannels.Num() > 0)
@@ -1143,7 +1143,7 @@ public:
 				TArrayView<ChannelType*>Channels = AbsoluteSections[SectionIndex]->GetChannelProxy().GetChannels<ChannelType>();
 				if (Channels.Num() != BaseChannels.Num())
 				{
-					UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid number of channels"));
+					UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid number of channels");
 					return false;
 				}
 			}
@@ -1152,7 +1152,7 @@ public:
 				TArrayView<ChannelType*>Channels = AdditiveSections[SectionIndex]->GetChannelProxy().GetChannels<ChannelType>();
 				if (Channels.Num() != BaseChannels.Num())
 				{
-					UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid number of channels"));
+					UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid number of channels");
 					return false;
 				}
 			}
@@ -1163,7 +1163,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: No Owner Track"));
+				UE_LOGF(LogMovieScene, Warning, "MergeSections:: No Owner Track");
 				return false;
 			}
 			TArray<ChannelType*> Channels;
@@ -1184,7 +1184,7 @@ public:
 					if (MergeChannels(ChannelIndex, Channels, AbsoluteSections, Range,
 						FChannelMergeAlgorithm::Average, TrackSections, Increment) == false)
 					{
-						UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Could not merge channels"));
+						UE_LOGF(LogMovieScene, Warning, "MergeSections:: Could not merge channels");
 						return false;
 					}
 				}
@@ -1201,7 +1201,7 @@ public:
 					if (MergeChannels(ChannelIndex,Channels, AdditiveSections, Range,
 						FChannelMergeAlgorithm::Add, TrackSections, Increment) == false)
 					{
-						UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Could not merge channels"));
+						UE_LOGF(LogMovieScene, Warning, "MergeSections:: Could not merge channels");
 						return false;
 					}
 				}
@@ -1213,7 +1213,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Warning, TEXT("MergeSections:: Invalid number of channels"));
+			UE_LOGF(LogMovieScene, Warning, "MergeSections:: Invalid number of channels");
 			return false;
 		}
 		return true;

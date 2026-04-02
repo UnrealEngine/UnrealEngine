@@ -296,13 +296,13 @@ void SMemAllocTableTreeView::RebuildTree(bool bResync)
 
 		if (QueryStatus == TraceServices::IAllocationsProvider::EQueryStatus::Done)
 		{
-			UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Rebuilding tree..."));
+			UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Rebuilding tree...");
 			TArray<FMemoryAlloc>& Allocs = MemAllocTable->GetAllocs();
 
 			const int32 TotalAllocCount = Allocs.Num();
 			if (TotalAllocCount != TableRowNodes.Num())
 			{
-				UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Creating nodes (%d nodes --> %d allocs)..."), TableRowNodes.Num(), TotalAllocCount);
+				UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Creating nodes (%d nodes --> %d allocs)...", TableRowNodes.Num(), TotalAllocCount);
 
 				if (TableRowNodes.Num() > TotalAllocCount)
 				{
@@ -380,7 +380,7 @@ void SMemAllocTableTreeView::RebuildTree(bool bResync)
 	if (TotalTime > 0.01)
 	{
 		const double SyncTime = SyncStopwatch.GetAccumulatedTime();
-		UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d nodes (%d added)"),
+		UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Tree view rebuilt in %.4fs (sync: %.4fs + update: %.4fs) --> %d nodes (%d added)",
 			TotalTime, SyncTime, TotalTime - SyncTime, TableRowNodes.Num(), TableRowNodes.Num() - PreviousNodeCount);
 	}
 }
@@ -440,20 +440,20 @@ void SMemAllocTableTreeView::StartQuery()
 
 	if (!Rule)
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemAlloc] Invalid query rule!"));
+		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid query rule!");
 		return;
 	}
 
 	if (!Session.IsValid())
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemAlloc] Invalid analysis session!"));
+		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid analysis session!");
 		return;
 	}
 
 	const TraceServices::IAllocationsProvider* AllocationsProvider = TraceServices::ReadAllocationsProvider(*Session.Get());
 	if (!AllocationsProvider)
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemAlloc] Invalid allocations provider!"));
+		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid allocations provider!");
 		return;
 	}
 
@@ -473,7 +473,7 @@ void SMemAllocTableTreeView::StartQuery()
 
 	if (Query == 0)
 	{
-		UE_LOG(LogMemoryProfiler, Error, TEXT("[MemAlloc] Unsupported query rule (%s)!"), *Rule->GetShortName().ToString());
+		UE_LOGF(LogMemoryProfiler, Error, "[MemAlloc] Unsupported query rule (%ls)!", *Rule->GetShortName().ToString());
 	}
 	else
 	{
@@ -496,14 +496,14 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 
 	if (!Session.IsValid())
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemAlloc] Invalid analysis session!"));
+		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid analysis session!");
 		return;
 	}
 
 	const TraceServices::IAllocationsProvider* AllocationsProvider = TraceServices::ReadAllocationsProvider(*Session.Get());
 	if (!AllocationsProvider)
 	{
-		UE_LOG(LogMemoryProfiler, Warning, TEXT("[MemAlloc] Invalid allocations provider!"));
+		UE_LOGF(LogMemoryProfiler, Warning, "[MemAlloc] Invalid allocations provider!");
 		return;
 	}
 	const TraceServices::IAllocationsProvider& Provider = *AllocationsProvider;
@@ -542,7 +542,7 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 
 		if (Status.Status <= TraceServices::IAllocationsProvider::EQueryStatus::Done)
 		{
-			UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Query completed."));
+			UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Query completed.");
 			Query = 0;
 			QueryStopwatch.Stop();
 			return;
@@ -573,7 +573,7 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 			TraceServices::IAllocationsProvider::FQueryResult Result = Status.NextResult();
 			while (Result.IsValid())
 			{
-				UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Page with %u allocs..."), Result->Num());
+				UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Page with %u allocs...", Result->Num());
 
 				++PageCount;
 				PageStopwatch.Restart();
@@ -680,7 +680,7 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 				if (PageTime > 0.01)
 				{
 					const double Speed = (PageTime * 1000000.0) / AllocCount;
-					UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Query result for page %u (%u allocs, slack=%u) retrieved in %.3fs (speed: %.3f seconds per 1M allocs)."), PageCount, AllocCount, Allocs.GetSlack(), PageTime, Speed);
+					UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Query result for page %u (%u allocs, slack=%u) retrieved in %.3fs (speed: %.3f seconds per 1M allocs).", PageCount, AllocCount, Allocs.GetSlack(), PageTime, Speed);
 				}
 
 				Result = Status.NextResult();
@@ -691,7 +691,7 @@ void SMemAllocTableTreeView::UpdateQuery(TraceServices::IAllocationsProvider::EQ
 			if (TotalTime > 0.01)
 			{
 				const double Speed = (TotalTime * 1000000.0) / TotalAllocCount;
-				UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Query results (%u pages, %u allocs, slack=%u) retrieved in %.3fs (speed: %.3f seconds per 1M allocs)."), PageCount, TotalAllocCount, Allocs.GetSlack(), TotalTime, Speed);
+				UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Query results (%u pages, %u allocs, slack=%u) retrieved in %.3fs (speed: %.3f seconds per 1M allocs).", PageCount, TotalAllocCount, Allocs.GetSlack(), TotalTime, Speed);
 			}
 		}
 
@@ -714,7 +714,7 @@ void SMemAllocTableTreeView::CancelQuery()
 			if (AllocationsProvider)
 			{
 				AllocationsProvider->CancelQuery(Query);
-				UE_LOG(LogMemoryProfiler, Log, TEXT("[MemAlloc] Query canceled."));
+				UE_LOGF(LogMemoryProfiler, Log, "[MemAlloc] Query canceled.");
 			}
 		}
 

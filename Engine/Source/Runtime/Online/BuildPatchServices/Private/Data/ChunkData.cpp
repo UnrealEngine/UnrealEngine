@@ -582,7 +582,7 @@ namespace BuildPatchServices
 				(!EnumHasAnyFlags(OutHeader.HashType, EChunkHashFlags::RollingPoly64) && !EnumHasAnyFlags(OutHeader.HashType, EChunkHashFlags::Sha1)) || // Must have a valid hash
 				(InDestinationBuffer.GetSize() > OutHeader.DataSizeUncompressed)) // Unexpected buffer size.
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Failed to validate chunk. Header reported Guid=%s HashType=%d StoredAs=%d UncompressedSize=%d DestinationSize=%llu"),
+				UE_LOGF(LogBuildPatchServices, Error, "Failed to validate chunk. Header reported Guid=%ls HashType=%d StoredAs=%d UncompressedSize=%d DestinationSize=%llu",
 					*WriteToString<64>(OutHeader.Guid),
 					OutHeader.HashType,
 					OutHeader.StoredAs,
@@ -611,7 +611,7 @@ namespace BuildPatchServices
 
 			if (InArchive.IsError())
 			{
-				UE_LOG(LogBuildPatchServices, Error, TEXT("Archive error while deserializing chunk %s, ReadSize = %llu"), *WriteToString<64>(OutHeader.Guid), ReadSize);
+				UE_LOGF(LogBuildPatchServices, Error, "Archive error while deserializing chunk %ls, ReadSize = %llu", *WriteToString<64>(OutHeader.Guid), ReadSize);
 				return false;
 			}
 			return true;

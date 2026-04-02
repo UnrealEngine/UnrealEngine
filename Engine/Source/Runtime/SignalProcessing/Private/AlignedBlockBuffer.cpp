@@ -35,19 +35,19 @@ namespace Audio
 		// Check sanity of variables.
 		if (MaxNumInspectSamples > MaxStorage)
 		{
-			UE_LOG(LogSignalProcessing, Warning, TEXT("MaxNumInspectSamples [%d] reduced to maximum storage [%d]"), MaxNumInspectSamples, MaxStorage);
+			UE_LOGF(LogSignalProcessing, Warning, "MaxNumInspectSamples [%d] reduced to maximum storage [%d]", MaxNumInspectSamples, MaxStorage);
 			MaxNumInspectSamples = MaxStorage;
 		}
 
 		if (SampleCapacity > MaxStorage)
 		{
-			UE_LOG(LogSignalProcessing, Warning, TEXT("SampleCapacity [%d] reduced to maximum storage [%d]"), SampleCapacity, MaxStorage);
+			UE_LOGF(LogSignalProcessing, Warning, "SampleCapacity [%d] reduced to maximum storage [%d]", SampleCapacity, MaxStorage);
 			SampleCapacity = MaxStorage;
 		}
 
 		if (MaxNumInspectSamples > SampleCapacity)
 		{
-			UE_LOG(LogSignalProcessing, Warning, TEXT("SampleCapacity [%d] increased to Maxmimum Inspection [%d]"), SampleCapacity, MaxNumInspectSamples);
+			UE_LOGF(LogSignalProcessing, Warning, "SampleCapacity [%d] increased to Maxmimum Inspection [%d]", SampleCapacity, MaxNumInspectSamples);
 			SampleCapacity = MaxNumInspectSamples;
 		}
 

@@ -91,7 +91,7 @@ void UBlueprintPlatformLibrary::ClearAllLocalNotifications()
 {
 	if(platformService == nullptr)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("ClearAllLocalNotifications(): No local notification service"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "ClearAllLocalNotifications(): No local notification service");
 		return;
 	}
 	
@@ -102,11 +102,11 @@ int32 UBlueprintPlatformLibrary::ScheduleLocalNotificationAtTime(const FDateTime
 {
 	if(platformService == nullptr)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("ScheduleLocalNotificationAtTime(): No local notification service"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "ScheduleLocalNotificationAtTime(): No local notification service");
 		return -1;
 	}
 
-	UE_LOG(LogBlueprintUserMessages, Log, TEXT("Scheduling notification %s at %d/%d/%d %d:%d:%d %s"), *(Title.ToString()), FireDateTime.GetMonth(), FireDateTime.GetDay(), FireDateTime.GetYear(), FireDateTime.GetHour(), FireDateTime.GetMinute(), FireDateTime.GetSecond(), inLocalTime ? TEXT("Local") : TEXT("UTC"));
+	UE_LOGF(LogBlueprintUserMessages, Log, "Scheduling notification %ls at %d/%d/%d %d:%d:%d %ls", *(Title.ToString()), FireDateTime.GetMonth(), FireDateTime.GetDay(), FireDateTime.GetYear(), FireDateTime.GetHour(), FireDateTime.GetMinute(), FireDateTime.GetSecond(), inLocalTime ? TEXT("Local") : TEXT("UTC"));
 	
 	return platformService->ScheduleLocalNotificationAtTime(FireDateTime, inLocalTime, Title, Body, Action, ActivationEvent);
 }
@@ -123,11 +123,11 @@ int32 UBlueprintPlatformLibrary::ScheduleLocalNotificationBadgeAtTime(const FDat
 {
 	if (platformService == nullptr)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("ScheduleLocalNotificationBadgeAtTime(): No local notification service"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "ScheduleLocalNotificationBadgeAtTime(): No local notification service");
 		return -1;
 	}
 
-	UE_LOG(LogBlueprintUserMessages, Log, TEXT("Scheduling notification badge %s at %d/%d/%d %d:%d:%d %s"), *ActivationEvent, FireDateTime.GetMonth(), FireDateTime.GetDay(), FireDateTime.GetYear(), FireDateTime.GetHour(), FireDateTime.GetMinute(), FireDateTime.GetSecond(), inLocalTime ? TEXT("Local") : TEXT("UTC"));
+	UE_LOGF(LogBlueprintUserMessages, Log, "Scheduling notification badge %ls at %d/%d/%d %d:%d:%d %ls", *ActivationEvent, FireDateTime.GetMonth(), FireDateTime.GetDay(), FireDateTime.GetYear(), FireDateTime.GetHour(), FireDateTime.GetMinute(), FireDateTime.GetSecond(), inLocalTime ? TEXT("Local") : TEXT("UTC"));
 
 	return platformService->ScheduleLocalNotificationBadgeAtTime(FireDateTime, inLocalTime, ActivationEvent);
 }
@@ -145,11 +145,11 @@ void UBlueprintPlatformLibrary::CancelLocalNotification(const FString& Activatio
 {
 	if(platformService == nullptr)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("CancelLocalNotification(): No local notification service"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "CancelLocalNotification(): No local notification service");
 		return;
 	}
 
-	UE_LOG(LogBlueprintUserMessages, Log, TEXT("Canceling notification %s"), *ActivationEvent);
+	UE_LOGF(LogBlueprintUserMessages, Log, "Canceling notification %ls", *ActivationEvent);
 	
 	platformService->CancelLocalNotification(ActivationEvent);
 }
@@ -159,11 +159,11 @@ void UBlueprintPlatformLibrary::CancelLocalNotificationById(int32 NotificationId
 {
 	if(platformService == nullptr)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("CancelLocalNotification(): No local notification service"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "CancelLocalNotification(): No local notification service");
 		return;
 	}
 	
-	UE_LOG(LogBlueprintUserMessages, Log, TEXT("Canceling notification %d"), NotificationId);
+	UE_LOGF(LogBlueprintUserMessages, Log, "Canceling notification %d", NotificationId);
 	
 	platformService->CancelLocalNotification(NotificationId);
 }
@@ -172,7 +172,7 @@ void UBlueprintPlatformLibrary::GetLaunchNotification(bool& NotificationLaunched
 {
 	if(platformService == nullptr)
 	{
-		UE_LOG(LogBlueprintUserMessages, Warning, TEXT("GetLaunchNotification(): No local notification service"));
+		UE_LOGF(LogBlueprintUserMessages, Warning, "GetLaunchNotification(): No local notification service");
 		return;
 	}
 	

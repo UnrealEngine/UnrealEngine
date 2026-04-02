@@ -433,14 +433,14 @@ StatelessConnectHandlerComponent::StatelessConnectHandlerComponent()
 			}
 			else
 			{
-				UE_LOG(LogHandshake, Error, TEXT("CVar net.MagicHeader must be a binary string, containing only 1's and 0's, e.g.: 00010101. Current string: %s"), *MagicHeaderStr);
+				UE_LOGF(LogHandshake, Error, "CVar net.MagicHeader must be a binary string, containing only 1's and 0's, e.g.: 00010101. Current string: %ls", *MagicHeaderStr);
 
 				MagicHeader.Empty();
 			}
 		}
 		else
 		{
-			UE_LOG(LogHandshake, Error, TEXT("CVar net.MagicHeader is too long (%i), maximum size is 32 bits: %s"), MagicHeaderStr.Len(), *MagicHeaderStr);
+			UE_LOGF(LogHandshake, Error, "CVar net.MagicHeader is too long (%i), maximum size is 32 bits: %ls", MagicHeaderStr.Len(), *MagicHeaderStr);
 		}
 	}
 }
@@ -492,7 +492,7 @@ void StatelessConnectHandlerComponent::SendInitialPacket(EHandshakeVersion Hands
 		}
 		else
 		{
-			UE_LOG(LogHandshake, Error, TEXT("Tried to send handshake connect packet without a server connection."));
+			UE_LOGF(LogHandshake, Error, "Tried to send handshake connect packet without a server connection.");
 		}
 	}
 }
@@ -523,8 +523,8 @@ void StatelessConnectHandlerComponent::SendConnectChallenge(FCommonSendToClientP
 #if !UE_BUILD_SHIPPING
 		FDDoSDetection* DDoS = Handler->GetDDoS();
 
-		UE_CLOG((DDoS == nullptr || !DDoS->CheckLogRestrictions()), LogHandshake, Log,
-				TEXT("SendConnectChallenge. Timestamp: %f, Cookie: %s" ), Timestamp, *FString::FromBlob(Cookie, UE_ARRAY_COUNT(Cookie)));
+		UE_CLOGF((DDoS == nullptr || !DDoS->CheckLogRestrictions()), LogHandshake, Log,
+				"SendConnectChallenge. Timestamp: %f, Cookie: %ls", Timestamp, *FString::FromBlob(Cookie, UE_ARRAY_COUNT(Cookie)));
 #endif
 
 		SendToClient(CommonParams, EHandshakePacketType::Challenge, ChallengePacket);
@@ -559,7 +559,7 @@ void StatelessConnectHandlerComponent::SendChallengeResponse(EHandshakeVersion H
 		}
 
 #if !UE_BUILD_SHIPPING
-		UE_LOG(LogHandshake, Log, TEXT("SendChallengeResponse. Timestamp: %f, Cookie: %s"), InTimestamp,
+		UE_LOGF(LogHandshake, Log, "SendChallengeResponse. Timestamp: %f, Cookie: %ls", InTimestamp,
 				*FString::FromBlob(InCookie, COOKIE_BYTE_SIZE));
 #endif
 
@@ -578,7 +578,7 @@ void StatelessConnectHandlerComponent::SendChallengeResponse(EHandshakeVersion H
 	}
 	else
 	{
-		UE_LOG(LogHandshake, Error, TEXT("Tried to send handshake response packet without a server connection."));
+		UE_LOGF(LogHandshake, Error, "Tried to send handshake response packet without a server connection.");
 	}
 }
 
@@ -605,7 +605,7 @@ void StatelessConnectHandlerComponent::SendChallengeAck(FCommonSendToClientParam
 		AckPacket.Serialize(InCookie, COOKIE_BYTE_SIZE);
 
 #if !UE_BUILD_SHIPPING
-		UE_LOG(LogHandshake, Log, TEXT("SendChallengeAck. InCookie: %s" ), *FString::FromBlob(InCookie, COOKIE_BYTE_SIZE));
+		UE_LOGF(LogHandshake, Log, "SendChallengeAck. InCookie: %ls", *FString::FromBlob(InCookie, COOKIE_BYTE_SIZE));
 #endif
 
 		SendToClient(CommonParams, EHandshakePacketType::Ack, AckPacket);
@@ -627,7 +627,7 @@ void StatelessConnectHandlerComponent::SendRestartHandshakeRequest(FCommonSendTo
 #if !UE_BUILD_SHIPPING
 		FDDoSDetection* DDoS = Handler->GetDDoS();
 
-		UE_CLOG((DDoS == nullptr || !DDoS->CheckLogRestrictions()), LogHandshake, Verbose, TEXT("SendRestartHandshakeRequest."));
+		UE_CLOGF((DDoS == nullptr || !DDoS->CheckLogRestrictions()), LogHandshake, Verbose, "SendRestartHandshakeRequest.");
 #endif
 
 		SendToClient(CommonParams, EHandshakePacketType::RestartHandshake, RestartPacket);
@@ -714,7 +714,7 @@ void StatelessConnectHandlerComponent::SendToServer(EHandshakeVersion HandshakeV
 
 		if (bRandFail)
 		{
-			UE_LOG(LogHandshake, Log, TEXT("Triggering random '%s' packet fail."), ToCStr(LexToString(PacketType)));
+			UE_LOGF(LogHandshake, Log, "Triggering random '%ls' packet fail.", ToCStr(LexToString(PacketType)));
 		}
 
 		if (!bRandFail)
@@ -758,7 +758,7 @@ void StatelessConnectHandlerComponent::SendToClient(FCommonSendToClientParams Co
 
 		if (bRandFail)
 		{
-			UE_LOG(LogHandshake, Log, TEXT("Triggering random '%s' packet fail."), ToCStr(LexToString(PacketType)));
+			UE_LOGF(LogHandshake, Log, "Triggering random '%ls' packet fail.", ToCStr(LexToString(PacketType)));
 		}
 
 		if (!bRandFail)
@@ -881,7 +881,7 @@ void StatelessConnectHandlerComponent::SetDriver(UNetDriver* InDriver)
 
 		CachedClientID = CachedClientID & ((1 << ClientIDSizeBits) - 1);
 
-		UE_LOG(LogHandshake, Log, TEXT("Stateless Handshake: NetDriverDefinition '%s' CachedClientID: %u"), ToCStr(NetDriverDef),
+		UE_LOGF(LogHandshake, Log, "Stateless Handshake: NetDriverDefinition '%ls' CachedClientID: %u", ToCStr(NetDriverDef),
 				CachedClientID);
 	}
 }
@@ -901,7 +901,7 @@ void StatelessConnectHandlerComponent::Initialize()
 
 		if (CurHandshakeVersion > EHandshakeVersion::Latest)
 		{
-			UE_LOG(LogHandshake, Error, TEXT("net.CurrentHandshakeVersion value '%i' is invalid. Maximum value: %i"), CurrentHandshakeVersion,
+			UE_LOGF(LogHandshake, Error, "net.CurrentHandshakeVersion value '%i' is invalid. Maximum value: %i", CurrentHandshakeVersion,
 					static_cast<int32>(EHandshakeVersion::Latest));
 		}
 		else
@@ -924,8 +924,7 @@ void StatelessConnectHandlerComponent::Initialize()
 
 			if (MinHandshakeVersion < CompatibleRangeStart || MinHandshakeVersion > CompatibleRangeEnd)
 			{
-				UE_LOG(LogHandshake, Error, TEXT("net.MinHandshakeVersion value '%i' is invalid relative to net.CurrentHandshakeVersion value '%i'. ")
-						TEXT("Minimum value: %u, Maximum value: %u"), MinSupportedHandshakeVersion, CurrentHandshakeVersion,
+				UE_LOGF(LogHandshake, Error, "net.MinHandshakeVersion value '%i' is invalid relative to net.CurrentHandshakeVersion value '%i'. " "Minimum value: %u, Maximum value: %u", MinSupportedHandshakeVersion, CurrentHandshakeVersion,
 						static_cast<uint8>(CompatibleRangeStart), static_cast<uint8>(CompatibleRangeEnd));
 			}
 		}
@@ -1001,14 +1000,14 @@ void StatelessConnectHandlerComponent::Incoming(FBitReader& Packet)
 					if (HandshakeData.bRestartHandshake)
 					{
 #if !UE_BUILD_SHIPPING
-						UE_LOG(LogHandshake, Log, TEXT("Ignoring restart handshake request, while already restarted."));
+						UE_LOGF(LogHandshake, Log, "Ignoring restart handshake request, while already restarted.");
 #endif
 					}
 					// Receiving challenge
 					else if (bIsChallengePacket)
 					{
 #if !UE_BUILD_SHIPPING
-						UE_LOG(LogHandshake, Log, TEXT("Cached server SessionID: %u"), SessionID);
+						UE_LOGF(LogHandshake, Log, "Cached server SessionID: %u", SessionID);
 #endif
 
 						CachedGlobalNetTravelCount = SessionID;
@@ -1061,8 +1060,7 @@ void StatelessConnectHandlerComponent::Incoming(FBitReader& Packet)
 						FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(LocalNetworkFeatures, LocalNetFeaturesDescription);
 						FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(HandshakeData.RemoteNetworkFeatures, RemoteNetFeaturesDescription);
 
-						UE_LOG(LogHandshake, Log, TEXT("Server is running an incompatible version of the game, and has rejected the connection. ")
-								TEXT("Server version '%u', Local version '%u', Server features '%s', Local features '%s'."),
+						UE_LOGF(LogHandshake, Log, "Server is running an incompatible version of the game, and has rejected the connection. " "Server version '%u', Local version '%u', Server features '%ls', Local features '%ls'.",
 								HandshakeData.RemoteNetworkVersion, LocalNetworkVersion, ToCStr(RemoteNetFeaturesDescription.ToString()),
 								ToCStr(LocalNetFeaturesDescription.ToString()));
 
@@ -1142,7 +1140,7 @@ void StatelessConnectHandlerComponent::Incoming(FBitReader& Packet)
 
 						if (!bRestartedHandshake && bPassedDelayCheck && bPassedDualIPCheck)
 						{
-							UE_LOG(LogHandshake, Log, TEXT("Beginning restart handshake process."));
+							UE_LOGF(LogHandshake, Log, "Beginning restart handshake process.");
 
 							bRestartedHandshake = true;
 
@@ -1153,23 +1151,23 @@ void StatelessConnectHandlerComponent::Incoming(FBitReader& Packet)
 						{
 							if (bRestartedHandshake)
 							{
-								UE_LOG(LogHandshake, Log, TEXT("Ignoring restart handshake request, while already restarted (this is normal)."));
+								UE_LOGF(LogHandshake, Log, "Ignoring restart handshake request, while already restarted (this is normal).");
 							}
 #if !UE_BUILD_SHIPPING
 							else if (!bPassedDelayCheck)
 							{
-								UE_LOG(LogHandshake, Log, TEXT("Ignoring restart handshake request, due to < 10 seconds since last handshake."));
+								UE_LOGF(LogHandshake, Log, "Ignoring restart handshake request, due to < 10 seconds since last handshake.");
 							}
 							else // if (!bPassedDualIPCheck)
 							{
-								UE_LOG(LogHandshake, Log, TEXT("Ignoring restart handshake request, due to recent NetConnection packets."));
+								UE_LOGF(LogHandshake, Log, "Ignoring restart handshake request, due to recent NetConnection packets.");
 							}
 #endif
 						}
 					}
 					else
 					{
-						UE_LOG(LogHandshake, Log, TEXT("Server sent restart handshake request, when we don't have an authorised cookie."));
+						UE_LOGF(LogHandshake, Log, "Server sent restart handshake request, when we don't have an authorised cookie.");
 
 						Packet.SetError();
 					}
@@ -1186,7 +1184,7 @@ void StatelessConnectHandlerComponent::Incoming(FBitReader& Packet)
 					// The server should not be receiving handshake packets at this stage - resend the ack in case it was lost.
 					// In this codepath, this component is linked to a UNetConnection, and the Last* values below, cache the handshake info.
 #if !UE_BUILD_SHIPPING
-					UE_LOG(LogHandshake, Log, TEXT("Received unexpected post-connect handshake packet - resending ack for LastChallengeSuccessAddress %s and LastCookie %s."),
+					UE_LOGF(LogHandshake, Log, "Received unexpected post-connect handshake packet - resending ack for LastChallengeSuccessAddress %ls and LastCookie %ls.",
 							*LastChallengeSuccessAddress->ToString(true), *FString::FromBlob(AuthorisedCookie, COOKIE_BYTE_SIZE));
 #endif
 
@@ -1197,8 +1195,8 @@ void StatelessConnectHandlerComponent::Incoming(FBitReader& Packet)
 			else if (!bHasValidSessionID || !bHasValidClientID)
 			{
 #if !UE_BUILD_SHIPPING
-				UE_CLOG(TrackValidationLogs(), LogHandshake, Log,
-						TEXT("Incoming: Rejecting handshake packet with invalid session id (%u vs %u) or connection id (%u vs %u)."),
+				UE_CLOGF(TrackValidationLogs(), LogHandshake, Log,
+						"Incoming: Rejecting handshake packet with invalid session id (%u vs %u) or connection id (%u vs %u).",
 						SessionID, CachedGlobalNetTravelCount, ClientID, CachedClientID);
 #endif
 
@@ -1211,21 +1209,21 @@ void StatelessConnectHandlerComponent::Incoming(FBitReader& Packet)
 			Packet.SetError();
 
 #if !UE_BUILD_SHIPPING
-			UE_LOG(LogHandshake, Log, TEXT("Incoming: Error reading handshake packet."));
+			UE_LOGF(LogHandshake, Log, "Incoming: Error reading handshake packet.");
 #endif
 		}
 	}
 #if !UE_BUILD_SHIPPING
 	else if (Packet.IsError())
 	{
-		UE_LOG(LogHandshake, Log, TEXT("Incoming: Error reading session id, connection id and handshake bit from packet."));
+		UE_LOGF(LogHandshake, Log, "Incoming: Error reading session id, connection id and handshake bit from packet.");
 	}
 #endif
 	else if (!bHasValidSessionID || !bHasValidClientID)
 	{
 #if !UE_BUILD_SHIPPING
-		UE_CLOG(TrackValidationLogs(), LogHandshake, Log,
-				TEXT("Incoming: Rejecting game packet with invalid session id (%u vs %u) or connection id (%u vs %u)."),
+		UE_CLOGF(TrackValidationLogs(), LogHandshake, Log,
+				"Incoming: Rejecting game packet with invalid session id (%u vs %u) or connection id (%u vs %u).",
 				SessionID, CachedGlobalNetTravelCount, ClientID, CachedClientID);
 #endif
 
@@ -1306,7 +1304,7 @@ void StatelessConnectHandlerComponent::IncomingConnectionless(FIncomingPacketRef
 		if (GVerifyMagicHeader && ReadMagic != MagicHeaderUint)
 		{
 #if !UE_BUILD_SHIPPING
-			UE_CLOG(TrackValidationLogs(), LogNet, Log, TEXT("Rejecting packet with invalid magic header '%08X' vs '%08X' (%i bits)"),
+			UE_CLOGF(TrackValidationLogs(), LogNet, Log, "Rejecting packet with invalid magic header '%08X' vs '%08X' (%i bits)",
 					ReadMagic, MagicHeaderUint, MagicHeader.Num());
 #endif
 
@@ -1340,7 +1338,7 @@ void StatelessConnectHandlerComponent::IncomingConnectionless(FIncomingPacketRef
 		if (Packet.IsError())
 		{
 #if !UE_BUILD_SHIPPING
-			UE_LOG(LogHandshake, Log, TEXT("IncomingConnectionless: Error reading session id, connection id and handshake bit from packet."));
+			UE_LOGF(LogHandshake, Log, "IncomingConnectionless: Error reading session id, connection id and handshake bit from packet.");
 #endif
 		}
 		else if (bHasValidSessionID)
@@ -1372,8 +1370,8 @@ void StatelessConnectHandlerComponent::IncomingConnectionless(FIncomingPacketRef
 		}
 
 #if !UE_BUILD_SHIPPING
-		UE_CLOG(DDoS == nullptr || !DDoS->CheckLogRestrictions(), LogHandshake, Log,
-			TEXT("IncomingConnectionless: Error reading handshake packet."));
+		UE_CLOGF(DDoS == nullptr || !DDoS->CheckLogRestrictions(), LogHandshake, Log,
+			"IncomingConnectionless: Error reading handshake packet.");
 #endif
 		return;
 	}
@@ -1399,7 +1397,7 @@ void StatelessConnectHandlerComponent::IncomingConnectionless(FIncomingPacketRef
 		if (bValidVersion && !bHasValidSessionID)
 		{
 #if !UE_BUILD_SHIPPING
-			UE_LOG(LogHandshake, Log, TEXT("IncomingConnectionless: Rejecting packet with invalid session id: %u vs %u."), SessionID, CachedGlobalNetTravelCount);
+			UE_LOGF(LogHandshake, Log, "IncomingConnectionless: Rejecting packet with invalid session id: %u vs %u.", SessionID, CachedGlobalNetTravelCount);
 #endif
 			Packet.SetError();
 		}
@@ -1740,11 +1738,8 @@ bool StatelessConnectHandlerComponent::CheckVersion(const FParsedHandshakeData& 
 		FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(LocalNetworkFeatures, LocalNetFeaturesDescription);
 		FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(HandshakeData.RemoteNetworkFeatures, RemoteNetFeaturesDescription);
 
-		UE_CLOG((DDoS == nullptr || !DDoS->CheckLogRestrictions()), LogHandshake, Log,
-				TEXT("CheckVersion: Incompatible version. bValidHandshakeVersion: %i, bValidNetVersion: %i, ")
-				TEXT("GHandshakeEnforceNetworkCLVersion: %i, RemoteMinVersion: %u, RemoteCurVersion: %u, MinSupportedHandshakeVersion: %i, ")
-				TEXT("CurrentHandshakeVersion: %i, RemoteNetworkVersion: %u, LocalNetworkVersion: %u, RemoteNetworkFeatures: %s, ")
-				TEXT("LocalNetworkFeatures: %s"),
+		UE_CLOGF((DDoS == nullptr || !DDoS->CheckLogRestrictions()), LogHandshake, Log,
+				"CheckVersion: Incompatible version. bValidHandshakeVersion: %i, bValidNetVersion: %i, " "GHandshakeEnforceNetworkCLVersion: %i, RemoteMinVersion: %u, RemoteCurVersion: %u, MinSupportedHandshakeVersion: %i, " "CurrentHandshakeVersion: %i, RemoteNetworkVersion: %u, LocalNetworkVersion: %u, RemoteNetworkFeatures: %ls, " "LocalNetworkFeatures: %ls",
 				(int32)bValidHandshakeVersion, (int32)bValidNetCLVersion, GHandshakeEnforceNetworkCLVersion, RemoteMinVersionUint8,
 				static_cast<uint8>(HandshakeData.RemoteCurVersion), MinSupportedHandshakeVersion, CurrentHandshakeVersion,
 				HandshakeData.RemoteNetworkVersion, LocalNetworkVersion, RemoteNetFeaturesDescription.ToString(), 
@@ -1851,7 +1846,7 @@ void StatelessConnectHandlerComponent::Tick(float DeltaTime)
 
 				if (State == UE::Handler::Component::State::UnInitialized)
 				{
-					UE_LOG(LogHandshake, Verbose, TEXT("Initial handshake packet timeout - resending."));
+					UE_LOGF(LogHandshake, Verbose, "Initial handshake packet timeout - resending.");
 
 					EHandshakeVersion ResendVersion = static_cast<EHandshakeVersion>(CurrentHandshakeVersion);
 
@@ -1873,7 +1868,7 @@ void StatelessConnectHandlerComponent::Tick(float DeltaTime)
 				}
 				else if (State == UE::Handler::Component::State::InitializedOnLocal && LastTimestamp != 0.0)
 				{
-					UE_LOG(LogHandshake, Verbose, TEXT("Challenge response packet timeout - resending."));
+					UE_LOGF(LogHandshake, Verbose, "Challenge response packet timeout - resending.");
 
 					SendChallengeResponse(LastRemoteHandshakeVersion, LastSecretId, LastTimestamp, LastCookie);
 				}

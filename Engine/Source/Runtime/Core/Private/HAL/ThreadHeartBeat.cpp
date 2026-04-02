@@ -177,9 +177,9 @@ void FORCENOINLINE FThreadHeartBeat::OnPresentHang(double HangDuration)
 	*((uint32*)3) = 0xe0000002;
 
 #elif UE_ASSERT_ON_HANG
-	UE_LOG(LogCore, Fatal, TEXT("Frame present hang detected. A frame has not been presented for %.2f seconds."), HangDuration);
+	UE_LOGF(LogCore, Fatal, "Frame present hang detected. A frame has not been presented for %.2f seconds.", HangDuration);
 #else
-	UE_LOG(LogCore, Error, TEXT("Frame present hang detected. A frame has not been presented for %.2f seconds."), HangDuration);
+	UE_LOGF(LogCore, Error, "Frame present hang detected. A frame has not been presented for %.2f seconds.", HangDuration);
 #endif
 }
 
@@ -232,10 +232,10 @@ void FORCENOINLINE FThreadHeartBeat::OnHang(double HangDuration, uint32 ThreadTh
 		{
 			ThreadName = FString::Printf(TEXT("unknown thread (%u)"), ThreadThatHung);
 		}
-		UE_LOG(LogCore, Error, TEXT("Hang detected on %s (thread hasn't sent a heartbeat for %.2f seconds):"), *ThreadName, HangDuration);
+		UE_LOGF(LogCore, Error, "Hang detected on %ls (thread hasn't sent a heartbeat for %.2f seconds):", *ThreadName, HangDuration);
 		for (int32 Idx = 0; Idx < StackLines.Num(); Idx++)
 		{
-			UE_LOG(LogCore, Error, TEXT("  %s"), *StackLines[Idx]);
+			UE_LOGF(LogCore, Error, "  %ls", *StackLines[Idx]);
 		}
 
 		// Assert (on the current thread unfortunately) with a trimmed stack.
@@ -250,7 +250,7 @@ void FORCENOINLINE FThreadHeartBeat::OnHang(double HangDuration, uint32 ThreadTh
 		const FString ErrorMessage = FString::Printf(TEXT("Hang detected on %s:%s%s%sCheck log for full callstack."), *ThreadName, LINE_TERMINATOR, *StackTrimmed, LINE_TERMINATOR);
 
 #if PLATFORM_USE_REPORT_ENSURE
-		UE_LOG(LogCore, Error, TEXT("%s"), *ErrorMessage);
+		UE_LOGF(LogCore, Error, "%ls", *ErrorMessage);
 
 		if (bHangsAreFatal)
 		{
@@ -279,11 +279,11 @@ void FORCENOINLINE FThreadHeartBeat::OnHang(double HangDuration, uint32 ThreadTh
 #else
 		if (bHangsAreFatal)
 		{
-			UE_LOG(LogCore, Fatal, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogCore, Fatal, "%ls", *ErrorMessage);
 		}
 		else
 		{
-			UE_LOG(LogCore, Error, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogCore, Error, "%ls", *ErrorMessage);
 		}
 #endif
 	}
@@ -303,9 +303,9 @@ void FORCENOINLINE FThreadHeartBeat::OnGPUHang(double HangDuration)
 	*((uint32*)3) = 0xe0000003;
 
 #elif UE_ASSERT_ON_HANG
-	UE_LOG(LogCore, Fatal, TEXT("GPU hang detected. A frame has not been presented for %.2f seconds."), HangDuration);
+	UE_LOGF(LogCore, Fatal, "GPU hang detected. A frame has not been presented for %.2f seconds.", HangDuration);
 #else
-	UE_LOG(LogCore, Error, TEXT("GPU hang detected. A frame has not been presented for %.2f seconds."), HangDuration);
+	UE_LOGF(LogCore, Error, "GPU hang detected. A frame has not been presented for %.2f seconds.", HangDuration);
 #endif
 }
 
@@ -404,21 +404,21 @@ void FThreadHeartBeat::InitSettingsInternal()
 		const double MinStuckDuration = 1.0;
 		if (NewStuckDuration > 0.0 && NewStuckDuration < MinStuckDuration)
 		{
-			UE_LOG(LogCore, Warning, TEXT("StuckDuration is set to %.4fs which is a very short time for stuck detection. Changing to %.2fs."), NewStuckDuration, MinStuckDuration);
+			UE_LOGF(LogCore, Warning, "StuckDuration is set to %.4fs which is a very short time for stuck detection. Changing to %.2fs.", NewStuckDuration, MinStuckDuration);
 			NewStuckDuration = MinStuckDuration;
 		}
 
 		const double MinHangDuration = 5.0;
 		if (NewHangDuration > 0.0 && NewHangDuration < MinHangDuration)
 		{
-			UE_LOG(LogCore, Warning, TEXT("HangDuration is set to %.4fs which is a very short time for hang detection. Changing to %.2fs."), NewHangDuration, MinHangDuration);
+			UE_LOGF(LogCore, Warning, "HangDuration is set to %.4fs which is a very short time for hang detection. Changing to %.2fs.", NewHangDuration, MinHangDuration);
 			NewHangDuration = MinHangDuration;
 		}
 
 		const double MinPresentDuration = 5.0;
 		if (NewPresentDuration > 0.0 && NewPresentDuration < MinPresentDuration)
 		{
-			UE_LOG(LogCore, Warning, TEXT("PresentHangDuration is set to %.4fs which is a very short time for hang detection. Changing to %.2fs."), NewPresentDuration, MinPresentDuration);
+			UE_LOGF(LogCore, Warning, "PresentHangDuration is set to %.4fs which is a very short time for hang detection. Changing to %.2fs.", NewPresentDuration, MinPresentDuration);
 			NewPresentDuration = MinPresentDuration;
 		}
 	}
@@ -753,7 +753,7 @@ uint32 FThreadHeartBeat::CheckCheckpointHeartBeat(double& OutHangDuration)
 				{
 					if (HeartBeatInfo.HangDuration > 0.0)
 					{
-						UE_LOG(LogCore, Warning, TEXT("Failed to reach checkpoint: '%s' within alotted time of %.2f. Triggering hang detector."), *HeartBeatInfo.HeartBeatName.ToString(), HeartBeatInfo.HangDuration);
+						UE_LOGF(LogCore, Warning, "Failed to reach checkpoint: '%ls' within alotted time of %.2f. Triggering hang detector.", *HeartBeatInfo.HeartBeatName.ToString(), HeartBeatInfo.HangDuration);
 
 						HeartBeatInfo.LastHangTime = CurrentTime;
 						OutHangDuration = HeartBeatInfo.HangDuration;
@@ -908,7 +908,7 @@ void FThreadHeartBeat::SetDurationMultiplier(double NewMultiplier)
 #if USE_HANG_DETECTION
 	if (NewMultiplier < 1.0)
 	{
-		UE_LOG(LogCore, Warning, TEXT("Cannot set the hang duration multiplier to less than 1.0. Specified value was %.4fs."), NewMultiplier);
+		UE_LOGF(LogCore, Warning, "Cannot set the hang duration multiplier to less than 1.0. Specified value was %.4fs.", NewMultiplier);
 		NewMultiplier = 1.0;
 	}
 
@@ -917,7 +917,7 @@ void FThreadHeartBeat::SetDurationMultiplier(double NewMultiplier)
 	HangDurationMultiplier = NewMultiplier;
 	InitSettingsInternal();
 
-	UE_LOG(LogCore, Display, TEXT("Setting hang detector multiplier to %.4fs. New hang duration: %.4fs. New present duration: %.4fs."), NewMultiplier, CurrentHangDuration, CurrentPresentDuration);
+	UE_LOGF(LogCore, Display, "Setting hang detector multiplier to %.4fs. New hang duration: %.4fs. New present duration: %.4fs.", NewMultiplier, CurrentHangDuration, CurrentPresentDuration);
 #endif
 }
 
@@ -1027,7 +1027,7 @@ void FGameThreadHitchHeartBeatThreaded::InitSettingsInternal()
 		}
 		if (bStartSuspended)
 		{
-			UE_LOG(LogCore, Display, TEXT("Starting with HitchHeartbeat suspended"));
+			UE_LOGF(LogCore, Display, "Starting with HitchHeartbeat suspended");
 			SuspendedCount = 1;
 		}
 		bFirst = false;
@@ -1068,7 +1068,7 @@ void FGameThreadHitchHeartBeatThreaded::InitSettingsInternal()
 
 	if (OldHangDuration != HangDuration)
 	{
-		UE_LOG(LogCore, Display, TEXT("Hitch detector threshold: %dms"), int32(HangDuration * 1000.0f));
+		UE_LOGF(LogCore, Display, "Hitch detector threshold: %dms", int32(HangDuration * 1000.0f));
 	}
 
 	// Start the heart beat thread if it hasn't already been started.
@@ -1114,7 +1114,7 @@ uint32 FGameThreadHitchHeartBeatThreaded::Run()
 					if (StopTaskCounter.GetValue() == 0)
 					{
 						GHitchDetected = true;
-						UE_LOG(LogCore, Error, TEXT("Hitch detected on gamethread (frame hasn't finished for %8.2fms):"), float(CurrentTime - LocalFrameStartTime) * 1000.0f);
+						UE_LOGF(LogCore, Error, "Hitch detected on gamethread (frame hasn't finished for %8.2fms):", float(CurrentTime - LocalFrameStartTime) * 1000.0f);
 						CSV_EVENT_GLOBAL(TEXT("HitchDetector"));
 
 #if WALK_STACK_ON_HITCH_DETECTED
@@ -1130,36 +1130,36 @@ uint32 FGameThreadHitchHeartBeatThreaded::Run()
 							TArray<FString> StackLines;
 							StackTraceText.ParseIntoArrayLines(StackLines);
 
-							UE_LOG(LogCore, Error, TEXT("------Stack start"));
+							UE_LOGF(LogCore, Error, "------Stack start");
 							for (FString& StackLine : StackLines)
 							{
-								UE_LOG(LogCore, Error, TEXT("  %s"), *StackLine);
+								UE_LOGF(LogCore, Error, "  %ls", *StackLine);
 							}
-							UE_LOG(LogCore, Error, TEXT("------Stack end"));
+							UE_LOGF(LogCore, Error, "------Stack end");
 
 #else // LOOKUP_SYMBOLS_IN_HITCH_STACK_WALK == 0
 
 							// Only do a thread stack back trace and print the raw addresses to the log.
 							uint32 Depth = FPlatformStackWalk::CaptureThreadStackBackTrace(GGameThreadId, StackTrace, MaxStackDepth);
 
-							UE_LOG(LogCore, Error, TEXT("------Stack start"));
+							UE_LOGF(LogCore, Error, "------Stack start");
 							for (uint32 Index = 0; Index < Depth; ++Index)
 							{
-								UE_LOG(LogCore, Error, TEXT("  0x%016llx"), StackTrace[Index]);
+								UE_LOGF(LogCore, Error, "  0x%016llx", StackTrace[Index]);
 							}
-							UE_LOG(LogCore, Error, TEXT("------Stack end"));
+							UE_LOGF(LogCore, Error, "------Stack end");
 
 #endif // LOOKUP_SYMBOLS_IN_HITCH_STACK_WALK == 0
 
 
 							double EndTime = FPlatformTime::Seconds();
 							double Duration = EndTime - StartTime;
-							UE_LOG(LogCore, Error, TEXT(" ## Stack tracing took %f seconds."), Duration);
+							UE_LOGF(LogCore, Error, " ## Stack tracing took %f seconds.", Duration);
 						}
 #endif
 
 						Clock.Tick();
-						UE_LOG(LogCore, Error, TEXT("Leaving hitch detector (+%8.2fms)"), float(Clock.Seconds() - LocalFrameStartTime) * 1000.0f);
+						UE_LOGF(LogCore, Error, "Leaving hitch detector (+%8.2fms)", float(Clock.Seconds() - LocalFrameStartTime) * 1000.0f);
 					}
 				}
 			}
@@ -1212,7 +1212,7 @@ void FGameThreadHitchHeartBeatThreaded::SuspendHeartBeat()
 	UE_AUTORTFM_OPEN
 	{
 		FPlatformAtomics::InterlockedIncrement(&SuspendedCount);
-		UE_LOG(LogCore, Log, TEXT("HitchHeartBeat Suspend called (count %d) - State: %s"), SuspendedCount, SuspendedCount == 0 ? TEXT("Running") : TEXT("Suspended"));
+		UE_LOGF(LogCore, Log, "HitchHeartBeat Suspend called (count %d) - State: %ls", SuspendedCount, SuspendedCount == 0 ? TEXT("Running") : TEXT("Suspended"));
 	};
 	UE_AUTORTFM_ONABORT(this)
 	{
@@ -1234,7 +1234,7 @@ void FGameThreadHitchHeartBeatThreaded::ResumeHeartBeat()
 		//check(SuspendedCount > 0);
 		if (SuspendedCount == 0)
 		{
-			UE_LOG(LogCore, Warning, TEXT("HitchHeartBeat Resume called when SuspendedCount was already 0! Ignoring"));
+			UE_LOGF(LogCore, Warning, "HitchHeartBeat Resume called when SuspendedCount was already 0! Ignoring");
 			return;
 		}
 
@@ -1242,7 +1242,7 @@ void FGameThreadHitchHeartBeatThreaded::ResumeHeartBeat()
 		{
 			FrameStart(true);
 		}
-		UE_LOG(LogCore, Log, TEXT("HitchHeartBeat Resume called (count %d) - State: %s"), SuspendedCount, SuspendedCount == 0 ? TEXT("Running") : TEXT("Suspended"));
+		UE_LOGF(LogCore, Log, "HitchHeartBeat Resume called (count %d) - State: %ls", SuspendedCount, SuspendedCount == 0 ? TEXT("Running") : TEXT("Suspended"));
 	};
 #endif
 }

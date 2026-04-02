@@ -581,7 +581,7 @@ static void ProcessSwitchOptimizer(const ITargetPlatform* TargetPlatform, const 
 			if (CurrentTimestamp - LastProgressUpdateTimestamp > ProgressUpdateIntervalInSeconds)
 			{
 				LastProgressUpdateTimestamp = CurrentTimestamp;
-				UE_LOG(LogDumpMaterialShaderTypesCommandlet, Display, TEXT("%s%d/%d (%0.2f%%)"), Info, Progress, Max, 100.0*static_cast<double>(Progress)/static_cast<double>(Max));
+				UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Display, "%ls%d/%d (%0.2f%%)", Info, Progress, Max, 100.0*static_cast<double>(Progress)/static_cast<double>(Max));
 			}
 		};
 
@@ -712,7 +712,7 @@ static void ProcessSwitchOptimizer(const ITargetPlatform* TargetPlatform, const 
 					}
 					else
 					{
-						UE_LOG(LogDumpMaterialShaderTypesCommandlet, Error, TEXT("Failed to find static switch parameter \"%s\""), *Key.ParameterInfo.Name.ToString());
+						UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Error, "Failed to find static switch parameter \"%ls\"", *Key.ParameterInfo.Name.ToString());
 					}
 				}
 				InnerMap.Emplace(OuterElement.Key, Inner);
@@ -1071,13 +1071,13 @@ int32 UDumpMaterialShaderTypesCommandlet::Main(const FString& Params)
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogDumpMaterialShaderTypesCommandlet, Log, TEXT("DumpMaterialShaderTypes"));
-		UE_LOG(LogDumpMaterialShaderTypesCommandlet, Log, TEXT("This commandlet will dump to a human readable plain text file of all the shaders that would be compiled for all materials in a project."));
-		UE_LOG(LogDumpMaterialShaderTypesCommandlet, Log, TEXT("Options:"));
-		UE_LOG(LogDumpMaterialShaderTypesCommandlet, Log, TEXT(" Required: -targetplatform=<platform(s)>     (Which target platform do you want results, e.g. WindowsClient, WindowsEditor. Multiple shader platforms are allowed)."));
-		UE_LOG(LogDumpMaterialShaderTypesCommandlet, Log, TEXT(" Optional: -collection=<name>                (You can also specify a collection of assets to narrow down the results e.g. if you maintain a collection that represents the actually used in-game assets)."));
-		UE_LOG(LogDumpMaterialShaderTypesCommandlet, Log, TEXT(" Optional: -analytics                        (Whether or not to send analytics data for tracking purposes)."));
-		UE_LOG(LogDumpMaterialShaderTypesCommandlet, Log, TEXT(" Optional: -staticswitches					 (Gain more detailed information of StaticSwitch use and cost)."));
+		UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Log, "DumpMaterialShaderTypes");
+		UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Log, "This commandlet will dump to a human readable plain text file of all the shaders that would be compiled for all materials in a project.");
+		UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Log, "Options:");
+		UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Log, " Required: -targetplatform=<platform(s)>     (Which target platform do you want results, e.g. WindowsClient, WindowsEditor. Multiple shader platforms are allowed).");
+		UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Log, " Optional: -collection=<name>                (You can also specify a collection of assets to narrow down the results e.g. if you maintain a collection that represents the actually used in-game assets).");
+		UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Log, " Optional: -analytics                        (Whether or not to send analytics data for tracking purposes).");
+		UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Log, " Optional: -staticswitches					 (Gain more detailed information of StaticSwitch use and cost).");
 		return 0;
 	}
 
@@ -1092,7 +1092,7 @@ int32 UDumpMaterialShaderTypesCommandlet::Main(const FString& Params)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UDumpMaterialShaderTypesCommandlet.AssetRegistryScan);
 
-		UE_LOG(LogDumpMaterialShaderTypesCommandlet, Display, TEXT("Searching the asset registry for all assets..."));
+		UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Display, "Searching the asset registry for all assets...");
 		IAssetRegistry& AssetRegistry = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 		AssetRegistry.SearchAllAssets(true);
 
@@ -1135,7 +1135,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	const double AssetRegistryEnd = FPlatformTime::Seconds();
-	UE_LOG(LogDumpMaterialShaderTypesCommandlet, Display, TEXT("Asset scan took: %.3f"), AssetRegistryEnd - AssetRegistryStart);
+	UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Display, "Asset scan took: %.3f", AssetRegistryEnd - AssetRegistryStart);
 
 	// Sort the material lists by name so the order is stable.
 	Algo::SortBy(MaterialList, [](const FAssetData& AssetData) { return AssetData.GetSoftObjectPath(); }, [](const FSoftObjectPath& A, const FSoftObjectPath& B) { return A.LexicalLess(B); });
@@ -1177,7 +1177,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			const EShaderPlatform ShaderPlatform = ShaderFormatToLegacyShaderPlatform(DesiredShaderFormats[FormatIndex]);
 
-			UE_LOG(LogDumpMaterialShaderTypesCommandlet, Display, TEXT("Dumping material shader types for '%s' - '%s'..."), *Platforms[Index]->PlatformName(), *LexToString(ShaderPlatform));
+			UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Display, "Dumping material shader types for '%ls' - '%ls'...", *Platforms[Index]->PlatformName(), *LexToString(ShaderPlatform));
 			if(bStaticSwitches)
 			{
 				ProcessSwitchOptimizer(Platforms[Index], ShaderPlatform, MaterialList, MaterialInstanceList, TimeNow);
@@ -1189,7 +1189,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 
-	UE_LOG(LogDumpMaterialShaderTypesCommandlet, Display, TEXT("Dumping stats took: %.3f"), FPlatformTime::Seconds() - AssetRegistryEnd);
+	UE_LOGF(LogDumpMaterialShaderTypesCommandlet, Display, "Dumping stats took: %.3f", FPlatformTime::Seconds() - AssetRegistryEnd);
 
 	return 0;
 }

@@ -5,9 +5,9 @@
 =============================================================================*/
 
 #include "IOS/IOSPlatformMisc.h"
-
 #include "Apple/AppleStringUtils.h"
 #include "Apple/ApplePlatformMisc.h"
+#include "Async/TaskGraphInterfaces.h"
 #include "Apple/ApplePlatformCrashContext.h"
 #include "Delegates/Delegate.h"
 #include "HAL/ExceptionHandling.h"
@@ -18,8 +18,11 @@
 #include "Internationalization/Regex.h"
 #include "IOSChunkInstaller.h"
 #include "IOS/IOSMallocZone.h"
+#include "IOS/IOSApplication.h"
+#include "IOS/IOSAppDelegate.h"
 #include "IOS/IOSPlatformCrashContext.h"
 #include "IOS/IOSPlatformPLCrashReporterIncludes.h"
+#include "IOS/IOSView.h"
 #include "Misc/App.h"
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
@@ -55,19 +58,14 @@
 #endif
 
 #import <UserNotifications/UserNotifications.h>
+#import <Network/Network.h>
 
 #include <sys/sysctl.h> // sysctlbyname
 
 #include "Apple/PostAppleSystemHeaders.h"
 #include "Apple/ScopeAutoreleasePool.h"
 
-#if WITH_APPLICATION_CORE
-#include "IOS/IOSApplication.h"
-#include "IOS/IOSAppDelegate.h"
-#include "IOS/IOSView.h"
 #include "IOSConfigRules.h"
-#endif
-
 #include <Metal/Metal.h>
 
 #if !defined ENABLE_ADVERTISING_IDENTIFIER
@@ -101,18 +99,109 @@ static int32 GetFreeMemoryMB()
 	return MemoryStats.AvailablePhysical / 1024 / 1024;
 }
 
+namespace UE::FIOSPlatformMisc
+{
+	// Used to monitor network state. Replaces the deprecated SCNetworkReachability API.
+	// Note: defined here to not force objcisims into the header which is included on non-objc platforms
+	static nw_path_monitor_t PathMonitor = nullptr;
+	static nw_path_t CachedNetworkPath = nullptr;
+	static ENetworkConnectionType LastReportedNetworkType = ENetworkConnectionType::Unknown;
+	static ::FIOSPlatformMisc::FNetworkConnectionCharacteristics CachedConnectionCharacteristics;
+
+	static TMulticastDelegate<void(::FIOSPlatformMisc::FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy> OnNetworkConnectionCharacteristicsChanged;
+
+	// This is called from a whatever task graph thread picks.
+	static void NotifyAboutNetworkConnectionCharacteristicsChange(nw_path_t InPath)
+	{
+		::FIOSPlatformMisc::FNetworkConnectionCharacteristics Details;
+		
+		Details.bSupportsDNS   = nw_path_has_dns(InPath);
+		Details.bSupportsIPv4  = nw_path_has_ipv4(InPath);
+		Details.bSupportsIPv6  = nw_path_has_ipv6(InPath);
+		Details.bIsConstrained = nw_path_is_constrained(InPath);
+		Details.bIsExpensive   = nw_path_is_expensive(InPath);
+		
+		// Path's reference count was increased to guarantee it lives
+		// til this moment of time. Refer to nw_path_monitor_set_update_handler
+		// callback below. However, we just used it, so:
+		nw_release(InPath);
+
+		CachedConnectionCharacteristics = Details;
+		OnNetworkConnectionCharacteristicsChanged.Broadcast(Details);
+	}
+
+	static ENetworkConnectionType CheckNetworkConnectionType()
+	{
+		nw_path_t MyPath = UE::FIOSPlatformMisc::CachedNetworkPath;
+		if (MyPath == nullptr)
+		{
+			UE_LOGF(LogInit, Warning, "Network path currently NOT set");
+			return ENetworkConnectionType::Unknown;
+		}
+		
+		nw_path_status_t PathStatus = nw_path_get_status(MyPath);
+		if (PathStatus != nw_path_status_satisfied)
+		{
+			if (PathStatus == nw_path_status_invalid)
+			{
+				UE_LOGF(LogInit, Warning, "Network path is invalid");
+				return ENetworkConnectionType::None;
+			}
+			
+			// Basically, if there's _no_ network interfaces available, assume it's in airplane mode.
+			// Note: if you have wifi enabled - but airplane mode also enabled, that will NOT be detected
+			//       as airplane mode as you still have a valid network path.
+			__block bool HasAnInterface = false;
+			nw_path_enumerate_interfaces(MyPath, (nw_path_enumerate_interfaces_block_t) ^ (nw_interface_t Interface)
+			{
+				const char* Name = nw_interface_get_name(Interface);
+				// UE_LOGF(LogIOS, Log, "NW path monitor available interface: %ls", *FString(Name));
+				HasAnInterface = true;
+				return false;
+			});
+			
+			if (!HasAnInterface)
+			{
+				return ENetworkConnectionType::AirplaneMode;
+			}
+			return ENetworkConnectionType::None;
+		}
+		else
+		{
+			// If satisfied detect the type of connection or maybe use isExpensive???
+			bool bHasActiveWiFiConnection = nw_path_uses_interface_type(MyPath, nw_interface_type_wifi);
+			bool bHasActiveCellConnection = nw_path_uses_interface_type(MyPath, nw_interface_type_cellular);
+			bool bHasActiveWiredConnection = nw_path_uses_interface_type(MyPath, nw_interface_type_wired);
+
+			if (bHasActiveWiFiConnection)
+			{
+				return ENetworkConnectionType::WiFi;
+			}
+			else if (bHasActiveCellConnection)
+			{
+				return ENetworkConnectionType::Cell;
+			}
+			else if (bHasActiveWiredConnection)
+			{
+				return ENetworkConnectionType::Ethernet;
+			}
+			else
+			{
+				// For now, mw_interface_type_loopback and nw_interface_type_other return "Unknown"
+				return ENetworkConnectionType::Unknown;
+			}
+		}
+	}
+} // UE::FIOSPlatformMisc
+
 void FIOSPlatformMisc::PlatformInit()
 {
 	// PlatformInit() starts the UI thread which creates the framebuffer and it requires
 	// "r.MobileContentScaleFactor" and "r.Mobile.DesiredResX/Y" to be available before 
 	// it's creation, so need to cache those value now.
-#if WITH_APPLICATION_CORE
 	[[IOSAppDelegate GetDelegate] LoadScreenResolutionModifiers];
 		
 	FAppEntry::PlatformInit();
-#else
-	check(false); // This code path is not implemented
-#endif
 
 	// Increase the maximum number of simultaneously open files
 	struct rlimit Limit;
@@ -133,23 +222,23 @@ void FIOSPlatformMisc::PlatformInit()
 			// happen if users are messing with the IPA.
 			_Exit(0);
 #else
-			UE_LOG(LogInit, Fatal, TEXT("App does not have required entitlement %s."), *Entitlement);
+			UE_LOGF(LogInit, Fatal, "App does not have required entitlement %ls.", *Entitlement);
 #endif
 		}
 	}
 
 	// Identity.
-	UE_LOG(LogInit, Log, TEXT("Computer: %s"), FPlatformProcess::ComputerName() );
-	UE_LOG(LogInit, Log, TEXT("User: %s"), FPlatformProcess::UserName() );
+	UE_LOGF(LogInit, Log, "Computer: %ls", FPlatformProcess::ComputerName() );
+	UE_LOGF(LogInit, Log, "User: %ls", FPlatformProcess::UserName() );
 
 	
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOG(LogInit, Log, TEXT("CPU Page size=%i, Cores=%i"), MemoryConstants.PageSize, FPlatformMisc::NumberOfCores() );
+	UE_LOGF(LogInit, Log, "CPU Page size=%i, Cores=%i", MemoryConstants.PageSize, FPlatformMisc::NumberOfCores() );
 
 	// Timer resolution.
-	UE_LOG(LogInit, Log, TEXT("High frequency timer resolution =%f MHz"), 0.000001 / FPlatformTime::GetSecondsPerCycle() );
+	UE_LOGF(LogInit, Log, "High frequency timer resolution =%f MHz", 0.000001 / FPlatformTime::GetSecondsPerCycle() );
 	GStartupFreeMemoryMB = GetFreeMemoryMB();
-	UE_LOG(LogInit, Log, TEXT("Free Memory at startup: %d MB"), GStartupFreeMemoryMB);
+	UE_LOGF(LogInit, Log, "Free Memory at startup: %d MB", GStartupFreeMemoryMB);
 
 	// create the Documents/<GameName>/Content directory so we can exclude it from iCloud backup
 	FString ResultStr = FPaths::ProjectContentDir();
@@ -195,12 +284,91 @@ void FIOSPlatformMisc::PlatformInit()
 		NSLog(@"Error excluding %@ from backup %@",[URL lastPathComponent], error);
 	}
 	
-	FApplePlatformMisc::PlatformInit();
+	// start monitoring network status
+	UE::FIOSPlatformMisc::PathMonitor = nw_path_monitor_create();
+	if (UE::FIOSPlatformMisc::PathMonitor == nullptr)
+	{
+		UE_LOGF(LogInit, Warning, "Failed to create nw_path_monitor for network monitoring");
+	}
+	else
+	{
+		nw_path_monitor_set_update_handler(
+			UE::FIOSPlatformMisc::PathMonitor,
+			^(nw_path_t InPath)
+			{
+				bool bIsConstrained = nw_path_is_constrained(InPath);
+				bool bIsExpensive   = nw_path_is_expensive(InPath);
+
+				UE_LOGF(LogInit, Log, "Network path changed (IsConstrained=%d, IsExpensive=%d)", bIsConstrained, bIsExpensive);
+
+				// cache the path we get
+				if (UE::FIOSPlatformMisc::CachedNetworkPath != nullptr)
+				{
+					nw_release(UE::FIOSPlatformMisc::CachedNetworkPath);
+				}
+				UE::FIOSPlatformMisc::CachedNetworkPath = InPath;
+				nw_retain(UE::FIOSPlatformMisc::CachedNetworkPath);
+
+				ENetworkConnectionType ConnectionType = UE::FIOSPlatformMisc::CheckNetworkConnectionType();
+
+				if (FTaskGraphInterface::IsRunning())
+				{
+					if (ConnectionType != UE::FIOSPlatformMisc::LastReportedNetworkType)
+					{
+						UE::FIOSPlatformMisc::LastReportedNetworkType = ConnectionType;
+						FFunctionGraphTask::CreateAndDispatchWhenReady([ConnectionType]() {
+							FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
+							FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
+						}, TStatId(), nullptr, ENamedThreads::GameThread);
+					}
+
+					// Adding a reference, so path survives to the task body.
+					nw_retain(InPath);
+					FFunctionGraphTask::CreateAndDispatchWhenReady(
+					// nw_path_t is actually a pointer, so captured by value.
+					[InPath] ()
+					{
+						UE::FIOSPlatformMisc::NotifyAboutNetworkConnectionCharacteristicsChange(InPath);
+					}, TStatId());
+				}
+				else
+				{
+					// Task graph not running yet (early startup). Set the initial status synchronously so it isn't silently dropped.
+					UE::FIOSPlatformMisc::LastReportedNetworkType = ConnectionType;
+					FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
+				}
+			}
+		);
+
+		nw_path_monitor_set_queue(UE::FIOSPlatformMisc::PathMonitor, dispatch_get_main_queue());
+		nw_path_monitor_start(UE::FIOSPlatformMisc::PathMonitor);
+
+		// The nw_path_monitor callback will fire shortly after start.
+		// If the task graph is not yet running at that point, the callback sets the initial network status synchronously
+	}
 }
 
 void FIOSPlatformMisc::PlatformTearDown()
 {
+	if (UE::FIOSPlatformMisc::PathMonitor != nullptr)
+	{
+		nw_path_monitor_cancel(UE::FIOSPlatformMisc::PathMonitor);
+		nw_release(UE::FIOSPlatformMisc::PathMonitor);
+		UE::FIOSPlatformMisc::PathMonitor = nullptr;
+	}
+
+	if (UE::FIOSPlatformMisc::CachedNetworkPath != nullptr)
+	{
+		nw_release(UE::FIOSPlatformMisc::CachedNetworkPath);
+		UE::FIOSPlatformMisc::CachedNetworkPath = nullptr;
+	}
+
 	FApplePlatformMisc::PlatformTearDown();
+}
+
+TMulticastDelegateRegistration<void(FIOSPlatformMisc::FNetworkConnectionCharacteristics), FDefaultTSDelegateUserPolicy>& FIOSPlatformMisc::OnNetworkConnectionCharacteristicsChanged()
+{
+	return UE::FIOSPlatformMisc::OnNetworkConnectionCharacteristicsChanged;
 }
 
 // Defines the PlatformFeatures module name for iOS, used by PlatformFeatures.h.
@@ -286,53 +454,33 @@ const TCHAR* FIOSPlatformMisc::GamePersistentDownloadDir()
 
 EAppReturnType::Type FIOSPlatformMisc::MessageBoxExt( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption )
 {
-#if WITH_APPLICATION_CORE
 	extern EAppReturnType::Type MessageBoxExtImpl( EAppMsgType::Type MsgType, const TCHAR* Text, const TCHAR* Caption );
 	return MessageBoxExtImpl(MsgType, Text, Caption);
-#else
-	return {};
-#endif
 }
 
 int FIOSPlatformMisc::GetAudioVolume()
 {
-#if WITH_APPLICATION_CORE
 	return [[IOSAppDelegate GetDelegate] GetAudioVolume];
-#else
-	return 0;
-#endif
 }
 
 int32 FIOSPlatformMisc::GetDeviceVolume()
 {
-#if WITH_APPLICATION_CORE
 	return [[IOSAppDelegate GetDelegate] GetAudioVolume];
-#else
-	return 0;
-#endif
 }
 
 bool FIOSPlatformMisc::AreHeadphonesPluggedIn()
 {
-#if WITH_APPLICATION_CORE
 	return [[IOSAppDelegate GetDelegate] AreHeadphonesPluggedIn];
-#else
-	return false;
-#endif
 }
 
 int FIOSPlatformMisc::GetBatteryLevel()
 {
-#if WITH_APPLICATION_CORE
 	return [[IOSAppDelegate GetDelegate] GetBatteryLevel];
-#else
-	return 0;
-#endif
 }
 
 float FIOSPlatformMisc::GetBrightness()
 {
-#if !PLATFORM_TVOS && !PLATFORM_VISIONOS && WITH_APPLICATION_CORE
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	return (float)[[[IOSAppDelegate GetDelegate] window] screen].brightness;
 #else
 	return 1.0f;
@@ -341,7 +489,7 @@ float FIOSPlatformMisc::GetBrightness()
 
 void FIOSPlatformMisc::SetBrightness(float Brightness)
 {
-#if !PLATFORM_TVOS && !PLATFORM_VISIONOS && WITH_APPLICATION_CORE
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	dispatch_async(dispatch_get_main_queue(), ^{
 		[[[IOSAppDelegate GetDelegate] window] screen].brightness = Brightness;
 	});
@@ -350,16 +498,12 @@ void FIOSPlatformMisc::SetBrightness(float Brightness)
 
 bool FIOSPlatformMisc::IsRunningOnBattery()
 {
-#if WITH_APPLICATION_CORE
 	return [[IOSAppDelegate GetDelegate] IsRunningOnBattery];
-#else
-	return false;
-#endif
 }
 
 float FIOSPlatformMisc::GetDeviceTemperatureLevel()
 {
-#if WITH_APPLICATION_CORE && !PLATFORM_TVOS
+#if !PLATFORM_TVOS
     switch ([[IOSAppDelegate GetDelegate] GetThermalState])
     {
         case NSProcessInfoThermalStateNominal:	return (float)FCoreDelegates::ETemperatureSeverity::Good; break;
@@ -464,7 +608,7 @@ UIInterfaceOrientationMask GetUIInterfaceOrientationMask(EDeviceScreenOrientatio
 
 EDeviceScreenOrientation FIOSPlatformMisc::GetDeviceOrientation()
 {
-#if WITH_APPLICATION_CORE && !PLATFORM_TVOS && !PLATFORM_VISIONOS
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 	if (AppDelegate.InterfaceOrientation == UIInterfaceOrientationUnknown)
 	{
@@ -481,13 +625,11 @@ void FIOSPlatformMisc::SetAllowedDeviceOrientation(EDeviceScreenOrientation NewA
 {
 	AllowedDeviceOrientation = NewAllowedDeviceOrientation;
 	
-#if WITH_APPLICATION_CORE && !PLATFORM_TVOS && !PLATFORM_VISIONOS
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 	AppDelegate.IOSView->SupportedInterfaceOrientations = GetUIInterfaceOrientationMask(NewAllowedDeviceOrientation);
 
-#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] SetAllowedDeviceOrientation mask %d\n"), (int)GetUIInterfaceOrientationMask(NewAllowedDeviceOrientation));
-#endif
 
 	// Check rotation state
 	[AppDelegate didRotate:nil];
@@ -934,7 +1076,7 @@ FIOSPlatformMisc::EIOSDevice FIOSPlatformMisc::GetIOSDeviceType()
 	// if this is unknown at this point, we have a problem
 	if (DeviceType == IOS_Unknown)
 	{
-		UE_LOG(LogInit, Fatal, TEXT("This IOS device type is not supported by UE4 [%s]\n"), *FString(DeviceIDString));
+		UE_LOGF(LogInit, Fatal, "This IOS device type is not supported by UE4 [%ls]\n", *FString(DeviceIDString));
 	}
 
 	return DeviceType;
@@ -967,9 +1109,9 @@ void FIOSPlatformMisc::HandleLowMemoryWarning()
 		LastPrintTime = CurrentTime;
 #endif
 
-	UE_LOG(LogInit, Log, TEXT("Low Memory Warning Triggered"));
-	UE_LOG(LogInit, Log, TEXT("Free Memory at Startup: %d MB"), GStartupFreeMemoryMB);
-	UE_LOG(LogInit, Log, TEXT("Free Memory Now       : %d MB"), GetFreeMemoryMB());
+	UE_LOGF(LogInit, Log, "Low Memory Warning Triggered");
+	UE_LOGF(LogInit, Log, "Free Memory at Startup: %d MB", GStartupFreeMemoryMB);
+	UE_LOGF(LogInit, Log, "Free Memory Now       : %d MB", GetFreeMemoryMB());
 
 #if UE_BUILD_SHIPPING || UE_BUILD_TEST
 	}
@@ -1069,7 +1211,7 @@ bool FIOSPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& O
 
 		// This should almost never happen to make sure to leave a breadcrumb if it does since
 		// callers are probably not checking results.
-		UE_LOG(LogInit, Warning, TEXT("Call to GetDiskTotalAndFreeSpace failed."));
+		UE_LOGF(LogInit, Warning, "Call to GetDiskTotalAndFreeSpace failed.");
         return false;
     }
 }
@@ -1090,11 +1232,7 @@ void FIOSPlatformMisc::RequestStoreReview()
 
 bool FIOSPlatformMisc::IsUpdateAvailable()
 {
-#if WITH_APPLICATION_CORE 
 	return [[IOSAppDelegate GetDelegate] IsUpdateAvailable];
-#else
-	return false;
-#endif
 }
 
 /**
@@ -1104,7 +1242,7 @@ bool FIOSPlatformMisc::IsUpdateAvailable()
 */
 FString FIOSPlatformMisc::GetUniqueAdvertisingId()
 {
-#if WITH_APPLICATION_CORE && !PLATFORM_TVOS && !PLATFORM_VISIONOS && ENABLE_ADVERTISING_IDENTIFIER
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS && ENABLE_ADVERTISING_IDENTIFIER
 	// Check to see if this OS has this function
 	if ([[ASIdentifierManager sharedManager] respondsToSelector:@selector(advertisingIdentifier)])
 	{
@@ -1157,7 +1295,7 @@ class IPlatformChunkInstall* FIOSPlatformMisc::GetPlatformChunkInstall()
 
 bool FIOSPlatformMisc::SupportsForceTouchInput()
 {
-#if WITH_APPLICATION_CORE && !PLATFORM_TVOS && !PLATFORM_VISIONOS
+#if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	return [[[IOSAppDelegate GetDelegate].IOSView traitCollection] forceTouchCapability];
 #else
 	return false;
@@ -1176,7 +1314,7 @@ void FIOSPlatformMisc::PrepareMobileHaptics(EMobileHapticsType Type)
 #if !PLATFORM_TVOS && !PLATFORM_VISIONOS
 		if (GFeedbackGenerator != nullptr)
 		{
-            UE_LOG(LogIOS, Warning, TEXT("Multiple haptics were prepared at once! Implement a stack of haptics types, or a wrapper object that is returned, with state"));
+            UE_LOGF(LogIOS, Warning, "Multiple haptics were prepared at once! Implement a stack of haptics types, or a wrapper object that is returned, with state");
 			[GFeedbackGenerator release];
 		}
 
@@ -1272,12 +1410,11 @@ void FIOSPlatformMisc::ReleaseMobileHaptics()
 
 void FIOSPlatformMisc::ShareURL(const FString& URL, const FText& Description, int32 LocationHintX, int32 LocationHintY)
 {
-#if WITH_APPLICATION_CORE
 	NSString* SharedString = [NSString stringWithFString:Description.ToString()];
 	NSURL* SharedURL = [NSURL URLWithString:[NSString stringWithFString:URL]];
     
     float ScaleFactor = (float)[IOSAppDelegate GetDelegate].IOSView.contentScaleFactor;
-    __block CGRect PopoverLocation = CGRectMake(static_cast<float>(LocationHintX)/ScaleFactor, static_cast<float>(LocationHintY)/ScaleFactor, 10, 10);
+    __block CGRect PopoverLocation = CGRectMake(LocationHintX/ScaleFactor, LocationHintY/ScaleFactor, 10, 10);
 
 	dispatch_async(dispatch_get_main_queue(),^ {
 		NSArray* ObjectsToShare = @[SharedString, SharedURL];
@@ -1313,7 +1450,6 @@ void FIOSPlatformMisc::ShareURL(const FString& URL, const FText& Description, in
 		}
 #endif // !PLATFORM_TVOS
 	});
-#endif // WITH_APPLICATION_CORE
 }
 
 
@@ -1378,7 +1514,7 @@ bool FIOSPlatformMisc::FileExistsInPlatformPackage(const FString& RelativePath)
 {
 	if (!FPathViews::IsRelativePath(RelativePath))
 	{
-		UE_LOG(LogIOS, Warning, TEXT("FileExistsInPlatformPackage: expected a relative path, but received %s"), *RelativePath);
+		UE_LOGF(LogIOS, Warning, "FileExistsInPlatformPackage: expected a relative path, but received %ls", *RelativePath);
 		return false;
 	}
 
@@ -1389,32 +1525,21 @@ bool FIOSPlatformMisc::FileExistsInPlatformPackage(const FString& RelativePath)
 
 void FIOSPlatformMisc::EnableVoiceChat(bool bEnable)
 {
-#if WITH_APPLICATION_CORE
 	return [[IOSAppDelegate GetDelegate] EnableVoiceChat:bEnable];
-#endif
 }
 
 bool FIOSPlatformMisc::IsVoiceChatEnabled()
 {
-#if WITH_APPLICATION_CORE
 	return [[IOSAppDelegate GetDelegate] IsVoiceChatEnabled];
-#else
-	return false;
-#endif
 }
 
 bool FIOSPlatformMisc::HasRecordPermission()
 {
-#if WITH_APPLICATION_CORE
 	return [[IOSAppDelegate GetDelegate] HasRecordPermission];
-#else
-	return false;
-#endif
 }
 
 void FIOSPlatformMisc::RegisterForRemoteNotifications()
 {
-#if WITH_APPLICATION_CORE
 	if (FApp::IsUnattended())
 	{
 		return;
@@ -1427,7 +1552,7 @@ void FIOSPlatformMisc::RegisterForRemoteNotifications()
 							  completionHandler:^(BOOL bGranted, NSError * _Nullable error) {
 								  if (error)
 								  {
-									  UE_LOG(LogIOS, Log, TEXT("Failed to register for notifications."));
+									  UE_LOGF(LogIOS, Log, "Failed to register for notifications.");
 								  }
 								  else
 								  {
@@ -1447,7 +1572,6 @@ void FIOSPlatformMisc::RegisterForRemoteNotifications()
 								  }
 							  }];
     });
-#endif
 #endif
 }
 
@@ -1512,12 +1636,8 @@ FIOSPlatformMisc::EIOSAuthNotificationStatus FIOSPlatformMisc::GetNotificationAu
 
 FString FIOSPlatformMisc::GetPendingActivationProtocol()
 {
-#if WITH_APPLICATION_CORE
 	NSString* ActivationProtocol = [[IOSAppDelegate GetDelegate] GetPendingActivationProtocol];
 	return FString(ActivationProtocol);
-#else
-	return {};
-#endif
 }
 
 namespace UE::FIOSPlatformMisc::Entitlements
@@ -1814,6 +1934,39 @@ void FIOSPlatformMisc::GetValidTargetPlatforms(TArray<FString>& TargetPlatformNa
 #endif
 }
 
+ENetworkConnectionType FIOSPlatformMisc::GetNetworkConnectionType()
+{
+	static TOptional<ENetworkConnectionType> ConnectionType = {};
+	static double LastCheckTime = 0;
+
+	const double CurrentTime = FPlatformTime::Seconds();
+	const double CheckInterval = 0.2;
+
+	if (!ConnectionType.IsSet() || CurrentTime >= LastCheckTime + CheckInterval)
+	{
+		ConnectionType = UE::FIOSPlatformMisc::CheckNetworkConnectionType();
+		LastCheckTime = CurrentTime;
+	}
+
+	ensure(ConnectionType.IsSet());
+	return ConnectionType.GetValue();
+}
+
+bool FIOSPlatformMisc::IsDataSavingNetworkConnection()
+{
+	return GetNetworkConnectionCharacteristics().bIsConstrained;
+}
+
+FIOSPlatformMisc::FNetworkConnectionCharacteristics FIOSPlatformMisc::GetNetworkConnectionCharacteristics()
+{
+	return UE::FIOSPlatformMisc::CachedConnectionCharacteristics;
+}
+
+bool FIOSPlatformMisc::HasActiveWiFiConnection()
+{
+    return GetNetworkConnectionType() == ENetworkConnectionType::WiFi;
+}
+
 FString FIOSPlatformMisc::GetCPUVendor()
 {
 	return TEXT("Apple");
@@ -2070,12 +2223,7 @@ static TMap<FString, FString> GetPredefinedConfigRuleVars()
 
 const TMap<FString, FString>& FIOSPlatformMisc::GetConfigRuleVars()
 {
-#if WITH_APPLICATION_CORE
 	return FIOSConfigRules::GetConfigRulesMap();
-#else
-	static TMap<FString, FString> Map;
-	return Map;
-#endif
 }
 
 void FIOSPlatformMisc::PlatformPreInit()
@@ -2087,9 +2235,7 @@ void FIOSPlatformMisc::PlatformPreInit()
     // turn off SIGPIPE crashes
     signal(SIGPIPE, SIG_IGN);
 
-#if WITH_APPLICATION_CORE
 	FIOSConfigRules::Init(GetPredefinedConfigRuleVars());
-#endif
 }
 
 // Make sure that SetStoredValue and GetStoredValue generate the same key
@@ -2199,8 +2345,8 @@ void FIOSPlatformMisc::SetCrashHandler(void (* CrashHandler)(const FGenericCrash
         }
         else
         {
-            UE_LOG(LogIOS, Log, TEXT("Failed to enable PLCrashReporter: %s"), *FString([Error localizedDescription]));
-            UE_LOG(LogIOS, Log, TEXT("Falling back to native signal handlers"));
+            UE_LOGF(LogIOS, Log, "Failed to enable PLCrashReporter: %ls", *FString([Error localizedDescription]));
+            UE_LOGF(LogIOS, Log, "Falling back to native signal handlers");
  
             struct sigaction Action;
             FMemory::Memzero(&Action, sizeof(struct sigaction));
@@ -2240,9 +2386,7 @@ void FIOSPlatformMisc::RequestExit(bool Force, const TCHAR* CallSite)
 	else
 	{
 		// ForceExit is sort of a misnomer here.  This will exit the engine loop before calling _Exit() from the app delegate
-#if WITH_APPLICATION_CORE
 		[[IOSAppDelegate GetDelegate] ForceExit];
-#endif
 	}
 }
 
@@ -2255,13 +2399,11 @@ void FIOSPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, const
 	else
 	{
 		// Implementation will ignore the return code - this may be important, so warn.
-		UE_LOG(LogIOS, Warning, TEXT("FIOSPlatformMisc::RequestExitWithStatus(%i, %d, %s) - return code will be ignored by the generic implementation."),
+		UE_LOGF(LogIOS, Warning, "FIOSPlatformMisc::RequestExitWithStatus(%i, %d, %ls) - return code will be ignored by the generic implementation.",
 			Force, ReturnCode, CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 
 		// ForceExit is sort of a misnomer here.  This will exit the engine loop before calling _Exit() from the app delegate
-#if WITH_APPLICATION_CORE
 		[[IOSAppDelegate GetDelegate] ForceExit];
-#endif
 	}
 }
 

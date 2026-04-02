@@ -139,7 +139,7 @@ void FAudioReverbEffect::PrintSettings() const
 		Settings.RoomRolloffFactor
 	);
 
-	UE_LOG(LogTemp, Log, TEXT("%s"), *Params);
+	UE_LOGF(LogTemp, Log, "%ls", *Params);
 #endif // ENABLE_REVERB_SETTINGS_PRINTING
 }
 
@@ -270,7 +270,7 @@ void FAudioEQEffect::PrintSettings() const
 		Settings.Bandwidth3
 	);
 
-	UE_LOG(LogTemp, Log, TEXT("%s"), *Params);
+	UE_LOGF(LogTemp, Log, "%ls", *Params);
 #endif
 }
 
@@ -405,12 +405,12 @@ void FAudioEffectsManager::SetReverbSettings( const FReverbSettings& ReverbSetti
 	{
 		FString CurrentReverbName = CurrentReverbAsset ? CurrentReverbAsset->GetName() : TEXT("None");
 		FString NextReverbName = ReverbSettings.ReverbEffect ? ReverbSettings.ReverbEffect->GetName() : TEXT("None");
-		UE_LOG(LogAudio, Log, TEXT( "FAudioDevice::SetReverbSettings(): Old - %s  New - %s:%f (%f)" ),
+		UE_LOGF(LogAudio, Log, "FAudioDevice::SetReverbSettings(): Old - %ls  New - %ls:%f (%f)",
 			*CurrentReverbName, *NextReverbName, ReverbSettings.Volume, ReverbSettings.FadeTime );
 
 		if( ReverbSettings.Volume > 1.0f )
 		{
-			UE_LOG(LogAudio, Warning, TEXT( "FAudioDevice::SetReverbSettings(): Illegal volume %g (should be 0.0f <= Volume <= 1.0f)" ), ReverbSettings.Volume );
+			UE_LOGF(LogAudio, Warning, "FAudioDevice::SetReverbSettings(): Illegal volume %g (should be 0.0f <= Volume <= 1.0f)", ReverbSettings.Volume );
 		}
 
 		CurrentReverbSettings = ReverbSettings;
@@ -452,7 +452,7 @@ void FAudioEffectsManager::SetMixSettings(USoundMix* NewMix, bool bIgnorePriorit
 		// Check whether the priority of this SoundMix is higher than existing one
 		if (CurrentEQMix == NULL || bIgnorePriority || NewMix->EQPriority > CurrentEQMix->EQPriority)
 		{
-			UE_LOG(LogAudio, Log, TEXT( "FAudioEffectsManager::SetMixSettings(): %s" ), *NewMix->GetName() );
+			UE_LOGF(LogAudio, Log, "FAudioEffectsManager::SetMixSettings(): %ls", *NewMix->GetName() );
 
 			SourceEQEffect = CurrentEQEffect;
 			SourceEQEffect.RootTime = FApp::GetCurrentTime();
@@ -484,7 +484,7 @@ void FAudioEffectsManager::ClearMixSettings()
 {
 	if (CurrentEQMix)
 	{
-		UE_LOG(LogAudio, Log, TEXT( "FAudioEffectsManager::ClearMixSettings(): %s" ), *CurrentEQMix->GetName() );
+		UE_LOGF(LogAudio, Log, "FAudioEffectsManager::ClearMixSettings(): %ls", *CurrentEQMix->GetName() );
 
 		SourceEQEffect = CurrentEQEffect;
 		double CurrentTime = FApp::GetCurrentTime();

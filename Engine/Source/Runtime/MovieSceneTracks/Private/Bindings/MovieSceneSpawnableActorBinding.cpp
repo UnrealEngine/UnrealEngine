@@ -73,7 +73,7 @@ static void LogRemovedExternalObjects(UObject* ReferencingObject, const TArray<U
 	{
 		return ensure(Object) ? Object->GetPathName() : TEXT("null");
 	});
-	UE_LOG(LogMovieScene, Warning, TEXT("While saving %s, the following references were cleared because they were private and external: %s"),
+	UE_LOGF(LogMovieScene, Warning, "While saving %ls, the following references were cleared because they were private and external: %ls",
 		*ReferencingObject->GetPathName(), *List
 		);
 }
@@ -303,7 +303,7 @@ UWorld* UMovieSceneSpawnableActorBinding::GetWorldContext(TSharedRef<const UE::M
 			}
 			else
 			{
-				UE_LOG(LogMovieScene, Warning, TEXT("Can't find sublevel '%s' to spawn into, defaulting to Persistent level"), *DesiredLevelName.ToString());
+				UE_LOGF(LogMovieScene, Warning, "Can't find sublevel '%ls' to spawn into, defaulting to Persistent level", *DesiredLevelName.ToString());
 			}
 		}
 	}

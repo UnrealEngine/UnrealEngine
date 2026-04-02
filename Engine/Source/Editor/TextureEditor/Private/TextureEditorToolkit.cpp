@@ -1717,7 +1717,7 @@ void FTextureEditorToolkit::CreateInternalWidgets()
 		}
 		else
 		{
-			UE_LOG(LogTextureEditor, Warning, TEXT("Project packaging settings not using Oodle? Failed to recognize compression: %s - using Kraken for estimation."), *LookupCompressor);
+			UE_LOGF(LogTextureEditor, Warning, "Project packaging settings not using Oodle? Failed to recognize compression: %ls - using Kraken for estimation.", *LookupCompressor);
 			OodleCompressor = FOodleDataCompression::ECompressor::Kraken;
 		}
 
@@ -1734,7 +1734,7 @@ void FTextureEditorToolkit::CreateInternalWidgets()
 		}
 		else
 		{
-			UE_LOG(LogTextureEditor, Warning, TEXT("PackageCompressionLevel_Distribution in Project Settings is an invalid value = %d, must be [-128, 127]"), ProjectSettings->PackageCompressionLevel_Distribution);
+			UE_LOGF(LogTextureEditor, Warning, "PackageCompressionLevel_Distribution in Project Settings is an invalid value = %d, must be [-128, 127]", ProjectSettings->PackageCompressionLevel_Distribution);
 		}
 		FOodleDataCompression::ECompressionLevelFromValue(PackageCompressionLevel_Distribution8, OodleCompressionLevel);
 		FOodleDataCompression::ECompressionLevelToString(OodleCompressionLevel, &LevelName);
@@ -1757,7 +1757,7 @@ void FTextureEditorToolkit::CreateInternalWidgets()
 		}
 		else
 		{
-			UE_LOG(LogTextureEditor, Verbose, TEXT("No compression block size found in settings - using 64KB"));
+			UE_LOGF(LogTextureEditor, Verbose, "No compression block size found in settings - using 64KB");
 			CompressionBlockSize = 64*1024;
 		}
 	}
@@ -3977,7 +3977,7 @@ void FTextureEditorToolkit::PackagingSettingsChanged(TSharedPtr<FString> Selecti
 
 		if (IntFitsIn<int8>(CompressionLevelFromSettings) == false)
 		{
-			UE_LOG(LogTextureEditor, Warning, TEXT("PackageCompressionLevel_%s in Project Settings is an invalid value = %d, must be [-128, 127]"), **Selection, CompressionLevelFromSettings);
+			UE_LOGF(LogTextureEditor, Warning, "PackageCompressionLevel_%ls in Project Settings is an invalid value = %d, must be [-128, 127]", **Selection, CompressionLevelFromSettings);
 			CompressionLevelFromSettings = (int32)FOodleDataCompression::ECompressionLevel::Optimal3;
 		}
 

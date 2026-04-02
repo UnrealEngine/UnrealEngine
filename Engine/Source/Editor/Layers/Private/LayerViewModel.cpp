@@ -17,11 +17,11 @@ FLayerViewModel::FLayerViewModel( const TWeakObjectPtr< ULayer >& InLayer, const
 	// Sanity checks
 	if (!Editor.IsValid())
 	{
-		UE_LOG(LogLayerViewModel, Fatal, TEXT("This function requires Editor.IsValid() == true."));
+		UE_LOGF(LogLayerViewModel, Fatal, "This function requires Editor.IsValid() == true.");
 	}
 	else if (WorldLayers == nullptr)
 	{
-		UE_LOG(LogLayerViewModel, Fatal, TEXT("This function requires Editor->GetEditorSubsystem<ULayersSubsystem>() to be already loaded rather than being a nullptr."));
+		UE_LOGF(LogLayerViewModel, Fatal, "This function requires Editor->GetEditorSubsystem<ULayersSubsystem>() to be already loaded rather than being a nullptr.");
 	}
 }
 

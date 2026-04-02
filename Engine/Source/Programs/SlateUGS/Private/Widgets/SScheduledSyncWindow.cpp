@@ -152,7 +152,7 @@ void SScheduledSyncWindow::HandleTextBoxTextCommited(const FText& NewText, EText
 	// we expect an hour, minute and am/pm
 	if (Tokens.Num() != 3)
 	{
-		UE_LOG(LogSlateUGS, Warning, TEXT("Invalid Time Format %s, should be in the form of <HH:MM[am/pm]>"), *NewText.ToString());
+		UE_LOGF(LogSlateUGS, Warning, "Invalid Time Format %ls, should be in the form of <HH:MM[am/pm]>", *NewText.ToString());
 		return;
 	}
 
@@ -185,7 +185,7 @@ void SScheduledSyncWindow::HandleTextBoxTextCommited(const FText& NewText, EText
 	}
 	else
 	{
-		UE_LOG(LogSlateUGS, Warning, TEXT("Invalid Time Format %s, should be in the form of <HH:MM[am/pm]>"), *NewText.ToString());
+		UE_LOGF(LogSlateUGS, Warning, "Invalid Time Format %ls, should be in the form of <HH:MM[am/pm]>", *NewText.ToString());
 	}
 }
 

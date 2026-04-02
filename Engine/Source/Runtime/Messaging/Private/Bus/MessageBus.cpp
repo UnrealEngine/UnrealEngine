@@ -50,7 +50,7 @@ void FMessageBus::Forward(
 	{
 		FString RecipientStr = FString::JoinBy(Context->GetRecipients(), TEXT("+"), &FMessageAddress::ToString);
 
-		UE_LOG(LogMessaging, Verbose, TEXT("Forwarding %s from %s to %s"),
+		UE_LOGF(LogMessaging, Verbose, "Forwarding %ls from %ls to %ls",
 			*Context->GetMessageTypePathName().ToString(),
 			*Context->GetSender().ToString(), *RecipientStr);
 	}
@@ -81,7 +81,7 @@ void FMessageBus::Intercept(const TSharedRef<IMessageInterceptor, ESPMode::Threa
 
 	if (!RecipientAuthorizer.IsValid() || RecipientAuthorizer->AuthorizeInterceptor(Interceptor, MessageType))
 	{
-		UE_LOG(LogMessaging, Verbose, TEXT("Adding invterceptor %s"), *Interceptor->GetDebugName().ToString());
+		UE_LOGF(LogMessaging, Verbose, "Adding invterceptor %ls", *Interceptor->GetDebugName().ToString());
 		Router->AddInterceptor(Interceptor, MessageType);
 	}			
 }
@@ -103,7 +103,7 @@ void FMessageBus::Publish(
 	const TSharedRef<IMessageSender, ESPMode::ThreadSafe>& Publisher
 )
 {
-	UE_LOG(LogMessaging, Verbose, TEXT("Publishing %s from sender %s"), *TypeInfo->GetName(), *Publisher->GetSenderAddress().ToString());
+	UE_LOGF(LogMessaging, Verbose, "Publishing %ls from sender %ls", *TypeInfo->GetName(), *Publisher->GetSenderAddress().ToString());
 
 	Router->RouteMessage(MakeShared<FMessageContext, ESPMode::ThreadSafe>(
 		Message,
@@ -123,7 +123,7 @@ void FMessageBus::Publish(
 
 void FMessageBus::Register(const FMessageAddress& Address, const TSharedRef<IMessageReceiver, ESPMode::ThreadSafe>& Recipient)
 {
-	UE_LOG(LogMessaging, Verbose, TEXT("Registering %s"), *Address.ToString());
+	UE_LOGF(LogMessaging, Verbose, "Registering %ls", *Address.ToString());
 	Router->AddRecipient(Address, Recipient);
 }
 
@@ -140,7 +140,7 @@ void FMessageBus::Send(
 	const TSharedRef<IMessageSender, ESPMode::ThreadSafe>& Sender
 )
 {
-	UE_LOG(LogMessaging, Verbose, TEXT("Sending %s to %d recipients"), *TypeInfo->GetName(), Recipients.Num());
+	UE_LOGF(LogMessaging, Verbose, "Sending %ls to %d recipients", *TypeInfo->GetName(), Recipients.Num());
 
 	Router->RouteMessage(MakeShared<FMessageContext, ESPMode::ThreadSafe>(
 		Message,
@@ -181,7 +181,7 @@ TSharedPtr<IMessageSubscription, ESPMode::ThreadSafe> FMessageBus::Subscribe(
 	{
 		if (!RecipientAuthorizer.IsValid() || RecipientAuthorizer->AuthorizeSubscription(Subscriber, MessageType))
 		{
-			UE_LOG(LogMessaging, Verbose, TEXT("Subscribing %s"), *Subscriber->GetDebugName().ToString());
+			UE_LOGF(LogMessaging, Verbose, "Subscribing %ls", *Subscriber->GetDebugName().ToString());
 			TSharedRef<IMessageSubscription, ESPMode::ThreadSafe> Subscription = MakeShareable(new FMessageSubscription(Subscriber, MessageType, ScopeRange));
 			Router->AddSubscription(Subscription);
 
@@ -197,7 +197,7 @@ void FMessageBus::Unintercept(const TSharedRef<IMessageInterceptor, ESPMode::Thr
 {
 	if (!MessageType.IsNull())
 	{
-		UE_LOG(LogMessaging, Verbose, TEXT("Unintercepting %s"), *Interceptor->GetDebugName().ToString());
+		UE_LOGF(LogMessaging, Verbose, "Unintercepting %ls", *Interceptor->GetDebugName().ToString());
 		Router->RemoveInterceptor(Interceptor, MessageType);
 	}
 }
@@ -205,10 +205,10 @@ void FMessageBus::Unintercept(const TSharedRef<IMessageInterceptor, ESPMode::Thr
 
 void FMessageBus::Unregister(const FMessageAddress& Address)
 {
-	UE_LOG(LogMessaging, Verbose, TEXT("Attempting to unregister %s"), *Address.ToString());
+	UE_LOGF(LogMessaging, Verbose, "Attempting to unregister %ls", *Address.ToString());
 	if (!RecipientAuthorizer.IsValid() || RecipientAuthorizer->AuthorizeUnregistration(Address))
 	{
-		UE_LOG(LogMessaging, Verbose, TEXT("Unregistered %s"), *Address.ToString());
+		UE_LOGF(LogMessaging, Verbose, "Unregistered %ls", *Address.ToString());
 		Router->RemoveRecipient(Address);
 	}
 }
@@ -220,7 +220,7 @@ void FMessageBus::Unsubscribe(const TSharedRef<IMessageReceiver, ESPMode::Thread
 	{
 		if (!RecipientAuthorizer.IsValid() || RecipientAuthorizer->AuthorizeUnsubscription(Subscriber, MessageType))
 		{
-			UE_LOG(LogMessaging, Verbose, TEXT("Unsubscribing %s"), *Subscriber->GetDebugName().ToString());
+			UE_LOGF(LogMessaging, Verbose, "Unsubscribing %ls", *Subscriber->GetDebugName().ToString());
 			Router->RemoveSubscription(Subscriber, MessageType);
 		}
 	}

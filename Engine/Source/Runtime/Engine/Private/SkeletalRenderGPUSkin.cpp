@@ -3069,9 +3069,8 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 
 	if (GPUSkinTechnique != ESkeletalMeshGPUSkinTechnique::MeshDeformer && InDynamicData.GetMeshDeformerInstanceForLOD(LODIndex) != nullptr)
 	{
-		UE_LOG(LogSkeletalGPUSkinMesh, Fatal,
-			TEXT("Skeletal mesh %s, LOD %d is not set to use the mesh deformer skin technique, but the component deformer instance is valid. ")
-			TEXT("This means a mesh deformer was added but the skeletal mesh object was not recreated."),
+		UE_LOGF(LogSkeletalGPUSkinMesh, Fatal,
+			"Skeletal mesh %ls, LOD %d is not set to use the mesh deformer skin technique, but the component deformer instance is valid. " "This means a mesh deformer was added but the skeletal mesh object was not recreated.",
 			*InDynamicData.GetFName().ToString(), LODIndex);
 	}
 

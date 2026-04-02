@@ -955,7 +955,7 @@ void FMeshUtilities::BuildSkeletalModelFromChunks(
 		Section.CalcUse16BitBoneIndex();
 
 		// Log info about the chunk.
-		UE_LOG(LogSkeletalMesh, Verbose, TEXT("Section %u: %u vertices, %u active bones"),
+		UE_LOGF(LogSkeletalMesh, Verbose, "Section %u: %u vertices, %u active bones",
 			SectionIndex,
 			Section.GetNumVertices(),
 			Section.BoneMap.Num()
@@ -2554,7 +2554,7 @@ public:
 				// Make sure the raw mesh is not irreparably malformed.
 				if (!RawMesh.IsValidOrFixable())
 				{
-					UE_LOG(LogMeshUtilities, Error, TEXT("Raw mesh is corrupt for LOD%d."), LODIndex);
+					UE_LOGF(LogMeshUtilities, Error, "Raw mesh is corrupt for LOD%d.", LODIndex);
 					return false;
 				}
 				LODBuildSettings[LODIndex] = SrcModel.BuildSettings;
@@ -2665,12 +2665,12 @@ public:
 		// Bail if there is no raw mesh data from which to build a renderable mesh.
 		if (LODMeshes.Num() == 0)
 		{
-			UE_LOG(LogMeshUtilities, Error, TEXT("Raw Mesh data contains no mesh data to build a mesh that can be rendered."));
+			UE_LOGF(LogMeshUtilities, Error, "Raw Mesh data contains no mesh data to build a mesh that can be rendered.");
 			return false;
 		}
 		else if (LODMeshes[0].WedgeIndices.Num() == 0)
 		{
-			UE_LOG(LogMeshUtilities, Error, TEXT("Raw Mesh data contains no wedge index data to build a mesh that can be rendered."));
+			UE_LOGF(LogMeshUtilities, Error, "Raw Mesh data contains no wedge index data to build a mesh that can be rendered.");
 			return false;
 		}
 
@@ -2685,7 +2685,7 @@ public:
 		int32 NumSourceModels = StaticMesh->GetNumSourceModels();
 		if (NumSourceModels == 0)
 		{
-			UE_LOG(LogMeshUtilities, Error, TEXT("Mesh contains zero source models."));
+			UE_LOGF(LogMeshUtilities, Error, "Mesh contains zero source models.");
 			return false;
 		}
 
@@ -2724,7 +2724,7 @@ public:
 
 				if (DestMesh.WedgeIndices.Num() > 0 && !DestMesh.IsValid())
 				{
-					UE_LOG(LogMeshUtilities, Error, TEXT("Mesh reduction produced a corrupt mesh for LOD%d"), LODIndex);
+					UE_LOGF(LogMeshUtilities, Error, "Mesh reduction produced a corrupt mesh for LOD%d", LODIndex);
 					return false;
 				}
 				OutWasReduced[LODIndex] = true;
@@ -2784,7 +2784,7 @@ public:
 
 		if (NumValidLODs < 1)
 		{
-			UE_LOG(LogMeshUtilities, Error, TEXT("Mesh reduction produced zero LODs."));
+			UE_LOGF(LogMeshUtilities, Error, "Mesh reduction produced zero LODs.");
 			return false;
 		}
 		Stage = EStage::Reduce;
@@ -3922,7 +3922,7 @@ public:
 						}
 						else
 						{
-							UE_LOG(LogSkeletalMesh, Display, TEXT("%s"), *(TextMessage.ToString()));
+							UE_LOGF(LogSkeletalMesh, Display, "%ls", *(TextMessage.ToString()));
 						}
 					}
 				}
@@ -4382,7 +4382,7 @@ bool FMeshUtilities::BuildSkeletalMesh(
 			bHasBadSections |= (Section.NumTriangles == 0);
 
 			// Log info about the section.
-			UE_LOG(LogSkeletalMesh, Log, TEXT("Section %u: Material=%u, %u triangles"),
+			UE_LOGF(LogSkeletalMesh, Log, "Section %u: Material=%u, %u triangles",
 				SectionIndex,
 				Section.MaterialIndex,
 				Section.NumTriangles
@@ -4432,7 +4432,7 @@ bool FMeshUtilities::BuildSkeletalMesh(
 	}
 	else
 	{
-		UE_LOG(LogSkeletalMesh, Fatal, TEXT("Cannot call FMeshUtilities::BuildSkeletalMesh on a console!"));
+		UE_LOGF(LogSkeletalMesh, Fatal, "Cannot call FMeshUtilities::BuildSkeletalMesh on a console!");
 	}
 	return false;
 #endif

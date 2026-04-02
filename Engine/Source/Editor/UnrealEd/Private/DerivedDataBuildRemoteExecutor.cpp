@@ -43,21 +43,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogDerivedDataBuildRemoteExecutor, Log, All);
 
 class FRemoteBuildWorkerExecutor;
 
-/**
- * This implements a remote execution interface for Derived Data Build
- * using Zen Structured Compute interfaces to get work done. 
- 
- * All build actions are typically submitted to the same Zen server which 
- * is responsible for build outputs (Project Store) and local DDC. This Zen 
- * server is responsible for dispatching the work elsewhere but can also 
- * execute it locally when appropriate.
- * 
- * The current implementation uses the "legacy" REST API for simplicity,
- * but should be upgraded to use the new queue-oriented API as soon
- * as possible since that is more efficient and more flexible.
- * 
- */
-
 class FRemoteBuildExecutionRequest final : public FRequestBase
 {
 public:
@@ -128,7 +113,6 @@ private:
 
 	// General utility methods
 	static FCbObject BuildWorkerDescriptor(const FBuildWorker& Worker, const int TimeoutSeconds);
-	void PrepareActionForPost();
 
 	bool ProcessCancellation();
 	bool IsResultOk(const UE::Zen::FZenHttpRequest::Result& Result, const TCHAR* OperationDesc);
@@ -165,7 +149,6 @@ public:
 
 		bool bConfigEnabled = false;
 		GConfig->GetBool(TEXT("DerivedDataBuildRemoteExecutor"), TEXT("bEnabled"), bConfigEnabled, GEngineIni);
-		GConfig->GetBool(TEXT("DerivedDataBuildRemoteExecutor"), TEXT("bContentNegotiationEnabled"), bContentNegotiationEnabled, GEngineIni);
 		GConfig->GetInt(TEXT("DerivedDataBuildRemoteExecutor"), TEXT("GlobalExecutionTimeoutSeconds"), GlobalExecutionTimeoutSeconds, GEngineIni);
 
 		if (bConfigEnabled || FParse::Param(FCommandLine::Get(), TEXT("DDC2RemoteExecution")))
@@ -220,6 +203,12 @@ public:
 		FOnBuildWorkerActionComplete&& OnComplete) final
 	{
 		{
+			// TODO: This block forces resolution of inputs before we attempt to determine which
+			//		 inputs need to be uploaded.  This is required because we can't refer to inputs
+			//		 in the Merkle tree by their RawHash/RawSize but instead must send their CompressedHash/
+			//		 CompressedSize.  Once the remote execution API allows us to represent inputs with RawHash/
+			//		 RawSize, this block can be removed and we can find missing CAS inputs without having resolved
+			//		 the inputs first.
 			TArray<FUtf8StringView> MissingInputs;
 			uint64 TotalInputSize = 0;
 			uint64 TotalMissingInputSize = 0;
@@ -250,9 +239,9 @@ public:
 		new FRemoteBuildExecutionRequest(*this, Action, Inputs, Policy, Worker, BuildSystem, Owner, MoveTemp(OnComplete));
 	}
 
-	TConstArrayView<FUtf8StringView> GetHostPlatforms() const final
+	TConstArrayView<FStringView> GetHostPlatforms() const final
 	{
-		static constexpr FUtf8StringView HostPlatforms[]{UTF8TEXTVIEW("Win64"), UTF8TEXTVIEW("Linux"), UTF8TEXTVIEW("Mac")};
+		static constexpr FStringView HostPlatforms[]{TEXTVIEW("Win64"), TEXTVIEW("Linux"), TEXTVIEW("Mac")};
 		return HostPlatforms;
 	}
 
@@ -305,11 +294,6 @@ public:
 		ProcessingThreadEvent->Trigger();
 	}
 
-	bool IsContentNegotiationEnabled() const
-	{
-		return bContentNegotiationEnabled;
-	}
-
 private:
 	struct FStats
 	{
@@ -340,9 +324,9 @@ private:
 
 		void Dump()
 		{
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT(""));
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("DDC Remote Execution Stats"));
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("=========================="));
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "");
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "DDC Remote Execution Stats");
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Display, "==========================");
 			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Total remote builds"), TotalRemoteBuilds.load());
 			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Successful remote builds"), TotalSuccessfulRemoteBuilds.load());
 			UE_LOG(LogDerivedDataBuildRemoteExecutor, Display, TEXT("%-36s=%10") UINT64_FMT, TEXT("Timed out remote builds"), TotalTimedOutRemoteBuilds.load());
@@ -436,18 +420,13 @@ private:
 
 		bool TryStartNewBuild(FStats& InStats)
 		{
-			if (!bEnableLimits)
-			{
-				return true;
-			}
-
-			if ((InStats.TotalRemoteBuilds.fetch_add(1, std::memory_order_relaxed) >= MaxTotalRemoteBuilds))
+			if ((InStats.TotalRemoteBuilds.fetch_add(1, std::memory_order_relaxed) >= MaxTotalRemoteBuilds) && bEnableLimits)
 			{
 				InStats.TotalRemoteBuilds.fetch_sub(1, std::memory_order_relaxed);
 				return false;
 			}
 
-			if ((InStats.InFlightRemoteBuilds.fetch_add(1, std::memory_order_relaxed) >= MaxInFlightRemoteBuilds))
+			if ((InStats.InFlightRemoteBuilds.fetch_add(1, std::memory_order_relaxed) >= MaxInFlightRemoteBuilds) && bEnableLimits)
 			{
 				InStats.TotalRemoteBuilds.fetch_sub(1, std::memory_order_relaxed);
 				InStats.InFlightRemoteBuilds.fetch_sub(1, std::memory_order_relaxed);
@@ -482,7 +461,6 @@ private:
 	TUniquePtr<UE::Zen::FScopeZenService> ScopeZenService;
 	TUniquePtr<UE::Zen::FZenHttpRequestPool> RequestPool;
 	bool bEnabled;
-	bool bContentNegotiationEnabled = false;
 	std::atomic<bool> bProcessingThreadRunning;
 };
 
@@ -540,14 +518,14 @@ FCbObject FRemoteBuildExecutionRequest::BuildWorkerDescriptor(const FBuildWorker
 	//WorkerDescriptor.AddInteger(ANSITEXTVIEW("memory"), 1 * 1024 * 1024 * 1024);
 
 	WorkerDescriptor.BeginArray(ANSITEXTVIEW("environment"));
-	Worker.IterateEnvironment([&WorkerDescriptor](FUtf8StringView Name, FUtf8StringView Value)
+	Worker.IterateEnvironment([&WorkerDescriptor](FStringView Name, FStringView Value)
 		{
-			WorkerDescriptor.AddString(WriteToUtf8String<256>(Name, "=", Value));
+			WorkerDescriptor.AddString(WriteToString<256>(Name, "=", Value));
 		});
 	WorkerDescriptor.EndArray();
 
 	WorkerDescriptor.BeginArray(ANSITEXTVIEW("executables"));
-	Worker.IterateExecutables([&WorkerDescriptor](FUtf8StringView Key, const FIoHash& RawHash, uint64 RawSize)
+	Worker.IterateExecutables([&WorkerDescriptor](FStringView Key, const FIoHash& RawHash, uint64 RawSize)
 		{
 			WorkerDescriptor.BeginObject();
 			WorkerDescriptor.AddString(ANSITEXTVIEW("name"), Key);
@@ -558,7 +536,7 @@ FCbObject FRemoteBuildExecutionRequest::BuildWorkerDescriptor(const FBuildWorker
 	WorkerDescriptor.EndArray();
 
 	WorkerDescriptor.BeginArray("files");
-	Worker.IterateFiles([&WorkerDescriptor](FUtf8StringView Key, const FIoHash& RawHash, uint64 RawSize)
+	Worker.IterateFiles([&WorkerDescriptor](FStringView Key, const FIoHash& RawHash, uint64 RawSize)
 		{
 			WorkerDescriptor.BeginObject();
 			WorkerDescriptor.AddString(ANSITEXTVIEW("name"), Key);
@@ -605,7 +583,7 @@ bool FRemoteBuildExecutionRequest::IsResultOk(const UE::Zen::FZenHttpRequest::Re
 {
 	if (Result == Zen::FZenHttpRequest::Result::Failed)
 	{
-		UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: operation '%s' produced a failed result!"), OperationDesc);
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: operation '%ls' produced an failed result!", OperationDesc);
 
 		State.Owner.End(this, [this]
 		{
@@ -621,7 +599,7 @@ bool FRemoteBuildExecutionRequest::IsResponseOk(const int ResponseCode, const TC
 {
 	if (!UE::Zen::IsSuccessCode(ResponseCode))
 	{
-		UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: operation '%s' produced an error result (%d)!"), OperationDesc, ResponseCode);
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: operation '%ls' produced an error result (%d)!", OperationDesc, ResponseCode);
 
 		State.Owner.End(this, [this]
 			{
@@ -641,7 +619,7 @@ void FRemoteBuildExecutionRequest::DetermineIfWorkerExists_Async()
 			State.WorkerDescriptionId = State.WorkerDescriptor.GetHash();
 
 			TStringBuilder<128> WorkerUri;
-			WorkerUri.Append("/compute/workers/");
+			WorkerUri.Append("/apply/workers/");
 			WorkerUri << State.WorkerDescriptionId;
 
 			UE::Zen::FZenScopedRequestPtr Request(Executor.RequestPool.Get(), false);
@@ -658,7 +636,7 @@ void FRemoteBuildExecutionRequest::PostWorkerObject_Async()
 	UE::Tasks::Launch(TEXT("FRemoteBuildExecutionRequest::PostWorkerObject"), [this]
 		{
 			TStringBuilder<128> WorkerUri;
-			WorkerUri.Append("/compute/workers/");
+			WorkerUri.Append("/apply/workers/");
 			WorkerUri << State.WorkerDescriptionId;
 
 			Executor.Stats.TotalWorkerObjectsUploaded.AddBlob(State.WorkerDescriptor.GetSize());
@@ -690,7 +668,7 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 	UE::Tasks::Launch(TEXT("FRemoteBuildExecutionRequest::PostWorkerPackage"), [this]
 		{
 			TStringBuilder<128> WorkerUri;
-			WorkerUri.Append("/compute/workers/");
+			WorkerUri.Append("/apply/workers/");
 			WorkerUri << State.WorkerDescriptionId;
 
 			uint64_t AttachmentBytes{};
@@ -698,7 +676,7 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 
 			{
 				TSet<FIoHash> WorkerFileHashes;
-				State.BuildWorker.IterateExecutables([NeedHashes = State.NeedHashes, &WorkerFileHashes](FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)
+				State.BuildWorker.IterateExecutables([NeedHashes = State.NeedHashes, &WorkerFileHashes](FStringView Path, const FIoHash& RawHash, uint64 RawSize)
 					{
 						if (NeedHashes.Contains(RawHash))
 						{
@@ -706,7 +684,7 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 						}
 					});
 
-				State.BuildWorker.IterateFiles([NeedHashes = State.NeedHashes, &WorkerFileHashes](FUtf8StringView Path, const FIoHash& RawHash, uint64 RawSize)
+				State.BuildWorker.IterateFiles([NeedHashes = State.NeedHashes, &WorkerFileHashes](FStringView Path, const FIoHash& RawHash, uint64 RawSize)
 					{
 						if (NeedHashes.Contains(RawHash))
 						{
@@ -716,7 +694,7 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 
 				if (State.NeedHashes.Num() != WorkerFileHashes.Num())
 				{
-					UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: build input file missing!"));
+					UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: build input file missing!");
 					State.Result = UE::Zen::FZenHttpRequest::Result::Failed;
 					State.ResponseCode = 0;
 					OnPostWorkerPackageComplete(State.Result);
@@ -724,7 +702,7 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 				}
 
 				FRequestOwner BlockingOwner(EPriority::Blocking);
-				State.BuildWorker.Resolve(WorkerFileHashes.Array(), BlockingOwner, [&Package, &AttachmentBytes](FBuildWorkerResolvedParams&& Params)
+				State.BuildWorker.FindFileData(WorkerFileHashes.Array(), BlockingOwner, [&Package, &AttachmentBytes](FBuildWorkerFileDataCompleteParams&& Params)
 					{
 						for (const FCompressedBuffer& Buffer : Params.Files)
 						{
@@ -737,7 +715,7 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 
 			Package.SetObject(State.WorkerDescriptor);
 
-			Executor.Stats.TotalWorkerPackagesUploaded.AddBlob(AttachmentBytes + State.WorkerDescriptor.GetSize());
+			Executor.Stats.TotalActionPackagesUploaded.AddBlob(AttachmentBytes + State.WorkerDescriptor.GetSize());
 
 			UE::Zen::FZenScopedRequestPtr Request(Executor.RequestPool.Get(), false);
 			State.Result = Request->PerformBlockingPostPackage(WorkerUri, Package);
@@ -748,27 +726,20 @@ void FRemoteBuildExecutionRequest::PostWorkerPackage_Async()
 	);
 }
 
-void FRemoteBuildExecutionRequest::PrepareActionForPost()
-{
-	if (!State.Action) 
-	{
-		FCbWriter BuildActionWriter;
-		State.BuildAction.Save(BuildActionWriter);
-		State.Action = BuildActionWriter.Save().AsObject();
-		State.ActionId = State.Action.GetHash();
-	}
-}
-
 void FRemoteBuildExecutionRequest::PostActionObject_Async()
 {
 	UE::Tasks::Launch(TEXT("FRemoteBuildExecutionRequest::PostActionObject"), [this]
 		{
-			PrepareActionForPost();
+			{
+				FCbWriter BuildActionWriter;
+				State.BuildAction.Save(BuildActionWriter);
+				State.Action = BuildActionWriter.Save().AsObject();
+				State.ActionId = State.Action.GetHash();
+			}
 
 			TStringBuilder<128> ActionUri;
-			ActionUri.Append("/compute/jobs/");
+			ActionUri.Append("/apply/jobs/");
 			ActionUri << State.WorkerDescriptionId;
-			ActionUri << "?priority=" << (uint8)State.Owner.GetPriority();
 
 			State.NeedHashes.Empty();
 
@@ -798,27 +769,21 @@ void FRemoteBuildExecutionRequest::PostActionPackage_Async()
 {
 	UE::Tasks::Launch(TEXT("FRemoteBuildExecutionRequest::PostActionPackage"), [this]
 		{
-			PrepareActionForPost();
-
 			uint64_t AttachmentBytes{};
 			FCbPackage ActionPackage;
 
-			// It's valid for NeedHashes to be empty, in the case we go ahead and skip
-			// the initial "needs" probe because the inputs are very small so we may
-			// as well go ahead and send all of them at once without prior negotiation.
-
 			State.BuildInputs.Get().IterateInputs([NeedHashes = State.NeedHashes, &ActionPackage, &AttachmentBytes](FUtf8StringView Key, const FCompressedBuffer& Buffer)
 				{
-					if (NeedHashes.IsEmpty() || NeedHashes.Contains(Buffer.GetRawHash()))
+					if (NeedHashes.Contains(Buffer.GetRawHash()))
 					{
 						ActionPackage.AddAttachment(FCbAttachment{ Buffer });
 						AttachmentBytes += Buffer.GetCompressedSize();
 					}
 				});
 
-			if (!State.NeedHashes.IsEmpty() && (State.NeedHashes.Num() != ActionPackage.GetAttachments().Num()))
+			if (State.NeedHashes.Num() != ActionPackage.GetAttachments().Num())
 			{
-				UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: build input attachment missing!"));
+				UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: build input attachment missing!");
 				State.Result = UE::Zen::FZenHttpRequest::Result::Failed;
 				State.ResponseCode = 0;
 				OnPostActionPackageComplete(State.Result);
@@ -828,9 +793,8 @@ void FRemoteBuildExecutionRequest::PostActionPackage_Async()
 			ActionPackage.SetObject(State.Action);
 
 			TStringBuilder<128> ActionUri;
-			ActionUri.Append("/compute/jobs/");
+			ActionUri.Append("/apply/jobs/");
 			ActionUri << State.WorkerDescriptionId;
-			ActionUri << "?priority=" << (uint8)State.Owner.GetPriority();
 
 			Executor.Stats.TotalActionPackagesUploaded.AddBlob(AttachmentBytes + State.Action.GetSize());
 
@@ -848,7 +812,7 @@ void FRemoteBuildExecutionRequest::GetResultPackage_Async()
 	UE::Tasks::Launch(TEXT("FRemoteBuildExecutionRequest::GetResultPackage"), [this]
 		{
 			TStringBuilder<128> JobGetUri;
-			JobGetUri.Append("/compute/jobs/");
+			JobGetUri.Append("/apply/jobs/");
 			JobGetUri << State.WorkerDescriptionId;
 			JobGetUri << "/";
 			JobGetUri << State.ActionId;
@@ -864,8 +828,6 @@ void FRemoteBuildExecutionRequest::GetResultPackage_Async()
 			else if (State.ResponseCode == 404)
 			{
 				Executor.Stats.TotalTimedOutRemoteBuilds.fetch_add(1, std::memory_order_relaxed);
-
-				UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("result package missing (uri: %s)"), *JobGetUri);
 			}
 			
 			OnGetResultPackageComplete(State.Result);
@@ -917,17 +879,7 @@ void FRemoteBuildExecutionRequest::OnWorkerExistsDetermined(const UE::Zen::FZenH
 	}
 
 	// Worker exists, proceed to action
-	if (Executor.IsContentNegotiationEnabled())
-	{
-		PostActionObject_Async();
-	}
-	else
-	{
-		// Skip the content negotiation and just post the action if
-		// the inputs are small enough or if we just know that it's
-		// very unlikely that the remote end has the content.
-		PostActionPackage_Async();
-	}
+	PostActionObject_Async();
 }
 
 void FRemoteBuildExecutionRequest::OnPostWorkerObjectComplete(const UE::Zen::FZenHttpRequest::Result& Result)
@@ -992,7 +944,7 @@ void FRemoteBuildExecutionRequest::OnPostActionObjectComplete(const UE::Zen::FZe
 		return;
 	}
 
-	if (!IsResponseOk(State.ResponseCode, TEXT("PostActionObject")))
+	if (!IsResponseOk(State.ResponseCode, TEXT("PostWorkerObject")))
 	{
 		return;
 	}
@@ -1024,20 +976,14 @@ void FRemoteBuildExecutionRequest::OnGetResultPackageComplete(const UE::Zen::FZe
 		return;
 	}
 
-	if (!IsResultOk(Result, TEXT("GetResultPackage")))
+	if (!IsResultOk(Result, TEXT("GetResultPackage")) || !IsResponseOk(State.ResponseCode, TEXT("GetResultPackage")))
 	{
 		return;
 	}
 
-	if (State.ResponseCode == 202 /* Accepted */)
+	if (State.ResponseCode == 202)
 	{
-		// Result is not yet available but the job is pending/running
 		QueueGetResultPackage();
-		return;
-	}
-
-	if (!IsResponseOk(State.ResponseCode, TEXT("GetResultPackage")))
-	{
 		return;
 	}
 
@@ -1047,7 +993,7 @@ void FRemoteBuildExecutionRequest::OnGetResultPackageComplete(const UE::Zen::FZe
 
 	if (RemoteBuildOutput.IsNull())
 	{
-		UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: build output blob missing!"));
+		UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: build output blob missing!");
 		State.Owner.End(this, [this]
 			{
 				CompletionCallback({ State.BuildAction.GetKey(), {}, {}, EStatus::Error });
@@ -1079,7 +1025,7 @@ void FRemoteBuildExecutionRequest::OnGetResultPackageComplete(const UE::Zen::FZe
 
 		if (BufferForValue.IsNull())
 		{
-			UE_LOG(LogDerivedDataBuildRemoteExecutor, Warning, TEXT("Remote execution system error: payload blob missing!"));
+			UE_LOGF(LogDerivedDataBuildRemoteExecutor, Warning, "Remote execution system error: payload blob missing!");
 			State.Owner.End(this, [this]
 				{
 					CompletionCallback({ State.BuildAction.GetKey(), {}, {}, EStatus::Error });

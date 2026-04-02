@@ -98,7 +98,7 @@ namespace Private {
 				{
 					FValue DstObject(rapidjson::kObjectType);
 					
-					for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& Member : (*SrcObject)->Values)
+					for (const TPair<FString, TSharedPtr<FJsonValue>>& Member : (*SrcObject)->Values)
 					{
 						TOptional<FValue> DstMember = ConvertToRapidJsonValueInternal(*Member.Value, Allocator);
 						if (DstMember.IsSet())
@@ -120,7 +120,7 @@ namespace Private {
 			return {};
 		}
 
-		UE_LOG(LogJsonConversion, Error, TEXT("UE::Json::Private::ConvertToRapidJsonValueInternal Unable to convert unknown default Json type %d"), int32{EnumToUnderlyingType(SrcValue.Type)});
+		UE_LOGF(LogJsonConversion, Error, "UE::Json::Private::ConvertToRapidJsonValueInternal Unable to convert unknown default Json type %d", SrcValue.Type);
 		return {};
 	}
 }
@@ -189,7 +189,7 @@ TSharedPtr<FJsonValue> ConvertRapidJsonToSharedJsonValue(const FValue& Value)
 		}
 	}
 
-	UE_LOG(LogJsonConversion, Warning, TEXT("UE::Json::ConvertRapidJsonToSharedJsonValue Unhandled value type %d"), int32(Value.GetType()));
+	UE_LOGF(LogJsonConversion, Warning, "UE::Json::ConvertRapidJsonToSharedJsonValue Unhandled value type %d", int32(Value.GetType()));
 	return {};
 }
 
@@ -198,7 +198,7 @@ TSharedPtr<FJsonObject> ConvertRapidJsonToSharedJsonObject(FConstObject Object)
 	TSharedPtr<FJsonValue> ResultValue = ConvertRapidJsonToSharedJsonValue(Object);
 	if (!ResultValue.IsValid() || ResultValue->Type != EJson::Object)
 	{
-		UE_LOG(LogJsonConversion, Error, TEXT("UE::Json::ConvertRapidJsonToSharedJsonObject unable to convert JSON object"));
+		UE_LOGF(LogJsonConversion, Error, "UE::Json::ConvertRapidJsonToSharedJsonObject unable to convert JSON object");
 		return {};
 	}
 
@@ -211,7 +211,7 @@ TOptional<FDocument> ConvertSharedJsonToRapidJsonDocument(const FJsonObject& Src
 	DstDocument.SetObject();
 	FDocument::AllocatorType& Allocator = DstDocument.GetAllocator();
 
-	for (const TPair<UE::FSharedString, TSharedPtr<FJsonValue>>& SrcField : SrcObject.Values)
+	for (const TPair<FString, TSharedPtr<FJsonValue>>& SrcField : SrcObject.Values)
 	{
 		TOptional<FValue> DstMember = Private::ConvertToRapidJsonValueInternal(*SrcField.Value, Allocator);
 		if (DstMember.IsSet())

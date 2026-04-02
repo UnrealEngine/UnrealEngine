@@ -7,7 +7,6 @@
 #include "D3D12RHIPrivate.h"
 #include "Features/IModularFeatures.h"
 #include "HDRHelper.h"
-#include "RenderingThread.h"
 #include "RHIUtilities.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "Windows/IDXGISwapchainProvider.h"
@@ -67,7 +66,7 @@ void FD3D12Viewport::Init()
 		static bool bCustomSwapchainLogged = false;
 		if (!bCustomSwapchainLogged)
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("Found a custom swapchain provider: '%s'."), DXGISwapchainProvider->GetProviderName());
+			UE_LOGF(LogD3D12RHI, Log, "Found a custom swapchain provider: '%ls'.", DXGISwapchainProvider->GetProviderName());
 			bCustomSwapchainLogged = true;
 		}
 	}
@@ -92,7 +91,7 @@ void FD3D12Viewport::Init()
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Log, TEXT("FD3D12Viewport::FD3D12Viewport was not able to create stereo SwapChain; Please enable stereo in driver settings."));
+			UE_LOGF(LogD3D12RHI, Log, "FD3D12Viewport::FD3D12Viewport was not able to create stereo SwapChain; Please enable stereo in driver settings.");
 			FD3D12DynamicRHI::GetD3DRHI()->DisableQuadBufferStereo();
 		}
 	}
@@ -139,13 +138,13 @@ void FD3D12Viewport::Init()
 
 		if (FAILED(hr))
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Failed to create swapchain with the following parameters:"));
-			UE_LOG(LogD3D12RHI, Warning, TEXT("\tWidth: %d Height: %d DXGI format: %d"), SwapChainDesc1.Width, SwapChainDesc1.Height, SwapChainDesc1.Format);
-			UE_LOG(LogD3D12RHI, Warning, TEXT("\tBack buffer count: %d"), SwapChainDesc1.BufferCount);
-			UE_LOG(LogD3D12RHI, Warning, TEXT("\tWindows handle: 0x%x (IsWindow: %s)"), WindowHandle, IsWindow(WindowHandle) ? TEXT("true") : TEXT("false"));
-			UE_LOG(LogD3D12RHI, Warning, TEXT("\tFullscreen: %s"), bIsFullscreen ? TEXT("true") : TEXT("false"));
-			UE_LOG(LogD3D12RHI, Warning, TEXT("\tSwapchain flags: 0x%08x"), SwapChainDesc1.Flags);
-			UE_LOG(LogD3D12RHI, Warning, TEXT("\tCustom swapchain provider: %s"), DXGISwapchainProvider ? DXGISwapchainProvider->GetProviderName() : TEXT("none"));
+			UE_LOGF(LogD3D12RHI, Warning, "Failed to create swapchain with the following parameters:");
+			UE_LOGF(LogD3D12RHI, Warning, "\tWidth: %d Height: %d DXGI format: %d", SwapChainDesc1.Width, SwapChainDesc1.Height, SwapChainDesc1.Format);
+			UE_LOGF(LogD3D12RHI, Warning, "\tBack buffer count: %d", SwapChainDesc1.BufferCount);
+			UE_LOGF(LogD3D12RHI, Warning, "\tWindows handle: 0x%x (IsWindow: %ls)", WindowHandle, IsWindow(WindowHandle) ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogD3D12RHI, Warning, "\tFullscreen: %ls", bIsFullscreen ? TEXT("true") : TEXT("false"));
+			UE_LOGF(LogD3D12RHI, Warning, "\tSwapchain flags: 0x%08x", SwapChainDesc1.Flags);
+			UE_LOGF(LogD3D12RHI, Warning, "\tCustom swapchain provider: %ls", DXGISwapchainProvider ? DXGISwapchainProvider->GetProviderName() : TEXT("none"));
 
 			VERIFYD3D12RESULT(hr);
 		}
@@ -173,9 +172,6 @@ void FD3D12Viewport::Init()
 	// Resize to setup mGPU correctly.
 	Resize(SizeX, SizeY, bIsFullscreen, PixelFormat);
 
-#if UE_INPUT_LATENCY_TRACKING
-	FlipStatThread = new FRHIFrameFlipStatTrackingRunnable(SwapChain1);
-#endif
 	// Tell the window to redraw when they can.
 	// @todo: For Slate viewports, it doesn't make sense to post WM_PAINT messages (we swallow those.)
 	::PostMessageW(WindowHandle, WM_PAINT, 0, 0);
@@ -183,10 +179,6 @@ void FD3D12Viewport::Init()
 
 void FD3D12Viewport::FinalDestroyInternal()
 {
-	if (FlipStatThread)
-	{
-		delete FlipStatThread;
-	}
 }
 
 void FD3D12Viewport::ClearPresentQueue()
@@ -230,7 +222,7 @@ void FD3D12Viewport::ConditionalResetSwapChain(bool bIgnoreFocus)
 						Name = TEXT("unknown error status");
 						break;
 					}
-					UE_LOG(LogD3D12RHI, Error, TEXT("IDXGISwapChain::SetFullscreenState returned 0x%08x, %s."), Result, Name);
+					UE_LOGF(LogD3D12RHI, Error, "IDXGISwapChain::SetFullscreenState returned 0x%08x, %ls.", Result, Name);
 
 					if (bIsFullscreen)
 					{
@@ -372,6 +364,23 @@ HRESULT FD3D12Viewport::PresentInternal(int32 SyncInterval)
 	{
 		// Ignore time spent waiting in Present. This function blocks based on GPU progress and space in the swap chain.
 		FRenderThreadIdleScope Scope(ERenderThreadIdleTypes::WaitingForGPUPresent);
+#if !UE_BUILD_SHIPPING && PLATFORM_SUPPORTS_FLIP_TRACKING
+		static FRHIFlipDetails LastFlipFrame;
+		static DXGI_FRAME_STATISTICS LastStats = { 0 };
+		HRESULT GetStatHR;
+		DXGI_FRAME_STATISTICS stats = { 0 };
+		while (SUCCEEDED(GetStatHR = SwapChain1->GetFrameStatistics(&stats)) && (stats.PresentCount > LastFlipFrame.PresentIndex))
+		{
+			FRHIFlipDetails NewFlipFrame;
+			NewFlipFrame.PresentIndex = stats.PresentCount;
+			NewFlipFrame.VBlankTimeInCycles = stats.SyncQPCTime.QuadPart;
+
+			RHISetVsyncDebugInfo(NewFlipFrame);
+
+			LastFlipFrame = NewFlipFrame;
+			LastStats = stats;
+		}
+#endif
 
 		HRESULT PresentHR;
 		{
@@ -382,8 +391,7 @@ HRESULT FD3D12Viewport::PresentInternal(int32 SyncInterval)
 		UINT PresentID;
 		if (SUCCEEDED(SwapChain1->GetLastPresentCount(&PresentID)))
 		{
-			// Assuming Next PresentID == Current PresentID + 1 , this might be not true in some cases
-			GRHIPresentCounter = PresentID + 1;
+			GRHIPresentCounter = PresentID;
 		}
 		else
 		{
@@ -409,13 +417,6 @@ void FD3D12Viewport::ShutdownHDR()
 {
 	// Make sure to set the appropriate color space even if GRHISupportsHDROutput is false because we 
 	// might have toggled HDR on and off in the windows settings
-	if (PixelFormat == PF_FloatRGBA)
-	{
-		// Per DXGI spec, float-valued swapchains must contain linear data.
-		// The swapchain color space must therefore be G10 instead of G22.
-		EnsureColorSpace(DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
-	}
-	else
 	{
 		// Ensure we have the correct color space set.
 		EnsureColorSpace(EDisplayColorGamut::sRGB_D65, EDisplayOutputFormat::SDR_sRGB);
@@ -480,33 +481,13 @@ static const FString GetDXGIColorSpaceString(DXGI_COLOR_SPACE_TYPE ColorSpace)
 	return FString::FromInt(ColorSpace);
 };
 
-void FD3D12Viewport::EnsureColorSpace(DXGI_COLOR_SPACE_TYPE NewColorSpace)
+void FD3D12Viewport::EnsureColorSpace(EDisplayColorGamut DisplayGamut, EDisplayOutputFormat OutputDevice)
 {
 	if (!SwapChain4.GetReference())
 	{
 		return;
 	}
 
-	if (ColorSpace != NewColorSpace)
-	{
-		uint32 ColorSpaceSupport = 0;
-		HRESULT hr = SwapChain4->CheckColorSpaceSupport(NewColorSpace, &ColorSpaceSupport);
-		FString NewColorSpaceName = GetDXGIColorSpaceString(NewColorSpace);
-		if (SUCCEEDED(hr) && ((ColorSpaceSupport & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) != 0))
-		{
-			VERIFYD3D12RESULT(SwapChain4->SetColorSpace1(NewColorSpace));
-			UE_LOG(LogD3D12RHI, Verbose, TEXT("Setting color space on swap chain (%p): %s"), SwapChain4.GetReference(), *NewColorSpaceName);
-			ColorSpace = NewColorSpace;
-		}
-		else
-		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("Warning: unable to set color space %s to the swapchain: verify EDisplayOutputFormat / swapchain format"), *NewColorSpaceName);
-		}
-	}
-}
-
-void FD3D12Viewport::EnsureColorSpace(EDisplayColorGamut DisplayGamut, EDisplayOutputFormat OutputDevice)
-{
 	DXGI_COLOR_SPACE_TYPE NewColorSpace = DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709;	// sRGB;
 	const bool bPrimaries2020 = (DisplayGamut == EDisplayColorGamut::Rec2020_D65);
 
@@ -534,7 +515,22 @@ void FD3D12Viewport::EnsureColorSpace(EDisplayColorGamut DisplayGamut, EDisplayO
 		break;
 	}
 
-	EnsureColorSpace(NewColorSpace);
+	if (ColorSpace != NewColorSpace)
+	{
+		uint32 ColorSpaceSupport = 0;
+		HRESULT hr = SwapChain4->CheckColorSpaceSupport(NewColorSpace, &ColorSpaceSupport);
+		FString NewColorSpaceName = GetDXGIColorSpaceString(NewColorSpace);
+		if (SUCCEEDED(hr) && ((ColorSpaceSupport & DXGI_SWAP_CHAIN_COLOR_SPACE_SUPPORT_FLAG_PRESENT) != 0))
+		{
+			VERIFYD3D12RESULT(SwapChain4->SetColorSpace1(NewColorSpace));
+			UE_LOGF(LogD3D12RHI, Verbose, "Setting color space on swap chain (%#016llx): %ls", SwapChain4.GetReference(), *NewColorSpaceName);
+			ColorSpace = NewColorSpace;
+		}
+		else
+		{
+			UE_LOGF(LogD3D12RHI, Error, "Warning: unabled to set color space %ls to the swapchain: verify EDisplayOutputFormat / swapchain format", *NewColorSpaceName);
+		}
+	}
 }
 
 void FD3D12Viewport::OnResumeRendering()

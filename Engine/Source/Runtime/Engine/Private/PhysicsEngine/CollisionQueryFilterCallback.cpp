@@ -137,9 +137,9 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FQueryF
 				*BodyInstance->OwnerComponent.Get()->GetName());
 		}
 
-		UE_LOG(LogCollision, Warning, TEXT("ShapeInstanceData : %s"), *ShapeInstanceData.ToString());
-		UE_LOG(LogCollision, Warning, TEXT("ShapeFilter : %s"), *ShapeFilter.ToString());
-		UE_LOG(LogCollision, Warning, TEXT("QueryFilter : %s"), *FilterData.ToString());
+		UE_LOGF(LogCollision, Warning, "ShapeInstanceData : %ls", *ShapeInstanceData.ToString());
+		UE_LOGF(LogCollision, Warning, "ShapeFilter : %ls", *ShapeFilter.ToString());
+		UE_LOGF(LogCollision, Warning, "QueryFilter : %ls", *FilterData.ToString());
 	}
 #endif // ENABLE_PREFILTER_LOGGING
 
@@ -173,13 +173,13 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FQueryF
 		// See if we are ignoring the actor this shape belongs to (word0 of shape filterdata is actorID)
 		if (IgnoreActors.Contains(ShapeInstanceData.GetOwnerId()))
 		{
-			//UE_LOG(LogTemp, Log, TEXT("Ignoring Actor: %d"), ShapeFilter.word0);
+			//UE_LOGF(LogTemp, Log, "Ignoring Actor: %d", ShapeFilter.word0);
 			Result = ECollisionQueryHitType::None;
 		}
 
 		if (IgnoreComponents.Contains(ShapeInstanceData.GetComponentId()))
 		{
-			//UE_LOG(LogTemp, Log, TEXT("Ignoring Component: %d"), shape->getSimulationFilterData().word2);
+			//UE_LOGF(LogTemp, Log, "Ignoring Component: %d", shape->getSimulationFilterData().word2);
 			Result = ECollisionQueryHitType::None;
 		}
 	}
@@ -188,7 +188,7 @@ ECollisionQueryHitType FCollisionQueryFilterCallback::PreFilterImp(const FQueryF
 	if (bLoggingEnabled)
 	{
 		uint32 QuerierChannel = FilterData.GetCollisionChannelIndex();
-		UE_LOG(LogCollision, Log, TEXT("[PREFILTER] Result for Querier [CHANNEL: %d, FLAG: %x] [%d]"), QuerierChannel, QuerierFlags, (int32)Result);
+		UE_LOGF(LogCollision, Log, "[PREFILTER] Result for Querier [CHANNEL: %d, FLAG: %x] [%d]", QuerierChannel, QuerierFlags, (int32)Result);
 	}
 #endif // ENABLE_PREFILTER_LOGGING
 

@@ -138,22 +138,22 @@ bool FPluginWardenModule::RunAuthorizationPipeline(const FText& PluginFriendlyNa
 			{
 				case EPluginAuthorizationState::StartLauncher_Waiting:
 				{
-					UE_LOG(PluginWarden, Log, TEXT("Waiting for launcher ..."));
+					UE_LOGF(PluginWarden, Log, "Waiting for launcher ...");
 					break;
 				}
 				case EPluginAuthorizationState::SigninRequired_Waiting:
 				{
-					UE_LOG(PluginWarden, Log, TEXT("Sign-in required ..."));
+					UE_LOGF(PluginWarden, Log, "Sign-in required ...");
 					break;
 				}
 				case EPluginAuthorizationState::Signin_Waiting:
 				{
-					UE_LOG(PluginWarden, Log, TEXT("Signing in ..."));
+					UE_LOGF(PluginWarden, Log, "Signing in ...");
 					break;
 				}
 				case EPluginAuthorizationState::AuthorizePlugin_Waiting:
 				{
-					UE_LOG(PluginWarden, Log, TEXT("Waiting for authorization on plug-in ..."));
+					UE_LOGF(PluginWarden, Log, "Waiting for authorization on plug-in ...");
 					break;
 				}
 			}
@@ -168,22 +168,22 @@ bool FPluginWardenModule::RunAuthorizationPipeline(const FText& PluginFriendlyNa
 		}
 		case EPluginAuthorizationState::Unauthorized:
 		{
-			UE_LOG(PluginWarden, Warning, TEXT("It looks like your Epic Games account doesn't have entitlements for %s."), *PluginFriendlyName.ToString());
+			UE_LOGF(PluginWarden, Warning, "It looks like your Epic Games account doesn't have entitlements for %ls.", *PluginFriendlyName.ToString());
 			break;
 		}
 		case EPluginAuthorizationState::Timeout:
 		{
-			UE_LOG(PluginWarden, Error, TEXT("We were unable to verify your access to the plugin before timing out."));
+			UE_LOGF(PluginWarden, Error, "We were unable to verify your access to the plugin before timing out.");
 			break;
 		}
 		case EPluginAuthorizationState::LauncherStartFailed:
 		{
-			UE_LOG(PluginWarden, Error, TEXT("Cannot start the launcher. Please open the launcher and sign in manually."));
+			UE_LOGF(PluginWarden, Error, "Cannot start the launcher. Please open the launcher and sign in manually.");
 			break;
 		}
 		case EPluginAuthorizationState::SigninFailed:
 		{
-			UE_LOG(PluginWarden, Error, TEXT("Sign-in failed. Please sign in manually through the launcher."));
+			UE_LOGF(PluginWarden, Error, "Sign-in failed. Please sign in manually through the launcher.");
 			break;
 		}
 	}

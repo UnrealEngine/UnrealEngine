@@ -74,7 +74,7 @@ bool FStreamingAnimationData::Initialize(UAnimStreamable* InStreamableAnim, FAni
 
 	if (!RunningAnimPlatformData.Chunks.Num())
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Failed to initialize streaming animation due to lack of anim or serialized stream chunks. '%s'"), *InStreamableAnim->GetFullName());
+		UE_LOGF(LogAnimation, Error, "Failed to initialize streaming animation due to lack of anim or serialized stream chunks. '%ls'", *InStreamableAnim->GetFullName());
 		return false;
 	}
 
@@ -211,12 +211,12 @@ void FStreamingAnimationData::BeginPendingRequests(const TArray<uint32>& Indices
 
 		if(!ExistingCompressedData)
 		{
-			UE_CLOG(ChunkStorage.CompressedAnimData != nullptr, LogAnimation, Fatal, TEXT("Existing compressed data for streaming animation chunk."));
-			UE_CLOG(ChunkStorage.IORequest, LogAnimation, Fatal, TEXT("Streaming animation chunk already has IORequest."));
+			UE_CLOGF(ChunkStorage.CompressedAnimData != nullptr, LogAnimation, Fatal, "Existing compressed data for streaming animation chunk.");
+			UE_CLOGF(ChunkStorage.IORequest, LogAnimation, Fatal, "Streaming animation chunk already has IORequest.");
 			
 			int64 ChunkSize = Chunk.BulkData.GetBulkDataSize();
 			ChunkStorage.RequestStart = FPlatformTime::Seconds();
-			UE_LOG(LogAnimation, Warning, TEXT("Anim Streaming Request Started %s Chunk:%i At:%.3f\n"), *StreamableAnim->GetName(), ChunkIndex, ChunkStorage.RequestStart);
+			UE_LOGF(LogAnimation, Warning, "Anim Streaming Request Started %ls Chunk:%i At:%.3f\n", *StreamableAnim->GetName(), ChunkIndex, ChunkStorage.RequestStart);
 			FBulkDataIORequestCallBack AsyncFileCallBack =
 				[this, ChunkIndex, ChunkSize](bool bWasCancelled, IBulkDataIORequest* Req)
 			{
@@ -229,7 +229,7 @@ void FStreamingAnimationData::BeginPendingRequests(const TArray<uint32>& Indices
 			ChunkStorage.IORequest = Chunk.BulkData.CreateStreamingRequest(AsyncIOPriority, &AsyncFileCallBack, nullptr);
 			if (!ChunkStorage.IORequest)
 			{
-				UE_LOG(LogAnimation, Error, TEXT("Animation streaming read request failed."));
+				UE_LOGF(LogAnimation, Error, "Animation streaming read request failed.");
 			}
 		}
 	}
@@ -358,21 +358,21 @@ void FAnimationStreamingManager::OnAsyncFileCallback(FStreamingAnimationData* St
 		const float SequenceLength = StreamingAnimData->StreamableAnim->GetRunningPlatformData().Chunks[ChunkIndex].SequenceLength;
 		if (SequenceLength < RequestDuration)
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Streaming anim loading slower than needed ChunkIndex %i - Length: %.3f Load Duration:%.3f Anim:%s\n"), ChunkIndex, SequenceLength, RequestDuration, *StreamingAnimData->StreamableAnim->GetName());
+			UE_LOGF(LogAnimation, Warning, "Streaming anim loading slower than needed ChunkIndex %i - Length: %.3f Load Duration:%.3f Anim:%ls\n", ChunkIndex, SequenceLength, RequestDuration, *StreamingAnimData->StreamableAnim->GetName());
 		}
 
 		ChunkStorage.CompressedAnimData = NewCompressedData;
 		ChunkStorage.bOwnsCompressedData = true;
 		ChunkStorage.RequestStart = -2.0; //Signify we have finished loading
 
-		UE_LOG(LogAnimation, Log, TEXT("Request Finished %.2f\n Anim Chunk Streamed %.4f\n"), CurrentTime, RequestDuration);
+		UE_LOGF(LogAnimation, Log, "Request Finished %.2f\n Anim Chunk Streamed %.4f\n", CurrentTime, RequestDuration);
 
 		FMemory::Free(Mem);
 	}
 	else
 	{
 		const TCHAR* WasCancelledText = bWasCancelled ? TEXT("Yes") : TEXT("No");
-		UE_LOG(LogAnimation, Warning, TEXT("Streaming anim failed to load chunk: %i Load Duration:%.3f, Anim:%s WasCancelled: %s\n"), ChunkIndex, RequestDuration, *StreamingAnimData->StreamableAnim->GetName(), WasCancelledText);
+		UE_LOGF(LogAnimation, Warning, "Streaming anim failed to load chunk: %i Load Duration:%.3f, Anim:%ls WasCancelled: %ls\n", ChunkIndex, RequestDuration, *StreamingAnimData->StreamableAnim->GetName(), WasCancelledText);
 		
 		StreamingAnimData->LoadFailedChunks.AddUnique(ChunkIndex);
 	}
@@ -524,18 +524,18 @@ const FCompressedAnimSequence* FAnimationStreamingManager::GetLoadedChunk(const 
 				if (Chunk->CompressedAnimData == nullptr)
 				{
 					const double RequestTimer = Chunk->RequestStart < 0.f ? Chunk->RequestStart : FPlatformTime::Seconds() - Chunk->RequestStart;
-					UE_LOG(LogAnimation, Warning, TEXT("No Animation Data for loaded chunk: %i, Anim: %s Request timer : %.3f"), ChunkIndex, *Anim->GetFullName(), RequestTimer);
+					UE_LOGF(LogAnimation, Warning, "No Animation Data for loaded chunk: %i, Anim: %ls Request timer : %.3f", ChunkIndex, *Anim->GetFullName(), RequestTimer);
 				}
 				return Chunk->CompressedAnimData;
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Unable to find requested Chunk: %i, Anim: %s - Is in LoadedChunkIndices however"), ChunkIndex, *Anim->GetFullName());
+				UE_LOGF(LogAnimation, Warning, "Unable to find requested Chunk: %i, Anim: %ls - Is in LoadedChunkIndices however", ChunkIndex, *Anim->GetFullName());
 			}
 		}
 		else
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Requested Previously Unknown Chunk: %i, Anim: %s"),  ChunkIndex, *Anim->GetFullName());
+			UE_LOGF(LogAnimation, Warning, "Requested Previously Unknown Chunk: %i, Anim: %ls",  ChunkIndex, *Anim->GetFullName());
 		}
 	}
 

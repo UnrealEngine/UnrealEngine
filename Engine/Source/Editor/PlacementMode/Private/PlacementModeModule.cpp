@@ -519,7 +519,7 @@ void FPlacementModeModule::OnInitialAssetsScanComplete()
 	AssetRegistry.OnFilesLoaded().RemoveAll(this);
 	
 	RegenerateItemsForCategory(FBuiltInPlacementCategories::AllClasses());
-	UE_LOG(LogPlacementMode, Display, TEXT("The Asset Registry is done with its initial scan, the list of placeable classes has been updated."))
+	UE_LOGF(LogPlacementMode, Display, "The Asset Registry is done with its initial scan, the list of placeable classes has been updated.")
 	AllPlaceableAssetsChanged.Broadcast();
 }
 
@@ -821,7 +821,7 @@ void FPlacementModeModule::RefreshAllPlaceableClasses()
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
 	if (AssetRegistry.IsLoadingAssets())
 	{
-		UE_LOG(LogPlacementMode, Display, TEXT("The Asset Registry is not yet fully loaded so some placeable classes might be missing."))
+		UE_LOGF(LogPlacementMode, Display, "The Asset Registry is not yet fully loaded so some placeable classes might be missing.")
 	}
 	
 	Category->Items.Reset();

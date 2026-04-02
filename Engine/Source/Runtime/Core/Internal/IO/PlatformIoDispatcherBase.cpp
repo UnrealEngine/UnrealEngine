@@ -1070,7 +1070,7 @@ void FPlatformIoDispatcherBase::CancelRequest(FIoFileReadRequest Request)
 {
 	if (Request.IsValid() == false)
 	{
-		UE_LOG(LogPlatformIoDispatcher, Warning, TEXT("Trying to cancel an invalid file read request"));
+		UE_LOGF(LogPlatformIoDispatcher, Warning, "Trying to cancel an invalid file read request");
 		return;
 	}
 
@@ -1116,7 +1116,7 @@ void FPlatformIoDispatcherBase::CancelAllRequests(FIoFileHandle FileHandle)
 {
 	if (FileHandle.IsValid() == false)
 	{
-		UE_LOG(LogPlatformIoDispatcher, Warning, TEXT("Trying to cancel I/O requests for an invalid file"));
+		UE_LOGF(LogPlatformIoDispatcher, Warning, "Trying to cancel I/O requests for an invalid file");
 		return;
 	}
 
@@ -1134,7 +1134,7 @@ void FPlatformIoDispatcherBase::UpdatePriority(FIoFileReadRequest Request, int32
 {
 	if (Request.IsValid() == false)
 	{
-		UE_LOG(LogPlatformIoDispatcher, Warning, TEXT("Trying to update priority for an invalid file read request"));
+		UE_LOGF(LogPlatformIoDispatcher, Warning, "Trying to update priority for an invalid file read request");
 		return;
 	}
 

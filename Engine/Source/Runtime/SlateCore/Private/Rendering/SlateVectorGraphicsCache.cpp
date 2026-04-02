@@ -163,7 +163,7 @@ void FSlateVectorGraphicsCache::UpdateCache()
 
 	if (PendingRequests.Num() > 0)
 	{
-		UE_LOG(LogSlate, Verbose, TEXT("SVG raster took: %fms"), Time * 1000.f);
+		UE_LOGF(LogSlate, Verbose, "SVG raster took: %fms", Time * 1000.f);
 	}
 	PendingRequests.Empty();
 
@@ -186,9 +186,9 @@ SLATECORE_API void FSlateVectorGraphicsCache::ConditionalFlushCache()
 void FSlateVectorGraphicsCache::RequestFlushCache(const FString& Reason)
 {
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	UE_LOG(LogSlate, Log, TEXT("Vector cache flush requested. Reason: %s"), *Reason);
+	UE_LOGF(LogSlate, Log, "Vector cache flush requested. Reason: %ls", *Reason);
 #else
-	UE_LOG(LogSlate, Warning, TEXT("Vector cache flush requested. Reason: %s"), *Reason);
+	UE_LOGF(LogSlate, Warning, "Vector cache flush requested. Reason: %ls", *Reason);
 #endif
 
 	bFlushRequested = true;

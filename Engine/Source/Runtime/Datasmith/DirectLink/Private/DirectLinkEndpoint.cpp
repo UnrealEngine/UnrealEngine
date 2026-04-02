@@ -160,20 +160,20 @@ FEndpoint::FEndpoint(const FString& InName)
 {
 	if (!FPlatformProcess::SupportsMultithreading())
 	{
-		UE_LOG(LogDirectLinkNet, Error, TEXT("Endpoint '%s': Unable to start endpoint: support for threads is required for DirectLink."), *SharedState.NiceName);
+		UE_LOGF(LogDirectLinkNet, Error, "Endpoint '%ls': Unable to start endpoint: support for threads is required for DirectLink.", *SharedState.NiceName);
 		return;
 	}
 
 	ECommunicationStatus ComStatus = ValidateCommunicationStatus();
 	if (ComStatus != ECommunicationStatus::NoIssue)
 	{
-		UE_LOG(LogDirectLinkNet, Error, TEXT("Endpoint '%s': Unable to start communication (error code:%d):"), *SharedState.NiceName, int(ComStatus));
+		UE_LOGF(LogDirectLinkNet, Error, "Endpoint '%ls': Unable to start communication (error code:%d):", *SharedState.NiceName, int(ComStatus));
 		return;
 	}
 
 	if (Internal.Init())
 	{
-		UE_LOG(LogDirectLinkNet, Log, TEXT("Endpoint '%s' Start internal thread"), *SharedState.NiceName);
+		UE_LOGF(LogDirectLinkNet, Log, "Endpoint '%ls' Start internal thread", *SharedState.NiceName);
 
 		Internal.InnerThreadEvent = FPlatformProcess::GetSynchEventFromPool();
 		Internal.InnerThreadResult = Async(EAsyncExecution::Thread,
@@ -195,7 +195,7 @@ void FEndpoint::SetVerbose(bool bVerbose)
 
 FEndpoint::~FEndpoint()
 {
-	UE_LOG(LogDirectLinkNet, Log, TEXT("Endpoint '%s' closing..."), *SharedState.NiceName);
+	UE_LOGF(LogDirectLinkNet, Log, "Endpoint '%ls' closing...", *SharedState.NiceName);
 	SharedState.bInnerThreadShouldRun = false;
 	if (Internal.InnerThreadEvent)
 	{
@@ -204,7 +204,7 @@ FEndpoint::~FEndpoint()
 		FPlatformProcess::ReturnSynchEventToPool(Internal.InnerThreadEvent);
 	}
 
-	UE_LOG(LogDirectLinkNet, Log, TEXT("Endpoint '%s' closed"), *SharedState.NiceName);
+	UE_LOGF(LogDirectLinkNet, Log, "Endpoint '%ls' closed", *SharedState.NiceName);
 }
 
 
@@ -219,7 +219,7 @@ FSourceHandle FEndpoint::AddSource(const FString& Name, EVisibility Visibility)
 
 	SharedState.bDirtySources = true;
 
-	UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Log, TEXT("Endpoint '%s': Source added '%s'"), *SharedState.NiceName, *Name);
+	UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Log, "Endpoint '%ls': Source added '%ls'", *SharedState.NiceName, *Name);
 	return Id;
 }
 
@@ -411,13 +411,13 @@ FEndpoint::EOpenStreamResult FEndpoint::OpenStream(const FSourceHandle& SourceId
 	if (!bRequestFromSource && !bRequestFromDestination)
 	{
 		// we don't have any side of the connection...
-		UE_LOG(LogDirectLinkNet, Log, TEXT("Endpoint '%s': Cannot open stream: no source or destination point found."), *SharedState.NiceName);
+		UE_LOGF(LogDirectLinkNet, Log, "Endpoint '%ls': Cannot open stream: no source or destination point found.", *SharedState.NiceName);
 		return EOpenStreamResult::SourceAndDestinationNotFound;
 	}
 
 	if (bRequestFromSource && bRequestFromDestination)
 	{
-		UE_LOG(LogDirectLinkNet, Log, TEXT("Endpoint '%s': Cannot open stream: have source and destination."), *SharedState.NiceName);
+		UE_LOGF(LogDirectLinkNet, Log, "Endpoint '%ls': Cannot open stream: have source and destination.", *SharedState.NiceName);
 		return EOpenStreamResult::Unsuppported;
 	}
 
@@ -435,7 +435,7 @@ FEndpoint::EOpenStreamResult FEndpoint::OpenStream(const FSourceHandle& SourceId
 			}
 			else
 			{
-				UE_LOG(LogDirectLinkNet, Warning, TEXT("Endpoint '%s': Cannot open stream: Remote connection Point is private."), *SharedState.NiceName);
+				UE_LOGF(LogDirectLinkNet, Warning, "Endpoint '%ls': Cannot open stream: Remote connection Point is private.", *SharedState.NiceName);
 				return EOpenStreamResult::CannotConnectToPrivate;
 			}
 		}
@@ -452,7 +452,7 @@ FEndpoint::EOpenStreamResult FEndpoint::OpenStream(const FSourceHandle& SourceId
 		Request->SourceGuid = SourceId;
 		Request->DestinationGuid = DestinationId;
 
-		UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Log, TEXT("Endpoint '%s': Send FDirectLinkMsg_OpenStreamRequest"), *SharedState.NiceName);
+		UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Log, "Endpoint '%ls': Send FDirectLinkMsg_OpenStreamRequest", *SharedState.NiceName);
 		SharedState.MessageEndpoint->Send(Request, RemoteAddress);
 
 		FStreamDescription& NewStream = SharedState.Streams.AddDefaulted_GetRef();
@@ -465,7 +465,7 @@ FEndpoint::EOpenStreamResult FEndpoint::OpenStream(const FSourceHandle& SourceId
 	}
 	else
 	{
-		UE_LOG(LogDirectLinkNet, Error, TEXT("Connection Request failed: no recipent found"));
+		UE_LOGF(LogDirectLinkNet, Error, "Connection Request failed: no recipent found");
 		return EOpenStreamResult::RemoteEndpointNotFound;
 	}
 	return EOpenStreamResult::Opened;
@@ -568,7 +568,7 @@ void FInternalThreadState::Handle_DeltaMessage(const FDirectLinkMsg_DeltaMessage
 		FStreamDescription* StreamPtr = SharedState.GetStreamByLocalPort(Message.DestinationStreamPort, _);
 		if (StreamPtr == nullptr)
 		{
-			UE_LOG(LogDirectLinkNet, Warning, TEXT("Endpoint '%s': Dropped delta message (no stream at port %d)"), *SharedState.NiceName, Message.DestinationStreamPort);
+			UE_LOGF(LogDirectLinkNet, Warning, "Endpoint '%ls': Dropped delta message (no stream at port %d)", *SharedState.NiceName, Message.DestinationStreamPort);
 			return;
 		}
 
@@ -578,7 +578,7 @@ void FInternalThreadState::Handle_DeltaMessage(const FDirectLinkMsg_DeltaMessage
 		bool bIsExpectedSender = Stream.RemoteAddress == Context->GetSender();
 		if (!bIsActive || !bIsReceiver || !bIsExpectedSender)
 		{
-			UE_LOG(LogDirectLinkNet, Warning, TEXT("Endpoint '%s': Dropped delta message (inactive stream used on port %d)"), *SharedState.NiceName, Message.DestinationStreamPort);
+			UE_LOGF(LogDirectLinkNet, Warning, "Endpoint '%ls': Dropped delta message (inactive stream used on port %d)", *SharedState.NiceName, Message.DestinationStreamPort);
 			return;
 		}
 
@@ -596,7 +596,7 @@ void FInternalThreadState::Handle_HaveListMessage(const FDirectLinkMsg_HaveListM
 		FStreamDescription* StreamPtr = SharedState.GetStreamByLocalPort(Message.SourceStreamPort, _);
 		if (StreamPtr == nullptr)
 		{
-			UE_LOG(LogDirectLinkNet, Warning, TEXT("Endpoint '%s': Dropped havelist message (no stream at port %d)"), *SharedState.NiceName, Message.SourceStreamPort);
+			UE_LOGF(LogDirectLinkNet, Warning, "Endpoint '%ls': Dropped havelist message (no stream at port %d)", *SharedState.NiceName, Message.SourceStreamPort);
 			return;
 		}
 
@@ -606,7 +606,7 @@ void FInternalThreadState::Handle_HaveListMessage(const FDirectLinkMsg_HaveListM
 		bool bIsExpectedRemote = Stream.RemoteAddress == Context->GetSender();
 		if (!bIsActive || !bIsSender || !bIsExpectedRemote)
 		{
-			UE_LOG(LogDirectLinkNet, Warning, TEXT("Endpoint '%s': Dropped havelist message (inactive stream used on port %d)"), *SharedState.NiceName, Message.SourceStreamPort);
+			UE_LOGF(LogDirectLinkNet, Warning, "Endpoint '%ls': Dropped havelist message (inactive stream used on port %d)", *SharedState.NiceName, Message.SourceStreamPort);
 			return;
 		}
 
@@ -624,7 +624,7 @@ void FInternalThreadState::Handle_EndpointLifecycle(const FDirectLinkMsg_Endpoin
 		return;
 	}
 
-	UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Verbose, TEXT("Endpoint '%s': Handle_EndpointLifecycle"), *SharedState.NiceName);
+	UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Verbose, "Endpoint '%ls': Handle_EndpointLifecycle", *SharedState.NiceName);
 
 	MarkRemoteAsSeen(RemoteEndpointAddress);
 	switch (Message.LifecycleState)
@@ -649,7 +649,7 @@ void FInternalThreadState::Handle_EndpointLifecycle(const FDirectLinkMsg_Endpoin
 
 			if (!bIsUpToDate)
 			{
-				UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Log, TEXT("Endpoint '%s': Send FDirectLinkMsg_QueryEndpointState"), *SharedState.NiceName);
+				UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Log, "Endpoint '%ls': Send FDirectLinkMsg_QueryEndpointState", *SharedState.NiceName);
 				MessageEndpoint->Send(FMessageEndpoint::MakeMessage<FDirectLinkMsg_QueryEndpointState>(), RemoteEndpointAddress);
 			}
 			break;
@@ -684,7 +684,7 @@ void FInternalThreadState::Handle_EndpointState(const FDirectLinkMsg_EndpointSta
 	{
 		bool bAlreadyIn = false;
 		IgnoredEndpoints.Add(RemoteEndpointAddress, &bAlreadyIn);
-		UE_CLOG(!bAlreadyIn, LogDirectLinkNet, Warning, TEXT("Endpoint '%s': Remote Endpoint %s ignored, incompatible protocol versions. Supported: [%d..%d], Remote [%d..%d]")
+		UE_CLOGF(!bAlreadyIn, LogDirectLinkNet, Warning, "Endpoint '%ls': Remote Endpoint %ls ignored, incompatible protocol versions. Supported: [%d..%d], Remote [%d..%d]"
 			, *SharedState.NiceName, *Message.NiceName
 			, GetMinSupportedProtocolVersion(), GetCurrentProtocolVersion()
 			, Message.MinProtocolVersion, Message.ProtocolVersion
@@ -697,8 +697,8 @@ void FInternalThreadState::Handle_EndpointState(const FDirectLinkMsg_EndpointSta
 	RemoteState = Message;
 	MarkRemoteAsSeen(RemoteEndpointAddress);
 
-	UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Log, TEXT("Endpoint '%s' Handle_EndpointState"), *SharedState.NiceName);
-	UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Log, TEXT("%s"), *ToString_dbg());
+	UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Log, "Endpoint '%ls' Handle_EndpointState", *SharedState.NiceName);
+	UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Log, "%ls", *ToString_dbg());
 }
 
 
@@ -716,7 +716,7 @@ void FInternalThreadState::Handle_OpenStreamRequest(const FDirectLinkMsg_OpenStr
 	{
 		Answer->bAccepted = false;
 		Answer->Error = TEXT("connection already active"); // #ue_directlink_cleanup merge with OpenStream, and enum to text
-		UE_LOG(LogDirectLinkNet, Log, TEXT("Endpoint '%s': Refused connection: %s"), *SharedState.NiceName, *Reason);
+		UE_LOGF(LogDirectLinkNet, Log, "Endpoint '%ls': Refused connection: %ls", *SharedState.NiceName, *Reason);
 		MessageEndpoint->Send(Answer, RemoteEndpointAddress);
 	};
 
@@ -776,18 +776,18 @@ void FInternalThreadState::Handle_OpenStreamRequest(const FDirectLinkMsg_OpenStr
 		NewStream.Receiver = MoveTemp(NewReceiver);
 		NewStream.Status = EStreamConnectionState::Active;
 
-		UE_LOG(LogDirectLinkNet, Log, TEXT("Endpoint '%s': Accepted connection"), *SharedState.NiceName);
+		UE_LOGF(LogDirectLinkNet, Log, "Endpoint '%ls': Accepted connection", *SharedState.NiceName);
 		MessageEndpoint->Send(Answer, RemoteEndpointAddress);
 	}
 
-	UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Verbose, TEXT("Endpoint '%s': Handle_OpenStreamRequest"), *SharedState.NiceName);
-	UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Verbose, TEXT("%s"), *ToString_dbg());
+	UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Verbose, "Endpoint '%ls': Handle_OpenStreamRequest", *SharedState.NiceName);
+	UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Verbose, "%ls", *ToString_dbg());
 }
 
 
 void FInternalThreadState::Handle_OpenStreamAnswer(const FDirectLinkMsg_OpenStreamAnswer& Message, const TSharedRef<IMessageContext, ESPMode::ThreadSafe>& Context)
 {
-	UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Verbose, TEXT("Endpoint '%s': Handle_OpenStreamAnswer"), *SharedState.NiceName);
+	UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Verbose, "Endpoint '%ls': Handle_OpenStreamAnswer", *SharedState.NiceName);
 	const FMessageAddress& RemoteEndpointAddress = Context->GetSender();
 
 	{
@@ -815,17 +815,17 @@ void FInternalThreadState::Handle_OpenStreamAnswer(const FDirectLinkMsg_OpenStre
 				else
 				{
 					Stream.Status = EStreamConnectionState::Closed;
-					UE_LOG(LogDirectLinkNet, Warning, TEXT("stream connection refused. %s"), *Message.Error);
+					UE_LOGF(LogDirectLinkNet, Warning, "stream connection refused. %ls", *Message.Error);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogDirectLinkNet, Warning, TEXT("error: no such stream (%d)"), Message.RecipientStreamPort);
+			UE_LOGF(LogDirectLinkNet, Warning, "error: no such stream (%d)", Message.RecipientStreamPort);
 		}
 	}
 
-	UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Verbose, TEXT("%s"), *ToString_dbg());
+	UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Verbose, "%ls", *ToString_dbg());
 }
 
 
@@ -840,8 +840,8 @@ void FInternalThreadState::Handle_CloseStreamRequest(const FDirectLinkMsg_CloseS
 		}
 	}
 
-	UE_LOG(LogDirectLinkNet, Verbose, TEXT("Endpoint '%s': Handle_CloseStreamRequest"), *SharedState.NiceName);
-	UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Verbose, TEXT("%s"), *ToString_dbg());
+	UE_LOGF(LogDirectLinkNet, Verbose, "Endpoint '%ls': Handle_CloseStreamRequest", *SharedState.NiceName);
+	UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Verbose, "%ls", *ToString_dbg());
 }
 
 
@@ -866,12 +866,12 @@ void FInternalThreadState::ReplicateState(const FMessageAddress& RemoteEndpointA
 
 		if (RemoteEndpointAddress.IsValid())
 		{
-			UE_LOG(LogDirectLinkNet, Verbose, TEXT("Endpoint '%s': Send FDirectLinkMsg_EndpointState"), *SharedState.NiceName);
+			UE_LOGF(LogDirectLinkNet, Verbose, "Endpoint '%ls': Send FDirectLinkMsg_EndpointState", *SharedState.NiceName);
 			MessageEndpoint->Send(EndpointStateMessage, RemoteEndpointAddress);
 		}
 		else
 		{
-			UE_LOG(LogDirectLinkNet, Verbose, TEXT("Endpoint '%s': Publish FDirectLinkMsg_EndpointState"), *SharedState.NiceName);
+			UE_LOGF(LogDirectLinkNet, Verbose, "Endpoint '%ls': Publish FDirectLinkMsg_EndpointState", *SharedState.NiceName);
 			LastBroadcastedStateRevision = EndpointStateMessage->StateRevision;
 			MessageEndpoint->Publish(EndpointStateMessage);
 		}
@@ -935,7 +935,7 @@ TUniquePtr<IStreamReceiver> FInternalThreadState::MakeReceiver(FGuid SourceGuid,
 						return MakeUnique<FStreamReceiver>(MessageEndpoint, RemoteAddress, RemotePort, DeltaConsumer.ToSharedRef());
 					}
 				}
-				UE_LOG(LogDirectLinkNet, Log, TEXT("Endpoint '%s': Handle_OpenStreamRequest: new connection refused by provider"), *SharedState.NiceName);
+				UE_LOGF(LogDirectLinkNet, Log, "Endpoint '%ls': Handle_OpenStreamRequest: new connection refused by provider", *SharedState.NiceName);
 				break;
 			}
 		}
@@ -968,7 +968,7 @@ void FInternalThreadState::RemoveEndpoint(const FMessageAddress& RemoteEndpointA
 {
 	if (FDirectLinkMsg_EndpointState* RemoteState = RemoteEndpointDescriptions.Find(RemoteEndpointAddress))
 	{
-		UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Display, TEXT("Endpoint '%s' removes remote Endpoint '%s'"), *SharedState.NiceName, *RemoteState->NiceName);
+		UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Display, "Endpoint '%ls' removes remote Endpoint '%ls'", *SharedState.NiceName, *RemoteState->NiceName);
 	}
 
 	RemoteEndpointDescriptions.Remove(RemoteEndpointAddress);
@@ -982,7 +982,7 @@ void FInternalThreadState::RemoveEndpoint(const FMessageAddress& RemoteEndpointA
 			if (Stream.RemoteAddress == RemoteEndpointAddress
 				&& Stream.Status != EStreamConnectionState::Closed)
 			{
-				UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Log, TEXT("Endpoint '%s': Closed connection  (reason: remote endpoint removed)"), *SharedState.NiceName);
+				UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Log, "Endpoint '%ls': Closed connection  (reason: remote endpoint removed)", *SharedState.NiceName);
 				bool bNotifyRemote = false;
 				SharedState.CloseStreamInternal(Stream, _, bNotifyRemote);
 			}
@@ -1007,7 +1007,7 @@ void FInternalThreadState::CleanupTimedOutEndpoint()
 			if (Now_s - *LastSeen > gConfig.ThresholdEndpointCleanup_s)
 			{
 				RemovableEndpoints.Add(KV.Key);
-				UE_LOG(LogDirectLinkNet, Log, TEXT("Endpoint '%s': Removed Endpoint %s (timeout)"), *SharedState.NiceName, *KV.Value.NiceName);
+				UE_LOGF(LogDirectLinkNet, Log, "Endpoint '%ls': Removed Endpoint %ls (timeout)", *SharedState.NiceName, *KV.Value.NiceName);
 			}
 		}
 	}
@@ -1083,12 +1083,12 @@ void FInternalThreadState::Run()
 		double WaitTime = FMath::Min(FPlatformTime::Seconds() - gUdpMessagingInitializationTime, 0.5);
 		if (WaitTime > 0.)
 		{
-			UE_LOG(LogDirectLinkNet, Verbose, TEXT("Endpoint '%s': wait after UDP init. (In order to avoid that temporisation, Load 'UdpMessaging' module sooner in the game thread)."), *SharedState.NiceName);
+			UE_LOGF(LogDirectLinkNet, Verbose, "Endpoint '%ls': wait after UDP init. (In order to avoid that temporisation, Load 'UdpMessaging' module sooner in the game thread).", *SharedState.NiceName);
 			FPlatformProcess::Sleep(WaitTime);
 		}
 	}
 
-	UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Verbose, TEXT("Endpoint '%s': Publishing FDirectLinkMsg_EndpointLifecycle Start"), *SharedState.NiceName);
+	UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Verbose, "Endpoint '%ls': Publishing FDirectLinkMsg_EndpointLifecycle Start", *SharedState.NiceName);
 	MessageEndpoint->Publish(FMessageEndpoint::MakeMessage<FDirectLinkMsg_EndpointLifecycle>(FDirectLinkMsg_EndpointLifecycle::ELifecycle::Start));
 
 	while (SharedState.bInnerThreadShouldRun)
@@ -1112,7 +1112,7 @@ void FInternalThreadState::Run()
 
 		if (Now_s - LastHeartbeatTime_s > gConfig.HeartbeatThreshold_s)
 		{
-			UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Verbose, TEXT("Endpoint '%s': Publishing FDirectLinkMsg_EndpointLifecycle Heartbeat %f"), *SharedState.NiceName, Now_s);
+			UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Verbose, "Endpoint '%ls': Publishing FDirectLinkMsg_EndpointLifecycle Heartbeat %f", *SharedState.NiceName, Now_s);
 			MessageEndpoint->Publish(FMessageEndpoint::MakeMessage<FDirectLinkMsg_EndpointLifecycle>(FDirectLinkMsg_EndpointLifecycle::ELifecycle::Heartbeat, ThisDescription.StateRevision));
 			LastHeartbeatTime_s = Now_s;
 		}
@@ -1266,7 +1266,7 @@ void FInternalThreadState::Run()
 		}
 	}
 
-	UE_CLOG(SharedState.bDebugLog, LogDirectLinkNet, Verbose, TEXT("Endpoint '%s': Publishing FDirectLinkMsg_EndpointLifecycle Stop"), *SharedState.NiceName);
+	UE_CLOGF(SharedState.bDebugLog, LogDirectLinkNet, Verbose, "Endpoint '%ls': Publishing FDirectLinkMsg_EndpointLifecycle Stop", *SharedState.NiceName);
 	MessageEndpoint->Publish(FMessageEndpoint::MakeMessage<FDirectLinkMsg_EndpointLifecycle>(FDirectLinkMsg_EndpointLifecycle::ELifecycle::Stop));
 	FMessageEndpoint::SafeRelease(MessageEndpoint);
 }
@@ -1301,11 +1301,11 @@ void FSharedState::CloseStreamInternal(FStreamDescription& Stream, const FRWScop
 
 	if (bNotifyRemote && Stream.RemoteAddress.IsValid())
 	{
-		UE_CLOG(bDebugLog, LogDirectLinkNet, Log, TEXT("Endpoint '%s': Stream removed"), *NiceName);
+		UE_CLOGF(bDebugLog, LogDirectLinkNet, Log, "Endpoint '%ls': Stream removed", *NiceName);
 		FDirectLinkMsg_CloseStreamRequest* Request = FMessageEndpoint::MakeMessage<FDirectLinkMsg_CloseStreamRequest>();
 		Request->RecipientStreamPort = Stream.RemoteStreamPort;
 
-		UE_CLOG(bDebugLog, LogDirectLinkNet, Log, TEXT("Endpoint '%s': Send FDirectLinkMsg_CloseStreamRequest"), *NiceName);
+		UE_CLOGF(bDebugLog, LogDirectLinkNet, Log, "Endpoint '%ls': Send FDirectLinkMsg_CloseStreamRequest", *NiceName);
 		MessageEndpoint->Send(Request, Stream.RemoteAddress);
 	}
 

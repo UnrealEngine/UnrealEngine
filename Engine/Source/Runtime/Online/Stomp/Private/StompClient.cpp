@@ -84,11 +84,11 @@ void FStompClient::HandleDisconnectCompleted(bool bIsSuccess, const FString& Err
 {
 	if (bIsSuccess)
 	{
-		UE_LOG(LogStomp, Verbose, TEXT("Successfully disconnected from server"));
+		UE_LOGF(LogStomp, Verbose, "Successfully disconnected from server");
 	}
 	else
 	{
-		UE_LOG(LogStomp, Warning, TEXT("Error when disconnecting from Stomp server: %s"), *Error);
+		UE_LOGF(LogStomp, Warning, "Error when disconnecting from Stomp server: %ls", *Error);
 		OnError().Broadcast(Error);
 	}
 	WebSocket->Close();
@@ -256,7 +256,7 @@ void FStompClient::HandleIncomingFrame(const uint8* Data, SIZE_T Length)
 		FStompSubscriptionId Id = Message.GetSubscriptionId();
 		if (!Subscriptions.Contains(Id))
 		{
-			UE_LOG(LogStomp, Warning, TEXT("Received a message from %s with an unknown or unhandled subscription id %s"), *Message.GetDestination(), *Id);
+			UE_LOGF(LogStomp, Warning, "Received a message from %ls with an unknown or unhandled subscription id %ls", *Message.GetDestination(), *Id);
 		}
 		else
 		{
@@ -268,7 +268,7 @@ void FStompClient::HandleIncomingFrame(const uint8* Data, SIZE_T Length)
 		const FString& ReceiptId = Header[ReceiptHeader];
 		if (!OutstandingRequests.Contains(ReceiptId))
 		{
-			UE_LOG(LogStomp, Warning, TEXT("Got a receipt with an unknown or unhandled recept id %s"), *ReceiptId);
+			UE_LOGF(LogStomp, Warning, "Got a receipt with an unknown or unhandled recept id %ls", *ReceiptId);
 		}
 		else
 		{
@@ -300,7 +300,7 @@ void FStompClient::HandleIncomingFrame(const uint8* Data, SIZE_T Length)
 	}
 	else if (Command != HeartbeatCommand)
 	{
-		UE_LOG(LogStomp, Error, TEXT("Got an unknown command %s"), *Command.ToString());
+		UE_LOGF(LogStomp, Error, "Got an unknown command %ls", *Command.ToString());
 		OnError().Broadcast(FString::Printf(TEXT("Unknown server command %s"), *Command.ToString()));
 	}
 }
@@ -321,10 +321,10 @@ bool FStompClient::Tick(float DeltaTime)
 			Now - LastReceivedFrame >= PongInterval * (float)MissedServerPongsBeforeError)
 		{
 			bReportedNoHeartbeatError = true;
-			UE_LOG(LogStomp, Error, TEXT("No Stomp heartbeat for %.1f seconds"), (Now - LastReceivedFrame).GetTotalSeconds());
+			UE_LOGF(LogStomp, Error, "No Stomp heartbeat for %.1f seconds", (Now - LastReceivedFrame).GetTotalSeconds());
 			if (ReceiveBuffer.Num() != 0)
 			{
-				UE_LOG(LogStomp, Log, TEXT("Stomp: %d bytes pending, received %.1f seconds ago"), ReceiveBuffer.Num(), (Now - LastReceivedPacket).GetTotalSeconds());
+				UE_LOGF(LogStomp, Log, "Stomp: %d bytes pending, received %.1f seconds ago", ReceiveBuffer.Num(), (Now - LastReceivedPacket).GetTotalSeconds());
 
 			}
 		}

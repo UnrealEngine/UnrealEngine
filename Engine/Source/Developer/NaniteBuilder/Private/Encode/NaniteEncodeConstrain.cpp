@@ -307,10 +307,10 @@ void ConstrainClusters( TArray< FClusterGroup >& ClusterGroups, TArray< FCluster
 		TotalNewVerticesWithSplits += Cluster.Verts.Num();
 	}
 
-	UE_LOG( LogStaticMesh, Log, TEXT("ConstrainClusters:") );
-	UE_LOG( LogStaticMesh, Log, TEXT("  Input: %d Clusters, %d Triangles and %d Vertices"), NumOldClusters, TotalOldTriangles, TotalOldVertices );
-	UE_LOG( LogStaticMesh, Log, TEXT("  Output without splits: %d Clusters, %d Triangles and %d Vertices"), NumOldClusters, TotalNewTriangles, TotalNewVertices );
-	UE_LOG( LogStaticMesh, Log, TEXT("  Output with splits: %d Clusters, %d Triangles and %d Vertices"), Clusters.Num(), TotalNewTrianglesWithSplits, TotalNewVerticesWithSplits );
+	UE_LOGF( LogStaticMesh, Log, "ConstrainClusters:" );
+	UE_LOGF( LogStaticMesh, Log, "  Input: %d Clusters, %d Triangles and %d Vertices", NumOldClusters, TotalOldTriangles, TotalOldVertices );
+	UE_LOGF( LogStaticMesh, Log, "  Output without splits: %d Clusters, %d Triangles and %d Vertices", NumOldClusters, TotalNewTriangles, TotalNewVertices );
+	UE_LOGF( LogStaticMesh, Log, "  Output with splits: %d Clusters, %d Triangles and %d Vertices", Clusters.Num(), TotalNewTrianglesWithSplits, TotalNewVerticesWithSplits );
 }
 
 void VerifyClusterConstraints(const FCluster& Cluster)

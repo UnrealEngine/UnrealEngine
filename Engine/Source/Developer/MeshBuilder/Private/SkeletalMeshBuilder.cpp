@@ -352,16 +352,15 @@ public:
 	{
 		if (!NaniteAssembliesSupported())
 		{
-			UE_LOG(LogSkeletalMesh, Warning,
-				TEXT("Failed to build Nanite Assembly skeletal mesh %s. Nanite assemblies are not enabled for the project. ")
-				TEXT("Enable Nanite Foliage in the project settings or configure r.Nanite.AllowAssemblies=1 to enable support."),
+			UE_LOGF(LogSkeletalMesh, Warning,
+				"Failed to build Nanite Assembly skeletal mesh %ls. Nanite assemblies are not enabled for the project. " "Enable Nanite Foliage in the project settings or configure r.Nanite.AllowAssemblies=1 to enable support.",
 				*SkeletalMesh->GetPathName());
 			return false;
 		}
 		if (!SkeletalMesh->HasCachedNaniteAssemblyReferences())
 		{
-			UE_LOG(LogSkeletalMesh, Warning,
-				TEXT("Failed to build Nanite Assembly skeletal mesh %s. The referenced skeletal meshes were not cached before build."),
+			UE_LOGF(LogSkeletalMesh, Warning,
+				"Failed to build Nanite Assembly skeletal mesh %ls. The referenced skeletal meshes were not cached before build.",
 				*SkeletalMesh->GetPathName());
 			return false;
 		}
@@ -399,8 +398,8 @@ public:
 
 			if (!Resource.IsValid())
 			{
-				UE_LOG(LogSkeletalMesh, Warning, 
-					TEXT("Failed to build Nanite Assembly part from skeletal mesh (%s). See previous line(s) for details."),
+				UE_LOGF(LogSkeletalMesh, Warning, 
+					"Failed to build Nanite Assembly part from skeletal mesh (%ls). See previous line(s) for details.",
 					*InAssemblyData.Parts[PartIndex].MeshObjectPath.GetAssetName());
 				return false;
 			}
@@ -607,10 +606,8 @@ private:
 			// Disable voxelization and warn about it if voxels are not supported
 			if (NaniteSettings.ShapePreservation == ENaniteShapePreservation::Voxelize && !NaniteVoxelsSupported())
 			{
-				UE_LOG(LogSkeletalMesh, Warning,
-					TEXT("Skeletal mesh %s has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. ")
-					TEXT("Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure ")
-					TEXT("r.Nanite.AllowVoxels=1 to enable support."),
+				UE_LOGF(LogSkeletalMesh, Warning,
+					"Skeletal mesh %ls has Shape Preservation set to \"Voxelize\", but voxels aren't enabled for the project. " "Voxelization will be disabled for the mesh. Enable Nanite Foliage in the project settings or configure " "r.Nanite.AllowVoxels=1 to enable support.",
 					*SkeletalMesh->GetFullName());
 				NaniteSettings.ShapePreservation = ENaniteShapePreservation::None;
 			}
@@ -817,7 +814,7 @@ static bool BuildNanite(FScopedSlowTask& SlowTask, SkeletalMeshBuilderPrivate::F
 	bool bBuildSuccess = Context.BuildNanite(OutRenderData);
 	if (!bBuildSuccess)
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to build Nanite for skeletal mesh. See previous line(s) for details."));
+		UE_LOGF(LogSkeletalMesh, Error, "Failed to build Nanite for skeletal mesh. See previous line(s) for details.");
 	}
 
 	return bBuildSuccess;
@@ -830,7 +827,7 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 	FMeshDescription* MeshDescriptionPtr = SkeletalMeshBuildParameters.SkeletalMesh->GetMeshDescription(SkeletalMeshBuildParameters.LODIndex);
 	if (!MeshDescriptionPtr)
 	{
-		UE_LOG(LogSkeletalMesh, Error, TEXT("Failed to build skeletal mesh. Invalid Mesh Description at LODIndex %d"), SkeletalMeshBuildParameters.LODIndex);
+		UE_LOGF(LogSkeletalMesh, Error, "Failed to build skeletal mesh. Invalid Mesh Description at LODIndex %d", SkeletalMeshBuildParameters.LODIndex);
 		return false;
 	}
 	FSkeletalMeshConstAttributes MeshAttributes(*MeshDescriptionPtr);

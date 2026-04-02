@@ -35,7 +35,7 @@ inline TFunction<float(float)> GetTransferFunction(EEncoding SourceEncoding, boo
 		break;
 	}
 
-	UE_LOG(LogTransferFunctions, Warning, TEXT("Failed to find valid transfer function for enum value %d."), int(SourceEncoding));
+	UE_LOGF(LogTransferFunctions, Warning, "Failed to find valid transfer function for enum value %d.", int(SourceEncoding));
 
 	return nullptr;
 }

@@ -52,7 +52,7 @@ MTL::LanguageVersion ValidateVersion(uint32 Version)
             break;
         default:
             //EMacMetalShaderStandard::MacMetalSLStandard_Minimum is currently 2.2
-            UE_LOG(LogTemp, Warning, TEXT("The Metal version currently set is not supported anymore. Set it in the Project Settings. Defaulting to the minimum version."));
+            UE_LOGF(LogTemp, Warning, "The Metal version currently set is not supported anymore. Set it in the Project Settings. Defaulting to the minimum version.");
             Version = 5;
             Result = MTL::LanguageVersion2_2;
             break;
@@ -76,7 +76,7 @@ MTL::LanguageVersion ValidateVersion(uint32 Version)
             break;
         default:
             //EIOSMetalShaderStandard::IOSMetalSLStandard_Minimum is currently 2.4
-            UE_LOG(LogTemp, Warning, TEXT("The Metal version currently set is not supported anymore. Set it in the Project Settings. Defaulting to the minimum version."));
+            UE_LOGF(LogTemp, Warning, "The Metal version currently set is not supported anymore. Set it in the Project Settings. Defaulting to the minimum version.");
             Version = 7;
             Result = MTL::LanguageVersion2_4;
             break;

@@ -173,7 +173,7 @@ void CopyCurveDataToModel(const FRawCurveTracks& CurveData, const USkeleton* Ske
 	// Bail out (with rather wacky data) if data is empty for some reason.
 	if (RawTrack.PosKeys.Num() == 0 || RawTrack.RotKeys.Num() == 0)
 	{
-		UE_LOG(LogAnimation, Log, TEXT("GetBoneTransform : No anim data in track!"));
+		UE_LOGF(LogAnimation, Log, "GetBoneTransform : No anim data in track!");
 		OutTransform.SetIdentity();
 		return;
 	}
@@ -414,7 +414,7 @@ bool CopyNotifies(const UAnimSequenceBase* SourceAnimSeq, UAnimSequenceBase* Des
 			const FAnimNotifyEvent& SrcNotifyEvent = SourceAnimSeq->Notifies[NotifyIndex];
 			if (SrcNotifyEvent.GetTriggerTime() > DestAnimSeq->GetPlayLength())
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Animation Notify trigger time %f falls outside of the destination animation sequence its length %f, notify will not be copied."), SrcNotifyEvent.GetTriggerTime(), DestAnimSeq->GetPlayLength());
+				UE_LOGF(LogAnimation, Warning, "Animation Notify trigger time %f falls outside of the destination animation sequence its length %f, notify will not be copied.", SrcNotifyEvent.GetTriggerTime(), DestAnimSeq->GetPlayLength());
 				
 				const bool bProceed = !bShowDialogs || EAppReturnType::Yes == FMessageDialog::Open(EAppMsgType::YesNo, NSLOCTEXT("UnrealEd", "SomeNotifiesWillNotBeCopiedQ", "Some notifies will not be copied because the destination sequence is not long enough.  Proceed?"));
 				if (!bProceed)
@@ -563,7 +563,7 @@ bool Compression::CompressRawAnimSequenceTrack(FRawAnimSequenceTrack& RawTrack, 
 	bool const bPosTrackIsValid = (RawTrack.PosKeys.Num() == 1 || RawTrack.PosKeys.Num() == NumberOfKeys);
 	if (!bPosTrackIsValid)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Found non valid position track for %s, %d frames, instead of %d. Chopping!"), *ErrorName.ToString(), RawTrack.PosKeys.Num(), NumberOfKeys);
+		UE_LOGF(LogAnimation, Warning, "Found non valid position track for %ls, %d frames, instead of %d. Chopping!", *ErrorName.ToString(), RawTrack.PosKeys.Num(), NumberOfKeys);
 		bRemovedKeys = true;
 		RawTrack.PosKeys.RemoveAt(1, RawTrack.PosKeys.Num() - 1);
 		RawTrack.PosKeys.Shrink();
@@ -573,7 +573,7 @@ bool Compression::CompressRawAnimSequenceTrack(FRawAnimSequenceTrack& RawTrack, 
 	bool const bRotTrackIsValid = (RawTrack.RotKeys.Num() == 1 || RawTrack.RotKeys.Num() == NumberOfKeys);
 	if (!bRotTrackIsValid)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Found non valid rotation track for %s, %d frames, instead of %d. Chopping!"), *ErrorName.ToString(), RawTrack.RotKeys.Num(), NumberOfKeys);
+		UE_LOGF(LogAnimation, Warning, "Found non valid rotation track for %ls, %d frames, instead of %d. Chopping!", *ErrorName.ToString(), RawTrack.RotKeys.Num(), NumberOfKeys);
 		bRemovedKeys = true;
 		RawTrack.RotKeys.RemoveAt(1, RawTrack.RotKeys.Num() - 1);
 		RawTrack.RotKeys.Shrink();
@@ -584,7 +584,7 @@ bool Compression::CompressRawAnimSequenceTrack(FRawAnimSequenceTrack& RawTrack, 
 	bool const bScaleTrackIsValid = (RawTrack.ScaleKeys.Num() == 0 || RawTrack.ScaleKeys.Num() == 1 || RawTrack.ScaleKeys.Num() == NumberOfKeys);
 	if (!bScaleTrackIsValid)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Found non valid scaling track for %s, %d frames, instead of %d. Chopping!"), *ErrorName.ToString(), RawTrack.ScaleKeys.Num(), NumberOfKeys);
+		UE_LOGF(LogAnimation, Warning, "Found non valid scaling track for %ls, %d frames, instead of %d. Chopping!", *ErrorName.ToString(), RawTrack.ScaleKeys.Num(), NumberOfKeys);
 		bRemovedKeys = true;
 		RawTrack.ScaleKeys.RemoveAt(1, RawTrack.ScaleKeys.Num() - 1);
 		RawTrack.ScaleKeys.Shrink();

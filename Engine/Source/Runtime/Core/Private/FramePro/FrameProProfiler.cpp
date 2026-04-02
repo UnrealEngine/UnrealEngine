@@ -70,7 +70,7 @@ private:
 		int64 Duration = EndTime - StartTime;
 		if (Duration < 0)
 		{
-			UE_LOG(LogFramePro, Warning, TEXT("Invalid duration scope! Start:%lld End:%lld"), StartTime, EndTime);
+			UE_LOGF(LogFramePro, Warning, "Invalid duration scope! Start:%lld End:%lld", StartTime, EndTime);
 		}
 		else if (FramePro::IsConnected() && (Duration > FramePro::GetConditionalScopeMinTime()))
 		{
@@ -86,7 +86,7 @@ public:
 
 		if (StartTime == 0)
 		{
-			UE_LOG(LogFramePro, Warning, TEXT("EndScope called before BeginScope!"));
+			UE_LOGF(LogFramePro, Warning, "EndScope called before BeginScope!");
 			return;
 		}
 
@@ -360,7 +360,7 @@ void FFrameProProfiler::FrameStart()
 	static bool bFirstFrame = true;
 	if (bFirstFrame && GFrameProEnabled)
 	{
-		UE_LOG(LogFramePro, Log, TEXT("FramePro Support Available"));
+		UE_LOGF(LogFramePro, Log, "FramePro Support Available");
 
 		FramePro::SendSessionInfo(WTEXT(""), TCHAR_TO_WCHAR(*FString::Printf(TEXT("%d"), FEngineVersion::Current().GetChangelist())));
 
@@ -496,7 +496,7 @@ FString FFrameProProfiler::StartFrameProRecording(const FString& FilenameRoot, i
 	}
 	FString OutputFilename = RelPathName + Filename;
 
-	UE_LOG(LogFramePro, Log, TEXT("--- Start Recording To File: %s"), *OutputFilename);
+	UE_LOGF(LogFramePro, Log, "--- Start Recording To File: %ls", *OutputFilename);
 	
 	FramePro::StartRecording(OutputFilename, FParse::Param(FCommandLine::Get(), TEXT("FrameproEnableContextSwitches")), 100 * 1024 * 1024); // 100 MB file
 	FramePro::SetConditionalScopeMinTimeInMicroseconds(MinScopeTime);
@@ -535,7 +535,7 @@ void FFrameProProfiler::StopFrameProRecording()
 	GFrameProIsRecording = false;
 
 
-	UE_LOG(LogFramePro, Log, TEXT("--- Stop Recording"));
+	UE_LOGF(LogFramePro, Log, "--- Stop Recording");
 }
 
 static FAutoConsoleCommand StopFrameProRecordCommand(

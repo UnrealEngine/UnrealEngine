@@ -601,7 +601,7 @@ UFunction* UK2Node_BaseAsyncTask::GetFactoryFunction() const
 {
 	if (ProxyFactoryClass == nullptr)
 	{
-		UE_LOG(LogBlueprint, Error, TEXT("ProxyFactoryClass null in %s. Was a class deleted or saved on a non promoted build?"), *GetFullName());
+		UE_LOGF(LogBlueprint, Error, "ProxyFactoryClass null in %ls. Was a class deleted or saved on a non promoted build?", *GetFullName());
 		return nullptr;
 	}
 	
@@ -613,7 +613,7 @@ UFunction* UK2Node_BaseAsyncTask::GetFactoryFunction() const
 	if (FactoryFunction == nullptr)
 	{
 		FactoryFunction = ProxyFactoryClass->FindFunctionByName(ProxyFactoryFunctionName);
-		UE_CLOG(FactoryFunction == nullptr, LogBlueprint, Error, TEXT("FactoryFunction %s null in %s. Was a class deleted or saved on a non promoted build?"), *ProxyFactoryFunctionName.ToString(), *GetFullName());
+		UE_CLOGF(FactoryFunction == nullptr, LogBlueprint, Error, "FactoryFunction %ls null in %ls. Was a class deleted or saved on a non promoted build?", *ProxyFactoryFunctionName.ToString(), *GetFullName());
 	}
 
 	return FactoryFunction;

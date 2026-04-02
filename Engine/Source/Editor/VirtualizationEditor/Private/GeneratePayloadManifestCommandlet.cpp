@@ -43,7 +43,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogVirtualization, Error, TEXT("Failed to open '%s' for write"), CSVPath.ToString());
+			UE_LOGF(LogVirtualization, Error, "Failed to open '%ls' for write", CSVPath.ToString());
 			return false;
 		}
 	}
@@ -135,13 +135,13 @@ int32 UGeneratePayloadManifestCommandlet::Main(const FString& Params)
 
 	if (!ParseCmdline(Params))
 	{
-		UE_LOG(LogVirtualization, Error, TEXT("Failed to parse the command line correctly"));
+		UE_LOGF(LogVirtualization, Error, "Failed to parse the command line correctly");
 		return -1;
 	}
 
 	TArray<FString> PackageNames = UE::Virtualization::DiscoverPackages(Params, UE::Virtualization::EFindPackageFlags::ExcludeEngineContent);
 
-	UE_LOG(LogVirtualization, Display, TEXT("Found %d files to look in"), PackageNames.Num());
+	UE_LOGF(LogVirtualization, Display, "Found %d files to look in", PackageNames.Num());
 
 	int32 PackageTrailerCount = 0;
 	int32 PayloadCount = 0;
@@ -155,7 +155,7 @@ int32 UGeneratePayloadManifestCommandlet::Main(const FString& Params)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ParsePackageTrailers);
 
-		UE_LOG(LogVirtualization, Display, TEXT("Parsing files..."));
+		UE_LOGF(LogVirtualization, Display, "Parsing files...");
 
 		uint32 FilesParsed = 0;
 		for (const FString& PackagePath : PackageNames)
@@ -210,7 +210,7 @@ int32 UGeneratePayloadManifestCommandlet::Main(const FString& Params)
 			if (++FilesParsed % 10000 == 0)
 			{
 				float PercentCompleted = ((float)FilesParsed / (float)PackageNames.Num()) * 100.0f;
-				UE_LOG(LogVirtualization, Display, TEXT("Parsed %d/%d (%.0f%%)"), FilesParsed, PackageNames.Num(), PercentCompleted);
+				UE_LOGF(LogVirtualization, Display, "Parsed %d/%d (%.0f%%)", FilesParsed, PackageNames.Num(), PercentCompleted);
 			}
 			
 		}
@@ -218,8 +218,8 @@ int32 UGeneratePayloadManifestCommandlet::Main(const FString& Params)
 
 	Sheet.Flush();
 
-	UE_LOG(LogVirtualization, Display, TEXT("Found %d package trailers with %d payloads"), PackageTrailerCount, PayloadCount);
-	UE_LOG(LogVirtualization, Display, TEXT("%s"), *Sheet.GetDebugInfo());
+	UE_LOGF(LogVirtualization, Display, "Found %d package trailers with %d payloads", PackageTrailerCount, PayloadCount);
+	UE_LOGF(LogVirtualization, Display, "%ls", *Sheet.GetDebugInfo());
 
 	return  0;
 }
@@ -237,7 +237,7 @@ bool UGeneratePayloadManifestCommandlet::ParseCmdline(const FString& Params)
 			{
 				if (Filter != EPayloadFilter::None)
 				{
-					UE_LOG(LogVirtualization, Error, TEXT("Comandlet cannot have multiple filters active at the same time"));
+					UE_LOGF(LogVirtualization, Error, "Comandlet cannot have multiple filters active at the same time");
 					return false;
 				}
 

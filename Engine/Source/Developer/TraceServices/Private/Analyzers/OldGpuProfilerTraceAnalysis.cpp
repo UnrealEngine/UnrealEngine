@@ -45,12 +45,12 @@ void FOldGpuProfilerAnalyzer::OnAnalysisEnd()
 {
 	if (NumFramesWithErrors > 0)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[GpuProfiler] Frames with errors: %u"), NumFramesWithErrors);
+		UE_LOGF(LogTraceServices, Error, "[GpuProfiler] Frames with errors: %u", NumFramesWithErrors);
 	}
 	
 	if (NumFrames > 0 || EventTypeMap.Num() > 0)
 	{
-		UE_LOG(LogTraceServices, Log, TEXT("[GpuProfiler] Analysis completed (%u frames, %d timers)."), NumFrames, EventTypeMap.Num());
+		UE_LOGF(LogTraceServices, Log, "[GpuProfiler] Analysis completed (%u frames, %d timers).", NumFrames, EventTypeMap.Num());
 	}
 }
 
@@ -206,7 +206,7 @@ void FOldGpuProfilerAnalyzer::OnFrame(const UE::Trace::IAnalyzer::FOnEventContex
 	check(CurrentDepth == 0);
 	if (bHasErrors && ++NumFramesWithErrors <= 100)
 	{
-		UE_LOG(LogTraceServices, Error, TEXT("[GpuProfiler] The rendering frame %u has invalid timestamps!"), RenderingFrameNumber);
+		UE_LOGF(LogTraceServices, Error, "[GpuProfiler] The rendering frame %u has invalid timestamps!", RenderingFrameNumber);
 	}
 	Session.UpdateDurationSeconds(LastTime);
 }

@@ -158,7 +158,7 @@ void FRelativeTransformInterfaceRegistry::LogOnce(const UClass* InClass) const
 {
 	if (InClass && !QueriedUnregisteredClass.Contains(InClass))
 	{
-		UE_LOG(LogTemp, Warning, TEXT("No relative transform interface found for class %s. Did you call RegisterRelativeTransformInterface<> for that class?"), *InClass->GetName());
+		UE_LOGF(LogTemp, Warning, "No relative transform interface found for class %ls. Did you call RegisterRelativeTransformInterface<> for that class?", *InClass->GetName());
 		QueriedUnregisteredClass.Add(InClass);
 	}
 }

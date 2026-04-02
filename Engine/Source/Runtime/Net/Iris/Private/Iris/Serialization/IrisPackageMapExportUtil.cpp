@@ -88,7 +88,7 @@ void FIrisPackageMapExportsUtil::Deserialize(FNetSerializationContext& Context, 
 
 			if (NumReferences > MaxExports)
 			{
-				UE_LOG(LogIris, Error, TEXT("FIrisPackageMapExportsUtil::Received too many object reference exports %u > max:%u"), NumReferences, MaxExports);
+				UE_LOGF(LogIris, Error, "FIrisPackageMapExportsUtil::Received too many object reference exports %u > max:%u", NumReferences, MaxExports);
 				Context.SetError(GNetError_ArraySizeTooLarge);
 				return;
 			}
@@ -121,7 +121,7 @@ void FIrisPackageMapExportsUtil::Deserialize(FNetSerializationContext& Context, 
 
 			if (NumNames > MaxExports)
 			{
-				UE_LOG(LogIris, Error, TEXT("FIrisPackageMapExportsUtil::Received too many name exports %u > max:%u"), NumNames, MaxExports);
+				UE_LOGF(LogIris, Error, "FIrisPackageMapExportsUtil::Received too many name exports %u > max:%u", NumNames, MaxExports);
 				Context.SetError(GNetError_ArraySizeTooLarge);
 				return;
 			}

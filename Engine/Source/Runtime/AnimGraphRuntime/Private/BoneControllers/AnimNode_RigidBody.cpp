@@ -556,7 +556,7 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 			// being off-screen or LOD changes.
 			if (WorldTimeSeconds - (LastEvalTimeSeconds + DeltaSeconds) > EvaluationResetTime)
 			{
-				UE_LOG(LogRBAN, Verbose, TEXT("%s Time-Based Reset"), *Output.AnimInstanceProxy->GetAnimInstanceName());
+				UE_LOGF(LogRBAN, Verbose, "%ls Time-Based Reset", *Output.AnimInstanceProxy->GetAnimInstanceName());
 				ResetSimulatedTeleportType = ETeleportType::ResetPhysics;
 			}
 		}
@@ -640,7 +640,7 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 			{
 				case ETeleportType::TeleportPhysics:
 				{
-					UE_LOG(LogRBAN, Verbose, TEXT("%s TeleportPhysics (Scale: %f %f %f)"), *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
+					UE_LOGF(LogRBAN, Verbose, "%ls TeleportPhysics (Scale: %f %f %f)", *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
 
 					// Teleport bodies.
 					for (const FOutputBoneData& OutputData : OutputBoneData)
@@ -671,7 +671,7 @@ void FAnimNode_RigidBody::EvaluateSkeletalControl_AnyThread(FComponentSpacePoseC
 
 				case ETeleportType::ResetPhysics:
 				{
-					UE_LOG(LogRBAN, Verbose, TEXT("%s ResetPhysics (Scale: %f %f %f)"), *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
+					UE_LOGF(LogRBAN, Verbose, "%ls ResetPhysics (Scale: %f %f %f)", *Output.AnimInstanceProxy->GetAnimInstanceName(), CompWorldSpaceTM.GetScale3D().X, CompWorldSpaceTM.GetScale3D().Y, CompWorldSpaceTM.GetScale3D().Z);
 
 					InitSimulationSpace(CompWorldSpaceTM, BaseBoneTM);
 
@@ -1879,7 +1879,7 @@ void FAnimNode_RigidBody::InitializeBoneReferences(const FBoneContainer& Require
 
 	if (!RequiredBones.IsValid())
 	{
-		UE_LOG(LogRBAN, Warning, TEXT("FAnimNode_RigidBody::InitializeBoneReferences: Required bones is invalid for Skeleton %s / SkeletalMesh %s."),
+		UE_LOGF(LogRBAN, Warning, "FAnimNode_RigidBody::InitializeBoneReferences: Required bones is invalid for Skeleton %ls / SkeletalMesh %ls.",
 			*GetNameSafe(RequiredBones.GetSkeletonAsset()), *GetNameSafe(RequiredBones.GetSkeletalMeshAsset()));
 		return;
 	}
@@ -1922,7 +1922,7 @@ void FAnimNode_RigidBody::InitializeBoneReferences(const FBoneContainer& Require
 			{
 				if (!ensure(BodyAnimData.IsValidIndex(BodyIndex)))
 				{
-					UE_LOG(LogRBAN, Warning, TEXT("FAnimNode_RigidBody::InitializeBoneReferences: BodyIndex out of range. BodyIndex=%d/%d, SkeletonBoneIndex=%d/%d, CompactPoseBoneIndex=%d, RequiredBoneIndex=%d"),
+					UE_LOGF(LogRBAN, Warning, "FAnimNode_RigidBody::InitializeBoneReferences: BodyIndex out of range. BodyIndex=%d/%d, SkeletonBoneIndex=%d/%d, CompactPoseBoneIndex=%d, RequiredBoneIndex=%d",
 								 BodyIndex, BodyAnimData.Num(), SkeletonBoneIndex, SkeletonBoneIndexToBodyIndex.Num(), CompactPoseBoneIndex.GetInt(), Index);
 
 					bHasInvalidBoneReference = true;
@@ -1977,7 +1977,7 @@ void FAnimNode_RigidBody::InitializeBoneReferences(const FBoneContainer& Require
 	if (bHasInvalidBoneReference)
 	{
 		// If a bone was missing, let us know which asset it happened on, and clear our bone container to make the bad asset visible.
-		UE_LOG(LogRBAN, Warning, TEXT("FAnimNode_RigidBody::InitializeBoneReferences: The Skeleton %s, is missing bones that SkeletalMesh %s needs. Skeleton might need to be resaved."),
+		UE_LOGF(LogRBAN, Warning, "FAnimNode_RigidBody::InitializeBoneReferences: The Skeleton %ls, is missing bones that SkeletalMesh %ls needs. Skeleton might need to be resaved.",
 			*GetNameSafe(RequiredBones.GetSkeletonAsset()), *GetNameSafe(RequiredBones.GetSkeletalMeshAsset()));
 		ensure(false);
 		OutputBoneData.Empty();

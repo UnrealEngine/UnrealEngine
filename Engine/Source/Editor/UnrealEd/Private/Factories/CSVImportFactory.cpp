@@ -127,7 +127,7 @@ UObject* UCSVImportFactory::FactoryCreateFile(UClass* InClass, UObject* InParent
 		FString Data;
 		if (!FFileHelper::LoadFileToString(Data, *Filename, FFileHelper::EHashOptions::None, FILEREAD_AllowWrite))
 		{
-			UE_LOG(LogCSVImportFactory, Error, TEXT("Failed to load file '%s' to string"), *Filename);
+			UE_LOGF(LogCSVImportFactory, Error, "Failed to load file '%ls' to string", *Filename);
 			return nullptr;
 		}
 
@@ -253,7 +253,7 @@ UObject* UCSVImportFactory::FactoryCreateText(UClass* InClass, UObject* InParent
 	{
 		if (ImportSettings.ImportType == ECSVImportType::ECSV_DataTable && !ImportSettings.ImportRowStruct)
 		{
-			UE_LOG(LogCSVImportFactory, Error, TEXT("A Data table row type must be specified in the import settings json file for automated import"));
+			UE_LOGF(LogCSVImportFactory, Error, "A Data table row type must be specified in the import settings json file for automated import");
 		}
 		bDoImport = false;
 	}
@@ -336,7 +336,7 @@ UObject* UCSVImportFactory::FactoryCreateText(UClass* InClass, UObject* InParent
 			NewTable->OnDataTableChanged().Broadcast();
 
 			// Print out
-			UE_LOG(LogCSVImportFactory, Log, TEXT("Imported DataTable '%s' - %d Problems"), *InName.ToString(), Problems.Num());
+			UE_LOGF(LogCSVImportFactory, Log, "Imported DataTable '%ls' - %d Problems", *InName.ToString(), Problems.Num());
 			NewAsset = NewTable;
 		}
 		else if (ImportSettings.ImportType == ECSVImportType::ECSV_CurveTable)
@@ -368,7 +368,7 @@ UObject* UCSVImportFactory::FactoryCreateText(UClass* InClass, UObject* InParent
 			NewTable->OnCurveTableChanged().Broadcast();
 
 			// Print out
-			UE_LOG(LogCSVImportFactory, Log, TEXT("Imported CurveTable '%s' - %d Problems"), *InName.ToString(), Problems.Num());
+			UE_LOGF(LogCSVImportFactory, Log, "Imported CurveTable '%ls' - %d Problems", *InName.ToString(), Problems.Num());
 			NewAsset = NewTable;
 		}
 		else if (ImportSettings.ImportType == ECSVImportType::ECSV_CurveFloat || ImportSettings.ImportType == ECSVImportType::ECSV_CurveVector || ImportSettings.ImportType == ECSVImportType::ECSV_CurveLinearColor)
@@ -377,7 +377,7 @@ UObject* UCSVImportFactory::FactoryCreateText(UClass* InClass, UObject* InParent
 			UCurveBase* NewCurve = NewObject<UCurveBase>(InParent, GetCurveClass(ImportSettings.ImportType), InName, Flags);
 			Problems = DoImportCurve(ImportSettings, NewCurve);
 
-			UE_LOG(LogCSVImportFactory, Log, TEXT("Imported Curve '%s' - %d Problems"), *InName.ToString(), Problems.Num());
+			UE_LOGF(LogCSVImportFactory, Log, "Imported Curve '%ls' - %d Problems", *InName.ToString(), Problems.Num());
 			NewCurve->AssetImportData->Update(CurrentFilename);
 			NewAsset = NewCurve;
 		}
@@ -389,7 +389,7 @@ UObject* UCSVImportFactory::FactoryCreateText(UClass* InClass, UObject* InParent
 			for (int32 ProbIdx=0; ProbIdx<Problems.Num(); ProbIdx++)
 			{
 				// Output problems to log
-				UE_LOG(LogCSVImportFactory, Log, TEXT("%d:%s"), ProbIdx, *Problems[ProbIdx]);
+				UE_LOGF(LogCSVImportFactory, Log, "%d:%ls", ProbIdx, *Problems[ProbIdx]);
 				AllProblems += Problems[ProbIdx];
 				AllProblems += TEXT("\n");
 			}

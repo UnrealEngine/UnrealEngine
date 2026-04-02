@@ -59,7 +59,7 @@ void FRevisionControlStyleManager::SetActiveRevisionControlStyle(FName InNewActi
 	// The style needs to be registered with the Slate Style Registry
 	if (!FSlateStyleRegistry::FindSlateStyle(InNewActiveRevisionControlStyleName))
 	{
-		UE_LOG(LogSlate, Error, TEXT("Could not set the active revision control style, make sure the style you are setting exists and is registered with the FSlateStyleRegistry"));
+		UE_LOGF(LogSlate, Error, "Could not set the active revision control style, make sure the style you are setting exists and is registered with the FSlateStyleRegistry");
 	}
 	
 	CurrentRevisionControlStyleName = InNewActiveRevisionControlStyleName;

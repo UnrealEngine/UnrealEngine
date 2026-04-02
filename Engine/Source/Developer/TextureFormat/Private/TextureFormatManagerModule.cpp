@@ -73,7 +73,7 @@ public:
 
 			if (!Modules.Num())
 			{
-				UE_LOG(LogTextureFormatManager, Error, TEXT("No texture formats found!"));
+				UE_LOGF(LogTextureFormatManager, Error, "No texture formats found!");
 			}
 			
 			// This is all because child formats will do a LoadModule on base formats and expect them to be ready, so
@@ -120,7 +120,7 @@ public:
 					#endif
 					#endif
 
-					UE_LOG(LogTextureFormatManager, VerboseIfNotEditor,TEXT("Loaded Base TextureFormat: %s"),*BaseModules[Index].ModuleName.ToString());
+					UE_LOGF(LogTextureFormatManager, VerboseIfNotEditor,"Loaded Base TextureFormat: %ls",*BaseModules[Index].ModuleName.ToString());
 						
 					TextureFormats.Add(Format);
 					TextureFormatMetadata.Add(BaseModules[Index]);
@@ -140,7 +140,7 @@ public:
 				ITextureFormat* Format = Module->GetTextureFormat();
 				if (Format != nullptr)
 				{
-					UE_LOG(LogTextureFormatManager,VerboseIfNotEditor,TEXT("Loaded Child TextureFormat: %s"),*ChildModules[Index].ModuleName.ToString());
+					UE_LOGF(LogTextureFormatManager,VerboseIfNotEditor,"Loaded Child TextureFormat: %ls",*ChildModules[Index].ModuleName.ToString());
 
 					// do not add me to TextureFormats yet'
 					ReadyChildModules.Add({Format, Index});

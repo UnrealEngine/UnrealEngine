@@ -131,7 +131,7 @@ namespace Chaos
 
 			if (ConstraintSolverA.NumManifoldPoints() != ConstraintSolverB.NumManifoldPoints().GetValue(LaneIndexB))
 			{
-				UE_LOG(LogChaos, Warning, TEXT("ManifoldPoint count mismatch"));
+				UE_LOGF(LogChaos, Warning, "ManifoldPoint count mismatch");
 				return;
 			}
 
@@ -143,54 +143,54 @@ namespace Chaos
 
 				if (ManifoldPointSolverA.ContactNormal != ManifoldPointSolverB.SimdContactNormal.GetValue(LaneIndexB))
 				{
-					UE_LOG(LogChaos, Warning, TEXT("ContactNormal mismatch"));
+					UE_LOGF(LogChaos, Warning, "ContactNormal mismatch");
 					bIsError = true;
 				}
 				if (ManifoldPointSolverA.ContactTangentU != ManifoldPointSolverB.SimdContactTangentU.GetValue(LaneIndexB))
 				{
-					UE_LOG(LogChaos, Warning, TEXT("ContactTangentU mismatch"));
+					UE_LOGF(LogChaos, Warning, "ContactTangentU mismatch");
 					bIsError = true;
 				}
 				if (ManifoldPointSolverA.ContactTangentV != ManifoldPointSolverB.SimdContactTangentV.GetValue(LaneIndexB))
 				{
-					UE_LOG(LogChaos, Warning, TEXT("ContactTangentV mismatch"));
+					UE_LOGF(LogChaos, Warning, "ContactTangentV mismatch");
 					bIsError = true;
 				}
 				if (ManifoldPointSolverA.RelativeContactPoints[0] != ManifoldPointSolverB.SimdRelativeContactPoint0.GetValue(LaneIndexB))
 				{
-					UE_LOG(LogChaos, Warning, TEXT("RelativeContactPoints mismatch"));
+					UE_LOGF(LogChaos, Warning, "RelativeContactPoints mismatch");
 					bIsError = true;
 				}
 				if (ManifoldPointSolverA.RelativeContactPoints[1] != ManifoldPointSolverB.SimdRelativeContactPoint1.GetValue(LaneIndexB))
 				{
-					UE_LOG(LogChaos, Warning, TEXT("RelativeContactPoints mismatch"));
+					UE_LOGF(LogChaos, Warning, "RelativeContactPoints mismatch");
 					bIsError = true;
 				}
 				if (ManifoldPointSolverA.ContactMassNormal != ManifoldPointSolverB.SimdContactMassNormal.GetValue(LaneIndexB))
 				{
-					UE_LOG(LogChaos, Warning, TEXT("ContactMassNormal mismatch"));
+					UE_LOGF(LogChaos, Warning, "ContactMassNormal mismatch");
 					bIsError = true;
 				}
 				if (ManifoldPointSolverA.ContactMassTangentU != ManifoldPointSolverB.SimdContactMassTangentU.GetValue(LaneIndexB))
 				{
-					UE_LOG(LogChaos, Warning, TEXT("ContactMassTangentU mismatch"));
+					UE_LOGF(LogChaos, Warning, "ContactMassTangentU mismatch");
 					bIsError = true;
 				}
 				if (ManifoldPointSolverA.ContactMassTangentV != ManifoldPointSolverB.SimdContactMassTangentV.GetValue(LaneIndexB))
 				{
-					UE_LOG(LogChaos, Warning, TEXT("ContactMassTangentV mismatch"));
+					UE_LOGF(LogChaos, Warning, "ContactMassTangentV mismatch");
 					bIsError = true;
 				}
 				if (Body0.IsDynamic())
 				{
 					if (ManifoldPointSolverA.ContactTangentUAngular0 != ManifoldPointSolverB.SimdContactTangentUAngular0.GetValue(LaneIndexB))
 					{
-						UE_LOG(LogChaos, Warning, TEXT("ContactTangentUAngular0 mismatch"));
+						UE_LOGF(LogChaos, Warning, "ContactTangentUAngular0 mismatch");
 						bIsError = true;
 					}
 					if (ManifoldPointSolverA.ContactTangentVAngular0 != ManifoldPointSolverB.SimdContactTangentVAngular0.GetValue(LaneIndexB))
 					{
-						UE_LOG(LogChaos, Warning, TEXT("ContactTangentVAngular0 mismatch"));
+						UE_LOGF(LogChaos, Warning, "ContactTangentVAngular0 mismatch");
 						bIsError = true;
 					}
 				}
@@ -198,12 +198,12 @@ namespace Chaos
 				{
 					if (ManifoldPointSolverA.ContactTangentUAngular1 != ManifoldPointSolverB.SimdContactTangentUAngular1.GetValue(LaneIndexB))
 					{
-						UE_LOG(LogChaos, Warning, TEXT("ContactTangentUAngular1 mismatch"));
+						UE_LOGF(LogChaos, Warning, "ContactTangentUAngular1 mismatch");
 						bIsError = true;
 					}
 					if (ManifoldPointSolverA.ContactTangentVAngular1 != ManifoldPointSolverB.SimdContactTangentVAngular1.GetValue(LaneIndexB))
 					{
-						UE_LOG(LogChaos, Warning, TEXT("ContactTangentVAngular1 mismatch"));
+						UE_LOGF(LogChaos, Warning, "ContactTangentVAngular1 mismatch");
 						bIsError = true;
 					}
 				}
@@ -212,17 +212,17 @@ namespace Chaos
 				{
 					if (ManifoldPointSolverA.NetPushOutNormal != ManifoldPointSolverB.SimdNetPushOutNormal.GetValue(LaneIndexB))
 					{
-						UE_LOG(LogChaos, Warning, TEXT("NetPushOutNormal mismatch"));
+						UE_LOGF(LogChaos, Warning, "NetPushOutNormal mismatch");
 						bIsError = true;
 					}
 					if (ManifoldPointSolverA.NetPushOutTangentU != ManifoldPointSolverB.SimdNetPushOutTangentU.GetValue(LaneIndexB))
 					{
-						UE_LOG(LogChaos, Warning, TEXT("NetPushOutTangentU mismatch"));
+						UE_LOGF(LogChaos, Warning, "NetPushOutTangentU mismatch");
 						bIsError = true;
 					}
 					if (ManifoldPointSolverA.NetPushOutTangentV != ManifoldPointSolverB.SimdNetPushOutTangentV.GetValue(LaneIndexB))
 					{
-						UE_LOG(LogChaos, Warning, TEXT("NetPushOutTangentV mismatch"));
+						UE_LOGF(LogChaos, Warning, "NetPushOutTangentV mismatch");
 						bIsError = true;
 					}
 				}
@@ -231,31 +231,31 @@ namespace Chaos
 				{
 					if (ManifoldPointSolverA.NetImpulseNormal != ManifoldPointSolverB.SimdNetImpulseNormal.GetValue(LaneIndexB))
 					{
-						UE_LOG(LogChaos, Warning, TEXT("NetImpulseNormal mismatch"));
+						UE_LOGF(LogChaos, Warning, "NetImpulseNormal mismatch");
 						bIsError = true;
 					}
 					if (ManifoldPointSolverA.NetImpulseTangentU != ManifoldPointSolverB.SimdNetImpulseTangentU.GetValue(LaneIndexB))
 					{
-						UE_LOG(LogChaos, Warning, TEXT("NetImpulseTangentU mismatch"));
+						UE_LOGF(LogChaos, Warning, "NetImpulseTangentU mismatch");
 						bIsError = true;
 					}
 					if (ManifoldPointSolverA.NetImpulseTangentV != ManifoldPointSolverB.SimdNetImpulseTangentV.GetValue(LaneIndexB))
 					{
-						UE_LOG(LogChaos, Warning, TEXT("NetImpulseTangentV mismatch"));
+						UE_LOGF(LogChaos, Warning, "NetImpulseTangentV mismatch");
 						bIsError = true;
 					}
 				}
 
 				if (bIsError)
 				{
-					UE_LOG(LogChaos, Warning, TEXT("SimdCollisionSolver mismatch"));
+					UE_LOGF(LogChaos, Warning, "SimdCollisionSolver mismatch");
 				}
 			}
 		}
 
 		if (SolverBodyContainerA.Num() != SolverBodyContainerB.Num())
 		{
-			UE_LOG(LogChaos, Warning, TEXT("Body count mismatch"));
+			UE_LOGF(LogChaos, Warning, "Body count mismatch");
 			return;
 		}
 
@@ -267,55 +267,55 @@ namespace Chaos
 
 			if (BodyA.P() != BodyB.P())
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Position mismatch"));
+				UE_LOGF(LogChaos, Warning, "Position mismatch");
 				bIsError = true;
 			}
 
 			if (BodyA.Q() != BodyB.Q())
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Rotation mismatch"));
+				UE_LOGF(LogChaos, Warning, "Rotation mismatch");
 				bIsError = true;
 			}
 
 			if (BodyA.DP() != BodyB.DP())
 			{
-				UE_LOG(LogChaos, Warning, TEXT("PositionDelta mismatch"));
+				UE_LOGF(LogChaos, Warning, "PositionDelta mismatch");
 				bIsError = true;
 			}
 
 			if (BodyA.DQ() != BodyB.DQ())
 			{
-				UE_LOG(LogChaos, Warning, TEXT("RotationDelta mismatch"));
+				UE_LOGF(LogChaos, Warning, "RotationDelta mismatch");
 				bIsError = true;
 			}
 
 			if (BodyA.V() != BodyB.V())
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Velocity mismatch"));
+				UE_LOGF(LogChaos, Warning, "Velocity mismatch");
 				bIsError = true;
 			}
 
 			if (BodyA.W() != BodyB.W())
 			{
-				UE_LOG(LogChaos, Warning, TEXT("AngVel mismatch"));
+				UE_LOGF(LogChaos, Warning, "AngVel mismatch");
 				bIsError = true;
 			}
 
 			if (BodyA.InvM() != BodyB.InvM())
 			{
-				UE_LOG(LogChaos, Warning, TEXT("InvM mismatch"));
+				UE_LOGF(LogChaos, Warning, "InvM mismatch");
 				bIsError = true;
 			}
 
 			if (BodyA.InvI() != BodyB.InvI())
 			{
-				UE_LOG(LogChaos, Warning, TEXT("InvI mismatch"));
+				UE_LOGF(LogChaos, Warning, "InvI mismatch");
 				bIsError = true;
 			}
 
 			if (bIsError)
 			{
-				UE_LOG(LogChaos, Warning, TEXT("SimdCollisionSolver mismatch"));
+				UE_LOGF(LogChaos, Warning, "SimdCollisionSolver mismatch");
 			}
 		}
 	}

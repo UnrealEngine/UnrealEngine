@@ -552,7 +552,7 @@ void FFbxExporter::ExportAnimTrack(IAnimTrackAdapter& AnimTrackAdapter, AActor* 
 
 	if ( FindSkeleton(InSkeletalMeshComponent, BoneNodes)==false )
 	{
-		UE_LOG(LogFbx, Warning, TEXT("Error FBX Animation Export, no root skeleton found."));
+		UE_LOGF(LogFbx, Warning, "Error FBX Animation Export, no root skeleton found.");
 		return;		
 	}
 	//if we have no allocated bone space transforms something wrong so try to recalc them
@@ -561,7 +561,7 @@ void FFbxExporter::ExportAnimTrack(IAnimTrackAdapter& AnimTrackAdapter, AActor* 
 		InSkeletalMeshComponent->RecalcRequiredBones(0);
 		if (InSkeletalMeshComponent->GetBoneSpaceTransforms().Num() <= 0)
 		{
-			UE_LOG(LogFbx, Warning, TEXT("Error FBX Animation Export, no bone transforms."));
+			UE_LOGF(LogFbx, Warning, "Error FBX Animation Export, no bone transforms.");
 			return;
 		}
 	}
@@ -653,7 +653,7 @@ void FFbxExporter::ExportAnimTrack(IAnimTrackAdapter& AnimTrackAdapter, AActor* 
 		{
 			if (!InSkeletalMeshComponent->GetSkeletalMeshAsset()->GetRefSkeleton().IsValidIndex(BoneIndex))
 			{
-				UE_LOG(LogFbxAnimationExport, Warning, TEXT("Invalid BoneIndex %d, did the skeleton change? (animating the skeleton is not currently supported)"), BoneIndex);
+				UE_LOGF(LogFbxAnimationExport, Warning, "Invalid BoneIndex %d, did the skeleton change? (animating the skeleton is not currently supported)", BoneIndex);
 				continue;
 			}
 

@@ -117,7 +117,7 @@ public:
 					if(OriginalRoot && (*OriginalRoot != Root))
 					{
 						SET_WARN_COLOR(COLOR_RED);
-						UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Duplicate reference %s.%s(%s) (first referenced by %s)"), *Root->GetName(), *Obj->GetName(), *Obj->GetClass()->GetName(), *(*OriginalRoot)->GetName());
+						UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Duplicate reference %ls.%ls(%ls) (first referenced by %ls)", *Root->GetName(), *Obj->GetName(), *Obj->GetClass()->GetName(), *(*OriginalRoot)->GetName());
 						CLEAR_WARN_COLOR();
 					}
 					else if(!OriginalRoot)
@@ -143,7 +143,7 @@ public:
 								PrivateRefsMap.Add(Obj, Root);
 
 								SET_WARN_COLOR(COLOR_WHITE);
-								UE_LOG(LogWorldPartitionConvertCommandlet, Warning, TEXT("Encountered actor %s referencing %s (%s)"), *Root->GetName(), *Obj->GetPathName(), *Obj->GetClass()->GetName());
+								UE_LOGF(LogWorldPartitionConvertCommandlet, Warning, "Encountered actor %ls referencing %ls (%ls)", *Root->GetName(), *Obj->GetPathName(), *Obj->GetClass()->GetName());
 								CLEAR_WARN_COLOR();
 							}
 
@@ -179,13 +179,13 @@ UWorld* UWorldPartitionConvertCommandlet::LoadWorld(const FString& LevelToLoad)
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionConvertCommandlet::LoadWorld);
 
 	SET_WARN_COLOR(COLOR_WHITE);
-	UE_LOG(LogWorldPartitionConvertCommandlet, Log, TEXT("Loading level %s."), *LevelToLoad);
+	UE_LOGF(LogWorldPartitionConvertCommandlet, Log, "Loading level %ls.", *LevelToLoad);
 	CLEAR_WARN_COLOR();
 
 	UPackage* MapPackage = LoadPackage(nullptr, *LevelToLoad, LOAD_None);
 	if (!MapPackage)
 	{
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Error loading %s."), *LevelToLoad);
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Error loading %ls.", *LevelToLoad);
 		return nullptr;
 	}
 
@@ -197,7 +197,7 @@ ULevel* UWorldPartitionConvertCommandlet::InitWorld(UWorld* World)
 	TRACE_CPUPROFILER_EVENT_SCOPE(UWorldPartitionConvertCommandlet::InitWorld);
 
 	SET_WARN_COLOR(COLOR_WHITE);
-	UE_LOG(LogWorldPartitionConvertCommandlet, Log, TEXT("Initializing level %s."), *World->GetName());
+	UE_LOGF(LogWorldPartitionConvertCommandlet, Log, "Initializing level %ls.", *World->GetName());
 	CLEAR_WARN_COLOR();
 
 	// Setup the world.
@@ -290,7 +290,7 @@ void UWorldPartitionConvertCommandlet::GatherAndPrepareSubLevelsToConvert(ULevel
 		}
 		else
 		{
-			UE_LOG(LogWorldPartitionConvertCommandlet, Log, TEXT("Skipping conversion of streaming Level %s"), *StreamingLevel->GetWorldAssetPackageName());
+			UE_LOGF(LogWorldPartitionConvertCommandlet, Log, "Skipping conversion of streaming Level %ls", *StreamingLevel->GetWorldAssetPackageName());
 		}
 	}
 
@@ -321,7 +321,7 @@ bool UWorldPartitionConvertCommandlet::PrepareStreamingLevelForConversion(ULevel
 	if (bOnlyMergeSubLevels || StreamingLevel->ShouldBeAlwaysLoaded() || StreamingLevel->bDisableDistanceStreaming)
 	{
 		FString WorldPath = SubLevel->GetPackage()->GetName();
-		UE_LOG(LogWorldPartitionConvertCommandlet, Log, TEXT("Converting %s streaming level %s"), StreamingLevel->bDisableDistanceStreaming ? TEXT("non distance-based") : TEXT("always loaded"), *StreamingLevel->GetWorldAssetPackageName());
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Log, "Converting %ls streaming level %ls", StreamingLevel->bDisableDistanceStreaming ? TEXT("non distance-based") : TEXT("always loaded"), *StreamingLevel->GetWorldAssetPackageName());
 
 		for (AActor* Actor: SubLevel->Actors)
 		{
@@ -370,20 +370,20 @@ void UWorldPartitionConvertCommandlet::PerformAdditionalWorldCleanup(UWorld* Wor
 
 void UWorldPartitionConvertCommandlet::OutputConversionReport() const
 {
-	UE_LOG(LogWorldPartitionConvertCommandlet, Display, TEXT("WorldPartitionConvertCommandlet report:"));
+	UE_LOGF(LogWorldPartitionConvertCommandlet, Display, "WorldPartitionConvertCommandlet report:");
 
 	auto OutputReport = [](const TCHAR* Msg, const TSet<FString>& Values)
 	{
 		if (Values.Num() != 0)
 		{
-			UE_LOG(LogWorldPartitionConvertCommandlet, Display, TEXT("- Found %s:"), Msg);
+			UE_LOGF(LogWorldPartitionConvertCommandlet, Display, "- Found %ls:", Msg);
 			TArray<FString> Array = Values.Array();
 			Array.Sort();
 			for (const FString& Name : Array)
 			{
-				UE_LOG(LogWorldPartitionConvertCommandlet, Display, TEXT("  * %s"), *Name);
+				UE_LOGF(LogWorldPartitionConvertCommandlet, Display, "  * %ls", *Name);
 			}
-			UE_LOG(LogWorldPartitionConvertCommandlet, Display, TEXT(""));
+			UE_LOGF(LogWorldPartitionConvertCommandlet, Display, "");
 		}	
 	};
 
@@ -487,8 +487,8 @@ void UWorldPartitionConvertCommandlet::FixupSoftObjectPaths(UPackage* OuterPacka
 				FString NewValue = Value.ToString();
 				if (NewValue != OriginalValue)
 				{
-					UE_LOG(LogWorldPartitionConvertCommandlet, Verbose, TEXT("Remapped SoftObjectPath %s to %s"), *OriginalValue, *NewValue);
-					UE_LOG(LogWorldPartitionConvertCommandlet, Verbose, TEXT("  Source: %s"), *GetSourceString());
+					UE_LOGF(LogWorldPartitionConvertCommandlet, Verbose, "Remapped SoftObjectPath %ls to %ls", *OriginalValue, *NewValue);
+					UE_LOGF(LogWorldPartitionConvertCommandlet, Verbose, "  Source: %ls", *GetSourceString());
 				}
 			}
 
@@ -566,7 +566,7 @@ bool UWorldPartitionConvertCommandlet::RenameWorldPackageWithSuffix(UWorld* Worl
 	bRenamedSuccess = Package->Rename(*NewPackageName, nullptr, REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	if (!bRenamedSuccess)
 	{
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Unable to rename package to %s"), *NewPackageName);
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Unable to rename package to %ls", *NewPackageName);
 		return false;
 	}
 	Package->SetLoadedPath(FPackagePath::FromPackageNameChecked(NewPackageResourceName));
@@ -577,7 +577,7 @@ bool UWorldPartitionConvertCommandlet::RenameWorldPackageWithSuffix(UWorld* Worl
 	bRenamedSuccess = World->Rename(*NewWorldName, nullptr, REN_NonTransactional | REN_DontCreateRedirectors | REN_AllowPackageLinkerMismatch);
 	if (!bRenamedSuccess)
 	{
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Unable to rename world to %s"), *NewWorldName);
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Unable to rename world to %ls", *NewWorldName);
 		return false;
 	}
 
@@ -600,7 +600,7 @@ void UWorldPartitionConvertCommandlet::SetupHLODLayerAssets()
 		UHLODLayer* HLODLayer = LoadObject<UHLODLayer>(NULL, *Entry.HLODLayer.ToString(), nullptr, LOAD_NoWarn);
 		if (!HLODLayer)
 		{
-			UE_LOG(LogWorldPartitionConvertCommandlet, Warning, TEXT("Unable to load HLOD Layer %s, skipping assignment to class %s"), *Entry.HLODLayer.ToString(), *Entry.ActorClass.ToString());
+			UE_LOGF(LogWorldPartitionConvertCommandlet, Warning, "Unable to load HLOD Layer %ls, skipping assignment to class %ls", *Entry.HLODLayer.ToString(), *Entry.ActorClass.ToString());
 			continue;
 		}
 
@@ -660,21 +660,21 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 
 	if (!Tokens.Num())
 	{
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("missing map name"));
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "missing map name");
 		return 1;
 	}
 	else if (Tokens.Num() > 1)
 	{
 		FString BadParams;
 		Algo::ForEach(Tokens, [&BadParams](const FString& Token) { BadParams += Token; BadParams += TEXT(" "); });
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("extra parameters %s"), *BadParams);
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "extra parameters %ls", *BadParams);
 		return 1;
 	}
 
 	// This will convert incomplete package name to a fully qualified path, avoiding calling it several times (takes ~50s)
 	if (!FPackageName::SearchForPackageOnDisk(Tokens[0], &Tokens[0]))
 	{
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Unknown level '%s'"), *Tokens[0]);
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Unknown level '%ls'", *Tokens[0]);
 		return 1;
 	}
 
@@ -695,7 +695,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 
 	if (!Switches.Contains(TEXT("AllowCommandletRendering")))
 	{
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("The option \"-AllowCommandletRendering\" is required."));
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "The option \"-AllowCommandletRendering\" is required.");
 		return 1;
 	}
 
@@ -733,13 +733,13 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 
 	if (!EditorHashClass)
 	{
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Missing or invalid editor hash class"));
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Missing or invalid editor hash class");
 		return 1;
 	}
 
 	if (!RuntimeHashClass)
 	{
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Missing or invalid runtime hash class"));
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Missing or invalid runtime hash class");
 		return 1;
 	}
 
@@ -749,7 +749,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 	UWorld* MainWorld = LoadWorld(Tokens[0]);
 	if (!MainWorld)
 	{
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Unknown world '%s'"), *Tokens[0]);
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Unknown world '%ls'", *Tokens[0]);
 		return 1;
 	}
 
@@ -813,7 +813,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 				}
 				else
 				{
-					UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Failed to delete previous conversion package %s"), *EntityAsset.PackageName.ToString());
+					UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Failed to delete previous conversion package %ls", *EntityAsset.PackageName.ToString());
 					return 1;
 				}
 			}
@@ -821,7 +821,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 
 		if (!PackageHelper.Delete(FilesToDelete))
 		{
-			UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Failed to delete previous conversion package(s)"));
+			UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Failed to delete previous conversion package(s)");
 			return 1;
 		}
 
@@ -829,7 +829,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 		{
 			if (!PackageHelper.Delete(OldLevelName))
 			{
-				UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Failed to delete previously converted level '%s'"), *Tokens[0]);
+				UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Failed to delete previously converted level '%ls'", *Tokens[0]);
 				return 1;
 			}
 		}
@@ -839,7 +839,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 	AWorldSettings* MainWorldSettings = MainWorld->GetWorldSettings();
 	if (MainWorldSettings->IsPartitionedWorld())
 	{
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Level '%s' is already partitioned"), *Tokens[0]);
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Level '%ls' is already partitioned", *Tokens[0]);
 		return 1;
 	}
 
@@ -855,7 +855,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 	ULevel* MainLevel = InitWorld(MainWorld);
 	if (!MainLevel)
 	{
-		UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Unknown level '%s'"), *Tokens[0]);
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Unknown level '%ls'", *Tokens[0]);
 		return 1;
 	}
 
@@ -906,10 +906,8 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 
 				if (NewFoliageType == nullptr)
 				{
-					UE_LOG(LogWorldPartitionConvertCommandlet, Error,
-						   TEXT("Level contains embedded FoliageType settings: please save the FoliageType setting assets, ")
-						   TEXT("use the SaveFoliageTypeToContentFolder switch, ")
-						   TEXT("specify FoliageTypePath in configuration file or the commandline."));
+					UE_LOGF(LogWorldPartitionConvertCommandlet, Error,
+						   "Level contains embedded FoliageType settings: please save the FoliageType setting assets, " "use the SaveFoliageTypeToContentFolder switch, " "specify FoliageTypePath in configuration file or the commandline.");
 					return false;
 				}
 
@@ -923,7 +921,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 
 				FoliageToAdd.FindOrAdd(FoliageTypeToAdd).Append(FoliageInfo.Instances);
 				NumInstances += FoliageInfo.Instances.Num();
-				UE_LOG(LogWorldPartitionConvertCommandlet, Display, TEXT("FoliageType: %s Count: %d"), *FoliageTypeToAdd->GetName(), FoliageInfo.Instances.Num());
+				UE_LOGF(LogWorldPartitionConvertCommandlet, Display, "FoliageType: %ls Count: %d", *FoliageTypeToAdd->GetName(), FoliageInfo.Instances.Num());
 			}
 
 			return true;
@@ -1122,7 +1120,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 			if (!Level->bContainsStableActorGUIDs)
 			{
 				bNeedsResaveSubLevels |= true;
-				UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Unable to convert level '%s' with non-stable actor GUIDs. Resave the level before converting."), *Level->GetPackage()->GetName());
+				UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Unable to convert level '%ls' with non-stable actor GUIDs. Resave the level before converting.", *Level->GetPackage()->GetName());
 			}
 		}
 
@@ -1299,7 +1297,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 			ActorsToConvert = ObjectPtrDecay(SubLevel->Actors);
 		}
 
-		UE_LOG(LogWorldPartitionConvertCommandlet, Log, TEXT("Converting %s"), *SubWorld->GetName());
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Log, "Converting %ls", *SubWorld->GetName());
 
 		if (!PrepareLevelActors(SubLevel, ActorsToConvert, false))
 		{
@@ -1347,7 +1345,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 				if (!ActorClass->IsNative() && (ActorClass->GetPackage() == SubPackage))
 				{
 					ChangeObjectOuter(ActorClass, MainPackage);
-					UE_LOG(LogWorldPartitionConvertCommandlet, Log, TEXT("Extracted non-native class %s"), *ActorClass->GetName());
+					UE_LOGF(LogWorldPartitionConvertCommandlet, Log, "Extracted non-native class %ls", *ActorClass->GetName());
 				}
 
 				// Actor is now in main level, we can create data layers for it
@@ -1372,7 +1370,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 				for(UObject* ObjectToRename: ObjectsToRename)
 				{
 					ChangeObjectOuter(ObjectToRename, MainPackage);
-					UE_LOG(LogWorldPartitionConvertCommandlet, Warning, TEXT("Renamed orphan object %s"), *ObjectToRename->GetName());
+					UE_LOGF(LogWorldPartitionConvertCommandlet, Warning, "Renamed orphan object %ls", *ObjectToRename->GetName());
 				}
 
 				PackagesToDelete.Add(SubLevel->GetPackage());
@@ -1477,7 +1475,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 			ActorGuids.Add(Actor->GetActorGuid(), &bAlreadySet);
 			if (bAlreadySet)
 			{
-				UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Duplicated guid actor %s(guid:%s) can't extract actor"), *Actor->GetName(), *Actor->GetActorGuid().ToString(EGuidFormats::Digits));
+				UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Duplicated guid actor %ls(guid:%ls) can't extract actor", *Actor->GetName(), *Actor->GetActorGuid().ToString(EGuidFormats::Digits));
 				return 1;
 			}
 
@@ -1491,13 +1489,13 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 
 			if (!Actor->CreateOrUpdateActorFolder())
 			{
-				UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Failed to convert actor %s folder to persistent folder."), *Actor->GetName());
+				UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Failed to convert actor %ls folder to persistent folder.", *Actor->GetName());
 			}
 			
 			UPackage* ActorPackage = Actor->GetExternalPackage();
 			PackagesToSave.Add(ActorPackage);
 
-			UE_LOG(LogWorldPartitionConvertCommandlet, Log, TEXT("Extracted actor %s(guid:%s) in %s"), *Actor->GetName(), *Actor->GetActorGuid().ToString(EGuidFormats::Digits), *ActorPackage->GetName());
+			UE_LOGF(LogWorldPartitionConvertCommandlet, Log, "Extracted actor %ls(guid:%ls) in %ls", *Actor->GetName(), *Actor->GetActorGuid().ToString(EGuidFormats::Digits), *ActorPackage->GetName());
 		}
 
 		// Required to clear any deleted actors from the level
@@ -1531,7 +1529,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 
 			if (!PackageHelper.Delete(PackagesToDelete))
 			{
-				UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Failed to delete source level package(s)"));
+				UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Failed to delete source level package(s)");
 				return 1;
 			}
 		}
@@ -1540,7 +1538,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(CheckoutPackages);
 
-			UE_LOG(LogWorldPartitionConvertCommandlet, Log, TEXT("Checking out %d packages."), PackagesToSave.Num());
+			UE_LOGF(LogWorldPartitionConvertCommandlet, Log, "Checking out %d packages.", PackagesToSave.Num());
 
 			TArray<FString> FilesToCheckout;
 			FilesToCheckout.Reserve(PackagesToSave.Num());
@@ -1556,7 +1554,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 
 			if (!PackageHelper.Checkout(FilesToCheckout))
 			{
-				UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Failed to checkout package(s)"));
+				UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Failed to checkout package(s)");
 				return 1;
 			}
 		}
@@ -1568,7 +1566,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 			check(It->Value->IsPackageExternal() == It->Value->SupportsExternalPackaging());
 			if (It->Value->SupportsExternalPackaging())
 			{
-				UE_LOG(LogWorldPartitionConvertCommandlet, Warning, TEXT("Changing object %s package from %s to actor external package %s"), *It->Key->GetName(), *It->Key->GetPackage()->GetName(), *It->Value->GetPackage()->GetName());
+				UE_LOGF(LogWorldPartitionConvertCommandlet, Warning, "Changing object %ls package from %ls to actor external package %ls", *It->Key->GetName(), *It->Key->GetPackage()->GetName(), *It->Value->GetPackage()->GetName());
 				check(It->Value->GetExternalPackage());
 				It->Key->SetExternalPackage(It->Value->GetExternalPackage());
 			}
@@ -1587,11 +1585,11 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 					{
 						FString OldPathName = It->Key->GetPathName();
 						It->Key->Rename(nullptr, RemappedOuterObject, REN_DontCreateRedirectors);
-						UE_LOG(LogWorldPartitionConvertCommandlet, Warning, TEXT("Renamed object from %s to %s"), *OldPathName, *It->Key->GetPathName());
+						UE_LOGF(LogWorldPartitionConvertCommandlet, Warning, "Renamed object from %ls to %ls", *OldPathName, *It->Key->GetPathName());
 					}
 					else
 					{
-						UE_LOG(LogWorldPartitionConvertCommandlet, Error, TEXT("Failed to find a corresponding outer for object %s."), *It->Key->GetPathName());
+						UE_LOGF(LogWorldPartitionConvertCommandlet, Error, "Failed to find a corresponding outer for object %ls.", *It->Key->GetPathName());
 						bRemapError = true;
 					}
 				}
@@ -1607,7 +1605,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SavePackages);
 
-			UE_LOG(LogWorldPartitionConvertCommandlet, Log, TEXT("Saving %d packages."), PackagesToSave.Num());
+			UE_LOGF(LogWorldPartitionConvertCommandlet, Log, "Saving %d packages.", PackagesToSave.Num());
 			for (UPackage* PackageToSave : PackagesToSave)
 			{
 				FString PackageFileName = SourceControlHelpers::PackageFilename(PackageToSave);
@@ -1639,7 +1637,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 			GEditor->CleanupPhysicsSceneThatWasInitializedForSave(MainWorld, bForceInitializeWorld);
 		}
 
-		UE_LOG(LogWorldPartitionConvertCommandlet, Log, TEXT("######## CONVERSION COMPLETED SUCCESSFULLY ########"));
+		UE_LOGF(LogWorldPartitionConvertCommandlet, Log, "######## CONVERSION COMPLETED SUCCESSFULLY ########");
 	}
 
 	if (bGenerateIni || !bReportOnly)
@@ -1656,7 +1654,7 @@ int32 UWorldPartitionConvertCommandlet::Main(const FString& Params)
 				WorldPartition->RuntimeHash->SaveConfig(CPF_Config, *LevelConfigFilename);
 			}
 
-			UE_LOG(LogWorldPartitionConvertCommandlet, Display, TEXT("Generated ini file: %s"), *LevelConfigFilename);
+			UE_LOGF(LogWorldPartitionConvertCommandlet, Display, "Generated ini file: %ls", *LevelConfigFilename);
 		}
 	}
 

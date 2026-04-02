@@ -124,7 +124,7 @@ inline bool FromJson(TArray<T>& OutArray, TStringView<CharType> JsonString)
 				}
 				else
 				{
-					UE_LOG(LogJson, Error, TEXT("Failed to parse Json from array"));
+					UE_LOGF(LogJson, Error, "Failed to parse Json from array");
 					return false;
 				}
 			}

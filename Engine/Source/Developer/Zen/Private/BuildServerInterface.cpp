@@ -15,7 +15,6 @@
 #include "Http/HttpHostBuilder.h"
 #include "Misc/App.h"
 #include "Misc/ConfigCacheIni.h"
-#include "Misc/FileHelper.h"
 #include "Misc/MonitoredProcess.h"
 #include "Misc/OutputDeviceFile.h"
 #include "Misc/Paths.h"
@@ -72,11 +71,6 @@ struct FBuildTransferState : public TSharedFromThis<FBuildTransferState, ESPMode
 	FString IncludeFilter;
 	FString ExcludeFilter;
 	FName TargetPlatformName = NAME_None;
-	FString DownloadSpecJSONContents;
-	TArray<FString> PartIds;
-	TArray<FString> PartNames;
-	FString HostOverride;
-	EBuildTransferRequestFlags RequestFlags;
 	double StartTime=0;
 
 	std::atomic<bool> bCancelRequested = false;
@@ -148,7 +142,7 @@ FBuildTransferState::GetLogFilename() const
 	const FString LogDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(
 		*FPaths::GetPath(FPlatformOutputDevices::GetAbsoluteLogFilename())
 	);
-	return FPaths::Combine(LogDirectory, TEXT("Transfers"), FPaths::MakeValidFileName(Name)) + TEXT(".log");
+	return FPaths::Combine(LogDirectory, TEXT("Transfers"), Name) + TEXT(".log");
 }
 
 void FAccessToken::SetToken(const FStringView Scheme, const FStringView Token)
@@ -274,37 +268,47 @@ FBuildServiceInstance::Connect(bool bAllowInteractive, FOnConnectionComplete&& O
 		double ResolvedLatency;
 		FHttpHostBuilder HostBuilder;
 		HostBuilder.AddFromString(Settings.GetHost());
-		bool bHostResolvingSucceeded = HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, ResolvedHost, ResolvedLatency);
-		
-		// even if we fail to resolve a host to use the returned host will at least contain the first of the possible hosts which we can attempt to use
-		EffectiveDomain = ResolvedHost;
-
-		if (!bHostResolvingSucceeded)
+		if (HostBuilder.ResolveHost(/* Warning timeout */ 1.0, 4.0 /* Max duration timeout*/, ResolvedHost, ResolvedLatency))
 		{
-			FString HostCandidates = HostBuilder.GetHostCandidatesString();
-			const FString MessageString = FString::Printf(TEXT("Unable to resolve best host candidate to use. Most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), *HostBuilder.GetHostCandidatesString() );
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("%s"), *MessageString);
-		}
+			EffectiveDomain.Reset();
+			EffectiveDomain.Append(ResolvedHost);
 
-		EDesktopLoginInteractionLevel InteractionLevel = bAllowInteractive ? EDesktopLoginInteractionLevel::Interactive : EDesktopLoginInteractionLevel::None;
-		if (AcquireAccessToken(InteractionLevel))
-		{
-			RecordConnectionEvent(true);
-			ConnectionState.store(EConnectionState::ConnectionSucceeded, std::memory_order_relaxed);
-			if (OnConnectionComplete)
+			EDesktopLoginInteractionLevel InteractionLevel = bAllowInteractive ? EDesktopLoginInteractionLevel::Interactive : EDesktopLoginInteractionLevel::None;
+			if (AcquireAccessToken(InteractionLevel))
 			{
-				OnConnectionComplete(EConnectionState::ConnectionSucceeded, EConnectionFailureReason::None);
+				RecordConnectionEvent(true);
+				ConnectionState.store(EConnectionState::ConnectionSucceeded, std::memory_order_relaxed);
+				if (OnConnectionComplete)
+				{
+					OnConnectionComplete(EConnectionState::ConnectionSucceeded, EConnectionFailureReason::None);
+				}
+			}
+			else
+			{
+				const FString MessageString = TEXT("Unable to acquire access token.");
+				UE_LOGF(LogBuildServiceInstance, Warning, "%ls", *MessageString);
+				RecordConnectionEvent(false, MessageString);
+				ConnectionState.store(EConnectionState::ConnectionFailed, std::memory_order_relaxed);
+				if (OnConnectionComplete)
+				{
+					OnConnectionComplete(EConnectionState::ConnectionFailed, EConnectionFailureReason::FailedToAcquireAccessToken);
+				}
 			}
 		}
 		else
 		{
-			const FString MessageString = TEXT("Unable to acquire access token.");
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("%s"), *MessageString);
+			// even if we fail to resolve a host to use the returned host will at least contain the first of the possible hosts which we can attempt to use
+			EffectiveDomain.Reset();
+			EffectiveDomain.Append(ResolvedHost);
+
+			FString HostCandidates = HostBuilder.GetHostCandidatesString();
+			const FString MessageString = FString::Printf(TEXT("Unable to resolve best host candidate to use. Most likely none of the suggested hosts was reachable. Attempted hosts were: '%s' ."), *HostCandidates );
+			UE_LOGF(LogBuildServiceInstance, Warning, "%ls", *MessageString);
 			RecordConnectionEvent(false, MessageString);
 			ConnectionState.store(EConnectionState::ConnectionFailed, std::memory_order_relaxed);
 			if (OnConnectionComplete)
 			{
-				OnConnectionComplete(EConnectionState::ConnectionFailed, EConnectionFailureReason::FailedToAcquireAccessToken);
+				OnConnectionComplete(EConnectionState::ConnectionFailed, EConnectionFailureReason::FailedToResolveHost);
 			}
 		}
 
@@ -339,7 +343,7 @@ FBuildServiceInstance::RefreshNamespacesAndBuckets(FOnRefreshNamespacesAndBucket
 			TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*OutputFilePath));
 			if (!Ar)
 			{
-				UE_LOG(LogBuildServiceInstance, Warning, TEXT("Missing output file from zen utility when gathering build data: '%s'"), *OutputFilePath);
+				UE_LOGF(LogBuildServiceInstance, Warning, "Missing output file from zen utility when gathering build data: '%ls'", *OutputFilePath);
 				CallOnRefreshNamespacesAndBucketsComplete(MoveTemp(InOnRefreshNamespacesAndBucketsComplete));
 				return;
 			}
@@ -421,7 +425,7 @@ FBuildServiceInstance::ListBuilds(FStringView Namespace, FStringView Bucket, FCb
 		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*OutputFilePath));
 		if (!Ar)
 		{
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Missing output file from zen utility when gathering build data: '%s'"), *OutputFilePath);
+			UE_LOGF(LogBuildServiceInstance, Warning, "Missing output file from zen utility when gathering build data: '%ls'", *OutputFilePath);
 			if (InOnListBuildsComplete)
 			{
 				InOnListBuildsComplete({});
@@ -476,8 +480,8 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 		Writer.AddString("bucketRegex", BucketRegex);
 		Writer.AddObject("query", Query);
 		Writer.BeginObject("options");
-		Writer.AddInteger("limit", 50000);
-		Writer.AddInteger("max", 500000);
+		Writer.AddInteger("limit", 5000);
+		Writer.AddInteger("max", 50000);
 		Writer.EndObject();
 		Writer.EndObject();
 		Writer.Save(*QueryFileArchive);
@@ -505,7 +509,7 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*OutputFilePath));
 		if (!Ar)
 		{
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Missing output file from zen utility when gathering build data: '%s'"), *OutputFilePath);
+			UE_LOGF(LogBuildServiceInstance, Warning, "Missing output file from zen utility when gathering build data: '%ls'", *OutputFilePath);
 			if (InOnListBuildsComplete)
 			{
 				InOnListBuildsComplete({});
@@ -530,85 +534,6 @@ FBuildServiceInstance::ListBuildsAcrossBuckets(FStringView Namespace, FStringVie
 	});
 }
 
-void
-FBuildServiceInstance::ListBuildContents(FStringView Namespace, FStringView Bucket, FStringView BuildId, FOnListBuildContentsComplete&& InOnListBuildContentsComplete)
-{
-	if (ConnectionState.load(std::memory_order_relaxed) != EConnectionState::ConnectionSucceeded)
-	{
-		if (InOnListBuildContentsComplete)
-		{
-			InOnListBuildContentsComplete({});
-		}
-		return;
-	}
-
-	FString OutputFilePath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("BuildContents"), TEXT(".cbo"));
-	FPaths::MakePlatformFilename(OutputFilePath);
-
-	FString OidcTokenExecutableFilename = FPaths::ConvertRelativePathToFull(FDesktopPlatformModule::TryGet()->GetOidcTokenExecutableFilename(FPaths::RootDir()));
-
-	FString CommandLineArgs = FString::Printf(TEXT("builds ls --namespace %s --bucket %s --build-id %s --result-path \"%s\""),
-		*WriteToString<64>(Namespace),
-		*WriteToString<64>(Bucket),
-		*WriteToString<24>(BuildId),
-		*OutputFilePath);
-	CommandLineArgs = AddZenUtilityBuildServerArguments(*CommandLineArgs);
-
-	InvokeZenUtility(CommandLineArgs, nullptr,
-	[OutputFilePath = MoveTemp(OutputFilePath), InOnListBuildContentsComplete = MoveTemp(InOnListBuildContentsComplete)](bool bSuccessful) mutable
-	{
-		ON_SCOPE_EXIT
-		{
-			IFileManager::Get().Delete(*OutputFilePath, false, false, true);
-		};
-
-		if (!bSuccessful)
-		{
-			if (InOnListBuildContentsComplete)
-			{
-				InOnListBuildContentsComplete({});
-			}
-			return;
-		}
-
-		TUniquePtr<FArchive> Ar(IFileManager::Get().CreateFileReader(*OutputFilePath));
-		if (!Ar)
-		{
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Missing output file from zen utility when listing build contents: '%s'"), *OutputFilePath);
-			if (InOnListBuildContentsComplete)
-			{
-				InOnListBuildContentsComplete({});
-			}
-			return;
-		}
-
-		if (InOnListBuildContentsComplete)
-		{
-			FCbObject OutputObject = LoadCompactBinary(*Ar).AsObject();
-			TMap<FString, FBuildPart> BuildContents;
-			for (FCbFieldView PartField : OutputObject["parts"])
-			{
-				FString PartName = *WriteToString<64>(PartField["partName"].AsString());
-
-				FBuildPart Part;
-				Part.Id = PartField["id"].AsObjectId();
-
-				for (FCbFieldView FileField : PartField["files"])
-				{
-					FBuildFile File;
-					File.Name = *WriteToString<64>(FileField["path"].AsString());
-					File.RawSize = FileField["rawSize"].AsUInt64();
-					File.Attributes = static_cast<uint32>(FileField["attributes"].AsUInt64());
-					Part.Files.Emplace(MoveTemp(File));
-				}
-
-				BuildContents.Add(MoveTemp(PartName), MoveTemp(Part));
-			}
-			InOnListBuildContentsComplete(MoveTemp(BuildContents));
-		}
-	});
-}
-
 FBuildServiceInstance::FBuildTransfer
 FBuildServiceInstance::StartBuildTransfer(
 	const FCbObjectId& BuildId,
@@ -617,12 +542,7 @@ FBuildServiceInstance::StartBuildTransfer(
 	FStringView Namespace,
 	FStringView Bucket,
 	FStringView IncludeFilter,
-	FStringView ExcludeFilter,
-	FString&& DownloadSpecJSONContents,
-	TArray<FString>&& PartIds,
-	TArray<FString>&& PartNames,
-	FStringView HostOverride,
-	EBuildTransferRequestFlags RequestFlags)
+	FStringView ExcludeFilter)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
 	NewState->Type = FBuildTransfer::EType::Files;
@@ -633,11 +553,6 @@ FBuildServiceInstance::StartBuildTransfer(
 	NewState->Destination = DestinationFolder;
 	NewState->IncludeFilter = IncludeFilter;
 	NewState->ExcludeFilter = ExcludeFilter;
-	NewState->DownloadSpecJSONContents = DownloadSpecJSONContents;
-	NewState->PartIds = MoveTemp(PartIds);
-	NewState->PartNames = MoveTemp(PartNames);
-	NewState->HostOverride = HostOverride;
-	NewState->RequestFlags = RequestFlags;
 	NewState->StartTime = FPlatformTime::Seconds();
 	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
 	KickBuildTransferThread();
@@ -658,9 +573,7 @@ FBuildServiceInstance::StartOplogBuildTransfer(
 	FStringView ProjectFilePath,
 	FStringView Namespace,
 	FStringView Bucket,
-	FName TargetPlatformName,
-	FStringView HostOverride,
-	EBuildTransferRequestFlags RequestFlags)
+	FName TargetPlatformName)
 {
 	TSharedPtr<Private::FBuildTransferState> NewState = MakeShared<Private::FBuildTransferState>();
 	NewState->Type = FBuildTransfer::EType::Oplog;
@@ -674,8 +587,6 @@ FBuildServiceInstance::StartOplogBuildTransfer(
 	NewState->EngineDir = EngineDir;
 	NewState->ProjectFilePath = ProjectFilePath;
 	NewState->TargetPlatformName = TargetPlatformName;
-	NewState->HostOverride = HostOverride;
-	NewState->RequestFlags = RequestFlags;
 	BuildTransferThreadStates.Enqueue(NewState.ToSharedRef());
 	KickBuildTransferThread();
 
@@ -699,15 +610,10 @@ FBuildServiceInstance::RepeatBuildTransfer(FBuildTransfer BuildTransfer)
 		NewState->Destination = BuildTransfer.State->Destination;
 		NewState->IncludeFilter = BuildTransfer.State->IncludeFilter;
 		NewState->ExcludeFilter = BuildTransfer.State->ExcludeFilter;
-		NewState->DownloadSpecJSONContents = BuildTransfer.State->DownloadSpecJSONContents;
-		NewState->PartIds = BuildTransfer.State->PartIds;
-		NewState->PartNames = BuildTransfer.State->PartNames;
 		NewState->RootDir = BuildTransfer.State->RootDir;
 		NewState->EngineDir = BuildTransfer.State->EngineDir;
 		NewState->ProjectFilePath = BuildTransfer.State->ProjectFilePath;
 		NewState->TargetPlatformName = BuildTransfer.State->TargetPlatformName;
-		NewState->HostOverride = BuildTransfer.State->HostOverride;
-		NewState->RequestFlags = BuildTransfer.State->RequestFlags;
 		NewState->StartTime = FPlatformTime::Seconds();
 	}
 	
@@ -935,10 +841,7 @@ FBuildServiceInstance::FBuildTransfer::RequestCancel()
 	}
 	State->bCancelRequested.store(true);
 	FWriteScopeLock _(State->Lock);
-	if (State->Status == EBuildTransferStatus::Active)
-	{
-		State->TransferEndTime = FMonotonicTimePoint::Now();
-	}
+	State->TransferEndTime = FMonotonicTimePoint::Now();
 	State->Status = EBuildTransferStatus::Canceled;
 }
 
@@ -972,7 +875,7 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 {
 	if (GetEffectiveDomain().StartsWith("http://localhost"))
 	{
-		UE_LOG(LogBuildServiceInstance, Log, TEXT("Skipping authorization for connection to localhost."));
+		UE_LOGF(LogBuildServiceInstance, Log, "Skipping authorization for connection to localhost.");
 		return true;
 	}
 
@@ -981,8 +884,8 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 	// Avoid spamming this if the service is down.
 	if (FailedLoginAttempts > UE_BUILDSERVERINSTANCE_MAX_FAILED_LOGIN_ATTEMPTS)
 	{
-		UE_LOG(LogBuildServiceInstance, Display,
-			TEXT("OidcToken: Skipping token refresh due to failed login attempts (%d)."), FailedLoginAttempts);
+		UE_LOGF(LogBuildServiceInstance, Display,
+			"OidcToken: Skipping token refresh due to failed login attempts (%d).", FailedLoginAttempts);
 		return false;
 	}
 
@@ -997,8 +900,8 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 	// If the token was updated while we waited to take the lock, then it should now be valid.
 	if (Access && Access->GetSerial() > WantsToUpdateTokenSerial)
 	{
-		UE_LOG(LogBuildServiceInstance, Display,
-			TEXT("OidcToken: Skipping token refresh due to token serial change."));
+		UE_LOGF(LogBuildServiceInstance, Display,
+			"OidcToken: Skipping token refresh due to token serial change.");
 		return true;
 	}
 
@@ -1015,8 +918,8 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 		}
 
 		const double ExpiryTimeSeconds = (TokenExpiresAt - FDateTime::UtcNow()).GetTotalSeconds();
-		UE_LOG(LogBuildServiceInstance, Display,
-			TEXT("OidcToken: Logged in to HTTP Build services. Expires at %s which is in %.0f seconds."),
+		UE_LOGF(LogBuildServiceInstance, Display,
+			"OidcToken: Logged in to HTTP Build services. Expires at %ls which is in %.0f seconds.",
 			*TokenExpiresAt.ToString(), ExpiryTimeSeconds);
 		SetAccessTokenAndUnlock(Lock, AccessTokenString, ExpiryTimeSeconds);
 		RecordAcquireAccessTokenEvent(true);
@@ -1025,14 +928,14 @@ FBuildServiceInstance::AcquireAccessToken(EDesktopLoginInteractionLevel Interact
 	}
 	else if (DesktopPlatform)
 	{
-		UE_LOG(LogBuildServiceInstance, Warning, TEXT("OidcToken: Failed to log in to HTTP services."));
+		UE_LOGF(LogBuildServiceInstance, Warning, "OidcToken: Failed to log in to HTTP services.");
 		RecordAcquireAccessTokenEvent(false, TEXT("OidcToken: Failed to log in to HTTP services."));
 		FailedLoginAttempts++;
 		return false;
 	}
 	else
 	{
-		UE_LOG(LogBuildServiceInstance, Warning, TEXT("OidcToken: Use of OAuthProviderIdentifier requires that the target depend on DesktopPlatform."));
+		UE_LOGF(LogBuildServiceInstance, Warning, "OidcToken: Use of OAuthProviderIdentifier requires that the target depend on DesktopPlatform.");
 		RecordAcquireAccessTokenEvent(false, TEXT("OidcToken: Use of OAuthProviderIdentifier requires that the target depend on DesktopPlatform."));
 		FailedLoginAttempts++;
 		return false;
@@ -1059,15 +962,15 @@ FBuildServiceInstance::SetAccessTokenAndUnlock(FScopeLock& Lock, FStringView Tok
 		// Schedule a refresh of the token ahead of expiry time (this will not work in commandlets)
 		if (!IsRunningCommandlet())
 		{
-			UE_LOG(LogBuildServiceInstance, Display,
-				TEXT("OidcToken: Scheduling token refresh in %.0f seconds."),
+			UE_LOGF(LogBuildServiceInstance, Display,
+				"OidcToken: Scheduling token refresh in %.0f seconds.",
 				float(FMath::Min(RefreshDelay - RefreshGracePeriod, MAX_flt)));
 
 			RefreshAccessTokenHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
 				[this](float DeltaTime)
 				{
-					UE_LOG(LogBuildServiceInstance, Display,
-						TEXT("OidcToken: Executing token refresh (no interaction)."));
+					UE_LOGF(LogBuildServiceInstance, Display,
+						"OidcToken: Executing token refresh (no interaction).");
 					AcquireAccessToken(EDesktopLoginInteractionLevel::None);
 					return false;
 				}
@@ -1109,8 +1012,8 @@ FBuildServiceInstance::GetAccessToken() const
 FString
 FBuildServiceInstance::AddZenUtilityBuildServerArguments(const TCHAR* InCommandLineArgs) const
 {
-	return FString::Printf(TEXT("%s --host %hs --access-token \"%s\""),
-			InCommandLineArgs, *EffectiveDomain, *GetAccessToken());
+	return FString::Printf(TEXT("%s --host %s --access-token \"%s\""),
+			InCommandLineArgs, *WriteToString<64>(EffectiveDomain), *GetAccessToken());
 }
 
 bool
@@ -1130,7 +1033,7 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs, FStri
 	if (!MonitoredUtilityProcess.Launch())
 	{
 		const FString MessageString = FString::Printf( TEXT("Failed to launch zen utility to gather build data in path '%s'."), *AbsoluteUtilityPath );
-		UE_LOG(LogBuildServiceInstance, Warning, TEXT("%s"), *MessageString);
+		UE_LOGF(LogBuildServiceInstance, Warning, "%ls", *MessageString);
 		RecordZenServerEvent(false, MessageString);
 		
 		return false;
@@ -1144,7 +1047,7 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs, FStri
 		{
 			MonitoredUtilityProcess.Cancel(true);
 			const FString MessageString = FString::Printf( TEXT("Cancelled launch of zen utility for gathering build data: '%s' due to timeout."), *AbsoluteUtilityPath);
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("%s"), *MessageString);
+			UE_LOGF(LogBuildServiceInstance, Warning, "%ls", *MessageString);
 			RecordZenServerEvent(false, MessageString);
 			
 			// Wait for execution to be terminated
@@ -1153,14 +1056,14 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs, FStri
 				Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
 				if (Duration > 15.0)
 				{
-					UE_LOG(LogBuildServiceInstance, Warning, TEXT("Cancelled launch of zen utility for gathering build data: '%s'. Failed waiting for termination."), *AbsoluteUtilityPath);
+					UE_LOGF(LogBuildServiceInstance, Warning, "Cancelled launch of zen utility for gathering build data: '%ls'. Failed waiting for termination.", *AbsoluteUtilityPath);
 					break;
 				}
 				FPlatformProcess::Sleep(0.2f);
 			}
 
 			FString OutputString = MonitoredUtilityProcess.GetFullOutputWithoutDelegate();
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Launch of zen utility for gathering build data: '%s' failed. Output: '%s'"), *AbsoluteUtilityPath, *OutputString);
+			UE_LOGF(LogBuildServiceInstance, Warning, "Launch of zen utility for gathering build data: '%ls' failed. Output: '%ls'", *AbsoluteUtilityPath, *OutputString);
 			return false;
 		}
 		FPlatformProcess::Sleep(0.1f);
@@ -1169,7 +1072,7 @@ FBuildServiceInstance::InvokeZenUtilitySync(FStringView InCommandLineArgs, FStri
 	FString OutputString = MonitoredUtilityProcess.GetFullOutputWithoutDelegate();
 	if (MonitoredUtilityProcess.GetReturnCode() != 0)
 	{
-		UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for gathering build data: '%s' (%d). Output: '%s'"), *AbsoluteUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *OutputString);
+		UE_LOGF(LogBuildServiceInstance, Warning, "Unexpected return code after launch of zen utility for gathering build data: '%ls' (%d). Output: '%ls'", *AbsoluteUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *OutputString);
 		RecordZenServerEvent(false, TEXT("Unexpected return code after launch of zen utility for gathering build data"));
 		return false;
 	}
@@ -1238,10 +1141,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 		if (State->bCancelRequested.load(std::memory_order_relaxed))
 		{
 			FWriteScopeLock _(State->Lock);
-			if (State->Status == EBuildTransferStatus::Active)
-			{
-				State->TransferEndTime = FMonotonicTimePoint::Now();
-			}
+			State->TransferEndTime = FMonotonicTimePoint::Now();
 			State->Status = EBuildTransferStatus::Canceled;
 			continue;
 		}
@@ -1249,70 +1149,18 @@ FBuildServiceInstance::BuildTransferThreadLoop()
  		FString ZenUtilityPath = FPaths::ConvertRelativePathToFull(UE::Zen::GetLocalInstallUtilityPath());
  		FString OidcTokenExecutableFilename = FPaths::ConvertRelativePathToFull(FDesktopPlatformModule::TryGet()->GetOidcTokenExecutableFilename(FPaths::RootDir()));
 
- 		FString DownloadSpecTempFile;
- 		ON_SCOPE_EXIT
- 		{
- 			if (!DownloadSpecTempFile.IsEmpty())
- 			{
-				IFileManager::Get().Delete(*DownloadSpecTempFile);
- 			}
- 		};
  		FString DestinationDirectory;
-		TStringBuilder<256> CommandLineBuilder;
+		FString CommandLineArgs;
 		switch (State->Type)
 		{
 		case FBuildTransfer::EType::Files:
 			DestinationDirectory = FPaths::ConvertRelativePathToFull(State->Destination);
-			CommandLineBuilder.Append(FString::Printf(TEXT("builds download --log-progress --host %hs --local-path \"%s\" --namespace %s --bucket %s --build-id %s%s%s --oidctoken-exe-path \"%s\""),
-				*EffectiveDomain, *DestinationDirectory, *State->Namespace, *State->Bucket,
+			CommandLineArgs = FString::Printf(TEXT("builds download --log-progress --host %s --local-path \"%s\" --namespace %s --bucket %s --build-id %s%s%s --oidctoken-exe-path \"%s\""),
+				*WriteToString<64>(EffectiveDomain), *DestinationDirectory, *State->Namespace, *State->Bucket,
 				*WriteToString<64>(State->BuildId),
 				State->IncludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --wildcard \""), State->IncludeFilter, TEXT("\"")),
 				State->ExcludeFilter.IsEmpty() ? TEXT("") : *WriteToString<64>(TEXT(" --exclude-wildcard \""), State->ExcludeFilter, TEXT("\"")),
-				*OidcTokenExecutableFilename));
-
-				if (!State->HostOverride.IsEmpty())
-				{
-					CommandLineBuilder.Appendf(TEXT(" --override-host \"%s\""), *State->HostOverride);
-				}
-
-				if (!State->PartIds.IsEmpty())
-				{
-					CommandLineBuilder.Appendf(TEXT(" --build-part-id \"%s\""), *FString::Join(State->PartIds, TEXT(",")));
-				}
-
-				if (!State->PartNames.IsEmpty())
-				{
-					CommandLineBuilder.Appendf(TEXT(" --build-part-name \"%s\""), *FString::Join(State->PartNames, TEXT(",")));
-				}
-
-				if (!State->DownloadSpecJSONContents.IsEmpty())
-				{
-					DownloadSpecTempFile = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("download"), TEXT(".json"));
-					if (FFileHelper::SaveStringToFile(State->DownloadSpecJSONContents, *DownloadSpecTempFile))
-					{
-						CommandLineBuilder.Appendf(TEXT(" --download-spec-path \"%s\""), *DownloadSpecTempFile);
-					}
-					else
-					{
-						UE_LOG(LogBuildServiceInstance, Warning, TEXT("Failed to write download specification file, full build will be downloaded."));
-						DownloadSpecTempFile.Empty();
-					}
-				}
-
-				if (EnumHasAnyFlags(State->RequestFlags, EBuildTransferRequestFlags::Scavenge))
-				{
-					CommandLineBuilder.Append(TEXT(" --enable-scavenge"));
-				}
-
-				if (EnumHasAnyFlags(State->RequestFlags, EBuildTransferRequestFlags::Verify))
-				{
-					CommandLineBuilder.Append(TEXT(" --verify"));
-				}
-
-				if (EnumHasAnyFlags(State->RequestFlags, EBuildTransferRequestFlags::Append))
-				{
-					CommandLineBuilder.Append(TEXT(" --append"));
-				}
+				*OidcTokenExecutableFilename);
 			break;
 		case FBuildTransfer::EType::Oplog:
 			{
@@ -1380,11 +1228,8 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					FString OplogLifetimeMarkerPath = FPaths::Combine(DestinationDirectory,
 														TEXT("ue.projectstore"));
 
-					FString HostAuthJson;
-					UE::Zen::GetLocalServiceHostAuth(HostAuthJson);
-
 					Zen::FZenProjectStoreWriter ProjectStoreWriter(*OplogLifetimeMarkerPath);
-					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, HostAuthJson, true, DestinationProjectId, DestinationOplogId, State->TargetPlatformName);
+					ProjectStoreWriter.Write(TEXT("[::1]"), LocalPort, true, DestinationProjectId, DestinationOplogId, State->TargetPlatformName);
 
 					FPaths::NormalizeDirectoryName(EngineDir);
 					FString ProjectDir = FPaths::GetPath(ProjectFilePath);
@@ -1412,44 +1257,17 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					InvokeZenUtilitySync(FString::Printf(TEXT("oplog-create --project \"%s\" --oplog \"%s\""),
 						*DestinationProjectId, *DestinationOplogId));
 				}
-				CommandLineBuilder.Append(FString::Printf(TEXT("oplog-import %s %s --builds %hs --namespace %s --bucket %s --builds-id %s --oidctoken-exe-path \"%s\""),
-					*DestinationProjectId, *DestinationOplogId, *EffectiveDomain,
-					*State->Namespace, *State->Bucket,
-					*WriteToString<64>(State->BuildId), *OidcTokenExecutableFilename));
 
-				if (!State->HostOverride.IsEmpty())
-				{
-					CommandLineBuilder.Appendf(TEXT(" --builds-override-host \"%s\""), *State->HostOverride);
-				}
+				CommandLineArgs = FString::Printf(TEXT("oplog-import %s %s --clean --builds %s --namespace %s --bucket %s --builds-id %s --oidctoken-exe-path \"%s\""),
+					*DestinationProjectId, *DestinationOplogId, *WriteToString<64>(EffectiveDomain),
+					*State->Namespace, *State->Bucket,
+					*WriteToString<64>(State->BuildId), *OidcTokenExecutableFilename);
 			}
 			break;
 		}
 
-		if (EnumHasAnyFlags(State->RequestFlags, EBuildTransferRequestFlags::Clean))
-		{
-			CommandLineBuilder.Append(TEXT(" --clean"));
-		}
-
-		if (EnumHasAnyFlags(State->RequestFlags, EBuildTransferRequestFlags::Force))
-		{
-			CommandLineBuilder.Append(TEXT(" --force"));
-		}
-
-		if (EnumHasAllFlags(State->RequestFlags, EBuildTransferRequestFlags::BoostWorkers))
-		{
-			CommandLineBuilder.Append(TEXT(" --boost-workers"));
-		}
-		else if (EnumHasAllFlags(State->RequestFlags, EBuildTransferRequestFlags::BoostWorkerCount))
-		{
-			CommandLineBuilder.Append(TEXT(" --boost-worker-count"));
-		}
-		else if (EnumHasAllFlags(State->RequestFlags, EBuildTransferRequestFlags::BoostWorkerMemory))
-		{
-			CommandLineBuilder.Append(TEXT(" --boost-worker-memory"));
-		}
-
-		UE_LOG(LogBuildServiceInstance, Display, TEXT("Running: \"%s\" %s."), *ZenUtilityPath, *CommandLineBuilder);
-		FMonitoredProcess MonitoredUtilityProcess(ZenUtilityPath, *CommandLineBuilder, FPaths::GetPath(ZenUtilityPath), true);
+		UE_LOGF(LogBuildServiceInstance, Display, "Running: \"%ls\" %ls.", *ZenUtilityPath, *CommandLineArgs);
+		FMonitoredProcess MonitoredUtilityProcess(ZenUtilityPath, *CommandLineArgs, FPaths::GetPath(ZenUtilityPath), true);
 		MonitoredUtilityProcess.OnOutput().BindSPLambda(State, [State](FString Output)
 		{
 			FReadScopeLock _(State->Lock);
@@ -1508,7 +1326,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			FString LogFilename = State->GetLogFilename();
 			FOutputDeviceFile::CreateBackupCopy(*LogFilename);
 			State->OutputLogFile = TUniquePtr<FArchive>(IFileManager::Get().CreateFileWriter(*LogFilename, FILEWRITE_Silent | FILEWRITE_AllowRead));
-			State->OutputLogFile->Logf(TEXT("Running: \"%s\" %s"), *ZenUtilityPath, *CommandLineBuilder);
+			State->OutputLogFile->Logf(TEXT("Running: \"%s\" %s"), *ZenUtilityPath, *CommandLineArgs);
 			State->OutputLogFile->Flush();
 			State->Status = EBuildTransferStatus::Active;
 			State->TransferStartTime = FMonotonicTimePoint::Now();
@@ -1516,7 +1334,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 
 		if (!MonitoredUtilityProcess.Launch())
 		{
-			UE_LOG(LogBuildServiceInstance, Warning, TEXT("Failed to launch zen utility to download build."));
+			UE_LOGF(LogBuildServiceInstance, Warning, "Failed to launch zen utility to download build.");
 			FWriteScopeLock _(State->Lock);
 			State->TransferEndTime = FMonotonicTimePoint::Now();
 			State->Status = EBuildTransferStatus::Failed;
@@ -1536,7 +1354,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			if (bBuildTransferThreadStopping.load(std::memory_order_relaxed) || State->bCancelRequested.load(std::memory_order_relaxed))
 			{
 				MonitoredUtilityProcess.Cancel(true);
-				UE_LOG(LogBuildServiceInstance, Display, TEXT("Canceled launch of zen utility for downloading build data: '%s'."), *ZenUtilityPath);
+				UE_LOGF(LogBuildServiceInstance, Display, "Canceled launch of zen utility for downloading build data: '%ls'.", *ZenUtilityPath);
 
 				// Wait for execution to be terminated
 				while (MonitoredUtilityProcess.Update())
@@ -1548,7 +1366,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 					Duration = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTime);
 					if (Duration > 15.0)
 					{
-						UE_LOG(LogBuildServiceInstance, Warning, TEXT("Canceled launch of zen utility for downloading build data: '%s'. Failed waiting for termination."), *ZenUtilityPath);
+						UE_LOGF(LogBuildServiceInstance, Warning, "Canceled launch of zen utility for downloading build data: '%ls'. Failed waiting for termination.", *ZenUtilityPath);
 						break;
 					}
 					FPlatformProcess::Sleep(0.2f);
@@ -1558,7 +1376,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				State->TransferEndTime = FMonotonicTimePoint::Now();
 				State->Status = EBuildTransferStatus::Canceled;
 				double DurationSeconds = (State->TransferEndTime - State->TransferStartTime).ToSeconds();
-				UE_LOG(LogBuildServiceInstance, Display, TEXT("Transfer canceled after %.1f minutes."), DurationSeconds/60.0f);
+				UE_LOGF(LogBuildServiceInstance, Display, "Transfer canceled after %.1f minutes.", DurationSeconds/60.0f);
 				State->OutputLogFile->Logf(TEXT("Transfer canceled after %.1f minutes."), DurationSeconds/60.0f);
 				State->OutputLogFile.Reset();
 				RecordTransferStateEvent(State);
@@ -1577,7 +1395,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				State->TransferEndTime = FMonotonicTimePoint::Now();
 				State->Status = EBuildTransferStatus::Succeeded;
 				double DurationSeconds = (State->TransferEndTime - State->TransferStartTime).ToSeconds();
-				UE_LOG(LogBuildServiceInstance, Display, TEXT("Transfer completed successfully after %.1f minutes."), DurationSeconds/60.0f);
+				UE_LOGF(LogBuildServiceInstance, Display, "Transfer completed successfully after %.1f minutes.", DurationSeconds/60.0f);
 				State->OutputLogFile->Logf(TEXT("Transfer completed successfully after %.1f minutes."), DurationSeconds/60.0f);
 				State->OutputLogFile.Reset();
 				RecordTransferStateEvent(State);
@@ -1585,7 +1403,7 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 			else
 			{
 				FWriteScopeLock _(State->Lock);
-				UE_LOG(LogBuildServiceInstance, Warning, TEXT("Unexpected return code after launch of zen utility for downloading build data: '%s' (%d). Output: '%s'"), *ZenUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *State->GetRecentOutput());
+				UE_LOGF(LogBuildServiceInstance, Warning, "Unexpected return code after launch of zen utility for downloading build data: '%ls' (%d). Output: '%ls'", *ZenUtilityPath, MonitoredUtilityProcess.GetReturnCode(), *State->GetRecentOutput());
 				State->ReturnCode = MonitoredUtilityProcess.GetReturnCode();
 				State->TransferEndTime = FMonotonicTimePoint::Now();
 				State->Status = EBuildTransferStatus::Failed;
@@ -1725,9 +1543,6 @@ FBuildServiceInstance::RecordTransferStateEvent(TSharedRef<Private::FBuildTransf
 		Attributes.Emplace(TEXT("Bucket"), State->Bucket);
 		Attributes.Emplace(TEXT("ReturnCode"), State->ReturnCode);
 		Attributes.Emplace(TEXT("Platform"), State->TargetPlatformName);
-		Attributes.Emplace(TEXT("HostOverride"), State->HostOverride);
-		Attributes.Emplace(TEXT("UsedDownloadSpec"), State->DownloadSpecJSONContents.IsEmpty() ? false : true);
-		Attributes.Emplace(TEXT("RequestFlags"), static_cast<uint32>(State->RequestFlags));
 		Attributes.Emplace(TEXT("Duration"), FPlatformTime::Seconds() - State->StartTime);
 
 		FStudioTelemetry::Get().RecordEvent(TEXT("Core.BuildService.Transfer"), Attributes);

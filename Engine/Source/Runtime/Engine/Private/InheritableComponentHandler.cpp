@@ -118,7 +118,7 @@ UActorComponent* UInheritableComponentHandler::CreateOverridenComponentTemplate(
 	UActorComponent* BestArchetype = FindBestArchetype(Key);
 	if (!BestArchetype)
 	{
-		UE_LOG(LogBlueprint, Warning, TEXT("CreateOverridenComponentTemplate '%s': cannot find archetype for component '%s' from '%s'"),
+		UE_LOGF(LogBlueprint, Warning, "CreateOverridenComponentTemplate '%ls': cannot find archetype for component '%ls' from '%ls'",
 			*GetPathNameSafe(this), *Key.GetSCSVariableName().ToString(), *GetPathNameSafe(Key.GetComponentOwner()));
 		return NULL;
 	}
@@ -234,7 +234,7 @@ void UInheritableComponentHandler::ValidateTemplates()
 			if (ComponentKey.RefreshVariableName())
 			{
 				FName NewName = ComponentKey.GetSCSVariableName();
-				UE_LOG(LogBlueprint, Log, TEXT("ValidateTemplates '%s': variable old name '%s' new name '%s'"),
+				UE_LOGF(LogBlueprint, Log, "ValidateTemplates '%ls': variable old name '%ls' new name '%ls'",
 					*GetPathNameSafe(this), *VarName.ToString(), *NewName.ToString());
 				VarName = NewName;
 
@@ -256,13 +256,13 @@ void UInheritableComponentHandler::ValidateTemplates()
 						UnnecessaryComponents.AddUnique(Record.ComponentTemplate);
 					}
 
-					UE_LOG(LogBlueprint, Log, TEXT("ValidateTemplates '%s': overridden template is unnecessary and will be removed - component '%s' from '%s'"),
+					UE_LOGF(LogBlueprint, Log, "ValidateTemplates '%ls': overridden template is unnecessary and will be removed - component '%ls' from '%ls'",
 						*GetPathNameSafe(this), *VarName.ToString(), *GetPathNameSafe(ComponentKey.GetComponentOwner()));
 				}
 			}
 			else
 			{
-				UE_LOG(LogBlueprint, Log, TEXT("ValidateTemplates '%s': overridden template is invalid and will be removed - component '%s' from '%s' (this can happen when a class was recently reparented)"),
+				UE_LOGF(LogBlueprint, Log, "ValidateTemplates '%ls': overridden template is invalid and will be removed - component '%ls' from '%ls' (this can happen when a class was recently reparented)",
 					*GetPathNameSafe(this), *VarName.ToString(), *GetPathNameSafe(ComponentKey.GetComponentOwner()));
 			}
 		}

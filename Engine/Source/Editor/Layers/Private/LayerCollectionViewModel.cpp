@@ -21,11 +21,11 @@ FLayerCollectionViewModel::FLayerCollectionViewModel( const TWeakObjectPtr< UEdi
 	// Sanity checks
 	if (!Editor.IsValid())
 	{
-		UE_LOG(LogLayerCollectionViewModel, Fatal, TEXT("This function requires Editor.IsValid() == true."));
+		UE_LOGF(LogLayerCollectionViewModel, Fatal, "This function requires Editor.IsValid() == true.");
 	}
 	else if (WorldLayers == nullptr)
 	{
-		UE_LOG(LogLayerCollectionViewModel, Fatal, TEXT("This function requires Editor->GetEditorSubsystem<ULayersSubsystem>() to be already loaded rather than being a nullptr."));
+		UE_LOGF(LogLayerCollectionViewModel, Fatal, "This function requires Editor->GetEditorSubsystem<ULayersSubsystem>() to be already loaded rather than being a nullptr.");
 	}
 }
 

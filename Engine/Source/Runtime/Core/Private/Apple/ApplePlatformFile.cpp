@@ -113,7 +113,7 @@ public:
 			int Result = fsync(FileHandle);
 			if (Result < 0)
 			{
-				UE_LOG(LogApplePlatformFile, Error, TEXT("Failed to properly flush writable file with errno: %d: %s"),
+				UE_LOGF(LogApplePlatformFile, Error, "Failed to properly flush writable file with errno: %d: %ls",
 					errno, UTF8_TO_TCHAR(strerror(errno)));
 			}
 			
@@ -493,7 +493,7 @@ public:
 		const uint8* AlignedMapPtr = (const uint8 *)mmap(NULL, AlignedSize, Protection, InternalFlags, FileHandle, AlignedOffset);
 		if (AlignedMapPtr == (const uint8*)-1 || AlignedMapPtr == nullptr)
 		{
-			UE_LOG(LogHAL, Warning, TEXT("Failed to map memory %s, error is %d, aligned size = %lld, aligned offset = %lld, internal flags = %d"), *Filename, errno, AlignedSize, AlignedOffset, InternalFlags);
+			UE_LOGF(LogHAL, Warning, "Failed to map memory %ls, error is %d, aligned size = %lld, aligned offset = %lld, internal flags = %d", *Filename, errno, AlignedSize, AlignedOffset, InternalFlags);
 			return nullptr;
 		}
 		LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelAlloc(ELLMTracker::Platform, AlignedMapPtr, AlignedSize));
@@ -1046,7 +1046,7 @@ void AppleCloseCommon(int32 FileHandle)
 	else
 	{
 		TRACE_PLATFORMFILE_FAIL_CLOSE(FileHandle);
-		UE_LOG(LogInit, Warning, TEXT("Failed to properly close file with errno: %d: %s"),
+		UE_LOGF(LogInit, Warning, "Failed to properly close file with errno: %d: %ls",
 			errno, UTF8_TO_TCHAR(strerror(errno)));
 	}
 }
@@ -1074,13 +1074,13 @@ bool FAppleFileRegistry::PlatformReopenFile(FRegisteredFileHandle* Handle)
 	{
 		if (lseek(AppleHandle->FileHandle, AppleHandle->FileOffset, SEEK_SET) == -1)
 		{
-			UE_LOG(LogApplePlatformFile, Warning, TEXT("Could not seek to the previous position on handle for file '%s'"), *(AppleHandle->Filename));
+			UE_LOGF(LogApplePlatformFile, Warning, "Could not seek to the previous position on handle for file '%ls'", *(AppleHandle->Filename));
 			bSuccess = false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogApplePlatformFile, Warning, TEXT("Could not reopen handle for file '%s'"), *(AppleHandle->Filename));
+		UE_LOGF(LogApplePlatformFile, Warning, "Could not reopen handle for file '%ls'", *(AppleHandle->Filename));
 		bSuccess = false;
 	}
 

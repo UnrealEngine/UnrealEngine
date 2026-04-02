@@ -150,7 +150,7 @@ public:
 // 		{
 // 			Ticked += TEXT("| ") + LexToString(PSCHandle);
 // 		}
-// 		//UE_LOG(LogParticles, Warning, TEXT("| Ticking Concurrent Batch %s |"), *Ticked);
+// 		//UE_LOGF(LogParticles, Warning, "| Ticking Concurrent Batch %ls |", *Ticked);
 
 		for (int32 PSCHandle : PSCsToTick)
 		{
@@ -211,14 +211,14 @@ void FParticleSystemWorldManager::OnWorldInit(UWorld* World, const UWorld::Initi
 #endif
 	FParticleSystemWorldManager* NewWorldMan = new FParticleSystemWorldManager(World);
 	WorldManagers.Add(World) = NewWorldMan;
-	UE_LOG(LogParticles, Verbose, TEXT("| OnWorldInit | WorldMan: %p | World: %p | %s |"), NewWorldMan, World, *World->GetFullName());
+	UE_LOGF(LogParticles, Verbose, "| OnWorldInit | WorldMan: %p | World: %p | %ls |", NewWorldMan, World, *World->GetFullName());
 }
 
 void FParticleSystemWorldManager::OnWorldCleanup(UWorld* World, bool bSessionEnded, bool bCleanupResources)
 {
 	if (FParticleSystemWorldManager** WorldMan = WorldManagers.Find(World))
 	{
-		UE_LOG(LogParticles, Verbose, TEXT("| OnWorldCleanup | WorldMan: %p | World: %p | %s |"), *WorldMan, World, *World->GetFullName());
+		UE_LOGF(LogParticles, Verbose, "| OnWorldCleanup | WorldMan: %p | World: %p | %ls |", *WorldMan, World, *World->GetFullName());
 		delete (*WorldMan);
 		WorldManagers.Remove(World);
 	}
@@ -228,7 +228,7 @@ void FParticleSystemWorldManager::OnPreWorldFinishDestroy(UWorld* World)
 {
 	if (FParticleSystemWorldManager** WorldMan = WorldManagers.Find(World))
 	{
-		UE_LOG(LogParticles, Verbose, TEXT("| OnPreWorldFinishDestroy | WorldMan: %p | World: %p | %s |"), *WorldMan, World, *World->GetFullName());
+		UE_LOGF(LogParticles, Verbose, "| OnPreWorldFinishDestroy | WorldMan: %p | World: %p | %ls |", *WorldMan, World, *World->GetFullName());
 		delete (*WorldMan);
 		WorldManagers.Remove(World);
 	}
@@ -238,7 +238,7 @@ void FParticleSystemWorldManager::OnWorldBeginTearDown(UWorld* World)
 {
 	if (FParticleSystemWorldManager** WorldMan = WorldManagers.Find(World))
 	{
-		UE_LOG(LogParticles, Verbose, TEXT("| OnWorldBeginTearDown | WorldMan: %p | World: %p | %s |"), *WorldMan, World, *World->GetFullName());
+		UE_LOGF(LogParticles, Verbose, "| OnWorldBeginTearDown | WorldMan: %p | World: %p | %ls |", *WorldMan, World, *World->GetFullName());
 		delete (*WorldMan);
 		WorldManagers.Remove(World);
 	}
@@ -275,7 +275,7 @@ FParticleSystemWorldManager::FParticleSystemWorldManager(UWorld* InWorld)
 
 FParticleSystemWorldManager::~FParticleSystemWorldManager()
 {
-	UE_LOG(LogParticles, Verbose, TEXT("| FParticleSystemWorldManager::~FParticleSystemWorldManager() | %p |"), this);
+	UE_LOGF(LogParticles, Verbose, "| FParticleSystemWorldManager::~FParticleSystemWorldManager() | %p |", this);
 	Cleanup();
 }
 
@@ -283,7 +283,7 @@ void FParticleSystemWorldManager::AddReferencedObjects(FReferenceCollector& Coll
 {
 	if (World)
 	{
-		//UE_LOG(LogParticles, Warning, TEXT("| AddReferencedObjects - %d - 0x%p - %s |"), ManagedPSCs.Num(), World, *World->GetFullName());
+		//UE_LOGF(LogParticles, Warning, "| AddReferencedObjects - %d - 0x%p - %ls |", ManagedPSCs.Num(), World, *World->GetFullName());
 		// World doesn't need to be added to the reference list. It will be handle via OnWorldInit & OnWorldCleanup & OnPreWorldFinishDestroy
 
 		for (int32 PSCIndex = 0; PSCIndex < ManagedPSCs.Num(); ++PSCIndex)
@@ -313,7 +313,7 @@ void FParticleSystemWorldManager::AddReferencedObjects(FReferenceCollector& Coll
 		{
 			if (IsValid(PendingRegisterPSCs[PSCIndex]))
 			{
-				//UE_LOG(LogParticles, Warning, TEXT("| Add Pending PSC Ref %d - 0x%p |"), PSCIndex, PendingRegisterPSCs[PSCIndex]);
+				//UE_LOGF(LogParticles, Warning, "| Add Pending PSC Ref %d - 0x%p |", PSCIndex, PendingRegisterPSCs[PSCIndex]);
 				Collector.AddReferencedObject(PendingRegisterPSCs[PSCIndex]);
 			}
 			else
@@ -324,7 +324,7 @@ void FParticleSystemWorldManager::AddReferencedObjects(FReferenceCollector& Coll
 	}
 	else
 	{
-		//UE_LOG(LogParticles, Warning, TEXT("| AddReferencedObjects - NULL WORLD |"), ManagedPSCs.Num(), World, *World->GetFullName());
+		//UE_LOGF(LogParticles, Warning, "| AddReferencedObjects - NULL WORLD |", ManagedPSCs.Num(), World, *World->GetFullName());
 	}
 }
 
@@ -335,7 +335,7 @@ FString FParticleSystemWorldManager::GetReferencerName() const
 
 void FParticleSystemWorldManager::HandlePostGarbageCollect()
 {
-	UE_LOG(LogParticles, Verbose, TEXT("| HandlePostGarbageCollect | WorldMan: %p |"), this);
+	UE_LOGF(LogParticles, Verbose, "| HandlePostGarbageCollect | WorldMan: %p |", this);
 	for (int32 PSCIndex = ManagedPSCs.Num() - 1; PSCIndex >= 0; --PSCIndex)
 	{
 		if (ManagedPSCs[PSCIndex] == nullptr)
@@ -347,7 +347,7 @@ void FParticleSystemWorldManager::HandlePostGarbageCollect()
 
 void FParticleSystemWorldManager::Cleanup()
 {
-	UE_LOG(LogParticles, Verbose, TEXT("| FParticleSystemWorldManager::Cleanup() | %p |"), this);
+	UE_LOGF(LogParticles, Verbose, "| FParticleSystemWorldManager::Cleanup() | %p |", this);
 
 	FCoreUObjectDelegates::GetPostGarbageCollect().Remove(PostGarbageCollectHandle);
 
@@ -382,12 +382,12 @@ bool FParticleSystemWorldManager::RegisterComponent(UParticleSystemComponent* PS
 			PSC->SetManagerHandle(Handle);
 			PSC->SetPendingManagerAdd(true);
 
-			UE_LOG(LogParticles, Verbose, TEXT("| Register New: %p | Man: %p | %d | %s"), PSC, this, Handle, *PSC->Template->GetName());
+			UE_LOGF(LogParticles, Verbose, "| Register New: %p | Man: %p | %d | %ls", PSC, this, Handle, *PSC->Template->GetName());
 			return true;
 		}
 		else
 		{
-			UE_LOG(LogParticles, Verbose, TEXT("| Register Existing Pending PSC: %p | Man: %p | %d | %s"), PSC, this, Handle, *PSC->Template->GetName());
+			UE_LOGF(LogParticles, Verbose, "| Register Existing Pending PSC: %p | Man: %p | %d | %ls", PSC, this, Handle, *PSC->Template->GetName());
 			return false;
 		}
 	}
@@ -400,12 +400,12 @@ bool FParticleSystemWorldManager::RegisterComponent(UParticleSystemComponent* PS
 			//We have to re-register rather than just clear this flag so that all tick group checks etc are performed correctly.
 			TickData.bPendingReregister = true;
 
-			UE_LOG(LogParticles, Verbose, TEXT("| Re-Register Pending Unregister PSC: %p | Man: %p | %d | %s"), PSC, this, Handle, *PSC->Template->GetName());
+			UE_LOGF(LogParticles, Verbose, "| Re-Register Pending Unregister PSC: %p | Man: %p | %d | %ls", PSC, this, Handle, *PSC->Template->GetName());
 		}
 		else
 		{
 
-			UE_LOG(LogParticles, Verbose, TEXT("| Register Existing PSC: %p | Man: %p | %d | %s"), PSC, this, Handle, *PSC->Template->GetName());
+			UE_LOGF(LogParticles, Verbose, "| Register Existing PSC: %p | Man: %p | %d | %ls", PSC, this, Handle, *PSC->Template->GetName());
 		}
 
 		return true;
@@ -422,7 +422,7 @@ void FParticleSystemWorldManager::UnregisterComponent(UParticleSystemComponent* 
 	{
 		if (PSC->IsPendingManagerAdd())
 		{
-			UE_LOG(LogParticles, Verbose, TEXT("| UnRegister Pending PSC: %p | Man: %p | %d | %s"), PSC, this, Handle, *PSC->Template->GetName());
+			UE_LOGF(LogParticles, Verbose, "| UnRegister Pending PSC: %p | Man: %p | %d | %ls", PSC, this, Handle, *PSC->Template->GetName());
 
 			//Clear existing handle
 			if (PendingRegisterPSCs[Handle])
@@ -455,7 +455,7 @@ void FParticleSystemWorldManager::UnregisterComponent(UParticleSystemComponent* 
 			TickData.bPendingUnregister = true;
 			PSC->SetPendingManagerRemove(true);
 			TickData.bPendingReregister = false;//Clear if we were due for re register.
-			UE_LOG(LogParticles, Verbose, TEXT("| UnRegister PSC: %p | Man: %p | %d | %s"), PSC, this, Handle, *PSC->Template->GetName());
+			UE_LOGF(LogParticles, Verbose, "| UnRegister PSC: %p | Man: %p | %d | %ls", PSC, this, Handle, *PSC->Template->GetName());
 		}
 	}
 	//handled dependencies
@@ -499,7 +499,7 @@ void FParticleSystemWorldManager::AddPSC(UParticleSystemComponent* PSC)
 		TickList.Add(Handle);
 #endif
 
-		UE_LOG(LogParticles, Verbose, TEXT("| Add PSC - PSC: %p | Man: %p | %d | %d |Num: %d |"), ManagedPSCs[Handle].Get(), this, Handle, TickList[TickData.TickListHandle], ManagedPSCs.Num());
+		UE_LOGF(LogParticles, Verbose, "| Add PSC - PSC: %p | Man: %p | %d | %d |Num: %d |", ManagedPSCs[Handle].Get(), this, Handle, TickList[TickData.TickListHandle], ManagedPSCs.Num());
 	}
 }
 
@@ -519,12 +519,12 @@ void FParticleSystemWorldManager::RemovePSC(int32 PSCIndex)
 	}
 
 
-	UE_LOG(LogParticles, Verbose, TEXT("| Remove PSC - PSC: %p | Man: %p | %d |Num: %d |"), ManagedPSCs[PSCIndex].Get(), this, PSCIndex, ManagedPSCs.Num());
+	UE_LOGF(LogParticles, Verbose, "| Remove PSC - PSC: %p | Man: %p | %d |Num: %d |", ManagedPSCs[PSCIndex].Get(), this, PSCIndex, ManagedPSCs.Num());
 
 #if PSC_MAN_USE_STATIC_TICK_LISTS
 	FTickList& TickList = TickData.bCanTickConcurrent ? TickLists_Concurrent[(int32)TickData.TickGroup] : TickLists_GT[(int32)TickData.TickGroup];
 
-	UE_LOG(LogParticles, Verbose, TEXT("| Remove PSC - PSC: %p | Man: %p | %d | %d |Num: %d |"), ManagedPSCs[PSCIndex].Get(), this, PSCIndex, TickList[TickData.TickListHandle], ManagedPSCs.Num());
+	UE_LOGF(LogParticles, Verbose, "| Remove PSC - PSC: %p | Man: %p | %d | %d |Num: %d |", ManagedPSCs[PSCIndex].Get(), this, PSCIndex, TickList[TickData.TickListHandle], ManagedPSCs.Num());
 
 	TickList.Remove(PSCIndex);
 
@@ -643,13 +643,13 @@ void FParticleSystemWorldManager::ProcessTickList(float DeltaTime, ELevelTick Ti
 
 			if (bDoTick)
 			{
-				//UE_LOG(LogParticles, Warning, TEXT("| Ticking %d | PSC: %p "), PSCIndex, PSC);
+				//UE_LOGF(LogParticles, Warning, "| Ticking %d | PSC: %p ", PSCIndex, PSC);
 
 				/////////////////////////////////////////////////////////////////////////////////////////////////////////
 				// FORT-319316 - Tracking down why we sometimes have a PSC with no world in the manager?
 				if (!PSC->GetWorld())
 				{
-					UE_LOG(LogParticles, Warning, TEXT("PSC(%s) has no world but is inside PSC Manager. Template(%s) IsValid(%d) IsTickManaged(%d) ManagerHandle(%d) PendingAdd(%d) PendingRemove(%d)"), *GetFullNameSafe(PSC), *GetFullNameSafe(PSC->Template), IsValid(PSC), PSC->IsTickManaged(), PSC->GetManagerHandle(), PSC->IsPendingManagerAdd(), PSC->IsPendingManagerRemove());
+					UE_LOGF(LogParticles, Warning, "PSC(%ls) has no world but is inside PSC Manager. Template(%ls) IsValid(%d) IsTickManaged(%d) ManagerHandle(%d) PendingAdd(%d) PendingRemove(%d)", *GetFullNameSafe(PSC), *GetFullNameSafe(PSC->Template), IsValid(PSC), PSC->IsTickManaged(), PSC->GetManagerHandle(), PSC->IsPendingManagerAdd(), PSC->IsPendingManagerRemove());
 					PSC->SetPendingManagerAdd(false);
 					PSC->SetPendingManagerRemove(true);
 					TickData.bPendingUnregister = true;
@@ -729,7 +729,7 @@ void FParticleSystemWorldManager::ClearPendingUnregister()
 
 void FParticleSystemWorldManager::Tick(ETickingGroup TickGroup, float DeltaTime, ELevelTick TickType, ENamedThreads::Type CurrentThread, const FGraphEventRef& MyCompletionGraphEvent)
 {
-	//UE_LOG(LogParticles, Verbose, TEXT("| ---- PSC World Manager Tick ----- | TG %s | World: %p - %s |"), *TickGroupEnum->GetNameByValue(TickGroup).ToString(), World, *World->GetFullName());
+	//UE_LOGF(LogParticles, Verbose, "| ---- PSC World Manager Tick ----- | TG %ls | World: %p - %ls |", *TickGroupEnum->GetNameByValue(TickGroup).ToString(), World, *World->GetFullName());
 
 	SCOPE_CYCLE_COUNTER(STAT_PSCMan_Tick);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
@@ -769,7 +769,7 @@ void FParticleSystemWorldManager::Tick(ETickingGroup TickGroup, float DeltaTime,
 	//Do GT only ticks.
 	ProcessTickList<false>(DeltaTime, TickType, TickGroup, TickLists_GT, nullptr);
 		   
-	//UE_LOG(LogParticles, Warning, TEXT("| Queue Concurrent Ticks | TG: %s |"), *TickGroupEnum->GetNameByValue(TickGroup).ToString());
+	//UE_LOGF(LogParticles, Warning, "| Queue Concurrent Ticks | TG: %ls |", *TickGroupEnum->GetNameByValue(TickGroup).ToString());
 
 	bool bAllowTickConcurrent = !FXConsoleVariables::bFreezeParticleSimulation && FXConsoleVariables::bAllowAsyncTick && FApp::ShouldUseThreadingForPerformance() && GDistributionType != 0;
 	if (bAllowTickConcurrent)
@@ -806,7 +806,7 @@ void FParticleSystemWorldManager::HandleManagerEnabled()
 
 		if (bCachedParticleWorldManagerEnabled)
 		{
-			//UE_LOG(LogParticles, Warning, TEXT("| Enabling Particle System World Manager |"));
+			//UE_LOGF(LogParticles, Warning, "| Enabling Particle System World Manager |");
 
 			//Enable all tick functions
 			for (FParticleSystemWorldManagerTickFunction& TickFunc : TickFunctions)
@@ -816,7 +816,7 @@ void FParticleSystemWorldManager::HandleManagerEnabled()
 		}
 		else
 		{
-			//UE_LOG(LogParticles, Warning, TEXT("| Disabling Particle System World Manager |"));
+			//UE_LOGF(LogParticles, Warning, "| Disabling Particle System World Manager |");
 
 			//Disable all but leave pre physics in tact to poll the cvar for changes. TODO: Remove this for shipping? Don't allow changing at RT in Shipped?
 			for (FParticleSystemWorldManagerTickFunction& TickFunc : TickFunctions)
@@ -842,9 +842,9 @@ FAutoConsoleCommandWithWorld GDumpPSCManStateCommand(
 void FParticleSystemWorldManager::Dump()
 {
 #if !UE_BUILD_SHIPPING
-	UE_LOG(LogParticles, Log, TEXT("|-------------------------------------------------------------------------------------------------------|"));
-	UE_LOG(LogParticles, Log, TEXT("|	   	               Managed Particle System Component Tick State Info                                |"));
-	UE_LOG(LogParticles, Log, TEXT("|-------------------------------------------------------------------------------------------------------|"));
+	UE_LOGF(LogParticles, Log, "|-------------------------------------------------------------------------------------------------------|");
+	UE_LOGF(LogParticles, Log, "|	   	               Managed Particle System Component Tick State Info                                |");
+	UE_LOGF(LogParticles, Log, "|-------------------------------------------------------------------------------------------------------|");
 	for (int32 Handle = 0; Handle < ManagedPSCs.Num(); ++Handle)
 	{
 		UParticleSystemComponent* PSC = ManagedPSCs[Handle];
@@ -867,7 +867,7 @@ void FParticleSystemWorldManager::Dump()
 
 		bool bVis = PSC->CanConsiderInvisible();
 		bool bActive = PSC->IsActive();
-		UE_LOG(LogParticles, Log, TEXT("| %d | %s |0x%p | Active: %d | Sig: %s | Vis: %d | Num: %d | %s | Prereq: 0x%p - %s |"),
+		UE_LOGF(LogParticles, Log, "| %d | %ls |0x%p | Active: %d | Sig: %ls | Vis: %d | Num: %d | %ls | Prereq: 0x%p - %ls |",
 					 Handle, *TickGroupEnum->GetNameByValue(TickData.TickGroup).ToString() , PSC, bActive, *SigString, bVis, NumParticles, *PSC->GetFullName(), TickData.PrereqComponent.Get(), TickData.PrereqComponent ? *TickData.PrereqComponent->GetFullName() : TEXT(""));
 	}
 #endif

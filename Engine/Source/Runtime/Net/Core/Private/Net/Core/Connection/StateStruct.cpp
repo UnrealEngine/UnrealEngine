@@ -141,14 +141,14 @@ void UStatePerObjectConfig::RegisterStateConfig(const TArray<FString>& StateName
 				}
 				else
 				{
-					UE_LOG(LogNetCore, Warning, TEXT("StatePerObjectConfig failed to load ini section: %s"), CurSectionStr);
+					UE_LOGF(LogNetCore, Warning, "StatePerObjectConfig failed to load ini section: %ls", CurSectionStr);
 				}
 			}
 			else
 			{
 				OutStates.RemoveAt(OutStates.Num()-1, EAllowShrinking::No);
 
-				UE_LOG(LogNetCore, Warning, TEXT("StatePerObjectConfig could not load defaults or ini section, removing: %s"), CurSectionStr);
+				UE_LOGF(LogNetCore, Warning, "StatePerObjectConfig could not load defaults or ini section, removing: %ls", CurSectionStr);
 			}
 		}
 
@@ -197,12 +197,12 @@ bool UStatePerObjectConfig::LoadStructConfig(FStructOnScope& OutStruct, const TC
 						}
 						else
 						{
-							UE_LOG(LogNetCore, Error, TEXT("LoadStructConfig: Ini property '%s' is not a config property."), *Var);
+							UE_LOGF(LogNetCore, Error, "LoadStructConfig: Ini property '%ls' is not a config property.", *Var);
 						}
 					}
 					else
 					{
-						UE_LOG(LogNetCore, Error, TEXT("LoadStructConfig: Ini property '%s' not found."), *Var);
+						UE_LOGF(LogNetCore, Error, "LoadStructConfig: Ini property '%ls' not found.", *Var);
 					}
 				}
 			}
@@ -210,7 +210,7 @@ bool UStatePerObjectConfig::LoadStructConfig(FStructOnScope& OutStruct, const TC
 	}
 	else
 	{
-		UE_LOG(LogNetCore, Error, TEXT("LoadStructConfig: OutStruct not set"));
+		UE_LOGF(LogNetCore, Error, "LoadStructConfig: OutStruct not set");
 	}
 
 	return bSuccess;
@@ -221,12 +221,12 @@ void UStatePerObjectConfig::DebugDump() const
 {
 	UStruct* StateStruct = ConfigParms.StateStruct;
 
-	UE_LOG(LogNetCore, Log, TEXT("UStatePerObjectConfig::DebugDump: %s"), ToCStr(GetFullName()));
-	UE_LOG(LogNetCore, Log, TEXT(" - ConfigContext: %s"), ToCStr(ConfigParms.ConfigContext));
-	UE_LOG(LogNetCore, Log, TEXT(" - ConfigSection: %s"), ToCStr(ConfigParms.ConfigSection != nullptr ? ConfigParms.ConfigSection : TEXT("")));
-	UE_LOG(LogNetCore, Log, TEXT(" - ConfigClass: %s"), ToCStr(ConfigParms.ConfigClass != nullptr ? ConfigParms.ConfigClass->GetFullName() : TEXT("")));
-	UE_LOG(LogNetCore, Log, TEXT(" - StateStruct: %s"), ToCStr(StateStruct != nullptr ? StateStruct->GetFullName() : TEXT("")));
-	UE_LOG(LogNetCore, Log, TEXT(" - bEnabled: %s"), (bEnabled ? TEXT("True") : TEXT("False")));
+	UE_LOGF(LogNetCore, Log, "UStatePerObjectConfig::DebugDump: %ls", ToCStr(GetFullName()));
+	UE_LOGF(LogNetCore, Log, " - ConfigContext: %ls", ToCStr(ConfigParms.ConfigContext));
+	UE_LOGF(LogNetCore, Log, " - ConfigSection: %ls", ToCStr(ConfigParms.ConfigSection != nullptr ? ConfigParms.ConfigSection : TEXT("")));
+	UE_LOGF(LogNetCore, Log, " - ConfigClass: %ls", ToCStr(ConfigParms.ConfigClass != nullptr ? ConfigParms.ConfigClass->GetFullName() : TEXT("")));
+	UE_LOGF(LogNetCore, Log, " - StateStruct: %ls", ToCStr(StateStruct != nullptr ? StateStruct->GetFullName() : TEXT("")));
+	UE_LOGF(LogNetCore, Log, " - bEnabled: %ls", (bEnabled ? TEXT("True") : TEXT("False")));
 
 	if (StateStruct != nullptr)
 	{
@@ -235,7 +235,7 @@ void UStatePerObjectConfig::DebugDump() const
 			FString TextValue;
 			It->ExportTextItem_InContainer(TextValue, this, nullptr, nullptr, PPF_DebugDump, nullptr);
 
-			UE_LOG(LogNetCore, Log, TEXT(" - %s: %s"), ToCStr(It->GetName()), ToCStr(TextValue));
+			UE_LOGF(LogNetCore, Log, " - %ls: %ls", ToCStr(It->GetName()), ToCStr(TextValue));
 		}
 	}
 
@@ -256,13 +256,13 @@ void UStatePerObjectConfig::DebugDump() const
 		}
 
 
-		UE_LOG(LogNetCore, Log, TEXT(" - %s:"), ToCStr(StateNamesVar));
+		UE_LOGF(LogNetCore, Log, " - %ls:", ToCStr(StateNamesVar));
 
 		for (TStructOnScope<FStateStruct>& CurStateConfig : CurStateRegister.States)
 		{
 			if (CurStateConfig.IsValid())
 			{
-				UE_LOG(LogNetCore, Log, TEXT("  - %s:"), ToCStr(CurStateConfig->GetStateName()));
+				UE_LOGF(LogNetCore, Log, "  - %ls:", ToCStr(CurStateConfig->GetStateName()));
 
 				for (TFieldIterator<FProperty> It(CurStateConfig.GetStruct()); It; ++It)
 				{
@@ -271,13 +271,13 @@ void UStatePerObjectConfig::DebugDump() const
 						FString TextValue;
 						It->ExportTextItem_InContainer(TextValue, CurStateConfig.Get(), nullptr, nullptr, PPF_DebugDump, nullptr);
 
-						UE_LOG(LogNetCore, Log, TEXT("   - %s: %s"), ToCStr(It->GetName()), ToCStr(TextValue));
+						UE_LOGF(LogNetCore, Log, "   - %ls: %ls", ToCStr(It->GetName()), ToCStr(TextValue));
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogNetCore, Log, TEXT("  - *INVALID*"));
+				UE_LOGF(LogNetCore, Log, "  - *INVALID*");
 			}
 		}
 	}

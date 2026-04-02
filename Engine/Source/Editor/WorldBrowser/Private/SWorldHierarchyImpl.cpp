@@ -1299,11 +1299,11 @@ void SWorldHierarchyImpl::AddUnfilteredItemToTree(WorldHierarchy::FWorldTreeItem
 
 	if (TreeItemMap.Contains(ItemID))
 	{
-		UE_LOG(LogWorldHierarchy, Error, TEXT("(%d | %s) already exists in the World Hierarchy. Dumping map..."), GetTypeHash(ItemID), *InItem->GetDisplayString());
+		UE_LOGF(LogWorldHierarchy, Error, "(%d | %ls) already exists in the World Hierarchy. Dumping map...", GetTypeHash(ItemID), *InItem->GetDisplayString());
 
 		for (const auto& Entry : TreeItemMap)
 		{
-			UE_LOG(LogWorldHierarchy, Log, TEXT("(%d | %s)"), GetTypeHash(Entry.Key), *Entry.Value->GetDisplayString());
+			UE_LOGF(LogWorldHierarchy, Log, "(%d | %ls)", GetTypeHash(Entry.Key), *Entry.Value->GetDisplayString());
 		}
 
 		// Treat this as a fatal error

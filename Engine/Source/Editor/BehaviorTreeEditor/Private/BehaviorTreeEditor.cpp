@@ -1801,7 +1801,7 @@ TSharedRef<SWidget> FBehaviorTreeEditor::HandleCreateNewServiceMenu() const
 }
 void FBehaviorTreeEditor::HandleNewNodeClassPicked(UClass* InClass) const
 {
-	UE_CLOG(InClass == nullptr, LogBehaviorTreeEditor, Error, TEXT("Trying to handle new node of NULL class for Behavior Treee %s ")
+	UE_CLOGF(InClass == nullptr, LogBehaviorTreeEditor, Error, "Trying to handle new node of NULL class for Behavior Treee %ls "
 		, *GetNameSafe(BehaviorTree));
 
 	if(BehaviorTree != nullptr && InClass != nullptr && BehaviorTree->GetOutermost())
@@ -1927,7 +1927,7 @@ void FBehaviorTreeEditor::CreateNewBlackboard()
 			BTGraph->UpdateBlackboardChange();
 		}
 
-		UE_CLOG(BehaviorTree->BlackboardAsset != nullptr, LogBehaviorTreeEditor, Log, TEXT("Blackboard data asset %s has been replaced by %s"), *GetNameSafe(BlackboardData), *GetNameSafe(NewAsset));
+		UE_CLOGF(BehaviorTree->BlackboardAsset != nullptr, LogBehaviorTreeEditor, Log, "Blackboard data asset %ls has been replaced by %ls", *GetNameSafe(BlackboardData), *GetNameSafe(NewAsset));
 		BehaviorTree->BlackboardAsset = NewAsset;
 		BlackboardData = NewAsset;
 

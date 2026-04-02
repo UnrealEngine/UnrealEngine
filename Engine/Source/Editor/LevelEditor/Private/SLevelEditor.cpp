@@ -1792,7 +1792,7 @@ TSharedRef<SWidget> SLevelEditor::RestoreContentArea( const TSharedRef<SDockTab>
 		// FMessageDialog - Notify the user that the layout version was updated and the current layout uses a deprecated one
 		const FText WarningText = FText::Format(LOCTEXT("LevelEditorVersionErrorBody", "The expected Unreal Level Editor layout version is \"{0}\", while only version \"{1}\" was found. I.e., the current layout was created with a previous version of Unreal that is deprecated and no longer compatible.\n\nUnreal will continue with the default layout for its current version, the deprecated one has been removed.\n\nYou can create and save your custom layouts with \"Window\"->\"Save Layout\"->\"Save Layout As...\"."),
 			FText::FromString(LayoutName.ToString()), FText::FromString(RemovedOlderLayoutVersions[0]));
-		UE_LOG(LogSlate, Warning, TEXT("%s"), *WarningText.ToString());
+		UE_LOGF(LogSlate, Warning, "%ls", *WarningText.ToString());
 		// If user is trying to load a specific layout with "Load", also warn them with a message dialog
 		if (bIsBeingRecreated)
 		{
@@ -1816,7 +1816,7 @@ TSharedRef<SWidget> SLevelEditor::RestoreContentArea( const TSharedRef<SDockTab>
 		ContentAreaWidget = LevelEditorTabManager->RestoreFrom(DefaultLayout, OwnerWindow, bEmbedTitleAreaContent, EOutputCanBeNullptr::Never);
 		// Warn user/developer
 		const FString WarningMessage = FString::Format(TEXT("Level editor layout could not be loaded from the config file {0}, trying to reset this config file to the default one."), { *GEditorLayoutIni });
-		UE_LOG(LogTemp, Warning, TEXT("%s"), *WarningMessage);
+		UE_LOGF(LogTemp, Warning, "%ls", *WarningMessage);
 		ensureMsgf(false, TEXT("Some additional testing of that layout file should be done."));
 	}
 	check(ContentAreaWidget.IsValid());

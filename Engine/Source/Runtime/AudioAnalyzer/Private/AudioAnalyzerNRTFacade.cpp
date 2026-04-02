@@ -22,7 +22,7 @@ namespace Audio
 		if (0 == MatchingFactories.Num())
 		{
 			// There is a likely programming error if the factory is not found. 
-			UE_LOG(LogAudioAnalyzer, Error, TEXT("Failed to find factory of type '%s' with name '%s'"), *IAnalyzerNRTFactory::GetModularFeatureName().ToString(), *InFactoryName.ToString());
+			UE_LOGF(LogAudioAnalyzer, Error, "Failed to find factory of type '%ls' with name '%ls'", *IAnalyzerNRTFactory::GetModularFeatureName().ToString(), *InFactoryName.ToString());
 
 			return nullptr;
 		}
@@ -30,7 +30,7 @@ namespace Audio
 		if (MatchingFactories.Num() > 1)
 		{
 			// Like the Highlander, there should be only one. If multiple factories with the same name exist, the first one in the array will be used. 
-			UE_LOG(LogAudioAnalyzer, Warning, TEXT("Found multiple factories of type '%s' with name '%s'. Factory names should be unique."), *IAnalyzerNRTFactory::GetModularFeatureName().ToString(), *InFactoryName.ToString());
+			UE_LOGF(LogAudioAnalyzer, Warning, "Found multiple factories of type '%ls' with name '%ls'. Factory names should be unique.", *IAnalyzerNRTFactory::GetModularFeatureName().ToString(), *InFactoryName.ToString());
 		}
 
 		return MatchingFactories[0];
@@ -60,7 +60,7 @@ namespace Audio
 
 		if (nullptr == Factory)
 		{
-			UE_LOG(LogAudioAnalyzer, Error, TEXT("Cannot analyze audio due to null factory"));
+			UE_LOGF(LogAudioAnalyzer, Error, "Cannot analyze audio due to null factory");
 
 			return TUniquePtr<IAnalyzerNRTResult>();
 		}
@@ -74,7 +74,7 @@ namespace Audio
 		// Check that worker created successfully
 		if (!Worker.IsValid())
 		{
-			UE_LOG(LogAudioAnalyzer, Error, TEXT("Failed to create IAnalyzerNRTWorker with factory of type '%s' with name '%s'"), *IAnalyzerNRTFactory::GetModularFeatureName().ToString(), *Factory->GetName().ToString());
+			UE_LOGF(LogAudioAnalyzer, Error, "Failed to create IAnalyzerNRTWorker with factory of type '%ls' with name '%ls'", *IAnalyzerNRTFactory::GetModularFeatureName().ToString(), *Factory->GetName().ToString());
 
 			return TUniquePtr<IAnalyzerNRTResult>();
 		}
@@ -82,7 +82,7 @@ namespace Audio
 		// Check that result created successfully
 		if (!Result.IsValid())
 		{
-			UE_LOG(LogAudioAnalyzer, Error, TEXT("Failed to create IAnalyzerNRTResult with factory of type '%s' with name '%s'"), *Audio::IAnalyzerNRTFactory::GetModularFeatureName().ToString(), *Factory->GetName().ToString());
+			UE_LOGF(LogAudioAnalyzer, Error, "Failed to create IAnalyzerNRTResult with factory of type '%ls' with name '%ls'", *Audio::IAnalyzerNRTFactory::GetModularFeatureName().ToString(), *Factory->GetName().ToString());
 
 			return TUniquePtr<IAnalyzerNRTResult>();
 		}

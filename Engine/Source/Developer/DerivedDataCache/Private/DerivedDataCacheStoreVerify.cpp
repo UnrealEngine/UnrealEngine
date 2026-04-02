@@ -255,8 +255,8 @@ void FCacheStoreVerify::GetMetaComplete(IRequestOwner& Owner, FVerifyPutState* S
 		};
 		if (Algo::CompareBy(Request.Record.GetValues(), Response.Record.GetValues(), MakeValueTuple))
 		{
-			UE_LOG(LogDerivedDataCache, Verbose,
-				TEXT("Verify: Data in the cache matches newly generated data for %s from '%s'."),
+			UE_LOGF(LogDerivedDataCache, Verbose,
+				"Verify: Data in the cache matches newly generated data for %ls from '%ls'.",
 				*WriteToString<96>(Request.Record.GetKey()), *Request.Name);
 			State->OnComplete(Request.MakeResponse(EStatus::Ok));
 			BucketStats.Modify(Response.Record.GetKey().Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
@@ -278,8 +278,8 @@ void FCacheStoreVerify::GetMetaComplete(IRequestOwner& Owner, FVerifyPutState* S
 	}
 	else
 	{
-		UE_LOG(LogDerivedDataCache, Warning,
-			TEXT("Verify: Cache did not contain a record for %s from '%s'."),
+		UE_LOGF(LogDerivedDataCache, Warning,
+			"Verify: Cache did not contain a record for %ls from '%ls'.",
 			*WriteToString<96>(Request.Record.GetKey()), *Request.Name);
 		BucketStats.Modify(Response.Record.GetKey().Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
 		{
@@ -303,16 +303,16 @@ void FCacheStoreVerify::GetDataComplete(IRequestOwner& Owner, FVerifyPutState* S
 	{
 		if (CompareRecords(Request.Record, Response.Record, Request.Policy, Request.Name))
 		{
-			UE_LOG(LogDerivedDataCache, Verbose,
-				TEXT("Verify: Data in the cache matches newly generated data for %s from '%s'."),
+			UE_LOGF(LogDerivedDataCache, Verbose,
+				"Verify: Data in the cache matches newly generated data for %ls from '%ls'.",
 				*WriteToString<96>(Request.Record.GetKey()), *Request.Name);
 			State->OnComplete(Request.MakeResponse(EStatus::Ok));
 		}
 		else if (bPutOnError)
 		{
 			// Ask to overwrite existing records to potentially eliminate the mismatch.
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("Verify: Writing newly generated data to the cache for %s from '%s'."),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"Verify: Writing newly generated data to the cache for %ls from '%ls'.",
 				*WriteToString<96>(Request.Record.GetKey()), *Request.Name);
 			Request.Policy = Request.Policy.Transform([](ECachePolicy P) { return P & ~ECachePolicy::Query; });
 			FWriteScopeLock Lock(State->Lock);
@@ -325,8 +325,8 @@ void FCacheStoreVerify::GetDataComplete(IRequestOwner& Owner, FVerifyPutState* S
 	}
 	else
 	{
-		UE_LOG(LogDerivedDataCache, Warning,
-			TEXT("Verify: Cache did not contain a record for %s from '%s'."),
+		UE_LOGF(LogDerivedDataCache, Warning,
+			"Verify: Cache did not contain a record for %ls from '%ls'.",
 			*WriteToString<96>(Request.Record.GetKey()), *Request.Name);
 		BucketStats.Modify(Request.Record.GetKey().Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
 		{
@@ -441,8 +441,8 @@ void FCacheStoreVerify::GetMetaComplete(IRequestOwner& Owner, FVerifyPutValueSta
 	{
 		if (Request.Value.GetRawHash() == Response.Value.GetRawHash())
 		{
-			UE_LOG(LogDerivedDataCache, Verbose,
-				TEXT("Verify: Data in the cache matches newly generated data for %s from '%s'."),
+			UE_LOGF(LogDerivedDataCache, Verbose,
+				"Verify: Data in the cache matches newly generated data for %ls from '%ls'.",
 				*WriteToString<96>(Request.Key), *Request.Name);
 			State->OnComplete(Request.MakeResponse(EStatus::Ok));
 			BucketStats.Modify(Response.Key.Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
@@ -462,8 +462,8 @@ void FCacheStoreVerify::GetMetaComplete(IRequestOwner& Owner, FVerifyPutValueSta
 	}
 	else
 	{
-		UE_LOG(LogDerivedDataCache, Display,
-			TEXT("Verify: Cache did not contain a value for %s from '%s'."),
+		UE_LOGF(LogDerivedDataCache, Display,
+			"Verify: Cache did not contain a value for %ls from '%ls'.",
 			*WriteToString<96>(Request.Key), *Request.Name);
 		BucketStats.Modify(Response.Key.Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
 		{
@@ -485,8 +485,8 @@ void FCacheStoreVerify::GetDataComplete(IRequestOwner& Owner, FVerifyPutValueSta
 	{
 		if (Request.Value.GetRawHash() == Response.Value.GetRawHash())
 		{
-			UE_LOG(LogDerivedDataCache, Verbose,
-				TEXT("Verify: Data in the cache matches newly generated data for %s from '%s'."),
+			UE_LOGF(LogDerivedDataCache, Verbose,
+				"Verify: Data in the cache matches newly generated data for %ls from '%ls'.",
 				*WriteToString<96>(Request.Key), *Request.Name);
 			State->OnComplete(Request.MakeResponse(EStatus::Ok));
 			BucketStats.Modify(Response.Key.Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
@@ -508,8 +508,8 @@ void FCacheStoreVerify::GetDataComplete(IRequestOwner& Owner, FVerifyPutValueSta
 			if (bPutOnError)
 			{
 				// Ask to overwrite existing values to potentially eliminate the mismatch.
-				UE_LOG(LogDerivedDataCache, Display,
-					TEXT("Verify: Writing newly generated data to the cache for %s from '%s'."),
+				UE_LOGF(LogDerivedDataCache, Display,
+					"Verify: Writing newly generated data to the cache for %ls from '%ls'.",
 					*WriteToString<96>(Request.Key), *Request.Name);
 				Request.Policy &= ~ECachePolicy::Query;
 				FWriteScopeLock Lock(State->Lock);
@@ -523,8 +523,8 @@ void FCacheStoreVerify::GetDataComplete(IRequestOwner& Owner, FVerifyPutValueSta
 	}
 	else
 	{
-		UE_LOG(LogDerivedDataCache, Display,
-			TEXT("Verify: Cache did not contain a value for %s from '%s'."),
+		UE_LOGF(LogDerivedDataCache, Display,
+			"Verify: Cache did not contain a value for %ls from '%ls'.",
 			*WriteToString<96>(Request.Key), *Request.Name);
 		BucketStats.Modify(Response.Key.Bucket, [&Request](FDerivedDataCacheVerificationStat& BucketStat) 
 		{
@@ -625,8 +625,8 @@ bool FCacheStoreVerify::CompareRecords(
 
 	const auto LogNewValue = [&Name, &Key, &NewValues, &NewValuesBytes](const FValueWithId& Value)
 	{
-		UE_LOG(LogDerivedDataCache, Error,
-			TEXT("Verify: Value %s with hash %s is in the new record but does not exist in the cache for %s from '%s'."),
+		UE_LOGF(LogDerivedDataCache, Error,
+			"Verify: Value %ls with hash %ls is in the new record but does not exist in the cache for %ls from '%ls'.",
 			*WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()), *WriteToString<96>(Key), *Name);
 		NewValues++;
 		NewValuesBytes += Value.GetRawSize();
@@ -634,8 +634,8 @@ bool FCacheStoreVerify::CompareRecords(
 
 	const auto LogOldValue = [&Name, &Key, &MissingValues, &MissingValuesBytes](const FValueWithId& Value)
 	{
-		UE_LOG(LogDerivedDataCache, Error,
-			TEXT("Verify: Value %s with hash %s is in the cache but does not exist in the new record for %s from '%s'."),
+		UE_LOGF(LogDerivedDataCache, Error,
+			"Verify: Value %ls with hash %ls is in the cache but does not exist in the new record for %ls from '%ls'.",
 			*WriteToString<32>(Value.GetId()), *WriteToString<48>(Value.GetRawHash()), *WriteToString<96>(Key), *Name);
 		MissingValues++;
 		MissingValuesBytes += Value.GetRawSize();
@@ -658,9 +658,9 @@ bool FCacheStoreVerify::CompareRecords(
 				}
 				else
 				{
-					UE_LOG(LogDerivedDataCache, Verbose,
-						TEXT("Verify: Value %s has hash %s in the newly generated data and hash %s in the cache for %s from '%s'. "
-							 "The value is expected to be non-deterministic."),
+					UE_LOGF(LogDerivedDataCache, Verbose,
+						"Verify: Value %ls has hash %ls in the newly generated data and hash %ls in the cache for %ls from '%ls'. "
+							 "The value is expected to be non-deterministic.",
 						*WriteToString<32>(PutIt->GetId()), *WriteToString<48>(PutIt->GetRawHash()),
 						*WriteToString<48>(GetIt->GetRawHash()), *WriteToString<96>(Key), *Name);
 					ValuesMatch++;
@@ -752,14 +752,14 @@ void FCacheStoreVerify::LogChangedValue(
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Log,
-				TEXT("Verify: Value%s does not have data with hash %s to save to disk for %s from '%s'."),
+			UE_LOGF(LogDerivedDataCache, Log,
+				"Verify: Value%ls does not have data with hash %ls to save to disk for %ls from '%ls'.",
 				*IdString, *WriteToString<48>(RawHash), *WriteToString<96>(Key), *Name);
 		}
 	};
 
-	UE_LOG(LogDerivedDataCache, Error,
-		TEXT("Verify: Value%s has hash %s in the newly generated data and hash %s in the cache for %s from '%s'."),
+	UE_LOGF(LogDerivedDataCache, Error,
+		"Verify: Value%ls has hash %ls in the newly generated data and hash %ls in the cache for %ls from '%ls'.",
 		*IdString, *WriteToString<48>(NewRawHash), *WriteToString<48>(OldRawHash), *WriteToString<96>(Key), *Name);
 	LogDataToFile(NewRawHash, NewRawData, TEXTVIEW(".verify"));
 	LogDataToFile(OldRawHash, OldRawData, TEXTVIEW(".fromcache"));

@@ -147,7 +147,7 @@ FArchive& FNameTableArchiveReader::operator<<(FName& OutName)
 	}
 	else
 	{
-		UE_LOG(LogAssetRegistry, Error, TEXT("Bad name index reading cache %i/%i"), NameIndex, NameMap.Num());
+		UE_LOGF(LogAssetRegistry, Error, "Bad name index reading cache %i/%i", NameIndex, NameMap.Num());
 
 		ProxyAr = &GNameTableErrorArchive;
 		SetError();

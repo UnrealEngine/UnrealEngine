@@ -354,7 +354,7 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder, bool bUseAsy
 
 	if (GSVTStreamingLogVerbosity > 2)
 	{
-		UE_LOG(LogSparseVolumeTextureStreamingManager, Display, TEXT("SVT Streaming Update %i"), UpdateIndex);
+		UE_LOGF(LogSparseVolumeTextureStreamingManager, Display, "SVT Streaming Update %i", UpdateIndex);
 	}
 
 	AsyncState = {};
@@ -422,7 +422,7 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder, bool bUseAsy
 			double SumFrameMiB = 0.0;
 
 			const int32 NumFrames = SVTInfo->PerFrameInfo.Num();
-			UE_LOG(LogSparseVolumeTextureStreamingManager, Display, TEXT("Memory stats for SVT '%s':"), *SVTInfo->SVTName.ToString());
+			UE_LOGF(LogSparseVolumeTextureStreamingManager, Display, "Memory stats for SVT '%ls':", *SVTInfo->SVTName.ToString());
 		
 			for (int32 FrameIdx = 0; FrameIdx < NumFrames; ++FrameIdx)
 			{
@@ -434,10 +434,10 @@ void FStreamingManager::BeginAsyncUpdate(FRDGBuilder& GraphBuilder, bool bUseAsy
 				MaxFrameMiB = FMath::Max(MaxFrameMiB, Size / 1024.0 / 1024.0);
 				SumFrameMiB += Size / 1024.0 / 1024.0;
 
-				UE_LOG(LogSparseVolumeTextureStreamingManager, Display, TEXT("SVT Frame %3u: Size: %5.4f MiB Num Tiles: %u"), FrameIdx, Size / 1024.0f / 1024.0f, NumTiles);
+				UE_LOGF(LogSparseVolumeTextureStreamingManager, Display, "SVT Frame %3u: Size: %5.4f MiB Num Tiles: %u", FrameIdx, Size / 1024.0f / 1024.0f, NumTiles);
 			}
 
-			UE_LOG(LogSparseVolumeTextureStreamingManager, Display, TEXT("SVT Frame Stats: Min: %3.2f MiB, Max: %3.2f MiB, Avg: %3.2f, Total All: %3.2f MiB"), (float)MinFrameMiB, (float)MaxFrameMiB, (float)(SumFrameMiB / NumFrames), SumFrameMiB);
+			UE_LOGF(LogSparseVolumeTextureStreamingManager, Display, "SVT Frame Stats: Min: %3.2f MiB, Max: %3.2f MiB, Avg: %3.2f, Total All: %3.2f MiB", (float)MinFrameMiB, (float)MaxFrameMiB, (float)(SumFrameMiB / NumFrames), SumFrameMiB);
 		}
 
 		GSVTStreamingPrintMemoryStats = 0;
@@ -941,7 +941,7 @@ void FStreamingManager::ComputeBandwidthLimit()
 		const double DownscaleFactor = ((double)AvailableBandwidth / (double)TotalRequestedBandwidth);
 		if (GSVTStreamingLogVerbosity > 2)
 		{
-			UE_LOG(LogSparseVolumeTextureStreamingManager, Display, TEXT("Total Requested Bandwidth: %f MiB/s, Total Available Bandwidth: %f MiB/s, Percentage: %f %%"), 
+			UE_LOGF(LogSparseVolumeTextureStreamingManager, Display, "Total Requested Bandwidth: %f MiB/s, Total Available Bandwidth: %f MiB/s, Percentage: %f %%", 
 				float(TotalRequestedBandwidth / 1024.0 / 1024.0), float(AvailableBandwidth / 1024.0 / 1024.0), float(DownscaleFactor * 100.0));
 		}
 
@@ -953,7 +953,7 @@ void FStreamingManager::ComputeBandwidthLimit()
 
 			if (GSVTStreamingLogVerbosity > 2)
 			{
-				UE_LOG(LogSparseVolumeTextureStreamingManager, Display, TEXT("Key: %u, Requested: %f MiB, Allocated: %f MiB, FPS: %f, InBudgetMipLevel: %f"),
+				UE_LOGF(LogSparseVolumeTextureStreamingManager, Display, "Key: %u, Requested: %f MiB, Allocated: %f MiB, FPS: %f, InBudgetMipLevel: %f",
 					StreamingInstance->GetKey(), float(RequestedBandWidth / 1024.0 / 1024.0), float(AllocatedBandwidth / 1024.0 / 1024.0), StreamingInstance->GetEstimatedFrameRate(), StreamingInstance->GetLowestMipLevelInBandwidthBudget());
 			}
 		}
@@ -1183,7 +1183,7 @@ void FStreamingManager::IssueRequests()
 			{
 				if (GSVTStreamingLogVerbosity > 1)
 				{
-					UE_LOG(LogSparseVolumeTextureStreamingManager, Warning, TEXT("Streaming pool of SVT '%s' is oversubscribed! Tried to allocate %u tiles for frame %u, but only %u were available."),
+					UE_LOGF(LogSparseVolumeTextureStreamingManager, Warning, "Streaming pool of SVT '%ls' is oversubscribed! Tried to allocate %u tiles for frame %u, but only %u were available.",
 						*SVTInfo->SVTName.ToString(), TileRange.TileCount, TileRange.FrameIndex, NumSuccessfulAllocations);
 				}
 				break;
@@ -1218,7 +1218,7 @@ void FStreamingManager::IssueRequests()
 
 						if (GSVTStreamingLogVerbosity > 2)
 						{
-							UE_LOG(LogSparseVolumeTextureStreamingManager, Warning, TEXT("SVT '%s' frame %i: Cancelled IO request for frame %i, tile index %i."),
+							UE_LOGF(LogSparseVolumeTextureStreamingManager, Warning, "SVT '%ls' frame %i: Cancelled IO request for frame %i, tile index %i.",
 								*SVTInfo->SVTName.ToString(), TileRange.FrameIndex, PreviousAllocation.FrameIndex, PreviousAllocation.TileIndexInFrame);
 						}
 					}
@@ -1249,7 +1249,7 @@ void FStreamingManager::IssueRequests()
 					FrameInfo.TileAllocations[TileIndexToFree] = 0;
 				}
 				bOutOfRequestSlots = true;
-				UE_LOG(LogSparseVolumeTextureStreamingManager, Error, TEXT("Ran out of SparseVolumeTexture IO request slots (%i)! r.SparseVolumeTexture.Streaming.MaxPendingRequests must be increased to fix this issue."), MaxPendingRequests);
+				UE_LOGF(LogSparseVolumeTextureStreamingManager, Error, "Ran out of SparseVolumeTexture IO request slots (%i)! r.SparseVolumeTexture.Streaming.MaxPendingRequests must be increased to fix this issue.", MaxPendingRequests);
 			};
 
 			const FByteBulkData& BulkData = Resources->StreamableMipLevels;
@@ -1431,7 +1431,7 @@ int32 FStreamingManager::DetermineReadyRequests()
 			if (PendingRequest.RetryCount > 0 && GSVTStreamingLogVerbosity > 0)
 			{
 				check(SVTInfo);
-				UE_LOG(LogSparseVolumeTextureStreamingManager, Display, TEXT("SVT DDC retry succeeded for '%s' (frame %i, tile offset %i, tile count %i) on %i attempt."),
+				UE_LOGF(LogSparseVolumeTextureStreamingManager, Display, "SVT DDC retry succeeded for '%ls' (frame %i, tile offset %i, tile count %i) on %i attempt.",
 					*SVTInfo->SVTName.ToString(), PendingRequest.FrameIndex, PendingRequest.TileOffset, PendingRequest.TileCount, PendingRequest.RetryCount);
 			}
 		}
@@ -1445,7 +1445,7 @@ int32 FStreamingManager::DetermineReadyRequests()
 
 			if (GSVTStreamingLogVerbosity > 1 || (GSVTStreamingLogVerbosity > 0 && PendingRequest.RetryCount == 0)) // Only warn on first retry to prevent spam
 			{
-				UE_LOG(LogSparseVolumeTextureStreamingManager, Warning, TEXT("SVT DDC request failed for '%s' (frame %i, tile offset %i, tile count %i). Retrying..."),
+				UE_LOGF(LogSparseVolumeTextureStreamingManager, Warning, "SVT DDC request failed for '%ls' (frame %i, tile offset %i, tile count %i). Retrying...",
 					*SVTInfo->SVTName.ToString(), PendingRequest.FrameIndex, PendingRequest.TileOffset, PendingRequest.TileCount);
 			}
 
@@ -1488,7 +1488,7 @@ int32 FStreamingManager::DetermineReadyRequests()
 					Resources->StreamingMetaData.GetTileRangeMemoryOffsetSize(PendingRequest.TileOffset, PendingRequest.TileCount, ReadOffset, ReadSize);
 					if (GSVTStreamingLogVerbosity > 0)
 					{
-						UE_LOG(LogSparseVolumeTextureStreamingManager, Warning, TEXT("SVT IO request failed for %s (frame %i, tile offset %i, tile count %i, offset %i, size %i). Retrying..."),
+						UE_LOGF(LogSparseVolumeTextureStreamingManager, Warning, "SVT IO request failed for %ls (frame %i, tile offset %i, tile count %i, offset %i, size %i). Retrying...",
 							*SVTInfo->SVTName.ToString(), PendingRequest.FrameIndex, PendingRequest.TileOffset, PendingRequest.TileCount, ReadOffset, ReadSize);
 					}
 					

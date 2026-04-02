@@ -480,13 +480,13 @@ bool FFontEditorViewportClient::InputKey(const FInputKeyEventArgs& EventArgs)
 						// Turn off all others and set it as selected
 						if (HitObject->IsA(AActor::StaticClass()))
 						{
-							//UE_LOG(LogFontPropDlg, Warning, TEXT("WxFontPropertiesDlg::InputKey : selecting actor!"));
+							//UE_LOGF(LogFontPropDlg, Warning, "WxFontPropertiesDlg::InputKey : selecting actor!");
 							GEditor->GetSelectedActors()->DeselectAll();
 							GEditor->GetSelectedActors()->Select(HitObject);
 						}
 						else
 						{
-							//UE_LOG(LogFontPropDlg, Log, TEXT("WxFontPropertiesDlg::InputKey : selecting object!"));
+							//UE_LOGF(LogFontPropDlg, Log, "WxFontPropertiesDlg::InputKey : selecting object!");
 							GEditor->GetSelectedObjects()->DeselectAll();
 							GEditor->GetSelectedObjects()->Select(HitObject);
 						}

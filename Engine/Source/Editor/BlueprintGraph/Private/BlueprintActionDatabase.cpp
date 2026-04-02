@@ -2023,7 +2023,7 @@ bool FBlueprintActionDatabase::IsFunctionAllowed(UFunction const* InFunction, EP
 	{
 		if (!IsClassAllowed(Class, EPermissionsContext::Asset))
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because its class (%s) was filtered"), *InFunction->GetPathName(), *Class->GetName());
+			UE_LOGF(LogBlueprint, Warning, "Function %ls was filtered because its class (%ls) was filtered", *InFunction->GetPathName(), *Class->GetName());
 			return false;
 		}
 	}
@@ -2040,7 +2040,7 @@ bool FBlueprintActionDatabase::IsFunctionAllowed(UFunction const* InFunction, EP
 				{
 					if (!IsStructAllowed(StructProperty->Struct, EPermissionsContext::Pin))
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because one of its parameters %s (struct %s) was filtered"), *InFunction->GetPathName(), *Property->GetName(), *StructProperty->Struct->GetPathName());
+						UE_LOGF(LogBlueprint, Warning, "Function %ls was filtered because one of its parameters %ls (struct %ls) was filtered", *InFunction->GetPathName(), *Property->GetName(), *StructProperty->Struct->GetPathName());
 						return false;
 					}
 				}
@@ -2051,7 +2051,7 @@ bool FBlueprintActionDatabase::IsFunctionAllowed(UFunction const* InFunction, EP
 				{
 					if (!IsEnumAllowed(Enum, EPermissionsContext::Pin))
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because one of its parameters %s (enum %s) was filtered"), *InFunction->GetPathName(), *Property->GetName(), *Enum->GetPathName());
+						UE_LOGF(LogBlueprint, Warning, "Function %ls was filtered because one of its parameters %ls (enum %ls) was filtered", *InFunction->GetPathName(), *Property->GetName(), *Enum->GetPathName());
 						return false;
 					}
 				}
@@ -2063,13 +2063,13 @@ bool FBlueprintActionDatabase::IsFunctionAllowed(UFunction const* InFunction, EP
 				{
 					if(!IsPinTypeAllowed(PinType))
 					{
-						UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because one of its parameters %s (%s) was filtered"), *InFunction->GetPathName(), *Property->GetName(), *Property->GetCPPType());
+						UE_LOGF(LogBlueprint, Warning, "Function %ls was filtered because one of its parameters %ls (%ls) was filtered", *InFunction->GetPathName(), *Property->GetName(), *Property->GetCPPType());
 						return false;
 					}
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("Function %s was filtered because one of its parameters %s (%s) was not able to be converted to a pin"), *InFunction->GetPathName(), *Property->GetName(), *Property->GetCPPType());
+					UE_LOGF(LogBlueprint, Warning, "Function %ls was filtered because one of its parameters %ls (%ls) was not able to be converted to a pin", *InFunction->GetPathName(), *Property->GetName(), *Property->GetCPPType());
 					return false;
 				}
 			}

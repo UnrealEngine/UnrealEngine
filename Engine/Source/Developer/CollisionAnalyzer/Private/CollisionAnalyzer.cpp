@@ -146,7 +146,7 @@ TSharedPtr<SWidget> FCollisionAnalyzer::SummonUI()
 {
 	TSharedPtr<SWidget> ReturnWidget;
 
-	UE_LOG(LogCollisionAnalyzer, Log, TEXT("Opening CollisionAnalyzer..."));
+	UE_LOGF(LogCollisionAnalyzer, Log, "Opening CollisionAnalyzer...");
 
 	if( IsInGameThread() )
 	{
@@ -155,7 +155,7 @@ TSharedPtr<SWidget> FCollisionAnalyzer::SummonUI()
 	}
 	else
 	{
-		UE_LOG(LogCollisionAnalyzer, Warning, TEXT("FCollisionAnalyzer::DisplayUI: Not in game thread."));
+		UE_LOGF(LogCollisionAnalyzer, Warning, "FCollisionAnalyzer::DisplayUI: Not in game thread.");
 	}
 
 	return ReturnWidget;
@@ -254,11 +254,11 @@ void FCollisionAnalyzer::SaveCollisionProfileData(FString ProfileFileName)
 		delete FileWriter;
 		FileWriter = NULL;
 
-		UE_LOG(LogCollisionAnalyzer, Log, TEXT("Saved collision analyzer data to file '%s'."), *ProfileFileName);
+		UE_LOGF(LogCollisionAnalyzer, Log, "Saved collision analyzer data to file '%ls'.", *ProfileFileName);
 	}
 	else
 	{
-		UE_LOG(LogCollisionAnalyzer, Warning, TEXT("Unable to save collision analyzer data to file '%s'."), *ProfileFileName);
+		UE_LOGF(LogCollisionAnalyzer, Warning, "Unable to save collision analyzer data to file '%ls'.", *ProfileFileName);
 	}
 }
 
@@ -291,7 +291,7 @@ void FCollisionAnalyzer::LoadCollisionProfileData(FString ProfileFileName)
 				// Invoke event that data has changed
 				QueriesChangedEvent.Broadcast();
 
-				UE_LOG(LogCollisionAnalyzer, Log, TEXT("Loaded collision analyzer data from file '%s'."), *ProfileFileName);
+				UE_LOGF(LogCollisionAnalyzer, Log, "Loaded collision analyzer data from file '%ls'.", *ProfileFileName);
 
 				bSuccess = true;
 			}
@@ -305,6 +305,6 @@ void FCollisionAnalyzer::LoadCollisionProfileData(FString ProfileFileName)
 	
 	if(!bSuccess)
 	{
-		UE_LOG(LogCollisionAnalyzer, Warning, TEXT("Unable to load collision analyzer data from file '%s'."), *ProfileFileName);
+		UE_LOGF(LogCollisionAnalyzer, Warning, "Unable to load collision analyzer data from file '%ls'.", *ProfileFileName);
 	}
 }

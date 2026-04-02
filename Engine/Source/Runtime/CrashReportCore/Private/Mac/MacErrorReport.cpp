@@ -72,7 +72,7 @@ FString FMacErrorReport::FindCrashedAppPath() const
 	}
 	else
 	{
-		UE_LOG(LogStreaming, Error,	TEXT("Failed to read file '%s' error."),*(ReportDirectory / TEXT("Report.wer")));
+		UE_LOGF(LogStreaming, Error,	"Failed to read file '%ls' error.",*(ReportDirectory / TEXT("Report.wer")));
 	}
 #endif
 	return "";

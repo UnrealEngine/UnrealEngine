@@ -147,12 +147,12 @@ bool FCookMetadataState::Serialize(FArchive& Ar)
 	{
 		if (Version < ECookMetadataStateVersion::AddedPluginEntryType)
 		{
-			UE_LOG(LogCookedMetadata, Error, TEXT("Cook metadata version too old: found %d, we can load %d, latest is %d"), Version, ECookMetadataStateVersion::AddedPluginEntryType, ECookMetadataStateVersion::LatestVersion);
+			UE_LOGF(LogCookedMetadata, Error, "Cook metadata version too old: found %d, we can load %d, latest is %d", Version, ECookMetadataStateVersion::AddedPluginEntryType, ECookMetadataStateVersion::LatestVersion);
 			return false; // invalid version - current we don't support backcompat
 		}
 		if (Version > ECookMetadataStateVersion::LatestVersion)
 		{
-			UE_LOG(LogCookedMetadata, Error, TEXT("Cook metadata version too new: found %d, latest is %d"), Version, ECookMetadataStateVersion::LatestVersion);
+			UE_LOGF(LogCookedMetadata, Error, "Cook metadata version too new: found %d, latest is %d", Version, ECookMetadataStateVersion::LatestVersion);
 			return false;
 		}
 
@@ -206,12 +206,12 @@ bool FCookMetadataState::ReadFromFile(const FString& FilePath)
 		}
 		else
 		{
-			UE_LOG(LogCookedMetadata, Error, TEXT("Failed to serialize cook metadata from file (%s)"), *FilePath);
+			UE_LOGF(LogCookedMetadata, Error, "Failed to serialize cook metadata from file (%ls)", *FilePath);
 		}
 	}
 	else
 	{
-		UE_LOG(LogCookedMetadata, Error, TEXT("Failed to make file reader from (%s)"), *FilePath);
+		UE_LOGF(LogCookedMetadata, Error, "Failed to make file reader from (%ls)", *FilePath);
 	}
 	return false;
 }
@@ -226,7 +226,7 @@ bool FCookMetadataState::SaveToFile(const FString& FilePath)
 	}
 	else
 	{
-		UE_LOG(LogCookedMetadata, Error, TEXT("Failed to write cook metadata file (%s)"), *FilePath);
+		UE_LOGF(LogCookedMetadata, Error, "Failed to write cook metadata file (%ls)", *FilePath);
 		return false;
 	}
 }

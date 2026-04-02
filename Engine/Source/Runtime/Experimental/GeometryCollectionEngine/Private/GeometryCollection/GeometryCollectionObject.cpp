@@ -540,7 +540,7 @@ void UGeometryCollection::GetSharedSimulationParams(FSharedSimulationParameters&
 
 		if (SelectedCollisionType == ECollisionTypeEnum::Chaos_Volumetric && SizeSpecificDefault.CollisionShapes[0].ImplicitType == EImplicitTypeEnum::Chaos_Implicit_LevelSet)
 		{
-			UE_LOG(LogGeometryCollectionInternal, Verbose, TEXT("LevelSet geometry selected but non-particle collisions selected. Forcing particle-implicit collisions for %s"), *GetPathName());
+			UE_LOGF(LogGeometryCollectionInternal, Verbose, "LevelSet geometry selected but non-particle collisions selected. Forcing particle-implicit collisions for %ls", *GetPathName());
 			SelectedCollisionType = ECollisionTypeEnum::Chaos_Surface_Volumetric;
 		}
 
@@ -1400,7 +1400,7 @@ void UGeometryCollection::FillAutoInstanceMeshesInstancesIfNeeded()
 		}
 		else
 		{
-			UE_LOG(LogGeometryCollectionInternal, Warning, TEXT("[%s] Could not find AutoInstanceMeshIndex attribute but the asset as instanced meshes assigned, you may need to regenerate this asset"), *GetPathName());
+			UE_LOGF(LogGeometryCollectionInternal, Warning, "[%ls] Could not find AutoInstanceMeshIndex attribute but the asset as instanced meshes assigned, you may need to regenerate this asset", *GetPathName());
 		}
 	}
 }

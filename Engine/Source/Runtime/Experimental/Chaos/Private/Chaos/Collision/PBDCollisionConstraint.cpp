@@ -1359,6 +1359,6 @@ namespace Chaos
 
 	void FPBDCollisionConstraint::LogOneShotManifoldError(const int32 MaxManifoldPoints, const TArrayView<const FContactPoint>& ContactPoints)
 	{
-		UE_LOG(LogChaos, Error, TEXT("FPBDCollisionConstraint: exceeded per-constraint manifold point limit at %d / %d. Particles %s -:- %s"), ContactPoints.Num(), MaxManifoldPoints, *GetParticle0()->GetDebugName(), *GetParticle1()->GetDebugName());
+		UE_LOGF(LogChaos, Error, "FPBDCollisionConstraint: exceeded per-constraint manifold point limit at %d / %d. Particles %ls -:- %ls", ContactPoints.Num(), MaxManifoldPoints, *GetParticle0()->GetDebugName(), *GetParticle1()->GetDebugName());
 	}
 }

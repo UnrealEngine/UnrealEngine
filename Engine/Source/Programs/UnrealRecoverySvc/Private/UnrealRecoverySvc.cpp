@@ -33,11 +33,11 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		FParse::Value(FCommandLine::Get(), TEXT("-EDITORPID="), EditorProcessId);
 		if (EditorProcessId)
 		{
-			UE_LOG(LogSyncServer, Display, TEXT("Watching Editor process %d"), EditorProcessId);
+			UE_LOGF(LogSyncServer, Display, "Watching Editor process %d", EditorProcessId);
 		}
 		else
 		{
-			UE_LOG(LogSyncServer, Error, TEXT("Invalid -EditorPID argument. Cannot continue!"));
+			UE_LOGF(LogSyncServer, Error, "Invalid -EditorPID argument. Cannot continue!");
 			return nullptr;
 		}
 
@@ -54,7 +54,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	{
 		if (!FPlatformProcess::IsApplicationRunning(EditorProcessId))
 		{
-			UE_LOG(LogSyncServer, Warning, TEXT("Editor process %d lost! Requesting exit."), EditorProcessId);
+			UE_LOGF(LogSyncServer, Warning, "Editor process %d lost! Requesting exit.", EditorProcessId);
 			FPlatformMisc::RequestExit(false);
 		}
 		return true;

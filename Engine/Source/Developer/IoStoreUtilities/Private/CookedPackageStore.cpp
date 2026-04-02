@@ -62,7 +62,7 @@ FIoStatus FCookedPackageStore::LoadManifest(const TCHAR* ManifestFilename)
 	{
 		OplogObject = ManifestObject["oplog"].AsObject();
 	}
-	UE_LOG(LogIoStore, Display, TEXT("Fetched %d oplog items from %s in %.2lf seconds"),
+	UE_LOGF(LogIoStore, Display, "Fetched %d oplog items from %ls in %.2lf seconds",
 		OplogObject["entries"].AsArrayView().Num(),
 		HasZenStoreClient() ? TEXT("Zen") : TEXT("Manifest"),
 		FPlatformTime::Seconds() - StartTime);
@@ -109,7 +109,7 @@ FIoStatus FCookedPackageStore::LoadProjectStore(const TCHAR* ProjectStoreFilenam
 				}
 				FCbObject OplogObject = OplogStatus.ConsumeValueOrDie();
 
-				UE_LOG(LogIoStore, Display, TEXT("Fetched %d oplog items from Zen in %.2lf seconds"),
+				UE_LOGF(LogIoStore, Display, "Fetched %d oplog items from Zen in %.2lf seconds",
 					OplogObject["entries"].AsArrayView().Num(),
 					FPlatformTime::Seconds() - StartTime);
 
@@ -171,7 +171,7 @@ void FCookedPackageStore::ParseOplog(FCbObject& OplogObject)
 							if (!FPaths::IsProjectFilePathSet())
 							{
 								RelativeFilename.Append(ClientPathView);
-								UE_LOG(LogIoStore, Warning, TEXT("Project relative path could not be remapped because project file path is unset (possibly due to not specifying uproject path as first argument). %s"), RelativeFilename.ToString());
+								UE_LOGF(LogIoStore, Warning, "Project relative path could not be remapped because project file path is unset (possibly due to not specifying uproject path as first argument). %ls", RelativeFilename.ToString());
 							}
 							else
 							{
@@ -215,7 +215,7 @@ void FCookedPackageStore::ParseOplog(FCbObject& OplogObject)
 		PackageIdToEntry.Add(PackageStoreEntry.GetPackageId(), MoveTemp(PackageStoreEntry));
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Parsed %d oplog items %.2lf seconds, %d chunks"),
+	UE_LOGF(LogIoStore, Display, "Parsed %d oplog items %.2lf seconds, %d chunks",
 		EntriesArray.Num(),
 		FPlatformTime::Seconds() - StartTime,
 		ChunkInfoMap.Num());
@@ -252,7 +252,7 @@ FIoStatus FCookedPackageStore::LoadChunkHashes()
 			FIoChunkId ChunkId;
 			if (!LoadFromCompactBinary(ChunkObj["id"], ChunkId))
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Received invalid chunk id, skipping."));
+				UE_LOGF(LogIoStore, Warning, "Received invalid chunk id, skipping.");
 				continue;
 			}
 			if (FChunkInfo* FindChunkInfo = ChunkInfoMap.Find(ChunkId); FindChunkInfo != nullptr)
@@ -295,7 +295,7 @@ FIoStatus FCookedPackageStore::LoadChunkHashes()
 		}
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Loaded %u chunk hashes from %s in %.2lf seconds, %d hashes updated in %.2lf seconds"),
+	UE_LOGF(LogIoStore, Display, "Loaded %u chunk hashes from %ls in %.2lf seconds, %d hashes updated in %.2lf seconds",
 		LoadedHashCount,
 		HasZenStoreClient() ? TEXT("Zen") : TEXT("AssetRegistry"),
 		StartUpdateTime - StartLoadTime,

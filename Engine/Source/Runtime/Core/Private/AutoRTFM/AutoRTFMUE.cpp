@@ -45,7 +45,7 @@ static bool IsEnable(const FString& String)
 void OnAutoRTFMRuntimeEnabledChanged()
 {
 	const bool bEnabled = AutoRTFM::ForTheRuntime::IsAutoRTFMRuntimeEnabled();
-	UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM: %s"), bEnabled ? TEXT("enabled") : TEXT("disabled"));
+	UE_LOGF(LogAutoRTFM, Log, "AutoRTFM: %ls", bEnabled ? TEXT("enabled") : TEXT("disabled"));
 	FGenericCrashContext::SetGameData(TEXT("IsAutoRTFMRuntimeEnabled"), bEnabled ? TEXT("true") : TEXT("false"));
 }
 
@@ -55,13 +55,13 @@ void OnAutoRTFMRetryTransactionsChanged()
 	switch (Value)
 	{
 	case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Retry Transactions: disabled"));
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Retry Transactions: disabled");
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("NoRetry"));
 	case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNonNested:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Retry Transactions: retry-non-nested"));
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Retry Transactions: retry-non-nested");
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("RetryNonNested"));
 	case AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::RetryNestedToo:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Retry Transactions: retry-nested-too"));
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Retry Transactions: retry-nested-too");
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMRetryTransactionState"), TEXT("RetryNestedToo"));
 	}
 }
@@ -72,20 +72,20 @@ void OnAutoRTFMSanitizerModeChanged()
 	switch (AutoRTFM::Sanitizer::GetMode())
 	{
 	case AutoRTFM::Sanitizer::EMode::Disabled:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Sanitizer: disabled"));
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Sanitizer: disabled");
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Disabled"));
 	case AutoRTFM::Sanitizer::EMode::Warn:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Sanitizer: enabled as warning"));
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Sanitizer: enabled as warning");
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Warn"));
 	case AutoRTFM::Sanitizer::EMode::Error:
-		UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Sanitizer: enabled as error"));
+		UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Sanitizer: enabled as error");
 		return FGenericCrashContext::SetGameData(TEXT("AutoRTFMSanitizerMode"), TEXT("Enabled"));
 	}
 }
 
 void OnAutoRTFMSanitizerRecordClosedWriteCallstacksChanged()
 {
-	UE_LOG(LogAutoRTFM, Log, TEXT("AutoRTFM Sanitizer: %s recording of closed write callstacks"),
+	UE_LOGF(LogAutoRTFM, Log, "AutoRTFM Sanitizer: %ls recording of closed write callstacks",
 		AutoRTFM::Sanitizer::RecordClosedWriteCallstacks() ? TEXT("enabled") : TEXT("disabled"));
 }
 
@@ -132,7 +132,7 @@ static FAutoConsoleVariable CVarAutoRTFMRuntimeEnabled(
 			AutoRTFM::ForTheRuntime::SetAutoRTFMRuntime(AutoRTFM::ForTheRuntime::AutoRTFM_ForcedEnabled);
 			return;
 		}
-		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMRuntimeEnabled' CVar was set to '%s' which is not one of 'ForceOn', 'ForceOff', 'On', or 'Off'!"), *Value);
+		UE_LOGF(LogAutoRTFM, Fatal, "'AutoRTFMRuntimeEnabled' CVar was set to '%ls' which is not one of 'ForceOn', 'ForceOff', 'On', or 'Off'!", *Value);
 	}),
 	ECVF_Default
 );
@@ -158,7 +158,7 @@ static FAutoConsoleVariable CVarAutoRTFMInternalAbortAction(
 			AutoRTFM::ForTheRuntime::SetInternalAbortAction(AutoRTFM::ForTheRuntime::EAutoRTFMInternalAbortActionState::Abort);
 			return;
 		}
-		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMInternalAbortAction' CVar was set to '%s' which is not one of 'Crash' or 'Abort'!"), *Value);
+		UE_LOGF(LogAutoRTFM, Fatal, "'AutoRTFMInternalAbortAction' CVar was set to '%ls' which is not one of 'Crash' or 'Abort'!", *Value);
 
 	})
 );
@@ -198,7 +198,7 @@ static FAutoConsoleVariable CVarAutoRTFMSanitizerMode(
 			AutoRTFM::Sanitizer::SetMode(AutoRTFM::Sanitizer::EMode::Error);
 			return;
 		}
-		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMSanitizerMode' CVar was set to '%s' which is not one of 'disable', 'warn' or 'error'!"), *Value);
+		UE_LOGF(LogAutoRTFM, Fatal, "'AutoRTFMSanitizerMode' CVar was set to '%ls' which is not one of 'disable', 'warn' or 'error'!", *Value);
 	}),
 	ECVF_Default
 );
@@ -220,7 +220,7 @@ static FAutoConsoleVariable CVarAutoRTFMSanitizerRecordWriteCallstacks(
 			AutoRTFM::Sanitizer::SetRecordClosedWriteCallstacks(true);
 			return;
 		}
-		UE_LOG(LogAutoRTFM, Fatal, TEXT("'AutoRTFMSanitizerRecordWriteCallstacks' CVar was set to '%s' which is not one of 'enable' or 'disable'!"), *Value);
+		UE_LOGF(LogAutoRTFM, Fatal, "'AutoRTFMSanitizerRecordWriteCallstacks' CVar was set to '%ls' which is not one of 'enable' or 'disable'!", *Value);
 	}),
 	ECVF_Default
 );

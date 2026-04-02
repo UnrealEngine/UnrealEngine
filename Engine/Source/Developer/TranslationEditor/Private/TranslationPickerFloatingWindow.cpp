@@ -145,7 +145,7 @@ public:
 	
 			FPlatformApplicationMisc::ClipboardCopy(*CopyString);
 
-			UE_LOG(LogConsoleResponse, Display, TEXT("Copied Namespace,Key to clipboard: %s"), *CopyString);
+			UE_LOGF(LogConsoleResponse, Display, "Copied Namespace,Key to clipboard: %ls", *CopyString);
 
 			return true;
 		}

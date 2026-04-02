@@ -605,7 +605,7 @@ void UGameInstance::OnWorldChanged(UWorld* OldWorld, UWorld* NewWorld)
 		}
 		else if (WorldContext != NewWorldContext)
 		{
-			UE_LOG(LogLoad, Warning, TEXT("GameInstance %s changed from world %s to world %s with a different world context!"), *GetName(), *GetPathNameSafe(OldWorld), *GetPathNameSafe(NewWorld));
+			UE_LOGF(LogLoad, Warning, "GameInstance %ls changed from world %ls to world %ls with a different world context!", *GetName(), *GetPathNameSafe(OldWorld), *GetPathNameSafe(NewWorld));
 			WorldContext = NewWorldContext;
 		}
 	}
@@ -690,7 +690,7 @@ void UGameInstance::StartGameInstance()
 	// If waiting for a network connection, go into the starting level.
 	if (BrowseRet == EBrowseReturnVal::Failure)
 	{
-		UE_LOG(LogLoad, Error, TEXT("%s"), *FString::Printf(TEXT("Failed to enter %s: %s. Please check the log for errors."), *URL.Map, *Error));
+		UE_LOGF(LogLoad, Error, "%ls", *FString::Printf(TEXT("Failed to enter %s: %s. Please check the log for errors."), *URL.Map, *Error));
 
 		// the map specified on the command-line couldn't be loaded.  ask the user if we should load the default map instead
 		if (FCString::Stricmp(*PackageName, *DefaultMap) != 0)
@@ -723,7 +723,7 @@ void UGameInstance::StartGameInstance()
 	// Handle failure.
 	if (BrowseRet == EBrowseReturnVal::Failure)
 	{
-		UE_LOG(LogLoad, Error, TEXT("%s"), *FString::Printf(TEXT("Failed to enter %s: %s. Please check the log for errors."), *DefaultMap, *Error));
+		UE_LOGF(LogLoad, Error, "%ls", *FString::Printf(TEXT("Failed to enter %s: %s. Please check the log for errors."), *DefaultMap, *Error));
 		const FText Message = FText::Format(NSLOCTEXT("Engine", "DefaultMapNotFound", "The default map '{0}' could not be found. Exiting."), FText::FromString(DefaultMap));
 		FMessageDialog::Open(EAppMsgType::Ok, Message);
 		FPlatformMisc::RequestExit(false, TEXT("UGameInstance::StartGameInstance.BrowseFailure"));
@@ -890,7 +890,7 @@ ULocalPlayer* UGameInstance::CreateLocalPlayer(FPlatformUserId UserId, FString& 
 		}
 		else if (UserId.GetInternalId() >= MaxSplitscreenPlayers)
 		{
-			UE_LOG(LogPlayerManagement, Warning, TEXT("Controller ID (%d) is unlikely to map to any physical device, so this player will not receive input"), UserId.GetInternalId());
+			UE_LOGF(LogPlayerManagement, Warning, "Controller ID (%d) is unlikely to map to any physical device, so this player will not receive input", UserId.GetInternalId());
 		}
 
 		NewPlayer = NewObject<ULocalPlayer>(GetEngine(), GetEngine()->LocalPlayerClass);
@@ -939,7 +939,7 @@ ULocalPlayer* UGameInstance::CreateLocalPlayer(FPlatformUserId UserId, FString& 
 
 	if (OutError != TEXT(""))
 	{
-		UE_LOG(LogPlayerManagement, Log, TEXT("UPlayer* creation failed with error: %s"), *OutError);
+		UE_LOGF(LogPlayerManagement, Log, "UPlayer* creation failed with error: %ls", *OutError);
 	}
 
 	return NewPlayer;
@@ -964,7 +964,7 @@ int32 UGameInstance::AddLocalPlayer(ULocalPlayer* NewLocalPlayer, FPlatformUserI
 		GetGameViewportClient()->NotifyPlayerAdded(InsertIndex, NewLocalPlayer);
 	}
 
-	UE_LOG(LogPlayerManagement, Log, TEXT("UGameInstance::AddLocalPlayer: Added player %s with PlatformUserId %d at index %d (%d remaining players)"), *NewLocalPlayer->GetName(), NewLocalPlayer->GetPlatformUserId().GetInternalId(), InsertIndex, LocalPlayers.Num());
+	UE_LOGF(LogPlayerManagement, Log, "UGameInstance::AddLocalPlayer: Added player %ls with PlatformUserId %d at index %d (%d remaining players)", *NewLocalPlayer->GetName(), NewLocalPlayer->GetPlatformUserId().GetInternalId(), InsertIndex, LocalPlayers.Num());
 
 	OnLocalPlayerAddedEvent.Broadcast(NewLocalPlayer);
 
@@ -988,7 +988,7 @@ bool UGameInstance::RemoveLocalPlayer(ULocalPlayer* ExistingPlayer)
 			{
 				if (!DemoNetDriver->RemoveSplitscreenViewer(ExistingPlayer->PlayerController))
 				{
-					UE_LOG(LogPlayerManagement, Warning, TEXT("UGameInstance::RemovePlayer: Did not remove player %s with ControllerId %i as it was unable to be removed from the demo"),
+					UE_LOGF(LogPlayerManagement, Warning, "UGameInstance::RemovePlayer: Did not remove player %ls with ControllerId %i as it was unable to be removed from the demo",
 						*ExistingPlayer->GetName(), ExistingPlayer->GetControllerId());
 				}
 			}
@@ -1023,7 +1023,7 @@ bool UGameInstance::RemoveLocalPlayer(ULocalPlayer* ExistingPlayer)
 	// Do this after notifications, as some of them require the ViewportClient.
 	ExistingPlayer->ViewportClient = nullptr;
 
-	UE_LOG(LogPlayerManagement, Log, TEXT("UGameInstance::RemovePlayer: Removed player %s with ControllerId %i at index %i (%i remaining players)"), *ExistingPlayer->GetName(), ExistingPlayer->GetControllerId(), OldIndex, LocalPlayers.Num());
+	UE_LOGF(LogPlayerManagement, Log, "UGameInstance::RemovePlayer: Removed player %ls with ControllerId %i at index %i (%i remaining players)", *ExistingPlayer->GetName(), ExistingPlayer->GetControllerId(), OldIndex, LocalPlayers.Num());
 
 	OnLocalPlayerRemovedEvent.Broadcast(ExistingPlayer);
 
@@ -1044,7 +1044,7 @@ void UGameInstance::DebugCreatePlayer(int32 ControllerId)
 	const ULocalPlayer* LP = CreateLocalPlayer(ControllerId, Error, true);
 	if (Error.Len() > 0 || !LP)
 	{
-		UE_LOG(LogPlayerManagement, Error, TEXT("Failed to DebugCreatePlayer: %s"), *Error);
+		UE_LOGF(LogPlayerManagement, Error, "Failed to DebugCreatePlayer: %ls", *Error);
 	}
 	else
 	{
@@ -1382,7 +1382,7 @@ bool UGameInstance::EnableListenServer(bool bEnable, int32 PortOverride /*= 0*/)
 	{
 		if (ExistingMode == NM_DedicatedServer)
 		{
-			UE_LOG(LogGameSession, Warning, TEXT("EnableListenServer: Dedicated servers always listen for connections"));
+			UE_LOGF(LogGameSession, Warning, "EnableListenServer: Dedicated servers always listen for connections");
 			return false;
 		}
 
@@ -1392,7 +1392,7 @@ bool UGameInstance::EnableListenServer(bool bEnable, int32 PortOverride /*= 0*/)
 		if (ExistingMode == NM_ListenServer)
 		{
 			// What to do in this case is very game-specific
-			UE_LOG(LogGameSession, Warning, TEXT("EnableListenServer: Disabling a listen server with active connections does not disconnect existing players by default"));
+			UE_LOGF(LogGameSession, Warning, "EnableListenServer: Disabling a listen server with active connections does not disconnect existing players by default");
 		}
 
 		return true;
@@ -1454,12 +1454,12 @@ bool UGameInstance::ClientTravelToSession(int32 ControllerId, FName InSessionNam
 		}
 		else
 		{
-			UE_LOG(LogGameSession, Warning, TEXT("Failed to find local player for controller id %d"), ControllerId);
+			UE_LOGF(LogGameSession, Warning, "Failed to find local player for controller id %d", ControllerId);
 		}
 	}
 	else
 	{
-		UE_LOG(LogGameSession, Warning, TEXT("Failed to resolve session connect string for %s"), *InSessionName.ToString());
+		UE_LOGF(LogGameSession, Warning, "Failed to resolve session connect string for %ls", *InSessionName.ToString());
 	}
 
 	return false;
@@ -1549,7 +1549,7 @@ AGameModeBase* UGameInstance::CreateGameModeForURL(FURL InURL, UWorld* InWorld)
 		}
 		else
 		{
-			UE_LOG(LogLoad, Warning, TEXT("Failed to load game mode '%s' specified by URL options."), *GameClassName);
+			UE_LOGF(LogLoad, Warning, "Failed to load game mode '%ls' specified by URL options.", *GameClassName);
 		}
 	}
 
@@ -1580,7 +1580,7 @@ AGameModeBase* UGameInstance::CreateGameModeForURL(FURL InURL, UWorld* InWorld)
 			}
 			else
 			{
-				UE_LOG(LogLoad, Warning, TEXT("Failed to load game mode '%s' specified by prefixed map name %s."), *GameClassName, *MapNameNoPath);
+				UE_LOGF(LogLoad, Warning, "Failed to load game mode '%ls' specified by prefixed map name %ls.", *GameClassName, *MapNameNoPath);
 			}
 		}
 	}
@@ -1610,7 +1610,7 @@ AGameModeBase* UGameInstance::CreateGameModeForURL(FURL InURL, UWorld* InWorld)
 	}
 
 	// Spawn the GameMode.
-	UE_LOG(LogLoad, Log, TEXT("Game class is '%s'"), *GameClass->GetName());
+	UE_LOGF(LogLoad, Log, "Game class is '%ls'", *GameClass->GetName());
 	FActorSpawnParameters SpawnInfo;
 	SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	SpawnInfo.ObjectFlags |= RF_Transient;	// We never want to save game modes into a map

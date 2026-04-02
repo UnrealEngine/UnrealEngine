@@ -317,7 +317,7 @@ public:
 		{
 			check(FirstBuildCookRun.IsValid());
 			TArray<FString> BuildTargets = FirstBuildCookRun->GetBuildTargets();
-			UE_CLOG(BuildTargets.Num() > 0, LogTemp, Warning, TEXT("GetBuildTargets is only returning the first build target - legacy project launcher?"));
+			UE_CLOGF(BuildTargets.Num() > 0, LogTemp, Warning, "GetBuildTargets is only returning the first build target - legacy project launcher?");
 
 			return (BuildTargets.Num() > 0) ? BuildTargets[0] : FString();
 		}
@@ -1566,7 +1566,7 @@ public:
 						}
 						else
 						{
-							UE_LOG(LogLauncherProfile, Error, TEXT("cannot parse automated test"));
+							UE_LOGF(LogLauncherProfile, Error, "cannot parse automated test");
 							return false;
 						}
 					}
@@ -1591,7 +1591,7 @@ public:
 					ILauncherProfileUATCommandPtr UATCommand = CreateUATCommandByTypeNameInternal(*UATCommandType, TEXT(""));
 					if (!UATCommand.IsValid())
 					{
-						UE_LOG(LogLauncherProfile, Error, TEXT("unknown UAT command type: %s"), *UATCommandType);
+						UE_LOGF(LogLauncherProfile, Error, "unknown UAT command type: %ls", *UATCommandType);
 						return false;
 					}
 					else if (UATCommand->Load(JsonObject))
@@ -1600,7 +1600,7 @@ public:
 					}
 					else
 					{
-						UE_LOG(LogLauncherProfile, Error, TEXT("cannot parse UAT command type: %s"), *UATCommandType);
+						UE_LOGF(LogLauncherProfile, Error, "cannot parse UAT command type: %ls", *UATCommandType);
 						return false;
 					}
 				}
@@ -1748,7 +1748,7 @@ public:
 		FString BuildTargetName = (BuildTargets.Num() > 0) ? BuildTargets[0] : FString();
 		if (BuildTargetName != TargetName || BuildTargets.Num() > 1)
 		{
-			UE_CLOG(BuildTargets.Num() > 0, LogTemp, Warning, TEXT("SetBuildTarget removed multiple targets - legacy project launcher?"));
+			UE_CLOGF(BuildTargets.Num() > 0, LogTemp, Warning, "SetBuildTarget removed multiple targets - legacy project launcher?");
 
 			FirstBuildCookRun->ClearBuildTargets();
 			FirstBuildCookRun->AddBuildTarget(TargetName);

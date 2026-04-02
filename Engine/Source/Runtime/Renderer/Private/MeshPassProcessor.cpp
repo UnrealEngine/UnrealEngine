@@ -1240,7 +1240,7 @@ bool FMeshDrawCommand::SubmitDrawBegin(
 		// Try and skip draw if the shaders are not completly loaded yet.
 		if (!MeshPipelineState.BoundShaderState.IsShaderAllLoaded())
 		{
-			UE_LOG(LogRenderer, Log, TEXT("Missing Preload shaders. Material Friendly: %s Material Proxy: %s Static: %s"), *MeshDrawCommand.DebugData.Material->GetFriendlyName(), *MeshDrawCommand.DebugData.MaterialRenderProxyName, *MeshDrawCommand.StatsData.CategoryName.ToString());
+			UE_LOGF(LogRenderer, Log, "Missing Preload shaders. Material Friendly: %ls Material Proxy: %ls Static: %ls", *MeshDrawCommand.DebugData.Material->GetFriendlyName(), *MeshDrawCommand.DebugData.MaterialRenderProxyName, *MeshDrawCommand.StatsData.CategoryName.ToString());
 			MeshPipelineState.BoundShaderState.ForceShaderReload();
 			GraphicsPSOInit.BoundShaderState = MeshPipelineState.BoundShaderState.AsBoundShaderState();
 		}

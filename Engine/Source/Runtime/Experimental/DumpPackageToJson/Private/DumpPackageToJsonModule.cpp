@@ -28,7 +28,7 @@ static FAutoConsoleCommand DumpPackageToJsonConnectToZenCommand(
 	{
 		if (Args.Num() < 2 || Args.Num() > 4)
 		{
-			UE_LOG(LogDumpPackageToJson, Warning, TEXT("Invalid amount of arguments passed"));
+			UE_LOGF(LogDumpPackageToJson, Warning, "Invalid amount of arguments passed");
 			return;
 		}
 
@@ -41,7 +41,7 @@ static FAutoConsoleCommand DumpPackageToJsonConnectToZenCommand(
 		uint16 Port = 8558;
 		if (Args.Num() >= 4 && !LexTryParseString(Port, *Args[3]))
 		{
-			UE_LOG(LogDumpPackageToJson, Warning, TEXT("Invalid format of [port]"));
+			UE_LOGF(LogDumpPackageToJson, Warning, "Invalid format of [port]");
 			return;
 		}
 
@@ -67,7 +67,7 @@ static FAutoConsoleCommand DumpPackageToJsonCommand(
 	{
 		if (Args.Num() < 1 || Args.Num() > 2)
 		{
-			UE_LOG(LogDumpPackageToJson, Warning, TEXT("Invalid amount of arguments passed"));
+			UE_LOGF(LogDumpPackageToJson, Warning, "Invalid amount of arguments passed");
 			return;
 		}
 
@@ -85,16 +85,16 @@ static FAutoConsoleCommand DumpPackageToJsonCommand(
 
 			if (FFileHelper::SaveStringToFile(Json, *FilePath))
 			{
-				UE_LOG(LogDumpPackageToJson, Display, TEXT("Dumped package to '%s'"), *FilePath);
+				UE_LOGF(LogDumpPackageToJson, Display, "Dumped package to '%ls'", *FilePath);
 			}
 			else
 			{
-				UE_LOG(LogDumpPackageToJson, Error, TEXT("Failed to write to '%s'"), *FilePath);
+				UE_LOGF(LogDumpPackageToJson, Error, "Failed to write to '%ls'", *FilePath);
 			}
 		}
 		else
 		{
-			UE_LOG(LogDumpPackageToJson, Display, TEXT("%s"), *Json);
+			UE_LOGF(LogDumpPackageToJson, Display, "%ls", *Json);
 		}
 	}));
 
@@ -111,7 +111,7 @@ bool FDumpPackageToJsonModule::Connect(FString Host, uint16 Port, FString Projec
 
 	if (!StorageServerClientModule.CreateDetachedPlatformFile(Host, Port, Project, Platform, StorageServer))
 	{
-		UE_LOG(LogDumpPackageToJson, Error, TEXT("Can't connect to storage server"));
+		UE_LOGF(LogDumpPackageToJson, Error, "Can't connect to storage server");
 		return false;
 	}
 
@@ -171,7 +171,7 @@ FString FDumpPackageToJsonModule::RemotePackageToJson(FString OriginalPackageNam
 	if (OriginalPackageName.Len() < TempPackageNameTemplate.Len())
 	{
 		// see FDetachedStorageServerIoDispatcherBackend::PatchPackageNameInZenPackageHeader for more info
-		UE_LOG(LogDumpPackageToJson, Error, TEXT("Package name '%s' is too short to patch, shortest supported name is '%s'"), *OriginalPackageName, *TempPackageNameTemplate);
+		UE_LOGF(LogDumpPackageToJson, Error, "Package name '%ls' is too short to patch, shortest supported name is '%ls'", *OriginalPackageName, *TempPackageNameTemplate);
 		return FString("");
 	}
 
@@ -194,15 +194,15 @@ FString FDumpPackageToJsonModule::RemotePackageToJson(FString OriginalPackageNam
 
 	if (PackageStoreEntryStatus != EPackageStoreEntryStatus::Ok)
 	{
-		UE_LOG(LogDumpPackageToJson, Error, TEXT("Failed to resolve temp package id %s for package name '%s'"), *LexToString(TempPackageId), *TempPackageName);
+		UE_LOGF(LogDumpPackageToJson, Error, "Failed to resolve temp package id %ls for package name '%ls'", *LexToString(TempPackageId), *TempPackageName);
 		Remapper->ClearRemaps();
 		return {};
 	}
 
-	UE_LOG(LogDumpPackageToJson, Display, TEXT("Package %s imports %i packages"), *OriginalPackageName, PackageStoreEntry.ImportedPackageIds.Num());
+	UE_LOGF(LogDumpPackageToJson, Display, "Package %ls imports %i packages", *OriginalPackageName, PackageStoreEntry.ImportedPackageIds.Num());
 	for (FPackageId ImportedPackageId : PackageStoreEntry.ImportedPackageIds)
 	{
-		UE_LOG(LogDumpPackageToJson, Display, TEXT("Imports package id %s"), *LexToString(ImportedPackageId));
+		UE_LOGF(LogDumpPackageToJson, Display, "Imports package id %ls", *LexToString(ImportedPackageId));
 	}
 
 	UPackage* Package = LoadPackage(nullptr, *TempPackageName, LOAD_NoVerify | LOAD_SkipLoadImportedPackages | LOAD_DisableEngineVersionChecks, nullptr, nullptr);
@@ -210,7 +210,7 @@ FString FDumpPackageToJsonModule::RemotePackageToJson(FString OriginalPackageNam
 
 	if (!Package)
 	{
-		UE_LOG(LogDumpPackageToJson, Error, TEXT("Failed to load temp package id %s for package name '%s'"), *LexToString(TempPackageId), *TempPackageName);
+		UE_LOGF(LogDumpPackageToJson, Error, "Failed to load temp package id %ls for package name '%ls'", *LexToString(TempPackageId), *TempPackageName);
 		return {};
 	}
 
@@ -236,7 +236,7 @@ FString FDumpPackageToJsonModule::UPackageToJson(UPackage* Package)
 	}
 	catch (...)
 	{
-		UE_LOG(LogDumpPackageToJson, Error, TEXT("Failed to stingify package '%s' due to unknown error"), *Package->GetName());
+		UE_LOGF(LogDumpPackageToJson, Error, "Failed to stingify package '%ls' due to unknown error", *Package->GetName());
 	}
 
 	return StringCast<TCHAR>(*Json).Get();

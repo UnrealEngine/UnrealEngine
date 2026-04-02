@@ -60,7 +60,7 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 					int32 configRulesVersion = 0;
 					LexFromString(configRulesVersion, *FString(line.RightChop(11)));
 					ConfigRuleVars.Add(TEXT("configRulesVersion"), FString::FromInt(configRulesVersion));
-					UE_LOG(LogConfigRules, Log, TEXT("ConfigRules version: %d"), configRulesVersion);
+					UE_LOGF(LogConfigRules, Log, "ConfigRules version: %d", configRulesVersion);
 				}
 				return;
 			}
@@ -81,7 +81,7 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 			{
 				if (Command.Equals(TEXT("else")) || Command.Equals(TEXT("elseif")) || Command.Equals(TEXT("endif")))
 				{
-					UE_LOG(LogConfigRules, Error, TEXT("ConfigRules: unexpected %s encountered!"), *FString(Command));
+					UE_LOGF(LogConfigRules, Error, "ConfigRules: unexpected %ls encountered!", *FString(Command));
 				}
 				break;
 			}
@@ -146,7 +146,7 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 				}
 				if (Command.Equals(TEXT("else")) || Command.Equals(TEXT("elseif")))
 				{
-					UE_LOG(LogConfigRules, Error, TEXT("ConfigRules: unexpected %s while handling false condition!"), *FString(Command));
+					UE_LOGF(LogConfigRules, Error, "ConfigRules: unexpected %ls while handling false condition!", *FString(Command));
 				}
 				return;
 			}
@@ -170,7 +170,7 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 				return;
 			}
 			default:
-				UE_LOG(LogConfigRules, Error, TEXT("ConfigRules: unknown state!"));
+				UE_LOGF(LogConfigRules, Error, "ConfigRules: unknown state!");
 				return;
 			}
 
@@ -288,7 +288,7 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 			static const FString LogStr("log");
 			if (FString* Found = ConfigRuleVars.Find(LogStr))
 			{
-				UE_LOG(LogConfigRules, Log, TEXT("ConfigRules log output:\n %s"), **Found);
+				UE_LOGF(LogConfigRules, Log, "ConfigRules log output:\n %ls", **Found);
 				ConfigRuleVars.Remove(LogStr);
 			}
 
@@ -297,10 +297,10 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 			if (FString* Found = ConfigRuleVars.Find(DumpVarsStr))
 			{
 				ConfigRuleVars.Remove(DumpVarsStr);
-				UE_LOG(LogConfigRules, Log, TEXT("ConfigRules vars:"));
+				UE_LOGF(LogConfigRules, Log, "ConfigRules vars:");
 				for (TPair<FString, FString> VarEntry : ConfigRuleVars)
 				{
-					UE_LOG(LogConfigRules, Log, TEXT("%s = %s"), *VarEntry.Key, *VarEntry.Value);
+					UE_LOGF(LogConfigRules, Log, "%ls = %ls", *VarEntry.Key, *VarEntry.Value);
 				}
 			}
 
@@ -311,7 +311,7 @@ TMap<FString, FString> FGenericConfigRules::ParseConfigRules(TConstArrayView<uin
 			// stop if user wants to break
 			if (HasBreak || HasError)
 			{
-				UE_LOG(LogConfigRules, Warning, TEXT("Config rules aborting parse due to %s."), HasBreak ? TEXT("break command") : TEXT("error"));
+				UE_LOGF(LogConfigRules, Warning, "Config rules aborting parse due to %ls.", HasBreak ? TEXT("break command") : TEXT("error"));
 				bAbort = true;
 			}
 		});

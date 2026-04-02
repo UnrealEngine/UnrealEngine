@@ -181,7 +181,7 @@ void FAnimSequencerInstanceProxy::InitAnimTrack(UAnimSequenceBase* InAnimSequenc
 			if (bIsAdditive && InAnimSequence->GetAdditiveAnimType() == AAT_RotationOffsetMeshSpace)
 			{
 				// this doesn't work
-				UE_LOG(LogAnimation, Warning, TEXT("ERROR: Animation [%s] in Sequencer has Mesh Space additive animation.  No support on mesh space additive animation. "), *GetNameSafe(InAnimSequence));
+				UE_LOGF(LogAnimation, Warning, "ERROR: Animation [%ls] in Sequencer has Mesh Space additive animation.  No support on mesh space additive animation. ", *GetNameSafe(InAnimSequence));
 			}
 
 			const int32 PoseIndex = BlendNode.AddPose() - 1;

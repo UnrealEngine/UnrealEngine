@@ -66,7 +66,7 @@ void FWorldPartitionDestructibleHLODState::SetActorHealth(int32 InActorIndex, ui
 {
 	if (InActorIndex < 0 || InActorIndex >= NumDestructibleActors)
 	{
-		UE_LOG(LogHLODDestruction, Error, TEXT("Invalid actor index provided to SetActorHealth() (%d, max = %d)"), InActorIndex, NumDestructibleActors);
+		UE_LOGF(LogHLODDestruction, Error, "Invalid actor index provided to SetActorHealth() (%d, max = %d)", InActorIndex, NumDestructibleActors);
 		return;
 	}
 
@@ -142,7 +142,7 @@ void FWorldPartitionDestructibleHLODState::ApplyDamagedActorState(int32 DamagedA
 	}
 	else
 	{
-		UE_LOG(LogHLODDestruction, Error, TEXT("Invalid damaged actor index %d (num = %d)"), DamagedActorIndex, DamagedActors.Num());
+		UE_LOGF(LogHLODDestruction, Error, "Invalid damaged actor index %d (num = %d)", DamagedActorIndex, DamagedActors.Num());
 	}
 }
 

@@ -65,7 +65,7 @@ FSlateFontInfo::FSlateFontInfo( TSharedPtr<const FCompositeFont> InCompositeFont
 	ensureMsgf(InSize >= 0.f && InSize <= std::numeric_limits<uint16>::max(), TEXT("The size provided is not supported by the renderer."));
 	if (!InCompositeFont.IsValid())
 	{
-		UE_LOG(LogSlate, Warning, TEXT("FSlateFontInfo was constructed with a null FCompositeFont. Slate will be forced to use the fallback font path which may be slower."));
+		UE_LOGF(LogSlate, Warning, "FSlateFontInfo was constructed with a null FCompositeFont. Slate will be forced to use the fallback font path which may be slower.");
 	}
 }
 
@@ -88,12 +88,12 @@ FSlateFontInfo::FSlateFontInfo( const UObject* InFontObject, const float InSize,
 		const IFontProviderInterface* FontProvider = Cast<const IFontProviderInterface>(InFontObject);
 		if (!FontProvider || !FontProvider->GetCompositeFont())
 		{
-			UE_LOG(LogSlate, Verbose, TEXT("'%s' does not provide a composite font that can be used with Slate. Slate will be forced to use the fallback font path which may be slower."), *InFontObject->GetName());
+			UE_LOGF(LogSlate, Verbose, "'%ls' does not provide a composite font that can be used with Slate. Slate will be forced to use the fallback font path which may be slower.", *InFontObject->GetName());
 		}
 	}
 	else
 	{
-		UE_LOG(LogSlate, Warning, TEXT("FSlateFontInfo was constructed with a null UFont. Slate will be forced to use the fallback font path which may be slower."));
+		UE_LOGF(LogSlate, Warning, "FSlateFontInfo was constructed with a null UFont. Slate will be forced to use the fallback font path which may be slower.");
 	}
 }
 

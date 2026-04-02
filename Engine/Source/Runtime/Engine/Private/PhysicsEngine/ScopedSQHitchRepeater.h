@@ -143,11 +143,11 @@ struct FScopedSQHitchRepeater
 		if (QueryCallback.bRecordHitches)
 		{
 			const double DurationInMS = HitchDuration * 1000.0;
-			UE_LOG(LogCollision, Warning, TEXT("SceneQueryHitch: took %.3fms with %d calls to PreFilter"), DurationInMS, QueryCallback.PreFilterHitchInfo.Num());
-			UE_LOG(LogCollision, Warning, TEXT("\t%s"), *HitchDetectionInfo.ToString());
+			UE_LOGF(LogCollision, Warning, "SceneQueryHitch: took %.3fms with %d calls to PreFilter", DurationInMS, QueryCallback.PreFilterHitchInfo.Num());
+			UE_LOGF(LogCollision, Warning, "\t%ls", *HitchDetectionInfo.ToString());
 			for (const FCollisionQueryFilterCallback::FPreFilterRecord& Record : QueryCallback.PreFilterHitchInfo)
 			{
-				UE_LOG(LogCollision, Warning, TEXT("\tPreFilter:%s, result=%d"), *Record.OwnerComponentReadableName, (int32)Record.Result);
+				UE_LOGF(LogCollision, Warning, "\tPreFilter:%ls, result=%d", *Record.OwnerComponentReadableName, (int32)Record.Result);
 			}
 			QueryCallback.PreFilterHitchInfo.Empty();
 		}

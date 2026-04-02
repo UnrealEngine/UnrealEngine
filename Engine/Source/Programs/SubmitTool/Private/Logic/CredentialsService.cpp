@@ -10,7 +10,6 @@
 
 #include "JsonObjectConverter.h"
 #include "HAL/FileManager.h"
-#include "HttpServerModule.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/Base64.h"
@@ -18,47 +17,8 @@
 
 TUniquePtr<FAES::FAESKey> FCredentialsService::Key = nullptr;
 
-
-bool FHttpServerListener::StartListening()
-{
-	if (HttpRouter.IsValid())
-	{
-		return true;
-	}
-
-	FHttpServerModule& ServerModule = FHttpServerModule::Get();
-
-	HttpRouter = ServerModule.GetHttpRouter(Port);
-
-	if (!HttpRouter.IsValid())
-	{
-		UE_LOG(LogSubmitTool, Error, TEXT("Failed to start Http Jira OAuth listener in port %d on URI %s"), Port, *URI);
-		return false;
-	}
-
-	RouteHandle = HttpRouter->BindRoute(FHttpPath(URI), Verb, Callback);
-
-	if (RouteHandle != nullptr)
-	{
-		ServerModule.StartAllListeners();
-
-	}
-
-	return RouteHandle != nullptr;
-}
-
-void FHttpServerListener::StopListening()
-{
-	if (HttpRouter.IsValid())
-	{
-		HttpRouter->UnbindRoute(RouteHandle);
-		RouteHandle.Reset();
-		HttpRouter.Reset();
-	}
-}
-
-FCredentialsService::FCredentialsService(const FSubmitToolParameters& InParameters)
-	: Parameters(InParameters)
+FCredentialsService::FCredentialsService(const FOAuthTokenParams& InOAuthParameters)
+	: Parameters(InOAuthParameters)
 {
 	if(IsOIDCTokenEnabled())
 	{
@@ -101,7 +61,7 @@ void FCredentialsService::LoadKey()
 		FArchive* File = IFileManager::Get().CreateFileReader(*GetKeyFilepath());
 		if(File->TotalSize() < 4)
 		{
-			UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unexpected file size encryption key invalidated"));
+			UE_LOGF(LogSubmitToolDebug, Warning, "Unexpected file size encryption key invalidated");
 			File->Close();
 			delete File;
 			File = nullptr;
@@ -115,7 +75,7 @@ void FCredentialsService::LoadKey()
 		// two int32 (a size and a garbage one) + the data + one garbage int32 in between the data
 		if(File->TotalSize() != 4 + 4 + Size + 4)
 		{
-			UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unexpected file size encryption key invalidated"));
+			UE_LOGF(LogSubmitToolDebug, Warning, "Unexpected file size encryption key invalidated");
 			File->Close();
 			delete File;
 			File = nullptr;
@@ -194,7 +154,7 @@ const FString FCredentialsService::GetCredentialsFilepath() const
 
 void FCredentialsService::GetOIDCToken()
 {	
-	UE_LOG(LogSubmitTool, Log, TEXT("Obtaining new OIDCToken"));
+	UE_LOGF(LogSubmitTool, Log, "Obtaining new OIDCToken");
 
 	if (!GetOIDCTask.IsValid() || GetOIDCTask.IsCompleted())
 	{
@@ -203,19 +163,19 @@ void FCredentialsService::GetOIDCToken()
 				TRACE_CPUPROFILER_EVENT_SCOPE(FCredentialsService::GetOIDCToken);
 
 				FString FullOutput;
-				FOnOutputLine OutputLineProcess = FOnOutputLine::CreateLambda([&FullOutput](FString OutputLine, const EProcessOutputType& OutputType) {
-					if(OutputType == EProcessOutputType::ProcessError || OutputType == EProcessOutputType::STDErr)
+				FOnOutputLine OutputLineProcess = FOnOutputLine::CreateLambda([&FullOutput](const FString& OutputLine, const EProcessOutputType& OutputType) {
+					if(OutputType == EProcessOutputType::ProcessError)
 					{
-						UE_LOG(LogSubmitTool, Error, TEXT("%s"), *OutputLine);
+						UE_LOGF(LogSubmitTool, Error, "%ls", *OutputLine);
 					}
 					else
 					{
-						if (OutputType == EProcessOutputType::STDOutput)
+						if (OutputType == EProcessOutputType::SDTOutput)
 						{
 							FullOutput += OutputLine;
 						}
 
-						UE_LOG(LogSubmitToolDebug, Log, TEXT("%s"), *OutputLine);
+						UE_LOGF(LogSubmitToolDebug, Log, "%ls", *OutputLine);
 					}
 					});
 
@@ -223,12 +183,12 @@ void FCredentialsService::GetOIDCToken()
 					ParseOIDCTokenData(FullOutput);
 					});
 
-				OIDCProcess = MakeUnique<FProcessWrapper>(TEXT("Oidc"), FConfiguration::SubstituteAndNormalizeFilename(Parameters.OAuthParameters.OAuthTokenTool), FString::Printf(TEXT("%s"), *Parameters.OAuthParameters.OAuthArgs), OnCompleted, OutputLineProcess);
+				OIDCProcess = MakeUnique<FProcessWrapper>(TEXT("Oidc"), FConfiguration::SubstituteAndNormalizeFilename(Parameters.OAuthTokenTool), FString::Printf(TEXT("%s"), *Parameters.OAuthArgs), OnCompleted, OutputLineProcess);
 				OIDCProcess->Start(true);
 
 				if(!OIDCProcess.IsValid() || OIDCProcess->ExitCode != 0)
 				{
-					UE_LOG(LogSubmitTool, Warning, TEXT("Couldn't obtain OIDC credentials"));
+					UE_LOGF(LogSubmitTool, Warning, "Couldn't obtain OIDC credentials");
 					if(OIDCProcess.IsValid())
 					{
 						OIDCProcess = nullptr;
@@ -252,21 +212,19 @@ bool FCredentialsService::ParseOIDCTokenData(const FString& InToken)
 	{
 		FString Expiration = RootJsonObject->GetStringField(TEXT("ExpiresAt"));
 		FDateTime::ParseIso8601(*Expiration, TokenExpiration);
-		UE_LOG(LogSubmitToolDebug, Log, TEXT("OIDC Token Expiration %s"), *Expiration);
+		UE_LOGF(LogSubmitToolDebug, Log, "OIDC Token Expiration %ls", *Expiration);
 		
 		OIDCToken = RootJsonObject->GetStringField(TEXT("Token"));
-		UE_LOG(LogSubmitTool, Log, TEXT("OIDC Token loaded correctly"));
+		UE_LOGF(LogSubmitTool, Log, "OIDC Token loaded correctly");
 		return true;
 	}
 
-	UE_LOG(LogSubmitTool, Error, TEXT("Couldn't parse OIDC Token from string: '%s'"), *InToken);
+	UE_LOGF(LogSubmitTool, Error, "Couldn't parse OIDC Token from string: '%ls'", *InToken);
 
 	return false;
 }
 
 constexpr int JiraCredentialDatVersion = 1;
-constexpr int JiraCredentialTokenVersion = 2;
-constexpr int JiraCredentialRefreshTokenVersion = 3;
 void FCredentialsService::SaveCredentials() const
 {
 	TArray<uint8> Bytes;
@@ -279,22 +237,11 @@ void FCredentialsService::SaveCredentials() const
 	Bytes.SetNum(NumBytesEncrypted);
 	FAES::EncryptData(Bytes.GetData(), Bytes.Num(), *Key);
 
-	TArray<uint8> BytesToken = TArray<uint8>();
-	FMemoryWriter Writer(BytesToken);
-	if (JiraOAuthToken != nullptr)
-	{
-		FJiraToken::StaticStruct()->SerializeItem(Writer, JiraOAuthToken.Get(), nullptr);
-	}
-	int32 ActualLengthToken = BytesToken.Num();
-	int32 NumBytesEncryptedToken = Align(BytesToken.Num(), FAES::AESBlockSize);
-	BytesToken.SetNum(NumBytesEncryptedToken);
-	FAES::EncryptData(BytesToken.GetData(), BytesToken.Num(), *Key);
-
 	FArchive* File = IFileManager::Get().CreateFileWriter(*GetCredentialsFilepath(), EFileWrite::FILEWRITE_EvenIfReadOnly);
 
 	if(File != nullptr)
 	{
-		int32 Version = JiraCredentialRefreshTokenVersion;
+		int32 Version = JiraCredentialDatVersion;
 		*File << Version;
 
 		*File << NumBytesEncrypted;
@@ -304,12 +251,6 @@ void FCredentialsService::SaveCredentials() const
 		File->Serialize(Bytes.GetData(), Bytes.Num());
 		Garbage = FMath::Rand();
 		*File << Garbage;
-		*File << NumBytesEncryptedToken;
-		*File << ActualLengthToken;
-		if (BytesToken.Num() > 0)
-		{
-			File->Serialize(BytesToken.GetData(), BytesToken.Num());
-		}
 
 		File->Close();
 		delete File;
@@ -317,7 +258,7 @@ void FCredentialsService::SaveCredentials() const
 	}
 	else
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("Could not create file '%s'."), *GetCredentialsFilepath());
+		UE_LOGF(LogSubmitTool, Warning, "Could not create file '%ls'.", *GetCredentialsFilepath());
 	}
 }
 
@@ -334,7 +275,7 @@ void FCredentialsService::LoadCredentials()
 				// Read the size
 				if(File->TotalSize() < 4 + 4)
 				{
-					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unexpected file size login key invalidated"));
+					UE_LOGF(LogSubmitToolDebug, Warning, "Unexpected file size login key invalidated");
 					File->Close();
 					delete File;
 					return;
@@ -344,9 +285,9 @@ void FCredentialsService::LoadCredentials()
 				*File << Version;
 
 				// Check Versions here
-				if(Version > JiraCredentialRefreshTokenVersion)
+				if(Version != JiraCredentialDatVersion)
 				{
-					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unexpected Credentials Version, aborting credentials loading."));
+					UE_LOGF(LogSubmitToolDebug, Warning, "Unexpected Credentials Version, aborting credentials loading.");
 					File->Close();
 					delete File;
 					return;
@@ -357,6 +298,16 @@ void FCredentialsService::LoadCredentials()
 
 				*File << PaddedLength;
 				*File << LengthWithoutPadding;
+
+				// see if the file has exactly the length we expect
+				// four int32 (Version, two sizes and one garbage) + the data + a final garbage int32
+				if(File->TotalSize() != (4 * sizeof(int32) + PaddedLength + sizeof(int32)))
+				{
+					UE_LOGF(LogSubmitToolDebug, Warning, "Unexpected file size login invalidated");
+					File->Close();
+					delete File;
+					return;
+				}
 
 				int32 Garbage;
 				*File << Garbage;
@@ -371,43 +322,20 @@ void FCredentialsService::LoadCredentials()
 
 				if(!GetUsername().IsEmpty() && !GetPassword().IsEmpty())
 				{
-					UE_LOG(LogSubmitTool, Log, TEXT("Local Credentials loaded"));
+					UE_LOGF(LogSubmitTool, Log, "Local Credentials loaded");
 				}
 
-				if (Version >= JiraCredentialTokenVersion)
-				{
-					*File << Garbage;
-					// Token
-					*File << PaddedLength;
-					*File << LengthWithoutPadding;
-
-					if (LengthWithoutPadding > 0)
-					{
-						DeserializedBytes.SetNum(PaddedLength);
-						File->Serialize(DeserializedBytes.GetData(), PaddedLength);
-						FAES::DecryptData(DeserializedBytes.GetData(), DeserializedBytes.Num(), *Key);
-
-						FMemoryReader Reader(DeserializedBytes);
-						FJiraToken Token;
-						FJiraToken::StaticStruct()->SerializeItem(Reader, &Token, nullptr);
-						if (Version < JiraCredentialRefreshTokenVersion)
-						{
-							Token.Refresh_Token = TEXT("");
-						}
-						JiraOAuthToken = MakeUnique<FJiraToken>(MoveTemp(Token));
-					}
-				}
 				File->Close();
 				delete File;
 			}
 			else
 			{
-				UE_LOG(LogSubmitTool, Warning, TEXT("Could not read file '%s'."), *GetCredentialsFilepath());
+				UE_LOGF(LogSubmitTool, Warning, "Could not read file '%ls'.", *GetCredentialsFilepath());
 			}
 		}
 		else
 		{
-			UE_LOG(LogSubmitToolDebug, Warning, TEXT("File %s does not exists, no credentials were loaded"), *GetCredentialsFilepath())
+			UE_LOGF(LogSubmitToolDebug, Warning, "File %ls does not exists, no credentials were loaded", *GetCredentialsFilepath())
 		}
 	}
 }
@@ -417,7 +345,7 @@ FString FCredentialsService::GetUsername() const
 	FString DecodedString;
 	if(!FBase64::Decode(LoginString, DecodedString))
 	{
-		UE_LOG(LogSubmitToolDebug, Error, TEXT("Error while trying to decode Jira Login"));
+		UE_LOGF(LogSubmitToolDebug, Error, "Error while trying to decode Jira Login");
 	}
 
 	TArray<FString> LoginValues;
@@ -436,7 +364,7 @@ FString FCredentialsService::GetPassword() const
 	FString DecodedString;
 	if(!FBase64::Decode(LoginString, DecodedString))
 	{
-		UE_LOG(LogSubmitToolDebug, Error, TEXT("Error while trying to decode Jira Password"));
+		UE_LOGF(LogSubmitToolDebug, Error, "Error while trying to decode Jira Password");
 	}
 
 	TArray<FString> LoginValues;
@@ -465,7 +393,7 @@ void FCredentialsService::SetLogin(const FString& InUsername, const FString& InP
 	if(newLogin != LoginString)
 	{
 		LoginString = newLogin;
-		SaveCredentials();
+		this->SaveCredentials();
 	}
 }
 

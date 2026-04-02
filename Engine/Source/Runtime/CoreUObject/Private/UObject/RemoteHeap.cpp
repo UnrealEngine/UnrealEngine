@@ -12,6 +12,7 @@ DECLARE_LOG_CATEGORY_EXTERN(LogRemoteHeap, Display, All);
 DEFINE_LOG_CATEGORY(LogRemoteHeap);
 
 const uint64 RemoteHeapBaseAddress   = 0xAA00000000000000ull; // as signed, must be negative
+const uint64 RemoteHeapSizePerServer = 0x0000000400000000ull; // 16GiB
 
 const uint64 RemoteHeapReservedBitCount = 8;
 const uint64 RemoteHeapServerIdBitCount = (REMOTE_OBJECT_SERVER_ID_BIT_SIZE + 3ull) & ~3ull;
@@ -23,59 +24,13 @@ const uint64 RemoteHeapLineMask = ~(RemoteHeapLineSize-1ull);
 // Prevent us from having to match this definition to the declaration in the header just to initialize the delegate
 #define DEFINE_REMOTE_HEAP_DELEGATE(x) decltype(x) x
 	DEFINE_REMOTE_HEAP_DELEGATE(UE::RemoteHeapSendLineDelegate);
-	DEFINE_REMOTE_HEAP_DELEGATE(UE::RemoteHeapRequestLineReadDelegate);
-	DEFINE_REMOTE_HEAP_DELEGATE(UE::RemoteHeapRequestLineExclusiveDelegate);
-	DEFINE_REMOTE_HEAP_DELEGATE(UE::RemoteHeapExclusiveAckDelegate);
+	DEFINE_REMOTE_HEAP_DELEGATE(UE::RemoteHeapRequestLineDelegate);
 	DEFINE_REMOTE_HEAP_DELEGATE(UE::RemoteHeapDeallocateDelegate);
-	DEFINE_REMOTE_HEAP_DELEGATE(UE::RemoteHeapNotifyLineDeallocatedDelegate);
 #undef DEFINE_REMOTE_HEAP_DELEGATE
 
-#if WITH_DEV_AUTOMATION_TESTS
+UE::FRemoteHeap GRemoteHeap;
 
-static uint64 GRemoteHeapCoverage = 0;
-
-namespace UE
-{
-void FRemoteHeapCoverage::Reset()
-{
-	GRemoteHeapCoverage = 0;
-}
-
-void FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow Flow)
-{
-	GRemoteHeapCoverage |= 1ull << (uint32)Flow;
-}
-
-uint64 FRemoteHeapCoverage::GetCoveredFlows()
-{
-	return GRemoteHeapCoverage;
-}
-
-bool FRemoteHeapCoverage::IsFlowCovered(ERemoteHeapCoverageFlow Flow)
-{
-	return (GRemoteHeapCoverage & (1ull << (uint32)Flow)) != 0;
-}
-
-uint64 FRemoteHeapCoverage::GetFullCoverageMask()
-{
-	static_assert((uint32)ERemoteHeapCoverageFlow::Count <= 64,
-		"ERemoteHeapCoverageFlow has more than 64 entries; switch to a wider type");
-	return (1ull << (uint32)ERemoteHeapCoverageFlow::Count) - 1ull;
-}
-} // namespace UE
-
-#endif // WITH_DEV_AUTOMATION_TESTS
-
-static FRemoteServerId RemoteHeapGetOwnerServerId(uint64 Address)
-{
-	uint32 ServerIdNum = (uint32)((Address >> (64 - RemoteHeapReservedBitCount - RemoteHeapServerIdBitCount)) & RemoteHeapServerIdMask);
-	return FRemoteServerId::FromIdNumber(ServerIdNum);
-}
-
-namespace UE
-{
-
-uint64 FRemoteHeap::GetRemoteHeapBaseAddressForServerId(FRemoteServerId ServerId)
+static uint64 RemoteHeapGetBaseAddressForServerId(FRemoteServerId ServerId)
 {
 	uint64 ServerIdNum = ServerId.GetIdNumber();
 
@@ -85,551 +40,250 @@ uint64 FRemoteHeap::GetRemoteHeapBaseAddressForServerId(FRemoteServerId ServerId
 	return BaseAddress;
 }
 
-void RemoteHeapRedirectedLoad(void* DestPointer, uint64_t Size, uint64_t SourceAddress, bool bWillWriteHint)
+static FRemoteServerId RemoteHeapGetOwnerServerId(uint64 Address)
+{
+	uint32 ServerIdNum = (uint32)((Address >> (64 - RemoteHeapReservedBitCount - RemoteHeapServerIdBitCount)) & RemoteHeapServerIdMask);
+	return FRemoteServerId::FromIdNumber(ServerIdNum);
+}
+
+namespace UE
+{
+void RemoteHeapRedirectedLoad(void* DestPointer, uint64_t Size, uint64_t SourceAddress)
 {
 	switch(Size)
 	{
-	case 8: *(uint64*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead8(SourceAddress, bWillWriteHint); break;
-	case 4: *(uint32*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead4(SourceAddress, bWillWriteHint); break;
-	case 2: *(uint16*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead2(SourceAddress, bWillWriteHint); break;
-	case 1: *(uint8*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead1(SourceAddress, bWillWriteHint); break;
-	default: FRemoteHeap::Instance->RemoteHeapRead(DestPointer, Size, SourceAddress, bWillWriteHint); break;
+	case 8: *(uint64*)DestPointer = GRemoteHeap.RemoteHeapRead8(SourceAddress); break;
+	case 4: *(uint32*)DestPointer = GRemoteHeap.RemoteHeapRead4(SourceAddress); break;
+	case 2: *(uint16*)DestPointer = GRemoteHeap.RemoteHeapRead2(SourceAddress); break;
+	case 1: *(uint8*)DestPointer = GRemoteHeap.RemoteHeapRead1(SourceAddress); break;
+	default: GRemoteHeap.RemoteHeapRead(DestPointer, Size, SourceAddress); break;
 	}
 }
 
-void RemoteHeapRedirectedLoad8(void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint)
+void RemoteHeapRedirectedLoad8(void* DestPointer, uint64_t SourceAddress)
 {
-	*(uint64*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead8(SourceAddress, bWillWriteHint);
+	*(uint64*)DestPointer = GRemoteHeap.RemoteHeapRead8(SourceAddress);
 }
 
-void RemoteHeapRedirectedLoad4(void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint)
+void RemoteHeapRedirectedLoad4(void* DestPointer, uint64_t SourceAddress)
 {
-	*(uint32*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead4(SourceAddress, bWillWriteHint);
+	*(uint32*)DestPointer = GRemoteHeap.RemoteHeapRead4(SourceAddress);
 }
 
-void RemoteHeapRedirectedLoad2(void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint)
+void RemoteHeapRedirectedLoad2(void* DestPointer, uint64_t SourceAddress)
 {
-	*(uint16*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead2(SourceAddress, bWillWriteHint);
+	*(uint16*)DestPointer = GRemoteHeap.RemoteHeapRead2(SourceAddress);
 }
 
-void RemoteHeapRedirectedLoad1(void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint)
+void RemoteHeapRedirectedLoad1(void* DestPointer, uint64_t SourceAddress)
 {
-	*(uint8*)DestPointer = FRemoteHeap::Instance->RemoteHeapRead1(SourceAddress, bWillWriteHint);
+	*(uint8*)DestPointer = GRemoteHeap.RemoteHeapRead1(SourceAddress);
 }
 
 void RemoteHeapRedirectedStore(uint64_t DestAddress, uint64_t Size, const void* SourcePointer)
 {
 	switch(Size)
 	{
-	case 8: FRemoteHeap::Instance->RemoteHeapWrite8(DestAddress, *(uint64*)SourcePointer); break;
-	case 4: FRemoteHeap::Instance->RemoteHeapWrite4(DestAddress, *(uint32*)SourcePointer); break;
-	case 2: FRemoteHeap::Instance->RemoteHeapWrite2(DestAddress, *(uint16*)SourcePointer); break;
-	case 1: FRemoteHeap::Instance->RemoteHeapWrite1(DestAddress, *(uint8*)SourcePointer); break;
-	default: FRemoteHeap::Instance->RemoteHeapWrite(DestAddress, Size, SourcePointer); break;
+	case 8: GRemoteHeap.RemoteHeapWrite8(DestAddress, *(uint64*)SourcePointer); break;
+	case 4: GRemoteHeap.RemoteHeapWrite4(DestAddress, *(uint32*)SourcePointer); break;
+	case 2: GRemoteHeap.RemoteHeapWrite2(DestAddress, *(uint16*)SourcePointer); break;
+	case 1: GRemoteHeap.RemoteHeapWrite1(DestAddress, *(uint8*)SourcePointer); break;
+	default: GRemoteHeap.RemoteHeapWrite(DestAddress, Size, SourcePointer); break;
 	}
 }
 
 void RemoteHeapRedirectedStore8(uint64_t DestAddress, const void* SourcePointer)
 {
-	FRemoteHeap::Instance->RemoteHeapWrite8(DestAddress, *(uint64*)SourcePointer);
+	GRemoteHeap.RemoteHeapWrite8(DestAddress, *(uint64*)SourcePointer);
 }
 
 void RemoteHeapRedirectedStore4(uint64_t DestAddress, const void* SourcePointer)
 {
-	FRemoteHeap::Instance->RemoteHeapWrite4(DestAddress, *(uint32*)SourcePointer);
+	GRemoteHeap.RemoteHeapWrite4(DestAddress, *(uint32*)SourcePointer);
 }
 
 void RemoteHeapRedirectedStore2(uint64_t DestAddress, const void* SourcePointer)
 {
-	FRemoteHeap::Instance->RemoteHeapWrite2(DestAddress, *(uint16*)SourcePointer);
+	GRemoteHeap.RemoteHeapWrite2(DestAddress, *(uint16*)SourcePointer);
 }
 
 void RemoteHeapRedirectedStore1(uint64_t DestAddress, const void* SourcePointer)
 {
-	FRemoteHeap::Instance->RemoteHeapWrite1(DestAddress, *(uint8*)SourcePointer);
+	GRemoteHeap.RemoteHeapWrite1(DestAddress, *(uint8*)SourcePointer);
 }
 
-void FRemoteHeap::CreateInstance(FRemoteExecutor* Executor, FRemoteServerId LocalServerId, FRemoteHeapAllocatorOverride* AllocatorOverride)
+FRemoteHeap& FRemoteHeap::GetInstance()
 {
-	FRemoteHeap* Heap = new FRemoteHeap(LocalServerId);
-	Heap->AllocatorOverride = AllocatorOverride;
-	Instance = Heap;
+	return GRemoteHeap;
+}
 
+void FRemoteHeap::Initialize()
+{
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	RemoteExecutor::RegisterRemoteSubsystem(Executor, Heap);
+	RemoteExecutor::RegisterRemoteSubsystem(this);
 
-	uint64 LocalServerHeapBaseAddress = GetRemoteHeapBaseAddressForServerId(LocalServerId);
+	uint64 LocalServerHeapBaseAddress = RemoteHeapGetBaseAddressForServerId(FRemoteServerId::GetLocalServerId());
 
-	if (!AllocatorOverride)
-	{
-		pas_range heap_range = pas_range_create(LocalServerHeapBaseAddress, LocalServerHeapBaseAddress + RemoteHeapSizePerServer);
-		jit_heap_add_fresh_memory(heap_range);
-	}
+	pas_range heap_range = pas_range_create(LocalServerHeapBaseAddress, LocalServerHeapBaseAddress + RemoteHeapSizePerServer);
+	jit_heap_add_fresh_memory(heap_range);
 
-	// Register the heap redirect callbacks once (they route through FRemoteHeap::Instance)
-	static bool bCallbacksRegistered = false;
-	if (!bCallbacksRegistered)
-	{
-		AutoRTFM::FHeapRedirectCallbacks Callbacks;
-		// the address space is encoded as the bottom nibble of the top byte
-		Callbacks.AddressSpace = (RemoteHeapBaseAddress >> 56) & 0x0F;
-		Callbacks.RedirectedLoad = &RemoteHeapRedirectedLoad;
-		Callbacks.RedirectedLoad8 = &RemoteHeapRedirectedLoad8;
-		Callbacks.RedirectedLoad4 = &RemoteHeapRedirectedLoad4;
-		Callbacks.RedirectedLoad2 = &RemoteHeapRedirectedLoad2;
-		Callbacks.RedirectedLoad1 = &RemoteHeapRedirectedLoad1;
-		Callbacks.RedirectedStore = &RemoteHeapRedirectedStore;
-		Callbacks.RedirectedStore8 = &RemoteHeapRedirectedStore8;
-		Callbacks.RedirectedStore4 = &RemoteHeapRedirectedStore4;
-		Callbacks.RedirectedStore2 = &RemoteHeapRedirectedStore2;
-		Callbacks.RedirectedStore1 = &RemoteHeapRedirectedStore1;
-		AutoRTFM::RegisterHeapRedirectCallbacks(Callbacks);
-		bCallbacksRegistered = true;
-	}
+	AutoRTFM::FHeapRedirectCallbacks Callbacks;
+	// the address space is encoded as the bottom nibble of the top byte
+	Callbacks.AddressSpace = (RemoteHeapBaseAddress >> 56) & 0x0F;
+	Callbacks.RedirectedLoad = &RemoteHeapRedirectedLoad;
+	Callbacks.RedirectedLoad8 = &RemoteHeapRedirectedLoad8;
+	Callbacks.RedirectedLoad4 = &RemoteHeapRedirectedLoad4;
+	Callbacks.RedirectedLoad2 = &RemoteHeapRedirectedLoad2;
+	Callbacks.RedirectedLoad1 = &RemoteHeapRedirectedLoad1;
+	Callbacks.RedirectedStore = &RemoteHeapRedirectedStore;
+	Callbacks.RedirectedStore8 = &RemoteHeapRedirectedStore8;
+	Callbacks.RedirectedStore4 = &RemoteHeapRedirectedStore4;
+	Callbacks.RedirectedStore2 = &RemoteHeapRedirectedStore2;
+	Callbacks.RedirectedStore1 = &RemoteHeapRedirectedStore1;
+	AutoRTFM::RegisterHeapRedirectCallbacks(Callbacks);
 
-	UE_LOG(LogRemoteHeap, Display, TEXT("FRemoteHeap Initialized: BaseAddress %llx"), LocalServerHeapBaseAddress);
+	UE_LOGF(LogRemoteHeap, Display, "FRemoteHeap Initialized: BaseAddress %llx", LocalServerHeapBaseAddress);
 #endif
 }
 
 void FRemoteHeap::BeginRequest()
 {
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("BeginRequest: request %s %s"),
-		*ActiveRequest->RequestId.ToString(),
-		*ActiveRequest->Priority.ToString());
-#endif
-}
-
-void FRemoteHeap::ForwardIndividualRequests(FRemoteServerId DestinationServer, const TArray<FRemoteHeapOutgoingLineRequest>& IndividualRequests, bool bForceNeedsData)
-{
-	for (int32 LineRequestIndex = 0; LineRequestIndex < IndividualRequests.Num(); LineRequestIndex++)
-	{
-		const FRemoteHeapOutgoingLineRequest& LineRequest = IndividualRequests[LineRequestIndex];
-
-		if (DestinationServer != LineRequest.DestinationServerId)
-		{
-			if (LineRequest.RequestedAccess == ERemoteHeapLineState::Exclusive)
-			{
-				RemoteHeapRequestLineExclusiveDelegate.ExecuteIfBound(LineRequest.Address, DestinationServer, LineRequest.RequestPriority, LineRequest.DestinationServerId, bForceNeedsData ? true : LineRequest.bNeedsData);
-			}
-			else
-			{
-				RemoteHeapRequestLineReadDelegate.ExecuteIfBound(LineRequest.Address, DestinationServer, LineRequest.RequestPriority, LineRequest.DestinationServerId);
-			}
-
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("Forwarding request for line %llx to server %s for %s"),
-				LineRequest.Address,
-				*DestinationServer.ToString(),
-				*LineRequest.DestinationServerId.ToString());
-		}
-		else
-		{
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("Dropping request-to-itself for line %llx to server %s"),
-				LineRequest.Address,
-				*DestinationServer.ToString());
-		}
-
-	}
-}
-
-void FRemoteHeap::NotifyIndividualRequestsDeallocated(const TArray<FRemoteHeapOutgoingLineRequest>& IndividualRequests)
-{
-	for (int32 LineRequestIndex = 0; LineRequestIndex < IndividualRequests.Num(); LineRequestIndex++)
-	{
-		const FRemoteHeapOutgoingLineRequest& LineRequest = IndividualRequests[LineRequestIndex];
-
-		RemoteHeapNotifyLineDeallocatedDelegate.ExecuteIfBound(LineRequest.Address, LineRequest.DestinationServerId);
-
-		UE_LOG(LogRemoteHeap, Verbose, TEXT("Line %llx deallocated: notifying requesting server %s"),
-			LineRequest.Address,
-			*LineRequest.DestinationServerId.ToString());
-	}
-}
-
-
-SRemoteHeapLineEntry* FRemoteHeap::FindHeapLine(uint64 Address)
-{
-	for (SRemoteHeapLineEntry& HeapLine : HeapLines)
-	{
-		if (HeapLine.Address == Address)
-		{
-			return &HeapLine;
-		}
-	}
-	return nullptr;
-}
-
-const SRemoteHeapLineEntry* FRemoteHeap::FindHeapLine(uint64 Address) const
-{
-	for (const SRemoteHeapLineEntry& HeapLine : HeapLines)
-	{
-		if (HeapLine.Address == Address)
-		{
-			return &HeapLine;
-		}
-	}
-	return nullptr;
-}
-
-FRemoteHeap::ELineRequestAction FRemoteHeap::ProcessExclusiveLineRequest(
-	FRemoteHeapOutgoingLineRequests& LineRequests,
-	SRemoteHeapLineEntry& LineEntry,
-	const FRemoteHeapOutgoingLineRequest& HighestPriorityRequest)
-{
-	//
-	// they are looking for exclusive access - are they higher priority than all of our requests for the line?
-	//
-	bool bLineLocked = false;
-
-	for (int32 RequestIndex = 0; RequestIndex < GetRequestCount(); RequestIndex++)
-	{
-		FRemoteHeapRequest* LocalRequest = GetRequestByIndex(RequestIndex);
-
-		if (IsHigherPriority(LocalRequest->Priority, HighestPriorityRequest.RequestPriority))
-		{
-			bLineLocked = LocalRequest->RequestedLines.Contains(LineEntry.Address);
-
-			if (bLineLocked)
-			{
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem line %llx locked: remote exclusive request %s is lower priority than local request %s"),
-					HighestPriorityRequest.Address,
-					*HighestPriorityRequest.RequestPriority.ToString(),
-					*LocalRequest->Priority.ToString());
-				break;
-			}
-		}
-	}
-
-	if (bLineLocked)
-	{
-#if WITH_DEV_AUTOMATION_TESTS
-		FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickSubsystem_ExclusiveRequest_LineLocked);
-#endif
-		return ELineRequestAction::Advance;
-	}
-
-	//
-	// we have the line data (Shared or Exclusive) and we are giving it up to an Exclusive requestor
-	//
-
-	// Send line data if requested — the destination is the new last mutator
-	if (HighestPriorityRequest.bNeedsData)
-	{
-		RemoteHeapSendLineDelegate.ExecuteIfBound(LineEntry.Address,
-			HighestPriorityRequest.DestinationServerId, LineEntry.Data, HighestPriorityRequest.DestinationServerId,
-			LineEntry.LineVersion, LineEntry.AllocationBase, LineEntry.AllocationSize);
-	}
-
-	// now build the ForwardedServers list for them (the set of servers that the requestor needs
-	// to hear an Ack from before they can consider the line exclusive to them)
-	//
-	// three situations:
-	//
-	// - we have the line Exclusive, ack it with empty ForwardedServers
-	//
-	// - we have the line Shared AND we have a write request in-progress:
-	//   - ForwardedServers is just the servers we're waiting on Acks from
-	//
-	// - we have the line Shared and do NOT have a write request in-progress:
-	//   - ForwardedServers is the LastMutator plus the servers we shared it with
-	TArray<FRemoteServerId> ForwardedServers;
-
-	if (LineEntry.State == ERemoteHeapLineState::Exclusive)
-	{
-#if WITH_DEV_AUTOMATION_TESTS
-		FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickSubsystem_ExclusiveRequest_FromExclusive);
-#endif
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem evicting line %llx (v%llu) for exclusive request from %s, forwarded to %d children"),
-			LineEntry.Address,
-			LineEntry.LineVersion,
-			*HighestPriorityRequest.DestinationServerId.ToString(),
-			ForwardedServers.Num());
-
-		RemoteHeapExclusiveAckDelegate.ExecuteIfBound(HighestPriorityRequest.DestinationServerId,
-			LineEntry.Address, LineEntry.LineVersion, ForwardedServers);
-	}
-	else
-	{
-		check(LineEntry.State == ERemoteHeapLineState::Shared);
-
-		FRemoteHeapLineRequest* PendingWriteRequest = nullptr;
-
-		for (int32 PendingIndex = 0; PendingIndex < PendingLineRequests.Num(); PendingIndex++)
-		{
-			FRemoteHeapLineRequest& PendingRequest = PendingLineRequests[PendingIndex];
-
-			if (PendingRequest.Address == LineEntry.Address)
-			{
-				check(PendingRequest.RequestedAccess == ERemoteHeapLineState::Exclusive);
-
-				PendingWriteRequest = &PendingRequest;
-
-				// we have an in-progress request to acquire Exclusive ownership of this line
-				// but we are now yielding to this requester
-				//
-				// we need to forward their request to all of the NeededAcks servers
-				for (const FRemoteServerId& NeededAckServer : PendingRequest.NeededAcks)
-				{
-					if (!PendingRequest.ReceivedAcks.Contains(NeededAckServer) &&
-						(NeededAckServer != HighestPriorityRequest.DestinationServerId))
-					{
-						ForwardedServers.Add(NeededAckServer);
-
-						// pass bNeedsData as false here because they can get the data from us
-						RemoteHeapRequestLineExclusiveDelegate.ExecuteIfBound(LineEntry.Address, NeededAckServer,
-							HighestPriorityRequest.RequestPriority, HighestPriorityRequest.DestinationServerId, false);
-					}
-				}
-			}
-		}
-
-		if (!PendingWriteRequest)
-		{
-#if WITH_DEV_AUTOMATION_TESTS
-			FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickSubsystem_ExclusiveRequest_FromShared_NoPendingWrite);
-#endif
-			if ((LineEntry.LastMutatorServerId != HighestPriorityRequest.DestinationServerId) &&
-				(LineEntry.LastMutatorServerId != LocalServerId))
-			{
-				// if they are not themselves the last mutator, tell them who is
-				ForwardedServers.Add(LineEntry.LastMutatorServerId);
-
-				// pass bNeedsData as false here because they can get the data from us
-				RemoteHeapRequestLineExclusiveDelegate.ExecuteIfBound(LineEntry.Address, LineEntry.LastMutatorServerId,
-					HighestPriorityRequest.RequestPriority, HighestPriorityRequest.DestinationServerId, false);
-			}
-
-			// tell them about everyone we shared the line with and forward their request to them
-			for (const FRemoteServerId& ChildServer : LineEntry.RemoteServers)
-			{
-				if (ChildServer != HighestPriorityRequest.DestinationServerId)
-				{
-					ForwardedServers.Add(ChildServer);
-
-					// pass bNeedsData as false here because they can get the data from us
-					RemoteHeapRequestLineExclusiveDelegate.ExecuteIfBound(LineEntry.Address, ChildServer,
-						HighestPriorityRequest.RequestPriority, HighestPriorityRequest.DestinationServerId, false);
-				}
-			}
-		}
-
-		// Send ack with forwarded servers list
-		RemoteHeapExclusiveAckDelegate.ExecuteIfBound(HighestPriorityRequest.DestinationServerId,
-			LineEntry.Address, LineEntry.LineVersion, ForwardedServers);
-
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem evicting line %llx (v%llu) for exclusive request from %s, forwarded to %d children"),
-			LineEntry.Address,
-			LineEntry.LineVersion,
-			*HighestPriorityRequest.DestinationServerId.ToString(),
-			ForwardedServers.Num());
-
-		if (PendingWriteRequest)
-		{
-#if WITH_DEV_AUTOMATION_TESTS
-			FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickSubsystem_ExclusiveRequest_FromShared_PendingWrite);
-#endif
-			// if we have a pending write request, clear our NeededAcks, replace it with
-			// this requestor, and forward the request to them
-			PendingWriteRequest->NeededAcks.Reset();
-
-			PendingWriteRequest->NeededAcks.Add(HighestPriorityRequest.DestinationServerId);
-
-			// we are giving the line up, so bNeedsData = true
-			RemoteHeapRequestLineExclusiveDelegate.ExecuteIfBound(LineEntry.Address, HighestPriorityRequest.DestinationServerId,
-				PendingWriteRequest->RequestPriority, LocalServerId, true);
-		}
-	}
-
-	// Transition to Remote
-	LineEntry.State = ERemoteHeapLineState::Remote;
-	LineEntry.Data.Reset();
-	LineEntry.LastMutatorServerId = HighestPriorityRequest.DestinationServerId;
-	LineEntry.RemoteServers.Reset();
-
-	// Forward remaining requests to the winner:
-
-	// first remove the highest pri from the individual requests
-	LineRequests.IndividualRequests.RemoveAt(0);
-
-	// force bNeedsData to true in this case because we expect the data
-	// to be mutated before it arrives at these servers
-	ForwardIndividualRequests(HighestPriorityRequest.DestinationServerId, LineRequests.IndividualRequests, true);
-
-	return ELineRequestAction::Consumed;
-}
-
-FRemoteHeap::ELineRequestAction FRemoteHeap::ProcessSharedLineRequest(
-	FRemoteHeapOutgoingLineRequests& LineRequests,
-	SRemoteHeapLineEntry& LineEntry,
-	const FRemoteHeapOutgoingLineRequest& HighestPriorityRequest)
-{
-	//
-	// they are looking for shared access - we can share it unless
-	// we have a higher priority Write request
-	//
-	bool bLineLocked = false;
-
-	for (int32 RequestIndex = 0; RequestIndex < GetRequestCount(); RequestIndex++)
-	{
-		FRemoteHeapRequest* ExistingRequest = GetRequestByIndex(RequestIndex);
-
-		if (IsHigherPriority(ExistingRequest->Priority, HighestPriorityRequest.RequestPriority))
-		{
-			const ERemoteHeapLineState* LocalRequestedAccess = ExistingRequest->RequestedLines.Find(LineEntry.Address);
-			if (LocalRequestedAccess && *LocalRequestedAccess == ERemoteHeapLineState::Exclusive)
-			{
-				bLineLocked = true;
-
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem line %llx locked: remote read request %s is lower priority than local write work %s"),
-					HighestPriorityRequest.Address,
-					*HighestPriorityRequest.RequestPriority.ToString(),
-					*ExistingRequest->Priority.ToString());
-				break;
-			}
-		}
-	}
-
-	if (bLineLocked)
-	{
-#if WITH_DEV_AUTOMATION_TESTS
-		FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickSubsystem_SharedRequest_LineLocked);
-#endif
-		return ELineRequestAction::Advance;
-	}
-
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem sending copy of line %llx to %s %s"),
-		HighestPriorityRequest.Address,
-		*HighestPriorityRequest.DestinationServerId.ToString(),
-		*HighestPriorityRequest.RequestPriority.ToString());
-
-	check(HighestPriorityRequest.bNeedsData);
-
-#if WITH_DEV_AUTOMATION_TESTS
-	FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickSubsystem_SharedRequest_Served);
-#endif
-
-	RemoteHeapSendLineDelegate.ExecuteIfBound(LineEntry.Address,
-		HighestPriorityRequest.DestinationServerId, LineEntry.Data, LineEntry.LastMutatorServerId,
-		LineEntry.LineVersion, LineEntry.AllocationBase, LineEntry.AllocationSize);
-
-	// Track the new child. If we have a pending exclusive upgrade,
-	// add to NeededAcks (which is the authoritative set during acquisition)
-	// and immediately tell them to evict. Otherwise add to RemoteServers.
-	for (FRemoteHeapLineRequest& PendingRequest : PendingLineRequests)
-	{
-		if ((PendingRequest.Address == LineEntry.Address) && (PendingRequest.RequestedAccess == ERemoteHeapLineState::Exclusive))
-		{
-#if WITH_DEV_AUTOMATION_TESTS
-			FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickSubsystem_SharedRequest_HasPendingExclusiveUpgrade);
-#endif
-			PendingRequest.NeededAcks.Add(HighestPriorityRequest.DestinationServerId);
-
-			RemoteHeapRequestLineExclusiveDelegate.ExecuteIfBound(LineEntry.Address,
-				HighestPriorityRequest.DestinationServerId,
-				PendingRequest.RequestPriority, LocalServerId, false);
-			break;
-		}
-	}
-
-	LineEntry.RemoteServers.Add(HighestPriorityRequest.DestinationServerId);
-
-	// If we were Exclusive, downgrade to Shared
-	if (LineEntry.State == ERemoteHeapLineState::Exclusive)
-	{
-		LineEntry.State = ERemoteHeapLineState::Shared;
-	}
-
-	// satisfied this individual request; loop back if more remain
-	LineRequests.IndividualRequests.RemoveAt(0, EAllowShrinking::No);
-	return LineRequests.IndividualRequests.Num() > 0 ? ELineRequestAction::Retry : ELineRequestAction::Consumed;
 }
 
 void FRemoteHeap::TickSubsystem()
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	//
-	// go through the pending outgoing line requests and see if we can satisfy any of them
-	//
-	for (int32 Index = 0; Index < OutgoingLineRequests.Num(); )
+	// go through the pending line requests and see if we can satisfy any of them
+	for (int32 LineRequestsIndex = 0; LineRequestsIndex < OutgoingLineRequests.Num(); )
 	{
-		FRemoteHeapOutgoingLineRequests& LineRequests = OutgoingLineRequests[Index];
+		FRemoteHeapOutgoingLineRequests& LineRequests = OutgoingLineRequests[LineRequestsIndex];
 
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickSubsystem processing (%d) requests for line %llx"),
+		UE_LOGF(LogRemoteHeap, VeryVerbose, "TickSubsystem processing (%d) requests for line %llx",
 			LineRequests.IndividualRequests.Num(),
 			LineRequests.Address);
 
-		SRemoteHeapLineEntry* LineEntry = FindHeapLine(LineRequests.Address);
+		// do we have the line?
+		bool bFoundLineEntry = false;
 
-		if (!LineEntry)
+		for (int32 HeapLineIndex = 0; HeapLineIndex < HeapLines.Num(); HeapLineIndex++)
 		{
-			//
-			// we have no record of the line locally - we should be the allocating server
-			// (other servers would have this line as Remote, not missing, and have to ask us)
-			//
-			FRemoteServerId AllocatingServer = RemoteHeapGetOwnerServerId(LineRequests.Address);
-			check(AllocatingServer == LocalServerId);
+			SRemoteHeapLineEntry& LineEntry = HeapLines[HeapLineIndex];
 
-			// We are the allocating server and don't have this line — it must have been deallocated.
-			// Notify each requesting server so they can clean up.
-			// Note that we don't need to maintain the LineVersion across deallocation because
-			// all of the RPCs are ordered, and we are the only server able to allocate the memory
-			// at this address, and deallocation requires Exclusive access, so there is no
-			// chance of an in-flight message for this memory line at this point, and the
-			// next one will originate from us (the LineVersion will start back at 0)
-#if WITH_DEV_AUTOMATION_TESTS
-			FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickSubsystem_LineNotFound_AllocatingServer);
-#endif
-			NotifyIndividualRequestsDeallocated(LineRequests.IndividualRequests);
-			OutgoingLineRequests.RemoveAt(Index, EAllowShrinking::No);
-			continue;
-		}
+			if (LineEntry.BaseAddress == LineRequests.Address)
+			{
+				bFoundLineEntry = true;
 
-		if (LineEntry->State == ERemoteHeapLineState::Remote)
-		{
-			//
-			// We have a record of the line but don't have the contents locally - forward
-			// all requests to the LastMutator or the AllocatingServer
-			//
-#if WITH_DEV_AUTOMATION_TESTS
-			FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickSubsystem_LineRemote_Forward);
-#endif
-			ForwardIndividualRequests(LineEntry->LastMutatorServerId, LineRequests.IndividualRequests, false);
-			OutgoingLineRequests.RemoveAt(Index, EAllowShrinking::No);
-			continue;
-		}
+				if (LineEntry.State == ERemoteHeapLineState::Exclusive)
+				{
+					// yes, we have the line
+					FRemoteHeapOutgoingLineRequest* HighestPriorityRequest = &LineRequests.IndividualRequests[0];
 
-		//
-		// We have the line (Exclusive or Shared) - IndividualRequests is sorted by priority so let's
-		// consider the highest priority
-		//
-		// HighestPriorityRequest is taken by value here because the process functions may modify
-		// LineRequests.IndividualRequests (e.g. RemoveAt(0)) before they finish using it
-		//
-		FRemoteHeapOutgoingLineRequest HighestPriorityRequest = LineRequests.IndividualRequests[0];
+					bool bLineLocked = false;
 
-		ELineRequestAction Action;
-		if (HighestPriorityRequest.RequestedAccess == ERemoteHeapLineState::Exclusive)
-		{
-			Action = ProcessExclusiveLineRequest(LineRequests, *LineEntry, HighestPriorityRequest);
-		}
-		else
-		{
-			Action = ProcessSharedLineRequest(LineRequests, *LineEntry, HighestPriorityRequest);
-		}
+					// search through all local transactions and see if the remote request is higher priority than all of them
+					for (int32 RequestIndex = 0; RequestIndex < GetRequestCount(); RequestIndex++)
+					{
+						FRemoteHeapRequest* ExistingRequest = GetRequestByIndex(RequestIndex);
 
-		switch (Action)
-		{
-			case ELineRequestAction::Consumed:
-				OutgoingLineRequests.RemoveAt(Index, EAllowShrinking::No);
-				break; // Index now points at the next entry
+						if (IsHigherPriority(ExistingRequest->Priority, HighestPriorityRequest->RequestPriority))
+						{
+							// this ExistingRequest is higher priority than the remote request - does it access the same line?
+							if (ExistingRequest->RequestedLines.Contains(LineEntry.BaseAddress))
+							{
+								// yes, the line is locked locally
+								bLineLocked = true;
 
-			case ELineRequestAction::Advance:
-				Index++;
+								UE_LOGF(LogRemoteHeap, VeryVerbose, "TickSubsystem line %llx locked: remote request %ls is lower priority than local work %ls",
+									HighestPriorityRequest->Address,
+									*HighestPriorityRequest->RequestPriority.ToString(),
+									*ExistingRequest->Priority.ToString());
+								break;
+							}
+						}
+					}
+
+					if (bLineLocked)
+					{
+						LineRequestsIndex++;
+					}
+					else
+					{
+						// send the line away
+
+						if (UE_LOG_ACTIVE(LogRemoteHeap, VeryVerbose))
+						{
+							TCHAR LineText[RemoteHeapLineSize*3+1];
+							static const TCHAR HexDigits[] = TEXT("0123456789abcdef");
+
+							TCHAR* LineTextCursor = &LineText[0];
+							for (int32 I = 0; I < LineEntry.Data.Num(); I++)
+							{
+								uint8 Byte = LineEntry.Data[I];
+
+								uint8 ByteHigh = (Byte / 16);
+								uint8 ByteLow = (Byte % 16);
+
+								*LineTextCursor++ = HexDigits[ByteHigh];
+								*LineTextCursor++ = HexDigits[ByteLow];
+								*LineTextCursor++ = TEXT(' ');
+							}
+
+							*LineTextCursor++ = TEXT('\0');
+
+							UE_LOGF(LogRemoteHeap, VeryVerbose, "TickSubsystem sending line %llx to %ls %ls | Line data: s",
+								HighestPriorityRequest->Address,
+								*HighestPriorityRequest->DestinationServerId.ToString(),
+								*HighestPriorityRequest->RequestPriority.ToString(),
+								LineText);
+						}
+
+						RemoteHeapSendLineDelegate.ExecuteIfBound(LineEntry.BaseAddress, HighestPriorityRequest->DestinationServerId, LineEntry.Data);
+
+						// for every other request, forward the request on to the new server
+						for (int32 LineRequestIndex = 1; LineRequestIndex < LineRequests.IndividualRequests.Num(); LineRequestIndex++)
+						{
+							FRemoteHeapOutgoingLineRequest& LineRequest = LineRequests.IndividualRequests[LineRequestIndex];
+							RemoteHeapRequestLineDelegate.ExecuteIfBound(LineEntry.BaseAddress, HighestPriorityRequest->DestinationServerId, LineRequest.RequestPriority, LineRequest.DestinationServerId);
+
+							UE_LOGF(LogRemoteHeap, VeryVerbose, "Forwarding request for line %llx to %ls for %ls",
+								HighestPriorityRequest->Address,
+								*HighestPriorityRequest->DestinationServerId.ToString(),
+								*LineRequest.DestinationServerId.ToString());
+						}
+
+						// clear the data and keep track of where it went
+						LineEntry.State = ERemoteHeapLineState::Remote;
+						LineEntry.Data.Reset();
+						LineEntry.RemoteServers.Add(HighestPriorityRequest->DestinationServerId);
+
+						// all done, delete pending requests for this line
+						OutgoingLineRequests.RemoveAt(LineRequestsIndex, EAllowShrinking::No);
+						// do not increment LineRequestsIndex
+					}
+				}
+				else
+				{
+					// we don't have the line, forward the requests
+					for (int32 LineRequestIndex = 0; LineRequestIndex < LineRequests.IndividualRequests.Num(); LineRequestIndex++)
+					{
+						FRemoteHeapOutgoingLineRequest& LineRequest = LineRequests.IndividualRequests[LineRequestIndex];
+						RemoteHeapRequestLineDelegate.ExecuteIfBound(LineEntry.BaseAddress, LineEntry.RemoteServers[0], LineRequest.RequestPriority, LineRequest.DestinationServerId);
+
+						UE_LOGF(LogRemoteHeap, VeryVerbose, "Forwarding request for line %llx to %ls for %ls",
+							LineEntry.BaseAddress,
+							*LineEntry.RemoteServers[0].ToString(),
+							*LineRequest.DestinationServerId.ToString());
+					}
+
+					// all done, delete pending requests for this line
+					OutgoingLineRequests.RemoveAt(LineRequestsIndex, EAllowShrinking::No);
+					// do not increment LineRequestsIndex
+				}
 				break;
-
-			case ELineRequestAction::Retry:
-				break; // same Index, next IndividualRequest is now at [0]
+			}
 		}
+
+		check(bFoundLineEntry);
 	}
 #endif
 }
@@ -640,262 +294,83 @@ void FRemoteHeap::TickRequest()
 	ActiveRequest->LocalMutatedLines.Reset();
 
 	// go through the list of RequestedLines and see if we need to send off requests for them
-	for (const auto& RequestedLinePair : ActiveRequest->RequestedLines)
+	for (uint64 Address : ActiveRequest->RequestedLines)
 	{
-		uint64 Address = RequestedLinePair.Key;
-		ERemoteHeapLineState RequestedAccess = RequestedLinePair.Value;
-		check((RequestedAccess == ERemoteHeapLineState::Exclusive) || (RequestedAccess == ERemoteHeapLineState::Shared));
+		bool bFound = false;
+		const SRemoteHeapLineEntry* HeapLineEntry = nullptr;
 
-		const SRemoteHeapLineEntry* HeapLineEntry = FindHeapLine(Address);
-
-		if (HeapLineEntry)
+		for (const SRemoteHeapLineEntry& HeapLine : HeapLines)
 		{
-			//
-			// we have a record of the line locally, check to see if the request
-			// is already satisfied by what we have
-			//
-			bool bSatisfied = false;
-
-			if (RequestedAccess == ERemoteHeapLineState::Exclusive)
+			if (HeapLine.BaseAddress == Address)
 			{
-				bSatisfied = (HeapLineEntry->State == ERemoteHeapLineState::Exclusive);
-			}
-			else
-			{
-				bSatisfied = (HeapLineEntry->State == ERemoteHeapLineState::Exclusive) || (HeapLineEntry->State == ERemoteHeapLineState::Shared);
-			}
+				HeapLineEntry = &HeapLine;
 
-			if (bSatisfied)
-			{
-#if WITH_DEV_AUTOMATION_TESTS
-				FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickRequest_AlreadySatisfied);
-#endif
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickRequest: line %llx already satisfied"), Address);
-				continue;
-			}
-		}
-
-		//
-		// Request is not satisfied - determine the server to request it from
-		//
-		FRemoteServerId ExpectedOwnerServerId;
-
-		if (HeapLineEntry)
-		{
-			// if we have a record of the line, then we might have a more accurate server to ask
-			// (the last server that we think mutated it)
-			ExpectedOwnerServerId = HeapLineEntry->LastMutatorServerId;
-		}
-		else
-		{
-			// we have no record of the line, the originating allocating server will
-			// always have some record of where it might be if it isn't deallocated
-			ExpectedOwnerServerId = RemoteHeapGetOwnerServerId(Address);
-		}
-
-
-		//
-		// before we consider sending out a request for the line, let's find
-		// the highest priority local request for this line
-		//
-		FRemoteWorkPriority HighestRequestPriority = ActiveRequest->Priority;
-		for (int32 RequestIndex = 0; RequestIndex < GetRequestCount(); RequestIndex++)
-		{
-			FRemoteHeapRequest* ExistingRequest = GetRequestByIndex(RequestIndex);
-			const ERemoteHeapLineState* ExistingRequestedAccess = ExistingRequest->RequestedLines.Find(Address);
-			if (ExistingRequestedAccess && (*ExistingRequestedAccess == ERemoteHeapLineState::Exclusive) && (RequestedAccess == ERemoteHeapLineState::Exclusive))
-			{
-				if (IsHigherPriority(ExistingRequest->Priority, HighestRequestPriority))
+				if (HeapLine.State == ERemoteHeapLineState::Exclusive)
 				{
-					HighestRequestPriority = ExistingRequest->Priority;
-				}
-			}
-		}
-
-		if (RequestedAccess == ERemoteHeapLineState::Exclusive)
-		{
-			bool bNeedsData = (!HeapLineEntry) || (HeapLineEntry->State == ERemoteHeapLineState::Remote);
-
-			//
-			// see if we have an existing (pending) line request for Exclusive
-			//
-			FRemoteHeapLineRequest* WriteRequest = nullptr;
-			for (FRemoteHeapLineRequest& ExistingRequest : PendingLineRequests)
-			{
-				if ((ExistingRequest.Address == Address) && (ExistingRequest.RequestedAccess == ERemoteHeapLineState::Exclusive))
-				{
-					WriteRequest = &ExistingRequest;
+					bFound = true;
 					break;
 				}
 			}
-
-			if (WriteRequest)
-			{
-				if (IsHigherPriority(HighestRequestPriority, WriteRequest->RequestPriority))
-				{
-					//
-					// we have a new request for this line at a higher priority - we need to
-					// re-issue requests to all servers that we expect to hear from so
-					// they can reconsider our request
-					//
-#if WITH_DEV_AUTOMATION_TESTS
-					FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickRequest_BoostExclusiveRequest);
-#endif
-					UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickRequest: boosting exclusive request for %llx to %s"),
-						Address, *HighestRequestPriority.ToString());
-
-					WriteRequest->RequestPriority = HighestRequestPriority;
-
-					// Re-send at higher priority to all servers we're still waiting on
-					for (const FRemoteServerId& NeededServer : WriteRequest->NeededAcks)
-					{
-						if (!WriteRequest->ReceivedAcks.Contains(NeededServer))
-						{
-							RemoteHeapRequestLineExclusiveDelegate.Execute(Address, NeededServer,
-								WriteRequest->RequestPriority, LocalServerId, bNeedsData);
-						}
-					}
-				}
-			}
-			else
-			{
-				//
-				// we don't have an existing Write request, so we need to send it out
-				//
-#if WITH_DEV_AUTOMATION_TESTS
-				FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickRequest_NewExclusiveRequest);
-#endif
-
-				//
-				// we first check if there is an existing Read request - if it
-				// is lower priority , we can discard it
-				//
-				for (int32 PendingIndex = 0; PendingIndex < PendingLineRequests.Num(); PendingIndex++)
-				{
-					FRemoteHeapLineRequest& PendingRequest = PendingLineRequests[PendingIndex];
-
-					if ((PendingRequest.Address == Address) && (PendingRequest.RequestedAccess == ERemoteHeapLineState::Shared))
-					{
-						if (!IsHigherPriority(PendingRequest.RequestPriority, HighestRequestPriority))
-						{
-							PendingLineRequests.RemoveAtSwap(PendingIndex, EAllowShrinking::No);
-						}
-						break;
-					}
-				}
-
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickRequest: requesting exclusive for %llx from %s at %s"),
-					Address, *ExpectedOwnerServerId.ToString(), *HighestRequestPriority.ToString());
-
-				WriteRequest = &PendingLineRequests.Emplace_GetRef();
-				WriteRequest->Address = Address;
-				WriteRequest->RequestPriority = HighestRequestPriority;
-				WriteRequest->RequestedAccess = ERemoteHeapLineState::Exclusive;
-
-				//
-				// seed the NeededAcks list with the list of known servers we need to
-				// receive Acks from before we can consider the line Exclusive to us.
-				// each Ack that we receive may add more NeededAcks
-				//
-				if (ExpectedOwnerServerId != LocalServerId)
-				{
-					WriteRequest->NeededAcks.Add(ExpectedOwnerServerId);
-					RemoteHeapRequestLineExclusiveDelegate.Execute(Address, ExpectedOwnerServerId,
-						WriteRequest->RequestPriority, LocalServerId, bNeedsData);
-				}
-
-				if (HeapLineEntry)
-				{
-					if (HeapLineEntry->RemoteServers.Num() > 0)
-					{
-						// if we have RemoteServers that should mean that the 
-						// line is currently Shared and we don't need the data ourselves
-						check (HeapLineEntry->State == ERemoteHeapLineState::Shared);
-						check (bNeedsData == false);
-					}
-
-					for (FRemoteServerId ChildServer : HeapLineEntry->RemoteServers)
-					{
-						WriteRequest->NeededAcks.Add(ChildServer);
-						RemoteHeapRequestLineExclusiveDelegate.Execute(Address, ChildServer,
-							WriteRequest->RequestPriority, LocalServerId, bNeedsData);
-					}
-				}
-			}
 		}
-		else
-		{
-			//
-			// Read-only access
-			//
 
-			// Find existing Read pending request
-			FRemoteHeapLineRequest* ReadRequest = nullptr;
-			for (FRemoteHeapLineRequest& ExistingRequest : PendingLineRequests)
+		if (!bFound)
+		{
+			// find the highest priority request that needs this line
+			FRemoteHeapRequest* HighestPriorityRequest = ActiveRequest;
+
+			for (int32 RequestIndex = 0; RequestIndex < GetRequestCount(); RequestIndex++)
 			{
-				if ((ExistingRequest.Address == Address) && (ExistingRequest.RequestedAccess == ERemoteHeapLineState::Shared))
+				FRemoteHeapRequest* ExistingRequest = GetRequestByIndex(RequestIndex);
+
+				if (ExistingRequest->RequestedLines.Contains(Address))
 				{
-					ReadRequest = &ExistingRequest;
-					break;
+					if (IsHigherPriority(ExistingRequest->Priority, HighestPriorityRequest->Priority))
+					{
+						HighestPriorityRequest = ExistingRequest;
+					}
 				}
 			}
 
-			if (ReadRequest)
-			{
-				//
-				// we haven an existing request - do we need to bump the priority?
-				//
-				if (IsHigherPriority(HighestRequestPriority, ReadRequest->RequestPriority))
-				{
-#if WITH_DEV_AUTOMATION_TESTS
-					FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickRequest_BoostReadRequest);
-#endif
-					UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickRequest: boosting read request for %llx to %s"),
-						Address, *HighestRequestPriority.ToString());
+			FRemoteServerId ExpectedOwnerServerId;
 
-					ReadRequest->RequestPriority = HighestRequestPriority;
-					RemoteHeapRequestLineReadDelegate.Execute(Address, ExpectedOwnerServerId,
-						ReadRequest->RequestPriority, LocalServerId);
-				}
+			if (HeapLineEntry)
+			{
+				ExpectedOwnerServerId = HeapLineEntry->RemoteServers[0];
+				UE_LOGF(LogRemoteHeap, VeryVerbose, "Requesting %llx from %ls from existing line entry", Address, *ExpectedOwnerServerId.ToString());
 			}
 			else
 			{
-				//
-				// we don't have an existing read request, but we should only create one
-				// if there isn't already a higher priority write request
-				//
-				bool bHigherPriorityWriteRequestExists = false;
-				for (const FRemoteHeapLineRequest& ExistingRequest : PendingLineRequests)
+				// we don't know, extract it from the address
+				ExpectedOwnerServerId = RemoteHeapGetOwnerServerId(Address);;
+				UE_LOGF(LogRemoteHeap, VeryVerbose, "Requesting %llx from %ls via deduction", Address, *ExpectedOwnerServerId.ToString());
+			}
+
+			bool bFoundExistingRequest = false;
+
+			for (int32 PendingRequestIndex = 0; PendingRequestIndex < PendingLineRequests.Num(); PendingRequestIndex++)
+			{
+				FRemoteHeapLineRequest* PendingRequest = &PendingLineRequests[PendingRequestIndex];
+
+				if (PendingRequest->Address == Address)
 				{
-					if ((ExistingRequest.Address == Address) && (ExistingRequest.RequestedAccess == ERemoteHeapLineState::Exclusive))
+					bFoundExistingRequest = true;
+
+					if (IsHigherPriority(HighestPriorityRequest->Priority, PendingRequest->RequestPriority))
 					{
-						bHigherPriorityWriteRequestExists = IsHigherPriority(ExistingRequest.RequestPriority, HighestRequestPriority);
-						break;
+						// send a request and bump the priority
+						PendingRequest->RequestPriority = HighestPriorityRequest->Priority;
+						RemoteHeapRequestLineDelegate.Execute(Address, ExpectedOwnerServerId, PendingRequest->RequestPriority, FRemoteServerId::GetLocalServerId());
 					}
 				}
+			}
 
-				if (bHigherPriorityWriteRequestExists)
-				{
-#if WITH_DEV_AUTOMATION_TESTS
-					FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickRequest_ReadSkipped_HigherPriorityWrite);
-#endif
-				}
-				else
-				{
-#if WITH_DEV_AUTOMATION_TESTS
-					FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::TickRequest_NewReadRequest);
-#endif
-					UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("TickRequest: requesting read for %llx from %s at %s"),
-						Address, *ExpectedOwnerServerId.ToString(), *HighestRequestPriority.ToString());
+			if (!bFoundExistingRequest)
+			{
+				FRemoteHeapLineRequest* PendingRequest = &PendingLineRequests.Emplace_GetRef();
+				PendingRequest->Address = Address;
+				PendingRequest->RequestPriority = HighestPriorityRequest->Priority;
 
-					ReadRequest = &PendingLineRequests.Emplace_GetRef();
-					ReadRequest->Address = Address;
-					ReadRequest->RequestPriority = HighestRequestPriority;
-					ReadRequest->RequestedAccess = ERemoteHeapLineState::Shared;
-
-					RemoteHeapRequestLineReadDelegate.Execute(Address, ExpectedOwnerServerId,
-						ReadRequest->RequestPriority, LocalServerId);
-				}
+				RemoteHeapRequestLineDelegate.Execute(Address, ExpectedOwnerServerId, PendingRequest->RequestPriority, FRemoteServerId::GetLocalServerId());
 			}
 		}
 	}
@@ -909,18 +384,21 @@ void FRemoteHeap::TickAbortedRequest()
 bool FRemoteHeap::AreDependenciesSatisfied() const
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	for (const auto& RequestedLinePair : ActiveRequest->RequestedLines)
+	for (uint64 Address : ActiveRequest->RequestedLines)
 	{
-		uint64 Address = RequestedLinePair.Key;
-		ERemoteHeapLineState NeededState = RequestedLinePair.Value;
+		bool bFound = false;
 
-		const SRemoteHeapLineEntry* HeapLine = FindHeapLine(Address);
-
-		// Exclusive satisfies both Exclusive and Shared needs.
-		// Shared satisfies only Shared needs.
-		bool bFound = HeapLine &&
-			((HeapLine->State == ERemoteHeapLineState::Exclusive) ||
-			 (HeapLine->State == ERemoteHeapLineState::Shared && NeededState == ERemoteHeapLineState::Shared));
+		for (const SRemoteHeapLineEntry& HeapLine : HeapLines)
+		{
+			if (HeapLine.BaseAddress == Address)
+			{
+				if (HeapLine.State == ERemoteHeapLineState::Exclusive)
+				{
+					bFound = true;
+					break;
+				}
+			}
+		}
 
 		if (!bFound)
 		{
@@ -940,9 +418,13 @@ void FRemoteHeap::EndRequest(bool bTransactionCommitted)
 		// commit the mutated lines into the line cache
 		for (SRemoteHeapLineData& MutatedLine : ActiveRequest->LocalMutatedLines)
 		{
-			if (SRemoteHeapLineEntry* HeapLine = FindHeapLine(MutatedLine.Address))
+			for (SRemoteHeapLineEntry& HeapLine : HeapLines)
 			{
-				HeapLine->Data = MoveTempIfPossible(MutatedLine.Data);
+				if (HeapLine.BaseAddress == MutatedLine.BaseAddress)
+				{
+					HeapLine.Data = MoveTempIfPossible(MutatedLine.Data);
+					break;
+				}
 			}
 		}
 
@@ -967,90 +449,73 @@ void FRemoteHeap::CommitMultiServerCommit()
 {
 }
 
-void FRemoteHeap::OnLineReceived(uint64 Address, const TArray<uint8>& Data,
-	FRemoteServerId InLastMutatorServerId, uint64 LineVersion,
-	FRemoteServerId SenderServerId, uint64 AllocationBase, uint64 AllocationSize)
+void FRemoteHeap::OnLineReceived(uint64 Address, const TArray<uint8>& Data)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnLineReceived: %llx (v%llu) from LastMutator %s"), Address, LineVersion, *InLastMutatorServerId.ToString());
 
-	SRemoteHeapLineEntry* LineEntry = FindHeapLine(Address);
-
-	if (LineEntry != nullptr)
+	if (UE_LOG_ACTIVE(LogRemoteHeap, VeryVerbose))
 	{
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnLineReceived: %llx : found existing line entry"), Address);
+		// dump the actual data when VeryVerbose
+		TCHAR LineText[RemoteHeapLineSize*3+1] = {};
+		static const TCHAR HexDigits[] = TEXT("0123456789abcdef");
+
+		TCHAR* LineTextCursor = &LineText[0];
+		for (int32 I = 0; I < Data.Num(); I++)
+		{
+			uint8 Byte = Data[I];
+
+			uint8 ByteHigh = (Byte / 16);
+			uint8 ByteLow = (Byte % 16);
+
+			*LineTextCursor++ = HexDigits[ByteHigh];
+			*LineTextCursor++ = HexDigits[ByteLow];
+			*LineTextCursor++ = TEXT(' ');
+		}
+
+		*LineTextCursor++ = TEXT('\0');
+
+		UE_LOGF(LogRemoteHeap, VeryVerbose, "OnLineReceived: %llx : %ls", Address, LineText);
 	}
-	else
+
+	SRemoteHeapLineEntry* LineEntry = nullptr;
+
+	for (SRemoteHeapLineEntry& ExistingLineEntry : HeapLines)
+	{
+		if (ExistingLineEntry.BaseAddress == Address)
+		{
+			LineEntry = &ExistingLineEntry;
+		}
+	}
+
+	if (LineEntry == nullptr)
 	{
 		LineEntry = &HeapLines.Emplace_GetRef();
-		LineEntry->State = ERemoteHeapLineState::Shared;
-		LineEntry->Address = Address;
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnLineReceived: %llx : created new line entry"), Address);
 	}
 
+	LineEntry->State = ERemoteHeapLineState::Exclusive;
 	ensure(Data.Num() == RemoteHeapLineSize);
 	LineEntry->Data = Data;
-	LineEntry->LastMutatorServerId = InLastMutatorServerId;
-	LineEntry->LineVersion = LineVersion;
-	LineEntry->AllocationBase = AllocationBase;
-	LineEntry->AllocationSize = AllocationSize;
+	LineEntry->BaseAddress = Address;
+	LineEntry->RemoteServers.Reset();
 
-	//
-	// check our pending requests
-	//
-
-	// the line is at least Shared in both the read-satisfied and write-waiting cases
-	LineEntry->State = ERemoteHeapLineState::Shared;
-
-	// If a pending read request exists for this line it is now satisfied — remove it
-	for (int32 PendingIndex = 0; PendingIndex < PendingLineRequests.Num(); PendingIndex++)
+	for (int32 PendingRequestIndex = 0; PendingRequestIndex < PendingLineRequests.Num(); PendingRequestIndex++)
 	{
-		if (PendingLineRequests[PendingIndex].Address == Address &&
-			PendingLineRequests[PendingIndex].RequestedAccess == ERemoteHeapLineState::Shared)
+		FRemoteHeapLineRequest* PendingRequest = &PendingLineRequests[PendingRequestIndex];
+
+		if (PendingRequest->Address == Address)
 		{
-#if WITH_DEV_AUTOMATION_TESTS
-			FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::OnLineReceived_SharedRequestSatisfied);
-#endif
-			PendingLineRequests.RemoveAtSwap(PendingIndex, EAllowShrinking::No);
+			PendingLineRequests.RemoveAtSwap(PendingRequestIndex, EAllowShrinking::No);
 			break;
 		}
-	}
-
-	// If a pending write request exists for this line, update its ack tracking
-	for (FRemoteHeapLineRequest& PendingRequest : PendingLineRequests)
-	{
-		if ((PendingRequest.Address != Address) || (PendingRequest.RequestedAccess != ERemoteHeapLineState::Exclusive))
-			continue;
-
-		// If this line version is newer, reset ack tracking
-		if (LineVersion > PendingRequest.AckVersion)
-		{
-			PendingRequest.NeededAcks.Reset();
-			PendingRequest.ReceivedAcks.Reset();
-			PendingRequest.AckVersion = LineVersion;
-		}
-
-		// The server that sent us this data must also ack (confirming it evicted its copy)
-		// before we can claim exclusive ownership
-		PendingRequest.NeededAcks.Add(SenderServerId);
-
-		// I don't believe it's possible to reach this point and have all acks already
-		// satisfied, because the Ack from the server sending the line always comes after
-		// the sending of the line, so we definitely don't have an ack from this server yet
-		check(!PendingRequest.AreAcksSatisfied());
-
-#if WITH_DEV_AUTOMATION_TESTS
-		FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::OnLineReceived_ExclusiveRequest_WaitingForAcks);
-#endif
-		break; // at most one Exclusive request per address
 	}
 #endif
 }
 
-static void AddOutgoingLineRequest(TArray<FRemoteHeapOutgoingLineRequests>& OutgoingLineRequests,
-	uint64 Address, FRemoteWorkPriority Priority, FRemoteServerId Destination,
-	ERemoteHeapLineState RequestedAccess, bool bNeedsData)
+void FRemoteHeap::OnLineRequested(uint64 Address, FRemoteWorkPriority Priority, FRemoteServerId Destination)
 {
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+	UE_LOGF(LogRemoteHeap, Verbose, "OnLineRequested: %llx %ls %ls", Address, *Priority.ToString(), *Destination.ToString());
+
 	FRemoteHeapOutgoingLineRequests* LineRequests = nullptr;
 
 	for (FRemoteHeapOutgoingLineRequests& ExistingLineRequests : OutgoingLineRequests)
@@ -1075,16 +540,8 @@ static void AddOutgoingLineRequest(TArray<FRemoteHeapOutgoingLineRequests>& Outg
 		{
 			LineRequest = &ExistingLineRequest;
 
-			// only upgrade priority, access, and bNeedsData — never downgrade
-			if (IsHigherPriority(Priority, LineRequest->RequestPriority))
-			{
-				LineRequest->RequestPriority = Priority;
-			}
-			if (RequestedAccess == ERemoteHeapLineState::Exclusive)
-			{
-				LineRequest->RequestedAccess = ERemoteHeapLineState::Exclusive;
-			}
-			LineRequest->bNeedsData = LineRequest->bNeedsData || bNeedsData;
+			// update the priority
+			LineRequest->RequestPriority = Priority;
 			break;
 		}
 	}
@@ -1095,224 +552,24 @@ static void AddOutgoingLineRequest(TArray<FRemoteHeapOutgoingLineRequests>& Outg
 		LineRequest->Address = Address;
 		LineRequest->DestinationServerId = Destination;
 		LineRequest->RequestPriority = Priority;
-		LineRequest->RequestedAccess = RequestedAccess;
-		LineRequest->bNeedsData = bNeedsData;
 	}
 
 	// re-sort the list by priority (either this is a new request,
-	// or we may have updated the priority of an existing request)
-	// Sort exclusive requests before read requests at the same priority
+	// or we may have updated the priority of an existing request
 	LineRequests->IndividualRequests.Sort([](const FRemoteHeapOutgoingLineRequest& Lhs, const FRemoteHeapOutgoingLineRequest& Rhs) -> bool
 		{
-			if (IsHigherPriority(Lhs.RequestPriority, Rhs.RequestPriority))
-				return true;
-			if (IsHigherPriority(Rhs.RequestPriority, Lhs.RequestPriority))
-				return false;
-
-			// Same priority, sort exclusive requests first
-			return (Lhs.RequestedAccess == ERemoteHeapLineState::Exclusive);
+			return IsHigherPriority(Lhs.RequestPriority, Rhs.RequestPriority);
 		});
-}
-
-void FRemoteHeap::OnReadLineRequested(uint64 Address, FRemoteWorkPriority Priority, FRemoteServerId Destination)
-{
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_LOG(LogRemoteHeap, Verbose, TEXT("OnReadLineRequested: %llx %s %s"), Address, *Priority.ToString(), *Destination.ToString());
-
-	AddOutgoingLineRequest(OutgoingLineRequests, Address, Priority, Destination, ERemoteHeapLineState::Shared, true);
 #endif
 }
 
-void FRemoteHeap::OnExclusiveRequested(uint64 Address, FRemoteWorkPriority Priority, FRemoteServerId Destination, bool bNeedsData)
-{
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_LOG(LogRemoteHeap, Verbose, TEXT("OnExclusiveRequested: %llx %s %s bNeedsData=%d"), Address, *Priority.ToString(), *Destination.ToString(), bNeedsData);
-
-	AddOutgoingLineRequest(OutgoingLineRequests, Address, Priority, Destination, ERemoteHeapLineState::Exclusive, bNeedsData);
-#endif
-}
-
-void FRemoteHeap::OnExclusiveAck(uint64 Address, uint64 LineVersion,
-	FRemoteServerId AckingServer,
-	const TArray<FRemoteServerId>& ForwardedServers)
-{
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	{
-		TArray<FString> ForwardedStrings;
-		ForwardedStrings.Reserve(ForwardedServers.Num());
-		for (const FRemoteServerId& Server : ForwardedServers)
-		{
-			ForwardedStrings.Add(Server.ToString());
-		}
-		UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: %llx from %s, forwarded %d servers [%s]"),
-			Address, *AckingServer.ToString(), ForwardedServers.Num(), *FString::Join(ForwardedStrings, TEXT(", ")));
-	}
-
-	const SRemoteHeapLineEntry* HeapLineEntry = FindHeapLine(Address);
-
-	// Find the pending exclusive request for this address
-	FRemoteHeapLineRequest* MatchingRequest = nullptr;
-	int32 MatchingIndex = -1;
-
-	for (int32 PendingIndex = 0; PendingIndex < PendingLineRequests.Num(); PendingIndex++)
-	{
-		FRemoteHeapLineRequest& PendingRequest = PendingLineRequests[PendingIndex];
-		if ((PendingRequest.Address == Address) && (PendingRequest.RequestedAccess == ERemoteHeapLineState::Exclusive))
-		{
-			MatchingRequest = &PendingRequest;
-			MatchingIndex = PendingIndex;
-			break;
-		}
-	}
-
-	if (MatchingIndex == -1)
-	{
-		// this server has yielded the line to us and we expect more acks
-		// from the list of ForwardedServers, but we are no longer requesting
-		// write access to the line, so we need to forward this ack on to
-		// either the last mutator or the allocating server
-#if WITH_DEV_AUTOMATION_TESTS
-		FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::OnExclusiveAck_Abandoned);
-#endif
-
-		FRemoteServerId ForwardServerId = HeapLineEntry ? HeapLineEntry->LastMutatorServerId : RemoteHeapGetOwnerServerId(Address);
-
-		if (LocalServerId != ForwardServerId)
-		{
-			TArray<FRemoteServerId> CombinedForwarded = ForwardedServers;
-			CombinedForwarded.Add(AckingServer);
-
-			RemoteHeapExclusiveAckDelegate.ExecuteIfBound(ForwardServerId, Address, LineVersion, CombinedForwarded);
-
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: forwarding abandoned ack for %llx (v%llu) to %s"),
-				Address, LineVersion, *ForwardServerId.ToString());
-		}
-	}
-	else
-	{
-		if (LineVersion > MatchingRequest->AckVersion)
-		{
-			// Newer version: reset tracking and start fresh
-#if WITH_DEV_AUTOMATION_TESTS
-			FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::OnExclusiveAck_NewerVersion);
-#endif
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: %llx newer version reset (v%llu -> v%llu) from %s"),
-				Address, MatchingRequest->AckVersion, LineVersion, *AckingServer.ToString());
-
-			MatchingRequest->NeededAcks.Reset();
-			MatchingRequest->ReceivedAcks.Reset();
-			MatchingRequest->AckVersion = LineVersion;
-			MatchingRequest->NeededAcks = TSet<FRemoteServerId>(ForwardedServers);
-			MatchingRequest->ReceivedAcks.Add(AckingServer);
-		}
-		else if (LineVersion == MatchingRequest->AckVersion)
-		{
-			// Same version: accumulate
-			MatchingRequest->ReceivedAcks.Add(AckingServer);
-			for (const FRemoteServerId& ForwardedServer : ForwardedServers)
-			{
-				MatchingRequest->NeededAcks.Add(ForwardedServer);
-			}
-		}
-		else
-		{
-			// it is believed to be impossible to validly get a 'stale' ack because if
-			// a server sends an ack, then it understands it has yielded the line to
-			// an exclusive requester, so in order for anyone to full acquire that
-			// line, all acks need to resolve. Only after all acks resolve can the
-			// version be bumped, so it should not be possible to see an old ack version
-			check(false); 
-
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: ignoring stale ack for %llx (v%llu < v%llu)"),
-				Address, LineVersion, MatchingRequest->AckVersion);
-		}
-
-		{
-			TArray<FString> NeededStrings;
-			for (const FRemoteServerId& Server : MatchingRequest->NeededAcks)
-			{
-				NeededStrings.Add(Server.ToString());
-			}
-			TArray<FString> ReceivedStrings;
-			for (const FRemoteServerId& Server : MatchingRequest->ReceivedAcks)
-			{
-				ReceivedStrings.Add(Server.ToString());
-			}
-
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: %llx NeededAcks=[%s] ReceivedAcks=[%s]"),
-				Address, *FString::Join(NeededStrings, TEXT(", ")), *FString::Join(ReceivedStrings, TEXT(", ")));
-		}
-
-		// Check if all acks collected and we have the data
-		if (MatchingRequest->AreAcksSatisfied())
-		{
-			SRemoteHeapLineEntry* LineEntry = FindHeapLine(Address);
-
-			// all acks are satisfied - the line data arrives before the ack from any particular
-			// server, so we should already have the data
-			check(LineEntry && LineEntry->Data.Num() > 0);
-
-			// Promote to Exclusive
-#if WITH_DEV_AUTOMATION_TESTS
-			FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::OnExclusiveAck_SameVersion_Promoted);
-#endif
-			LineEntry->State = ERemoteHeapLineState::Exclusive;
-			LineEntry->LineVersion++;
-			LineEntry->LastMutatorServerId = LocalServerId;
-			LineEntry->RemoteServers.Reset();
-
-			PendingLineRequests.RemoveAtSwap(MatchingIndex, EAllowShrinking::No);
-
-			UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("OnExclusiveAck: line %llx promoted to Exclusive"), Address);
-		}
-	}
-#endif
-}
-
-void FRemoteHeap::OnLineDeallocated(uint64 Address)
-{
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_LOG(LogRemoteHeap, Verbose, TEXT("OnLineDeallocated: %llx"), Address);
-#if WITH_DEV_AUTOMATION_TESTS
-	FRemoteHeapCoverage::RecordFlow(ERemoteHeapCoverageFlow::OnLineDeallocated);
-#endif
-
-	// Remove from HeapLines
-	for (int32 LineIndex = 0; LineIndex < HeapLines.Num(); LineIndex++)
-	{
-		if (HeapLines[LineIndex].Address == Address)
-		{
-			HeapLines.RemoveAtSwap(LineIndex, EAllowShrinking::No);
-			break;
-		}
-	}
-
-	// Remove all pending requests for this address (both Read and Write)
-	for (int32 PendingIndex = 0; PendingIndex < PendingLineRequests.Num(); PendingIndex++)
-	{
-		int32 PendingIndexReversed = PendingLineRequests.Num() - PendingIndex - 1;
-		if (PendingLineRequests[PendingIndexReversed].Address == Address)
-		{
-			PendingLineRequests.RemoveAtSwap(PendingIndexReversed, EAllowShrinking::No);
-		}
-	}
-
-	// Remove from all active requests' RequestedLines maps so AreDependenciesSatisfied() no longer blocks
-	for (int32 RequestIndex = 0; RequestIndex < GetRequestCount(); RequestIndex++)
-	{
-		FRemoteHeapRequest* Request = GetRequestByIndex(RequestIndex);
-		Request->RequestedLines.Remove(Address);
-	}
-#endif
-}
-
-void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, void* DstData, bool bWillWriteHint)
+void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, void* DstData)
 {
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	uint64 LineAddressCursor = StartAddress & RemoteHeapLineMask;
 	FRemoteServerId OwnerServerId = RemoteHeapGetOwnerServerId(StartAddress); 
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("ExtractHeapRangeReadonly StartAddress: %llx Size %llu | Owner %s | bWillWriteHint %d"), StartAddress, Size, *OwnerServerId.ToString(), bWillWriteHint);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "ExtractHeapRangeReadonly StartAddress: %llx Size %llu | Owner %ls", StartAddress, Size, *OwnerServerId.ToString());
 
 	uint8* DstCursor = (uint8*)DstData;
 	uint64 DstAddressCursor = StartAddress;
@@ -1332,9 +589,9 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 		// is this line locally mutable?
 		for(SRemoteHeapLineData& HeapLine : ActiveRequest->LocalMutatedLines)
 		{
-			if (HeapLine.Address == LineAddressCursor)
+			if (HeapLine.BaseAddress == LineAddressCursor)
 			{
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("ExtractHeapRangeReadonly: line %llx found in mutable section"), LineAddressCursor);
+				UE_LOGF(LogRemoteHeap, VeryVerbose, "ExtractHeapRangeReadonly: line %llx found in mutable section", LineAddressCursor);
 					
 				// found the data in the mutable section
 				FMemory::Memcpy(DstCursor, &HeapLine.Data[(uint32)LineOffset], SizeToCopy);
@@ -1347,15 +604,19 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 		if (!bFound)
 		{
 			// check the global cache
-			if (SRemoteHeapLineEntry* HeapLine = FindHeapLine(LineAddressCursor))
+			for(SRemoteHeapLineEntry& HeapLine : HeapLines)
 			{
-				if (HeapLine->State == ERemoteHeapLineState::Exclusive ||
-					HeapLine->State == ERemoteHeapLineState::Shared)
+				if (HeapLine.BaseAddress == LineAddressCursor)
 				{
-					UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("ExtractHeapRangeReadonly: line %llx found in readonly section"), LineAddressCursor);
-					FMemory::Memcpy(DstCursor, &HeapLine->Data[(uint32)LineOffset], SizeToCopy);
+					if (HeapLine.State == ERemoteHeapLineState::Exclusive)
+					{
+						UE_LOGF(LogRemoteHeap, VeryVerbose, "ExtractHeapRangeReadonly: line %llx found in readonly section", LineAddressCursor);
+						FMemory::Memcpy(DstCursor, &HeapLine.Data[(uint32)LineOffset], SizeToCopy);
 
-					bFound = true;
+						bFound = true;
+					}
+
+					break;
 				}
 			}
 		}
@@ -1378,32 +639,11 @@ void FRemoteHeap::ExtractHeapRangeReadonly(uint64 StartAddress, uint64 Size, voi
 		{
 			for (uint64 UnavailableLine : PendingUnavailable)
 			{
-				if (bWillWriteHint)
-				{
-					// Write subsumes Read — set Write directly
-					ActiveRequest->RequestedLines.FindOrAdd(UnavailableLine) = ERemoteHeapLineState::Exclusive;
-				}
-				else
-				{
-					// if the line is already requested, don't overwrite it (it might be requested for
-					// write, which we don't want to downgrade)
-					ERemoteHeapLineState* Existing = ActiveRequest->RequestedLines.Find(UnavailableLine);
-					if (!Existing)
-					{
-						ActiveRequest->RequestedLines.Add(UnavailableLine, ERemoteHeapLineState::Shared);
-					}
-				}
+				ActiveRequest->RequestedLines.Add(UnavailableLine);
 			}
 		};
 
-		if (bWillWriteHint)
-		{
-			RemoteExecutor::AbortTransactionRequiresDependencies(TEXT("remote heap read (with write hint)"));
-		}
-		else
-		{
-			RemoteExecutor::AbortTransactionRequiresDependencies(TEXT("remote heap read"));
-		}
+		RemoteExecutor::AbortTransactionRequiresDependencies(TEXT("remote heap read"));
 	}
 #endif
 }
@@ -1414,7 +654,7 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 	uint64 LineAddressCursor = StartAddress & RemoteHeapLineMask;
 	FRemoteServerId OwnerServerId = RemoteHeapGetOwnerServerId(StartAddress);
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("InsertHeapRangeMutable StartAddress: %llx Size %llu | Owner %s"), StartAddress, Size, *OwnerServerId.ToString());
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "InsertHeapRangeMutable StartAddress: %llx Size %llu | Owner %ls", StartAddress, Size, *OwnerServerId.ToString());
 
 	const uint8* SrcCursor = (const uint8*)SrcData;
 	uint64 SrcAddressCursor = StartAddress;
@@ -1434,11 +674,11 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 		// is this line locally mutable?
 		for(SRemoteHeapLineData& MutableHeapLine : ActiveRequest->LocalMutatedLines)
 		{
-			if (MutableHeapLine.Address == LineAddressCursor)
+			if (MutableHeapLine.BaseAddress == LineAddressCursor)
 			{
 				// found the data in the mutable section
 
-				UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("InsertHeapRangeMutable: line %llx found in mutable section"), LineAddressCursor);
+				UE_LOGF(LogRemoteHeap, VeryVerbose, "InsertHeapRangeMutable: line %llx found in mutable section", LineAddressCursor);
 				FMemory::Memcpy(&MutableHeapLine.Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
 
 				bFound = true;
@@ -1449,17 +689,22 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 		if (!bFound)
 		{
 			// can we pull a line into the mutable section?
-			if (SRemoteHeapLineEntry* HeapLine = FindHeapLine(LineAddressCursor))
+			for(SRemoteHeapLineEntry& HeapLine : HeapLines)
 			{
-				if (HeapLine->State == ERemoteHeapLineState::Exclusive)
+				if (HeapLine.BaseAddress == LineAddressCursor)
 				{
-					UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("InsertHeapRangeMutable: line %llx found in readonly section, moving to mutable"), LineAddressCursor);
+					if (HeapLine.State == ERemoteHeapLineState::Exclusive)
+					{
+						UE_LOGF(LogRemoteHeap, VeryVerbose, "InsertHeapRangeMutable: line %llx found in readonly section, moving to mutable", LineAddressCursor);
 
-					// make a copy of the cached line into the mutable section
-					SRemoteHeapLineData& MutableHeapLine = ActiveRequest->LocalMutatedLines.Emplace_GetRef(*HeapLine);
-					FMemory::Memcpy(&MutableHeapLine.Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
+						// make a copy of the cached line into the mutable section
+						SRemoteHeapLineData& MutableHeapLine = ActiveRequest->LocalMutatedLines.Emplace_GetRef(HeapLine);
+						FMemory::Memcpy(&MutableHeapLine.Data[(uint32)LineOffset], SrcCursor, SizeToCopy);
 
-					bFound = true;
+						bFound = true;
+					}
+
+					break;
 				}
 			}
 		}
@@ -1482,8 +727,7 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 		{
 			for (uint64 UnavailableLine : PendingUnavailable)
 			{
-				// Write subsumes Read — set Write directly
-				ActiveRequest->RequestedLines.FindOrAdd(UnavailableLine) = ERemoteHeapLineState::Exclusive;
+				ActiveRequest->RequestedLines.Add(UnavailableLine);
 			}
 		};
 
@@ -1492,76 +736,76 @@ void FRemoteHeap::InsertHeapRangeMutable(uint64 StartAddress, uint64 Size, const
 #endif
 }
 
-uint8 FRemoteHeap::RemoteHeapRead1(uint64 Addr, bool bWillWriteHint)
+uint8 FRemoteHeap::RemoteHeapRead1(uint64 Addr)
 {
 	uint8 Result = 0;
-	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result, bWillWriteHint);
+	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result);
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapRead1: %llx %02x"), Addr, (uint32)Result);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapRead1: %llx %02x", Addr, (uint32)Result);
 	return Result;
 }
 
 void FRemoteHeap::RemoteHeapWrite1(uint64 Addr, uint8 Value)
 {
 	InsertHeapRangeMutable(Addr, sizeof(Value), &Value);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapWrite1: %llx %02x"), Addr, (uint32)Value);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapWrite1: %llx %02x", Addr, (uint32)Value);
 }
 
-uint16 FRemoteHeap::RemoteHeapRead2(uint64 Addr, bool bWillWriteHint)
+uint16 FRemoteHeap::RemoteHeapRead2(uint64 Addr)
 {
 	uint16 Result = 0;
-	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result, bWillWriteHint);
+	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result);
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapRead2: %llx %04x"), Addr, Result);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapRead2: %llx %04x", Addr, Result);
 	return Result;
 }
 
 void FRemoteHeap::RemoteHeapWrite2(uint64 Addr, uint16 Value)
 {
 	InsertHeapRangeMutable(Addr, sizeof(Value), &Value);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapWrite2: %llx %04x"), Addr, Value);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapWrite2: %llx %04x", Addr, Value);
 }
 
-uint32 FRemoteHeap::RemoteHeapRead4(uint64 Addr, bool bWillWriteHint)
+uint32 FRemoteHeap::RemoteHeapRead4(uint64 Addr)
 {
 	uint32 Result = 0;
-	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result, bWillWriteHint);
+	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result);
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapRead4: %llx %08x"), Addr, Result);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapRead4: %llx %08x", Addr, Result);
 	return Result;
 }
 
 void FRemoteHeap::RemoteHeapWrite4(uint64 Addr, uint32 Value)
 {
 	InsertHeapRangeMutable(Addr, sizeof(Value), &Value);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapWrite4: %llx %08x"), Addr, Value);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapWrite4: %llx %08x", Addr, Value);
 }
 
-uint64 FRemoteHeap::RemoteHeapRead8(uint64 Addr, bool bWillWriteHint)
+uint64 FRemoteHeap::RemoteHeapRead8(uint64 Addr)
 {
 	uint64 Result = 0;
-	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result, bWillWriteHint);
+	ExtractHeapRangeReadonly(Addr, sizeof(Result), &Result);
 
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapRead8: %llx %016llx"), Addr, Result);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapRead8: %llx %016llx", Addr, Result);
 	return Result;
 }
 
 void FRemoteHeap::RemoteHeapWrite8(uint64 Addr, uint64 Value)
 {
 	InsertHeapRangeMutable(Addr, sizeof(Value), &Value);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapWrite8: %llx %016llx"), Addr, Value);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapWrite8: %llx %016llx", Addr, Value);
 }
 
-void FRemoteHeap::RemoteHeapRead(void* DestPointer, uint64 Size, uint64 SourceAddress, bool bWillWriteHint)
+void FRemoteHeap::RemoteHeapRead(void* DestPointer, uint64 Size, uint64 SourceAddress)
 {
-	ExtractHeapRangeReadonly(SourceAddress, Size, DestPointer, bWillWriteHint);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapRead: %llx (size %llu)"), SourceAddress, Size);
+	ExtractHeapRangeReadonly(SourceAddress, Size, DestPointer);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapRead: %llx (size %llu)", SourceAddress, Size);
 }
 
 void FRemoteHeap::RemoteHeapWrite(uint64 DestAddress, uint64 Size, const void* SourcePointer)
 {
 	InsertHeapRangeMutable(DestAddress, Size, SourcePointer);
-	UE_LOG(LogRemoteHeap, VeryVerbose, TEXT("RemoteHeapWrite: %llx (size %llu)"), DestAddress, Size);
+	UE_LOGF(LogRemoteHeap, VeryVerbose, "RemoteHeapWrite: %llx (size %llu)", DestAddress, Size);
 }
 
 void* FRemoteHeap::RemoteHeapAllocate(uint64 Size)
@@ -1576,39 +820,28 @@ void* FRemoteHeap::RemoteHeapAllocate(uint64 Size)
 
 	UE_AUTORTFM_OPEN
 	{
-		if (AllocatorOverride)
-			Result = AllocatorOverride->Allocate(AllocatorOverride->Context, Size);
-		else
-			Result = jit_heap_try_allocate(Size);
+		Result = jit_heap_try_allocate(Size);
 	};
 
-	UE_AUTORTFM_ONABORT(this, Result)
+	UE_AUTORTFM_ONABORT(Result)
 	{
-		if (AllocatorOverride)
-			AllocatorOverride->Deallocate(AllocatorOverride->Context, Result);
-		else
-			jit_heap_deallocate(Result);
+		jit_heap_deallocate(Result);
 	};
 
-	uint64 AllocationBase = (uint64)Result;
-	uint64 LineAddressCursor = AllocationBase;
+	uint64 LineAddressCursor = (uint64)Result;
 	uint64 LineAddressEnd = LineAddressCursor + Size;
 
 	while(LineAddressCursor < LineAddressEnd)
 	{
-		SRemoteHeapLineEntry& NewHeapLine = FRemoteHeap::Instance->HeapLines.Emplace_GetRef();
-		NewHeapLine.Address = LineAddressCursor;
+		SRemoteHeapLineEntry& NewHeapLine = HeapLines.Emplace_GetRef();
+		NewHeapLine.BaseAddress = LineAddressCursor;
 		NewHeapLine.State = ERemoteHeapLineState::Exclusive;
-		NewHeapLine.LineVersion = 1;
-		NewHeapLine.LastMutatorServerId = FRemoteHeap::Instance->LocalServerId;
 		NewHeapLine.Data.SetNum(RemoteHeapLineSize);
-		NewHeapLine.AllocationBase = AllocationBase;
-		NewHeapLine.AllocationSize = Size;
 
 		LineAddressCursor += RemoteHeapLineSize;
 	}
 
-	UE_LOG(LogRemoteHeap, Verbose, TEXT("RemoteHeapAllocate: %llx (size %llu)"), Result, Size);
+	UE_LOGF(LogRemoteHeap, Verbose, "RemoteHeapAllocate: %llx (size %llu)", Result, Size);
 
 #endif
 
@@ -1621,154 +854,68 @@ void FRemoteHeap::RemoteHeapDeallocate(void* Ptr)
 		return;
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
+	// did we allocate this memory?
 	uint64 Address = 0;
 	FMemory::Memcpy(&Address, &Ptr, sizeof(uint64));
 
-	uint64 LineAddress = Address & RemoteHeapLineMask;
-	check(Address == LineAddress);
 	FRemoteServerId OwnerServer = RemoteHeapGetOwnerServerId(Address);
 
-	if (OwnerServer != LocalServerId)
+	UE_AUTORTFM_ONCOMMIT(Ptr, Address, OwnerServer)
 	{
-		// We are not the allocating server - forward the deallocation to the owner.
-		// The allocating server is responsible for acquiring Exclusive access to all
-		// lines before freeing, so we don't need to do that here. Our HeapLines
-		// entries will be cleaned up via OnLineDeallocated once the allocating server
-		// completes the deallocation.
-		UE_AUTORTFM_ONCOMMIT(this, Address, OwnerServer)
+		if (OwnerServer == FRemoteServerId::GetLocalServerId())
 		{
-			UE_LOG(LogRemoteHeap, Verbose, TEXT("RemoteHeapDeallocate (remote %s): %llx"), *OwnerServer.ToString(), Address);
-			RemoteHeapDeallocateDelegate.ExecuteIfBound(Address, OwnerServer);
-		};
-		return;
-	}
-
-
-	// Find the first line to get the allocation metadata
-	const SRemoteHeapLineEntry* FirstLine = FindHeapLine(LineAddress);
-	check(FirstLine != nullptr);
-	uint64 AllocBase = FirstLine->AllocationBase;
-	uint64 AllocSize = FirstLine->AllocationSize;
-
-	check(AllocBase != 0 && AllocSize != 0);
-	check(Address == AllocBase);
-
-	// We are the allocating server - require Exclusive access on ALL lines before
-	// freeing to ensure all caches are evicted across all servers, otherwise we risk
-	// stale data if the same address range is allocated again later
-	bool bAllExclusive = true;
-
-	for (uint64 LineCursor = AllocBase; LineCursor < AllocBase + AllocSize; LineCursor += RemoteHeapLineSize)
-	{
-		const SRemoteHeapLineEntry* HeapLine = FindHeapLine(LineCursor);
-		if (!HeapLine || HeapLine->State != ERemoteHeapLineState::Exclusive)
-		{
-			bAllExclusive = false;
-			break;
-		}
-	}
-
-	if (!bAllExclusive)
-	{
-		// Request Write access for ALL lines in the allocation, not just the ones
-		// currently non-Exclusive, because Exclusive lines could be evicted before retry
-		UE_AUTORTFM_OPEN
-		{
-			for (uint64 LineCursor = AllocBase; LineCursor < AllocBase + AllocSize; LineCursor += RemoteHeapLineSize)
-			{
-				ActiveRequest->RequestedLines.FindOrAdd(LineCursor) = ERemoteHeapLineState::Exclusive;
-			}
-		};
-		RemoteExecutor::AbortTransactionRequiresDependencies(TEXT("remote heap deallocate requires exclusive"));
-		return;
-	}
-
-	UE_AUTORTFM_ONCOMMIT(this, Ptr, Address, AllocBase, AllocSize)
-	{
-		UE_LOG(LogRemoteHeap, Verbose, TEXT("RemoteHeapDeallocate (local): %llx"), Address);
-		if (AllocatorOverride)
-		{
-			AllocatorOverride->Deallocate(AllocatorOverride->Context, (void*)Ptr);
+			UE_LOGF(LogRemoteHeap, Verbose, "RemoteHeapDeallocate (local): %llx", Address);
+			jit_heap_deallocate((void*)Ptr);
 		}
 		else
 		{
-			jit_heap_deallocate((void*)Ptr);
-		}
-
-		// Remove HeapLines entries for all lines in this allocation
-		for (int32 LineIndex = 0; LineIndex < HeapLines.Num(); LineIndex++)
-		{
-			int32 LineIndexReversed = HeapLines.Num() - LineIndex - 1;
-			if (HeapLines[LineIndexReversed].AllocationBase == AllocBase)
-			{
-				HeapLines.RemoveAtSwap(LineIndexReversed, EAllowShrinking::No);
-			}
+			UE_LOGF(LogRemoteHeap, Verbose, "RemoteHeapDeallocate (remote %ls): %llx", *OwnerServer.ToString(), Address);
+			RemoteHeapDeallocateDelegate.ExecuteIfBound(Address, OwnerServer);
 		}
 	};
 
 #endif
 }
 
-void RemoteHeapOnLineReceived(uint64 Address, const TArray<uint8>& Data,
-	FRemoteServerId LastMutatorServerId, uint64 LineVersion,
-	FRemoteServerId SenderServerId,
-	uint64 AllocationBase, uint64 AllocationSize)
+void RemoteHeapOnLineReceived(uint64 Address, const TArray<uint8>& Data)
 {
-	FRemoteHeap::Instance->OnLineReceived(Address, Data, LastMutatorServerId, LineVersion, SenderServerId, AllocationBase, AllocationSize);
+	GRemoteHeap.OnLineReceived(Address, Data);
 }
 
 void RemoteHeapOnLineRequested(uint64 Address, FRemoteWorkPriority Priority, FRemoteServerId Destination)
 {
-	FRemoteHeap::Instance->OnReadLineRequested(Address, Priority, Destination);
-}
-
-void RemoteHeapOnExclusiveRequested(uint64 Address, FRemoteWorkPriority Priority,
-	FRemoteServerId Destination, bool bNeedsData)
-{
-	FRemoteHeap::Instance->OnExclusiveRequested(Address, Priority, Destination, bNeedsData);
-}
-
-void RemoteHeapOnExclusiveAck(uint64 Address, uint64 LineVersion,
-	FRemoteServerId AckingServer,
-	const TArray<FRemoteServerId>& ForwardedServers)
-{
-	FRemoteHeap::Instance->OnExclusiveAck(Address, LineVersion, AckingServer, ForwardedServers);
-}
-
-void RemoteHeapOnLineDeallocated(uint64 Address)
-{
-	FRemoteHeap::Instance->OnLineDeallocated(Address);
+	GRemoteHeap.OnLineRequested(Address, Priority, Destination);
 }
 
 void RemoteHeapDeallocate(uint64 Address)
 {
-	FRemoteHeap::Instance->RemoteHeapDeallocate((void*)Address);
+	GRemoteHeap.RemoteHeapDeallocate((void*)Address);
 }
 
 void FRemoteHeapAllocator::ForAnyElementType::ResizeAllocation(FRemoteHeapAllocator::SizeType CurrentNum, FRemoteHeapAllocator::SizeType NewMax, FRemoteHeapAllocator::SizeType NumBytesPerElement)
 {
 	if (NewMax == 0)
 	{
-		FRemoteHeap::Instance->RemoteHeapDeallocate(Allocation);
+		GRemoteHeap.RemoteHeapDeallocate(Allocation);
 		Allocation = nullptr;
 	}
 	else
 	{
-		void* NewMemory = FRemoteHeap::Instance->RemoteHeapAllocate(NewMax * NumBytesPerElement);
-
+		void* NewMemory = GRemoteHeap.RemoteHeapAllocate(NewMax * NumBytesPerElement);
+		
 		if (CurrentNum != 0)
 		{
 			FMemory::Memcpy(NewMemory, Allocation, CurrentNum * NumBytesPerElement); //-V575
 		}
 
-		FRemoteHeap::Instance->RemoteHeapDeallocate(Allocation);
+		GRemoteHeap.RemoteHeapDeallocate(Allocation);
 		Allocation = NewMemory;
 	}
 }
 
 FRemoteHeapAllocator::ForAnyElementType::~ForAnyElementType()
 {
-	FRemoteHeap::Instance->RemoteHeapDeallocate(Allocation);
+	GRemoteHeap.RemoteHeapDeallocate(Allocation);
 	Allocation = nullptr;
 }
 

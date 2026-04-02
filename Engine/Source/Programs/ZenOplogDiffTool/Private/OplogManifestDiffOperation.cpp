@@ -16,10 +16,10 @@ IOplogDiffOperation::ERunningState FOplogManifestDiff::Run()
 {
 	if (!LoadManifests())
 	{
-		UE_LOG(LogZenOplogDiffTool, Error, TEXT("Failed to load manifests"));
+		UE_LOGF(LogZenOplogDiffTool, Error, "Failed to load manifests");
 		return ERunningState::Error;
 	}
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("Diffing oplogs..."));
+	UE_LOGF(LogZenOplogDiffTool, Display, "Diffing oplogs...");
 	DiffResults = DiffManifests(Manifest1, Manifest2);
 
 	return ERunningState::Success;
@@ -27,7 +27,7 @@ IOplogDiffOperation::ERunningState FOplogManifestDiff::Run()
 
 bool FOplogManifestDiff::LoadManifests()
 {
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("Loading oplogs..."));
+	UE_LOGF(LogZenOplogDiffTool, Display, "Loading oplogs...");
 	FGraphEventArray LoadingTasks;
 	TAtomic<bool> bLoadedOk = true;
 	LoadingTasks.Add(FFunctionGraphTask::CreateAndDispatchWhenReady([this, &bLoadedOk]()
@@ -35,7 +35,7 @@ bool FOplogManifestDiff::LoadManifests()
 		UE::FLoadOplogManifestResult LoadedManifest1 = UE::LoadOplogManifestFromFile(ManifestToDiff1);
 		if (LoadedManifest1.Result != UE::FLoadOplogManifestResult::EStatus::Ok)
 		{
-			UE_LOG(LogZenOplogDiffTool, Error, TEXT("Failed to load manifest from file %s"), *ManifestToDiff1);
+			UE_LOGF(LogZenOplogDiffTool, Error, "Failed to load manifest from file %ls", *ManifestToDiff1);
 			bLoadedOk = false;
 		}
 		else
@@ -48,7 +48,7 @@ bool FOplogManifestDiff::LoadManifests()
 		UE::FLoadOplogManifestResult LoadedManifest2 = UE::LoadOplogManifestFromFile(ManifestToDiff2);
 		if (LoadedManifest2.Result != UE::FLoadOplogManifestResult::EStatus::Ok)
 		{
-			UE_LOG(LogZenOplogDiffTool, Error, TEXT("Failed to load manifest from file %s"), *ManifestToDiff2);
+			UE_LOGF(LogZenOplogDiffTool, Error, "Failed to load manifest from file %ls", *ManifestToDiff2);
 			bLoadedOk = false;
 		}
 		else

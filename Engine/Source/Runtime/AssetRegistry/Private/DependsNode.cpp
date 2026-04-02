@@ -11,10 +11,10 @@ void SortDependencyList(TArray<FDependsNode*>& Dependencies, TBitArray<>* Flags,
 
 void FDependsNode::PrintNode() const
 {
-	UE_LOG(LogAssetRegistry, Log, TEXT("*** Printing DependsNode: %s ***"), *GetIdentifier().ToString());
-	UE_LOG(LogAssetRegistry, Log, TEXT("*** Dependencies:"));
+	UE_LOGF(LogAssetRegistry, Log, "*** Printing DependsNode: %ls ***", *GetIdentifier().ToString());
+	UE_LOGF(LogAssetRegistry, Log, "*** Dependencies:");
 	PrintDependencies();
-	UE_LOG(LogAssetRegistry, Log, TEXT("*** Referencers:"));
+	UE_LOGF(LogAssetRegistry, Log, "*** Referencers:");
 	PrintReferencers();
 }
 
@@ -810,15 +810,15 @@ void FDependsNode::PrintDependenciesRecursive(const FString& Indent, TSet<const 
 	if (!IsThisNotNull(this, "FDependsNode::PrintDependenciesRecursive"))
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("%sNULL"), *Indent);
+		UE_LOGF(LogAssetRegistry, Log, "%lsNULL", *Indent);
 	}
 	else if ( VisitedNodes.Contains(this) )
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("%s[CircularReferenceTo]%s"), *Indent, *GetIdentifier().ToString());
+		UE_LOGF(LogAssetRegistry, Log, "%ls[CircularReferenceTo]%ls", *Indent, *GetIdentifier().ToString());
 	}
 	else
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("%s%s"), *Indent, *GetIdentifier().ToString());
+		UE_LOGF(LogAssetRegistry, Log, "%ls%ls", *Indent, *GetIdentifier().ToString());
 		VisitedNodes.Add(this);
 
 		IterateOverDependencies([&Indent, &VisitedNodes](FDependsNode* InDependency,
@@ -840,15 +840,15 @@ void FDependsNode::PrintReferencersRecursive(const FString& Indent, TSet<const F
 	if (!IsThisNotNull(this, "FDependsNode::PrintReferencersRecursive"))
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("%sNULL"), *Indent);
+		UE_LOGF(LogAssetRegistry, Log, "%lsNULL", *Indent);
 	}
 	else if ( VisitedNodes.Contains(this) )
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("%s[CircularReferenceTo]%s"), *Indent, *GetIdentifier().ToString());
+		UE_LOGF(LogAssetRegistry, Log, "%ls[CircularReferenceTo]%ls", *Indent, *GetIdentifier().ToString());
 	}
 	else
 	{
-		UE_LOG(LogAssetRegistry, Log, TEXT("%s%s"), *Indent, *GetIdentifier().ToString());
+		UE_LOGF(LogAssetRegistry, Log, "%ls%ls", *Indent, *GetIdentifier().ToString());
 		VisitedNodes.Add(this);
 
 		for (FDependsNode* Node : Referencers)

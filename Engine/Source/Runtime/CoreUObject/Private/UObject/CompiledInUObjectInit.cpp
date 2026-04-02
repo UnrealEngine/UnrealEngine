@@ -705,7 +705,7 @@ void FCompiledInObjectRegistry::FinishConstructingObjects()
 			ConstructObject(Field);
 		}
 
-		UE_LOG(LogUObjectBootstrap, Verbose, TEXT("UObjectLoadAllCompiledInDefaultProperties After Registrant %s %s"), *Class->GetPackage()->GetName(), *Class->GetName());
+		UE_LOGF(LogUObjectBootstrap, Verbose, "UObjectLoadAllCompiledInDefaultProperties After Registrant %ls %ls", *Class->GetPackage()->GetName(), *Class->GetName());
 	});
 
 }
@@ -776,9 +776,9 @@ void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
 		SCOPED_BOOT_TIMING("CoreUObject Classes");
 		for (UClass* Class : NewClassesInCoreUObject) // we do these first because we assume these never trigger loads
 		{
-			UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+			UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 			Class->GetDefaultObject();
-			UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+			UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 		}
 	}
 	if (!NewClassesInEngine.IsEmpty())
@@ -786,9 +786,9 @@ void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
 		SCOPED_BOOT_TIMING("Engine Classes");
 		for (UClass* Class : NewClassesInEngine) // we do these second because we want to bring the engine up before the game
 		{
-			UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+			UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 			Class->GetDefaultObject();
-			UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+			UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 		}
 	}
 	if (!NewClasses.IsEmpty())
@@ -796,9 +796,9 @@ void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
 		SCOPED_BOOT_TIMING("Other Classes");
 		for (UClass* Class : NewClasses)
 		{
-			UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject Begin %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+			UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject Begin %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 			Class->GetDefaultObject();
-			UE_LOG(LogUObjectBootstrap, Verbose, TEXT("GetDefaultObject End %s %s"), *Class->GetOutermost()->GetName(), *Class->GetName());
+			UE_LOGF(LogUObjectBootstrap, Verbose, "GetDefaultObject End %ls %ls", *Class->GetOutermost()->GetName(), *Class->GetName());
 		}
 	}
 	FFeedbackContext& ErrorsFC = UClass::GetDefaultPropertiesFeedbackContext();
@@ -808,10 +808,10 @@ void FCompiledInObjectRegistry::CreateClassDefaultObjects(FName InModuleName)
 		ErrorsFC.GetErrorsAndWarningsAndEmpty(AllErrorsAndWarnings);
 
 		FString AllInOne;
-		UE_LOG(LogUObjectBootstrap, Warning, TEXT("-------------- Default Property warnings and errors:"));
+		UE_LOGF(LogUObjectBootstrap, Warning, "-------------- Default Property warnings and errors:");
 		for (const FString& ErrorOrWarning : AllErrorsAndWarnings)
 		{
-			UE_LOG(LogUObjectBootstrap, Warning, TEXT("%s"), *ErrorOrWarning);
+			UE_LOGF(LogUObjectBootstrap, Warning, "%ls", *ErrorOrWarning);
 			AllInOne += ErrorOrWarning;
 			AllInOne += TEXT("\n");
 		}

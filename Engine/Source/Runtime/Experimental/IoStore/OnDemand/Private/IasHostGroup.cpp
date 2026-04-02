@@ -297,13 +297,13 @@ bool FIASHostGroup::OnFailedResponse()
 	const float Average = Impl->HttpErrorHistory.AvgSetBits();
 	const bool bAboveHighWaterMark = Average > GIasHttpErrorHighWater;
 
-	UE_LOG(LogIas, Verbose, TEXT("[%s] %.2f%% the last %d HTTP requests failed"), *Impl->Name.ToString(),  Average * 100.0f, GIasHttpErrorSampleCount);
+	UE_LOGF(LogIas, Verbose, "[%ls] %.2f%% the last %d HTTP requests failed", *Impl->Name.ToString(),  Average * 100.0f, GIasHttpErrorSampleCount);
 
 	if (bAboveHighWaterMark && IsConnected())
 	{
 		if (Disconnect())
 		{
-			UE_LOG(LogIas, Warning, TEXT("[%s] Host group disabled due to high water mark of %.2f of the last %d requests reached"),
+			UE_LOGF(LogIas, Warning, "[%ls] Host group disabled due to high water mark of %.2f of the last %d requests reached",
 				*Impl->Name.ToString(), GIasHttpErrorHighWater * 100.0f, GIasHttpErrorSampleCount);
 
 			return true;

@@ -439,16 +439,16 @@ int32 UDumpMaterialInfoCommandlet::Main(const FString& Params)
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT("DumpMaterialInfo"));
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT("This commandlet will dump information about materials."));
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT("A typical way to invoke it is: <YourProject> -run=DumpMaterialInfo -targetplatform=Windows -unattended -sm6 -allowcommandletrendering -nomaterialshaderddc -csv=C:/output.csv"));
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT(""));
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT("Options:"));
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT(" -help           Print this message"));
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT(" -help=columns   Print the list of available columns"));
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT(" -csv=filename   Writes the output to a CSV file"));
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT(" -material=name  Only dump materials matching this material name or regular expression"));
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT(" -columns=a,b    Comma-seperated list of the columns that should be included in the output"));
+		UE_LOGF(LogDumpMaterialInfo, Log, "DumpMaterialInfo");
+		UE_LOGF(LogDumpMaterialInfo, Log, "This commandlet will dump information about materials.");
+		UE_LOGF(LogDumpMaterialInfo, Log, "A typical way to invoke it is: <YourProject> -run=DumpMaterialInfo -targetplatform=Windows -unattended -sm6 -allowcommandletrendering -nomaterialshaderddc -csv=C:/output.csv");
+		UE_LOGF(LogDumpMaterialInfo, Log, "");
+		UE_LOGF(LogDumpMaterialInfo, Log, "Options:");
+		UE_LOGF(LogDumpMaterialInfo, Log, " -help           Print this message");
+		UE_LOGF(LogDumpMaterialInfo, Log, " -help=columns   Print the list of available columns");
+		UE_LOGF(LogDumpMaterialInfo, Log, " -csv=filename   Writes the output to a CSV file");
+		UE_LOGF(LogDumpMaterialInfo, Log, " -material=name  Only dump materials matching this material name or regular expression");
+		UE_LOGF(LogDumpMaterialInfo, Log, " -columns=a,b    Comma-seperated list of the columns that should be included in the output");
 		return 0;
 	}
 
@@ -457,18 +457,18 @@ int32 UDumpMaterialInfoCommandlet::Main(const FString& Params)
 	{
 		if ((*Help) == TEXT("columns"))
 		{
-			UE_LOG(LogDumpMaterialInfo, Display, TEXT("Available columns:"));
+			UE_LOGF(LogDumpMaterialInfo, Display, "Available columns:");
 			for (const MaterialInfo::FPropertySet& PropertySet : GetMaterialInfoProperties())
 			{
 				for (const FString& PropertyName : PropertySet.PropertyNames)
 				{
-					UE_LOG(LogDumpMaterialInfo, Display, TEXT("   %s"), *PropertyName);
+					UE_LOGF(LogDumpMaterialInfo, Display, "   %ls", *PropertyName);
 				}
 			}
 		}
 		else
 		{
-			UE_LOG(LogDumpMaterialInfo, Error, TEXT("Unknown help option %s"), **Help);
+			UE_LOGF(LogDumpMaterialInfo, Error, "Unknown help option %ls", **Help);
 			return 1;
 		}
 		return 0;
@@ -478,7 +478,7 @@ int32 UDumpMaterialInfoCommandlet::Main(const FString& Params)
 	FString* CsvPath = ParamVals.Find(TEXT("csv"));
 	if (!CsvPath)
 	{
-		UE_LOG(LogDumpMaterialInfo, Error, TEXT("No output CSV file path was specified"));
+		UE_LOGF(LogDumpMaterialInfo, Error, "No output CSV file path was specified");
 		return 1;
 	}
 	FString* RequestedMaterialPatternString = ParamVals.Find(TEXT("material"));
@@ -512,7 +512,7 @@ int32 UDumpMaterialInfoCommandlet::Main(const FString& Params)
 		});
 	}
 
-	UE_LOG(LogDumpMaterialInfo, Log, TEXT("Searching for materials within the project..."));
+	UE_LOGF(LogDumpMaterialInfo, Log, "Searching for materials within the project...");
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
@@ -522,13 +522,13 @@ int32 UDumpMaterialInfoCommandlet::Main(const FString& Params)
 	{
 		TArray<FAssetData> MaterialAssets;
 		AssetRegistry.GetAssetsByClass(UMaterial::StaticClass()->GetClassPathName(), MaterialAssets, true);
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT("Found %d materials"), MaterialAssets.Num());
+		UE_LOGF(LogDumpMaterialInfo, Log, "Found %d materials", MaterialAssets.Num());
 		MaterialInterfaceAssets = MaterialAssets;
 	}
 	{
 		TArray<FAssetData> MaterialInstanceAssets;
 		AssetRegistry.GetAssetsByClass(UMaterialInstance::StaticClass()->GetClassPathName(), MaterialInstanceAssets, true);
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT("Found %d material instances"), MaterialInstanceAssets.Num());
+		UE_LOGF(LogDumpMaterialInfo, Log, "Found %d material instances", MaterialInstanceAssets.Num());
 		MaterialInterfaceAssets.Append(MaterialInstanceAssets);
 	}
 
@@ -538,7 +538,7 @@ int32 UDumpMaterialInfoCommandlet::Main(const FString& Params)
 	FArchive* CsvFileWriter = IFileManager::Get().CreateFileWriter(**CsvPath);
 	if (!CsvFileWriter)
 	{
-		UE_LOG(LogDumpMaterialInfo, Error, TEXT("Failed to open output file %s"), **CsvPath);
+		UE_LOGF(LogDumpMaterialInfo, Error, "Failed to open output file %ls", **CsvPath);
 		return 1;
 	}
 
@@ -563,13 +563,13 @@ int32 UDumpMaterialInfoCommandlet::Main(const FString& Params)
 
 	for (ITargetPlatform* Platform : Platforms)
 	{
-		UE_LOG(LogDumpMaterialInfo, Display, TEXT("Compiling shaders for %s..."), *Platform->PlatformName());
+		UE_LOGF(LogDumpMaterialInfo, Display, "Compiling shaders for %ls...", *Platform->PlatformName());
 
 		const int MaxBatchSize = 1000;
 		int NumBatches = FMath::DivideAndRoundUp(MaterialInterfaceAssets.Num(), MaxBatchSize);
 		for (int BatchIndex = 0; BatchIndex < NumBatches; BatchIndex++)
 		{
-			UE_LOG(LogDumpMaterialInfo, Display, TEXT("Dumping batch %d of %d"), BatchIndex, NumBatches);
+			UE_LOGF(LogDumpMaterialInfo, Display, "Dumping batch %d of %d", BatchIndex, NumBatches);
 			DumpMaterials(
 				CsvWriter,
 				TArrayView<FAssetData>(MaterialInterfaceAssets).Mid(BatchIndex * MaxBatchSize, MaxBatchSize),
@@ -615,7 +615,7 @@ static void DumpMaterials(
 			UMaterial* Material = MaterialInterface->GetMaterial();
 			if (Material)
 			{
-				UE_LOG(LogDumpMaterialInfo, Display, TEXT("BeginCache for %s"), *MaterialInterface->GetFullName());
+				UE_LOGF(LogDumpMaterialInfo, Display, "BeginCache for %ls", *MaterialInterface->GetFullName());
 				MaterialInterface->BeginCacheForCookedPlatformData(Platform);
 				// need to call this once for all objects before any calls to ProcessAsyncResults as otherwise we'll potentially upload
 				// incremental/incomplete shadermaps to DDC (as this function actually triggers compilation, some compiles for a particular
@@ -630,7 +630,7 @@ static void DumpMaterials(
 	}
 	TSet<UMaterialInterface*> MaterialsToAnalyse = MaterialsToCompile;
 
-	UE_LOG(LogDumpMaterialInfo, Log, TEXT("Found %d materials to compile."), MaterialsToCompile.Num());
+	UE_LOGF(LogDumpMaterialInfo, Log, "Found %d materials to compile.", MaterialsToCompile.Num());
 
 	static constexpr bool bLimitExecutationTime = false;
 	int32 PreviousOutstandingJobs = 0;
@@ -639,7 +639,7 @@ static void DumpMaterials(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(SubmitJobs);
 
-		UE_LOG(LogDumpMaterialInfo, Display, TEXT("Submit Jobs"));
+		UE_LOGF(LogDumpMaterialInfo, Display, "Submit Jobs");
 
 		while (MaterialsToCompile.Num())
 		{
@@ -649,8 +649,8 @@ static void DumpMaterials(
 				if (MaterialInterface->IsCachedCookedPlatformDataLoaded(Platform))
 				{
 					It.RemoveCurrent();
-					UE_LOG(LogDumpMaterialInfo, Display, TEXT("Finished cache for %s."), *MaterialInterface->GetFullName());
-					UE_LOG(LogDumpMaterialInfo, Display, TEXT("Materials remaining: %d"), MaterialsToCompile.Num());
+					UE_LOGF(LogDumpMaterialInfo, Display, "Finished cache for %ls.", *MaterialInterface->GetFullName());
+					UE_LOGF(LogDumpMaterialInfo, Display, "Materials remaining: %d", MaterialsToCompile.Num());
 				}
 
 				GShaderCompilingManager->ProcessAsyncResults(bLimitExecutationTime, false /* bBlockOnGlobalShaderCompilation */);
@@ -660,7 +660,7 @@ static void DumpMaterials(
 					const int32 CurrentOutstandingJobs = GShaderCompilingManager->GetNumOutstandingJobs();
 					if (CurrentOutstandingJobs != PreviousOutstandingJobs)
 					{
-						UE_LOG(LogDumpMaterialInfo, Display, TEXT("Outstanding Jobs: %d"), CurrentOutstandingJobs);
+						UE_LOGF(LogDumpMaterialInfo, Display, "Outstanding Jobs: %d", CurrentOutstandingJobs);
 						PreviousOutstandingJobs = CurrentOutstandingJobs;
 					}
 
@@ -682,7 +682,7 @@ static void DumpMaterials(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ProcessShaderCompileResults);
 
-		UE_LOG(LogDumpMaterialInfo, Log, TEXT("ProcessAsyncResults"));
+		UE_LOGF(LogDumpMaterialInfo, Log, "ProcessAsyncResults");
 
 		while (GShaderCompilingManager->IsCompiling())
 		{
@@ -693,7 +693,7 @@ static void DumpMaterials(
 				const int32 CurrentOutstandingJobs = GShaderCompilingManager->GetNumOutstandingJobs();
 				if (CurrentOutstandingJobs != PreviousOutstandingJobs)
 				{
-					UE_LOG(LogDumpMaterialInfo, Display, TEXT("Outstanding Jobs: %d"), CurrentOutstandingJobs);
+					UE_LOGF(LogDumpMaterialInfo, Display, "Outstanding Jobs: %d", CurrentOutstandingJobs);
 					PreviousOutstandingJobs = CurrentOutstandingJobs;
 				}
 
@@ -759,7 +759,7 @@ static void DumpMaterials(
 				CurrentResource->CacheGivenTypes(VFTypes, PipelineTypes, ShaderTypes);
 			}
 
-			if (!CurrentResource->IsGameThreadShaderMapComplete()) { UE_LOG(LogDumpMaterialInfo, Warning, TEXT("Missing shader map data")); }
+			if (!CurrentResource->IsGameThreadShaderMapComplete()) { UE_LOGF(LogDumpMaterialInfo, Warning, "Missing shader map data"); }
 
 			FMaterialRelevance MaterialRelevance = CurrentResource->GetMaterialInterface()->GetRelevance(ShaderPlatform);
 
@@ -794,7 +794,7 @@ static void DumpMaterials(
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(ClearCachedCookedPlatformData);
 
-		UE_LOG(LogDumpMaterialInfo, Display, TEXT("Clear Cached Cooked Platform Data"));
+		UE_LOGF(LogDumpMaterialInfo, Display, "Clear Cached Cooked Platform Data");
 
 		for (const FAssetData& AssetData : MaterialInterfaceAssets)
 		{

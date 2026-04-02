@@ -126,8 +126,8 @@ FMassFragmentRequirements::FMassFragmentRequirements(const TSharedRef<FMassEntit
 
 void FMassFragmentRequirements::Initialize(const TSharedRef<FMassEntityManager>& EntityManager)
 {
-	UE_CLOG(CachedEntityManager && (CachedEntityManager != EntityManager), LogMass, Warning
-		, TEXT("Trying to initialize FMassFragmentRequirements with another entity manager"));
+	UE_CLOGF(CachedEntityManager && (CachedEntityManager != EntityManager), LogMass, Warning
+		, "Trying to initialize FMassFragmentRequirements with another entity manager");
 	if (bInitialized)
 	{
 		return;

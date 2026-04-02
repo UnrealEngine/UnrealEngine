@@ -101,13 +101,13 @@ public:
 		
 		if (InSampleRate < 8000 || InSampleRate > 48000)
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Voice capture doesn't support %d hz"), InSampleRate);
+			UE_LOGF(LogVoiceCapture, Warning, "Voice capture doesn't support %d hz", InSampleRate);
 			return false;
 		}
 		
 		if (InNumChannels < 0 || InNumChannels > 2)
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Voice capture only supports 1 or 2 channels"));
+			UE_LOGF(LogVoiceCapture, Warning, "Voice capture only supports 1 or 2 channels");
 			return false;
 		}
 		
@@ -116,7 +116,7 @@ public:
 		AudioObjectPropertyAddress Address = { kAudioHardwarePropertyDefaultInputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
 		if ( AudioObjectGetPropertyData(kAudioObjectSystemObject, &Address, 0, nullptr, &PropSize, &InputDevice) != 0 || InputDevice == kAudioDeviceUnknown )
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Couldn't get Default CoreAudio input device"));
+			UE_LOGF(LogVoiceCapture, Warning, "Couldn't get Default CoreAudio input device");
 			return false;
 		}
 		
@@ -140,7 +140,7 @@ public:
 		AudioComponent Component = AudioComponentFindNext(nullptr, & ComponentDesc);
 		if ( !Component || AudioComponentInstanceNew(Component, &StreamComponent) != 0 || !StreamComponent || AudioUnitInitialize(StreamComponent) != 0 )
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Couldn't get CoreAudio input component"));
+			UE_LOGF(LogVoiceCapture, Warning, "Couldn't get CoreAudio input component");
 			return false;
 		}
 		
@@ -150,7 +150,7 @@ public:
 		OSStatus Error = AudioUnitSetProperty(StreamComponent, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0, &EnableOutput, sizeof(EnableOutput));
 		if ( Error != 0 )
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Couldn't configure CoreAudio I/O settings"));
+			UE_LOGF(LogVoiceCapture, Warning, "Couldn't configure CoreAudio I/O settings");
 			AudioComponentInstanceDispose(StreamComponent);
 			return false;
 		}
@@ -158,7 +158,7 @@ public:
 		Error = AudioUnitSetProperty(StreamComponent, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Input, 1, &EnableInput, sizeof(EnableInput));
 		if ( Error != 0 )
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Couldn't configure CoreAudio I/O settings"));
+			UE_LOGF(LogVoiceCapture, Warning, "Couldn't configure CoreAudio I/O settings");
 			AudioComponentInstanceDispose(StreamComponent);
 			return false;
 		}
@@ -166,7 +166,7 @@ public:
 		Error = AudioUnitSetProperty(StreamComponent, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &InputDevice, sizeof(InputDevice));
 		if ( Error != 0 )
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Couldn't configure CoreAudio I/O settings"));
+			UE_LOGF(LogVoiceCapture, Warning, "Couldn't configure CoreAudio I/O settings");
 			AudioComponentInstanceDispose(StreamComponent);
 			return false;
 		}
@@ -179,7 +179,7 @@ public:
 		if ( AudioUnitSetProperty(StreamComponent, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 0, &InputCb, sizeof(InputCb)) != 0
 			|| AudioUnitGetProperty(StreamComponent, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 1, &NativeDesc, &PropSize) != 0)
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Couldn't configure CoreAudio input component"));
+			UE_LOGF(LogVoiceCapture, Warning, "Couldn't configure CoreAudio input component");
 			AudioComponentInstanceDispose(StreamComponent);
 			return false;
 		}
@@ -188,7 +188,7 @@ public:
 		OutputDesc.mSampleRate = NativeDesc.mSampleRate;
 		if ( AudioUnitSetProperty(StreamComponent, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Output, 1, (void *)&OutputDesc, sizeof(OutputDesc)) != 0 )
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Couldn't configure CoreAudio input component format"));
+			UE_LOGF(LogVoiceCapture, Warning, "Couldn't configure CoreAudio input component format");
 			AudioComponentInstanceDispose(StreamComponent);
 			return false;
 		}
@@ -198,7 +198,7 @@ public:
 		{
 			if ( AudioConverterNew(&OutputDesc, &StreamDesc, &StreamConverter) != 0 || !StreamConverter )
 			{
-				UE_LOG(LogVoiceCapture, Warning, TEXT("Couldn't configure CoreAudio input format converter"));
+				UE_LOGF(LogVoiceCapture, Warning, "Couldn't configure CoreAudio input format converter");
 				AudioComponentInstanceDispose(StreamComponent);
 				return false;
 			}
@@ -209,7 +209,7 @@ public:
 		Address = { kAudioDevicePropertySafetyOffset, kAudioDevicePropertyScopeInput, 0 };
 		if ( AudioObjectGetPropertyData(InputDevice, &Address, 0, nullptr, &PropSize, &SafetyOffset) != 0 )
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Couldn't get CoreAudio input latency"));
+			UE_LOGF(LogVoiceCapture, Warning, "Couldn't get CoreAudio input latency");
 			AudioComponentInstanceDispose(StreamComponent);
 			if(StreamConverter)
 			{
@@ -225,7 +225,7 @@ public:
 		Address = { kAudioDevicePropertyBufferFrameSize, kAudioDevicePropertyScopeInput, 0 };
 		if ( AudioObjectGetPropertyData(InputDevice, &Address, 0, nullptr, &PropSize, &BufferSize) != 0 )
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Couldn't get CoreAudio input latency"));
+			UE_LOGF(LogVoiceCapture, Warning, "Couldn't get CoreAudio input latency");
 			AudioComponentInstanceDispose(StreamComponent);
 			if(StreamConverter)
 			{
@@ -250,7 +250,7 @@ public:
 			BufferList[i].mData = FMemory::Malloc(BufferSize);
 			if ( !BufferList[i].mData )
 			{
-				UE_LOG(LogVoiceCapture, Warning, TEXT("Couldn't allocate CoreAudio Buffer List backing store"));
+				UE_LOGF(LogVoiceCapture, Warning, "Couldn't allocate CoreAudio Buffer List backing store");
 				for ( uint32 j = i; j > 0; j-- )
 				{
 					FMemory::Free(BufferList[j-1].mData);
@@ -325,7 +325,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to start capture %d"), Error);
+			UE_LOGF(LogVoiceCapture, Warning, "Failed to start capture %d", Error);
 			return false;
 		}
 	}
@@ -336,7 +336,7 @@ public:
 		OSStatus Error = AudioOutputUnitStop(StreamComponent);
 		if ( Error != 0 )
 		{
-			UE_LOG(LogVoiceCapture, Warning, TEXT("Failed to stop capture %d"), Error);
+			UE_LOGF(LogVoiceCapture, Warning, "Failed to stop capture %d", Error);
 		}
 		VoiceCaptureState = EVoiceCaptureState::NotCapturing;
 		WriteBuffer = 0;
@@ -451,7 +451,7 @@ public:
 	virtual void DumpState() const
 	{
 		/** NYI */
-		UE_LOG(LogVoiceCapture, Display, TEXT("NYI"));
+		UE_LOGF(LogVoiceCapture, Display, "NYI");
 	}
 
 private:

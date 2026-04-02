@@ -292,7 +292,7 @@ void FCacheStoreStats::AddRequest(const FCacheStoreRequestStats& Stats)
 
 	if (!Stats.Latency.IsInfinity())
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Adding request latency of %.2fms from %s on %s with status %s"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Adding request latency of %.2fms from %ls on %ls with status %ls",
 			*Name, Stats.Latency.ToMilliseconds(), LexToString(Stats.Op), LexToString(Stats.Type), *WriteToString<32>(Stats.Status));
 		AverageLatency.Add(Stats.StartTime, Stats.EndTime, Stats.Latency.ToSeconds());
 	}
@@ -327,7 +327,7 @@ void FCacheStoreStats::AddLatency(FMonotonicTimePoint StartTime, FMonotonicTimeP
 {
 	if (!Latency.IsInfinity())
 	{
-		UE_LOG(LogDerivedDataCache, VeryVerbose, TEXT("%s: Adding non-request latency of %.2fms"),
+		UE_LOGF(LogDerivedDataCache, VeryVerbose, "%ls: Adding non-request latency of %.2fms",
 			*Name, Latency.ToMilliseconds());
 		AverageLatency.Add(StartTime, EndTime, Latency.ToSeconds());
 	}

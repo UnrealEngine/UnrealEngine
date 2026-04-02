@@ -860,7 +860,7 @@ static void GetTriIndicesUsingEdge(const int32 Edge0, const int32 Edge1, const T
 			}
 			else
 			{
-				UE_LOG(LogPhysics, Log,  TEXT("GetTriIndicesUsingEdge : 3 tris share an edge.") );
+				UE_LOGF(LogPhysics, Log,  "GetTriIndicesUsingEdge : 3 tris share an edge." );
 			}
 		}
 	}
@@ -992,7 +992,7 @@ bool FKConvexElem::HullFromPlanes(const TArray<FPlane>& InPlanes, const TArray<F
 	// If the collision volume isn't closed, return an error so the model can be discarded
 	if(TotalPolyArea < 0.001f)
 	{
-		UE_LOG(LogPhysics, Log,  TEXT("Total Polygon Area invalid: %f"), TotalPolyArea );
+		UE_LOGF(LogPhysics, Log,  "Total Polygon Area invalid: %f", TotalPolyArea );
 		return false;
 	}
 

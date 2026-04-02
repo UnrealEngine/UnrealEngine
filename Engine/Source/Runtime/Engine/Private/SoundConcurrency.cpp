@@ -42,8 +42,8 @@ namespace SoundConcurrencyPrivate
 		{
 			if (const USoundBase* Sound = ActiveSound.GetSound())
 			{
-				UE_LOG(LogAudioConcurrency, Verbose,
-					TEXT("Sound '%s' concurrency generation '%i' target volume update: %.3f to %.3f."),
+				UE_LOGF(LogAudioConcurrency, Verbose,
+					"Sound '%ls' concurrency generation '%i' target volume update: %.3f to %.3f.",
 					*Sound->GetName(),
 					SoundData.Generation,
 					LastTargetVolume,
@@ -294,7 +294,7 @@ void FConcurrencyGroup::AddActiveSound(FActiveSound& ActiveSound)
 
 	if (ActiveSound.ConcurrencyGroupData.Contains(GroupID))
 	{
-		UE_LOG(LogAudioConcurrency, Fatal, TEXT("Attempting to add active sound '%s' to concurrency group multiple times."), *ActiveSound.GetOwnerName());
+		UE_LOGF(LogAudioConcurrency, Fatal, "Attempting to add active sound '%ls' to concurrency group multiple times.", *ActiveSound.GetOwnerName());
 		return;
 	}
 
@@ -515,7 +515,7 @@ bool FConcurrencyGroup::CanPlaySoundNow(float InCurrentTime) const
 		const float DeltaTime = InCurrentTime - LastTimePlayed;
 		if (DeltaTime < Settings.RetriggerTime)
 		{
-			UE_LOG(LogAudioConcurrency, VeryVerbose, TEXT("Rejected Sound for Group ID (%d) with DeltaTime: %.2f"), GroupID, DeltaTime);
+			UE_LOGF(LogAudioConcurrency, VeryVerbose, "Rejected Sound for Group ID (%d) with DeltaTime: %.2f", GroupID, DeltaTime);
 			return false;
 		}
 	}
@@ -657,7 +657,7 @@ FConcurrencyGroup* FSoundConcurrencyManager::CanPlaySound(const FActiveSound& Ne
 	FConcurrencyGroup* ConcurrencyGroup = ConcurrencyGroups.FindRef(GroupID);
 	if (!ConcurrencyGroup)
 	{
-		UE_LOG(LogAudioConcurrency, Warning, TEXT("Attempting to add active sound '%s' (owner '%s') to invalid concurrency group."),
+		UE_LOGF(LogAudioConcurrency, Warning, "Attempting to add active sound '%ls' (owner '%ls') to invalid concurrency group.",
 			NewActiveSound.GetSound() ? *NewActiveSound.GetSound()->GetFullName() : TEXT("Unset"),
 			*NewActiveSound.GetOwnerName());
 		return nullptr;
@@ -979,7 +979,7 @@ FActiveSound* FSoundConcurrencyManager::CreateAndEvictActiveSounds(const FActive
 
 		if (SoundToEvict->GetSound())
 		{
-			UE_LOG(LogAudioConcurrency, VeryVerbose, TEXT("Evicting Sound %s due to concurrency"), *(SoundToEvict->GetSound()->GetName()));
+			UE_LOGF(LogAudioConcurrency, VeryVerbose, "Evicting Sound %ls due to concurrency", *(SoundToEvict->GetSound()->GetName()));
 		}
 
 		StopDueToVoiceStealing(*SoundToEvict);
@@ -999,7 +999,7 @@ void FSoundConcurrencyManager::RemoveActiveSound(FActiveSound& ActiveSound)
 		FConcurrencyGroup* ConcurrencyGroup = ConcurrencyGroups.FindRef(ConcurrencyGroupID);
 		if (!ConcurrencyGroup)
 		{
-			UE_LOG(LogAudioConcurrency, Error, TEXT("Attempting to remove stopped sound '%s' from inactive concurrency group."),
+			UE_LOGF(LogAudioConcurrency, Error, "Attempting to remove stopped sound '%ls' from inactive concurrency group.",
 				ActiveSound.GetSound() ? *ActiveSound.GetSound()->GetName(): TEXT("Unset"));
 			continue;
 		}
@@ -1089,7 +1089,7 @@ void FSoundConcurrencyManager::StopDueToVoiceStealing(FActiveSound& ActiveSound)
 		ActiveSound.ClearAudioComponent();
 		if (USoundBase* Sound = ActiveSound.GetSound())
 		{
-			UE_LOG(LogAudioConcurrency, Verbose, TEXT("Playing ActiveSound %s Virtualizing: Sound's voice stollen due to concurrency group maximum met."), *Sound->GetName());
+			UE_LOGF(LogAudioConcurrency, Verbose, "Playing ActiveSound %ls Virtualizing: Sound's voice stollen due to concurrency group maximum met.", *Sound->GetName());
 		}
 		ActiveSound.AudioDevice->AddVirtualLoop(VirtualLoop);
 	}

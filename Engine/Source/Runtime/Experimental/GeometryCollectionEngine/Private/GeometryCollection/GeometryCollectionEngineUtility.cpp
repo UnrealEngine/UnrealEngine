@@ -254,7 +254,7 @@ void GeometryCollectionEngineUtility::PrintDetailedStatistics(const FGeometryCol
 
 
 
-	UE_LOG(LogGeoemtryCollectionClean, Log, TEXT("%s"), *Buffer);
+	UE_LOGF(LogGeoemtryCollectionClean, Log, "%ls", *Buffer);
 }
 
 void GeometryCollectionEngineUtility::PrintDetailedStatisticsSummary(const TArray<const FGeometryCollection*> GeometryCollectionArray)
@@ -309,7 +309,7 @@ void GeometryCollectionEngineUtility::PrintDetailedStatisticsSummary(const TArra
 			Buffer += FString::Printf(TEXT("Level: %d = %d\n"), Level, LevelTransformsAll[Level]);
 		}
 
-		UE_LOG(LogGeoemtryCollectionClean, Log, TEXT("%s"), *Buffer);
+		UE_LOGF(LogGeoemtryCollectionClean, Log, "%ls", *Buffer);
 	}	
 }
 
@@ -367,7 +367,7 @@ void GeometryCollectionEngineUtility::ComputeNormals(FGeometryCollection* Geomet
 		Normals[i] = TmpNormal[i];
 	}
 #else
-	UE_LOG(LogGeoemtryCollectionClean, Fatal, TEXT("GeometryCollectionEngineUtility::ComputeNormals not supported in non-editor builds"));
+	UE_LOGF(LogGeoemtryCollectionClean, Fatal, "GeometryCollectionEngineUtility::ComputeNormals not supported in non-editor builds");
 #endif
 }
 
@@ -444,7 +444,7 @@ void GeometryCollectionEngineUtility::ComputeTangents(FGeometryCollection* Geome
 		TangentV[i].Normalize();
 	}
 #else
-	UE_LOG(LogGeoemtryCollectionClean, Fatal, TEXT("GeometryCollectionEngineUtility::ComputeTangents not supported in non-editor builds"));
+	UE_LOGF(LogGeoemtryCollectionClean, Fatal, "GeometryCollectionEngineUtility::ComputeTangents not supported in non-editor builds");
 #endif
 }
 

@@ -107,7 +107,7 @@ inline TUniquePtr<ISplineInterface> CreateSplineFromArchive(FArchive& Ar)
     
 	if (Version < 1)
 	{
-		UE_LOG(LogSpline, Error, TEXT("Unsupported spline serialization version: %d"), Version);
+		UE_LOGF(LogSpline, Error, "Unsupported spline serialization version: %d", Version);
 		return nullptr;
 	}
     
@@ -120,7 +120,7 @@ inline TUniquePtr<ISplineInterface> CreateSplineFromArchive(FArchive& Ar)
     
 	if (!Result)
 	{
-		UE_LOG(LogSpline, Error, TEXT("Failed to create spline type 0x%08X"), TypeId);
+		UE_LOGF(LogSpline, Error, "Failed to create spline type 0x%08X", TypeId);
 		return nullptr;
 	}
     

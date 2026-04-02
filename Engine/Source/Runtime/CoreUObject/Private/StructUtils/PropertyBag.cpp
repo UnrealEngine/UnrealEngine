@@ -2335,7 +2335,7 @@ TValueOrError<FString, EPropertyBagResult> FInstancedPropertyBag::GetValueSerial
 	FString OutStringValue;
 	if (!Property->ExportText_Direct(OutStringValue, ValueAddress, ValueAddress, nullptr, PPF_None))
 	{
-		UE_LOG(LogCore, Warning, TEXT("PropertyBag: Getting the serialized value of the property '%s' failed."), *Desc->Name.ToString());
+		UE_LOGF(LogCore, Warning, "PropertyBag: Getting the serialized value of the property '%ls' failed.", *Desc->Name.ToString());
 		return MakeError(EPropertyBagResult::TypeMismatch);
 	}
 
@@ -2858,7 +2858,7 @@ EPropertyBagResult FInstancedPropertyBag::SetValueSerializedString(const FName N
 
 	if (!Property->ImportText_Direct(*InValue, GetMutableValueAddress(Desc), nullptr, PPF_None))
 	{
-		UE_LOG(LogCore, Warning, TEXT("PropertyBag: Setting the value of the property '%s' failed because the string representation provided was not accepted."), *Desc->Name.ToString());
+		UE_LOGF(LogCore, Warning, "PropertyBag: Setting the value of the property '%ls' failed because the string representation provided was not accepted.", *Desc->Name.ToString());
 		return EPropertyBagResult::TypeMismatch;
 	}
 
@@ -3338,7 +3338,7 @@ bool FInstancedPropertyBag::Serialize(FArchive& Ar)
 			}
 			else
 			{
-				UE_LOG(LogCore, Warning, TEXT("Unable to create serialized UPropertyBag -> Advance %u bytes in the archive and reset to empty FInstancedPropertyBag"), SerialSize);
+				UE_LOGF(LogCore, Warning, "Unable to create serialized UPropertyBag -> Advance %u bytes in the archive and reset to empty FInstancedPropertyBag", SerialSize);
 				Ar.Seek(Ar.Tell() + SerialSize);
 			}
 		}
@@ -4067,7 +4067,7 @@ TArray<FPropertyBagPropertyDesc> UPropertyBag::SanitizePropertyDescs(const TArra
 		{
 			if (InOutTypeObject == nullptr || InOutTypeObject->GetClass()->IsChildOf(UScriptStruct::StaticClass()) == false)
 			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Struct property '%s' is missing type."), *PropertyName.ToString());
+				UE_LOGF(LogCore, Warning, "PropertyBag: Struct property '%ls' is missing type.", *PropertyName.ToString());
 				InOutTypeObject = FPropertyBagMissingStruct::StaticStruct();
 			}
 		}
@@ -4075,7 +4075,7 @@ TArray<FPropertyBagPropertyDesc> UPropertyBag::SanitizePropertyDescs(const TArra
 		{
 			if (InOutTypeObject == nullptr || InOutTypeObject->GetClass()->IsChildOf(UEnum::StaticClass()) == false)
 			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Enum property '%s' is missing type."), *PropertyName.ToString());
+				UE_LOGF(LogCore, Warning, "PropertyBag: Enum property '%ls' is missing type.", *PropertyName.ToString());
 				InOutTypeObject = StaticEnum<EPropertyBagMissingEnum>();
 			}
 		}
@@ -4083,7 +4083,7 @@ TArray<FPropertyBagPropertyDesc> UPropertyBag::SanitizePropertyDescs(const TArra
 		{
 			if (InOutTypeObject == nullptr)
 			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Object property '%s' is missing type."), *PropertyName.ToString());
+				UE_LOGF(LogCore, Warning, "PropertyBag: Object property '%ls' is missing type.", *PropertyName.ToString());
 				InOutTypeObject = UPropertyBagMissingObject::StaticClass();
 			}
 		}
@@ -4091,7 +4091,7 @@ TArray<FPropertyBagPropertyDesc> UPropertyBag::SanitizePropertyDescs(const TArra
 		{
 			if (InOutTypeObject == nullptr || InOutTypeObject->GetClass()->IsChildOf(UClass::StaticClass()) == false)
 			{
-				UE_LOG(LogCore, Warning, TEXT("PropertyBag: Class property '%s' is missing type."), *PropertyName.ToString());
+				UE_LOGF(LogCore, Warning, "PropertyBag: Class property '%ls' is missing type.", *PropertyName.ToString());
 				InOutTypeObject = UPropertyBagMissingObject::StaticClass();
 			}
 		}
@@ -4250,7 +4250,7 @@ void UPropertyBag::DecrementRefCount() const
 		}
 		if (OldCount <= 0)
 		{
-			UE_LOG(LogCore, Error, TEXT("PropertyBag: DestroyStruct is called when RefCount is %d."), OldCount);
+			UE_LOGF(LogCore, Error, "PropertyBag: DestroyStruct is called when RefCount is %d.", OldCount);
 		}
 	};
 }
@@ -4297,7 +4297,7 @@ void UPropertyBag::FinishDestroy()
 	const int32 Count = RefCount.load(); 
 	if (Count > 0 && !IsEngineExitRequested())
 	{
-		UE_LOG(LogCore, Error, TEXT("PropertyBag: Expecting RefCount to be zero on destructor, but it is %d."), Count);
+		UE_LOGF(LogCore, Error, "PropertyBag: Expecting RefCount to be zero on destructor, but it is %d.", Count);
 	}
 	
 	Super::FinishDestroy();

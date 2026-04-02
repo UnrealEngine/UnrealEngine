@@ -911,7 +911,7 @@ void FEditorModeTools::ActivateMode(FEditorModeID InID, bool bToggle)
 
 	if (!ScriptableMode)
 	{
-		UE_LOG(LogEditorModes, Log, TEXT("FEditorModeTools::ActivateMode : Couldn't find mode '%s'."), *InID.ToString());
+		UE_LOGF(LogEditorModes, Log, "FEditorModeTools::ActivateMode : Couldn't find mode '%ls'.", *InID.ToString());
 		// Just return and leave the mode list unmodified
 		return;
 	}

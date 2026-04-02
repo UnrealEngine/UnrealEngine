@@ -161,7 +161,7 @@ TSharedRef<ISlateStyle> FStarshipCoreStyle::Create()
 	if (!FPaths::FileExists(CanaryPath))
 	{
 		// Checkerboard is the default brush so we check for that. No slate fonts are required as those will fall back properly
-		UE_LOG(LogSlate, Warning, TEXT("FStarshipCoreStyle assets not detected, skipping FStarshipCoreStyle initialization"));
+		UE_LOGF(LogSlate, Warning, "FStarshipCoreStyle assets not detected, skipping FStarshipCoreStyle initialization");
 
 		return Style;
 	}

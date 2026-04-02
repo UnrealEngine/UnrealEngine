@@ -27,9 +27,9 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsLogClassNames
 	{
 		if(InParams.Num() == 0)
 		{
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Unsufficient parameters. Command usage:"));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Example: VisualGraphUtils.Object.LogClassNames skeletal material"));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Provide one or more search tokens for case insensitive search within all known (loaded) class names."));
+			UE_LOGF(LogVisualGraphUtils, Error, "Unsufficient parameters. Command usage:");
+			UE_LOGF(LogVisualGraphUtils, Error, "Example: VisualGraphUtils.Object.LogClassNames skeletal material");
+			UE_LOGF(LogVisualGraphUtils, Error, "Provide one or more search tokens for case insensitive search within all known (loaded) class names.");
 			return;
 		}
 
@@ -43,14 +43,14 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsLogClassNames
 				{
 					const FString PathName = ClassIt->GetPathName();
 					ClipboardContent += PathName + TEXT("\n");
-					UE_LOG(LogVisualGraphUtils, Display, TEXT("Found Class %s"), *PathName);
+					UE_LOGF(LogVisualGraphUtils, Display, "Found Class %ls", *PathName);
 				}
 			}
 		}
 
 		FPlatformApplicationMisc::ClipboardCopy(*ClipboardContent);
 
-		UE_LOG(LogVisualGraphUtils, Display, TEXT("The content has also been copied to the clipboard."));
+		UE_LOGF(LogVisualGraphUtils, Display, "The content has also been copied to the clipboard.");
 	})
 );
 
@@ -62,9 +62,9 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsLogInstancesOfClass
 	{
 		if(InParams.Num() == 0)
 		{
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Unsufficient parameters. Command usage:"));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Example: VisualGraphUtils.Object.LogInstancesOfClass /Script/Engine.EdGraphNode"));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Provide one or more class path names"));
+			UE_LOGF(LogVisualGraphUtils, Error, "Unsufficient parameters. Command usage:");
+			UE_LOGF(LogVisualGraphUtils, Error, "Example: VisualGraphUtils.Object.LogInstancesOfClass /Script/Engine.EdGraphNode");
+			UE_LOGF(LogVisualGraphUtils, Error, "Provide one or more class path names");
 			return;
 		}
 
@@ -77,19 +77,19 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsLogInstancesOfClass
 				{
 					const FString PathName = ObjectOfClass->GetPathName();
 					ClipboardContent += PathName + TEXT("\n");
-					UE_LOG(LogVisualGraphUtils, Display, TEXT("Found Instance %s"), *PathName);
+					UE_LOGF(LogVisualGraphUtils, Display, "Found Instance %ls", *PathName);
 				}, true, RF_NoFlags);
 			}
 			else
 			{
-				UE_LOG(LogVisualGraphUtils, Error, TEXT("Class with pathname '%s' not found."), *ObjectPathName);
+				UE_LOGF(LogVisualGraphUtils, Error, "Class with pathname '%ls' not found.", *ObjectPathName);
 				return;
 			}
 		}
 
 		FPlatformApplicationMisc::ClipboardCopy(*ClipboardContent);
 
-		UE_LOG(LogVisualGraphUtils, Display, TEXT("The content has also been copied to the clipboard."));
+		UE_LOGF(LogVisualGraphUtils, Display, "The content has also been copied to the clipboard.");
 	})
 );
 
@@ -101,13 +101,13 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectReferences
 	{
 		if(InParams.Num() == 0)
 		{
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Unsufficient parameters. Command usage:"));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Example: VisualGraphUtils.Object.CollectReferences /Game/Animation/ControlRig/BasicControls_CtrlRig skip=/Script/RigVMDeveloper.RigVMNode skip=/Script/RigVMDeveloper.RigVMLink skip=/Script/Engine.EdGraph skip=/Script/Engine.EdGraphNode withinpackageonly"));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Provide one or more path names for packages or objects to collect all references."));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Optionally provide one or more path names for classes / outers to skip using the skip= token."));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Use the the withinpackageonly token to limit the search within the source package(s) only."));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Use the the skipchildren token to skip following objects within each outer (children)."));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Use the the skipreferences token to skip following direct references."));
+			UE_LOGF(LogVisualGraphUtils, Error, "Unsufficient parameters. Command usage:");
+			UE_LOGF(LogVisualGraphUtils, Error, "Example: VisualGraphUtils.Object.CollectReferences /Game/Animation/ControlRig/BasicControls_CtrlRig skip=/Script/RigVMDeveloper.RigVMNode skip=/Script/RigVMDeveloper.RigVMLink skip=/Script/Engine.EdGraph skip=/Script/Engine.EdGraphNode withinpackageonly");
+			UE_LOGF(LogVisualGraphUtils, Error, "Provide one or more path names for packages or objects to collect all references.");
+			UE_LOGF(LogVisualGraphUtils, Error, "Optionally provide one or more path names for classes / outers to skip using the skip= token.");
+			UE_LOGF(LogVisualGraphUtils, Error, "Use the the withinpackageonly token to limit the search within the source package(s) only.");
+			UE_LOGF(LogVisualGraphUtils, Error, "Use the the skipchildren token to skip following objects within each outer (children).");
+			UE_LOGF(LogVisualGraphUtils, Error, "Use the the skipreferences token to skip following direct references.");
 			return;
 		}
 
@@ -166,7 +166,7 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectReferences
 		TArray<UObject*> OutersToUse;
 		for(const FString& ObjectPathName : ObjectPathNames)
 		{
-			UE_CLOG(FPackageName::IsShortPackageName(ObjectPathName), LogVisualGraphUtils, Warning, TEXT("Expected path name but got short name: \"%s\""), *ObjectPathName);
+			UE_CLOGF(FPackageName::IsShortPackageName(ObjectPathName), LogVisualGraphUtils, Warning, "Expected path name but got short name: \"%ls\"", *ObjectPathName);
 			if(UObject* Object = FindObject<UObject>(nullptr, *ObjectPathName, EFindObjectFlags::None))
 			{
 				Objects.Add(Object);
@@ -178,7 +178,7 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectReferences
 			}
 			else
 			{
-				UE_LOG(LogVisualGraphUtils, Error, TEXT("Object with pathname '%s' not found."), *ObjectPathName);
+				UE_LOGF(LogVisualGraphUtils, Error, "Object with pathname '%ls' not found.", *ObjectPathName);
 				return;
 			}
 		}
@@ -187,7 +187,7 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectReferences
 		TArray<UObject*> OutersToSkip;
 		for(const FString& SkipPathName : SkipPathNames)
 		{
-			UE_CLOG(FPackageName::IsShortPackageName(SkipPathName), LogVisualGraphUtils, Warning, TEXT("Expected path name but got short name: \"%s\""), *SkipPathName);
+			UE_CLOGF(FPackageName::IsShortPackageName(SkipPathName), LogVisualGraphUtils, Warning, "Expected path name but got short name: \"%ls\"", *SkipPathName);
 			if(UObject* ObjectToSkip = FindObject<UObject>(nullptr, *SkipPathName, EFindObjectFlags::None))
 			{
 				if(UClass* ClassToSkip = Cast<UClass>(ObjectToSkip))
@@ -201,7 +201,7 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectReferences
 			}
 			else
 			{
-				UE_LOG(LogVisualGraphUtils, Error, TEXT("Object with pathname '%s' not found."), *SkipPathName);
+				UE_LOGF(LogVisualGraphUtils, Error, "Object with pathname '%ls' not found.", *SkipPathName);
 				return;
 			}
 		}
@@ -211,7 +211,7 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectReferences
 			bTraverseOuters, bCollectReferences).DumpDot();
 		FPlatformApplicationMisc::ClipboardCopy(*DotGraphContent);
 
-		UE_LOG(LogVisualGraphUtils, Display, TEXT("The content has been copied to the clipboard."));
+		UE_LOGF(LogVisualGraphUtils, Display, "The content has been copied to the clipboard.");
 	})
 );
 
@@ -223,9 +223,9 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectTickables
 	{
 		if(InParams.Num() == 0)
 		{
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Unsufficient parameters. Command usage:"));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Example: VisualGraphUtils.Object.CollectTickables /Game/Animation/ControlRig/BasicControls_CtrlRig skip=/Script/RigVMDeveloper.RigVMNode skip=/Script/RigVMDeveloper.RigVMLink skip=/Script/Engine.EdGraph skip=/Script/Engine.EdGraphNode withinpackageonly"));
-			UE_LOG(LogVisualGraphUtils, Error, TEXT("Provide one or more path names for packages or objects to collect all tickables."));
+			UE_LOGF(LogVisualGraphUtils, Error, "Unsufficient parameters. Command usage:");
+			UE_LOGF(LogVisualGraphUtils, Error, "Example: VisualGraphUtils.Object.CollectTickables /Game/Animation/ControlRig/BasicControls_CtrlRig skip=/Script/RigVMDeveloper.RigVMNode skip=/Script/RigVMDeveloper.RigVMLink skip=/Script/Engine.EdGraph skip=/Script/Engine.EdGraphNode withinpackageonly");
+			UE_LOGF(LogVisualGraphUtils, Error, "Provide one or more path names for packages or objects to collect all tickables.");
 			return;
 		}
 
@@ -256,14 +256,14 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectTickables
 		TArray<UObject*> OutersToUse;
 		for(const FString& ObjectPathName : ObjectPathNames)
 		{
-			UE_CLOG(FPackageName::IsShortPackageName(ObjectPathName), LogVisualGraphUtils, Warning, TEXT("Expected path name but got short name: \"%s\""), *ObjectPathName);
+			UE_CLOGF(FPackageName::IsShortPackageName(ObjectPathName), LogVisualGraphUtils, Warning, "Expected path name but got short name: \"%ls\"", *ObjectPathName);
 			if(UObject* Object = FindObject<UObject>(nullptr, *ObjectPathName, EFindObjectFlags::None))
 			{
 				Objects.Add(Object);
 			}
 			else
 			{
-				UE_LOG(LogVisualGraphUtils, Error, TEXT("Object with pathname '%s' not found."), *ObjectPathName);
+				UE_LOGF(LogVisualGraphUtils, Error, "Object with pathname '%ls' not found.", *ObjectPathName);
 				return;
 			}
 		}
@@ -272,7 +272,7 @@ FAutoConsoleCommandWithWorldAndArgs FCmdVisualGraphUtilsCollectTickables
 			Objects).DumpDot();
 		FPlatformApplicationMisc::ClipboardCopy(*DotGraphContent);
 
-		UE_LOG(LogVisualGraphUtils, Display, TEXT("The content has been copied to the clipboard."));
+		UE_LOGF(LogVisualGraphUtils, Display, "The content has been copied to the clipboard.");
 	})
 );
 

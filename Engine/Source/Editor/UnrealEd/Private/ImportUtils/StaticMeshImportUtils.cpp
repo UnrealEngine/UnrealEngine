@@ -365,7 +365,7 @@ bool StaticMeshImportUtils::AddBoxGeomFromTris( const TArray<FPoly>& Tris, FKAgg
 				// if we have a second distance, and its not that either, something is wrong.
 				else if( Planes[j].DistCount == 2 && !AreEqual(Dist, Planes[j].PlaneDist[1]) )
 				{
-					UE_LOG(LogStaticMeshImportUtils, Log, TEXT("AddBoxGeomFromTris (%s): Found more than 2 planes with different distances."), ObjName);
+					UE_LOGF(LogStaticMeshImportUtils, Log, "AddBoxGeomFromTris (%ls): Found more than 2 planes with different distances.", ObjName);
 					return false;
 				}
 
@@ -392,14 +392,14 @@ bool StaticMeshImportUtils::AddBoxGeomFromTris( const TArray<FPoly>& Tris, FKAgg
 	// Wrong number of planes.
 	if(Planes.Num() != 3)
 	{
-		UE_LOG(LogStaticMeshImportUtils, Log, TEXT("AddBoxGeomFromTris (%s): Not very box-like (need 3 sets of planes)."), ObjName);
+		UE_LOGF(LogStaticMeshImportUtils, Log, "AddBoxGeomFromTris (%ls): Not very box-like (need 3 sets of planes).", ObjName);
 		return false;
 	}
 
 	// If we don't have 3 pairs, we can't carry on.
 	if((Planes[0].DistCount != 2) || (Planes[1].DistCount != 2) || (Planes[2].DistCount != 2))
 	{
-		UE_LOG(LogStaticMeshImportUtils, Log, TEXT("AddBoxGeomFromTris (%s): Incomplete set of planes (need 2 per axis)."), ObjName);
+		UE_LOGF(LogStaticMeshImportUtils, Log, "AddBoxGeomFromTris (%ls): Incomplete set of planes (need 2 per axis).", ObjName);
 		return false;
 	}
 
@@ -434,7 +434,7 @@ bool StaticMeshImportUtils::AddBoxGeomFromTris( const TArray<FPoly>& Tris, FKAgg
 
 	if (!AreParallel(ZAxis, Planes[Reorder[2]].Normal))
 	{
-		UE_LOG(LogStaticMeshImportUtils, Log, TEXT("AddBoxGeomFromTris (%s): Box axes are not perpendicular."), ObjName);
+		UE_LOGF(LogStaticMeshImportUtils, Log, "AddBoxGeomFromTris (%ls): Box axes are not perpendicular.", ObjName);
 		return false;
 	}
 
@@ -492,7 +492,7 @@ bool StaticMeshImportUtils::AddSphereGeomFromVerts( const TArray<FVector3f>& Ver
 	// check that the AABB is roughly a square (5% tolerance)
 	if((Longest - Shortest) / Longest > 0.05f)
 	{
-		UE_LOG(LogStaticMeshImportUtils, Log, TEXT("AddSphereGeomFromVerts (%s): Sphere bounding box not square."), ObjName);
+		UE_LOGF(LogStaticMeshImportUtils, Log, "AddSphereGeomFromVerts (%ls): Sphere bounding box not square.", ObjName);
 		return false;
 	}
 
@@ -520,7 +520,7 @@ bool StaticMeshImportUtils::AddSphereGeomFromVerts( const TArray<FVector3f>& Ver
 
 	if((MaxR-MinR)/Radius > 0.05f)
 	{
-		UE_LOG(LogStaticMeshImportUtils, Log, TEXT("AddSphereGeomFromVerts (%s): Vertices not at constant radius."), ObjName );
+		UE_LOGF(LogStaticMeshImportUtils, Log, "AddSphereGeomFromVerts (%ls): Vertices not at constant radius.", ObjName );
 		return false;
 	}
 

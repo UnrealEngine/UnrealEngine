@@ -125,7 +125,6 @@
 #include "Features/IModularFeatures.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "TickableEditorObject.h"
-#include "IOutOfDateAssetCompilation.h"
 
 DEFINE_LOG_CATEGORY(LogPlayLevel);
 
@@ -368,12 +367,6 @@ void UEditorEngine::EndPlayMap()
 		}
 	}
 
-	// We perform subsystem cleanup before removing the world contexts
-	for (const FName& OnlineIdentifier : OnlineIdentifiers)
-	{
-		UOnlineEngineInterface::Get()->PIEEndCleanup(OnlineIdentifier);	
-	}
-
 	// Only remove from list after all PIE worlds have been torn down, to prevent callbacks from trying to access removed worldcontexts
 	for (int32 WorldIdx = WorldList.Num() - 1; WorldIdx >= 0; --WorldIdx)
 	{
@@ -398,7 +391,7 @@ void UEditorEngine::EndPlayMap()
 
 	if (OnlineIdentifiers.Num())
 	{
-		UE_LOG(LogPlayLevel, Display, TEXT("Shutting down PIE online subsystems"));
+		UE_LOGF(LogPlayLevel, Display, "Shutting down PIE online subsystems");
 		// Cleanup online subsystem shortly as we might be in a failed delegate 
 		// have to do this in batch because timer delegate doesn't recognize bound data 
 		// as a different delegate
@@ -480,7 +473,7 @@ void UEditorEngine::EndPlayMap()
 		{
 			Object->MarkAsGarbage();
 		};
-		ForEachObjectWithOuter(*It, MarkObjectPendingKill, EGetObjectsFlags::IncludeNestedObjects, RF_NoFlags, EInternalObjectFlags::Garbage);
+		ForEachObjectWithOuter(*It, MarkObjectPendingKill, true, RF_NoFlags, EInternalObjectFlags::Garbage);
 		It->MarkAsGarbage();
 	}
 
@@ -572,7 +565,7 @@ void UEditorEngine::EndPlayMap()
 			ObjectPackage->ClearFlags(RF_Standalone);
 			// We let it leak but it needs to be renamed to not collide with future attempts at creating the same object(s)
 			FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass());
-			UE_LOG(LogTemp, Log, TEXT("Renaming PIE package from '%s' to '%s' to prevent future name collisions."),
+			UE_LOGF(LogTemp, Log, "Renaming PIE package from '%ls' to '%ls' to prevent future name collisions.",
 				*ObjectPackage->GetName(), *NewName.ToString());
 			ObjectPackage->Rename(*NewName.ToString(), nullptr, REN_DontCreateRedirectors | REN_DoNotDirty | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 		}
@@ -713,7 +706,7 @@ void UEditorEngine::CleanupPIEOnlineSessions(TArray<FName> OnlineIdentifiers)
 	{
 		UOnlineEngineInterface::Get()->ShutdownOnlineSubsystem(OnlineIdentifier);
 
-		UE_LOG(LogPlayLevel, Display, TEXT("Destroying online subsystem %s"), *OnlineIdentifier.ToString());
+		UE_LOGF(LogPlayLevel, Display, "Destroying online subsystem %ls", *OnlineIdentifier.ToString());
 		UOnlineEngineInterface::Get()->DestroyOnlineSubsystem(OnlineIdentifier);
 	}
 }
@@ -813,7 +806,7 @@ void UEditorEngine::TeardownPlaySession(FWorldContext& PieWorldContext)
 	GIsPlayInEditorWorld = true;
 	
 	// Remember Simulating flag so that we know if OnSimulateSessionFinished is required after everything has been cleaned up. 
-	bool bWasSimulatingInEditor = PlayInEditorSessionInfo.IsSet() ? PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor : false;
+	bool bWasSimulatingInEditor = PlayInEditorSessionInfo->OriginalRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor;
 	
 	// Stop all audio and remove references to temp level.
 	if (FAudioDevice* AudioDevice = PlayWorld->GetAudioDeviceRaw())
@@ -1004,6 +997,10 @@ void UEditorEngine::RequestPlaySession(const FRequestPlaySessionParams& InParams
 
 	// Play Sessions can use the Game Mode to determine the default Player Start position
 	// or the start position can be overridden by the incoming launch arguments
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	GIsPIEUsingPlayerStart = !InParams.StartLocation.IsSet();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	if (InParams.SessionDestination == EPlaySessionDestinationType::Launcher)
 	{
 		check(InParams.LauncherTargetDevice.IsSet());
@@ -1099,7 +1096,7 @@ void UEditorEngine::StartQueuedPlaySessionRequest()
 {
 	if (!PlaySessionRequest.IsSet())
 	{
-		UE_LOG(LogPlayLevel, Warning, TEXT("StartQueuedPlaySessionRequest() called whith no request queued. Ignoring..."));
+		UE_LOGF(LogPlayLevel, Warning, "StartQueuedPlaySessionRequest() called whith no request queued. Ignoring...");
 		return;
 	}
 
@@ -1178,7 +1175,7 @@ void UEditorEngine::StartQueuedPlaySessionRequestImpl()
 	{
 		// Maps did not save, print a warning
 		FText ErrorMsg = LOCTEXT("PIEWorldSaveFail", "PIE failed because map save was canceled");
-		UE_LOG(LogPlayLevel, Warning, TEXT("%s"), *ErrorMsg.ToString());
+		UE_LOGF(LogPlayLevel, Warning, "%ls", *ErrorMsg.ToString());
 		FMessageLog(NAME_CategoryPIE).Warning(ErrorMsg);
 		FMessageLog(NAME_CategoryPIE).Open();
 		
@@ -1276,12 +1273,6 @@ int32 FInternalPlayLevelUtils::ResolveDirtyBlueprints(const bool bPromptForCompi
 			continue;
 		}
 
-		UPackage* Package = Blueprint->GetPackage();
-		if(Package && Package->HasAnyPackageFlags(PKG_ForDiffing))
-		{
-			continue;
-		}
-
 		// do not try to recompile BPs that have not changed since they last failed to compile, so don't check Blueprint->IsUpToDate()
 		const bool bIsDirtyAndShouldBeRecompiled = Blueprint->IsPossiblyDirty();
 		if (!FBlueprintEditorUtils::IsDataOnlyBlueprint(Blueprint)
@@ -1327,11 +1318,11 @@ int32 FInternalPlayLevelUtils::ResolveDirtyBlueprints(const bool bPromptForCompi
 
 			if (CompiledBlueprints.Num() == 0)
 			{
-				UE_LOG(LogPlayLevel, Log, TEXT("[PlayLevel] Compiling %s before play..."), *InBlueprint->GetName());
+				UE_LOGF(LogPlayLevel, Log, "[PlayLevel] Compiling %ls before play...", *InBlueprint->GetName());
 			}
 			else
 			{
-				UE_LOG(LogPlayLevel, Log, TEXT("[PlayLevel]   Compiling %s as a dependent..."), *InBlueprint->GetName());
+				UE_LOGF(LogPlayLevel, Log, "[PlayLevel]   Compiling %ls as a dependent...", *InBlueprint->GetName());
 			}
 
 			CompiledBlueprints.Add(InBlueprint);
@@ -1386,11 +1377,11 @@ int32 FInternalPlayLevelUtils::ResolveDirtyBlueprints(const bool bPromptForCompi
 		// Unregister compile callback
 		GEditor->OnBlueprintPreCompile().Remove(PreCompileDelegateHandle);
 
-		UE_LOG(LogPlayLevel, Log, TEXT("PlayLevel: Blueprint regeneration took %d ms (%i blueprints)"), (int32)((FPlatformTime::Seconds() - BPRegenStartTime) * 1000), RecompiledCount);
+		UE_LOGF(LogPlayLevel, Log, "PlayLevel: Blueprint regeneration took %d ms (%i blueprints)", (int32)((FPlatformTime::Seconds() - BPRegenStartTime) * 1000), RecompiledCount);
 	}
 	else if (bAutoCompile)
 	{
-		UE_LOG(LogPlayLevel, Log, TEXT("PlayLevel: No blueprints needed recompiling"));
+		UE_LOGF(LogPlayLevel, Log, "PlayLevel: No blueprints needed recompiling");
 	}
 
 	return RecompiledCount;
@@ -1492,27 +1483,60 @@ bool UEditorEngine::SpawnPlayFromHereStart( UWorld* World, AActor*& PlayerStart,
 	return true;
 }
 
-bool UE::PIE::IOutOfDateAssetCompilation::ShowCompilationErrorsDialog(TConstArrayView<UObject*> InAssetsWithErrors, const FText& AssetTypeText, TFunction<void(const TWeakObjectPtr<UObject>&)> InOpenAssetFunc)
+static bool ShowBlueprintErrorDialog( TArray<UBlueprint*> ErroredBlueprints )
 {
-	if (FApp::IsUnattended() || GIsRunningUnattendedScript || !InAssetsWithErrors.Num())
+	if (FApp::IsUnattended() || GIsRunningUnattendedScript)
 	{
 		// App is running in unattended mode, so we should avoid modal dialogs and proceed
 		return true;
 	}
-	
+
+	struct Local
+	{
+		static void OnHyperlinkClicked( TWeakObjectPtr<UBlueprint> InBlueprint, TSharedPtr<SCustomDialog> InDialog )
+		{
+			if (UBlueprint* BlueprintToEdit = InBlueprint.Get())
+			{
+				// Open the blueprint
+				GEditor->EditObject( BlueprintToEdit );
+			}
+
+			if (InDialog.IsValid())
+			{
+				InDialog->RequestDestroyWindow();
+			}
+		}
+
+		static void OnOpenAllLinkClicked(const TArray<UBlueprint*>& BlueprintsToOpen, TSharedPtr<SCustomDialog> InDialog)
+		{
+			for(UBlueprint* BP : BlueprintsToOpen)
+			{
+				if (BP)
+				{
+					GEditor->EditObject(BP);
+				}	
+			}
+
+			if (InDialog.IsValid())
+			{
+				InDialog->RequestDestroyWindow();
+			}
+		}
+	};
+
 	TSharedRef<SVerticalBox> DialogContents = SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
 		.Padding(0.f, 0.f, 0.f, 16.f)
 		[
 			SNew(STextBlock)
-			.Text(FText::FormatOrdered(NSLOCTEXT("PlayInEditor", "PrePIE_AssetErrors", "Are you sure you want to Play in Editor? The following {0} {1}|plural(one=Asset,other=Assets) {1}|plural(one=has,other=have) unresolved compiler errors."), AssetTypeText, InAssetsWithErrors.Num()))
+			.Text(NSLOCTEXT("PlayInEditor", "PrePIE_BlueprintErrors", "Are you sure you want to Play in Editor? The following blueprints have unresolved compiler errors."))
 		];
 
 	TSharedPtr<SCustomDialog> CustomDialog;
 
-	for (UObject* Asset : InAssetsWithErrors)
+	for (UBlueprint* Blueprint : ErroredBlueprints)
 	{
-		TWeakObjectPtr<UObject> WeakAssetPtr = Asset;
+		TWeakObjectPtr<UBlueprint> BlueprintPtr = Blueprint;
 
 		DialogContents->AddSlot()
 			.AutoHeight()
@@ -1520,22 +1544,14 @@ bool UE::PIE::IOutOfDateAssetCompilation::ShowCompilationErrorsDialog(TConstArra
 			[
 				SNew(SHyperlink)
 				.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
-				.OnNavigate(FSimpleDelegate::CreateLambda([WeakAssetPtr, &CustomDialog, InOpenAssetFunc]() 
-				{
-					InOpenAssetFunc(WeakAssetPtr);
-
-					if (CustomDialog.IsValid())
-					{
-						CustomDialog->RequestDestroyWindow();
-					}
-				 }))
-				.Text(FText::FromString(Asset->GetName()))
-				.ToolTipText(FText::FormatOrdered(NSLOCTEXT("SourceHyperlink", "EditAsset_ToolTip", "Click to edit the {0}}"), Asset->GetClass()->GetDisplayNameText()))
+				.OnNavigate(FSimpleDelegate::CreateLambda([BlueprintPtr, &CustomDialog]() { Local::OnHyperlinkClicked(BlueprintPtr, CustomDialog); }))
+				.Text(FText::FromString(Blueprint->GetName()))
+				.ToolTipText(NSLOCTEXT("SourceHyperlink", "EditBlueprint_ToolTip", "Click to edit the blueprint"))
 			];
 	}
 
-	// Add an option to open all errored asset
-	if(InAssetsWithErrors.Num() > 1)
+	// Add an option to open all errored blueprints
+	if(ErroredBlueprints.Num() > 1)
 	{
 		DialogContents->AddSlot()
 			.Padding(0.f, 16.f, 0.f, 0.f)
@@ -1543,24 +1559,14 @@ bool UE::PIE::IOutOfDateAssetCompilation::ShowCompilationErrorsDialog(TConstArra
 			[
 				SNew(SHyperlink)
 				.Style(FAppStyle::Get(), "Common.GotoBlueprintHyperlink")
-				.OnNavigate(FSimpleDelegate::CreateLambda([&InAssetsWithErrors, &CustomDialog, InOpenAssetFunc]()
-				{
-					for(UObject* Asset : InAssetsWithErrors)
-					{
-						InOpenAssetFunc(Asset);
-					}
-
-					if (CustomDialog.IsValid())
-					{
-						CustomDialog->RequestDestroyWindow();
-					}
-				}))
-				.Text(NSLOCTEXT("SourceHyperlink", "EditAllErroredAssets", "Open all assets with compilation errors"))
-				.ToolTipText(FText::FormatOrdered(NSLOCTEXT("SourceHyperlink", "EditAllErroredAssets_ToolTip", "Opens all the {0} assets with compilation errors in their respective asset editor"), AssetTypeText))
+				.OnNavigate(FSimpleDelegate::CreateLambda([&ErroredBlueprints, &CustomDialog]() { Local::OnOpenAllLinkClicked(ErroredBlueprints, CustomDialog); }))
+				.Text(NSLOCTEXT("SourceHyperlink", "EditAllErroredBlueprints", "Open all errored blueprints"))
+				.ToolTipText(NSLOCTEXT("SourceHyperlink", "EditAllErroredBlueprints_ToolTip", "Opens all the errored blueprint in the editor"))
 			];
 	}
 
-	const FText DialogTitle = FText::FormatOrdered(NSLOCTEXT("PlayInEditor", "PrePIE_AssetErrorsTitle", "{0} Asset Compilation {1}|plural(one=Error,other=Errors)"), AssetTypeText, InAssetsWithErrors.Num());
+	static const FText DialogTitle = NSLOCTEXT("PlayInEditor", "PrePIE_BlueprintErrorsTitle", "Blueprint Compilation Errors");
+
 	static const FText OKText = NSLOCTEXT("PlayInEditor", "PrePIE_OkText", "Play in Editor");
 	static const FText CancelText = NSLOCTEXT("Dialogs", "EAppReturnTypeCancel", "Cancel");
 
@@ -1605,7 +1611,7 @@ void UEditorEngine::OnLoginPIEComplete_Deferred(int32 LocalUserNum, bool bWasSuc
 	// This is called once per client that will be created, and may be called many frames after the initial PIE request
 	// was started.
 
-	UE_LOG(LogPlayLevel, Verbose, TEXT("OnLoginPIEComplete LocalUserNum: %d bSuccess: %d %s"), LocalUserNum, bWasSuccessful, *ErrorString);
+	UE_LOGF(LogPlayLevel, Verbose, "OnLoginPIEComplete LocalUserNum: %d bSuccess: %d %ls", LocalUserNum, bWasSuccessful, *ErrorString);
 	FWorldContext* PieWorldContext = GetWorldContextFromHandle(DataStruct.WorldContextHandle);
 
 	if (!PieWorldContext)
@@ -1662,7 +1668,7 @@ void UEditorEngine::OnLoginPIEComplete_Deferred(int32 LocalUserNum, bool bWasSuc
 		{
 			if (!bPIELoginSucceeded)
 			{
-				UE_LOG(LogPlayLevel, Warning, TEXT("At least one of the requested PIE instances failed to start, ending PIE session."));
+				UE_LOGF(LogPlayLevel, Warning, "At least one of the requested PIE instances failed to start, ending PIE session.");
 				EndPlayMap();
 			}
 			else
@@ -1762,7 +1768,7 @@ void UEditorEngine::AddPendingLateJoinClient()
 		else
 		{
 			FText ErrorMsg = LOCTEXT("PIELateJoinLoginFailure", "Not enough login credentials to add additional PIE instance, change editor settings.");
-			UE_LOG(LogPlayLevel, Warning, TEXT("%s"), *ErrorMsg.ToString());
+			UE_LOGF(LogPlayLevel, Warning, "%ls", *ErrorMsg.ToString());
 			FMessageLog(NAME_CategoryPIE).Warning(ErrorMsg);
 			return;
 		}
@@ -1855,7 +1861,7 @@ void UEditorEngine::CreateNewPlayInEditorInstance(FRequestPlaySessionParams &InR
 		if (PlayInEditorSessionInfo->bUsingOnlinePlatform)
 		{
 			FName OnlineIdentifier = UOnlineEngineInterface::Get()->GetOnlineIdentifier(PieWorldContext);
-			UE_LOG(LogPlayLevel, Display, TEXT("Creating online subsystem for client %s"), *OnlineIdentifier.ToString());
+			UE_LOGF(LogPlayLevel, Display, "Creating online subsystem for client %ls", *OnlineIdentifier.ToString());
 
 			if (GameInstancePIEParameters.bRunAsDedicated)
 			{
@@ -2043,7 +2049,7 @@ void UEditorEngine::ToggleBetweenPIEandSIE( bool bNewSession )
 	// This is only supported inside SLevelEditor viewports currently
 	if (!SlateInfoPtr || !SlateInfoPtr->DestinationSlateViewport.IsValid())
 	{
-		UE_LOG(LogPlayLevel, Warning, TEXT("Failed to find valid viewport when switching between PIE and SIE."));
+		UE_LOGF(LogPlayLevel, Warning, "Failed to find valid viewport when switching between PIE and SIE.");
 		return;
 	}
 
@@ -2330,7 +2336,7 @@ UWorld* UEditorEngine::CreatePIEWorldByDuplication(FWorldContext &WorldContext, 
 	UWorld::WorldTypePreLoadMap.FindOrAdd(PlayWorldMapFName) = EWorldType::PIE;
 
 	// Create a package for the PIE world
-	UE_LOG( LogPlayLevel, Log, TEXT("Creating play world package: %s"),  *PlayWorldMapName );	
+	UE_LOGF( LogPlayLevel, Log, "Creating play world package: %ls",  *PlayWorldMapName );	
 
 	UPackage* PlayWorldPackage = CreatePackage(*PlayWorldMapName);
 	// Add PKG_NewlyCreated flag to this package so we don't try to resolve its linker as it is unsaved duplicated world package
@@ -2386,7 +2392,7 @@ UWorld* UEditorEngine::CreatePIEWorldByDuplication(FWorldContext &WorldContext, 
 			}
 		}
 
-		UE_LOG(LogPlayLevel, Log, TEXT("PIE: StaticDuplicateObject took: (%fs)"),  float(FPlatformTime::Seconds() - SDOStart));		
+		UE_LOGF(LogPlayLevel, Log, "PIE: StaticDuplicateObject took: (%fs)",  float(FPlatformTime::Seconds() - SDOStart));		
 	}
 
 	// Clean up the world type list now that PostLoad has occurred
@@ -2396,7 +2402,7 @@ UWorld* UEditorEngine::CreatePIEWorldByDuplication(FWorldContext &WorldContext, 
 	NewPIEWorld->SetFeatureLevel(InWorld->GetFeatureLevel());
 	NewPIEWorld->WorldType = EWorldType::PIE;
 	
-	UE_LOG(LogPlayLevel, Log, TEXT("PIE: Created PIE world by copying editor world from %s to %s (%fs)"), *InWorld->GetPathName(), *NewPIEWorld->GetPathName(), float(FPlatformTime::Seconds() - StartTime));
+	UE_LOGF(LogPlayLevel, Log, "PIE: Created PIE world by copying editor world from %ls to %ls (%fs)", *InWorld->GetPathName(), *NewPIEWorld->GetPathName(), float(FPlatformTime::Seconds() - StartTime));
 	return NewPIEWorld;
 }
 
@@ -2419,7 +2425,7 @@ void UEditorEngine::PostCreatePIEWorld(UWorld *NewPIEWorld)
 	
 	// Init the PIE world
 	NewPIEWorld->InitWorld();
-	UE_LOG(LogPlayLevel, Log, TEXT("PIE: World Init took: (%fs)"),  float(FPlatformTime::Seconds() - WorldInitStart));
+	UE_LOGF(LogPlayLevel, Log, "PIE: World Init took: (%fs)",  float(FPlatformTime::Seconds() - WorldInitStart));
 
 	// Tag PlayWorld Actors that also exist in EditorWorld.  At this point, no temporary/run-time actors exist in PlayWorld
 	for( FActorIterator PlayActorIt(NewPIEWorld); PlayActorIt; ++PlayActorIt )
@@ -2609,20 +2615,17 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 		Info.bUseLargeFont = true;
 		FSlateNotificationManager::Get().AddNotification(Info);
 		GEditor->CancelTransaction(0);
-		UE_LOG(LogPlayLevel, Warning, TEXT("Cancelling Open Transaction '%s' to start PIE session."), *TransactionName.ToString());
+		UE_LOGF(LogPlayLevel, Warning, "Cancelling Open Transaction '%ls' to start PIE session.", *TransactionName.ToString());
 	}
 
 	TArray<IPIEAuthorizer*> PlayAuthorizers = IModularFeatures::Get().GetModularFeatureImplementations<IPIEAuthorizer>(IPIEAuthorizer::GetModularFeatureName());
 	for (const IPIEAuthorizer* Authority : PlayAuthorizers)
 	{
-		TValueOrError<bool, FText> AuthorizationResult = Authority->RequestPIEPermission(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
-		if (AuthorizationResult.HasError() || !AuthorizationResult.GetValue())
+		FString DeniedReason;
+		if (!Authority->RequestPIEPermission(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor, DeniedReason))
 		{
-			if (AuthorizationResult.HasError())
-			{
-				UE_LOG(LogPlayLevel, Warning, TEXT("Play-In-Editor canceled by plugin: %s"), *AuthorizationResult.GetError().ToString());
-				FSlateNotificationManager::Get().AddNotification(FNotificationInfo(AuthorizationResult.GetError()));
-			}
+			// In case the authorizer didn't notify the user as to why this was blocked.
+			UE_LOGF(LogPlayLevel, Warning, "Play-In-Editor canceled by plugin: %ls", *DeniedReason);
 
 			CancelRequestPlaySession();
 			return;
@@ -2658,11 +2661,7 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 	if (ErroredBlueprints.Num() && !GIsDemoMode)
 	{
 		// There was at least one blueprint with an error, make sure the user is OK with that.
-		bool bContinuePIE = UE::PIE::IOutOfDateAssetCompilation::ShowCompilationErrorsDialog(MakeArrayView<UObject*>((UObject**)ErroredBlueprints.GetData(),ErroredBlueprints.Num()), UBlueprint::StaticClass()->GetDisplayNameText(), [](const TWeakObjectPtr<UObject>& InAssetToOpen)
-		{
-			check(InAssetToOpen.IsValid());
-			GEditor->EditObject(InAssetToOpen.Get());
-		});
+		bool bContinuePIE = ShowBlueprintErrorDialog(ErroredBlueprints);
 
 		if (!bContinuePIE)
 		{
@@ -2680,21 +2679,6 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 			{
 				Blueprint->bDisplayCompilePIEWarning = false;
 			}
-		}
-	}
-
-	// Auto-compile other dirty assets if needed, and let the user cancel PIE if there are any errors
-	TArray<UE::PIE::IOutOfDateAssetCompilation*> AssetCompilers = IModularFeatures::Get().GetModularFeatureImplementations<UE::PIE::IOutOfDateAssetCompilation>(UE::PIE::IOutOfDateAssetCompilation::GetModularFeatureName());
-	for (UE::PIE::IOutOfDateAssetCompilation* AssetCompiler : AssetCompilers)
-	{
-		TArray<UObject*> AssetsWithErrors;
-		const bool bContinuePIE = AssetCompiler->HandleOutOfDateAssets(InRequestParams, AssetsWithErrors);
-		if (!bContinuePIE && !GIsDemoMode)
-		{
-			FEditorDelegates::EndPIE.Broadcast(InRequestParams.WorldType == EPlaySessionWorldType::SimulateInEditor);
-			FNavigationSystem::OnPIEEnd(*InWorld);
-			CancelRequestPlaySession();
-			return;
 		}
 	}
 
@@ -2780,7 +2764,7 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 			else
 			{
 				FText ErrorMsg = LOCTEXT("PIELoginFailure", "Not enough login credentials to launch all PIE instances, change editor settings");
-				UE_LOG(LogPlayLevel, Verbose, TEXT("%s"), *ErrorMsg.ToString());
+				UE_LOGF(LogPlayLevel, Verbose, "%ls", *ErrorMsg.ToString());
 				FMessageLog(NAME_CategoryPIE).Warning(ErrorMsg);
 			}
 		}
@@ -2833,7 +2817,7 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 			ErroredBlueprints.Num() > 0, false /*bStartInSpectorMode*/, PIEStartTime, SupportsOnlinePIE(), PlayInEditorSessionInfo->NumOutstandingPIELogins);
 		if (!PreCreateResult.IsSuccess())
 		{
-			UE_LOG(LogPlayLevel, Warning, TEXT("PlayInEditor Session failed (%s::PreCreatePIEInstances) and will not be started."), *GetClass()->GetName());
+			UE_LOGF(LogPlayLevel, Warning, "PlayInEditor Session failed (%ls::PreCreatePIEInstances) and will not be started.", *GetClass()->GetName());
 			return;
 		}
 		
@@ -2859,7 +2843,7 @@ void UEditorEngine::StartPlayInEditorSession(FRequestPlaySessionParams& InReques
 			if (!ServerPreCreateResult.IsSuccess())
 			{
 				// ToDo: This will skip client creation as well right now. Probably OK though.
-				UE_LOG(LogPlayLevel, Warning, TEXT("PlayInEditor Session Server failed Pre-Create and will not be started."));
+				UE_LOGF(LogPlayLevel, Warning, "PlayInEditor Session Server failed Pre-Create and will not be started.");
 				return;
 			}
 
@@ -3159,7 +3143,7 @@ UGameInstance* UEditorEngine::CreateInnerProcessPIEGameInstance(FRequestPlaySess
 
 		if (InParams.EditorPlaySettings->bUseNonRealtimeAudioDevice && AudioDeviceManager)
 		{
-			UE_LOG(LogPlayLevel, Log, TEXT("Creating new non-realtime audio mixer"));
+			UE_LOGF(LogPlayLevel, Log, "Creating new non-realtime audio mixer");
 			FAudioDeviceParams DeviceParams = AudioDeviceManager->GetDefaultParamsForNewWorld();
 			DeviceParams.Scope = EAudioDeviceScope::Unique;
 			DeviceParams.AssociatedWorld = PlayWorld;
@@ -3431,7 +3415,7 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 				}
 			}
 
-			static void OnPIEWindowClosed(const TSharedRef<SWindow>& WindowBeingClosed, TWeakPtr<SViewport> PIEViewportWidget, TWeakObjectPtr<UEditorEngine> OwningEditorEngine, int32 ViewportIndex, bool bRestoreRootWindow, FDelegateHandle PreviewPlatformChangedHandle)
+			static void OnPIEWindowClosed(const TSharedRef<SWindow>& WindowBeingClosed, TWeakPtr<SViewport> PIEViewportWidget, TWeakObjectPtr<UEditorEngine> OwningEditorEngine, int32 ViewportIndex, bool bRestoreRootWindow, FDelegateHandle PreviewFeatureLevelChangedHandle)
 			{
 				// Save off the window position
 				const FVector2D PIEWindowPos = WindowBeingClosed->GetLocalToScreenTransform().GetTranslation();
@@ -3443,9 +3427,9 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 				{
 					OwningEditorEngine->StoreWindowSizeAndPositionForInstanceIndex(ViewportIndex, WindowSize, WindowPosition);
 
-					if (PreviewPlatformChangedHandle.IsValid())
+					if (PreviewFeatureLevelChangedHandle.IsValid())
 					{
-						OwningEditorEngine->OnPreviewShaderPlatformChanged().Remove(PreviewPlatformChangedHandle);
+						OwningEditorEngine->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
 					}
 				}
 
@@ -3464,19 +3448,19 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 			}
 		};
 
-		FDelegateHandle PreviewPlatformChangedHandle = OnPreviewShaderPlatformChanged().AddLambda([PieWindow, bHasCustomWindow, InViewportClient, InNetMode, InSessionParams, InWorldContext, bVRPreview](EShaderPlatform NewShaderPlatform)
+		FDelegateHandle PreviewFeatureLevelChangedHandle = OnPreviewFeatureLevelChanged().AddLambda([PieWindow, bHasCustomWindow, InViewportClient, InNetMode, InSessionParams, InWorldContext, bVRPreview](ERHIFeatureLevel::Type NewFeatureLevel)
 			{
 				if (!bHasCustomWindow)
 				{
 					FText ViewportName = GeneratePIEViewportWindowTitle(InNetMode, InSessionParams, InWorldContext.PIEInstance, InWorldContext.PIEFixedTickSeconds, bVRPreview);
 					PieWindow->SetTitle(ViewportName);
 				}
-				InViewportClient->GetWorld()->ShaderPlatformChanged(NewShaderPlatform);
+				InViewportClient->GetWorld()->ChangeFeatureLevel(NewFeatureLevel);
 			});
 
 		PieWindow->SetRequestDestroyWindowOverride(FRequestDestroyWindowOverride::CreateStatic(&FLocal::RequestDestroyPIEWindowOverride, TWeakObjectPtr<UEditorEngine>(this)));
 		PieWindow->SetOnWindowClosed(FOnWindowClosed::CreateStatic(&FLocal::OnPIEWindowClosed, TWeakPtr<SViewport>(PieViewportWidget), TWeakObjectPtr<UEditorEngine>(this),
-			InViewportIndex, bShouldMinimizeRootWindowForVRPreview || bShouldMinimizeRootWindowForNonVRPreview, PreviewPlatformChangedHandle));
+			InViewportIndex, bShouldMinimizeRootWindowForVRPreview || bShouldMinimizeRootWindowForNonVRPreview, PreviewFeatureLevelChangedHandle));
 	}
 
 	// Create a new viewport that the viewport widget will use to render the game
@@ -3492,8 +3476,9 @@ TSharedRef<SPIEViewport> UEditorEngine::GeneratePIEViewportWindow(const FRequest
 
 	InSlateInfo.SlatePlayInEditorWindow = PieWindow;
 
-	// Let the viewport client know what viewport is using it.
-	InViewportClient->SetViewport(InSlateInfo.SlatePlayInEditorWindowViewport.Get());
+	// Let the viewport client know what viewport is using it.  We need to set the Viewport Frame as 
+	// well (which in turn sets the viewport) so that SetRes command will work.
+	InViewportClient->SetViewportFrame(InSlateInfo.SlatePlayInEditorWindowViewport.Get());
 	// Mark the viewport as PIE viewport
 	InViewportClient->Viewport->SetPlayInEditorViewport(InViewportClient->bIsPlayInEditorViewport);
 

@@ -32,11 +32,11 @@ namespace Audio
 		catch (const std::exception& e)
 		{
 			FString Message(e.what());
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 		}
 		catch (...)
 		{
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 		}
 
 		return InvalidDeviceID;
@@ -54,11 +54,11 @@ namespace Audio
 		catch (const std::exception& e)
 		{
 			FString Message(e.what());
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 		}
 		catch (...)
 		{
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 		}
 		return FDeviceInfo{};
 	}
@@ -81,12 +81,12 @@ namespace Audio
 		catch (const std::exception& e)
 		{
 			FString Message(e.what());
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 			return false;
 		}
 		catch (...)
 		{
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 			return false;
 		}
 
@@ -105,11 +105,11 @@ namespace Audio
 		catch (const std::exception& e)
 		{
 			FString Message(e.what());
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 		}
 		catch (...)
 		{
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 		}
 	}
 
@@ -124,11 +124,11 @@ namespace Audio
 		catch (const std::exception& e)
 		{
 			FString Message(e.what());
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 		}
 		catch (...)
 		{
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 		}
 
 		return false;
@@ -145,11 +145,11 @@ namespace Audio
 		catch (const std::exception& e)
 		{
 			FString Message(e.what());
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 		}
 		catch (...)
 		{
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 		}
 	}
 
@@ -164,11 +164,11 @@ namespace Audio
 		catch (const std::exception& e)
 		{
 			FString Message(e.what());
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 		}
 		catch (...)
 		{
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 		}
 	}
 
@@ -183,11 +183,11 @@ namespace Audio
 		catch (const std::exception& e)
 		{
 			FString Message(e.what());
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 		}
 		catch (...)
 		{
-			UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+			UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 		}
 	}
 }
@@ -198,7 +198,7 @@ namespace Audio
 {
 	FRtAudioInputWrapper::FRtAudioInputWrapper()
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("RtAudio is not supported on this platform"));
+		UE_LOGF(LogAudioCaptureCore, Error, "RtAudio is not supported on this platform");
 	}
 
 	// Returns ID of default input device

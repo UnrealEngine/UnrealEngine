@@ -883,7 +883,7 @@ void FRawDistributionFloat::Initialize()
 	{
 		if (!Distribution->bIsDirty)
 		{
-			UE_LOG(LogDistributions,Log,TEXT("Somehow Distribution %s wasn't dirty, but its FRawDistribution wasn't ever initialized!"), *Distribution->GetFullName());
+			UE_LOGF(LogDistributions,Log,"Somehow Distribution %ls wasn't dirty, but its FRawDistribution wasn't ever initialized!", *Distribution->GetFullName());
 		}
 		bNeedsUpdating = true;
 	}
@@ -1158,7 +1158,7 @@ void FRawDistributionVector::Initialize()
 	{
 		if (!Distribution->bIsDirty)
 		{
-			UE_LOG(LogDistributions,Log,TEXT("Somehow Distribution %s wasn't dirty, but its FRawDistribution wasn't ever initialized!"), *Distribution->GetFullName());
+			UE_LOGF(LogDistributions,Log,"Somehow Distribution %ls wasn't dirty, but its FRawDistribution wasn't ever initialized!", *Distribution->GetFullName());
 		}
 		bNeedsUpdating = true;
 	}

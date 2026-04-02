@@ -268,7 +268,7 @@ bool FIsoTriangulator::FindLoopIntersectionAndFixIt()
 		// WARNING From this step, RemoveLoopIntersections can delete nodes. 
 		if (!RemoveLoopIntersections(LoopNodesFromStartNode, Intersections, bIsAnOuterLoop))
 		{
-			UE_LOG(LogCADKernelBase, Warning, TEXT("Loop intersections of the surface %d cannot be fixed. The mesh of this surface is canceled.\n"), Grid.GetFace()->GetId());
+			UE_LOGF(LogCADKernelBase, Warning, "Loop intersections of the surface %d cannot be fixed. The mesh of this surface is canceled.\n", Grid.GetFace()->GetId());
 			return false;
 		}
 

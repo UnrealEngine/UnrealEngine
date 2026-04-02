@@ -460,7 +460,7 @@ void UNetConnection::InitChannelData()
 		}
 	}
 
-	UE_LOG(LogNet, Log, TEXT("%s setting maximum channels to: %d"), *GetNameSafe(this), ChannelSize);
+	UE_LOGF(LogNet, Log, "%ls setting maximum channels to: %d", *GetNameSafe(this), ChannelSize);
 
 	Channels.AddDefaulted(ChannelSize);
 	OutReliable.AddDefaulted(ChannelSize);
@@ -570,7 +570,7 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 						LoggedResults.AddUnique(ResultHash);
 					}
 
-					UE_LOG(LogNet, Warning, TEXT("NetConnection FaultManager: Unhandled fault: %s"),
+					UE_LOGF(LogNet, Warning, "NetConnection FaultManager: Unhandled fault: %ls",
 							ToCStr(InResult.DynamicToString(ENetResultString::WithChain)));
 				}
 
@@ -807,7 +807,7 @@ void UNetConnection::InitSequence(int32 IncomingSequence, int32 OutgoingSequence
 
 		PacketNotify.Init(InPacketId, OutPacketId);
 
-		UE_LOG(LogNet, Verbose, TEXT("InitSequence: IncomingSequence: %i, OutgoingSequence: %i, InitInReliable: %i, InitOutReliable: %i"), IncomingSequence, OutgoingSequence, InitInReliable, InitOutReliable);
+		UE_LOGF(LogNet, Verbose, "InitSequence: IncomingSequence: %i, OutgoingSequence: %i, InitInReliable: %i, InitOutReliable: %i", IncomingSequence, OutgoingSequence, InitInReliable, InitOutReliable);
 	}
 }
 
@@ -858,7 +858,7 @@ void UNetConnection::EnableEncryption(const FEncryptionData& EncryptionData)
 {
 	if (Handler.IsValid())
 	{
-		UE_LOG(LogNet, Verbose, TEXT("UNetConnection::EnableEncryption, %s"), *Describe());
+		UE_LOGF(LogNet, Verbose, "UNetConnection::EnableEncryption, %ls", *Describe());
 
 		TSharedPtr<FEncryptionComponent> EncryptionComponent = Handler->GetEncryptionComponent();
 		if (EncryptionComponent.IsValid())
@@ -868,7 +868,7 @@ void UNetConnection::EnableEncryption(const FEncryptionData& EncryptionData)
 		}
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("UNetConnection::EnableEncryption, encryption component not found!"));
+			UE_LOGF(LogNet, Warning, "UNetConnection::EnableEncryption, encryption component not found!");
 		}
 	}
 }
@@ -882,7 +882,7 @@ void UNetConnection::EnableEncryptionServer(const FEncryptionData& EncryptionDat
 	}
 	else
 	{
-		UE_LOG(LogNet, Log, TEXT("UNetConnection::EnableEncryptionServer, connection in invalid state. %s"), *Describe());
+		UE_LOGF(LogNet, Log, "UNetConnection::EnableEncryptionServer, connection in invalid state. %ls", *Describe());
 	}
 }
 
@@ -895,7 +895,7 @@ void UNetConnection::SendClientEncryptionAck()
 	}
 	else
 	{
-		UE_LOG(LogNet, Log, TEXT("UNetConnection::SendClientEncryptionAck, connection in invalid state. %s"), *Describe());
+		UE_LOGF(LogNet, Log, "UNetConnection::SendClientEncryptionAck, connection in invalid state. %ls", *Describe());
 	}
 }
 
@@ -903,7 +903,7 @@ void UNetConnection::SetEncryptionData(const FEncryptionData& EncryptionData)
 {
 	if (Handler.IsValid())
 	{
-		UE_LOG(LogNet, Verbose, TEXT("UNetConnection::SetEncryptionData, %s"), *Describe());
+		UE_LOGF(LogNet, Verbose, "UNetConnection::SetEncryptionData, %ls", *Describe());
 
 		TSharedPtr<FEncryptionComponent> EncryptionComponent = Handler->GetEncryptionComponent();
 		if (EncryptionComponent.IsValid())
@@ -912,7 +912,7 @@ void UNetConnection::SetEncryptionData(const FEncryptionData& EncryptionData)
 		}
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("UNetConnection::SetEncryptionData, encryption component not found!"));
+			UE_LOGF(LogNet, Warning, "UNetConnection::SetEncryptionData, encryption component not found!");
 		}
 	}
 }
@@ -921,7 +921,7 @@ void UNetConnection::EnableEncryption()
 {
 	if (Handler.IsValid())
 	{
-		UE_LOG(LogNet, Verbose, TEXT("UNetConnection::EnableEncryption, %s"), *Describe());
+		UE_LOGF(LogNet, Verbose, "UNetConnection::EnableEncryption, %ls", *Describe());
 
 		TSharedPtr<FEncryptionComponent> EncryptionComponent = Handler->GetEncryptionComponent();
 		if (EncryptionComponent.IsValid())
@@ -930,7 +930,7 @@ void UNetConnection::EnableEncryption()
 		}
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("UNetConnection::EnableEncryption, encryption component not found!"));
+			UE_LOGF(LogNet, Warning, "UNetConnection::EnableEncryption, encryption component not found!");
 		}
 	}
 }
@@ -1127,7 +1127,7 @@ void UNetConnection::Close(FNetResult&& CloseReason)
 								TimeSinceTickDispatch, TimeSinceRecv, TimeSinceTickFlush, TimeSinceSend);
 		}
 
-		UE_LOG(LogNet, Log, TEXT("%s"), ToCStr(CloseStr.ToString()));
+		UE_LOGF(LogNet, Log, "%ls", ToCStr(CloseStr.ToString()));
 
 		SendCloseReason(MoveTemp(CloseReason));
 
@@ -1171,7 +1171,7 @@ void UNetConnection::GracefulClose(FNetResult&& CloseReason)
 	{
 		if (UE::Net::Connection::Private::bGracefulCloseEnabled && GetConnectionState() != USOCK_Closing)
 		{
-			UE_LOG(LogNet, Log, TEXT("Initiating graceful close. CloseReason: %s. %s"), ToCStr(CloseReason.DynamicToString(UE::Net::ENetResultString::WithChain)), *Describe());
+			UE_LOGF(LogNet, Log, "Initiating graceful close. CloseReason: %ls. %ls", ToCStr(CloseReason.DynamicToString(UE::Net::ENetResultString::WithChain)), *Describe());
 
 			PendingGracefulCloseResult = MakePimpl<FNetResult, EPimplPtrMode::DeepCopy>(MoveTemp(CloseReason));
 
@@ -1210,7 +1210,7 @@ void UNetConnection::TryClosePendingGracefulClose()
 
 		if (bAllChannelsReadyToClose)
 		{
-			UE_LOG(LogNet, Log, TEXT("Graceful close complete, closing connection: %s"), *Describe());
+			UE_LOGF(LogNet, Log, "Graceful close complete, closing connection: %ls", *Describe());
 			Close(MoveTemp(*PendingGracefulCloseResult));
 		}
 	}
@@ -1237,7 +1237,7 @@ void UNetConnection::SendCloseReason(FNetResult&& CloseReason)
 
 	if (CastedCloseReason == nullptr || *CastedCloseReason != ENetCloseResult::Unknown)
 	{
-		UE_LOG(LogNet, Log, TEXT("UNetConnection::SendCloseReason:"));
+		UE_LOGF(LogNet, Log, "UNetConnection::SendCloseReason:");
 
 		for (FNetCloseResult::FConstIterator It(CloseReason); It; ++It)
 		{
@@ -1248,7 +1248,7 @@ void UNetConnection::SendCloseReason(FNetResult&& CloseReason)
 
 			CloseReasonsStr += It->DynamicToString(ENetResultString::ResultEnumOnly);
 
-			UE_LOG(LogNet, Log, TEXT(" - %s"), ToCStr(It->DynamicToString()));
+			UE_LOGF(LogNet, Log, " - %ls", ToCStr(It->DynamicToString()));
 		}
 	}
 
@@ -1305,12 +1305,12 @@ void UNetConnection::HandleReceiveCloseReason(const FString& CloseReasonList)
 
 			if (CloseReasonsArray.Num() < 128)
 			{
-				UE_LOG(LogNet, Log, TEXT("NMT_CloseReason: (%s Disconnect Reasons) %s"), (bRemoteIsServer ? TEXT("Server") : TEXT("Client")),
+				UE_LOGF(LogNet, Log, "NMT_CloseReason: (%ls Disconnect Reasons) %ls", (bRemoteIsServer ? TEXT("Server") : TEXT("Client")),
 						ToCStr(LowLevelGetRemoteAddress(true)));
 
 				for (const FString& CurReason : CloseReasonsArray)
 				{
-					UE_LOG(LogNet, Log, TEXT(" - %s"), ToCStr(CurReason));
+					UE_LOGF(LogNet, Log, " - %ls", ToCStr(CurReason));
 				}
 			}
 			else
@@ -1350,7 +1350,7 @@ bool UNetConnection::HandleReceiveNetUpgrade(uint32 RemoteNetworkVersion, EEngin
 		FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(LocalNetworkFeatures, LocalFeaturesDescription);
 		FNetworkVersion::DescribeNetworkRuntimeFeaturesBitset(RemoteNetworkFeatures, RemoteFeaturesDescription);
 
-		UE_LOG(LogNet, Error, TEXT("Server is incompatible with the local version of the game: RemoteNetworkVersion=%u vs LocalNetworkVersion=%u, RemoteNetworkFeatures=%s vs LocalNetworkFeatures=%s"),
+		UE_LOGF(LogNet, Error, "Server is incompatible with the local version of the game: RemoteNetworkVersion=%u vs LocalNetworkVersion=%u, RemoteNetworkFeatures=%ls vs LocalNetworkFeatures=%ls",
 			RemoteNetworkVersion, LocalNetworkVersion,
 			RemoteFeaturesDescription.ToString(), LocalFeaturesDescription.ToString());
 
@@ -1397,7 +1397,7 @@ void UNetConnection::CleanUp()
 
 	const bool bWasSocketClosed = GetConnectionState() == USOCK_Closed;
 
-	UE_CLOG((GCVarLogAllConnectionCleanup || !bWasSocketClosed), LogNet, Log, TEXT("UNetConnection::Cleanup: Closing open connection. %s"), *Describe());
+	UE_CLOGF((GCVarLogAllConnectionCleanup || !bWasSocketClosed), LogNet, Log, "UNetConnection::Cleanup: Closing open connection. %ls", *Describe());
 
 	Close(ENetCloseResult::Cleanup);
 
@@ -1510,7 +1510,7 @@ void UNetConnection::DestroyOwningActor()
 	{
 		if (ClientLoginState < EClientLoginState::ReceivedJoin)
 		{
-			UE_LOG(LogNet, Log, TEXT("UNetConnection::PendingConnectionLost. %s bPendingDestroy=%d "), *Describe(), bPendingDestroy);
+			UE_LOGF(LogNet, Log, "UNetConnection::PendingConnectionLost. %ls bPendingDestroy=%d ", *Describe(), bPendingDestroy);
 			FGameDelegates::Get().GetPendingConnectionLostDelegate().Broadcast(PlayerId);
 		}
 	}
@@ -1548,7 +1548,7 @@ void UChildConnection::RemoveLocalPlayer(UGameInstance* GameInstance, ULocalPlay
 
 void UChildConnection::CloseAndRemoveChild(UE::Net::ECloseChildFlags Flags)
 {
-	UE_LOG(LogNet, Log, TEXT("[%s:%s] Closing child connection %s."), *GetNameSafe(GetDriver()), *GetNameSafe(Parent), *GetName());
+	UE_LOGF(LogNet, Log, "[%ls:%ls] Closing child connection %ls.", *GetNameSafe(GetDriver()), *GetNameSafe(Parent), *GetName());
 	
 	if (EnumHasAnyFlags(Flags, UE::Net::ECloseChildFlags::SendCloseMessage))
 	{
@@ -1557,12 +1557,12 @@ void UChildConnection::CloseAndRemoveChild(UE::Net::ECloseChildFlags Flags)
 			int32 NetPlayerIndexParam = static_cast<int32>(PlayerController->NetPlayerIndex);
 			FNetControlMessage<NMT_CloseChildConnection>::Send(Parent, NetPlayerIndexParam);
 
-			UE_LOG(LogNet, Log, TEXT("[%s:%s] Sending NMT_CloseChildConnection with NetPlayerIndex %d."), 
+			UE_LOGF(LogNet, Log, "[%ls:%ls] Sending NMT_CloseChildConnection with NetPlayerIndex %d.", 
 				   *GetNameSafe(GetDriver()), *GetNameSafe(Parent), NetPlayerIndexParam);
 		}
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("[%s:%s] Cannot send NMT_CloseChildConnection because there's no valid player controller."), 
+			UE_LOGF(LogNet, Warning, "[%ls:%ls] Cannot send NMT_CloseChildConnection because there's no valid player controller.", 
 				   *GetNameSafe(GetDriver()), *GetNameSafe(Parent));
 		}
 	}
@@ -1581,7 +1581,7 @@ void UChildConnection::CloseAndRemoveChild(UE::Net::ECloseChildFlags Flags)
 
 					if (bIsRegisteredLocalPlayer)
 					{
-						UE_LOG(LogNet, Log, TEXT("[%s:%s] Remove local player %s."), *GetNameSafe(GetDriver()), *GetNameSafe(Parent), *GetNameSafe(LocalPlayer));
+						UE_LOGF(LogNet, Log, "[%ls:%ls] Remove local player %ls.", *GetNameSafe(GetDriver()), *GetNameSafe(Parent), *GetNameSafe(LocalPlayer));
 
 						RemoveLocalPlayer(GameInstance, LocalPlayer);
 					}
@@ -1618,7 +1618,7 @@ void UChildConnection::InitChildConnection(UNetDriver* InDriver, UNetConnection*
 
 void UChildConnection::SetProxyConnection(bool bEnabled)
 {
-	UE_LOG(LogNet, Error, TEXT("Cannot set the child connection %s to be a proxy connection."), *GetName());
+	UE_LOGF(LogNet, Error, "Cannot set the child connection %ls to be a proxy connection.", *GetName());
 }
 
 bool UChildConnection::IsProxyConnection() const
@@ -1873,11 +1873,11 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 		if (bVerifiedTransaction && VisibilityResult.bLevelExists)
 		{
 			// Verify that server knows this package
-			UE_CLOG(!FLevelUtils::IsServerStreamingLevelVisible(GetWorld(), LevelVisibility.PackageName), LogPlayerController, Warning, TEXT("ServerUpdateLevelVisibility() Added '%s', but level is not visible on server."), *LevelVisibility.PackageName.ToString());
+			UE_CLOGF(!FLevelUtils::IsServerStreamingLevelVisible(GetWorld(), LevelVisibility.PackageName), LogPlayerController, Warning, "ServerUpdateLevelVisibility() Added '%ls', but level is not visible on server.", *LevelVisibility.PackageName.ToString());
 			
 			ClientMakingVisibleLevelNames.Remove(LevelVisibility.PackageName);
 			ClientVisibleLevelNames.Add(LevelVisibility.PackageName);
-			UE_LOG(LogPlayerController, Verbose, TEXT("ServerUpdateLevelVisibility() Added '%s'"), *LevelVisibility.PackageName.ToString());
+			UE_LOGF(LogPlayerController, Verbose, "ServerUpdateLevelVisibility() Added '%ls'", *LevelVisibility.PackageName.ToString());
 
 			UpdateCachedLevelVisibility(LevelVisibility.PackageName);
 
@@ -1951,7 +1951,7 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 			FString PackageNameStr = LevelVisibility.PackageName.ToString();
 			FString FileNameStr = LevelVisibility.FileName.ToString();
 
-			UE_LOG(LogPlayerController, Warning, TEXT("ServerUpdateLevelVisibility() ignored non-existant package. PackageName='%s', FileName='%s'"),
+			UE_LOGF(LogPlayerController, Warning, "ServerUpdateLevelVisibility() ignored non-existant package. PackageName='%ls', FileName='%ls'",
 					ToCStr(PackageNameStr), ToCStr(FileNameStr));
 
 			// Added CVAR to address #sh-06-13-desert-biome-server-kicks-ext. Should be removed once a proper solution is found
@@ -1987,7 +1987,7 @@ void UNetConnection::UpdateLevelVisibilityInternal(const FUpdateLevelVisibilityL
 	{
 		ClientMakingVisibleLevelNames.Remove(LevelVisibility.PackageName);
 		ClientVisibleLevelNames.Remove(LevelVisibility.PackageName);
-		UE_LOG(LogPlayerController, Verbose, TEXT("ServerUpdateLevelVisibility() Removed '%s'"), *LevelVisibility.PackageName.ToString());
+		UE_LOGF(LogPlayerController, Verbose, "ServerUpdateLevelVisibility() Removed '%ls'", *LevelVisibility.PackageName.ToString());
 		if (ReplicationConnectionDriver)
 		{
 			ReplicationConnectionDriver->NotifyClientVisibleLevelNamesRemove(LevelVisibility.PackageName);
@@ -2169,7 +2169,7 @@ void UNetConnection::ReceivedRawPacket( void* InData, int32 Count )
 		}
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("Packet failed PacketHandler processing."));
+			UE_LOGF(LogNet, Warning, "Packet failed PacketHandler processing.");
 
 
 			FInPacketTraits& Traits = PacketView.Traits;
@@ -2197,14 +2197,14 @@ void UNetConnection::ReceivedRawPacket( void* InData, int32 Count )
 		// See if we receive a packet that wasn't fully consumed by the handler before the handler is initialized.
 		if (!Handler->IsFullyInitialized())
 		{
-			UE_LOG(LogNet, Warning, TEXT("PacketHander isn't fully initialized and also didn't fully consume a packet! This will cause the connection to try to send a packet before the initial packet sequence has been established. Ignoring. Connection: %s"), *Describe());
+			UE_LOGF(LogNet, Warning, "PacketHander isn't fully initialized and also didn't fully consume a packet! This will cause the connection to try to send a packet before the initial packet sequence has been established. Ignoring. Connection: %ls", *Describe());
 			return;
 		}
 	}
 
 
 	// Handle an incoming raw packet from the driver.
-	UE_LOG(LogNetTraffic, Verbose, TEXT("%6.3f: Received %i"), FPlatformTime::Seconds() - GStartTime, Count );
+	UE_LOGF(LogNetTraffic, Verbose, "%6.3f: Received %i", FPlatformTime::Seconds() - GStartTime, Count );
 	int32 PacketBytes = Count + PacketOverhead;
 	InBytes += PacketBytes;
 	InTotalBytes += PacketBytes;
@@ -2257,7 +2257,7 @@ void UNetConnection::ReceivedRawPacket( void* InData, int32 Count )
 		// MalformedPacket - Received a packet with 0's in the last byte
 		else
 		{
-			UE_LOG(LogNet, Warning, TEXT("Received packet with 0's in last byte of packet"));
+			UE_LOGF(LogNet, Warning, "Received packet with 0's in last byte of packet");
 
 			HandleNetResultOrClose(ENetCloseResult::ZeroLastByte);
 		}
@@ -2265,7 +2265,7 @@ void UNetConnection::ReceivedRawPacket( void* InData, int32 Count )
 	// MalformedPacket - Received a packet of 0 bytes
 	else 
 	{
-		UE_LOG(LogNet, Warning, TEXT("Received zero-size packet"));
+		UE_LOGF(LogNet, Warning, "Received zero-size packet");
 
 		HandleNetResultOrClose(ENetCloseResult::ZeroSize);
 	}
@@ -2335,7 +2335,7 @@ void UNetConnection::FlushPacketOrderCache(bool bFlushWholeCache/*=false*/)
 
 			if (CurCachePacket.IsValid())
 			{
-				UE_LOG(LogNet, VeryVerbose, TEXT("'Out of Order' Packet Cache, replaying packet with cache index: %i (bFlushWholeCache: %i)"), PacketOrderCacheStartIdx, (int32)bFlushWholeCache);
+				UE_LOGF(LogNet, VeryVerbose, "'Out of Order' Packet Cache, replaying packet with cache index: %i (bFlushWholeCache: %i)", PacketOrderCacheStartIdx, (int32)bFlushWholeCache);
 
 #if DO_ENABLE_NET_TEST
 				// Packets in the packet order cache have already had packet simulation applied. Make sure it's not applied again.
@@ -2417,7 +2417,7 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 		// before first receiving a client control packet (which is taken as an indication of a complete handshake).
 		if (!HasReceivedClientPacket() && CVarRandomizeSequence.GetValueOnAnyThread() != 0)
 		{
-			UE_LOG(LogNet, Log, TEXT("Attempting to send data before handshake is complete. %s"), *Describe());
+			UE_LOGF(LogNet, Log, "Attempting to send data before handshake is complete. %ls", *Describe());
 
 			Close(ENetCloseResult::PrematureSend);
 			InitSendBuffer();
@@ -2565,7 +2565,7 @@ void UNetConnection::FlushNet(bool bIgnoreSimulation)
 
 			if (bWouldOverflow && !bLoggedFlushNetQueuedBitsOverflow)
 			{
-				UE_LOG(LogNet, Log, TEXT("UNetConnection::FlushNet: QueuedBits overflow detected! QueuedBits: %d, PacketBytes: %d. %s"), QueuedBits, PacketBytes, *Describe());
+				UE_LOGF(LogNet, Log, "UNetConnection::FlushNet: QueuedBits overflow detected! QueuedBits: %d, PacketBytes: %d. %ls", QueuedBits, PacketBytes, *Describe());
 				bLoggedFlushNetQueuedBitsOverflow = true;
 			}
 
@@ -2593,7 +2593,7 @@ bool UNetConnection::CheckOutgoingPacketEmulation(double CurrentTimeInS, FOutPac
 {
 	if (ShouldDropOutgoingPacketForLossSimulation(SendBuffer.GetNumBits()))
 	{
-		UE_LOG(LogNet, VeryVerbose, TEXT("Dropping outgoing packet at %f"), CurrentTimeInS);
+		UE_LOGF(LogNet, VeryVerbose, "Dropping outgoing packet at %f", CurrentTimeInS);
 		return true;
 	}
 
@@ -2750,7 +2750,7 @@ void UNetConnection::ReadInput( float DeltaSeconds )
 
 void UNetConnection::ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannelsToClose)
 {
-	UE_LOG(LogNetTraffic, Verbose, TEXT("   Received ack %i"), AckPacketId);
+	UE_LOGF(LogNetTraffic, Verbose, "   Received ack %i", AckPacketId);
 
 	SCOPE_CYCLE_COUNTER(Stat_NetConnectionReceivedAcks);
 	
@@ -2794,7 +2794,7 @@ void UNetConnection::ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannel
 			{
 				if (OutBunch->bOpen)
 				{
-					UE_LOG(LogNet, VeryVerbose, TEXT("Channel %i reset Ackd because open is reliable. "), Channel->ChIndex );
+					UE_LOGF(LogNet, VeryVerbose, "Channel %i reset Ackd because open is reliable. ", Channel->ChIndex );
 					Channel->OpenAcked  = 0; // We have a reliable open bunch, don't let the above code set the OpenAcked state,
 											// it must be set in UChannel::ReceivedAcks to verify all open bunches were received.
 				}
@@ -2820,7 +2820,7 @@ void UNetConnection::ReceivedAck(int32 AckPacketId, FChannelsToClose& OutChannel
 
 void UNetConnection::ReceivedNak( int32 NakPacketId )
 {
-	UE_LOG(LogNetTraffic, Verbose, TEXT("   Received nak %i"), NakPacketId);
+	UE_LOGF(LogNetTraffic, Verbose, "   Received nak %i", NakPacketId);
 
 	UE_NET_TRACE_PACKET_DROPPED(NetTraceId, GetConnectionHandle().GetParentConnectionId(), NakPacketId, ENetTracePacketType::Outgoing);
 
@@ -3095,7 +3095,7 @@ bool UNetConnection::ReadPacketInfo(FBitReader& Reader, bool bHasPacketInfoPaylo
 		if (PlayerController)
 		{
 			// PlayerController is valid and local (as opposed to currently loaned out)
-			UE_CLOG(PlayerController.GetResidence() == EResidence::Remote, LogNet, Warning, TEXT("%hs: PlayerController is unexpectedly a RemoteObject"), __func__);
+			UE_CLOGF(PlayerController.GetResidence() == EResidence::Remote, LogNet, Warning, "%s: PlayerController is unexpectedly a RemoteObject", __func__);
 			if (PlayerController.GetResidence() != EResidence::Remote)
 			{
 				double PlayerFacingPing = RTTExclFrame;
@@ -3178,7 +3178,7 @@ bool UNetConnection::CheckIncomingPacketEmulation(double CurrentTimeInS, FBitRea
 	{
 		if (FMath::FRand() * 100.f < PacketSimulationSettings.PktIncomingLoss)
 		{
-			UE_LOG(LogNet, VeryVerbose, TEXT("Dropped incoming packet at %f"), CurrentTimeInS);
+			UE_LOGF(LogNet, VeryVerbose, "Dropped incoming packet at %f", CurrentTimeInS);
 			return true;
 		}
 	}
@@ -3196,7 +3196,7 @@ bool UNetConnection::CheckIncomingPacketEmulation(double CurrentTimeInS, FBitRea
 		DelayedPacket->PacketData = MakeUnique<FBitReader>(Reader);
 		DelayedPacket->ReinjectionTime = CurrentTimeInS + ExtraLagInSec;
 
-		UE_LOG(LogNet, VeryVerbose, TEXT("Delaying incoming packet for %f seconds"), ExtraLagInSec);
+		UE_LOGF(LogNet, VeryVerbose, "Delaying incoming packet for %f seconds", ExtraLagInSec);
 	}
 	else if (PacketSimulationSettings.PktIncomingFrameDelay)
 	{
@@ -3205,7 +3205,7 @@ bool UNetConnection::CheckIncomingPacketEmulation(double CurrentTimeInS, FBitRea
 		DelayedPacket->PacketData = MakeUnique<FBitReader>(Reader);
 		DelayedPacket->ReinjectionFrameCount = PacketSimulationSettings.PktIncomingFrameDelay;
 
-		UE_LOG(LogNet, VeryVerbose, TEXT("Delaying incoming packet for %u frames"), PacketSimulationSettings.PktIncomingFrameDelay);
+		UE_LOGF(LogNet, VeryVerbose, "Delaying incoming packet for %u frames", PacketSimulationSettings.PktIncomingFrameDelay);
 
 		// Not compatible with BufferBloat
 		return true;
@@ -3296,7 +3296,7 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 		FNetPacketNotify::FNotificationHeader Header;
 		if (!PacketNotify.ReadHeader(Header, Reader))
 		{
-			UE_LOG(LogNet, Warning, TEXT("Failed to read PacketHeader"));
+			UE_LOGF(LogNet, Warning, "Failed to read PacketHeader");
 
 			HandleNetResultOrClose(ENetCloseResult::ReadHeaderFail);
 
@@ -3372,7 +3372,7 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 				// Reset the reader to its initial position, and cache the packet
 				if (!CurCachePacket.IsValid())
 				{
-					UE_LOG(LogNet, VeryVerbose, TEXT("'Out of Order' Packet Cache, caching sequence order '%i' (capacity: %i)"), LinearCacheIdx, CacheCapacity);
+					UE_LOGF(LogNet, VeryVerbose, "'Out of Order' Packet Cache, caching sequence order '%i' (capacity: %i)", LinearCacheIdx, CacheCapacity);
 
 					CurCachePacket = MakeUnique<FBitReader>(Reader);
 
@@ -3468,7 +3468,7 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 
 				if (TotalOutOfOrderPacketsLost >= EnableThreshold)
 				{
-					UE_LOG(LogNet, Verbose, TEXT("Hit threshold of %i 'out of order' packet sequences. Enabling out of order packet correction."), EnableThreshold);
+					UE_LOGF(LogNet, Verbose, "Hit threshold of %i 'out of order' packet sequences. Enabling out of order packet correction.", EnableThreshold);
 
 					int32 CacheSize = FMath::RoundUpToPowerOfTwo(CVarNetPacketOrderMaxCachedPackets.GetValueOnAnyThread());
 
@@ -3487,7 +3487,7 @@ void UNetConnection::ReceivedPacket( FBitReader& Reader, bool bIsReinjectedPacke
 		// Extra information associated with the header (read only after acks have been processed)
 		if (PacketSequenceDelta > 0 && !ReadPacketInfo(Reader, bHasPacketInfoPayload, PacketEngineNetVer))
 		{
-			UE_LOG(LogNet, Warning, TEXT("Failed to read extra PacketHeader information"));
+			UE_LOGF(LogNet, Warning, "Failed to read extra PacketHeader information");
 
 			HandleNetResultOrClose(ENetCloseResult::ReadHeaderExtraFail);
 
@@ -3661,7 +3661,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 
 				if (ChIndex >= (uint32)Channels.Num())
 				{
-					UE_LOG(LogNet, Warning, TEXT("Bunch channel index exceeds channel limit"));
+					UE_LOGF(LogNet, Warning, "Bunch channel index exceeds channel limit");
 
 					Close(ENetCloseResult::BunchBadChannelIndex);
 
@@ -3714,13 +3714,13 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 
 							if (FreeIndex != INDEX_NONE)
 							{
-								UE_LOG(LogNetTraffic, Verbose, TEXT("Adding channel mapping %d to %d"), Bunch.ChIndex, FreeIndex);
+								UE_LOGF(LogNetTraffic, Verbose, "Adding channel mapping %d to %d", Bunch.ChIndex, FreeIndex);
 								ChannelIndexMap.Add(Bunch.ChIndex, FreeIndex);
 								Bunch.ChIndex = FreeIndex;
 							}
 							else
 							{
-								UE_LOG(LogNetTraffic, Warning, TEXT("Unable to find free channel index"));
+								UE_LOGF(LogNetTraffic, Warning, "Unable to find free channel index");
 								continue;
 							}
 						}
@@ -3783,7 +3783,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 
 					if( Reader.IsError() )
 					{
-						UE_LOG(LogNet, Warning, TEXT("Channel name serialization failed."));
+						UE_LOGF(LogNet, Warning, "Channel name serialization failed.");
 
 						HandleNetResultOrClose(ENetCloseResult::BunchChannelNameFail);
 
@@ -3801,8 +3801,8 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 			// If there's an existing channel and the bunch specified it's channel type, make sure they match.
 			if (Channel && (Bunch.ChName != NAME_None) && (Bunch.ChName != Channel->ChName))
 			{
-				UE_LOG(LogNet, Error,
-						TEXT("Existing channel at index %d with type \"%s\" differs from the incoming bunch's expected channel type, \"%s\"."),
+				UE_LOGF(LogNet, Error,
+						"Existing channel at index %d with type \"%ls\" differs from the incoming bunch's expected channel type, \"%ls\".",
 						Bunch.ChIndex, *Channel->ChName.ToString(), *Bunch.ChName.ToString());
 
 				Close(ENetCloseResult::BunchWrongChannelType);
@@ -3814,19 +3814,19 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 
 			if ((Bunch.bClose || Bunch.bOpen) && UE_LOG_ACTIVE(LogNetDormancy,VeryVerbose) )
 			{
-				UE_LOG(LogNetDormancy, VeryVerbose, TEXT("Received: %s"), *Bunch.ToString());
+				UE_LOGF(LogNetDormancy, VeryVerbose, "Received: %ls", *Bunch.ToString());
 			}
 
 			if (UE_LOG_ACTIVE(LogNetTraffic,VeryVerbose))
 			{
-				UE_LOG(LogNetTraffic, VeryVerbose, TEXT("Received: %s"), *Bunch.ToString());
+				UE_LOGF(LogNetTraffic, VeryVerbose, "Received: %ls", *Bunch.ToString());
 			}
 
 			const int32 HeaderPos = Reader.GetPosBits();
 
 			if(Reader.IsError())
 			{
-				UE_LOG(LogNet, Warning, TEXT("Bunch header overflowed"));
+				UE_LOGF(LogNet, Warning, "Bunch header overflowed");
 
 				HandleNetResultOrClose(ENetCloseResult::BunchHeaderOverflow);
 
@@ -3855,7 +3855,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 				// Clients still send NetGUID.IsDefault()/FExportFlags.bHasPath packets to the server, separate from this check
 				if (Driver->IsServer())
 				{
-					UE_LOG(LogNetTraffic, Error, TEXT("UNetConnection::ReceivedPacket: Server received bHasPackageMapExports packet."));
+					UE_LOGF(LogNetTraffic, Error, "UNetConnection::ReceivedPacket: Server received bHasPackageMapExports packet.");
 
 					Close(ENetCloseResult::BunchServerPackageMapExports);
 
@@ -3872,7 +3872,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 
 					if (Bunch.IsError())
 					{
-						UE_LOG(LogNetTraffic, Error, TEXT("UNetConnection::ReceivedPacket: Bunch.IsError() after ReceiveNetGUIDBunch. ChIndex: %i"),
+						UE_LOGF(LogNetTraffic, Error, "UNetConnection::ReceivedPacket: Bunch.IsError() after ReceiveNetGUIDBunch. ChIndex: %i",
 								Bunch.ChIndex);
 					}
 				}
@@ -3880,18 +3880,18 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 
 			if (Bunch.bReliable)
 			{
-				UE_LOG(LogNetTraffic, Verbose, TEXT("   Reliable Bunch, Channel %i Sequence %i: Size %.1f+%.1f"),
+				UE_LOGF(LogNetTraffic, Verbose, "   Reliable Bunch, Channel %i Sequence %i: Size %.1f+%.1f",
 						Bunch.ChIndex, Bunch.ChSequence, (HeaderPos-IncomingStartPos)/8.f, (Reader.GetPosBits()-HeaderPos)/8.f);
 			}
 			else
 			{
-				UE_LOG(LogNetTraffic, Verbose, TEXT("   Unreliable Bunch, Channel %i: Size %.1f+%.1f"),
+				UE_LOGF(LogNetTraffic, Verbose, "   Unreliable Bunch, Channel %i: Size %.1f+%.1f",
 						Bunch.ChIndex, (HeaderPos-IncomingStartPos)/8.f, (Reader.GetPosBits()-HeaderPos)/8.f);
 			}
 
 			if (Bunch.bOpen)
 			{
-				UE_LOG(LogNetTraffic, Verbose, TEXT("   bOpen Bunch, Channel %i Sequence %i: Size %.1f+%.1f"),
+				UE_LOGF(LogNetTraffic, Verbose, "   bOpen Bunch, Channel %i Sequence %i: Size %.1f+%.1f",
 						Bunch.ChIndex, Bunch.ChSequence, (HeaderPos-IncomingStartPos)/8.f, (Reader.GetPosBits()-HeaderPos)/8.f );
 			}
 
@@ -3900,8 +3900,8 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 				// Can't handle other channels until control channel exists.
 				if ( Channels[0] == NULL )
 				{
-					UE_LOG(LogNetTraffic, Log,
-							TEXT("ReceivedPacket: Received non-control bunch before control channel was created. ChIndex: %i, ChName: %s"),
+					UE_LOGF(LogNetTraffic, Log,
+							"ReceivedPacket: Received non-control bunch before control channel was created. ChIndex: %i, ChName: %ls",
 							Bunch.ChIndex, *Bunch.ChName.ToString());
 
 					Close(ENetCloseResult::BunchPrematureControlChannel);
@@ -3913,8 +3913,8 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 				// so reject it
 				else if ( PlayerController == NULL && Driver->ClientConnections.Contains( this ) )
 				{
-					UE_LOG(LogNet, Warning,
-							TEXT("ReceivedPacket: Received non-control bunch before player controller was assigned. ChIndex: %i, ChName: %s" ),
+					UE_LOGF(LogNet, Warning,
+							"ReceivedPacket: Received non-control bunch before player controller was assigned. ChIndex: %i, ChName: %ls",
 							Bunch.ChIndex, *Bunch.ChName.ToString());
 
 					Close(ENetCloseResult::BunchPrematureChannel);
@@ -3925,7 +3925,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 			// ignore control channel close if it hasn't been opened yet
 			if ( Bunch.ChIndex == 0 && Channels[0] == NULL && Bunch.bClose && Bunch.ChName == NAME_Control )
 			{
-				UE_LOG(LogNetTraffic, Log, TEXT("ReceivedPacket: Received control channel close before open"));
+				UE_LOGF(LogNetTraffic, Log, "ReceivedPacket: Received control channel close before open");
 
 				Close(ENetCloseResult::BunchPrematureControlClose);
 
@@ -3957,8 +3957,8 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 							}
 							else
 							{
-								UE_LOG(LogNetTraffic, Error,
-										TEXT("UNetConnection::ReceivedPacket: Unable to read actor GUID for ignored bunch. (Channel %d)"),
+								UE_LOGF(LogNetTraffic, Error,
+										"UNetConnection::ReceivedPacket: Unable to read actor GUID for ignored bunch. (Channel %d)",
 										Bunch.ChIndex);
 							}
 						}
@@ -3979,14 +3979,13 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 									{
 										ensure(FoundObject == nullptr);
 
-										UE_LOG(LogNetTraffic, Log,
-												TEXT("UNetConnection::ReceivedPacket: Unable to find static actor to cleanup for ignored bunch. ")
-												TEXT("(Channel %d NetGUID %s)"), Bunch.ChIndex, *ActorGUID.ToString());
+										UE_LOGF(LogNetTraffic, Log,
+												"UNetConnection::ReceivedPacket: Unable to find static actor to cleanup for ignored bunch. " "(Channel %d NetGUID %ls)", Bunch.ChIndex, *ActorGUID.ToString());
 									}
 								}
 							}
 
-							UE_LOG(LogNetTraffic, Log, TEXT("Ignoring bunch for already open channel: %i"), Bunch.ChIndex);
+							UE_LOGF(LogNetTraffic, Log, "Ignoring bunch for already open channel: %i", Bunch.ChIndex);
 							continue;
 						}
 					}
@@ -3999,7 +3998,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 					{
 						check(ChannelIndexMap[CachedChIndex] == Bunch.ChIndex);
 
-						UE_LOG(LogNetTraffic, Verbose, TEXT("Removing channel mapping %d to %d"), CachedChIndex, Bunch.ChIndex);
+						UE_LOGF(LogNetTraffic, Verbose, "Removing channel mapping %d to %d", CachedChIndex, Bunch.ChIndex);
 						ChannelIndexMap.Remove(CachedChIndex);
 					}
 				}
@@ -4008,7 +4007,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 			// Ignore if reliable packet has already been processed.
 			if ( Bunch.bReliable && Bunch.ChSequence <= InReliable[Bunch.ChIndex] )
 			{
-				UE_LOG(LogNetTraffic, Log, TEXT("UNetConnection::ReceivedPacket: Received outdated bunch (Channel %d Current Sequence %i)"),
+				UE_LOGF(LogNetTraffic, Log, "UNetConnection::ReceivedPacket: Received outdated bunch (Channel %d Current Sequence %i)",
 						Bunch.ChIndex, InReliable[Bunch.ChIndex]);
 
 				check( !IsInternalAck() );		// Should be impossible with 100% reliable connections
@@ -4029,14 +4028,14 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 					if ( IsInternalAck() )
 					{
 						// Should be impossible with 100% reliable connections
-						UE_LOG(LogNetTraffic, Error,
-								TEXT("      Received unreliable bunch before open with reliable connection (Channel %d Current Sequence %i)" ),
+						UE_LOGF(LogNetTraffic, Error,
+								"      Received unreliable bunch before open with reliable connection (Channel %d Current Sequence %i)",
 								Bunch.ChIndex, InReliable[Bunch.ChIndex]);
 					}
 					else
 					{
 						// Simply a log (not a warning, since this can happen under normal conditions, like from a re-join, etc)
-						UE_LOG(LogNetTraffic, Log, TEXT("      Received unreliable bunch before open (Channel %d Current Sequence %i)"),
+						UE_LOGF(LogNetTraffic, Log, "      Received unreliable bunch before open (Channel %d Current Sequence %i)",
 								Bunch.ChIndex, InReliable[Bunch.ChIndex]);
 					}
 
@@ -4052,8 +4051,8 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 			{
 				if (RejectedChans.Contains(Bunch.ChIndex))
 				{
-					UE_LOG(LogNetTraffic, Log,
-							TEXT("      Ignoring Bunch for ChIndex %i, as the channel was already rejected while processing this packet."),
+					UE_LOGF(LogNetTraffic, Log,
+							"      Ignoring Bunch for ChIndex %i, as the channel was already rejected while processing this packet.",
 							Bunch.ChIndex);
 
 					continue;
@@ -4062,7 +4061,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 				// Validate channel type.
 				if ( !Driver->IsKnownChannelName( Bunch.ChName ) )
 				{
-					UE_LOG(LogNet, Warning, TEXT("ReceivedPacket: Connection unknown channel type (%s)"), *Bunch.ChName.ToString());
+					UE_LOGF(LogNet, Warning, "ReceivedPacket: Connection unknown channel type (%ls)", *Bunch.ChName.ToString());
 
 					Close(ENetCloseResult::UnknownChannelType);
 
@@ -4072,9 +4071,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 				// Ignore incoming data on channel types clients can't create. Can occur if we've incoming data when server is closing a channel
 				if ( Driver->IsServer() && (Driver->ChannelDefinitionMap[Bunch.ChName].bClientOpen == false) )
 				{
-					UE_LOG(LogNetTraffic, Warning, TEXT("      Ignoring Bunch Create received from client since only server is allowed to ")
-							TEXT("create this type of channel: Bunch  %i: ChName %s, ChSequence: %i, bReliable: %i, bPartial: %i, ")
-							TEXT("bPartialInitial: %i, bPartialFinal: %i"), Bunch.ChIndex, *Bunch.ChName.ToString(), Bunch.ChSequence,
+					UE_LOGF(LogNetTraffic, Warning, "      Ignoring Bunch Create received from client since only server is allowed to " "create this type of channel: Bunch  %i: ChName %ls, ChSequence: %i, bReliable: %i, bPartial: %i, " "bPartialInitial: %i, bPartialFinal: %i", Bunch.ChIndex, *Bunch.ChName.ToString(), Bunch.ChSequence,
 							(int)Bunch.bReliable, (int)Bunch.bPartial, (int)Bunch.bPartialInitial, (int)Bunch.bPartialFinal);
 
 					RejectedChans.AddUnique(Bunch.ChIndex);
@@ -4095,7 +4092,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 						{
 							if (IgnoredBunchGuids.Contains(ActorGUID))
 							{
-								UE_LOG(LogNetTraffic, Verbose, TEXT("Adding Channel: %i to ignore list, ignoring guid: %s"),
+								UE_LOGF(LogNetTraffic, Verbose, "Adding Channel: %i to ignore list, ignoring guid: %ls",
 										Bunch.ChIndex, *ActorGUID.ToString());
 
 								IgnoredBunchChannels.Add(Bunch.ChIndex);
@@ -4106,29 +4103,28 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 							{
 								if (IgnoredBunchChannels.Remove(Bunch.ChIndex))
 								{
-									UE_LOG(LogNetTraffic, Verbose, TEXT("Removing Channel: %i from ignore list, got new guid: %s"),
+									UE_LOGF(LogNetTraffic, Verbose, "Removing Channel: %i from ignore list, got new guid: %ls",
 											Bunch.ChIndex, *ActorGUID.ToString());
 								}
 							}
 						}
 						else
 						{
-							UE_LOG(LogNetTraffic, Warning, TEXT("Open bunch with invalid actor guid, Channel: %i"), Bunch.ChIndex);
+							UE_LOGF(LogNetTraffic, Warning, "Open bunch with invalid actor guid, Channel: %i", Bunch.ChIndex);
 						}
 					}
 					else
 					{
 						if (IgnoredBunchChannels.Contains(Bunch.ChIndex))
 						{
-							UE_LOG(LogNetTraffic, Verbose, TEXT("Ignoring bunch on channel: %i"), Bunch.ChIndex);
+							UE_LOGF(LogNetTraffic, Verbose, "Ignoring bunch on channel: %i", Bunch.ChIndex);
 							continue;
 						}
 					}
 				}
 
 				// Reliable (either open or later), so create new channel.
-				UE_LOG(LogNetTraffic, Log, TEXT("      Bunch Create %i: ChName %s, ChSequence: %i, bReliable: %i, bPartial: %i, ")
-						TEXT("bPartialInitial: %i, bPartialFinal: %i"), Bunch.ChIndex, *Bunch.ChName.ToString(), Bunch.ChSequence,
+				UE_LOGF(LogNetTraffic, Log, "      Bunch Create %i: ChName %ls, ChSequence: %i, bReliable: %i, bPartial: %i, " "bPartialInitial: %i, bPartialFinal: %i", Bunch.ChIndex, *Bunch.ChName.ToString(), Bunch.ChSequence,
 						(int)Bunch.bReliable, (int)Bunch.bPartial, (int)Bunch.bPartialInitial, (int)Bunch.bPartialFinal);
 
 				Channel = CreateChannelByName( Bunch.ChName, EChannelCreateFlags::None, Bunch.ChIndex );
@@ -4137,7 +4133,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 				if( Driver->Notify == nullptr || !Driver->Notify->NotifyAcceptingChannel( Channel ) )
 				{
 					// Channel refused, so close it, flush it, and delete it.
-					UE_LOG(LogNet, Verbose, TEXT("      NotifyAcceptingChannel Failed! Channel: %s"), *Channel->Describe() );
+					UE_LOGF(LogNet, Verbose, "      NotifyAcceptingChannel Failed! Channel: %ls", *Channel->Describe() );
 
 					RejectedChans.AddUnique(Bunch.ChIndex);
 
@@ -4150,7 +4146,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 					Channel->ConditionalCleanUp(false, EChannelCloseReason::Destroyed);
 					if( Bunch.ChIndex==0 )
 					{
-						UE_LOG(LogNetTraffic, Log, TEXT("Channel 0 create failed") );
+						UE_LOGF(LogNetTraffic, Log, "Channel 0 create failed" );
 						SetConnectionState(EConnectionState::USOCK_Closed);
 					}
 					continue;
@@ -4183,7 +4179,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 				// Disconnect if we received a corrupted packet from the client (eg server crash attempt).
 				if (bIsServer)
 				{
-					UE_LOG(LogNetTraffic, Error, TEXT("Received corrupted packet data with SequenceId: %d from client %s. Disconnecting."), PacketId, *LowLevelGetRemoteAddress());
+					UE_LOGF(LogNetTraffic, Error, "Received corrupted packet data with SequenceId: %d from client %ls. Disconnecting.", PacketId, *LowLevelGetRemoteAddress());
 
 					Close(AddToAndConsumeChainResultPtr(Bunch.ExtendedError, ENetCloseResult::CorruptData));
 
@@ -4191,7 +4187,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 				}
 				else
 				{
-					UE_LOG(LogNetTraffic, Error, TEXT("Received corrupted packet data with SequenceId: %d from server %s"), PacketId, *LowLevelGetRemoteAddress());
+					UE_LOGF(LogNetTraffic, Error, "Received corrupted packet data with SequenceId: %d from server %ls", PacketId, *LowLevelGetRemoteAddress());
 					// If Iris reports errors they are unrecoverable.
 					if (Driver->GetReplicationSystem() != nullptr)
 					{
@@ -4204,7 +4200,7 @@ void UNetConnection::DispatchPacket( FBitReader& Reader, int32 PacketId, bool& b
 			// In replay, if the bunch generated an error but the channel isn't actually open, clean it up so the channel index remains free
 			if (IsInternalAck() && Bunch.IsError() && Channel && !Channel->OpenedLocally && !Channel->OpenAcked)
 			{
-				UE_LOG(LogNetTraffic, Warning, TEXT("Replay cleaning up channel that couldn't be opened: %s"), *Channel->Describe());
+				UE_LOGF(LogNetTraffic, Warning, "Replay cleaning up channel that couldn't be opened: %ls", *Channel->Describe());
 				Channel->ConditionalCleanUp(true, EChannelCloseReason::Destroyed);
 			}
 		}
@@ -4286,7 +4282,7 @@ void UNetConnection::SetAllowExistingChannelIndex(bool bAllow)
 						{
 							if (InBunch && InBunch->bClose)
 							{
-								UE_LOG(LogNet, Warning, TEXT("SetAllowExistingChannelIndex:  Cleaning up broken channel: %s"), *ActorChannel->Describe());
+								UE_LOGF(LogNet, Warning, "SetAllowExistingChannelIndex:  Cleaning up broken channel: %ls", *ActorChannel->Describe());
 								ActorChannel->ConditionalCleanUp(true, InBunch->CloseReason);
 								break;
 							}
@@ -4295,7 +4291,7 @@ void UNetConnection::SetAllowExistingChannelIndex(bool bAllow)
 						// broken channel but the actor never spawned, should be safe to remove
 						if (ActorChannel->Actor == nullptr)
 						{
-							UE_LOG(LogNet, Warning, TEXT("SetAllowExistingChannelIndex:  Cleaning up broken channel: %s"), *ActorChannel->Describe());
+							UE_LOGF(LogNet, Warning, "SetAllowExistingChannelIndex:  Cleaning up broken channel: %ls", *ActorChannel->Describe());
 							ActorChannel->ConditionalCleanUp(true, EChannelCloseReason::Destroyed);
 						}
 					}
@@ -4585,12 +4581,12 @@ int32 UNetConnection::SendRawBunch(FOutBunch& Bunch, bool InAllowMerge, const FN
 
 	if (bIsOpenOrClose && UE_LOG_ACTIVE(LogNetDormancy,VeryVerbose))
 	{
-		UE_LOG(LogNetDormancy, VeryVerbose, TEXT("Sending: %s"), *Bunch.ToString());
+		UE_LOGF(LogNetDormancy, VeryVerbose, "Sending: %ls", *Bunch.ToString());
 	}
 
 	if (UE_LOG_ACTIVE(LogNetTraffic, VeryVerbose))
 	{
-		UE_LOG(LogNetTraffic, VeryVerbose, TEXT("Sending: %s"), *Bunch.ToString());
+		UE_LOGF(LogNetTraffic, VeryVerbose, "Sending: %ls", *Bunch.ToString());
 	}
 
 	NETWORK_PROFILER(GNetworkProfiler.PushSendBunch(this, &Bunch, SendBunchHeader.GetNumBits(), Bunch.GetNumBits()));
@@ -4688,7 +4684,7 @@ UChannel* UNetConnection::CreateChannelByName(const FName& ChName, EChannelCreat
 			if (!bHasWarnedAboutChannelLimit)
 			{
 				bHasWarnedAboutChannelLimit = true;
-				UE_LOG(LogNetTraffic, Warning, TEXT("No free channel could be found in the channel list (current limit is %d channels) for connection with owner %s. Consider increasing the max channels allowed using net.MaxChannelSize."), Channels.Num(), *GetNameSafe(OwningActor));
+				UE_LOGF(LogNetTraffic, Warning, "No free channel could be found in the channel list (current limit is %d channels) for connection with owner %ls. Consider increasing the max channels allowed using net.MaxChannelSize.", Channels.Num(), *GetNameSafe(OwningActor));
 			}
 
 			return nullptr;
@@ -4711,7 +4707,7 @@ UChannel* UNetConnection::CreateChannelByName(const FName& ChName, EChannelCreat
 		StartTickingChannel(Channel);
 	}
 
-	UE_LOG(LogNetTraffic, Log, TEXT("Created channel %i of type %s"), ChIndex, *ChName.ToString());
+	UE_LOGF(LogNetTraffic, Log, "Created channel %i of type %ls", ChIndex, *ChName.ToString());
 
 	return Channel;
 }
@@ -4946,7 +4942,7 @@ void UNetConnection::Tick(float DeltaSeconds)
 		static double LastTimePrinted = 0.0f;
 		if (FPlatformTime::Seconds() - LastTimePrinted > GEngine->NetErrorLogInterval)
 		{
-			UE_LOG(LogNet, Warning, TEXT("%s"), *Error);
+			UE_LOGF(LogNet, Warning, "%ls", *Error);
 			LastTimePrinted = FPlatformTime::Seconds();
 		}
 
@@ -4990,7 +4986,7 @@ void UNetConnection::Tick(float DeltaSeconds)
 				}
 				else
 				{
-					UE_LOG(LogNet, Warning, TEXT("UNetConnection::Tick: null channel in OpenChannels array. %s"), *Describe());
+					UE_LOGF(LogNet, Warning, "UNetConnection::Tick: null channel in OpenChannels array. %ls", *Describe());
 				}
 			}
 		}
@@ -5012,14 +5008,14 @@ void UNetConnection::Tick(float DeltaSeconds)
 						CurChannel->ConditionalCleanUp(false, CurChannel->QueuedCloseReason);
 
 						bRemoveChannel = true;
-						UE_LOG( LogNet, VeryVerbose, TEXT("UNetConnection::Tick: Removing from KeepProcessingActorChannelBunchesMap. Num: %i"), KeepProcessingActorChannelBunchesMap.Num() );
+						UE_LOGF( LogNet, VeryVerbose, "UNetConnection::Tick: Removing from KeepProcessingActorChannelBunchesMap. Num: %i", KeepProcessingActorChannelBunchesMap.Num() );
 					}
 
 				}
 				else
 				{
 					bRemoveChannel = true;
-					UE_LOG( LogNet, Verbose, TEXT("UNetConnection::Tick: Removing from KeepProcessingActorChannelBunchesMap before done processing bunches. Num: %i"), KeepProcessingActorChannelBunchesMap.Num() );
+					UE_LOGF( LogNet, Verbose, "UNetConnection::Tick: Removing from KeepProcessingActorChannelBunchesMap before done processing bunches. Num: %i", KeepProcessingActorChannelBunchesMap.Num() );
 				}
 
 				// Remove the actor channel from the array
@@ -5248,7 +5244,7 @@ void UNetConnection::HandleClientPlayer( APlayerController *PC, UNetConnection* 
 	PC->SetRole(ROLE_AutonomousProxy);
 	PC->NetConnection = NetConnection;
 	PC->SetPlayer(LocalPlayer);
-	UE_LOG(LogNet, Verbose, TEXT("%s setplayer %s"),*PC->GetName(),*LocalPlayer->GetName());
+	UE_LOGF(LogNet, Verbose, "%ls setplayer %ls",*PC->GetName(),*LocalPlayer->GetName());
 	LastReceiveTime = Driver->GetElapsedTime();
 	SetConnectionState(EConnectionState::USOCK_Open);
 	SetClientHandshakeId(PC->GetClientHandshakeId());
@@ -5340,7 +5336,7 @@ UChildConnection* UNetConnection::CreateChild(int32* OutNetPlayerIndex)
 	const int32 NetPlayerIndex = NextServerNetPlayerIndex;
 	NextServerNetPlayerIndex++;
 
-	UE_LOG(LogNet, Log, TEXT("[%s:%s] Assigning NetPlayerIndex %d to a new child connection."), *GetNameSafe(GetDriver()), *GetName(), NetPlayerIndex);
+	UE_LOGF(LogNet, Log, "[%ls:%ls] Assigning NetPlayerIndex %d to a new child connection.", *GetNameSafe(GetDriver()), *GetName(), NetPlayerIndex);
 
 	UChildConnection* ChildConnection = CreateChildWithNetPlayerIndex(NetPlayerIndex);
 
@@ -5361,7 +5357,7 @@ UChildConnection* UNetConnection::CreateChildWithNetPlayerIndex(int32 NetPlayerI
 	UChildConnection* ChildConnection = NewObject<UChildConnection>(GetTransientPackage(), GetDriver()->ChildNetConnectionClass);
 	ChildConnection->InitChildConnection(GetDriver(), this);
 	
-	UE_LOG(LogNet, Log, TEXT("[%s:%s] Creating child connection %s NetPlayerIndex %d"), *GetNameSafe(GetDriver()), *GetName(), *GetNameSafe(ChildConnection), NetPlayerIndex);
+	UE_LOGF(LogNet, Log, "[%ls:%ls] Creating child connection %ls NetPlayerIndex %d", *GetNameSafe(GetDriver()), *GetName(), *GetNameSafe(ChildConnection), NetPlayerIndex);
 	
 	ensure(Children.Find(ChildConnection) == INDEX_NONE);
 	Children.Add(ChildConnection);
@@ -5396,7 +5392,7 @@ void UNetConnection::RemoveChild(UChildConnection* ChildConnection)
 		}
 	}
 	
-	UE_LOG(LogNet, Log, TEXT("Removing child connection %s from parent connection %s using NetPlayerIndex %d."), *GetNameSafe(ChildConnection), *GetNameSafe(this), NetPlayerIndexToRemove);
+	UE_LOGF(LogNet, Log, "Removing child connection %ls from parent connection %ls using NetPlayerIndex %d.", *GetNameSafe(ChildConnection), *GetNameSafe(this), NetPlayerIndexToRemove);
 
 	if (NetPlayerIndexToRemove >= 0)
 	{
@@ -5431,7 +5427,7 @@ void UChildConnection::HandleClientPlayer(APlayerController* PC, UNetConnection*
 
 	if (!ensure(NewPlayer != NULL))
 	{
-		UE_LOG(LogNet, Error, TEXT("Failed to find LocalPlayer for received PlayerController '%s' with index %d. PlayerControllers:"), *PC->GetName(), int32(PC->NetPlayerIndex));
+		UE_LOGF(LogNet, Error, "Failed to find LocalPlayer for received PlayerController '%ls' with index %d. PlayerControllers:", *PC->GetName(), int32(PC->NetPlayerIndex));
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		check( PC->GetWorld() );
@@ -5439,7 +5435,7 @@ void UChildConnection::HandleClientPlayer(APlayerController* PC, UNetConnection*
 		{
 			if (It->GetLocalRole() < ROLE_Authority)
 			{
-				UE_LOG(LogNet, Log, TEXT(" - %s"), *It->GetFullName());
+				UE_LOGF(LogNet, Log, " - %ls", *It->GetFullName());
 			}
 		}
 #endif
@@ -5478,7 +5474,7 @@ void UChildConnection::HandleClientPlayer(APlayerController* PC, UNetConnection*
 	PC->SetRole(ROLE_AutonomousProxy);
 	PC->NetConnection = NetConnection;
 	PC->SetPlayer(NewPlayer);
-	UE_LOG(LogNet, Verbose, TEXT("%s setplayer %s"), *PC->GetName(), *NewPlayer->GetName());
+	UE_LOGF(LogNet, Verbose, "%ls setplayer %ls", *PC->GetName(), *NewPlayer->GetName());
 	PlayerController = PC;
 	OwningActor = PC;
 	SetClientHandshakeId(PC->GetClientHandshakeId());
@@ -5614,7 +5610,7 @@ void UNetConnection::FlushDormancy(AActor* Actor)
 	using namespace UE::Net;
 	using namespace Connection::Private;
 
-	UE_LOG(LogNetDormancy, Verbose, TEXT( "FlushDormancy: %s. Connection: %s" ), *Actor->GetName(), *GetName());
+	UE_LOGF(LogNetDormancy, Verbose, "FlushDormancy: %ls. Connection: %ls", *Actor->GetName(), *GetName());
 	
 	if (Driver->GetNetworkObjectList().MarkActive(Actor, this, Driver))
 	{
@@ -5705,7 +5701,7 @@ void UNetConnection::FlushDormancy(AActor* Actor)
 
 	if ( Ch != nullptr )
 	{
-		UE_LOG( LogNetDormancy, Verbose, TEXT( "    Found Channel[%d] '%s'. Reseting Dormancy. Ch->Closing: %d" ), Ch->ChIndex, *Ch->Describe(), Ch->Closing );
+		UE_LOGF( LogNetDormancy, Verbose, "    Found Channel[%d] '%ls'. Reseting Dormancy. Ch->Closing: %d", Ch->ChIndex, *Ch->Describe(), Ch->Closing );
 
 		Ch->Dormant = false;
 		Ch->bPendingDormancy = false;
@@ -5791,12 +5787,12 @@ void UNetConnection::SetClientLoginState( const EClientLoginState::Type NewState
 {
 	if ( ClientLoginState == NewState )
 	{
-		UE_LOG(LogNet, Verbose, TEXT("UNetConnection::SetClientLoginState: State same: %s"), EClientLoginState::ToString( NewState ) );
+		UE_LOGF(LogNet, Verbose, "UNetConnection::SetClientLoginState: State same: %ls", EClientLoginState::ToString( NewState ) );
 		return;
 	}
 
-	UE_CLOG((Driver == nullptr || !Driver->DDoS.CheckLogRestrictions()), LogNet, Verbose,
-				TEXT("UNetConnection::SetClientLoginState: State changing from %s to %s"),
+	UE_CLOGF((Driver == nullptr || !Driver->DDoS.CheckLogRestrictions()), LogNet, Verbose,
+				"UNetConnection::SetClientLoginState: State changing from %ls to %ls",
 				EClientLoginState::ToString(ClientLoginState), EClientLoginState::ToString(NewState));
 
 	if (UReplicationSystem* ReplicationSystem = Driver->GetReplicationSystem())
@@ -5818,14 +5814,14 @@ void UNetConnection::SetExpectedClientLoginMsgType(const uint8 NewType)
 
 	if ( ExpectedClientLoginMsgType == NewType )
 	{
-		UE_CLOG(!bLogRestricted, LogNet, Verbose, TEXT("UNetConnection::SetExpectedClientLoginMsgType: Type same: [%d]%s"),
+		UE_CLOGF(!bLogRestricted, LogNet, Verbose, "UNetConnection::SetExpectedClientLoginMsgType: Type same: [%d]%ls",
 				NewType, FNetControlMessageInfo::IsRegistered(NewType) ? FNetControlMessageInfo::GetName(NewType) : TEXT("UNKNOWN"));
 
 		return;
 	}
 
-	UE_CLOG(!bLogRestricted, LogNet, Verbose,
-		TEXT("UNetConnection::SetExpectedClientLoginMsgType: Type changing from [%d]%s to [%d]%s"), 
+	UE_CLOGF(!bLogRestricted, LogNet, Verbose,
+		"UNetConnection::SetExpectedClientLoginMsgType: Type changing from [%d]%ls to [%d]%ls", 
 		ExpectedClientLoginMsgType,
 		FNetControlMessageInfo::IsRegistered(ExpectedClientLoginMsgType) ? FNetControlMessageInfo::GetName(ExpectedClientLoginMsgType) : TEXT("UNKNOWN"),
 		NewType,
@@ -5843,7 +5839,7 @@ bool UNetConnection::IsClientMsgTypeValid( const uint8 ClientMsgType )
 		if ( ClientMsgType != ExpectedClientLoginMsgType )
 		{
 			// Not the expected msg type
-			UE_LOG(LogNet, Log, TEXT("UNetConnection::IsClientMsgTypeValid FAILED: (ClientMsgType != ExpectedClientLoginMsgType) Remote Address=%s"), *LowLevelGetRemoteAddress());
+			UE_LOGF(LogNet, Log, "UNetConnection::IsClientMsgTypeValid FAILED: (ClientMsgType != ExpectedClientLoginMsgType) Remote Address=%ls", *LowLevelGetRemoteAddress());
 			return false;
 		}
 	} 
@@ -5853,7 +5849,7 @@ bool UNetConnection::IsClientMsgTypeValid( const uint8 ClientMsgType )
 		if ( ClientMsgType == NMT_Hello || ClientMsgType == NMT_Login )
 		{
 			// We don't want to see these msg types once the client is fully logged in
-			UE_LOG(LogNet, Log, TEXT("UNetConnection::IsClientMsgTypeValid FAILED: Invalid msg after being logged in - Remote Address=%s"), *LowLevelGetRemoteAddress());
+			UE_LOGF(LogNet, Log, "UNetConnection::IsClientMsgTypeValid FAILED: Invalid msg after being logged in - Remote Address=%ls", *LowLevelGetRemoteAddress());
 			return false;
 		}
 	}
@@ -5888,7 +5884,7 @@ bool UNetConnection::TrackLogsPerSecond()
 		if ( LogsPerSecond > MAX_LOGS_PER_SECOND_INSTANT )
 		{
 			// Hit this instant limit, we instantly disconnect them
-			UE_LOG(LogNet, Warning, TEXT("TrackLogsPerSecond instant FAILED. LogsPerSecond: %f, RemoteAddr: %s"),
+			UE_LOGF(LogNet, Warning, "TrackLogsPerSecond instant FAILED. LogsPerSecond: %f, RemoteAddr: %ls",
 					(float)LogsPerSecond, *LowLevelGetRemoteAddress());
 
 			Close(ENetCloseResult::LogLimitInstant);
@@ -5905,14 +5901,14 @@ bool UNetConnection::TrackLogsPerSecond()
 			LogSustainedCount++;
 
 			// Warn that we are approaching getting disconnected (will be useful when going over historical logs)
-			UE_LOG(LogNet, Warning,
-					TEXT("TrackLogsPerSecond: LogsPerSecond > MAX_LOGS_PER_SECOND_SUSTAINED. LogSustainedCount: %i, LogsPerSecond: %f, RemoteAddr: %s"),
+			UE_LOGF(LogNet, Warning,
+					"TrackLogsPerSecond: LogsPerSecond > MAX_LOGS_PER_SECOND_SUSTAINED. LogSustainedCount: %i, LogsPerSecond: %f, RemoteAddr: %ls",
 					LogSustainedCount, (float)LogsPerSecond, *LowLevelGetRemoteAddress() );
 
 			if ( LogSustainedCount > MAX_SUSTAINED_COUNT )
 			{
 				// Hit the sustained limit for too long, disconnect them
-				UE_LOG(LogNet, Warning, TEXT("TrackLogsPerSecond: LogSustainedCount > MAX_SUSTAINED_COUNT. LogsPerSecond: %f, RemoteAddr: %s"),
+				UE_LOGF(LogNet, Warning, "TrackLogsPerSecond: LogSustainedCount > MAX_SUSTAINED_COUNT. LogsPerSecond: %f, RemoteAddr: %ls",
 						(float)LogsPerSecond, *LowLevelGetRemoteAddress());
 
 				Close(ENetCloseResult::LogLimitSustained);
@@ -6170,7 +6166,7 @@ void UNetConnection::ProcessJitter(uint32 PacketJitterClockTimeMS)
 	const float PreviousJitterInMS = AverageJitterInMS;
 	AverageJitterInMS = PreviousJitterInMS + ((CurrentJitter - PreviousJitterInMS) / UE::Net::Connection::Private::JitterNoiseReduction);
 
-	//UE_LOG(LogNetTraffic, Verbose, TEXT("Avg Jitter: %f | CurrentJitter: %f | CurrentTimeDelta: %d | PreviousTimeDelta: %d | ReceivedClockMilli %d | LocalClockMilli %d"), AverageJitterInMS, CurrentJitter, CurrentJitterTimeDelta, PreviousJitterTimeDelta, PacketJitterClockTimeMS, CurrentClockTimeMilliseconds);
+	//UE_LOGF(LogNetTraffic, Verbose, "Avg Jitter: %f | CurrentJitter: %f | CurrentTimeDelta: %d | PreviousTimeDelta: %d | ReceivedClockMilli %d | LocalClockMilli %d", AverageJitterInMS, CurrentJitter, CurrentJitterTimeDelta, PreviousJitterTimeDelta, PacketJitterClockTimeMS, CurrentClockTimeMilliseconds);
 
 	// Store for next process
 	PreviousJitterTimeDelta = CurrentJitterTimeDelta;
@@ -6187,7 +6183,7 @@ void UNetConnection::SendChallengeControlMessage()
 	}
 	else
 	{
-		UE_LOG(LogNet, Log, TEXT("UWorld::SendChallengeControlMessage: connection in invalid state. %s"), *Describe());
+		UE_LOGF(LogNet, Log, "UWorld::SendChallengeControlMessage: connection in invalid state. %ls", *Describe());
 	}
 }
 
@@ -6203,7 +6199,7 @@ void UNetConnection::SendChallengeControlMessage(const FEncryptionKeyResponse& R
 		else
 		{
 			FString ResponseStr(LexToString(Response.Response));
-			UE_LOG(LogNet, Warning, TEXT("UWorld::SendChallengeControlMessage: encryption failure [%s] %s"), *ResponseStr, *Response.ErrorMsg);
+			UE_LOGF(LogNet, Warning, "UWorld::SendChallengeControlMessage: encryption failure [%ls] %ls", *ResponseStr, *Response.ErrorMsg);
 
 			SendCloseReason(ENetCloseResult::EncryptionFailure);
 			FNetControlMessage<NMT_Failure>::Send(this, ResponseStr);
@@ -6213,7 +6209,7 @@ void UNetConnection::SendChallengeControlMessage(const FEncryptionKeyResponse& R
 	}
 	else
 	{
-		UE_LOG(LogNet, Warning, TEXT("UNetConnection::SendChallengeControlMessage: connection in invalid state. %s"), *Describe());
+		UE_LOGF(LogNet, Warning, "UNetConnection::SendChallengeControlMessage: connection in invalid state. %ls", *Describe());
 	}
 }
 
@@ -6337,7 +6333,7 @@ static void	AddSimulatedNetConnections(const TArray<FString>& Args, UWorld* Worl
 	}
 	
 
-	UE_LOG(LogNet, Display, TEXT("Adding %d Simulated Connections..."), ConnectionCount);
+	UE_LOGF(LogNet, Display, "Adding %d Simulated Connections...", ConnectionCount);
 	while(ConnectionCount-- > 0)
 	{
 		USimulatedClientNetConnection* Connection = NewObject<USimulatedClientNetConnection>();
@@ -6390,7 +6386,7 @@ static void	RemoveSimulatedNetConnections(const TArray<FString>& Args, UWorld* W
 		}
 	}
 
-	UE_LOG(LogNet, Display, TEXT("Removed %d Simulated Connections..."), RemovedConnections);
+	UE_LOGF(LogNet, Display, "Removed %d Simulated Connections...", RemovedConnections);
 }
 
 FAutoConsoleCommandWithWorldAndArgs AddimulatedConnectionsCmd(TEXT("net.SimulateConnections"), TEXT("Starts a Simulated Net Driver"),	FConsoleCommandWithWorldAndArgsDelegate::CreateStatic(AddSimulatedNetConnections) );
@@ -6407,7 +6403,7 @@ FAutoConsoleCommandWithWorldAndArgs ForceOnePacketPerBunch(TEXT("net.ForceOnePac
 		LexTryParseString<bool>(bEnable, *Args[0]);
 	}
 
-	UE_LOG(LogNet, Display, TEXT("ForceOnePacketPerBunch set to %s"), bEnable?TEXT("true"):TEXT("false"));
+	UE_LOGF(LogNet, Display, "ForceOnePacketPerBunch set to %ls", bEnable?TEXT("true"):TEXT("false"));
 
 	for (TObjectIterator<UNetConnection> It; It; ++It)
 	{
@@ -6483,45 +6479,45 @@ static void	PrintActorReportFunc(const TArray<FString>& Args, UWorld* InWorld)
 	ClassCount.ValueSort(TGreater<int32>());
 	ActualClassCount.ValueSort(TGreater<int32>());
 
-	UE_LOG(LogNet, Display, TEXT("Class Count (includes inheritance)"));
+	UE_LOGF(LogNet, Display, "Class Count (includes inheritance)");
 	for (auto MapIt : ClassCount)
 	{
-		UE_LOG(LogNet, Display, TEXT("%s - %d"), *GetNameSafe(MapIt.Key), MapIt.Value);
+		UE_LOGF(LogNet, Display, "%ls - %d", *GetNameSafe(MapIt.Key), MapIt.Value);
 	}
 
 
-	UE_LOG(LogNet, Display, TEXT(""));
-	UE_LOG(LogNet, Display, TEXT("Class Count (actual clases)"));
+	UE_LOGF(LogNet, Display, "");
+	UE_LOGF(LogNet, Display, "Class Count (actual clases)");
 	for (auto MapIt : ActualClassCount)
 	{
-		UE_LOG(LogNet, Display, TEXT("%s - %d"), *GetNameSafe(MapIt.Key), MapIt.Value);
+		UE_LOGF(LogNet, Display, "%ls - %d", *GetNameSafe(MapIt.Key), MapIt.Value);
 	}
 
-	UE_LOG(LogNet, Display, TEXT(""));
-	UE_LOG(LogNet, Display, TEXT("Complete Bounding Box: %s"), *BoundingBox.ToString());
-	UE_LOG(LogNet, Display, TEXT("                 Size: %s"), *BoundingBox.GetSize().ToString());
+	UE_LOGF(LogNet, Display, "");
+	UE_LOGF(LogNet, Display, "Complete Bounding Box: %ls", *BoundingBox.ToString());
+	UE_LOGF(LogNet, Display, "                 Size: %ls", *BoundingBox.GetSize().ToString());
 
-	UE_LOG(LogNet, Display, TEXT(""));
+	UE_LOGF(LogNet, Display, "");
 
 	for (auto MapIt : DormancyCount)
 	{
-		UE_LOG(LogNet, Display, TEXT("%s - %d"), *UEnum::GetValueAsString(TEXT("/Script/Engine.ENetDormancy"), MapIt.Key), MapIt.Value);
+		UE_LOGF(LogNet, Display, "%ls - %d", *UEnum::GetValueAsString(TEXT("/Script/Engine.ENetDormancy"), MapIt.Key), MapIt.Value);
 	}
 
-	UE_LOG(LogNet, Display, TEXT(""));
-	UE_LOG(LogNet, Display, TEXT("Total Replicated Actor Count: %d"), TotalCount);
+	UE_LOGF(LogNet, Display, "");
+	UE_LOGF(LogNet, Display, "Total Replicated Actor Count: %d", TotalCount);
 
 
-	UE_LOG(LogNet, Display, TEXT(""));
-	UE_LOG(LogNet, Display, TEXT("Raw Actor Map: "));
+	UE_LOGF(LogNet, Display, "");
+	UE_LOGF(LogNet, Display, "Raw Actor Map: ");
 	RawActorPtrMap.Dump(*GLog);
 
-	UE_LOG(LogNet, Display, TEXT(""));
-	UE_LOG(LogNet, Display, TEXT("Weak Ptr Map: "));
+	UE_LOGF(LogNet, Display, "");
+	UE_LOGF(LogNet, Display, "Weak Ptr Map: ");
 	WeakPtrMap.Dump(*GLog);
 
-	UE_LOG(LogNet, Display, TEXT(""));
-	UE_LOG(LogNet, Display, TEXT("ObjectKey Map: "));
+	UE_LOGF(LogNet, Display, "");
+	UE_LOGF(LogNet, Display, "ObjectKey Map: ");
 	ObjKeyMap.Dump(*GLog);
 }
 

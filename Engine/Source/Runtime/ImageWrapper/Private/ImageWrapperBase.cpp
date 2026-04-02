@@ -65,7 +65,7 @@ bool FImageWrapperBase::GetRaw(const ERGBFormat InFormat, int32 InBitDepth, TArr
 
 	if (!LastError.IsEmpty())
 	{
-		UE_LOG(LogImageWrapper, Warning, TEXT("ImageWrapper GetRaw failed: %s"), *LastError);
+		UE_LOGF(LogImageWrapper, Warning, "ImageWrapper GetRaw failed: %ls", *LastError);
 		return false;
 	}
 
@@ -88,7 +88,7 @@ bool FImageWrapperBase::GetRaw(const ERGBFormat InFormat, int32 InBitDepth, FDec
 
 	if (!LastError.IsEmpty())
 	{
-		UE_LOG(LogImageWrapper, Warning, TEXT("ImageWrapper GetRaw failed: %s"), *LastError);
+		UE_LOGF(LogImageWrapper, Warning, "ImageWrapper GetRaw failed: %ls", *LastError);
 		return false;
 	}
 
@@ -137,7 +137,7 @@ bool FImageWrapperBase::SetRaw(const void* InRawData, int64 InRawSize, const int
 	
 	if ( ! CanSetRawFormat(InFormat,InBitDepth) )
 	{
-		UE_LOG(LogImageWrapper, Warning, TEXT("ImageWrapper unsupported format; check CanSetRawFormat; %d x %d"), (int)InFormat,InBitDepth);
+		UE_LOGF(LogImageWrapper, Warning, "ImageWrapper unsupported format; check CanSetRawFormat; %d x %d", (int)InFormat,InBitDepth);
 		return false;
 	}
 	
@@ -242,7 +242,7 @@ int64 IImageWrapper::GetRGBFormatBytesPerPel(ERGBFormat RGBFormat,int BitDepth)
 		break;
 	}
 
-	UE_LOG(LogImageWrapper, Error, TEXT("GetRGBFormatBytesPerPel not handled : %d,%d"), (int)RGBFormat,BitDepth );
+	UE_LOGF(LogImageWrapper, Error, "GetRGBFormatBytesPerPel not handled : %d,%d", (int)RGBFormat,BitDepth );
 	return 0;
 }
 
@@ -334,7 +334,7 @@ ERawImageFormat::Type IImageWrapper::ConvertRGBFormat(ERGBFormat RGBFormat,int B
 		break;
 	}
 
-	UE_LOG(LogImageWrapper, Warning, TEXT("ConvertRGBFormat not handled : %d,%d"), (int)RGBFormat,BitDepth );
+	UE_LOGF(LogImageWrapper, Warning, "ConvertRGBFormat not handled : %d,%d", (int)RGBFormat,BitDepth );
 		
 	*bIsExactMatch = false;
 	return ERawImageFormat::Invalid;

@@ -291,7 +291,7 @@ UEdGraphNode* FBlueprintNodeTemplateCache::GetNodeTemplate(UBlueprintNodeSpawner
 			// log only once for each cap size change
 			if (LoggedCapSize != CurrentCacheSize)
 			{
-				UE_LOG(LogBlueprintNodeCache, Display, TEXT("The blueprint template-node cache is full. As a result, you may experience interactions which are slower than normal. To avoid this, increase the cache's cap in the blueprint editor prefences."));
+				UE_LOGF(LogBlueprintNodeCache, Display, "The blueprint template-node cache is full. As a result, you may experience interactions which are slower than normal. To avoid this, increase the cache's cap in the blueprint editor prefences.");
 				LoggedCapSize = CurrentCacheSize;
 			}			
 			bIsOverMemCap = true;

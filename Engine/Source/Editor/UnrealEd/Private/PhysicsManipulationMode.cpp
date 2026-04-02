@@ -73,7 +73,7 @@ void FPhysicsManipulationEdMode::Exit()
 
 bool FPhysicsManipulationEdMode::InputDelta( FEditorViewportClient* InViewportClient,FViewport* InViewport,FVector& InDrag,FRotator& InRot,FVector& InScale )
 {
-	//UE_LOG(LogEditorPhysMode, Warning, TEXT("Mouse: %s InDrag: %s  InRot: %s"), *GEditor->MouseMovement.ToString(), *InDrag.ToString(), *InRot.ToString());
+	//UE_LOGF(LogEditorPhysMode, Warning, "Mouse: %ls InDrag: %ls  InRot: %ls", *GEditor->MouseMovement.ToString(), *InDrag.ToString(), *InRot.ToString());
 
 	const float GrabMoveSpeed = 1.0f;
 	const float GrabRotateSpeed = 1.0f;
@@ -105,7 +105,7 @@ bool FPhysicsManipulationEdMode::InputDelta( FEditorViewportClient* InViewportCl
 
 bool FPhysicsManipulationEdMode::StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport)
 {
-	//UE_LOG(LogEditorPhysMode, Warning, TEXT("Start Tracking"));
+	//UE_LOGF(LogEditorPhysMode, Warning, "Start Tracking");
 
 	if (InViewportClient->GetCurrentWidgetAxis() != EAxisList::None)
 	{
@@ -146,7 +146,7 @@ bool FPhysicsManipulationEdMode::StartTracking(FEditorViewportClient* InViewport
 
 bool FPhysicsManipulationEdMode::EndTracking( FEditorViewportClient* InViewportClient, FViewport* InViewport )
 {
-	//UE_LOG(LogEditorPhysMode, Warning, TEXT("End Tracking"));
+	//UE_LOGF(LogEditorPhysMode, Warning, "End Tracking");
 	HandleComp->ReleaseComponent();
 
 	return FEdMode::EndTracking(InViewportClient, InViewport);

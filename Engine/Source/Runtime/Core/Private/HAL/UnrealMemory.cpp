@@ -247,13 +247,13 @@ void FMemory::EnablePurgatoryTests()
 {
 	if (PLATFORM_USES_FIXED_GMalloc_CLASS)
 	{
-		UE_LOG(LogMemory, Error, TEXT("Purgatory proxy cannot be turned on because we are using PLATFORM_USES_FIXED_GMalloc_CLASS"));
+		UE_LOGF(LogMemory, Error, "Purgatory proxy cannot be turned on because we are using PLATFORM_USES_FIXED_GMalloc_CLASS");
 		return;
 	}
 	static bool bOnce = false;
 	if (bOnce)
 	{
-		UE_LOG(LogMemory, Error, TEXT("Purgatory proxy was already turned on."));
+		UE_LOGF(LogMemory, Error, "Purgatory proxy was already turned on.");
 		return;
 	}
 	bOnce = true;
@@ -263,7 +263,7 @@ void FMemory::EnablePurgatoryTests()
 		FMalloc* Proxy = new FMallocPurgatoryProxy(LocalGMalloc);
 		if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&UE::Private::GMalloc, Proxy, LocalGMalloc) == LocalGMalloc)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("Purgatory proxy is now on."));
+			UE_LOGF(LogConsoleResponse, Display, "Purgatory proxy is now on.");
 			return;
 		}
 		delete Proxy;
@@ -274,18 +274,18 @@ void FMemory::EnablePoisonTests()
 {
 	if ( ! FPlatformProcess::SupportsMultithreading() )
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("SKIPPING Poison proxy - platform does not support multithreads"));
+		UE_LOGF(LogConsoleResponse, Display, "SKIPPING Poison proxy - platform does not support multithreads");
 		return;
 	}
 	if (PLATFORM_USES_FIXED_GMalloc_CLASS)
 	{
-		UE_LOG(LogMemory, Error, TEXT("Poison proxy cannot be turned on because we are using PLATFORM_USES_FIXED_GMalloc_CLASS"));
+		UE_LOGF(LogMemory, Error, "Poison proxy cannot be turned on because we are using PLATFORM_USES_FIXED_GMalloc_CLASS");
 		return;
 	}
 	static bool bOnce = false;
 	if (bOnce)
 	{
-		UE_LOG(LogMemory, Error, TEXT("Poison proxy was already turned on."));
+		UE_LOGF(LogMemory, Error, "Poison proxy was already turned on.");
 		return;
 	}
 	bOnce = true;
@@ -295,7 +295,7 @@ void FMemory::EnablePoisonTests()
 		FMalloc* Proxy = new FMallocPoisonProxy(LocalGMalloc);
 		if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&UE::Private::GMalloc, Proxy, LocalGMalloc) == LocalGMalloc)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("Poison proxy is now on."));
+			UE_LOGF(LogConsoleResponse, Display, "Poison proxy is now on.");
 			return;
 		}
 		delete Proxy;
@@ -362,7 +362,7 @@ static int FMemory_GCreateMalloc_ThreadUnsafe()
 #endif
 	if (!UE::Private::GMalloc->IsInternallyThreadSafe())
 	{
-		UE_LOG(LogMemory, Fatal, TEXT("PLATFORM_USES_FIXED_GMalloc_CLASS only makes sense for allocators that are internally threadsafe."));
+		UE_LOGF(LogMemory, Fatal, "PLATFORM_USES_FIXED_GMalloc_CLASS only makes sense for allocators that are internally threadsafe.");
 	}
 #else
 
@@ -406,7 +406,7 @@ static int FMemory_GCreateMalloc_ThreadUnsafe()
 	// by this point, we assume we can log
 	double SizeInMb = (double)ProgramSize / (1024.0 * 1024.0);
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Used memory before allocating anything was %.2fMB\n"), SizeInMb);
-	UE_LOG(LogMemory, Display, TEXT("Used memory before allocating anything was %.2fMB"), SizeInMb);
+	UE_LOGF(LogMemory, Display, "Used memory before allocating anything was %.2fMB", SizeInMb);
 #endif
 
 	UE::Private::GMalloc = FMallocDoubleFreeFinder::OverrideIfEnabled(UE::Private::GMalloc);
@@ -473,7 +473,7 @@ void FScopedMallocTimer::Spew()
 		{
 			if (TotalCount[InIndex])
 			{
-				UE_LOG(LogMemory, Display, TEXT("FMemory %8s  %5d count/frame   %6.2fms / frame (all threads)  %6.2fns / op    inline miss rate %5.2f%%"),
+				UE_LOGF(LogMemory, Display, "FMemory %8ls  %5d count/frame   %6.2fms / frame (all threads)  %6.2fns / op    inline miss rate %5.2f%%",
 					Op,
 					int32(TotalCount[InIndex] / Frames),
 					1000.0f * float(FPlatformTime::GetSecondsPerCycle64()) * float(TotalCycles[InIndex]) / float(Frames),

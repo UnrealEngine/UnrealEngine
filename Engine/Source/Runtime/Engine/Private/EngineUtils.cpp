@@ -93,7 +93,7 @@ FContentComparisonHelper::FContentComparisonHelper()
 		{
 			const FString& RefType = It.Value().GetValue();
 			ReferenceClassesOfInterest.Add(RefType, true);
-			UE_LOG(LogEngineUtils, Log, TEXT("Adding class of interest: %s"), *RefType);
+			UE_LOGF(LogEngineUtils, Log, "Adding class of interest: %ls", *RefType);
 		}
 	}
 }
@@ -137,8 +137,8 @@ bool FContentComparisonHelper::CompareClasses(const FString& InBaseClassName, co
 					UClass* CheckClass = IgnoreBaseClasses[CheckIdx];
 					if (TheAssetClass->IsChildOf(CheckClass) == true)
 					{
-// 						UE_LOG(LogEngineUtils, Warning, TEXT("Skipping class derived from other content comparison class..."));
-// 						UE_LOG(LogEngineUtils, Warning, TEXT("\t%s derived from %s"), *TheAssetClass->GetFullName(), *CheckClass->GetFullName());
+// 						UE_LOGF(LogEngineUtils, Warning, "Skipping class derived from other content comparison class...");
+// 						UE_LOGF(LogEngineUtils, Warning, "\t%ls derived from %ls", *TheAssetClass->GetFullName(), *CheckClass->GetFullName());
 						bSkipIt = true;
 					}
 				}
@@ -189,24 +189,24 @@ bool FContentComparisonHelper::CompareClasses(const FString& InBaseClassName, co
 	}
 	else
 	{
-		UE_LOG(LogEngineUtils, Warning, TEXT("Failed to find class: %s"), *InBaseClassName);
+		UE_LOGF(LogEngineUtils, Warning, "Failed to find class: %ls", *InBaseClassName);
 		return false;
 	}
 
 #if 0
 	// Log them all out
-	UE_LOG(LogEngineUtils, Log, TEXT("CompareClasses on %s"), *InBaseClassName);
+	UE_LOGF(LogEngineUtils, Log, "CompareClasses on %ls", *InBaseClassName);
 	for (TMap<FString,TArray<FContentComparisonAssetInfo>>::TIterator It(ClassToAssetsMap); It; ++It)
 	{
 		FString ClassName = It.Key();
 		TArray<FContentComparisonAssetInfo>& AssetList = It.Value();
 
-		UE_LOG(LogEngineUtils, Log, TEXT("\t%s"), *ClassName);
+		UE_LOGF(LogEngineUtils, Log, "\t%ls", *ClassName);
 		for (int32 AssetIdx = 0; AssetIdx < AssetList.Num(); AssetIdx++)
 		{
 			FContentComparisonAssetInfo& Info = AssetList(AssetIdx);
 
-			UE_LOG(LogEngineUtils, Log, TEXT("\t\t%s,%f"), *(Info.AssetName), Info.ResourceSize/1024.0f);
+			UE_LOGF(LogEngineUtils, Log, "\t\t%ls,%f", *(Info.AssetName), Info.ResourceSize/1024.0f);
 		}
 	}
 #endif
@@ -272,7 +272,7 @@ bool FContentComparisonHelper::CompareClasses(const FString& InBaseClassName, co
 	else if (AssetTable != NULL)
 	{
 		// Created the class, but it failed to open the output stream.
-		UE_LOG(LogEngineUtils, Warning, TEXT("Failed to open output stream in asset table!"));
+		UE_LOGF(LogEngineUtils, Warning, "Failed to open output stream in asset table!");
 	}
 
 	if (AssetTable != NULL)

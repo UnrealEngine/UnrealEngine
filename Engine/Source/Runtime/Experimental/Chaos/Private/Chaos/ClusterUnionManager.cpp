@@ -610,7 +610,7 @@ namespace Chaos
 					const bool bIsClusterThatHadChildren = (ClusterHandle->GetParticleType() == EParticleType::Clustered);
 					if (bIsClusterThatHadChildren && (ClusterHandle->Parent() == nullptr) && ClusterHandle->Disabled() && (ClusterHandle->ClusterIds().NumChildren == 0))
 					{
-						UE_LOG(LogChaos, Verbose, TEXT("FClusterUnionManager::HandleAddOperation rejecting particle because it is 'broken' %s"), *ClusterHandle->GetDebugName());
+						UE_LOGF(LogChaos, Verbose, "FClusterUnionManager::HandleAddOperation rejecting particle because it is 'broken' %ls", *ClusterHandle->GetDebugName());
 						continue;
 					}
 				}

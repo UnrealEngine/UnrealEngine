@@ -312,7 +312,7 @@ void FNullNetworkReplayStreamer::DeleteFinishedStream( const FString& StreamName
 	// Live streams can't be deleted
 	if (IsNamedStreamLive(StreamName))
 	{
-		UE_LOG(LogNullReplay, Log, TEXT("Can't delete network replay stream %s because it is live!"), *StreamName);
+		UE_LOGF(LogNullReplay, Log, "Can't delete network replay stream %ls because it is live!", *StreamName);
 	}
 	else
 	{
@@ -383,12 +383,12 @@ void FNullNetworkReplayStreamer::EnumerateStreams(const FNetworkReplayVersion& R
 
 void FNullNetworkReplayStreamer::AddUserToReplay(const FString& UserString)
 {
-	UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::AddUserToReplay is currently unsupported."));
+	UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::AddUserToReplay is currently unsupported.");
 }
 
 void FNullNetworkReplayStreamer::AddEvent( const uint32 TimeInMS, const FString& Group, const FString& Meta, const TArray<uint8>& Data )
 {
-	UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::AddEvent is currently unsupported."));
+	UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::AddEvent is currently unsupported.");
 }
 
 void FNullNetworkReplayStreamer::EnumerateEvents(const FString& ReplayName, const FString& Group, const int32 UserIndex, const FEnumerateEventsCallback& Delegate)
@@ -403,7 +403,7 @@ void FNullNetworkReplayStreamer::EnumerateEvents(const FString& ReplayName, cons
 
 void FNullNetworkReplayStreamer::EnumerateEvents( const FString& Group, const FEnumerateEventsCallback& Delegate )
 {
-	UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::EnumerateEvents is currently unsupported."));
+	UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::EnumerateEvents is currently unsupported.");
 	FEnumerateEventsResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.Execute(Result);
@@ -421,7 +421,7 @@ void FNullNetworkReplayStreamer::RequestEventData(const FString& ReplayName, con
 
 void FNullNetworkReplayStreamer::RequestEventData(const FString& EventID, const FRequestEventDataCallback& Delegate)
 {
-	UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::RequestEventData is currently unsupported."));
+	UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::RequestEventData is currently unsupported.");
 	FRequestEventDataResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.Execute(Result);
@@ -429,7 +429,7 @@ void FNullNetworkReplayStreamer::RequestEventData(const FString& EventID, const 
 
 void FNullNetworkReplayStreamer::RequestEventGroupData(const FString& Group, const FRequestEventGroupDataCallback& Delegate)
 {
-	UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::RequestEventGroupData is currently unsupported."));
+	UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::RequestEventGroupData is currently unsupported.");
 	FRequestEventGroupDataResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.Execute(Result);
@@ -447,7 +447,7 @@ void FNullNetworkReplayStreamer::RequestEventGroupData(const FString& ReplayName
 
 void FNullNetworkReplayStreamer::SearchEvents(const FString& EventGroup, const FSearchEventsCallback& Delegate)
 {
-	UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::SearchEvents is currently unsupported."));
+	UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::SearchEvents is currently unsupported.");
 	FSearchEventsResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.Execute(Result);
@@ -483,7 +483,7 @@ void FNullNetworkReplayStreamer::RenameReplayFriendlyName(const FString& ReplayN
 
 void FNullNetworkReplayStreamer::RenameReplayFriendlyName(const FString& ReplayName, const FString& NewFriendlyName, const FRenameReplayCallback& Delegate)
 {
-	UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::RenameReplayFriendlyName is currently unsupported."));
+	UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::RenameReplayFriendlyName is currently unsupported.");
 	FRenameReplayResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.Execute(Result);
@@ -496,7 +496,7 @@ void FNullNetworkReplayStreamer::RenameReplay(const FString& ReplayName, const F
 
 void FNullNetworkReplayStreamer::RenameReplay(const FString& ReplayName, const FString& NewName, const FRenameReplayCallback& Delegate)
 {
-	UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::RenameReplay is currently unsupported."));
+	UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::RenameReplay is currently unsupported.");
 	FRenameReplayResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.Execute(Result);
@@ -504,7 +504,7 @@ void FNullNetworkReplayStreamer::RenameReplay(const FString& ReplayName, const F
 
 void FNullNetworkReplayStreamer::EnumerateRecentStreams(const FNetworkReplayVersion& ReplayVersion, const int32 UserIndex, const FEnumerateStreamsCallback& Delegate)
 {
-	UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::EnumerateRecentStreams is currently unsupported."));
+	UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::EnumerateRecentStreams is currently unsupported.");
 
 	FEnumerateStreamsResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
@@ -521,7 +521,7 @@ FArchive* FNullNetworkReplayStreamer::GetCheckpointArchive()
 
 		FString NextCheckpointFileName = FString::Printf( TEXT( "checkpoint%d" ), CurrentCheckpointIndex );
 
-		UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::GetCheckpointArchive. Creating new checkpoint file."));
+		UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::GetCheckpointArchive. Creating new checkpoint file.");
 
 		CheckpointAr.Reset( IFileManager::Get().CreateFileWriter( *GetCheckpointFilename(CurrentStreamName, CurrentCheckpointIndex) ) );
 	}
@@ -531,7 +531,7 @@ FArchive* FNullNetworkReplayStreamer::GetCheckpointArchive()
 
 void FNullNetworkReplayStreamer::FlushCheckpoint(const uint32 TimeInMS)
 {
-	UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::FlushCheckpoint. TimeInMS: %u"), TimeInMS);
+	UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::FlushCheckpoint. TimeInMS: %u", TimeInMS);
 
 	check(FileAr.Get() != nullptr);
 
@@ -587,7 +587,7 @@ void FNullNetworkReplayStreamer::GotoCheckpointIndexInternal(int32 CheckpointInd
 
 		if (CheckpointAr.Get() == nullptr)
 		{
-			UE_LOG(LogNullReplay, Log, TEXT("FNullNetworkReplayStreamer::GotoCheckpointIndex. Index: %i. Couldn't open checkpoint file %s"), CheckpointIndex, *CheckpointFilename);
+			UE_LOGF(LogNullReplay, Log, "FNullNetworkReplayStreamer::GotoCheckpointIndex. Index: %i. Couldn't open checkpoint file %ls", CheckpointIndex, *CheckpointFilename);
 		}
 		else
 		{

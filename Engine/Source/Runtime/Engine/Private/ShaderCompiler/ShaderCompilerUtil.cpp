@@ -45,11 +45,11 @@ void FShaderCompileUtilities::ExecuteShaderCompileJob(FShaderCommonCompileJob& J
 			auto SingleStage = PipelineJob->StageJobs[Index];
 			if (!SingleStage)
 			{
-				UE_LOG(LogShaderCompilers, Fatal, TEXT("Can't nest Shader Pipelines inside Shader Pipeline '%s'!"), PipelineJob->Key.ShaderPipeline->GetName());
+				UE_LOGF(LogShaderCompilers, Fatal, "Can't nest Shader Pipelines inside Shader Pipeline '%ls'!", PipelineJob->Key.ShaderPipeline->GetName());
 			}
 			else if (Platform != SingleStage->Input.Target.Platform)
 			{
-				UE_LOG(LogShaderCompilers, Fatal, TEXT("Mismatched Target Platform %s while compiling Shader Pipeline '%s'."), *Format.GetPlainNameString(), PipelineJob->Key.ShaderPipeline->GetName());
+				UE_LOGF(LogShaderCompilers, Fatal, "Mismatched Target Platform %ls while compiling Shader Pipeline '%ls'.", *Format.GetPlainNameString(), PipelineJob->Key.ShaderPipeline->GetName());
 			}
 		}
 

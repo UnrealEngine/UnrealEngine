@@ -423,7 +423,7 @@ UQuartzClockHandle* UQuartzSubsystem::CreateNewClock(const UObject* WorldContext
 	// numerator of time signature must be >= 1
 	if (InSettings.TimeSignature.NumBeats < 1)
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Clock: (%s) is attempting to set a time signature with a Numerator < 1.  Clamping to 1 beat per bar"), *ClockName.ToString());
+		UE_LOGF(LogAudioQuartz, Warning, "Clock: (%ls) is attempting to set a time signature with a Numerator < 1.  Clamping to 1 beat per bar", *ClockName.ToString());
 		InSettings.TimeSignature.NumBeats = 1;
 	}
 
@@ -502,7 +502,7 @@ void UQuartzSubsystem::AddProxyForExternalClock(const Audio::FQuartzClockProxy& 
 	// make sure we aren't adding a duplicate name
 	if(FindProxyByName(InProxy.GetClockName()))
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Received request to add external Clock: (%s) when a clock of that name already exists (Ignoring Request)"), *InProxy.GetClockName().ToString());
+		UE_LOGF(LogAudioQuartz, Warning, "Received request to add external Clock: (%ls) when a clock of that name already exists (Ignoring Request)", *InProxy.GetClockName().ToString());
 		return;
 	}
 }

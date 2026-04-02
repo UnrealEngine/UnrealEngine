@@ -107,7 +107,7 @@ namespace Utils
 			}
 			if (!BlueprintGeneratedClass)
 			{
-				UE_LOG(LogCore, Warning, TEXT("Could not find BlueprintGeneratedClass; will not be able to filter uncooked BPGC"));
+				UE_LOGF(LogCore, Warning, "Could not find BlueprintGeneratedClass; will not be able to filter uncooked BPGC");
 			}
 			else
 			{
@@ -132,7 +132,7 @@ namespace Utils
 			}
 			if (!BlueprintClass)
 			{
-				UE_LOG(LogCore, Warning, TEXT("Could not find BlueprintClass; will not be able to filter cooked BP"));
+				UE_LOGF(LogCore, Warning, "Could not find BlueprintClass; will not be able to filter cooked BP");
 			}
 			else
 			{

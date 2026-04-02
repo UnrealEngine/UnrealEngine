@@ -163,7 +163,7 @@ static FUploadParams BuildUploadParams(const FContext& Context)
 	else
 	{
 		const EOnDemandTocFlags FallbackFlags = EOnDemandTocFlags::StreamOnDemand;
-		UE_LOG(LogIas, Warning, TEXT("No TOC flags was specified, falling back to '%s'"), *LexToString(FallbackFlags));
+		UE_LOGF(LogIas, Warning, "No TOC flags was specified, falling back to '%ls'", *LexToString(FallbackFlags));
 		Ret.TocFlags = FallbackFlags;
 	}
 
@@ -216,7 +216,7 @@ static bool SaveArrayToFile(TArrayView64<uint8> Data, const TCHAR* Filename, uin
 ////////////////////////////////////////////////////////////////////////////////
 static FIoStatus WriteContainerFiles(FOnDemandToc& OnDemandToc, const TMap<FIoHash, FString>& UTocPaths, bool bLegacyToc)
 {
-	UE_LOG(LogIas, Display, TEXT("Attempting to write out %d '%s' files"), OnDemandToc.Containers.Num(), *FOnDemandToc::FileExt);
+	UE_LOGF(LogIas, Display, "Attempting to write out %d '%ls' files", OnDemandToc.Containers.Num(), *FOnDemandToc::FileExt);
 
 	for (int32 ContainerIndex = 0; ContainerIndex < OnDemandToc.Containers.Num(); ++ContainerIndex)
 	{
@@ -287,7 +287,7 @@ static FIoStatus WriteContainerFiles(FOnDemandToc& OnDemandToc, const TMap<FIoHa
 			return FIoStatus(EIoErrorCode::WriteError, FString::Printf(TEXT("Failed to write to '%s'"), *OutputPath));
 		}
 
-		UE_LOG(LogIas, Display, TEXT("Wrote ondemand container file '%s' to disk"), *OutputPath);
+		UE_LOGF(LogIas, Display, "Wrote ondemand container file '%ls' to disk", *OutputPath);
 
 		// Move the container entry back to OnDemandToc in case we want to use the data structure
 		// beyond this point in the future.
@@ -406,16 +406,16 @@ static void WriteConfigFile(
 			}
 			else
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Failed to encryption key '%s' in key chain"), EncryptionKeyName);
+				UE_LOGF(LogIoStore, Warning, "Failed to encryption key '%ls' in key chain", EncryptionKeyName);
 			}
 		}
 	}
 
 	FString ConfigFilePath = UploadParams.TocOutputDir / TEXT("IoStoreOnDemand.ini");
-	UE_LOG(LogIoStore, Display, TEXT("Saving on demand config file '%s'"), *ConfigFilePath);
+	UE_LOGF(LogIoStore, Display, "Saving on demand config file '%ls'", *ConfigFilePath);
 	if (FFileHelper::SaveStringToFile(Sb, *ConfigFilePath) == false)
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed to save on demand config file '%s'"), *ConfigFilePath);
+		UE_LOGF(LogIoStore, Error, "Failed to save on demand config file '%ls'", *ConfigFilePath);
 	}
 }
 
@@ -452,7 +452,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 	FS3ClientCredentials Credentials;
 	if (UploadParams.CredentialsFile.IsEmpty() == false)
 	{
-		UE_LOG(LogIas, Display, TEXT("Loading credentials file '%s'"), *UploadParams.CredentialsFile);
+		UE_LOGF(LogIas, Display, "Loading credentials file '%ls'", *UploadParams.CredentialsFile);
 		FS3CredentialsProfileStore CredentialsStore = FS3CredentialsProfileStore::FromFile(UploadParams.CredentialsFile);
 		if (CredentialsStore.TryGetCredentials(UploadParams.CredentialsFileKeyName, Credentials) == false)
 		{
@@ -460,7 +460,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 		}
 		else
 		{
-			UE_LOG(LogIas, Display, TEXT("Found credentials for '%s'"), *UploadParams.CredentialsFileKeyName);
+			UE_LOGF(LogIas, Display, "Found credentials for '%ls'", *UploadParams.CredentialsFileKeyName);
 		}
 	}
 	else
@@ -496,7 +496,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 
 		for (int32 Pagination = 0; Pagination < MaxPaginationCount; ++Pagination)
 		{
-			UE_LOG(LogIas, Display, TEXT("List #%d/%d '%s/%s/%s' TocCount=%d, MaxTocCount=%d"),
+			UE_LOGF(LogIas, Display, "List #%d/%d '%ls/%ls/%ls' TocCount=%d, MaxTocCount=%d",
 				Pagination + 1, MaxPaginationCount, *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, TocsKey.ToString(), Objects.Num(), UploadParams.MaxTocListCount);
 			FS3ListObjectResponse Response = Client.ListObjects(FS3ListObjectsRequest
 			{
@@ -530,14 +530,14 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 			Objects = UniqueObjects.Array();
 			if (Objects.Num() < TotalObjectCount)
 			{
-				UE_LOG(LogIas, Display, TEXT("Removed %d non unique TOC objects"), TotalObjectCount - Objects.Num());
+				UE_LOGF(LogIas, Display, "Removed %d non unique TOC objects", TotalObjectCount - Objects.Num());
 			}
 		}
 
 		Objects.Sort([](const FS3Object& LHS, const FS3Object& RHS) { return LHS.LastModified > RHS.LastModified; });
 
 		const int32 TocDownloadCount = FMath::Min(Objects.Num(), MaxTocDownloadCount);
-		UE_LOG(LogIas, Display, TEXT("Fetching %d latest TOC file(s) ..."), TocDownloadCount);
+		UE_LOGF(LogIas, Display, "Fetching %d latest TOC file(s) ...", TocDownloadCount);
 		for (int32 Idx = 0; Idx < TocDownloadCount; ++Idx)
 		{
 			const FS3Object& TocInfo = Objects[Idx];
@@ -546,7 +546,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 				continue;
 			}
 
-			UE_LOG(LogIas, Display, TEXT("Fetching TOC %d/%d '%s/%s/%s', Size=%llu, LastModified=%s"), Idx + 1, TocDownloadCount, *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, *TocInfo.Key, TocInfo.Size, *TocInfo.LastModifiedText);
+			UE_LOGF(LogIas, Display, "Fetching TOC %d/%d '%ls/%ls/%ls', Size=%llu, LastModified=%ls", Idx + 1, TocDownloadCount, *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, *TocInfo.Key, TocInfo.Size, *TocInfo.LastModifiedText);
 			FS3GetObjectResponse TocResponse = Client.GetObject(FS3GetObjectRequest
 			{
 				UploadParams.Bucket,
@@ -555,7 +555,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 			
 			if (TocResponse.IsOk() == false)
 			{
-				UE_LOG(LogIas, Warning, TEXT("Failed to fetch TOC '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, *TocInfo.Key);
+				UE_LOGF(LogIas, Warning, "Failed to fetch TOC '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, *TocInfo.Key);
 				continue;
 			}
 
@@ -568,7 +568,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 				Toc = FOnDemandToc{};
 				if (LoadFromCompactBinary(FCbFieldView(TocResponse.GetBody().GetData()), Toc) == false)
 				{
-					UE_LOG(LogIas, Display, TEXT("Failed to load TOC '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, *TocInfo.Key);
+					UE_LOGF(LogIas, Display, "Failed to load TOC '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, *TocInfo.Key);
 					continue;
 				}
 			}
@@ -665,7 +665,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 			FIoStatus Status = ContainerFileReader.Initialize(*FPaths::ChangeExtension(Path, TEXT("")), EncryptionKeys);
 			if (!Status.IsOk())
 			{
-				UE_LOG(LogIas, Error, TEXT("Failed to open container '%s' for reading due to: '%s'"), *Path, *Status.ToString());
+				UE_LOGF(LogIas, Error, "Failed to open container '%ls' for reading due to: '%ls'", *Path, *Status.ToString());
 				continue;
 			}
 		}
@@ -675,7 +675,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 		{
 			continue;
 		}
-		UE_LOG(LogIas, Display, TEXT("Uploading ondemand container '%s'"), *Path);
+		UE_LOGF(LogIas, Display, "Uploading ondemand container '%ls'", *Path);
 
 		if (OnDemandToc.Header.BlockSize == 0)
 		{
@@ -869,7 +869,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 
 		if (UploadParams.bIgnoreContainerHeader)
 		{
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT("Ignoring container header for '%s'"), *Path)
+			UE_LOGF(LogIoStoreOnDemand, Display, "Ignoring container header for '%ls'", *Path)
 		}
 		else
 		{
@@ -917,7 +917,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 #endif
 			UTocPaths.Add(ContainerEntry.UTocHash, UTocFilePath);
 
-			UE_LOG(LogIas, Display, TEXT("Uploaded '%s'"), *UTocFilePath);	
+			UE_LOGF(LogIas, Display, "Uploaded '%ls'", *UTocFilePath);	
 		}
 
 		if (UploadParams.bDeleteContainerFiles)
@@ -975,11 +975,11 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 		const FS3PutObjectResponse Response = Client.TryPutObject(FS3PutObjectRequest{UploadParams.Bucket, Key.ToString(), Ar.GetView()});
 		if (Response.IsOk())
 		{
-			UE_LOG(LogIas, Display, TEXT("Uploaded on demand TOC '%s/%s/%s'"), *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, Key.ToString());
+			UE_LOGF(LogIas, Display, "Uploaded on demand TOC '%ls/%ls/%ls'", *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, Key.ToString());
 		}
 		else
 		{
-			UE_LOG(LogIas, Warning, TEXT("Failed to upload TOC '%s/%s/%s' (%s)"), *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, Key.ToString(), *Response.GetErrorStatus());
+			UE_LOGF(LogIas, Warning, "Failed to upload TOC '%ls/%ls/%ls' (%ls)", *Client.GetConfig().ServiceUrl, *UploadParams.Bucket, Key.ToString(), *Response.GetErrorStatus());
 			return FIoStatus(EIoErrorCode::WriteError, TEXT("Failed to upload TOC"));
 		}
 #endif
@@ -1018,11 +1018,11 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 				FPathViews::NormalizeFilename(OnDemandTocFilePath);
 				if (SaveArrayToFile(TArrayView64<uint8>(FileAr.GetData(), FileAr.TotalSize()), OnDemandTocFilePath.ToString()))
 				{
-					UE_LOG(LogIas, Display, TEXT("Saved on-demand TOC file '%s'"), OnDemandTocFilePath.ToString());
+					UE_LOGF(LogIas, Display, "Saved on-demand TOC file '%ls'", OnDemandTocFilePath.ToString());
 				}
 				else
 				{
-					UE_LOG(LogIas, Error, TEXT("Failed to save on-demand TOC file '%s'"), OnDemandTocFilePath.ToString());
+					UE_LOGF(LogIas, Error, "Failed to save on-demand TOC file '%ls'", OnDemandTocFilePath.ToString());
 				}
 			}
 		}
@@ -1042,7 +1042,7 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 	{
 		if (IFileManager::Get().FileExists(*Path))
 		{
-			UE_LOG(LogIas, Display, TEXT("Deleting '%s'"), *Path); 
+			UE_LOGF(LogIas, Display, "Deleting '%ls'", *Path); 
 			IFileManager::Get().Delete(*Path);
 		}
 	}
@@ -1080,11 +1080,11 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 					FS3PutObjectRequest{UploadParams.Bucket, Key.ToString(), Buffer.GetView()}); 
 			if (Response.IsOk())
 			{
-				UE_LOG(LogIas, Display, TEXT("Uploaded test chunk '%s'"), Key.ToString());
+				UE_LOGF(LogIas, Display, "Uploaded test chunk '%ls'", Key.ToString());
 			}
 			else
 			{
-				UE_LOG(LogIas, Display, TEXT("Failed to uploaded test chunk '%s'"), Key.ToString());
+				UE_LOGF(LogIas, Display, "Failed to uploaded test chunk '%ls'", Key.ToString());
 			}
 		}
 	}
@@ -1092,27 +1092,27 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 	{
 		const double Duration = FPlatformTime::Seconds() - StartTime;
 		
-		UE_LOG(LogIas, Display, TEXT(""));
-		UE_LOG(LogIas, Display, TEXT("------------------------------------------------- Upload Summary -------------------------------------------------"));
-		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("Service URL"), *UploadParams.ServiceUrl);
-		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("Bucket"), *UploadParams.Bucket);
-		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("TargetPlatform"), *UploadParams.TargetPlatform);
-		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("BuildVersion"), *UploadParams.BuildVersion);
-		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("HostGroupName"), *UploadParams.HostGroupName);
-		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("TOC path"), *UploadResult.CloudToc.Path);
-		UE_LOG(LogIas, Display, TEXT("%-15s: %s"), TEXT("TOC flags"), *LexToString(UploadParams.TocFlags));
-		UE_LOG(LogIas, Display, TEXT("%-15s: %.2lf KiB"), TEXT("TOC size"), double(UploadResult.CloudToc.Size) / 1024.0);
-		UE_LOG(LogIas, Display, TEXT("%-15s: %.2lf second(s)"), TEXT("Duration"), Duration);
-		UE_LOG(LogIas, Display, TEXT(""));
+		UE_LOGF(LogIas, Display, "");
+		UE_LOGF(LogIas, Display, "------------------------------------------------- Upload Summary -------------------------------------------------");
+		UE_LOGF(LogIas, Display, "%-15ls: %ls", TEXT("Service URL"), *UploadParams.ServiceUrl);
+		UE_LOGF(LogIas, Display, "%-15ls: %ls", TEXT("Bucket"), *UploadParams.Bucket);
+		UE_LOGF(LogIas, Display, "%-15ls: %ls", TEXT("TargetPlatform"), *UploadParams.TargetPlatform);
+		UE_LOGF(LogIas, Display, "%-15ls: %ls", TEXT("BuildVersion"), *UploadParams.BuildVersion);
+		UE_LOGF(LogIas, Display, "%-15ls: %ls", TEXT("HostGroupName"), *UploadParams.HostGroupName);
+		UE_LOGF(LogIas, Display, "%-15ls: %ls", TEXT("TOC path"), *UploadResult.CloudToc.Path);
+		UE_LOGF(LogIas, Display, "%-15ls: %ls", TEXT("TOC flags"), *LexToString(UploadParams.TocFlags));
+		UE_LOGF(LogIas, Display, "%-15ls: %.2lf KiB", TEXT("TOC size"), double(UploadResult.CloudToc.Size) / 1024.0);
+		UE_LOGF(LogIas, Display, "%-15ls: %.2lf second(s)", TEXT("Duration"), Duration);
+		UE_LOGF(LogIas, Display, "");
 		
-		UE_LOG(LogIas, Display, TEXT("%-50s %15s %15s %15s %15s"),
+		UE_LOGF(LogIas, Display, "%-50ls %15ls %15ls %15ls %15ls",
 			TEXT("Container"), TEXT("Chunk(s)"), TEXT("Size (MiB)"), TEXT("Uploaded"), TEXT("Uploaded (MiB)"));
-		UE_LOG(LogIas, Display, TEXT("-------------------------------------------------------------------------------------------------------------------"));
+		UE_LOGF(LogIas, Display, "-------------------------------------------------------------------------------------------------------------------");
 
 		FContainerStats TotalStats;
 		for (const TTuple<FString, FContainerStats>& Kv : ContainerSummary)
 		{
-			UE_LOG(LogIas, Display, TEXT("%-50s %15llu %15.2lf %15llu %15.2lf"),
+			UE_LOGF(LogIas, Display, "%-50ls %15llu %15.2lf %15llu %15.2lf",
 				*Kv.Key, Kv.Value.ChunkCount, double(Kv.Value.TotalBytes) / 1024.0 / 1024.0, Kv.Value.UploadedChunkCount, double(Kv.Value.UploadedBytes) / 1024.0 / 1024.0);
 			
 			TotalStats.ChunkCount += Kv.Value.ChunkCount;
@@ -1120,19 +1120,19 @@ static TIoStatusOr<FUploadResult> UploadContainerFiles(
 			TotalStats.UploadedChunkCount += Kv.Value.UploadedChunkCount;
 			TotalStats.UploadedBytes += Kv.Value.UploadedBytes;
 		}
-		UE_LOG(LogIas, Display, TEXT("-------------------------------------------------------------------------------------------------------------------"));
-		UE_LOG(LogIas, Display, TEXT("%-50s %15llu %15.2lf %15llu %15.2lf"),
+		UE_LOGF(LogIas, Display, "-------------------------------------------------------------------------------------------------------------------");
+		UE_LOGF(LogIas, Display, "%-50ls %15llu %15.2lf %15llu %15.2lf",
 			TEXT("Total"),TotalStats.ChunkCount, double(TotalStats.TotalBytes) / 1024.0 / 1024.0, TotalStats.UploadedChunkCount, double(TotalStats.UploadedBytes) / 1024.0 / 1024.0);
-		UE_LOG(LogIas, Display, TEXT(""));
+		UE_LOGF(LogIas, Display, "");
 		
-		UE_LOG(LogIas, Display, TEXT("%-50s %15s %15s %15s"), TEXT("Bucket"), TEXT("TOC(s)"), TEXT("Chunk(s)"), TEXT("MiB"));
-		UE_LOG(LogIas, Display, TEXT("-------------------------------------------------------------------------------------------------------------------"));
-		UE_LOG(LogIas, Display, TEXT("%-50s %15llu %15d %15.2lf"), TEXT("Existing"), TotalExistingTocs, ExistingChunks.Num(), double(TotalExistingBytes) / 1024.0 / 1024.0);
-		UE_LOG(LogIas, Display, TEXT("%-50s %15llu %15d %15.2lf"), TEXT("Uploaded"), 1, TotalStats.UploadedChunkCount, double(TotalStats.UploadedBytes) / 1024.0 / 1024.0);
-		UE_LOG(LogIas, Display, TEXT("-------------------------------------------------------------------------------------------------------------------"));
-		UE_LOG(LogIas, Display, TEXT("%-50s %15llu %15d %15.2lf"), TEXT("Total"),
+		UE_LOGF(LogIas, Display, "%-50ls %15ls %15ls %15ls", TEXT("Bucket"), TEXT("TOC(s)"), TEXT("Chunk(s)"), TEXT("MiB"));
+		UE_LOGF(LogIas, Display, "-------------------------------------------------------------------------------------------------------------------");
+		UE_LOGF(LogIas, Display, "%-50ls %15llu %15d %15.2lf", TEXT("Existing"), TotalExistingTocs, ExistingChunks.Num(), double(TotalExistingBytes) / 1024.0 / 1024.0);
+		UE_LOGF(LogIas, Display, "%-50ls %15llu %15d %15.2lf", TEXT("Uploaded"), 1, TotalStats.UploadedChunkCount, double(TotalStats.UploadedBytes) / 1024.0 / 1024.0);
+		UE_LOGF(LogIas, Display, "-------------------------------------------------------------------------------------------------------------------");
+		UE_LOGF(LogIas, Display, "%-50ls %15llu %15d %15.2lf", TEXT("Total"),
 			TotalExistingTocs + 1, ExistingChunks.Num() + TotalStats.UploadedChunkCount, double(TotalExistingBytes + TotalStats.UploadedBytes) / 1024.0 / 1024.0);
-		UE_LOG(LogIas, Display, TEXT(""));
+		UE_LOGF(LogIas, Display, "");
 	}
 	
 	return UploadResult;

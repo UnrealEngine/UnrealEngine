@@ -50,7 +50,7 @@ void FMeshBudgetProjectSettingsUtils::SetLodGroupForStaticMesh(UStaticMesh* Stat
 		{
 			if (!bProjectSettingsValidated)
 			{
-				UE_LOG(LogMeshBudget, Warning, TEXT("MeshBudgetProjectSettings MeshBudgetInfo [%s] LOD group name do not exist add it to the ini file. Skipping this budget... "), *MeshBudgetInfo.LodGroupName.ToString());
+				UE_LOGF(LogMeshBudget, Warning, "MeshBudgetProjectSettings MeshBudgetInfo [%ls] LOD group name do not exist add it to the ini file. Skipping this budget... ", *MeshBudgetInfo.LodGroupName.ToString());
 			}
 			//Skip invalid budget lod group name
 			continue;
@@ -69,7 +69,7 @@ void FMeshBudgetProjectSettingsUtils::SetLodGroupForStaticMesh(UStaticMesh* Stat
 	}
 	else if (!bProjectSettingsValidated)
 	{
-		UE_LOG(LogMeshBudget, Error, TEXT("MeshBudgetProjectSettings Cannot assign any lod group to static mesh, the budget data is not configure properly in the project settings. "));
+		UE_LOGF(LogMeshBudget, Error, "MeshBudgetProjectSettings Cannot assign any lod group to static mesh, the budget data is not configure properly in the project settings. ");
 	}
 
 	bProjectSettingsValidated = true;

@@ -471,15 +471,15 @@ void FOpenGLEventQuery::WaitForCompletion()
 		break;
 
 	case FOpenGL::FR_TimeoutExpired:
-		UE_LOG(LogRHI, Log, TEXT("Timed out while waiting for GPU to catch up. (500 ms)"));
+		UE_LOGF(LogRHI, Log, "Timed out while waiting for GPU to catch up. (500 ms)");
 		break;
 
 	case FOpenGL::FR_WaitFailed:
-		UE_LOG(LogRHI, Log, TEXT("Wait on GPU failed in driver"));
+		UE_LOGF(LogRHI, Log, "Wait on GPU failed in driver");
 		break;
 
 	default:
-	    UE_LOG(LogRHI, Log, TEXT("Unknown error while waiting on GPU"));
+	    UE_LOGF(LogRHI, Log, "Unknown error while waiting on GPU");
 	    check(0);
 		break;
 	}	
@@ -573,7 +573,7 @@ void FOpenGLGPUFence::PollFencesUntil(FGraphEvent* Target)
 			[[fallthrough]];
 		case FOpenGL::FR_WaitFailed:
 			// Some error state
-			UE_LOG(LogOpenGL, Fatal, TEXT("Waiting on FGLSync fence 0x%p failed."), Sync);
+			UE_LOGF(LogOpenGL, Fatal, "Waiting on FGLSync fence 0x%p failed.", Sync);
 			return;
 		}
 

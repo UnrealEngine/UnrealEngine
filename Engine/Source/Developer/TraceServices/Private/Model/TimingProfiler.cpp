@@ -13,9 +13,9 @@
 #include "TraceServices/Model/Frames.h"
 
 #define TIMING_PROFILER_DETECT_TIMER_CHANGES 0
-#define TIMING_PROFILER_LOG_INVALID_METADATA_1 //{ UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler][1] MetadataTimerId=%u >= 0"), MetadataTimerId); UE_DEBUG_BREAK(); }
-#define TIMING_PROFILER_LOG_INVALID_METADATA_2 //{ UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler][2] MetadataTimerId=%u >= Num=%u"), MetadataTimerId, uint32(Metadatas.Num())); UE_DEBUG_BREAK(); }
-#define TIMING_PROFILER_LOG_INVALID_METADATA_SPEC //{ UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler][3] MetadataSpecId=%u >= Num=%u"), MetadataSpecId, uint32(MetadataSpecs.Num())); UE_DEBUG_BREAK(); }
+#define TIMING_PROFILER_LOG_INVALID_METADATA_1 //{ UE_LOGF(LogTraceServices, Warning, "[TimingProfiler][1] MetadataTimerId=%u >= 0", MetadataTimerId); UE_DEBUG_BREAK(); }
+#define TIMING_PROFILER_LOG_INVALID_METADATA_2 //{ UE_LOGF(LogTraceServices, Warning, "[TimingProfiler][2] MetadataTimerId=%u >= Num=%u", MetadataTimerId, uint32(Metadatas.Num())); UE_DEBUG_BREAK(); }
+#define TIMING_PROFILER_LOG_INVALID_METADATA_SPEC //{ UE_LOGF(LogTraceServices, Warning, "[TimingProfiler][3] MetadataSpecId=%u >= Num=%u", MetadataSpecId, uint32(MetadataSpecs.Num())); UE_DEBUG_BREAK(); }
 
 namespace TraceServices
 {
@@ -165,7 +165,7 @@ void FTimingProfilerProvider::SetTimerName(uint32 TimerId, FStringView Name)
 #if TIMING_PROFILER_DETECT_TIMER_CHANGES
 		if (!ensure(Timer.Name == nullptr || Timer.Name == NewName || Timer.Name[0] == TEXT('<')))
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler] Name changed for timer %u: from \"%s\" to \"%s\" !!!"),
+			UE_LOGF(LogTraceServices, Warning, "[TimingProfiler] Name changed for timer %u: from \"%ls\" to \"%ls\" !!!",
 				TimerId, Timer.Name, NewName);
 		}
 #endif
@@ -185,7 +185,7 @@ void FTimingProfilerProvider::SetTimerNameAndLocation(uint32 TimerId, FStringVie
 #if TIMING_PROFILER_DETECT_TIMER_CHANGES
 		if (!ensure(Timer.Name == nullptr || Timer.Name == NewName || Timer.Name[0] == TEXT('<')))
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler] Name changed for timer %u: from \"%s\" to \"%s\" !!!"),
+			UE_LOGF(LogTraceServices, Warning, "[TimingProfiler] Name changed for timer %u: from \"%ls\" to \"%ls\" !!!",
 				TimerId, Timer.Name, NewName);
 		}
 #endif
@@ -195,7 +195,7 @@ void FTimingProfilerProvider::SetTimerNameAndLocation(uint32 TimerId, FStringVie
 #if TIMING_PROFILER_DETECT_TIMER_CHANGES
 		if (!ensure(Timer.File == nullptr || Timer.File == NewFile))
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler] Location changed for timer %u (%s): from \"%s\" (%u) to \"%s\" (%u) !!!"),
+			UE_LOGF(LogTraceServices, Warning, "[TimingProfiler] Location changed for timer %u (%ls): from \"%ls\" (%u) to \"%ls\" (%u) !!!",
 				TimerId, Timer.Name, Timer.File, Timer.Line, NewFile, Line);
 		}
 #endif
@@ -217,7 +217,7 @@ void FTimingProfilerProvider::SetTimerLocation(uint32 TimerId, const TCHAR* File
 #if TIMING_PROFILER_DETECT_TIMER_CHANGES
 		if (!ensure(Timer.File == nullptr || Timer.File == NewFile))
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[TimingProfiler] Location changed for timer %u (%s): from \"%s\" (%u) to \"%s\" (%u) !!!"),
+			UE_LOGF(LogTraceServices, Warning, "[TimingProfiler] Location changed for timer %u (%ls): from \"%ls\" (%u) to \"%ls\" (%u) !!!",
 				TimerId, Timer.Name, Timer.File, Timer.Line, NewFile, Line);
 		}
 #endif
@@ -238,7 +238,7 @@ void FTimingProfilerProvider::SetMetadataSpec(uint32 TimerId, uint32 MetadataSpe
 		if (!ensure(Timer.MetadataSpecId == FMetadataSpec::InvalidMetadataSpecId ||
 					Timer.MetadataSpecId == MetadataSpecId))
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("Metadata changed for timer %u (%s): from \"%s\" (%d fields) to \"%s\" (%d fields) !!!"),
+			UE_LOGF(LogTraceServices, Warning, "Metadata changed for timer %u (%ls): from \"%ls\" (%d fields) to \"%ls\" (%d fields) !!!",
 				TimerId, Timer.Name,
 				MetadataSpecs[Timer.MetadataSpecId].Format, MetadataSpecs[Timer.MetadataSpecId].FieldNames.Num(),
 				MetadataSpecs[MetadataSpecId].Format, MetadataSpecs[MetadataSpecId].FieldNames.Num());

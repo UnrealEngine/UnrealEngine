@@ -126,7 +126,7 @@ bool FCountersAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCont
 		FString Name = FTraceAnalyzerUtils::LegacyAttachmentString<TCHAR>("Name", Context);
 		if (Name.IsEmpty())
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("Invalid counter name for counter %u."), uint32(CounterId));
+			UE_LOGF(LogTraceServices, Warning, "Invalid counter name for counter %u.", uint32(CounterId));
 			Name = FString::Printf(TEXT("<noname counter %u>"), uint32(CounterId));
 		}
 		EditableCounter->SetName(Session.StoreString(*Name));

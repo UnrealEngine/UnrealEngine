@@ -296,7 +296,7 @@ bool FConfigContext::Load(const TCHAR* InBaseIniName, FString& OutFinalFilename)
 				return false;
 			}
 
-			UE_LOG(LogConfig, Warning, TEXT("Unable to find branch %s, making a new one to read plugin layers into. This isn't expected, tell JoshA if you see this"), InBaseIniName);
+			UE_LOGF(LogConfig, Warning, "Unable to find branch %ls, making a new one to read plugin layers into. This isn't expected, tell JoshA if you see this", InBaseIniName);
 			Branch = &ConfigSystem->AddNewBranch(DestIniFilename);
 		}
 	}
@@ -359,7 +359,7 @@ static bool LoadAnIniFile(const FString& FilenameToLoad, FConfigFile& ConfigFile
 		return true;
 	}
 
-	//UE_LOG(LogConfig, Warning, TEXT( "LoadAnIniFile was unable to find FilenameToLoad: %s "), *FilenameToLoad);
+	//UE_LOGF(LogConfig, Warning, "LoadAnIniFile was unable to find FilenameToLoad: %ls ", *FilenameToLoad);
 	return false;
 }
 
@@ -432,7 +432,7 @@ bool FConfigContext::PerformSingleFileLoad()
 
 	if (ChangeTracker != nullptr && ChangeTracker->bTrackLoadedFiles)
 	{
-		UE_LOG(LogConfig, Display, TEXT("Tracking dest ini %s"), *DestIniFilename);
+		UE_LOGF(LogConfig, Display, "Tracking dest ini %ls", *DestIniFilename);
 		ChangeTracker->LoadedFiles.Add(DestIniFilename);
 	}
 
@@ -604,7 +604,7 @@ bool FConfigContext::PerformLoad()
 		for (FString& File : GatheredFiles)
 		{
 			Layers.Add({ File, ConfigFileTag, (uint16)PluginModificationPriority });
-			UE_LOG(LogConfig, Verbose, TEXT("Loading plugin modification file %s"), *File);
+			UE_LOGF(LogConfig, Verbose, "Loading plugin modification file %ls", *File);
 		}
 	
 		// call a function to handle the layers if desired
@@ -814,10 +814,10 @@ void FConfigContext::LogVariables(const TCHAR* InBaseIniName, const FString& InP
 		return;
 	}
 	
-#define BASIC(x) 	UE_LOG(LogConfig, Display, TEXT("  %hs: %s"), #x, *PerformBasicReplacements("{" #x "}", InBaseIniName));
-#define EXTRA(x) 	UE_LOG(LogConfig, Display, TEXT("  %hs: %s"), #x, *PerformFinalExpansions("{" #x "}", InPlatform));
+#define BASIC(x) 	UE_LOGF(LogConfig, Display, "  %s: %ls", #x, *PerformBasicReplacements("{" #x "}", InBaseIniName));
+#define EXTRA(x) 	UE_LOGF(LogConfig, Display, "  %s: %ls", #x, *PerformFinalExpansions("{" #x "}", InPlatform));
 
-	UE_LOG(LogConfig, Display, TEXT("Variables for expansion:"));
+	UE_LOGF(LogConfig, Display, "Variables for expansion:");
 	BASIC(TYPE);
 	BASIC(USERSETTINGS);
 	BASIC(USER);
@@ -1086,7 +1086,7 @@ static void ProcessDeprecation(const FString& File, const FText& MessageText)
 	//	EditorErrors.Notify();
 	//}
 
-	UE_LOG(LogConfig, Warning, TEXT("%s"), *Msg.ToString());
+	UE_LOGF(LogConfig, Warning, "%ls", *Msg.ToString());
 	//ensureAlwaysMsgf(false, TEXT("%s"), *Msg.ToString());
 }
 
@@ -1111,7 +1111,7 @@ bool FConfigContext::LoadIniFileHierarchy()
 	FConfigFile::OverrideFromCommandline(&Branch->CommandLineOverrides, BaseIniName);
 	if (Branch->CommandLineOverrides.Num() > 0 && Branch->ReplayMethod == EBranchReplayMethod::NoReplay)
 	{
-		UE_LOG(LogConfig, Display, TEXT("Branch %s had commandline override(s), so override NoReplay mode. This will use a bit more memory, but is needed for plugin/GFP handling."), *BaseIniName);
+		UE_LOGF(LogConfig, Display, "Branch %ls had commandline override(s), so override NoReplay mode. This will use a bit more memory, but is needed for plugin/GFP handling.", *BaseIniName);
 		Branch->ReplayMethod = EBranchReplayMethod::DynamicLayerReplay;
 	}
 #endif
@@ -1131,7 +1131,7 @@ bool FConfigContext::LoadIniFileHierarchy()
 		const bool bUseStagedPluginCache = (HierarchyIt.Key & KeyFlag_UsePluginCache) != 0;
 		const bool bAssumeExists = (HierarchyIt.Key & KeyFlag_AssumeExists) != 0;
 
-		UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("Looking for file: %s"), *IniFileName);
+		UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "Looking for file: %ls", *IniFileName);
 		
 		// skip non-existant files
 		if (!bAssumeExists && IsUsingLocalIniFile(*IniFileName, nullptr) && !DoesConfigFileExistWrapper(*IniFileName, IniCacheSet, bUseStagedGlobalCache ? ConfigSystem->StagedGlobalConfigCache : nullptr, bUseStagedPluginCache ? StagedPluginConfigCache : nullptr))
@@ -1148,7 +1148,7 @@ bool FConfigContext::LoadIniFileHierarchy()
 			bReadAnyFile = true;
 		}
 
-		UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("   Found %s!"), *IniFileName);
+		UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "   Found %ls!", *IniFileName);
 
 		if (HierarchyIt.Key & KeyFlag_Deprecated_Plugin)
 		{
@@ -1160,7 +1160,7 @@ bool FConfigContext::LoadIniFileHierarchy()
 		}
 
 		bool bDoEmptyConfig = false;
-		//UE_LOG(LogConfig, Log,  TEXT( "Combining configFile: %s" ), *IniList(IniIndex) );
+		//UE_LOGF(LogConfig, Log,  "Combining configFile: %ls", *IniList(IniIndex) );
 
 		if (Branch->ReplayMethod == EBranchReplayMethod::FullReplay)
 		{
@@ -1274,10 +1274,10 @@ bool FConfigContext::GenerateDestIniFile()
 		if (DestIniFilename.Len() > 0)
 		{
 			static bool bDumpIniLoadInfo = FParse::Param(FCommandLine::Get(), TEXT("dumpiniloads"));
-			UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("Looking for saved user ini file: %s"), *DestIniFilename);
+			UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "Looking for saved user ini file: %ls", *DestIniFilename);
 			if (DoesConfigFileExistWrapper(*DestIniFilename, nullptr))
 			{
-				UE_CLOG(bDumpIniLoadInfo, LogConfig, Display, TEXT("   Found!"));
+				UE_CLOGF(bDumpIniLoadInfo, LogConfig, Display, "   Found!");
 				Branch->SavedLayer.FillFileFromDisk(*DestIniFilename, false);
 				Branch->SavedLayer.bIsSavedConfigFile = true;
 			}
@@ -1313,12 +1313,12 @@ bool FConfigContext::GenerateDestIniFile()
 			{
 				if (SourceConfigVersionNum > CurrentIniVersion)
 				{
-					UE_LOG(LogInit, Log, TEXT("%s version has been updated. It will be regenerated."), *FPaths::ConvertRelativePathToFull(DestIniFilename));
+					UE_LOGF(LogInit, Log, "%ls version has been updated. It will be regenerated.", *FPaths::ConvertRelativePathToFull(DestIniFilename));
 					bVersionChanged = true;
 				}
 				else if (SourceConfigVersionNum < CurrentIniVersion)
 				{
-					UE_LOG(LogInit, Warning, TEXT("%s version is later than the source. Since the versions are out of sync, nothing will be done."), *FPaths::ConvertRelativePathToFull(DestIniFilename));
+					UE_LOGF(LogInit, Warning, "%ls version is later than the source. Since the versions are out of sync, nothing will be done.", *FPaths::ConvertRelativePathToFull(DestIniFilename));
 				}
 			}
 

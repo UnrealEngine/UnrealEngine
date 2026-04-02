@@ -289,7 +289,7 @@ void FFunctionalTestingModule::RunAllTestsOnMap(bool bClearLog, bool bRunLooped)
 		bPendingActivation = false;
 		if (UFunctionalTestingManager::RunAllFunctionalTests(TestWorld, bClearLog, bRunLooped) == false)
 		{
-			UE_LOG(LogFunctionalTest, Error, TEXT("No functional testing script on map."));
+			UE_LOGF(LogFunctionalTest, Error, "No functional testing script on map.");
 		}
 	}
 }
@@ -301,7 +301,7 @@ void FFunctionalTestingModule::RunTestOnMap(const FString& TestName, bool bClear
 		bPendingActivation = false;
 		if (UFunctionalTestingManager::RunAllFunctionalTests(TestWorld, bClearLog, bRunLooped, TestName) == false)
 		{
-			UE_LOG(LogFunctionalTest, Error, TEXT("No functional testing script on map."));
+			UE_LOGF(LogFunctionalTest, Error, "No functional testing script on map.");
 		}
 	}
 }

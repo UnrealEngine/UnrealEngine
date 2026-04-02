@@ -299,7 +299,7 @@ void FRedirectionSummary::FRedirectContainer::DebugPrint() const
 	for (const TPair<FCoreRedirect, bool>& Pair : Redirects)
 	{
 		const FCoreRedirect& Redirect = Pair.Key;
-		UE_LOG(LogCoreRedirects, Display, TEXT("%s->%s (%d)"), *Redirect.OldName.ToString(), *Redirect.NewName.ToString(), Redirect.RedirectFlags);
+		UE_LOGF(LogCoreRedirects, Display, "%ls->%ls (%d)", *Redirect.OldName.ToString(), *Redirect.NewName.ToString(), Redirect.RedirectFlags);
 	}
 }
 

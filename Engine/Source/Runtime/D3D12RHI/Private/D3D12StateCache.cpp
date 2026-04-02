@@ -1109,14 +1109,14 @@ bool FD3D12StateCache::AssertResourceStates(ED3D12PipelineType PipelineType)
 {
 // This requires the debug layer
 #if !D3D12_SUPPORTS_DEBUG_COMMAND_LIST
-	UE_LOG(LogD3D12RHI, Log, TEXT("*** VerifyResourceStates requires the debug layer ***"), this);
+	UE_LOGF(LogD3D12RHI, Log, "*** VerifyResourceStates requires the debug layer ***", this);
 	return true;
 #else
 	// Can only verify resource states if the debug layer is used
 	static const bool bWithD3DDebug = GRHIGlobals.IsDebugLayerEnabled;
 	if (!bWithD3DDebug)
 	{
-		UE_LOG(LogD3D12RHI, Fatal, TEXT("*** AssertResourceStates requires the debug layer ***"));
+		UE_LOGF(LogD3D12RHI, Fatal, "*** AssertResourceStates requires the debug layer ***");
 		return false;
 	}
 

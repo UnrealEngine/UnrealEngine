@@ -727,7 +727,7 @@ FProcHandle FDesktopPlatformBase::InvokeUnrealBuildToolAsync(const FString& InCm
 			{
 				// Failed to build UBT
 				Ar.Log(TEXT("Failed to build UnrealBuildTool."));
-				UE_LOG(LogDesktopPlatform, Warning, TEXT("Failed to compile UnrealBuildTool (project file is '%s', exe path is '%s')"), *GetUnrealBuildToolProjectFileName(FPaths::RootDir()), *ExecutableFileName);
+				UE_LOGF(LogDesktopPlatform, Warning, "Failed to compile UnrealBuildTool (project file is '%ls', exe path is '%ls')", *GetUnrealBuildToolProjectFileName(FPaths::RootDir()), *ExecutableFileName);
 				return FProcHandle();
 			}
 		}
@@ -747,7 +747,7 @@ FProcHandle FDesktopPlatformBase::InvokeUnrealBuildToolAsync(const FString& InCm
 	FProcHandle ProcHandle = FPlatformProcess::CreateProc(*ExecutableFileName, *CmdLineParams, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, NULL, 0, NULL, OutWritePipe);
 	if (!ProcHandle.IsValid())
 	{
-		UE_LOG(LogDesktopPlatform, Warning, TEXT("Failed to launch UnrealBuildTool (exe path is '%s')"), *ExecutableFileName);
+		UE_LOGF(LogDesktopPlatform, Warning, "Failed to launch UnrealBuildTool (exe path is '%ls')", *ExecutableFileName);
 		Ar.Logf(TEXT("Failed to launch Unreal Build Tool. (%s)"), *ExecutableFileName);
 	}
 
@@ -861,7 +861,7 @@ bool FDesktopPlatformBase::GetOidcTokenStatus(const FString& RootDir, const FStr
 
 	if (!bRes)
 	{
-		UE_LOG(LogDesktopPlatform, Warning, TEXT("Failed to run OidcToken to determine token status (project file is '%s', exe path is '%s')"), *ProjectFileName, *GetOidcTokenExecutableFilename(RootDir));
+		UE_LOGF(LogDesktopPlatform, Warning, "Failed to run OidcToken to determine token status (project file is '%ls', exe path is '%ls')", *ProjectFileName, *GetOidcTokenExecutableFilename(RootDir));
 		return false;
 	}
 	
@@ -1032,7 +1032,8 @@ bool FDesktopPlatformBase::GetHordeAccessToken(const FString& HordeUrl, bool bUn
 bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, const FString& BaseArguments, EDesktopLoginInteractionLevel InteractionLevel, FFeedbackContext* Warn, FString& OutToken, FDateTime& OutTokenExpiresAt, bool& bOutWasInteractiveLogin)
 {
 	#if !defined(UE_NO_ENGINE_OIDC) || UE_NO_ENGINE_OIDC == 0
-	FString ResultFilePath = FPaths::CreateTempFilename(FPlatformProcess::UserTempDir(), TEXT("oidcToken.json"));
+	IFileManager::Get().MakeDirectory(*FPaths::ProjectIntermediateDir(), /*bTree*/ true);
+	FString ResultFilePath = FPaths::CreateTempFilename(*FPaths::ProjectIntermediateDir(), TEXT("oidcToken.json"));
 	#else
 	FString ResultFilePath = TEXT("oidcToken.json");
 	#endif
@@ -1066,11 +1067,11 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, co
 		{
 			if (InteractionLevel != EDesktopLoginInteractionLevel::Interactive)
 			{
-				UE_LOG(LogDesktopPlatform, Warning, TEXT("Unable to allocate an access token. Unable to complete interactive login. Make sure you start the editor and login once or log in using UGS or using the UGS cli command 'login'. (Ran '%s%s')"), *GetOidcTokenExecutableFilename(RootDir), *Arguments);
+				UE_LOGF(LogDesktopPlatform, Warning, "Unable to allocate an access token. Unable to complete interactive login. Make sure you start the editor and login once or log in using UGS or using the UGS cli command 'login'. (Ran '%ls%ls')", *GetOidcTokenExecutableFilename(RootDir), *Arguments);
 			}
 			else
 			{
-				UE_LOG(LogDesktopPlatform, Error, TEXT("Unable to allocate an access token. Interactive login failed, make sure you are assigned access and are able to login in the created browser window. (Ran '%s%s')"), *GetOidcTokenExecutableFilename(RootDir), *Arguments);
+				UE_LOGF(LogDesktopPlatform, Error, "Unable to allocate an access token. Interactive login failed, make sure you are assigned access and are able to login in the created browser window. (Ran '%ls%ls')", *GetOidcTokenExecutableFilename(RootDir), *Arguments);
 			}
 			return false;
 		}
@@ -1078,13 +1079,13 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, co
 
 	if (!bRes)
 	{
-		UE_LOG(LogDesktopPlatform, Warning, TEXT("Failed to run OidcToken ('%s%s'). ExitCode: %i"), *GetOidcTokenExecutableFilename(RootDir), *Arguments, ExitCode);
+		UE_LOGF(LogDesktopPlatform, Warning, "Failed to run OidcToken ('%ls%ls'). ExitCode: %i", *GetOidcTokenExecutableFilename(RootDir), *Arguments, ExitCode);
 		return false;
 	}
 
 	if (ExitCode == 11)
 	{
-		UE_LOG(LogDesktopPlatform, Display, TEXT("Auth is disabled for connection"));
+		UE_LOGF(LogDesktopPlatform, Display, "Auth is disabled for connection");
 
 		OutToken = FString();
 		OutTokenExpiresAt = FDateTime::MaxValue();
@@ -1117,7 +1118,7 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInternal(const FString& RootDir, co
 		}
 	}
 
-	UE_LOG(LogDesktopPlatform, Warning, TEXT("Failed to run OidcToken ('%s%s'). No result file found at '%s', closed with exit code: %d"), *GetOidcTokenExecutableFilename(RootDir), *Arguments, *ResultFilePath, ExitCode);
+	UE_LOGF(LogDesktopPlatform, Warning, "Failed to run OidcToken ('%ls%ls'). No result file found at '%ls', closed with exit code: %d", *GetOidcTokenExecutableFilename(RootDir), *Arguments, *ResultFilePath, ExitCode);
 
 	// Remove the output file if its still around
 	IFileManager::Get().Delete(*ResultFilePath, true, false, true);
@@ -1203,7 +1204,7 @@ bool FDesktopPlatformBase::GetOidcAccessTokenInteractive(const FString& RootDir,
 			// Note that the dialog may not show up when tokens are allocated early in the launch cycle, but this will at least ensure
 			// the splash screen is refreshed with the appropriate text status message.
 			WaitForOidcTokenSlowTask.MakeDialog(true, false);
-			UE_LOG(LogDesktopPlatform, Display, TEXT("Waiting for OidcToken to finish login..."));
+			UE_LOGF(LogDesktopPlatform, Display, "Waiting for OidcToken to finish login...");
 			DurationPhase = EWaitDurationPhase::Prompt;
 		}
 		// once we have waited for 30 seconds without success we give the user a option to abort, or if unattended, abort without prompting
@@ -1313,7 +1314,7 @@ FProcHandle FDesktopPlatformBase::InvokeOidcTokenToolAsync(const FString& InArgu
 {
 	FString CmdLineParams = InArguments;
 	FString ExecutableFileName = GetOidcTokenExecutableFilename(FPaths::RootDir());
-	UE_LOG(LogDesktopPlatform, Display, TEXT("Launching OidcToken... [%s %s]"), *ExecutableFileName, *CmdLineParams);
+	UE_LOGF(LogDesktopPlatform, Display, "Launching OidcToken... [%ls %ls]", *ExecutableFileName, *CmdLineParams);
 
 	const bool bLaunchDetached = false;
 	const bool bLaunchHidden = true;
@@ -1322,7 +1323,7 @@ FProcHandle FDesktopPlatformBase::InvokeOidcTokenToolAsync(const FString& InArgu
 	FProcHandle ProcHandle = FPlatformProcess::CreateProc(*ExecutableFileName, *CmdLineParams, bLaunchDetached, bLaunchHidden, bLaunchReallyHidden, NULL, 0, FPlatformProcess::BaseDir(), OutWritePipe);
 	if (!ProcHandle.IsValid())
 	{
-		UE_LOG(LogDesktopPlatform, Warning, TEXT("Failed to launch OidcToken (exe path is '%s')"), *ExecutableFileName);
+		UE_LOGF(LogDesktopPlatform, Warning, "Failed to launch OidcToken (exe path is '%ls')", *ExecutableFileName);
 	}
 
 	return ProcHandle;
@@ -1371,15 +1372,13 @@ struct FTargetFileVisitor : IPlatformFile::FDirectoryStatVisitor
 
 			if (StatData.ModificationTime >= MaxDateTime)
 			{	
-				UE_LOG(LogDesktopPlatform, Log, TEXT("Found target file %s newer than cache"), InFileNameOrDirectory);
+				UE_LOGF(LogDesktopPlatform, Log, "Found target file %ls newer than cache", InFileNameOrDirectory);
 				bCacheInvalid = true;
 			}
-			// Any target file found on disk not in the TargetInfo.json is assumed to not be 
-			// relevant for the current build since anything new on disk hasn't been built at all. 
 			if (RemainingTargetNames.Remove(TargetName) != 1)
 			{
-				UE_LOG(LogDesktopPlatform, Log, TEXT("Found target file %s not present in cache. Ignoring."), InFileNameOrDirectory);
-				return true;
+				UE_LOGF(LogDesktopPlatform, Log, "Found target file %ls not present in cache", InFileNameOrDirectory);
+				bCacheInvalid = true;
 			}
 			
 			return !bCacheInvalid;
@@ -1427,7 +1426,7 @@ bool IsTargetInfoValid(const TArray<FTargetInfo>& Targets, TArray<FString>& Dire
 	// Loop through all the directories
 	for(int Idx = 0; Idx < DirectoryNames.Num(); Idx++)
 	{
-		// UE_LOG(LogDesktopPlatform, Verbose, TEXT("Checking %s for target files"), *DirectoryNames[Idx]);
+		// UE_LOGF(LogDesktopPlatform, Verbose, "Checking %ls for target files", *DirectoryNames[Idx]);
 		FTargetFileVisitor Visitor(OriginalTargetNames, RemainingTargetNames, LastModifiedTime);
 		FM.IterateDirectoryStat(*DirectoryNames[Idx], Visitor);
 		if (Visitor.bCacheInvalid)
@@ -1459,7 +1458,7 @@ bool IsTargetInfoValid(const TArray<FTargetInfo>& Targets, TArray<FString>& Dire
 
 	for (const FString& Target : RemainingTargetNames)
 	{
-		UE_LOG(LogDesktopPlatform, Log, TEXT("Failed to find target file for %s, cache out of date."), *Target);
+		UE_LOGF(LogDesktopPlatform, Log, "Failed to find target file for %ls, cache out of date.", *Target);
 	}
 	// If we found all the previous target files
 	return RemainingTargetNames.Num() == 0;
@@ -1551,7 +1550,7 @@ const TArray<FTargetInfo>& FDesktopPlatformBase::GetTargetsForProject(const FStr
 	TArray<FTargetInfo> NewTargets;
 	if(!ReadTargetInfo(InfoFileName, NewTargets))
 	{
-		UE_LOG(LogDesktopPlatform, Warning, TEXT("Unable to read target info for %s"), (ProjectFile.Len() == 0)? TEXT("engine") : *ProjectFile);
+		UE_LOGF(LogDesktopPlatform, Warning, "Unable to read target info for %ls", (ProjectFile.Len() == 0)? TEXT("engine") : *ProjectFile);
 	}
 
 	// Add it to the cache
@@ -1769,9 +1768,9 @@ bool FDesktopPlatformBase::EnumerateProjectsKnownByEngine(const FString &Identif
 	TArray<FString> SearchDirectories;
 	SearchDirectories.AddUnique(GetDefaultProjectCreationPath());
 
-	UE_LOG(LogDesktopPlatform, Log, TEXT("Enumerating Projects From Engine Ver: %s"), *Identifier);
+	UE_LOGF(LogDesktopPlatform, Log, "Enumerating Projects From Engine Ver: %ls", *Identifier);
 
-	UE_LOG(LogDesktopPlatform, Log, TEXT("Looking for directories to scan from : %s"), *GameAgnosticConfigDir);
+	UE_LOGF(LogDesktopPlatform, Log, "Looking for directories to scan from : %ls", *GameAgnosticConfigDir);
 	// Load the config file
 	FConfigFile GameAgnosticConfig;
 	if (!FConfigCacheIni::LoadExternalIniFile(GameAgnosticConfig, TEXT("EditorSettings"), NULL, *GameAgnosticConfigDir, false))
@@ -1781,7 +1780,7 @@ bool FDesktopPlatformBase::EnumerateProjectsKnownByEngine(const FString &Identif
 		// Load from the legacy path. Most likely a pre-UE5 engine install
 		GameAgnosticConfigDir = GetLegacyEngineSavedConfigDirectory(Identifier);
 
-		UE_LOG(LogDesktopPlatform, Log, TEXT("%s not found, looking for directories in %s"), *PreviousConfigDir , *GameAgnosticConfigDir);
+		UE_LOGF(LogDesktopPlatform, Log, "%ls not found, looking for directories in %ls", *PreviousConfigDir , *GameAgnosticConfigDir);
 
 		FConfigCacheIni::LoadExternalIniFile(GameAgnosticConfig, TEXT("EditorSettings"), NULL, *GameAgnosticConfigDir, false);
 	}
@@ -1797,12 +1796,12 @@ bool FDesktopPlatformBase::EnumerateProjectsKnownByEngine(const FString &Identif
 
 	if (GameAgnosticConfig.IsEmpty())
 	{
-		UE_LOG(LogDesktopPlatform, Log, TEXT("Config not found"));
+		UE_LOGF(LogDesktopPlatform, Log, "Config not found");
 	}
 
 	if(Section != NULL)
 	{
-		UE_LOG(LogDesktopPlatform, Log, TEXT("Searching for previously created project directories..."));
+		UE_LOGF(LogDesktopPlatform, Log, "Searching for previously created project directories...");
 
 		// Add in every path that the user has ever created a project file. This is to catch new projects showing up in the user's project folders
 		TArray<FString> AdditionalDirectories;
@@ -1811,7 +1810,7 @@ bool FDesktopPlatformBase::EnumerateProjectsKnownByEngine(const FString &Identif
 		{
 			FPaths::NormalizeDirectoryName(AdditionalDirectories[Idx]);
 
-			UE_LOG(LogDesktopPlatform, Log, TEXT("Found directory: \"%s\""), *AdditionalDirectories[Idx]);
+			UE_LOGF(LogDesktopPlatform, Log, "Found directory: \"%ls\"", *AdditionalDirectories[Idx]);
 			SearchDirectories.AddUnique(AdditionalDirectories[Idx]);
 		}
 
@@ -1822,7 +1821,7 @@ bool FDesktopPlatformBase::EnumerateProjectsKnownByEngine(const FString &Identif
 		{
 			FPaths::NormalizeFilename(RecentlyOpenedFiles[Idx]);
 
-			UE_LOG(LogDesktopPlatform, Log, TEXT("Found project \"%s\" in recently opened files"), *RecentlyOpenedFiles[Idx]);
+			UE_LOGF(LogDesktopPlatform, Log, "Found project \"%ls\" in recently opened files", *RecentlyOpenedFiles[Idx]);
 
 			OutProjectFileNames.AddUnique(RecentlyOpenedFiles[Idx]);
 		}		
@@ -1843,14 +1842,14 @@ bool FDesktopPlatformBase::EnumerateProjectsKnownByEngine(const FString &Identif
 			{
 				FString ProjName = SearchDirectories[Idx] / ProjectFolders[FolderIdx] / ProjectFiles[FileIdx];
 
-				UE_LOG(LogDesktopPlatform, Log, TEXT("Found project \"%s\" in previously created project directory"), *ProjName);
+				UE_LOGF(LogDesktopPlatform, Log, "Found project \"%ls\" in previously created project directory", *ProjName);
 
 				OutProjectFileNames.AddUnique(MoveTemp(ProjName));
 			}
 		}
 	}
 
-	UE_LOG(LogDesktopPlatform, Log, TEXT("Searching for projects in .uprojectdirs"));
+	UE_LOGF(LogDesktopPlatform, Log, "Searching for projects in .uprojectdirs");
 
 	// Find all the native projects, and either add or remove them from the list depending on whether we want native projects
 	const FUProjectDictionary &Dictionary = GetCachedProjectDictionary(RootDir);
@@ -1861,7 +1860,7 @@ bool FDesktopPlatformBase::EnumerateProjectsKnownByEngine(const FString &Identif
 		{
 			if(!NativeProjectPaths[Idx].Contains(TEXT("/Templates/")))
 			{
-				UE_LOG(LogDesktopPlatform, Log, TEXT("Found project \"%s\" in .uprojectdirs"), *NativeProjectPaths[Idx]);
+				UE_LOGF(LogDesktopPlatform, Log, "Found project \"%ls\" in .uprojectdirs", *NativeProjectPaths[Idx]);
 
 				OutProjectFileNames.AddUnique(NativeProjectPaths[Idx]);
 			}
@@ -1879,9 +1878,93 @@ bool FDesktopPlatformBase::EnumerateProjectsKnownByEngine(const FString &Identif
 	return true;
 }
 
+#if PLATFORM_WINDOWS
+
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <ShlObj.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+
+static bool TryReadMsBuildInstallPath(HKEY RootKey, const TCHAR* KeyName, const TCHAR* ValueName, const TCHAR* MsBuildRelativePath, FString& OutMsBuildPath)
+{
+	FString Value;
+	if (!FWindowsPlatformMisc::QueryRegKey(RootKey, KeyName, ValueName, Value))
+	{
+		return false;
+	}
+
+	FString Result = Value / MsBuildRelativePath;
+	if (!FPaths::FileExists(Result))
+	{
+		return false;
+	}
+
+	OutMsBuildPath = Result;
+	return true;
+}
+
+static bool TryReadMsBuildInstallPath(const TCHAR* KeyRelativeName, const TCHAR* ValueName, const TCHAR* MsBuildRelativePath, FString& OutMsBuildPath)
+{
+	if (TryReadMsBuildInstallPath(HKEY_CURRENT_USER, *(FString("SOFTWARE\\") + KeyRelativeName), ValueName, MsBuildRelativePath, OutMsBuildPath))
+	{
+		return true;
+	}
+	if (TryReadMsBuildInstallPath(HKEY_LOCAL_MACHINE, *(FString("SOFTWARE\\") + KeyRelativeName), ValueName, MsBuildRelativePath, OutMsBuildPath))
+	{
+		return true;
+	}
+	if (TryReadMsBuildInstallPath(HKEY_CURRENT_USER, *(FString("SOFTWARE\\Wow6432Node\\") + KeyRelativeName), ValueName, MsBuildRelativePath, OutMsBuildPath))
+	{
+		return true;
+	}
+	if (TryReadMsBuildInstallPath(HKEY_LOCAL_MACHINE, *(FString("SOFTWARE\\Wow6432Node\\") + KeyRelativeName), ValueName, MsBuildRelativePath, OutMsBuildPath))
+	{
+		return true;
+	}
+	return false;
+}
+
+static bool TryReadMsBuildInstallPath(FString& OutPath)
+{
+	// Try to get the MSBuild 14.0 path directly (see https://msdn.microsoft.com/en-us/library/hh162058(v=vs.120).aspx)
+	TCHAR ProgramFilesX86[MAX_PATH];
+	if (SUCCEEDED(SHGetFolderPath(NULL, CSIDL_PROGRAM_FILES | CSIDL_FLAG_CREATE, NULL, SHGFP_TYPE_CURRENT, ProgramFilesX86)))
+	{
+		FString ToolPath = FString(ProgramFilesX86) / TEXT("MSBuild/14.0/bin/MSBuild.exe");
+		if (FPaths::FileExists(ToolPath))
+		{
+			OutPath = ToolPath;
+			return true;
+		}
+	}
+
+	// Try to get the MSBuild 14.0 path from the registry
+	if (TryReadMsBuildInstallPath(TEXT("Microsoft\\MSBuild\\ToolsVersions\\14.0"), TEXT("MSBuildToolsPath"), TEXT("MSBuild.exe"), OutPath))
+	{
+		return true;
+	}
+
+	// Check for MSBuild 15. This is installed alongside Visual Studio 2017, so we get the path relative to that.
+	if (TryReadMsBuildInstallPath(TEXT("Microsoft\\VisualStudio\\SxS\\VS7"), TEXT("15.0"), TEXT("MSBuild\\15.0\\bin\\MSBuild.exe"), OutPath))
+	{
+		return true;
+	}
+
+	// Check for older versions of MSBuild. These are registered as separate versions in the registry.
+	if (TryReadMsBuildInstallPath(TEXT("Microsoft\\MSBuild\\ToolsVersions\\12.0"), TEXT("MSBuildToolsPath"), TEXT("MSBuild.exe"), OutPath))
+	{
+		return true;
+	}
+	if (TryReadMsBuildInstallPath(TEXT("Microsoft\\MSBuild\\ToolsVersions\\4.0"), TEXT("MSBuildToolsPath"), TEXT("MSBuild.exe"), OutPath))
+	{
+		return true;
+	}
+
+	return false;
+}
+#endif
+
 bool FDesktopPlatformBase::BuildUnrealBuildTool(const FString& RootDir, FOutputDevice& Ar)
 {
-#if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_LINUX
 	Ar.Logf(TEXT("Building UnrealBuildTool in %s..."), *RootDir);
 
 	// Check the project file exists
@@ -1895,23 +1978,33 @@ bool FDesktopPlatformBase::BuildUnrealBuildTool(const FString& RootDir, FOutputD
 	FString CompilerExecutableFilename;
 	FString CmdLineParams;
 
-	if constexpr (PLATFORM_WINDOWS)
+	if (PLATFORM_WINDOWS)
 	{
-		FString ScriptPath = FPaths::ConvertRelativePathToFull(RootDir / TEXT("Engine/Build/BatchFiles/BuildUBT.bat"));
-		CompilerExecutableFilename = TEXT("cmd.exe");
-		CmdLineParams = FString::Printf(TEXT("/c \"%s\""), *ScriptPath);
+#if PLATFORM_WINDOWS
+		if (!TryReadMsBuildInstallPath(CompilerExecutableFilename))
+		{
+			Ar.Logf(TEXT("Couldn't find MSBuild installation; skipping."));
+			return false;
+		}
+#endif
+		CmdLineParams = FString::Printf(TEXT("/nologo /verbosity:quiet \"%s\" /property:Configuration=Development /property:Platform=AnyCPU"), *CsProjLocation);
 	}
-	else if constexpr (PLATFORM_MAC)
+	else if (PLATFORM_MAC)
 	{
-		FString ScriptPath = FPaths::ConvertRelativePathToFull(RootDir / TEXT("Engine/Build/BatchFiles/BuildUBT.sh"));
+		FString ScriptPath = FPaths::ConvertRelativePathToFull(RootDir / TEXT("Engine/Build/BatchFiles/RunDotnetMSBuild.sh"));
 		CompilerExecutableFilename = TEXT("/bin/sh");
-		CmdLineParams = FString::Printf(TEXT("\"%s\""), *ScriptPath);
+		CmdLineParams = FString::Printf(TEXT("\"%s\" /property:Configuration=Development %s"), *ScriptPath, *CsProjLocation);
 	}
-	else if constexpr (PLATFORM_LINUX)
+	else if (PLATFORM_LINUX)
 	{
-		FString ScriptPath = FPaths::ConvertRelativePathToFull(RootDir / TEXT("Engine/Build/BatchFiles/BuildUBT.sh"));
+		FString ScriptPath = FPaths::ConvertRelativePathToFull(RootDir / TEXT("Engine/Build/BatchFiles/RunDotnetMSBuild.sh"));
 		CompilerExecutableFilename = TEXT("/bin/bash");
-		CmdLineParams = FString::Printf(TEXT("\"%s\""), *ScriptPath);
+		CmdLineParams = FString::Printf(TEXT("\"%s\" /property:Configuration=Development %s"), *ScriptPath, *CsProjLocation);
+	}
+	else
+	{
+		Ar.Log(TEXT("Unknown platform, unable to build UnrealBuildTool."));
+		return false;
 	}
 
 	// Spawn the compiler
@@ -1945,10 +2038,6 @@ bool FDesktopPlatformBase::BuildUnrealBuildTool(const FString& RootDir, FOutputD
 	}
 
 	return true;
-#else // #if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_LINUX
-	Ar.Log(TEXT("Unsupported platform, unable to build UnrealBuildTool."));
-	return false;
-#endif // #else // #if PLATFORM_WINDOWS || PLATFORM_MAC || PLATFORM_LINUX
 }
 
 bool FDesktopPlatformBase::ReadTargetInfo(const FString& FileName, TArray<FTargetInfo>& Targets)

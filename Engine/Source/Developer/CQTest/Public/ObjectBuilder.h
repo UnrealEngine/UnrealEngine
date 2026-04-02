@@ -43,19 +43,19 @@ public:
 
 		if (!Object)
 		{
-			UE_LOG(LogObjectBuilder, Error, TEXT("Tried to SetParam on property %s after Spawning. ObjectBuilder can only be used to paramaterise pre-spawn"), *InPropertyName.ToString());
+			UE_LOGF(LogObjectBuilder, Error, "Tried to SetParam on property %ls after Spawning. ObjectBuilder can only be used to paramaterise pre-spawn", *InPropertyName.ToString());
 			return *this;
 		}
 
 		auto TrySet = [&](auto Property) {
 			if (!Property)
 			{
-				UE_LOG(LogObjectBuilder, Error, TEXT("Failed to find %s property %s on object %s, check type and Property name are correct"), *GetTypeName<Raw>(), *InPropertyName.ToString(), *Object->GetName());
+				UE_LOGF(LogObjectBuilder, Error, "Failed to find %ls property %ls on object %ls, check type and Property name are correct", *GetTypeName<Raw>(), *InPropertyName.ToString(), *Object->GetName());
 				return;
 			}
 			if (!IsCompatibleWith<Raw>(*Property))
 			{
-				UE_LOG(LogObjectBuilder, Error, TEXT("Type mismatch: Tried to set %s property %s on object %s to a %s"), *Property->GetCPPType(nullptr, 0), *InPropertyName.ToString(), *Object->GetName(), *GetTypeName<Raw>());
+				UE_LOGF(LogObjectBuilder, Error, "Type mismatch: Tried to set %ls property %ls on object %ls to a %ls", *Property->GetCPPType(nullptr, 0), *InPropertyName.ToString(), *Object->GetName(), *GetTypeName<Raw>());
 				return;
 			}
 
@@ -65,7 +65,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogObjectBuilder, Error, TEXT("Container type mismatch: Could not cast from %s to %s"), *Property->GetCPPType(nullptr, 0), *GetTypeName<Raw>());
+				UE_LOGF(LogObjectBuilder, Error, "Container type mismatch: Could not cast from %ls to %ls", *Property->GetCPPType(nullptr, 0), *GetTypeName<Raw>());
 			}
 		};
 
@@ -91,12 +91,12 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogObjectBuilder, Error, TEXT("Type mismatch: Tried to set %s property %s on object %s to a %s"), *Property->GetCPPType(nullptr, 0), *InPropertyName.ToString(), *Object->GetName(), *this->template GetTypeName<Raw>());
+					UE_LOGF(LogObjectBuilder, Error, "Type mismatch: Tried to set %ls property %ls on object %ls to a %ls", *Property->GetCPPType(nullptr, 0), *InPropertyName.ToString(), *Object->GetName(), *this->template GetTypeName<Raw>());
 				}
 			}
 			else
 			{
-				UE_LOG(LogObjectBuilder, Error, TEXT("Failed to find %s property %s on object %s, check type and Property name are correct"), *GetTypeName<Raw>(), *InPropertyName.ToString(), *Object->GetName());
+				UE_LOGF(LogObjectBuilder, Error, "Failed to find %ls property %ls on object %ls, check type and Property name are correct", *GetTypeName<Raw>(), *InPropertyName.ToString(), *Object->GetName());
 			}
 		}
 
@@ -108,7 +108,7 @@ public:
 	{
 		if (!Object)
 		{
-			UE_LOG(LogObjectBuilder, Error, TEXT("Tried to spawn from builder multiple times.  Builder can only spawn a single object"));
+			UE_LOGF(LogObjectBuilder, Error, "Tried to spawn from builder multiple times.  Builder can only spawn a single object");
 			auto* DefaultObject = NewObject<T>();
 			return *DefaultObject;
 		}
@@ -130,7 +130,7 @@ public:
 		static_assert(std::is_base_of<UActorComponent, TComponent>::value, "Template param must be a UActorComponent type");
 		if (!Object)
 		{
-			UE_LOG(LogObjectBuilder, Error, TEXT("Tried to AddComponentTo actor after Spawning. ObjectBuilder can only be used to paramaterise pre-spawn"));
+			UE_LOGF(LogObjectBuilder, Error, "Tried to AddComponentTo actor after Spawning. ObjectBuilder can only be used to paramaterise pre-spawn");
 			return *this;
 		}
 
@@ -156,7 +156,7 @@ public:
 		static_assert(std::is_base_of<AActor, TChildActorType>::value, "Template param must be an Actor type");
 		if (!Object)
 		{
-			UE_LOG(LogObjectBuilder, Error, TEXT("Tried to AddChildActorComponentTo actor after Spawning. ObjectBuilder can only be used to paramaterise pre-spawn"));
+			UE_LOGF(LogObjectBuilder, Error, "Tried to AddChildActorComponentTo actor after Spawning. ObjectBuilder can only be used to paramaterise pre-spawn");
 			return *this;
 		}
 

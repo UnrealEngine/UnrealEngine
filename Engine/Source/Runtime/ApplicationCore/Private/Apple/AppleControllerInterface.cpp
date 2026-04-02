@@ -168,7 +168,7 @@ void FAppleControllerInterface::SetControllerType(uint32 ControllerIndex)
 		}
 		else
 		{
-			UE_LOG(LogAppleController, Warning, TEXT("DualShock4 detected, but invalid class"));
+			UE_LOGF(LogAppleController, Warning, "DualShock4 detected, but invalid class");
 			Controllers[ControllerIndex].ControllerType = ControllerType::ExtendedGamepad;
 		}
 	}
@@ -185,7 +185,7 @@ void FAppleControllerInterface::SetControllerType(uint32 ControllerIndex)
 		}
 		else
 		{
-			UE_LOG(LogAppleController, Warning, TEXT("DualSense detected, but invalid class"));
+			UE_LOGF(LogAppleController, Warning, "DualSense detected, but invalid class");
 			Controllers[ControllerIndex].ControllerType = ControllerType::ExtendedGamepad;
 		}
 	}
@@ -200,7 +200,7 @@ void FAppleControllerInterface::SetControllerType(uint32 ControllerIndex)
 	else
 	{
 		Controllers[ControllerIndex].ControllerType = ControllerType::Unassigned;
-		UE_LOG(LogAppleController, Warning, TEXT("Controller type is not recognized"));
+		UE_LOGF(LogAppleController, Warning, "Controller type is not recognized");
 	}
 }
 
@@ -225,7 +225,7 @@ FName FAppleControllerInterface::GetControllerTypeName(const ControllerType InCo
 			ControllerTypeName = DualSenseControllerTypeName;
 			break;
 		default:
-			UE_LOG(LogAppleController, Warning, TEXT("[GetControllerTypeName] Controller type is not recognized"));
+			UE_LOGF(LogAppleController, Warning, "[GetControllerTypeName] Controller type is not recognized");
 			break;
 	}
 
@@ -401,7 +401,7 @@ void FAppleControllerInterface::HandleConnection(GCController* Controller)
 		}
 		DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, UserId, EInputDeviceConnectionState::Connected);
 		
-		UE_LOG(LogAppleController, Log, TEXT("New %s controller inserted, assigned to playerIndex %d"),
+		UE_LOGF(LogAppleController, Log, "New %ls controller inserted, assigned to playerIndex %d",
 			   Controllers[ControllerIndex].ControllerType == ControllerType::SiriRemote
 			   ? TEXT("SiriRemote") : *FString(Controller.productCategory), Controllers[ControllerIndex].PlayerIndex);
 		break;
@@ -424,7 +424,7 @@ void FAppleControllerInterface::HandleDisconnect(GCController* Controller)
 		{
 			// Player index of unset(-1) would indicate that it has become unset even though it is now 
 			// trying to disconnect. This can occur on iOS when bGameSupportsMultipleActiveControllers is false
-			UE_LOG(LogAppleController, Log, TEXT("Controller for playerIndex %d, controller Index %d removed"), UserController.PlayerIndex, ControllerIndex);
+			UE_LOGF(LogAppleController, Log, "Controller for playerIndex %d, controller Index %d removed", UserController.PlayerIndex, ControllerIndex);
 
 			// Check if there's any buttons/joysticks currently pressed and/or active analog axis.
 			// If so, send off events as if the button was unpressed and axis back to 0.
@@ -745,7 +745,7 @@ void FAppleControllerInterface::HandleAnalogGamepad(const FGamepadKeyNames::Type
 		}
 
 		default:
-			UE_LOG(LogAppleController, Warning, TEXT("Controller type is recognized you analogue"));
+			UE_LOGF(LogAppleController, Warning, "Controller type is recognized you analogue");
 			break;
 	}
 #if APPLE_CONTROLLER_DEBUG

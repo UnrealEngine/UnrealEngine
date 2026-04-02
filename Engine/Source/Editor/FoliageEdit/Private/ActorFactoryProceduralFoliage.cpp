@@ -62,7 +62,7 @@ void UActorFactoryProceduralFoliage::PostSpawnActor(UObject* Asset, AActor* NewA
 	Super::PostSpawnActor(Asset, NewActor);
 	UProceduralFoliageSpawner* FoliageSpawner = CastChecked<UProceduralFoliageSpawner>(Asset);
 
-	UE_LOG(LogActorFactory, Log, TEXT("Actor Factory created %s"), *FoliageSpawner->GetName());
+	UE_LOGF(LogActorFactory, Log, "Actor Factory created %ls", *FoliageSpawner->GetName());
 
 	// Change properties
 	AProceduralFoliageVolume* PFV = CastChecked<AProceduralFoliageVolume>(NewActor);

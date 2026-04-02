@@ -118,7 +118,7 @@ bool FDesktopPlatformNull::OpenFontDialog(const void* ParentWindowHandle, FStrin
 	}
 	else
 	{
-		UE_LOG(LogDesktopPlatformNull, Warning, TEXT("Error reading results of font dialog"));
+		UE_LOGF(LogDesktopPlatformNull, Warning, "Error reading results of font dialog");
 	}
 #endif
 	return false;

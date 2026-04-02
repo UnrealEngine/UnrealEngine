@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "LightRendering.h"
-#include "LogRenderer.h"
+#include "RendererModule.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
 #include "PostProcess/SceneFilterRendering.h"
@@ -37,11 +37,8 @@
 #include "RHIResourceUtils.h"
 #include "RectLightSceneProxy.h"
 #include "Shadows/FirstPersonSelfShadow.h"
-#include "PixelShaderUtils.h"
-#include "SceneViewState.h"
 
 #include "PSOPrecacheValidation.h"
-#include "PostProcess/PostProcessSubsurface.h"
 
 using namespace LightFunctionAtlas;
 
@@ -214,13 +211,6 @@ static FAutoConsoleVariableRef CVarDebugLightDiscardProp(
 	TEXT("[0,1]: Proportion of lights to discard for debug/performance profiling purposes.")
 );
 #endif // ENABLE_DEBUG_DISCARD_PROP
-
-// Accessor to experimental variable static local here to not have have it exposed in public header RenderUtils.h for now.
-static bool IsExperimentalToonUnifiedDiffuseEnabled()
-{
-	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"));
-	return CVar && CVar->GetInt() > 0;
-}
 
 #if RHI_RAYTRACING
 
@@ -510,7 +500,7 @@ bool FDeferredLightVS::ShouldCompilePermutation(const FGlobalShaderPermutationPa
 	FPermutationDomain PermutationVector(Parameters.PermutationId);
 	if (PermutationVector.Get<FRadialLight>())
 	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) || IsMobileDeferredShadingEnabled(Parameters.Platform);
+		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5) || IsMobileDeferredShadingEnabled(Parameters.Platform) || MobileLocalLightsBufferEnabled(Parameters.Platform);
 	}
 	// used with FPrefilterPlanarReflectionPS on mobile
 	return true;
@@ -798,8 +788,7 @@ static TAutoConsoleVariable<bool> CVarLightMaxDrawDistanceScaleLegacyFade(
 			if (bValue)
 			{
 				UE_LOGF(LogRenderer, Warning, 
-					   "r.LightMaxDrawDistanceScale.UseLegacyFadeBehavior_WillBeRemoved can produce undesirable light fading behavior."
-					   "This variable is deprecated and will be removed in a future version.");
+					   "r.LightMaxDrawDistanceScale.UseLegacyFadeBehavior_WillBeRemoved can produce undesirable light fading behavior." "This variable is deprecated and will be removed in a future version.");
 			}
 		}
 	),
@@ -1188,10 +1177,6 @@ class FDeferredLightPS : public FGlobalShader
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
 
-		if (!PermutationVector.Get<FUbershader>())
-		{
-			return EShaderPermutationPrecacheRequest::NotPrecached;
-		}
 		return FGlobalShader::ShouldPrecachePermutation(Parameters);
 	}
 
@@ -1205,8 +1190,6 @@ class FDeferredLightPS : public FGlobalShader
 			FVirtualShadowMapArray::SetShaderDefines(OutEnvironment);
 			FForwardLightingParameters::ModifyCompilationEnvironment(Parameters.Platform, OutEnvironment);
 		}
-
-		OutEnvironment.SetDefine(TEXT("SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE"), PlatformSupportsSeparatedSubsurfaceDiffuse(Parameters.Platform) ? 1 : 0);
 
 		// FXC is too slow at compiling Substrate lighting shaders
 		if (Substrate::IsSubstrateEnabled() && FDataDrivenShaderPlatformInfo::GetSupportsDxc(Parameters.Platform))
@@ -1228,39 +1211,6 @@ class FDeferredLightPS : public FGlobalShader
 };
 
 IMPLEMENT_GLOBAL_SHADER(FDeferredLightPS, "/Engine/Private/DeferredLightPixelShaders.usf", "DeferredLightPixelMain", SF_Pixel);
-
-/** Shader used to compose toon diffuse lighting. */
-class FDeferredLightApplyToonDiffusePS : public FGlobalShader
-{
-	DECLARE_SHADER_TYPE(FDeferredLightApplyToonDiffusePS, Global)
-	SHADER_USE_PARAMETER_STRUCT(FDeferredLightApplyToonDiffusePS, FGlobalShader);
-
-	using FPermutationDomain = TShaderPermutationDomain<Substrate::FSubstrateTileType>;
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ToonDataTexture0)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ToonDataTexture1)
-		RENDER_TARGET_BINDING_SLOTS()
-	END_SHADER_PARAMETER_STRUCT()
-
-public:
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
-	{
-		return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		FGlobalShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
-		OutEnvironment.SetDefine(TEXT("USE_HAIR_LIGHTING"), -1);
-	}
-};
-
-IMPLEMENT_GLOBAL_SHADER(FDeferredLightApplyToonDiffusePS, "/Engine/Private/DeferredLightPixelShaders.usf", "DeferredLightApplyToonDiffusePS", SF_Pixel);
 
 /** Shader used to visualize stationary light overlap. */
 class FDeferredLightOverlapPS : public FGlobalShader
@@ -1341,6 +1291,8 @@ void FSceneRenderer::GetLightNameForDrawEvent(const FLightSceneProxy* LightProxy
 #endif
 }
 
+extern int32 GbEnableAsyncComputeTranslucencyLightingVolumeClear;
+
 uint32 GetShadowQuality();
 
 static bool LightRequiresDenoiser(const FLightSceneInfo& LightSceneInfo)
@@ -1377,6 +1329,13 @@ bool CanLightUsesAtlasForUnbatchedLight(ERHIFeatureLevel::Type FeatureLevel, con
 		return false;
 	}
 
+	// For now, we prevent directional light to use the light function atlas because atlas tiles needs to be repeatable.
+	// And if a texcoordinate node is not scale as a integer multiplier of the uv in [0,1] then the tile will become visible.
+	if (Proxy->GetLightType() == LightType_Directional)
+	{
+		return false;
+	}
+
 	// Material shoud also be compatible with light function atlas, i.e. not sample depth or world position.
 	// We do not check that for other systems (translucent, water, volume fog, clustered, Lumen), 
 	// because light functions were never available there before the atlas. So those LF aare still added into the atlas.
@@ -1397,8 +1356,9 @@ void FSceneRenderer::UpdateLightFunctionAtlasTaskFunction()
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateLightFunctionAtlas);
 	SCOPED_NAMED_EVENT_TEXT("UpdateLightFunctionAtlas", FColor::Yellow);
 
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
 	{
+		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 
 		LightFunctionAtlas.UpdateRegisterLightSceneInfo(LightSceneInfoCompact.LightSceneInfo);
 	}
@@ -1441,8 +1401,9 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 	float DebugDiscardCounter = 0.0f;
 #endif // ENABLE_DEBUG_DISCARD_PROP
 	// Build a list of visible lights.
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : Scene->Lights)
+	for (auto LightIt = Scene->Lights.CreateConstIterator(); LightIt; ++LightIt)
 	{
+		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 		const FLightSceneInfo* const LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 #if ENABLE_DEBUG_DISCARD_PROP
@@ -1509,7 +1470,7 @@ void FSceneRenderer::GatherAndSortLights(FSortedLightSetSceneInfo& OutSortedLigh
 
 					if (bHandledByMegaLights)
 					{
-						SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfo->Id.GetIndex() & LIGHT_ID_MASK;
+						SortedLightInfo->SortKey.Fields.LightSceneId = LightSceneInfo->Id & LIGHT_ID_MASK;
 						SortedLightInfo->SortKey.Fields.bHandledByMegaLights = true;
 					}
 
@@ -1682,8 +1643,8 @@ void FDeferredShadingSceneRenderer::RenderLights(
 
 			bool bRenderSimpleLightsStandardDeferred = SortedLightSet.SimpleLights.InstanceData.Num() > 0;
 
-			UE_CLOG(ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform()) && !AreLightsInLightGrid(), LogRenderer, Warning,
-				TEXT("Clustered deferred shading is enabled, but lights were not injected in grid, falling back to other methods (hint 'r.LightCulling.Quality' may cause this)."));
+			UE_CLOGF(ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform()) && !AreLightsInLightGrid(), LogRenderer, Warning,
+				"Clustered deferred shading is enabled, but lights were not injected in grid, falling back to other methods (hint 'r.LightCulling.Quality' may cause this).");
 
 			// True if the clustered shading is enabled and the feature level is there, and that the light grid had lights injected.
 			if (ShouldUseClusteredDeferredShading(ViewFamily.GetShaderPlatform()) && AreLightsInLightGrid())
@@ -2461,10 +2422,7 @@ void FDeferredShadingSceneRenderer::RenderLights(
 							FRDGTextureRef HairShadowMask = nullptr;
 							if (bDrawHairShadow && VirtualShadowMapId != INDEX_NONE)
 							{
-								if (ShadowSceneRenderer.HairTransmittanceMaskBits.IsValidIndex(ViewIndex))
-								{
-									TransmittanceMaskData.TransmittanceMask = ShadowSceneRenderer.HairTransmittanceMaskBits[ViewIndex];
-								}
+								TransmittanceMaskData.TransmittanceMask = ShadowSceneRenderer.HairTransmittanceMaskBits;
 								HairShadowMask = nullptr;
 								check(ScreenShadowMaskSubPixelTexture == nullptr);
 							}
@@ -2500,109 +2458,6 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				UnbatchedLightsPass(true/*bIsHairPass*/);
 			}
 		}
-
-		if (Substrate::IsSubstrateEnabled() && IsExperimentalToonUnifiedDiffuseEnabled())
-		{
-			for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
-			{
-				FViewInfo& View = Views[ViewIndex];
-
-				FDeferredLightApplyToonDiffusePS::FParameters* ToonPassParameters = GraphBuilder.AllocParameters<FDeferredLightApplyToonDiffusePS::FParameters>();
-				// PS - General parameters
-				ToonPassParameters->View = View.ViewUniformBuffer;
-				ToonPassParameters->SceneTextures = SceneTextures.UniformBuffer;
-				ToonPassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
-
-				//	const FSubstrateSceneData& SubstrateSceneData = *View.GetSceneTextures().SubstrateSceneData;
-				ToonPassParameters->ToonDataTexture0 = SubstrateSceneData.SubstrateSceneToonData0;
-				ToonPassParameters->ToonDataTexture1 = SubstrateSceneData.SubstrateSceneToonData1;
-
-				ToonPassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Color.Target, ERenderTargetLoadAction::ELoad);
-				if (SceneTextures.Depth.Target)
-				{
-					ToonPassParameters->RenderTargets.DepthStencil = FDepthStencilBinding(SceneTextures.Depth.Resolve, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilRead);
-				}
-
-				FRHIBlendState* BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
-
-				FDeferredLightVS::FPermutationDomain PermutationVectorVS;
-				PermutationVectorVS.Set<FDeferredLightVS::FRadialLight>(false);
-				TShaderMapRef<FDeferredLightVS> VertexShader(View.ShaderMap, PermutationVectorVS);
-
-				Substrate::FSubstrateTilePassVS::FPermutationDomain VSPermutationVector;
-				VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableDebug >(false);
-				VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FEnableTexCoordScreenVector >(true);
-				VSPermutationVector.Set< Substrate::FSubstrateTilePassVS::FClassificationTileSize16 >(Substrate::UseTileSize16());
-				TShaderMapRef<Substrate::FSubstrateTilePassVS> TileVertexShader(View.ShaderMap, VSPermutationVector);
-
-				for (uint32 TileType = ESubstrateTileType::EComplex; TileType <= ESubstrateTileType::EComplexSpecial; ++TileType)
-				{
-					const ESubstrateTileType SubstrateTileType = ESubstrateTileType(TileType);
-
-					if (!Substrate::GetSubstrateUsesTileType(View, SubstrateTileType))
-					{
-						continue;
-					}
-					const bool bEnableSubstrateTiledPass = SubstrateTileType != ESubstrateTileType::ECount && Substrate::IsSubstrateEnabled() && Substrate::AreLightingPassesTiled();
-
-					FDeferredLightApplyToonDiffusePS::FPermutationDomain ToonPermutationVector;
-					ToonPermutationVector.Set<Substrate::FSubstrateTileType>(SubstrateTileType);
-					TShaderMapRef<FDeferredLightApplyToonDiffusePS> ToonPixelShader(View.ShaderMap, ToonPermutationVector);
-
-					GraphBuilder.AddPass(
-						RDG_EVENT_NAME("Light::ApplyToonDiffuse"),
-						ToonPassParameters,
-						ERDGPassFlags::Raster,
-						[&View, ToonPixelShader, ToonPassParameters, SubstrateTileType, BlendState, VertexShader, TileVertexShader, bEnableSubstrateTiledPass](FRDGAsyncTask, FRHICommandList& RHICmdList)
-					{
-						FGraphicsPipelineStateInitializer GraphicsPSOInit;
-						RHICmdList.ApplyCachedRenderTargets(GraphicsPSOInit);
-
-						RHICmdList.SetViewport(View.ViewRect.Min.X, View.ViewRect.Min.Y, 0.0f, View.ViewRect.Max.X, View.ViewRect.Max.Y, 1.0f);
-						RHICmdList.SetStreamSource(0, nullptr, 0);
-
-						uint32 StencilRef = 0;
-						Substrate::GetSubstrateTiledDepthStencilStateRead(SubstrateTileType, CF_Always, GraphicsPSOInit, StencilRef);
-						GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-						GraphicsPSOInit.BlendState = BlendState;
-						GraphicsPSOInit.RasterizerState = TStaticRasterizerState<FM_Solid, CM_None>::GetRHI();
-						GraphicsPSOInit.bDepthBounds = false;
-						GraphicsPSOInit.BoundShaderState.VertexDeclarationRHI = GFilterVertexDeclaration.VertexDeclarationRHI;
-						GraphicsPSOInit.BoundShaderState.VertexShaderRHI = bEnableSubstrateTiledPass ? TileVertexShader.GetVertexShader() : VertexShader.GetVertexShader();
-						GraphicsPSOInit.BoundShaderState.PixelShaderRHI = ToonPixelShader.GetPixelShader();
-
-						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, StencilRef);
-
-						SetShaderParameters(RHICmdList, ToonPixelShader, ToonPixelShader.GetPixelShader(), *ToonPassParameters);
-
-						if (bEnableSubstrateTiledPass)
-						{
-							check(Substrate::IsSubstrateEnabled());
-							Substrate::FSubstrateTilePassVS::FParameters VSParameters = Substrate::SetTileParameters(View, SubstrateTileType, GraphicsPSOInit.PrimitiveType);
-							SetShaderParameters(RHICmdList, TileVertexShader, TileVertexShader.GetVertexShader(), VSParameters);
-							// Render tiles for current complexity only, with stencil test.
-							RHICmdList.DrawPrimitiveIndirect(VSParameters.TileIndirectBuffer->GetIndirectRHICallBuffer(), Substrate::TileTypeDrawIndirectArgOffset(SubstrateTileType));
-						}
-						else
-						{
-							FDeferredLightVS::FParameters VSParameters2 = FDeferredLightVS::GetParameters(View);
-							SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParameters2);
-							// Render as full screen rectangle only leveraging stencil test for better performance.
-							DrawRectangle(
-								RHICmdList,
-								0, 0,
-								View.ViewRect.Width(), View.ViewRect.Height(),
-								View.ViewRect.Min.X, View.ViewRect.Min.Y,
-								View.ViewRect.Width(), View.ViewRect.Height(),
-								View.ViewRect.Size(),
-								View.GetSceneTexturesConfig().Extent,
-								VertexShader,
-								EDRF_UseTriangleOptimization);
-						}
-					});
-				} // for each TileType
-			} // for each View
-		}
 	}
 
 	GraphBuilder.FlushSetupQueue();
@@ -2614,10 +2469,11 @@ static void RenderLightArrayForOverlapViewmode(
 	const TArray<FViewInfo>& Views,
 	const FMinimalSceneTextures& SceneTextures,
 	FRDGTextureRef LightingChannelsTexture,
-	const FSceneLightInfoArray& LightArray)
+	const TSparseArray<FLightSceneInfoCompact, TAlignedSparseArrayAllocator<alignof(FLightSceneInfoCompact)>>& LightArray)
 {
-	for (const FLightSceneInfoCompact& LightSceneInfoCompact : LightArray)
+	for (auto LightIt = LightArray.CreateConstIterator(); LightIt; ++LightIt)
 	{
+		const FLightSceneInfoCompact& LightSceneInfoCompact = *LightIt;
 		const FLightSceneInfo* LightSceneInfo = LightSceneInfoCompact.LightSceneInfo;
 
 		// Nothing to do for black lights.
@@ -2718,7 +2574,7 @@ static uint32 SetBoundingGeometryRasterizerAndDepthState(FGraphicsPipelineStateI
 // Use DBT to allow work culling on shadow lights
 static void CalculateLightNearFarDepthFromBounds(const FViewInfo& View, const FSphere& LightBounds, float& NearDepth, float& FarDepth)
 {
-	const FMatrix ViewProjection = View.ViewMatrices.GetWorldToClip();
+	const FMatrix ViewProjection = View.ViewMatrices.GetViewProjectionMatrix();
 	const FVector ViewDirection = View.GetViewDirection();
 
 	// push camera relative bounds center along view vec by its radius
@@ -2760,14 +2616,6 @@ static TRDGUniformBufferRef<FDeferredLightUniformStruct> CreateDeferredLightUnif
 	return GraphBuilder.CreateUniformBuffer(DeferredLightStruct);
 }
 
-static bool MayRenderSubstrateToon(ESubstrateTileType SubstrateTileType)
-{
-	static const bool bSubstrateEnable = Substrate::IsSubstrateEnabled();						// Not runtime toggleable
-	static const bool bToonUnifiedDiffuseEnable = IsExperimentalToonUnifiedDiffuseEnabled();	// Not runtime toggleable
-	return bSubstrateEnable && bToonUnifiedDiffuseEnable &&
-		(SubstrateTileType == ESubstrateTileType::EComplex || SubstrateTileType == ESubstrateTileType::EComplexSpecial);	// Complex and ComplexSpecial tiles maybe contain pixels with toon shading.
-}
-
 static FDeferredLightPS::FParameters GetDeferredLightPSParameters(
 	FRDGBuilder& GraphBuilder,
 	const FScene* Scene,
@@ -2800,7 +2648,7 @@ static FDeferredLightPS::FParameters GetDeferredLightPSParameters(
 	Out.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 	Out.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	Out.bLightingChannelEnabled = LightingChannelsTexture ? 1u : 0u;
-	Out.LightingChannelsTexture = LightingChannelsTexture ? LightingChannelsTexture : GSystemTextures.GetZeroUIntDummy(GraphBuilder);
+	Out.LightingChannelsTexture = LightingChannelsTexture ? LightingChannelsTexture : WhiteDummy;
 	Out.LightingChannelsSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	Out.CloudShadowAO = GetCloudShadowAOParameters(GraphBuilder, View, CloudInfo);
 	Out.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, Scene, View, LightSceneInfo, Out.CloudShadow) ? 1 : 0;
@@ -2831,12 +2679,6 @@ static FDeferredLightPS::FParameters GetDeferredLightPSParameters(
 		Out.RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SeparatedOpaqueRoughRefractionSceneColor, ERenderTargetLoadAction::ELoad);
 		Out.RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
 	}
-	else if (UseSeparatedSubsurfaceDiffuse(View.GetShaderPlatform()))
-	{
-		FRDGTextureRef SeparatedSubsurfaceDiffuse = View.GetSceneTextures().SeparatedSubsurfaceDiffuse;
-		Out.RenderTargets[1] = FRenderTargetBinding(SeparatedSubsurfaceDiffuse, ERenderTargetLoadAction::ELoad);
-	}
-
 	if (SceneDepthTexture)
 	{
 		Out.RenderTargets.DepthStencil = FDepthStencilBinding(SceneDepthTexture, ERenderTargetLoadAction::ELoad, ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite);
@@ -2860,26 +2702,10 @@ uint32 SetupLightGraphicsPSOState(
 	EShaderPlatform ShaderPlatform)
 {
 	GraphicsPSOInit.PrimitiveType = PT_TriangleList;
-	if (MayRenderSubstrateToon(SubstrateTileMaterialType))
+	if (Substrate::IsOpaqueRoughRefractionEnabled(ShaderPlatform))
 	{
 		GraphicsPSOInit.BlendState = TStaticBlendState<
 			CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-			CW_RGB,  BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-			CW_RG,   BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
-
-		// As of today, OpaqueRoughRefraction cannot be used together with experimental toon features. This is reflected in the implementation of IsOpaqueRoughRefractionEnabled().
-		check(!Substrate::IsOpaqueRoughRefractionEnabled(ShaderPlatform));
-	}
-	else if (Substrate::IsOpaqueRoughRefractionEnabled(ShaderPlatform))
-	{
-		GraphicsPSOInit.BlendState = TStaticBlendState<
-			CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-			CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-			CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
-	}
-	else if (UseSeparatedSubsurfaceDiffuse(ShaderPlatform))
-	{
-		GraphicsPSOInit.BlendState = TStaticBlendState<
 			CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
 			CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
 	}
@@ -2959,7 +2785,7 @@ static void InternalRenderLight(
 	const ELightComponentType LightType = (ELightComponentType)LightProxy->GetLightType();
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("RenderLight %s: %s", ShaderName, *LightProxy->GetOwnerNameOrLabel()),
+		RDG_EVENT_NAME("%s: %s", ShaderName, *LightProxy->GetOwnerNameOrLabel()),
 		PassParameters,
 		ERDGPassFlags::Raster,
 		[Scene, &View, PixelShader, UberPixelShader, LightSceneInfo, PassParameters, LightBounds, LightType, SubstrateTileMaterialType](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -3256,29 +3082,6 @@ static void RenderLight(
 					return (InTileType == SubstrateTileType || SubstrateTileType == ESubstrateTileType::ECount) && Substrate::GetSubstrateUsesTileType(View, InTileType);
 				};
 
-			FRenderLightParameters* PassParametersForToon = nullptr;
-			const auto SelectComplexPassParameters = [&PassParametersForToon, &PassParameters, &GraphBuilder, &View](ESubstrateTileType InTileType)
-				{
-					if (MayRenderSubstrateToon(InTileType))
-					{
-						if(PassParametersForToon == nullptr)
-						{
-							// Copy the parameters once for all the tile types that can render
-							PassParametersForToon = GraphBuilder.AllocParameters<FRenderLightParameters>();
-							*PassParametersForToon = *PassParameters;
-							// And setup the needed toon render target
-							const FSubstrateSceneData& SubstrateSceneData = *View.GetSceneTextures().SubstrateSceneData;
-							PassParametersForToon->PS.RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData0, ERenderTargetLoadAction::ELoad);
-							PassParametersForToon->PS.RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData1, ERenderTargetLoadAction::ELoad);
-							// As of today, OpaqueRoughRefraction cannot be used together with experimental toon features. This is reflected in the implementation of IsOpaqueRoughRefractionEnabled().
-							check(!Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()));
-
-						}
-						return PassParametersForToon;
-					}
-					return PassParameters;
-				};
-
 			if (ShouldRenderTileType(ESubstrateTileType::EComplexSpecial))
 			{
 				const ESubstrateTileType TileType = ESubstrateTileType::EComplexSpecial;
@@ -3287,8 +3090,7 @@ static void RenderLight(
 				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
 				TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVectorRemap);
 
-				FRenderLightParameters* SelectedPassParameters = SelectComplexPassParameters(TileType);
-				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, SelectedPassParameters, TileType, TEXT("Light::StandardDeferred(ComplexSpecial)"));
+				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(ComplexSpecial)"));
 			}
 			if (ShouldRenderTileType(ESubstrateTileType::EComplex))
 			{
@@ -3298,8 +3100,7 @@ static void RenderLight(
 				TShaderMapRef< FDeferredLightPS > PixelShader(View.ShaderMap, PermutationVectorRemap);
 				TShaderMapRef< FDeferredLightPS > UberPixelShader = GetUberDeferredLightPS(View.ShaderMap, View.GetShaderPlatform(), PermutationVectorRemap);
 
-				FRenderLightParameters* SelectedPassParameters = SelectComplexPassParameters(TileType);
-				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, SelectedPassParameters, TileType, TEXT("Light::StandardDeferred(Complex)"));
+				InternalRenderLight(GraphBuilder, Scene, View, LightSceneInfo, PixelShader, UberPixelShader, PassParameters, TileType, TEXT("Light::StandardDeferred(Complex)"));
 			}
 			if (ShouldRenderTileType(ESubstrateTileType::ESingle))
 			{
@@ -3376,6 +3177,7 @@ void FDeferredShadingSceneRenderer::RenderLightForHair(
 
 	SCOPE_CYCLE_COUNTER(STAT_DirectLightRenderingTime);
 	INC_DWORD_STAT(STAT_NumLightsUsingStandardDeferred);
+	RDG_EVENT_SCOPE(GraphBuilder, "StandardDeferredLighting_Hair");
 	RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
 	const bool bIsDirectional = LightSceneInfo->Proxy->GetLightType() == LightType_Directional;
@@ -3407,7 +3209,7 @@ void FDeferredShadingSceneRenderer::RenderLightForHair(
 	PassParameters->PS.HairTransmittanceBuffer = GraphBuilder.CreateSRV(InTransmittanceMaskData.TransmittanceMask, FHairStrandsTransmittanceMaskData::Format);
 	PassParameters->PS.HairTransmittanceBufferMaxCount = InTransmittanceMaskData.TransmittanceMask ? InTransmittanceMaskData.TransmittanceMask->Desc.NumElements : 0;
 	PassParameters->PS.ShadowChannelMask = FVector4f(1, 1, 1, 1);
-	PassParameters->PS.LightSceneId = LightSceneInfo->Id.GetIndex();
+	PassParameters->PS.LightSceneId = LightSceneInfo->Id;
 	if (HairShadowMaskTexture)
 	{
 		PassParameters->PS.ScreenShadowMaskSubPixelTexture = HairShadowMaskTexture;
@@ -3457,7 +3259,7 @@ void FDeferredShadingSceneRenderer::RenderLightForHair(
 	TShaderMapRef<FDeferredLightPS> PixelShader(View.ShaderMap, PermutationVector);
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("StandardDeferredLighting_Hair"),
+		{},
 		PassParameters,
 		ERDGPassFlags::Raster,
 		[this, VertexShader, PixelShader, PermutationVector, &View, PassParameters, SampleLightingViewportResolution](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -3575,7 +3377,7 @@ static FDeferredLightPS::FParameters GetRenderLightSimplePSParameters(
 	Out.ForwardLightStruct = View.ForwardLightingResources.ForwardLightUniformBuffer;
 	Out.Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 	Out.bLightingChannelEnabled = 0u;
-	Out.LightingChannelsTexture = GSystemTextures.GetZeroUIntDummy(GraphBuilder);
+	Out.LightingChannelsTexture = WhiteDummy;
 	Out.LightingChannelsSampler = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	Out.CloudShadowAO = GetCloudShadowAOParameters(GraphBuilder, View, nullptr);
 	Out.bCloudShadowEnabled = SetupLightCloudTransmittanceParameters(GraphBuilder, nullptr, View, nullptr, Out.CloudShadow);	
@@ -3920,7 +3722,6 @@ public:
 		SHADER_PARAMETER_STRUCT_INCLUDE(FViewShaderParameters, View)
 		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D<float>, SceneStencilTexture)
 		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<uint>, NaniteShadingMask)
-		SHADER_PARAMETER(uint32, bStencilHasCastShadowBit)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -3954,11 +3755,10 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 {
 	bool bNeedToCopyStencilToTexture = false;
 
-	for (const FViewInfo& View : Views)
+	for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
 	{
-		if (View.bUsesLightingChannels
-			|| (GetViewPipelineState(View).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && Lumen::IsUsingDistanceFieldRepresentationBit(View))
-			|| (MegaLights::IsEnabled(*View.Family)))
+		if (Views[ViewIndex].bUsesLightingChannels
+			|| (GetViewPipelineState(Views[ViewIndex]).DiffuseIndirectMethod == EDiffuseIndirectMethod::Lumen && Lumen::IsUsingDistanceFieldRepresentationBit(Views[ViewIndex])))
 		{
 			bNeedToCopyStencilToTexture = true;
 		}
@@ -3968,6 +3768,8 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 
 	if (bNeedToCopyStencilToTexture)
 	{
+		RDG_EVENT_SCOPE(GraphBuilder, "CopyStencilToLightingChannels");
+
 		{
 			check(SceneStencilTexture && SceneStencilTexture->Desc.Texture);
 			const FIntPoint TextureExtent = SceneStencilTexture->Desc.Texture->Desc.Extent;
@@ -3982,6 +3784,7 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 		for (int32 ViewIndex = 0, ViewCount = Views.Num(); ViewIndex < ViewCount; ++ViewIndex)
 		{
 			const FViewInfo& View = Views[ViewIndex];
+			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FCopyStencilToLightingChannelsPS::FParameters>();
@@ -3990,17 +3793,13 @@ FRDGTextureRef FDeferredShadingSceneRenderer::CopyStencilToLightingChannelTextur
 			PassParameters->NaniteShadingMask = bNaniteComposite ? NaniteShadingMasks[ViewIndex] : nullptr;
 			PassParameters->View = View.GetShaderParameters();
 
-			// Substrate with DBuffer reuses STENCIL_CAST_SHADOW_BIT_ID as STENCIL_SUBSTRATE_RECEIVE_DBUFFER_NORMAL_BIT_ID so we can't read that bit
-			const static bool bSubstrateDGufferPassEnabled = Substrate::IsSubstrateEnabled() && Substrate::IsDBufferPassEnabled(GShaderPlatformForFeatureLevel[FeatureLevel]);
-			PassParameters->bStencilHasCastShadowBit = bSubstrateDGufferPassEnabled ? 0 : 1;
-
 			const FScreenPassTextureViewport Viewport(LightingChannelsTexture, View.ViewRect);
 
 			FCopyStencilToLightingChannelsPS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FCopyStencilToLightingChannelsPS::FNaniteCompositeDim>(PassParameters->NaniteShadingMask != nullptr);
 			TShaderMapRef<FCopyStencilToLightingChannelsPS> PixelShader(View.ShaderMap, PermutationVector);
 
-			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("CopyStencilToLightingChannels View%d", ViewIndex), View, Viewport, Viewport, PixelShader, PassParameters);
+			AddDrawScreenPass(GraphBuilder, {}, View, Viewport, Viewport, PixelShader, PassParameters);
 		}
 	}
 
@@ -4071,13 +3870,6 @@ void DeferredLightGlobalPSOCollector(const FSceneTexturesConfig& SceneTexturesCo
 				//Out.RenderTargets[2] = FRenderTargetBinding(Scene->SubstrateSceneData.SeparatedSubSurfaceSceneColor, ERenderTargetLoadAction::ELoad);
 				return;
 			}
-
-			if (UseSeparatedSubsurfaceDiffuse(ShaderPlatform) && !IsExperimentalToonUnifiedDiffuseEnabled())
-			{
-				// Consistent to the texture SeparatedSubsurfaceDiffuse
-				AddRenderTargetInfo(PF_R16F, TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV, RenderTargetsInfo);
-			}
-
 			ETextureCreateFlags DepthStencilCreateFlags = SceneTexturesConfig.DepthCreateFlags;
 			SetupDepthStencilInfo(PF_DepthStencil, DepthStencilCreateFlags, ERenderTargetLoadAction::ELoad,
 				ERenderTargetLoadAction::ELoad, FExclusiveDepthStencil::DepthRead_StencilWrite, RenderTargetsInfo);			

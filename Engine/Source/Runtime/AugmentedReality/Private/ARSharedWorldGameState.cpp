@@ -21,7 +21,7 @@ void AARSharedWorldGameState::InitSharedWorld(int32 PreviewImageSize, int32 ARWo
 	// Should be called on the client only
 	if (GIsServer)
 	{
-		UE_LOG(LogAR, Warning, TEXT("AARSharedWorldGameState::InitSharedWorld() was called on the server. This is client only"));
+		UE_LOGF(LogAR, Warning, "AARSharedWorldGameState::InitSharedWorld() was called on the server. This is client only");
 		return;
 	}
 
@@ -43,7 +43,7 @@ void AARSharedWorldGameState::InitSharedWorld(int32 PreviewImageSize, int32 ARWo
 	}
 	else
 	{
-		UE_LOG(LogAR, Warning, TEXT("AARSharedWorldGameState::InitSharedWorld() was called with invalid sizes (%d, %d)"), PreviewImageSize, ARWorldDataSize);
+		UE_LOGF(LogAR, Warning, "AARSharedWorldGameState::InitSharedWorld() was called with invalid sizes (%d, %d)", PreviewImageSize, ARWorldDataSize);
 	}
 }
 
@@ -52,7 +52,7 @@ void AARSharedWorldGameState::UpdatePreviewImageData(int32 Offset, const uint8* 
 	// Should be called on the client only
 	if (GIsServer)
 	{
-		UE_LOG(LogAR, Warning, TEXT("AARSharedWorldGameState::UpdatePreviewImageData() was called on the server. This is client only"));
+		UE_LOGF(LogAR, Warning, "AARSharedWorldGameState::UpdatePreviewImageData() was called on the server. This is client only");
 		return;
 	}
 	
@@ -68,7 +68,7 @@ void AARSharedWorldGameState::UpdatePreviewImageData(int32 Offset, const uint8* 
 	}
 	else
 	{
-		UE_LOG(LogAR, Warning, TEXT("AARSharedWorldGameState::UpdatePreviewImageData() was called with bad offset (%d) or size (%d)"), Offset, Size);
+		UE_LOGF(LogAR, Warning, "AARSharedWorldGameState::UpdatePreviewImageData() was called with bad offset (%d) or size (%d)", Offset, Size);
 	}
 }
 
@@ -77,7 +77,7 @@ void AARSharedWorldGameState::UpdateARWorldData(int32 Offset, const uint8* Buffe
 	// Should be called on the client only
 	if (GIsServer)
 	{
-		UE_LOG(LogAR, Warning, TEXT("AARSharedWorldGameState::UpdateARWorldData() was called on the server. This is client only"));
+		UE_LOGF(LogAR, Warning, "AARSharedWorldGameState::UpdateARWorldData() was called on the server. This is client only");
 		return;
 	}
 	
@@ -93,7 +93,7 @@ void AARSharedWorldGameState::UpdateARWorldData(int32 Offset, const uint8* Buffe
 	}
 	else
 	{
-		UE_LOG(LogAR, Warning, TEXT("AARSharedWorldGameState::UpdateARWorldData() was called with bad offset (%d) or size (%d)"), Offset, Size);
+		UE_LOGF(LogAR, Warning, "AARSharedWorldGameState::UpdateARWorldData() was called with bad offset (%d) or size (%d)", Offset, Size);
 	}
 }
 
@@ -101,7 +101,7 @@ void AARSharedWorldGameState::TriggerCompletionIfDone()
 {
 	if (!bFiredCompletionEvent && ARWorldBytesDelivered == ARWorldBytesTotal && PreviewImageBytesDelivered == PreviewImageBytesTotal)
 	{
-		UE_LOG(LogAR, Log, TEXT("Notifying client AR world data is ready"));
+		UE_LOGF(LogAR, Log, "Notifying client AR world data is ready");
 
 		bFiredCompletionEvent = true;
 		K2_OnARWorldMapIsReady();

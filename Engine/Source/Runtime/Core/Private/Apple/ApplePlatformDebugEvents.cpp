@@ -235,7 +235,7 @@ uint16 FApplePlatformDebugEvents::GetEventCode(FString String)
 				Code = (uint16)Names.Num() + 1;
 				check(Code < 16384);
 				Names.Add(Hash, Code);
-				UE_LOG(LogInstruments, Display, TEXT("New Event Code: %u : %s"), (uint32)Code, *String);
+				UE_LOGF(LogInstruments, Display, "New Event Code: %u : %ls", (uint32)Code, *String);
 			}
 		}
 	}

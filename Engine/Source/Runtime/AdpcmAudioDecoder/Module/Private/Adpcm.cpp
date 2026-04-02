@@ -70,7 +70,7 @@ namespace ADPCM
 		uint8 CoefficientIndex = ReadFromByteStream<uint8>(EncodedADPCMBlock, ReadIndex);
 		if (CoefficientIndex >= NUM_ADAPTATION_COEFF)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Decoding ADPCM block resulted in bad CoefficientIndex (%d). BlockSize: %d, ReadIndex: %d"), CoefficientIndex, BlockSize, ReadIndex);
+			UE_LOGF(LogAudio, Error, "Decoding ADPCM block resulted in bad CoefficientIndex (%d). BlockSize: %d, ReadIndex: %d", CoefficientIndex, BlockSize, ReadIndex);
 			return false;
 		}
 		else
@@ -112,14 +112,14 @@ namespace ADPCM
 
 		if (DecodedPCMSizeSamples <= 0)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Decoding ADPCM block has insufficient space to decode to: DecodedPCMSize=%d"), DecodedPCMSizeSamples);
+			UE_LOGF(LogAudio, Error, "Decoding ADPCM block has insufficient space to decode to: DecodedPCMSize=%d", DecodedPCMSizeSamples);
 			return false;
 		}
 		
 		const uint8 CoefficientIndex = ReadFromByteStream<uint8>(EncodedADPCMBlock, ReadIndex);
 		if (CoefficientIndex >= NUM_ADAPTATION_COEFF)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Decoding ADPCM block resulted in bad CoefficientIndex (%d). BlockSize: %d, ReadIndex: %d"), CoefficientIndex, BlockSize, ReadIndex);
+			UE_LOGF(LogAudio, Error, "Decoding ADPCM block resulted in bad CoefficientIndex (%d). BlockSize: %d, ReadIndex: %d", CoefficientIndex, BlockSize, ReadIndex);
 			return false;
 		}
 

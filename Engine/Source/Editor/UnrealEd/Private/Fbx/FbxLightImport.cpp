@@ -54,12 +54,12 @@ ALight* FFbxImporter::CreateLight(FbxLight* InLight, UWorld* InWorld)
 		}
 		else
 		{
-			UE_LOG(LogFbxLightImport, Warning,TEXT("Failed to create light type %hs "), InLight->GetName() );
+			UE_LOGF(LogFbxLightImport, Warning,"Failed to create light type %s ", InLight->GetName() );
 		}
 	}
 	else
 	{
-		UE_LOG(LogFbxLightImport, Warning,TEXT("Invalid light type %hs "), InLight->GetName() );
+		UE_LOGF(LogFbxLightImport, Warning,"Invalid light type %s ", InLight->GetName() );
 	}
 	
 	return UnrealLight;
@@ -96,7 +96,7 @@ bool FFbxImporter::FillLightComponent(FbxLight* Light, ULightComponent* UnrealLi
 			}
 			else
 			{
-				UE_LOG(LogFbxLightImport, Error,TEXT("FBX Light type 'Point' does not match unreal light component"));
+				UE_LOGF(LogFbxLightImport, Error,"FBX Light type 'Point' does not match unreal light component");
 			}
 		}
 		break;
@@ -118,7 +118,7 @@ bool FFbxImporter::FillLightComponent(FbxLight* Light, ULightComponent* UnrealLi
 			}
 			else
 			{
-				UE_LOG(LogFbxLightImport, Error,TEXT("FBX Light type 'Spot' does not match unreal light component"));
+				UE_LOGF(LogFbxLightImport, Error,"FBX Light type 'Spot' does not match unreal light component");
 			}
 		}
 		break;

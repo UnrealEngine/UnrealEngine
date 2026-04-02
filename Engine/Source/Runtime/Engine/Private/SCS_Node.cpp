@@ -194,12 +194,12 @@ UActorComponent* USCS_Node::ExecuteNodeOnActor(AActor* Actor, USceneComponent* P
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Log, TEXT("ExecuteNodeOnActor: Property '%s' on '%s' is of type '%s'. Could not assign '%s' to it."), *VarName.ToString(), *Actor->GetName(), *Prop->PropertyClass->GetName(), *NewActorComp->GetName());
+					UE_LOGF(LogBlueprint, Log, "ExecuteNodeOnActor: Property '%ls' on '%ls' is of type '%ls'. Could not assign '%ls' to it.", *VarName.ToString(), *Actor->GetName(), *Prop->PropertyClass->GetName(), *NewActorComp->GetName());
 				}
 			}
 			else
 			{
-				UE_LOG(LogBlueprint, Log, TEXT("ExecuteNodeOnActor: Couldn't find property '%s' on '%s'"), *VarName.ToString(), *Actor->GetName());
+				UE_LOGF(LogBlueprint, Log, "ExecuteNodeOnActor: Couldn't find property '%ls' on '%ls'", *VarName.ToString(), *Actor->GetName());
 #if WITH_EDITOR
 				// If we're constructing editable components in the SCS editor, set the component instance corresponding to this node for editing purposes
 				USimpleConstructionScript* SCS = GetSCS();

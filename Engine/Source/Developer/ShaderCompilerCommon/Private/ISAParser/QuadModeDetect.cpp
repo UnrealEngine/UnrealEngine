@@ -656,13 +656,13 @@ bool PerformParsing(PARSER& Parser, const uint32* ReadPtr, const uint32* EndPtr)
 
 		if (InstructionType == EInstructionType::UNKNOWN)
 		{
-			//UE_LOG(LogTemp, Error, TEXT("Failed ISA Parse - Unknown Instruction"));
+			//UE_LOGF(LogTemp, Error, "Failed ISA Parse - Unknown Instruction");
 			bSuccess = false;
 			break;
 		}
 		else if (ReadPtr + AdvanceAmount >= EndPtr)
 		{
-			//UE_LOG(LogTemp, Error, TEXT("Failed ISA Parse - Overfetch"));
+			//UE_LOGF(LogTemp, Error, "Failed ISA Parse - Overfetch");
 			bSuccess = false;
 			break;
 		}

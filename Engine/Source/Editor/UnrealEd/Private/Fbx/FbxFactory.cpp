@@ -189,7 +189,7 @@ UObject* UFbxFactory::FactoryCreateFile
 
 	if (!IFileManager::Get().FileExists(*InFilename))
 	{
-		UE_LOG(LogFbx, Error, TEXT("Failed to load file '%s'"), *InFilename)
+		UE_LOGF(LogFbx, Error, "Failed to load file '%ls'", *InFilename)
 		return nullptr;
 	}
 
@@ -354,7 +354,7 @@ UObject* UFbxFactory::FactoryCreateFile
 	}
 	else if(AssetImportTask && AssetImportTask->Options)
 	{
-		UE_LOG(LogFbx, Display, TEXT("The options set in the Asset Import Task are not of type UFbxImportUI and will be ignored"));
+		UE_LOGF(LogFbx, Display, "The options set in the Asset Import Task are not of type UFbxImportUI and will be ignored");
 	}
 
 	//We are not re-importing
@@ -1977,7 +1977,7 @@ void UFbxImportUI::LoadOptions(UObject* ObjectToLoadOptions)
 					if (Property->ImportText_Direct(*Value, Property->ContainerPtrToValuePtr<uint8>(ObjectToLoadOptions, i), ObjectToLoadOptions, PortFlags) == NULL)
 					{
 						// this should be an error as the properties from the .ini / .int file are not correctly being read in and probably are affecting things in subtle ways
-						UE_LOG(LogFbx, Error, TEXT("FBX Options LoadOptions (%s): import failed for %s in: %s"), *ObjectToLoadOptions->GetPathName(), *Property->GetName(), *Value);
+						UE_LOGF(LogFbx, Error, "FBX Options LoadOptions (%ls): import failed for %ls in: %ls", *ObjectToLoadOptions->GetPathName(), *Property->GetName(), *Value);
 					}
 				}
 			}

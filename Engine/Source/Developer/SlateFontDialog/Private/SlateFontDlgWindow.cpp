@@ -39,7 +39,7 @@ namespace
 		FcPattern* Match = FcFontMatch(nullptr, Query, &Result);
 		if (Result != FcResultMatch)
 		{
-			UE_LOG(LogSlateFontDialog, Warning, TEXT("FontConfig failed to match a font, error number: %i"), static_cast<int>(Result));
+			UE_LOGF(LogSlateFontDialog, Warning, "FontConfig failed to match a font, error number: %i", static_cast<int>(Result));
 			Match = nullptr;
 		}
 
@@ -56,7 +56,7 @@ namespace
 		FcResult Result = FcPatternGetString(Match, FC_FILE, 0, &FilenameRaw);
 		if (Result != FcResultMatch)
 		{
-			UE_LOG(LogSlateFontDialog, Warning, TEXT("FontConfig failed to match a font, error number: %i"), static_cast<int>(Result));
+			UE_LOGF(LogSlateFontDialog, Warning, "FontConfig failed to match a font, error number: %i", static_cast<int>(Result));
 		}
 		FString Filename(UTF8_TO_TCHAR(FilenameRaw));
 
@@ -83,7 +83,7 @@ void FSlateFontDlgWindow::LoadFonts()
 		FcResult Result = FcPatternGetString(Pattern, FC_FAMILY, 0, &NameRaw);
 		if (Result != FcResultMatch)
 		{
-			UE_LOG(LogSlateFontDialog, Warning, TEXT("FontConfig failed to load a font, error number: %i"), static_cast<int>(Result));
+			UE_LOGF(LogSlateFontDialog, Warning, "FontConfig failed to load a font, error number: %i", static_cast<int>(Result));
 			continue;
 		}
 		FString Name(UTF8_TO_TCHAR(NameRaw));
@@ -93,7 +93,7 @@ void FSlateFontDlgWindow::LoadFonts()
 		Result = FcPatternGetString(Pattern, FC_STYLE, 0, &StyleRaw);
 		if (Result != FcResultMatch)
 		{
-			UE_LOG(LogSlateFontDialog, Warning, TEXT("FontConfig failed to load a font, error number: %i"), static_cast<int>(Result));
+			UE_LOGF(LogSlateFontDialog, Warning, "FontConfig failed to load a font, error number: %i", static_cast<int>(Result));
 			continue;
 		}
 		FString Style(UTF8_TO_TCHAR(StyleRaw));
@@ -156,7 +156,7 @@ FSlateFontDlgWindow::FSlateFontDlgWindow(bool& OutSuccess)
 	if (FontSet->nfont < 1)
 	{
 		OutSuccess = false;
-		UE_LOG(LogSlateFontDialog, Warning, TEXT("FontConfig could not find any fonts"));
+		UE_LOGF(LogSlateFontDialog, Warning, "FontConfig could not find any fonts");
 		return;
 	}
 	

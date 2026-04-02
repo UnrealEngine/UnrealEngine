@@ -23,11 +23,11 @@ void UNetPushModelHelpers::MarkPropertyDirty(UObject* Object, FName PropertyName
 			FProperty* Property = FindFProperty<FProperty>(Class, PropertyName);
 			if (Property == nullptr)
 			{
-				UE_LOG(LogNet, Warning, TEXT("UNetPushModelHelpers::MarkPropertyDirty: Unable to find Property %s in Class %s"), *PropertyName.ToString(), *Class->GetPathName());
+				UE_LOGF(LogNet, Warning, "UNetPushModelHelpers::MarkPropertyDirty: Unable to find Property %ls in Class %ls", *PropertyName.ToString(), *Class->GetPathName());
 			}
 			else if ((Property->PropertyFlags & CPF_Net) == 0)
 			{
-				UE_LOG(LogNet, Warning, TEXT("UNetPushModelHelpers::MarkPropertyDirty: Property %s in class %s is not Replicated."), *PropertyName.ToString(), *Class->GetPathName());
+				UE_LOGF(LogNet, Warning, "UNetPushModelHelpers::MarkPropertyDirty: Property %ls in class %ls is not Replicated.", *PropertyName.ToString(), *Class->GetPathName());
 			}
 			else
 			{
@@ -64,7 +64,7 @@ void UNetPushModelHelpers::MarkPropertyDirtyFromRepIndex(UObject* Object, int32 
 		{
 			if (RepIndex < INDEX_NONE || RepIndex >= Class->ClassReps.Num())
 			{
-				UE_LOG(LogNet, Warning, TEXT("UNetPushModelHelpers::MarkPropertyDirtyFromRepIndex: Invalid Rep Index. Class %s RepIndex %d"), *Class->GetPathName(), RepIndex);
+				UE_LOGF(LogNet, Warning, "UNetPushModelHelpers::MarkPropertyDirtyFromRepIndex: Invalid Rep Index. Class %ls RepIndex %d", *Class->GetPathName(), RepIndex);
 			}
 			else
 			{

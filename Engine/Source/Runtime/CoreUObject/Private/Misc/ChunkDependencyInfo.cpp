@@ -131,7 +131,7 @@ void UChunkDependencyInfo::PostInitProperties()
 		TArray<FString> DeprecatedDependencyStrings;
 		if (GConfig->GetArray(TEXT("/Script/UnrealEd.ChunkDependencyInfo"), TEXT("DependencyArray"), DeprecatedDependencyStrings, GEngineIni))
 		{
-			UE_LOG(LogChunkDependencyInfo, Warning, TEXT("Configuration [/Script/UnrealEd.ChunkDependencyInfo]:DependencyArray is deprecated since UE 5.8; Use [/Script/CoreUObject.ChunkDependencyInfo]:DependencyArray instead!"));
+			UE_LOGF(LogChunkDependencyInfo, Warning, "Configuration [/Script/UnrealEd.ChunkDependencyInfo]:DependencyArray is deprecated since UE 5.8; Use [/Script/CoreUObject.ChunkDependencyInfo]:DependencyArray instead!");
 			if (DependencyArray.IsEmpty())
 			{
 				UScriptStruct* StructType = FChunkDependency::StaticStruct();
@@ -142,8 +142,8 @@ void UChunkDependencyInfo::PostInitProperties()
 			}
 			else
 			{
-				UE_LOG(LogChunkDependencyInfo, Error,
-					TEXT("Conflict between deprecated config [/Script/UnrealEd.ChunkDependencyInfo]:DependencyArray (Size=%d) and new config [/Script/CoreUObject.ChunkDependencyInfo]:DependencyArray (Size=%d)"),
+				UE_LOGF(LogChunkDependencyInfo, Error,
+					"Conflict between deprecated config [/Script/UnrealEd.ChunkDependencyInfo]:DependencyArray (Size=%d) and new config [/Script/CoreUObject.ChunkDependencyInfo]:DependencyArray (Size=%d)",
 					DeprecatedDependencyStrings.Num(), DependencyArray.Num());
 			}
 		}
@@ -236,7 +236,7 @@ int32 UChunkDependencyInfo::FindHighestSharedChunk(const TArray<int32>& ChunkIDs
 	}
 	if (HighestIndex == INDEX_NONE)
 	{
-		UE_LOG(LogChunkDependencyInfo, Error, TEXT("Unable to find parent."));
+		UE_LOGF(LogChunkDependencyInfo, Error, "Unable to find parent.");
 		return 0;
 	}
 	return TopologicallySortedChunks[HighestIndex];

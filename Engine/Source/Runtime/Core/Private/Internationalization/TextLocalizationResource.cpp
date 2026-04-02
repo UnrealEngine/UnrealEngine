@@ -72,7 +72,7 @@ bool FTextLocalizationMetaDataResource::LoadFromFile(const FString& FilePath)
 #endif
 	if (!Reader)
 	{
-		UE_LOG(LogTextLocalizationResource, Log, TEXT("LocMeta '%s' could not be opened for reading!"), *FilePath);
+		UE_LOGF(LogTextLocalizationResource, Log, "LocMeta '%ls' could not be opened for reading!", *FilePath);
 		return false;
 	}
 
@@ -92,7 +92,7 @@ bool FTextLocalizationMetaDataResource::LoadFromArchive(FArchive& Archive, const
 
 		if (MagicNumber != FTextLocalizationResourceVersion::LocMetaMagic)
 		{
-			UE_LOG(LogTextLocalizationResource, Warning, TEXT("LocMeta '%s' failed the magic number check!"), *LocMetaID);
+			UE_LOGF(LogTextLocalizationResource, Warning, "LocMeta '%ls' failed the magic number check!", *LocMetaID);
 			return false;
 		}
 
@@ -102,7 +102,7 @@ bool FTextLocalizationMetaDataResource::LoadFromArchive(FArchive& Archive, const
 	// Is this LocMeta file too new to load?
 	if (VersionNumber > FTextLocalizationResourceVersion::ELocMetaVersion::Latest)
 	{
-		UE_LOG(LogTextLocalizationResource, Error, TEXT("LocMeta '%s' is too new to be loaded (File Version: %d, Loader Version: %d)"), *LocMetaID, (int32)VersionNumber, (int32)FTextLocalizationResourceVersion::ELocMetaVersion::Latest);
+		UE_LOGF(LogTextLocalizationResource, Error, "LocMeta '%ls' is too new to be loaded (File Version: %d, Loader Version: %d)", *LocMetaID, (int32)VersionNumber, (int32)FTextLocalizationResourceVersion::ELocMetaVersion::Latest);
 		return false;
 	}
 
@@ -135,7 +135,7 @@ bool FTextLocalizationMetaDataResource::SaveToFile(const FString& FilePath)
 	TUniquePtr<FArchive> Writer(IFileManager::Get().CreateFileWriter(*FilePath));
 	if (!Writer)
 	{
-		UE_LOG(LogTextLocalizationResource, Log, TEXT("LocMeta '%s' could not be opened for writing!"), *FilePath);
+		UE_LOGF(LogTextLocalizationResource, Log, "LocMeta '%ls' could not be opened for writing!", *FilePath);
 		return false;
 	}
 
@@ -266,7 +266,7 @@ bool FTextLocalizationResource::LoadFromFile(const FString& FilePath, const int3
 #endif
 	if (!Reader)
 	{
-		UE_LOG(LogTextLocalizationResource, Log, TEXT("LocRes '%s' could not be opened for reading!"), *FilePath);
+		UE_LOGF(LogTextLocalizationResource, Log, "LocRes '%ls' could not be opened for reading!", *FilePath);
 		return false;
 	}
 
@@ -294,13 +294,13 @@ bool FTextLocalizationResource::LoadFromArchive(FArchive& Archive, const FTextKe
 	{
 		// Legacy LocRes files lack the magic number, assume that's what we're dealing with, and seek back to the start of the file
 		Archive.Seek(0);
-		UE_LOG(LogTextLocalizationResource, Warning, TEXT("LocRes '%s' failed the magic number check! Assuming this is a legacy resource (please re-generate your localization resources!)"), *LocResID.ToString());
+		UE_LOGF(LogTextLocalizationResource, Warning, "LocRes '%ls' failed the magic number check! Assuming this is a legacy resource (please re-generate your localization resources!)", *LocResID.ToString());
 	}
 
 	// Is this LocRes file too new to load?
 	if (VersionNumber > FTextLocalizationResourceVersion::ELocResVersion::Latest)
 	{
-		UE_LOG(LogTextLocalizationResource, Error, TEXT("LocRes '%s' is too new to be loaded (File Version: %d, Loader Version: %d)"), *LocResID.ToString(), (int32)VersionNumber, (int32)FTextLocalizationResourceVersion::ELocResVersion::Latest);
+		UE_LOGF(LogTextLocalizationResource, Error, "LocRes '%ls' is too new to be loaded (File Version: %d, Loader Version: %d)", *LocResID.ToString(), (int32)VersionNumber, (int32)FTextLocalizationResourceVersion::ELocResVersion::Latest);
 		return false;
 	}
 
@@ -404,7 +404,7 @@ bool FTextLocalizationResource::LoadFromArchive(FArchive& Archive, const FTextKe
 				}
 				else
 				{
-					UE_LOG(LogTextLocalizationResource, Warning, TEXT("LocRes '%s' has an invalid localized string index for namespace '%s' and key '%s'. This entry will have no translation."), *LocResID.ToString(), *Namespace.ToString(), *Key.ToString());
+					UE_LOGF(LogTextLocalizationResource, Warning, "LocRes '%ls' has an invalid localized string index for namespace '%ls' and key '%ls'. This entry will have no translation.", *LocResID.ToString(), *Namespace.ToString(), *Key.ToString());
 				}
 			}
 			else
@@ -436,7 +436,7 @@ bool FTextLocalizationResource::SaveToFile(const FString& FilePath) const
 	TUniquePtr<FArchive> Writer(IFileManager::Get().CreateFileWriter(*FilePath));
 	if (!Writer)
 	{
-		UE_LOG(LogTextLocalizationResource, Log, TEXT("LocRes '%s' could not be opened for writing!"), *FilePath);
+		UE_LOGF(LogTextLocalizationResource, Log, "LocRes '%ls' could not be opened for writing!", *FilePath);
 		return false;
 	}
 
@@ -582,18 +582,18 @@ bool FTextLocalizationResource::ShouldReplaceEntry(const FTextKey& Namespace, co
 			if (bLoggingConflictsRequested)
 			{
 				// Log the entire message as warning. Include the details in the warning log so they appear in stdout.
-				UE_LOG(LogTextLocalizationResource, Warning, TEXT("%s"), *(SummaryMessage + TEXT(" ") + DetailsMessage));
+				UE_LOGF(LogTextLocalizationResource, Warning, "%ls", *(SummaryMessage + TEXT(" ") + DetailsMessage));
 			}
 			else if (!GIsBuildMachine)
 			{
 				// Log just the summary as a warning and hide the rest in the log.
-				UE_LOG(LogTextLocalizationResource, Warning, TEXT("%s"), *SummaryMessage);
-				UE_LOG(LogTextLocalizationResource, Log, TEXT("%s"), *DetailsMessage);
+				UE_LOGF(LogTextLocalizationResource, Warning, "%ls", *SummaryMessage);
+				UE_LOGF(LogTextLocalizationResource, Log, "%ls", *DetailsMessage);
 			}
 			else
 			{
 				// Hide the entire message in the log.
-				UE_LOG(LogTextLocalizationResource, Log, TEXT("%s"), *(SummaryMessage + TEXT(" ") + DetailsMessage));
+				UE_LOGF(LogTextLocalizationResource, Log, "%ls", *(SummaryMessage + TEXT(" ") + DetailsMessage));
 			}
 		}
 	}

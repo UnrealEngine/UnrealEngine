@@ -131,7 +131,7 @@ void FCrashReportCoreConfig::ApplyProjectOverrides(const FString& ConfigFilePath
 {
 	if (FPaths::FileExists(ConfigFilePath))
 	{
-		UE_LOG(CrashReportCoreLog, Display, TEXT("Applying project settings from '%s'."), *ConfigFilePath)
+		UE_LOGF(CrashReportCoreLog, Display, "Applying project settings from '%ls'.", *ConfigFilePath)
 		FConfigFile ProjectConfig;
 		ProjectConfig.Read(ConfigFilePath);
 		SetProjectConfigOverrides(ProjectConfig);
@@ -218,25 +218,25 @@ void FCrashReportCoreConfig::ReadFullCrashDumpConfigurations()
 
 void FCrashReportCoreConfig::PrintSettingsToLog() const
 {
-	UE_LOG(CrashReportCoreLog, Log, TEXT("CrashReportClientVersion=%s"), *CrashReportClientVersion);
+	UE_LOGF(CrashReportCoreLog, Log, "CrashReportClientVersion=%ls", *CrashReportClientVersion);
 	if (CrashReportReceiverIP.IsEmpty())
 	{
-		UE_LOG(CrashReportCoreLog, Log, TEXT("CrashReportReceiver disabled"));
+		UE_LOGF(CrashReportCoreLog, Log, "CrashReportReceiver disabled");
 	}
 	else
 	{
-		UE_LOG(CrashReportCoreLog, Log, TEXT("CrashReportReceiverIP: %s"), *CrashReportReceiverIP);
+		UE_LOGF(CrashReportCoreLog, Log, "CrashReportReceiverIP: %ls", *CrashReportReceiverIP);
 	}
 	if (DataRouterUrl.IsEmpty())
 	{
-		UE_LOG(CrashReportCoreLog, Log, TEXT("DataRouter disabled"));
+		UE_LOGF(CrashReportCoreLog, Log, "DataRouter disabled");
 	}
 	else
 	{
-		UE_LOG(CrashReportCoreLog, Log, TEXT("DataRouterUrl: %s"), *DataRouterUrl);
+		UE_LOGF(CrashReportCoreLog, Log, "DataRouterUrl: %ls", *DataRouterUrl);
 	}
 	for (auto Location : FullCrashDumpConfigurations)
 	{
-		UE_LOG( CrashReportCoreLog, Log, TEXT( "FullCrashDump: %s, NetworkLocation: %s, bExactMatch:%i" ), *Location.BranchName, *Location.Location, Location.bExactMatch);
+		UE_LOGF( CrashReportCoreLog, Log, "FullCrashDump: %ls, NetworkLocation: %ls, bExactMatch:%i", *Location.BranchName, *Location.Location, Location.bExactMatch);
 	}
 }

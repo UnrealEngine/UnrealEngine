@@ -77,7 +77,7 @@ void FSlateBaseUTextureResource::CheckForStaleResources() const
 		{
 			if (GSlateCheckUObjectRenderResourcesShouldLogFatal)
 			{
-				UE_LOG(LogSlate, Fatal, TEXT("Texture %s has become invalid. This means the resource was garbage collected while slate was using it"), *DebugName.ToString());
+				UE_LOGF(LogSlate, Fatal, "Texture %ls has become invalid. This means the resource was garbage collected while slate was using it", *DebugName.ToString());
 			}
 			else
 			{

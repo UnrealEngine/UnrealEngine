@@ -154,7 +154,7 @@ namespace UE::CADKernel::MeshUtilities
 		// At least one edge is non-manifold
 		if (IsBoundary[0] == false || IsBoundary[1] == false || IsBoundary[2] == false)
 		{
-			UE_LOG(LogCADKernelEngine, Verbose, TEXT("FMeshDescriptionWrapper::GetVertexInstances: Detected a non-manifold edge"));
+			UE_LOGF(LogCADKernelEngine, Verbose, "FMeshDescriptionWrapper::GetVertexInstances: Detected a non-manifold edge");
 
 			bool bDuplicate[3]{ false, false, false };
 			if (IsBoundary[0] == false)
@@ -254,7 +254,7 @@ namespace UE::CADKernel::MeshUtilities
 
 		if (MaterialToPolygonGroupMapping.Num() >= NANITE_MAX_CLUSTER_MATERIALS)
 		{
-			UE_LOG(LogCADKernelEngine, Warning, TEXT("The main UE5 rendering systems do not support more than %d materials per mesh. Only the first %d materials are kept. The others are replaced by the last one"), NANITE_MAX_CLUSTER_MATERIALS, NANITE_MAX_CLUSTER_MATERIALS);
+			UE_LOGF(LogCADKernelEngine, Warning, "The main UE5 rendering systems do not support more than %d materials per mesh. Only the first %d materials are kept. The others are replaced by the last one", NANITE_MAX_CLUSTER_MATERIALS, NANITE_MAX_CLUSTER_MATERIALS);
 		}
 
 		// Add to the mesh, a polygon groups per material

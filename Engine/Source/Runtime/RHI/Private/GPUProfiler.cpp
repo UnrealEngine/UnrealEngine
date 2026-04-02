@@ -1388,7 +1388,7 @@ namespace UE::RHI::GPUProfiler
 
 						for (FString const& Line : Lines)
 						{
-							UE_LOG(LogRHI, Display, TEXT("%s"), *Line);
+							UE_LOGF(LogRHI, Display, "%ls", *Line);
 						}
 					}
 

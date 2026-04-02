@@ -48,7 +48,7 @@ static void SetCrashContextOnGameThread(const FString KeyIn, const FString Value
 	}
 	else
 	{
-		UE_LOG(LogAndroid, Log, TEXT("Failed to set crash context `%s` = '%s'"), *KeyIn, *ValueIn);
+		UE_LOGF(LogAndroid, Log, "Failed to set crash context `%ls` = '%ls'", *KeyIn, *ValueIn);
 	}
 }
 

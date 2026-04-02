@@ -42,7 +42,7 @@ FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(const FPhysicsActorHandle& InActo
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Attempted to aquire a physics scene lock for two paired actors that were not in the same scene. Skipping lock"));
+		UE_LOGF(LogPhysics, Warning, "Attempted to aquire a physics scene lock for two paired actors that were not in the same scene. Skipping lock");
 	}
 
 	Solver = Scene ? Scene->GetSolver() : nullptr;
@@ -74,7 +74,7 @@ FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(FPhysicsActorHandle const* InActo
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Attempted to aquire a physics scene lock for two paired actors that were not in the same scene. Skipping lock"));
+		UE_LOGF(LogPhysics, Warning, "Attempted to aquire a physics scene lock for two paired actors that were not in the same scene. Skipping lock");
 	}
 
 	Solver = Scene ? Scene->GetSolver() : nullptr;
@@ -126,7 +126,7 @@ FScopedSceneLock_Chaos::FScopedSceneLock_Chaos(Chaos::FPhysicsObjectHandle InObj
 	}
 	else
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Attempted to aquire a physics scene lock for two paired physics objects that were not in the same scene. Skipping lock"));
+		UE_LOGF(LogPhysics, Warning, "Attempted to aquire a physics scene lock for two paired physics objects that were not in the same scene. Skipping lock");
 	}
 
 	Solver = Scene ? Scene->GetSolver() : nullptr;
@@ -262,7 +262,7 @@ Chaos::FPhysSceneLock* FScopedSceneLock_Chaos::GetSolverLock(Chaos::FPBDRigidsSo
 			return &InSolver->GetExternalDataLock_External();
 		default:
 			{
-				UE_LOG(LogChaos, Fatal, TEXT("Unsupported thread context used."))
+				UE_LOGF(LogChaos, Fatal, "Unsupported thread context used.")
 				return nullptr;
 			}
 	}
@@ -281,7 +281,7 @@ void FScopedSceneLock_Chaos::LockSceneForConstraint(FPhysicsConstraintHandle con
 #if CHAOS_CHECKED
 	if (!Solver)
 	{
-		UE_LOG(LogPhysics, Warning, TEXT("Failed to find Scene for constraint. Skipping lock"));
+		UE_LOGF(LogPhysics, Warning, "Failed to find Scene for constraint. Skipping lock");
 	}
 #endif
 	LockScene();

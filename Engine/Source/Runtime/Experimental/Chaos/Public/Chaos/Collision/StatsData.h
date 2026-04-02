@@ -171,7 +171,7 @@ namespace Chaos
 				OutLog += FString::Printf(TEXT("\nBounds distribution:\n"));
 				OutLog += BoundsDistribution.ToString();
 
-				UE_LOG(LogChaos, Warning, TEXT("%s"), *OutLog);
+				UE_LOGF(LogChaos, Warning, "%ls", *OutLog);
 
 				CHAOS_API extern bool bPendingHierarchyDump;
 				bPendingHierarchyDump = false;

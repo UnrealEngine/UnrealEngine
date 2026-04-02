@@ -64,7 +64,7 @@ void EditKismetCodeFor( TWeakObjectPtr<UBlueprint> BlueprintRef )
 	}
 	else
 	{
-		UE_LOG(LogViewportBlueprintMenu, Warning, TEXT("Failed to find blueprint"));
+		UE_LOGF(LogViewportBlueprintMenu, Warning, "Failed to find blueprint");
 	}
 }
 
@@ -118,7 +118,7 @@ void RecompileOutOfDateKismetForSelection()
 
 	if (BlueprintFailures)
 	{
-		UE_LOG(LogViewportBlueprintMenu, Warning, TEXT("%d blueprints failed to be recompiled"), BlueprintFailures);
+		UE_LOGF(LogViewportBlueprintMenu, Warning, "%d blueprints failed to be recompiled", BlueprintFailures);
 	}
 }
 

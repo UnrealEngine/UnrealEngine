@@ -185,23 +185,23 @@ namespace UE::RHICore::Nvidia::Aftermath
 	void LoadAftermathDLL()
 	{
 #if AFTERMATH_DISABLE_DUE_TO_ASAN
-		UE_LOG(LogNvidiaAftermath, Log, TEXT("Nvidia Aftermath is not compatible with Windows ASAN builds, so it is disabled."));
+		UE_LOGF(LogNvidiaAftermath, Log, "Nvidia Aftermath is not compatible with Windows ASAN builds, so it is disabled.");
 #else
 		if (GDynamicRHI && GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::D3D11)
 		{
-			UE_LOG(LogNvidiaAftermath, Log, TEXT("Nvidia Aftermath is disabled in D3D11 due to instability issues."));
+			UE_LOGF(LogNvidiaAftermath, Log, "Nvidia Aftermath is disabled in D3D11 due to instability issues.");
 			return;
 		}
 
 		if (!AllowVendorDevice())
 		{
-			UE_LOG(LogNvidiaAftermath, Log, TEXT("Vendor devices disallowed. Aftermath initialization skipped."));
+			UE_LOGF(LogNvidiaAftermath, Log, "Vendor devices disallowed. Aftermath initialization skipped.");
 			return;
 		}
 
 		if (!UE::RHI::ShouldEnableGPUCrashFeature(*CVarAftermath, TEXT("nvaftermath")))
 		{
-			UE_LOG(LogNvidiaAftermath, Log, TEXT("Nvidia Aftermath is explicitly disabled. Aftermath initialization skipped."));
+			UE_LOGF(LogNvidiaAftermath, Log, "Nvidia Aftermath is explicitly disabled. Aftermath initialization skipped.");
 			return;
 		}
 
@@ -213,7 +213,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 		if (DllHandle == nullptr)
 		{
-			UE_LOG(LogNvidiaAftermath, Warning, TEXT("Failed to load GFSDK_Aftermath_Lib.x64.dll"));
+			UE_LOGF(LogNvidiaAftermath, Warning, "Failed to load GFSDK_Aftermath_Lib.x64.dll");
 		}
 #endif
 	}
@@ -265,11 +265,11 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 		if (Result != GFSDK_Aftermath_Result_Success)
 		{
-			UE_LOG(LogNvidiaAftermath, Log, TEXT("Aftermath crash dumping failed to initialize (%x)."), Result);
+			UE_LOGF(LogNvidiaAftermath, Log, "Aftermath crash dumping failed to initialize (%x).", Result);
 			return;
 		}
 
-		UE_LOG(LogNvidiaAftermath, Log, TEXT("Aftermath initialized"));
+		UE_LOGF(LogNvidiaAftermath, Log, "Aftermath initialized");
 		bEnabled = true;
 	}
 
@@ -282,13 +282,13 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 		if (!bEnabled)
 		{
-			UE_LOG(LogNvidiaAftermath, Log, TEXT("Aftermath is not loaded."));
+			UE_LOGF(LogNvidiaAftermath, Log, "Aftermath is not loaded.");
 			return false;
 		}
 
 		if (!IsRHIDeviceNVIDIA())
 		{
-			UE_LOG(LogNvidiaAftermath, Warning, TEXT("Skipping aftermath initialization on non-Nvidia device."));
+			UE_LOGF(LogNvidiaAftermath, Warning, "Skipping aftermath initialization on non-Nvidia device.");
 			bEnabled = false;
 			return false;
 		}
@@ -296,26 +296,26 @@ namespace UE::RHICore::Nvidia::Aftermath
 		GFSDK_Aftermath_Result Result = (GFSDK_Aftermath_Result)InitCallback(Flags);
 		if (Result != GFSDK_Aftermath_Result_Success)
 		{
-			UE_LOG(LogNvidiaAftermath, Log, TEXT("Aftermath enabled but failed to initialize (%x)."), Result);
+			UE_LOGF(LogNvidiaAftermath, Log, "Aftermath enabled but failed to initialize (%x).", Result);
 			bEnabled = false;
 			return false;
 		}
 
-		UE_LOG(LogNvidiaAftermath, Log, TEXT("Aftermath enabled. Active feature flags: "));
+		UE_LOGF(LogNvidiaAftermath, Log, "Aftermath enabled. Active feature flags: ");
 		for (uint32 LowestBit, Bits = Flags; Bits; Bits ^= LowestBit)
 		{
 			LowestBit = Bits & (-int32(Bits));
 
 			switch (LowestBit)
 			{
-			case GFSDK_Aftermath_FeatureFlags_EnableMarkers             : UE_LOG(LogNvidiaAftermath, Log, TEXT(" - Feature: EnableMarkers"             )); break;
-			case GFSDK_Aftermath_FeatureFlags_EnableResourceTracking    : UE_LOG(LogNvidiaAftermath, Log, TEXT(" - Feature: EnableResourceTracking"    )); break;
-			case GFSDK_Aftermath_FeatureFlags_CallStackCapturing        : UE_LOG(LogNvidiaAftermath, Log, TEXT(" - Feature: CallStackCapturing"        )); break;
-			case GFSDK_Aftermath_FeatureFlags_GenerateShaderDebugInfo   : UE_LOG(LogNvidiaAftermath, Log, TEXT(" - Feature: GenerateShaderDebugInfo"   )); break;
-			case GFSDK_Aftermath_FeatureFlags_EnableShaderErrorReporting: UE_LOG(LogNvidiaAftermath, Log, TEXT(" - Feature: EnableShaderErrorReporting")); break;
+			case GFSDK_Aftermath_FeatureFlags_EnableMarkers             : UE_LOGF(LogNvidiaAftermath, Log, " - Feature: EnableMarkers"); break;
+			case GFSDK_Aftermath_FeatureFlags_EnableResourceTracking    : UE_LOGF(LogNvidiaAftermath, Log, " - Feature: EnableResourceTracking"); break;
+			case GFSDK_Aftermath_FeatureFlags_CallStackCapturing        : UE_LOGF(LogNvidiaAftermath, Log, " - Feature: CallStackCapturing"); break;
+			case GFSDK_Aftermath_FeatureFlags_GenerateShaderDebugInfo   : UE_LOGF(LogNvidiaAftermath, Log, " - Feature: GenerateShaderDebugInfo"); break;
+			case GFSDK_Aftermath_FeatureFlags_EnableShaderErrorReporting: UE_LOGF(LogNvidiaAftermath, Log, " - Feature: EnableShaderErrorReporting"); break;
 
 			default:
-				UE_LOG(LogNvidiaAftermath, Log, TEXT(" - Feature: Unknown flag: 0x%08x"), LowestBit);
+				UE_LOGF(LogNvidiaAftermath, Log, " - Feature: Unknown flag: 0x%08x", LowestBit);
 				break;
 			}
 		}
@@ -859,7 +859,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 				TArray<uint8>* DebugData = CrashIntermediates.ShaderDebugLookup.Find(Identifier->id[0]);
 				if (!DebugData)
 				{
-					UE_LOG(LogRHICore, Error, TEXT("Shader debug data not found (%llu)"), Identifier->id[0]);
+					UE_LOGF(LogRHICore, Error, "Shader debug data not found (%llu)", Identifier->id[0]);
 					return;
 				}
 
@@ -901,14 +901,14 @@ namespace UE::RHICore::Nvidia::Aftermath
 		}
 
 		// Report the decoded results, this is to avoid cases where Aftermath fails to collect data post crash handling.
-		UE_LOG(LogNvidiaAftermath, Error, TEXT("%s"), *CrashResult.OutputLog);
+		UE_LOGF(LogNvidiaAftermath, Error, "%ls", *CrashResult.OutputLog);
 	}
 
 	FShaderHash RegisterShaderBinary(const void* ShaderBinary, uint32 ByteSize, const FStringView& DebugName)
 	{
 		if (ByteSize < sizeof(uint32))
 		{
-			UE_LOG(LogRHICore, Display, TEXT("Shader byte size too small, expected magic dword"));
+			UE_LOGF(LogRHICore, Display, "Shader byte size too small, expected magic dword");
 			return InvalidShaderHash;
 		}
 
@@ -926,7 +926,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 		{
 			default:
 			{
-				UE_LOG(LogRHICore, Display, TEXT("Unknown shader format"));
+				UE_LOGF(LogRHICore, Display, "Unknown shader format");
 				return InvalidShaderHash;
 			}
 			case 'CBXD': // DXBC container header
@@ -941,11 +941,11 @@ namespace UE::RHICore::Nvidia::Aftermath
 				GFSDK_Aftermath_Result Result = GFSDK_Aftermath_GetShaderHash(GFSDK_Aftermath_Version_API, &ByteCode, &AftermathHash);
 				if (Result != GFSDK_Aftermath_Result_Success)
 				{
-					UE_LOG(LogNvidiaAftermath, Display, TEXT("Failed to get aftermath shader hash (%u)"), Result);
+					UE_LOGF(LogNvidiaAftermath, Display, "Failed to get aftermath shader hash (%u)", Result);
 					return InvalidShaderHash;
 				}
 #else // __d3d12_h__
-				UE_LOG(LogNvidiaAftermath, Display, TEXT("DXBC container without D3D12 support"));
+				UE_LOGF(LogNvidiaAftermath, Display, "DXBC container without D3D12 support");
 				return InvalidShaderHash;
 #endif // __d3d12_h__
 					
@@ -963,11 +963,11 @@ namespace UE::RHICore::Nvidia::Aftermath
 				GFSDK_Aftermath_Result Result = GFSDK_Aftermath_GetShaderHashSpirv(GFSDK_Aftermath_Version_API, &SPIRV, &AftermathHash);
 				if (Result != GFSDK_Aftermath_Result_Success)
 				{
-					UE_LOG(LogNvidiaAftermath, Display, TEXT("Failed to get aftermath shader hash (%u)"), Result);
+					UE_LOGF(LogNvidiaAftermath, Display, "Failed to get aftermath shader hash (%u)", Result);
 					return InvalidShaderHash;
 				}
 #else // VULKAN_H_
-				UE_LOG(LogNvidiaAftermath, Display, TEXT("SPIRV container without Vulkan support"));
+				UE_LOGF(LogNvidiaAftermath, Display, "SPIRV container without Vulkan support");
 				return InvalidShaderHash;
 #endif // VULKAN_H_
 			}
@@ -1002,7 +1002,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 			GFSDK_Aftermath_CrashDump_Status Status;
 			if (Result = GFSDK_Aftermath_GetCrashDumpStatus(&Status); Result != GFSDK_Aftermath_Result_Success)
 			{
-				UE_LOG(LogNvidiaAftermath, Warning, TEXT("GFSDK_Aftermath_GetCrashDumpStatus failed: 0x%08x. Skipping crash dump processing."), Result);
+				UE_LOGF(LogNvidiaAftermath, Warning, "GFSDK_Aftermath_GetCrashDumpStatus failed: 0x%08x. Skipping crash dump processing.", Result);
 				return false;
 			}
 
@@ -1011,7 +1011,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 				default: [[fallthrough]];
 				case GFSDK_Aftermath_CrashDump_Status_Unknown:
 				{
-					UE_LOG(LogNvidiaAftermath, Warning, TEXT("Unknown aftermath crash dump state. Skipping crash dump processing."));
+					UE_LOGF(LogNvidiaAftermath, Warning, "Unknown aftermath crash dump state. Skipping crash dump processing.");
 					return false;
 				}
 
@@ -1020,7 +1020,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 					// Driver may take time before starting the dump
 					if (FPlatformTime::Seconds() >= NotStartedEndTime)
 					{
-						UE_LOG(LogNvidiaAftermath, Warning, TEXT("Timed out while waiting for Aftermath to start the GPU crash dump."));
+						UE_LOGF(LogNvidiaAftermath, Warning, "Timed out while waiting for Aftermath to start the GPU crash dump.");
 						return false;
 					}
 					else
@@ -1036,7 +1036,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 					// Crash dump is still in progress...
 					if (FPlatformTime::Seconds() >= ProcessingEndTime)
 					{
-						UE_LOG(LogNvidiaAftermath, Warning, TEXT("Timed out while waiting for Aftermath to complete GPU crash dump."));
+						UE_LOGF(LogNvidiaAftermath, Warning, "Timed out while waiting for Aftermath to complete GPU crash dump.");
 						return false;
 					}
 					else
@@ -1048,7 +1048,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 				case GFSDK_Aftermath_CrashDump_Status_CollectingDataFailed:
 				{
-					UE_LOG(LogNvidiaAftermath, Warning, TEXT("Aftermath failed to collect GPU crash data."));
+					UE_LOGF(LogNvidiaAftermath, Warning, "Aftermath failed to collect GPU crash data.");
 					return false;
 				}
 
@@ -1072,7 +1072,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 			if (Result != GFSDK_Aftermath_Result_Success)
 			{
-				UE_LOG(LogNvidiaAftermath, Warning, TEXT("GFSDK_Aftermath_GpuCrashDump_CreateEditor failed: 0x%08x. Skipping crash dump processing."), Result);
+				UE_LOGF(LogNvidiaAftermath, Warning, "GFSDK_Aftermath_GpuCrashDump_CreateEditor failed: 0x%08x. Skipping crash dump processing.", Result);
 				return false;
 			}
 
@@ -1105,7 +1105,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 			if (Result = GFSDK_Aftermath_GpuCrashDumpEditor_ResolveEventMarkers(Editor, ResolveMarker, nullptr); Result != GFSDK_Aftermath_Result_Success)
 			{
-				UE_LOG(LogNvidiaAftermath, Warning, TEXT("GFSDK_Aftermath_GpuCrashDumpEditor_ResolveEventMarkers failed: 0x%08x. Skipping crash dump processing."), Result);
+				UE_LOGF(LogNvidiaAftermath, Warning, "GFSDK_Aftermath_GpuCrashDumpEditor_ResolveEventMarkers failed: 0x%08x. Skipping crash dump processing.", Result);
 				return false;
 			}
 
@@ -1113,7 +1113,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 			uint32 CrashDumpSize = 0;
 			if (Result = GFSDK_Aftermath_GpuCrashDumpEditor_GetCrashDumpData(Editor, nullptr, 0, &CrashDumpSize); Result != GFSDK_Aftermath_Result_Success)
 			{
-				UE_LOG(LogNvidiaAftermath, Warning, TEXT("GFSDK_Aftermath_GpuCrashDumpEditor_GetCrashDumpData failed: 0x%08x. Skipping crash dump processing."), Result);
+				UE_LOGF(LogNvidiaAftermath, Warning, "GFSDK_Aftermath_GpuCrashDumpEditor_GetCrashDumpData failed: 0x%08x. Skipping crash dump processing.", Result);
 				return false;
 			}
 
@@ -1121,7 +1121,7 @@ namespace UE::RHICore::Nvidia::Aftermath
 			FinalDumpData.SetNumUninitialized(CrashDumpSize);
 			if (Result = GFSDK_Aftermath_GpuCrashDumpEditor_GetCrashDumpData(Editor, FinalDumpData.GetData(), FinalDumpData.Num(), &CrashDumpSize); Result != GFSDK_Aftermath_Result_Success)
 			{
-				UE_LOG(LogNvidiaAftermath, Warning, TEXT("GFSDK_Aftermath_GpuCrashDumpEditor_GetCrashDumpData failed: 0x%08x. Skipping crash dump processing."), Result);
+				UE_LOGF(LogNvidiaAftermath, Warning, "GFSDK_Aftermath_GpuCrashDumpEditor_GetCrashDumpData failed: 0x%08x. Skipping crash dump processing.", Result);
 				return false;
 			}
 

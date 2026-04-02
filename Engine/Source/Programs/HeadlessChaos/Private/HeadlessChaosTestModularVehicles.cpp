@@ -452,7 +452,7 @@ namespace ChaosTest
 
 		if (bLoggingEnabled)
 		{
-			UE_LOG(LogChaos, Warning, TEXT("--------------------START---------------------"));
+			UE_LOGF(LogChaos, Warning, "--------------------START---------------------");
 		}
 
 		while (SimulationTimeOut < MaxSimTime)
@@ -467,7 +467,7 @@ namespace ChaosTest
 
 			if (bLoggingEnabled)
 			{
-				UE_LOG(LogChaos, Warning, TEXT("Wheel.GetForceFromFriction() %s"), *Wheel.GetForceFromFriction().ToString());
+				UE_LOGF(LogChaos, Warning, "Wheel.GetForceFromFriction() %ls", *Wheel.GetForceFromFriction().ToString());
 			}
 
 			if (FMath::Abs(Velocity.X) < 0.05f)
@@ -481,7 +481,7 @@ namespace ChaosTest
 
 		if (bLoggingEnabled)
 		{
-			UE_LOG(LogChaos, Warning, TEXT("---------------------END----------------------"));
+			UE_LOGF(LogChaos, Warning, "---------------------END----------------------");
 		}
 
 
@@ -861,7 +861,7 @@ namespace ChaosTest
 		for (int i = 0; i < 100; i++)
 		{
 			Engine.Simulate(DeltaTime, Inputs, Tree);
-			//UE_LOG(LogChaos, Warning, TEXT("EngineSpeed %.2f rad/sec (%.1f RPM)"), Engine.GetAngularVelocity(), Engine.GetRPM());
+			//UE_LOGF(LogChaos, Warning, "EngineSpeed %.2f rad/sec (%.1f RPM)", Engine.GetAngularVelocity(), Engine.GetRPM());
 		}
 
 		EXPECT_GT(Engine.GetRPM(), Engine.Setup().IdleRPM);
@@ -872,7 +872,7 @@ namespace ChaosTest
 		for (int i = 0; i < 200; i++)
 		{
 			Engine.Simulate(DeltaTime, Inputs, Tree);
-			//UE_LOG(LogChaos, Warning, TEXT("EngineSpeed %.2f rad/sec (%.1f RPM)"), Engine.GetAngularVelocity(), Engine.GetRPM());
+			//UE_LOGF(LogChaos, Warning, "EngineSpeed %.2f rad/sec (%.1f RPM)", Engine.GetAngularVelocity(), Engine.GetRPM());
 		}
 
 		EXPECT_LT(Engine.GetRPM() - Engine.Setup().IdleRPM, TOLERANCE);

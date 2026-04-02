@@ -194,7 +194,7 @@ static void ExportGeomToOBJFile(const FString& InFileName, const TNavStatArray<F
 			FileAr->Serialize(&BufferSize, sizeof(int32));
 			FileAr->Serialize((void*)AllDataChunks[Index].CompressedBuffer.GetData(), AllDataChunks[Index].CompressedBuffer.Num());
 		}
-		UE_LOG(LogNavigation, Error, TEXT("UncompressedBuffer size:: %d "), AllDataChunks[0].UncompressedBuffer.Num() + AllDataChunks[1].UncompressedBuffer.Num() + AllDataChunks[2].UncompressedBuffer.Num());
+		UE_LOGF(LogNavigation, Error, "UncompressedBuffer size:: %d ", AllDataChunks[0].UncompressedBuffer.Num() + AllDataChunks[1].UncompressedBuffer.Num() + AllDataChunks[2].UncompressedBuffer.Num());
 		FileAr->Close();
 	}
 
@@ -292,13 +292,6 @@ rcRasterizationFlags FRecastRawGeometryElement::GetRasterizationFlags(const FCom
 	return rcRasterizationFlags(Flags);
 }
 
-TSubclassOf<UNavAreaBase> FRecastRawGeometryElement::GetCollisionAreaClass(const FCompositeNavModifier& InModifier)
-{
-	const TArray<FAreaNavModifier>& Areas = InModifier.GetAreas();
-	ensureMsgf(Areas.Num() <= 1, TEXT("GetCollisionAreaClass expects to find at most one area modifier"));
-	return Areas.Num() > 0 ? Areas[0].GetAreaClass() : nullptr;
-}
-
 namespace RecastGeometryExport {
 
 #if SHOW_NAV_EXPORT_PREVIEW
@@ -343,8 +336,8 @@ static void StoreCollisionCache(FRecastGeometryExport& GeomExport)
 
 	if (!IntFitsIn<int32>(CacheSize64))
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("%hs Can't cache collision data (expected size would be %lld). "
-			"See other warnings, like logs about collision geometry triangle count."),
+		UE_LOGF(LogNavigation, Warning, "%s Can't cache collision data (expected size would be %lld). "
+			"See other warnings, like logs about collision geometry triangle count.",
 			__FUNCTION__, CacheSize64);
 
 		// Fill with a empty header
@@ -487,13 +480,13 @@ void ExportChaosConvexMesh(const FKConvexElem* const Convex, const FTransform& L
 	{
 		if(Convex->IndexData.Num() == 0)
 		{
-			UE_LOG(LogNavigation, Verbose, TEXT("Zero indices in convex."));
+			UE_LOGF(LogNavigation, Verbose, "Zero indices in convex.");
 			return;
 		}
 
 		if(Convex->IndexData.Num() % 3 != 0)
 		{
-			UE_LOG(LogNavigation, Verbose, TEXT("Invalid indices in convex."));
+			UE_LOGF(LogNavigation, Verbose, "Invalid indices in convex.");
 			return;
 		}
 	}
@@ -1055,10 +1048,10 @@ FORCEINLINE_DEBUGGABLE void ValidateGeometryExport(const FRecastGeometryExport& 
 				const uint32 NameHash = GetTypeHash(FullName);
 				if (NameHash != LastNameHash)
 				{
-					UE_LOG(LogNavigation,
+					UE_LOGF(LogNavigation,
 						Warning,
-						TEXT("Exporting collision geometry with too many triangles (%i). This might cause performance and memory issues."
-						" Add a simple collision or change GeometryExportVertexCountWarningThreshold. See '%s'."),
+						"Exporting collision geometry with too many triangles (%i). This might cause performance and memory issues."
+						" Add a simple collision or change GeometryExportVertexCountWarningThreshold. See '%ls'.",
 						GeomExport.VertexBuffer.Num() / CoordinatePerTriangle, *FullName);
 				}
 				LastNameHash = NameHash;
@@ -1180,7 +1173,7 @@ void FRecastGeometryExport::ExportCustomMesh(const FVector* InVertices, int32 Nu
 {
 	if (NumIndices % 3 != 0)
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("%hs: InIndices doesn't represent a list of triangles. Skipping it [Data Owner: %s]"), __FUNCTION__, *GetDataOwnerName());
+		UE_LOGF(LogNavigation, Warning, "%s: InIndices doesn't represent a list of triangles. Skipping it [Data Owner: %ls]", __FUNCTION__, *GetDataOwnerName());
 		return;
 	}
 
@@ -1206,7 +1199,7 @@ void FRecastGeometryExport::ConvertVertexBufferToRecast()
 {
 	if (VertexBuffer.Num() % 3 != 0)
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("%hs: try to convert a vertex buffer that doesn't contain a list of vertex triplets. Skipping it [Data Owner: %s]"), __FUNCTION__, *GetDataOwnerName());
+		UE_LOGF(LogNavigation, Warning, "%s: try to convert a vertex buffer that doesn't contain a list of vertex triplets. Skipping it [Data Owner: %ls]", __FUNCTION__, *GetDataOwnerName());
 		return;
 	}
 
@@ -1423,7 +1416,7 @@ struct FOffMeshData
 				}
 				else
 				{
-					UE_LOG(LogNavigation, Warning, TEXT("FRecastTileGenerator: Trying to use undefined area class while defining Off-Mesh links! (%s)"), *GetNameSafe(AreaClass));
+					UE_LOGF(LogNavigation, Warning, "FRecastTileGenerator: Trying to use undefined area class while defining Off-Mesh links! (%ls)", *GetNameSafe(AreaClass));
 				}
 			});
 		}
@@ -1482,7 +1475,7 @@ struct FOffMeshData
 			}
 			else
 			{
-				UE_LOG(LogNavigation, Warning, TEXT("FRecastTileGenerator: Trying to use undefined area class while defining Off-Mesh links! (%s)"), *GetNameSafe(AreaClass));
+				UE_LOGF(LogNavigation, Warning, "FRecastTileGenerator: Trying to use undefined area class while defining Off-Mesh links! (%ls)", *GetNameSafe(AreaClass));
 			}
 
 			LinkParams.Add(NewInfo);
@@ -1530,20 +1523,20 @@ protected:
 		switch (category) 
 		{
 		case RC_LOG_ERROR:
-			UE_LOG(LogNavigation, Error, TEXT("Recast: %hs"),  Msg);
+			UE_LOGF(LogNavigation, Error, "Recast: %s",  Msg);
 			break;
 		case RC_LOG_WARNING:
-			UE_LOG(LogNavigation, Log, TEXT("Recast: %hs"),  Msg);
+			UE_LOGF(LogNavigation, Log, "Recast: %s",  Msg);
 			break;
 		default:
-			UE_LOG(LogNavigation, VeryVerbose, TEXT("Recast: %hs"), Msg);
+			UE_LOGF(LogNavigation, VeryVerbose, "Recast: %s", Msg);
 			break;
 		}
 	}
 
 	virtual void doDtLog(const char* Msg, const int32 /*len*/)
 	{
-		UE_LOG(LogNavigation, Error, TEXT("Recast: %hs"), Msg);
+		UE_LOGF(LogNavigation, Error, "Recast: %s", Msg);
 	}
 };
 
@@ -2177,10 +2170,10 @@ void FRecastTileGenerator::GatherNavigationDataGeometry(const TSharedRef<FNaviga
 
 	if (IsTileDebugActive())
 	{
-		UE_LOG(LogNavigation, Log, TEXT("Gathering geometry for tile (%i,%i): %s.\n"
-										"                       Bounds: %s\n"
-										"                       Geometry: Has=%s Pending=%s Slice=%s\n"
-										"                       Modifier: Has=%s Pending=%s"),
+		UE_LOGF(LogNavigation, Log, "Gathering geometry for tile (%i,%i): %ls.\n"
+										"                       Bounds: %ls\n"
+										"                       Geometry: Has=%ls Pending=%ls Slice=%ls\n"
+										"                       Modifier: Has=%ls Pending=%ls",
 			TileX, TileY, *ElementData.SourceElement.Get().GetFullName(),
 			*ElementData.Bounds.ToString(),
 			*LexToString(ElementData.HasGeometry()), *LexToString(ElementData.IsPendingLazyGeometryGathering()), *LexToString(ElementData.SupportsGatheringGeometrySlices()),
@@ -2434,17 +2427,6 @@ void FRecastTileGenerator::PrepareVoxelCache(const TNavStatArray<uint8>& RawColl
 		CachedCollisions.Indices, CachedCollisions.Header.NumFaces,
 		TriAreas.GetData());
 
-	// Apply surface area if specified
-	const TSubclassOf<UNavAreaBase> AreaClass = FRecastRawGeometryElement::GetCollisionAreaClass(InModifier);
-	if (AreaClass)
-	{
-		const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(AreaClass);
-		if (AreaIDPtr)
-		{
-			rcApplyAreaToTriangles(TriAreas.GetData(), CachedCollisions.Header.NumFaces, IntCastChecked<uint8>(*AreaIDPtr));
-		}
-	}
-
 	TInlineMaskArray RasterizationMasks;
 	if (InModifier.GetMaskFillCollisionUnderneathForNavmesh())
 	{
@@ -2555,20 +2537,20 @@ void FRecastTileGenerator::AppendModifier(const FCompositeNavModifier& Modifier,
 #if RECAST_INTERNAL_DEBUG_DATA
 	if (IsTileDebugActive())
 	{
-		TStringBuilder<256> StrBuilder;
+		FStringBuilderBase StrBuilder;
 		for (const FTransform& Transform : ModifierElement.PerInstanceTransform)
 		{
-			StrBuilder.AppendChar(' ').Append(Transform.ToString());
+			StrBuilder += FString::Printf(TEXT(" %s"), *Transform.ToString());
 		}
-		UE_LOG(LogNavigation, Log, TEXT("    Modifier transforms [%d]:%s"), ModifierElement.PerInstanceTransform.Num(), *StrBuilder);
+		UE_LOGF(LogNavigation, Log, "    Modifier transforms [%d]:%ls", ModifierElement.PerInstanceTransform.Num(), StrBuilder.ToString());
 
 		for (const FAreaNavModifier& AreaNavModifier : ModifierElement.Areas)
 		{
-			UE_LOG(LogNavigation, Log, TEXT("    Adding area modifier:\n"
-										"                           Type: %s\n"
-										"                           ApplyMode: %s\n"
-										"                           AreaClass: %s\n"
-										"                           Bounds: %s"),
+			UE_LOGF(LogNavigation, Log, "    Adding area modifier:\n"
+										"                           Type: %ls\n"
+										"                           ApplyMode: %ls\n"
+										"                           AreaClass: %ls\n"
+										"                           Bounds: %ls",
 			*LexToString(AreaNavModifier.GetShapeType()),
 			*LexToString(AreaNavModifier.GetApplyMode()),
 			*AreaNavModifier.GetAreaClass()->GetName(),
@@ -2598,7 +2580,6 @@ void FRecastTileGenerator::AppendGeometry(const FNavigationRelevantData& Element
 	
 	FRecastRawGeometryElement GeometryElement;
 	GeometryElement.RasterizationFlags = FRecastRawGeometryElement::GetRasterizationFlags(InModifier);
-	GeometryElement.AreaClass = FRecastRawGeometryElement::GetCollisionAreaClass(InModifier);
 
 	FRecastGeometryCache CollisionCache(RawCollisionCache.GetData());
 	
@@ -2616,7 +2597,7 @@ void FRecastTileGenerator::AppendGeometry(const FNavigationRelevantData& Element
 	const int32 NumIndices = CollisionCache.Header.NumFaces * 3;
 	if (NumIndices > 0)
 	{
-		UE_LOG(LogNavigationDataBuild, VeryVerbose, TEXT("%hs adding %i vertices from %s."),
+		UE_LOGF(LogNavigationDataBuild, VeryVerbose, "%s adding %i vertices from %ls.",
 			__FUNCTION__, CollisionCache.Header.NumVerts, *ElementData.SourceElement.Get().GetFullName());
 
 		GeometryElement.GeomCoords.SetNumUninitialized(NumCoords);
@@ -2633,7 +2614,7 @@ void FRecastTileGenerator::AppendGeometry(const FNavigationRelevantData& Element
 
 ETimeSliceWorkResult FRecastTileGenerator::GenerateTileTimeSliced()
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("Building tile (time sliced): (%i,%i)"), TileX, TileY);
+	UE_LOGF(LogNavigation, Verbose, "Building tile (time sliced): (%i,%i)", TileX, TileY);
 
 	FNavMeshBuildContext BuildContext(*this);
 	ETimeSliceWorkResult WorkResult = ETimeSliceWorkResult::Succeeded;
@@ -2706,7 +2687,7 @@ bool FRecastTileGenerator::GenerateTile()
 	double PostCompressLayerStamp = StartStamp;
 #endif // RECAST_INTERNAL_DEBUG_DATA
 
-	UE_LOG(LogNavigation, Verbose, TEXT("Building tile: (%i,%i)"), TileX, TileY);
+	UE_LOGF(LogNavigation, Verbose, "Building tile: (%i,%i)", TileX, TileY);
 	
 	FNavMeshBuildContext BuildContext(*this);
 	bool bSuccess = true;
@@ -2814,9 +2795,7 @@ bool FRecastTileGenerator::CreateHeightField(FNavMeshBuildContext& BuildContext)
 	return true;
 }
 
-ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNavMeshBuildContext& BuildContext, 
-	const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, 
-	const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext, TSubclassOf<UNavAreaBase> AreaClass)
+ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometryRecast);
 
@@ -2836,16 +2815,6 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNa
 		rcMarkWalkableTriangles(&BuildContext, TileConfig.walkableSlopeAngle,
 			Coords.GetData(), NumVerts, Indices.GetData(), NumFaces,
 			RasterizeGeomRecastTriAreas.GetData());
-
-		// Apply surface area if specified
-		if (AreaClass)
-		{
-			const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(AreaClass);
-			if (AreaIDPtr)
-			{
-				rcApplyAreaToTriangles(RasterizeGeomRecastTriAreas.GetData(), NumFaces, IntCastChecked<uint8>(*AreaIDPtr));
-			}
-		}
 
 		RasterizeGeomRecastState = ERasterizeGeomRecastTimeSlicedState::RasterizeTriangles;
 
@@ -2893,9 +2862,7 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNa
 	return ETimeSliceWorkResult::Succeeded;
 }
 
-void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildContext, 
-	const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, 
-	const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext, TSubclassOf<UNavAreaBase> AreaClass)
+void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometryRecast);
 
@@ -2910,16 +2877,6 @@ void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildCo
 		rcMarkWalkableTriangles(&BuildContext, TileConfig.walkableSlopeAngle,
 			Coords.GetData(), NumVerts, Indices.GetData(), NumFaces,
 			RasterizeGeomRecastTriAreas.GetData());
-
-		// Apply surface area if specified
-		if (AreaClass)
-		{
-			const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(AreaClass);
-			if (AreaIDPtr)
-			{
-				rcApplyAreaToTriangles(RasterizeGeomRecastTriAreas.GetData(), NumFaces, IntCastChecked<uint8>(*AreaIDPtr));
-			}
-		}
 	}
 
 	{
@@ -2995,15 +2952,7 @@ void FRecastTileGenerator::RasterizeGeometryTransformCoordsAndFlipIndices(const 
 	}
 }
 
-ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryTimeSliced(
-	FNavMeshBuildContext& BuildContext, 
-	const TArray<FVector::FReal>& Coords, 
-	const TArray<int32>& Indices, 
-	const FBox& CoordsBounds, 
-	const FTransform& LocalToWorld, 
-	const rcRasterizationFlags RasterizationFlags, 
-	FTileRasterizationContext& RasterContext, 
-	TSubclassOf<UNavAreaBase> AreaClass)
+ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryTimeSliced(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const FTransform& LocalToWorld, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometry);
 
@@ -3029,8 +2978,7 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryTimeSliced(
 	case ERasterizeGeomTimeSlicedState::RasterizeGeometryRecast:
 	{
 		const TArray<int32>& RasterizeGeometryIndices = bRasterizeGeometryUseFlippedIndices ? RasterizeGeometryFlippedIndices : Indices;
-		WorkResult = RasterizeGeometryRecastTimeSliced(BuildContext, RasterizeGeometryWorldRecastCoords, RasterizeGeometryIndices, 
-			RasterizeGeometryWorldRecastCoordsBounds, RasterizationFlags, RasterContext, AreaClass);
+		WorkResult = RasterizeGeometryRecastTimeSliced(BuildContext, RasterizeGeometryWorldRecastCoords, RasterizeGeometryIndices, RasterizeGeometryWorldRecastCoordsBounds, RasterizationFlags, RasterContext);
 
 		if (WorkResult != ETimeSliceWorkResult::CallAgainNextTimeSlice)
 		{
@@ -3048,22 +2996,13 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryTimeSliced(
 	return WorkResult;
 }
 
-void FRecastTileGenerator::RasterizeGeometry(
-	FNavMeshBuildContext& BuildContext, 
-	const TArray<FVector::FReal>& Coords, 
-	const TArray<int32>& Indices, 
-	const FBox& CoordsBounds, 
-	const FTransform& LocalToWorld, 
-	const rcRasterizationFlags RasterizationFlags, 
-	FTileRasterizationContext& RasterContext, 
-	TSubclassOf<UNavAreaBase> AreaClass)
+void FRecastTileGenerator::RasterizeGeometry(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const FTransform& LocalToWorld, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometry);
 
 	RasterizeGeometryTransformCoordsAndFlipIndices(Coords, Indices, CoordsBounds, LocalToWorld);
 	const TArray<int32>& RasterizeGeometryIndices = bRasterizeGeometryUseFlippedIndices ? RasterizeGeometryFlippedIndices : Indices;
-	RasterizeGeometryRecast(BuildContext, RasterizeGeometryWorldRecastCoords, RasterizeGeometryIndices, 
-		RasterizeGeometryWorldRecastCoordsBounds, RasterizationFlags, RasterContext, AreaClass);
+	RasterizeGeometryRecast(BuildContext, RasterizeGeometryWorldRecastCoords, RasterizeGeometryIndices, RasterizeGeometryWorldRecastCoordsBounds, RasterizationFlags, RasterContext);
 }
 
 ETimeSliceWorkResult FRecastTileGenerator::RasterizeTrianglesTimeSliced(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext)
@@ -3081,8 +3020,7 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeTrianglesTimeSliced(FNavMesh
 			while (RasterizeTrianglesTimeSlicedInstTransformIdx < Element.PerInstanceTransform.Num())
 			{
 				const FTransform& InstanceTransform = Element.PerInstanceTransform[RasterizeTrianglesTimeSlicedInstTransformIdx];
-				const ETimeSliceWorkResult WorkResult = RasterizeGeometryTimeSliced(BuildContext, Element.GeomCoords, Element.GeomIndices, 
-					Element.GeomCoordsBounds, InstanceTransform, Element.RasterizationFlags, RasterContext, Element.AreaClass);
+				const ETimeSliceWorkResult WorkResult = RasterizeGeometryTimeSliced(BuildContext, Element.GeomCoords, Element.GeomIndices, Element.GeomCoordsBounds, InstanceTransform, Element.RasterizationFlags, RasterContext);
 			
 				//the original code just kept calling the RasterizeGeometry() functions and had no return type, 
 				//so we will process the next layer (if we are not needing to process this layer again next time slice) 
@@ -3103,8 +3041,7 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeTrianglesTimeSliced(FNavMesh
 		}
 		else
 		{
-			const ETimeSliceWorkResult WorkResult = RasterizeGeometryRecastTimeSliced(BuildContext, Element.GeomCoords, Element.GeomIndices, 
-				Element.GeomCoordsBounds, Element.RasterizationFlags, RasterContext, Element.AreaClass);
+			const ETimeSliceWorkResult WorkResult = RasterizeGeometryRecastTimeSliced(BuildContext, Element.GeomCoords, Element.GeomIndices, Element.GeomCoordsBounds, Element.RasterizationFlags, RasterContext);
 	
 			if (TimeSliceManager->GetTimeSlicer().IsTimeSliceFinishedCached())
 			{
@@ -3134,14 +3071,12 @@ void FRecastTileGenerator::RasterizeTriangles(FNavMeshBuildContext& BuildContext
 		{
 			for (const FTransform& InstanceTransform : Element.PerInstanceTransform)
 			{
-				RasterizeGeometry(BuildContext, Element.GeomCoords, Element.GeomIndices, 
-					Element.GeomCoordsBounds, InstanceTransform, Element.RasterizationFlags, RasterContext, Element.AreaClass);
+				RasterizeGeometry(BuildContext, Element.GeomCoords, Element.GeomIndices, Element.GeomCoordsBounds, InstanceTransform, Element.RasterizationFlags, RasterContext);
 			}
 		}
 		else
 		{
-			RasterizeGeometryRecast(BuildContext, Element.GeomCoords, Element.GeomIndices, 
-				Element.GeomCoordsBounds, Element.RasterizationFlags, RasterContext, Element.AreaClass);
+			RasterizeGeometryRecast(BuildContext, Element.GeomCoords, Element.GeomIndices, Element.GeomCoordsBounds, Element.RasterizationFlags, RasterContext);
 		}
 	}
 }
@@ -4334,7 +4269,7 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 	if (TileConfig.maxVertsPerPoly <= DT_VERTS_PER_POLYGON &&
 		GenerationContext.PolyMesh->npolys > 0 && GenerationContext.PolyMesh->nverts > 0)
 	{
-		ensureMsgf(GenerationContext.PolyMesh->npolys <= TileConfig.MaxPolysPerTile, TEXT("Polys per Tile limit exceeded!"));
+		ensure(GenerationContext.PolyMesh->npolys <= TileConfig.MaxPolysPerTile && "Polys per Tile limit exceeded!");
 		if (GenerationContext.PolyMesh->nverts >= 0xffff)
 		{
 			// The vertex indices are ushorts, and cannot point to more than 0xffff vertices.
@@ -4401,12 +4336,7 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 		Params.cs = TileConfig.cs;
 		Params.ch = TileConfig.ch;
 		Params.tileResolutionLevel = (unsigned char)TileConfig.TileResolution;
-
-		// Skip BVtree for tiles having few polygons since linear scan is faster for low poly counts. 
-		// This saves sizeof(dtBVNode) * polyCount * 2 bytes per tile.
-		constexpr int32 PolyCountThreshold = 16;
-		const bool bShouldBuildBvTree = TileConfig.bGenerateBVTree && (Params.polyCount > PolyCountThreshold);
-		Params.buildBvTree = bShouldBuildBvTree;
+		Params.buildBvTree = TileConfig.bGenerateBVTree;
 
 #if WITH_NAVMESH_CLUSTER_LINKS
 		Params.clusterCount = IntCastChecked<unsigned short>(GenerationContext.ClusterSet->nclusters);
@@ -4555,7 +4485,7 @@ void FRecastTileGenerator::ComputeRasterizationMasks(FNavMeshBuildContext& Build
 {
 	SCOPE_CYCLE_COUNTER(STAT_Navigation_RecastComputeRasterizationMasks);
 
-	UE_LOG(LogNavigationDataBuild, VeryVerbose, TEXT("      %s"), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_LOGF(LogNavigationDataBuild, VeryVerbose, "      %ls", ANSI_TO_TCHAR(__FUNCTION__));
 
 	for (const FRecastAreaNavModifierElement& ModifierElement : Modifiers)
 	{
@@ -5089,7 +5019,7 @@ void CheckTileIndicesInValidRange(const TNavStatArray<FBox>& NavigableAreas, con
 
 		ensure(NavMesh.CheckTileIndicesInValidRange(Pos, bIndiciesFitInInt32));
 
-		UE_CLOG(!bIndiciesFitInInt32, LogNavigation, Error, TEXT("Magnitude of Recast tile indicies are too large to fit in an int32 for NavigableAreas extent %s for %s"),*Pos.ToString(), *GetFullNameSafe(&NavMesh));
+		UE_CLOGF(!bIndiciesFitInInt32, LogNavigation, Error, "Magnitude of Recast tile indicies are too large to fit in an int32 for NavigableAreas extent %ls for %ls",*Pos.ToString(), *GetFullNameSafe(&NavMesh));
 	};
 
 	for (const FBox& AreaBounds : NavigableAreas)
@@ -5131,7 +5061,7 @@ int32 CalculateMaxTilesCount(const TNavStatArray<FBox>& NavigableAreas, FVector:
 			}
 		}
 
-		UE_LOG(LogNavigation, Verbose, TEXT("%hs AreaBounds: %s"), __FUNCTION__, *AreaBounds.ToCompactString());
+		UE_LOGF(LogNavigation, Verbose, "%s AreaBounds: %ls", __FUNCTION__, *AreaBounds.ToCompactString());
 
 		// TODO: need more precise calculation, currently we don't take into account that volumes can be overlapped
 		const FBox RCBox = Unreal2RecastBox(AreaBounds);
@@ -5173,7 +5103,7 @@ int32 CalculateMaxTilesCount(const TNavStatArray<FBox>& NavigableAreas, FVector:
 				DebugInformation.Appendf(TEXT("    AreaBounds: %s"), *AreaBounds.ToString());
 			}
 			
-			UE_LOG(LogNavigationDataBuild, Warning, TEXT("%s"), DebugInformation.ToString());
+			UE_LOGF(LogNavigationDataBuild, Warning, "%ls", DebugInformation.ToString());
 		}
 	});
 	
@@ -5181,14 +5111,10 @@ int32 CalculateMaxTilesCount(const TNavStatArray<FBox>& NavigableAreas, FVector:
 }
 } // UE::NavMesh::Private
 
-// Whether geometry rebuild is disabled for this navmesh.
-// True for Static and DynamicModifiersOnly navmesh in game worlds (neither supports rebuild from geometry),
-// unless the navmesh requires an initial rebuild to recover missing nav data.
-static bool IsGeometryRebuildDisabled(ARecastNavMesh* InNavMesh)
+// Whether navmesh is static, does not support rebuild from geometry
+static bool IsGameStaticNavMesh(ARecastNavMesh* InNavMesh)
 {
-	return InNavMesh->GetWorld()->IsGameWorld()
-		&& InNavMesh->GetRuntimeGenerationMode() != ERuntimeGenerationType::Dynamic
-		&& !InNavMesh->RequiresInitialRebuild();
+	return (InNavMesh->GetWorld()->IsGameWorld() && InNavMesh->GetRuntimeGenerationMode() != ERuntimeGenerationType::Dynamic);
 }
 
 //----------------------------------------------------------------------//
@@ -5198,6 +5124,7 @@ static bool IsGeometryRebuildDisabled(ARecastNavMesh* InNavMesh)
 FRecastNavMeshGenerator::FRecastNavMeshGenerator(ARecastNavMesh& InDestNavMesh)
 	: NumActiveTiles(0)
 	, MaxTileGeneratorTasks(1)
+	, AvgLayersPerTile(8.0f)
 	, DestNavMesh(&InDestNavMesh)
 	, bInitialized(false)
 	, bRestrictBuildingToActiveTiles(false)
@@ -5209,7 +5136,7 @@ FRecastNavMeshGenerator::FRecastNavMeshGenerator(ARecastNavMesh& InDestNavMesh)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS	// Needed for ActiveTiles
 FRecastNavMeshGenerator::~FRecastNavMeshGenerator()
 {
-	UE_CLOG(RunningDirtyTiles.Num() > 0, LogNavigation, Log, TEXT("Discarding %d build tasks"), RunningDirtyTiles.Num());
+	UE_CLOGF(RunningDirtyTiles.Num() > 0, LogNavigation, Log, "Discarding %d build tasks", RunningDirtyTiles.Num());
 	CancelBuild();
 	DEC_DWORD_STAT_BY( STAT_NavigationMemory, sizeof(*this) );
 }
@@ -5237,7 +5164,7 @@ void FRecastNavMeshGenerator::SetupTileConfig(const ENavigationDataResolution Ti
 	OutConfig.mergeRegionArea = (int32)rcSqr(DestNavMesh->MergeRegionSize / CellSize);
 
 	OutConfig.tileSize = FMath::Max(FMath::TruncToInt(DestNavMesh->TileSizeUU / CellSize), 1);
-	UE_CLOG(OutConfig.tileSize == 1, LogNavigation, Error, TEXT("RecastNavMesh TileSize of 1 is highly discouraged. This occurence indicates an issue with RecastNavMesh\'s generation properties (specifically TileSizeUU: %f, CellSize: %f). Please ensure their correctness.")
+	UE_CLOGF(OutConfig.tileSize == 1, LogNavigation, Error, "RecastNavMesh TileSize of 1 is highly discouraged. This occurence indicates an issue with RecastNavMesh\'s generation properties (specifically TileSizeUU: %f, CellSize: %f). Please ensure their correctness."
 		, DestNavMesh->TileSizeUU, CellSize);
 
 	OutConfig.regionChunkSize = FMath::Max(1, OutConfig.tileSize / FMath::Max(1, DestNavMesh->LayerChunkSplits));
@@ -5292,9 +5219,9 @@ void FRecastNavMeshGenerator::ConfigureBuildProperties(FRecastBuildConfig& OutCo
 		if (WalkableClimbVx < RequiredClimbVx)
 		{
 			// This is a log since we need to let the user decide which one of the parameters needs to be changed (if any).
-			UE_LOG(LogNavigationDataBuild, Log, TEXT("%s: AgentMaxStepHeight (%f) for resolution %s is not high enough in steep slopes (AgentMaxSlope is %f). "
+			UE_LOGF(LogNavigationDataBuild, Log, "%ls: AgentMaxStepHeight (%f) for resolution %ls is not high enough in steep slopes (AgentMaxSlope is %f). "
 				"Use AgentMaxStepHeight bigger than %f or a smaller AgentMaxSlope to avoid undesirable navmesh holes in steep slopes. "
-				"This can also be avoided by using smaller CellSize and CellHeight."),
+				"This can also be avoided by using smaller CellSize and CellHeight.",
 				*GetNameSafe(DestNavMesh), MaxStepHeight,
 				*UEnum::GetDisplayValueAsText(Resolution).ToString(), AgentMaxSlope, static_cast<float>(RequiredClimbVx-1)*TempCellHeight);
 		}
@@ -5321,8 +5248,6 @@ void FRecastNavMeshGenerator::ConfigureBuildProperties(FRecastBuildConfig& OutCo
 	OutConfig.AgentHeight = AgentHeight;
 	OutConfig.AgentMaxClimb = AgentMaxClimb;
 	OutConfig.AgentRadius = AgentRadius;
-
-	OutConfig.AverageLayersPerTile = FMath::Max(1.f, DestNavMesh->AverageLayersPerTile);
 
 	UE::NavMesh::Private::ComputeConfigBorderSizes(IsGeneratingLinks(), OutConfig);
 
@@ -5356,7 +5281,7 @@ void FRecastNavMeshGenerator::ConfigureBuildProperties(FRecastBuildConfig& OutCo
 	OutConfig.AgentIndex = NavSys ? NavSys->GetSupportedAgentIndex(DestNavMesh) : 0;
 
 	OutConfig.tileSize = FMath::Max(FMath::TruncToInt(DestNavMesh->TileSizeUU / CellSize), 1);
-	UE_CLOG(OutConfig.tileSize == 1, LogNavigation, Error, TEXT("RecastNavMesh TileSize of 1 is highly discouraged. This occurence indicates an issue with RecastNavMesh\'s generation properties (specifically TileSizeUU: %f, CellSize: %f). Please ensure their correctness.")
+	UE_CLOGF(OutConfig.tileSize == 1, LogNavigation, Error, "RecastNavMesh TileSize of 1 is highly discouraged. This occurence indicates an issue with RecastNavMesh\'s generation properties (specifically TileSizeUU: %f, CellSize: %f). Please ensure their correctness."
 		, DestNavMesh->TileSizeUU, CellSize);
 
 	OutConfig.regionChunkSize = FMath::Max(1, OutConfig.tileSize / FMath::Max(1, DestNavMesh->LayerChunkSplits));
@@ -5431,7 +5356,7 @@ void FRecastNavMeshGenerator::Init()
 	/** setup maximum number of active tile generator*/
 	const int32 NumberOfWorkerThreads = FTaskGraphInterface::Get().GetNumWorkerThreads();
 	MaxTileGeneratorTasks = FMath::Min(FMath::Max(NumberOfWorkerThreads * 2, 1), GetOwner() ? GetOwner()->GetMaxSimultaneousTileGenerationJobsCount() : INT_MAX);
-	UE_LOG(LogNavigation, Log, TEXT("Using max of %d workers to build navigation."), MaxTileGeneratorTasks);
+	UE_LOGF(LogNavigation, Log, "Using max of %d workers to build navigation.", MaxTileGeneratorTasks);
 	NumActiveTiles = 0;
 
 	// prepare voxel cache if needed
@@ -5450,11 +5375,11 @@ void FRecastNavMeshGenerator::Init()
 	bool bRecreateNavmesh = true;
 	if (DestNavMesh->HasValidNavmesh())
 	{
-		const bool bGeometryRebuildDisabled = IsGeometryRebuildDisabled(DestNavMesh);
+		const bool bGameStaticNavMesh = IsGameStaticNavMesh(DestNavMesh);
 		const dtNavMeshParams* SavedNavParams = DestNavMesh->GetRecastNavMeshImpl()->DetourNavMesh->getParams();
 		if (SavedNavParams)
 		{
-			if (bGeometryRebuildDisabled)
+			if (bGameStaticNavMesh)
 			{
 				bRecreateNavmesh = false;
 				MaxTiles = SavedNavParams->maxTiles;
@@ -5473,7 +5398,7 @@ void FRecastNavMeshGenerator::Init()
 					}
 					else
 					{
-						UE_LOG(LogNavigation, Warning, TEXT("Recreating dtNavMesh instance %s due to saved navmesh origin (%s, usually the RecastNavMesh location) not being aligned with tile size (%d uu) ")
+						UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance %ls due to saved navmesh origin (%ls, usually the RecastNavMesh location) not being aligned with tile size (%d uu) "
 							, *GetNameSafe(DestNavMesh), *Orig.ToString(), int(TileDim));
 					}
 				}
@@ -5485,8 +5410,8 @@ void FRecastNavMeshGenerator::Init()
 					if (FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))) != FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles))))
 					{
 						bRecreateNavmesh = true;
-						UE_LOG(LogNavigation, Warning, TEXT("Recreating dtNavMesh instance (%s) due mismatch in number of bytes required to store serialized maxTiles "
-							"(serialized: %d, %d bits) vs calculated required (%d, %d bits)")
+						UE_LOGF(LogNavigation, Warning, "Recreating dtNavMesh instance (%ls) due mismatch in number of bytes required to store serialized maxTiles "
+							"(serialized: %d, %d bits) vs calculated required (%d, %d bits)"
 							, *DestNavMesh->GetName()
 							, SavedNavParams->maxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(SavedNavParams->maxTiles)))
 							, MaxTiles, FMath::CeilToInt(FMath::Log2(static_cast<float>(MaxTiles))));
@@ -5519,7 +5444,7 @@ void FRecastNavMeshGenerator::Init()
 
 void FRecastNavMeshGenerator::UpdateNavigationBounds()
 {
-	UE_LOG(LogNavigation, Log, TEXT("%hs"), __FUNCTION__);
+	UE_LOGF(LogNavigation, Log, "%s", __FUNCTION__);
 	
 	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	if (NavSys)
@@ -5540,13 +5465,13 @@ void FRecastNavMeshGenerator::UpdateNavigationBounds()
 				}
 			}
 			TotalNavBounds = BoundsSum;
-			UE_LOG(LogNavigation, Log, TEXT("  %hs TotalNavBounds: %s."), __FUNCTION__, *TotalNavBounds.ToCompactString());
+			UE_LOGF(LogNavigation, Log, "  %s TotalNavBounds: %ls.", __FUNCTION__, *TotalNavBounds.ToCompactString());
 		}
 		else
 		{
 			InclusionBounds.Reset(1);
 			TotalNavBounds = NavSys->GetWorldBounds();
-			UE_LOG(LogNavigation, Log, TEXT("  %hs bWholeWorldNavigable==true, TotalNavBounds: %s."), __FUNCTION__, *TotalNavBounds.ToCompactString());
+			UE_LOGF(LogNavigation, Log, "  %s bWholeWorldNavigable==true, TotalNavBounds: %ls.", __FUNCTION__, *TotalNavBounds.ToCompactString());
 			if (TotalNavBounds.IsValid)
 			{
 				InclusionBounds.Add(TotalNavBounds);
@@ -5595,7 +5520,7 @@ bool FRecastNavMeshGenerator::ConstructTiledNavMesh()
 
 		if (TiledMeshParameters.maxTiles == 0)
 		{
-			UE_LOG(LogNavigation, Warning, TEXT("ConstructTiledNavMesh: Failed to create navmesh of size 0."));
+			UE_LOGF(LogNavigation, Warning, "ConstructTiledNavMesh: Failed to create navmesh of size 0.");
 			bSuccess = false;
 		}
 		else
@@ -5604,7 +5529,7 @@ bool FRecastNavMeshGenerator::ConstructTiledNavMesh()
 
 			if (dtStatusFailed(status))
 			{
-				UE_LOG(LogNavigation, Warning, TEXT("ConstructTiledNavMesh: Could not init navmesh."));
+				UE_LOGF(LogNavigation, Warning, "ConstructTiledNavMesh: Could not init navmesh.");
 				bSuccess = false;
 			}
 			else
@@ -5633,7 +5558,7 @@ bool FRecastNavMeshGenerator::ConstructTiledNavMesh()
 	}
 	else
 	{
-		UE_LOG(LogNavigation, Warning, TEXT("ConstructTiledNavMesh: Could not allocate navmesh.") );
+		UE_LOGF(LogNavigation, Warning, "ConstructTiledNavMesh: Could not allocate navmesh." );
 		bSuccess = false;
 	}
 	
@@ -5676,7 +5601,7 @@ void FRecastNavMeshGenerator::ResolveGeneratedLinkAreas(FRecastBuildConfig& OutC
 				}
 				else
 				{
-					UE_LOG(LogNavigation, Warning, TEXT("FRecastTileGenerator: Trying to use undefined area class while resolving generated links areas. (%s)"), *GetNameSafe(AreaClass));
+					UE_LOGF(LogNavigation, Warning, "FRecastTileGenerator: Trying to use undefined area class while resolving generated links areas. (%ls)", *GetNameSafe(AreaClass));
 				}
 			}
 		};
@@ -5693,7 +5618,7 @@ void FRecastNavMeshGenerator::ResolveGeneratedLinkAreas(FRecastBuildConfig& OutC
 
 				if (DetourJumpConfig.downDirArea == RECAST_NULL_AREA && DetourJumpConfig.upDirArea == RECAST_NULL_AREA)
 				{
-					UE_LOG(LogNavigation, Warning, TEXT("FRecastTileGenerator: no area class has been defined for the jump down links. Disabling them"));
+					UE_LOGF(LogNavigation, Warning, "FRecastTileGenerator: no area class has been defined for the jump down links. Disabling them");
 					DetourJumpConfig.enabled = false;
 				}
 			}
@@ -5713,8 +5638,7 @@ void FRecastNavMeshGenerator::CalcNavMeshProperties(int32& MaxTiles, int32& MaxP
 	int32 MaxRequestedTiles = 0;
 	if (DestNavMesh->IsResizable())
 	{
-		MaxRequestedTiles = UE::NavMesh::Private::CalculateMaxTilesCount(
-			InclusionBounds, Config.GetTileSizeUU(), Config.AverageLayersPerTile, DestNavMesh->NavMeshVersion);
+		MaxRequestedTiles = UE::NavMesh::Private::CalculateMaxTilesCount(InclusionBounds, Config.GetTileSizeUU(), AvgLayersPerTile, DestNavMesh->NavMeshVersion);
 	}
 	else
 	{
@@ -5723,7 +5647,7 @@ void FRecastNavMeshGenerator::CalcNavMeshProperties(int32& MaxTiles, int32& MaxP
 
 	if (MaxRequestedTiles < 0 || MaxRequestedTiles > MaxTilesFromMask)
 	{
-		UE_LOG(LogNavigation, Error, TEXT("Navmesh bounds are too large! Limiting requested tiles count (%d) to: (%d) for %s. To resolve this, try using bigger tiles or increasing the TileNumberHardLimit in the NavMesh properties."),
+		UE_LOGF(LogNavigation, Error, "Navmesh bounds are too large! Limiting requested tiles count (%d) to: (%d) for %ls. To resolve this, try using bigger tiles or increasing the TileNumberHardLimit in the NavMesh properties.",
 			MaxRequestedTiles, MaxTilesFromMask, *GetFullNameSafe(DestNavMesh));
 		MaxRequestedTiles = MaxTilesFromMask;
 	}
@@ -5866,7 +5790,7 @@ void FRecastNavMeshGenerator::TickAsyncBuild(float DeltaSeconds)
 					{
 						const uint32 TileIndex = DetourMesh->decodePolyIdTile((dtTileRef)TileRef);
 						const uint32 Salt = DetourMesh->decodePolyIdSalt((dtTileRef)TileRef);
-						UE_LOG(LogNavigation, VeryVerbose, TEXT("%s Adding to RecentlyBuiltTiles TileId: %d Salt: %d TileRef: 0x%llx"), ANSI_TO_TCHAR(__FUNCTION__), TileIndex, Salt, (dtTileRef)TileRef);
+						UE_LOGF(LogNavigation, VeryVerbose, "%ls Adding to RecentlyBuiltTiles TileId: %d Salt: %d TileRef: 0x%llx", ANSI_TO_TCHAR(__FUNCTION__), TileIndex, Salt, (dtTileRef)TileRef);
 					}
 				}
 			});
@@ -5892,18 +5816,16 @@ void FRecastNavMeshGenerator::OnNavigationBoundsChanged()
 	UpdateNavigationBounds();
 	
 	dtNavMesh* DetourMesh = DestNavMesh->GetRecastNavMeshImpl() ? DestNavMesh->GetRecastNavMeshImpl()->GetRecastMesh() : nullptr;
-	if (!IsGeometryRebuildDisabled(DestNavMesh) && DestNavMesh->IsResizable() && DetourMesh)
+	if (!IsGameStaticNavMesh(DestNavMesh) && DestNavMesh->IsResizable() && DetourMesh)
 	{
 		const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 		if (NavSys && !NavSys->IsNavigationBuildingLocked())
 		{
 			// Check whether Navmesh size needs to be changed
-			const int32 MaxRequestedTiles = UE::NavMesh::Private::CalculateMaxTilesCount(
-				InclusionBounds, Config.GetTileSizeUU(), Config.AverageLayersPerTile, DestNavMesh->NavMeshVersion);
-
+			const int32 MaxRequestedTiles = UE::NavMesh::Private::CalculateMaxTilesCount(InclusionBounds, Config.GetTileSizeUU(), AvgLayersPerTile, DestNavMesh->NavMeshVersion);
 			if (DetourMesh->getMaxTiles() != MaxRequestedTiles)
 			{
-				UE_LOG(LogNavigation, Log, TEXT("%s> Navigation bounds changed, rebuilding navmesh"), *DestNavMesh->GetName());
+				UE_LOGF(LogNavigation, Log, "%ls> Navigation bounds changed, rebuilding navmesh", *DestNavMesh->GetName());
 				// Destroy current NavMesh
 				DestNavMesh->GetRecastNavMeshImpl()->SetRecastMesh(nullptr);
 
@@ -6299,9 +6221,8 @@ void FRecastNavMeshGenerator::AddGeneratedTileLayer(int32 LayerIndex, FRecastTil
 			{
 				if (dtStatusDetail(status, DT_OUT_OF_MEMORY))
 				{
-					UE_LOGF(LogNavigation, Warning, 
-						"%ls> Failed to add tile (%d,%d:%d), %d tile limit reached! (from %s). Increase AverageLayersPerTile or, if using FixedTilePoolSize, increase the TilePoolSize or use bigger tiles.",
-						*DestNavMesh->GetName(), TileX, TileY, LayerIndex, DetourMesh->getMaxTiles(), __FUNCTION__);
+					UE_LOGF(LogNavigation, Error, "%ls> Failed to add tile (%d,%d:%d), %d tile limit reached! (from %ls). If using FixedTilePoolSize, try increasing the TilePoolSize or using bigger tiles.",
+						*DestNavMesh->GetName(), TileX, TileY, LayerIndex, DetourMesh->getMaxTiles(), ANSI_TO_TCHAR(__FUNCTION__));
 				}
 			}
 			else
@@ -6373,8 +6294,8 @@ void FRecastNavMeshGenerator::LogDirtyAreas(const UObject& OwnerNav,
 	{
 		const FVector2D BoundsSize(DirtyArea.Bounds.GetSize());
 		
-		UE_LOG(LogNavigationDirtyArea, VeryVerbose,
-			TEXT("(navmesh: %-30s) Dirty area trying to dirty %2d tiles (out of which %2d are newly added/not pending) | Source = %s | Bounds size = %s)"),
+		UE_LOGF(LogNavigationDirtyArea, VeryVerbose,
+			"(navmesh: %-30ls) Dirty area trying to dirty %2d tiles (out of which %2d are newly added/not pending) | Source = %ls | Bounds size = %ls)",
 			*GetNameSafe(GetOwner()), TotalDirtyTiles, NewlyAddedDirtyTiles, *DirtyArea.GetSourceDescription(), *BoundsSize.ToString());
 
 		UE_VLOG_BOX(&OwnerNav, LogNavigationDirtyArea, VeryVerbose, DirtyArea.Bounds, FColor::Purple,
@@ -6654,7 +6575,7 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 	const FVector::FReal TileSizeInWorldUnits = Config.GetTileSizeUU();
 	check(TileSizeInWorldUnits > 0);
 
-	const bool bGeometryRebuildDisabled = IsGeometryRebuildDisabled(DestNavMesh);
+	const bool bGameStaticNavMesh = IsGameStaticNavMesh(DestNavMesh);
 
 	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	const ARecastNavMesh* const OwnerNav = GetOwner();
@@ -6685,8 +6606,8 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 				continue;
 			}
 
-			// Navmeshes with geometry rebuild disabled accept only area modifier updates
-			if (bGeometryRebuildDisabled && (!DirtyArea.HasFlag(ENavigationDirtyFlag::DynamicModifier) || DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds)))
+			// Game world static navmeshes accept only area modifiers updates
+			if (bGameStaticNavMesh && (!DirtyArea.HasFlag(ENavigationDirtyFlag::DynamicModifier) || DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds)))
 			{
 				continue;
 			}
@@ -6767,9 +6688,9 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 											
 						FPendingTileElement Element;
 						Element.Coord = FIntPoint(TileX, TileY);
-						// Make sure to prevent bRebuildGeometry when geometry rebuild is disabled.
-						// Navmeshes with geometry rebuild disabled accept only area modifier updates. Rebuilding geometry would bRegenerateCompressedLayers without having the geometry for them.
-						Element.bRebuildGeometry = !bGeometryRebuildDisabled && (DirtyArea.HasFlag(ENavigationDirtyFlag::Geometry) || DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds));
+						// Make sure to prevent bRebuildGeometry for game world static navmeshes.
+						// Game world static navmeshes accept only area modifiers updates. Rebuilding geometry would bRegenerateCompressedLayers without having the geometry for them.
+						Element.bRebuildGeometry = !bGameStaticNavMesh && (DirtyArea.HasFlag(ENavigationDirtyFlag::Geometry) || DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds));
 						Element.CreationTime = CurrentTimeSeconds;
 						if (Element.bRebuildGeometry == false)
 						{
@@ -6824,8 +6745,8 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 						{
 							const FVector2D AdjustedAreaBoundsSize(AdjustedAreaBounds.GetSize());
 
-							UE_LOG(LogNavigationDirtyArea, Warning,
-								TEXT("(navmesh: %-30s) Added an oversized dirty area | Tiles marked: %2u | Source Element = %s | Bounds size = %s | Threshold: %.0f"),
+							UE_LOGF(LogNavigationDirtyArea, Warning,
+								"(navmesh: %-30ls) Added an oversized dirty area | Tiles marked: %2u | Source Element = %ls | Bounds size = %ls | Threshold: %.0f",
 								*GetNameSafe(GetOwner()), PendingTilesMarked, *DirtyArea.GetSourceDescription(),
 								*AdjustedAreaBoundsSize.ToString(), NavSys->GetDirtyAreaWarningSizeThreshold());
 						}
@@ -6972,7 +6893,7 @@ void FRecastNavMeshGenerator::SortPendingBuildTiles()
 				const FVector::FReal TileSizeInWorldUnits = Config.GetTileSizeUU();
 				const FBox TileBox = FRecastTileGenerator::CalculateTileBounds(Element.Coord.X, Element.Coord.Y, FVector::ZeroVector, TotalNavBounds, TileSizeInWorldUnits);
 				const ARecastNavMesh* const OwnerNav = GetOwner();
-				UE_VLOG_BOX(OwnerNav, LogNavigation, VeryVerbose, TileBox, FColor::Silver, TEXT("Index: %i, Priority %u"), Index, uint32{EnumToUnderlyingType(Element.SortingPriority)});
+				UE_VLOG_BOX(OwnerNav, LogNavigation, VeryVerbose, TileBox, FColor::Silver, TEXT("Index: %i, Priority %i"), Index, Element.SortingPriority);
 			}
 		});
 	}
@@ -7039,7 +6960,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAsyncAndGetUpdatedT
 	LLM_SCOPE(ELLMTag::NavigationRecast);
 
 	TArray<FNavTileRef> UpdatedTiles;
-	const bool bGeometryRebuildDisabled = IsGeometryRebuildDisabled(DestNavMesh);
+	const bool bGameStaticNavMesh = IsGameStaticNavMesh(DestNavMesh);
 
 	int32 NumProcessedTasks = 0;
 	// Submit pending tile elements
@@ -7071,12 +6992,12 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAsyncAndGetUpdatedT
 				}
 
 				static int32 Count = 1;
-				UE_LOG(LogNavigationDataBuild, VeryVerbose, TEXT("   Tile generation task #%i)"), Count);
+				UE_LOGF(LogNavigationDataBuild, VeryVerbose, "   Tile generation task #%i)", Count);
 				Count++;
 				
 				RunningDirtyTiles.Add(RunningElement);
 			}
-			else if (!bGeometryRebuildDisabled)
+			else if (!bGameStaticNavMesh)
 			{
 				RemoveLayers(PendingElement.Coord, UpdatedTiles);
 			}
@@ -7222,7 +7143,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncTimeSlicedAndGe
 			check(DestNavMesh);
 
 			// I'd quite like to make this a Warning, but it would be too frequently logged as things stand.
-			UE_LOG(LogNavigation, Verbose, TEXT("Nav mesh data: %s, tile at %d, %d, coordinate %f, %f, %f, section %s is taking %f secs to partially regenerate!"), *DestNavMesh->GetName(), TileGenerator->GetTileX(), TileGenerator->GetTileY(), Pos.X, Pos.Y, Pos.Z, *DebugSectionName.ToString(), Duration);
+			UE_LOGF(LogNavigation, Verbose, "Nav mesh data: %ls, tile at %d, %d, coordinate %f, %f, %f, section %ls is taking %f secs to partially regenerate!", *DestNavMesh->GetName(), TileGenerator->GetTileX(), TileGenerator->GetTileY(), Pos.X, Pos.Y, Pos.Z, *DebugSectionName.ToString(), Duration);
 			UE_VLOG_BOX(DestNavMesh, LogNavigation, Verbose, TileGenerator->GetTileBB(), FColor::Red, TEXT("Nav mesh data : %s,  tile at %d, %d, section %s is taking %f secs to partially regenerate!"), *DestNavMesh->GetName(), TileGenerator->GetTileX(), TileGenerator->GetTileY(), *DebugSectionName.ToString(), Duration);
 		}
 	};
@@ -7238,7 +7159,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncTimeSlicedAndGe
 	{
 		SyncTimeSlicedData.TimeSliceManager->GetTimeSlicer().StartTimeSlice();
 
-		const bool bGeometryRebuildDisabled = IsGeometryRebuildDisabled(DestNavMesh);
+		const bool bGameStaticNavMesh = IsGameStaticNavMesh(DestNavMesh);
 
 		// Submit pending tile elements
 		do
@@ -7275,7 +7196,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncTimeSlicedAndGe
 				{
 					SyncTimeSlicedData.ProcessTileTasksSyncState = EProcessTileTasksSyncTimeSlicedState::Finish;
 
-					if (!bGeometryRebuildDisabled)
+					if (!bGameStaticNavMesh)
 					{
 						RemoveLayers(TileLocation, UpdatedTiles);
 					}
@@ -7430,7 +7351,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncAndGetUpdatedTi
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RecastNavMeshGenerator_ProcessTileTasksSync);
 
-	const bool bGeometryRebuildDisabled = IsGeometryRebuildDisabled(DestNavMesh);
+	const bool bGameStaticNavMesh = IsGameStaticNavMesh(DestNavMesh);
 	int32 NumProcessedTasks = 0;
 	TArray<FNavTileRef> UpdatedTiles;
 	FIntPoint TileLocation;
@@ -7453,7 +7374,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncAndGetUpdatedTi
 
 			StoreCompressedTileCacheLayers(TileGeneratorRef, TileLocation.X, TileLocation.Y);
 		}
-		else if (!bGeometryRebuildDisabled)
+		else if (!bGameStaticNavMesh)
 		{
 			RemoveLayers(TileLocation, UpdatedTiles);
 		}
@@ -7532,7 +7453,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAndGetUpdatedTiles(
 
 		if (RebuildAllStartTime != 0)
 		{
-			UE_LOG(LogNavigationDataBuild, Display, TEXT("   %hs build time: %.2fs"), __FUNCTION__, (FPlatformTime::Seconds() - RebuildAllStartTime));
+			UE_LOGF(LogNavigationDataBuild, Display, "   %s build time: %.2fs", __FUNCTION__, (FPlatformTime::Seconds() - RebuildAllStartTime));
 			RebuildAllStartTime = 0;
 		}
 
@@ -7732,7 +7653,7 @@ bool FRecastNavMeshGenerator::IsTileChanged(const FNavTileRef InTileRef) const
 
 uint32 FRecastNavMeshGenerator::LogMemUsed() const 
 {
-	UE_LOG(LogNavigation, Display, TEXT("    FRecastNavMeshGenerator: self %llu"), sizeof(FRecastNavMeshGenerator));
+	UE_LOGF(LogNavigation, Display, "    FRecastNavMeshGenerator: self %llu", sizeof(FRecastNavMeshGenerator));
 	
 	uint32 GeneratorsMem = 0;
 	for (const TRunningTileElement<FRecastTileGeneratorWrapper>& Element : RunningDirtyTiles)
@@ -7744,7 +7665,7 @@ uint32 FRecastNavMeshGenerator::LogMemUsed() const
 		}
 	}
 
-	UE_LOG(LogNavigation, Display, TEXT("    FRecastNavMeshGenerator: Total Generator\'s size %u, count %d"), GeneratorsMem, RunningDirtyTiles.Num());
+	UE_LOGF(LogNavigation, Display, "    FRecastNavMeshGenerator: Total Generator\'s size %u, count %d", GeneratorsMem, RunningDirtyTiles.Num());
 
 	return GeneratorsMem + sizeof(FRecastNavMeshGenerator) + PendingDirtyTiles.GetAllocatedSize() + RunningDirtyTiles.GetAllocatedSize();
 }
@@ -7761,7 +7682,7 @@ void FRecastNavMeshGenerator::GrabDebugSnapshot(struct FVisualLogEntry* Snapshot
 
 	if (NavOctree == NULL)
 	{
-		UE_LOG(LogNavigation, Error, TEXT("Failed to vlog navigation data due to %s being NULL"), NavSys == NULL ? TEXT("NavigationSystem") : TEXT("NavOctree"));
+		UE_LOGF(LogNavigation, Error, "Failed to vlog navigation data due to %ls being NULL", NavSys == NULL ? TEXT("NavigationSystem") : TEXT("NavOctree"));
 		return;
 	}
 
@@ -7903,7 +7824,7 @@ void FRecastNavMeshGenerator::ExportNavigationData(const FString& FileName) cons
 	const FNavigationOctree* NavOctree = NavSys ? NavSys->GetNavOctree() : NULL;
 	if (NavOctree == NULL)
 	{
-		UE_LOG(LogNavigation, Error, TEXT("Failed to export navigation data due to %s being NULL"), NavSys == NULL ? TEXT("NavigationSystem") : TEXT("NavOctree"));
+		UE_LOGF(LogNavigation, Error, "Failed to export navigation data due to %ls being NULL", NavSys == NULL ? TEXT("NavigationSystem") : TEXT("NavOctree"));
 		return;
 	}
 
@@ -8142,7 +8063,7 @@ void FRecastNavMeshGenerator::ExportNavigationData(const FString& FileName) cons
 			ExportGeomToOBJFile(FilePathName, CoordBuffer, IndexBuffer, AdditionalData);
 		}
 	}
-	UE_LOG(LogNavigation, Log, TEXT("ExportNavigation time: %.3f sec ."), FPlatformTime::Seconds() - StartExportTime);
+	UE_LOGF(LogNavigation, Log, "ExportNavigation time: %.3f sec .", FPlatformTime::Seconds() - StartExportTime);
 }
 #endif
 
@@ -8158,7 +8079,7 @@ protected:
 		{
 			if (InWorld == nullptr)
 			{
-				UE_LOG(LogNavigation, Error, TEXT("Failed to export navigation data due to missing UWorld"));
+				UE_LOGF(LogNavigation, Error, "Failed to export navigation data due to missing UWorld");
 			}
 			else 
 			{
@@ -8174,13 +8095,13 @@ protected:
 						}
 						else
 						{
-							UE_LOG(LogNavigation, Error, TEXT("Failed to export navigation data %s due to missing generator"), *NavData->GetName());
+							UE_LOGF(LogNavigation, Error, "Failed to export navigation data %ls due to missing generator", *NavData->GetName());
 						}
 					}
 				}
 				else
 				{
-					UE_LOG(LogNavigation, Error, TEXT("Failed to export navigation data due to missing navigation system"));
+					UE_LOGF(LogNavigation, Error, "Failed to export navigation data due to missing navigation system");
 				}
 			}
 		}

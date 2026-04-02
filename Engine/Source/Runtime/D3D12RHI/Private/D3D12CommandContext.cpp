@@ -688,7 +688,7 @@ void FD3D12ContextCommon::ConditionalSplitCommandList()
 	// Start a new command list if the total number of commands exceeds the threshold. Too many commands in a single command list can cause TDRs.
 	if (IsOpen() && ActiveQueries == 0 && GD3D12MaxCommandsPerCommandList > 0 && CommandList->State.NumCommands > (uint32)GD3D12MaxCommandsPerCommandList)
 	{
-		UE_LOG(LogD3D12RHI, Verbose, TEXT("Splitting command lists because too many commands have been enqueued already (%d commands)"), CommandList->State.NumCommands);
+		UE_LOGF(LogD3D12RHI, Verbose, "Splitting command lists because too many commands have been enqueued already (%d commands)", CommandList->State.NumCommands);
 		CloseCommandList();
 	}
 }

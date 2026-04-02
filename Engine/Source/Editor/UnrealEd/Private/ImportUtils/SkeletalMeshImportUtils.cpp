@@ -724,7 +724,7 @@ void SkeletalMeshImportUtils::RestoreExistingSkelMeshData(const TSharedPtr<const
 		}
 		if (!ensure(SkeletalMeshImportedModel->InlineReductionCacheDatas.IsValidIndex(0)))
 		{
-			UE_LOG(LogSkeletalMeshImport, Display, TEXT("Reimport SkeletalMesh did not have a valid inline reduction cache data for LOD 0"));
+			UE_LOGF(LogSkeletalMeshImport, Display, "Reimport SkeletalMesh did not have a valid inline reduction cache data for LOD 0");
 		}
 
 		// We copy back and fix-up the LODs that still work with this skeleton.
@@ -1011,7 +1011,7 @@ void SkeletalMesUtilsImpl::RestoreMaterialNameWorkflowSection(const TSharedPtr<c
 		{
 			//We have an invalid material section, in this case we set the material index to 0
 			NewSection.MaterialIndex = 0;
-			UE_LOG(LogSkeletalMeshImport, Display, TEXT("Reimport material match issue: Invalid RemapMaterialIndex [%d], will make it point to material index [0]"), RemapMaterialIndex);
+			UE_LOGF(LogSkeletalMeshImport, Display, "Reimport material match issue: Invalid RemapMaterialIndex [%d], will make it point to material index [0]", RemapMaterialIndex);
 			continue;
 		}
 		NewSection.MaterialIndex = RemapMaterialIndex;

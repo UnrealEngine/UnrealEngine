@@ -151,7 +151,7 @@ bool ExportDependencies(const TCHAR * PakFilename, const TCHAR* GameName, const 
 			FString PakGameContentFolder = FString(GameName) + TEXT("/Content");
 			if (!PakFile.HasFilenames())
 			{
-				UE_LOG(LogPakFile, Error, TEXT("Pakfiles were loaded without Filenames, cannot export."));
+				UE_LOGF(LogPakFile, Error, "Pakfiles were loaded without Filenames, cannot export.");
 				return false;
 			}
 			for(FPakFile::FPakEntryIterator It(PakFile); It; ++It)
@@ -315,7 +315,7 @@ int32 UExportPakDependenciesCommandlet::Main(const FString& Params)
 	if (!FParse::Value(FCommandLine::Get(), TEXT("PakFile="), PakFilename) || 
 		!FParse::Value(FCommandLine::Get(), TEXT("Output="), ExportDependencyFilename))
 	{
-		UE_LOG(LogPakFile,Error,TEXT("Incorrect arguments. Expected: -PakFile=<FileName> -Output=<FileName> [-Signed]"));
+		UE_LOGF(LogPakFile,Error,"Incorrect arguments. Expected: -PakFile=<FileName> -Output=<FileName> [-Signed]");
 		return false;
 	}
 

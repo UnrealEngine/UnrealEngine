@@ -66,7 +66,7 @@ FIOSPlatformTextField::~FIOSPlatformTextField()
 {
 	if(TextField != nullptr)
 	{
-        UE_LOG(LogIOS, Log, TEXT("Deleting text field: %p"), TextField);
+        UE_LOGF(LogIOS, Log, "Deleting text field: %p", TextField);
         SlateTextField* LocalTextField = TextField;
         TextField = nullptr;
 		dispatch_async(dispatch_get_main_queue(), ^{
@@ -80,7 +80,7 @@ FIOSPlatformTextField::~FIOSPlatformTextField()
 #if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
 	if (TextField2 != nullptr)
 	{
-        UE_LOG(LogIOS, Log, TEXT("Deleting text field2: %p"), TextField2);
+        UE_LOGF(LogIOS, Log, "Deleting text field2: %p", TextField2);
         SlateTextField2* LocalTextField2 = TextField2;
         TextField2 = nullptr;
 		dispatch_async(dispatch_get_main_queue(), ^{
@@ -179,7 +179,7 @@ void FIOSPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSh
 #if PLATFORM_IOS && !PLATFORM_TVOS && !PLATFORM_VISIONOS
 				if (TextField2 != nullptr && [TextField2 hasTextWidget])
 				{
-	                UE_LOG(LogIOS, Log, TEXT("Hiding field2: %p"), TextField2);
+	                UE_LOGF(LogIOS, Log, "Hiding field2: %p", TextField2);
 	                SlateTextField2* LocalTextField2 = TextField2;
 	                dispatch_async(dispatch_get_main_queue(), ^{
 	                    NSLog(@"Finally hiding text field2 %@", LocalTextField2);
@@ -195,7 +195,7 @@ void FIOSPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSh
 			{
 				if (TextField != nullptr && [TextField hasTextWidget])
 				{
-	                UE_LOG(LogIOS, Log, TEXT("Hiding field: %p"), TextField);
+	                UE_LOGF(LogIOS, Log, "Hiding field: %p", TextField);
 	                SlateTextField* LocalTextField = TextField;
 	                dispatch_async(dispatch_get_main_queue(), ^{
 	                    NSLog(@"Finally releasing text field %@", LocalTextField);
@@ -258,7 +258,7 @@ void FIOSPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSh
 			}
 			else
 			{
-				UE_LOG(LogTemp, Log, TEXT("AlertController didn't support needed selector"));
+				UE_LOGF(LogTemp, Log, "AlertController didn't support needed selector");
 			}
 		}
 
@@ -334,7 +334,7 @@ void FIOSPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSh
 											else
 											{
 												TextWidget = nullptr;
-												UE_LOG(LogTemp, Log, TEXT("AlertController didn't support needed selector"));
+												UE_LOGF(LogTemp, Log, "AlertController didn't support needed selector");
 											}
 										}
 		];
@@ -364,7 +364,7 @@ void FIOSPlatformTextField::ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSh
 											else
 											{
 												TextWidget = nullptr;
-												UE_LOG(LogTemp, Log, TEXT("AlertController didn't support needed selector"));
+												UE_LOGF(LogTemp, Log, "AlertController didn't support needed selector");
 											}
 										}
 		];

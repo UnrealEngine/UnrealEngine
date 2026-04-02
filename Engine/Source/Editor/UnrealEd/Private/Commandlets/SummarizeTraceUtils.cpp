@@ -589,11 +589,11 @@ bool CsvUtils::IsCsvSafeString(const FString& String)
 		{
 			if (DisallowedCharacter.First)
 			{
-				UE_LOG(LogSummarizeTrace, Display, TEXT("A string contains disallowed character '%c'. See log for full list."), DisallowedCharacter.Character);
+				UE_LOGF(LogSummarizeTrace, Display, "A string contains disallowed character '%c'. See log for full list.", DisallowedCharacter.Character);
 				DisallowedCharacter.First = false;
 			}
 
-			UE_LOG(LogSummarizeTrace, Verbose, TEXT("String '%s' contains disallowed character '%c', skipping..."), *String, DisallowedCharacter.Character);				bDisallowed = true;
+			UE_LOGF(LogSummarizeTrace, Verbose, "String '%ls' contains disallowed character '%c', skipping...", *String, DisallowedCharacter.Character);				bDisallowed = true;
 		}
 
 		if (bDisallowed)

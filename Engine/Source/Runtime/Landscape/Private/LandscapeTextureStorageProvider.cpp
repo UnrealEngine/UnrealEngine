@@ -427,7 +427,7 @@ bool ULandscapeTextureStorageProviderFactory::GetInitialMipData(int32 FirstMipTo
 
 	if (NumMipsCached != (LoadableMips - FirstMipToLoad))
 	{
-		UE_LOG(LogLandscape, Warning, TEXT("ULandscapeTextureStorageProviderFactory::TryLoadMips failed for %.*s, NumMipsCached: %d, LoadableMips: %d, FirstMipToLoad: %d"),
+		UE_LOGF(LogLandscape, Warning, "ULandscapeTextureStorageProviderFactory::TryLoadMips failed for %.*ls, NumMipsCached: %d, LoadableMips: %d, FirstMipToLoad: %d",
 			DebugContext.Len(), DebugContext.GetData(),
 			NumMipsCached,
 			LoadableMips,
@@ -735,7 +735,7 @@ bool FLandscapeTextureStorageMipProvider::PollMips(const FTextureUpdateSyncOptio
 		{
 			StreamingManager.MarkMountedStateDirty(IORequest.FilenameHash);
 		}
-		UE_LOG(LogLandscape, Warning, TEXT("[%s] FLandscapeTextureStorageMipProvider Texture stream in request failed due to IO error (Mip %d-%d)."), *TextureName.ToString(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
+		UE_LOGF(LogLandscape, Warning, "[%ls] FLandscapeTextureStorageMipProvider Texture stream in request failed due to IO error (Mip %d-%d).", *TextureName.ToString(), ResourceState.AssetLODBias + PendingFirstLODIdx, ResourceState.AssetLODBias + CurrentFirstLODIdx - 1);
 	}
 
 	if (!bIORequestCancelled && !bIORequestAborted)

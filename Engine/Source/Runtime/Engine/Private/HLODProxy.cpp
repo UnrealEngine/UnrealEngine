@@ -445,41 +445,41 @@ uint32 UHLODProxy::GetCRC(UStaticMeshComponent* InComponent, uint32 InCRC, const
 	ComponentLocation = TransformComponents.TransformPosition(ComponentLocation);
 	ComponentRotation = TransformComponents.TransformRotation(ComponentRotation.Quaternion()).Rotator();
 	AppendRoundedTransform(ComponentRotation, ComponentLocation, ComponentScale, Ar);
-	UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - Transform = %x"), Ar.GetCrc());
+	UE_LOGF(LogHLODProxy, VeryVerbose, "         - Transform = %x", Ar.GetCrc());
 
 	// Include other relevant properties
 	Ar << InComponent->ForcedLodModel;
-	UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - ForcedLodModel = %x"), Ar.GetCrc());
+	UE_LOGF(LogHLODProxy, VeryVerbose, "         - ForcedLodModel = %x", Ar.GetCrc());
 
 	Ar << InComponent->HLODBatchingPolicy;
-	UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - HLODBatchingPolicy = %x"), Ar.GetCrc());
+	UE_LOGF(LogHLODProxy, VeryVerbose, "         - HLODBatchingPolicy = %x", Ar.GetCrc());
 
 	bool bCastShadow = InComponent->CastShadow;
 	Ar << bCastShadow;
-	UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - bCastShadow = %x"), Ar.GetCrc());
+	UE_LOGF(LogHLODProxy, VeryVerbose, "         - bCastShadow = %x", Ar.GetCrc());
 
 	bool bCastStaticShadow = InComponent->bCastStaticShadow;
 	Ar << bCastStaticShadow;
-	UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - bCastStaticShadow = %x"), Ar.GetCrc());
+	UE_LOGF(LogHLODProxy, VeryVerbose, "         - bCastStaticShadow = %x", Ar.GetCrc());
 
 	bool bCastDynamicShadow = InComponent->bCastDynamicShadow;
 	Ar << bCastDynamicShadow;
-	UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - bCastDynamicShadow = %x"), Ar.GetCrc());
+	UE_LOGF(LogHLODProxy, VeryVerbose, "         - bCastDynamicShadow = %x", Ar.GetCrc());
 
 	bool bCastFarShadow = InComponent->bCastFarShadow;
 	Ar << bCastFarShadow;
-	UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - bCastFarShadow = %x"), Ar.GetCrc());
+	UE_LOGF(LogHLODProxy, VeryVerbose, "         - bCastFarShadow = %x", Ar.GetCrc());
 
 	int32 Width, Height;
 	InComponent->GetLightMapResolution(Width, Height);
 	Ar << Width;
 	Ar << Height;
-	UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - LightMapResolution = %x"), Ar.GetCrc());
+	UE_LOGF(LogHLODProxy, VeryVerbose, "         - LightMapResolution = %x", Ar.GetCrc());
 
 	if (!InComponent->GetCustomPrimitiveData().Data.IsEmpty())
 	{
 		Ar << InComponent->GetCustomPrimitiveData();
-		UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - CustomPrimitiveData = %x"), Ar.GetCrc());
+		UE_LOGF(LogHLODProxy, VeryVerbose, "         - CustomPrimitiveData = %x", Ar.GetCrc());
 	}
 	
 	// incorporate vertex colors
@@ -488,7 +488,7 @@ uint32 UHLODProxy::GetCRC(UStaticMeshComponent* InComponent, uint32 InCRC, const
 		if(LODInfo.OverrideVertexColors)
 		{
 			Ar.Serialize((uint8*)LODInfo.OverrideVertexColors->GetVertexData(), LODInfo.OverrideVertexColors->GetNumVertices() * LODInfo.OverrideVertexColors->GetStride());
-			UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - OverrideVertexColors = %x"), Ar.GetCrc());
+			UE_LOGF(LogHLODProxy, VeryVerbose, "         - OverrideVertexColors = %x", Ar.GetCrc());
 		}
 	}
 
@@ -498,22 +498,22 @@ uint32 UHLODProxy::GetCRC(UStaticMeshComponent* InComponent, uint32 InCRC, const
 		for (const FInstancedStaticMeshInstanceData& InstanceData : ISMC->PerInstanceSMData)
 		{
 			AppendRoundedTransform(FTransform(InstanceData.Transform), Ar);
-			UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - Instance Transform = %x"), Ar.GetCrc());
+			UE_LOGF(LogHLODProxy, VeryVerbose, "         - Instance Transform = %x", Ar.GetCrc());
 		}
 
 		Ar << ISMC->PerInstanceSMCustomData;
-		UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - PerInstanceSMCustomData = %x"), Ar.GetCrc());
+		UE_LOGF(LogHLODProxy, VeryVerbose, "         - PerInstanceSMCustomData = %x", Ar.GetCrc());
 
 		Ar << ISMC->InstancingRandomSeed;
-		UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - InstancingRandomSeed = %x"), Ar.GetCrc());
+		UE_LOGF(LogHLODProxy, VeryVerbose, "         - InstancingRandomSeed = %x", Ar.GetCrc());
 
 		for (FInstancedStaticMeshRandomSeed& ISMCRandomSeed : ISMC->AdditionalRandomSeeds)
 		{
 			Ar << ISMCRandomSeed.StartInstanceIndex;
-			UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - StartInstanceIndex = %x"), Ar.GetCrc());
+			UE_LOGF(LogHLODProxy, VeryVerbose, "         - StartInstanceIndex = %x", Ar.GetCrc());
 
 			Ar << ISMCRandomSeed.RandomSeed;
-			UE_LOG(LogHLODProxy, VeryVerbose, TEXT("         - RandomSeed = %x"), Ar.GetCrc());
+			UE_LOGF(LogHLODProxy, VeryVerbose, "         - RandomSeed = %x", Ar.GetCrc());
 		}
 	}
 

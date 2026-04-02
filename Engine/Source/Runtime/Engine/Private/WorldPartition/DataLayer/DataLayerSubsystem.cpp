@@ -170,7 +170,7 @@ void UDataLayerSubsystem::SetDataLayerRuntimeState(const FActorDataLayer& InData
 		}
 		else
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("UDataLayerSubsystem::SetDataLayerRuntimeState unknown Data Layer: '%s'"), *InDataLayer.Name.ToString());
+			UE_LOGF(LogWorldPartition, Warning, "UDataLayerSubsystem::SetDataLayerRuntimeState unknown Data Layer: '%ls'", *InDataLayer.Name.ToString());
 		}
 	}
 }
@@ -183,7 +183,7 @@ void UDataLayerSubsystem::SetDataLayerRuntimeStateByLabel(const FName& InDataLay
 	}
 	else
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("UDataLayerSubsystem::SetDataLayerRuntimeStateByLabel unknown Data Layer: '%s'"), *InDataLayerLabel.ToString());
+		UE_LOGF(LogWorldPartition, Warning, "UDataLayerSubsystem::SetDataLayerRuntimeStateByLabel unknown Data Layer: '%ls'", *InDataLayerLabel.ToString());
 	}
 }
 

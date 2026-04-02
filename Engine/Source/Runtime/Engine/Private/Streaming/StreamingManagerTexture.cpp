@@ -181,7 +181,7 @@ FRenderAssetStreamingManager::FRenderAssetStreamingManager()
 	}
 	if (GNeverStreamOutRenderAssets)
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("Textures will NEVER stream out!"));
+		UE_LOGF(LogContentStreaming, Log, "Textures will NEVER stream out!");
 	}
 
 	// Convert from MByte to byte.
@@ -346,7 +346,7 @@ void FRenderAssetStreamingManager::CancelForcedResources()
 				StreamingRenderAsset.InstanceRemovedTimestamp = -FLT_MAX;
 				StreamingRenderAsset.RenderAsset->InvalidateLastRenderTimeForStreaming();
 #if STREAMING_LOG_CANCELFORCED
-				UE_LOG(LogContentStreaming, Log, TEXT("Canceling forced texture: %s (had %.1f seconds left)"), *StreamingRenderAsset.Texture->GetFullName(), TimeLeft );
+				UE_LOGF(LogContentStreaming, Log, "Canceling forced texture: %ls (had %.1f seconds left)", *StreamingRenderAsset.Texture->GetFullName(), TimeLeft );
 #endif
 			}
 		}
@@ -442,7 +442,7 @@ bool FRenderAssetStreamingManager::StreamOutRenderAssetData( int64 RequiredMemor
 	}
 
 	bPauseRenderAssetStreaming = CachedPauseTextureStreaming;
-	UE_LOG(LogContentStreaming, Log, TEXT("Streaming out texture memory! Saved %.2f MB."), float(MemoryDropped)/1024.0f/1024.0f);
+	UE_LOGF(LogContentStreaming, Log, "Streaming out texture memory! Saved %.2f MB.", float(MemoryDropped)/1024.0f/1024.0f);
 	return true;
 }
 
@@ -1177,7 +1177,7 @@ void FRenderAssetStreamingManager::NotifyPrimitiveDetached( const IPrimitiveComp
 	FRemovedRenderAssetArray RemovedRenderAssets;
 
 #if STREAMING_LOG_DYNAMIC
-		UE_LOG(LogContentStreaming, Log, TEXT("NotifyPrimitiveDetached(0x%08x \"%s\"), IsRegistered=%d"), SIZE_T(Primitive), *Primitive->GetReadableName(), Primitive->IsRegistered());
+		UE_LOGF(LogContentStreaming, Log, "NotifyPrimitiveDetached(0x%08x \"%ls\"), IsRegistered=%d", SIZE_T(Primitive), *Primitive->GetReadableName(), Primitive->IsRegistered());
 #endif
 
 	FRenderAssetOwnerStreamingState& StreamingState = Primitive->GetStreamingState();
@@ -1775,7 +1775,7 @@ void FRenderAssetStreamingManager::CheckUserSettings()
 
 		if (TexturePoolSize != GTexturePoolSize)
 		{
-			UE_LOG(LogContentStreaming,Log,TEXT("Texture pool size now %d MB"), int32(TexturePoolSize/1024/1024));
+			UE_LOGF(LogContentStreaming,Log,"Texture pool size now %d MB", int32(TexturePoolSize/1024/1024));
 			CSV_METADATA(TEXT("StreamingPoolSizeMB"), *WriteToString<32>(int32(TexturePoolSize / 1024 / 1024)));
 			GTexturePoolSize = TexturePoolSize;
 		}
@@ -1859,7 +1859,7 @@ void FRenderAssetStreamingManager::LogViewLocationChange()
 	}
 	if ( bIsLocationOverridden != bWasLocationOveridden )
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("Texture streaming view location is now %s."), bIsLocationOverridden ? TEXT("OVERRIDDEN") : TEXT("normal") );
+		UE_LOGF(LogContentStreaming, Log, "Texture streaming view location is now %ls.", bIsLocationOverridden ? TEXT("OVERRIDDEN") : TEXT("normal") );
 		bWasLocationOveridden = bIsLocationOverridden;
 	}
 #endif
@@ -2145,7 +2145,7 @@ int32 FRenderAssetStreamingManager::BlockTillAllRequestsFinished( float TimeLimi
 				float BlockedMillis = (float)(FPlatformTime::Seconds() - StartTime) * 1000;
 				if ( BlockedMillis > 0.1f )
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("Blocking on texture streaming: %.1f ms (%d still in flight)"), BlockedMillis, NumOfInFlights);
+					UE_LOGF(LogContentStreaming, Log, "Blocking on texture streaming: %.1f ms (%d still in flight)", BlockedMillis, NumOfInFlights);
 				}
 			}
 			return NumOfInFlights;
@@ -2404,7 +2404,7 @@ bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const
 			continue;
 		}
 
-		UE_LOG(LogContentStreaming, Log, TEXT("%s [%d] : %s"),
+		UE_LOGF(LogContentStreaming, Log, "%ls [%d] : %ls",
 			FStreamingRenderAsset::GetStreamingAssetTypeStr(AssetType),
 			It.Value(),
 			*RenderAsset->GetFullName());
@@ -2444,14 +2444,14 @@ bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const
 
 			if (StreamingRenderAsset.LastRenderTime != UE_MAX_FLT)
 			{
-				UE_LOG(LogContentStreaming, Log, TEXT("    Current=%s  Wanted=%s MaxAllowed=%s LastRenderTime=%.3f BudgetBias=%d Group=%s"),
+				UE_LOGF(LogContentStreaming, Log, "    Current=%ls  Wanted=%ls MaxAllowed=%ls LastRenderTime=%.3f BudgetBias=%d Group=%ls",
 					*OutputMipsString(CurrentMipIndex), *OutputMipsString(WantedMipIndex), *OutputMipsString(MaxAllowedMipIndex),
 					StreamingRenderAsset.LastRenderTime, StreamingRenderAsset.BudgetMipBias,
 					UTexture::GetTextureGroupString(static_cast<TextureGroup>(StreamingRenderAsset.LODGroup)));
 			}
 			else
 			{
-				UE_LOG(LogContentStreaming, Log, TEXT("    Current=%s Wanted=%s MaxAllowed=%s BudgetBias=%d Group=%s"),
+				UE_LOGF(LogContentStreaming, Log, "    Current=%ls Wanted=%ls MaxAllowed=%ls BudgetBias=%d Group=%ls",
 					*OutputMipsString(CurrentMipIndex), *OutputMipsString(WantedMipIndex), *OutputMipsString(MaxAllowedMipIndex),
 					StreamingRenderAsset.BudgetMipBias,
 					UTexture::GetTextureGroupString(static_cast<TextureGroup>(StreamingRenderAsset.LODGroup)));
@@ -2468,7 +2468,7 @@ bool FRenderAssetStreamingManager::HandleListStreamingRenderAssetsCommand( const
 				LODGroupName = StaticMesh->GetLODGroup().ToString();
 			}
 #endif
-			UE_LOG(LogContentStreaming, Log, TEXT("    CurrentLOD=%d WantedLOD=%d MaxAllowedLOD=%d NumLODs=%d NumForcedLODs=%d LastRenderTime=%s BudgetBias=%d Group=%s"),
+			UE_LOGF(LogContentStreaming, Log, "    CurrentLOD=%d WantedLOD=%d MaxAllowedLOD=%d NumLODs=%d NumForcedLODs=%d LastRenderTime=%ls BudgetBias=%d Group=%ls",
 				CurrentMipIndex,
 				WantedMipIndex,
 				MaxAllowedMipIndex,
@@ -2835,7 +2835,7 @@ bool FRenderAssetStreamingManager::HandleLODGroupsCommand( const TCHAR* Cmd, FOu
 
 	// Output stats.
 	{
-		UE_LOG(LogContentStreaming, Log, TEXT("Texture memory usage:"));
+		UE_LOGF(LogContentStreaming, Log, "Texture memory usage:");
 		FTextureGroupStats TotalStats;
 		for (int32 GroupIndex = 0; GroupIndex < TEXTUREGROUP_MAX; ++GroupIndex)
 		{
@@ -2849,7 +2849,7 @@ bool FRenderAssetStreamingManager::HandleLODGroupsCommand( const TCHAR* Cmd, FOu
 				TotalStats.MaxTextureSize += Stat.MaxTextureSize;
 				TotalStats.NonStreamingSize += Stat.NonStreamingSize;
 				TotalStats.NumNoResourceTextures += Stat.NumNoResourceTextures;
-				UE_LOG(LogContentStreaming, Log, TEXT("%34s: NumStreamingTextures=%4d { Current=%8.1f KB, Wanted=%8.1f KB, OnDisk=%8.1f KB }, NumNonStreaming=%4d { Size=%8.1f KB }, NumWithNoResource=%4d"),
+				UE_LOGF(LogContentStreaming, Log, "%34ls: NumStreamingTextures=%4d { Current=%8.1f KB, Wanted=%8.1f KB, OnDisk=%8.1f KB }, NumNonStreaming=%4d { Size=%8.1f KB }, NumWithNoResource=%4d",
 					UTexture::GetTextureGroupString((TextureGroup)GroupIndex),
 					Stat.NumStreamingTextures,
 					Stat.CurrentTextureSize / 1024.0f,
@@ -2860,7 +2860,7 @@ bool FRenderAssetStreamingManager::HandleLODGroupsCommand( const TCHAR* Cmd, FOu
 					Stat.NumNoResourceTextures);
 			}
 		}
-		UE_LOG(LogContentStreaming, Log, TEXT("%34s: NumStreamingTextures=%4d { Current=%8.1f KB, Wanted=%8.1f KB, OnDisk=%8.1f KB }, NumNonStreaming=%4d { Size=%8.1f KB }, NumWithNoResource=%4d"),
+		UE_LOGF(LogContentStreaming, Log, "%34ls: NumStreamingTextures=%4d { Current=%8.1f KB, Wanted=%8.1f KB, OnDisk=%8.1f KB }, NumNonStreaming=%4d { Size=%8.1f KB }, NumWithNoResource=%4d",
 			TEXT("Total"),
 			TotalStats.NumStreamingTextures,
 			TotalStats.CurrentTextureSize / 1024.0f,
@@ -2932,7 +2932,7 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 				int32 WantedMipIndex = ResourceState.LODCountToAssetFirstLODIdx(StreamingRenderAsset.GetPerfectWantedMips());
 				int32 MaxMipIndex = ResourceState.LODCountToAssetFirstLODIdx(StreamingRenderAsset.MaxAllowedMips);
 
-				UE_LOG(LogContentStreaming, Log, TEXT("%s: %s"), FStreamingRenderAsset::GetStreamingAssetTypeStr(AssetType), *AssetName);
+				UE_LOGF(LogContentStreaming, Log, "%ls: %ls", FStreamingRenderAsset::GetStreamingAssetTypeStr(AssetType), *AssetName);
 				FString LODGroupName = Texture ? UTexture::GetTextureGroupString((TextureGroup)StreamingRenderAsset.LODGroup) : TEXT("Unknown");
 #if WITH_EDITORONLY_DATA
 				if (StaticMesh)
@@ -2944,36 +2944,36 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 				const TCHAR* BucketNames[] = { TEXT("Largest"), TEXT("Larger"), TEXT("Default"), TEXT("Smaller"), TEXT("Smallest"), TEXT("Tiniest") };
 				if ((int32)FPlatformMemory::GetMemorySizeBucket() < UE_ARRAY_COUNT(BucketNames))
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  LOD group:       %s [Bucket=%s]"), *LODGroupName, BucketNames[(int32)FPlatformMemory::GetMemorySizeBucket()]);
+					UE_LOGF(LogContentStreaming, Log, "  LOD group:       %ls [Bucket=%ls]", *LODGroupName, BucketNames[(int32)FPlatformMemory::GetMemorySizeBucket()]);
 				}
 				else
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  LOD group:       %s [Unkown Bucket]"), *LODGroupName);
+					UE_LOGF(LogContentStreaming, Log, "  LOD group:       %ls [Unkown Bucket]", *LODGroupName);
 				}
 				if (Texture && Texture->GetRunningPlatformData() && *Texture->GetRunningPlatformData())
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Format:          %s"), GPixelFormats[(*Texture->GetRunningPlatformData())->PixelFormat].Name);
+					UE_LOGF(LogContentStreaming, Log, "  Format:          %ls", GPixelFormats[(*Texture->GetRunningPlatformData())->PixelFormat].Name);
 				}
 				if (RenderAsset->bGlobalForceMipLevelsToBeResident)
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Force all mips:  bGlobalForceMipLevelsToBeResident"));
+					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  bGlobalForceMipLevelsToBeResident");
 				}
 				else if (RenderAsset->bForceMiplevelsToBeResident)
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Force all mips:  bForceMiplevelsToBeResident"));
+					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  bForceMiplevelsToBeResident");
 				}
 				else if (RenderAsset->ShouldMipLevelsBeForcedResident())
 				{
 					float TimeLeft = (float)(RenderAsset->ForceMipLevelsToBeResidentTimestamp - FApp::GetCurrentTime());
-					UE_LOG(LogContentStreaming, Log, TEXT("  Force all mips:  %.1f seconds left"), FMath::Max(TimeLeft, 0.0f));
+					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  %.1f seconds left", FMath::Max(TimeLeft, 0.0f));
 				}
 				else if (StreamingRenderAsset.bForceFullyLoadHeuristic)
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Force all mips:  bForceFullyLoad"));
+					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  bForceFullyLoad");
 				}
 				else if (ResourceState.MaxNumLODs == 1)
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Force all mips:  No mip-maps"));
+					UE_LOGF(LogContentStreaming, Log, "  Force all mips:  No mip-maps");
 				}
 				
 				if (Texture && !Texture->IsCurrentlyVirtualTextured() && Texture->GetRunningPlatformData() && *Texture->GetRunningPlatformData())
@@ -2984,29 +2984,29 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 					UTexture2DArray* Texture2DArray = Cast<UTexture2DArray>(Texture);
 					if (Texture2D)
 					{
-						UE_LOG(LogContentStreaming, Log, TEXT("  Current size [2D Mips]: %dx%d [%d]"), TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, StreamingRenderAsset.ResidentMips);
-						UE_LOG(LogContentStreaming, Log, TEXT("  Wanted size [2D Mips]:  %dx%d [%d]"), TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, StreamingRenderAsset.GetPerfectWantedMips());
+						UE_LOGF(LogContentStreaming, Log, "  Current size [2D Mips]: %dx%d [%d]", TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, StreamingRenderAsset.ResidentMips);
+						UE_LOGF(LogContentStreaming, Log, "  Wanted size [2D Mips]:  %dx%d [%d]", TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, StreamingRenderAsset.GetPerfectWantedMips());
 					}
 					else if (VolumeTexture)
 					{
-						UE_LOG(LogContentStreaming, Log, TEXT("  Current size [3D Mips]: %dx%dx%d [%d]"), TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.ResidentMips);
-						UE_LOG(LogContentStreaming, Log, TEXT("  Wanted size [3D Mips]:  %dx%dx%d [%d]"), TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.GetPerfectWantedMips());
+						UE_LOGF(LogContentStreaming, Log, "  Current size [3D Mips]: %dx%dx%d [%d]", TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.ResidentMips);
+						UE_LOGF(LogContentStreaming, Log, "  Wanted size [3D Mips]:  %dx%dx%d [%d]", TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.GetPerfectWantedMips());
 					}
 					else if (Texture2DArray)
 					{
-						UE_LOG(LogContentStreaming, Log, TEXT("  Current size [2D Array Mips]: %dx%d*%d [%d]"), TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.ResidentMips);
-						UE_LOG(LogContentStreaming, Log, TEXT("  Wanted size [2D Array Mips]:  %dx%d*%d [%d]"), TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.GetPerfectWantedMips());
+						UE_LOGF(LogContentStreaming, Log, "  Current size [2D Array Mips]: %dx%d*%d [%d]", TextureMips[CurrentMipIndex].SizeX, TextureMips[CurrentMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.ResidentMips);
+						UE_LOGF(LogContentStreaming, Log, "  Wanted size [2D Array Mips]:  %dx%d*%d [%d]", TextureMips[WantedMipIndex].SizeX, TextureMips[WantedMipIndex].SizeY, TextureMips[CurrentMipIndex].SizeZ, StreamingRenderAsset.GetPerfectWantedMips());
 					}
 				}
 				else
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Current LOD index: %d"), CurrentMipIndex);
-					UE_LOG(LogContentStreaming, Log, TEXT("  Wanted LOD index: %d"), WantedMipIndex);
+					UE_LOGF(LogContentStreaming, Log, "  Current LOD index: %d", CurrentMipIndex);
+					UE_LOGF(LogContentStreaming, Log, "  Wanted LOD index: %d", WantedMipIndex);
 				}
-				UE_LOG(LogContentStreaming, Log, TEXT("  Allowed mips:        %d-%d [%d]"), StreamingRenderAsset.MinAllowedMips, StreamingRenderAsset.MaxAllowedMips, ResourceState.MaxNumLODs);
-				UE_LOG(LogContentStreaming, Log, TEXT("  LoadOrder Priority:  %d"), StreamingRenderAsset.LoadOrderPriority);
-				UE_LOG(LogContentStreaming, Log, TEXT("  Retention Priority:  %d"), StreamingRenderAsset.RetentionPriority);
-				UE_LOG(LogContentStreaming, Log, TEXT("  Boost factor:        %.1f"), StreamingRenderAsset.BoostFactor);
+				UE_LOGF(LogContentStreaming, Log, "  Allowed mips:        %d-%d [%d]", StreamingRenderAsset.MinAllowedMips, StreamingRenderAsset.MaxAllowedMips, ResourceState.MaxNumLODs);
+				UE_LOGF(LogContentStreaming, Log, "  LoadOrder Priority:  %d", StreamingRenderAsset.LoadOrderPriority);
+				UE_LOGF(LogContentStreaming, Log, "  Retention Priority:  %d", StreamingRenderAsset.RetentionPriority);
+				UE_LOGF(LogContentStreaming, Log, "  Boost factor:        %.1f", StreamingRenderAsset.BoostFactor);
 
 				FString BiasDesc;
 				{
@@ -3103,18 +3103,18 @@ bool FRenderAssetStreamingManager::HandleInvestigateRenderAssetCommand(const TCH
 					}
 				}
 
-				UE_LOG(LogContentStreaming, Log, TEXT("  Mip bias:			  %d %s"), ResourceState.MaxNumLODs - StreamingRenderAsset.MaxAllowedMips, !BiasDesc.IsEmpty() ? *BiasDesc : TEXT("") );
+				UE_LOGF(LogContentStreaming, Log, "  Mip bias:			  %d %ls", ResourceState.MaxNumLODs - StreamingRenderAsset.MaxAllowedMips, !BiasDesc.IsEmpty() ? *BiasDesc : TEXT("") );
 
 				if (InWorld && !GIsEditor)
 				{
-					UE_LOG(LogContentStreaming, Log, TEXT("  Time: World=%.3f LastUpdate=%.3f "), InWorld->GetTimeSeconds(), LastWorldUpdateTime);
+					UE_LOGF(LogContentStreaming, Log, "  Time: World=%.3f LastUpdate=%.3f ", InWorld->GetTimeSeconds(), LastWorldUpdateTime);
 				}
 
 				for (int32 ViewIndex = 0; ViewIndex < StreamingData.GetViewInfos().Num(); ViewIndex++)
 				{
 					// Calculate distance of viewer to bounding sphere.
 					const FStreamingViewInfo& ViewInfo = StreamingData.GetViewInfos()[ViewIndex];
-					UE_LOG(LogContentStreaming, Log, TEXT("  View%d: Position=(%s) ScreenSize=%f MaxEffectiveScreenSize=%f Boost=%f"), ViewIndex, *ViewInfo.ViewOrigin.ToString(), ViewInfo.ScreenSize, Settings.MaxEffectiveScreenSize, ViewInfo.BoostFactor);
+					UE_LOGF(LogContentStreaming, Log, "  View%d: Position=(%ls) ScreenSize=%f MaxEffectiveScreenSize=%f Boost=%f", ViewIndex, *ViewInfo.ViewOrigin.ToString(), ViewInfo.ScreenSize, Settings.MaxEffectiveScreenSize, ViewInfo.BoostFactor);
 				}
 
 				StreamingData.UpdatePerfectWantedMips_Async(StreamingRenderAsset, Settings, true);

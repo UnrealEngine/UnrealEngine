@@ -452,7 +452,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 		// If the replication system is a frontend proxy this condition can be encountered if attempting to start replicating
 		// an actor that isn't found in the shared object reference cache (i.e. it wasn't replicated to a corresponding backend
 		// proxy cache).
-		UE_CLOG(bIsFrontendProxy, LogIris, Warning, TEXT("Failed to create NetRefHandle for Actor Named %s"), ToCStr(Actor->GetName()));
+		UE_CLOGF(bIsFrontendProxy, LogIris, Warning, "Failed to create NetRefHandle for Actor Named %ls", ToCStr(Actor->GetName()));
 
 		// If the replication system isn't a frontend proxy then this condition is unexpected and will ensure.
 		ensureMsgf(bIsFrontendProxy, TEXT("Failed to create NetRefHandle for Actor Named %s"), ToCStr(Actor->GetName()));
@@ -460,7 +460,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 		return FNetRefHandle::GetInvalid();
 	}
 
-    UE_CLOG(Actor->bAlwaysRelevant, LogIris, Verbose, TEXT("StartReplicatingActor of AlwaysRelevant actor %s"), *PrintObjectFromNetRefHandle(ActorRefHandle));
+    UE_CLOGF(Actor->bAlwaysRelevant, LogIris, Verbose, "StartReplicatingActor of AlwaysRelevant actor %ls", *PrintObjectFromNetRefHandle(ActorRefHandle));
 
 	// Set owning connection filtering if actor is only relevant to owner
 	{
@@ -631,7 +631,7 @@ void UEngineReplicationBridge::StopReplicatingActor(AActor* Actor, const FStopRe
 		return;
 	}
 
-	UE_LOG(LogIris, Verbose, TEXT("StopReplicatingActor %s. Reason %s "), *PrintObjectFromNetRefHandle(RefHandle), LexToString(Params.StopReplicatingReason));
+	UE_LOGF(LogIris, Verbose, "StopReplicatingActor %ls. Reason %ls ", *PrintObjectFromNetRefHandle(RefHandle), LexToString(Params.StopReplicatingReason));
 	ensureMsgf(IsValid(Actor), TEXT("StopReplicatingActor called on invalid actor tied to handle: %s."), *PrintObjectFromNetRefHandle(RefHandle));
 
 	const bool bIsServer = GetReplicationSystem()->IsServer();
@@ -696,7 +696,7 @@ void UEngineReplicationBridge::StopReplicatingComponent(UActorComponent* ActorCo
 	FNetRefHandle ComponentHandle = GetReplicatedRefHandle(ActorComponent, EGetRefHandleFlags::EvenIfGarbage);
 	if (ComponentHandle.IsValid())
 	{
-		UE_LOG(LogIris, Verbose, TEXT("StopReplicatingComponent for %s %s."), *GetNameSafe(ActorComponent), *ComponentHandle.ToString());
+		UE_LOGF(LogIris, Verbose, "StopReplicatingComponent for %ls %ls.", *GetNameSafe(ActorComponent), *ComponentHandle.ToString());
 		ensureMsgf(IsValid(ActorComponent), TEXT("StopReplicatingActor called on invalid component tied to handle: %s."), *ComponentHandle.ToString());
 		
 		StopReplicatingNetRefHandle(ComponentHandle, EndReplicationFlags);
@@ -901,7 +901,7 @@ void UEngineReplicationBridge::StartReplicatingActorDefer(AActor* Instance)
 {
 	if (bIsFlushDeferredRunning)
 	{
-		UE_LOG(LogIris, Warning, TEXT("Cannot call UEngineReplicationBridge::StartReplicatingActorDefer() for %s while flushing."), *GetNameSafe(Instance));
+		UE_LOGF(LogIris, Warning, "Cannot call UEngineReplicationBridge::StartReplicatingActorDefer() for %ls while flushing.", *GetNameSafe(Instance));
 		return;
 	}
 
@@ -912,7 +912,7 @@ void UEngineReplicationBridge::StartReplicatingActorDefer(AActor* Instance)
 		const bool bCanCallStart = !GetReplicatedRefHandle(Instance).IsValid();
 		if (!bCanCallStart)
 		{
-			UE_LOG(LogIris, Warning, TEXT("UEngineReplicationBridge::StartReplicatingActorDefer: First call for %s failed because it's already replicating."), *GetNameSafe(Instance));
+			UE_LOGF(LogIris, Warning, "UEngineReplicationBridge::StartReplicatingActorDefer: First call for %ls failed because it's already replicating.", *GetNameSafe(Instance));
 			return;
 		}
 
@@ -927,11 +927,11 @@ void UEngineReplicationBridge::StartReplicatingActorDefer(AActor* Instance)
 	if (NewCount <= 1)
 	{
 		Def->Count = NewCount;
-		UE_LOG(LogIris, Verbose, TEXT("UEngineReplicationBridge::StartReplicatingActorDefer: %s"), *GetNameSafe(Instance));
+		UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::StartReplicatingActorDefer: %ls", *GetNameSafe(Instance));
 	}
 	else
 	{
-		UE_LOG(LogIris, Warning, TEXT("UEngineReplicationBridge::StartReplicatingActorDefer: Already deferred this call for %s"), *GetNameSafe(Instance));
+		UE_LOGF(LogIris, Warning, "UEngineReplicationBridge::StartReplicatingActorDefer: Already deferred this call for %ls", *GetNameSafe(Instance));
 	}
 }
 
@@ -939,7 +939,7 @@ void UEngineReplicationBridge::StopReplicatingActorDefer(AActor* Instance, const
 {
 	if (bIsFlushDeferredRunning)
 	{
-		UE_LOG(LogIris, Warning, TEXT("Cannot call UEngineReplicationBridge::StopReplicatingActorDefer() for %s while flushing."), *GetNameSafe(Instance));
+		UE_LOGF(LogIris, Warning, "Cannot call UEngineReplicationBridge::StopReplicatingActorDefer() for %ls while flushing.", *GetNameSafe(Instance));
 		return;
 	}
 
@@ -950,7 +950,7 @@ void UEngineReplicationBridge::StopReplicatingActorDefer(AActor* Instance, const
 		const bool bCanCallStop = GetReplicatedRefHandle(Instance).IsValid();
 		if (!bCanCallStop)
 		{
-			UE_CLOG(Instance->GetIsReplicated(), LogIris, Warning, TEXT("UEngineReplicationBridge::StopReplicatingActorDefer: First call for %s failed because it's already not replicating."), *GetNameSafe(Instance));
+			UE_CLOGF(Instance->GetIsReplicated(), LogIris, Warning, "UEngineReplicationBridge::StopReplicatingActorDefer: First call for %ls failed because it's already not replicating.", *GetNameSafe(Instance));
 			return;
 		}
 
@@ -966,11 +966,11 @@ void UEngineReplicationBridge::StopReplicatingActorDefer(AActor* Instance, const
 	{
 		Def->Count = NewCount;
 		Def->StopReplicatingActorParams = Params;
-		UE_LOG(LogIris, Verbose, TEXT("UEngineReplicationBridge::StopReplicatingActorDefer: %s"), *GetNameSafe(Instance));
+		UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::StopReplicatingActorDefer: %ls", *GetNameSafe(Instance));
 	}
 	else
 	{
-		UE_LOG(LogIris, Warning, TEXT("UEngineReplicationBridge::StopReplicatingActorDefer: Already deferred this call for %s"), *GetNameSafe(Instance));
+		UE_LOGF(LogIris, Warning, "UEngineReplicationBridge::StopReplicatingActorDefer: Already deferred this call for %ls", *GetNameSafe(Instance));
 	}
 }
 
@@ -978,7 +978,7 @@ void UEngineReplicationBridge::StartReplicatingComponentDefer(const UObject* Roo
 {
 	if (bIsFlushDeferredRunning)
 	{
-		UE_LOG(LogIris, Warning, TEXT("Cannot call UEngineReplicationBridge::StartReplicatingComponentDefer() for %s while flushing."), *GetNameSafe(Component));
+		UE_LOGF(LogIris, Warning, "Cannot call UEngineReplicationBridge::StartReplicatingComponentDefer() for %ls while flushing.", *GetNameSafe(Component));
 		return;
 	}
 
@@ -989,7 +989,7 @@ void UEngineReplicationBridge::StartReplicatingComponentDefer(const UObject* Roo
 		const bool bCanCallStart = !GetReplicatedRefHandle(Component).IsValid();
 		if (!bCanCallStart)
 		{
-			UE_LOG(LogIris, Warning, TEXT("UEngineReplicationBridge::StartReplicatingComponentDefer: First call for %s failed because it's already replicating."), *GetNameSafe(Component));
+			UE_LOGF(LogIris, Warning, "UEngineReplicationBridge::StartReplicatingComponentDefer: First call for %ls failed because it's already replicating.", *GetNameSafe(Component));
 			return;
 		}
 
@@ -1005,11 +1005,11 @@ void UEngineReplicationBridge::StartReplicatingComponentDefer(const UObject* Roo
 	{
 		Def->Count = NewCount;
 		Def->RootObject = RootObject;
-		UE_LOG(LogIris, Verbose, TEXT("UEngineReplicationBridge::StartReplicatingComponentDefer: %s"), *GetNameSafe(Component));
+		UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::StartReplicatingComponentDefer: %ls", *GetNameSafe(Component));
 	}
 	else
 	{
-		UE_LOG(LogIris, Warning, TEXT("UEngineReplicationBridge::StartReplicatingComponentDefer: Already deferred this call for %s"), *GetNameSafe(Component));
+		UE_LOGF(LogIris, Warning, "UEngineReplicationBridge::StartReplicatingComponentDefer: Already deferred this call for %ls", *GetNameSafe(Component));
 	}
 }
 
@@ -1017,7 +1017,7 @@ void UEngineReplicationBridge::StopReplicatingComponentDefer(UActorComponent* Co
 {
 	if (bIsFlushDeferredRunning)
 	{
-		UE_LOG(LogIris, Warning, TEXT("Cannot call UEngineReplicationBridge::StopReplicatingComponentDefer() for %s while flushing."), *GetNameSafe(Component));
+		UE_LOGF(LogIris, Warning, "Cannot call UEngineReplicationBridge::StopReplicatingComponentDefer() for %ls while flushing.", *GetNameSafe(Component));
 		return;
 	}
 
@@ -1028,7 +1028,7 @@ void UEngineReplicationBridge::StopReplicatingComponentDefer(UActorComponent* Co
 		const bool bCanCallStop = GetReplicatedRefHandle(Component).IsValid();
 		if (!bCanCallStop)
 		{
-			UE_CLOG(Component->GetIsReplicated(), LogIris, Warning, TEXT("UEngineReplicationBridge::StopReplicatingComponentDefer: First call for %s failed because it's already not replicating."), *GetNameSafe(Component));
+			UE_CLOGF(Component->GetIsReplicated(), LogIris, Warning, "UEngineReplicationBridge::StopReplicatingComponentDefer: First call for %ls failed because it's already not replicating.", *GetNameSafe(Component));
 			return;
 		}
 
@@ -1044,11 +1044,11 @@ void UEngineReplicationBridge::StopReplicatingComponentDefer(UActorComponent* Co
 	{
 		Def->Count = NewCount;
 		Def->StopReplicatingComponentFlags = EndReplicationFlags;
-		UE_LOG(LogIris, Verbose, TEXT("UEngineReplicationBridge::StopReplicatingComponentDefer: %s"), *GetNameSafe(Component));
+		UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::StopReplicatingComponentDefer: %ls", *GetNameSafe(Component));
 	}
 	else
 	{
-		UE_LOG(LogIris, Warning, TEXT("UEngineReplicationBridge::StopReplicatingComponentDefer: Already deferred this call for %s"), *GetNameSafe(Component));
+		UE_LOGF(LogIris, Warning, "UEngineReplicationBridge::StopReplicatingComponentDefer: Already deferred this call for %ls", *GetNameSafe(Component));
 	}
 }
 
@@ -1058,7 +1058,7 @@ void UEngineReplicationBridge::FlushDeferred()
 
 	if (DeferredStartStopCallsActors.Num() > 0 || DeferredStartStopCallsComponents.Num() > 0)
 	{
-		UE_LOG(LogIris, Verbose, TEXT("UEngineReplicationBridge::FlushDeferred: Actors=%d Components=%d"), DeferredStartStopCallsActors.Num(), DeferredStartStopCallsComponents.Num());
+		UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Actors=%d Components=%d", DeferredStartStopCallsActors.Num(), DeferredStartStopCallsComponents.Num());
 	}
 
 	// Actor replication needs to be processed before component replication in case the component depends
@@ -1091,7 +1091,7 @@ void UEngineReplicationBridge::FlushDeferred()
 				Actor->OnReplicationStartedForIris(AActor::FOnReplicationStartedParams());
 			}
 				
-			UE_LOG(LogIris, Verbose, TEXT("UEngineReplicationBridge::FlushDeferred: Called StartReplicatingActor for %s (success=%d)"), *Actor->GetName(), NewNetRefHandle.IsValid());
+			UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Called StartReplicatingActor for %ls (success=%d)", *Actor->GetName(), NewNetRefHandle.IsValid());
 		}
 				
 		// Call UEngineReplicationBridge::StopReplicatingActor()
@@ -1104,7 +1104,7 @@ void UEngineReplicationBridge::FlushDeferred()
 			Actor->OnStopReplicationForIris(OnStopReplicationParams);
 			StopReplicatingActor(Actor, StopReplicatingActorParams);
 
-			UE_LOG(LogIris, Verbose, TEXT("UEngineReplicationBridge::FlushDeferred: Called StopReplicatingActor for %s"), *Actor->GetName());
+			UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Called StopReplicatingActor for %ls", *Actor->GetName());
 		}
 	}
 
@@ -1135,7 +1135,7 @@ void UEngineReplicationBridge::FlushDeferred()
 				FNetRefHandle RootObjectHandle = GetReplicatedRefHandle(RootObject);
 				if (!RootObjectHandle.IsValid())
 				{
-					UE_LOG(LogIris, Verbose, TEXT("UEngineReplicationBridge::FlushDeferred: Cannot find handle for component's root object %s"), *RootObject->GetName());
+					UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Cannot find handle for component's root object %ls", *RootObject->GetName());
 					continue;
 				}
 
@@ -1145,7 +1145,7 @@ void UEngineReplicationBridge::FlushDeferred()
 					ActorComponent->OnReplicationStartedForIris(UActorComponent::FOnReplicationStartedParams());
 				}
 
-				UE_LOG(LogIris, Verbose, TEXT("UEngineReplicationBridge::FlushDeferred: Called StartReplicatingComponent for %s (success=%d)"), *ActorComponent->GetName(), NewNetRefHandle.IsValid());
+				UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Called StartReplicatingComponent for %ls (success=%d)", *ActorComponent->GetName(), NewNetRefHandle.IsValid());
 			}
 		}
 
@@ -1155,7 +1155,7 @@ void UEngineReplicationBridge::FlushDeferred()
 			ActorComponent->OnStopReplicationForIris(UActorComponent::FOnStopReplicationParams());
 			StopReplicatingComponent(ActorComponent, Def.StopReplicatingComponentFlags);
 
-			UE_LOG(LogIris, Verbose, TEXT("UEngineReplicationBridge::FlushDeferred: Called StopReplicatingComponent for %s"), *ActorComponent->GetName());
+			UE_LOGF(LogIris, Verbose, "UEngineReplicationBridge::FlushDeferred: Called StopReplicatingComponent for %ls", *ActorComponent->GetName());
 		}
 	}
 
@@ -1194,7 +1194,7 @@ void UEngineReplicationBridge::OnProtocolMismatchReported(FNetRefHandle RefHandl
 			if (UNetConnection* ClientConnection = NetDriver->GetConnectionByHandle(UE::Net::FConnectionHandle(ConnectionId)))
 			{
 				FString ErrorMsg = FString::Printf(TEXT("Protocol mismatch: %s:%s. Class: %s"), *RefHandle.ToString(), *GetNameSafe(ReplicatedObject), *GetNameSafe(ObjectClass));
-				UE_LOG(LogIris, Error, TEXT("%s: Closing connection due to: %s"), ToCStr(ClientConnection->Describe()), ToCStr(ErrorMsg));
+				UE_LOGF(LogIris, Error, "%ls: Closing connection due to: %ls", ToCStr(ClientConnection->Describe()), ToCStr(ErrorMsg));
 				{
 					UE::Net::FNetCloseResult CloseReason = ENetCloseResult::IrisProtocolMismatch;
 					ClientConnection->SendCloseReason(MoveTemp(CloseReason));
@@ -1238,7 +1238,7 @@ void UEngineReplicationBridge::SendErrorWithNetRefHandle(UE::Net::ENetRefHandleE
 		}
 		else
 		{
-			UE_LOG(LogIris, Error, TEXT("UEngineReplicationBridge::SendErrorWithNetRefHandle could not find Connection for id:%u"), ConnectionId);
+			UE_LOGF(LogIris, Error, "UEngineReplicationBridge::SendErrorWithNetRefHandle could not find Connection for id:%u", ConnectionId);
 		}
 	}
 }
@@ -1447,7 +1447,7 @@ void UEngineReplicationBridge::CancelDeferredActor(AActor* Actor)
 		return;
 	}
 
-	UE_CLOG(DeferredStartStopCallsActors.Contains(Actor), LogIris, Verbose, TEXT("UEngineReplicationBridge::CancelDeferredActor: Cancelling deferred %s."), *GetNameSafe(Actor));
+	UE_CLOGF(DeferredStartStopCallsActors.Contains(Actor), LogIris, Verbose, "UEngineReplicationBridge::CancelDeferredActor: Cancelling deferred %ls.", *GetNameSafe(Actor));
 	DeferredStartStopCallsActors.Remove(Actor);
 }
 
@@ -1458,6 +1458,6 @@ void UEngineReplicationBridge::CancelDeferredComponent(UActorComponent* ActorCom
 		return;
 	}
 
-	UE_CLOG(DeferredStartStopCallsComponents.Contains(ActorComponent), LogIris, Verbose, TEXT("UEngineReplicationBridge::CancelDeferredComponent: Cancelling deferred %s."), *GetNameSafe(ActorComponent));
+	UE_CLOGF(DeferredStartStopCallsComponents.Contains(ActorComponent), LogIris, Verbose, "UEngineReplicationBridge::CancelDeferredComponent: Cancelling deferred %ls.", *GetNameSafe(ActorComponent));
 	DeferredStartStopCallsComponents.Remove(ActorComponent);
 }

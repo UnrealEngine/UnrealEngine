@@ -48,7 +48,7 @@ static void PrepareMeshMaterialShaderCompileJob(EShaderPlatform Platform,
 	//update material shader stats
 	UpdateMaterialShaderCompilingStats(Material);
 
-	UE_LOG(LogShaders, Verbose, TEXT("			%s"), ShaderType->GetName());
+	UE_LOGF(LogShaders, Verbose, "			%ls", ShaderType->GetName());
 
 	// Allow the shader type to modify the compile environment.
 	ShaderType->SetupCompileEnvironment(Platform, MaterialParameters, VertexFactoryType, Key.PermutationId, PermutationFlags, ShaderEnvironment);
@@ -119,7 +119,7 @@ void FMeshMaterialShaderType::BeginCompileShaderPipeline(
 	const TCHAR* DebugExtension)
 {
 	check(ShaderPipeline);
-	UE_LOG(LogShaders, Verbose, TEXT("	Pipeline: %s"), ShaderPipeline->GetName());
+	UE_LOGF(LogShaders, Verbose, "	Pipeline: %ls", ShaderPipeline->GetName());
 
 	// Add all the jobs as individual first, then add the dependencies into a pipeline job
 	auto* NewPipelineJob = GShaderCompilingManager->PreparePipelineCompileJob(ShaderMapJobId, FShaderPipelineCompileJobKey(ShaderPipeline, Platform, VertexFactoryType, PermutationId), Priority);

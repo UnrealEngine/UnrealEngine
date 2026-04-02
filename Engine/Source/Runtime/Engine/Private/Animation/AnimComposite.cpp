@@ -195,7 +195,7 @@ void UAnimComposite::PostLoad()
 	{
 		if(AnimSegment.IsPlayLengthOutOfDate())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("AnimComposite (%s) contains a Segment for which the playable length %f is out-of-sync with the represented AnimationSequence its length %f (%s). Please up-date the segment and resave."), *GetFullName(), (AnimSegment.AnimEndTime - AnimSegment.AnimStartTime), AnimSegment.GetAnimReference()->GetPlayLength(), *AnimSegment.GetAnimReference()->GetFullName());
+			UE_LOGF(LogAnimation, Warning, "AnimComposite (%ls) contains a Segment for which the playable length %f is out-of-sync with the represented AnimationSequence its length %f (%ls). Please up-date the segment and resave.", *GetFullName(), (AnimSegment.AnimEndTime - AnimSegment.AnimStartTime), AnimSegment.GetAnimReference()->GetPlayLength(), *AnimSegment.GetAnimReference()->GetFullName());
 		}
 	}
 #endif
@@ -245,7 +245,7 @@ void UAnimComposite::UpdateCommonTargetFrameRate()
 
 						if (UE::Anim::CVarOutputMontageFrameRateWarning.GetValueOnAnyThread() == true)
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Frame rate of animation %s (%s) is incompatible with other animations in Animation Composite %s - underlying frame-rate will be set to %s:%s"), *Base->GetName(), *BaseFrameRate.ToPrettyText().ToString(), *GetName(), *Super::GetSamplingFrameRate().ToPrettyText().ToString(), *AssetString);
+							UE_LOGF(LogAnimation, Warning, "Frame rate of animation %ls (%ls) is incompatible with other animations in Animation Composite %ls - underlying frame-rate will be set to %ls:%ls", *Base->GetName(), *BaseFrameRate.ToPrettyText().ToString(), *GetName(), *Super::GetSamplingFrameRate().ToPrettyText().ToString(), *AssetString);
 						}
 						
 						bValidFrameRate = false;
@@ -254,7 +254,7 @@ void UAnimComposite::UpdateCommonTargetFrameRate()
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Invalid frame rate %s for %s in %s"), *BaseFrameRate.ToPrettyText().ToString(), *Base->GetName(), *GetName());
+					UE_LOGF(LogAnimation, Warning, "Invalid frame rate %ls for %ls in %ls", *BaseFrameRate.ToPrettyText().ToString(), *Base->GetName(), *GetName());
 				}
 			}			
 		}	

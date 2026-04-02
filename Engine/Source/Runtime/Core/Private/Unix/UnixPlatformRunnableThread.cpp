@@ -144,7 +144,7 @@ void FRunnableThreadUnix::PreRun()
 	int ErrCode = pthread_setname_np(Thread, TCHAR_TO_ANSI(*SizeLimitedThreadName));
 	if (ErrCode != 0)
 	{
-		UE_LOG(LogHAL, Warning, TEXT("pthread_setname_np(, '%s') failed with error %d (%s)."), *ThreadName, ErrCode, ANSI_TO_TCHAR(strerror(ErrCode)));
+		UE_LOGF(LogHAL, Warning, "pthread_setname_np(, '%ls') failed with error %d (%ls).", *ThreadName, ErrCode, ANSI_TO_TCHAR(strerror(ErrCode)));
 	}
 
 	// set the alternate stack for handling crashes due to stack overflow
@@ -162,7 +162,7 @@ void FRunnableThreadUnix::PostRun()
 
 		if (!FPlatformMemory::PageProtect(StackGuardPageAddress, PageSize, true, true))
 		{
-			UE_LOG(LogCore, Error, TEXT("Unable to remove a guard page from the alt stack"));
+			UE_LOGF(LogCore, Error, "Unable to remove a guard page from the alt stack");
 		}
 
 		StackGuardPageAddress = nullptr;

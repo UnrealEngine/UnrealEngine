@@ -201,7 +201,7 @@ bool UParticleLODLevel::GenerateFromLODLevel(UParticleLODLevel* SourceLODLevel, 
 	// See if there are already modules in place
 	if (Modules.Num() > 0)
 	{
-		UE_LOG(LogParticles, Log, TEXT("ERROR? - GenerateFromLODLevel - modules already present!"));
+		UE_LOGF(LogParticles, Log, "ERROR? - GenerateFromLODLevel - modules already present!");
 		return false;
 	}
 
@@ -372,7 +372,7 @@ void UParticleLODLevel::ConvertToSpawnModule()
 	// Move the required module SpawnRate and Burst information to a new SpawnModule.
 	if (SpawnModule)
 	{
-//		UE_LOG(LogParticles, Warning, TEXT("LOD Level already has a spawn module!"));
+//		UE_LOGF(LogParticles, Warning, "LOD Level already has a spawn module!");
 		return;
 	}
 

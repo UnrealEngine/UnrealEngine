@@ -163,7 +163,7 @@ bool UExternalDataLayerManager::RegisterExternalStreamingObjectForGameWorld(cons
 	check(InExternalDataLayerAsset);
 	if (ExternalStreamingObjects.Contains(InExternalDataLayerAsset))
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("[EDL: %s] External streaming object already registered."), *InExternalDataLayerAsset->GetName());
+		UE_LOGF(LogWorldPartition, Warning, "[EDL: %ls] External streaming object already registered.", *InExternalDataLayerAsset->GetName());
 		return false;
 	}
 
@@ -196,7 +196,7 @@ bool UExternalDataLayerManager::RegisterExternalStreamingObjectForGameWorld(cons
 	UPackage* ExternalStreamingObjectPackage = LoadPackage(DestPackage, *ExternalStreamingObjectPackagePath, LOAD_Quiet | LOAD_NoWarn, nullptr, &InstancingContext);
 	if (!ExternalStreamingObjectPackage)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] No external streaming object found."), *InExternalDataLayerAsset->GetName());
+		UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] No external streaming object found.", *InExternalDataLayerAsset->GetName());
 		return false;
 	}
 
@@ -204,7 +204,7 @@ bool UExternalDataLayerManager::RegisterExternalStreamingObjectForGameWorld(cons
 
 	if (!ExternalStreamingObject)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] No external streaming object found in package %s."), *InExternalDataLayerAsset->GetName(), *ExternalStreamingObjectPackagePath);
+		UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] No external streaming object found in package %ls.", *InExternalDataLayerAsset->GetName(), *ExternalStreamingObjectPackagePath);
 		return false;
 	}
 
@@ -224,7 +224,7 @@ bool UExternalDataLayerManager::UnregisterExternalStreamingObjectForGameWorld(co
 	check(InExternalDataLayerAsset);
 	if (!ExternalStreamingObjects.Contains(InExternalDataLayerAsset))
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] External streaming object not registered."), *InExternalDataLayerAsset->GetName());
+		UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] External streaming object not registered.", *InExternalDataLayerAsset->GetName());
 		return false;
 	}
 	ExternalStreamingObjects.Remove(InExternalDataLayerAsset);
@@ -287,7 +287,7 @@ bool UExternalDataLayerManager::InjectExternalDataLayer(const UExternalDataLayer
 	UExternalDataLayerInstance* ExistingExternalDataLayerInstance = GetExternalDataLayerInstance(InExternalDataLayerAsset);
 	if (ExistingExternalDataLayerInstance && !IsUndoRedoInProgress())
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("[EDL %s] External Data Layer already added."), *InExternalDataLayerAsset->GetName());
+		UE_LOGF(LogWorldPartition, Error, "[EDL %ls] External Data Layer already added.", *InExternalDataLayerAsset->GetName());
 		return false;
 	}
 
@@ -327,7 +327,7 @@ bool UExternalDataLayerManager::InjectIntoGameWorld(const UExternalDataLayerAsse
 	URuntimeHashExternalStreamingObjectBase* ExternalStreamingObject = ExternalStreamingObjectPtr ? ExternalStreamingObjectPtr->Get() : nullptr;
 	if (!ExternalStreamingObject)
 	{
-		UE_LOG(LogWorldPartition, Log, TEXT("[EDL: %s] No external streaming object found. No content will be injected."), *InExternalDataLayerAsset->GetName());
+		UE_LOGF(LogWorldPartition, Log, "[EDL: %ls] No external streaming object found. No content will be injected.", *InExternalDataLayerAsset->GetName());
 		return false;
 	}
 
@@ -346,7 +346,7 @@ bool UExternalDataLayerManager::InjectIntoGameWorld(const UExternalDataLayerAsse
 	AWorldDataLayers* WorldDataLayers = InjectedWorld->GetWorldDataLayers();
 	if (!WorldDataLayers)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Injection failed : No WorldDataLayers found for World %s."), *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
+		UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Injection failed : No WorldDataLayers found for World %ls.", *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
 		return false;
 	}
 
@@ -363,7 +363,7 @@ bool UExternalDataLayerManager::InjectIntoGameWorld(const UExternalDataLayerAsse
 
 	if (!WorldDataLayers->AddExternalDataLayerInstance(ExternalDataLayerInstance))
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Injection failed : Adding External Data Layer failed for World %s."), *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
+		UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Injection failed : Adding External Data Layer failed for World %ls.", *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
 		return false;
 	}
 
@@ -371,11 +371,11 @@ bool UExternalDataLayerManager::InjectIntoGameWorld(const UExternalDataLayerAsse
 	{
 		// Remove from the Data layer Manager so it is not partially injected.
 		verify(WorldDataLayers->RemoveExternalDataLayerInstance(ExternalDataLayerInstance));
-		UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Injection failed : Injecting external streaming object failed for World %s."), *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
+		UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Injection failed : Injecting external streaming object failed for World %ls.", *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
 		return false;
 	}
 
-	UE_LOG(LogWorldPartition, Log, TEXT("[EDL: %s] Injection succeeded for World %s."), *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
+	UE_LOGF(LogWorldPartition, Log, "[EDL: %ls] Injection succeeded for World %ls.", *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
 	return true;
 }
 
@@ -385,7 +385,7 @@ bool UExternalDataLayerManager::RemoveFromGameWorld(const UExternalDataLayerAsse
 	UExternalDataLayerInstance* ExternalDataLayerInstance = GetExternalDataLayerInstance(InExternalDataLayerAsset);
 	if (!ExternalDataLayerInstance)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Failed to find External Data Layer Instance."), *InExternalDataLayerAsset->GetName());
+		UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Failed to find External Data Layer Instance.", *InExternalDataLayerAsset->GetName());
 		return false;
 	}
 
@@ -401,7 +401,7 @@ bool UExternalDataLayerManager::RemoveFromGameWorld(const UExternalDataLayerAsse
 			return true;
 		}
 #endif
-		UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Failed to find external streaming object."), *InExternalDataLayerAsset->GetName());
+		UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Failed to find external streaming object.", *InExternalDataLayerAsset->GetName());
 		bSuccess = false;
 	}
 	else
@@ -413,7 +413,7 @@ bool UExternalDataLayerManager::RemoveFromGameWorld(const UExternalDataLayerAsse
 		UWorldPartition* WorldPartition = InjectedWorld->GetWorldPartition();
 		if (!WorldPartition->RemoveExternalStreamingObject(ExternalStreamingObject))
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Failed to remove external streaming object from World %s."), *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
+			UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Failed to remove external streaming object from World %ls.", *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
 			bSuccess = false;
 		}
 
@@ -421,11 +421,11 @@ bool UExternalDataLayerManager::RemoveFromGameWorld(const UExternalDataLayerAsse
 		AWorldDataLayers* WorldDataLayers = DataLayerManager->GetWorldDataLayers();
 		if (!WorldDataLayers || !WorldDataLayers->RemoveExternalDataLayerInstance(ExternalDataLayerInstance))
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Failed to remove External Data Layer from World %s."), *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
+			UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Failed to remove External Data Layer from World %ls.", *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
 			bSuccess = false;
 		}
 
-		UE_CLOG(bSuccess, LogWorldPartition, Log, TEXT("[EDL: %s] Successfully removed from World %s."), *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
+		UE_CLOGF(bSuccess, LogWorldPartition, Log, "[EDL: %ls] Successfully removed from World %ls.", *InExternalDataLayerAsset->GetName(), *InjectedWorld->GetName());
 	}
 	return bSuccess;
 }
@@ -456,7 +456,7 @@ bool UExternalDataLayerManager::RemoveExternalDataLayer(const UExternalDataLayer
 		{
 			bSuccess = false;
 		}
-		UE_CLOG(!bSuccess, LogWorldPartition, Error, TEXT("[EDL: %s] Failed to find External Data Layer in the world."), *InExternalDataLayerAsset->GetName());
+		UE_CLOGF(!bSuccess, LogWorldPartition, Error, "[EDL: %ls] Failed to find External Data Layer in the world.", *InExternalDataLayerAsset->GetName());
 	}
 #if WITH_EDITOR
 	if (!GetTypedOuter<UWorld>()->IsGameWorld() || IsRunningGameOrInstancedWorldPartition())
@@ -686,7 +686,7 @@ UActorDescContainerInstance* UExternalDataLayerManager::RegisterExternalDataLaye
 		// Aside from the WorldDataLayer all actor in this containers should be on the ExternalDataLayerAsset
 		if ((ActorDesc->GetExternalDataLayerAsset() != ExternalDataLayerAssetSoftObjectPath) && !ActorDesc->GetActorNativeClass()->IsChildOf<AWorldDataLayers>())
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("[EDL %s] Actor Desc %s External Data Layer '%s' doesn't match its container External Data Layer '%s'."),
+			UE_LOGF(LogWorldPartition, Warning, "[EDL %ls] Actor Desc %ls External Data Layer '%ls' doesn't match its container External Data Layer '%ls'.",
 				*InExternalDataLayerAsset->GetName(),
 				*ActorDesc->GetActorPackage().ToString(),
 				*ActorDesc->GetExternalDataLayerAsset().GetAssetPath().ToString(),
@@ -748,7 +748,7 @@ bool UExternalDataLayerManager::RegisterExternalDataLayerInstance(UExternalDataL
 		AWorldDataLayers* WorldDataLayers = GetDataLayerManager().GetWorldDataLayers();
 		if (!WorldDataLayers || !WorldDataLayers->AddExternalDataLayerInstance(InExternalDataLayerInstance))
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("[EDL %s] Failed to register External Data Layer Instance."), *ExternalDataLayerAsset->GetName());
+			UE_LOGF(LogWorldPartition, Error, "[EDL %ls] Failed to register External Data Layer Instance.", *ExternalDataLayerAsset->GetName());
 			return false;
 		}
 	}
@@ -779,7 +779,7 @@ bool UExternalDataLayerManager::UnregisterExternalDataLayerActorDescContainer(co
 		UWorldPartition* WorldPartition = ActorDescContainerInstance->GetOuterWorldPartition();
 		if (!WorldPartition || !WorldPartition->UnregisterActorDescContainerInstance(ActorDescContainerInstance))
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Failed to unregister the ActorDescContainer of this External Data Layer."), *InExternalDataLayerAsset->GetName());
+			UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Failed to unregister the ActorDescContainer of this External Data Layer.", *InExternalDataLayerAsset->GetName());
 			bSuccess = false;
 		}
 	}
@@ -802,7 +802,7 @@ bool UExternalDataLayerManager::UnregisterExternalDataLayerActorDescContainer(co
 	{
 		if (!UnregisterExternalDataLayerInstance(ExternalDataLayerInstance))
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Failed to remove External Data Layer."), *InExternalDataLayerAsset->GetName());
+			UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Failed to remove External Data Layer.", *InExternalDataLayerAsset->GetName());
 			bSuccess = false;
 		}
 	}
@@ -820,7 +820,7 @@ bool UExternalDataLayerManager::UnregisterExternalDataLayerInstance(UExternalDat
 	AWorldDataLayers* WorldDataLayers = GetDataLayerManager().GetWorldDataLayers();
 	if (!WorldDataLayers || !WorldDataLayers->RemoveExternalDataLayerInstance(InExternalDataLayerInstance))
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("[EDL: %s] Failed to unregister External Data Layer Instance."), *ExternalDataLayerAsset->GetName());
+		UE_LOGF(LogWorldPartition, Error, "[EDL: %ls] Failed to unregister External Data Layer Instance.", *ExternalDataLayerAsset->GetName());
 		return false;
 	}
 	return true;

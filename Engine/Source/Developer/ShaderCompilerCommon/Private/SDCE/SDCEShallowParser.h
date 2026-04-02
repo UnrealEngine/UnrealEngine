@@ -554,7 +554,7 @@ namespace UE::ShaderMinifier::SDCE
 				MarkIdentifiersAsComplexBase(FParseViewType(Begin, Tk.Begin - Begin));
 
 	#if UE_SHADER_SDCE_LOG_COMPLEX
-				UE_LOG(LogTemp, Error, TEXT("Skipped complex statement: %hs"), *FParseStringType::ConstructFromPtrSize(Begin, Tk.Begin - Begin));
+				UE_LOGF(LogTemp, Error, "Skipped complex statement: %s", *FParseStringType::ConstructFromPtrSize(Begin, Tk.Begin - Begin));
 	#endif // UE_SHADER_SDCE_LOG_COMPLEX
 			}
 		}

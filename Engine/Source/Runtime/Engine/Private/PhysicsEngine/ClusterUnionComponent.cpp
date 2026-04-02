@@ -194,7 +194,7 @@ void UClusterUnionComponent::AddComponentToCluster(UPrimitiveComponent* InCompon
 
 	if (Objects.IsEmpty())
 	{
-		UE_LOG(LogClusterUnion, Warning, TEXT("Trying to add a component [%p] with no physics objects to a cluster union...ignoring"), InComponent)
+		UE_LOGF(LogClusterUnion, Warning, "Trying to add a component [%p] with no physics objects to a cluster union...ignoring", InComponent)
 		return;
 	}
 

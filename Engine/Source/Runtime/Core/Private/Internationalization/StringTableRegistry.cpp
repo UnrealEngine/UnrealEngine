@@ -153,7 +153,7 @@ void FStringTableRegistry::LogMissingStringTableEntry(const FName InTableId, con
 	FLocKeySet& LoggedMissingKeys = LoggedMissingEntries.FindOrAdd(InTableId);
 	LoggedMissingKeys.Add(InKey);
 
-	UE_LOG(LogStringTable, Warning, TEXT("Failed to find string table entry for '%s' '%s'. Did you forget to add a string table redirector?"), *InTableId.ToString(), *InKey.ToString());
+	UE_LOGF(LogStringTable, Warning, "Failed to find string table entry for '%ls' '%ls'. Did you forget to add a string table redirector?", *InTableId.ToString(), *InKey.ToString());
 }
 
 #if WITH_EDITOR
@@ -173,7 +173,7 @@ void FStringTableRegistry::OnDirectoryChanged(const TArray<FFileChangeData>& InF
 				{
 					if (!StringTable->ImportStringsFromCSVFile(FileChange.Filename))
 					{
-						UE_LOG(LogStringTable, Warning, TEXT("Failed to import strings from '%s'"), *FileChange.Filename);
+						UE_LOGF(LogStringTable, Warning, "Failed to import strings from '%ls'", *FileChange.Filename);
 					}
 				}
 			}
@@ -198,7 +198,7 @@ void FStringTableRegistry::Internal_LocTableFromFile(const FName InTableId, cons
 	const FString FullPath = InRootPath / InFilePath;
 	if (!StringTable->ImportStringsFromCSVFile(FullPath))
 	{
-		UE_LOG(LogStringTable, Warning, TEXT("Failed to import strings from '%s'"), *FullPath);
+		UE_LOGF(LogStringTable, Warning, "Failed to import strings from '%ls'", *FullPath);
 	}
 
 	RegisterStringTable(InTableId, StringTable);

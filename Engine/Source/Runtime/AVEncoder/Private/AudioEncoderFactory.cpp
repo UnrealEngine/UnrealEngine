@@ -102,7 +102,7 @@ namespace AVEncoder
 			};
 
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			UE_LOG(LogAVEncoder, Log, TEXT("Available audio encoders: %s "), *CodecsInfo(FAudioEncoderFactory::GetAllFactories()));
+			UE_LOGF(LogAVEncoder, Log, "Available audio encoders: %ls ", *CodecsInfo(FAudioEncoderFactory::GetAllFactories()));
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		

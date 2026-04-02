@@ -21,7 +21,7 @@ FProcHandle FParent::Launch(bool bDetached)
 	if (!WorkerHandle.IsValid())
 	{
 		// If this doesn't error, the app will hang waiting for jobs that can never be completed
-		UE_LOG(LogTestPAL, Fatal, TEXT("Couldn't launch %s! Make sure the file is in your binaries folder."), *WorkerName);
+		UE_LOGF(LogTestPAL, Fatal, "Couldn't launch %ls! Make sure the file is in your binaries folder.", *WorkerName);
 	}
 
 	return WorkerHandle;
@@ -33,7 +33,7 @@ void FParent::Run()
 	{
 		for (int i = 0; i < 100; ++i)
 		{
-			UE_LOG(LogTestPAL, Log, TEXT("Launching a detached child to see if we leak a zombie."));
+			UE_LOGF(LogTestPAL, Log, "Launching a detached child to see if we leak a zombie.");
 			FProcHandle Child = Launch(true);
 			
 			FPlatformProcess::CloseProc(Child);
@@ -42,28 +42,28 @@ void FParent::Run()
 
 	// test stopping children prematurely
 	{
-		UE_LOG(LogTestPAL, Log, TEXT("Launching a child to wait for it."));
+		UE_LOGF(LogTestPAL, Log, "Launching a child to wait for it.");
 		FProcHandle Child = Launch();
 
-		UE_LOG(LogTestPAL, Log, TEXT("Closing child's handle (FPlatformProcess::CloseProc)"));
+		UE_LOGF(LogTestPAL, Log, "Closing child's handle (FPlatformProcess::CloseProc)");
 		FPlatformProcess::CloseProc(Child);
 	}
 
 	{
-		UE_LOG(LogTestPAL, Log, TEXT("Launching a child to terminate it."));
+		UE_LOGF(LogTestPAL, Log, "Launching a child to terminate it.");
 		FProcHandle Child = Launch();
 
-		UE_LOG(LogTestPAL, Log, TEXT("Sleeping for a bit to let the child ramp up."));
+		UE_LOGF(LogTestPAL, Log, "Sleeping for a bit to let the child ramp up.");
 		FPlatformProcess::Sleep(0.1f);
 
-		UE_LOG(LogTestPAL, Log, TEXT("Terminating the child (FPlatformProcess::TerminateProc())"));
+		UE_LOGF(LogTestPAL, Log, "Terminating the child (FPlatformProcess::TerminateProc())");
 		FPlatformProcess::TerminateProc(Child);
 
-		UE_LOG(LogTestPAL, Log, TEXT("Closing child's handle (FPlatformProcess::CloseProc)"));
+		UE_LOGF(LogTestPAL, Log, "Closing child's handle (FPlatformProcess::CloseProc)");
 		FPlatformProcess::CloseProc(Child);
 	}
 
-	UE_LOG(LogTestPAL, Log, TEXT("Proceeding to test multiple children."));
+	UE_LOGF(LogTestPAL, Log, "Proceeding to test multiple children.");
 
 	// test normal working loop
 	while (NumTotalChildren > 0)
@@ -71,9 +71,9 @@ void FParent::Run()
 		// see if there are any new children to spawn
 		while (Children.Num() < MaxChildrenAtOnce)
 		{
-			UE_LOG(LogTestPAL, Log, TEXT("Launching a child (%d more to go)."), NumTotalChildren - 1);
+			UE_LOGF(LogTestPAL, Log, "Launching a child (%d more to go).", NumTotalChildren - 1);
 			FProcHandle Child = Launch();
-			UE_LOG(LogTestPAL, Log, TEXT("Launch successful"));
+			UE_LOGF(LogTestPAL, Log, "Launch successful");
 
 			Children.Add(Child);
 			--NumTotalChildren;
@@ -90,7 +90,7 @@ void FParent::Run()
 			if (FPlatformProcess::GetProcReturnCode(ChildCopy, &ReturnCode))
 			{
 				// print its return code
-				UE_LOG(LogTestPAL, Log, TEXT("Child finished, return code %d"), ReturnCode);
+				UE_LOGF(LogTestPAL, Log, "Child finished, return code %d", ReturnCode);
 
 				FPlatformProcess::CloseProc(ChildCopy);
 				Children.RemoveAt(ChildIdx);

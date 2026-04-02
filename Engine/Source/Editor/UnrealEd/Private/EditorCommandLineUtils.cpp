@@ -744,7 +744,7 @@ void FEditorCommandLineUtils::ProcessEditorCommands(const TCHAR* EditorCmdLine)
 	{
 		extern bool GLightmassDebugMode;
 		GLightmassDebugMode = true;
-		UE_LOG(LogInit, Log, TEXT("Running Engine with Lightmass Debug Mode ENABLED"));
+		UE_LOGF(LogInit, Log, "Running Engine with Lightmass Debug Mode ENABLED");
 	}
 
 	// If specified, all participating Lightmass agents will report back detailed stats to the log.
@@ -752,7 +752,7 @@ void FEditorCommandLineUtils::ProcessEditorCommands(const TCHAR* EditorCmdLine)
 	{
 		extern bool GLightmassStatsMode;
 		GLightmassStatsMode = true;
-		UE_LOG(LogInit, Log, TEXT("Running Engine with Lightmass Stats Mode ENABLED"));
+		UE_LOGF(LogInit, Log, "Running Engine with Lightmass Stats Mode ENABLED");
 	}
 
 	FString DiffArgs;

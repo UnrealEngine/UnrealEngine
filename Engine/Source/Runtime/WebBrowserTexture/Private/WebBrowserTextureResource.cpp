@@ -29,7 +29,7 @@ FWebBrowserTextureResource::FWebBrowserTextureResource(UWebBrowserTexture& InOwn
 	, OwnerDim(InOwnerDim)
 	, OwnerSize(InOwnerSize)
 {
-	UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("FWebBrowserTextureResource:FWebBrowserTextureResource %d %d"), OwnerDim.X, OwnerDim.Y);
+	UE_LOGF(LogWebBrowserTexture, VeryVerbose, "FWebBrowserTextureResource:FWebBrowserTextureResource %d %d", OwnerDim.X, OwnerDim.Y);
 }
 
 
@@ -145,7 +145,7 @@ void FWebBrowserTextureResource::ReleaseRHI()
 
 void FWebBrowserTextureResource::ClearTexture(FRHICommandList& RHICmdList, const FLinearColor& ClearColor)
 {
-	UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("FWebBrowserTextureResource:ClearTexture"));
+	UE_LOGF(LogWebBrowserTexture, VeryVerbose, "FWebBrowserTextureResource:ClearTexture");
 	// create output render target if we don't have one yet
 	const ETextureCreateFlags OutputCreateFlags = ETextureCreateFlags::SRGB;
 
@@ -189,11 +189,11 @@ void FWebBrowserTextureResource::CopySample(FRHICommandListBase& RHICmdList, con
 	// we create our own output render target and copy the data into it.
 	if (SampleTexture2D != nullptr)
 	{
-		UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("FWebBrowserTextureResource:CopySample 1"));
+		UE_LOGF(LogWebBrowserTexture, VeryVerbose, "FWebBrowserTextureResource:CopySample 1");
 		// use sample's texture as the new render target.
 		if (TextureRHI != SampleTexture2D)
 		{
-			UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("FWebBrowserTextureResource:CopySample 11"));
+			UE_LOGF(LogWebBrowserTexture, VeryVerbose, "FWebBrowserTextureResource:CopySample 11");
 			UpdateTextureReference(RHICmdList, SampleTexture2D);
 
 			OutputTarget.SafeRelease();
@@ -202,14 +202,14 @@ void FWebBrowserTextureResource::CopySample(FRHICommandListBase& RHICmdList, con
 	}
 	else
 	{
-		UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("FWebBrowserTextureResource:CopySample 2"));
+		UE_LOGF(LogWebBrowserTexture, VeryVerbose, "FWebBrowserTextureResource:CopySample 2");
 		// create a new output render target if necessary
 		const ETextureCreateFlags OutputCreateFlags = TexCreate_SRGB;
 		const FIntPoint SampleDim = Sample->GetDim();
 
 		if ((ClearColor != CurrentClearColor) || !OutputTarget.IsValid() || (OutputTarget->GetSizeXY() != SampleDim) || ((OutputTarget->GetFlags() & OutputCreateFlags) != OutputCreateFlags))
 		{
-			UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("FWebBrowserTextureResource:CopySample 1"));
+			UE_LOGF(LogWebBrowserTexture, VeryVerbose, "FWebBrowserTextureResource:CopySample 1");
 
 			const FRHITextureCreateDesc Desc =
 				FRHITextureCreateDesc::Create2D(TEXT("FWebBrowserTextureResource"))
@@ -230,7 +230,7 @@ void FWebBrowserTextureResource::CopySample(FRHICommandListBase& RHICmdList, con
 			UpdateTextureReference(RHICmdList, OutputTarget);
 		}
 
-		UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("WebBrowserTextureResource:CopySample: %d x %d"), SampleDim.X, SampleDim.Y);
+		UE_LOGF(LogWebBrowserTexture, VeryVerbose, "WebBrowserTextureResource:CopySample: %d x %d", SampleDim.X, SampleDim.Y);
 
 		// copy sample data to output render target
 		FUpdateTextureRegion2D Region(0, 0, 0, 0, SampleDim.X, SampleDim.Y);
@@ -242,7 +242,7 @@ void FWebBrowserTextureResource::CopySample(FRHICommandListBase& RHICmdList, con
 
 void FWebBrowserTextureResource::UpdateResourceSize()
 {
-	UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("FWebBrowserTextureResource:UpdateResourceSize"));
+	UE_LOGF(LogWebBrowserTexture, VeryVerbose, "FWebBrowserTextureResource:UpdateResourceSize");
 
 	SIZE_T ResourceSize = 0;
 
@@ -275,5 +275,5 @@ void FWebBrowserTextureResource::UpdateTextureReference(FRHICommandListBase& RHI
 	{
 		OwnerDim = FIntPoint::ZeroValue;
 	}
-	UE_LOG(LogWebBrowserTexture, VeryVerbose, TEXT("FWebBrowserTextureResource:UpdateTextureReference: %d x %d"), OwnerDim.X, OwnerDim.Y);
+	UE_LOGF(LogWebBrowserTexture, VeryVerbose, "FWebBrowserTextureResource:UpdateTextureReference: %d x %d", OwnerDim.X, OwnerDim.Y);
 }

@@ -25,7 +25,7 @@ static PFN_vkGetInstanceProcAddr GGetInstanceProcAddr = nullptr;
 #define DEFINE_VK_ENTRYPOINTS(Type,Func) VULKANRHI_API Type VulkanDynamicAPI::Func = NULL;
 ENUM_VK_ENTRYPOINTS_ALL(DEFINE_VK_ENTRYPOINTS)
 
-#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 
 #pragma warning(push)
 #pragma warning(disable : 4191) // warning C4191: 'type cast': unsafe conversion
@@ -39,9 +39,9 @@ bool FVulkanWindowsPlatform::LoadVulkanLibrary()
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
 	const FString VulkanSDK = FPlatformMisc::GetEnvironmentVariable(TEXT("VULKAN_SDK"));
-	UE_LOG(LogVulkanRHI, Warning, TEXT("Found VULKAN_SDK=%s"), *VulkanSDK);
+	UE_LOGF(LogVulkanRHI, Warning, "Found VULKAN_SDK=%ls", *VulkanSDK);
 	const bool bHasVulkanSDK = !VulkanSDK.IsEmpty();
-	UE_LOG(LogVulkanRHI, Display, TEXT("Registering provided Vulkan validation layers"));
+	UE_LOGF(LogVulkanRHI, Display, "Registering provided Vulkan validation layers");
 
 	// if vulkan SDK is installed, we'll append our built-in validation layers to VK_ADD_LAYER_PATH,
 	// otherwise we append to VK_LAYER_PATH (which is probably empty)
@@ -59,7 +59,7 @@ bool FVulkanWindowsPlatform::LoadVulkanLibrary()
 
 	PreviousEnvVar.Append(*UELayerPath);
 	FPlatformMisc::SetEnvironmentVar(*VarToUse, *PreviousEnvVar);
-	UE_LOG(LogVulkanRHI, Display, TEXT("Updated %s=%s"), *VarToUse, *PreviousEnvVar);
+	UE_LOGF(LogVulkanRHI, Display, "Updated %ls=%ls", *VarToUse, *PreviousEnvVar);
 #endif // VULKAN_HAS_DEBUGGING_ENABLED
 
 	// The vulkan dll must exist, otherwise the driver doesn't support Vulkan
@@ -109,7 +109,7 @@ bool FVulkanWindowsPlatform::LoadVulkanInstanceFunctions(VkInstance inInstance)
 	}
 
 	bool bFoundAllEntryPoints = true;
-#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOG(LogRHI, Warning, TEXT("Failed to find entry point for %s"), TEXT(#Func)); }
+#define CHECK_VK_ENTRYPOINTS(Type,Func) if (VulkanDynamicAPI::Func == NULL) { bFoundAllEntryPoints = false; UE_LOGF(LogRHI, Warning, "Failed to find entry point for %ls", TEXT(#Func)); }
 
 	// Initialize all of the entry points we have to query manually
 #define GETINSTANCE_VK_ENTRYPOINTS(Type, Func) VulkanDynamicAPI::Func = (Type)VulkanDynamicAPI::vkGetInstanceProcAddr(inInstance, #Func);
@@ -133,7 +133,7 @@ bool FVulkanWindowsPlatform::LoadVulkanInstanceFunctions(VkInstance inInstance)
 	const bool bFoundRayTracingEntries = FVulkanRayTracingPlatform::CheckVulkanInstanceFunctions(inInstance);
 	if (!bFoundRayTracingEntries)
 	{
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Vulkan RHI ray tracing is enabled, but failed to load instance functions."));
+		UE_LOGF(LogVulkanRHI, Warning, "Vulkan RHI ray tracing is enabled, but failed to load instance functions.");
 	}
 	
 	ENUM_VK_ENTRYPOINTS_PLATFORM_INSTANCE(GETINSTANCE_VK_ENTRYPOINTS);

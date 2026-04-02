@@ -357,14 +357,14 @@ namespace BuildPatchServices
 			// Check required manifest was loaded ok.
 			if (Manifest.IsValid() == false)
 			{
-				UE_LOG(LogPackageChunkData, Error, TEXT("Could not download ManifestFilePath from %s."), *Configuration.ManifestFilePath);
+				UE_LOGF(LogPackageChunkData, Error, "Could not download ManifestFilePath from %ls.", *Configuration.ManifestFilePath);
 				bSuccess = false;
 				bShouldRun = false;
 			}
 			// Check previous manifest was loaded ok if it was provided.
 			if (Configuration.PrevManifestFilePath.IsEmpty() == false && PrevManifest.IsValid() == false)
 			{
-				UE_LOG(LogPackageChunkData, Error, TEXT("Could not download PrevManifestFilePath from %s."), *Configuration.PrevManifestFilePath);
+				UE_LOGF(LogPackageChunkData, Error, "Could not download PrevManifestFilePath from %ls.", *Configuration.PrevManifestFilePath);
 				bSuccess = false;
 				bShouldRun = false;
 			}
@@ -656,7 +656,7 @@ namespace BuildPatchServices
 		// If there are no chunks required to install or patch the provided manifests and tags, we don't create any chunkdbs.
 		else
 		{
-			UE_LOG(LogPackageChunkData, Log, TEXT("No chunks were necessary for the provided manifest(s) and tagset(s). No chunkdb files were created."));
+			UE_LOGF(LogPackageChunkData, Log, "No chunks were necessary for the provided manifest(s) and tagset(s). No chunkdb files were created.");
 			OnPackageComplete(true);
 		}
 	}
@@ -668,12 +668,12 @@ namespace BuildPatchServices
 		// Check no errors were registered.
 		if (InstallerError->HasError())
 		{
-			UE_LOG(LogPackageChunkData, Error, TEXT("%s: %s"), *InstallerError->GetErrorCode(), *InstallerError->GetErrorText().BuildSourceString());
+			UE_LOGF(LogPackageChunkData, Error, "%ls: %ls", *InstallerError->GetErrorCode(), *InstallerError->GetErrorText().BuildSourceString());
 			bSuccess = false;
 		}
 		else
 		{
-			UE_LOG(LogPackageChunkData, Log, TEXT("Downloaded %s at %s/sec."), *FText::AsMemory(DownloadServiceStatistics->GetBytesDownloaded(), EMemoryUnitStandard::IEC).ToString(), *FText::AsMemory(DownloadSpeedRecorder->GetAverageSpeed(TNumericLimits<float>::Max()), EMemoryUnitStandard::IEC).ToString());
+			UE_LOGF(LogPackageChunkData, Log, "Downloaded %ls at %ls/sec.", *FText::AsMemory(DownloadServiceStatistics->GetBytesDownloaded(), EMemoryUnitStandard::IEC).ToString(), *FText::AsMemory(DownloadSpeedRecorder->GetAverageSpeed(TNumericLimits<float>::Max()), EMemoryUnitStandard::IEC).ToString());
 		}
 
 		// Save the output.
@@ -709,7 +709,7 @@ namespace BuildPatchServices
 			bSuccess = FFileHelper::SaveStringToFile(JsonOutput, *Configuration.ResultDataFilePath);
 			if (!bSuccess)
 			{
-				UE_LOG(LogPackageChunkData, Error, TEXT("Could not save output to %s"), *Configuration.ResultDataFilePath);
+				UE_LOGF(LogPackageChunkData, Error, "Could not save output to %ls", *Configuration.ResultDataFilePath);
 			}
 		}
 

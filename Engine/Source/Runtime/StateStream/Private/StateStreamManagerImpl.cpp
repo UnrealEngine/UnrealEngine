@@ -6,42 +6,74 @@
 
 #define STATE_STREAM_DEBUG_CREATE_DESTROY 0
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-uint32 FStateStreamManagerImpl::Game_CreateLane()
+void FStateStreamDebugElements::DrawDebugElements(const FString& DebugName, IStateStreamDebugRenderer& DebugRenderer) const
 {
-	return 0;
-}
-void FStateStreamManagerImpl::Game_SetLaneUserData(uint32 LaneId, void* UserData)
-{
-	for (const StateStreamRec& Rec : StateStreams)
+	TStringBuilder<1024> DebugLine;
+			
+	const int32 NumElementCounts = DebugElementsCounts.Num();
+	if (NumElementCounts == 0)
 	{
-		Rec.Stream->Game_SetLaneUserData(LaneId, UserData);
+		return;
+	}
+	const float NumElementColumns = FMath::Min(10.0f, NumElementCounts);
+	const int32 NumElementRows = FMath::CeilToInt32(NumElementCounts / NumElementColumns);
+	
+	// Display the number of elements
+	DebugLine.Reset();
+	DebugLine.Appendf(TEXT("Num %s = %d"), *DebugName, NumElementCounts);
+	DebugRenderer.DrawText(*DebugLine, FColor::Blue);
+	
+	// Display per element informations
+	auto ElementIterator = DebugElementsCounts.CreateConstIterator();
+	for (int32 ColumnIndex = 0; ColumnIndex < NumElementColumns; ++ColumnIndex)
+	{
+		DebugLine.Reset();
+		DebugLine.Appendf(TEXT("%s : "), *DebugName);
+		for (int32 RowIndex = 0; RowIndex < NumElementRows; ++RowIndex)
+		{
+			if (ElementIterator)
+			{
+				DebugLine.Appendf(TEXT("[%s | %d]"), *ElementIterator.Key(), ElementIterator.Value());
+				UE_LOGF(LogTemp, Log, "%ls : [%ls | %d]", *DebugName, *ElementIterator.Key(), ElementIterator.Value());
+				++ElementIterator;
+			}
+		}
+		DebugRenderer.DrawText(*DebugLine, FColor::Orange);
 	}
 }
 
-void FStateStreamManagerImpl::Game_DestroyLane(uint32 LaneId)
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FStateStreamDebugElements FStateStreamManagerImpl::DebugRenderCommands;
+
+FStateStreamDebugElements& FStateStreamManagerImpl::GetDebugRenderCommands()
 {
+	return DebugRenderCommands;
 }
 
-void FStateStreamManagerImpl::Game_BeginTick(uint32 LaneId)
+FStateStreamDebugElements& FStateStreamManagerImpl::GetDebugSceneProxies()
+{
+	return DebugSceneProxies;
+}
+
+void FStateStreamManagerImpl::Game_BeginTick()
 {
 	check(!bIsInTick);
 	check (!bGameExited);
 	bIsInTick = true;
 	for (const StateStreamRec& Rec : StateStreams)
 	{
-		Rec.Stream->Game_BeginTick(LaneId);
+		Rec.Stream->Game_BeginTick();
 	}
 }
 
-void FStateStreamManagerImpl::Game_EndTick(double AbsoluteTime, uint32 LaneId)
+void FStateStreamManagerImpl::Game_EndTick(double AbsoluteTime)
 {
 	check(bIsInTick);
 	bIsInTick = false;
 	for (const StateStreamRec& Rec : StateStreams)
 	{
-		Rec.Stream->Game_EndTick(AbsoluteTime, LaneId);
+		Rec.Stream->Game_EndTick(AbsoluteTime);
 	}
 }
 
@@ -53,22 +85,16 @@ void FStateStreamManagerImpl::Game_Exit()
 		Rec.Stream->Game_Exit();
 	}
 	bGameExited = true;
+	
+	// Reset all the scene proxies at the end of the game since 
+	// we are monitoring all the registered proxies during 
+	// the full game life time
+	DebugSceneProxies.ResetDebugElements();
 }
 
-bool FStateStreamManagerImpl::Game_IsInTick(uint32 LaneId)
+bool FStateStreamManagerImpl::Game_IsInTick()
 {
 	return bIsInTick;
-}
-
-uint32 FStateStreamManagerImpl::Game_SetDefaultLane(uint32 LaneId)
-{
-	uint32 OldLaneId = ActiveDefaultLaneId;
-	ActiveDefaultLaneId = LaneId;
-	for (const StateStreamRec& Rec : StateStreams)
-	{
-		Rec.Stream->Game_SetDefaultLane(LaneId);
-	}
-	return OldLaneId;
 }
 
 void* FStateStreamManagerImpl::Game_GetStreamPointer(uint32 Id)
@@ -161,7 +187,7 @@ IStateStream* FStateStreamManagerImpl::Render_GetStream(uint32 Id)
 	return StateStreamsLookup[Id];
 }
 
-void FStateStreamManagerImpl::Game_DebugRender(IStateStreamDebugRenderer& Renderer, uint32 LaneId)
+void FStateStreamManagerImpl::Game_DebugRender(IStateStreamDebugRenderer& Renderer)
 {
 	TStringBuilder<1024> DebugLine;
 	
@@ -175,6 +201,12 @@ void FStateStreamManagerImpl::Game_DebugRender(IStateStreamDebugRenderer& Render
 	{
 		Rec.Stream->Game_DebugRender(Renderer);
 	}
+	// Draw the render commands and scene proxies debug data
+	DebugRenderCommands.DrawDebugElements(FString("Render command"), Renderer);
+	DebugSceneProxies.DrawDebugElements(FString("Scene proxies"), Renderer);
+	
+	// Reset the render commands debug elements every frame after using them
+	DebugRenderCommands.ResetDebugElements();
 }
 
 FStateStreamManagerImpl::~FStateStreamManagerImpl()

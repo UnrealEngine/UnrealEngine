@@ -1160,7 +1160,7 @@ void APawn::EnableInput(class APlayerController* PlayerController)
 	}
 	else
 	{
-		UE_LOG(LogPawn, Error, TEXT("EnableInput can only be specified on a Pawn for its Controller"));
+		UE_LOGF(LogPawn, Error, "EnableInput can only be specified on a Pawn for its Controller");
 	}
 }
 
@@ -1172,7 +1172,7 @@ void APawn::DisableInput(class APlayerController* PlayerController)
 	}
 	else
 	{
-		UE_LOG(LogPawn, Error, TEXT("DisableInput can only be specified on a Pawn for its Controller"));
+		UE_LOGF(LogPawn, Error, "DisableInput can only be specified on a Pawn for its Controller");
 	}
 }
 

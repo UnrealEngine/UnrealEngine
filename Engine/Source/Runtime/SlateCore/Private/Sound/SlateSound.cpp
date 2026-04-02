@@ -32,7 +32,7 @@ UObject* FSlateSound::GetResourceObject( ) const
 		{
 			if (!IsInGameThread())
 			{
-				UE_LOG(LogSlate, Warning, TEXT("Can't find/load sound %s because Slate is being updated in another thread! (loading screen?)"), *LegacyResourceName_DEPRECATED.ToString());
+				UE_LOGF(LogSlate, Warning, "Can't find/load sound %ls because Slate is being updated in another thread! (loading screen?)", *LegacyResourceName_DEPRECATED.ToString());
 			}
 			else
 			{

@@ -240,27 +240,27 @@ namespace GeometryCollection::Facades
 		// Vertices and fiber field
 		if (InOrigin.Num() == 0)
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: No origins given"));
+			UE_LOGF(LogDataflowMuscleActivationFacade, Error, "Muscle activation setup failed: No origins given");
 			return false;
 		}
 		if (Insertion.Num() == 0)
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: No insertions given"));
+			UE_LOGF(LogDataflowMuscleActivationFacade, Error, "Muscle activation setup failed: No insertions given");
 			return false;
 		}
 		if (!ConstCollection.FindAttribute<FVector3f>("Vertex", FGeometryCollection::VerticesGroup))
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: Collection has no Vertex attribute"));
+			UE_LOGF(LogDataflowMuscleActivationFacade, Error, "Muscle activation setup failed: Collection has no Vertex attribute");
 			return false;
 		}
 		if (!ConstCollection.FindAttribute<FIntVector4>("Tetrahedron", "Tetrahedral"))
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: Collection has no Tetrahedron attribute"));
+			UE_LOGF(LogDataflowMuscleActivationFacade, Error, "Muscle activation setup failed: Collection has no Tetrahedron attribute");
 			return false;
 		}
 		if (!ConstCollection.FindAttribute<FVector3f>("FiberDirection", "Tetrahedral"))
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: Collection has no FiberDirection attribute"));
+			UE_LOGF(LogDataflowMuscleActivationFacade, Error, "Muscle activation setup failed: Collection has no FiberDirection attribute");
 			return false;
 		}
 		// Check if origins and insertions have overlaps
@@ -290,14 +290,14 @@ namespace GeometryCollection::Facades
 		}
 		if (OverlapCount)
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Muscle activation setup failed: origins and insertions have %d common indices out of total %d, please check if they are from different sources."), OverlapCount, InOrigin.Num());
+			UE_LOGF(LogDataflowMuscleActivationFacade, Error, "Muscle activation setup failed: origins and insertions have %d common indices out of total %d, please check if they are from different sources.", OverlapCount, InOrigin.Num());
 			if (TransformIndex && BoneName)
 			{
 				for (const int32 GeomIdx : OverlapGeometries)
 				{
 					if (ensure(TransformIndex->IsValidIndex(GeomIdx) && BoneName->IsValidIndex((*TransformIndex)[GeomIdx])))
 					{
-						UE_LOG(LogDataflowMuscleActivationFacade, Error, TEXT("Overlapped origins and insertions are from transform indexed %d, bone name %s."), (*TransformIndex)[GeomIdx], *(*BoneName)[(*TransformIndex)[GeomIdx]]);
+						UE_LOGF(LogDataflowMuscleActivationFacade, Error, "Overlapped origins and insertions are from transform indexed %d, bone name %ls.", (*TransformIndex)[GeomIdx], *(*BoneName)[(*TransformIndex)[GeomIdx]]);
 					}
 				}
 			}
@@ -344,7 +344,7 @@ namespace GeometryCollection::Facades
 		}
 		for (int32 ComponentIdx: InsertionOnlyComponents)
 		{
-			UE_LOG(LogDataflowMuscleActivationFacade, Warning, TEXT("Geometry %d has only insertions but no origins."), ComponentIdx);
+			UE_LOGF(LogDataflowMuscleActivationFacade, Warning, "Geometry %d has only insertions but no origins.", ComponentIdx);
 		}
 		MuscleActivationElements.SetNum(ComponentOrigins.Num());
 		for (int32 ElemIdx = 0; ElemIdx < Elements.Num(); ElemIdx++)

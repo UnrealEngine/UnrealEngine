@@ -387,7 +387,7 @@ FFileJournalData FWindowsPlatformFile::FileJournalGetFileData(const TCHAR* Filen
 		// need to fix the code. Other failures can happen and are not necessarily errors.
 		if (LastError == ERROR_BAD_LENGTH)
 		{
-			UE_LOG(LogWindows, Error, TEXT("Unexpected failure of GetFileInformationByHandleEx('%s') with error code %u (0x%08x) (%s)."),
+			UE_LOGF(LogWindows, Error, "Unexpected failure of GetFileInformationByHandleEx('%ls') with error code %u (0x%08x) (%ls).",
 				*Normalized, LastError, LastError, *JournalGetLastErrorString(LastError));
 		}
 
@@ -404,7 +404,7 @@ FFileJournalData FWindowsPlatformFile::FileJournalGetFileData(const TCHAR* Filen
 	FStringView RelPath = GetFileName(Info);
 	if (RelPath != TEXTVIEW("."))
 	{
-		UE_LOG(LogWindows, Error, TEXT("Unexpected failure of GetFileInformationByHandleEx('%s'). Expected it to return results for filename '.', but it returned filename %.*s."),
+		UE_LOGF(LogWindows, Error, "Unexpected failure of GetFileInformationByHandleEx('%ls'). Expected it to return results for filename '.', but it returned filename %.*ls.",
 			*Normalized, RelPath.Len(), RelPath.GetData());
 		return OutResult;
 	}
@@ -579,7 +579,7 @@ EFileJournalResult FWindowsPlatformFile::FileJournalReadModified(const TCHAR* Vo
 		}
 		if (bTriedAndFailedShowFilenames)
 		{
-			UE_LOG(LogWindows, Error, TEXT("FileJournalReadModified cannot show filenames because the current process is not elevated."));
+			UE_LOGF(LogWindows, Error, "FileJournalReadModified cannot show filenames because the current process is not elevated.");
 			bTriedAndFailedShowFilenames = false;
 		}
 		uint8* RecordBytes = ReadBuffer;
@@ -612,7 +612,7 @@ EFileJournalResult FWindowsPlatformFile::FileJournalReadModified(const TCHAR* Vo
 				if (bShowFilenames)
 				{
 					FStringView Filename = GetFileName(Record);
-					UE_LOG(LogWindows, Display, TEXT("FileJournalReadModified: TargetDirectory %s"),
+					UE_LOGF(LogWindows, Display, "FileJournalReadModified: TargetDirectory %ls",
 						*TargetJournalHandle.ToString());
 				}
 			}
@@ -628,7 +628,7 @@ EFileJournalResult FWindowsPlatformFile::FileJournalReadModified(const TCHAR* Vo
 				if (bShowFilenames)
 				{
 					FStringView Filename = GetFileName(Record);
-					UE_LOG(LogWindows, Display, TEXT("FileJournalReadModified: ParentDirectory %s with file %.*s"),
+					UE_LOGF(LogWindows, Display, "FileJournalReadModified: ParentDirectory %ls with file %.*ls",
 						*ParentJournalHandle.ToString(), Filename.Len(), Filename.GetData());
 				}
 			}

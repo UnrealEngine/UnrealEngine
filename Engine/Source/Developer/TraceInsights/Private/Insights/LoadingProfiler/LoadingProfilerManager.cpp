@@ -26,7 +26,9 @@
 namespace UE::Insights::LoadingProfiler
 {
 
-DEFINE_LOG_CATEGORY(LogLoadingProfiler);
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+DEFINE_LOG_CATEGORY(LoadingProfiler);
 
 TSharedPtr<FLoadingProfilerManager> FLoadingProfilerManager::Instance = nullptr;
 
@@ -55,10 +57,18 @@ TSharedPtr<FLoadingProfilerManager> FLoadingProfilerManager::CreateInstance()
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FLoadingProfilerManager::FLoadingProfilerManager(TSharedRef<FUICommandList> InCommandList)
-	: CommandList(InCommandList)
+	: bIsInitialized(false)
+	, bIsAvailable(false)
+	, CommandList(InCommandList)
 	, ActionManager(this)
-	, MajorTabId(FInsightsManagerTabs::LoadingProfilerTabId)
-	, LogListingName("LoadingInsights")
+	, ProfilerWindowWeakPtr()
+	, bIsTimingViewVisible(false)
+	, bIsEventAggregationTreeViewVisible(false)
+	, bIsObjectTypeAggregationTreeViewVisible(false)
+	, bIsPackageDetailsTreeViewVisible(false)
+	, bIsExportDetailsTreeViewVisible(false)
+	, bIsRequestsTreeViewVisible(false)
+	, LogListingName(TEXT("LoadingInsights"))
 {
 }
 
@@ -73,7 +83,7 @@ void FLoadingProfilerManager::Initialize(IUnrealInsightsModule& InsightsModule)
 	}
 	bIsInitialized = true;
 
-	UE_LOGF(LogLoadingProfiler, Log, "Initialize");
+	UE_LOGF(LoadingProfiler, Log, "Initialize");
 
 	// Register tick functions.
 	OnTick = FTickerDelegate::CreateSP(this, &FLoadingProfilerManager::Tick);
@@ -115,7 +125,7 @@ void FLoadingProfilerManager::Shutdown()
 
 	FLoadingProfilerManager::Instance.Reset();
 
-	UE_LOGF(LogLoadingProfiler, Log, "Shutdown");
+	UE_LOGF(LoadingProfiler, Log, "Shutdown");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -141,23 +151,19 @@ void FLoadingProfilerManager::BindCommands()
 
 void FLoadingProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsModule)
 {
-	if (!bIsTabRegistered)
-	{
-		bIsTabRegistered = true;
-		const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(MajorTabId);
-		if (Config.bIsAvailable)
-		{
-			// Register tab spawner for the Asset Loading Insights.
-			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(MajorTabId,
-					FOnSpawnTab::CreateRaw(this, &FLoadingProfilerManager::SpawnTab),
-					FCanSpawnTab::CreateRaw(this, &FLoadingProfilerManager::CanSpawnTab))
-				.SetDisplayName(Config.TabLabel.IsSet() ? Config.TabLabel.GetValue() : LOCTEXT("LoadingProfilerTabTitle", "Asset Loading Insights"))
-				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("LoadingProfilerTooltipText", "Open the Asset Loading Insights tab."))
-				.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.LoadingProfiler"));
+	const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::LoadingProfilerTabId);
 
-			TSharedRef<FWorkspaceItem> Group = Config.WorkspaceGroup.IsValid() ? Config.WorkspaceGroup.ToSharedRef() : FInsightsManager::Get()->GetInsightsMenuBuilder()->GetInsightsToolsGroup();
-			TabSpawnerEntry.SetGroup(Group);
-		}
+	if (Config.bIsAvailable)
+	{
+		// Register tab spawner for the Asset Loading Insights.
+		FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FInsightsManagerTabs::LoadingProfilerTabId,
+			FOnSpawnTab::CreateRaw(this, &FLoadingProfilerManager::SpawnTab), FCanSpawnTab::CreateRaw(this, &FLoadingProfilerManager::CanSpawnTab))
+			.SetDisplayName(Config.TabLabel.IsSet() ? Config.TabLabel.GetValue() : LOCTEXT("LoadingProfilerTabTitle", "Asset Loading Insights"))
+			.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("LoadingProfilerTooltipText", "Open the Asset Loading Insights tab."))
+			.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.LoadingProfiler"));
+
+		TSharedRef<FWorkspaceItem> Group = Config.WorkspaceGroup.IsValid() ? Config.WorkspaceGroup.ToSharedRef() : FInsightsManager::Get()->GetInsightsMenuBuilder()->GetInsightsToolsGroup();
+		TabSpawnerEntry.SetGroup(Group);
 	}
 }
 
@@ -165,8 +171,7 @@ void FLoadingProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsM
 
 void FLoadingProfilerManager::UnregisterMajorTabs()
 {
-	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(MajorTabId);
-	bIsTabRegistered = false;
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FInsightsManagerTabs::LoadingProfilerTabId);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -176,7 +181,7 @@ TSharedRef<SDockTab> FLoadingProfilerManager::SpawnTab(const FSpawnTabArgs& Args
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab);
 
-	// Register OnTabClosed to handle Loading profiler manager shutdown.
+	// Register OnTabClosed to handle I/O profiler manager shutdown.
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FLoadingProfilerManager::OnTabClosed));
 
 	// Create the SLoadingProfilerWindow widget.
@@ -199,8 +204,6 @@ bool FLoadingProfilerManager::CanSpawnTab(const FSpawnTabArgs& Args) const
 
 void FLoadingProfilerManager::OnTabClosed(TSharedRef<SDockTab> TabBeingClosed)
 {
-	OnWindowClosedEvent();
-
 	RemoveProfilerWindow();
 
 	// Disable TabClosed delegate.
@@ -237,10 +240,7 @@ bool FLoadingProfilerManager::Tick(float DeltaTime)
 	{
 		bool bIsProviderAvailable = false;
 
-		TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
-		check(InsightsManager.IsValid());
-
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = InsightsManager->GetSession();
+		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
 		if (Session.IsValid())
 		{
 			TraceServices::FAnalysisSessionReadScope SessionReadScope(*Session.Get());
@@ -271,10 +271,11 @@ bool FLoadingProfilerManager::Tick(float DeltaTime)
 			MessageLogModule.RegisterLogListing(GetLogListingName(), LOCTEXT("LoadingInsights", "Loading Insights"));
 			MessageLogModule.EnableMessageLogDisplay(true);
 
-			if (FGlobalTabmanager::Get()->HasTabSpawner(MajorTabId))
+			const FName& TabId = FInsightsManagerTabs::LoadingProfilerTabId;
+			if (FGlobalTabmanager::Get()->HasTabSpawner(TabId))
 			{
-				UE_LOGF(LogLoadingProfiler, Log, "Opening the \"Asset Loading Insights\" tab...");
-				FGlobalTabmanager::Get()->TryInvokeTab(MajorTabId);
+				UE_LOGF(LoadingProfiler, Log, "Opening the \"Asset Loading Insights\" tab...");
+				FGlobalTabmanager::Get()->TryInvokeTab(TabId);
 			}
 		}
 	}
@@ -286,7 +287,7 @@ bool FLoadingProfilerManager::Tick(float DeltaTime)
 
 void FLoadingProfilerManager::OnSessionChanged()
 {
-	UE_LOGF(LogLoadingProfiler, Log, "OnSessionChanged");
+	UE_LOGF(LoadingProfiler, Log, "OnSessionChanged");
 
 	bIsAvailable = false;
 	if (FInsightsManager::Get()->GetSession().IsValid())
@@ -299,7 +300,7 @@ void FLoadingProfilerManager::OnSessionChanged()
 	}
 
 	TSharedPtr<SLoadingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->Reset();
 	}
@@ -312,7 +313,7 @@ void FLoadingProfilerManager::ShowHideTimingView(const bool bIsVisible)
 	bIsTimingViewVisible = bIsVisible;
 
 	TSharedPtr<SLoadingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->ShowHideTab(FLoadingProfilerTabs::TimingViewID, bIsVisible);
 	}
@@ -325,7 +326,7 @@ void FLoadingProfilerManager::ShowHideEventAggregationTreeView(const bool bIsVis
 	bIsEventAggregationTreeViewVisible = bIsVisible;
 
 	TSharedPtr<SLoadingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->ShowHideTab(FLoadingProfilerTabs::EventAggregationTreeViewID, bIsVisible);
 	}
@@ -338,7 +339,7 @@ void FLoadingProfilerManager::ShowHideObjectTypeAggregationTreeView(const bool b
 	bIsObjectTypeAggregationTreeViewVisible = bIsVisible;
 
 	TSharedPtr<SLoadingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->ShowHideTab(FLoadingProfilerTabs::ObjectTypeAggregationTreeViewID, bIsVisible);
 	}
@@ -351,7 +352,7 @@ void FLoadingProfilerManager::ShowHidePackageDetailsTreeView(const bool bIsVisib
 	bIsPackageDetailsTreeViewVisible = bIsVisible;
 
 	TSharedPtr<SLoadingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->ShowHideTab(FLoadingProfilerTabs::PackageDetailsTreeViewID, bIsVisible);
 	}
@@ -364,7 +365,7 @@ void FLoadingProfilerManager::ShowHideExportDetailsTreeView(const bool bIsVisibl
 	bIsExportDetailsTreeViewVisible = bIsVisible;
 
 	TSharedPtr<SLoadingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->ShowHideTab(FLoadingProfilerTabs::ExportDetailsTreeViewID, bIsVisible);
 	}
@@ -377,7 +378,7 @@ void FLoadingProfilerManager::ShowHideRequestsTreeView(const bool bIsVisible)
 	bIsRequestsTreeViewVisible = bIsVisible;
 
 	TSharedPtr<SLoadingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd)
+	if (Wnd.IsValid())
 	{
 		Wnd->ShowHideTab(FLoadingProfilerTabs::RequestsTreeViewID, bIsVisible);
 	}
@@ -391,7 +392,7 @@ void FLoadingProfilerManager::OnWindowClosedEvent()
 	if (Wnd)
 	{
 		TSharedPtr<TimingProfiler::STimingView> TimingView = Wnd->GetTimingView();
-		if (TimingView)
+		if (TimingView.IsValid())
 		{
 			TimingView->CloseQuickFindTab();
 		}

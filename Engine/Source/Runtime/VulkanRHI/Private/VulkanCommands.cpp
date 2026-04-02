@@ -86,7 +86,7 @@ static FORCEINLINE ShaderStage::EStage GetAndVerifyShaderStage(FRHIGraphicsShade
 		return ShaderStage::Geometry;
 #else
 		checkf(0, TEXT("Geometry shaders not supported on this platform!"));
-		UE_LOG(LogVulkanRHI, Fatal, TEXT("Geometry shaders not supported on this platform!"));
+		UE_LOGF(LogVulkanRHI, Fatal, "Geometry shaders not supported on this platform!");
 		break;
 #endif
 	case SF_Pixel:
@@ -123,7 +123,7 @@ static FORCEINLINE ShaderStage::EStage GetAndVerifyShaderStageAndVulkanShader(FR
 		return ShaderStage::Geometry;
 #else
 		checkf(0, TEXT("Geometry shaders not supported on this platform!"));
-		UE_LOG(LogVulkanRHI, Fatal, TEXT("Geometry shaders not supported on this platform!"));
+		UE_LOGF(LogVulkanRHI, Fatal, "Geometry shaders not supported on this platform!");
 		break;
 #endif
 	case SF_Pixel:

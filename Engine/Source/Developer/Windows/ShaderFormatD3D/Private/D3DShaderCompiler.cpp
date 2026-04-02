@@ -404,7 +404,7 @@ private:
 		CompilerDLL = LoadLibrary(*CompilerPath);
 		if (!CompilerDLL)
 		{
-			UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("Cannot find the compiler DLL '%s'"), *CompilerPath);
+			UE_LOGF(LogD3DShaderCompiler, Fatal, "Cannot find the compiler DLL '%ls'", *CompilerPath);
 		}
 		Compile = (pD3DCompile)(void*)GetProcAddress(CompilerDLL, "D3DCompile");
 		Reflect = (pD3DReflect)(void*)GetProcAddress(CompilerDLL, "D3DReflect");
@@ -1102,7 +1102,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 			Result = D3DReflectFunc(Shader->GetBufferPointer(), Shader->GetBufferSize(), IID_ID3D11ShaderReflectionForCurrentCompiler, (void**)Reflector.GetInitReference());
 			if (FAILED(Result))
 			{
-				UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("D3DReflect failed: Result=%08x"), Result);
+				UE_LOGF(LogD3DShaderCompiler, Fatal, "D3DReflect failed: Result=%08x", Result);
 			}
 
 			// Read the constant table description.
@@ -1278,7 +1278,7 @@ static bool CompileAndProcessD3DShaderFXCExt(
 
 				if (FAILED(Result))
 				{
-					UE_LOG(LogD3DShaderCompiler, Fatal, TEXT("D3DStripShader failed: Result=%08x"), Result);
+					UE_LOGF(LogD3DShaderCompiler, Fatal, "D3DStripShader failed: Result=%08x", Result);
 				}
 			}
 			else

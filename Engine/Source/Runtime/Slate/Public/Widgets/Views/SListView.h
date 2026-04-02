@@ -1018,7 +1018,7 @@ private:
 			const bool bGeneratedWidgetsSizeMismatch = WidgetMapToItem.Num() != ItemsWithGeneratedWidgets.Num();
 			if (bMapsMismatch)
 			{
-				UE_LOG(LogSlate, Warning, TEXT("ItemToWidgetMap length (%d) does not match WidgetMapToItem length (%d) in %s. Diagnostics follow. "),
+				UE_LOGF(LogSlate, Warning, "ItemToWidgetMap length (%d) does not match WidgetMapToItem length (%d) in %ls. Diagnostics follow. ",
 					ItemToWidgetMap.Num(),
 					WidgetMapToItem.Num(),
 					OwnerList ? *OwnerList->ToString() : TEXT("null"));
@@ -1026,8 +1026,8 @@ private:
 			
 			if (bGeneratedWidgetsSizeMismatch)
 			{
-				UE_LOG(LogSlate, Warning,
-					TEXT("WidgetMapToItem length (%d) does not match ItemsWithGeneratedWidgets length (%d). This is often because the same item is in the list more than once in %s. Diagnostics follow."),
+				UE_LOGF(LogSlate, Warning,
+					"WidgetMapToItem length (%d) does not match ItemsWithGeneratedWidgets length (%d). This is often because the same item is in the list more than once in %ls. Diagnostics follow.",
 					WidgetMapToItem.Num(),
 					ItemsWithGeneratedWidgets.Num(),
 					OwnerList ? *OwnerList->ToString() : TEXT("null"));
@@ -1037,31 +1037,31 @@ private:
 			{
 				if (OwnerList->OnItemToString_Debug.IsBound())
 				{
-					UE_LOG(LogSlate, Warning, TEXT(""));
-					UE_LOG(LogSlate, Warning, TEXT("ItemToWidgetMap :"));
+					UE_LOGF(LogSlate, Warning, "");
+					UE_LOGF(LogSlate, Warning, "ItemToWidgetMap :");
 					for (auto ItemWidgetPair = ItemToWidgetMap.CreateConstIterator(); ItemWidgetPair; ++ItemWidgetPair)
 					{
 						const TSharedRef<SWidget> RowAsWidget = ItemWidgetPair.Value()->AsWidget();
 						UE_LOG(LogSlate, Warning, TEXT("%s -> 0x%08" UPTRINT_x_FMT " @ %s"), *OwnerList->OnItemToString_Debug.Execute(ItemWidgetPair.Key()), &RowAsWidget.Get(), *RowAsWidget->ToString() );
 					}
 
-					UE_LOG(LogSlate, Warning, TEXT(""));
-					UE_LOG(LogSlate, Warning, TEXT("WidgetMapToItem:"))
+					UE_LOGF(LogSlate, Warning, "");
+					UE_LOGF(LogSlate, Warning, "WidgetMapToItem:")
 					for (auto WidgetItemPair = WidgetMapToItem.CreateConstIterator(); WidgetItemPair; ++WidgetItemPair)
 					{
 						UE_LOG(LogSlate, Warning, TEXT("0x%08" UPTRINT_x_FMT " -> %s"), WidgetItemPair.Key(), *OwnerList->OnItemToString_Debug.Execute(WidgetItemPair.Value()) );
 					}
 
-					UE_LOG(LogSlate, Warning, TEXT(""));
-					UE_LOG(LogSlate, Warning, TEXT("ItemsWithGeneratedWidgets:"));
+					UE_LOGF(LogSlate, Warning, "");
+					UE_LOGF(LogSlate, Warning, "ItemsWithGeneratedWidgets:");
 					for (int i = 0; i < ItemsWithGeneratedWidgets.Num(); ++i)
 					{
-						UE_LOG(LogSlate, Warning, TEXT("[%d] %s"),i, *OwnerList->OnItemToString_Debug.Execute(ItemsWithGeneratedWidgets[i]));
+						UE_LOGF(LogSlate, Warning, "[%d] %ls",i, *OwnerList->OnItemToString_Debug.Execute(ItemsWithGeneratedWidgets[i]));
 					}
 				}
 				else
 				{
-					UE_LOG(LogSlate, Warning, TEXT("Provide custom 'OnItemToString_Debug' for diagnostics dump."));
+					UE_LOGF(LogSlate, Warning, "Provide custom 'OnItemToString_Debug' for diagnostics dump.");
 				}
 
 				OwnerList->OnEnteredBadState.ExecuteIfBound();

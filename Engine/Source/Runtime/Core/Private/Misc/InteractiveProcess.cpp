@@ -87,21 +87,21 @@ bool FInteractiveProcess::Launch()
 {
 	if (IsRunning() == true)
 	{
-		UE_LOG(LogInteractiveProcess, Warning, TEXT("The process is already running"));
+		UE_LOGF(LogInteractiveProcess, Warning, "The process is already running");
 		return false;
 	}
 
 	// For reading from child process
 	if (FPlatformProcess::CreatePipe(ReadPipeParent, WritePipeChild) == false)
 	{
-		UE_LOG(LogInteractiveProcess, Error, TEXT("Failed to create pipes for parent process"));
+		UE_LOGF(LogInteractiveProcess, Error, "Failed to create pipes for parent process");
 		return false;
 	}
 
 	// For writing to child process
 	if (CreatePipeWrite(ReadPipeChild, WritePipeParent) == false)
 	{
-		UE_LOG(LogInteractiveProcess, Error, TEXT("Failed to create pipes for parent process"));
+		UE_LOGF(LogInteractiveProcess, Error, "Failed to create pipes for parent process");
 		return false;
 	}
 
@@ -109,7 +109,7 @@ bool FInteractiveProcess::Launch()
 
 	if (ProcessHandle.IsValid() == false)
 	{
-		UE_LOG(LogInteractiveProcess, Error, TEXT("Failed to create process"));
+		UE_LOGF(LogInteractiveProcess, Error, "Failed to create process");
 		return false;
 	}
 
@@ -121,11 +121,11 @@ bool FInteractiveProcess::Launch()
 	Thread = FRunnableThread::Create(this, *ThreadName);
 	if (Thread == nullptr)
 	{
-		UE_LOG(LogInteractiveProcess, Error, TEXT("Failed to create process thread!"));
+		UE_LOGF(LogInteractiveProcess, Error, "Failed to create process thread!");
 		return false;
 	}
 
-	UE_LOG(LogInteractiveProcess, Log, TEXT("Process creation succesfull %s"), *ThreadName);
+	UE_LOGF(LogInteractiveProcess, Log, "Process creation succesfull %ls", *ThreadName);
 
 	return true;
 }
@@ -142,7 +142,7 @@ void FInteractiveProcess::ProcessOutput(const FString& Output)
 		if (LogLines[LogIndex].IsEmpty() == false)
 		{
 			OutputDelegate.ExecuteIfBound(LogLines[LogIndex]);
-			UE_LOG(LogInteractiveProcess, Log, TEXT("Child Process  -> %s"), *LogLines[LogIndex]);
+			UE_LOGF(LogInteractiveProcess, Log, "Child Process  -> %ls", *LogLines[LogIndex]);
 		}
 	}
 }
@@ -157,13 +157,13 @@ void FInteractiveProcess::SendMessageToProcessIf()
 
 	if (WritePipeParent == nullptr)
 	{
-		UE_LOG(LogInteractiveProcess, Warning, TEXT("WritePipe is not valid"));
+		UE_LOGF(LogInteractiveProcess, Warning, "WritePipe is not valid");
 		return;
 	}
 
 	if (ProcessHandle.IsValid() == false)
 	{
-		UE_LOG(LogInteractiveProcess, Warning, TEXT("Process handle is not valid"));
+		UE_LOGF(LogInteractiveProcess, Warning, "Process handle is not valid");
 		return;
 	}
 
@@ -175,16 +175,16 @@ void FInteractiveProcess::SendMessageToProcessIf()
 
 		FPlatformProcess::WritePipe(WritePipeParent, Message, &WrittenMessage);
 
-		UE_LOG(LogInteractiveProcess, Log, TEXT("Parent Process -> Original Message: %s , Written Message: %s"), *Message, *WrittenMessage);
+		UE_LOGF(LogInteractiveProcess, Log, "Parent Process -> Original Message: %ls , Written Message: %ls", *Message, *WrittenMessage);
 
 		if (WrittenMessage.Len() == 0)
 		{
-			UE_LOG(LogInteractiveProcess, Error, TEXT("Writing message through pipe failed"));
+			UE_LOGF(LogInteractiveProcess, Error, "Writing message through pipe failed");
 			return;
 		}
 		else if (Message.Len() > WrittenMessage.Len())
 		{
-			UE_LOG(LogInteractiveProcess, Error, TEXT("Writing some part of the message through pipe failed"));
+			UE_LOGF(LogInteractiveProcess, Error, "Writing some part of the message through pipe failed");
 			return;
 		}
 	} 
@@ -197,7 +197,7 @@ void FInteractiveProcess::SendMessageToProcessIf()
 
 		if (!bWritten)
 		{
-			UE_LOG(LogInteractiveProcess, Error, TEXT("Writing message through pipe failed"));
+			UE_LOGF(LogInteractiveProcess, Error, "Writing message through pipe failed");
 			return;
 		}
 	}
@@ -235,7 +235,7 @@ uint32 FInteractiveProcess::Run()
 				FPlatformProcess::TerminateProc(ProcessHandle, bKillTree);
 				CanceledDelegate.ExecuteIfBound();
 
-				UE_LOG(LogInteractiveProcess, Log, TEXT("The process is being canceled"));
+				UE_LOGF(LogInteractiveProcess, Log, "The process is being canceled");
 
 				return 0;
 			}

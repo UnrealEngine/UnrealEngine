@@ -25,7 +25,7 @@ FSequenceEvaluatorReference USequenceEvaluatorLibrary::SetExplicitTime(const FSe
 		{
 			if(!InSequenceEvaluator.SetExplicitTime(Time))
 			{
-				UE_LOG(LogSequenceEvaluatorLibrary, Warning, TEXT("Could not set explicit time on sequence evaluator, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogSequenceEvaluatorLibrary, Warning, "Could not set explicit time on sequence evaluator, value is not dynamic. Set it as Always Dynamic.");
 			}
 		});
 
@@ -40,7 +40,7 @@ FSequenceEvaluatorReference USequenceEvaluatorLibrary::SetExplicitFrame(const FS
 		{
 			if(!InSequenceEvaluator.SetExplicitFrame(Frame))
 			{
-				UE_LOG(LogSequenceEvaluatorLibrary, Warning, TEXT("Could not set explicit frame on sequence evaluator, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogSequenceEvaluatorLibrary, Warning, "Could not set explicit frame on sequence evaluator, value is not dynamic. Set it as Always Dynamic.");
 			}
 		});
 
@@ -60,12 +60,12 @@ FSequenceEvaluatorReference USequenceEvaluatorLibrary::AdvanceTime(const FAnimUp
 
 				if (!InSequenceEvaluator.SetExplicitTime(ExplicitTime))
 				{
-					UE_LOG(LogSequenceEvaluatorLibrary, Warning, TEXT("Could not advance time on sequence evaluator, ExplicitTime is not dynamic. Set it as Always Dynamic."));
+					UE_LOGF(LogSequenceEvaluatorLibrary, Warning, "Could not advance time on sequence evaluator, ExplicitTime is not dynamic. Set it as Always Dynamic.");
 				}
 			}
 			else
 			{
-				UE_LOG(LogSequenceEvaluatorLibrary, Warning, TEXT("AdvanceTime called with invalid context"));
+				UE_LOGF(LogSequenceEvaluatorLibrary, Warning, "AdvanceTime called with invalid context");
 			}
 		});
 
@@ -80,7 +80,7 @@ FSequenceEvaluatorReference USequenceEvaluatorLibrary::SetSequence(const FSequen
 		{
 			if(!InSequenceEvaluator.SetSequence(Sequence))
 			{
-				UE_LOG(LogSequenceEvaluatorLibrary, Warning, TEXT("Could not set sequence on sequence evaluator, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogSequenceEvaluatorLibrary, Warning, "Could not set sequence on sequence evaluator, value is not dynamic. Set it as Always Dynamic.");
 			}
 		});
 
@@ -98,7 +98,7 @@ FSequenceEvaluatorReference USequenceEvaluatorLibrary::SetSequenceWithInertialBl
 			
 			if(!InSequenceEvaluator.SetSequence(Sequence))
 			{
-				UE_LOG(LogSequenceEvaluatorLibrary, Warning, TEXT("Could not set sequence on sequence evaluator, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogSequenceEvaluatorLibrary, Warning, "Could not set sequence on sequence evaluator, value is not dynamic. Set it as Always Dynamic.");
 			}
 
 			if(bAnimSequenceChanged && BlendTime > 0.0f)
@@ -119,7 +119,7 @@ FSequenceEvaluatorReference USequenceEvaluatorLibrary::SetSequenceWithInertialBl
 				}
 				else
 				{
-					UE_LOG(LogSequenceEvaluatorLibrary, Warning, TEXT("SetSequenceWithInterialBlending called with invalid context"));
+					UE_LOGF(LogSequenceEvaluatorLibrary, Warning, "SetSequenceWithInterialBlending called with invalid context");
 				}
 			}
 		});

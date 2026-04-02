@@ -482,7 +482,7 @@ FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component,
 	{
 		if (StaticMesh == nullptr)
 		{
-			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (StaticMesh is null)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (StaticMesh is null)", *UObjectHelper::GetFullNameIfAvailable(Component));
 			SetError(ESceneProxyCreationError::InvalidMesh);
 			return nullptr;
 		}
@@ -490,21 +490,21 @@ FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component,
 		// Prevent accessing the RenderData during async compilation. The RenderState will be recreated when compilation finishes.
 		if (StaticMesh->IsCompiling())
 		{
-			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (StaticMesh is not ready)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (StaticMesh is not ready)", *UObjectHelper::GetFullNameIfAvailable(Component));
 			SetError(ESceneProxyCreationError::MeshCompiling);
 			return nullptr;
 		}
 
 		if (StaticMesh->GetRenderData() == nullptr)
 		{
-			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (RenderData is null)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (RenderData is null)", *UObjectHelper::GetFullNameIfAvailable(Component));
 			SetError(ESceneProxyCreationError::InvalidMesh);
 			return nullptr;
 		}
 
 		if (!StaticMesh->GetRenderData()->IsInitialized())
 		{
-			UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (RenderData is not initialized)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+			UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (RenderData is not initialized)", *UObjectHelper::GetFullNameIfAvailable(Component));
 			SetError(ESceneProxyCreationError::InvalidMesh);
 			return nullptr;
 		}
@@ -520,7 +520,7 @@ FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component,
 	EPSOPrecachePriority PSOPrecachePriority = GetStaticMeshComponentBoostPSOPrecachePriority();
 	if (Component.CheckPSOPrecachingAndBoostPriority(PSOPrecachePriority) && GetPSOPrecacheProxyCreationStrategy() == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (Static mesh component PSOs are still compiling)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+		UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (Static mesh component PSOs are still compiling)", *UObjectHelper::GetFullNameIfAvailable(Component));
 		SetError(ESceneProxyCreationError::WaitingPSOs);
 		return nullptr;
 	}
@@ -570,7 +570,7 @@ FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component,
 		{
 			// TODO: automatically enable fallback on the static mesh asset?
 
-			UE_LOG(LogStaticMesh, Warning, TEXT("Unable to create a proxy for StaticMeshComponent [%s] because it doesn't have a fallback mesh."), *UObjectHelper::GetFullNameIfAvailable(Component));
+			UE_LOGF(LogStaticMesh, Warning, "Unable to create a proxy for StaticMeshComponent [%ls] because it doesn't have a fallback mesh.", *UObjectHelper::GetFullNameIfAvailable(Component));
 			SetError(ESceneProxyCreationError::InvalidMesh);
 			return nullptr;
 		}
@@ -582,7 +582,7 @@ FPrimitiveSceneProxy* FStaticMeshComponentHelper::CreateSceneProxy(T& Component,
 	const int32 EffectiveMinLOD = Component.GetOverrideMinLOD() ? FMath::Max(Component.GetMinLOD(), SMCurrentMinLOD) : SMCurrentMinLOD;
 	if (LODResources.Num() == 0 || LODResources[FMath::Clamp<int32>(EffectiveMinLOD, 0, LODResources.Num() - 1)].VertexBuffers.StaticMeshVertexBuffer.GetNumVertices() == 0)
 	{
-		UE_LOG(LogStaticMesh, Verbose, TEXT("Skipping CreateSceneProxy for StaticMeshComponent %s (LOD problems)"), *UObjectHelper::GetFullNameIfAvailable(Component));
+		UE_LOGF(LogStaticMesh, Verbose, "Skipping CreateSceneProxy for StaticMeshComponent %ls (LOD problems)", *UObjectHelper::GetFullNameIfAvailable(Component));
 		SetError(ESceneProxyCreationError::InvalidMesh);
 		return nullptr;
 	}

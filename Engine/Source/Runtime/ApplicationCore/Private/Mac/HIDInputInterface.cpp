@@ -134,7 +134,7 @@ void HIDInputInterface::FHIDDeviceInfo::SetupMappings()
 	const int32 VendorID = GetDevicePropertyAsInt32(DeviceRef, CFSTR(kIOHIDVendorIDKey));
 	const int32 ProductID = GetDevicePropertyAsInt32(DeviceRef, CFSTR(kIOHIDProductIDKey));
 
-	UE_LOG(LogMac, Log, TEXT("Controller attached: VendorID 0x%x, ProductID 0x%x"), VendorID, ProductID);
+	UE_LOGF(LogMac, Log, "Controller attached: VendorID 0x%x, ProductID 0x%x", VendorID, ProductID);
 
 	if (VendorID == 0x54c && ProductID == 0x268)
 	{

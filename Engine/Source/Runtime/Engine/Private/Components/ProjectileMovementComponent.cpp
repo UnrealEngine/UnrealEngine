@@ -214,7 +214,7 @@ void UProjectileMovementComponent::TickComponent(float DeltaTime, enum ELevelTic
 		RemainingTime -= TimeTick;
 		
 		// Logging
-		UE_LOG(LogProjectileMovement, Verbose, TEXT("Projectile %s: (Role: %d, Iteration %d, step %.3f, [%.3f / %.3f] cur/total) sim (Pos %s, Vel %s)"),
+		UE_LOGF(LogProjectileMovement, Verbose, "Projectile %ls: (Role: %d, Iteration %d, step %.3f, [%.3f / %.3f] cur/total) sim (Pos %ls, Vel %ls)",
 			*GetNameSafe(ActorOwner), (int32)ActorOwner->GetLocalRole(), LoopCount, TimeTick, FMath::Max(0.f, DeltaTime - InitialTimeRemaining), DeltaTime,
 			*UpdatedComponent->GetComponentLocation().ToString(), *Velocity.ToString());
 
@@ -265,7 +265,7 @@ void UProjectileMovementComponent::TickComponent(float DeltaTime, enum ELevelTic
 			}
 
 			// Logging
-			UE_LOG(LogProjectileMovement, VeryVerbose, TEXT("Projectile %s: (Role: %d, Iteration %d, step %.3f) no hit (Pos %s, Vel %s)"),
+			UE_LOGF(LogProjectileMovement, VeryVerbose, "Projectile %ls: (Role: %d, Iteration %d, step %.3f) no hit (Pos %ls, Vel %ls)",
 				*GetNameSafe(ActorOwner), (int32)ActorOwner->GetLocalRole(), LoopCount, TimeTick, *UpdatedComponent->GetComponentLocation().ToString(), *Velocity.ToString());
 		}
 		else
@@ -278,7 +278,7 @@ void UProjectileMovementComponent::TickComponent(float DeltaTime, enum ELevelTic
 			}
 
 			// Logging
-			UE_CLOG(UpdatedComponent != nullptr, LogProjectileMovement, VeryVerbose, TEXT("Projectile %s: (Role: %d, Iteration %d, step %.3f) new hit at t=%.3f: (Pos %s, Vel %s)"),
+			UE_CLOGF(UpdatedComponent != nullptr, LogProjectileMovement, VeryVerbose, "Projectile %ls: (Role: %d, Iteration %d, step %.3f) new hit at t=%.3f: (Pos %ls, Vel %ls)",
 				*GetNameSafe(ActorOwner), (int32)ActorOwner->GetLocalRole(), LoopCount, TimeTick, Hit.Time, *UpdatedComponent->GetComponentLocation().ToString(), *Velocity.ToString());
 
 			// Handle blocking hit
@@ -308,7 +308,7 @@ void UProjectileMovementComponent::TickComponent(float DeltaTime, enum ELevelTic
 			}
 			
 			// Logging
-			UE_CLOG(UpdatedComponent != nullptr, LogProjectileMovement, VeryVerbose, TEXT("Projectile %s: (Role: %d, Iteration %d, step %.3f) deflect at t=%.3f: (Pos %s, Vel %s)"),
+			UE_CLOGF(UpdatedComponent != nullptr, LogProjectileMovement, VeryVerbose, "Projectile %ls: (Role: %d, Iteration %d, step %.3f) deflect at t=%.3f: (Pos %ls, Vel %ls)",
 				*GetNameSafe(ActorOwner), (int32)ActorOwner->GetLocalRole(), Iterations, TimeTick, Hit.Time, *UpdatedComponent->GetComponentLocation().ToString(), *Velocity.ToString());
 			
 			// Add unprocessed time after impact
@@ -322,7 +322,7 @@ void UProjectileMovementComponent::TickComponent(float DeltaTime, enum ELevelTic
 					Iterations--;
 
 					// Logging
-					UE_LOG(LogProjectileMovement, Verbose, TEXT("Projectile %s: (Role: %d, Iteration %d, step %.3f) allowing extra iteration after bounce %u (t=%.3f, adding %.3f secs)"),
+					UE_LOGF(LogProjectileMovement, Verbose, "Projectile %ls: (Role: %d, Iteration %d, step %.3f) allowing extra iteration after bounce %u (t=%.3f, adding %.3f secs)",
 						*GetNameSafe(ActorOwner), (int32)ActorOwner->GetLocalRole(), LoopCount, TimeTick, NumBounces, Hit.Time, SubTickTimeRemaining);
 				}
 			}
@@ -565,7 +565,7 @@ UProjectileMovementComponent::EHandleBlockingHitResult UProjectileMovementCompon
 
 	if (Hit.bStartPenetrating)
 	{
-		UE_LOG(LogProjectileMovement, Verbose, TEXT("Projectile %s is stuck inside %s.%s with velocity %s!"), *GetNameSafe(ActorOwner), *Hit.HitObjectHandle.GetName(), *GetNameSafe(Hit.GetComponent()), *Velocity.ToString());
+		UE_LOGF(LogProjectileMovement, Verbose, "Projectile %ls is stuck inside %ls.%ls with velocity %ls!", *GetNameSafe(ActorOwner), *Hit.HitObjectHandle.GetName(), *GetNameSafe(Hit.GetComponent()), *Velocity.ToString());
 		return EHandleBlockingHitResult::Abort;
 	}
 
@@ -671,7 +671,7 @@ bool UProjectileMovementComponent::CheckStillInWorld()
 			Box.Min.Y < -HALF_WORLD_MAX || Box.Max.Y > HALF_WORLD_MAX ||
 			Box.Min.Z < -HALF_WORLD_MAX || Box.Max.Z > HALF_WORLD_MAX )
 		{
-			UE_LOG(LogProjectileMovement, Warning, TEXT("%s is outside the world bounds!"), *ActorOwner->GetName());
+			UE_LOGF(LogProjectileMovement, Warning, "%ls is outside the world bounds!", *ActorOwner->GetName());
 			ActorOwner->OutsideWorldBounds();
 			// not safe to use physics or collision at this point
 			ActorOwner->SetActorEnableCollision(false);
@@ -712,7 +712,7 @@ float UProjectileMovementComponent::GetSimulationTimeStep(float RemainingTime, i
 					static uint32 s_WarningCount = 0;
 					if ((s_WarningCount++ < 100) || (GFrameCounter & 15) == 0)
 					{
-						UE_LOG(LogProjectileMovement, Warning, TEXT("GetSimulationTimeStep() - Max iterations %d hit while remaining time %.6f > MaxSimulationTimeStep (%.3f) for '%s'"), MaxSimulationIterations, RemainingTime, MaxSimulationTimeStep, *GetPathNameSafe(UpdatedComponent));
+						UE_LOGF(LogProjectileMovement, Warning, "GetSimulationTimeStep() - Max iterations %d hit while remaining time %.6f > MaxSimulationTimeStep (%.3f) for '%ls'", MaxSimulationIterations, RemainingTime, MaxSimulationTimeStep, *GetPathNameSafe(UpdatedComponent));
 					}
 				}
 			}
@@ -889,7 +889,7 @@ void UProjectileMovementComponent::TickInterpolation(float DeltaTime)
 				const bool bShouldThrottleNow = UpdateThrottleInterpolation(DeltaTime, InterpComponent);
 				if (bShouldThrottleNow)
 				{
-					UE_LOG(LogProjectileMovementInterpolation, Verbose, TEXT("--- Skip  Interpolation (%d frames : %s)"), ThrottleInterpolationFramesSinceInterp, *GetPathNameSafe(InterpComponent));
+					UE_LOGF(LogProjectileMovementInterpolation, Verbose, "--- Skip  Interpolation (%d frames : %ls)", ThrottleInterpolationFramesSinceInterp, *GetPathNameSafe(InterpComponent));
 					// Skip applying transform to InterpolatedComponent.
 					// Don't say we're done interpolating if we haven't applied the result yet, we need it to update next frame.
 					bInterpolationComplete = false;
@@ -897,7 +897,7 @@ void UProjectileMovementComponent::TickInterpolation(float DeltaTime)
 				else
 				{
 					ThrottleInterpolationFramesSinceInterp = 0;
-					UE_LOG(LogProjectileMovementInterpolation, Verbose, TEXT("+++ Apply Interpolation (%d frames : %s)"), ThrottleInterpolationFramesSinceInterp, *GetPathNameSafe(InterpComponent));
+					UE_LOGF(LogProjectileMovementInterpolation, Verbose, "+++ Apply Interpolation (%d frames : %ls)", ThrottleInterpolationFramesSinceInterp, *GetPathNameSafe(InterpComponent));
 
 					// Apply interpolation result
 					if (UpdatedComponent)

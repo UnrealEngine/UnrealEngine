@@ -67,23 +67,23 @@ namespace GeometryCollection::Facades
 		
 		if (!BoneIndicesAttribute.IsValid())
 		{
-			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type TArray<int32>."), *FVertexBoneWeightsFacade::BoneIndicesAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
+			UE_LOGF(LogDataflowVertexBoneWeightsFacade, Warning, "FVertexBoneWeightsFacade failed to initialize because '%ls' attribute from '%ls' group expected type TArray<int32>.", *FVertexBoneWeightsFacade::BoneIndicesAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
 		}
 		if (!BoneWeightsAttribute.IsValid())
 		{
-			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type TArray<float>."), *FVertexBoneWeightsFacade::BoneWeightsAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
+			UE_LOGF(LogDataflowVertexBoneWeightsFacade, Warning, "FVertexBoneWeightsFacade failed to initialize because '%ls' attribute from '%ls' group expected type TArray<float>.", *FVertexBoneWeightsFacade::BoneWeightsAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
 		}
 		if (!KinematicWeightAttribute.IsValid())
 		{
-			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type <float>."), *FVertexBoneWeightsFacade::KinematicWeightAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
+			UE_LOGF(LogDataflowVertexBoneWeightsFacade, Warning, "FVertexBoneWeightsFacade failed to initialize because '%ls' attribute from '%ls' group expected type <float>.", *FVertexBoneWeightsFacade::KinematicWeightAttributeName.ToString(), *FGeometryCollection::VerticesGroup.ToString());
 		}
 		if (!SkeletalMeshAttribute.IsValid())
 		{
-			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type <TObjectPtr<UObject>>."), *FVertexBoneWeightsFacade::SkeletalMeshAttributeName.ToString(), *FGeometryCollection::GeometryGroup.ToString());
+			UE_LOGF(LogDataflowVertexBoneWeightsFacade, Warning, "FVertexBoneWeightsFacade failed to initialize because '%ls' attribute from '%ls' group expected type <TObjectPtr<UObject>>.", *FVertexBoneWeightsFacade::SkeletalMeshAttributeName.ToString(), *FGeometryCollection::GeometryGroup.ToString());
 		}
 		if (!GeometryLODAttribute.IsValid())
 		{
-			UE_LOG(LogDataflowVertexBoneWeightsFacade, Warning, TEXT("FVertexBoneWeightsFacade failed to initialize because '%s' attribute from '%s' group expected type <int32>."), *FVertexBoneWeightsFacade::GeometryLODAttributeName.ToString(), *FGeometryCollection::GeometryGroup.ToString());
+			UE_LOGF(LogDataflowVertexBoneWeightsFacade, Warning, "FVertexBoneWeightsFacade failed to initialize because '%ls' attribute from '%ls' group expected type <int32>.", *FVertexBoneWeightsFacade::GeometryLODAttributeName.ToString(), *FGeometryCollection::GeometryGroup.ToString());
 		}
 	}
 
@@ -163,7 +163,7 @@ namespace GeometryCollection::Facades
 				}
 				if (TotalWeight < 1.f - UE_KINDA_SMALL_NUMBER || TotalWeight > 1.f + UE_KINDA_SMALL_NUMBER)
 				{
-					UE_LOG(LogChaos, Warning, TEXT("FVertexBoneWeightsFacade::ModifyBoneWeight: Bone weight sum %f is not 1 on vertex %d"), TotalWeight, VertexIndex);
+					UE_LOGF(LogChaos, Warning, "FVertexBoneWeightsFacade::ModifyBoneWeight: Bone weight sum %f is not 1 on vertex %d", TotalWeight, VertexIndex);
 				}
 			}
 		}
@@ -323,7 +323,7 @@ namespace GeometryCollection::Facades
 							}
 							else
 							{
-								UE_LOG(LogChaos, Warning, TEXT("Bone weight sum %f exceeds 1 on vertex %d"), TotalWeights[VertexIndex] + VertexWeight, VertexIndex);
+								UE_LOGF(LogChaos, Warning, "Bone weight sum %f exceeds 1 on vertex %d", TotalWeights[VertexIndex] + VertexWeight, VertexIndex);
 							}
 						}
 					}

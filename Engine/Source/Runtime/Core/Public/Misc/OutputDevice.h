@@ -90,15 +90,15 @@ using namespace OutputDeviceColor;
 * Set the console color with Color or a Color and Background color
 */
 #define SET_WARN_COLOR(Color) \
-	UE_LOG(LogHAL, SetColor, TEXT("%s"), Color);
+	UE_LOGF(LogHAL, SetColor, "%ls", Color);
 #define SET_WARN_COLOR_AND_BACKGROUND(Color, Bkgrnd) \
-	UE_LOG(LogHAL, SetColor, TEXT("%s%s"), Color, Bkgrnd);
+	UE_LOGF(LogHAL, SetColor, "%ls%ls", Color, Bkgrnd);
 
 /**
 * Return color to it's default
 */
 #define CLEAR_WARN_COLOR() \
-	UE_LOG(LogHAL, SetColor, TEXT("%s"), COLOR_NONE);
+	UE_LOGF(LogHAL, SetColor, "%ls", COLOR_NONE);
 
 #endif
 #endif

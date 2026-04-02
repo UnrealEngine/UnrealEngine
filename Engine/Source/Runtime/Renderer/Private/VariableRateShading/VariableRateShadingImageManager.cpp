@@ -69,7 +69,7 @@ void CVarVRSPreviewCallback(IConsoleVariable* Var)
 	const int32 RequestedPreview = Var->GetInt();
 	if (RequestedPreview < 0 || RequestedPreview > 4)
 	{
-		UE_LOG(LogVRS, Warning, TEXT("Selected invalid preview mode, disabling preview"));
+		UE_LOGF(LogVRS, Warning, "Selected invalid preview mode, disabling preview");
 	}
 }
 
@@ -87,7 +87,7 @@ void CVarVRSDebugForceRateCallback(IConsoleVariable* Var)
 	const int32 NumberOfAvailableRates = FVariableRateShadingImageManager::GetNumberOfSupportedRates();
 	if (RequestedDebugForceRate >= NumberOfAvailableRates) 
 	{
-		UE_LOG(LogVRS, Warning, TEXT("Selected forced shading rate exceeds maximum available, defaulting to %s"), GRHISupportsLargerVariableRateShadingSizes ? TEXT("4x4") : TEXT("2x2"));
+		UE_LOGF(LogVRS, Warning, "Selected forced shading rate exceeds maximum available, defaulting to %ls", GRHISupportsLargerVariableRateShadingSizes ? TEXT("4x4") : TEXT("2x2"));
 	}
 }
 
@@ -109,7 +109,7 @@ static void CVarVRSImagePassTypeCallback(IConsoleVariable* Var)
 	const int32 RequestedImageType = Var->GetInt();
 	if (RequestedImageType < 0 || RequestedImageType >= FVariableRateShadingImageManager::EVRSPassType::Num)
 	{
-		UE_LOG(LogVRS, Warning, TEXT("Selected invalid image type, disabling VRS for pass"));
+		UE_LOGF(LogVRS, Warning, "Selected invalid image type, disabling VRS for pass");
 	}
 }
 
@@ -336,19 +336,19 @@ void FVariableRateShadingImageManager::InitRHI(FRHICommandListBase& RHICmdList)
 {
 	if (GRHISupportsPipelineVariableRateShading && GRHISupportsAttachmentVariableRateShading)
 	{
-		UE_LOG(LogVRS, Log, TEXT("Current RHI supports per-draw and screenspace Variable Rate Shading"));
+		UE_LOGF(LogVRS, Log, "Current RHI supports per-draw and screenspace Variable Rate Shading");
 	}
 	else if (GRHISupportsPipelineVariableRateShading)
 	{
-		UE_LOG(LogVRS, Log, TEXT("Current RHI supports per-draw Variable Rate Shading"));
+		UE_LOGF(LogVRS, Log, "Current RHI supports per-draw Variable Rate Shading");
 	}
 	else if (GRHISupportsAttachmentVariableRateShading)
 	{
-		UE_LOG(LogVRS, Log, TEXT("Current RHI supports screenspace Variable Rate Shading"));
+		UE_LOGF(LogVRS, Log, "Current RHI supports screenspace Variable Rate Shading");
 	}
 	else
 	{
-		UE_LOG(LogVRS, Log, TEXT("Current RHI does not support Variable Rate Shading"));
+		UE_LOGF(LogVRS, Log, "Current RHI does not support Variable Rate Shading");
 	}
 }
 
@@ -741,7 +741,7 @@ void FVariableRateShadingImageManager::RegisterExternalImageGenerator(IVariableR
 {
 	if (ExternalGenerator == nullptr)
 	{
-		UE_LOG(LogVRS, Warning, TEXT("Trying to register a null VRS generator. Generator will be ignored."));
+		UE_LOGF(LogVRS, Warning, "Trying to register a null VRS generator. Generator will be ignored.");
 		return;
 	}
 	FWriteScopeLock GeneratorsLock(GeneratorsMutex);
@@ -752,7 +752,7 @@ void FVariableRateShadingImageManager::UnregisterExternalImageGenerator(IVariabl
 {
 	if (ExternalGenerator == nullptr)
 	{
-		UE_LOG(LogVRS, Warning, TEXT("Trying to unregister a null VRS generator. Generator will be ignored."));
+		UE_LOGF(LogVRS, Warning, "Trying to unregister a null VRS generator. Generator will be ignored.");
 		return;
 	}
 	FWriteScopeLock GeneratorsLock(GeneratorsMutex);

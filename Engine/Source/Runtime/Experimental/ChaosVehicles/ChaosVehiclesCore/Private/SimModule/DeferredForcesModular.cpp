@@ -132,7 +132,7 @@ Chaos::FPBDRigidParticleHandle* FDeferredForcesModular::GetParticle(const FTrans
 			Frame = ChildWorldTM.GetRelativeTransform(ClusterWorldTM);
 			Frame.SetLocation(Frame.GetLocation() + OffsetTransform.TransformVector(PositionalOffset));
 
-			//UE_LOG(LogChaos, Warning, TEXT("ApplyForce Data TIdx %d %s"), TransformIndex, *Frame.GetTranslation().ToString());
+			//UE_LOGF(LogChaos, Warning, "ApplyForce Data TIdx %d %ls", TransformIndex, *Frame.GetTranslation().ToString());
 		}
 	}
 

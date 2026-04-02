@@ -3,18 +3,137 @@
 #include "DerivedDataBuildWorkerRegistry.h"
 
 #include "Algo/Find.h"
-#include "Async/SharedLock.h"
-#include "Async/SharedMutex.h"
-#include "Async/UniqueLock.h"
 #include "Containers/SharedString.h"
 #include "Containers/StringView.h"
+#include "Containers/UnrealString.h"
+#include "DerivedDataBuildKey.h"
+#include "DerivedDataBuildPrivate.h"
 #include "DerivedDataBuildWorker.h"
 #include "Features/IModularFeatures.h"
+#include "HAL/CriticalSection.h"
+#include "IO/IoHash.h"
 #include "Misc/Guid.h"
+#include "Misc/ScopeRWLock.h"
 #include "Templates/Function.h"
+#include "Templates/Tuple.h"
 
 namespace UE::DerivedData::Private
 {
+
+class FBuildWorkerInternal final : public FBuildWorker, public FBuildWorkerBuilder
+{
+public:
+	inline explicit FBuildWorkerInternal(IBuildWorkerFactory* InFactory)
+		: Factory(InFactory)
+	{
+	}
+
+	void Build();
+
+	inline FStringView GetName() const final { return WorkerName; }
+	inline FStringView GetPath() const final { return WorkerPath; }
+	inline FStringView GetHostPlatform() const final { return HostPlatform; }
+	inline FGuid GetBuildSystemVersion() const final { return BuildSystemVersion; }
+
+	void FindFileData(TConstArrayView<FIoHash> RawHashes, IRequestOwner& Owner, FOnBuildWorkerFileDataComplete&& OnComplete) const final;
+
+	void IterateFunctions(TFunctionRef<void (FUtf8StringView Name, const FGuid& Version)> Visitor) const final;
+	void IterateFiles(TFunctionRef<void (FStringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const final;
+	void IterateExecutables(TFunctionRef<void (FStringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const final;
+	void IterateEnvironment(TFunctionRef<void (FStringView Name, FStringView Value)> Visitor) const final;
+
+private:
+	inline void SetName(FStringView Name) final { WorkerName = Name; }
+	inline void SetPath(FStringView Path) final { WorkerPath = Path; }
+	inline void SetHostPlatform(FStringView Name) final { HostPlatform = Name; }
+	inline void SetBuildSystemVersion(const FGuid& Version) final { BuildSystemVersion = Version; }
+
+	void AddFunction(FUtf8StringView Name, const FGuid& Version) final;
+	void AddFile(FStringView Path, const FIoHash& RawHash, uint64 RawSize) final;
+	void AddExecutable(FStringView Path, const FIoHash& RawHash, uint64 RawSize) final;
+	void SetEnvironment(FStringView Name, FStringView Value) final;
+
+private:
+	FString WorkerName;
+	FString WorkerPath;
+	FString HostPlatform;
+	FGuid BuildSystemVersion;
+	TArray<TTuple<FUtf8SharedString, FGuid>> Functions;
+	TArray<TTuple<FString, FIoHash, uint64>> Files;
+	TArray<TTuple<FString, FIoHash, uint64>> Executables;
+	TArray<TTuple<FString, FString>> Environment;
+	IBuildWorkerFactory* Factory;
+};
+
+void FBuildWorkerInternal::Build()
+{
+	Functions.Sort();
+	Files.Sort();
+	Executables.Sort();
+	Environment.Sort();
+}
+
+void FBuildWorkerInternal::FindFileData(TConstArrayView<FIoHash> RawHashes, IRequestOwner& Owner, FOnBuildWorkerFileDataComplete&& OnComplete) const
+{
+	return Factory->FindFileData(RawHashes, Owner, MoveTemp(OnComplete));
+}
+
+void FBuildWorkerInternal::IterateFunctions(TFunctionRef<void (FUtf8StringView Name, const FGuid& Version)> Visitor) const
+{
+	for (const TTuple<FUtf8SharedString, FGuid>& Function : Functions)
+	{
+		Function.ApplyAfter(Visitor);
+	}
+}
+
+void FBuildWorkerInternal::IterateFiles(TFunctionRef<void (FStringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const
+{
+	for (const TTuple<FString, FIoHash, uint64>& File : Files)
+	{
+		File.ApplyAfter(Visitor);
+	}
+}
+
+void FBuildWorkerInternal::IterateExecutables(TFunctionRef<void (FStringView Path, const FIoHash& RawHash, uint64 RawSize)> Visitor) const
+{
+	for (const TTuple<FString, FIoHash, uint64>& Executable : Executables)
+	{
+		Executable.ApplyAfter(Visitor);
+	}
+}
+
+void FBuildWorkerInternal::IterateEnvironment(TFunctionRef<void (FStringView Name, FStringView Value)> Visitor) const
+{
+	for (const TTuple<FString, FString>& Variable : Environment)
+	{
+		Variable.ApplyAfter(Visitor);
+	}
+}
+
+void FBuildWorkerInternal::AddFunction(FUtf8StringView Name, const FGuid& Version)
+{
+	UE_CLOGF(!Version.IsValid(), LogDerivedDataBuild, Error,
+		"Version of zero is not allowed in build function with the name %ls in build worker '%ls'.",
+		*WriteToString<32>(Name), *WorkerName);
+	Functions.Emplace(Name, Version);
+}
+
+void FBuildWorkerInternal::AddFile(FStringView Path, const FIoHash& RawHash, uint64 RawSize)
+{
+	Files.Emplace(Path, RawHash, RawSize);
+}
+
+void FBuildWorkerInternal::AddExecutable(FStringView Path, const FIoHash& RawHash, uint64 RawSize)
+{
+	Executables.Emplace(Path, RawHash, RawSize);
+}
+
+void FBuildWorkerInternal::SetEnvironment(FStringView Name, FStringView Value)
+{
+	Environment.Emplace(Name, Value);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FBuildWorkerRegistry final : public IBuildWorkerRegistry
 {
@@ -22,30 +141,24 @@ public:
 	FBuildWorkerRegistry();
 	~FBuildWorkerRegistry();
 
-	void RegisterWorker(FBuildWorker&& Worker, TNotNull<IBuildWorkerFactory*> Factory) final;
-
 	FBuildWorker* FindWorker(
 		const FUtf8SharedString& Function,
 		const FGuid& FunctionVersion,
 		const FGuid& BuildSystemVersion,
 		IBuildWorkerExecutor*& OutWorkerExecutor) const final;
 
-	FBuildWorkerBuilder CreateWorker() const final { return {}; }
-
-	TOptional<FBuildWorker> LoadWorker(FStringView PackagePath) const final { return FBuildWorker::Load(PackagePath); }
-
 private:
 	void OnModularFeatureRegistered(const FName& Type, IModularFeature* ModularFeature);
 	void OnModularFeatureUnregistered(const FName& Type, IModularFeature* ModularFeature);
 
-	void AddWorkers(IBuildWorkerFactory* Factory);
-	void RemoveWorkers(IBuildWorkerFactory* Factory);
+	void AddWorker(IBuildWorkerFactory* Factory);
+	void RemoveWorker(IBuildWorkerFactory* Factory);
 
 private:
+	mutable FRWLock Lock;
 	IBuildWorkerExecutor* Executor = nullptr;
-	TMap<IBuildWorkerFactory*, TArray<TUniquePtr<FBuildWorker>>> Workers;
+	TMap<IBuildWorkerFactory*, TUniquePtr<FBuildWorker>> Workers;
 	TMultiMap<TTuple<FUtf8SharedString, FGuid>, FBuildWorker*> Functions;
-	mutable FSharedMutex Mutex;
 };
 
 FBuildWorkerRegistry::FBuildWorkerRegistry()
@@ -57,7 +170,7 @@ FBuildWorkerRegistry::FBuildWorkerRegistry()
 	}
 	for (IBuildWorkerFactory* Worker : ModularFeatures.GetModularFeatureImplementations<IBuildWorkerFactory>(IBuildWorkerFactory::FeatureName))
 	{
-		AddWorkers(Worker);
+		AddWorker(Worker);
 	}
 	ModularFeatures.OnModularFeatureRegistered().AddRaw(this, &FBuildWorkerRegistry::OnModularFeatureRegistered);
 	ModularFeatures.OnModularFeatureUnregistered().AddRaw(this, &FBuildWorkerRegistry::OnModularFeatureUnregistered);
@@ -74,12 +187,12 @@ void FBuildWorkerRegistry::OnModularFeatureRegistered(const FName& Type, IModula
 {
 	if (!Executor && Type == IBuildWorkerExecutor::FeatureName)
 	{
-		TUniqueLock Lock(Mutex);
+		FWriteScopeLock WriteLock(Lock);
 		Executor = static_cast<IBuildWorkerExecutor*>(ModularFeature);
 	}
 	else if (Type == IBuildWorkerFactory::FeatureName)
 	{
-		AddWorkers(static_cast<IBuildWorkerFactory*>(ModularFeature));
+		AddWorker(static_cast<IBuildWorkerFactory*>(ModularFeature));
 	}
 }
 
@@ -93,47 +206,38 @@ void FBuildWorkerRegistry::OnModularFeatureUnregistered(const FName& Type, IModu
 		{
 			NextExecutor = &ModularFeatures.GetModularFeature<IBuildWorkerExecutor>(IBuildWorkerExecutor::FeatureName);
 		}
-		TUniqueLock Lock(Mutex);
+		FWriteScopeLock WriteLock(Lock);
 		Executor = static_cast<IBuildWorkerExecutor*>(NextExecutor);
 	}
 	else if (Type == IBuildWorkerFactory::FeatureName)
 	{
-		RemoveWorkers(static_cast<IBuildWorkerFactory*>(ModularFeature));
+		RemoveWorker(static_cast<IBuildWorkerFactory*>(ModularFeature));
 	}
 }
 
-void FBuildWorkerRegistry::AddWorkers(IBuildWorkerFactory* Factory)
+void FBuildWorkerRegistry::AddWorker(IBuildWorkerFactory* Factory)
 {
-	Factory->CreateWorkers(*this);
-}
+	TUniquePtr<FBuildWorkerInternal> Worker = MakeUnique<FBuildWorkerInternal>(Factory);
+	Factory->Build(*Worker);
+	Worker->Build();
 
-void FBuildWorkerRegistry::RemoveWorkers(IBuildWorkerFactory* Factory)
-{
-	Factory->AbortCreateWorkers();
-
-	TUniqueLock Lock(Mutex);
-	if (TArray<TUniquePtr<FBuildWorker>>* WorkerPtrs = Workers.Find(Factory))
-	{
-		for (TUniquePtr<FBuildWorker>& Worker : *WorkerPtrs)
-		{
-			Worker->IterateFunctions([this, Worker = Worker.Get()](FUtf8StringView Name, const FGuid& Version)
-			{
-				Functions.Remove(MakeTuple(FUtf8SharedString(Name), Version), Worker);
-			});
-		}
-		Workers.Remove(Factory);
-	}
-}
-
-void FBuildWorkerRegistry::RegisterWorker(FBuildWorker&& InWorker, TNotNull<IBuildWorkerFactory*> Factory)
-{
-	TUniquePtr<FBuildWorker> Worker = MakeUnique<FBuildWorker>(MoveTemp(InWorker));
-	TUniqueLock Lock(Mutex);
+	FWriteScopeLock WriteLock(Lock);
 	Worker->IterateFunctions([this, Worker = Worker.Get()](FUtf8StringView Name, const FGuid& Version)
 	{
 		Functions.Emplace(MakeTuple(FUtf8SharedString(Name), Version), Worker);
 	});
-	Workers.FindOrAdd(Factory).Emplace(MoveTemp(Worker));
+	Workers.Emplace(Factory, MoveTemp(Worker));
+}
+
+void FBuildWorkerRegistry::RemoveWorker(IBuildWorkerFactory* Factory)
+{
+	FWriteScopeLock WriteLock(Lock);
+	TUniquePtr<FBuildWorker>& Worker = Workers.FindChecked(Factory);
+	Worker->IterateFunctions([this, Worker = Worker.Get()](FUtf8StringView Name, const FGuid& Version)
+	{
+		Functions.Remove(MakeTuple(FUtf8SharedString(Name), Version), Worker);
+	});
+	Workers.Remove(Factory);
 }
 
 FBuildWorker* FBuildWorkerRegistry::FindWorker(
@@ -142,10 +246,10 @@ FBuildWorker* FBuildWorkerRegistry::FindWorker(
 	const FGuid& BuildSystemVersion,
 	IBuildWorkerExecutor*& OutWorkerExecutor) const
 {
-	TSharedLock Lock(Mutex);
+	FReadScopeLock ReadLock(Lock);
 	if (Executor)
 	{
-		TConstArrayView<FUtf8StringView> ExecutorHostPlatforms = Executor->GetHostPlatforms();
+		TConstArrayView<FStringView> ExecutorHostPlatforms = Executor->GetHostPlatforms();
 		TArray<FBuildWorker*, TInlineAllocator<8>> FunctionWorkers;
 		Functions.MultiFind(MakeTuple(Function, FunctionVersion), FunctionWorkers);
 		for (FBuildWorker* Worker : FunctionWorkers)

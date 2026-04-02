@@ -99,7 +99,7 @@ bool UFunctionalTestingManager::RunAllFunctionalTests(UObject* WorldContextObjec
 
 	if (Manager->bIsRunning)
 	{
-		UE_LOG(LogFunctionalTest, Log, TEXT("Functional tests are already running."));
+		UE_LOGF(LogFunctionalTest, Log, "Functional tests are already running.");
 		return true;
 	}
 	
@@ -117,7 +117,7 @@ bool UFunctionalTestingManager::RunAllFunctionalTests(UObject* WorldContextObjec
 
 	if (Manager->TestReproStrings.Num() > 0)
 	{
-		UE_LOG(LogFunctionalTest, Log, TEXT("Running tests indicated by Repro String: %s"), *ReproString);
+		UE_LOGF(LogFunctionalTest, Log, "Running tests indicated by Repro String: %ls", *ReproString);
 		Manager->TriggerFirstValidTest();
 	}
 	else
@@ -152,7 +152,7 @@ bool UFunctionalTestingManager::RunAllFunctionalTests(UObject* WorldContextObjec
 
 	if (Manager->bIsRunning == false)
 	{
-		UE_LOG(LogFunctionalTest, Warning, TEXT("No tests defined on map or . DONE."));
+		UE_LOGF(LogFunctionalTest, Warning, "No tests defined on map or . DONE.");
 		return false;
 	}
 
@@ -179,7 +179,7 @@ void UFunctionalTestingManager::TriggerFirstValidTest()
 	// in the log of any behavior change:
 	if(bInEditorWorld)
 	{
-		UE_LOG(LogTemp, Log, TEXT("Running %s in Editor World"), TestReproStrings.Num() > 0 ? *TestReproStrings[0] : TEXT("unknown test"));
+		UE_LOGF(LogTemp, Log, "Running %ls in Editor World", TestReproStrings.Num() > 0 ? *TestReproStrings[0] : TEXT("unknown test"));
 	}
 #endif
 	
@@ -308,11 +308,11 @@ void UFunctionalTestingManager::AllTestsDone()
 		SetReproString(StartingReproString);
 		TestsLeft = AllTests;
 
-		UE_LOG(LogFunctionalTest, Log, TEXT("----- Starting iteration %d -----"), CurrentIteration);
+		UE_LOGF(LogFunctionalTest, Log, "----- Starting iteration %d -----", CurrentIteration);
 		bIsRunning = RunFirstValidTest();
 		if (bIsRunning == false)
 		{
-			UE_LOG(LogFunctionalTest, Warning, TEXT("Failed to start another iteration."));
+			UE_LOGF(LogFunctionalTest, Warning, "Failed to start another iteration.");
 		}
 	}
 	else
@@ -337,7 +337,7 @@ bool UFunctionalTestingManager::RunFirstValidTest()
 
 		if (World == nullptr)
 		{
-			UE_LOG(LogFunctionalTest, Warning, TEXT("Unable to find testing world!"));
+			UE_LOGF(LogFunctionalTest, Warning, "Unable to find testing world!");
 			return bTestSuccessfullyTriggered;
 		}
 
@@ -351,7 +351,7 @@ bool UFunctionalTestingManager::RunFirstValidTest()
 			
 			if (TestParams.Num() == 0)
 			{
-				UE_LOG(LogFunctionalTest, Warning, TEXT("Unable to parse \'%s\'"), *SingleTestReproString);
+				UE_LOGF(LogFunctionalTest, Warning, "Unable to parse \'%ls\'", *SingleTestReproString);
 				continue;
 			}
 
@@ -392,17 +392,17 @@ bool UFunctionalTestingManager::RunFirstValidTest()
 				}
 				else
 				{
-					UE_LOG(LogFunctionalTest, Warning, TEXT("Test \'%s\' failed to start"), *TestToRun->GetName());
+					UE_LOGF(LogFunctionalTest, Warning, "Test \'%ls\' failed to start", *TestToRun->GetName());
 				}
 			}
 			else
 			{
-				UE_LOG(LogFunctionalTest, Warning, TEXT("Unable to find test \'%s\' in world %s, the available tests are..."), *TestName, *World->GetFullName());
+				UE_LOGF(LogFunctionalTest, Warning, "Unable to find test \'%ls\' in world %ls, the available tests are...", *TestName, *World->GetFullName());
 
 				// Find Actors by type (needs a UWorld object)
 				for (TActorIterator<AFunctionalTest> It(World); It; ++It)
 				{
-					UE_LOG(LogFunctionalTest, Warning, TEXT("\'%s\'."), *It->GetName());
+					UE_LOGF(LogFunctionalTest, Warning, "\'%ls\'.", *It->GetName());
 				}
 			}
 		}
@@ -432,7 +432,7 @@ bool UFunctionalTestingManager::RunFirstValidTest()
 				}
 				else
 				{
-					UE_LOG(LogFunctionalTest, Warning, TEXT("Test: %s failed to start"), *TestsLeft[Index]->GetName());
+					UE_LOGF(LogFunctionalTest, Warning, "Test: %ls failed to start", *TestsLeft[Index]->GetName());
 					bRemove = true;
 				}
 			}

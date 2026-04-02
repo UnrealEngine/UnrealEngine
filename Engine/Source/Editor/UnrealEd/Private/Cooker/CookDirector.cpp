@@ -132,16 +132,16 @@ FCookDirector::FCookDirector(UCookOnTheFlyServer& InCOTFS, int32 CookProcessCoun
 	ParseConfig(CookProcessCount, bConfigValid);
 	if (!bConfigValid)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("CookDirector initialization failure: config settings are invalid for multiprocess. CookMultiprocess is disabled and the cooker is running as a single process."));
+		UE_LOGF(LogCook, Error,
+			"CookDirector initialization failure: config settings are invalid for multiprocess. CookMultiprocess is disabled and the cooker is running as a single process.");
 		bMultiprocessAvailable = false;
 		return;
 	}
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
 	if (!SocketSubsystem)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("CookDirector initialization failure: platform does not support network sockets. CookMultiprocess is disabled and the cooker is running as a single process."));
+		UE_LOGF(LogCook, Error,
+			"CookDirector initialization failure: platform does not support network sockets. CookMultiprocess is disabled and the cooker is running as a single process.");
 		bMultiprocessAvailable = false;
 		return;
 	}
@@ -203,7 +203,7 @@ void FCookDirector::ParseConfig(int32 CookProcessCount, bool& bOutValid)
 	{
 		if (!Text.IsEmpty())
 		{
-			UE_LOG(LogCook, Warning, TEXT("Invalid selection \"%s\" for -ShowCookWorker."), *Text);
+			UE_LOGF(LogCook, Warning, "Invalid selection \"%ls\" for -ShowCookWorker.", *Text);
 		}
 		ShowWorkerOption = EShowWorker::CombinedLogs;
 	}
@@ -216,7 +216,7 @@ void FCookDirector::ParseConfig(int32 CookProcessCount, bool& bOutValid)
 		else if (Text == TEXT("CookBurden")) { LoadBalanceAlgorithm = ELoadBalanceAlgorithm::CookBurden; }
 		else
 		{
-			UE_LOG(LogCook, Warning, TEXT("Invalid selection \"%s\" for -CookLoadBalance."), *Text);
+			UE_LOGF(LogCook, Warning, "Invalid selection \"%ls\" for -CookLoadBalance.", *Text);
 		}
 	}
 
@@ -227,8 +227,8 @@ void FCookDirector::ParseConfig(int32 CookProcessCount, bool& bOutValid)
 	if (MultiprocessId != 0)
 	{
 		bOutValid = false;
-		UE_LOG(LogCook, Error,
-			TEXT("CookMultiprocess is incompatible with -MultiprocessId on the CookDirector's commandline. The CookDirector needs to be able to specify all MultiprocessIds."));
+		UE_LOGF(LogCook, Error,
+			"CookMultiprocess is incompatible with -MultiprocessId on the CookDirector's commandline. The CookDirector needs to be able to specify all MultiprocessIds.");
 	}
 }
 
@@ -457,8 +457,8 @@ void FCookDirector::AssignRequests(TArray<FWorkerId>&& InWorkers,
 			FWorkerId WorkerIdConstraint = Request->GetWorkerAssignmentConstraint();
 			if (WorkerIdConstraint.IsValid() && WorkerIdConstraint != WorkerId)
 			{
-				UE_LOG(LogCook, Warning,
-					TEXT("Package %s can only be cooked by a now-disconnected CookWorker. The package can not be cooked."),
+				UE_LOGF(LogCook, Warning,
+					"Package %ls can only be cooked by a now-disconnected CookWorker. The package can not be cooked.",
 					*Request->GetPackageName().ToString());
 				Assignment = FWorkerId::Invalid();
 				RemovedRequests.Add(Request);
@@ -587,8 +587,8 @@ void FCookDirector::AssignRequests(TArray<FWorkerId>&& InWorkers,
 			uint8 RemoteIndex = WorkerId.GetRemoteIndex();
 			if (RemoteIndex >= RemoteBatches.Num() || !RemoteIndexIsValid[RemoteIndex])
 			{
-				UE_LOG(LogCook, Error,
-					TEXT("Package %s can only be cooked by a now-disconnected CookWorker. The package can not be cooked."),
+				UE_LOGF(LogCook, Error,
+					"Package %ls can only be cooked by a now-disconnected CookWorker. The package can not be cooked.",
 					*Requests[RequestIndex]->GetPackageName().ToString());
 				WorkerId = FWorkerId::Invalid();
 				continue;
@@ -848,13 +848,13 @@ void FCookDirector::UpdateDisplayDiagnostics() const
 void FCookDirector::DisplayRemainingPackages() const
 {
 	constexpr int32 DisplayWidth = 16;
-	UE_LOG(LogCook, Display, TEXT("\t%s: %d packages remain."), *GetDisplayName(FWorkerId::Local(), DisplayWidth),
+	UE_LOGF(LogCook, Display, "\t%ls: %d packages remain.", *GetDisplayName(FWorkerId::Local(), DisplayWidth),
 		COTFS.NumMultiprocessLocalWorkerAssignments());
 	FScopeLock CommunicationScopeLock(&CommunicationLock);
 	for (const TPair<int32, TRefCountPtr<FCookWorkerServer>>& Pair : RemoteWorkers)
 	{
 		FCookWorkerServer* RemoteWorker = Pair.Value;
-		UE_LOG(LogCook, Display, TEXT("\t%s: %d packages remain."),
+		UE_LOGF(LogCook, Display, "\t%ls: %d packages remain.",
 			*GetDisplayName(*RemoteWorker, DisplayWidth), RemoteWorker->NumAssignments());
 	}
 }
@@ -1113,8 +1113,8 @@ void FCookDirector::Register(IMPCollector* Collector)
 	TRefCountPtr<IMPCollector>& Existing = Collectors.FindOrAdd(Collector->GetMessageType());
 	if (Existing)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("Duplicate IMPCollectors registered. Guid: %s, Existing: %s, Registering: %s. Keeping the Existing."),
+		UE_LOGF(LogCook, Error,
+			"Duplicate IMPCollectors registered. Guid: %ls, Existing: %ls, Registering: %ls. Keeping the Existing.",
 			*Collector->GetMessageType().ToString(), Existing->GetDebugName(), Collector->GetDebugName());
 		return;
 	}
@@ -1127,8 +1127,8 @@ void FCookDirector::Unregister(IMPCollector* Collector)
 	Collectors.RemoveAndCopyValue(Collector->GetMessageType(), Existing);
 	if (Existing && Existing.GetReference() != Collector)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("Duplicate IMPCollector during Unregister. Guid: %s, Existing: %s, Unregistering: %s. Ignoring the Unregister."),
+		UE_LOGF(LogCook, Error,
+			"Duplicate IMPCollector during Unregister. Guid: %ls, Existing: %ls, Unregistering: %ls. Ignoring the Unregister.",
 			*Collector->GetMessageType().ToString(), Existing->GetDebugName(), Collector->GetDebugName());
 		Collectors.Add(Collector->GetMessageType(), MoveTemp(Existing));
 	}
@@ -1156,8 +1156,8 @@ void FCookDirector::SetWorkersStalled(bool bInWorkersStalled)
 		const double CurrentTime = FPlatformTime::Seconds();
 		if (CurrentTime >= WorkersStalledWarnTimeSeconds)
 		{
-			UE_LOG(LogCook, Display,
-				TEXT("Cooker has been blocked with no results from remote CookWorkers for %.0f seconds."),
+			UE_LOGF(LogCook, Display,
+				"Cooker has been blocked with no results from remote CookWorkers for %.0f seconds.",
 				(float)(CurrentTime - WorkersStalledStartTimeSeconds));
 			WorkersStalledWarnTimeSeconds = CurrentTime + GCookProgressWarnBusyTime;
 		}
@@ -1202,7 +1202,7 @@ void FCookDirector::HandleHeartbeatMessage(FMPCollectorServerMessageContext& Con
 {
 	if (!bReadSuccessful)
 	{
-		UE_LOG(LogCook, Error, TEXT("Corrupt HeartbeatMessage received from CookWorker %d. It will be ignored."),
+		UE_LOGF(LogCook, Error, "Corrupt HeartbeatMessage received from CookWorker %d. It will be ignored.",
 			Context.GetProfileId());
 		return;
 	}
@@ -1239,9 +1239,8 @@ void FCookDirector::MoveFileSynchronized(const TCHAR* TempFileName, const TCHAR*
 		false /* EvenIfReadOnly */);
 	if (!bMoveSucceeded)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("Could not move UObject::CookAdditionalFilesOverride file transferred from CookWorker %s from %s -> %s. ")
-			TEXT("The file will be missing from cook output."),
+		UE_LOGF(LogCook, Error,
+			"Could not move UObject::CookAdditionalFilesOverride file transferred from CookWorker %ls from %ls -> %ls. " "The file will be missing from cook output.",
 			WorkerId.IsLocal() ? TEXT("Local") : *FString::Printf(TEXT("%u"), WorkerProfileId),
 			TempFileName, TargetFileName);
 	}
@@ -1307,8 +1306,8 @@ bool FCookDirector::TryCreateWorkerConnectSocket()
 		TEXT("FCookDirector-WorkerConnect"), ErrorReason);
 	if (!WorkerConnectSocket)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("CookDirector could not create listen socket, CookWorkers will be disabled. Reason: %s."),
+		UE_LOGF(LogCook, Error,
+			"CookDirector could not create listen socket, CookWorkers will be disabled. Reason: %ls.",
 			*ErrorReason);
 		return false;
 	}
@@ -1342,18 +1341,18 @@ void FCookDirector::InitializeWorkers()
 		&& (Options.bSkipHardReferences
 			|| (Options.bSkipSoftReferences && InitialRequestCount < MinRequestsForMPCookWithCookSinglePackage)))
 	{
-		UE_LOG(LogCook, Display,
-			TEXT("CookDirector initialization skipped: -CookSinglePackage was requested. CookMultiprocess is disabled and the cooker is running as a single process."));
+		UE_LOGF(LogCook, Display,
+			"CookDirector initialization skipped: -CookSinglePackage was requested. CookMultiprocess is disabled and the cooker is running as a single process.");
 		return;
 	}
 	if (Options.bCookList)
 	{
-		UE_LOG(LogCook, Display,
-			TEXT("CookDirector initialization skipped: -CookList was requested. CookMultiprocess is disabled and the cooker is running as a single process."));
+		UE_LOGF(LogCook, Display,
+			"CookDirector initialization skipped: -CookList was requested. CookMultiprocess is disabled and the cooker is running as a single process.");
 		return;
 	}
 
-	UE_LOG(LogCook, Display, TEXT("CookProcessCount=%d. CookMultiprocess is enabled with 1 CookDirector and %d %s."),
+	UE_LOGF(LogCook, Display, "CookProcessCount=%d. CookMultiprocess is enabled with 1 CookDirector and %d %ls.",
 		RequestedCookWorkerCount + 1, RequestedCookWorkerCount,
 		RequestedCookWorkerCount > 1 ? TEXT("CookWorkers") : TEXT("CookWorker"));
 
@@ -1449,7 +1448,7 @@ void FCookDirector::ActivateMachineResourceReduction()
 	SavedResources.MemoryTriggerGCAtPressureLevel = COTFS.MemoryTriggerGCAtPressureLevel;
 	COTFS.MemoryTriggerGCAtPressureLevel = FGenericPlatformMemoryStats::EMemoryPressureStatus::Critical;
 
-	UE_LOG(LogCook, Display, TEXT("CookMultiprocess changed CookSettings for Memory:%s"),
+	UE_LOGF(LogCook, Display, "CookMultiprocess changed CookSettings for Memory:%ls",
 		*COTFS.GetCookSettingsForMemoryLogText());
 
 	// Set CoreLimit for updating workerthreads in this process and passing to the commandline for workers
@@ -1481,9 +1480,9 @@ void FCookDirector::ActivateMachineResourceReduction()
 	// Update the number of ShaderCompilerWorkers that can be launched
 	GShaderCompilingManager->OnMachineResourcesChanged(CoreLimit, CoreIncludingHyperthreadsLimit);
 
-	UE_LOG(LogCook, Display, TEXT("CookMultiprocess changed number of cores from %d to %d."),
+	UE_LOGF(LogCook, Display, "CookMultiprocess changed number of cores from %d to %d.",
 		NumberOfCores, CoreLimit);
-	UE_LOG(LogCook, Display, TEXT("CookMultiprocess changed number of hyperthreads from %d to %d."),
+	UE_LOGF(LogCook, Display, "CookMultiprocess changed number of hyperthreads from %d to %d.",
 		HyperThreadCount, CoreIncludingHyperthreadsLimit);
 }
 
@@ -1504,7 +1503,7 @@ void FCookDirector::DeactivateMachineResourceReduction()
 	COTFS.MemoryMinFreePhysical = SavedResources.MemoryMinFreePhysical;
 	COTFS.MemoryTriggerGCAtPressureLevel = SavedResources.MemoryTriggerGCAtPressureLevel;
 
-	UE_LOG(LogCook, Display, TEXT("CookMultiprocess restored CookSettings for Memory:%s"),
+	UE_LOGF(LogCook, Display, "CookMultiprocess restored CookSettings for Memory:%ls",
 		*COTFS.GetCookSettingsForMemoryLogText());
 
 	check(IsInGameThread());
@@ -1514,8 +1513,8 @@ void FCookDirector::DeactivateMachineResourceReduction()
 
 	GShaderCompilingManager->OnMachineResourcesChanged(SavedResources.NumberOfCores, SavedResources.HyperThreadCount);
 
-	UE_LOG(LogCook, Display, TEXT("CookMultiprocess restored number of cores to %d."), SavedResources.NumberOfCores);
-	UE_LOG(LogCook, Display, TEXT("CookMultiprocess restored number of hyperthreads to %d."),
+	UE_LOGF(LogCook, Display, "CookMultiprocess restored number of cores to %d.", SavedResources.NumberOfCores);
+	UE_LOGF(LogCook, Display, "CookMultiprocess restored number of hyperthreads to %d.",
 		SavedResources.HyperThreadCount);
 }
 
@@ -1534,7 +1533,7 @@ void FCookDirector::TickWorkerConnects(ECookDirectorThread TickThread)
 		FSocket* WorkerSocket = WorkerConnectSocket->Accept(TEXT("Client Connection"));
 		if (!WorkerSocket)
 		{
-			UE_LOG(LogCook, Warning, TEXT("Pending connection failed to create a ClientSocket."));
+			UE_LOGF(LogCook, Warning, "Pending connection failed to create a ClientSocket.");
 		}
 		else
 		{
@@ -1551,8 +1550,8 @@ void FCookDirector::TickWorkerConnects(ECookDirectorThread TickThread)
 		Status = TryReadPacket(Conn.Socket, Conn.Buffer, Messages);
 		if (Status != EConnectionStatus::Okay)
 		{
-			UE_LOG(LogCook, Warning,
-				TEXT("Pending connection failed before sending a WorkerPacket: %s"), DescribeStatus(Status));
+			UE_LOGF(LogCook, Warning,
+				"Pending connection failed before sending a WorkerPacket: %ls", DescribeStatus(Status));
 			Iter.RemoveCurrent();
 		}
 		if (Messages.Num() == 0)
@@ -1564,16 +1563,16 @@ void FCookDirector::TickWorkerConnects(ECookDirectorThread TickThread)
 
 		if (Messages[0].MessageType != FWorkerConnectMessage::MessageType)
 		{
-			UE_LOG(LogCook, Warning,
-				TEXT("Pending connection sent a different message before sending a connection message. MessageType: %s. Connection will be ignored."),
+			UE_LOGF(LogCook, Warning,
+				"Pending connection sent a different message before sending a connection message. MessageType: %ls. Connection will be ignored.",
 				*Messages[0].MessageType.ToString());
 			continue;
 		}
 		FWorkerConnectMessage Message;
 		if (!Message.TryRead(MoveTemp(Messages[0].Object)))
 		{
-			UE_LOG(LogCook, Warning,
-				TEXT("Pending connection sent an invalid Connection Message. Connection will be ignored."));
+			UE_LOGF(LogCook, Warning,
+				"Pending connection sent an invalid Connection Message. Connection will be ignored.");
 			continue;
 		}
 		TRefCountPtr<FCookWorkerServer> RemoteWorker;
@@ -1593,8 +1592,8 @@ void FCookDirector::TickWorkerConnects(ECookDirectorThread TickThread)
 					}
 					ValidIndexes.RemoveSuffix(1); // Remove the terminating comma
 				}
-				UE_LOG(LogCook, Warning,
-					TEXT("Pending connection sent a Connection Message with invalid RemoteIndex %d. ValidIndexes = {%s}. Connection will be ignored."),
+				UE_LOGF(LogCook, Warning,
+					"Pending connection sent a Connection Message with invalid RemoteIndex %d. ValidIndexes = {%ls}. Connection will be ignored.",
 					Message.RemoteIndex, *ValidIndexes);
 				continue;
 			}
@@ -1605,8 +1604,8 @@ void FCookDirector::TickWorkerConnects(ECookDirectorThread TickThread)
 		Messages.RemoveAt(0);
 		if (!RemoteWorker->TryHandleConnectMessage(Message, LocalSocket, MoveTemp(Messages), TickThread))
 		{
-			UE_LOG(LogCook, Warning,
-				TEXT("Pending connection sent a Connection Message with an already in-use RemoteIndex. Connection will be ignored."));
+			UE_LOGF(LogCook, Warning,
+				"Pending connection sent a Connection Message with an already in-use RemoteIndex. Connection will be ignored.");
 			Sockets::CloseSocket(LocalSocket);
 			continue;
 		}
@@ -1759,7 +1758,7 @@ FString FCookDirector::GetWorkerCommandLine(FWorkerId WorkerId, int32 ProfileId)
 	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 	if (AssetRegistry.HasSerializedDiscoveryCache())
 	{
-		UE_CLOG(bAssetRegistryCacheWritingDisabled, LogCook, Warning, TEXT("Invalid configuration: The Cook Director has written an AssetRegistry discovery cache when explicitly told not to via -NoAssetRegistryCacheWrite"));
+		UE_CLOGF(bAssetRegistryCacheWritingDisabled, LogCook, Warning, "Invalid configuration: The Cook Director has written an AssetRegistry discovery cache when explicitly told not to via -NoAssetRegistryCacheWrite");
 		if (!bAssetRegistryCacheWritingDisabled)
 		{
 			// If the director was successful in writing a discovery cache, let workers re-use the director's cache
@@ -1792,19 +1791,19 @@ bool FDirectorConnectionInfo::TryParseCommandLine()
 {
 	if (!FParse::Value(FCommandLine::Get(), TEXT("-CookDirectorHost="), HostURI))
 	{
-		UE_LOG(LogCook, Error, TEXT("CookWorker startup failed: no CookDirector specified on commandline."));
+		UE_LOGF(LogCook, Error, "CookWorker startup failed: no CookDirector specified on commandline.");
 		return false;
 	}
 	uint32 MultiprocessId = UE::GetMultiprocessId();
 	if (MultiprocessId == 0 && !FParse::Value(FCommandLine::Get(), TEXT("-MultiprocessId="), MultiprocessId))
 	{
-		UE_LOG(LogCook, Error, TEXT("CookWorker startup failed: no MultiprocessId specified on commandline."));
+		UE_LOGF(LogCook, Error, "CookWorker startup failed: no MultiprocessId specified on commandline.");
 		return false;
 	}
 	if (MultiprocessId < 1 || 257 <= MultiprocessId)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("CookWorker startup failed: commandline had invalid -MultiprocessId=%d; MultiprocessId must be in the range [1, 256]."),
+		UE_LOGF(LogCook, Error,
+			"CookWorker startup failed: commandline had invalid -MultiprocessId=%d; MultiprocessId must be in the range [1, 256].",
 			MultiprocessId);
 		return false;
 	}
@@ -2011,8 +2010,8 @@ FCookDirector::FRetractionHandler::ERetractionState FCookDirector::FRetractionHa
 		IdleWorkerListText << Director.GetDisplayName(WorkerId) << TEXT(", ");
 	}
 	IdleWorkerListText.RemoveSuffix(2);
-	UE_LOG(LogCook, Display,
-		TEXT("Idle CookWorkers: { %s }. Retracting %d packages from %s to distribute to the idle CookWorkers."),
+	UE_LOGF(LogCook, Display,
+		"Idle CookWorkers: { %ls }. Retracting %d packages from %ls to distribute to the idle CookWorkers.",
 		*IdleWorkerListText, NumAssignmentsToRetract, *Director.GetDisplayName(BusiestWorker));
 	Director.DisplayRemainingPackages();
 
@@ -2190,8 +2189,8 @@ FCookDirector::FRetractionHandler::ERetractionState FCookDirector::FRetractionHa
 				return ERetractionState::Idle;
 			}
 		}
-		UE_CLOG(!IsCookIgnoreTimeouts(), LogCook, Display,
-			TEXT("%s has not responded to a RetractionRequest message for %.1f seconds. Continuing to wait..."),
+		UE_CLOGF(!IsCookIgnoreTimeouts(), LogCook, Display,
+			"%ls has not responded to a RetractionRequest message for %.1f seconds. Continuing to wait...",
 			*Director.GetDisplayName(ExpectedWorker), static_cast<float>(CurrentTime - MessageSentTimeSeconds));
 		LastWarnTimeSeconds = CurrentTime;
 		return ERetractionState::WaitingForResponse;
@@ -2268,23 +2267,23 @@ void FCookDirector::FRetractionHandler::HandleRetractionMessage(FMPCollectorServ
 	// Called from inside CommunicationLock
 	if (!bReadSuccessful)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("Corrupt RetractionResultsMessage received from CookWorker %d. It will be ignored and packages may fail to cook."),
+		UE_LOGF(LogCook, Error,
+			"Corrupt RetractionResultsMessage received from CookWorker %d. It will be ignored and packages may fail to cook.",
 			Context.GetProfileId());
 		return;
 	}
 
 	if (RetractionState != ERetractionState::WaitingForResponse)
 	{
-		UE_LOG(LogCook, Warning, TEXT("Retractionmessage received from CookWorker %d when we were not expecting one."),
+		UE_LOGF(LogCook, Warning, "Retractionmessage received from CookWorker %d when we were not expecting one.",
 			Context.GetProfileId());
 		InitializeForResultsMessage(Context.GetWorkerId());
 		bool bUnusedHadStateChange;
 		SetRetractionState(ERetractionState::WaitingForResponse, bUnusedHadStateChange);
 	}
 
-	UE_CLOG(WorkerWithResults.IsValid(), LogCook, Error,
-		TEXT("Unexpectedly received RetractionResults message from multiple CookWorkers. Merging the results."));
+	UE_CLOGF(WorkerWithResults.IsValid(), LogCook, Error,
+		"Unexpectedly received RetractionResults message from multiple CookWorkers. Merging the results.");
 	WorkerWithResults = Context.GetWorkerId();
 	PackagesToRetract.FindOrAdd(WorkerWithResults).Append(Message.ReturnedPackages);
 }
@@ -2329,8 +2328,8 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 						? EReachability::Runtime : EReachability::Build) ? TEXT("true") : TEXT("false"),
 					PlatformPair.Value.IsCommitted() ? TEXT("true") : TEXT("false"));
 			}
-			UE_LOG(LogCook, Warning,
-				TEXT("InternalCookerError: Package %s was retracted from %s, but already has no platforms needing commit. Demoting the package to idle instead of reassinging. State = %s. CookPhase = %s. WorkerAssignment = %s. [ %s ]"),
+			UE_LOGF(LogCook, Warning,
+				"InternalCookerError: Package %ls was retracted from %ls, but already has no platforms needing commit. Demoting the package to idle instead of reassinging. State = %ls. CookPhase = %ls. WorkerAssignment = %ls. [ %ls ]",
 				*PackageData->GetPackageName().ToString(), *Director.GetDisplayName(FromWorker), LexToString(PackageData->GetState()),
 				LexToString(CookPhase), *Director.GetDisplayName(PackageData->GetWorkerAssignment()), *PlatformDataText);
 			PackageData->SetWorkerAssignment(FWorkerId::Invalid());
@@ -2360,8 +2359,8 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 	}
 	if (AssignmentPackages.IsEmpty())
 	{
-		UE_LOG(LogCook, Display,
-			TEXT("Retraction results message received from %s; no packages were available for retraction."),
+		UE_LOGF(LogCook, Display,
+			"Retraction results message received from %ls; no packages were available for retraction.",
 			*Director.GetDisplayName(FromWorker));
 		Director.DisplayRemainingPackages();
 		return ERetractionResult::NoneAvailable;
@@ -2387,8 +2386,8 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 			}
 		}
 		// MPCOOKTODO: Add a method to PumpRequests long enough to assign the packages
-		UE_LOG(LogCook, Display,
-			TEXT("%d packages retracted from %s. No workers are currently idle so the packages were assigned evenly to all CookWorkers."),
+		UE_LOGF(LogCook, Display,
+			"%d packages retracted from %ls. No workers are currently idle so the packages were assigned evenly to all CookWorkers.",
 			AssignmentPackages.Num(), *Director.GetDisplayName(FromWorker));
 		Director.DisplayRemainingPackages();
 		return ERetractionResult::Retracted;
@@ -2404,7 +2403,7 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 		WorkerListText << Director.GetDisplayName(WorkerId) << TEXT(", ");
 	}
 	WorkerListText.RemoveSuffix(2);
-	UE_LOG(LogCook, Display, TEXT("%d packages retracted from %s and distributed to idle workers { %s }."),
+	UE_LOGF(LogCook, Display, "%d packages retracted from %ls and distributed to idle workers { %ls }.",
 		AssignmentPackages.Num(), *Director.GetDisplayName(FromWorker), *WorkerListText);
 
 	TMap<FPackageData*, TArray<FPackageData*>> RequestGraph;
@@ -2453,7 +2452,7 @@ FCookDirector::FRetractionHandler::ReassignPackages(const FWorkerId& FromWorker,
 				PackageData->Stall(EPackageState::SaveStalledAssignedToWorker, ESendFlags::QueueAddAndRemove);
 				// ShouldRetractionStallRatherThanDemote should not return true unless the Stall will succeed
 				check(PackageData->GetState() == EPackageState::SaveStalledAssignedToWorker);
-				UE_LOG(LogCook, Display, TEXT("Retracting generated package %s; it will remain in memory on the director's worker until the generator finishes saving."),
+				UE_LOGF(LogCook, Display, "Retracting generated package %ls; it will remain in memory on the director's worker until the generator finishes saving.",
 					*WriteToString<256>(PackageData->GetPackageName()));
 			}
 			else

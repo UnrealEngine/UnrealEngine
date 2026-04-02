@@ -18,7 +18,7 @@ namespace Audio
 		static bool IsAudioLinkEnabled = []() -> bool
 		{
 			const bool bAvailable = IModularFeatures::Get().IsModularFeatureAvailable(TEXT("AudioLink Factory"));
-			UE_CLOG(bAvailable,LogAudio, Display, TEXT("AudioLink is enabled, disabling hardware AudioFormats."));
+			UE_CLOGF(bAvailable,LogAudio, Display, "AudioLink is enabled, disabling hardware AudioFormats.");
 			return bAvailable;
 		}();
 		return !IsAudioLinkEnabled;
@@ -125,7 +125,7 @@ namespace Audio
 			// Platform supported?
 			if (!Format->IsPlatformSupported(IniPlatformName))
 			{
-				UE_LOG(LogAudio, Verbose, TEXT("Wave '%s', format '%s' doesn't support platform '%s'"),
+				UE_LOGF(LogAudio, Verbose, "Wave '%ls', format '%ls' doesn't support platform '%ls'",
 						*InWave.Name.ToString(), *InWave.FormatName.ToString(), *IniPlatformName.ToString());
 				return false;		
 			}
@@ -134,7 +134,7 @@ namespace Audio
 			// Channel count ok?
 			if (!Format->IsChannelCountSupported(InWave.NumChannels))
 			{
-				UE_LOG(LogAudio, Verbose, TEXT("Wave '%s', format '%s' doesn't support channel count: '%d'"),
+				UE_LOGF(LogAudio, Verbose, "Wave '%ls', format '%ls' doesn't support channel count: '%d'",
 					*InWave.Name.ToString(), *InWave.FormatName.ToString(), InWave.NumChannels);
 				return false;	
 			}
@@ -198,7 +198,7 @@ namespace Audio
 			else
 			{
 				AllWaveFormats = { NAME_BINKA, NAME_ADPCM, NAME_PCM, NAME_OPUS, NAME_RADA};
-				UE_LOG(LogAudio, Warning, TEXT("Audio:AllWaveFormats is not defined, defaulting to built in formats. (%s)"), *MakePrettyArrayToString(AllWaveFormats));
+				UE_LOGF(LogAudio, Warning, "Audio:AllWaveFormats is not defined, defaulting to built in formats. (%ls)", *MakePrettyArrayToString(AllWaveFormats));
 			}
 		}
 
@@ -221,11 +221,11 @@ namespace Audio
 			else
 			{
 				FallbackFormat = NAME_ADPCM;
-				UE_LOG(LogAudio, Warning, TEXT("Audio:FallbackFormat is not defined, defaulting to '%s'."), *FallbackFormat.GetPlainNameString());
+				UE_LOGF(LogAudio, Warning, "Audio:FallbackFormat is not defined, defaulting to '%ls'.", *FallbackFormat.GetPlainNameString());
 			}
 			if (!AllWaveFormats.Contains(FallbackFormat) && AllWaveFormats.Num() > 0)
 			{
-				UE_LOG(LogAudio, Warning, TEXT("FallbackFormat '%s' not defined in 'AllWaveFormats'. Using first format listed '%s'"), *FallbackFormatString, *AllWaveFormats[0].ToString());
+				UE_LOGF(LogAudio, Warning, "FallbackFormat '%ls' not defined in 'AllWaveFormats'. Using first format listed '%ls'", *FallbackFormatString, *AllWaveFormats[0].ToString());
 				FallbackFormat = AllWaveFormats[0];
 			}
 		}
@@ -240,11 +240,11 @@ namespace Audio
 			else
 			{
 				PlatformFormat = NAME_ADPCM;
-				UE_LOG(LogAudio, Warning, TEXT("Audio:PlatformFormat is not defined, defaulting to '%s'."), *PlatformFormat.GetPlainNameString());
+				UE_LOGF(LogAudio, Warning, "Audio:PlatformFormat is not defined, defaulting to '%ls'.", *PlatformFormat.GetPlainNameString());
 			}
 			if (!AllWaveFormats.Contains(PlatformFormat))
 			{
-				UE_LOG(LogAudio, Warning, TEXT("PlatformFormat '%s' not defined in 'AllWaveFormats'. Using fallback format '%s'"), *PlatformFormatString, *FallbackFormat.ToString());
+				UE_LOGF(LogAudio, Warning, "PlatformFormat '%ls' not defined in 'AllWaveFormats'. Using fallback format '%ls'", *PlatformFormatString, *FallbackFormat.ToString());
 				PlatformFormat = FallbackFormat;
 			}
 		}
@@ -259,16 +259,16 @@ namespace Audio
 			else
 			{
 				PlatformStreamingFormat = NAME_ADPCM;
-				UE_LOG(LogAudio, Warning, TEXT("Audio:PlatformStreamingFormat is not defined, defaulting to '%s'."), *PlatformStreamingFormat.GetPlainNameString());
+				UE_LOGF(LogAudio, Warning, "Audio:PlatformStreamingFormat is not defined, defaulting to '%ls'.", *PlatformStreamingFormat.GetPlainNameString());
 			}
 			if (!AllWaveFormats.Contains(PlatformStreamingFormat))
 			{
-				UE_LOG(LogAudio, Warning, TEXT("PlatformStreamingFormat '%s' not defined in 'AllWaveFormats'. Using fallback format '%s'"), *PlatformStreamingFormatString, *FallbackFormat.ToString());
+				UE_LOGF(LogAudio, Warning, "PlatformStreamingFormat '%ls' not defined in 'AllWaveFormats'. Using fallback format '%ls'", *PlatformStreamingFormatString, *FallbackFormat.ToString());
 				PlatformStreamingFormat = FallbackFormat;
 			}
 		}
 
-		UE_LOG(LogAudio, Verbose, TEXT("AudioFormatSettings: TargetName='%s', AllWaveFormats=(%s), Hints=(%s), PlatformFormat='%s', PlatformStreamingFormat='%s', FallbackFormat='%s'"),
+		UE_LOGF(LogAudio, Verbose, "AudioFormatSettings: TargetName='%ls', AllWaveFormats=(%ls), Hints=(%ls), PlatformFormat='%ls', PlatformStreamingFormat='%ls', FallbackFormat='%ls'",
 			*IniPlatformName.ToString(), *MakePrettyArrayToString(AllWaveFormats), *MakePrettyArrayToString(WaveFormatModuleHints), *PlatformFormat.ToString(), *PlatformStreamingFormat.ToString(), *FallbackFormat.ToString());	
 	}
 

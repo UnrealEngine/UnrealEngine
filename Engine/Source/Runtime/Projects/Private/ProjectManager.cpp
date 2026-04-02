@@ -42,7 +42,7 @@ bool FProjectManager::LoadProjectFile( const FString& InProjectFile )
 	FString UpdatedMessage = FString::Printf(TEXT("%s\n%s"), *FailureReason.ToString(), TEXT("For troubleshooting, please go to https://docs.unrealengine.com/SharingAndReleasing/Mobile/iOS"));
 	FailureReason = FText::FromString(UpdatedMessage);
 #endif
-	UE_LOG(LogProjectManager, Error, TEXT("%s"), *FailureReason.ToString());
+	UE_LOGF(LogProjectManager, Error, "%ls", *FailureReason.ToString());
 	FMessageDialog::Open(EAppMsgType::Ok, FailureReason);
 
 	return false;

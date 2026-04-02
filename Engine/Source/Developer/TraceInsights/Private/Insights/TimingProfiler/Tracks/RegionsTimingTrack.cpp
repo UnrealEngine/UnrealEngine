@@ -246,7 +246,7 @@ void FTimingRegionsTrack::BuildDrawState(ITimingEventsTrackDrawStateBuilder& Bui
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_CLOG(TotalTime > 1.0, LogTimingProfiler, Verbose, TEXT("[Regions] Updated draw state in %s."), *FormatTimeAuto(TotalTime));
+	UE_CLOGF(TotalTime > 1.0, LogTimingProfiler, Verbose, "[Regions] Updated draw state in %ls.", *FormatTimeAuto(TotalTime));
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

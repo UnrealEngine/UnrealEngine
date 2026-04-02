@@ -164,16 +164,16 @@ namespace UE::CoreUObject::Private
 				UnloadedPackages.Sort(FNameLexicalLess());
 				for (FName PackageName : UnloadedPackages)
 				{
-					UE_LOG(LogUObjectGlobals, Log, TEXT("Unloaded %s"), *PackageName.ToString());
+					UE_LOGF(LogUObjectGlobals, Log, "Unloaded %ls", *PackageName.ToString());
 				}
 
 				LoadedPackages.Sort(FNameLexicalLess());
 				for (FName PackageName : LoadedPackages)
 				{
-					UE_LOG(LogUObjectGlobals, Log, TEXT("Loaded %s"), *PackageName.ToString());
+					UE_LOGF(LogUObjectGlobals, Log, "Loaded %ls", *PackageName.ToString());
 				}
 
-				UE_LOG(LogUObjectGlobals, Log, TEXT("Unloaded Packages (%d out of %d)"), UnloadedPackages.Num(), LoadedPackages.Num() + UnloadedPackages.Num());
+				UE_LOGF(LogUObjectGlobals, Log, "Unloaded Packages (%d out of %d)", UnloadedPackages.Num(), LoadedPackages.Num() + UnloadedPackages.Num());
 			})
 	);
 

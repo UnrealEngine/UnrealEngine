@@ -921,7 +921,7 @@ struct TDynamicBufferPool : public FRenderResource
 
 		if (IsRenderAlarmLoggingEnabled())
 		{
-			UE_LOG(LogRendererCore, Warning, TEXT("FGlobalDynamicVertexBuffer::Allocate(%u), will have allocated %u total this frame"), SizeInBytes, TotalAllocatedMemory.load());
+			UE_LOGF(LogRendererCore, Warning, "FGlobalDynamicVertexBuffer::Allocate(%u), will have allocated %u total this frame", SizeInBytes, TotalAllocatedMemory.load());
 		}
 
 		if (bInitializeBuffer)

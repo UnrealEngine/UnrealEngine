@@ -1171,7 +1171,7 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 		FString NewMapPackageName;
 		if (!FEditorFileUtils::SaveCurrentLevel())
 		{
-			UE_LOG(LogLandscapeTools, Error, TEXT("Unable to save current level"));
+			UE_LOGF(LogLandscapeTools, Error, "Unable to save current level");
 			return FReply::Handled();
 		}
 	}
@@ -1191,7 +1191,7 @@ FReply FLandscapeEditorDetailCustomization_NewLandscape::OnCreateButtonClicked()
 
 	if (LayerImportResult == ELandscapeImportResult::Error)
 	{
-		UE_LOG(LogLandscapeTools, Error, TEXT("Unable to import weight maps"));
+		UE_LOGF(LogLandscapeTools, Error, "Unable to import weight maps");
 		return FReply::Handled();
 	}
 

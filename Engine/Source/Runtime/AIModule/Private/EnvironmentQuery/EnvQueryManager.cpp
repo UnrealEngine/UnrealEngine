@@ -145,7 +145,7 @@ int32 FEnvQueryRequest::Execute(EEnvQueryRunMode::Type RunMode, FQueryFinishedSi
 		Owner = FinishDelegate.GetUObject();
 		if (Owner == NULL)
 		{
-			UE_LOG(LogEQS, Warning, TEXT("Unknown owner of request: %s"), *GetNameSafe(QueryTemplate));
+			UE_LOGF(LogEQS, Warning, "Unknown owner of request: %ls", *GetNameSafe(QueryTemplate));
 			return INDEX_NONE;
 		}
 	}
@@ -155,7 +155,7 @@ int32 FEnvQueryRequest::Execute(EEnvQueryRunMode::Type RunMode, FQueryFinishedSi
 		World = GEngine->GetWorldFromContextObject(Owner, EGetWorldErrorMode::ReturnNull);
 		if (World == NULL)
 		{
-			UE_LOG(LogEQS, Warning, TEXT("Unable to access world with owner: %s"), *GetNameSafe(Owner));
+			UE_LOGF(LogEQS, Warning, "Unable to access world with owner: %ls", *GetNameSafe(Owner));
 			return INDEX_NONE;
 		}
 	}
@@ -163,7 +163,7 @@ int32 FEnvQueryRequest::Execute(EEnvQueryRunMode::Type RunMode, FQueryFinishedSi
 	UEnvQueryManager* EnvQueryManager = UEnvQueryManager::GetCurrent(World);
 	if (EnvQueryManager == NULL)
 	{
-		UE_LOG(LogEQS, Warning, TEXT("Missing EQS manager!"));
+		UE_LOGF(LogEQS, Warning, "Missing EQS manager!");
 		return INDEX_NONE;
 	}
 
@@ -1126,10 +1126,10 @@ void UEnvQueryManager::SetAllowTimeSlicing(bool bAllowTimeSlicing)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	bAllowEQSTimeSlicing = bAllowTimeSlicing;
 
-	UE_LOG(LogEQS, Log, TEXT("Set allow time slicing to %s."),
+	UE_LOGF(LogEQS, Log, "Set allow time slicing to %ls.",
 			bAllowEQSTimeSlicing ? TEXT("true") : TEXT("false"));
 #else
-	UE_LOG(LogEQS, Log, TEXT("Time slicing cannot be disabled in Test or Shipping builds.  SetAllowTimeSlicing does nothing."));
+	UE_LOGF(LogEQS, Log, "Time slicing cannot be disabled in Test or Shipping builds.  SetAllowTimeSlicing does nothing.");
 #endif
 }
 
@@ -1306,7 +1306,7 @@ void FEQSDebugger::SaveStats(const FString& FileName)
 		FileWriter->Close();
 		delete FileWriter;
 
-		UE_LOG(LogEQS, Display, TEXT("EQS debugger data saved! File: %s"), *FileName);
+		UE_LOGF(LogEQS, Display, "EQS debugger data saved! File: %ls", *FileName);
 	}
 }
 

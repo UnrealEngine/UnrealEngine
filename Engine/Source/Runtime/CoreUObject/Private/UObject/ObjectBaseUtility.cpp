@@ -185,7 +185,7 @@ void InitGarbageElimination()
 	{
 		// The old gc.PendingKillEnabled will always take precedence over gc.GarbageEliminationEnabled because the new setting is always present in BaseEngine.ini
 		// so until the project-level setting is renamed we assume the upgrade hasn't happened yet and the old setting should be used
-		UE_LOG(LogObj, Warning, TEXT("Deprecated ini setting [/Script/Engine.GarbageCollectionSettings] gc.PendingKillEnabled=%s found. Please rename it to gc.GarbageEliminationEnabled"),
+		UE_LOGF(LogObj, Warning, "Deprecated ini setting [/Script/Engine.GarbageCollectionSettings] gc.PendingKillEnabled=%ls found. Please rename it to gc.GarbageEliminationEnabled",
 			bGarbageEliminationEnabled ? TEXT("true") : TEXT("false"));
 	}
 	else
@@ -217,7 +217,7 @@ void UObjectBaseUtility::SetGarbageEliminationEnabled(bool bEnabled)
 	{
 		// Garbage elimination is not compatible when compact sets are default since it can modify key data which invalidates
 		// the lookup table used to manage the set which can lead to crashes or infinite loops on subsequent operations.
-		UE_LOG(LogObj, Warning, TEXT("Request made to enable Garbage Elimination, however this feature is not currently compatible with compact sets. Leaving it disabled."));
+		UE_LOGF(LogObj, Warning, "Request made to enable Garbage Elimination, however this feature is not currently compatible with compact sets. Leaving it disabled.");
 	}
 
 	UObjectBaseUtility::bGarbageEliminationEnabled = false;

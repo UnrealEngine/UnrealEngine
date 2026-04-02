@@ -430,7 +430,7 @@ EAppReturnType::Type OpenModalMessageDialog_Internal(EAppMsgCategory InMessageCa
 
 	if (GIsRunningUnattendedScript && InMessageType != EAppMsgType::Ok)
 	{
-		//UE_LOG(LogDialogs, Error, TEXT("Message Dialog was triggered in unattended script mode without a default value. %d will be used."), (int32)DefaultValue);
+		//UE_LOGF(LogDialogs, Error, "Message Dialog was triggered in unattended script mode without a default value. %d will be used.", (int32)DefaultValue);
 		if (FPlatformMisc::IsDebuggerPresent())
 		{
 			UE_DEBUG_BREAK();

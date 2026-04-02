@@ -16,11 +16,11 @@ FCmdLineParameters::FCmdLineParameters()
 
 const TCHAR* FCmdLineParameters::InitializeParameters() const
 {
-	UE_LOG(LogSubmitTool, Log, TEXT("Original command line: %s"), FCommandLine::Get());
+	UE_LOGF(LogSubmitTool, Log, "Original command line: %ls", FCommandLine::Get());
 	ConfigurePerforce();
 	ConfigureCoreLimit();
 	ConfigureTrace();
-	UE_LOG(LogSubmitTool, Log, TEXT("Modified command line: %s"), FCommandLine::Get());
+	UE_LOGF(LogSubmitTool, Log, "Modified command line: %ls", FCommandLine::Get());
 	return FCommandLine::Get();
 }
 
@@ -48,7 +48,7 @@ void FCmdLineParameters::ConfigurePerforce() const
 	NumParameters += FParse::Value(CommandLine, *FSubmitToolCmdLine::P4User, UserName);
 	NumParameters += FParse::Value(CommandLine, *FSubmitToolCmdLine::P4Client, ClientName);
 
-	UE_LOG(LogSubmitTool, Log, TEXT("Perforce parameters after reading command line: Server: '%s' | User: '%s' | Workspace: '%s'"), *ServerAndPort, *UserName, *ClientName);
+	UE_LOGF(LogSubmitTool, Log, "Perforce parameters after reading command line: Server: '%ls' | User: '%ls' | Workspace: '%ls'", *ServerAndPort, *UserName, *ClientName);
 	if (NumParameters == 3)
 	{
 		return;
@@ -109,7 +109,7 @@ void FCmdLineParameters::ConfigurePerforce() const
 						}
 					}
 				});
-			UE_LOG(LogSubmitTool, Log, TEXT("Perforce parameters after reading file \"%s\": Server: '%s' | User: '%s' | Workspace: '%s'"),
+			UE_LOGF(LogSubmitTool, Log, "Perforce parameters after reading file \"%ls\": Server: '%ls' | User: '%ls' | Workspace: '%ls'",
 				*P4ConfigFilePath, *ServerAndPort, *UserName, *ClientName);
 			if (NumParameters == 3)
 			{
@@ -134,7 +134,7 @@ void FCmdLineParameters::ConfigurePerforce() const
 		ClientName = FPlatformMisc::GetEnvironmentVariable(TEXT("P4CLIENT"));;
 		FCommandLine::Append(*WriteToString<128>(" -", FSubmitToolCmdLine::P4Client, " ", ClientName));
 	}
-	UE_LOG(LogSubmitTool, Log, TEXT("Perforce parameters after reading environment variables: Server: '%s' | User: '%s' | Workspace: '%s'"),
+	UE_LOGF(LogSubmitTool, Log, "Perforce parameters after reading environment variables: Server: '%ls' | User: '%ls' | Workspace: '%ls'",
 		*ServerAndPort, *UserName, *ClientName);
 }
 
@@ -175,18 +175,18 @@ bool FCmdLineParameters::ValidateParameters() const
 			{
 				if (Val.IsEmpty())
 				{
-					UE_LOG(LogSubmitTool, Error, TEXT("Command Line argument '-%s' has no value."), *Parameter->Key);
+					UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' has no value.", *Parameter->Key);
 					bIsValid = false;
 				}
 				else if(!Parameter->IsValid(Val))
 				{
-					UE_LOG(LogSubmitTool, Error, TEXT("Command Line argument '-%s' value '%s' is invalid."), *Parameter->Key, *Val);
+					UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' value '%ls' is invalid.", *Parameter->Key, *Val);
 					bIsValid = false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogSubmitTool, Error, TEXT("Command Line missing '-%s' argument."), *Parameter->Key);
+				UE_LOGF(LogSubmitTool, Error, "Command Line missing '-%ls' argument.", *Parameter->Key);
 				bIsValid = false;
 			}
 		}
@@ -198,7 +198,7 @@ bool FCmdLineParameters::ValidateParameters() const
 			{
 				if (Val.IsEmpty())
 				{
-					UE_LOG(LogSubmitTool, Error, TEXT("Command Line argument '-%s' has no value."), *Parameter->Key);
+					UE_LOGF(LogSubmitTool, Error, "Command Line argument '-%ls' has no value.", *Parameter->Key);
 					bIsValid = false;
 				}
 			}
@@ -212,7 +212,7 @@ void FCmdLineParameters::LogParameters() const
 {
 	for (const TSharedPtr<FCmdLineParameter>& Parameter : Parameters)
 	{
-		UE_LOG(LogSubmitTool, Warning, TEXT("-%s\t%s"), *Parameter->Key, *Parameter->Description);
+		UE_LOGF(LogSubmitTool, Warning, "-%ls\t%ls", *Parameter->Key, *Parameter->Description);
 	}
 }
 

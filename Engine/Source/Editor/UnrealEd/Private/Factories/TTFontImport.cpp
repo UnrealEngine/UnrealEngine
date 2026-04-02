@@ -64,7 +64,7 @@ namespace
 			return 10 + Ch - 'a';
 		else if (Ch >= 'A' && Ch <= 'F')
 			return 10 + Ch - 'A';
-		UE_LOG(LogTTFontImport, Fatal, TEXT("Expecting digit, got character %c"), Ch);
+		UE_LOGF(LogTTFontImport, Fatal, "Expecting digit, got character %c", Ch);
 		return 0;
 	}
 
@@ -783,7 +783,7 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromDC( UFont* Font, HDC dc, cons
 
 	if( StaticFindObject( NULL, Font, *TextureString ) )
 	{
-		UE_LOG(LogTTFontImport, Warning, TEXT("A texture named %s already exists!"), *TextureString );
+		UE_LOGF(LogTTFontImport, Warning, "A texture named %ls already exists!", *TextureString );
 	}
 	
 	// Create texture for page.
@@ -1264,14 +1264,14 @@ bool UTrueTypeFontFactory::CreateFontTexture(
 			const bool bisBitmapTooShort = RequiredHeight > BitmapHeight;
 			if (bisBitmapTooNarrow || bisBitmapTooShort)
 			{
-				UE_LOG(LogTTFontImport, Error, TEXT("At the specified font size, at least one font glyph would be larger than the maximum texture size you specified."));
+				UE_LOGF(LogTTFontImport, Error, "At the specified font size, at least one font glyph would be larger than the maximum texture size you specified.");
 				if (bisBitmapTooNarrow)
 				{
-					UE_LOG(LogTTFontImport, Error, TEXT("You should increase TexturePageWidth to at least %d."), RequiredWidth / ActualDistanceFieldScaleFactor);
+					UE_LOGF(LogTTFontImport, Error, "You should increase TexturePageWidth to at least %d.", RequiredWidth / ActualDistanceFieldScaleFactor);
 				}
 				else
 				{
-					UE_LOG(LogTTFontImport, Error, TEXT("You should increase TexturePageMaxHeight to at least %d."), RequiredHeight / ActualDistanceFieldScaleFactor);
+					UE_LOGF(LogTTFontImport, Error, "You should increase TexturePageMaxHeight to at least %d.", RequiredHeight / ActualDistanceFieldScaleFactor);
 				}
 
 				DeleteDC( DCHandle );
@@ -1406,7 +1406,7 @@ bool UTrueTypeFontFactory::CreateFontTexture(
 
 				TextOut( DCHandle, X, Y, Tmp, 1 );
 				
-				UE_LOG(LogTTFontImport, Log, TEXT("OutPutGlyph X=%d Y=%d FontHeight=%d FontWidth=%d Char=%04x U=%d V=%d =Usize=%d VSIze=%d"), 
+				UE_LOGF(LogTTFontImport, Log, "OutPutGlyph X=%d Y=%d FontHeight=%d FontWidth=%d Char=%04x U=%d V=%d =Usize=%d VSIze=%d", 
 					X,Y,FontHeight,FontWidth,Char,
 					NewCharacterRef.StartU ,
 					NewCharacterRef.StartV ,
@@ -1695,7 +1695,7 @@ UTexture2D* UTrueTypeFontFactory::CreateTextureFromBitmap( UFont* Font, uint8* B
 
 	if( StaticFindObject( NULL, Font, *TextureString ) )
 	{
-		UE_LOG(LogTTFontImport, Warning, TEXT("A texture named %s already exists!"), *TextureString );
+		UE_LOGF(LogTTFontImport, Warning, "A texture named %ls already exists!", *TextureString );
 	}
 	
 	// Create texture for page.
@@ -1883,7 +1883,7 @@ bool UTrueTypeFontFactory::CreateFontTexture(
 	uint8* BitmapDataPtr = (uint8*)FMemory::Malloc(BitmapDataSize);
 	if (BitmapDataPtr == nullptr)
 	{
-		UE_LOG(LogTTFontImport, Error, TEXT("Unable to allocate bitmap buffer for font texture. Please verify the texture page size and distance field scale factor settings."));
+		UE_LOGF(LogTTFontImport, Error, "Unable to allocate bitmap buffer for font texture. Please verify the texture page size and distance field scale factor settings.");
 		FT_Done_FreeType(FTLibrary);
 		return false;
 	}
@@ -2003,14 +2003,14 @@ bool UTrueTypeFontFactory::CreateFontTexture(
 			const bool bisBitmapTooShort = RequiredHeight > BitmapHeight;
 			if (bisBitmapTooNarrow || bisBitmapTooShort )
 			{
-				UE_LOG(LogTTFontImport, Error, TEXT( "At the specified font size, at least one font glyph would be larger than the maximum texture size you specified.") );
+				UE_LOGF(LogTTFontImport, Error, "At the specified font size, at least one font glyph would be larger than the maximum texture size you specified." );
 				if (bisBitmapTooNarrow)
 				{
-					UE_LOG(LogTTFontImport, Error, TEXT("You should increase TexturePageWidth to at least %d."), RequiredWidth / ActualDistanceFieldScaleFactor);
+					UE_LOGF(LogTTFontImport, Error, "You should increase TexturePageWidth to at least %d.", RequiredWidth / ActualDistanceFieldScaleFactor);
 				}
 				else
 				{
-					UE_LOG(LogTTFontImport, Error, TEXT("You should increase TexturePageMaxHeight to at least %d."), RequiredHeight / ActualDistanceFieldScaleFactor);
+					UE_LOGF(LogTTFontImport, Error, "You should increase TexturePageMaxHeight to at least %d.", RequiredHeight / ActualDistanceFieldScaleFactor);
 				}
 				
 				FMemory::Free( BitmapDataPtr );
@@ -2177,7 +2177,7 @@ bool UTrueTypeFontFactory::ImportTrueTypeFont(
 					verify(FFileHelper::LoadFileToString(FileText,*(ImportOptions->Data.CharsFilePath / *it)));
 					S+=FileText;
 				}
-				UE_LOG(LogTTFontImport, Warning, TEXT("Checked %d files"), Files.Num() );
+				UE_LOGF(LogTTFontImport, Warning, "Checked %d files", Files.Num() );
 			}
 			else
 			{
@@ -2214,7 +2214,7 @@ bool UTrueTypeFontFactory::ImportTrueTypeFont(
 				}
 				else if( *C==',' )
 				{
-					UE_LOG(LogTTFontImport, Warning, TEXT("Adding unicode character range %x-%x (%d-%d)"),From,To,From,To);
+					UE_LOGF(LogTTFontImport, Warning, "Adding unicode character range %x-%x (%d-%d)",From,To,From,To);
 					for( int32 i=From;i<=To&&i>=0&&i<65536;i++ )
 					{
 						Chars[i] = 1;
@@ -2224,7 +2224,7 @@ bool UTrueTypeFontFactory::ImportTrueTypeFont(
 					To=0;
 				}
 			}
-			UE_LOG(LogTTFontImport, Warning, TEXT("Adding unicode character range %x-%x (%d-%d)"),From,To,From,To);
+			UE_LOGF(LogTTFontImport, Warning, "Adding unicode character range %x-%x (%d-%d)",From,To,From,To);
 			for( int32 i=From; i<=To && i>=0 && i<65536; i++ )
 			{
 				Chars[i] = 1;
@@ -2253,7 +2253,7 @@ bool UTrueTypeFontFactory::ImportTrueTypeFont(
 			}
 		}
 
-		UE_LOG(LogTTFontImport, Warning, TEXT("Importing %d characters (unicode range %04x-%04x)"), j, Min, Max);
+		UE_LOGF(LogTTFontImport, Warning, "Importing %d characters (unicode range %04x-%04x)", j, Min, Max);
 
 		CharsPerPage = j;
 	}
@@ -2336,7 +2336,7 @@ bool UTrueTypeFontFactory::ImportTrueTypeFont(
 	bool bResult = CreateFontTexture( Font, Warn, NumResolutions, CharsPerPage, InverseMap, ResHeights );
 
 	double EndTime = FPlatformTime::Seconds();
-	UE_LOG(LogTTFontImport, Log,TEXT("ImportTrueTypeFont: Total Time %0.2f"), EndTime - StartTime);
+	UE_LOGF(LogTTFontImport, Log,"ImportTrueTypeFont: Total Time %0.2f", EndTime - StartTime);
 
 	return bResult;
 }

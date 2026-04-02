@@ -372,7 +372,7 @@ void FInputBindingManager::CheckForDuplicateDefaultChords( const FBindingContext
 			if (ExistingInfo->CommandName != InCommandInfo->CommandName)
 			{
 				// Two different commands with the same name in the same context or parent context
-				UE_LOG(LogSlate, Warning, TEXT("The command '%s.%s' has the same default chord as '%s.%s' [%s]"),
+				UE_LOGF(LogSlate, Warning, "The command '%ls.%ls' has the same default chord as '%ls.%ls' [%ls]",
 					*InCommandInfo->BindingContext.ToString(),
 					*InCommandInfo->CommandName.ToString(),
 					*ExistingInfo->BindingContext.ToString(),
@@ -541,7 +541,7 @@ void FInputBindingManager::CreateInputCommand( const TSharedRef<FBindingContext>
 				if (*PreviousInfo->ActiveChords[i] != PreviousInfo->DefaultChords[i])
 				{
 					// two user defined chords are the same within a context.  If the keybinding editor was used this wont happen so this must have been directly a modified user setting file
-					UE_LOG(LogSlate, Error, TEXT("Duplicate user defined chords found: [%s,%s].  Chord for %s being removed"), *InCommandInfo->GetLabel().ToString(), *PreviousInfo->GetLabel().ToString(), (ExistingInfo  ? *ExistingInfo->GetLabel().ToString() : TEXT("")));
+					UE_LOGF(LogSlate, Error, "Duplicate user defined chords found: [%ls,%ls].  Chord for %ls being removed", *InCommandInfo->GetLabel().ToString(), *PreviousInfo->GetLabel().ToString(), (ExistingInfo  ? *ExistingInfo->GetLabel().ToString() : TEXT("")));
 				}
 				ContextEntry.ChordToCommandInfoMaps[i].Remove(*PreviousInfo->ActiveChords[i]);
 				// Remove the existing chord. 
@@ -803,7 +803,7 @@ void FInputBindingManager::PrintAllInputCommands(bool bBoundOnly)
 {
 #if WITH_EDITOR
 
-	UE_LOG(LogSlate, Log, TEXT("UIContext List  ---------------"));
+	UE_LOGF(LogSlate, Log, "UIContext List  ---------------");
 	TArray<FName> ContextNames;
 	{	
 		for (TMap< FName, FContextEntry >::TConstIterator It(ContextMap); It; ++It)
@@ -817,12 +817,12 @@ void FInputBindingManager::PrintAllInputCommands(bool bBoundOnly)
 		{
 			for (const FName& ContextName : ContextNames)
 			{
-				UE_LOG(LogSlate, Log, TEXT("%s"), *ContextName.ToString());
+				UE_LOGF(LogSlate, Log, "%ls", *ContextName.ToString());
 			}
 		}
 	}
 
-	UE_LOG(LogSlate, Log, TEXT("UICommand List ---------------"));
+	UE_LOGF(LogSlate, Log, "UICommand List ---------------");
 	for (const FName& ContextName : ContextNames)
 	{
 		TArray<FString> Commands;
@@ -853,7 +853,7 @@ void FInputBindingManager::PrintAllInputCommands(bool bBoundOnly)
 
 		for (const FString& CommandName : Commands)
 		{
-			UE_LOG(LogSlate, Log, TEXT("%s.%s"), *ContextName.ToString(), *CommandName);
+			UE_LOGF(LogSlate, Log, "%ls.%ls", *ContextName.ToString(), *CommandName);
 		}
 	}
 #endif // WITH_EDITOR

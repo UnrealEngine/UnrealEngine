@@ -53,7 +53,7 @@ bool USkeletalMeshEditorSubsystem::RegenerateLOD(USkeletalMesh* SkeletalMesh, in
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("RegenerateLOD: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "RegenerateLOD: The SkeletalMesh is null.");
 		return false;
 	}
 
@@ -72,7 +72,7 @@ int32 USkeletalMeshEditorSubsystem::GetNumVerts(USkeletalMesh* SkeletalMesh, int
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetNumVerts: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetNumVerts: The SkeletalMesh is null.");
 		return 0;
 	}
 
@@ -99,7 +99,7 @@ int32 USkeletalMeshEditorSubsystem::GetNumSections( USkeletalMesh* SkeletalMesh,
 
 	if ( SkeletalMesh == nullptr )
 	{
-		UE_LOG( LogSkeletalMeshEditorSubsystem, Error, TEXT( "GetNumSections: The SkeletalMesh is null." ) );
+		UE_LOGF( LogSkeletalMeshEditorSubsystem, Error, "GetNumSections: The SkeletalMesh is null." );
 		return INDEX_NONE;
 	}
 
@@ -126,25 +126,25 @@ bool USkeletalMeshEditorSubsystem::GetSectionRecomputeTangent(const USkeletalMes
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionRecomputeTangent: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionRecomputeTangent: The SkeletalMesh is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetResourceForRendering() || !(SkeletalMesh->GetResourceForRendering()->LODRenderData.Num() > 0))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionRecomputeTangent: The render data is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionRecomputeTangent: The render data is null.");
 		return false;
 	}
 
 	TIndirectArray<FSkeletalMeshLODRenderData>& LodRenderData = SkeletalMesh->GetResourceForRendering()->LODRenderData;
 	if (!LodRenderData.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionRecomputeTangent: The LOD index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionRecomputeTangent: The LOD index is invalid.");
 		return false;
 	}
 	if (!LodRenderData[LODIndex].RenderSections.IsValidIndex(SectionIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionRecomputeTangent: The section index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionRecomputeTangent: The section index is invalid.");
 		return false;
 	}
 
@@ -163,25 +163,25 @@ bool USkeletalMeshEditorSubsystem::SetSectionRecomputeTangent(USkeletalMesh* Ske
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionRecomputeTangent: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionRecomputeTangent: The SkeletalMesh is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetImportedModel())
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionRecomputeTangent: The imported model is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionRecomputeTangent: The imported model is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionRecomputeTangent: The LOD index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionRecomputeTangent: The LOD index is invalid.");
 		return false;
 	}
 	FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 	if (!LODModel.Sections.IsValidIndex(SectionIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionRecomputeTangent: The section index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionRecomputeTangent: The section index is invalid.");
 		return false;
 	}
 
@@ -214,25 +214,25 @@ bool USkeletalMeshEditorSubsystem::GetSectionRecomputeTangentsVertexMaskChannel(
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionRecomputeTangentsVertexMaskChannel: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionRecomputeTangentsVertexMaskChannel: The SkeletalMesh is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetResourceForRendering() || !(SkeletalMesh->GetResourceForRendering()->LODRenderData.Num() > 0))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionRecomputeTangentsVertexMaskChannel: The render data is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionRecomputeTangentsVertexMaskChannel: The render data is null.");
 		return false;
 	}
 
 	TIndirectArray<FSkeletalMeshLODRenderData>& LodRenderData = SkeletalMesh->GetResourceForRendering()->LODRenderData;
 	if (!LodRenderData.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionRecomputeTangentsVertexMaskChannel: The LOD index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionRecomputeTangentsVertexMaskChannel: The LOD index is invalid.");
 		return false;
 	}
 	if (!LodRenderData[LODIndex].RenderSections.IsValidIndex(SectionIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionRecomputeTangentsVertexMaskChannel: The section index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionRecomputeTangentsVertexMaskChannel: The section index is invalid.");
 		return false;
 	}
 
@@ -251,25 +251,25 @@ bool USkeletalMeshEditorSubsystem::SetSectionRecomputeTangentsVertexMaskChannel(
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionRecomputeTangentsVertexMaskChannel: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionRecomputeTangentsVertexMaskChannel: The SkeletalMesh is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetImportedModel())
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionRecomputeTangentsVertexMaskChannel: The imported model is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionRecomputeTangentsVertexMaskChannel: The imported model is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionRecomputeTangentsVertexMaskChannel: The LOD index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionRecomputeTangentsVertexMaskChannel: The LOD index is invalid.");
 		return false;
 	}
 	FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 	if (!LODModel.Sections.IsValidIndex(SectionIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionRecomputeTangentsVertexMaskChannel: The section index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionRecomputeTangentsVertexMaskChannel: The section index is invalid.");
 		return false;
 	}
 
@@ -302,25 +302,25 @@ bool USkeletalMeshEditorSubsystem::GetSectionCastShadow(const USkeletalMesh* Ske
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionCastShadow: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionCastShadow: The SkeletalMesh is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetResourceForRendering() || !(SkeletalMesh->GetResourceForRendering()->LODRenderData.Num() > 0))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionCastShadow: The render data is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionCastShadow: The render data is null.");
 		return false;
 	}
 
 	TIndirectArray<FSkeletalMeshLODRenderData>& LodRenderData = SkeletalMesh->GetResourceForRendering()->LODRenderData;
 	if (!LodRenderData.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionCastShadow: The LOD index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionCastShadow: The LOD index is invalid.");
 		return false;
 	}
 	if (!LodRenderData[LODIndex].RenderSections.IsValidIndex(SectionIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionCastShadow: The section index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionCastShadow: The section index is invalid.");
 		return false;
 	}
 
@@ -339,25 +339,25 @@ bool USkeletalMeshEditorSubsystem::SetSectionCastShadow(USkeletalMesh* SkeletalM
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionCastShadow: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionCastShadow: The SkeletalMesh is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetImportedModel())
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionCastShadow: The imported model is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionCastShadow: The imported model is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionCastShadow: The LOD index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionCastShadow: The LOD index is invalid.");
 		return false;
 	}
 	FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 	if (!LODModel.Sections.IsValidIndex(SectionIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionCastShadow: The section index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionCastShadow: The section index is invalid.");
 		return false;
 	}
 
@@ -390,25 +390,25 @@ bool USkeletalMeshEditorSubsystem::GetSectionVisibleInRayTracing(const USkeletal
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionVisibleInRayTracing: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionVisibleInRayTracing: The SkeletalMesh is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetResourceForRendering() || !(SkeletalMesh->GetResourceForRendering()->LODRenderData.Num() > 0))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionVisibleInRayTracing: The render data is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionVisibleInRayTracing: The render data is null.");
 		return false;
 	}
 
 	TIndirectArray<FSkeletalMeshLODRenderData>& LodRenderData = SkeletalMesh->GetResourceForRendering()->LODRenderData;
 	if (!LodRenderData.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionVisibleInRayTracing: The LOD index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionVisibleInRayTracing: The LOD index is invalid.");
 		return false;
 	}
 	if (!LodRenderData[LODIndex].RenderSections.IsValidIndex(SectionIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetSectionVisibleInRayTracing: The section index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetSectionVisibleInRayTracing: The section index is invalid.");
 		return false;
 	}
 
@@ -427,25 +427,25 @@ bool USkeletalMeshEditorSubsystem::SetSectionVisibleInRayTracing(USkeletalMesh* 
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionVisibleInRayTracing: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionVisibleInRayTracing: The SkeletalMesh is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetImportedModel())
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionVisibleInRayTracing: The imported model is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionVisibleInRayTracing: The imported model is null.");
 		return false;
 	}
 
 	if (!SkeletalMesh->GetImportedModel()->LODModels.IsValidIndex(LODIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionVisibleInRayTracing: The LOD index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionVisibleInRayTracing: The LOD index is invalid.");
 		return false;
 	}
 	FSkeletalMeshLODModel& LODModel = SkeletalMesh->GetImportedModel()->LODModels[LODIndex];
 	if (!LODModel.Sections.IsValidIndex(SectionIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetSectionVisibleInRayTracing: The section index is invalid."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetSectionVisibleInRayTracing: The section index is invalid.");
 		return false;
 	}
 
@@ -478,14 +478,14 @@ UMaterialInterface* USkeletalMeshEditorSubsystem::GetMaterialSlotOverlayMaterial
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetMaterialSlotOverlayMaterial: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetMaterialSlotOverlayMaterial: The SkeletalMesh is null.");
 		return nullptr;
 	}
 
 	const TArray<FSkeletalMaterial>& SkeletalMaterials = SkeletalMesh->GetMaterials();
 	if (!SkeletalMaterials.IsValidIndex(SlotIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetMaterialSlotOverlayMaterial: Invalid skeletal mesh material slot index."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetMaterialSlotOverlayMaterial: Invalid skeletal mesh material slot index.");
 		return nullptr;
 	}
 	return SkeletalMaterials[SlotIndex].OverlayMaterialInterface;
@@ -502,14 +502,14 @@ bool USkeletalMeshEditorSubsystem::SetMaterialSlotOverlayMaterial(USkeletalMesh*
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetMaterialSlotOverlayMaterial: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetMaterialSlotOverlayMaterial: The SkeletalMesh is null.");
 		return false;
 	}
 
 	TArray<FSkeletalMaterial>& SkeletalMaterials = SkeletalMesh->GetMaterials();
 	if (!SkeletalMaterials.IsValidIndex(SlotIndex))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetMaterialSlotOverlayMaterial: Invalid skeletal mesh material slot index."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetMaterialSlotOverlayMaterial: Invalid skeletal mesh material slot index.");
 		return false;
 	}
 
@@ -567,7 +567,7 @@ int32 USkeletalMeshEditorSubsystem::GetLODMaterialSlot( USkeletalMesh* SkeletalM
 
 	if ( SkeletalMesh == nullptr )
 	{
-		UE_LOG( LogSkeletalMeshEditorSubsystem, Error, TEXT( "GetLODMaterialSlot: The SkeletalMesh is null." ) );
+		UE_LOGF( LogSkeletalMeshEditorSubsystem, Error, "GetLODMaterialSlot: The SkeletalMesh is null." );
 		return INDEX_NONE;
 	}
 
@@ -592,12 +592,12 @@ int32 USkeletalMeshEditorSubsystem::GetLODMaterialSlot( USkeletalMesh* SkeletalM
 			}
 			else
 			{
-				UE_LOG( LogSkeletalMeshEditorSubsystem, Error, TEXT( "GetLODMaterialSlot: Invalid SectionIndex." ) );
+				UE_LOGF( LogSkeletalMeshEditorSubsystem, Error, "GetLODMaterialSlot: Invalid SectionIndex." );
 			}
 		}
 		else
 		{
-			UE_LOG( LogSkeletalMeshEditorSubsystem, Error, TEXT( "GetLODMaterialSlot: Invalid LODIndex." ) );
+			UE_LOGF( LogSkeletalMeshEditorSubsystem, Error, "GetLODMaterialSlot: Invalid LODIndex." );
 		}
 	}
 
@@ -608,19 +608,19 @@ bool USkeletalMeshEditorSubsystem::RenameSocket(USkeletalMesh* SkeletalMesh, FNa
 {
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("RenameSocket: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "RenameSocket: The SkeletalMesh is null.");
 		return false;
 	}
 
 	if (SkeletalMesh->GetSkeleton() == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("RenameSocket: The SkeletalMesh's Skeleton is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "RenameSocket: The SkeletalMesh's Skeleton is null.");
 		return false;
 	}
 
 	if (NewName == NAME_None)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("RenameSocket: The NewName is None."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "RenameSocket: The NewName is None.");
 		return false;
 	}
 
@@ -632,7 +632,7 @@ bool USkeletalMeshEditorSubsystem::RenameSocket(USkeletalMesh* SkeletalMesh, FNa
 	USkeletalMeshSocket* MeshSocket = SkeletalMesh->FindSocket(OldName);
 	if (MeshSocket == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("RenameSocket: The socket named '%s' does not exist on the SkeletalMesh."), *OldName.ToString());
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "RenameSocket: The socket named '%ls' does not exist on the SkeletalMesh.", *OldName.ToString());
 		return false;
 	}
 
@@ -848,7 +848,7 @@ int32 USkeletalMeshEditorSubsystem::GetLODCount(USkeletalMesh* SkeletalMesh)
 {
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SkeletalMesh GetLODCount: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SkeletalMesh GetLODCount: The SkeletalMesh is null.");
 		return INDEX_NONE;
 	}
 
@@ -861,20 +861,20 @@ int32 USkeletalMeshEditorSubsystem::ImportLOD(USkeletalMesh* BaseMesh, const int
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SkeletalMesh ImportLOD: Cannot import or re-import when editor PIE is active."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SkeletalMesh ImportLOD: Cannot import or re-import when editor PIE is active.");
 		return INDEX_NONE;
 	}
 
 	if (BaseMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SkeletalMesh ImportLOD: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SkeletalMesh ImportLOD: The SkeletalMesh is null.");
 		return INDEX_NONE;
 	}
 
 	// Make sure the LODIndex we want to add the LOD is valid
 	if (BaseMesh->GetLODNum() < LODIndex)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SkeletalMesh ImportLOD: Invalid LODIndex, the LOD index cannot be greater the the number of LOD, skeletal mesh cannot have hole in the LOD array."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SkeletalMesh ImportLOD: Invalid LODIndex, the LOD index cannot be greater the the number of LOD, skeletal mesh cannot have hole in the LOD array.");
 		return INDEX_NONE;
 	}
 
@@ -892,7 +892,7 @@ int32 USkeletalMeshEditorSubsystem::ImportLOD(USkeletalMesh* BaseMesh, const int
 
 	if (!FPaths::FileExists(ResolveFilename))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SkeletalMesh ImportLOD: Invalid source filename."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SkeletalMesh ImportLOD: Invalid source filename.");
 		return INDEX_NONE;
 	}
 
@@ -915,7 +915,7 @@ int32 USkeletalMeshEditorSubsystem::ImportLOD(USkeletalMesh* BaseMesh, const int
 	constexpr bool bAsyncFalse = false;
 	if (!FbxMeshUtils::ImportSkeletalMeshLOD(BaseMesh, ResolveFilename, LODIndex, bAsyncFalse))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SkeletalMesh ImportLOD: Cannot import mesh LOD."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SkeletalMesh ImportLOD: Cannot import mesh LOD.");
 		return INDEX_NONE;
 	}
 
@@ -971,13 +971,13 @@ bool USkeletalMeshEditorSubsystem::ReimportAllCustomLODs(USkeletalMesh* Skeletal
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SkeletalMesh ReimportAllCustomLODs: Cannot import or re-import when editor PIE is active."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SkeletalMesh ReimportAllCustomLODs: Cannot import or re-import when editor PIE is active.");
 		return false;
 	}
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SkeletalMesh ReimportAllCustomLODs: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SkeletalMesh ReimportAllCustomLODs: The SkeletalMesh is null.");
 		return false;
 	}
 
@@ -998,7 +998,7 @@ bool USkeletalMeshEditorSubsystem::ReimportAllCustomLODs(USkeletalMesh* Skeletal
 
 		if (ImportLOD(SkeletalMesh, LODIndex, SkeletalMesh->GetLODInfo(LODIndex)->SourceImportFilename) != LODIndex)
 		{
-			UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SkeletalMesh ReimportAllCustomLODs: Cannot re-import LOD %d."), LODIndex);
+			UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SkeletalMesh ReimportAllCustomLODs: Cannot re-import LOD %d.", LODIndex);
 			bResult = false;
 		}
 	}
@@ -1016,14 +1016,14 @@ void USkeletalMeshEditorSubsystem::GetLodBuildSettings(const USkeletalMesh* Skel
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetLodReductionSettings: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetLodReductionSettings: The SkeletalMesh is null.");
 		return;
 	}
 
 	// If LOD 0 does not exist, warn and return
 	if (LodIndex < 0 || SkeletalMesh->GetLODNum() <= LodIndex)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetLodReductionSettings: Invalid LOD index."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetLodReductionSettings: Invalid LOD index.");
 		return;
 	}
 
@@ -1046,14 +1046,14 @@ void USkeletalMeshEditorSubsystem::SetLodBuildSettings(USkeletalMesh* SkeletalMe
 
 	if (SkeletalMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetLodReductionSettings: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetLodReductionSettings: The SkeletalMesh is null.");
 		return;
 	}
 
 	// If LOD 0 does not exist, warn and return
 	if (LodIndex < 0 || SkeletalMesh->GetLODNum() <= LodIndex)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("GetLodReductionSettings: Invalid LOD index."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "GetLodReductionSettings: Invalid LOD index.");
 		return;
 	}
 
@@ -1089,7 +1089,7 @@ UPhysicsAsset* USkeletalMeshEditorSubsystem::CreatePhysicsAsset(USkeletalMesh* S
 {
 	if (!SkeletalMesh)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("CreatePhysicsAsset failed: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "CreatePhysicsAsset failed: The SkeletalMesh is null.");
 		return nullptr;
 	}
 
@@ -1105,7 +1105,7 @@ UPhysicsAsset* USkeletalMeshEditorSubsystem::CreatePhysicsAsset(USkeletalMesh* S
 	// If an object with same name but different class exists, fail and warn the user
 	if ((Object != nullptr) && (Object->GetClass() != UPhysicsAsset::StaticClass()))
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("CreatePhysicsAsset failed: An object that is not a Physics Asset already exists with the name %s."), *ObjectName);
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "CreatePhysicsAsset failed: An object that is not a Physics Asset already exists with the name %ls.", *ObjectName);
 		return nullptr;
 	}
 
@@ -1127,7 +1127,7 @@ UPhysicsAsset* USkeletalMeshEditorSubsystem::CreatePhysicsAsset(USkeletalMesh* S
 		bool bSuccess = FPhysicsAssetUtils::CreateFromSkeletalMesh(NewPhysicsAsset, SkeletalMesh, NewBodyData, CreationErrorMessage, bSetToMesh);
 		if (!bSuccess)
 		{
-			UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("CreatePhysicsAsset failed: Couldn't create PhysicsAsset for the SkeletalMesh."));
+			UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "CreatePhysicsAsset failed: Couldn't create PhysicsAsset for the SkeletalMesh.");
 			ObjectTools::DeleteObjects({ NewPhysicsAsset }, false);
 			return nullptr;
 		}
@@ -1157,9 +1157,9 @@ bool USkeletalMeshEditorSubsystem::IsPhysicsAssetCompatible(USkeletalMesh* Targe
 		{
 			if (RefSkel.FindBoneIndex(Setup->BoneName) == INDEX_NONE)
 			{
-				UE_LOG(LogSkeletalMeshEditorSubsystem, 
+				UE_LOGF(LogSkeletalMeshEditorSubsystem, 
 				       Error, 
-				       TEXT("IsPhysicsAssetCompatible failed: bone %s is not present for skeletal mesh %s"), 
+				       "IsPhysicsAssetCompatible failed: bone %ls is not present for skeletal mesh %ls", 
 				       *Setup->BoneName.ToString(), 
 				       *TargetMesh->GetName());
 
@@ -1179,9 +1179,9 @@ bool USkeletalMeshEditorSubsystem::IsPhysicsAssetCompatible(USkeletalMesh* Targe
 
 			if (ConstraintBoneIndices[0] == INDEX_NONE)
 			{
-				UE_LOG(LogSkeletalMeshEditorSubsystem, 
+				UE_LOGF(LogSkeletalMeshEditorSubsystem, 
 				       Error, 
-				       TEXT("IsPhysicsAssetCompatible failed: bone %s is not present for skeletal mesh %s"), 
+				       "IsPhysicsAssetCompatible failed: bone %ls is not present for skeletal mesh %ls", 
 				       *Constraint->DefaultInstance.ConstraintBone1.ToString(), 
 				       *TargetMesh->GetName());
 
@@ -1190,9 +1190,9 @@ bool USkeletalMeshEditorSubsystem::IsPhysicsAssetCompatible(USkeletalMesh* Targe
 
 			if (ConstraintBoneIndices[1] == INDEX_NONE)
 			{
-				UE_LOG(LogSkeletalMeshEditorSubsystem, 
+				UE_LOGF(LogSkeletalMeshEditorSubsystem, 
 				       Error, 
-				       TEXT("IsPhysicsAssetCompatible failed: bone %s is not present for skeletal mesh %s"), 
+				       "IsPhysicsAssetCompatible failed: bone %ls is not present for skeletal mesh %ls", 
 				       *Constraint->DefaultInstance.ConstraintBone2.ToString(), 
 				       *TargetMesh->GetName());
 
@@ -1353,7 +1353,7 @@ void USkeletalMeshEditorSubsystem::SetAllowCPUAccess(USkeletalMesh* TargetMesh, 
 
 	if (TargetMesh == nullptr)
 	{
-		UE_LOG(LogSkeletalMeshEditorSubsystem, Error, TEXT("SetAllowCPUAccess: The SkeletalMesh is null."));
+		UE_LOGF(LogSkeletalMeshEditorSubsystem, Error, "SetAllowCPUAccess: The SkeletalMesh is null.");
 		return;
 	}
 

@@ -2519,12 +2519,12 @@ public:
 						TArray<IConsoleCommandExecutor*> CmdExecutors = IModularFeatures::Get().GetModularFeatureImplementations<IConsoleCommandExecutor>(IConsoleCommandExecutor::ModularFeatureName());
 						if (IConsoleCommandExecutor** CmdExecutor = CmdExecutors.FindByPredicate([](IConsoleCommandExecutor* CmdExecutor) { return CmdExecutor->GetName() == NAME_Cmd; }))
 						{
-							UE_LOG(LogExec, Log, TEXT("Executing console command: %s"), *Cmd);
+							UE_LOGF(LogExec, Log, "Executing console command: %ls", *Cmd);
 							(*CmdExecutor)->Exec(*Cmd);
 						}
 						else
 						{
-							UE_LOG(LogExec, Log, TEXT("Failed to execute console command: %s"), *Cmd);
+							UE_LOGF(LogExec, Log, "Failed to execute console command: %ls", *Cmd);
 						}
 					});
 			}

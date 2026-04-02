@@ -27,7 +27,7 @@ void UWorldPartitionRuntimeCellTransformerLog::PreTransform(ULevel* InLevel)
 
 	if (!bOnlyLogDifferences)
 	{
-		UE_LOG(LogWorldPartition, Log, TEXT("Level %s PreTransform Content:"), *InLevel->GetPackage()->GetName());
+		UE_LOGF(LogWorldPartition, Log, "Level %ls PreTransform Content:", *InLevel->GetPackage()->GetName());
 		DumpLevelContentStats(InLevel, ClassNumInstancesBefore);
 	}
 }
@@ -41,7 +41,7 @@ void UWorldPartitionRuntimeCellTransformerLog::PostTransform(ULevel* InLevel)
 	{
 		if (!ClassNumInstancesBefore.OrderIndependentCompareEqual(ClassNumInstancesAfter))
 		{
-			UE_LOG(LogWorldPartition, Log, TEXT("Level %s PostTransform Delta:"), *InLevel->GetPackage()->GetName());
+			UE_LOGF(LogWorldPartition, Log, "Level %ls PostTransform Delta:", *InLevel->GetPackage()->GetName());
 
 			TMap<UClass*, int32> ClassNumInstancesDelta;
 
@@ -64,7 +64,7 @@ void UWorldPartitionRuntimeCellTransformerLog::PostTransform(ULevel* InLevel)
 	}
 	else
 	{
-		UE_LOG(LogWorldPartition, Log, TEXT("Level %s PostTransform Content:"), *InLevel->GetPackage()->GetName());
+		UE_LOGF(LogWorldPartition, Log, "Level %ls PostTransform Content:", *InLevel->GetPackage()->GetName());
 		DumpLevelContentStats(InLevel, ClassNumInstancesAfter);
 	}
 
@@ -88,13 +88,13 @@ void UWorldPartitionRuntimeCellTransformerLog::DumpLevelContentStats(ULevel* InL
 {
 	if (InClassNumInstances.Num())
 	{
-		UE_LOG(LogWorldPartition, Log, TEXT("\tNum Actors: %d"), InLevel->Actors.Num());
-		UE_LOG(LogWorldPartition, Log, TEXT("\tActor Class Breakdown:"));
+		UE_LOGF(LogWorldPartition, Log, "\tNum Actors: %d", InLevel->Actors.Num());
+		UE_LOGF(LogWorldPartition, Log, "\tActor Class Breakdown:");
 		for (auto& [Class, NumInstances] : InClassNumInstances)
 		{
 			if (NumInstances)
 			{
-				UE_LOG(LogWorldPartition, Log, TEXT("\t\t%s: %d"), *Class->GetName(), NumInstances);
+				UE_LOGF(LogWorldPartition, Log, "\t\t%ls: %d", *Class->GetName(), NumInstances);
 			}
 		}
 	}

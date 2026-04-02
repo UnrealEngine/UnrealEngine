@@ -87,11 +87,11 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 
 	if (GRHIVendorId == 0)
 	{
-		UE_LOG(LogRHI, Log, TEXT("Skipping driver check, no vendor ID set."));
+		UE_LOGF(LogRHI, Log, "Skipping driver check, no vendor ID set.");
 		return;
 	}
 
-	UE_LOG(LogRHI, Log, TEXT("Performing driver check for denylisted drivers."));
+	UE_LOGF(LogRHI, Log, "Performing driver check for denylisted drivers.");
 
 	FGPUDriverInfo DriverInfo;
 	DriverInfo.VendorId = GRHIVendorId;
@@ -154,7 +154,7 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 		}
 
 		const FString SuggestedDriverString = DetectedGPUHardware.FindSuggestedDriverVersion();
-		UE_LOG(LogRHI, Warning, TEXT("Out of date driver found. Using: '%s' Suggested: '%s'"), *DriverInfo.UserDriverVersion, (SuggestedDriverString.IsEmpty() ? TEXT("Unknown") : *SuggestedDriverString));
+		UE_LOGF(LogRHI, Warning, "Out of date driver found. Using: '%ls' Suggested: '%ls'", *DriverInfo.UserDriverVersion, (SuggestedDriverString.IsEmpty() ? TEXT("Unknown") : *SuggestedDriverString));
 
 		// Only alert users who are capable of updating their driver. Assume vendors with an empty list can always update.
 		// The warning message can also be suppressed with r.WarnOfBadDrivers=0.
@@ -163,7 +163,7 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 
 		if (bShowPrompt)
 		{
-			UE_LOG(LogRHI, Log, TEXT("Current driver is denylisted."));
+			UE_LOGF(LogRHI, Log, "Current driver is denylisted.");
 
 			// Note: we don't localize the vendor's name.
 			FString VendorString = DriverInfo.ProviderName;
@@ -236,15 +236,14 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 			if (GBadDriverWarningIsFatal)
 			{
 				// Force a fatal error depending on CVar.
-				UE_LOG(LogRHI, Fatal, TEXT("Fatal crash requested when graphics drivers are out of date.\n")
-					TEXT("To prevent this crash, please update drivers."));
+				UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n" "To prevent this crash, please update drivers.");
 			}
 #endif
 			bDriverDenylistMessageShown = true;
 		}
 		else
 		{
-			UE_LOG(LogRHI, Warning, TEXT("Running with bad GPU drivers but warning dialog will not be shown: bDeviceCanUpdateDriver=%d, VendorHasEntries=%d, IsUnattended=%d, r.WarnOfBadDrivers=%d"), bDeviceCanUpdateDriver, bVendorHasEntries, FApp::IsUnattended(), GWarnOfBadDrivers);
+			UE_LOGF(LogRHI, Warning, "Running with bad GPU drivers but warning dialog will not be shown: bDeviceCanUpdateDriver=%d, VendorHasEntries=%d, IsUnattended=%d, r.WarnOfBadDrivers=%d", bDeviceCanUpdateDriver, bVendorHasEntries, FApp::IsUnattended(), GWarnOfBadDrivers);
 		}
 	}
 }
@@ -273,8 +272,7 @@ void RHIDetectAndWarnOfBadDrivers(bool bHasEditorToken)
 		if (GBadDriverWarningIsFatal)
 		{
 			// Force a fatal error depending on CVar
-		UE_LOG(LogRHI, Fatal, TEXT("Fatal crash requested when graphics drivers are out of date.\n")
-			TEXT("To prevent this crash, please update macOS."));
+		UE_LOGF(LogRHI, Fatal, "Fatal crash requested when graphics drivers are out of date.\n" "To prevent this crash, please update macOS.");
 		}
 #endif
 		bDriverDenylistMessageShown = true;
@@ -318,10 +316,10 @@ void RHIInit(bool bHasEditorToken)
 					GRHIAdapterDriverDate = GPUDriverInfo.DriverDate;
 				}
 
-				UE_LOG(LogRHI, Log, TEXT("RHI Adapter Info:"));
-				UE_LOG(LogRHI, Log, TEXT("            Name: %s"), *GRHIAdapterName);
-				UE_LOG(LogRHI, Log, TEXT("  Driver Version: %s (internal:%s, unified:%s)"), *GRHIAdapterUserDriverVersion, *GRHIAdapterInternalDriverVersion, *GPUDriverInfo.GetUnifiedDriverVersion());
-				UE_LOG(LogRHI, Log, TEXT("     Driver Date: %s"), *GRHIAdapterDriverDate);
+				UE_LOGF(LogRHI, Log, "RHI Adapter Info:");
+				UE_LOGF(LogRHI, Log, "            Name: %ls", *GRHIAdapterName);
+				UE_LOGF(LogRHI, Log, "  Driver Version: %ls (internal:%ls, unified:%ls)", *GRHIAdapterUserDriverVersion, *GRHIAdapterInternalDriverVersion, *GPUDriverInfo.GetUnifiedDriverVersion());
+				UE_LOGF(LogRHI, Log, "     Driver Date: %ls", *GRHIAdapterDriverDate);
 
 				RHIDetectAndWarnOfBadDrivers(bHasEditorToken);
 #endif
@@ -387,7 +385,7 @@ void RHIInit(bool bHasEditorToken)
 			{
 				if (GetMaxSupportedFeatureLevel(OverrideShaderPlatform) == GMaxRHIFeatureLevel)
 				{
-					UE_LOG(LogRHI, Log, TEXT("Overriding shader platform to use from %s to %s"),
+					UE_LOGF(LogRHI, Log, "Overriding shader platform to use from %ls to %ls",
 						*LexToString(GMaxRHIShaderPlatform, false),
 						*LexToString(OverrideShaderPlatform, false));
 
@@ -396,7 +394,7 @@ void RHIInit(bool bHasEditorToken)
 				}
 				else
 				{
-					UE_LOG(LogRHI, Log, TEXT("Cannot override to use shaderplatform %s, its max feature level %s does not match current max feature level %s"),
+					UE_LOGF(LogRHI, Log, "Cannot override to use shaderplatform %ls, its max feature level %ls does not match current max feature level %ls",
 						*LexToString(OverrideShaderPlatform, false),
 						*LexToString(GetMaxSupportedFeatureLevel(OverrideShaderPlatform)),
 						*LexToString(GMaxRHIFeatureLevel)
@@ -405,12 +403,12 @@ void RHIInit(bool bHasEditorToken)
 			}
 			else
 			{
-				UE_LOG(LogRHI, Log, TEXT("Cannot override to use shader platform %s, it is not a preview platform"), *LexToString(OverrideShaderPlatform, false));
+				UE_LOGF(LogRHI, Log, "Cannot override to use shader platform %ls, it is not a preview platform", *LexToString(OverrideShaderPlatform, false));
 			}
 		}
 		else
 		{
-			UE_LOG(LogRHI, Log, TEXT("Shader platform %s is not a valid platform, cannot use it."), *LexToString(OverrideShaderPlatform, false));
+			UE_LOGF(LogRHI, Log, "Shader platform %ls is not a valid platform, cannot use it.", *LexToString(OverrideShaderPlatform, false));
 		}
 	}
 #endif
@@ -524,12 +522,12 @@ void FDynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* Texture, FIntRect Rect,
 
 void FDynamicRHI::EnableIdealGPUCaptureOptions(bool bEnabled)
 {
-	UE_LOG(LogRHI, Display, TEXT("Setting GPU Capture Options: %i"), bEnabled ? 1 : 0);
+	UE_LOGF(LogRHI, Display, "Setting GPU Capture Options: %i", bEnabled ? 1 : 0);
 
 	// Draw Events
 	if (bEnabled != (GetEmitDrawEvents() != 0))
 	{
-		UE_LOG(LogRHI, Display, TEXT("Toggling draw events: %i"), bEnabled ? 1 : 0);
+		UE_LOGF(LogRHI, Display, "Toggling draw events: %i", bEnabled ? 1 : 0);
 		SetEmitDrawEvents(bEnabled);
 	}
 
@@ -539,7 +537,7 @@ void FDynamicRHI::EnableIdealGPUCaptureOptions(bool bEnabled)
 	{
 		if (bEnabled != (ShowMaterialDrawEventVar->GetInt() != 0))
 		{
-			UE_LOG(LogRHI, Display, TEXT("Toggling showmaterialdrawevents: %i"), bEnabled ? 1 : 0);
+			UE_LOGF(LogRHI, Display, "Toggling showmaterialdrawevents: %i", bEnabled ? 1 : 0);
 			ShowMaterialDrawEventVar->Set(bEnabled ? -1 : 0);
 		}
 	}
@@ -550,12 +548,12 @@ void FDynamicRHI::EnableIdealGPUCaptureOptions(bool bEnabled)
 	{
 		if (bEnabled)
 		{
-			UE_LOG(LogRHI, Display, TEXT("Enabling full RDG events (r.RDG.Events 3)"));
+			UE_LOGF(LogRHI, Display, "Enabling full RDG events (r.RDG.Events 3)");
 			RDGEvents->Set(3, ECVF_SetByCode);
 		}
 		else
 		{
-			UE_LOG(LogRHI, Display, TEXT("Resetting RDG events to default (r.RDG.Events)"));
+			UE_LOGF(LogRHI, Display, "Resetting RDG events to default (r.RDG.Events)");
 			RDGEvents->Unset(ECVF_SetByCode);
 		}
 	}
@@ -585,12 +583,12 @@ void FDynamicRHI::RHIUpdateTextureReference(FRHICommandListBase& RHICmdList, FRH
 
 void FDynamicRHI::RHIVirtualTextureSetFirstMipInMemory(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 FirstMip)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("The current RHI does not implement support for virtually allocated textures."));
+	UE_LOGF(LogRHI, Fatal, "The current RHI does not implement support for virtually allocated textures.");
 }
 
 void FDynamicRHI::RHIVirtualTextureSetFirstMipVisible(FRHICommandListImmediate& RHICmdList, FRHITexture* TextureRHI, uint32 FirstMip)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("The current RHI does not implement support for virtually allocated textures."));
+	UE_LOGF(LogRHI, Fatal, "The current RHI does not implement support for virtually allocated textures.");
 }
 
 uint64 FDynamicRHI::RHIGetMinimumAlignmentForBufferBackedSRV(EPixelFormat Format)

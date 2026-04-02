@@ -153,7 +153,7 @@ void* FUnixPlatformProcess::GetDllHandle( const TCHAR* Filename )
 
 	if (!Handle)
 	{
-		UE_LOG(LogCore, Warning, TEXT("dlopen failed: %s"), UTF8_TO_TCHAR(dlerror()) );
+		UE_LOGF(LogCore, Warning, "dlopen failed: %ls", UTF8_TO_TCHAR(dlerror()) );
 	}
 
 	return Handle;
@@ -343,7 +343,7 @@ const TCHAR* FUnixPlatformProcess::UserHomeDir()
 			else
 			{
 				FCString::Strncpy(CachedResult, FUnixPlatformProcess::UserTempDir(), UE_ARRAY_COUNT(CachedResult));
-				UE_LOG(LogInit, Warning, TEXT("Could get determine user home directory.  Using temporary directory: %s"), CachedResult);
+				UE_LOGF(LogInit, Warning, "Could get determine user home directory.  Using temporary directory: %ls", CachedResult);
 			}
 		}
 	}
@@ -416,14 +416,14 @@ bool FUnixPlatformProcess::SetProcessLimits(EProcessResource::Type Resource, uin
 			break;
 
 		default:
-			UE_LOG(LogHAL, Warning, TEXT("Unknown resource type %d"), Resource);
+			UE_LOGF(LogHAL, Warning, "Unknown resource type %d", Resource);
 			return false;
 	}
 
 	if (setrlimit(NativeResource, &NativeLimit) != 0)
 	{
 		int ErrNo = errno;
-		UE_LOG(LogHAL, Warning, TEXT("setrlimit(%d, limit_cur=%d, limit_max=%d) failed with error %d (%s)\n"), NativeResource, NativeLimit.rlim_cur, NativeLimit.rlim_max, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogHAL, Warning, "setrlimit(%d, limit_cur=%d, limit_max=%d) failed with error %d (%ls)\n", NativeResource, NativeLimit.rlim_cur, NativeLimit.rlim_max, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 		return false;
 	}
 
@@ -451,7 +451,7 @@ const TCHAR* FUnixPlatformProcess::ExecutablePath()
 		if (readlink( "/proc/self/exe", SelfPath, UE_ARRAY_COUNT(SelfPath) - 1) == -1)
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Fatal, TEXT("readlink() failed with errno = %d (%s)"), ErrNo,
+			UE_LOGF(LogHAL, Fatal, "readlink() failed with errno = %d (%ls)", ErrNo,
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 			return CachedResult;
 		}
@@ -474,7 +474,7 @@ const TCHAR* FUnixPlatformProcess::ExecutableName(bool bRemoveExtension)
 		if (readlink( "/proc/self/exe", SelfPath, UE_ARRAY_COUNT(SelfPath) - 1) == -1)
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Fatal, TEXT("readlink() failed with errno = %d (%s)"), ErrNo,
+			UE_LOGF(LogHAL, Fatal, "readlink() failed with errno = %d (%ls)", ErrNo,
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 			return CachedResult;
 		}
@@ -544,7 +544,7 @@ FString FPipeHandle::Read()
 	}
 	else
 	{
-		UE_LOG(LogHAL, Fatal, TEXT("ioctl(..., FIONREAD, ...) failed with errno=%d (%s)"), errno, StringCast< TCHAR >(strerror(errno)).Get());
+		UE_LOGF(LogHAL, Fatal, "ioctl(..., FIONREAD, ...) failed with errno=%d (%ls)", errno, StringCast< TCHAR >(strerror(errno)).Get());
 	}
 
 	return Output;
@@ -600,7 +600,7 @@ bool FUnixPlatformProcess::CreatePipe(void*& ReadPipe, void*& WritePipe, bool bW
 	if (-1 == pipe(PipeFd))
 	{
 		int ErrNo = errno;
-		UE_LOG(LogHAL, Warning, TEXT("pipe() failed with errno = %d (%s)"), ErrNo, 
+		UE_LOGF(LogHAL, Warning, "pipe() failed with errno = %d (%ls)", ErrNo, 
 			StringCast< TCHAR >(strerror(ErrNo)).Get());
 		return false;
 	}
@@ -704,7 +704,7 @@ void FUnixPlatformProcess::LaunchURL(const TCHAR* URL, const TCHAR* Parms, FStri
 
 	// @todo This ignores params and error; mostly a stub
 	pid_t pid = fork();
-	UE_LOG(LogHAL, Verbose, TEXT("FUnixPlatformProcess::LaunchURL: '%s'"), URL);
+	UE_LOGF(LogHAL, Verbose, "FUnixPlatformProcess::LaunchURL: '%ls'", URL);
 	if (pid == 0)
 	{
 		exit(execl("/usr/bin/xdg-open", "xdg-open", TCHAR_TO_UTF8(URL), (char *)0));
@@ -753,7 +753,7 @@ struct FChildWaiterThread : public FRunnable
 				if (errno != EINTR)
 				{
 					int ErrNo = errno;
-					UE_LOG(LogHAL, Fatal, TEXT("FChildWaiterThread::Run(): waitid for pid %d failed (errno=%d, %s)"), 
+					UE_LOGF(LogHAL, Fatal, "FChildWaiterThread::Run(): waitid for pid %d failed (errno=%d, %ls)", 
 							 static_cast< int32 >(ChildPid), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 					break;	// exit the loop if for some reason Fatal log (above) returns
 				}
@@ -802,7 +802,7 @@ namespace UnixPlatformProcess
 		if (UNLIKELY(stat(AbsoluteFilenameUTF8, &FilePerms) == -1))
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("UnixPlatformProcess::AttemptToMakeExecIfNotAlready: could not stat '%s', errno=%d (%s)"),
+			UE_LOGF(LogHAL, Warning, "UnixPlatformProcess::AttemptToMakeExecIfNotAlready: could not stat '%ls', errno=%d (%ls)",
 				*AbsoluteFilename,
 				ErrNo,
 				UTF8_TO_TCHAR(strerror(ErrNo))
@@ -818,7 +818,7 @@ namespace UnixPlatformProcess
 				if (chmod(AbsoluteFilenameUTF8, FilePerms.st_mode | S_IXUSR) == -1)
 				{
 					int ErrNo = errno;
-					UE_LOG(LogHAL, Warning, TEXT("UnixPlatformProcess::AttemptToMakeExecIfNotAlready: could not chmod +x '%s', errno=%d (%s)"),
+					UE_LOGF(LogHAL, Warning, "UnixPlatformProcess::AttemptToMakeExecIfNotAlready: could not chmod +x '%ls', errno=%d (%ls)",
 						*AbsoluteFilename,
 						ErrNo,
 						UTF8_TO_TCHAR(strerror(ErrNo))
@@ -871,12 +871,12 @@ static bool AddCmdLineArgumentTo(char** Argv, int& Argc, const FString& CurArg)
 {
 	if (Argc == PlatformProcessLimits::MaxArgvParameters)
 	{
-		UE_LOG(LogHAL, Warning, TEXT("FUnixPlatformProcess::CreateProc: too many (%d) commandline arguments passed, will only pass %d"),
+		UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::CreateProc: too many (%d) commandline arguments passed, will only pass %d",
 			Argc, PlatformProcessLimits::MaxArgvParameters);
 		return false;
 	}
 	Argv[Argc] = MallocedUtf8FromString(CurArg);
-	UE_LOG(LogHAL, Verbose, TEXT("FUnixPlatformProcess::CreateProc: Argv[%d] = '%s'"), Argc, *CurArg);
+	UE_LOGF(LogHAL, Verbose, "FUnixPlatformProcess::CreateProc: Argv[%d] = '%ls'", Argc, *CurArg);
 	Argc++;
 	return true;
 }
@@ -959,13 +959,13 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 	{
 		if (!FPaths::FileExists(ProcessPath))
 		{
-			UE_LOG(LogHAL, Error, TEXT("FUnixPlatformProcess::CreateProc: File does not exist (%s)"), *ProcessPath);
+			UE_LOGF(LogHAL, Error, "FUnixPlatformProcess::CreateProc: File does not exist (%ls)", *ProcessPath);
 			return FProcHandle();
 		}
 
 		if (!UnixPlatformProcess::AttemptToMakeExecIfNotAlready(ProcessPath))
 		{
-			UE_LOG(LogHAL, Error, TEXT("FUnixPlatformProcess::CreateProc: File not executable (%s)"), *ProcessPath);
+			UE_LOGF(LogHAL, Error, "FUnixPlatformProcess::CreateProc: File not executable (%ls)", *ProcessPath);
 			return FProcHandle();
 		}
 	}
@@ -976,7 +976,7 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 	}
 
 	const FString Commandline = FString::Printf(TEXT("\"%s\" %s"), *ProcessPath, Parms);
-	UE_LOG(LogHAL, Verbose, TEXT("FUnixPlatformProcess::CreateProc: '%s'"), *Commandline);
+	UE_LOGF(LogHAL, Verbose, "FUnixPlatformProcess::CreateProc: '%ls'", *Commandline);
 
 	int Argc = 1;
 	char* Argv[PlatformProcessLimits::MaxArgvParameters + 1] = { NULL };	// last argument is NULL, hence +1
@@ -1000,7 +1000,7 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 		}
 	} CleanupGuard(Argc, Argv);
 
-	UE_LOG(LogHAL, Verbose, TEXT("FUnixPlatformProcess::CreateProc: ProcessPath = '%s' Parms = '%s'"), *ProcessPath, Parms);
+	UE_LOGF(LogHAL, Verbose, "FUnixPlatformProcess::CreateProc: ProcessPath = '%ls' Parms = '%ls'", *ProcessPath, Parms);
 	FString CurArg; // current argument, during parsing new chars will be appended, will be reused, once the argument is complete
 	const TCHAR* CurChar = Parms; // pointer to the current char
 	bool IsInString = false; // are we in a string?  if yes, spaces are treated as normal chars
@@ -1028,7 +1028,7 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 
 	if (IsInString)
 	{
-		UE_LOG(LogHAL, Warning, TEXT("FUnixPlatformProcess::CreateProc: mismatched quotes in command line (%s %s)"), *ProcessPath, Parms);
+		UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::CreateProc: mismatched quotes in command line (%ls %ls)", *ProcessPath, Parms);
 	}
 
 	// we assume PlatformProcessLimits::MaxArgvParameters is >= 1. Since Argc starts at 1 and can never grow larger than PlatformProcessLimits::MaxArgvParameters,
@@ -1122,7 +1122,7 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 
 	if (PosixSpawnErrNo != 0)
 	{
-		UE_LOG(LogHAL, Error, TEXT("FUnixPlatformProcess::CreateProc: posix_spawnp() failed (%d, %s)"), PosixSpawnErrNo, UTF8_TO_TCHAR(strerror(PosixSpawnErrNo)));
+		UE_LOGF(LogHAL, Error, "FUnixPlatformProcess::CreateProc: posix_spawnp() failed (%d, %ls)", PosixSpawnErrNo, UTF8_TO_TCHAR(strerror(PosixSpawnErrNo)));
 		return FProcHandle();
 	}
 
@@ -1137,7 +1137,7 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 		if (errno != 0)
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("FUnixPlatformProcess::CreateProc: could not get child's priority, errno=%d (%s)"),
+			UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::CreateProc: could not get child's priority, errno=%d (%ls)",
 				ErrNo,
 				UTF8_TO_TCHAR(strerror(ErrNo))
 			);
@@ -1151,7 +1151,7 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 		if (getrlimit(RLIMIT_NICE, &PrioLimits) == -1)
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("FUnixPlatformProcess::CreateProc: could not get priority limits (RLIMIT_NICE), errno=%d (%s)"),
+			UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::CreateProc: could not get priority limits (RLIMIT_NICE), errno=%d (%ls)",
 				ErrNo,
 				UTF8_TO_TCHAR(strerror(ErrNo))
 			);
@@ -1186,7 +1186,7 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 		if (setpriority(PRIO_PROCESS, ChildPid, NewPrio) == -1)
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("FUnixPlatformProcess::CreateProc: could not change child's priority (nice value) from %d to %d, errno=%d (%s)"),
+			UE_LOGF(LogHAL, Warning, "FUnixPlatformProcess::CreateProc: could not change child's priority (nice value) from %d to %d, errno=%d (%ls)",
 				TheirCurrentPrio, NewPrio,
 				ErrNo,
 				UTF8_TO_TCHAR(strerror(ErrNo))
@@ -1194,13 +1194,13 @@ FProcHandle FUnixPlatformProcess::CreateProcInternal(const TCHAR* URL, const TCH
 		}
 		else
 		{
-			UE_LOG(LogHAL, Verbose, TEXT("Changed child's priority (nice value) to %d (change from %d)"), NewPrio, TheirCurrentPrio);
+			UE_LOGF(LogHAL, Verbose, "Changed child's priority (nice value) to %d (change from %d)", NewPrio, TheirCurrentPrio);
 		}
 	}
 
 	else
 	{
-		UE_LOG(LogHAL, Verbose, TEXT("FUnixPlatformProcess::CreateProc: spawned child %d"), ChildPid);
+		UE_LOGF(LogHAL, Verbose, "FUnixPlatformProcess::CreateProc: spawned child %d", ChildPid);
 	}
 
 	if (OutProcessID)
@@ -1255,13 +1255,13 @@ FProcState::~FProcState()
 		if (bIsRunning)
 		{
 			// Warn the users before going into what may be a very long block
-			UE_LOG(LogHAL, Warning, TEXT("Closing a process handle while the process (pid=%d) is still running - we will block until it exits to prevent a zombie"),
+			UE_LOGF(LogHAL, Warning, "Closing a process handle while the process (pid=%d) is still running - we will block until it exits to prevent a zombie",
 				GetProcessId()
 			);
 		}
 		else if (!bHasBeenWaitedFor)	// if child is not running, but has not been waited for, still communicate a problem, but we shouldn't be blocked for long in this case.
 		{
-			UE_LOG(LogHAL, Warning, TEXT("Closing a process handle of a process (pid=%d) that has not been wait()ed for - will wait() now to reap a zombie"),
+			UE_LOGF(LogHAL, Warning, "Closing a process handle of a process (pid=%d) that has not been wait()ed for - will wait() now to reap a zombie",
 				GetProcessId()
 			);
 		}
@@ -1271,7 +1271,7 @@ FProcState::~FProcState()
 	else if (IsRunning())
 	{
 		// warn about leaking a thread ;/
-		UE_LOG(LogHAL, Verbose, TEXT("Process (pid=%d) is still running - we will reap it in a waiter thread, but the thread handle is going to be leaked."),
+		UE_LOGF(LogHAL, Verbose, "Process (pid=%d) is still running - we will reap it in a waiter thread, but the thread handle is going to be leaked.",
 				 GetProcessId()
 			);
 
@@ -1305,7 +1305,7 @@ bool FProcState::IsRunning()
 					if (errno != EINTR)
 					{
 						int ErrNo = errno;
-						UE_LOG(LogHAL, Fatal, TEXT("FUnixPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %s)"), 
+						UE_LOGF(LogHAL, Fatal, "FUnixPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %ls)", 
 							static_cast< int32 >(GetProcessId()), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 						break;	// exit the loop if for some reason Fatal log (above) returns
 					}
@@ -1323,7 +1323,7 @@ bool FProcState::IsRunning()
 		// which is a dubious, but valid behavior. We don't want to keep zombie around though.
 		if (!bIsRunning)
 		{
-			UE_LOG(LogHAL, Verbose, TEXT("Child %d is no longer running (zombie), Wait()ing immediately."), GetProcessId() );
+			UE_LOGF(LogHAL, Verbose, "Child %d is no longer running (zombie), Wait()ing immediately.", GetProcessId() );
 			Wait();
 		}
 	}
@@ -1366,7 +1366,7 @@ void FProcState::Wait()
 			if (errno != EINTR)
 			{
 				int ErrNo = errno;
-				UE_LOG(LogHAL, Fatal, TEXT("FUnixPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %s)"), 
+				UE_LOGF(LogHAL, Fatal, "FUnixPlatformProcess::WaitForProc: waitid for pid %d failed (errno=%d, %ls)", 
 					static_cast< int32 >(GetProcessId()), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 				break;	// exit the loop if for some reason Fatal log (above) returns
 			}
@@ -1378,7 +1378,7 @@ void FProcState::Wait()
 			ReturnCode = (SignalInfo.si_code == CLD_EXITED) ? SignalInfo.si_status : -1;
 			bHasBeenWaitedFor = true;
 			bIsRunning = false;	// set in advance
-			UE_LOG(LogHAL, Verbose, TEXT("Child %d's return code is %d."), GetProcessId(), ReturnCode);
+			UE_LOGF(LogHAL, Verbose, "Child %d's return code is %d.", GetProcessId(), ReturnCode);
 			break;
 		}
 	}
@@ -1512,7 +1512,7 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 		bool bDirExists = IFileManager::Get().DirectoryExists(*ChildParametersPath);
 		if (!bDirExists)
 		{
-			UE_LOG(LogFork, Fatal, TEXT("Path referred to by -WaitAndForkCmdLinePath does not exist: %s"), *ChildParametersPath);
+			UE_LOGF(LogFork, Fatal, "Path referred to by -WaitAndForkCmdLinePath does not exist: %ls", *ChildParametersPath);
 		}
 	}
 
@@ -1523,7 +1523,7 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 	FParse::Value(FCommandLine::Get(), TEXT("-WaitAndForkResponseTimeout="), WaitAndForkResponseTimeout);
 	if (WaitAndForkResponseTimeout > 0.0)
 	{
-		UE_LOG(LogFork, Log, TEXT("WaitAndFork setting WaitAndForkResponseTimeout to %0.2f seconds."), WaitAndForkResponseTimeout);
+		UE_LOGF(LogFork, Log, "WaitAndFork setting WaitAndForkResponseTimeout to %0.2f seconds.", WaitAndForkResponseTimeout);
 	}
 
 	FCoreDelegates::OnParentBeginFork.Broadcast();
@@ -1543,7 +1543,7 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 		sigaction(WAIT_AND_FORK_QUEUE_SIGNAL, &Action, nullptr);
 	}
 
-	UE_LOG(LogFork, Log, TEXT("   *** WaitAndFork awaiting signal %d to process pid %d create child processes... ***"), WAIT_AND_FORK_QUEUE_SIGNAL, FPlatformProcess::GetCurrentProcessId());
+	UE_LOGF(LogFork, Log, "   *** WaitAndFork awaiting signal %d to process pid %d create child processes... ***", WAIT_AND_FORK_QUEUE_SIGNAL, FPlatformProcess::GetCurrentProcessId());
 	GLog->Flush();
 
 	struct FMemoryStatsHolder
@@ -1589,7 +1589,7 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 		FForkSignalData SignalData;
 		if ( !WaitAndForkSignalQueue.IsEmpty() )
 		{
-			UE_LOG(LogFork, Log, TEXT("[Parent] WaitAndForkSignalQueue has %d signals to execute. Sleeping for %f secs before processing"), WaitAndForkSignalQueue.Count(), SpawnDelay);
+			UE_LOGF(LogFork, Log, "[Parent] WaitAndForkSignalQueue has %d signals to execute. Sleeping for %f secs before processing", WaitAndForkSignalQueue.Count(), SpawnDelay);
 
 			// Sleep for a short while to avoid spamming new processes to the OS all at once
 			FPlatformProcess::Sleep(SpawnDelay);
@@ -1620,12 +1620,12 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 
 				FCoreDelegates::OnParentPreFork.Broadcast();
 
-				UE_LOG(LogFork, Log, TEXT("[Parent] WaitAndFork processing child request %04hx-%04hx received at: %s"), Cookie, ChildIdx, *UnixPlatformProcess::GetReadableTime(FPlatformTime::Seconds() - SignalData.TimeSeconds));
+				UE_LOGF(LogFork, Log, "[Parent] WaitAndFork processing child request %04hx-%04hx received at: %ls", Cookie, ChildIdx, *UnixPlatformProcess::GetReadableTime(FPlatformTime::Seconds() - SignalData.TimeSeconds));
 
 				if (UnixPlatformProcess::GLogMemoryStatsWhenForking)
 				{
 					FMemoryStatsHolder CurrentMasterMemStats(FPlatformMemory::GetStats());
-					UE_LOG(LogFork, Log, TEXT("[Parent] MemoryStats PreFork: AvailablePhysical: %.02fMiB (%+.02fMiB), PeakPhysical: %.02fMiB, PeakVirtual: %.02fMiB"),
+					UE_LOGF(LogFork, Log, "[Parent] MemoryStats PreFork: AvailablePhysical: %.02fMiB (%+.02fMiB), PeakPhysical: %.02fMiB, PeakVirtual: %.02fMiB",
 						CurrentMasterMemStats.AvailablePhysical, (CurrentMasterMemStats.AvailablePhysical - PreviousMasterMemStats->AvailablePhysical),
 						CurrentMasterMemStats.PeakUsedPhysical,
 						CurrentMasterMemStats.PeakUsedVirtual
@@ -1649,7 +1649,7 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 					// Fork errors may include hitting process limits or other environmental factors so we will just report the issue since the environmental factor can be
 					// fixed while the process is still running.
 					int ErrNo = errno;
-					UE_LOG(LogFork, Error, TEXT("WaitAndFork failed to fork! fork() error:%d"), ErrNo);
+					UE_LOGF(LogFork, Error, "WaitAndFork failed to fork! fork() error:%d", ErrNo);
 				}
 				else if (ChildPID == 0)
 				{
@@ -1681,7 +1681,7 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 						}
 						else
 						{
-							UE_LOG(LogFork, Error, TEXT("[Child] WaitAndFork child %04hx-%04hx failed to set command line from: %s"), Cookie, ChildIdx, *CmdLineFilename);
+							UE_LOGF(LogFork, Error, "[Child] WaitAndFork child %04hx-%04hx failed to set command line from: %ls", Cookie, ChildIdx, *CmdLineFilename);
 						}
 					}
 
@@ -1696,7 +1696,7 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 						if (prctl(PR_SET_NAME, TCHAR_TO_UTF8(*FString::Printf(TEXT("DS-%04hx-%04hx"), Cookie, ChildIdx))) != 0)
 						{
 							int ErrNo = errno;
-							UE_LOG(LogFork, Fatal, TEXT("[Child] WaitAndFork failed to set process name with prctl! error:%d"), ErrNo);
+							UE_LOGF(LogFork, Fatal, "[Child] WaitAndFork failed to set process name with prctl! error:%d", ErrNo);
 						}
 					}
 
@@ -1721,18 +1721,18 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 
 						const double StartChildWaitSeconds = FPlatformTime::Seconds();
 
-						UE_LOG(LogFork, Log, TEXT("[Child] WaitAndFork child %04hx-%04hx waiting for signal %d to proceed."), Cookie, ChildIdx, WAIT_AND_FORK_RESPONSE_SIGNAL);
+						UE_LOGF(LogFork, Log, "[Child] WaitAndFork child %04hx-%04hx waiting for signal %d to proceed.", Cookie, ChildIdx, WAIT_AND_FORK_RESPONSE_SIGNAL);
 
 						while (!IsEngineExitRequested() && !bResponseReceived)
 						{
-							UE_LOG(LogFork, Verbose, TEXT("[Child] WaitAndFork child %04hx-%04hx signal %d not received. Sleeping for 1sec."), Cookie, ChildIdx, WAIT_AND_FORK_RESPONSE_SIGNAL);
+							UE_LOGF(LogFork, Verbose, "[Child] WaitAndFork child %04hx-%04hx signal %d not received. Sleeping for 1sec.", Cookie, ChildIdx, WAIT_AND_FORK_RESPONSE_SIGNAL);
 
 							FPlatformProcess::Sleep(1);
 
 							// Check to see how long we've been waiting and if we should time out.
 							if ((WaitAndForkResponseTimeout > 0.0) && ((FPlatformTime::Seconds() - StartChildWaitSeconds) > WaitAndForkResponseTimeout))
 							{
-								UE_LOG(LogFork, Error, TEXT("[Child] WaitAndFork child %04hx-%04hx has exceeded WAIT_AND_FORK_RESPONSE_SIGNAL timeout"), Cookie, ChildIdx);
+								UE_LOGF(LogFork, Error, "[Child] WaitAndFork child %04hx-%04hx has exceeded WAIT_AND_FORK_RESPONSE_SIGNAL timeout", Cookie, ChildIdx);
 								FPlatformMisc::RequestExitWithStatus(true, WAIT_AND_FORK_RESPONSE_TIMEOUT_EXIT_CODE);
 								break;
 							}
@@ -1742,7 +1742,7 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 						sigaction(WAIT_AND_FORK_RESPONSE_SIGNAL, &Action, nullptr);
 					}
 
-					UE_LOG(LogFork, Log, TEXT("[Child] WaitAndFork child process %04hx-%04hx has started with pid %d."), Cookie, ChildIdx, GetCurrentProcessId());
+					UE_LOGF(LogFork, Log, "[Child] WaitAndFork child process %04hx-%04hx has started with pid %d.", Cookie, ChildIdx, GetCurrentProcessId());
 					FApp::PrintStartupLogMessages();
 
 					OnEndFrameHandle = FCoreDelegates::OnEndFrame.AddStatic(FUnixPlatformProcess::OnChildEndFramePostFork);
@@ -1769,14 +1769,14 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 
 					FCoreDelegates::OnPostFork.Broadcast(EForkProcessRole::Parent);
 
-					UE_LOG(LogFork, Log, TEXT("[Parent] WaitAndFork Successfully processed request %04hx-%04hx, made a child with pid %d! Total number of children: %d."), Cookie, ChildIdx, ChildPID, AllChildren.Num());
+					UE_LOGF(LogFork, Log, "[Parent] WaitAndFork Successfully processed request %04hx-%04hx, made a child with pid %d! Total number of children: %d.", Cookie, ChildIdx, ChildPID, AllChildren.Num());
 				}
 				BatchCount--;
 			}
 		}
 		else
 		{
-			UE_LOG(LogFork, Verbose, TEXT("[Parent] SignalQueue is empty. Sleeping for %f secs"), UnixPlatformProcess::GParentSleepDurationInSec);
+			UE_LOGF(LogFork, Verbose, "[Parent] SignalQueue is empty. Sleeping for %f secs", UnixPlatformProcess::GParentSleepDurationInSec);
 
 			// No signal to process. Sleep for a bit and do some bookkeeping.
 			FPlatformProcess::Sleep(UnixPlatformProcess::GParentSleepDurationInSec);
@@ -1791,24 +1791,24 @@ FGenericPlatformProcess::EWaitAndForkResult FUnixPlatformProcess::WaitAndFork()
 				if (WaitResult == -1)
 				{
 					int32 ErrNo = errno;
-					UE_LOG(LogFork, Log, TEXT("[Parent] WaitAndFork unknown error while querying existance of child %d. Error:%d"), ChildPidAndSignal.Pid, ErrNo);
+					UE_LOGF(LogFork, Log, "[Parent] WaitAndFork unknown error while querying existance of child %d. Error:%d", ChildPidAndSignal.Pid, ErrNo);
 				}
 				else if (WaitResult != 0)
 				{
 					int32 ExitCode = WIFEXITED(Status) ? WEXITSTATUS(Status) : 0;
 					if (ExitCode != 0 && ExitCode == WAIT_AND_FORK_PARENT_SHUTDOWN_EXIT_CODE)
 					{
-						UE_LOG(LogFork, Log, TEXT("[Parent] WaitAndFork child %d exited with return code %d, indicating that the parent process should shut down. Shutting down..."), ChildPidAndSignal.Pid, WAIT_AND_FORK_PARENT_SHUTDOWN_EXIT_CODE);
+						UE_LOGF(LogFork, Log, "[Parent] WaitAndFork child %d exited with return code %d, indicating that the parent process should shut down. Shutting down...", ChildPidAndSignal.Pid, WAIT_AND_FORK_PARENT_SHUTDOWN_EXIT_CODE);
 						RequestEngineExit(TEXT("Unix Child has exited"));
 					}
 					else if (NumForks > 0 && ChildPidAndSignal.SignalValue > 0 && ChildPidAndSignal.SignalValue <= NumForks)
 					{
-						UE_LOG(LogFork, Log, TEXT("[Parent] WaitAndFork child %d missing. This was NumForks child %d. Relaunching..."), ChildPidAndSignal.Pid, ChildPidAndSignal.SignalValue);
+						UE_LOGF(LogFork, Log, "[Parent] WaitAndFork child %d missing. This was NumForks child %d. Relaunching...", ChildPidAndSignal.Pid, ChildPidAndSignal.SignalValue);
 						WaitAndForkSignalQueue.Enqueue(FForkSignalData(ChildPidAndSignal.SignalValue, FPlatformTime::Seconds()));
 					}
 					else
 					{
-						UE_LOG(LogFork, Log, TEXT("[Parent] WaitAndFork child %d missing. Removing from children list..."), ChildPidAndSignal.Pid);
+						UE_LOGF(LogFork, Log, "[Parent] WaitAndFork child %d missing. Removing from children list...", ChildPidAndSignal.Pid);
 					}
 
 					AllChildren.RemoveAt(ChildIdx, EAllowShrinking::No);
@@ -1877,7 +1877,7 @@ bool FUnixPlatformProcess::GetPerFrameProcessorUsage(uint32 ProcessId, float& Pr
 
 	if (ProcStatFile == nullptr)
 	{
-		UE_CLOG(!bProcStatPrintHasHappened, LogUtilization, Verbose, TEXT("Failed to open /proc/stat."));
+		UE_CLOGF(!bProcStatPrintHasHappened, LogUtilization, Verbose, "Failed to open /proc/stat.");
 		bProcStatPrintHasHappened = true;
 		return false;
 	}
@@ -1885,7 +1885,7 @@ bool FUnixPlatformProcess::GetPerFrameProcessorUsage(uint32 ProcessId, float& Pr
 	// First line of the file is the total CPU usage so no need to tally everything together
 	if (fgets(Buffer, sizeof(Buffer), ProcStatFile) == nullptr)
 	{
-		UE_CLOG(!bProcStatParsePrintHappened, LogUtilization, Verbose, TEXT("Failed to get the first line of /proc/stat."));
+		UE_CLOGF(!bProcStatParsePrintHappened, LogUtilization, Verbose, "Failed to get the first line of /proc/stat.");
 		bProcStatParsePrintHappened = true;
 		fclose(ProcStatFile);
 		return false;
@@ -1897,7 +1897,7 @@ bool FUnixPlatformProcess::GetPerFrameProcessorUsage(uint32 ProcessId, float& Pr
 		&UserTime, &NiceTime, &SystemTime, &IdleTime, &IOWaitTime, &IRQTime, &SoftIRQTime);
 	if (Result != 8)
 	{
-		UE_CLOG(!bProcStatGetLinePrintHappened, LogUtilization, Verbose, TEXT("Failed to parse the first line of /proc/stat."));
+		UE_CLOGF(!bProcStatGetLinePrintHappened, LogUtilization, Verbose, "Failed to parse the first line of /proc/stat.");
 		bProcStatGetLinePrintHappened = true;
 		return false;
 	}
@@ -1909,14 +1909,14 @@ bool FUnixPlatformProcess::GetPerFrameProcessorUsage(uint32 ProcessId, float& Pr
 
 	if (ProcPIDStatFile == nullptr)
 	{
-		UE_CLOG(!bProcPIDPrintHappened, LogUtilization, Verbose, TEXT("Could not open /proc/%d/stat to read PID usage."), ProcessId);
+		UE_CLOGF(!bProcPIDPrintHappened, LogUtilization, Verbose, "Could not open /proc/%d/stat to read PID usage.", ProcessId);
 		bProcPIDPrintHappened = true;
 		return false;
 	}
 	
 	if (fgets(Buffer, sizeof(Buffer), ProcPIDStatFile) == nullptr)
 	{
-		UE_CLOG(!bProcPIDParsePrintHappened, LogUtilization, Verbose, TEXT("Could not get the first line of the PID stats file."));
+		UE_CLOGF(!bProcPIDParsePrintHappened, LogUtilization, Verbose, "Could not get the first line of the PID stats file.");
 		bProcPIDParsePrintHappened = true;
 		fclose(ProcPIDStatFile);
 		return false;
@@ -2026,7 +2026,7 @@ bool FUnixPlatformProcess::Daemonize()
 	if (daemon(1, 1) == -1)
 	{
 		int ErrNo = errno;
-		UE_LOG(LogHAL, Warning, TEXT("daemon(1, 1) failed with errno = %d (%s)"), ErrNo,
+		UE_LOGF(LogHAL, Warning, "daemon(1, 1) failed with errno = %d (%ls)", ErrNo,
 			StringCast< TCHAR >(strerror(ErrNo)).Get());
 		return false;
 	}
@@ -2150,7 +2150,7 @@ bool FUnixPlatformProcess::ExecProcess(const TCHAR* URL, const TCHAR* Params, in
 		{
 			*OutStdErr = "";
 		}
-		UE_LOG(LogHAL, Warning, TEXT("Failed to launch Tool. (%s)"), *ExecutableFileName);
+		UE_LOGF(LogHAL, Warning, "Failed to launch Tool. (%ls)", *ExecutableFileName);
 	}
 
 	FPlatformProcess::ClosePipe(PipeReadStdOut, PipeWriteStdOut);
@@ -2359,7 +2359,7 @@ int32 FUnixPlatformProcess::TranslateThreadPriority(EThreadPriority Priority)
 			break;
 
 		default:
-			UE_LOG(LogHAL, Fatal, TEXT("Unknown Priority passed to FRunnableThreadPThread::TranslateThreadPriority()"));
+			UE_LOGF(LogHAL, Fatal, "Unknown Priority passed to FRunnableThreadPThread::TranslateThreadPriority()");
 			return 0;
 	}
 
@@ -2379,7 +2379,7 @@ void FUnixPlatformProcess::SetThreadNiceValue(uint32_t ThreadId, int32 NiceValue
 			// Unfortunately this is going to be a frequent occurence given that by default Unix doesn't allow raising priorities.
 			// NOTE: In WSL run "sudo prlimit --nice=40 --pid $$" to promote current shell to change nice values.
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Error, TEXT("Can't set nice to %d. Reason = %s. Do you have CAP_SYS_NICE capability?"), NiceValue, ANSI_TO_TCHAR(strerror(ErrNo)));
+			UE_LOGF(LogHAL, Error, "Can't set nice to %d. Reason = %ls. Do you have CAP_SYS_NICE capability?", NiceValue, ANSI_TO_TCHAR(strerror(ErrNo)));
 		}
 	}
 }

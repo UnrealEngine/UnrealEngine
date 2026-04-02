@@ -88,7 +88,7 @@ void UCompileAllBlueprintsCommandlet::InitCommandLine(const FString& Params)
 	{
 		FString BlueprintBaseClassParam = *SwitchParams[TEXT("BlueprintBaseClass")];
 		BlueprintBaseClassName = UClass::TryConvertShortTypeNameToPathName<UClass>(BlueprintBaseClassParam, ELogVerbosity::Warning, TEXT("UCompileAllBlueprintsCommandlet::InitCommandLine"));
-		UE_CLOG(BlueprintBaseClassName.IsNull(), LogCompileAllBlueprintsCommandlet, Error, TEXT("Failed to convert short class name -BlueprintBaseClass=\"%s\" to path name"), *BlueprintBaseClassParam);
+		UE_CLOGF(BlueprintBaseClassName.IsNull(), LogCompileAllBlueprintsCommandlet, Error, "Failed to convert short class name -BlueprintBaseClass=\"%ls\" to path name", *BlueprintBaseClassParam);
 	}
 }
 
@@ -135,7 +135,7 @@ void UCompileAllBlueprintsCommandlet::ParseAllowList(const FString& ListFilePath
 	const FString FilePath = FPaths::ProjectDir() + ListFilePath;
 	if (!FFileHelper::LoadANSITextFileToStrings(*FilePath, &IFileManager::Get(), FileAllowList))
 	{
-		UE_LOG(LogCompileAllBlueprintsCommandlet, Error, TEXT("Failed to Load AllowList File! : %s"), *FilePath);
+		UE_LOGF(LogCompileAllBlueprintsCommandlet, Error, "Failed to Load AllowList File! : %ls", *FilePath);
 	}
 }
 
@@ -148,14 +148,14 @@ void UCompileAllBlueprintsCommandlet::BuildBlueprints()
 		if (ShouldBuildAsset(Asset))
 		{
 			FString const AssetPath = Asset.GetObjectPathString();
-			UE_LOG(LogCompileAllBlueprintsCommandlet, Display, TEXT("Loading and Compiling: '%s'..."), *AssetPath);
+			UE_LOGF(LogCompileAllBlueprintsCommandlet, Display, "Loading and Compiling: '%ls'...", *AssetPath);
 
 			//Load with LOAD_NoWarn and LOAD_DisableCompileOnLoad as we are covering those explicitly with CompileBlueprint errors.
 			UBlueprint* LoadedBlueprint = Cast<UBlueprint>(StaticLoadObject(Asset.GetClass(), /*Outer =*/nullptr, *AssetPath,nullptr, LOAD_NoWarn | LOAD_DisableCompileOnLoad));
 			if (LoadedBlueprint == nullptr)
 			{
 				++TotalNumFailedLoads;
-				UE_LOG(LogCompileAllBlueprintsCommandlet, Error, TEXT("Failed to Load : '%s'."), *AssetPath);
+				UE_LOGF(LogCompileAllBlueprintsCommandlet, Error, "Failed to Load : '%ls'.", *AssetPath);
 				continue;
 			}
 			else
@@ -178,12 +178,12 @@ void UCompileAllBlueprintsCommandlet::BuildBlueprintAssetList()
 {
 	BlueprintAssetList.Empty();
 
-	UE_LOG(LogCompileAllBlueprintsCommandlet, Display, TEXT("Loading Asset Registry..."));
+	UE_LOGF(LogCompileAllBlueprintsCommandlet, Display, "Loading Asset Registry...");
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName);
 	AssetRegistryModule.Get().SearchAllAssets(/*bSynchronousSearch =*/true);
-	UE_LOG(LogCompileAllBlueprintsCommandlet, Display, TEXT("Finished Loading Asset Registry."));
+	UE_LOGF(LogCompileAllBlueprintsCommandlet, Display, "Finished Loading Asset Registry.");
 	
-	UE_LOG(LogCompileAllBlueprintsCommandlet, Display, TEXT("Gathering All Blueprints From Asset Registry..."));
+	UE_LOGF(LogCompileAllBlueprintsCommandlet, Display, "Gathering All Blueprints From Asset Registry...");
 	AssetRegistryModule.Get().GetAssetsByClass(BlueprintBaseClassName, BlueprintAssetList, true);
 }
 
@@ -194,7 +194,7 @@ bool UCompileAllBlueprintsCommandlet::ShouldBuildAsset(FAssetData const& Asset) 
 	if (bCookedOnly && Asset.GetClass() && !Asset.GetClass()->bCooked)
 	{
 		FString const AssetPath = Asset.GetObjectPathString();
-		UE_LOG(LogCompileAllBlueprintsCommandlet, Verbose, TEXT("Skipping Building %s: As is not cooked"), *AssetPath);
+		UE_LOGF(LogCompileAllBlueprintsCommandlet, Verbose, "Skipping Building %ls: As is not cooked", *AssetPath);
 		bShouldBuild = false;
 	}
 
@@ -205,7 +205,7 @@ bool UCompileAllBlueprintsCommandlet::ShouldBuildAsset(FAssetData const& Asset) 
 			if (Asset.GetObjectPathString().StartsWith(IgnoreFolder))
 			{
 				FString const AssetPath = Asset.GetObjectPathString();
-				UE_LOG(LogCompileAllBlueprintsCommandlet, Verbose, TEXT("Skipping Building %s: As Object is in an Ignored Folder"), *AssetPath);
+				UE_LOGF(LogCompileAllBlueprintsCommandlet, Verbose, "Skipping Building %ls: As Object is in an Ignored Folder", *AssetPath);
 				bShouldBuild = false;
 			}
 		}
@@ -214,21 +214,21 @@ bool UCompileAllBlueprintsCommandlet::ShouldBuildAsset(FAssetData const& Asset) 
 	if ((ExcludeAssetTags.Num() > 0) && (CheckHasTagInList(Asset, ExcludeAssetTags)))
 	{
 		FString const AssetPath = Asset.GetObjectPathString();
-		UE_LOG(LogCompileAllBlueprintsCommandlet, Verbose, TEXT("Skipping Building %s: As has an excluded tag"), *AssetPath);
+		UE_LOGF(LogCompileAllBlueprintsCommandlet, Verbose, "Skipping Building %ls: As has an excluded tag", *AssetPath);
 		bShouldBuild = false;
 	}
 
 	if ((RequireAssetTags.Num() > 0) && (!CheckHasTagInList(Asset, RequireAssetTags)))
 	{
 		FString const AssetPath = Asset.GetObjectPathString();
-		UE_LOG(LogCompileAllBlueprintsCommandlet, Verbose, TEXT("Skipping Building %s: As the asset is missing a required tag"), *AssetPath);
+		UE_LOGF(LogCompileAllBlueprintsCommandlet, Verbose, "Skipping Building %ls: As the asset is missing a required tag", *AssetPath);
 		bShouldBuild = false;
 	}
 
 	if ((FileAllowList.Num() > 0) && (!IsAssetAllowed(Asset)))
 	{
 		FString const AssetPath = Asset.GetObjectPathString();
-		UE_LOG(LogCompileAllBlueprintsCommandlet, Verbose, TEXT("Skipping Building %s: As the asset is not part of the allow list"), *AssetPath);
+		UE_LOGF(LogCompileAllBlueprintsCommandlet, Verbose, "Skipping Building %ls: As the asset is not part of the allow list", *AssetPath);
 		bShouldBuild = false;
 	}
 
@@ -238,7 +238,7 @@ bool UCompileAllBlueprintsCommandlet::ShouldBuildAsset(FAssetData const& Asset) 
 		if ((AssetPackage == nullptr) || !AssetPackage->IsDirty())
 		{
 			FString const AssetPath = Asset.GetObjectPathString();
-			UE_LOG(LogCompileAllBlueprintsCommandlet, Verbose, TEXT("Skipping Building %s: As Package is not dirty"), *AssetPath);
+			UE_LOGF(LogCompileAllBlueprintsCommandlet, Verbose, "Skipping Building %ls: As Package is not dirty", *AssetPath);
 			bShouldBuild = false;
 		}
 	}
@@ -328,34 +328,34 @@ void UCompileAllBlueprintsCommandlet::CompileBlueprint(UBlueprint* Blueprint)
 		
 		for (TSharedRef<class FTokenizedMessage>& Message : MessageLog.Messages)
 		{
-			UE_LOG(LogCompileAllBlueprintsCommandlet, Display, TEXT("%s"), *Message->ToText().ToString());
+			UE_LOGF(LogCompileAllBlueprintsCommandlet, Display, "%ls", *Message->ToText().ToString());
 		}
 	}
 }
 
 void UCompileAllBlueprintsCommandlet::InitKismetBlueprintCompiler()
 {
-	UE_LOG(LogCompileAllBlueprintsCommandlet, Display, TEXT("Loading Kismit Blueprint Compiler..."));
+	UE_LOGF(LogCompileAllBlueprintsCommandlet, Display, "Loading Kismit Blueprint Compiler...");
 	//Get Kismet Compiler Setup. Static so that the expensive stuff only happens once per run.
 	KismetBlueprintCompilerModule = &FModuleManager::LoadModuleChecked<IKismetCompilerInterface>(TEXT(KISMET_COMPILER_MODULENAME));
-	UE_LOG(LogCompileAllBlueprintsCommandlet, Display, TEXT("Finished Loading Kismit Blueprint Compiler..."));
+	UE_LOGF(LogCompileAllBlueprintsCommandlet, Display, "Finished Loading Kismit Blueprint Compiler...");
 }
 
 void UCompileAllBlueprintsCommandlet::LogResults()
 {
 	//results output
-	UE_LOG(LogCompileAllBlueprintsCommandlet, Display, TEXT("\n\n\n===================================================================================\nCompiling Completed with %d errors and %d warnings and %d blueprints that failed to load.\n===================================================================================\n\n\n"), TotalNumFatalIssues, TotalNumWarnings, TotalNumFailedLoads);
+	UE_LOGF(LogCompileAllBlueprintsCommandlet, Display, "\n\n\n===================================================================================\nCompiling Completed with %d errors and %d warnings and %d blueprints that failed to load.\n===================================================================================\n\n\n", TotalNumFatalIssues, TotalNumWarnings, TotalNumFailedLoads);
 
 	//Assets with problems listing
 	if (bSimpleAssetList && (AssetsWithErrorsOrWarnings.Num() > 0))
 	{
-		UE_LOG(LogCompileAllBlueprintsCommandlet, Warning, TEXT("\n===================================================================================\nAssets With Errors or Warnings:\n===================================================================================\n"));
+		UE_LOGF(LogCompileAllBlueprintsCommandlet, Warning, "\n===================================================================================\nAssets With Errors or Warnings:\n===================================================================================\n");
 
 		for (const FString& Asset : AssetsWithErrorsOrWarnings)
 		{
-			UE_LOG(LogCompileAllBlueprintsCommandlet, Warning, TEXT("%s"), *Asset);
+			UE_LOGF(LogCompileAllBlueprintsCommandlet, Warning, "%ls", *Asset);
 		}
 
-		UE_LOG(LogCompileAllBlueprintsCommandlet, Warning, TEXT("\n===================================================================================\nEnd of Asset List\n===================================================================================\n"));
+		UE_LOGF(LogCompileAllBlueprintsCommandlet, Warning, "\n===================================================================================\nEnd of Asset List\n===================================================================================\n");
 	}
 }

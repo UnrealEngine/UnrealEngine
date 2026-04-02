@@ -331,7 +331,7 @@ public:
 			const T* DataStore = GetDataStore<T>();
 			if (!DataStore || (DataStore->GetTypeId() != NetToken.GetTypeId()))
 			{
-				UE_LOG(LogNetToken, Error, TEXT("Tried to write NetToken %s using invalid NetTokenStore %s"), *NetToken.ToString(), *(T::GetTokenStoreName().ToString()));
+				UE_LOGF(LogNetToken, Error, "Tried to write NetToken %ls using invalid NetTokenStore %ls", *NetToken.ToString(), *(T::GetTokenStoreName().ToString()));
 				// Just to get some attention to the log.
 				ensure(DataStore && (DataStore->GetTypeId() == NetToken.GetTypeId()));
 			}
@@ -354,7 +354,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogNetToken, Error, TEXT("ReadNetTokenWithKnownType Tried to read NetToken using invalid NetTokenStore %s"), *(T::GetTokenStoreName().ToString()));
+			UE_LOGF(LogNetToken, Error, "ReadNetTokenWithKnownType Tried to read NetToken using invalid NetTokenStore %ls", *(T::GetTokenStoreName().ToString()));
 			// Just to get some attention to the log.
 			ensure(DataStore);
 		}

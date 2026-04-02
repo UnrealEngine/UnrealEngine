@@ -443,7 +443,7 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S)
 			}
 			else
 			{
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Cannot set FSkelMeshSection::NumVertices for older content, loading in non-editor build."));
+				UE_LOGF(LogSkeletalMesh, Warning, "Cannot set FSkelMeshSection::NumVertices for older content, loading in non-editor build.");
 				S.NumVertices = 0;
 			}
 		}
@@ -475,7 +475,7 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshSection& S)
 
 			if (DummyNumRigidVerts + DummyNumSoftVerts != S.SoftVertices.Num())
 			{
-				UE_LOG(LogSkeletalMesh, Error, TEXT("Legacy NumSoftVerts + NumRigidVerts != SoftVertices.Num()"));
+				UE_LOGF(LogSkeletalMesh, Error, "Legacy NumSoftVerts + NumRigidVerts != SoftVertices.Num()");
 			}
 		}
 
@@ -695,7 +695,7 @@ struct FLegacySkelMeshChunk
 
 			if (DummyNumRigidVerts + DummyNumSoftVerts != C.SoftVertices.Num())
 			{
-				UE_LOG(LogSkeletalMesh, Error, TEXT("Legacy NumSoftVerts + NumRigidVerts != SoftVertices.Num()"));
+				UE_LOGF(LogSkeletalMesh, Error, "Legacy NumSoftVerts + NumRigidVerts != SoftVertices.Num()");
 			}
 		}
 
@@ -818,7 +818,7 @@ void FSkeletalMeshLODModel::Serialize(FArchive& Ar, UObject* Owner, int32 Idx)
 			}
 			else
 			{
-				UE_LOG(LogSkeletalMesh, Warning, TEXT("Cannot set FSkelMeshSection::NumVertices for older content, loading in non-editor build."));
+				UE_LOGF(LogSkeletalMesh, Warning, "Cannot set FSkelMeshSection::NumVertices for older content, loading in non-editor build.");
 				Section.NumVertices = 0;
 			}
 		}
@@ -1025,7 +1025,7 @@ void FSkeletalMeshLODModel::GetVertices(TArray<FSoftSkinVertex>& Vertices, const
 		{
 			// hitting this means NumVertices didn't match the sum of the vertex counts of all the sections,
 			// which could potentially overrun the Vertices buffer's allocation
-			UE_LOG(LogSkeletalMesh, Fatal, TEXT("NumVertices (%i) != TotalSoftVertices (%i)"), NumVertices, TotalSoftVertices);
+			UE_LOGF(LogSkeletalMesh, Fatal, "NumVertices (%i) != TotalSoftVertices (%i)", NumVertices, TotalSoftVertices);
 		}
 	}
 

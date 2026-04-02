@@ -173,7 +173,7 @@ public:
 	bool IsPreflightRequestInProgress() const										{ return PreflightService->IsRequestInProgress(); }
 	bool IsShelfReady() const														{ return ChangelistService->IsShelfReady(); }
 	bool IsPreflightQueued() const													{ return bPreflightQueued; }
-	void RefreshPreflightInformation() const										{ PreflightService->FetchPreflightInfo(); UE_LOG(LogSubmitTool, Log, TEXT("Requesting preflight information...")); }
+	void RefreshPreflightInformation() const										{ PreflightService->FetchPreflightInfo(); UE_LOGF(LogSubmitTool, Log, "Requesting preflight information..."); }
 	const TUniquePtr<FPreflightList>& GetPreflightData()							{ return PreflightService->GetPreflightData(); }
 
 

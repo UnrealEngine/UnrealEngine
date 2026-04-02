@@ -209,7 +209,7 @@ void UAnimSet::ClearAllAnimSetLinkupCaches()
 		AnimSets[i]->SkelMesh2LinkupCache.Empty();
 	}
 
-	UE_LOG(LogAnimation, Log, TEXT("ClearAllAnimSetLinkupCaches - Took %3.2fms"), (FPlatformTime::Seconds() - Start)*1000.f);
+	UE_LOGF(LogAnimation, Log, "ClearAllAnimSetLinkupCaches - Took %3.2fms", (FPlatformTime::Seconds() - Start)*1000.f);
 }
 
 
@@ -270,13 +270,13 @@ void FAnimSetMeshLinkup::BuildLinkup(USkeletalMesh* InSkelMesh, UAnimSet* InAnim
 
 		if( TrackUsed[TrackIndex] )
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("%s has multiple bones sharing the same track index!!!"), *InAnimSet->GetFullName());	
+			UE_LOGF(LogAnimation, Warning, "%ls has multiple bones sharing the same track index!!!", *InAnimSet->GetFullName());	
 			for(int32 DupeBoneIndex=0; DupeBoneIndex<NumBones; DupeBoneIndex++)
 			{
 				const int32 DupeTrackIndex = AnimLinkup.BoneToTrackTable[DupeBoneIndex];
 				if( DupeTrackIndex == TrackIndex )
 				{
-					UE_LOG(LogAnimation, Warning, TEXT(" BoneIndex: %i, BoneName: %s, TrackIndex: %i, TrackBoneName: %s"), DupeBoneIndex, *InSkelMesh->GetRefSkeleton().GetBoneName(DupeBoneIndex).ToString(), DupeTrackIndex, *InAnimSet->TrackBoneNames[DupeTrackIndex].ToString());
+					UE_LOGF(LogAnimation, Warning, " BoneIndex: %i, BoneName: %ls, TrackIndex: %i, TrackBoneName: %ls", DupeBoneIndex, *InSkelMesh->GetRefSkeleton().GetBoneName(DupeBoneIndex).ToString(), DupeTrackIndex, *InAnimSet->TrackBoneNames[DupeTrackIndex].ToString());
 				}
 			}
 		}

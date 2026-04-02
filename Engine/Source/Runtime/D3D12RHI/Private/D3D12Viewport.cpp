@@ -283,7 +283,7 @@ void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 	if (RHIConsoleVariables::LogViewportEvents)
 	{
 		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: Resize Viewport, %s"), ThreadName.GetCharArray().GetData(), *GetStateString());
+		UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Resize Viewport, %ls", ThreadName.GetCharArray().GetData(), *GetStateString());
 	}
 #endif
 
@@ -428,7 +428,7 @@ void FD3D12Viewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 
 	if (bLogEvent)
 	{
-		UE_LOG(LogD3D12RHI, Log, TEXT("Swapchain Resized:\n\tBefore: %s\n\tAfter: %s"), *OldState, *GetStateString());
+		UE_LOGF(LogD3D12RHI, Log, "Swapchain Resized:\n\tBefore: %ls\n\tAfter: %ls", *OldState, *GetStateString());
 	}
 }
 
@@ -477,7 +477,7 @@ void FD3D12Viewport::AdvanceExpectedBackBufferIndex_RenderThread(bool bPresent)
 		if (RHIConsoleVariables::LogViewportEvents)
 		{
 			const FString ThreadName(FThreadManager::Get().GetThreadName(FPlatformTLS::GetCurrentThreadId()));
-			UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: Incrementing Expected RenderThread back buffer index of viewport: %#016llx to value: %u"), ThreadName.GetCharArray().GetData(), this, ExpectedBackBufferIndex_RenderThread);
+			UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Incrementing Expected RenderThread back buffer index of viewport: %#016llx to value: %u", ThreadName.GetCharArray().GetData(), this, ExpectedBackBufferIndex_RenderThread);
 		}
 #endif
 	}
@@ -527,9 +527,9 @@ void FD3D12Viewport::PresentChecked(int32 SyncInterval)
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogD3D12RHI, Error,
-			TEXT("Swapchain presentation try %u/%u failed with HR(0x%x): %s"),
+			"Swapchain presentation try %u/%u failed with HR(0x%x): %ls",
 			CheckedPresentFailureCounter, MaxPresentFailures,
 			Result, *GetStateString()
 		);
@@ -542,7 +542,7 @@ void FD3D12Viewport::PresentChecked(int32 SyncInterval)
 
 #if LOG_PRESENT
 	const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-	UE_LOG(LogD3D12RHI, Log, TEXT("*** PRESENT: Thread %s: Viewport %#016llx: BackBuffer %#016llx (SyncInterval %u) ***"), ThreadName.GetCharArray().GetData(), this, GetBackBuffer_RHIThread(), SyncInterval);
+	UE_LOGF(LogD3D12RHI, Log, "*** PRESENT: Thread %ls: Viewport %#016llx: BackBuffer %#016llx (SyncInterval %u) ***", ThreadName.GetCharArray().GetData(), this, GetBackBuffer_RHIThread(), SyncInterval);
 #endif
 }
 
@@ -672,7 +672,7 @@ void FD3D12Viewport::PresentOnSubmissionThread(FD3D12PresentArgs& PresentArgs)
 		if (RHIConsoleVariables::LogViewportEvents)
 		{
 			const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-			UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: Incrementing RHIThread back buffer index of viewport: %#016llx to value: %u BackBuffer %#016llx"), ThreadName.GetCharArray().GetData(), this, CurrentBackBufferIndex_RHIThread, CurrentBackBuffer_RHIThread->Texture.GetReference());
+			UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Incrementing RHIThread back buffer index of viewport: %#016llx to value: %u BackBuffer %#016llx", ThreadName.GetCharArray().GetData(), this, CurrentBackBufferIndex_RHIThread, CurrentBackBuffer_RHIThread->Texture.GetReference());
 		}
 #endif
 	}
@@ -772,7 +772,7 @@ bool FD3D12Viewport::EndRendering(FD3D12CommandContextBase& ContextBase, const F
 				if (RHIConsoleVariables::LogViewportEvents)
 				{
 					const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-					UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: Incrementing RHIThread back buffer index of viewport: %#016llx to value: %u BackBuffer %#016llx"), ThreadName.GetCharArray().GetData(), this, CurrentBackBufferIndex_RHIThread, CurrentBackBuffer_RHIThread->Texture.GetReference());
+					UE_LOGF(LogD3D12RHI, Log, "Thread %ls: Incrementing RHIThread back buffer index of viewport: %#016llx to value: %u BackBuffer %#016llx", ThreadName.GetCharArray().GetData(), this, CurrentBackBufferIndex_RHIThread, CurrentBackBuffer_RHIThread->Texture.GetReference());
 				}
 #endif
 			}
@@ -887,7 +887,7 @@ void FD3D12DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLis
 			if (RHIConsoleVariables::LogViewportEvents)
 			{
 				const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-				UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: RHIEndDrawingViewport (Viewport %#016llx: BackBuffer %#016llx: CmdList: %016llx)"),
+				UE_LOGF(LogD3D12RHI, Log, "Thread %ls: RHIEndDrawingViewport (Viewport %#016llx: BackBuffer %#016llx: CmdList: %016llx)",
 					ThreadName.GetCharArray().GetData(),
 					Viewport,
 					Viewport->GetBackBuffer_RHIThread(),
@@ -929,7 +929,7 @@ void FD3D12DynamicRHI::RHIEndDrawingViewport(FRHICommandListImmediate& RHICmdLis
 	if (RHIConsoleVariables::LogViewportEvents)
 	{
 		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: RHIEndDrawingViewport"), ThreadName.GetCharArray().GetData());
+		UE_LOGF(LogD3D12RHI, Log, "Thread %ls: RHIEndDrawingViewport", ThreadName.GetCharArray().GetData());
 	}
 #endif
 
@@ -968,7 +968,7 @@ FTextureRHIRef FD3D12DynamicRHI::RHIGetViewportBackBuffer(FRHIViewport* Viewport
 	if (RHIConsoleVariables::LogViewportEvents)
 	{
 		const FString& ThreadName = FThreadManager::GetThreadName(FPlatformTLS::GetCurrentThreadId());
-		UE_LOG(LogD3D12RHI, Log, TEXT("Thread %s: RHIGetViewportBackBuffer (Viewport %#016llx: BackBuffer %#016llx)"), ThreadName.GetCharArray().GetData(), Viewport, SelectedBackBuffer);
+		UE_LOGF(LogD3D12RHI, Log, "Thread %ls: RHIGetViewportBackBuffer (Viewport %#016llx: BackBuffer %#016llx)", ThreadName.GetCharArray().GetData(), Viewport, SelectedBackBuffer);
 	}
 #endif
 

@@ -673,7 +673,7 @@ void CreateNaniteData(FGeometryCollectionBuiltMeshData&& InMeshData, FGeometryCo
 		nullptr, // RayTracingFallbackBuildSettings
 		NaniteSettings))
 	{
-		UE_LOG(LogStaticMesh, Error, TEXT("Failed to build Nanite for geometry collection. See previous line(s) for details."));
+		UE_LOGF(LogStaticMesh, Error, "Failed to build Nanite for geometry collection. See previous line(s) for details.");
 	}
 }
 

@@ -453,7 +453,7 @@ void ExporterHelper_DumpPackageInners(const FExportObjectInnerContext* Context, 
 				TabString += TEXT("\t");
 			}
 
-			UE_LOG(LogEditorExporters, Log, TEXT("%s%s : %s (%s)"), *TabString,
+			UE_LOGF(LogEditorExporters, Log, "%ls%ls : %ls (%ls)", *TabString,
 				InnerObj ? *InnerObj->GetClass()->GetName()	: TEXT("*NULL*"),
 				InnerObj ? *InnerObj->GetName()				: TEXT("*NULL*"),
 				InnerObj ? *InnerObj->GetPathName()			: TEXT("*NULL*"));
@@ -1660,7 +1660,7 @@ bool ULevelExporterOBJ::ExportText(const FExportObjectInnerContext* Context, UOb
 	}
 	else
 	{
-		UE_LOG(LogEditorExporters, Display, TEXT("Executing OBJ automated export, materials will be exported as images by default."));
+		UE_LOGF(LogEditorExporters, Display, "Executing OBJ automated export, materials will be exported as images by default.");
 	}
 
 	switch (YesNoCancelReply)
@@ -1874,12 +1874,12 @@ bool ULevelExporterFBX::ExportBinary( UObject* Object, const TCHAR* Type, FArchi
 		{
 			for (const FString& WarningMessage : GeneratedWarnings)
 			{
-				UE_LOG(LogEditorExporters, Warning, TEXT("%s"), *WarningMessage);
+				UE_LOGF(LogEditorExporters, Warning, "%ls", *WarningMessage);
 			}
 		}
 		else
 		{
-			UE_LOG(LogEditorExporters, Warning, TEXT("There is nothing to export to a fbx file."));
+			UE_LOGF(LogEditorExporters, Warning, "There is nothing to export to a fbx file.");
 		}
 
 		if (!GIsAutomationTesting && !FApp::IsUnattended())
@@ -2502,11 +2502,11 @@ bool UAnimSequenceExporterFBX::ExportBinary( UObject* Object, const TCHAR* Type,
 	
 	if(!AnimSkeleton)
 	{
-		UE_LOG(LogEditorExporters, Warning, TEXT("Cannot export animation sequence [%s] because the skeleton is not set."), *AnimSequence->GetName());
+		UE_LOGF(LogEditorExporters, Warning, "Cannot export animation sequence [%ls] because the skeleton is not set.", *AnimSequence->GetName());
 	}
 	else
 	{
-		UE_LOG(LogEditorExporters, Warning, TEXT("Cannot export animation sequence [%s] because the preview mesh is not set."), *AnimSequence->GetName());
+		UE_LOGF(LogEditorExporters, Warning, "Cannot export animation sequence [%ls] because the preview mesh is not set.", *AnimSequence->GetName());
 	}
 	
 	return false;

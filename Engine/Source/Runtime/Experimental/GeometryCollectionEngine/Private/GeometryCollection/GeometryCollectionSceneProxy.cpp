@@ -1345,10 +1345,9 @@ FNaniteGeometryCollectionSceneProxy::FNaniteGeometryCollectionSceneProxy(UGeomet
 		{
 			if (MaterialInterface)
 			{
-				UE_LOG
-				(
+				UE_LOGF(
 					LogStaticMesh, Warning,
-					TEXT("Invalid material [%s] used on Nanite geometry collection [%s] - forcing default material instead. Only opaque blend mode and a shading model that is not SingleLayerWater is currently supported, [%s] blend mode and [%s] shading model was specified."),
+					"Invalid material [%ls] used on Nanite geometry collection [%ls] - forcing default material instead. Only opaque blend mode and a shading model that is not SingleLayerWater is currently supported, [%ls] blend mode and [%ls] shading model was specified.",
 					*MaterialInterface->GetName(),
 					*GeometryCollection->GetName(),
 					*GetBlendModeString(MaterialInterface->GetBlendMode()),

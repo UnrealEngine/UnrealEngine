@@ -187,7 +187,7 @@ void FStackSamplesProvider::AddStackSample(uint32 SystemThreadId, double Time, u
 	// Ensure monotonic increase of time values.
 	if (!ensure(Time >= Thread.LastSampleTime))
 	{
-		UE_LOG(LogTraceServices, Warning, TEXT("[StackSampling] Time should increase monotonically (SysThreadId=0x%X, Time=%f < %f)!"), SystemThreadId, Time, Thread.LastSampleTime);
+		UE_LOGF(LogTraceServices, Warning, "[StackSampling] Time should increase monotonically (SysThreadId=0x%X, Time=%f < %f)!", SystemThreadId, Time, Thread.LastSampleTime);
 		Time = Thread.LastSampleTime;
 	}
 
@@ -363,8 +363,8 @@ double FStackSamplesProvider::OnAnalysisEnd()
 		Thread->LastSampleStack.Reset();
 	}
 
-	UE_LOG(LogTraceServices, Log, TEXT("[StackSampling] max stack size: %d frames"), MaxStackSize);
-	UE_LOG(LogTraceServices, Log, TEXT("[StackSampling] Analysis completed (%llu timers, %d timelines, %llu threads, %llu stack samples, %llu stack frames)."),
+	UE_LOGF(LogTraceServices, Log, "[StackSampling] max stack size: %d frames", MaxStackSize);
+	UE_LOGF(LogTraceServices, Log, "[StackSampling] Analysis completed (%llu timers, %d timelines, %llu threads, %llu stack samples, %llu stack frames).",
 		StackFrames.Num(), Timelines.Num(), Threads.Num(), TotalNumSamples, TotalNumFrames);
 
 	return MaxEndTime;

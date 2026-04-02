@@ -238,7 +238,7 @@ FTangentSpline::FTangentSpline(const FSplineCurves& Other)
 		}
 		else
 		{
-			UE_LOG(LogTangentSpline, Warning, TEXT("Number of rotation values (%d) different than the number of position values (%d)!"), Other.Rotation.Points.Num(), Other.Position.Points.Num());
+			UE_LOGF(LogTangentSpline, Warning, "Number of rotation values (%d) different than the number of position values (%d)!", Other.Rotation.Points.Num(), Other.Position.Points.Num());
 		}
 
 		FVector Scale = FVector::OneVector;
@@ -248,7 +248,7 @@ FTangentSpline::FTangentSpline(const FSplineCurves& Other)
 		}
 		else
 		{
-			UE_LOG(LogTangentSpline, Warning, TEXT("Number of scale values (%d) different than the number of position values (%d)!"), Other.Scale.Points.Num(), Other.Position.Points.Num());
+			UE_LOGF(LogTangentSpline, Warning, "Number of scale values (%d) different than the number of position values (%d)!", Other.Scale.Points.Num(), Other.Position.Points.Num());
 		}
 
 		SetAttributeValue<FQuat>(RotationAttrName, Rotation, Idx);

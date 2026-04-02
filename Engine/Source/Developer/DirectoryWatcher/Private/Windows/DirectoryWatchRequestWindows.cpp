@@ -89,7 +89,7 @@ bool FDirectoryWatchRequestWindows::Init(const FString& InDirectory)
 	{
 		const DWORD ErrorCode = ::GetLastError();
 		// Failed to obtain a handle to this directory
-		UE_LOG(LogDirectoryWatcher, Display, TEXT("CreateFile failed for '%s'. GetLastError code [%d]"), *FullPath, ErrorCode);
+		UE_LOGF(LogDirectoryWatcher, Display, "CreateFile failed for '%ls'. GetLastError code [%d]", *FullPath, ErrorCode);
 		return false;
 	}
 
@@ -106,7 +106,7 @@ bool FDirectoryWatchRequestWindows::Init(const FString& InDirectory)
 	if ( !bSuccess  )
 	{
 		const DWORD ErrorCode = ::GetLastError();
-		UE_LOG(LogDirectoryWatcher, Display, TEXT("Initial ReadDirectoryChangesW failed for '%s'. GetLastError code [%d]"), *Directory, ErrorCode);
+		UE_LOGF(LogDirectoryWatcher, Display, "Initial ReadDirectoryChangesW failed for '%ls'. GetLastError code [%d]", *Directory, ErrorCode);
 		::CloseHandle(DirectoryHandle);
 		DirectoryHandle = INVALID_HANDLE_VALUE;
 		return false;
@@ -210,7 +210,7 @@ void FDirectoryWatchRequestWindows::ProcessChange(uint32 Error, uint32 NumBytes)
 		// The operation was aborted, likely due to EndWatchRequest canceling it.
 		// Mark the request for delete so it can be cleaned up next tick.
 		bPendingDelete = true;
-		UE_CLOG(!IsEngineExitRequested(), LogDirectoryWatcher, Log, TEXT("A directory notification for '%s' was aborted."), *Directory);
+		UE_CLOGF(!IsEngineExitRequested(), LogDirectoryWatcher, Log, "A directory notification for '%ls' was aborted.", *Directory);
 		return;
 	}
 	bool bValidNotification = Error != ERROR_IO_INCOMPLETE && NumBytes > 0;
@@ -234,13 +234,13 @@ void FDirectoryWatchRequestWindows::ProcessChange(uint32 Error, uint32 NumBytes)
 		}
 		else
 		{
-			UE_LOG(LogDirectoryWatcher, Display, TEXT("A directory notification failed for '%s' with ERROR_INVALID_PARAMETER. Attempting another request..."), *Directory);
+			UE_LOGF(LogDirectoryWatcher, Display, "A directory notification failed for '%ls' with ERROR_INVALID_PARAMETER. Attempting another request...", *Directory);
 		}
 	}
 	else if (Error == ERROR_ACCESS_DENIED)
 	{
 		CloseHandleAndMarkForDelete();
-		UE_LOG(LogDirectoryWatcher, Display, TEXT("A directory notification failed for '%s' because it could not be accessed. Aborting watch request..."), *Directory);
+		UE_LOGF(LogDirectoryWatcher, Display, "A directory notification failed for '%ls' because it could not be accessed. Aborting watch request...", *Directory);
 		return;
 	}
 	else if (Error == ERROR_NOTIFY_ENUM_DIR)
@@ -251,11 +251,11 @@ void FDirectoryWatchRequestWindows::ProcessChange(uint32 Error, uint32 NumBytes)
 	}
 	else if (Error != ERROR_SUCCESS)
 	{
-		UE_LOG(LogDirectoryWatcher, Display, TEXT("A directory notification failed for '%s' with error code [%d]. Attemping another request..."), *Directory, Error);
+		UE_LOGF(LogDirectoryWatcher, Display, "A directory notification failed for '%ls' with error code [%d]. Attemping another request...", *Directory, Error);
 	}
 	else
 	{
-		UE_LOG(LogDirectoryWatcher, Display, TEXT("A directory notification failed for '%s' due to buffer overflow. Attemping another request..."), *Directory);
+		UE_LOGF(LogDirectoryWatcher, Display, "A directory notification failed for '%ls' due to buffer overflow. Attemping another request...", *Directory);
 	}
 
 	// Start up another read
@@ -272,7 +272,7 @@ void FDirectoryWatchRequestWindows::ProcessChange(uint32 Error, uint32 NumBytes)
 	if ( !bSuccess  )
 	{
 		const DWORD ErrorCode = ::GetLastError();
-		UE_LOG(LogDirectoryWatcher, Display, TEXT("Refresh of ReadDirectoryChangesW failed. GetLastError code [%d] Handle [%p], Path [%s]. Aborting watch request..."),
+		UE_LOGF(LogDirectoryWatcher, Display, "Refresh of ReadDirectoryChangesW failed. GetLastError code [%d] Handle [%p], Path [%ls]. Aborting watch request...",
 			ErrorCode, DirectoryHandle, *Directory);
 		CloseHandleAndMarkForDelete();
 		return;

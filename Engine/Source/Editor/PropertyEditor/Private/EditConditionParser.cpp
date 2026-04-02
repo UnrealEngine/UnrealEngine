@@ -215,7 +215,7 @@ static void LogEditConditionError(const TValueOrError<ValueType, FExpressionErro
 	if (!ErrorsAlreadyLogged.Find(Formatted))
 	{
 		ErrorsAlreadyLogged.Add(Formatted);
-		UE_LOG(LogEditCondition, Error, TEXT("%s"), *Formatted);
+		UE_LOGF(LogEditCondition, Error, "%ls", *Formatted);
 	}
 }
 

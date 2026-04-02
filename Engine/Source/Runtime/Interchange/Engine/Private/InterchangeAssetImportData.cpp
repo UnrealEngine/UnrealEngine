@@ -53,7 +53,7 @@ void UInterchangeAssetImportData::PostLoad()
 		}
 		else
 		{
-			UE_LOG(LogInterchangeEngine, Display, TEXT("Missing Interchange reimport data for %s"), *this->GetOuter()->GetFullName());
+			UE_LOGF(LogInterchangeEngine, Display, "Missing Interchange reimport data for %ls", *this->GetOuter()->GetFullName());
 		}
 	}
 

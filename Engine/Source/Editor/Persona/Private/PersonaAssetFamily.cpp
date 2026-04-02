@@ -92,7 +92,7 @@ FPersonaAssetFamily::FPersonaAssetFamily(const UObject* InFromObject)
 
 		if (SortedExtenders.Num() != Extenders.Num())
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Unable to sort animation editor extenders"));
+			UE_LOGF(LogAnimation, Warning, "Unable to sort animation editor extenders");
 		}
 		else
 		{

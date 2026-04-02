@@ -40,13 +40,13 @@ static FAutoConsoleVariableRef CVarTestCriticalLockFree(
 
 void LockFreeTagCounterHasOverflowed()
 {
-	UE_LOG(LogTemp, Log, TEXT("LockFree Tag has overflowed...(not a problem)."));
+	UE_LOGF(LogTemp, Log, "LockFree Tag has overflowed...(not a problem).");
 	FPlatformProcess::Sleep(.001f);
 }
 
 void LockFreeLinksExhausted(uint32 TotalNum)
 {
-	UE_LOG(LogTemp, Fatal, TEXT("Consumed %d lock free links; there are no more."), TotalNum);
+	UE_LOGF(LogTemp, Fatal, "Consumed %d lock free links; there are no more.", TotalNum);
 }
 
 static void ChangeMem(int64 Delta)

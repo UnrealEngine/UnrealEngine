@@ -134,7 +134,7 @@ bool UEditorUtilityTask::WasCancelRequested() const
 
 void UEditorUtilityTask::SetTaskNotificationText(const FText& Text)
 {
-	UE_LOG(LogEditorUtilityBlueprint, Log, TEXT("%s: %s"), *GetPathNameSafe(this), *Text.ToString());
+	UE_LOGF(LogEditorUtilityBlueprint, Log, "%ls: %ls", *GetPathNameSafe(this), *Text.ToString());
 
 	if (TaskNotification.IsValid())
 	{

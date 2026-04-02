@@ -142,7 +142,7 @@ void FMallocFrameProfiler::UpdateStats()
 	{
 		if (CallStackStatsArray[CallStackIndex].CallStackIndex != 0)
 		{
-			UE_LOG(LogMallocFrameProfiler, Display, TEXT("---- Call Stack Stats for Index %d Mallocs %d Frees %d Pairs %d FramesSeen %d Avg %.2f ----"),
+			UE_LOGF(LogMallocFrameProfiler, Display, "---- Call Stack Stats for Index %d Mallocs %d Frees %d Pairs %d FramesSeen %d Avg %.2f ----",
 				CallStackStatsArray[CallStackIndex].CallStackIndex,
 				CallStackStatsArray[CallStackIndex].Mallocs,
 				CallStackStatsArray[CallStackIndex].Frees,

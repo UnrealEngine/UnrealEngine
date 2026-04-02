@@ -53,7 +53,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		return Ret;
 	}
 
-	UE_LOG(LogTraceAnalyzer, Display, TEXT("Trace Analyzer"));
+	UE_LOGF(LogTraceAnalyzer, Display, "Trace Analyzer");
 #endif
 
 	return UE::TraceAnalyzer::Main(ArgC, ArgV);

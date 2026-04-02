@@ -28,7 +28,7 @@ bool FLocalizedAssetSCCUtil::SaveAssetWithSCC(const TSharedPtr<FLocalizationSCC>
 
 	if (!AssetPackage)
 	{
-		UE_LOG(LogLocalizedAssetUtil, Error, TEXT("Unable to find package for %s '%s'."), *InAsset->GetClass()->GetName(), *InAsset->GetPathName());
+		UE_LOGF(LogLocalizedAssetUtil, Error, "Unable to find package for %ls '%ls'.", *InAsset->GetClass()->GetName(), *InAsset->GetPathName());
 		return false;
 	}
 
@@ -41,7 +41,7 @@ bool FLocalizedAssetSCCUtil::SaveAssetWithSCC(const TSharedPtr<FLocalizationSCC>
 
 	if (!AssetPackage)
 	{
-		UE_LOG(LogLocalizedAssetUtil, Error, TEXT("Unable to find package for %s '%s'."), *InAsset->GetClass()->GetName(), *InAsset->GetPathName());
+		UE_LOGF(LogLocalizedAssetUtil, Error, "Unable to find package for %ls '%ls'.", *InAsset->GetClass()->GetName(), *InAsset->GetPathName());
 		return false;
 	}
 
@@ -64,13 +64,13 @@ bool FLocalizedAssetSCCUtil::SavePackageWithSCC(const TSharedPtr<FLocalizationSC
 		FText SCCErrorStr;
 		if (!InSourceControlInfo->CheckOutFile(InFilename, SCCErrorStr))
 		{
-			UE_LOG(LogLocalizedAssetUtil, Error, TEXT("Failed to check-out package '%s' at '%s'. %s"), *InPackage->GetPathName(), *InFilename, *SCCErrorStr.ToString());
+			UE_LOGF(LogLocalizedAssetUtil, Error, "Failed to check-out package '%ls' at '%ls'. %ls", *InPackage->GetPathName(), *InFilename, *SCCErrorStr.ToString());
 		}
 	}
 
 	if (!SavePackageHelper(InPackage, InFilename))
 	{
-		UE_LOG(LogLocalizedAssetUtil, Error, TEXT("Unable to save updated package '%s' to '%s'"), *InPackage->GetPathName(), *InFilename);
+		UE_LOGF(LogLocalizedAssetUtil, Error, "Unable to save updated package '%ls' to '%ls'", *InPackage->GetPathName(), *InFilename);
 		return false;
 	}
 
@@ -80,7 +80,7 @@ bool FLocalizedAssetSCCUtil::SavePackageWithSCC(const TSharedPtr<FLocalizationSC
 		FText SCCErrorStr;
 		if (!InSourceControlInfo->CheckOutFile(InFilename, SCCErrorStr))
 		{
-			UE_LOG(LogLocalizedAssetUtil, Error, TEXT("Failed to check-out package '%s' at '%s'. %s"), *InPackage->GetPathName(), *InFilename, *SCCErrorStr.ToString());
+			UE_LOGF(LogLocalizedAssetUtil, Error, "Failed to check-out package '%ls' at '%ls'. %ls", *InPackage->GetPathName(), *InFilename, *SCCErrorStr.ToString());
 		}
 	}
 
@@ -93,7 +93,7 @@ bool FLocalizedAssetSCCUtil::DeleteAssetWithSCC(const TSharedPtr<FLocalizationSC
 
 	if (!AssetPackage)
 	{
-		UE_LOG(LogLocalizedAssetUtil, Error, TEXT("Unable to find package for %s '%s'."), *InAsset->GetClass()->GetName(), *InAsset->GetPathName());
+		UE_LOGF(LogLocalizedAssetUtil, Error, "Unable to find package for %ls '%ls'.", *InAsset->GetClass()->GetName(), *InAsset->GetPathName());
 		return false;
 	}
 
@@ -124,13 +124,13 @@ bool FLocalizedAssetSCCUtil::SaveFileWithSCC(const TSharedPtr<FLocalizationSCC>&
 		FText SCCErrorStr;
 		if (!InSourceControlInfo->CheckOutFile(InFilename, SCCErrorStr))
 		{
-			UE_LOG(LogLocalizedAssetUtil, Error, TEXT("Failed to check-out file at '%s'. %s"), *InFilename, *SCCErrorStr.ToString());
+			UE_LOGF(LogLocalizedAssetUtil, Error, "Failed to check-out file at '%ls'. %ls", *InFilename, *SCCErrorStr.ToString());
 		}
 	}
 
 	if (!InSaveFileCallback(InFilename))
 	{
-		UE_LOG(LogLocalizedAssetUtil, Error, TEXT("Unable to save updated file to '%s'"), *InFilename);
+		UE_LOGF(LogLocalizedAssetUtil, Error, "Unable to save updated file to '%ls'", *InFilename);
 		return false;
 	}
 
@@ -140,7 +140,7 @@ bool FLocalizedAssetSCCUtil::SaveFileWithSCC(const TSharedPtr<FLocalizationSCC>&
 		FText SCCErrorStr;
 		if (!InSourceControlInfo->CheckOutFile(InFilename, SCCErrorStr))
 		{
-			UE_LOG(LogLocalizedAssetUtil, Error, TEXT("Failed to check-out file at '%s'. %s"), *InFilename, *SCCErrorStr.ToString());
+			UE_LOGF(LogLocalizedAssetUtil, Error, "Failed to check-out file at '%ls'. %ls", *InFilename, *SCCErrorStr.ToString());
 		}
 	}
 

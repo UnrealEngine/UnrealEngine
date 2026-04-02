@@ -103,7 +103,7 @@ EPluginAuthorizationState FPluginWardenAuthorizer::UpdateAuthorizationState(floa
 		}
 		case EPluginAuthorizationState::StartLauncher_Waiting:
 		{
-			UE_LOG(PluginWarden, Log, TEXT("Waiting for launcher to run for the past %f seconds"), WaitingTime);
+			UE_LOGF(PluginWarden, Log, "Waiting for launcher to run for the past %f seconds", WaitingTime);
 			if ( FPlatformProcess::IsApplicationRunning(TEXT("EpicGamesLauncher")) && PortalWindowService->IsAvailable() && PortalUserService->IsAvailable() )
 			{
 				NewState = EPluginAuthorizationState::AuthorizePlugin;
@@ -257,7 +257,7 @@ EPluginAuthorizationState FPluginWardenAuthorizer::UpdateAuthorizationState(floa
 		case EPluginAuthorizationState::Signin_Waiting:
 		{
 			WaitingTime += DeltaTime;
-			UE_LOG(PluginWarden, Log, TEXT("Waiting for sign in for the past %f seconds"), WaitingTime);
+			UE_LOGF(PluginWarden, Log, "Waiting for sign in for the past %f seconds", WaitingTime);
 
 			check(UserDetailsResult.GetFuture().IsValid());
 			if ( UserDetailsResult.GetFuture().IsReady() )

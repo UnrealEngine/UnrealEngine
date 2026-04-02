@@ -70,7 +70,7 @@ bool FPlatformTransport::Initialize(const TCHAR* InHostIp)
 		return false;
 	}
 
-	UE_LOG(LogCookOnTheFly, Display, TEXT("Waiting for the server to accept the connection (custom protocol)..."));
+	UE_LOGF(LogCookOnTheFly, Display, "Waiting for the server to accept the connection (custom protocol)...");
 
 	// We need to wait because this transport is a bit different than typical sockets.
 	// In this case, it's the client (game) that enables the communication by opening the socket.

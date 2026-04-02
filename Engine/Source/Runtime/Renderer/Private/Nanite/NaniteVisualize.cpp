@@ -1077,7 +1077,7 @@ void RenderDebugViewMode(
 
 	if (!FExportDebugViewPS::IsPlatformSupported(View.GetShaderPlatform()))
 	{
-		UE_CALL_ONCE([](){ UE_LOG(LogNanite, Error, TEXT("Platform does not support Nanite debug view shaders")); });
+		UE_CALL_ONCE([](){ UE_LOGF(LogNanite, Error, "Platform does not support Nanite debug view shaders"); });
 		return;
 	}
 

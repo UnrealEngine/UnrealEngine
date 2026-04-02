@@ -380,7 +380,7 @@ uint32 FD3D12BuddyAllocator::AllocateBlock(uint32 order)
 		// Can't allocate a block that large
 		check(false); 
 		// Crash to avoid infinite recursivity
-		UE_LOG(LogD3D12RHI, Fatal, TEXT("Buddy Allocator cant allocate a block that large (order %d)"), order);
+		UE_LOGF(LogD3D12RHI, Fatal, "Buddy Allocator cant allocate a block that large (order %d)", order);
 	}
 
 	if (FreeBlocks[order].Num() == 0)

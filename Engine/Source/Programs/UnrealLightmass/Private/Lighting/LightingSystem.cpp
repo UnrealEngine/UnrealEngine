@@ -169,7 +169,7 @@ FStaticLightingSystem::FStaticLightingSystem(const FLightingBuildOptions& InOpti
 ,	Exporter(InExporter)
 {
 	const double SceneSetupStart = FPlatformTime::Seconds();
-	UE_LOG(LogLightmass, Log, TEXT("FStaticLightingSystem started using GKDOPMaxTrisPerLeaf: %d"), DEFAULT_MAX_TRIS_PER_LEAF);
+	UE_LOGF(LogLightmass, Log, "FStaticLightingSystem started using GKDOPMaxTrisPerLeaf: %d", DEFAULT_MAX_TRIS_PER_LEAF);
 
 	ValidateSettings(InScene);
 
@@ -189,7 +189,7 @@ FStaticLightingSystem::FStaticLightingSystem(const FLightingBuildOptions& InOpti
 	Meshes.Reserve( NumMeshInstances );
 
 	// Initialize Meshes, Mappings, AllMappings and AggregateMesh from the scene
-	UE_LOG(LogLightmass, Log,  TEXT("Number of texture mappings: %d"), InScene.TextureLightingMappings.Num() );
+	UE_LOGF(LogLightmass, Log,  "Number of texture mappings: %d", InScene.TextureLightingMappings.Num() );
 	for (int32 MappingIndex = 0; MappingIndex < InScene.TextureLightingMappings.Num(); MappingIndex++)
 	{
 		FStaticMeshStaticLightingTextureMapping* Mapping = &InScene.TextureLightingMappings[MappingIndex];
@@ -197,11 +197,11 @@ FStaticLightingSystem::FStaticLightingSystem(const FLightingBuildOptions& InOpti
 		AllMappings.Add(Mapping);
 		if (bDumpAllMappings)
 		{
-			UE_LOG(LogLightmass, Log, TEXT("\t%s"), *(Mapping->Guid.ToString()));
+			UE_LOGF(LogLightmass, Log, "\t%ls", *(Mapping->Guid.ToString()));
 		}
 	}
 
-	UE_LOG(LogLightmass, Log,  TEXT("Number of fluid mappings:   %d"), InScene.FluidMappings.Num());
+	UE_LOGF(LogLightmass, Log,  "Number of fluid mappings:   %d", InScene.FluidMappings.Num());
 	for (int32 MappingIndex = 0; MappingIndex < InScene.FluidMappings.Num(); MappingIndex++)
 	{
 		FFluidSurfaceStaticLightingTextureMapping* Mapping = &InScene.FluidMappings[MappingIndex];
@@ -212,7 +212,7 @@ FStaticLightingSystem::FStaticLightingSystem(const FLightingBuildOptions& InOpti
 		AllMappings.Add(Mapping);
 		if (bDumpAllMappings)
 		{
-			UE_LOG(LogLightmass, Log, TEXT("\t%s"), *(Mapping->Guid.ToString()));
+			UE_LOGF(LogLightmass, Log, "\t%ls", *(Mapping->Guid.ToString()));
 		}
 	}
 
@@ -221,7 +221,7 @@ FStaticLightingSystem::FStaticLightingSystem(const FLightingBuildOptions& InOpti
 		Meshes.Add(&InScene.FluidMeshInstances[MeshIndex]);
 	}
 
-	UE_LOG(LogLightmass, Log,  TEXT("Number of landscape mappings:   %d"), InScene.LandscapeMappings.Num());
+	UE_LOGF(LogLightmass, Log,  "Number of landscape mappings:   %d", InScene.LandscapeMappings.Num());
 	for (int32 MappingIndex = 0; MappingIndex < InScene.LandscapeMappings.Num(); MappingIndex++)
 	{
 		FLandscapeStaticLightingTextureMapping* Mapping = &InScene.LandscapeMappings[MappingIndex];
@@ -233,7 +233,7 @@ FStaticLightingSystem::FStaticLightingSystem(const FLightingBuildOptions& InOpti
 		AllMappings.Add(Mapping);
 		if (bDumpAllMappings)
 		{
-			UE_LOG(LogLightmass, Log, TEXT("\t%s"), *(Mapping->Guid.ToString()));
+			UE_LOGF(LogLightmass, Log, "\t%ls", *(Mapping->Guid.ToString()));
 		}
 	}
 
@@ -242,7 +242,7 @@ FStaticLightingSystem::FStaticLightingSystem(const FLightingBuildOptions& InOpti
 		Meshes.Add(&InScene.LandscapeMeshInstances[MeshIndex]);
 	}
 
-	UE_LOG(LogLightmass, Log,  TEXT("Number of BSP mappings:     %d"), InScene.BspMappings.Num() );
+	UE_LOGF(LogLightmass, Log,  "Number of BSP mappings:     %d", InScene.BspMappings.Num() );
 	for( int32 MeshIdx=0; MeshIdx < InScene.BspMappings.Num(); ++MeshIdx )
 	{
 		FBSPSurfaceStaticLighting* BSPMapping = &InScene.BspMappings[MeshIdx];
@@ -256,11 +256,11 @@ FStaticLightingSystem::FStaticLightingSystem(const FLightingBuildOptions& InOpti
 		Mappings.Add(BSPMapping->Mapping.Guid, &BSPMapping->Mapping);
 		if (bDumpAllMappings)
 		{
-			UE_LOG(LogLightmass, Log, TEXT("\t%s"), *(BSPMapping->Mapping.Guid.ToString()));
+			UE_LOGF(LogLightmass, Log, "\t%ls", *(BSPMapping->Mapping.Guid.ToString()));
 		}
 	}
 
-	UE_LOG(LogLightmass, Log,  TEXT("Number of volume mappings:   %d"), InScene.VolumeMappings.Num());
+	UE_LOGF(LogLightmass, Log,  "Number of volume mappings:   %d", InScene.VolumeMappings.Num());
 	for (int32 MappingIndex = 0; MappingIndex < InScene.VolumeMappings.Num(); MappingIndex++)
 	{
 		FStaticLightingGlobalVolumeMapping* Mapping = &InScene.VolumeMappings[MappingIndex];
@@ -268,11 +268,11 @@ FStaticLightingSystem::FStaticLightingSystem(const FLightingBuildOptions& InOpti
 		AllMappings.Add(Mapping);
 		if (bDumpAllMappings)
 		{
-			UE_LOG(LogLightmass, Log, TEXT("\t%s"), *(Mapping->Guid.ToString()));
+			UE_LOGF(LogLightmass, Log, "\t%ls", *(Mapping->Guid.ToString()));
 		}
 	}
 
-	UE_LOG(LogLightmass, Log,  TEXT("Number of landscape volume mappings:   %d"), InScene.LandscapeVolumeMappings.Num());
+	UE_LOGF(LogLightmass, Log,  "Number of landscape volume mappings:   %d", InScene.LandscapeVolumeMappings.Num());
 	for (int32 MappingIndex = 0; MappingIndex < InScene.LandscapeVolumeMappings.Num(); MappingIndex++)
 	{
 		FLandscapeStaticLightingGlobalVolumeMapping* Mapping = &InScene.LandscapeVolumeMappings[MappingIndex];
@@ -281,11 +281,11 @@ FStaticLightingSystem::FStaticLightingSystem(const FLightingBuildOptions& InOpti
 		LandscapeMappings.Add(Mapping);
 		if (bDumpAllMappings)
 		{
-			UE_LOG(LogLightmass, Log, TEXT("\t%s"), *(Mapping->Guid.ToString()));
+			UE_LOGF(LogLightmass, Log, "\t%ls", *(Mapping->Guid.ToString()));
 		}
 	}
 
-	UE_LOG(LogLightmass, Log,  TEXT("Number of static mesh instance mappings: %d"), InScene.StaticMeshInstances.Num() );
+	UE_LOGF(LogLightmass, Log,  "Number of static mesh instance mappings: %d", InScene.StaticMeshInstances.Num() );
 	for (int32 MeshIndex = 0; MeshIndex < InScene.StaticMeshInstances.Num(); MeshIndex++)
 	{
 		FStaticMeshStaticLightingMesh* MeshInstance = &InScene.StaticMeshInstances[MeshIndex];
@@ -623,7 +623,7 @@ void FStaticLightingSystem::MultithreadProcess()
 {
 	const double StartTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogLightmass, Log,  TEXT("Processing...") );
+	UE_LOGF(LogLightmass, Log,  "Processing..." );
 
 	GStatistics.PhotonsStart = FPlatformTime::Seconds();
 	CacheSamples();
@@ -690,7 +690,7 @@ void FStaticLightingSystem::MultithreadProcess()
 						MaxThreadTime = FMath::Max<double>(MaxThreadTime, Threads[ThreadIndex].ThreadStatistics.TotalTime);
 						if ( GReportDetailedStats )
 						{
-							UE_LOG(LogLightmass, Log,  TEXT("Thread %d finished: %s"), ThreadIndex, *FPlatformTime::PrettyTime(Threads[ThreadIndex].ThreadStatistics.TotalTime) );
+							UE_LOGF(LogLightmass, Log,  "Thread %d finished: %ls", ThreadIndex, *FPlatformTime::PrettyTime(Threads[ThreadIndex].ThreadStatistics.TotalTime) );
 						}
 
 						MaxThreadBusyTime = FMath::Max(MaxThreadBusyTime, Threads[ThreadIndex].ExecutionTime - Threads[ThreadIndex].IdleTime);
@@ -1309,7 +1309,7 @@ void FStaticLightingSystem::DumpStats(float TotalStaticLightingTime) const
 #if PLATFORM_WINDOWS
 		PROCESS_MEMORY_COUNTERS ProcessMemory;
 		verify(GetProcessMemoryInfo(GetCurrentProcess(), &ProcessMemory, sizeof(ProcessMemory)));
-		UE_LOG(LogLightmass, Log, TEXT("Virtual memory used %.1fMb, Peak %.1fMb"), 
+		UE_LOGF(LogLightmass, Log, "Virtual memory used %.1fMb, Peak %.1fMb", 
 			ProcessMemory.PagefileUsage / 1048576.0f, 
 			ProcessMemory.PeakPagefileUsage / 1048576.0f);
 #elif PLATFORM_MAC
@@ -1317,29 +1317,29 @@ void FStaticLightingSystem::DumpStats(float TotalStaticLightingTime) const
 			task_basic_info_64_data_t TaskInfo;
 			mach_msg_type_number_t TaskInfoCount = TASK_BASIC_INFO_COUNT;
 			task_info( mach_task_self(), TASK_BASIC_INFO, (task_info_t)&TaskInfo, &TaskInfoCount );
-			UE_LOG(LogLightmass, Log, TEXT("Virtual memory used %.1fMb"),
+			UE_LOGF(LogLightmass, Log, "Virtual memory used %.1fMb",
 				TaskInfo.virtual_size / 1048576.0f);	// can't get peak virtual memory on Mac
 		}
 #endif
 		AggregateMesh->DumpStats();
-		UE_LOG(LogLightmass, Log, TEXT("DirectPhotonMap"));
+		UE_LOGF(LogLightmass, Log, "DirectPhotonMap");
 		DirectPhotonMap.DumpStats(false);
-		UE_LOG(LogLightmass, Log, TEXT("FirstBouncePhotonMap"));
+		UE_LOGF(LogLightmass, Log, "FirstBouncePhotonMap");
 		FirstBouncePhotonMap.DumpStats(false);
-		UE_LOG(LogLightmass, Log, TEXT("FirstBounceEscapedPhotonMap"));
+		UE_LOGF(LogLightmass, Log, "FirstBounceEscapedPhotonMap");
 		FirstBounceEscapedPhotonMap.DumpStats(false);
-		UE_LOG(LogLightmass, Log, TEXT("FirstBouncePhotonSegmentMap"));
+		UE_LOGF(LogLightmass, Log, "FirstBouncePhotonSegmentMap");
 		FirstBouncePhotonSegmentMap.DumpStats(false);
-		UE_LOG(LogLightmass, Log, TEXT("SecondBouncePhotonMap"));
+		UE_LOGF(LogLightmass, Log, "SecondBouncePhotonMap");
 		SecondBouncePhotonMap.DumpStats(false);
-		UE_LOG(LogLightmass, Log, TEXT("IrradiancePhotonMap"));
+		UE_LOGF(LogLightmass, Log, "IrradiancePhotonMap");
 		IrradiancePhotonMap.DumpStats(false);
 		uint64 IrradiancePhotonCacheBytes = 0;
 		for (int32 i = 0; i < AllMappings.Num(); i++)
 		{
 			IrradiancePhotonCacheBytes += AllMappings[i]->GetIrradiancePhotonCacheBytes();
 		}
-		UE_LOG(LogLightmass, Log, TEXT("%.3fMb for Irradiance Photon surface caches"), IrradiancePhotonCacheBytes / 1048576.0f);
+		UE_LOGF(LogLightmass, Log, "%.3fMb for Irradiance Photon surface caches", IrradiancePhotonCacheBytes / 1048576.0f);
 	}
 }
 
@@ -1472,7 +1472,7 @@ bool FStaticLightingThreadRunnable::CheckHealth(bool bReportError) const
 {
 	if( bTerminatedByError && bReportError )
 	{
-		UE_LOG(LogLightmass, Fatal, TEXT("Static lighting thread exception:\r\n%s"), *ErrorMessage );
+		UE_LOGF(LogLightmass, Fatal, "Static lighting thread exception:\r\n%ls", *ErrorMessage );
 	}
 	return !bTerminatedByError;
 }
@@ -1531,7 +1531,7 @@ uint32 FMappingProcessingThreadRunnable::Run()
 			}
 			else
 			{
-				UE_LOG(LogLightmass, Fatal, TEXT("Unsupported task type"));
+				UE_LOGF(LogLightmass, Fatal, "Unsupported task type");
 			}
 		}
 		__except( ReportCrash( GetExceptionInformation() ) )
@@ -1566,7 +1566,7 @@ uint32 FMappingProcessingThreadRunnable::Run()
 		}
 		else
 		{
-			UE_LOG(LogLightmass, Fatal, TEXT("Unsupported task type"));
+			UE_LOGF(LogLightmass, Fatal, "Unsupported task type");
 		}
 	}
 	ExecutionTime = FPlatformTime::Seconds() - StartThreadTime;
@@ -1682,7 +1682,7 @@ FStaticLightingMapping*	FStaticLightingSystem::ThreadGetNextMapping(
 						else
 						{
 							// Couldn't find the mapping. Tell Swarm we reject the task and try again later.
-							UE_LOG(LogLightmass, Log, TEXT("Lightmass - Rejecting task (%08X%08X%08X%08X)!"), TaskGuid.A, TaskGuid.B, TaskGuid.C, TaskGuid.D);
+							UE_LOGF(LogLightmass, Log, "Lightmass - Rejecting task (%08X%08X%08X%08X)!", TaskGuid.A, TaskGuid.B, TaskGuid.C, TaskGuid.D);
 							Swarm->RejectTask(TaskGuid);
 						}
 					}
@@ -1715,7 +1715,7 @@ void FStaticLightingSystem::ThreadLoop(bool bIsMainThread, int32 ThreadIndex, FT
 		{
 			while (FCacheIndirectTaskDescription * NextCacheTask = CacheIndirectLightingTasks.Pop())
 			{
-				//UE_LOG(LogLightmass, Warning, TEXT("Thread %u picked up Cache Indirect task for %u"), ThreadIndex, NextCacheTask->TextureMapping->Guid.D);
+				//UE_LOGF(LogLightmass, Warning, "Thread %u picked up Cache Indirect task for %u", ThreadIndex, NextCacheTask->TextureMapping->Guid.D);
 				ProcessCacheIndirectLightingTask(NextCacheTask, false);
 				NextCacheTask->TextureMapping->CompletedCacheIndirectLightingTasks.Push(NextCacheTask);
 				FPlatformAtomics::InterlockedDecrement(&NextCacheTask->TextureMapping->NumOutstandingCacheTasks);
@@ -1725,7 +1725,7 @@ void FStaticLightingSystem::ThreadLoop(bool bIsMainThread, int32 ThreadIndex, FT
 
 			while (FInterpolateIndirectTaskDescription * NextInterpolateTask = InterpolateIndirectLightingTasks.Pop())
 			{
-				//UE_LOG(LogLightmass, Warning, TEXT("Thread %u picked up Interpolate indirect task for %u"), ThreadIndex, NextInterpolateTask->TextureMapping->Guid.D);
+				//UE_LOGF(LogLightmass, Warning, "Thread %u picked up Interpolate indirect task for %u", ThreadIndex, NextInterpolateTask->TextureMapping->Guid.D);
 				ProcessInterpolateTask(NextInterpolateTask, false);
 				NextInterpolateTask->TextureMapping->CompletedInterpolationTasks.Push(NextInterpolateTask);
 				FPlatformAtomics::InterlockedDecrement(&NextInterpolateTask->TextureMapping->NumOutstandingInterpolationTasks);

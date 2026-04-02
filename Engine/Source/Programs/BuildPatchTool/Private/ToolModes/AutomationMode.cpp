@@ -2,74 +2,27 @@
 
 #include "ToolModes/AutomationMode.h"
 
-#if !UE_BUILD_SHIPPING && WITH_DEV_AUTOMATION_TESTS
+#if !UE_BUILD_SHIPPING
 
-#include "BuildPatchTool.h"
-#include "Containers/Ticker.h"
-#include "IAutomationWorkerModule.h"
-#include "IAutomationControllerModule.h"
 #include "Interfaces/IBuildPatchServicesModule.h"
+#include "BuildPatchTool.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
-#include "Modules/ModuleManager.h"
-#include "ToolModes/HelpToolMode.h"
-#include "ToolModes/ToolModesHelp.h"
-#include "UObject/UObjectGlobals.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogAutomationMode, Warning, All);
-DEFINE_LOG_CATEGORY(LogAutomationMode);
+#include "IAutomationWorkerModule.h"
+#include "IAutomationControllerModule.h"
+#include "Modules/ModuleManager.h"
+#include "UObject/UObjectGlobals.h"
+#include "Containers/Ticker.h"
 
 using namespace BuildPatchTool;
 
-#if WITH_GOOGLE_TEST
-
-THIRD_PARTY_INCLUDES_START
-#include "gtest/gtest.h"
-THIRD_PARTY_INCLUDES_END
-
-class FGoogleTestRunnerPrinter
-	: public ::testing::EmptyTestEventListener
-{
-	// Called after a failed assertion or a SUCCEED() invocation.
-	virtual void OnTestPartResult(const ::testing::TestPartResult& test_part_result) override
-	{
-		if (FAutomationTestBase* const CurrentTest = FAutomationTestFramework::GetInstance().GetCurrentTest())
-		{
-			if (test_part_result.passed())
-			{
-				CurrentTest->AddInfo(test_part_result.message());
-			}
-			else if (test_part_result.skipped())
-			{
-				CurrentTest->AddWarning(test_part_result.message());
-			}
-			else
-			{
-				CurrentTest->AddError(FString::Printf(TEXT("\n%s File:%s Line:%s"), test_part_result.message(), test_part_result.file_name(), test_part_result.line_number()));
-			}
-
-		}
-		else
-		{
-			UE_LOG(LogAutomationMode, Warning, TEXT("GoogleTest expectation or assert called when no automation test was actively running!"));
-		}
-	}
-};
-
-#endif
 class FAutomationToolMode : public IToolMode
 {
 public:
-	FAutomationToolMode(IBuildPatchServicesModule& InBpsInterface, const TCHAR* InCommandLine)
+	FAutomationToolMode(IBuildPatchServicesModule& InBpsInterface)
 		: BpsInterface(InBpsInterface)
-		, CommandLine(InCommandLine)
 	{
-#if WITH_GOOGLE_TEST
-		::testing::TestEventListeners& Listeners = ::testing::UnitTest::GetInstance()->listeners();
-		Listeners.Append(new FGoogleTestRunnerPrinter());
-		Listeners.Release(Listeners.default_result_printer());
-#endif
-
 	}
 
 	virtual ~FAutomationToolMode()
@@ -87,7 +40,16 @@ public:
 		// Print help if requested
 		if (bHelp)
 		{
-			PrintHelp<FAutomationToolModeHelp>();
+			UE_LOGF(LogBuildPatchTool, Display, "AUTOMATION TEST MODE");
+			UE_LOGF(LogBuildPatchTool, Display, "This tool mode runs automation tests.");
+			UE_LOGF(LogBuildPatchTool, Display, "");
+			UE_LOGF(LogBuildPatchTool, Display, "No arguments are required.");
+			UE_LOGF(LogBuildPatchTool, Display, "");
+			UE_LOGF(LogBuildPatchTool, Display, "Optional arguments:");
+			UE_LOGF(LogBuildPatchTool, Display, "  -TestList=\"\"   Specifies in quotes, the list of tests to run. The list is + delimited.");
+			UE_LOGF(LogBuildPatchTool, Display, "");
+			UE_LOGF(LogBuildPatchTool, Display, "NB: If -TestList is not specified, then all BuildPatchServices tests are ran.");
+			UE_LOGF(LogBuildPatchTool, Display, "");
 			return EReturnCode::OK;
 		}
 
@@ -154,7 +116,7 @@ private:
 				FString ReportName = (ParentTestName + Report->GetDisplayName());
 				if (Report->HasErrors())
 				{
-					UE_LOG(LogBuildPatchTool, Error, TEXT("%s: Failed"), *ReportName);
+					UE_LOGF(LogBuildPatchTool, Error, "%ls: Failed", *ReportName);
 					bSuccess = false;
 				}
 				bSuccess = RecursiveCheckReports(Report->GetChildReports(), ReportName + TEXT(" ")) & bSuccess;
@@ -167,7 +129,7 @@ private:
 	{
 #define PARSE_SWITCH(Switch) ParseSwitch(TEXT(#Switch "="), Switch, Switches)
 		TArray<FString> Tokens, Switches;
-		FCommandLine::Parse(CommandLine, Tokens, Switches);
+		FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);
 
 		bHelp = ParseOption(TEXT("help"), Switches);
 		if (bHelp)
@@ -176,7 +138,7 @@ private:
 		}
 		if (!PARSE_SWITCH(TestList) || TestList.Contains(TEXT(";")))
 		{
-			TestList = TEXT("BuildPatchServices+BuildPatchTool");
+			TestList = TEXT("BuildPatchServices");
 		}
 		TestList.InsertAt(0, TEXT("Automation RunTests "));
 
@@ -185,13 +147,14 @@ private:
 	}
 
 private:
-	static TCHAR const* const MODE_NAME;
 	IBuildPatchServicesModule& BpsInterface;
-	const TCHAR* CommandLine;
 	bool bHelp;
 	FString TestList;
 };
 
-IMPLEMENT_BPT_MODE(AutomationTests, FAutomationToolMode);
+BuildPatchTool::IToolModeRef BuildPatchTool::FAutomationToolModeFactory::Create(IBuildPatchServicesModule& BpsInterface)
+{
+	return MakeShareable(new FAutomationToolMode(BpsInterface));
+}
 
 #endif // !UE_BUILD_SHIPPING

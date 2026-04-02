@@ -24,7 +24,7 @@ static uint64 GetTextureGPUSizeBytes(const FTextureRHIRef& Target, bool bLogSize
 	uint64 Size = Target.IsValid() ? Target->GetDesc().CalcMemorySizeEstimate() : 0;
 	if (bLogSizes && Size)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tTexture\t0x%p\t%s\t%llu"), Target.GetReference(), *Target->GetName().ToString(), Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tTexture\t0x%p\t%ls\t%llu", Target.GetReference(), *Target->GetName().ToString(), Size);
 	}
 	return Size;
 }
@@ -34,7 +34,7 @@ static uint64 GetRenderTargetGPUSizeBytes(const TRefCountPtr<IPooledRenderTarget
 	uint64 Size = Target.IsValid() ? Target->ComputeMemorySize() : 0;
 	if (bLogSizes && Size)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tRenderTarget\t0x%p\t%s\t%llu"), Target.GetReference(), Target->GetDesc().DebugName, Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tRenderTarget\t0x%p\t%ls\t%llu", Target.GetReference(), Target->GetDesc().DebugName, Size);
 	}
 	return Size;
 }
@@ -45,7 +45,7 @@ static uint64 GetBufferGPUSizeBytes(const TRefCountPtr<FRDGPooledBuffer>& Buffer
 	if (bLogSizes && Size)
 	{
 		const TCHAR* Name = Buffer->GetName();
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tBuffer\t0x%p\t%s\t%llu"), Buffer.GetReference(), Name ? Name : TEXT("UNKNOWN"), Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tBuffer\t0x%p\t%ls\t%llu", Buffer.GetReference(), Name ? Name : TEXT("UNKNOWN"), Size);
 	}
 	return Size;
 }
@@ -55,7 +55,7 @@ static uint64 GetGPUSizeBytes(const TRefCountPtr<IPooledRenderTarget>& Target, b
 	uint64 Size = Target.IsValid() ? Target->ComputeMemorySize() : 0;
 	if (bLogSizes && Size)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tRenderTarget\t0x%p\t%s\t%llu"), Target.GetReference(), Target->GetDesc().DebugName, Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tRenderTarget\t0x%p\t%ls\t%llu", Target.GetReference(), Target->GetDesc().DebugName, Size);
 	}
 	return Size;
 }
@@ -66,7 +66,7 @@ static uint64 GetGPUSizeBytes(const TRefCountPtr<FRDGPooledBuffer>& Buffer, bool
 	if (bLogSizes && Size)
 	{
 		const TCHAR* Name = Buffer->GetName();
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tBuffer\t0x%p\t%s\t%llu"), Buffer.GetReference(), Name ? Name : TEXT("UNKNOWN"), Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tBuffer\t0x%p\t%ls\t%llu", Buffer.GetReference(), Name ? Name : TEXT("UNKNOWN"), Size);
 	}
 	return Size;
 }
@@ -76,7 +76,7 @@ static uint64 GetTextureReadbackGPUSizeBytes(const FRHIGPUTextureReadback* Textu
 	uint64 Size = TextureReadback ? TextureReadback->GetGPUSizeBytes() : 0;
 	if (bLogSizes && Size)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tTextureReadback\t0x%p\t%s\t%llu"), TextureReadback, *TextureReadback->GetName().ToString(), Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tTextureReadback\t0x%p\t%ls\t%llu", TextureReadback, *TextureReadback->GetName().ToString(), Size);
 	}
 	return Size;
 }
@@ -86,7 +86,7 @@ static uint64 GetBufferReadbackGPUSizeBytes(const FRHIGPUBufferReadback* BufferR
 	uint64 Size = BufferReadback ? BufferReadback->GetGPUSizeBytes() : 0;
 	if (bLogSizes && Size)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("LogSizes\tBufferReadback\t%p\t%s\t%llu"), BufferReadback, *BufferReadback->GetName().ToString(), Size);
+		UE_LOGF(LogRenderer, Log, "LogSizes\tBufferReadback\t%p\t%ls\t%llu", BufferReadback, *BufferReadback->GetName().ToString(), Size);
 	}
 	return Size;
 }
@@ -217,7 +217,7 @@ uint64 FPreviousViewInfo::GetGPUSizeBytes(bool bLogSizes) const
 		TotalSize += ThirdPartyTemporalUpscalerHistory->GetGPUSizeBytes();
 		if (bLogSizes)
 		{
-			UE_LOG(LogRenderer, Log, TEXT("LogSizes\tThirdPartyTemporalUpscaler\t%s\t%llu"), ThirdPartyTemporalUpscalerHistory->GetDebugName(), ThirdPartyTemporalUpscalerHistory->GetGPUSizeBytes());
+			UE_LOGF(LogRenderer, Log, "LogSizes\tThirdPartyTemporalUpscaler\t%ls\t%llu", ThirdPartyTemporalUpscalerHistory->GetDebugName(), ThirdPartyTemporalUpscalerHistory->GetGPUSizeBytes());
 		}
 	}
 
@@ -226,7 +226,7 @@ uint64 FPreviousViewInfo::GetGPUSizeBytes(bool bLogSizes) const
 		TotalSize += MegaFiltersHistory->GetGPUSizeBytes();
 		if (bLogSizes)
 		{
-			UE_LOG(LogRenderer, Log, TEXT("LogSizes\tMegaFiltersHistory\t%s\t%llu"), MegaFiltersHistory->GetDebugName(), MegaFiltersHistory->GetGPUSizeBytes());
+			UE_LOGF(LogRenderer, Log, "LogSizes\tMegaFiltersHistory\t%ls\t%llu", MegaFiltersHistory->GetDebugName(), MegaFiltersHistory->GetGPUSizeBytes());
 		}
 	}
 

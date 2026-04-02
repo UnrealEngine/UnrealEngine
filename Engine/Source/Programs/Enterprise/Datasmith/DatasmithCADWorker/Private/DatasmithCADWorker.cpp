@@ -50,7 +50,7 @@ int32 Main(int32 Argc, TCHAR * Argv[])
 	UE_SET_LOG_VERBOSITY(LogDatasmithCADWorker, Verbose);
 
 #if !defined(USE_TECHSOFT_SDK)
-	UE_LOG(LogDatasmithCADWorker, Error, TEXT("Missing CAD module. DatasmithCADWorker is not functional."));
+	UE_LOGF(LogDatasmithCADWorker, Error, "Missing CAD module. DatasmithCADWorker is not functional.");
 	return EXIT_MISSING_CAD_MODULE;
 #else
 
@@ -67,13 +67,13 @@ int32 Main(int32 Argc, TCHAR * Argv[])
 
 	if (!CADLibrary::TechSoftInterface::TECHSOFT_InitializeKernel(*EnginePluginsPath))
 	{
-		UE_LOG(LogDatasmithCADWorker, Error, TEXT("TechSoft interface cannot be initialized. CADInterfaces module is not available."));
+		UE_LOGF(LogDatasmithCADWorker, Error, "TechSoft interface cannot be initialized. CADInterfaces module is not available.");
 		return EXIT_FAILURE;
 	}
 
 	if (ICADInterfacesModule::Get().GetAvailability() != ECADInterfaceAvailability::Available)
 	{
-		UE_LOG(LogDatasmithCADWorker, Error, TEXT("CADInterfaces module is not available."));
+		UE_LOGF(LogDatasmithCADWorker, Error, "CADInterfaces module is not available.");
 		return EXIT_FAILURE;
 	}
 
@@ -81,7 +81,7 @@ int32 Main(int32 Argc, TCHAR * Argv[])
 	int32 WorkerCacheVersion = FCADToolsModule::Get().GetCacheVersion();
 	if (EditorCacheVersion != 0 && EditorCacheVersion != WorkerCacheVersion)
 	{
-		UE_LOG(LogDatasmithCADWorker, Error, TEXT("Incompatible cache systems. Please recompile DatasmithCADWorker target."));
+		UE_LOGF(LogDatasmithCADWorker, Error, "Incompatible cache systems. Please recompile DatasmithCADWorker target.");
 		return EXIT_FAILURE;
 	}
 

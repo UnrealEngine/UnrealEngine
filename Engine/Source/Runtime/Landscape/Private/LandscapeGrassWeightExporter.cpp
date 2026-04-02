@@ -1210,7 +1210,7 @@ void FLandscapeGrassWeightExporter::ApplyResults(TMap<ULandscapeComponent*, TUni
 		FLandscapeComponentGrassData* ComponentGrassData = GrassDataPair.Value.Release();
 		ALandscapeProxy* Proxy = Component->GetLandscapeProxy();
 
-		UE_LOG(LogGrass, Verbose, TEXT("Populating component %s with grass data, size: %d"), *Component->GetName(), ComponentGrassData->NumElements);
+		UE_LOGF(LogGrass, Verbose, "Populating component %ls with grass data, size: %d", *Component->GetName(), ComponentGrassData->NumElements);
 
 		// Assign the new data (thread-safe)
 		Component->GrassData = MakeShareable(ComponentGrassData);

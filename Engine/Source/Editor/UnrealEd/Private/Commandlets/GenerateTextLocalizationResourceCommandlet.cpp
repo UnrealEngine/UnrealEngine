@@ -51,7 +51,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 	}
 	else
 	{
-		UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("No config specified."));
+		UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "No config specified.");
 		return -1;
 	}
 
@@ -65,7 +65,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 	}
 	else
 	{
-		UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("No config section specified."));
+		UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "No config section specified.");
 		return -1;
 	}
 
@@ -73,7 +73,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 	FString SourcePath;
 	if( !( GetPathFromConfig( *SectionName, TEXT("SourcePath"), SourcePath, GatherTextConfigPath ) ) )
 	{
-		UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("No source path specified."));
+		UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "No source path specified.");
 		return -1;
 	}
 
@@ -81,7 +81,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 	FString ManifestName;
 	if( !( GetStringFromConfig( *SectionName, TEXT("ManifestName"), ManifestName, GatherTextConfigPath ) ) )
 	{
-		UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("No manifest name specified."));
+		UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "No manifest name specified.");
 		return -1;
 	}
 
@@ -89,7 +89,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 	FString ArchiveName;
 	if (!GetStringFromConfig(*SectionName, TEXT("ArchiveName"), ArchiveName, GatherTextConfigPath))
 	{
-		UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("No archive name specified."));
+		UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "No archive name specified.");
 		return -1;
 	}
 
@@ -97,7 +97,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 	FString NativeCultureName;
 	if( !( GetStringFromConfig( *SectionName, TEXT("NativeCulture"), NativeCultureName, GatherTextConfigPath ) ) )
 	{
-		UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("No native culture specified."));
+		UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "No native culture specified.");
 		return -1;
 	}
 
@@ -107,7 +107,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 
 	if( CulturesToGenerate.Num() == 0 )
 	{
-		UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("No cultures specified for generation."));
+		UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "No cultures specified for generation.");
 		return -1;
 	}
 
@@ -115,7 +115,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 	{
 		if (!FInternationalization::Get().GetCulture(CultureToGenerate))
 		{
-			UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Verbose, TEXT("Specified culture is not a valid runtime culture, but may be a valid base language: %s"), *CultureToGenerate);
+			UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Verbose, "Specified culture is not a valid runtime culture, but may be a valid base language: %ls", *CultureToGenerate);
 		}
 	}
 
@@ -123,7 +123,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 	FString DestinationPath;
 	if( !( GetPathFromConfig( *SectionName, TEXT("DestinationPath"), DestinationPath, GatherTextConfigPath ) ) )
 	{
-		UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("No destination path specified."));
+		UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "No destination path specified.");
 		return -1;
 	}
 
@@ -131,7 +131,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 	FString ResourceName;
 	if( !( GetStringFromConfig( *SectionName, TEXT("ResourceName"), ResourceName, GatherTextConfigPath ) ) )
 	{
-		UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("No resource name specified."));
+		UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "No resource name specified.");
 		return -1;
 	}
 
@@ -172,7 +172,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 		FText LoadError;
 		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 		{
-			UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Warning, TEXT("%s"), *LoadError.ToString());
+			UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Warning, "%ls", *LoadError.ToString());
 			return 0;
 		}
 	}
@@ -190,11 +190,11 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 
 		if (bLocMetaFileSaved)
 		{
-			UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Log, TEXT("Generated file %s"), *TextLocalizationMetaDataResourcePath);
+			UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Log, "Generated file %ls", *TextLocalizationMetaDataResourcePath);
 		}
 		else
 		{
-			UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("Could not write file %s"), *TextLocalizationMetaDataResourcePath);
+			UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "Could not write file %ls", *TextLocalizationMetaDataResourcePath);
 			return -1;
 		}
 	}
@@ -232,11 +232,11 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 
 			if (bLocResFileSaved)
 			{
-				UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Log, TEXT("Generated file %s"), *TextLocalizationResourcePath);
+				UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Log, "Generated file %ls", *TextLocalizationResourcePath);
 			}
 			else
 			{
-				UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("Could not write file %s"), *TextLocalizationResourcePath);
+				UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "Could not write file %ls", *TextLocalizationResourcePath);
 				return false;
 			}
 
@@ -248,7 +248,7 @@ int32 UGenerateTextLocalizationResourceCommandlet::Main(const FString& Params)
 		const FTextKey LocResId = DestinationPath / CultureName / ResourceName;
 		if (!FTextLocalizationResourceGenerator::GenerateLocRes(LocTextHelper, CultureName, GenerateFlags, LocResId, PlatformAgnosticLocRes, PerPlatformLocRes))
 		{
-			UE_LOG(LogGenerateTextLocalizationResourceCommandlet, Error, TEXT("Failed to generate LocRes %s"), *LocResId.ToString());
+			UE_LOGF(LogGenerateTextLocalizationResourceCommandlet, Error, "Failed to generate LocRes %ls", *LocResId.ToString());
 			bSuccess = false;
 			return;
 		}

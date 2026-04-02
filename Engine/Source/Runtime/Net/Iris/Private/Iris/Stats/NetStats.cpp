@@ -136,7 +136,7 @@ void FNetTypeStats::PreUpdateSetup()
 	LowLevelTasks::FScheduler& Scheduler = LowLevelTasks::FScheduler::Get();
 	const int32 MaxParallelThreads = Scheduler.GetMaxNumWorkers() + 1;//Include GameThread as Tasks can also run there in addition to Worker Threads
 	const int32 NewChildCount = MaxParallelThreads - ChildStatsContext.Num();
-	UE_CLOG(NewChildCount > 0, LogNetStats, Log, TEXT("FNetTypeStats Creating %i CreateChildNetStatsContexts. Total: %i"), NewChildCount, MaxParallelThreads);
+	UE_CLOGF(NewChildCount > 0, LogNetStats, Log, "FNetTypeStats Creating %i CreateChildNetStatsContexts. Total: %i", NewChildCount, MaxParallelThreads);
 	for (int32 i = 0; i < NewChildCount; ++i)
 	{
 		CreateChildNetStatsContext();

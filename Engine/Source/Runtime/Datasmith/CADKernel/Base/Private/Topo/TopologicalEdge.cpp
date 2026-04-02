@@ -300,7 +300,7 @@ void FTopologicalEdge::LinkIfCoincident(FTopologicalEdge& Twin, double EdgeLengt
 		}
 		else
 		{
-			UE_LOG(LogCADKernelBase, Warning, TEXT("Edge %d and Edge %d are too far (%f) to be connected\n"), GetId(), Twin.GetId(), sqrt(SquareDistanceE1V1_E2V1));
+			UE_LOGF(LogCADKernelBase, Warning, "Edge %d and Edge %d are too far (%f) to be connected\n", GetId(), Twin.GetId(), sqrt(SquareDistanceE1V1_E2V1));
 			return;
 		}
 
@@ -310,7 +310,7 @@ void FTopologicalEdge::LinkIfCoincident(FTopologicalEdge& Twin, double EdgeLengt
 		}
 		else
 		{
-			UE_LOG(LogCADKernelBase, Warning, TEXT("Edge %d and Edge %d are too far (%f) to be connected\n"), GetId(), Twin.GetId(), sqrt(SquareDistanceE1V2_E2V2));
+			UE_LOGF(LogCADKernelBase, Warning, "Edge %d and Edge %d are too far (%f) to be connected\n", GetId(), Twin.GetId(), sqrt(SquareDistanceE1V2_E2V2));
 			return;
 		}
 	}
@@ -322,7 +322,7 @@ void FTopologicalEdge::LinkIfCoincident(FTopologicalEdge& Twin, double EdgeLengt
 		}
 		else
 		{
-			UE_LOG(LogCADKernelBase, Warning, TEXT("Edge %d and Edge %d are to far (%f) to be connected\n"), GetId(), Twin.GetId(), sqrt(SquareDistanceE1V1_E2V2));
+			UE_LOGF(LogCADKernelBase, Warning, "Edge %d and Edge %d are to far (%f) to be connected\n", GetId(), Twin.GetId(), sqrt(SquareDistanceE1V1_E2V2));
 			return;
 		}
 
@@ -332,7 +332,7 @@ void FTopologicalEdge::LinkIfCoincident(FTopologicalEdge& Twin, double EdgeLengt
 		}
 		else
 		{
-			UE_LOG(LogCADKernelBase, Warning, TEXT("Edge %d and Edge %d are to far (%f) to be connected\n"), GetId(), Twin.GetId(), sqrt(SquareDistanceE1V2_E2V1));
+			UE_LOGF(LogCADKernelBase, Warning, "Edge %d and Edge %d are to far (%f) to be connected\n", GetId(), Twin.GetId(), sqrt(SquareDistanceE1V2_E2V1));
 			return;
 		}
 	}

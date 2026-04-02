@@ -204,7 +204,7 @@ int32 FSwarmInterfaceLocalImpl::OpenConnection( FConnectionCallback InCallbackFu
 		}
 		else
 		{
-			UE_LOG(LogInit, Error, TEXT("Could not open local SwarmInterface connection"));
+			UE_LOGF(LogInit, Error, "Could not open local SwarmInterface connection");
 		}
 	}
 
@@ -249,7 +249,7 @@ int32 FSwarmInterfaceLocalImpl::SendMessage( const FMessage& Message )
 		double TimeWaitingSec = FPlatformTime::Seconds() - TimeStartedWaiting;
 		if (TimeWaitingSec >= kMaxTimeToWaitSec)
 		{
-			UE_LOG(LogInit, Error, TEXT("Timed out waiting for the recipient (TimeWaitingSec = %f)"), TimeWaitingSec);
+			UE_LOGF(LogInit, Error, "Timed out waiting for the recipient (TimeWaitingSec = %f)", TimeWaitingSec);
 			return -1;
 		}
 	}

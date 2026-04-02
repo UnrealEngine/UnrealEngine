@@ -40,7 +40,7 @@ void FPreflightValidator::ParseDefinition(const FString& InDefinition)
 
 	if (!Errors.IsEmpty())
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("[%s] Error loading parameter file %s"), *GetValidatorName(), *Errors);
+		UE_LOGF(LogSubmitTool, Error, "[%ls] Error loading parameter file %ls", *GetValidatorName(), *Errors);
 		FModelInterface::SetErrorState();
 	}
 }
@@ -248,7 +248,7 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 			}
 			else
 			{
-				UE_LOG(LogValidators, Log, TEXT("[%s] Tag value '%s' is not a valid preflight id or the preflight list is empty."), *GetValidatorName(), *PreflightId);
+				UE_LOGF(LogValidators, Log, "[%ls] Tag value '%ls' is not a valid preflight id or the preflight list is empty.", *GetValidatorName(), *PreflightId);
 				++IgnoredPreflights;
 			}
 		}
@@ -261,8 +261,8 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 
 	if (RunningPreflights > 0)
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s] Periodically checking updated horde state... If you see your PF has finished in horde you can force a refresh in the preflight tag refresh button"), *GetValidatorName());
-		UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Periodically checking updated horde state... If you see your PF has finished in horde you can force a refresh in the preflight tag refresh button"), *GetValidatorName());
+		UE_LOGF(LogValidators, Log, "[%ls] Periodically checking updated horde state... If you see your PF has finished in horde you can force a refresh in the preflight tag refresh button", *GetValidatorName());
+		UE_LOGF(LogValidatorsResult, Log, "[%ls] Periodically checking updated horde state... If you see your PF has finished in horde you can force a refresh in the preflight tag refresh button", *GetValidatorName());
 	}
 
 	// Fail early even if other PF are running
@@ -284,26 +284,26 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 	{
 		for (const FPreflightData* PreflightPtr : WarningPreflights)
 		{
-			UE_LOG(LogValidators, Warning, TEXT("[%s] %s preflight has warnings."), *GetValidatorName(), *PreflightPtr->ID);
-			UE_LOG(LogValidatorsResult, Warning, TEXT("[%s] %s preflight has warnings."), *GetValidatorName(), *PreflightPtr->ID);
+			UE_LOGF(LogValidators, Warning, "[%ls] %ls preflight has warnings.", *GetValidatorName(), *PreflightPtr->ID);
+			UE_LOGF(LogValidatorsResult, Warning, "[%ls] %ls preflight has warnings.", *GetValidatorName(), *PreflightPtr->ID);
 		}
 
 		for(const FString& PreflightId : UnverifiedPreflights)
 		{
-			UE_LOG(LogValidators, Error, TEXT("[%s] %s preflight can't be verified with Horde, check that the id is correct and there are no connection errors."), *GetValidatorName(), *PreflightId);
-			UE_LOG(LogValidatorsResult, Error, TEXT("[%s] %s preflight can't be verified with Horde, check that the id is correct and there are no connection errors."), *GetValidatorName(), *PreflightId);
+			UE_LOGF(LogValidators, Error, "[%ls] %ls preflight can't be verified with Horde, check that the id is correct and there are no connection errors.", *GetValidatorName(), *PreflightId);
+			UE_LOGF(LogValidatorsResult, Error, "[%ls] %ls preflight can't be verified with Horde, check that the id is correct and there are no connection errors.", *GetValidatorName(), *PreflightId);
 		}		
 
 		for(const FPreflightData* PreflightPtr : ValidPreflights)
 		{
 			if (!SuggestedTemplate.Template.IsEmpty() && SuggestedTemplate.Template != ServiceProvider.Pin()->GetService<FPreflightService>()->GetDefaultPreflightTemplate() && PreflightPtr->TemplateId != SuggestedTemplate.Template)
 			{
-				UE_LOG(LogValidators, Warning, TEXT("[%s] %s preflight used template %s, submit tool recommended preflight for your CL was %s, make sure your changes are covered by the %s preflight"), *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);
-				UE_LOG(LogValidatorsResult, Warning, TEXT("[%s] %s preflight used template %s, submit tool recommended preflight for your CL was %s, make sure your changes are covered by the %s preflight"), *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);
+				UE_LOGF(LogValidators, Warning, "[%ls] %ls preflight used template %ls, submit tool recommended preflight for your CL was %ls, make sure your changes are covered by the %ls preflight", *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);
+				UE_LOGF(LogValidatorsResult, Warning, "[%ls] %ls preflight used template %ls, submit tool recommended preflight for your CL was %ls, make sure your changes are covered by the %ls preflight", *GetValidatorName(), *PreflightPtr->ID, *PreflightPtr->TemplateId, *SuggestedTemplate.Template, *PreflightPtr->TemplateId);
 			}
 
-			UE_LOG(LogValidators, Log, TEXT("[%s] %s preflight is valid and has succeeded"), *GetValidatorName(), *PreflightPtr->ID);
-			UE_LOG(LogValidatorsResult, Log, TEXT("[%s] %s preflight is valid and has succeeded"), *GetValidatorName(), *PreflightPtr->ID);
+			UE_LOGF(LogValidators, Log, "[%ls] %ls preflight is valid and has succeeded", *GetValidatorName(), *PreflightPtr->ID);
+			UE_LOGF(LogValidatorsResult, Log, "[%ls] %ls preflight is valid and has succeeded", *GetValidatorName(), *PreflightPtr->ID);
 		}
 
 		ValidationFinished(ValidPreflights.Num() == (PreflightValues.Num() - IgnoredPreflights));

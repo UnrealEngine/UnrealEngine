@@ -101,7 +101,7 @@ void FWmfRingBuffer::Cleanup()
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_LOG(WmfRingBuffer, VeryVerbose, TEXT("%d samples, %.3f s, %.3f - %.3f:%.3f"),
+	UE_LOGF(WmfRingBuffer, VeryVerbose, "%d samples, %.3f s, %.3f - %.3f:%.3f",
 		Samples.Num(),
 		GetDuration().GetTotalSeconds(),
 		Samples[0].Timestamp.GetTotalSeconds(),

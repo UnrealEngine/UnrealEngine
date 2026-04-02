@@ -245,28 +245,28 @@ void FHttpNetworkReplayStreamer::StartStreaming(const FStartStreamingParameters&
 
 	if ( !SessionName.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::StartStreaming. SessionName already set." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::StartStreaming. SessionName already set." );
 		Delegate.ExecuteIfBound(StreamingResult);
 		return;
 	}
 
 	if ( IsStreaming() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::StartStreaming. IsStreaming == true." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::StartStreaming. IsStreaming == true." );
 		Delegate.ExecuteIfBound(StreamingResult);
 		return;
 	}
 
 	if ( ServerURL.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::StartStreaming. ServerURL is empty, aborting." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::StartStreaming. ServerURL is empty, aborting." );
 		Delegate.ExecuteIfBound(StreamingResult);
 		return;
 	}
 
 	if ( IsHttpRequestInFlight() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::StartStreaming. IsHttpRequestInFlight == true." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::StartStreaming. IsHttpRequestInFlight == true." );
 		Delegate.ExecuteIfBound(StreamingResult);
 		return;
 	}
@@ -320,7 +320,7 @@ void FHttpNetworkReplayStreamer::StartStreaming(const FStartStreamingParameters&
 		// Notify the http server that we want to start downloading a replay
 		const FString URL = FString::Printf( TEXT( "%sreplay/%s/startDownloading?user=%s" ), *ServerURL, *SessionName, *UserName );
 
-		UE_LOG( LogHttpReplay, Log, TEXT( "FHttpNetworkReplayStreamer::StartStreaming. URL: %s" ), *URL );
+		UE_LOGF( LogHttpReplay, Log, "FHttpNetworkReplayStreamer::StartStreaming. URL: %ls", *URL );
 
 		HttpRequest->SetURL( URL );
 		HttpRequest->SetVerb( TEXT( "POST" ) );
@@ -397,14 +397,14 @@ void FHttpNetworkReplayStreamer::RefreshHeader()
 
 void FHttpNetworkReplayStreamer::AddRequestToQueue( const EQueuedHttpRequestType::Type Type, TSharedPtr<class IHttpRequest, ESPMode::ThreadSafe> Request, const int32 InMaxRetries, const float InRetryDelay )
 {
-	UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::AddRequestToQueue. Type: %s" ), EQueuedHttpRequestType::ToString( Type ) );
+	UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::AddRequestToQueue. Type: %ls", EQueuedHttpRequestType::ToString( Type ) );
 
 	QueuedHttpRequests.Add( TSharedPtr< FQueuedHttpRequest >( new FQueuedHttpRequest( Type, Request, InMaxRetries, InRetryDelay ) ) );
 }
 
 void FHttpNetworkReplayStreamer::AddCustomRequestToQueue( TSharedPtr< FQueuedHttpRequest > Request )
 {
-	UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::AddCustomRequestToQueue. Type: %s" ), EQueuedHttpRequestType::ToString( Request->Type ) );
+	UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::AddCustomRequestToQueue. Type: %ls", EQueuedHttpRequestType::ToString( Request->Type ) );
 
 	QueuedHttpRequests.Add( Request );
 }
@@ -527,7 +527,7 @@ bool FHttpNetworkReplayStreamer::RetryRequest( TSharedPtr< FQueuedHttpRequest > 
 	// Put request back on InFlightRequest
 	InFlightHttpRequest = Request;
 
-	UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::RetryRequest. Retrying: %i, %s" ), Request->RetryProgress, *BuildRequestErrorString( Request->Request, HttpResponse ) );
+	UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::RetryRequest. Retrying: %i, %ls", Request->RetryProgress, *BuildRequestErrorString( Request->Request, HttpResponse ) );
 
 	return true;
 }
@@ -536,7 +536,7 @@ void FHttpNetworkReplayStreamer::StopStreaming()
 {
 	if ( StartStreamingDelegate.IsBound() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::StopStreaming. Called while existing StartStreaming request wasn't finished" ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::StopStreaming. Called while existing StartStreaming request wasn't finished" );
 		CancelStreamingRequests();
 		check( !IsStreaming() );
 		return;
@@ -544,14 +544,14 @@ void FHttpNetworkReplayStreamer::StopStreaming()
 
 	if ( !IsStreaming() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::StopStreaming. Not currently streaming." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::StopStreaming. Not currently streaming." );
 		check( bStopStreamingCalled == false );
 		return;
 	}
 
 	if ( bStopStreamingCalled )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::StopStreaming. Already called" ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::StopStreaming. Already called" );
 		return;
 	}
 
@@ -581,25 +581,25 @@ void FHttpNetworkReplayStreamer::UploadHeader()
 	if ( SessionName.IsEmpty() )
 	{
 		// IF there is no active session, or we are not recording, we don't need to flush
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::UploadHeader. No session name!" ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::UploadHeader. No session name!" );
 		return;
 	}
 
 	if ( HeaderArchive.Buffer.Num() == 0 )
 	{
 		// Header wasn't serialized
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::UploadHeader. No header to upload" ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::UploadHeader. No header to upload" );
 		return;
 	}
 
 	if ( !IsStreaming() )
 	{
-		UE_LOG(LogHttpReplay, Warning, TEXT("FHttpNetworkReplayStreamer::UploadHeader. Not currently streaming"));
+		UE_LOGF(LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::UploadHeader. Not currently streaming");
 		return;
 	}
 
 	// First upload the header
-	UE_LOG( LogHttpReplay, Log, TEXT( "FHttpNetworkReplayStreamer::UploadHeader. Header. StreamChunkIndex: %i, Size: %i" ), StreamChunkIndex, HeaderArchive.Buffer.Num() );
+	UE_LOGF( LogHttpReplay, Log, "FHttpNetworkReplayStreamer::UploadHeader. Header. StreamChunkIndex: %i, Size: %i", StreamChunkIndex, HeaderArchive.Buffer.Num() );
 
 	// Create the Http request and add to pending request list
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
@@ -636,7 +636,7 @@ bool FHttpNetworkReplayStreamer::CompressRequest(FHttpRequestPtr HttpRequest, co
 
 		const double EndTime = FPlatformTime::Seconds();
 
-		UE_LOG( LogHttpReplay, VeryVerbose, TEXT( "Compressed request. Original: %i, Compressed: %i, Time: %2.2f MS" ), StreamArchive.Buffer.Num(), Compressed.Buffer.Num(), ( EndTime - StartTime ) * 1000.0f );
+		UE_LOGF( LogHttpReplay, VeryVerbose, "Compressed request. Original: %i, Compressed: %i, Time: %2.2f MS", StreamArchive.Buffer.Num(), Compressed.Buffer.Num(), ( EndTime - StartTime ) * 1000.0f );
 
 		HttpRequest->SetContent( Compressed.Buffer );
 	}
@@ -655,7 +655,7 @@ void FHttpNetworkReplayStreamer::FlushStream()
 	if ( SessionName.IsEmpty() )
 	{
 		// If we haven't uploaded the header, or we are not recording, we don't need to flush
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::FlushStream. Waiting on header upload." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::FlushStream. Waiting on header upload." );
 		return;
 	}
 
@@ -666,7 +666,7 @@ void FHttpNetworkReplayStreamer::FlushStream()
 	}
 
 	// Upload any new streamed data to the http server
-	UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::FlushStream. StreamChunkIndex: %i, Size: %i" ), StreamChunkIndex, StreamArchive.Buffer.Num() );
+	UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::FlushStream. StreamChunkIndex: %i, Size: %i", StreamChunkIndex, StreamArchive.Buffer.Num() );
 
 	// Create the Http request and add to pending request list
 	TSharedRef<IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
@@ -731,7 +731,7 @@ void FHttpNetworkReplayStreamer::FlushCheckpoint( const uint32 TimeInMS )
 {
 	if ( CheckpointArchive.Buffer.Num() == 0 )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::FlushCheckpoint. Checkpoint is empty." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::FlushCheckpoint. Checkpoint is empty." );
 		return;
 	}
 	
@@ -790,7 +790,7 @@ void FHttpNetworkReplayStreamer::GotoCheckpointIndex( const int32 CheckpointInde
 {
 	if ( !IsCheckpointTypeSupported(CheckpointType) )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::GotoCheckpointIndex. Unsupported checkpoint type." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::GotoCheckpointIndex. Unsupported checkpoint type." );
 		Delegate.ExecuteIfBound(FGotoResult());
 		return;
 	}
@@ -798,14 +798,14 @@ void FHttpNetworkReplayStreamer::GotoCheckpointIndex( const int32 CheckpointInde
 	if ( GotoCheckpointDelegate.IsBound() || DownloadCheckpointIndex != -1 || DeltaDownloadCheckpointIndex != -1 )
 	{
 		// If we're currently going to a checkpoint now, ignore this request
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::GotoCheckpointIndex. Busy processing another checkpoint." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::GotoCheckpointIndex. Busy processing another checkpoint." );
 		Delegate.ExecuteIfBound(FGotoResult());
 		return;
 	}
 
 	if ( ServerURL.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::GotoCheckpointIndex. ServerURL is empty, aborting." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::GotoCheckpointIndex. ServerURL is empty, aborting." );
 		Delegate.ExecuteIfBound(FGotoResult());
 		return;
 	}
@@ -821,7 +821,7 @@ void FHttpNetworkReplayStreamer::GotoCheckpointIndex( const int32 CheckpointInde
 
 	if ( !CheckpointList.ReplayEvents.IsValidIndex( CheckpointIndex ) )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::GotoCheckpointIndex. Invalid checkpoint index." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::GotoCheckpointIndex. Invalid checkpoint index." );
 		Delegate.ExecuteIfBound(FGotoResult());
 		return;
 	}
@@ -856,7 +856,7 @@ void FHttpNetworkReplayStreamer::SearchEvents(const FString& EventGroup, const F
 {
 	if ( ServerURL.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::SearchEvents. ServerURL is empty, aborting." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::SearchEvents. ServerURL is empty, aborting." );
 		Delegate.Execute(FSearchEventsResult());
 		return;
 	}
@@ -890,7 +890,7 @@ void FHttpNetworkReplayStreamer::RequestEventData(const FString& ReplayName, con
 
 void FHttpNetworkReplayStreamer::RequestEventData(const FString& ReplayName, const FString& EventID, const FRequestEventDataCallback& Delegate)
 {
-	UE_LOG(LogHttpReplay, Verbose, TEXT("FHttpNetworkReplayStreamer::RequestEventData: Ignoring explicit ReplayName."));
+	UE_LOGF(LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::RequestEventData: Ignoring explicit ReplayName.");
 	RequestEventData(EventID, Delegate);
 }
 
@@ -898,7 +898,7 @@ void FHttpNetworkReplayStreamer::RequestEventData(const FString& EventID, const 
 {
 	if ( ServerURL.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::RequestEventData. ServerURL is empty, aborting." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::RequestEventData. ServerURL is empty, aborting." );
 		Delegate.Execute(FRequestEventDataResult());
 		return;
 	}
@@ -921,7 +921,7 @@ void FHttpNetworkReplayStreamer::HttpRequestEventDataFinished(FHttpRequestPtr Ht
 	FRequestEventDataResult Result;
 	if (bSucceeded && HttpResponse->GetResponseCode() == EHttpResponseCodes::Ok)
 	{
-		UE_LOG(LogHttpReplay, Verbose, TEXT("FHttpNetworkReplayStreamer::HttpRequestEventDataFinished."));
+		UE_LOGF(LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpRequestEventDataFinished.");
 
 		Result.ReplayEventListItem = HttpResponse->GetContent();
 		Result.Result = EStreamingOperationResult::Success;
@@ -929,7 +929,7 @@ void FHttpNetworkReplayStreamer::HttpRequestEventDataFinished(FHttpRequestPtr Ht
 	else
 	{
 		// FAIL
-		UE_LOG(LogHttpReplay, Error, TEXT("FHttpNetworkReplayStreamer::HttpRequestEventDataFinished. FAILED, Response code: %d"), HttpResponse.IsValid() ? HttpResponse->GetResponseCode() : 0);
+		UE_LOGF(LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpRequestEventDataFinished. FAILED, Response code: %d", HttpResponse.IsValid() ? HttpResponse->GetResponseCode() : 0);
 	}
 
 	RequestEventDataCompleteDelegate.ExecuteIfBound(Result);
@@ -937,7 +937,7 @@ void FHttpNetworkReplayStreamer::HttpRequestEventDataFinished(FHttpRequestPtr Ht
 
 void FHttpNetworkReplayStreamer::RequestEventGroupData(const FString& Group, const FRequestEventGroupDataCallback& Delegate)
 {
-	UE_LOG(LogHttpReplay, Log, TEXT("FHttpNetworkReplayStreamer::RequestEventGroupData is currently unsupported."));
+	UE_LOGF(LogHttpReplay, Log, "FHttpNetworkReplayStreamer::RequestEventGroupData is currently unsupported.");
 	FRequestEventGroupDataResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.Execute(Result);
@@ -957,7 +957,7 @@ void FHttpNetworkReplayStreamer::GotoTimeInMS( const uint32 TimeInMS, const FGot
 {
 	if ( !IsCheckpointTypeSupported(CheckpointType) )
 	{
-		UE_LOG( LogHttpReplay, Log, TEXT( "FHttpNetworkReplayStreamer::GotoTimeInMS. Unsupported checkpoint type." ) );
+		UE_LOGF( LogHttpReplay, Log, "FHttpNetworkReplayStreamer::GotoTimeInMS. Unsupported checkpoint type." );
 		Delegate.ExecuteIfBound( FGotoResult() );
 		return;
 	}
@@ -966,7 +966,7 @@ void FHttpNetworkReplayStreamer::GotoTimeInMS( const uint32 TimeInMS, const FGot
 	{
 		// If we're processing requests, be on the safe side and cancel the scrub
 		// FIXME: We can cancel the in-flight requests as well
-		UE_LOG( LogHttpReplay, Log, TEXT( "FHttpNetworkReplayStreamer::GotoTimeInMS. Busy processing pending requests." ) );
+		UE_LOGF( LogHttpReplay, Log, "FHttpNetworkReplayStreamer::GotoTimeInMS. Busy processing pending requests." );
 		Delegate.ExecuteIfBound( FGotoResult() );
 		return;
 	}
@@ -974,12 +974,12 @@ void FHttpNetworkReplayStreamer::GotoTimeInMS( const uint32 TimeInMS, const FGot
 	if ( GotoCheckpointDelegate.IsBound() )
 	{
 		// If we're currently going to a checkpoint now, ignore this request
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::GotoTimeInMS. Busy processing another checkpoint." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::GotoTimeInMS. Busy processing another checkpoint." );
 		Delegate.ExecuteIfBound( FGotoResult() );
 		return;
 	}
 
-	UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::GotoTimeInMS. TimeInMS: %i" ), (int)TimeInMS );
+	UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::GotoTimeInMS. TimeInMS: %i", (int)TimeInMS );
 
 	check( DownloadCheckpointIndex == -1 );
 	check( LastGotoTimeInMS == -1 );
@@ -1045,7 +1045,7 @@ void FHttpNetworkReplayStreamer::FlushCheckpointInternal( uint32 TimeInMS )
 	}
 
 	// Upload any new streamed data to the http server
-	UE_LOG(LogHttpReplay, Log, TEXT("FHttpNetworkReplayStreamer::FlushCheckpointInternal. Size: %i, StreamChunkIndex: %i, Time: %2.2f MS"), 
+	UE_LOGF(LogHttpReplay, Log, "FHttpNetworkReplayStreamer::FlushCheckpointInternal. Size: %i, StreamChunkIndex: %i, Time: %2.2f MS", 
 		CheckpointArchive.Buffer.Num(), 
 		StreamChunkIndex,
 		Duration * 1000.0f);
@@ -1070,7 +1070,7 @@ bool FQueuedHttpRequestAddEvent::PreProcess( FHttpNetworkReplayStreamer* Streame
 {
 	if ( SessionName.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FQueuedHttpRequestAddEvent::PreProcess. SessionName is empty." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FQueuedHttpRequestAddEvent::PreProcess. SessionName is empty." );
 		return false;
 	}
 
@@ -1096,12 +1096,12 @@ void FHttpNetworkReplayStreamer::AddOrUpdateEvent( const FString& Name, const ui
 {
 	if ( StreamerState != EReplayStreamerState::Recording && StreamerState != EReplayStreamerState::Playback )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::AddOrUpdateEvent. Not streaming." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::AddOrUpdateEvent. Not streaming." );
 		return;
 	}
 
 	// Upload a custom event to replay server
-	UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::AddEvent. Size: %i, StreamChunkIndex: %i" ), Data.Num(), StreamChunkIndex );
+	UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::AddEvent. Size: %i, StreamChunkIndex: %i", Data.Num(), StreamChunkIndex );
 
 	// Create the Http request and add to pending request list
 	TSharedRef<class IHttpRequest, ESPMode::ThreadSafe> HttpRequest = FHttpModule::Get().CreateRequest();
@@ -1116,7 +1116,7 @@ void FHttpNetworkReplayStreamer::AddEvent( const uint32 TimeInMS, const FString&
 {
 	if (StreamerState != EReplayStreamerState::Recording && StreamerState != EReplayStreamerState::Playback)
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::AddEvent. Not streaming." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::AddEvent. Not streaming." );
 		return;
 	}
 
@@ -1239,7 +1239,7 @@ void FHttpNetworkReplayStreamer::ConditionallyDownloadNextChunk()
 			if ( TimeLeft > MAX_BUFFERED_TIME )
 			{
 				// Don't stream ahead by more than MAX_BUFFERED_TIME seconds
-				UE_LOG( LogHttpReplay, VeryVerbose, TEXT( "FHttpNetworkReplayStreamer::ConditionallyDownloadNextChunk. Cancelling due buffer being large enough. TotalStreamTime: %2.2f, PercentIn: %2.2f, TimeLeft: %2.2f" ), TotalStreamTime, PercentIn, TimeLeft );
+				UE_LOGF( LogHttpReplay, VeryVerbose, "FHttpNetworkReplayStreamer::ConditionallyDownloadNextChunk. Cancelling due buffer being large enough. TotalStreamTime: %2.2f, PercentIn: %2.2f, TimeLeft: %2.2f", TotalStreamTime, PercentIn, TimeLeft );
 				return;
 			}
 		}
@@ -1252,7 +1252,7 @@ void FHttpNetworkReplayStreamer::ConditionallyDownloadNextChunk()
 	// Download the next stream chunk
 	const FString URL = FString::Printf( TEXT( "%sreplay/%s/file/stream.%i" ), *ServerURL, *SessionName, StreamChunkIndex );
 
-	UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::ConditionallyDownloadNextChunk. URL: %s" ), *URL );
+	UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::ConditionallyDownloadNextChunk. URL: %ls", *URL );
 
 	HttpRequest->SetURL( URL );
 	HttpRequest->SetVerb( TEXT( "GET" ) );
@@ -1273,7 +1273,7 @@ void FHttpNetworkReplayStreamer::KeepReplay( const FString& ReplayName, const bo
 {
 	if ( ServerURL.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::KeepReplay. ServerURL is empty, aborting." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::KeepReplay. ServerURL is empty, aborting." );
 		Delegate.ExecuteIfBound(FKeepReplayResult());
 		return;
 	}
@@ -1305,7 +1305,7 @@ void FHttpNetworkReplayStreamer::RenameReplayFriendlyName(const FString& ReplayN
 
 void FHttpNetworkReplayStreamer::RenameReplayFriendlyName(const FString& ReplayName, const FString& NewFriendlyName, const FRenameReplayCallback& Delegate)
 {
-	UE_LOG(LogHttpReplay, Log, TEXT("FHttpNetworkReplayStreamer::RenameReplayFriendlyName is currently unsupported."));
+	UE_LOGF(LogHttpReplay, Log, "FHttpNetworkReplayStreamer::RenameReplayFriendlyName is currently unsupported.");
 	FRenameReplayResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.Execute(Result);
@@ -1318,7 +1318,7 @@ void FHttpNetworkReplayStreamer::RenameReplay(const FString& ReplayName, const F
 
 void FHttpNetworkReplayStreamer::RenameReplay(const FString& ReplayName, const FString& NewReplayName, const FRenameReplayCallback& Delegate)
 {
-	UE_LOG(LogHttpReplay, Log, TEXT("FHttpNetworkReplayStreamer::RenameReplay is currently unsupported."));
+	UE_LOGF(LogHttpReplay, Log, "FHttpNetworkReplayStreamer::RenameReplay is currently unsupported.");
 	FRenameReplayResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.Execute(Result);
@@ -1331,7 +1331,7 @@ void FHttpNetworkReplayStreamer::KeepReplayFinished( FHttpRequestPtr HttpRequest
 	FKeepReplayResult Result;
 	if ( !bSucceeded || HttpResponse->GetResponseCode() != EHttpResponseCodes::NoContent )
 	{
-		UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::KeepReplayFinished. FAILED, Response code: %d" ), HttpResponse.IsValid() ? HttpResponse->GetResponseCode() : 0 );
+		UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::KeepReplayFinished. FAILED, Response code: %d", HttpResponse.IsValid() ? HttpResponse->GetResponseCode() : 0 );
 	}
 	else
 	{
@@ -1346,7 +1346,7 @@ void FHttpNetworkReplayStreamer::RefreshViewer( const bool bFinal )
 {
 	if ( ServerURL.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::RefreshViewer. ServerURL is empty, aborting." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::RefreshViewer. ServerURL is empty, aborting." );
 		return;
 	}
 
@@ -1506,7 +1506,7 @@ void FHttpNetworkReplayStreamer::DeleteFinishedStream(const FString& StreamName,
 
 void FHttpNetworkReplayStreamer::DeleteFinishedStream( const FString& StreamName, const FDeleteFinishedStreamCallback& Delegate )
 {
-	UE_LOG(LogHttpReplay, Log, TEXT("FHttpNetworkReplayStreamer::DeleteFinishedStream is currently unsupported."));
+	UE_LOGF(LogHttpReplay, Log, "FHttpNetworkReplayStreamer::DeleteFinishedStream is currently unsupported.");
 	FDeleteFinishedStreamResult Result;
 	Result.Result = EStreamingOperationResult::Unsupported;
 	Delegate.ExecuteIfBound(Result);
@@ -1516,7 +1516,7 @@ void FHttpNetworkReplayStreamer::EnumerateStreams( const FNetworkReplayVersion& 
 {
 	if ( ServerURL.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::EnumerateStreams. ServerURL is empty, aborting." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::EnumerateStreams. ServerURL is empty, aborting." );
 		Delegate.ExecuteIfBound( FEnumerateStreamsResult() );
 		return;
 	}
@@ -1572,7 +1572,7 @@ void FHttpNetworkReplayStreamer::EnumerateRecentStreams( const FNetworkReplayVer
 {
 	if ( ServerURL.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::EnumerateRecentStreams. ServerURL is empty, aborting." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::EnumerateRecentStreams. ServerURL is empty, aborting." );
 		Delegate.ExecuteIfBound( FEnumerateStreamsResult() );
 		return;
 	}
@@ -1604,7 +1604,7 @@ bool FQueuedHttpRequestAddUser::PreProcess( FHttpNetworkReplayStreamer* Streamer
 {
 	if ( SessionName.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FQueuedHttpRequestAddUser::PreProcess. SessionName is empty." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FQueuedHttpRequestAddUser::PreProcess. SessionName is empty." );
 		return false;
 	}
 
@@ -1626,7 +1626,7 @@ void FHttpNetworkReplayStreamer::AddUserToReplay(const FString& UserString)
 
 	if ( UserString.IsEmpty() )
 	{
-		UE_LOG(LogHttpReplay, Log, TEXT("FHttpNetworkReplayStreamer::AddUserToReplay: can't add a user with an empty UserString."));
+		UE_LOGF(LogHttpReplay, Log, "FHttpNetworkReplayStreamer::AddUserToReplay: can't add a user with an empty UserString.");
 		return;
 	}
 
@@ -1690,7 +1690,7 @@ void FHttpNetworkReplayStreamer::EnumerateEvents(const FString& ReplayName, cons
 {
 	if ( ServerURL.IsEmpty() )
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::EnumerateRecentStreams. ServerURL is empty, aborting." ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::EnumerateRecentStreams. ServerURL is empty, aborting." );
 		EnumerationCompleteDelegate.ExecuteIfBound(FEnumerateEventsResult());
 		return;
 	}
@@ -1730,14 +1730,14 @@ void FHttpNetworkReplayStreamer::HttpStartUploadingFinished( FHttpRequestPtr Htt
 
 		if (!StartUploadingResponse.FromJson(JsonString))
 		{
-			UE_LOG(LogHttpReplay, Warning, TEXT("FHttpNetworkReplayStreamer::HttpStartUploadingFinished. FromJson FAILED"));
+			UE_LOGF(LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpStartUploadingFinished. FromJson FAILED");
 			// FIXME: Is there more I should do here?
 			return;
 		}
 
 		SessionName = StartUploadingResponse.SessionId;
 
-		UE_LOG( LogHttpReplay, Log, TEXT( "FHttpNetworkReplayStreamer::HttpStartUploadingFinished. SessionName: %s" ), *SessionName );
+		UE_LOGF( LogHttpReplay, Log, "FHttpNetworkReplayStreamer::HttpStartUploadingFinished. SessionName: %ls", *SessionName );
 
 		// Add the session id as search tag to replay
 		AddUserToReplay( SessionName );
@@ -1749,7 +1749,7 @@ void FHttpNetworkReplayStreamer::HttpStartUploadingFinished( FHttpRequestPtr Htt
 			return;
 		}
 
-		UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpStartUploadingFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpStartUploadingFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 		SetLastError(EHttpReplayResult::InvalidHttpResponse);
 	}
 }
@@ -1762,7 +1762,7 @@ void FHttpNetworkReplayStreamer::HttpStopUploadingFinished( FHttpRequestPtr Http
 
 	if ( bSucceeded && HttpResponse->GetResponseCode() == EHttpResponseCodes::NoContent )
 	{
-		UE_LOG( LogHttpReplay, Log, TEXT( "FHttpNetworkReplayStreamer::HttpStopUploadingFinished. SessionName: %s" ), *SessionName );
+		UE_LOGF( LogHttpReplay, Log, "FHttpNetworkReplayStreamer::HttpStopUploadingFinished. SessionName: %ls", *SessionName );
 	}
 	else
 	{
@@ -1771,7 +1771,7 @@ void FHttpNetworkReplayStreamer::HttpStopUploadingFinished( FHttpRequestPtr Http
 			return;
 		}
 
-		UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpStopUploadingFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpStopUploadingFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 		SetLastError(EHttpReplayResult::InvalidHttpResponse);
 	}
 
@@ -1799,7 +1799,7 @@ void FHttpNetworkReplayStreamer::HttpHeaderUploadFinished( FHttpRequestPtr HttpR
 			TotalUploadBytes += HttpRequest->GetContentLength();
 		}
 
-		UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpHeaderUploadFinished. TotalUploadBytes: %llu" ), TotalUploadBytes );
+		UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpHeaderUploadFinished. TotalUploadBytes: %llu", TotalUploadBytes );
 		Result.Result = EStreamingOperationResult::Success;
 	}
 	else
@@ -1809,7 +1809,7 @@ void FHttpNetworkReplayStreamer::HttpHeaderUploadFinished( FHttpRequestPtr HttpR
 			return;
 		}
 
-		UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpHeaderUploadFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpHeaderUploadFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 		SetLastError(EHttpReplayResult::InvalidHttpResponse);
 	}
 
@@ -1825,7 +1825,7 @@ void FHttpNetworkReplayStreamer::HttpUploadStreamFinished( FHttpRequestPtr HttpR
 
 	if ( bSucceeded && HttpResponse->GetResponseCode() == EHttpResponseCodes::NoContent )
 	{
-		UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpUploadStreamFinished." ) );
+		UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpUploadStreamFinished." );
 	}
 	else
 	{
@@ -1834,7 +1834,7 @@ void FHttpNetworkReplayStreamer::HttpUploadStreamFinished( FHttpRequestPtr HttpR
 			return;
 		}
 
-		UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpUploadStreamFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpUploadStreamFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 		SetLastError(EHttpReplayResult::InvalidHttpResponse);
 	}
 }
@@ -1852,7 +1852,7 @@ void FHttpNetworkReplayStreamer::HttpUploadCheckpointFinished( FHttpRequestPtr H
 			TotalUploadBytes += HttpRequest->GetContentLength();
 		}
 
-		UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpUploadCheckpointFinished. TotalUploadBytes: %llu" ), TotalUploadBytes );
+		UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpUploadCheckpointFinished. TotalUploadBytes: %llu", TotalUploadBytes );
 	}
 	else
 	{
@@ -1861,7 +1861,7 @@ void FHttpNetworkReplayStreamer::HttpUploadCheckpointFinished( FHttpRequestPtr H
 			return;
 		}
 
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpUploadCheckpointFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpUploadCheckpointFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 		SetLastError(EHttpReplayResult::InvalidHttpResponse);
 	}
 }
@@ -1877,11 +1877,11 @@ void FHttpNetworkReplayStreamer::HttpUploadCustomEventFinished(FHttpRequestPtr H
 			TotalUploadBytes += HttpRequest->GetContentLength();
 		}
 
-		UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpUploadCustomEventFinished. TotalUploadBytes: %llu" ), TotalUploadBytes );
+		UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpUploadCustomEventFinished. TotalUploadBytes: %llu", TotalUploadBytes );
 	}
 	else
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpUploadCustomEventFinished. FAILED. Extra info: %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpUploadCustomEventFinished. FAILED. Extra info: %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 	}
 }
 
@@ -1898,7 +1898,7 @@ void FHttpNetworkReplayStreamer::HttpStartDownloadingFinished( FHttpRequestPtr H
 
 		if (!StartDownloadingResponse.FromJson(JsonString))
 		{
-			UE_LOG(LogHttpReplay, Warning, TEXT("FHttpNetworkReplayStreamer::HttpStartDownloadingFinished. FromJson FAILED"));
+			UE_LOGF(LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpStartDownloadingFinished. FromJson FAILED");
 			// FIXME: Is there more I should do here?
 			return;
 		}
@@ -1912,11 +1912,11 @@ void FHttpNetworkReplayStreamer::HttpStartDownloadingFinished( FHttpRequestPtr H
 		NumTotalStreamChunks = StartDownloadingResponse.NumChunks;
 		TotalDemoTimeInMS = StartDownloadingResponse.Time;
 
-		UE_LOG( LogHttpReplay, Log, TEXT( "FHttpNetworkReplayStreamer::HttpStartDownloadingFinished. Viewer: %s, State: %s, NumChunks: %i, DemoTime: %2.2f" ), *ViewerName, *State, NumTotalStreamChunks, (float)TotalDemoTimeInMS / 1000 );
+		UE_LOGF( LogHttpReplay, Log, "FHttpNetworkReplayStreamer::HttpStartDownloadingFinished. Viewer: %ls, State: %ls, NumChunks: %i, DemoTime: %2.2f", *ViewerName, *State, NumTotalStreamChunks, (float)TotalDemoTimeInMS / 1000 );
 
 		if ( NumTotalStreamChunks == 0 )
 		{			
-			UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpStartDownloadingFinished. NO CHUNKS" ) );
+			UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpStartDownloadingFinished. NO CHUNKS" );
 
 			StartStreamingDelegate.ExecuteIfBound(FStartStreamingResult());
 
@@ -1928,7 +1928,7 @@ void FHttpNetworkReplayStreamer::HttpStartDownloadingFinished( FHttpRequestPtr H
 	}
 	else
 	{
-		UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpStartDownloadingFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpStartDownloadingFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 
 		StartStreamingDelegate.ExecuteIfBound(FStartStreamingResult());
 
@@ -1951,12 +1951,12 @@ void FHttpNetworkReplayStreamer::HttpDownloadHeaderFinished( FHttpRequestPtr Htt
 		Result.Result = EStreamingOperationResult::Success;
 		HeaderArchive.Buffer.Append( HttpResponse->GetContent() );
 
-		UE_LOG( LogHttpReplay, Log, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadHeaderFinished. Size: %i" ), HeaderArchive.Buffer.Num() );
+		UE_LOGF( LogHttpReplay, Log, "FHttpNetworkReplayStreamer::HttpDownloadHeaderFinished. Size: %i", HeaderArchive.Buffer.Num() );
 	}
 	else
 	{
 		// FAIL
-		UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadHeaderFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpDownloadHeaderFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 
 		StreamArchive.Buffer.Empty();
 		StartStreamingDelegate.ExecuteIfBound(FStartStreamingResult());
@@ -1983,7 +1983,7 @@ bool FHttpNetworkReplayStreamer::DecompressResponse(FHttpResponsePtr HttpRespons
 		if ( !DecompressBuffer( Compressed, Uncompressed ) )
 		{
 			ResultBuffer.Empty();
-			UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::DecompressResponse. DecompressBuffer FAILED." ) );
+			UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::DecompressResponse. DecompressBuffer FAILED." );
 			return false;
 		}
 
@@ -2010,7 +2010,7 @@ void FHttpNetworkReplayStreamer::HttpDownloadFinished( FHttpRequestPtr HttpReque
 		// Make sure our stream chunk index didn't change under our feet
 		if ( RequestedStreamChunkIndex != StreamChunkIndex )
 		{
-			UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadFinished. StreamChunkIndex changed while request was in flight" ) );
+			UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpDownloadFinished. StreamChunkIndex changed while request was in flight" );
 			StreamArchive.Buffer.Empty();
 			SetLastError(EHttpReplayResult::DataUnavailable);
 			return;
@@ -2019,7 +2019,7 @@ void FHttpNetworkReplayStreamer::HttpDownloadFinished( FHttpRequestPtr HttpReque
 		if ( HttpResponse->GetHeader( TEXT( "NumChunks" ) ) == TEXT( "" ) )
 		{
 			// Assume this is an implicit status update
-			UE_LOG( LogHttpReplay, Log, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadFinished. NO HEADER FIELDS. Live: %i, Progress: %i / %i, Start: %i, End: %i, DemoTime: %2.2f" ), ( int )bStreamIsLive, StreamChunkIndex, NumTotalStreamChunks, ( int )StreamTimeRangeStart, ( int )StreamTimeRangeEnd, ( float )TotalDemoTimeInMS / 1000 );
+			UE_LOGF( LogHttpReplay, Log, "FHttpNetworkReplayStreamer::HttpDownloadFinished. NO HEADER FIELDS. Live: %i, Progress: %i / %i, Start: %i, End: %i, DemoTime: %2.2f", ( int )bStreamIsLive, StreamChunkIndex, NumTotalStreamChunks, ( int )StreamTimeRangeStart, ( int )StreamTimeRangeEnd, ( float )TotalDemoTimeInMS / 1000 );
 			return;
 		}
 
@@ -2072,11 +2072,11 @@ void FHttpNetworkReplayStreamer::HttpDownloadFinished( FHttpRequestPtr HttpReque
 			{
 				// We failed to download live content during fast forward
 				// This can happen in the rare case that a checkpoint told us to download a file that is being held on to, due to delay mechanism on backend
-				UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadFinished. HighPriorityEndTime != 0. Live: %i, Progress: %i / %i, Start: %i, End: %i, DemoTime: %2.2f" ), ( int )bStreamIsLive, StreamChunkIndex, NumTotalStreamChunks, ( int )StreamTimeRangeStart, ( int )StreamTimeRangeEnd, ( float )TotalDemoTimeInMS / 1000 );
+				UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpDownloadFinished. HighPriorityEndTime != 0. Live: %i, Progress: %i / %i, Start: %i, End: %i, DemoTime: %2.2f", ( int )bStreamIsLive, StreamChunkIndex, NumTotalStreamChunks, ( int )StreamTimeRangeStart, ( int )StreamTimeRangeEnd, ( float )TotalDemoTimeInMS / 1000 );
 				HighPriorityEndTime = 0;
 			}
 
-			UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadFinished. Live: %i, Progress: %i / %i, Start: %i, End: %i, DemoTime: %2.2f" ), (int)bStreamIsLive, StreamChunkIndex, NumTotalStreamChunks, (int)StreamTimeRangeStart, (int)StreamTimeRangeEnd, (float)TotalDemoTimeInMS / 1000 );
+			UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpDownloadFinished. Live: %i, Progress: %i / %i, Start: %i, End: %i, DemoTime: %2.2f", (int)bStreamIsLive, StreamChunkIndex, NumTotalStreamChunks, (int)StreamTimeRangeStart, (int)StreamTimeRangeEnd, (float)TotalDemoTimeInMS / 1000 );
 		}
 		else
 		{
@@ -2084,7 +2084,7 @@ void FHttpNetworkReplayStreamer::HttpDownloadFinished( FHttpRequestPtr HttpReque
 			// The reason we allow previously live requests fail, is that we might have requested the next file in the stream, but if the game server crashes, the replay will flip to "not live", and won't have that file
 			if ( !bStreamWasLive )
 			{
-				UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadFinished. FAILED (no content when not live). Live: %i, Progress: %i / %i, Start: %i, End: %i, DemoTime: %2.2f. %s" ), ( int )bStreamIsLive, StreamChunkIndex, NumTotalStreamChunks, ( int )StreamTimeRangeStart, ( int )StreamTimeRangeEnd, ( float )TotalDemoTimeInMS / 1000, *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+				UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpDownloadFinished. FAILED (no content when not live). Live: %i, Progress: %i / %i, Start: %i, End: %i, DemoTime: %2.2f. %ls", ( int )bStreamIsLive, StreamChunkIndex, NumTotalStreamChunks, ( int )StreamTimeRangeStart, ( int )StreamTimeRangeEnd, ( float )TotalDemoTimeInMS / 1000, *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 				StreamArchive.Buffer.Empty();
 				SetLastError(EHttpReplayResult::InvalidHttpResponse);
 			}
@@ -2096,11 +2096,11 @@ void FHttpNetworkReplayStreamer::HttpDownloadFinished( FHttpRequestPtr HttpReque
 		{
 			bStreamIsLive = false;
 
-			UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadFinished. Failed live, turning off live flag. Response code: %d, Live: %i, Progress: %i / %i, Start: %i, End: %i, DemoTime: %2.2f" ), HttpResponse.IsValid() ? HttpResponse->GetResponseCode() : 0, ( int )bStreamIsLive, StreamChunkIndex, NumTotalStreamChunks, ( int )StreamTimeRangeStart, ( int )StreamTimeRangeEnd, ( float )TotalDemoTimeInMS / 1000 );
+			UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpDownloadFinished. Failed live, turning off live flag. Response code: %d, Live: %i, Progress: %i / %i, Start: %i, End: %i, DemoTime: %2.2f", HttpResponse.IsValid() ? HttpResponse->GetResponseCode() : 0, ( int )bStreamIsLive, StreamChunkIndex, NumTotalStreamChunks, ( int )StreamTimeRangeStart, ( int )StreamTimeRangeEnd, ( float )TotalDemoTimeInMS / 1000 );
 		}
 		else
 		{
-			UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+			UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpDownloadFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 			StreamArchive.Buffer.Empty();
 			SetLastError(EHttpReplayResult::InvalidHttpResponse);
 		}
@@ -2109,7 +2109,7 @@ void FHttpNetworkReplayStreamer::HttpDownloadFinished( FHttpRequestPtr HttpReque
 
 void FHttpNetworkReplayStreamer::HttpDownloadCheckpointFinished( FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded )
 {
-	UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadCheckpointFinished." ) );
+	UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpDownloadCheckpointFinished." );
 
 	RequestFinished(EReplayStreamerState::Playback, EQueuedHttpRequestType::DownloadingCheckpoint, HttpRequest );
 
@@ -2133,7 +2133,7 @@ void FHttpNetworkReplayStreamer::HttpDownloadCheckpointFinished( FHttpRequestPtr
 	{
 		if ( HttpResponse->GetContent().Num() == 0 )
 		{
-			UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadCheckpointFinished. Checkpoint empty." ) );
+			UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpDownloadCheckpointFinished. Checkpoint empty." );
 			GotoCheckpointDelegate.ExecuteIfBound(FGotoResult());
 			GotoCheckpointDelegate = FGotoCallback();
 			return;
@@ -2202,12 +2202,12 @@ void FHttpNetworkReplayStreamer::HttpDownloadCheckpointFinished( FHttpRequestPtr
 
 		GotoCheckpointDelegate.ExecuteIfBound(Result);
 
-		UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadCheckpointFinished. SUCCESS. StreamChunkIndex: %i" ), StreamChunkIndex );
+		UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpDownloadCheckpointFinished. SUCCESS. StreamChunkIndex: %i", StreamChunkIndex );
 	}
 	else
 	{
 		// Oops, something went wrong, notify game code of failure
-		UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadCheckpointFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpDownloadCheckpointFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 		GotoCheckpointDelegate.ExecuteIfBound(FGotoResult());
 	}
 
@@ -2229,13 +2229,13 @@ void FHttpNetworkReplayStreamer::HttpRefreshViewerFinished( FHttpRequestPtr Http
 
 		if ( ++RefreshViewerFails > MaxViewerRefreshFails )
 		{
-			UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpRefreshViewerFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+			UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpRefreshViewerFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 			SetLastError(EHttpReplayResult::InvalidHttpResponse);
 		}
 		else
 		{
 			const int32 RetriesLeft = MaxViewerRefreshFails - RefreshViewerFails;
-			UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpRefreshViewerFinished. Failed. Retries left: %i, %s" ), RetriesLeft, *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+			UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpRefreshViewerFinished. Failed. Retries left: %i, %ls", RetriesLeft, *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 		}
 	}
 	else
@@ -2255,7 +2255,7 @@ void FHttpNetworkReplayStreamer::HttpEnumerateSessionsFinished( FHttpRequestPtr 
 	FEnumerateStreamsResult Result;
 	if ( bSucceeded && HttpResponse->GetResponseCode() == EHttpResponseCodes::Ok )
 	{		
-		UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpEnumerateSessionsFinished." ) );
+		UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpEnumerateSessionsFinished." );
 
 		TArray<FNetworkReplayStreamInfo> Streams;
 		FString JsonString = HttpResponse->GetContentAsString();
@@ -2264,7 +2264,7 @@ void FHttpNetworkReplayStreamer::HttpEnumerateSessionsFinished( FHttpRequestPtr 
 
 		if ( !ReplayList.FromJson( JsonString ) )
 		{
-			UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpEnumerateSessionsFinished. FromJson FAILED" ) );
+			UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpEnumerateSessionsFinished. FromJson FAILED" );
 		}
 		else
 		{
@@ -2289,7 +2289,7 @@ void FHttpNetworkReplayStreamer::HttpEnumerateSessionsFinished( FHttpRequestPtr 
 	}
 	else
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpEnumerateSessionsFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpEnumerateSessionsFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 	}
 
 	Delegate.Execute(Result);
@@ -2304,7 +2304,7 @@ void FHttpNetworkReplayStreamer::HttpEnumerateCheckpointsFinished( FHttpRequestP
 
 	if ( bSucceeded && HttpResponse->GetResponseCode() == EHttpResponseCodes::Ok )
 	{		
-		UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpEnumerateCheckpointsFinished." ) );
+		UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpEnumerateCheckpointsFinished." );
 
 		FString JsonString = HttpResponse->GetContentAsString();
 
@@ -2312,7 +2312,7 @@ void FHttpNetworkReplayStreamer::HttpEnumerateCheckpointsFinished( FHttpRequestP
 
 		if ( !CheckpointList.FromJson( JsonString ) )
 		{
-			UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpEnumerateCheckpointsFinished. FromJson FAILED" ) );
+			UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpEnumerateCheckpointsFinished. FromJson FAILED" );
 			SetLastError(EHttpReplayResult::FailedJsonParse);
 		}
 		else
@@ -2325,7 +2325,7 @@ void FHttpNetworkReplayStreamer::HttpEnumerateCheckpointsFinished( FHttpRequestP
 	}
 	else
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpEnumerateCheckpointsFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpEnumerateCheckpointsFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 		SetLastError(EHttpReplayResult::InvalidHttpResponse);
 	}
 	
@@ -2345,18 +2345,18 @@ void FHttpNetworkReplayStreamer::HttpEnumerateEventsFinished(FHttpRequestPtr Htt
 		FString JsonString = HttpResponse->GetContentAsString();
 		if (Result.ReplayEventList.FromJson(JsonString))
 		{
-			UE_LOG(LogHttpReplay, Verbose, TEXT("FHttpNetworkReplayStreamer::HttpEnumerateEventsFinished. %s"), *JsonString);
+			UE_LOGF(LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpEnumerateEventsFinished. %ls", *JsonString);
 			Result.Result = EStreamingOperationResult::Success;
 		}
 		else
 		{
-			UE_LOG(LogHttpReplay, Warning, TEXT("FHttpNetworkReplayStreamer::HttpEnumerateEventsFinished. FromJson FAILED"));
+			UE_LOGF(LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpEnumerateEventsFinished. FromJson FAILED");
 			SetLastError(EHttpReplayResult::FailedJsonParse);
 		}
 	}
 	else
 	{
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpEnumerateEventsFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpEnumerateEventsFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 		SetLastError(EHttpReplayResult::InvalidHttpResponse);
 	}
 	
@@ -2369,12 +2369,12 @@ void FHttpNetworkReplayStreamer::HttpAddUserFinished(FHttpRequestPtr HttpRequest
 
 	if ( bSucceeded && HttpResponse->GetResponseCode() == EHttpResponseCodes::NoContent )
 	{		
-		UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpAddUserFinished." ) );
+		UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpAddUserFinished." );
 	}
 	else
 	{
 		// Don't consider this a fatal error
-		UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpAddUserFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpAddUserFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 	}
 }
 
@@ -2401,7 +2401,7 @@ bool FHttpNetworkReplayStreamer::ProcessNextHttpRequest()
 
 		QueuedHttpRequests.RemoveAt( 0 );
 
-		UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::ProcessNextHttpRequest. Dequeue Type: %s" ), EQueuedHttpRequestType::ToString( QueuedRequest->Type ) );
+		UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::ProcessNextHttpRequest. Dequeue Type: %ls", EQueuedHttpRequestType::ToString( QueuedRequest->Type ) );
 
 		check( !InFlightHttpRequest.IsValid() );
 
@@ -2534,7 +2534,7 @@ bool FHttpNetworkReplayStreamer::IsStreaming() const
 
 void FHttpNetworkReplayStreamer::HttpDownloadCheckpointDeltaFinished( FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded )
 {
-	UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadCheckpointDeltaFinished." ) );
+	UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpDownloadCheckpointDeltaFinished." );
 
 	RequestFinished(EReplayStreamerState::Playback, EQueuedHttpRequestType::DownloadingCheckpoint, HttpRequest );
 
@@ -2560,7 +2560,7 @@ void FHttpNetworkReplayStreamer::HttpDownloadCheckpointDeltaFinished( FHttpReque
 	{
 		if ( HttpResponse->GetContent().Num() == 0 )
 		{
-			UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadCheckpointDeltaFinished. Checkpoint empty." ) );
+			UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamer::HttpDownloadCheckpointDeltaFinished. Checkpoint empty." );
 			GotoCheckpointDelegate.ExecuteIfBound(FGotoResult());
 			GotoCheckpointDelegate = FGotoCallback();
 			DownloadCheckpointIndex = -1;
@@ -2660,13 +2660,13 @@ void FHttpNetworkReplayStreamer::HttpDownloadCheckpointDeltaFinished( FHttpReque
 			Result.ExtraTimeMS = LastGotoTimeInMS;
 			GotoCheckpointDelegate.ExecuteIfBound(Result);
 
-			UE_LOG( LogHttpReplay, Verbose, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadCheckpointDeltaFinished. SUCCESS. StreamChunkIndex: %i" ), StreamChunkIndex );
+			UE_LOGF( LogHttpReplay, Verbose, "FHttpNetworkReplayStreamer::HttpDownloadCheckpointDeltaFinished. SUCCESS. StreamChunkIndex: %i", StreamChunkIndex );
 		}
 	}
 	else
 	{
 		// Oops, something went wrong, notify game code of failure
-		UE_LOG( LogHttpReplay, Error, TEXT( "FHttpNetworkReplayStreamer::HttpDownloadCheckpointDeltaFinished. FAILED, %s" ), *BuildRequestErrorString( HttpRequest, HttpResponse ) );
+		UE_LOGF( LogHttpReplay, Error, "FHttpNetworkReplayStreamer::HttpDownloadCheckpointDeltaFinished. FAILED, %ls", *BuildRequestErrorString( HttpRequest, HttpResponse ) );
 		GotoCheckpointDelegate.ExecuteIfBound(FGotoResult());
 	}
 
@@ -2716,7 +2716,7 @@ void FHttpNetworkReplayStreamingFactory::Tick( float DeltaTime )
 		{
 			if ( HttpStreamers[i]->IsStreaming() )
 			{
-				UE_LOG( LogHttpReplay, Warning, TEXT( "FHttpNetworkReplayStreamingFactory::Tick. Stream was stopped early." ) );
+				UE_LOGF( LogHttpReplay, Warning, "FHttpNetworkReplayStreamingFactory::Tick. Stream was stopped early." );
 			}
 
 			HttpStreamers.RemoveAt( i );
@@ -2765,7 +2765,7 @@ void FHttpNetworkReplayStreamingFactory::Flush()
 
 			if ((MaxFlushTimeSeconds > 0) && (TotalWait > MaxFlushTimeSeconds))
 			{
-				UE_LOG(LogHttpReplay, Display, TEXT("Abandoning streamer flush after waiting %0.2f seconds"), TotalWait);
+				UE_LOGF(LogHttpReplay, Display, "Abandoning streamer flush after waiting %0.2f seconds", TotalWait);
 				break;
 			}
 
@@ -2784,7 +2784,7 @@ void FHttpNetworkReplayStreamingFactory::Flush()
 
 				if (FPlatformProcess::SupportsMultithreading() || FForkProcessHelper::SupportsMultithreadingPostFork())
 				{
-					UE_LOG(LogHttpReplay, Display, TEXT("Sleeping to wait for outstanding requests."));
+					UE_LOGF(LogHttpReplay, Display, "Sleeping to wait for outstanding requests.");
 					FPlatformProcess::Sleep(SleepInterval);
 				}
 			}

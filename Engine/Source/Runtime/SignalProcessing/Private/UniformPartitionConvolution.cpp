@@ -421,7 +421,7 @@ namespace Audio
 		const int32 MaxNumSamples = NumBlocks * BlockSize;
 		if (InNum > MaxNumSamples)
 		{
-			UE_LOG(LogSignalProcessing, Warning, TEXT("Truncating impulse response of %d samples to maximum length of %d samples"), InNum, MaxNumSamples);
+			UE_LOGF(LogSignalProcessing, Warning, "Truncating impulse response of %d samples to maximum length of %d samples", InNum, MaxNumSamples);
 			InNum = MaxNumSamples;
 		}
 		NumImpulseResponseSamples = InNum;
@@ -524,7 +524,7 @@ namespace Audio
 		TUniquePtr<IFFTAlgorithm> UniqueFFTAlgorithm = FFFTFactory::NewFFTAlgorithm(FFTSettings);
 		if (!UniqueFFTAlgorithm.IsValid())
 		{
-			UE_LOG(LogSignalProcessing, Error, TEXT("Failed to create uniform partition convolution algorithm due to failed FFT creation"));
+			UE_LOGF(LogSignalProcessing, Error, "Failed to create uniform partition convolution algorithm due to failed FFT creation");
 			return TUniquePtr<IConvolutionAlgorithm>();
 		}
 

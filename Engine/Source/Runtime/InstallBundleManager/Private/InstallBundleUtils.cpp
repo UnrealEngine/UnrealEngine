@@ -240,12 +240,12 @@ namespace InstallBundleUtil
 
 			if (!InstallBundleConfig.GetInt(*SectionA, TEXT("Order"), BundleAOrder))
 			{
-				UE_LOG(LogInstallBundleManager, Warning, TEXT("Bundle Section %s doesn't have an order"), *SectionA);
+				UE_LOGF(LogInstallBundleManager, Warning, "Bundle Section %ls doesn't have an order", *SectionA);
 			}
 
 			if (!InstallBundleConfig.GetInt(*SectionB, TEXT("Order"), BundleBOrder))
 			{
-				UE_LOG(LogInstallBundleManager, Warning, TEXT("Bundle Section %s doesn't have an order"), *SectionB);
+				UE_LOGF(LogInstallBundleManager, Warning, "Bundle Section %ls doesn't have an order", *SectionB);
 			}
 
 			return BundleAOrder < BundleBOrder;

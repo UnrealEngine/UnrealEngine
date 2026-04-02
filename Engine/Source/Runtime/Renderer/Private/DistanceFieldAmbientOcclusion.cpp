@@ -551,7 +551,7 @@ void GenerateBestSpacedVectors()
 
 		for (int32 i = 0; i < UE_ARRAY_COUNT(OriginalSpacedVectors9); i++)
 		{
-			UE_LOG(LogDistanceField, Log, TEXT("FVector(%f, %f, %f),"), OriginalSpacedVectors9[i].X, OriginalSpacedVectors9[i].Y, OriginalSpacedVectors9[i].Z);
+			UE_LOGF(LogDistanceField, Log, "FVector(%f, %f, %f),", OriginalSpacedVectors9[i].X, OriginalSpacedVectors9[i].Y, OriginalSpacedVectors9[i].Z);
 		}
 
 		int32 temp = 0;
@@ -682,11 +682,11 @@ void AllocateTileIntersectionBuffers(
 void ListDistanceFieldLightingMemory(const FScene* Scene, FSceneRenderer& SceneRenderer)
 {
 #if !NO_LOGGING
-	UE_LOG(LogRenderer, Log, TEXT("Shared GPU memory (excluding render targets)"));
+	UE_LOGF(LogRenderer, Log, "Shared GPU memory (excluding render targets)");
 
 	if (Scene->DistanceFieldSceneData.NumObjectsInBuffer > 0)
 	{
-		UE_LOG(LogRenderer, Log, TEXT("   Scene Object data %.3fMb"), Scene->DistanceFieldSceneData.GetCurrentObjectBuffers()->GetSizeBytes() / 1024.0f / 1024.0f);
+		UE_LOGF(LogRenderer, Log, "   Scene Object data %.3fMb", Scene->DistanceFieldSceneData.GetCurrentObjectBuffers()->GetSizeBytes() / 1024.0f / 1024.0f);
 	}
 #endif // !NO_LOGGING
 }

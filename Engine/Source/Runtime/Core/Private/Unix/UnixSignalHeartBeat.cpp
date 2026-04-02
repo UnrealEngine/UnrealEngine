@@ -57,7 +57,7 @@ namespace
 	void SignalHitchHandler(int Signal, siginfo_t* info, void* context)
 	{
 #if USE_HITCH_DETECTION
-		UE_LOG(LogUnixHeartBeat, Verbose, TEXT("SignalHitchHandler"));
+		UE_LOGF(LogUnixHeartBeat, Verbose, "SignalHitchHandler");
 		GHitchDetected = true;
 #endif
 	}
@@ -70,7 +70,7 @@ namespace
 		if (timer_gettime(TimerId, &HeartBeatTime) == -1)
 		{
 			int Errno = errno;
-			UE_LOG(LogUnixHeartBeat, Warning, TEXT("Failed to timer_gettime() errno=%d (%s)"), Errno, UTF8_TO_TCHAR(strerror(Errno)));
+			UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_gettime() errno=%d (%ls)", Errno, UTF8_TO_TCHAR(strerror(Errno)));
 		}
 
 		return HeartBeatTime.it_value;
@@ -105,7 +105,7 @@ void FUnixSignalGameHitchHeartBeat::Init()
 	if (!bActionCreated)
 	{
 		const int Errno = errno;
-		UE_LOG(LogUnixHeartBeat, Warning, TEXT("Failed to sigaction() errno=%d (%s)"), Errno, UTF8_TO_TCHAR(strerror(Errno)));
+		UE_LOGF(LogUnixHeartBeat, Warning, "Failed to sigaction() errno=%d (%ls)", Errno, UTF8_TO_TCHAR(strerror(Errno)));
 	}
 
 	struct sigevent SignalEvent;
@@ -117,7 +117,7 @@ void FUnixSignalGameHitchHeartBeat::Init()
 	if (!bTimerCreated)
 	{
 		const int Errno = errno;
-		UE_LOG(LogUnixHeartBeat, Warning, TEXT("Failed to timer_create() errno=%d (%s)"), Errno, UTF8_TO_TCHAR(strerror(Errno)));
+		UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_create() errno=%d (%ls)", Errno, UTF8_TO_TCHAR(strerror(Errno)));
 	}
 
 	float CmdLine_HitchDurationS = 0.0;
@@ -172,7 +172,7 @@ void FUnixSignalGameHitchHeartBeat::InitSettings()
 		}
 	}
 
-	UE_LOG(LogUnixHeartBeat, Verbose, TEXT("HitchThresholdS:%f"), HitchThresholdS);
+	UE_LOGF(LogUnixHeartBeat, Verbose, "HitchThresholdS:%f", HitchThresholdS);
 }
 
 void FUnixSignalGameHitchHeartBeat::FrameStart(bool bSkipThisFrame)
@@ -180,7 +180,7 @@ void FUnixSignalGameHitchHeartBeat::FrameStart(bool bSkipThisFrame)
 #if USE_HITCH_DETECTION
 	check(IsInGameThread());
 
-	UE_LOG(LogUnixHeartBeat, VeryVerbose, TEXT("bDisabled:%s SuspendCount:%d bTimerCreated:%s TimerId:%d timer:%d"),
+	UE_LOGF(LogUnixHeartBeat, VeryVerbose, "bDisabled:%ls SuspendCount:%d bTimerCreated:%ls TimerId:%d timer:%d",
 		bDisabled ? TEXT("true") : TEXT("false"), 
 		SuspendCount, 
 		bTimerCreated ? TEXT("true") : TEXT("false"),
@@ -189,7 +189,7 @@ void FUnixSignalGameHitchHeartBeat::FrameStart(bool bSkipThisFrame)
 
 	if (!bDisabled && SuspendCount == 0 && bTimerCreated)
 	{
-		UE_LOG(LogUnixHeartBeat, VeryVerbose, TEXT("HitchThresholdS:%f MinimalHitchThreashold:%f"),
+		UE_LOGF(LogUnixHeartBeat, VeryVerbose, "HitchThresholdS:%f MinimalHitchThreashold:%f",
 			HitchThresholdS, MinimalHitchThreashold);
 
 		if (HitchThresholdS > MinimalHitchThreashold)
@@ -204,7 +204,7 @@ void FUnixSignalGameHitchHeartBeat::FrameStart(bool bSkipThisFrame)
 
 			if (GHitchDetected)
 			{
-				UE_LOG(LogCore, Error, TEXT("Hitch detected on previous gamethread frame (%8.2fms since last frame)"), float(FPlatformTime::Seconds() - StartTime) * 1000.0f);
+				UE_LOGF(LogCore, Error, "Hitch detected on previous gamethread frame (%8.2fms since last frame)", float(FPlatformTime::Seconds() - StartTime) * 1000.0f);
 			}
 
 			StartTime = FPlatformTime::Seconds();
@@ -212,7 +212,7 @@ void FUnixSignalGameHitchHeartBeat::FrameStart(bool bSkipThisFrame)
 			if (timer_settime(TimerId, 0, &HeartBeatTime, nullptr) == -1)
 			{
 				int Errno = errno;
-				UE_LOG(LogUnixHeartBeat, Warning, TEXT("Failed to timer_settime() errno=%d (%s)"), Errno, UTF8_TO_TCHAR(strerror(Errno)));
+				UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_settime() errno=%d (%ls)", Errno, UTF8_TO_TCHAR(strerror(Errno)));
 			}
 		}
 	}
@@ -241,7 +241,7 @@ void FUnixSignalGameHitchHeartBeat::SuspendHeartBeat()
 	}
 
 	SuspendCount++;
-	UE_LOG(LogUnixHeartBeat, Verbose, TEXT("SuspendCount:%d"), SuspendCount);
+	UE_LOGF(LogUnixHeartBeat, Verbose, "SuspendCount:%d", SuspendCount);
 
 	if (bTimerCreated)
 	{
@@ -253,7 +253,7 @@ void FUnixSignalGameHitchHeartBeat::SuspendHeartBeat()
 			if (timer_settime(TimerId, 0, &DisarmTime, nullptr) == -1)
 			{
 				int Errno = errno;
-				UE_LOG(LogUnixHeartBeat, Warning, TEXT("Failed to timer_settime() errno=%d (%s)"), Errno, UTF8_TO_TCHAR(strerror(Errno)));
+				UE_LOGF(LogUnixHeartBeat, Warning, "Failed to timer_settime() errno=%d (%ls)", Errno, UTF8_TO_TCHAR(strerror(Errno)));
 			}
 		};
 
@@ -278,7 +278,7 @@ void FUnixSignalGameHitchHeartBeat::ResumeHeartBeat()
 		if (SuspendCount > 0)
 		{
 			SuspendCount--;
-			UE_LOG(LogUnixHeartBeat, Verbose, TEXT("SuspendCount:%d"), SuspendCount);
+			UE_LOGF(LogUnixHeartBeat, Verbose, "SuspendCount:%d", SuspendCount);
 
 			FrameStart(true);
 		}
@@ -293,7 +293,7 @@ bool FUnixSignalGameHitchHeartBeat::IsStartedSuspended()
 
 void FUnixSignalGameHitchHeartBeat::Restart()
 {
-	UE_LOG(LogUnixHeartBeat, Verbose, TEXT("Restart"));
+	UE_LOGF(LogUnixHeartBeat, Verbose, "Restart");
 	bDisabled = false;
 
 	// If we still have a valid handle on the timer_t clean it up
@@ -309,14 +309,14 @@ void FUnixSignalGameHitchHeartBeat::Restart()
 
 void FUnixSignalGameHitchHeartBeat::Stop()
 {
-	UE_LOG(LogUnixHeartBeat, Verbose, TEXT("Stop"));
+	UE_LOGF(LogUnixHeartBeat, Verbose, "Stop");
 	SuspendHeartBeat();
 	bDisabled = true;
 }
 
 void FUnixSignalGameHitchHeartBeat::PostFork()
 {
-	UE_LOG(LogUnixHeartBeat, Verbose, TEXT("PostFork"));
+	UE_LOGF(LogUnixHeartBeat, Verbose, "PostFork");
 	// timers aren't inherited by child processes
 	bTimerCreated = false;
 	TimerId = 0;

@@ -102,7 +102,7 @@ void FAutomationAnalytics::InititalizeAnalyticParameterNames()
 	{
 		if (AutomationEventNames[EventIndex].IsEmpty())
 		{
-			UE_LOG(LogAutomationAnalytics, Error, TEXT("Engine Events missing a event: %d!"), EventIndex);
+			UE_LOGF(LogAutomationAnalytics, Error, "Engine Events missing a event: %d!", EventIndex);
 		}
 	}
 
@@ -136,7 +136,7 @@ void FAutomationAnalytics::InititalizeAnalyticParameterNames()
 	{
 		if (AutomationParamNames[ParamIndex].IsEmpty())
 		{
-			UE_LOG(LogAutomationAnalytics, Error, TEXT("Engine Events missing a param: %d!"), ParamIndex);
+			UE_LOGF(LogAutomationAnalytics, Error, "Engine Events missing a param: %d!", ParamIndex);
 		}
 	}
 }

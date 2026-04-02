@@ -60,25 +60,25 @@ void FCommandLine::Reset()
 
 const TCHAR* FCommandLine::Get()
 {
-	UE_CLOG(!bIsInitialized, LogInit, Fatal, TEXT("Attempting to get the command line but it hasn't been initialized yet."));
+	UE_CLOGF(!bIsInitialized, LogInit, Fatal, "Attempting to get the command line but it hasn't been initialized yet.");
 	return CmdLine;
 }
 
 const TCHAR* FCommandLine::GetForLogging()
 {
-	UE_CLOG(!bIsInitialized, LogInit, Fatal, TEXT("Attempting to get the command line but it hasn't been initialized yet."));
+	UE_CLOGF(!bIsInitialized, LogInit, Fatal, "Attempting to get the command line but it hasn't been initialized yet.");
 	return LoggingCmdLine;
 }
 
 const TCHAR* FCommandLine::GetOriginal()
 {
-	UE_CLOG(!bIsInitialized, LogInit, Fatal, TEXT("Attempting to get the command line but it hasn't been initialized yet."));
+	UE_CLOGF(!bIsInitialized, LogInit, Fatal, "Attempting to get the command line but it hasn't been initialized yet.");
 	return OriginalCmdLine;
 }
 
 const TCHAR* FCommandLine::GetOriginalForLogging()
 {
-	UE_CLOG(!bIsInitialized, LogInit, Fatal, TEXT("Attempting to get the command line but it hasn't been initialized yet."));
+	UE_CLOGF(!bIsInitialized, LogInit, Fatal, "Attempting to get the command line but it hasn't been initialized yet.");
 	return LoggingOriginalCmdLine;
 }
 
@@ -113,7 +113,7 @@ bool FCommandLine::Set(const TCHAR* NewCommandLine)
 			return false;
 		}
 #endif
-		UE_LOG(LogInit, Fatal, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOGF(LogInit, Fatal, "%ls", *ErrorMessage.ToString());
 	}
 
 	// Check for the '-' that normal ones get converted to in Outlook. It's important to do it AFTER the command line is initialized
@@ -129,7 +129,7 @@ bool FCommandLine::Set(const TCHAR* NewCommandLine)
 			return false;
 		}
 #endif
-		UE_LOG(LogInit, Fatal, TEXT("%s"), *ErrorMessage.ToString());
+		UE_LOGF(LogInit, Fatal, "%ls", *ErrorMessage.ToString());
 	}
 
 	return true;

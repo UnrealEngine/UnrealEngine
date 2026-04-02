@@ -34,7 +34,7 @@ FScopedMovementUpdate::FScopedMovementUpdate( class USceneComponent* Component, 
 				if (s_ScopedWarningCount < 100 || (GFrameCounter & 31) == 0)
 				{
 					s_ScopedWarningCount++;
-					UE_LOG(LogScopedMovementUpdate, Error, TEXT("FScopedMovementUpdate attempting to use immediate updates within deferred scope, will use deferred updates instead."));
+					UE_LOGF(LogScopedMovementUpdate, Error, "FScopedMovementUpdate attempting to use immediate updates within deferred scope, will use deferred updates instead.");
 				}
 
 				bDeferUpdates = true;
@@ -47,7 +47,7 @@ FScopedMovementUpdate::FScopedMovementUpdate( class USceneComponent* Component, 
 		// Safe gaurd against other possible input scopes so that you can only use grouped updates on their own, not with others
 		if (bIsGroupDeferedUpdate && OuterDeferredScope && !OuterDeferredScope->bIsGroupDeferedUpdate)
 		{
-			UE_LOG(LogScopedMovementUpdate, Warning, TEXT("FScopedMovementUpdate attempting to use group updates within an ungrouped scope, will use deferred updates instead."));
+			UE_LOGF(LogScopedMovementUpdate, Warning, "FScopedMovementUpdate attempting to use group updates within an ungrouped scope, will use deferred updates instead.");
 			bIsGroupDeferedUpdate = false;
 
 			// Fallback to just using normal deferred updates 

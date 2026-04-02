@@ -183,7 +183,7 @@ void UAudioComponent::BeginDestroy()
 {
 	if (IsActive() && Sound && Sound->IsLooping())
 	{
-		UE_LOG(LogAudio, Verbose, TEXT("Audio Component is being destroyed prior to stopping looping sound '%s' directly."), *Sound->GetFullName());
+		UE_LOGF(LogAudio, Verbose, "Audio Component is being destroyed prior to stopping looping sound '%ls' directly.", *Sound->GetFullName());
 		Stop();
 	}
 
@@ -622,12 +622,12 @@ void UAudioComponent::PlayQueuedQuantizedInternal(const UObject* WorldContextObj
 				// validate clock existence 
 				if (!Handle)
 				{
-					UE_LOG(LogAudioQuartz, Warning, TEXT("Attempting to play Quantized Sound without supplying a Clock Handle"));
+					UE_LOGF(LogAudioQuartz, Warning, "Attempting to play Quantized Sound without supplying a Clock Handle");
 					bIsValidCommand = false;
 				}
 				else if (!Handle->DoesClockExist(WorldContextObject))
 				{
-					UE_LOG(LogAudioQuartz, Warning, TEXT("Clock: '%s' Does not exist! Cannot play quantized sound: '%s'"), *InternalRequestData.QuantizedRequestData.ClockName.ToString(), *this->Sound->GetName());
+					UE_LOGF(LogAudioQuartz, Warning, "Clock: '%ls' Does not exist! Cannot play quantized sound: '%ls'", *InternalRequestData.QuantizedRequestData.ClockName.ToString(), *this->Sound->GetName());
 					bIsValidCommand = false;
 				}
 
@@ -635,7 +635,7 @@ void UAudioComponent::PlayQueuedQuantizedInternal(const UObject* WorldContextObj
 				if (PendingData.bHasBeenStoppedWhileQueued)
 				{
 					InternalRequestData.QuantizedRequestData.QuantizedCommandPtr->FailedToQueue(InternalRequestData.QuantizedRequestData);
-					UE_LOG(LogAudioQuartz, Verbose, TEXT("Sound (%s) to be played (on Clock: %s) was stopped before being evaluated to play internally"), *InternalRequestData.QuantizedRequestData.ClockName.ToString(), *this->Sound->GetName());
+					UE_LOGF(LogAudioQuartz, Verbose, "Sound (%ls) to be played (on Clock: %ls) was stopped before being evaluated to play internally", *InternalRequestData.QuantizedRequestData.ClockName.ToString(), *this->Sound->GetName());
 					bIsValidCommand = false;
 				}
 
@@ -650,7 +650,7 @@ void UAudioComponent::PlayQueuedQuantizedInternal(const UObject* WorldContextObj
 			}
 			else // this component does not have a Sound to play
 			{
-				UE_LOG(LogAudioQuartz, Warning, TEXT("Attempting to play Quantized Sound without supplying a valid Sound to play"));
+				UE_LOGF(LogAudioQuartz, Warning, "Attempting to play Quantized Sound without supplying a valid Sound to play");
 			}
 
 
@@ -664,7 +664,7 @@ void UAudioComponent::PlayQueuedQuantizedInternal(const UObject* WorldContextObj
 
 	if (!bFoundQuantizedCommand)
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Failed to find command ID '%d' for sound '%s'."),
+		UE_LOGF(LogAudioQuartz, Warning, "Failed to find command ID '%d' for sound '%ls'.",
 			InCommandInfo.CommandID,
 			*this->Sound->GetName());
 	}
@@ -679,7 +679,7 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 	USoundBase* SoundToPlay = InSoundOverride ? InSoundOverride : Sound.Get();
 	if (SoundToPlay)
 	{
-		UE_LOG(LogAudio, Verbose, TEXT("%g: Playing AudioComponent : '%s' with Sound: '%s'. OneShot?: '%s'"), AudioTimeSeconds, *GetFullName(), *SoundToPlay->GetName(), !SoundToPlay->IsLooping() ? TEXT("YES") : TEXT("NO"));
+		UE_LOGF(LogAudio, Verbose, "%g: Playing AudioComponent : '%ls' with Sound: '%ls'. OneShot?: '%ls'", AudioTimeSeconds, *GetFullName(), *SoundToPlay->GetName(), !SoundToPlay->IsLooping() ? TEXT("YES") : TEXT("NO"));
 	}
 
 	// Reset our fading out flag in case this is a reused audio component and we are replaying after previously fading out
@@ -702,7 +702,7 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 
 	if (!SoundToPlay)
 	{
-		UE_LOG(LogAudio, Verbose, TEXT("%g: AudioComponent '%s' failed to play sound: No sound to play specified.'"), World ? World->GetAudioTimeSeconds() : 0.0f, *GetFullName());
+		UE_LOGF(LogAudio, Verbose, "%g: AudioComponent '%ls' failed to play sound: No sound to play specified.'", World ? World->GetAudioTimeSeconds() : 0.0f, *GetFullName());
 		return;
 	}
 
@@ -889,7 +889,7 @@ void UAudioComponent::PlayInternal(const PlayInternalRequestData& InPlayRequestD
 	{
 		if (bCanPlayMultipleInstances)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("'Can Play Multiple Instances' disabled: Sound '%s' set to looping"), *SoundToPlay->GetName());
+			UE_LOGF(LogAudio, Warning, "'Can Play Multiple Instances' disabled: Sound '%ls' set to looping", *SoundToPlay->GetName());
 		}
 
 		AudioDevice->SetCanHaveMultipleActiveSounds(AudioComponentID, false);
@@ -1090,7 +1090,7 @@ void UAudioComponent::Stop()
 	// Set this to immediately be inactive
 	SetActiveFlag(false);
 
-	UE_LOG(LogAudio, Verbose, TEXT("%g: Stopping AudioComponent : '%s' with Sound: '%s'"), GetAudioTimeSeconds(), *GetFullName(), Sound ? *Sound->GetName() : TEXT("nullptr"));
+	UE_LOGF(LogAudio, Verbose, "%g: Stopping AudioComponent : '%ls' with Sound: '%ls'", GetAudioTimeSeconds(), *GetFullName(), Sound ? *Sound->GetName() : TEXT("nullptr"));
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 	const FString* EventLogID = &Audio::Trace::EventLog::ID::StopRequestAudioComponent;
@@ -1129,7 +1129,7 @@ void UAudioComponent::StopDelayed(float DelayTime)
 	{
 		if (const USoundBase* StoppingSound = ActiveSound.GetSound())
 		{
-			UE_LOG(LogAudio, Verbose, TEXT("%g: Delayed Stop requested for sound '%s'"),
+			UE_LOGF(LogAudio, Verbose, "%g: Delayed Stop requested for sound '%ls'",
 				ActiveSound.GetWorld() ? ActiveSound.GetWorld()->GetAudioTimeSeconds() : 0.0f,
 				*StoppingSound->GetName());
 		}
@@ -1167,7 +1167,7 @@ void UAudioComponent::SetPaused(bool bPause)
 
 		if (IsActive())
 		{
-			UE_LOG(LogAudio, Verbose, TEXT("%g: Pausing AudioComponent : '%s' with Sound: '%s'"), GetAudioTimeSeconds(), *GetFullName(), Sound ? *Sound->GetName() : TEXT("nullptr"));
+			UE_LOGF(LogAudio, Verbose, "%g: Pausing AudioComponent : '%ls' with Sound: '%ls'", GetAudioTimeSeconds(), *GetFullName(), Sound ? *Sound->GetName() : TEXT("nullptr"));
 
 			if (FAudioDevice* AudioDevice = GetAudioDevice())
 			{

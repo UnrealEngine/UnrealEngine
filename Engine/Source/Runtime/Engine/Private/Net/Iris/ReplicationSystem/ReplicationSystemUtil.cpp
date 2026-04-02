@@ -698,7 +698,7 @@ void FReplicationSystemUtil::FlushNetDormancy(UReplicationSystem* ReplicationSys
 
 	if (!Actor->IsActorInitialized())
 	{
-		UE_LOG(LogIris, Verbose, TEXT("FReplicationSystemUtil::FlushNetDormancy called on %s that isn't fully initialized yet. Ignoring."), ToCStr(GetFullNameSafe(Actor)));
+		UE_LOGF(LogIris, Verbose, "FReplicationSystemUtil::FlushNetDormancy called on %ls that isn't fully initialized yet. Ignoring.", ToCStr(GetFullNameSafe(Actor)));
 		return;
 	}
 

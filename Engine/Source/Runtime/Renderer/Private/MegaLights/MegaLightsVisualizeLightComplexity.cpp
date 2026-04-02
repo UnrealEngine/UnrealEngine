@@ -585,7 +585,7 @@ static void ProcessDumpLightDataReadback(TConstArrayView<uint8> FrozenLightData,
 		}
 	}
 
-	UE_LOG(LogRenderer, Log, TEXT("%s"), *DumpOutputStr);
+	UE_LOGF(LogRenderer, Log, "%ls", *DumpOutputStr);
 }
 
 void FMegaLightsViewContext::DispatchDebugTileClassificationPasses(ERDGPassFlags ComputePassFlags)

@@ -96,7 +96,7 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 		if (UserName.IsEmpty() || Password.IsEmpty())
 		{
-			UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP Login <username> <password>"));
+			UE_LOGF(LogXmpp, Warning, "Usage: XMPP Login <username> <password>");
 		}
 		else
 		{
@@ -104,7 +104,7 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 			if (Connection.IsValid() &&
 				(Connection->GetLoginStatus() == EXmppLoginStatus::LoggedIn || Connection->GetLoginStatus() == EXmppLoginStatus::ProcessingLogin))
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Already logged in as <%s>"), *UserName);
+				UE_LOGF(LogXmpp, Warning, "Already logged in as <%ls>", *UserName);
 			}
 			else
 			{
@@ -121,14 +121,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 		if (UserName.IsEmpty())
 		{
-			UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP Logout <username>"));
+			UE_LOGF(LogXmpp, Warning, "Usage: XMPP Logout <username>");
 		}
 		else
 		{
 			TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 			if (!Connection.IsValid())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+				UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 			}
 			else
 			{
@@ -146,14 +146,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 		if (UserName.IsEmpty() || OnlineStr.IsEmpty() || StatusStr.IsEmpty())
 		{
-			UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP Presence <username> <ONLINE,AWAY,DND,OFFLINE,XA> <status text>"));
+			UE_LOGF(LogXmpp, Warning, "Usage: XMPP Presence <username> <ONLINE,AWAY,DND,OFFLINE,XA> <status text>");
 		}
 		else
 		{
 			TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 			if (!Connection.IsValid())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+				UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 			}
 			else
 			{
@@ -198,14 +198,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 		if (UserName.IsEmpty() || RosterUser.IsEmpty())
 		{
-			UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP PresenceQuery <username> <rosteruser>"));
+			UE_LOGF(LogXmpp, Warning, "Usage: XMPP PresenceQuery <username> <rosteruser>");
 		}
 		else
 		{
 			TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 			if (!Connection.IsValid())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+				UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 			}
 			else
 			{
@@ -225,14 +225,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 		if (UserName.IsEmpty() || Recipient.IsEmpty())
 		{
-			UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP Message <username> <recipient> <optional payload string>"));
+			UE_LOGF(LogXmpp, Warning, "Usage: XMPP Message <username> <recipient> <optional payload string>");
 		}
 		else
 		{
 			TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 			if (!Connection.IsValid())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+				UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 			}
 			else
 			{
@@ -253,14 +253,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 		if (UserName.IsEmpty() || Recipient.IsEmpty())
 		{
-			UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP Chat <username> <recipient> <body>"));
+			UE_LOGF(LogXmpp, Warning, "Usage: XMPP Chat <username> <recipient> <body>");
 		}
 		else
 		{
 			TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 			if (!Connection.IsValid())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+				UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 			}
 			else
 			{
@@ -284,14 +284,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			if (UserName.IsEmpty() || RoomId.IsEmpty() || (IsPrivate == TEXT("1") && Password.IsEmpty()))
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP Muc Create <username> <room> <private 1/0> <password>"));
+				UE_LOGF(LogXmpp, Warning, "Usage: XMPP Muc Create <username> <room> <private 1/0> <password>");
 			}
 			else
 			{
 				TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 				if (!Connection.IsValid())
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+					UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 				}
 				else
 				{
@@ -322,14 +322,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			if (UserName.IsEmpty() || RoomId.IsEmpty() || Nickname.IsEmpty())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP Muc Join <username> <room> <nickname> <?password>"));
+				UE_LOGF(LogXmpp, Warning, "Usage: XMPP Muc Join <username> <room> <nickname> <?password>");
 			}
 			else
 			{
 				TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 				if (!Connection.IsValid())
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+					UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 				}
 				else
 				{
@@ -354,14 +354,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			if (UserName.IsEmpty() || RoomId.IsEmpty())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP Muc Exit <username> <room>"));
+				UE_LOGF(LogXmpp, Warning, "Usage: XMPP Muc Exit <username> <room>");
 			}
 			else
 			{
 				TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 				if (!Connection.IsValid())
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+					UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 				}
 				else
 				{
@@ -381,14 +381,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			if (UserName.IsEmpty() || RoomId.IsEmpty() || (IsPrivate == TEXT("1") && Password.IsEmpty()))
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP Muc Config <username> <room> <subject> <private 1/0> <password>"));
+				UE_LOGF(LogXmpp, Warning, "Usage: XMPP Muc Config <username> <room> <subject> <private 1/0> <password>");
 			}
 			else
 			{
 				TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 				if (!Connection.IsValid())
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+					UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 				}
 				else
 				{
@@ -413,14 +413,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			if (UserName.IsEmpty() || RoomId.IsEmpty())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP Muc Refresh <username> <room>"));
+				UE_LOGF(LogXmpp, Warning, "Usage: XMPP Muc Refresh <username> <room>");
 			}
 			else
 			{
 				TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 				if (!Connection.IsValid())
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+					UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 				}
 				else
 				{
@@ -440,14 +440,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			if (UserName.IsEmpty() || RoomId.IsEmpty() || Body.IsEmpty())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP Muc Chat <username> <room> <body>"));
+				UE_LOGF(LogXmpp, Warning, "Usage: XMPP Muc Chat <username> <room> <body>");
 			}
 			else
 			{
 				TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 				if (!Connection.IsValid())
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+					UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 				}
 				else
 				{
@@ -470,14 +470,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			if (UserName.IsEmpty() || NodeId.IsEmpty())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP PubSub Create <username> <node>"));
+				UE_LOGF(LogXmpp, Warning, "Usage: XMPP PubSub Create <username> <node>");
 			}
 			else
 			{
 				TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 				if (!Connection.IsValid())
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+					UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 				}
 				else
 				{
@@ -496,14 +496,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			if (UserName.IsEmpty() || NodeId.IsEmpty())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP PubSub Destroy <username> <node>"));
+				UE_LOGF(LogXmpp, Warning, "Usage: XMPP PubSub Destroy <username> <node>");
 			}
 			else
 			{
 				TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 				if (!Connection.IsValid())
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+					UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 				}
 				else
 				{
@@ -521,14 +521,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			if (UserName.IsEmpty() || NodeId.IsEmpty())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP PubSub Subscribe <username> <node>"));
+				UE_LOGF(LogXmpp, Warning, "Usage: XMPP PubSub Subscribe <username> <node>");
 			}
 			else
 			{
 				TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 				if (!Connection.IsValid())
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+					UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 				}
 				else
 				{
@@ -546,14 +546,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			if (UserName.IsEmpty() || NodeId.IsEmpty())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP PubSub Unsubscribe <username> <node>"));
+				UE_LOGF(LogXmpp, Warning, "Usage: XMPP PubSub Unsubscribe <username> <node>");
 			}
 			else
 			{
 				TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 				if (!Connection.IsValid())
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+					UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 				}
 				else
 				{
@@ -572,14 +572,14 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 
 			if (UserName.IsEmpty() || NodeId.IsEmpty() || PayloadStr.IsEmpty())
 			{
-				UE_LOG(LogXmpp, Warning, TEXT("Usage: XMPP PubSub Publish <username> <node> <text>"));
+				UE_LOGF(LogXmpp, Warning, "Usage: XMPP PubSub Publish <username> <node> <text>");
 			}
 			else
 			{
 				TSharedPtr<IXmppConnection> Connection = GetConnection(UserName);
 				if (!Connection.IsValid())
 				{
-					UE_LOG(LogXmpp, Warning, TEXT("No logged in user found for <%s>"), *UserName);
+					UE_LOGF(LogXmpp, Warning, "No logged in user found for <%ls>", *UserName);
 				}
 				else
 				{
@@ -642,7 +642,7 @@ bool FXmppModule::HandleXmppCommand( const TCHAR* Cmd, FOutputDevice& Ar )
 	}
 	else if (FParse::Command(&Cmd, TEXT("Dump")))
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("Dumping %d XMPP connections: "), ActiveConnections.Num());
+		UE_LOGF(LogXmpp, Warning, "Dumping %d XMPP connections: ", ActiveConnections.Num());
 		for (const auto& Pair : ActiveConnections)
 		{
 			const TSharedRef<IXmppConnection>& Connection = Pair.Value;
@@ -771,12 +771,12 @@ void FXmppModule::OnXmppRoomCreated(const TSharedRef<IXmppConnection>& Connectio
 {
 	Connection->MultiUserChat()->OnRoomCreated().RemoveAll(this);
 
-	UE_LOG(LogXmpp, Log, TEXT("FXmppModule::OnXmppRoomCreated - entered - user(%s) room(%s)"), *Connection->GetUserJid().Id, *RoomId);
+	UE_LOGF(LogXmpp, Log, "FXmppModule::OnXmppRoomCreated - entered - user(%ls) room(%ls)", *Connection->GetUserJid().Id, *RoomId);
 }
 
 void FXmppModule::OnXmppRoomConfigured(const TSharedRef<IXmppConnection>& Connection, bool bSuccess, const FXmppRoomId& RoomId, const FString& Error)
 {
 	Connection->MultiUserChat()->OnRoomConfigured().RemoveAll(this);
 
-	UE_LOG(LogXmpp, Log, TEXT("FXmppModule::OnXmppRoomConfigured - entered - user(%s) room(%s)"), *Connection->GetUserJid().Id, *RoomId);
+	UE_LOGF(LogXmpp, Log, "FXmppModule::OnXmppRoomConfigured - entered - user(%ls) room(%ls)", *Connection->GetUserJid().Id, *RoomId);
 }

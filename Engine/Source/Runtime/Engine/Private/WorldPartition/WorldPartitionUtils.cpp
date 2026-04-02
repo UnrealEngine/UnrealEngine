@@ -18,8 +18,8 @@
 FWorldPartitionUtils::FSimulateCookedSession::FSimulateCookedSession(UWorld* InWorld, const FSimulateCookSessionParams& Params)
 	: CookContext(nullptr)
 {
-	UE_CLOG(!InWorld, LogWorldPartition, Error, TEXT("FSimulateCookedSession was given an invalid world."));
-	UE_CLOG(InWorld && !InWorld->IsPartitionedWorld(), LogWorldPartition, Warning, TEXT("FSimulateCookedSession was given a non-partitioned world."));
+	UE_CLOGF(!InWorld, LogWorldPartition, Error, "FSimulateCookedSession was given an invalid world.");
+	UE_CLOGF(InWorld && !InWorld->IsPartitionedWorld(), LogWorldPartition, Warning, "FSimulateCookedSession was given a non-partitioned world.");
 	
 	if (InWorld)
 	{
@@ -30,7 +30,7 @@ FWorldPartitionUtils::FSimulateCookedSession::FSimulateCookedSession(UWorld* InW
 		}
 	}
 
-	UE_CLOG(!IsValid(), LogWorldPartition, Warning, TEXT("FSimulateCookedSession failed to generate streaming."));
+	UE_CLOGF(!IsValid(), LogWorldPartition, Warning, "FSimulateCookedSession failed to generate streaming.");
 }
 
 bool FWorldPartitionUtils::FSimulateCookedSession::SimulateCook(const FSimulateCookSessionParams& InParams)
@@ -38,9 +38,9 @@ bool FWorldPartitionUtils::FSimulateCookedSession::SimulateCook(const FSimulateC
 	check(WorldPartition.IsValid());
 	if (!WorldPartition->CanGenerateStreaming() || IsRunningGame() || WorldPartition->GetWorld()->IsGameWorld() || IsRunningCookCommandlet())
 	{
-		UE_CLOG(!WorldPartition->CanGenerateStreaming(), LogWorldPartition, Warning, TEXT("FSimulateCookedSession cannot generate streaming, world partition is already generating streaming."));
-		UE_CLOG(IsRunningGame() || WorldPartition->GetWorld()->IsGameWorld(), LogWorldPartition, Warning, TEXT("FSimulateCookedSession cannot generate streaming while running PIE/game."));
-		UE_CLOG(IsRunningCookCommandlet(), LogWorldPartition, Warning, TEXT("FSimulateCookedSession cannot generate streaming while cooking."));
+		UE_CLOGF(!WorldPartition->CanGenerateStreaming(), LogWorldPartition, Warning, "FSimulateCookedSession cannot generate streaming, world partition is already generating streaming.");
+		UE_CLOGF(IsRunningGame() || WorldPartition->GetWorld()->IsGameWorld(), LogWorldPartition, Warning, "FSimulateCookedSession cannot generate streaming while running PIE/game.");
+		UE_CLOGF(IsRunningCookCommandlet(), LogWorldPartition, Warning, "FSimulateCookedSession cannot generate streaming while cooking.");
 		return false;
 	}
 

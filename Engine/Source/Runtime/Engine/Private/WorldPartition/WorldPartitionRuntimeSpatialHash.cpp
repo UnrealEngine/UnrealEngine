@@ -1333,7 +1333,7 @@ void UWorldPartitionRuntimeSpatialHash::PostLoad()
 	Super::PostLoad();
 
 #if !WITH_EDITOR
-	UE_LOG(LogWorldPartition, Log, TEXT("UWorldPartitionRuntimeSpatialHash::PostLoad : UseAlignedGridLevels = %d, SnapNonAlignedGridLevelsToLowerLevels = %d"),
+	UE_LOGF(LogWorldPartition, Log, "UWorldPartitionRuntimeSpatialHash::PostLoad : UseAlignedGridLevels = %d, SnapNonAlignedGridLevelsToLowerLevels = %d",
 		Settings.bUseAlignedGridLevels, Settings.bSnapNonAlignedGridLevelsToLowerLevels);
 #endif
 }
@@ -1389,7 +1389,7 @@ void FSpatialHashSettings::UpdateSettings(const UWorldPartitionRuntimeSpatialHas
 	bSnapNonAlignedGridLevelsToLowerLevels = (RuntimeSpatialHash.SnapNonAlignedGridLevelsToLowerLevels == EWorldPartitionCVarProjectDefaultOverride::ProjectDefault) ? GRuntimeSpatialHashSnapNonAlignedGridLevelsToLowerLevels : (RuntimeSpatialHash.SnapNonAlignedGridLevelsToLowerLevels == EWorldPartitionCVarProjectDefaultOverride::Enabled);
 	bPlaceSmallActorsUsingLocation = (RuntimeSpatialHash.PlaceSmallActorsUsingLocation == EWorldPartitionCVarProjectDefaultOverride::ProjectDefault) ? GRuntimeSpatialHashPlaceSmallActorsUsingLocation : (RuntimeSpatialHash.PlaceSmallActorsUsingLocation == EWorldPartitionCVarProjectDefaultOverride::Enabled);
 	bPlacePartitionActorsUsingLocation = (RuntimeSpatialHash.PlacePartitionActorsUsingLocation == EWorldPartitionCVarProjectDefaultOverride::ProjectDefault) ? GRuntimeSpatialHashPlacePartitionActorsUsingLocation : (RuntimeSpatialHash.PlacePartitionActorsUsingLocation == EWorldPartitionCVarProjectDefaultOverride::Enabled);
-	UE_LOG(LogWorldPartition, Log, TEXT("FSpatialHashSettings::UpdateSettings : UseAlignedGridLevels = %d, SnapNonAlignedGridLevelsToLowerLevels = %d, PlaceSmallActorsUsingLocation = %d, PlacePartitionActorsUsingLocation = %d"),
+	UE_LOGF(LogWorldPartition, Log, "FSpatialHashSettings::UpdateSettings : UseAlignedGridLevels = %d, SnapNonAlignedGridLevelsToLowerLevels = %d, PlaceSmallActorsUsingLocation = %d, PlacePartitionActorsUsingLocation = %d",
 		bUseAlignedGridLevels, bSnapNonAlignedGridLevelsToLowerLevels, bPlaceSmallActorsUsingLocation, bPlacePartitionActorsUsingLocation);
 #endif
 }
@@ -1403,7 +1403,7 @@ bool UWorldPartitionRuntimeSpatialHash::GenerateStreaming(UWorldPartitionStreami
 
 	if (!Grids.Num())
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("Invalid partition grids setup"));
+		UE_LOGF(LogWorldPartition, Error, "Invalid partition grids setup");
 		return false;
 	}
 
@@ -1428,7 +1428,7 @@ bool UWorldPartitionRuntimeSpatialHash::GenerateStreaming(UWorldPartitionStreami
 
 			if (const FSpatialHashRuntimeGrid* ExistingRuntimeGrid = AllGrids.FindByPredicate([RuntimeGridActor](const FSpatialHashRuntimeGrid& RuntimeGrid) { return RuntimeGrid.GridName == RuntimeGridActor->GridSettings.GridName; }))
 			{
-				UE_LOG(LogWorldPartition, Log, TEXT("Got duplicated runtime grid actor '%s' for grid '%s'"), *SpatialHashRuntimeGridInfo->GetActorLabelOrName().ToString(), *RuntimeGridActor->GridSettings.GridName.ToString());
+				UE_LOGF(LogWorldPartition, Log, "Got duplicated runtime grid actor '%ls' for grid '%ls'", *SpatialHashRuntimeGridInfo->GetActorLabelOrName().ToString(), *RuntimeGridActor->GridSettings.GridName.ToString());
 				check(*ExistingRuntimeGrid == RuntimeGridActor->GridSettings);
 			}
 			else
@@ -1456,7 +1456,7 @@ bool UWorldPartitionRuntimeSpatialHash::GenerateStreaming(UWorldPartitionStreami
 		if (!FoundIndex)
 		{
 			//@todo_ow should this be done upstream?
-			UE_LOG(LogWorldPartition, Log, TEXT("Invalid partition grid '%s' referenced by actor cluster"), *ActorSetInstance.RuntimeGrid.ToString());
+			UE_LOGF(LogWorldPartition, Log, "Invalid partition grid '%ls' referenced by actor cluster", *ActorSetInstance.RuntimeGrid.ToString());
 		}
 
 		int32 GridIndex = FoundIndex ? *FoundIndex : 0;
@@ -1620,7 +1620,7 @@ bool UWorldPartitionRuntimeSpatialHash::CreateStreamingGrid(const FSpatialHashRu
 
 	if (IsRunningCookCommandlet() && !OutPackagesToGenerate)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("Error creating runtime streaming cells for cook, OutPackagesToGenerate is null."));
+		UE_LOGF(LogWorldPartition, Error, "Error creating runtime streaming cells for cook, OutPackagesToGenerate is null.");
 		return false;
 	}
 
@@ -1892,13 +1892,13 @@ bool UWorldPartitionRuntimeSpatialHash::InjectExternalStreamingObject(URuntimeHa
 		const FSpatialHashStreamingGrid* SourceGrid = GetStreamingGridByName(ExternalStreamingGrid.GridName);
 		if (!SourceGrid)
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("Failed to inject external streaming object %s, can't find matching streaming grid %s."),
+			UE_LOGF(LogWorldPartition, Error, "Failed to inject external streaming object %ls, can't find matching streaming grid %ls.",
 				*InExternalStreamingObject->GetName(), *ExternalStreamingGrid.GridName.ToString());
 			return false;
 		}
 		else if (SourceGrid->Settings != ExternalStreamingGrid.Settings)
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("Failed to inject external streaming object %s, miss matching settings."),
+			UE_LOGF(LogWorldPartition, Error, "Failed to inject external streaming object %ls, miss matching settings.",
 				*InExternalStreamingObject->GetName());
 			return false;
 		}
@@ -2065,20 +2065,20 @@ FGuid UWorldPartitionRuntimeSpatialHash::RegisterWorldAssetStreaming(const UWorl
 {
 	if (!InParams.IsValid())
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Invalid parameters provided."));
+		UE_LOGF(LogWorldPartition, Error, "RegisterWorldAssetStreaming: Invalid parameters provided.");
 		return FGuid();
 	}
 
 	if (WorldAssetStreamingObjects.Contains(InParams.Guid))
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: World asset guid '%s' was already registered."), *InParams.Guid.ToString());
+		UE_LOGF(LogWorldPartition, Error, "RegisterWorldAssetStreaming: World asset guid '%ls' was already registered.", *InParams.Guid.ToString());
 		return FGuid();
 	}
 
 	const FSpatialHashStreamingGrid* TargetGrid = GetStreamingGridByName(InParams.WorldAssetDesc.TargetGrid);
 	if (!TargetGrid)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Unable to resolve TargetGrid '%s'."), *InParams.WorldAssetDesc.TargetGrid.ToString());
+		UE_LOGF(LogWorldPartition, Error, "RegisterWorldAssetStreaming: Unable to resolve TargetGrid '%ls'.", *InParams.WorldAssetDesc.TargetGrid.ToString());
 		return FGuid();
 	}
 
@@ -2090,7 +2090,7 @@ FGuid UWorldPartitionRuntimeSpatialHash::RegisterWorldAssetStreaming(const UWorl
 			const FSpatialHashStreamingGrid* HLODTargetGrid = GetStreamingGridByName(HLODWorldAssetDesc.TargetGrid);
 			if (!HLODTargetGrid)
 			{
-				UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Unable to resolve TargetGridHLOD '%s'."), *HLODWorldAssetDesc.TargetGrid.ToString());
+				UE_LOGF(LogWorldPartition, Error, "RegisterWorldAssetStreaming: Unable to resolve TargetGridHLOD '%ls'.", *HLODWorldAssetDesc.TargetGrid.ToString());
 			}
 			else
 			{
@@ -2102,7 +2102,7 @@ FGuid UWorldPartitionRuntimeSpatialHash::RegisterWorldAssetStreaming(const UWorl
 	URuntimeSpatialHashExternalStreamingObject* StreamingObject = CastChecked<URuntimeSpatialHashExternalStreamingObject>(CreateExternalStreamingObject(URuntimeSpatialHashExternalStreamingObject::StaticClass(), this, GetTypedOuter<UWorld>()));
 	if (!StreamingObject)
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("RegisterWorldAssetStreaming: Couldn't create ExternalStreamingObject."));
+		UE_LOGF(LogWorldPartition, Error, "RegisterWorldAssetStreaming: Couldn't create ExternalStreamingObject.");
 		return FGuid();
 	}		
 
@@ -2219,13 +2219,13 @@ FGuid UWorldPartitionRuntimeSpatialHash::RegisterWorldAssetStreaming(const UWorl
 			}
 			else
 			{
-				UE_LOG(LogWorldPartition, Error, TEXT("Error creating streaming cell %s for world asset %s at %s"), *StreamingCell->GetName(), *WorldAsset.ToString(), *InParams.Transform.ToString());
+				UE_LOGF(LogWorldPartition, Error, "Error creating streaming cell %ls for world asset %ls at %ls", *StreamingCell->GetName(), *WorldAsset.ToString(), *InParams.Transform.ToString());
 				return false;
 			}
 		}
 		else
 		{
-			UE_LOG(LogWorldPartition, Error, TEXT("Error creating streaming cell %s for world asset %s at %s"), *CellName, *WorldAsset.ToString(), *InParams.Transform.ToString());
+			UE_LOGF(LogWorldPartition, Error, "Error creating streaming cell %ls for world asset %ls at %ls", *CellName, *WorldAsset.ToString(), *InParams.Transform.ToString());
 			return false;
 		}
 

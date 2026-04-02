@@ -74,7 +74,7 @@ static void ConstructResolvedSettings(ReadyMask InReadyMask, UDeveloperSettings*
 		if (FParse::Bool(FCommandLine::Get(), TEXT("-ForceSharedLinearTextureEncoding="), CmdLineSLE))
 		{
 			OutResolvedSettings->Project.bSharedLinearTextureEncoding = CmdLineSLE;
-			UE_LOG(LogTextureEncodingSettings, Display, TEXT("Shared linear texture encoding forced to %s via command line."), *LexToString(CmdLineSLE));
+			UE_LOGF(LogTextureEncodingSettings, Display, "Shared linear texture encoding forced to %ls via command line.", *LexToString(CmdLineSLE));
 		}
 	}
 	OutResolvedSettings->Project.bFinalUsesRDO = ProjectSettings->bFinalUsesRDO;
@@ -99,12 +99,12 @@ static void ConstructResolvedSettings(ReadyMask InReadyMask, UDeveloperSettings*
 			int64 Value = EncodeSpeedEnum->GetValueByNameString(CmdLineSpeed);
 			if (Value == INDEX_NONE)
 			{
-				UE_LOG(LogTextureEncodingSettings, Error, TEXT("Invalid value for ForceTextureEncodeSpeed, ignoring. Valid values are the ETextureEncodeSpeed enum (Final, FinalIfAvailable, Fast)"));
+				UE_LOGF(LogTextureEncodingSettings, Error, "Invalid value for ForceTextureEncodeSpeed, ignoring. Valid values are the ETextureEncodeSpeed enum (Final, FinalIfAvailable, Fast)");
 			}
 			else
 			{
 				OutResolvedSettings->EncodeSpeed = (ETextureEncodeSpeed)Value;
-				UE_LOG(LogTextureEncodingSettings, Display, TEXT("Texture Encode Speed forced to %s via command line."), *EncodeSpeedEnum->GetNameStringByValue(Value));
+				UE_LOGF(LogTextureEncodingSettings, Display, "Texture Encode Speed forced to %ls via command line.", *EncodeSpeedEnum->GetNameStringByValue(Value));
 				return;
 			}
 		}
@@ -114,7 +114,7 @@ static void ConstructResolvedSettings(ReadyMask InReadyMask, UDeveloperSettings*
 		{
 			// enums have same values for payload.
 			OutResolvedSettings->EncodeSpeed = (ETextureEncodeSpeed)(OutResolvedSettings->User.ForceEncodeSpeed);
-			UE_LOG(LogTextureEncodingSettings, Display, TEXT("Texture Encode Speed forced to %s via user settings."), *EncodeSpeedEnum->GetNameStringByValue((int64)OutResolvedSettings->EncodeSpeed));
+			UE_LOGF(LogTextureEncodingSettings, Display, "Texture Encode Speed forced to %ls via user settings.", *EncodeSpeedEnum->GetNameStringByValue((int64)OutResolvedSettings->EncodeSpeed));
 			return;
 		}
 
@@ -123,12 +123,12 @@ static void ConstructResolvedSettings(ReadyMask InReadyMask, UDeveloperSettings*
 		{
 			// Interactive editor
 			OutResolvedSettings->EncodeSpeed = OutResolvedSettings->Project.EditorUsesSpeed;
-			UE_LOG(LogTextureEncodingSettings, Display, TEXT("Texture Encode Speed: %s (editor)."), *EncodeSpeedEnum->GetNameStringByValue((int64)OutResolvedSettings->EncodeSpeed));
+			UE_LOGF(LogTextureEncodingSettings, Display, "Texture Encode Speed: %ls (editor).", *EncodeSpeedEnum->GetNameStringByValue((int64)OutResolvedSettings->EncodeSpeed));
 		}
 		else
 		{
 			OutResolvedSettings->EncodeSpeed = OutResolvedSettings->Project.CookUsesSpeed;
-			UE_LOG(LogTextureEncodingSettings, Display, TEXT("Texture Encode Speed: %s (cook)."), *EncodeSpeedEnum->GetNameStringByValue((int64)OutResolvedSettings->EncodeSpeed));
+			UE_LOGF(LogTextureEncodingSettings, Display, "Texture Encode Speed: %ls (cook).", *EncodeSpeedEnum->GetNameStringByValue((int64)OutResolvedSettings->EncodeSpeed));
 		}
 	}
 
@@ -168,12 +168,12 @@ static void ConstructResolvedSettings(ReadyMask InReadyMask, UDeveloperSettings*
 			FinalRDOString = FString("Off");
 		}
 
-		UE_LOG(LogTextureEncodingSettings, Display, TEXT("Oodle Texture Encode Speed settings: Fast: RDO %s Lambda=%d, Effort=%s Final: RDO %s Lambda=%d, Effort=%s"), \
+		UE_LOGF(LogTextureEncodingSettings, Display, "Oodle Texture Encode Speed settings: Fast: RDO %ls Lambda=%d, Effort=%ls Final: RDO %ls Lambda=%d, Effort=%ls", \
 			*FastRDOString, OutResolvedSettings->Project.bFastUsesRDO ? OutResolvedSettings->Project.FastRDOLambda : 0, *(EncodeEffortEnum->GetNameStringByValue((int64)OutResolvedSettings->Project.FastEffortLevel)), \
 			*FinalRDOString, OutResolvedSettings->Project.bFinalUsesRDO ? OutResolvedSettings->Project.FinalRDOLambda : 0, *(EncodeEffortEnum->GetNameStringByValue((int64)OutResolvedSettings->Project.FinalEffortLevel)));
 	}
 
-	UE_LOG(LogTextureEncodingSettings, Display, TEXT("Shared linear texture encoding: %s"), OutResolvedSettings->Project.bSharedLinearTextureEncoding ? TEXT("Enabled") : TEXT("Disabled"));
+	UE_LOGF(LogTextureEncodingSettings, Display, "Shared linear texture encoding: %ls", OutResolvedSettings->Project.bSharedLinearTextureEncoding ? TEXT("Enabled") : TEXT("Disabled"));
 }
 
 static void TryToResolveSettings(ReadyMask InReadyMask, UDeveloperSettings* InSettings, FResolvedTextureEncodingSettings** OutResolvedSettings)

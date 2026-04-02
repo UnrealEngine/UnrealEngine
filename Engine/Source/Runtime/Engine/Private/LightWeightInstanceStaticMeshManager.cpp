@@ -151,8 +151,8 @@ void ADEPRECATED_LightWeightInstanceStaticMeshManager::AddInstanceToRendering(in
 	// The rendering indices are tightly packed so we know it's going on the end of the array
 	const int32 RenderingIdx = RenderingIndicesToDataIndices.Add(DataIndex);
 
-	UE_LOG(LogLightWeightInstance, Verbose,
-		TEXT("ADEPRECATED_LightWeightInstanceStaticMeshManager::AddInstanceToRendering - manager [ %s ] adding instance at data index [ %d ] rendering index [ %d ], did cancel pending delete? [ %s ]"),
+	UE_LOGF(LogLightWeightInstance, Verbose,
+		"ADEPRECATED_LightWeightInstanceStaticMeshManager::AddInstanceToRendering - manager [ %ls ] adding instance at data index [ %d ] rendering index [ %d ], did cancel pending delete? [ %ls ]",
 		*GetActorNameOrLabel(),
 		DataIndex,
 		RenderingIdx,
@@ -196,8 +196,8 @@ void ADEPRECATED_LightWeightInstanceStaticMeshManager::RemoveInstanceFromRenderi
 
 		DataIndicesToBeDeleted.AddUnique(DataIndex);
 
-		UE_LOG(LogLightWeightInstance, Verbose,
-			TEXT("ADEPRECATED_LightWeightInstanceStaticMeshManager::RemoveInstanceFromRendering - manager [ %s ] removing instance at data index [ %d ]"),
+		UE_LOGF(LogLightWeightInstance, Verbose,
+			"ADEPRECATED_LightWeightInstanceStaticMeshManager::RemoveInstanceFromRendering - manager [ %ls ] removing instance at data index [ %d ]",
 			*GetActorNameOrLabel(),
 			DataIndex);
 	}
@@ -210,8 +210,8 @@ void ADEPRECATED_LightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRen
 	{
 		RenderingIndicesToBeDeleted.Add(DataIndicesToRenderingIndices[DataIndex]);
 
-		UE_LOG(LogLightWeightInstance, Verbose,
-			TEXT("ADEPRECATED_LightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering - manager [ %s ] removing instance at data index [ %d ] rendering index [ %d ]"),
+		UE_LOGF(LogLightWeightInstance, Verbose,
+			"ADEPRECATED_LightWeightInstanceStaticMeshManager::PostRemoveInstanceFromRendering - manager [ %ls ] removing instance at data index [ %d ] rendering index [ %d ]",
 			*GetActorNameOrLabel(),
 			DataIndex,
 			DataIndicesToRenderingIndices[DataIndex]);

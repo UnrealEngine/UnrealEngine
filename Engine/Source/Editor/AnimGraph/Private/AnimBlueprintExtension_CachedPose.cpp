@@ -58,20 +58,20 @@ void UAnimBlueprintExtension_CachedPose::BuildCachedPoseNodeUpdateOrder(IAnimBlu
 
 		TArray<UAnimGraphNode_Base*> VisitedRootNodes;
 	
-		UE_CLOG(bEnableDebug, LogAnimation, Display, TEXT("CachePoseNodeOrdering BEGIN")); 
+		UE_CLOGF(bEnableDebug, LogAnimation, Display, "CachePoseNodeOrdering BEGIN"); 
 
 		CachePoseNodeOrdering_StartNewTraversal(InCompilationContext, RootNode, OrderedSavePoseNodes, VisitedRootNodes);
 
-		UE_CLOG(bEnableDebug, LogAnimation, Display, TEXT("CachePoseNodeOrdering END"));
+		UE_CLOGF(bEnableDebug, LogAnimation, Display, "CachePoseNodeOrdering END");
 
 		if (bEnableDebug)
 		{
-			UE_LOG(LogAnimation, Display, TEXT("Ordered Save Pose Node List:"));
+			UE_LOGF(LogAnimation, Display, "Ordered Save Pose Node List:");
 			for (UAnimGraphNode_SaveCachedPose* SavedPoseNode : OrderedSavePoseNodes)
 			{
-				UE_LOG(LogAnimation, Display, TEXT("\t%s"), *SavedPoseNode->Node.CachePoseName.ToString())
+				UE_LOGF(LogAnimation, Display, "\t%ls", *SavedPoseNode->Node.CachePoseName.ToString())
 			}
-			UE_LOG(LogAnimation, Display, TEXT("End List"));
+			UE_LOGF(LogAnimation, Display, "End List");
 		}
 
 		FCachedPoseIndices& OrderedSavedPoseIndices = OutCompiledData.GetOrderedSavedPoseIndicesMap().FindOrAdd(RootNode->Node.GetName());
@@ -98,7 +98,7 @@ void UAnimBlueprintExtension_CachedPose::CachePoseNodeOrdering_StartNewTraversal
 
 	const bool bEnableDebug = (CVarAnimDebugCachePoseNodeUpdateOrder.GetValueOnAnyThread() == 1);
 
-	UE_CLOG(bEnableDebug, LogAnimation, Display, TEXT("StartNewTraversal %s"), *RootName);
+	UE_CLOGF(bEnableDebug, LogAnimation, Display, "StartNewTraversal %ls", *RootName);
 
 	// Track which root nodes we've visited to prevent infinite recursion.
 	VisitedRootNodes.Add(InRootNode);
@@ -110,12 +110,12 @@ void UAnimBlueprintExtension_CachedPose::CachePoseNodeOrdering_StartNewTraversal
 	CachePoseNodeOrdering_TraverseInternal(InCompilationContext, InRootNode, InternalOrderedNodes);
 
 	// Process nodes that we've touched 
-	UE_CLOG(bEnableDebug, LogAnimation, Display, TEXT("Process Queue for %s"), *RootName);
+	UE_CLOGF(bEnableDebug, LogAnimation, Display, "Process Queue for %ls", *RootName);
 	for (UAnimGraphNode_SaveCachedPose* QueuedCacheNode : InternalOrderedNodes)
 	{
 		if (VisitedRootNodes.Contains(QueuedCacheNode))
 		{
-			UE_CLOG(bEnableDebug, LogAnimation, Display, TEXT("Process Queue SaveCachePose %s. ALREADY VISITED, INFINITE RECURSION DETECTED! SKIPPING"), *QueuedCacheNode->CacheName);
+			UE_CLOGF(bEnableDebug, LogAnimation, Display, "Process Queue SaveCachePose %ls. ALREADY VISITED, INFINITE RECURSION DETECTED! SKIPPING", *QueuedCacheNode->CacheName);
 			InCompilationContext.GetMessageLog().Error(*FString::Printf(TEXT("Infinite recursion detected with SaveCachePose %s and %s"), *RootName, *QueuedCacheNode->CacheName));
 			continue;
 		}
@@ -128,13 +128,13 @@ void UAnimBlueprintExtension_CachedPose::CachePoseNodeOrdering_StartNewTraversal
 		}
 	}
 
-	UE_CLOG(bEnableDebug, LogAnimation, Display, TEXT("EndNewTraversal %s"), *RootName);
+	UE_CLOGF(bEnableDebug, LogAnimation, Display, "EndNewTraversal %ls", *RootName);
 }
 
 void UAnimBlueprintExtension_CachedPose::CachePoseNodeOrdering_TraverseInternal_SubGraph(IAnimBlueprintCompilationContext& InCompilationContext, UEdGraph* InGraph, TArray<UAnimGraphNode_SaveCachedPose*> &OrderedSavePoseNodes)
 {
 	const bool bEnableDebug = (CVarAnimDebugCachePoseNodeUpdateOrder.GetValueOnAnyThread() == 1);
-	UE_CLOG(bEnableDebug, LogAnimation, Display, TEXT("ProcessGraph %s"), *InGraph->GetName());	
+	UE_CLOGF(bEnableDebug, LogAnimation, Display, "ProcessGraph %ls", *InGraph->GetName());	
 
 	if(InGraph->Schema->IsChildOf(UAnimationGraphSchema::StaticClass()))
 	{
@@ -167,12 +167,12 @@ void UAnimBlueprintExtension_CachedPose::CachePoseNodeOrdering_TraverseInternal(
 
 	for (UAnimGraphNode_Base* LinkedNode : LinkedAnimNodes)
 	{
-		UE_CLOG(bEnableDebug, LogAnimation, Display, TEXT("\t Processing %s"), *LinkedNode->GetName());
+		UE_CLOGF(bEnableDebug, LogAnimation, Display, "\t Processing %ls", *LinkedNode->GetName());
 		if (UAnimGraphNode_UseCachedPose* UsePoseNode = Cast<UAnimGraphNode_UseCachedPose>(LinkedNode))
 		{
 			if (UAnimGraphNode_SaveCachedPose* SaveNode = UsePoseNode->SaveCachedPoseNode.Get())
 			{
-				UE_CLOG(bEnableDebug, LogAnimation, Display, TEXT("\t Queueing SaveCachePose %s"), *SaveNode->CacheName);
+				UE_CLOGF(bEnableDebug, LogAnimation, Display, "\t Queueing SaveCachePose %ls", *SaveNode->CacheName);
 
 				// Requeue the node we found
 				OrderedSavePoseNodes.Remove(SaveNode);

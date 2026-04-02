@@ -158,7 +158,7 @@ static OodleLZ_Compressor CompressorToOodleLZ_Compressor(ECompressor Compressor)
 	case ECompressor::NotSet:
 		return OodleLZ_Compressor_Invalid;
 	default:
-		UE_LOG(OodleDataCompression,Error,TEXT("Invalid Compressor: %d\n"),(int)Compressor);
+		UE_LOGF(OodleDataCompression,Error,"Invalid Compressor: %d\n",(int)Compressor);
 		return OodleLZ_Compressor_Invalid;
 	}
 }
@@ -169,7 +169,7 @@ static OodleLZ_CompressionLevel CompressionLevelToOodleLZ_CompressionLevel(EComp
 	
 	if ( IntLevel < (int)OodleLZ_CompressionLevel_Min || IntLevel > (int)OodleLZ_CompressionLevel_Max )
 	{
-		UE_LOG(OodleDataCompression,Error,TEXT("Invalid Level: %d\n"),IntLevel);
+		UE_LOGF(OodleDataCompression,Error,"Invalid Level: %d\n",IntLevel);
 		return OodleLZ_CompressionLevel_Invalid;
 	}
 
@@ -190,7 +190,7 @@ ECompressionCommonUsage CORE_API GetCommonUsageFromLegacyCompressionFlags(ECompr
 			return ECompressionCommonUsage::SlowestOfflineDistributionEncode;
 
 		default:
-			UE_LOG(OodleDataCompression,Error,TEXT("Invalid ECompressionFlags : %04X\n"),Flags);
+			UE_LOGF(OodleDataCompression,Error,"Invalid ECompressionFlags : %04X\n",Flags);
 			return ECompressionCommonUsage::Default;
 	}
 }
@@ -216,7 +216,7 @@ void CORE_API GetCompressorAndLevelForCommonUsage(ECompressionCommonUsage Usage,
 			OutLevel = ECompressionLevel::Optimal2;
 			break;
 		default:
-			UE_LOG(OodleDataCompression,Error,TEXT("Invalid ECompressionFlags : %d\n"),(int)Usage);
+			UE_LOGF(OodleDataCompression,Error,"Invalid ECompressionFlags : %d\n",(int)Usage);
 			OutCompressor = ECompressor::Selkie;
 			OutLevel = ECompressionLevel::None;
 			return;
@@ -309,7 +309,7 @@ struct OodleScratchBuffers
 			OodleScratches = new OodleScratchBuffer[OodleScratchBufferCount];
 		}
 		
-		UE_LOG(OodleDataCompression, Verbose, TEXT("OodleScratchMemorySize=%d x %d"),(int)OodleScratchMemorySize,OodleScratchBufferCount);
+		UE_LOGF(OodleDataCompression, Verbose, "OodleScratchMemorySize=%d x %d",(int)OodleScratchMemorySize,OodleScratchBufferCount);
 	}
 	
 	~OodleScratchBuffers()
@@ -328,7 +328,7 @@ struct OodleScratchBuffers
 				}
 				else
 				{
-					UE_LOG(OodleDataCompression, Error, TEXT("OodleDataCompression - shutting down while in use?"));
+					UE_LOGF(OodleDataCompression, Error, "OodleDataCompression - shutting down while in use?");
 				}
 			}
 
@@ -341,19 +341,19 @@ struct OodleScratchBuffers
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(Oodle.Decode);
 		
-		UE_LOG(OodleDataCompression, VeryVerbose, TEXT("OodleDecode: %lld -> %lld"),InCompBufSize64,InRawLen64);
+		UE_LOGF(OodleDataCompression, VeryVerbose, "OodleDecode: %lld -> %lld",InCompBufSize64,InRawLen64);
 
 		OO_SINTa InCompBufSize = IntCastChecked<OO_SINTa>(InCompBufSize64);
 		OO_SINTa InRawLen = IntCastChecked<OO_SINTa>(InRawLen64);
 
 		if ( InCompBufSize <= 0 )
 		{
-			UE_LOG(OodleDataCompression, Display, TEXT("OodleDecode: no compressed buffer size to decode!"));
+			UE_LOGF(OodleDataCompression, Display, "OodleDecode: no compressed buffer size to decode!");
 			return OODLELZ_FAILED;
 		}
 		else if ( static_cast<const OO_U8 *>(InCompBuf)[0] == 0 )
 		{
-			UE_LOG(OodleDataCompression, Display, TEXT("OodleDecode: compressed buffer starts with zero byte; invalid or corrupt compressed stream."));
+			UE_LOGF(OodleDataCompression, Display, "OodleDecode: compressed buffer starts with zero byte; invalid or corrupt compressed stream.");
 			return OODLELZ_FAILED;
 		}
 					
@@ -388,20 +388,20 @@ struct OodleScratchBuffers
 		// couldn't lock a shared scratch buffer
 		//  allocate decoder mem on the heap to avoid waiting
 		 
-		//UE_LOG(OodleDataCompression, Display, TEXT("Decode with malloc : %d -> %d"),InCompBufSize,InRawLen );
+		//UE_LOGF(OodleDataCompression, Display, "Decode with malloc : %d -> %d",InCompBufSize,InRawLen );
 		
 		// find the minimum size needed for this decode, OodleScratchMemorySize may be larger
 		OodleLZ_Compressor CurCompressor = OodleLZ_GetChunkCompressor(InCompBuf, InCompBufSize, NULL);
 		if( CurCompressor == OodleLZ_Compressor_Invalid )
 		{
-			UE_LOG(OodleDataCompression, Display, TEXT("OodleDecode : no Oodle compressor found!; likely an invalid or corrupt compressed stream."));
+			UE_LOGF(OodleDataCompression, Display, "OodleDecode : no Oodle compressor found!; likely an invalid or corrupt compressed stream.");
 			return OODLELZ_FAILED;
 		}
 
 		OO_SINTa DecoderMemorySize = OodleLZDecoder_MemorySizeNeeded(CurCompressor, InRawLen);
 		if ( DecoderMemorySize <= 0 )
 		{
-			UE_LOG(OodleDataCompression, Display, TEXT("OodleDecode : MemorySizeNeeded invalid; likely an invalid or corrupt compressed stream."));
+			UE_LOGF(OodleDataCompression, Display, "OodleDecode : MemorySizeNeeded invalid; likely an invalid or corrupt compressed stream.");
 			return OODLELZ_FAILED;
 		}
 
@@ -411,7 +411,7 @@ struct OodleScratchBuffers
 		void * DecoderMemory = FMemory::Malloc(DecoderMemorySize);
 		if (DecoderMemory == NULL) 
 		{
-			UE_LOG(OodleDataCompression, Error, TEXT("OodleDecode - Failed to allocate %d!"), (int)DecoderMemorySize);
+			UE_LOGF(OodleDataCompression, Error, "OodleDecode - Failed to allocate %d!", (int)DecoderMemorySize);
 			return OODLELZ_FAILED;
 		}
 
@@ -440,12 +440,12 @@ struct OodleScratchBuffers
 		
 		if ( LZCompressor == OodleLZ_Compressor_Invalid || LZLevel == OodleLZ_CompressionLevel_Invalid )
 		{
-			UE_LOG(OodleDataCompression,Error,TEXT("OodleEncode: Compressor or Level Invalid\n"));		
+			UE_LOGF(OodleDataCompression,Error,"OodleEncode: Compressor or Level Invalid\n");		
 			return OODLELZ_FAILED;
 		}
 		if ( InCompressedBufferSize < (int64) OodleLZ_GetCompressedBufferSizeNeeded(LZCompressor,IntCastChecked<OO_SINTa>(InUncompressedSize)) )
 		{
-			UE_LOG(OodleDataCompression,Error,TEXT("OodleEncode: OutCompressedSize too small\n"));		
+			UE_LOGF(OodleDataCompression,Error,"OodleEncode: OutCompressedSize too small\n");		
 			return OODLELZ_FAILED;
 		}
 		
@@ -487,7 +487,7 @@ struct OodleScratchBuffers
 				OodleScratches[i].OodleScratchMemoryMutex.Unlock();
 
 				
-				UE_LOG(OodleDataCompression, VeryVerbose, TEXT("OodleEncode: %s (%s): %lld -> %lld"), \
+				UE_LOGF(OodleDataCompression, VeryVerbose, "OodleEncode: %ls (%ls): %lld -> %lld", \
 					ECompressorToString(Compressor),ECompressionLevelToString(Level),InUncompressedSize,Result);
 
 				return (int64) Result;
@@ -503,7 +503,7 @@ struct OodleScratchBuffers
 													&LZOptions,DictionaryStart,nullptr,
 													scratchMem,scratchSize);
 													
-		UE_LOG(OodleDataCompression, VeryVerbose, TEXT("OodleEncode: %s (%s): %lld -> %lld"), \
+		UE_LOGF(OodleDataCompression, VeryVerbose, "OodleEncode: %ls (%ls): %lld -> %lld", \
 			ECompressorToString(Compressor),ECompressionLevelToString(Level),InUncompressedSize,Result);
 
 		return (int64) Result;
@@ -585,7 +585,7 @@ static void OODLE_CALLBACK OodlePrintf(int verboseLevel, const char* file, int l
 	OodleOutput.AppendV(fmt, Args);
 	va_end(Args);
 	
-	UE_LOG(OodleDataCompression, Display, TEXT("Oodle: %hs"), *OodleOutput);
+	UE_LOGF(OodleDataCompression, Display, "Oodle: %s", *OodleOutput);
 }
 
 void CORE_API StartupPreInit(void)
@@ -694,14 +694,14 @@ int64 CompressParallel(
 	int64 TotalCompLen = CompressParallelSub(Chunks,InUncompressedData,UncompressedSize,Compressor,Level,CompressIndependentChunks,MinChunkSize);
 	if ( TotalCompLen <= 0 )
 	{
-		UE_LOG(OodleDataCompression,Error,TEXT("CompressParallelSub failed\n"));
+		UE_LOGF(OodleDataCompression,Error,"CompressParallelSub failed\n");
 
 		return TotalCompLen;
 	}
 
 	if ( TotalCompLen > CompressedBufferSize )
 	{
-		UE_LOG(OodleDataCompression,Error,TEXT("CompressParallel buffer size insufficient\n"));
+		UE_LOGF(OodleDataCompression,Error,"CompressParallel buffer size insufficient\n");
 		return OODLELZ_FAILED;
 	}
 
@@ -760,7 +760,7 @@ int64 CompressParallel(
 	int64 TotalCompLen = CompressParallelSub(Chunks,InUncompressedData,UncompressedSize,Compressor,Level,CompressIndependentChunks,MinChunkSize);
 	if ( TotalCompLen <= 0 )
 	{
-		UE_LOG(OodleDataCompression,Error,TEXT("CompressParallelSub failed\n"));
+		UE_LOGF(OodleDataCompression,Error,"CompressParallelSub failed\n");
 
 		return TotalCompLen;
 	}
@@ -810,7 +810,7 @@ bool DecompressParallel(
 
 	if ( ! OodleLZ_FillSeekTable(SeekTable,OodleLZSeekTable_Flags_None,ChunkLen,OutUncompressedData,UncompressedSize,InCompressedData,CompressedSize) )
 	{
-		UE_LOG(OodleDataCompression,Display,TEXT("OodleLZ_FillSeekTable failed\n"));
+		UE_LOGF(OodleDataCompression,Display,"OodleLZ_FillSeekTable failed\n");
 		return false;
 	}
 

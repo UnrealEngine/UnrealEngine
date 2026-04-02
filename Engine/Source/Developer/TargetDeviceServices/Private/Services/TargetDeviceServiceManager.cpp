@@ -204,14 +204,14 @@ void FTargetDeviceServiceManager::LoadSettings()
 		
 		if (!FParse::Value(*ServiceString, TEXT("DeviceName="), DeviceName))
 		{
-			UE_LOG(TargetDeviceServicesLog, Warning, TEXT("[TargetDeviceServices] failed to parse DeviceName in configuration setting: StartupServices=%s"), *ServiceString);
+			UE_LOGF(TargetDeviceServicesLog, Warning, "[TargetDeviceServices] failed to parse DeviceName in configuration setting: StartupServices=%ls", *ServiceString);
 
 			continue;
 		}
 
 		if (DeviceServices.Contains(DeviceName))
 		{
-			UE_LOG(TargetDeviceServicesLog, Warning, TEXT("[TargetDeviceServices] duplicate entry for : StartupServices=%s"), *ServiceString);
+			UE_LOGF(TargetDeviceServicesLog, Warning, "[TargetDeviceServices] duplicate entry for : StartupServices=%ls", *ServiceString);
 
 			continue;
 		}
@@ -231,7 +231,7 @@ void FTargetDeviceServiceManager::LoadSettings()
 
 		if (!AddService(DeviceName).IsValid())
 		{
-			UE_LOG(TargetDeviceServicesLog, Warning, TEXT("[TargetDeviceServices] failed to create service for: StartupServices=%s"), *ServiceString);
+			UE_LOGF(TargetDeviceServicesLog, Warning, "[TargetDeviceServices] failed to create service for: StartupServices=%ls", *ServiceString);
 		}
 	}
 }

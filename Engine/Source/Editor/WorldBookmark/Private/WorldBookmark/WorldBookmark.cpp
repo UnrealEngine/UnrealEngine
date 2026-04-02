@@ -175,7 +175,7 @@ void UWorldBookmark::LoadStates(const TArray<TSubclassOf<UEditorState>>& InState
 			FSlateNotificationManager::Get().AddNotification(Info);
 		}
 
-		UE_LOG(LogWorldBookmark, Error, TEXT("Failed to load bookmark: %s"), *CanLoadFailureReason.ToString());
+		UE_LOGF(LogWorldBookmark, Error, "Failed to load bookmark: %ls", *CanLoadFailureReason.ToString());
 	}
 }
 
@@ -256,7 +256,7 @@ void UWorldBookmark::UpdateStates(const TArray<TSubclassOf<UEditorState>>& InSta
 			FSlateNotificationManager::Get().AddNotification(Info);
 		}
 
-		UE_LOG(LogWorldBookmark, Error, TEXT("Failed to update bookmark: %s"), *CanUpdateFailureReason.ToString());
+		UE_LOGF(LogWorldBookmark, Error, "Failed to update bookmark: %ls", *CanUpdateFailureReason.ToString());
 	}
 }
 

@@ -262,7 +262,7 @@ void FMaxPackageSummarySize::Init()
 		GConfig->GetInt(TEXT("/Script/Engine.StreamingSettings"), TEXT("s.MaxPackageSummarySize"), Value, GEngineIni);
 		if (Value <= MinimumPackageSummarySize)
 		{
-			UE_LOG(LogStreaming, Warning, TEXT("Invalid minimum package file summary size (s.MaxPackageSummarySize=%d), %d is min."), Value, MinimumPackageSummarySize);
+			UE_LOGF(LogStreaming, Warning, "Invalid minimum package file summary size (s.MaxPackageSummarySize=%d), %d is min.", Value, MinimumPackageSummarySize);
 			Value = MinimumPackageSummarySize;
 		}
 	}
@@ -302,10 +302,10 @@ public:
 	{
 		FScopeLock AllocatedMemLock(&AllocatedMemCritical);
 
-		UE_LOG(LogStreaming, Display, TEXT("Dumping FAsyncArchie allocated memory (%d)"), AllocatedMem.Num());
+		UE_LOGF(LogStreaming, Display, "Dumping FAsyncArchie allocated memory (%d)", AllocatedMem.Num());
 		for (TPair<FString, int64>& ArchiveMem : AllocatedMem)
 		{
-			UE_LOG(LogStreaming, Display, TEXT("  %s %lldb"), *ArchiveMem.Key, ArchiveMem.Value);
+			UE_LOGF(LogStreaming, Display, "  %ls %lldb", *ArchiveMem.Key, ArchiveMem.Value);
 		}
 	}
 } GAsyncArchiveMemTracker;
@@ -371,14 +371,23 @@ FAsyncArchive::FAsyncArchive(const FPackagePath& InPackagePath, FLinkerLoad* InO
 		ReadCallback(bWasCancelled, Request);
 	};
 
+	if (GEventDrivenLoaderEnabled)
+	{
+		check(SummaryReadyCallback);
+		ReadCallbackFunctionForLinkerLoad = [this](bool bWasCancelled, IAsyncReadRequest* Request)
+		{
+			SummaryReadyCallback();
+		};
+	}
+
 	SizeRequestPtr = Handle->SizeRequest(&ReadCallbackFunction);
 
 }
 
 FAsyncArchive::~FAsyncArchive()
 {
-	UE_CLOG(OwnerLinker && !(OwnerLinker->GetLoader_Unsafe() == this && OwnerLinker->IsDestroyingLoader()), LogStreaming, Fatal,
-		TEXT("Destroying FAsyncArchive %s that belongs to linker %s outside of the linker's DestroyLoader code!"), *GetArchiveName(), *OwnerLinker->GetArchiveName());
+	UE_CLOGF(OwnerLinker && !(OwnerLinker->GetLoader_Unsafe() == this && OwnerLinker->IsDestroyingLoader()), LogStreaming, Fatal,
+		"Destroying FAsyncArchive %ls that belongs to linker %ls outside of the linker's DestroyLoader code!", *GetArchiveName(), *OwnerLinker->GetArchiveName());
 
 	// Invalidate any precached data and free memory.
 	FlushCache();
@@ -412,22 +421,36 @@ void FAsyncArchive::ReadCallback(bool bWasCancelled, IAsyncReadRequest* Request)
 		}
 		else
 		{
-			int64 Size = FMath::Min<int64>(FMaxPackageSummarySize::Value, FileSize);
-			LogItem(TEXT("Starting Summary"), 0, Size);
-			SummaryRequestPtr = Handle->ReadRequest(0, Size, GetAsyncIOPriority(), &ReadCallbackFunction);
-			// I need a precache request here to keep the memory alive until I submit the header request
-			SummaryPrecacheRequestPtr = Handle->ReadRequest(0, Size, GetAsyncIOPrecachePriorityAndFlags() );
-#if WITH_EDITOR
-			if (FileSize > Size && GEditorLoadPrecacheSizeKB > 0)
+			if (GEventDrivenLoaderEnabled)
 			{
-				const int64 MaxEditorPrecacheSize = int64(GEditorLoadPrecacheSizeKB) * 1024;
-				EditorPrecacheRequestPtr = Handle->ReadRequest(Size, FMath::Min<int64>(FileSize - Size, MaxEditorPrecacheSize), GetAsyncIOPrecachePriorityAndFlags());
+				// in this case we don't need to serialize the summary because we know the header is the whole file
+				FScopeLock Lock(&SummaryRacePreventer);
+				HeaderSize = FileSize;
+				LogItem(TEXT("Starting Split Header"), 0, FileSize);
+				PrecacheInternal(0, HeaderSize);
+				FPlatformMisc::MemoryBarrier();
+				LoadPhase = ELoadPhase::WaitingForHeader;
 			}
+			else
+			{
+				int64 Size = FMath::Min<int64>(FMaxPackageSummarySize::Value, FileSize);
+				LogItem(TEXT("Starting Summary"), 0, Size);
+				SummaryRequestPtr = Handle->ReadRequest(0, Size, GetAsyncIOPriority(), &ReadCallbackFunction);
+				// I need a precache request here to keep the memory alive until I submit the header request
+				SummaryPrecacheRequestPtr = Handle->ReadRequest(0, Size, GetAsyncIOPrecachePriorityAndFlags() );
+#if WITH_EDITOR
+				if (FileSize > Size && GEditorLoadPrecacheSizeKB > 0)
+				{
+					const int64 MaxEditorPrecacheSize = int64(GEditorLoadPrecacheSizeKB) * 1024;
+					EditorPrecacheRequestPtr = Handle->ReadRequest(Size, FMath::Min<int64>(FileSize - Size, MaxEditorPrecacheSize), GetAsyncIOPrecachePriorityAndFlags());
+				}
 #endif
+			}
 		}
 	}
 	else if (LoadPhase == ELoadPhase::WaitingForSummary)
 	{
+		check(!GEventDrivenLoaderEnabled || !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME);
 		uint8* Mem = Request->GetReadResults();
 		if (!Mem)
 		{
@@ -486,6 +509,7 @@ void FAsyncArchive::FlushPrecacheBlock()
 #if USE_DETAILED_FASYNCARCHIVE_MEMORY_TRACKING
 		GAsyncArchieMemTracker.Deallocate(FileName, PrecacheEndPos - PrecacheStartPos);
 #endif
+		check(!GEventDrivenLoaderEnabled || LoadPhase > ELoadPhase::WaitingForHeader);
 	}
 	PrecacheBuffer = nullptr;
 	PrecacheStartPos = 0;
@@ -540,7 +564,7 @@ void FAsyncArchive::FlushCache()
 #if defined(ASYNC_WATCH_FILE)
 		if (FileName.Contains(TEXT(ASYNC_WATCH_FILE)))
 		{
-			UE_LOG(LogAsyncArchive, Warning, TEXT("Handy Breakpoint after flush."));
+			UE_LOGF(LogAsyncArchive, Warning, "Handy Breakpoint after flush.");
 		}
 #endif
 	}
@@ -567,7 +591,7 @@ int64 FAsyncArchive::TotalSize()
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FArchiveAsync2_TotalSize);
 		SizeRequestPtr->WaitCompletion();
-		if (HeaderSizeWhenReadingExportsFromSplitFile)
+		if ((GEventDrivenLoaderEnabled || bCookedForEDLInEditor || GetLoaderType() == ELoaderType::ZenLoader) && HeaderSizeWhenReadingExportsFromSplitFile)
 		{
 			FileSize = SizeRequestPtr->GetSizeResults();
 		}
@@ -600,7 +624,7 @@ FORCEINLINE void FAsyncArchive::SetPosAndUpdatePrecacheBuffer(int64 Pos)
 
 void FAsyncArchive::Seek(int64 InPos)
 {
-	if (LoadPhase < ELoadPhase::ProcessingExports)
+	if ((GEventDrivenLoaderEnabled || bCookedForEDLInEditor || GetLoaderType() == ELoaderType::ZenLoader) && LoadPhase < ELoadPhase::ProcessingExports)
 	{
 		// Auto-detect when exports are in a separate file so we only activate that mode when needed.
 		if (!HeaderSizeWhenReadingExportsFromSplitFile && HeaderSize && TotalSize() == HeaderSize)
@@ -712,7 +736,9 @@ void FAsyncArchive::CancelRead()
 
 bool FAsyncArchive::WaitForIntialPhases(double InTimeLimit)
 {
-	if (SizeRequestPtr || SummaryRequestPtr || SummaryPrecacheRequestPtr)
+	if (SizeRequestPtr 
+		|| GEventDrivenLoaderEnabled || SummaryRequestPtr || SummaryPrecacheRequestPtr
+		)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FArchiveAsync2_WaitForIntialPhases);
 		double StartTime = FPlatformTime::Seconds();
@@ -729,7 +755,7 @@ bool FAsyncArchive::WaitForIntialPhases(double InTimeLimit)
 				return false;
 			}
 		}
-		
+		if (!GEventDrivenLoaderEnabled)
 		{
 			if (SummaryRequestPtr)
 			{
@@ -816,7 +842,7 @@ bool FAsyncArchive::PrecacheInternal(int64 RequestOffset, int64 RequestSize, boo
 		if (ReadRequestPtr)
 		{
 			// this one does not have what we need
-			UE_LOG(LogStreaming, Warning, TEXT("FAsyncArchive::PrecacheInternal Canceled read for %s  Offset = %lld   Size = %lld"), *PackagePath.GetDebugName(), RequestOffset, ReadRequestSize);
+			UE_LOGF(LogStreaming, Warning, "FAsyncArchive::PrecacheInternal Canceled read for %ls  Offset = %lld   Size = %lld", *PackagePath.GetDebugName(), RequestOffset, ReadRequestSize);
 			CancelRead();
 		}
 	}
@@ -850,7 +876,7 @@ bool FAsyncArchive::PrecacheInternal(int64 RequestOffset, int64 RequestSize, boo
 #if defined(ASYNC_WATCH_FILE)
 	if (FileName.Contains(TEXT(ASYNC_WATCH_FILE)) && ReadRequestOffset == 80203)
 	{
-		UE_LOG(LogAsyncArchive, Warning, TEXT("Handy Breakpoint Read"));
+		UE_LOGF(LogAsyncArchive, Warning, "Handy Breakpoint Read");
 	}
 #endif
 	check(ReadRequestOffset - HeaderSizeWhenReadingExportsFromSplitFile >= 0 && ReadRequestSize > 0);
@@ -863,7 +889,9 @@ bool FAsyncArchive::PrecacheInternal(int64 RequestOffset, int64 RequestSize, boo
 	else
 	{
 	// caution, this callback can fire before this even returns....and so bIsWaitingForSummary must be a local variable or we could get all confused by concurrency!
-		ReadRequestPtr = Handle->ReadRequest(ReadRequestOffset - HeaderSizeWhenReadingExportsFromSplitFile, ReadRequestSize, GetAsyncIOPriority(), nullptr);
+		ReadRequestPtr = Handle->ReadRequest(ReadRequestOffset - HeaderSizeWhenReadingExportsFromSplitFile, ReadRequestSize, GetAsyncIOPriority()
+		, (GEventDrivenLoaderEnabled && bIsWaitingForSummary) ? &ReadCallbackFunctionForLinkerLoad : nullptr
+		);
 	}
 	delete Read;
 	if (!bIsWaitingForSummary && ReadRequestPtr->PollCompletion())
@@ -890,6 +918,7 @@ void FAsyncArchive::FirstExportStarting()
 	LogItem(TEXT("Exports"));
 	LoadPhase = ELoadPhase::ProcessingExports;
 
+	if ((GEventDrivenLoaderEnabled && !EVENT_DRIVEN_ASYNC_LOAD_ACTIVE_AT_RUNTIME) || bCookedForEDLInEditor || GetLoaderType() == ELoaderType::ZenLoader)
 	{
 		// Detect when exports are in a separate file before trying to activate that mode.
 		if (!HeaderSizeWhenReadingExportsFromSplitFile && HeaderSize && TotalSize() == HeaderSize)
@@ -919,7 +948,7 @@ void FAsyncArchive::FirstExportStarting()
 
 IAsyncReadRequest* FAsyncArchive::MakeEventDrivenPrecacheRequest(int64 Offset, int64 BytesToRead, FAsyncFileCallBack* CompleteCallback)
 {
-	check(false);
+	check(GEventDrivenLoaderEnabled);
 	if (LoadPhase == ELoadPhase::WaitingForFirstExport)
 	{
 		// we need to avoid tearing down the old file and requests until we have the one in flight
@@ -975,7 +1004,7 @@ bool FAsyncArchive::PrecacheWithTimeLimit(int64 RequestOffset, int64 RequestSize
 #if defined(ASYNC_WATCH_FILE)
 	if (FileName.Contains(TEXT(ASYNC_WATCH_FILE)) && RequestOffset == 878129)
 	{
-		UE_LOG(LogAsyncArchive, Warning, TEXT("Handy Breakpoint Raw Precache %lld"), RequestOffset);
+		UE_LOGF(LogAsyncArchive, Warning, "Handy Breakpoint Raw Precache %lld", RequestOffset);
 	}
 #endif
 	if (LoadPhase == ELoadPhase::WaitingForSize || LoadPhase == ELoadPhase::WaitingForSummary || LoadPhase == ELoadPhase::WaitingForHeader)
@@ -1173,6 +1202,8 @@ void FAsyncArchive::Serialize(void* Data, int64 Count)
 	}
 	if (BeforeBlockSize)
 	{
+		UE_CLOGF(GEventDrivenLoaderEnabled, LogAsyncArchive, Warning, "FAsyncArchive::Serialize Backwards streaming in %ls  CurrentPos = %lld   BeforeBlockOffset = %lld",
+			*PackagePath.GetDebugName(), CurrentPos, BeforeBlockOffset);
 		LogItem(TEXT("Sync Before Block"), BeforeBlockOffset, BeforeBlockSize);
 		if (!PrecacheInternal(BeforeBlockOffset, BeforeBlockSize))
 		{
@@ -1191,7 +1222,7 @@ void FAsyncArchive::Serialize(void* Data, int64 Count)
 #if defined(ASYNC_WATCH_FILE)
 		if (FileName.Contains(TEXT(ASYNC_WATCH_FILE)))
 		{
-			UE_LOG(LogAsyncArchive, Warning, TEXT("Handy Breakpoint AfterBlockSize"));
+			UE_LOGF(LogAsyncArchive, Warning, "Handy Breakpoint AfterBlockSize");
 		}
 #endif
 		LogItem(TEXT("Sync After Block"), AfterBlockOffset, AfterBlockSize);

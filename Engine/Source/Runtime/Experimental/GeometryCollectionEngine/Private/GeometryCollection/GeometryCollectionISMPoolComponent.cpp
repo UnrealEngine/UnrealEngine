@@ -83,7 +83,7 @@ bool FGeometryCollectionMeshGroup::BatchUpdateInstancesTransforms(FGeometryColle
 	{
 		return ISMPool.BatchUpdateInstancesTransforms(MeshInfos[MeshId], StartInstanceIndex, NewInstancesTransforms, bWorldSpace, bMarkRenderStateDirty, bTeleport, bAllowPerInstanceRemoval);
 	}
-	UE_LOG(LogChaos, Warning, TEXT("UGeometryCollectionISMPoolComponent : Invalid mesh Id (%d) for this mesh group"), MeshId);
+	UE_LOGF(LogChaos, Warning, "UGeometryCollectionISMPoolComponent : Invalid mesh Id (%d) for this mesh group", MeshId);
 	return false;
 }
 
@@ -321,7 +321,7 @@ bool FGeometryCollectionISMPool::BatchUpdateInstancesTransforms(FGeometryCollect
 {
 	if (!ISMs.IsValidIndex(MeshInfo.ISMIndex))
 	{
-		UE_LOG(LogChaos, Warning, TEXT("UGeometryCollectionISMPoolComponent : Invalid ISM Id (%d) when updating the transform "), MeshInfo.ISMIndex);
+		UE_LOGF(LogChaos, Warning, "UGeometryCollectionISMPoolComponent : Invalid ISM Id (%d) when updating the transform ", MeshInfo.ISMIndex);
 		return false;
 	}
 		
@@ -675,7 +675,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FGeometryCollectionMeshInfo ISMInstanceInfo = Pool.AddInstancesToISM(this, MeshInstance, InstanceCount, CustomDataFloats);
 		return MeshGroup->AddMesh(MeshInstance, InstanceCount, ISMInstanceInfo, CustomDataFloats);
 	}
-	UE_LOG(LogChaos, Warning, TEXT("UGeometryCollectionISMPoolComponent : Trying to add a mesh to a mesh group (%d) that does not exists"), MeshGroupId);
+	UE_LOGF(LogChaos, Warning, "UGeometryCollectionISMPoolComponent : Trying to add a mesh to a mesh group (%d) that does not exists", MeshGroupId);
 	return INDEX_NONE;
 }
 
@@ -694,7 +694,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		return MeshGroup->BatchUpdateInstancesTransforms(Pool, MeshId, StartInstanceIndex, NewInstancesTransforms, bWorldSpace, bMarkRenderStateDirty, bTeleport);
 	}
-	UE_LOG(LogChaos, Warning, TEXT("UGeometryCollectionISMPoolComponent : Trying to update instance with mesh group (%d) that not exists"), MeshGroupId);
+	UE_LOGF(LogChaos, Warning, "UGeometryCollectionISMPoolComponent : Trying to update instance with mesh group (%d) that not exists", MeshGroupId);
 	return false;
 }
 
@@ -707,7 +707,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		MeshGroup->BatchUpdateInstanceCustomData(Pool, CustomFloatIndex, CustomFloatValue);
 		return true;
 	}
-	UE_LOG(LogChaos, Warning, TEXT("UGeometryCollectionISMPoolComponent : Trying to update instance with mesh group (%d) that not exists"), MeshGroupId);
+	UE_LOGF(LogChaos, Warning, "UGeometryCollectionISMPoolComponent : Trying to update instance with mesh group (%d) that not exists", MeshGroupId);
 	return false;
 }
 

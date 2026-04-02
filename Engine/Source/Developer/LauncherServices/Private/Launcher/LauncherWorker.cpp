@@ -362,7 +362,7 @@ static void AddDeviceToLaunchCommand(const FString& DeviceId, TSharedPtr<ITarget
 		}
 		else
 		{
-			UE_LOG(LogLauncherProfile, Warning, TEXT("The editor is running on Vulkan, but Vulkan is not enabled for launch platform '%s'. Launching process with the default RHI."), *Platform);
+			UE_LOGF(LogLauncherProfile, Warning, "The editor is running on Vulkan, but Vulkan is not enabled for launch platform '%ls'. Launching process with the default RHI.", *Platform);
 		}
 	}
 }
@@ -1223,7 +1223,7 @@ FString FLauncherWorker::CreateUATCommandForBuildCookRun( const ILauncherProfile
 	LauncherProfileManager->OnPostProcessUATCommandLine().Broadcast(PostProcessParameters);
 	if (PostProcessParameters.bShouldBeSkipped)
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("skipping BuildCookRun %s"), InBuildCookRun->GetInternalName() );
+		UE_LOGF(LogLauncherProfile, Log, "skipping BuildCookRun %ls", InBuildCookRun->GetInternalName() );
 		return FString();
 	}
 
@@ -1388,7 +1388,7 @@ FString FLauncherWorker::CreateUATCommandForAutomatedTest( const ILauncherProfil
 	LauncherProfileManager->OnPostProcessUATCommandLine().Broadcast(PostProcessParameters);
 	if (PostProcessParameters.bShouldBeSkipped)
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("skipping automated test %s"), InAutomatedTest->GetInternalName() );
+		UE_LOGF(LogLauncherProfile, Log, "skipping automated test %ls", InAutomatedTest->GetInternalName() );
 		return FString();
 	}
 
@@ -1452,7 +1452,7 @@ FString FLauncherWorker::CreateUATCommand( const ILauncherProfileUATCommandRef& 
 	LauncherProfileManager->OnPostProcessUATCommandLine().Broadcast(PostProcessParameters);
 	if (PostProcessParameters.bShouldBeSkipped)
 	{
-		UE_LOG(LogLauncherProfile, Log, TEXT("skipping UAT command %s"), InUATCommand->GetInternalName() );
+		UE_LOGF(LogLauncherProfile, Log, "skipping UAT command %ls", InUATCommand->GetInternalName() );
 		return FString();
 	}
 

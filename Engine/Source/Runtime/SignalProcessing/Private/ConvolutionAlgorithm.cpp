@@ -34,7 +34,7 @@ namespace Audio
 
 		if (0 == Factories.Num())
 		{
-			UE_LOG(LogSignalProcessing, Warning, TEXT("No registered IConvolutionAlgorithmFactories exist."));
+			UE_LOGF(LogSignalProcessing, Warning, "No registered IConvolutionAlgorithmFactories exist.");
 			return TUniquePtr<IConvolutionAlgorithm>();
 		}
 
@@ -48,7 +48,7 @@ namespace Audio
 
 			if (0 == Factories.Num())
 			{
-				UE_LOG(LogSignalProcessing, Warning, TEXT("No IConvolutionAlgorithmFactories named \"%s\" found."), *InAlgorithmFactoryName.ToString());
+				UE_LOGF(LogSignalProcessing, Warning, "No IConvolutionAlgorithmFactories named \"%ls\" found.", *InAlgorithmFactoryName.ToString());
 				return TUniquePtr<IConvolutionAlgorithm>();
 			}
 		}
@@ -85,7 +85,7 @@ namespace Audio
 
 				if (!ConvolutionAlgorithm.IsValid())
 				{
-					UE_LOG(LogSignalProcessing, Warning, TEXT("IConvolutionAlgorithmFactory failed to create IConvolutionAlgorithm despite supporting ConvolutionReverb Settings."));
+					UE_LOGF(LogSignalProcessing, Warning, "IConvolutionAlgorithmFactory failed to create IConvolutionAlgorithm despite supporting ConvolutionReverb Settings.");
 				}
 				else
 				{
@@ -94,7 +94,7 @@ namespace Audio
 			}
 		}
 
-		UE_LOG(LogSignalProcessing, Warning, TEXT("No IConvolutionAlgorithmFactories can create IConvolutionAlgorithm for given settings."));
+		UE_LOGF(LogSignalProcessing, Warning, "No IConvolutionAlgorithmFactories can create IConvolutionAlgorithm for given settings.");
 		return TUniquePtr<IConvolutionAlgorithm>();
 	}
 }

@@ -19,7 +19,7 @@ bool ParseWaveFormatHeader(const uint8* InSrcBufferData, uint32 InSrcBufferDataS
 {
 	if (!InSrcBufferData || InSrcBufferDataSize < sizeof(OutHeader.RiffWaveHeader))
 	{
-		UE_LOG(LogAudio, Error, TEXT("Failed to parse wave format header. Buffer data was null or empty."));
+		UE_LOGF(LogAudio, Error, "Failed to parse wave format header. Buffer data was null or empty.");
 		return false;
 	}
 
@@ -36,14 +36,14 @@ bool ParseWaveFormatHeader(const uint8* InSrcBufferData, uint32 InSrcBufferDataS
 	// Check for "RIFF" in the ChunkID
 	if (OutHeader.RiffWaveHeader.ChunkId != CHUNK_ID_RIFF)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Beginning of wave file was not \"RIFF\""));
+		UE_LOGF(LogAudio, Error, "Beginning of wave file was not \"RIFF\"");
 		return false;
 	}
 
 	// Check to see if we've found the "WAVE" chunk (apparently there could be more than one "RIFF" chunk?)
 	if (OutHeader.RiffWaveHeader.TypeId != CHUNK_TYPE_WAVE)
 	{
-		UE_LOG(LogAudio, Error, TEXT("First wave RIFF chunk is not a \"WAVE\" type"));
+		UE_LOGF(LogAudio, Error, "First wave RIFF chunk is not a \"WAVE\" type");
 		return false;
 	}
 
@@ -127,7 +127,7 @@ bool ParseWaveFormatHeader(const uint8* InSrcBufferData, uint32 InSrcBufferDataS
 
 			default:
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Wave file contained unknown RIFF chunk type (%d)"), ChunkHeader.ChunkId);
+				UE_LOGF(LogAudio, Warning, "Wave file contained unknown RIFF chunk type (%d)", ChunkHeader.ChunkId);
 			}
 			break;
 

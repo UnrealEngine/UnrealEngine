@@ -282,7 +282,7 @@ int32 FNavigationSimulationOverlay::PaintSnapshotNode(const TArray<FNavigationSi
 				}
 				else
 				{
-					UE_LOG(LogSlate, Warning, TEXT("Slate Navigation Simulation missing paint geometry for snapshot widget %s"), *(Info.WidgetTypeAndShortName.ToString()));
+					UE_LOGF(LogSlate, Warning, "Slate Navigation Simulation missing paint geometry for snapshot widget %ls", *(Info.WidgetTypeAndShortName.ToString()));
 				}
 			}
 			return TOptional<FPaintGeometry>();
@@ -312,7 +312,7 @@ int32 FNavigationSimulationOverlay::PaintLiveNode(const TArray<FNavigationSimula
 				}
 				else
 				{
-					UE_LOG(LogSlate, Warning, TEXT("Slate Navigation Simulation missing paint geometry for live widget %s"), *(Info.WidgetTypeAndShortName.ToString()));
+					UE_LOGF(LogSlate, Warning, "Slate Navigation Simulation missing paint geometry for live widget %ls", *(Info.WidgetTypeAndShortName.ToString()));
 				}
 			}
 			return TOptional<FPaintGeometry>();

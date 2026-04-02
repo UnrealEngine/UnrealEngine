@@ -67,7 +67,7 @@ void FindChainBones(const FName BeginBoneName, const FName EndBoneName, TFunctio
 
 		if (ParentBoneName != BeginBoneName)
 		{
-			UE_LOG(LogAnimation, Error, TEXT("AnimDynamics: Attempted to find bone chain starting at %s and ending at %s but failed."), *BeginBoneName.ToString(), *EndBoneName.ToString());
+			UE_LOGF(LogAnimation, Error, "AnimDynamics: Attempted to find bone chain starting at %ls and ending at %ls but failed.", *BeginBoneName.ToString(), *EndBoneName.ToString());
 
 			// Remove any accumulated chain bone names beyond the start bone from output.
 			OutChainBoneNames.RemoveAt(OutputStartIndex, OutChainBoneNames.Num() - OutputStartIndex);
@@ -1301,7 +1301,7 @@ void FAnimNode_AnimDynamics::UpdateLimits(FComponentSpacePoseContext& Output)
 			   PhysicsBodyDef.ConstraintSetup.AngularLimitsMin.Y > PhysicsBodyDef.ConstraintSetup.AngularLimitsMax.Y ||
 			   PhysicsBodyDef.ConstraintSetup.AngularLimitsMin.Z > PhysicsBodyDef.ConstraintSetup.AngularLimitsMax.Z)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("AnimDynamics: Min/Max angular limits for bone %s incorrect, at least one min axis value is greater than the corresponding max."), *BoundBone.BoneName.ToString());
+				UE_LOGF(LogAnimation, Warning, "AnimDynamics: Min/Max angular limits for bone %ls incorrect, at least one min axis value is greater than the corresponding max.", *BoundBone.BoneName.ToString());
 			}
 #endif
 

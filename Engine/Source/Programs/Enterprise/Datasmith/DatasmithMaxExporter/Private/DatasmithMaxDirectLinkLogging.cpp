@@ -32,7 +32,7 @@ void LogDebugImpl(const FString& Msg)
 {
 #ifdef LOG_DEBUG_ENABLE
 	// mprintf(L"[%s]%s\n", *FDateTime::UtcNow().ToString(TEXT("%Y.%m.%d-%H.%M.%S:%s")), *Msg);
-	UE_LOG(LogDatasmithMaxExporter, Error, TEXT("%s"), *Msg);
+	UE_LOGF(LogDatasmithMaxExporter, Error, "%ls", *Msg);
 	LogFlush();
 	LogDebugDialog(Msg);
 #endif
@@ -40,25 +40,25 @@ void LogDebugImpl(const FString& Msg)
 
 void LogInfo(const TCHAR* Msg)
 {
-	UE_LOG(LogDatasmithMaxExporter, Display, TEXT("%s"), Msg);
+	UE_LOGF(LogDatasmithMaxExporter, Display, "%ls", Msg);
 	LogInfoDialog(Msg);
 }
 
 void LogWarning(const TCHAR* Msg)
 {
-	UE_LOG(LogDatasmithMaxExporter, Warning, TEXT("%s"), Msg);
+	UE_LOGF(LogDatasmithMaxExporter, Warning, "%ls", Msg);
 	LogWarningDialog(Msg);
 }
 
 void LogCompletion(const TCHAR* Msg)
 {
-	UE_LOG(LogDatasmithMaxExporter, Display, TEXT("%s"), Msg);
+	UE_LOGF(LogDatasmithMaxExporter, Display, "%ls", Msg);
 	LogCompletionDialog(Msg);
 }
 
 void LogError(const TCHAR* Msg)
 {
-	UE_LOG(LogDatasmithMaxExporter, Display, TEXT("%s"), Msg);
+	UE_LOGF(LogDatasmithMaxExporter, Display, "%ls", Msg);
 	LogErrorDialog(Msg);
 }
 

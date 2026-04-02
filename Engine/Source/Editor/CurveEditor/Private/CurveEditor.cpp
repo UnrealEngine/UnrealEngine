@@ -2367,7 +2367,7 @@ void FCurveEditor::AddBufferedCurves(const TSet<FCurveModelID>& InCurves)
 		}
 		else
 		{
-			UE_LOG(LogCurveEditor, Warning, TEXT("Failed to buffer curve, curve model did not provide a copy."))
+			UE_LOGF(LogCurveEditor, Warning, "Failed to buffer curve, curve model did not provide a copy.")
 		}
 	}
 }

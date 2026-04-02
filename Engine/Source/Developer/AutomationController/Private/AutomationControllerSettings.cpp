@@ -28,7 +28,7 @@ void UAutomationControllerSettings::PostInitProperties()
 
 	if (!bTreatLogWarningsAsTestErrors)
 	{
-		UE_LOG(LogAutomationControllerSettings, Warning, TEXT("UAutomationControllerSettings::bTreatLogWarningsAsTestErrors is deprecated. Use bElevateLogWarningsToErrors instead."));
+		UE_LOGF(LogAutomationControllerSettings, Warning, "UAutomationControllerSettings::bTreatLogWarningsAsTestErrors is deprecated. Use bElevateLogWarningsToErrors instead.");
 		bElevateLogWarningsToErrors = false;
 	}
 }

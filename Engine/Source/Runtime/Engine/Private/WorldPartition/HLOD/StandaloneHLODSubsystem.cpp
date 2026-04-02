@@ -306,7 +306,7 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 			UWorldPartitionRuntimeHash* WorldHash = GetWorld()->GetWorldPartition() ? GetWorld()->GetWorldPartition()->RuntimeHash.Get() : nullptr;
 			if (!WorldHash)
 			{
-				UE_LOG(LogStandaloneHLODSubsystem, Log, TEXT("RuntimeHash not found in World %s"), *GetWorld()->GetName());
+				UE_LOGF(LogStandaloneHLODSubsystem, Log, "RuntimeHash not found in World %ls", *GetWorld()->GetName());
 				return;
 			}
 
@@ -333,7 +333,7 @@ void UWorldPartitionStandaloneHLODSubsystem::UpdateStandaloneHLODActors(UWorldPa
 
 			if (RuntimeGrid == NAME_None)
 			{
-				UE_LOG(LogStandaloneHLODSubsystem, Log, TEXT("Couldn't resolve Runtime Grid for %s, HLODIndex %d"), *WorldHash->GetDefaultGrid().ToString(), HLODIndex);
+				UE_LOGF(LogStandaloneHLODSubsystem, Log, "Couldn't resolve Runtime Grid for %ls, HLODIndex %d", *WorldHash->GetDefaultGrid().ToString(), HLODIndex);
 				return;
 			}
 

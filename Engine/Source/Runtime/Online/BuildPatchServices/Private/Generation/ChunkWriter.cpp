@@ -2,26 +2,20 @@
 
 #include "Generation/ChunkWriter.h"
 
-#include "Async/Async.h"
-#include "Containers/Queue.h"
-#include "Containers/Ticker.h"
-#include "HAL/ThreadSafeBool.h"
 #include "Logging/LogMacros.h"
-#include "Misc/Base64.h"
+#include "Containers/Queue.h"
+#include "HAL/ThreadSafeBool.h"
 #include "Misc/Paths.h"
 #include "Misc/OutputDeviceRedirector.h"
-#include "Misc/SecureHash.h"
+#include "Async/Async.h"
 
-#include "Common/Crypto.h"
 #include "Common/FileSystem.h"
 #include "Common/StatsCollector.h"
 #include "Core/AsyncHelpers.h"
 #include "Data/ChunkData.h"
 #include "BuildPatchUtil.h"
-#include "BuildPatchServicesModule.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogChunkWriter, Log, All);
-DEFINE_LOG_CATEGORY(LogChunkWriter);
+DECLARE_LOG_CATEGORY_CLASS(LogChunkWriter, Log, All);
 
 namespace BuildPatchServices
 {
@@ -29,9 +23,6 @@ namespace BuildPatchServices
 	typedef TTuple <FGuid, int64> FChunkOutputSize;
 	typedef TTuple <FGuid, uint64> FChunkOutputHash;
 	typedef TTuple <FGuid, FSHAHash> FChunkOutputSha;
-	typedef TTuple <FGuid, FGuid> FChunkOutputSecretId;
-	typedef TTuple <FGuid, FAESAuthTag> FChunkOutputAuthTag;
-	typedef TTuple <FString, FMD5Hash, FSHAHash> FChunkFileCompleteInfo;
 
 	class FWriterChunkDataAccess
 		: public IChunkDataAccess
@@ -74,7 +65,6 @@ namespace BuildPatchServices
 			, StatsCollector(InStatsCollector)
 			, bMoreDataIsExpected(true)
 			, bShouldAbort(false)
-			, InFlightChunks(0)
 		{
 			StatUncompressesData = 0;
 			StatSerlialiseTime = StatsCollector->CreateStat(TEXT("Chunk Writer: Serialize Time"), EStatFormat::Timer);
@@ -82,31 +72,11 @@ namespace BuildPatchServices
 			StatDataWritten = StatsCollector->CreateStat(TEXT("Chunk Writer: Data Size Written"), EStatFormat::DataSize);
 			StatCompressionRatio = StatsCollector->CreateStat(TEXT("Chunk Writer: Compression Ratio"), EStatFormat::Percentage);
 			StatDataWriteSpeed = StatsCollector->CreateStat(TEXT("Chunk Writer: Data Write Speed"), EStatFormat::DataSpeed);
-
-			// In case of network interruption it is needed to recheck again the cloud directory existance
-			bool bMakeDirSuccess = false;
-			int32 RetryCount = Config.OperationRetryCount;
-			while (!bMakeDirSuccess && RetryCount-- >= 0)
+			FileSystem->MakeDirectory(*Config.ChunkDirectory);
+			if (!FileSystem->DirectoryExists(*Config.ChunkDirectory))
 			{
-				if (FileSystem->MakeDirectory(*Config.ChunkDirectory))
-				{
-					bMakeDirSuccess = true;
-					continue;
-				}
-
-				if (RetryCount >= 0)
-				{
-					UE_LOG(LogChunkWriter, Verbose, TEXT("Retry to create cloud directory (%s), attempts left (%d)."), *Config.ChunkDirectory, RetryCount + 1);
-					FPlatformProcess::Sleep(Config.OperationRetryTime);
-				}
+				UE_LOGF(LogChunkWriter, Fatal, "Could not create cloud directory (%ls).", *Config.ChunkDirectory);
 			}
-
-			if (!bMakeDirSuccess)
-			{
-				UE_LOG(LogChunkWriter, Error, TEXT("Could not create cloud directory (%s)."), *Config.ChunkDirectory);
-				check(bMakeDirSuccess); // Abort the program because cloud directory was not created
-			}
-
 			for (int32 ThreadIdx = 0; ThreadIdx < Config.NumberOfThreads; ++ThreadIdx)
 			{
 				WriterThreads.Add(Async(EAsyncExecution::Thread, [this]()
@@ -118,7 +88,7 @@ namespace BuildPatchServices
 
 		~FParallelChunkWriter()
 		{
-			Abort();
+			bShouldAbort = true;
 			for (const TFuture<void>& Thread : WriterThreads)
 			{
 				Thread.Wait();
@@ -127,47 +97,19 @@ namespace BuildPatchServices
 		}
 
 		// IParallelChunkWriter interface begin.
-		virtual bool AddChunkData(TArray<uint8> ChunkData, const FGuid& ChunkGuid, const uint64& ChunkHash, const FSHAHash& ChunkSha) override
+		virtual void AddChunkData(TArray<uint8> ChunkData, const FGuid& ChunkGuid, const uint64& ChunkHash, const FSHAHash& ChunkSha) override
 		{
-			if (!bShouldAbort)
+			DebugCheckSingleProducer();
+			// Check for violations of feature level.
+			check(Config.FeatureLevel >= EFeatureLevel::VariableSizeChunksWithoutWindowSizeChunkInfo || ChunkData.Num() == LegacyFixedChunkWindow);
+			// Wait for queue space.
+			while (ChunkDataJobQueueCount.GetValue() >= Config.MaxQueueSize)
 			{
-				DebugCheckSingleProducer();
-				// Check for violations of feature level.
-				check(Config.FeatureLevel >= EFeatureLevel::VariableSizeChunksWithoutWindowSizeChunkInfo || ChunkData.Num() == LegacyFixedChunkWindow);
-				InFlightChunks.Increment();
-				// Wait for queue space.
-				while (ChunkDataJobQueueCount.GetValue() >= Config.MaxQueueSize)
-				{
-					if (bShouldAbort)
-					{
-						InFlightChunks.Decrement();
-						return false;
-					}
-					FPlatformProcess::Sleep(0);
-				}
-				ChunkDataJobQueueCount.Increment();
-				ChunkDataJobQueue.Enqueue(FChunkDataJob(MoveTemp(ChunkData), ChunkGuid, ChunkHash, ChunkSha));
-				return true;
+				FPlatformProcess::Sleep(0);
 			}
-			return false;
+			ChunkDataJobQueueCount.Increment();
+			ChunkDataJobQueue.Enqueue(FChunkDataJob(MoveTemp(ChunkData), ChunkGuid, ChunkHash, ChunkSha));
 		}
-
-		virtual int32 GetInFlightChunkCount() override
-		{
-			return InFlightChunks.GetValue();
-		}
-
-		virtual void Abort() override
-		{
-			bShouldAbort = true;
-			bMoreDataIsExpected = false;
-		}
-
-		virtual bool HasAborted() const override
-		{
-			return bShouldAbort;
-		}
-
 		virtual FParallelChunkWriterSummaries OnProcessComplete() override
 		{
 			bMoreDataIsExpected = false;
@@ -178,13 +120,9 @@ namespace BuildPatchServices
 			WriterThreads.Empty();
 			ParallelChunkWriterSummaries.FeatureLevel = Config.FeatureLevel;
 			FChunkOutputSize ChunkOutputSize;
-			while (ChunkOutputCompressedSizeQueue.Dequeue(ChunkOutputSize))
+			while (ChunkOutputSizeQueue.Dequeue(ChunkOutputSize))
 			{
-				ParallelChunkWriterSummaries.ChunkOutputCompressedSizes.Add(ChunkOutputSize.Get<0>(), ChunkOutputSize.Get<1>());
-			}
-			while (ChunkOutputFileSizeQueue.Dequeue(ChunkOutputSize))
-			{
-				ParallelChunkWriterSummaries.ChunkOutputFileSizes.Add(ChunkOutputSize.Get<0>(), ChunkOutputSize.Get<1>());
+				ParallelChunkWriterSummaries.ChunkOutputSizes.Add(ChunkOutputSize.Get<0>(), ChunkOutputSize.Get<1>());
 			}
 			FChunkOutputHash ChunkOutputHash;
 			while (ChunkOutputHashQueue.Dequeue(ChunkOutputHash))
@@ -196,49 +134,13 @@ namespace BuildPatchServices
 			{
 				ParallelChunkWriterSummaries.ChunkOutputShas.Add(ChunkOutputSha.Get<0>(), ChunkOutputSha.Get<1>());
 			}
-			FChunkOutputSecretId ChunkOutputSecretId;
-			while (ChunkOutputSecretIdQueue.Dequeue(ChunkOutputSecretId))
-			{
-				ParallelChunkWriterSummaries.ChunkOutputSecretIds.Add(ChunkOutputSecretId.Get<0>(), ChunkOutputSecretId.Get<1>());
-			}
-			FChunkOutputAuthTag ChunkOutputAuthTag;
-			while (ChunkOutputAuthTagQueue.Dequeue(ChunkOutputAuthTag))
-			{
-				ParallelChunkWriterSummaries.ChunkOutputAuthTags.Add(ChunkOutputAuthTag.Get<0>(), ChunkOutputAuthTag.Get<1>());
-			}
 			return ParallelChunkWriterSummaries;
-		}
-
-		virtual FOnChunkFileWritten& OnChunkFileWritten() override
-		{
-			return ChunkFileWrittenEvent;
-		}
-
-		virtual FOnChunkFileWriteFailed& OnChunkFileWriteFailed() override
-		{
-			return ChunkFileWriteFailedEvent;
-		}
-
-		virtual void PumpEvents() override
-		{
-			FChunkFileCompleteInfo CompletionInfo;
-			while (ChunkCompleteQueue.Dequeue(CompletionInfo))
-			{
-				OnChunkFileWritten().Broadcast(CompletionInfo.Get<0>(), CompletionInfo.Get<1>(), CompletionInfo.Get<2>());
-				InFlightChunks.Decrement();
-			}
-			FString FailedFilename;
-			while (ChunkFailedQueue.Dequeue(FailedFilename))
-			{
-				OnChunkFileWriteFailed().Broadcast(FailedFilename);
-			}
 		}
 		// IParallelChunkWriter interface end.
 
 	private:
 		void WriterThread()
 		{
-			TArray<uint8> ChunkFileBytes;
 			uint64 ChunkWriteTime;
 			bool bReceivedJob;
 			FChunkDataJob ChunkDataJob;
@@ -258,65 +160,44 @@ namespace BuildPatchServices
 					ChunkHeader.Guid = ChunkGuid;
 					ChunkHeader.DataSizeCompressed = ChunkData.Num();
 					ChunkHeader.DataSizeUncompressed = ChunkData.Num();
-					ChunkHeader.StoredAs = EChunkStorageFlags::RawData;
+					ChunkHeader.StoredAs = EChunkStorageFlags::None;
 					ChunkHeader.HashType = EChunkHashFlags::RollingPoly64 | EChunkHashFlags::Sha1;
 					ChunkHeader.RollingHash = ChunkHash;
 					ChunkHeader.SHAHash = ChunkSha;
-					const TUniquePtr<FWriterChunkDataAccess> ChunkDataAccess(new FWriterChunkDataAccess(ChunkData, ChunkHeader));
-					// We start with a memory writer, the only reason this would fail is fatal, so we don't keep retrying the serialisation.
-					// We also need information from the serialisation class. This get put into ChunkHeader, and is then used in chunk filename generation.
-					ChunkFileBytes.Reset();
-					FMemoryWriter ChunkBytesWriter(ChunkFileBytes);
-					FStatsCollector::AccumulateTimeBegin(ChunkWriteTime);
-					const EChunkSaveResult ChunkSaveResult = ChunkDataSerialization->SaveToArchive(ChunkBytesWriter, ChunkDataAccess.Get());
-					FStatsCollector::AccumulateTimeEnd(StatSerlialiseTime, ChunkWriteTime);
-					const int64 ChunkFileSize = ChunkFileBytes.Num();
-					bool bChunkSuccess = ChunkBytesWriter.Close() && ChunkSaveResult == EChunkSaveResult::Success;
-					if (!bChunkSuccess)
+					TUniquePtr<FWriterChunkDataAccess> ChunkDataAccess(new FWriterChunkDataAccess(ChunkData, ChunkHeader));
+					const FString NewChunkFilename = Config.ChunkDirectory / FBuildPatchUtils::GetChunkNewFilename(Config.FeatureLevel, ChunkGuid, ChunkHash);
+					int64 ExistingChunkFilesize = INDEX_NONE;
+					const bool bFileExists = FileSystem->GetFileSize(*NewChunkFilename, ExistingChunkFilesize);
+					if (!bFileExists)
 					{
-						UE_LOG(LogChunkWriter, Log, TEXT("Could not serialise chunk to memory [%d %s]."), ChunkBytesWriter.IsError(), ToString(ChunkSaveResult));
-					}
-					const FString NewChunkFilename = Config.ChunkDirectory / FBuildPatchUtils::GetChunkNewFilename(Config.FeatureLevel, ChunkHeader);
-					const bool bSaveToFile = bChunkSuccess && (Config.bResaveExistingChunks || !FileSystem->FileExists(*NewChunkFilename));
-					if (bSaveToFile)
-					{
-						bChunkSuccess = false;
-						int32 RetryCount = Config.OperationRetryCount;
-						while (!bShouldAbort && !bChunkSuccess && RetryCount-- >= 0)
+						bool bSaveSuccess = false;
+						int32 RetryCount = Config.SaveRetryCount;
+						while (!bShouldAbort && !bSaveSuccess && RetryCount-- >= 0)
 						{
 							FStatsCollector::AccumulateTimeBegin(ChunkWriteTime);
 							FileSystem->MakeDirectory(*FPaths::GetPath(NewChunkFilename));
-							bChunkSuccess = FileSystem->SaveArrayToFile(*NewChunkFilename, ChunkFileBytes) && FileSystem->FileExists(*NewChunkFilename);
-							FStatsCollector::AccumulateTimeEnd(StatSerlialiseTime, ChunkWriteTime);
-							if (!bChunkSuccess)
+							TUniquePtr<FArchive> ChunkFileOut = FileSystem->CreateFileWriter(*NewChunkFilename);
+							if (!ChunkFileOut.IsValid())
 							{
-								UE_LOG(LogChunkWriter, Log, TEXT("Could not create chunk (%s). %s"), *NewChunkFilename, RetryCount > 0 ? TEXT("Retrying...") : TEXT("Fatal!"));
-								FPlatformProcess::Sleep(Config.OperationRetryTime);
+								UE_LOGF(LogChunkWriter, Log, "Could not create chunk (%ls).", *NewChunkFilename);
+								FPlatformProcess::Sleep(Config.SaveRetryTime);
 								continue;
 							}
-							ChunkOutputCompressedSizeQueue.Enqueue(FChunkOutputSize(ChunkGuid, ChunkHeader.DataSizeCompressed));
-							ChunkOutputFileSizeQueue.Enqueue(FChunkOutputSize(ChunkGuid, ChunkFileSize));
-							if (EnumHasAnyFlags(ChunkHeader.StoredAs, EChunkStorageFlags::Encrypted))
+							EChunkSaveResult ChunkSaveResult = ChunkDataSerialization->SaveToArchive(*ChunkFileOut.Get(), ChunkDataAccess.Get());
+							FStatsCollector::AccumulateTimeEnd(StatSerlialiseTime, ChunkWriteTime);
+							const int64 ChunkFileSize = ChunkFileOut->TotalSize();
+							const bool bArchiveSuccess = ChunkFileOut->Close();
+							const bool bNewFileExists = FileSystem->FileExists(*NewChunkFilename);
+							if (!bArchiveSuccess || !bNewFileExists || ChunkSaveResult != EChunkSaveResult::Success)
 							{
-								ChunkOutputSecretIdQueue.Enqueue(FChunkOutputSecretId(ChunkGuid, ChunkHeader.EncryptionSecretId));
-								ChunkOutputAuthTagQueue.Enqueue(FChunkOutputAuthTag(ChunkGuid, ChunkHeader.AESAuthTag));
+								UE_LOGF(LogChunkWriter, Log, "Could not save chunk [%d %d %ls] (%ls).", bArchiveSuccess, bNewFileExists, ToString(ChunkSaveResult), *NewChunkFilename);
+								FPlatformProcess::Sleep(Config.SaveRetryTime);
+								continue;
 							}
+							bSaveSuccess = true;
+							ChunkOutputSizeQueue.Enqueue(FChunkOutputSize(ChunkGuid, ChunkFileSize));
 							ChunkOutputHashQueue.Enqueue(FChunkOutputHash(ChunkGuid, ChunkHash));
 							ChunkOutputShaQueue.Enqueue(FChunkOutputSha(ChunkGuid, ChunkSha));
-							if (OnChunkFileWritten().IsBound())
-							{
-								FMD5 Md5Gen;
-								FMD5Hash MD5Hash;
-								FSHAHash SHA1Hash;
-								Md5Gen.Update(ChunkFileBytes.GetData(), ChunkFileBytes.Num());
-								MD5Hash.Set(Md5Gen);
-								FSHA1::HashBuffer(ChunkFileBytes.GetData(), ChunkFileBytes.Num(), SHA1Hash.Hash);
-								ChunkCompleteQueue.Enqueue(FChunkFileCompleteInfo(NewChunkFilename, MD5Hash, SHA1Hash));
-							}
-							else
-							{
-								InFlightChunks.Decrement();
-							}
 							FStatsCollector::Accumulate(StatChunksSaved, 1);
 							FStatsCollector::Accumulate(StatDataWritten, ChunkFileSize);
 							FStatsCollector::Accumulate(&StatUncompressesData, ChunkHeader.HeaderSize + ChunkHeader.DataSizeUncompressed);
@@ -332,42 +213,16 @@ namespace BuildPatchServices
 								FStatsCollector::Set(StatDataWriteSpeed, *StatDataWritten / SerlialiseTime);
 							}
 						}
+						if (!bSaveSuccess)
+						{
+							UE_LOGF(LogChunkWriter, Fatal, "Chunk save failure (%ls).", *NewChunkFilename);
+						}
 					}
 					else
 					{
-						TUniquePtr<FArchive> ChunkFile = FileSystem->CreateFileReader(*NewChunkFilename);
-						bChunkSuccess = ChunkFile.IsValid();
-						if (bChunkSuccess)
-						{
-							*ChunkFile << ChunkHeader;
-							ChunkOutputCompressedSizeQueue.Enqueue(FChunkOutputSize(ChunkGuid, ChunkHeader.DataSizeCompressed));
-							ChunkOutputFileSizeQueue.Enqueue(FChunkOutputSize(ChunkGuid, ChunkFile->TotalSize()));
-							ChunkOutputHashQueue.Enqueue(FChunkOutputHash(ChunkGuid, ChunkHeader.RollingHash));
-							ChunkOutputShaQueue.Enqueue(FChunkOutputSha(ChunkGuid, ChunkHeader.SHAHash));
-							if (EnumHasAnyFlags(ChunkHeader.StoredAs, EChunkStorageFlags::Encrypted))
-							{
-								ChunkOutputSecretIdQueue.Enqueue(FChunkOutputSecretId(ChunkGuid, ChunkHeader.EncryptionSecretId));
-								ChunkOutputAuthTagQueue.Enqueue(FChunkOutputAuthTag(ChunkGuid, ChunkHeader.AESAuthTag));
-							}
-							InFlightChunks.Decrement();
-							UE_LOG(LogChunkWriter, Log, TEXT("Skipped save of existing chunk (%s)."), *NewChunkFilename);
-						}
-						else
-						{
-							UE_LOG(LogChunkWriter, Log, TEXT("Could not read existing chunk (%s)."), *NewChunkFilename);
-						}
-					}
-					if (!bChunkSuccess)
-					{
-						InFlightChunks.Decrement();
-						if (OnChunkFileWriteFailed().IsBound())
-						{
-							ChunkFailedQueue.Enqueue(NewChunkFilename);
-						}
-						else
-						{
-							UE_LOG(LogChunkWriter, Fatal, TEXT("Failed to serialise chunk (%s)."), *NewChunkFilename);
-						}
+						ChunkOutputSizeQueue.Enqueue(FChunkOutputSize(ChunkGuid, ExistingChunkFilesize));
+						ChunkOutputHashQueue.Enqueue(FChunkOutputHash(ChunkGuid, ChunkHash));
+						ChunkOutputShaQueue.Enqueue(FChunkOutputSha(ChunkGuid, ChunkSha));
 					}
 				}
 				else
@@ -408,24 +263,15 @@ namespace BuildPatchServices
 		TArray<TFuture<void>> WriterThreads;
 		FThreadSafeBool bMoreDataIsExpected;
 		FThreadSafeBool bShouldAbort;
-		FThreadSafeCounter InFlightChunks;
 
 		FCriticalSection ChunkDataJobQueueConsumerCS;
 		TQueue<FChunkDataJob, EQueueMode::Spsc> ChunkDataJobQueue;
 		FThreadSafeInt32 ChunkDataJobQueueCount;
 
-		TQueue<FChunkOutputSize, EQueueMode::Mpsc> ChunkOutputCompressedSizeQueue;
-		TQueue<FChunkOutputSize, EQueueMode::Mpsc> ChunkOutputFileSizeQueue;
+		TQueue<FChunkOutputSize, EQueueMode::Mpsc> ChunkOutputSizeQueue;
 		TQueue<FChunkOutputHash, EQueueMode::Mpsc> ChunkOutputHashQueue;
 		TQueue<FChunkOutputSha, EQueueMode::Mpsc> ChunkOutputShaQueue;
-		TQueue<FChunkOutputSecretId, EQueueMode::Mpsc> ChunkOutputSecretIdQueue;
-		TQueue<FChunkOutputAuthTag, EQueueMode::Mpsc> ChunkOutputAuthTagQueue;
-		TQueue<FChunkFileCompleteInfo, EQueueMode::Mpsc> ChunkCompleteQueue;
-		TQueue<FString, EQueueMode::Mpsc> ChunkFailedQueue;
 		FParallelChunkWriterSummaries ParallelChunkWriterSummaries;
-
-		IParallelChunkWriter::FOnChunkFileWritten ChunkFileWrittenEvent;
-		IParallelChunkWriter::FOnChunkFileWriteFailed ChunkFileWriteFailedEvent;
 
 #if !UE_BUILD_SHIPPING
 		TOptional<uint32> ProducerThreadId;

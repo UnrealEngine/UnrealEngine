@@ -1830,7 +1830,7 @@ FArchive& operator<<(FArchive& Ar, UE_STRING_CLASS& Str)
 				if (SaveNum == MIN_int32)
 				{
 					Ar.SetCriticalError();
-					UE_LOG(LogCore, Error, TEXT("Archive is corrupted"));
+					UE_LOGF(LogCore, Error, "Archive is corrupted");
 					return Ar;
 				}
 
@@ -1840,7 +1840,7 @@ FArchive& operator<<(FArchive& Ar, UE_STRING_CLASS& Str)
 			if (SaveNum < 0)
 			{
 				Ar.SetCriticalError();
-				UE_LOG(LogCore, Error, TEXT("Archive is corrupted"));
+				UE_LOGF(LogCore, Error, "Archive is corrupted");
 				return Ar;
 			}
 		#endif

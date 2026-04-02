@@ -241,8 +241,8 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 
 			if(!Material || !bValidUsage)
 			{
-				UE_CLOG(Material && !bValidUsage, LogSkeletalMesh, Warning,
-					TEXT("Material with missing usage flag was applied to skeletal mesh %s"),
+				UE_CLOGF(Material && !bValidUsage, LogSkeletalMesh, Warning,
+					"Material with missing usage flag was applied to skeletal mesh %ls",
 					*InMeshDesc.GetSkinnedAsset()->GetPathName());
 
 				Material = UMaterial::GetDefaultMaterial(MD_Surface);
@@ -265,7 +265,7 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 				if (!SectionOverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh))
 				{
 					SectionOverlayMaterial = nullptr;
-					UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material per section with missing usage flag was applied to skeletal mesh[%s] LOD %d, section index %d."), *InMeshDesc.GetSkinnedAsset()->GetPathName(), LODIdx, SectionIndex);
+					UE_LOGF(LogSkeletalMesh, Warning, "Overlay material per section with missing usage flag was applied to skeletal mesh[%ls] LOD %d, section index %d.", *InMeshDesc.GetSkinnedAsset()->GetPathName(), LODIdx, SectionIndex);
 					FMaterialOverlayHelper::ForceMaterial(MaterialSlotsOverlayMaterial, UseMaterialIndex, SectionOverlayMaterial);
 				}
 				else if (bUsePSOPrecacheFallbackMaterial)
@@ -292,12 +292,12 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 		if (bAnySectionHasSkelMeshUsage && !OverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_SkeletalMesh))
 		{
 			bInvalidUsage = true;
-			UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material with missing skel mesh usage flag was applied to skeletal mesh %s"), *InMeshDesc.GetSkinnedAsset()->GetPathName());
+			UE_LOGF(LogSkeletalMesh, Warning, "Overlay material with missing skel mesh usage flag was applied to skeletal mesh %ls", *InMeshDesc.GetSkinnedAsset()->GetPathName());
 		}
 		if (bAnySectionHasMeshDeformerUsage && !OverlayMaterial->CheckMaterialUsage_Concurrent(MATUSAGE_MeshDeformer))
 		{
 			bInvalidUsage = true;
-			UE_LOG(LogSkeletalMesh, Warning, TEXT("Overlay material with missing mesh deformer usage flag was applied to skeletal mesh %s"), *InMeshDesc.GetSkinnedAsset()->GetPathName());
+			UE_LOGF(LogSkeletalMesh, Warning, "Overlay material with missing mesh deformer usage flag was applied to skeletal mesh %ls", *InMeshDesc.GetSkinnedAsset()->GetPathName());
 		}
 		if (bInvalidUsage || bUsePSOPrecacheFallbackMaterial)
 		{
@@ -601,7 +601,7 @@ void FSkeletalMeshSceneProxy::GetMeshElementsConditionallySelectable(const TArra
 	if (FirstLODIdx == INDEX_NONE)
 	{
 #if DO_CHECK
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("Skeletal mesh %s has no valid LODs for rendering."), *GetResourceName().ToString());
+		UE_LOGF(LogSkeletalMesh, Warning, "Skeletal mesh %ls has no valid LODs for rendering.", *GetResourceName().ToString());
 #endif
 	}
 	else

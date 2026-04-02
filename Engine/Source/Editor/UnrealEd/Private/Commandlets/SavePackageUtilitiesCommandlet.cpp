@@ -13,6 +13,6 @@ USavePackageUtilitiesCommandlet::USavePackageUtilitiesCommandlet(const FObjectIn
 
 int32 USavePackageUtilitiesCommandlet::Main(const FString& Params)
 {
-	UE_LOG(LogCore, Error, TEXT("SavePackageUtilitiesCommandlet is no longer needed. Contact Epic if you need this functionality."));
+	UE_LOGF(LogCore, Error, "SavePackageUtilitiesCommandlet is no longer needed. Contact Epic if you need this functionality.");
 	return 0;
 }

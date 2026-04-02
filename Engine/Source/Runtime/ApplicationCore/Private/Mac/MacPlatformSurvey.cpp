@@ -127,7 +127,7 @@ bool FMacPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResults, b
 	}
 	else
 	{
-		UE_LOG(LogMac, Warning, TEXT("FMacPlatformSurvey::TickSurveyHardware() failed to get root-folder drive size") );
+		UE_LOGF(LogMac, Warning, "FMacPlatformSurvey::TickSurveyHardware() failed to get root-folder drive size" );
 		OutResults.ErrorCount++;
 		WriteFStringToResults(OutResults.LastSurveyError, TEXT("attributesOfFileSystemForPath failed"));
 		WriteFStringToResults(OutResults.LastSurveyErrorDetail, TEXT(""));
@@ -166,7 +166,7 @@ bool FMacPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResults, b
 	}
 	else
 	{
-		UE_LOG(LogMac, Warning, TEXT("FMacPlatformSurvey::TickSurveyHardware() failed to get system power sources info. Assuming desktop Mac.") );
+		UE_LOGF(LogMac, Warning, "FMacPlatformSurvey::TickSurveyHardware() failed to get system power sources info. Assuming desktop Mac." );
 		OutResults.ErrorCount++;
 		WriteFStringToResults(OutResults.LastSurveyError, TEXT("IOPSCopyPowerSourcesInfo() failed to get system power sources info"));
 		WriteFStringToResults(OutResults.LastSurveyErrorDetail, TEXT(""));

@@ -385,7 +385,7 @@ void FMassArchetypeEntityCollectionWithPayload::CreateEntityRangesWithPayload(co
 			// in Archetypes and the "invalid" EntityData doesn't correspond to any, all the invalid entities 
 			// will be silently filtered out.
 			EntityData[i] = FEntityInArchetype();
-			UE_LOG(LogMass, Warning, TEXT("%hs: Invalid entity handle passed in. Ignoring it, but check your code to make sure you don't mix synchronous entity-mutating Mass API function calls with Mass commands")
+			UE_LOGF(LogMass, Warning, "%s: Invalid entity handle passed in. Ignoring it, but check your code to make sure you don't mix synchronous entity-mutating Mass API function calls with Mass commands"
 				, __FUNCTION__);
 		}
 	}

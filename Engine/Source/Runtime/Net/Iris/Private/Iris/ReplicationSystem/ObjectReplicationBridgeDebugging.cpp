@@ -225,7 +225,7 @@ void RemoteProtocolMismatchDetected(TMap<FObjectKey, bool>& ArchetypesAlreadyPri
 
 			TStringBuilder<4096> StringBuilder;
 			PrintDefaultNetObjectState(ReplicationSystem, ConnectionId, RegisteredFragments, StringBuilder);
-			UE_LOG(LogIris, Error, TEXT("Printing replication state of CDO %s used for %s:\n%s"), *GetNameSafe(ArchetypeOrCDOKey), *GetNameSafe(InstancePtr), StringBuilder.ToString());
+			UE_LOGF(LogIris, Error, "Printing replication state of CDO %ls used for %ls:\n%ls", *GetNameSafe(ArchetypeOrCDOKey), *GetNameSafe(InstancePtr), StringBuilder.ToString());
 		}
 	}
 }
@@ -284,7 +284,7 @@ void LogRootObjectList(FLogContext& LogContext, bool bLogSubObjects)
 
 	for (const FRootObjectData& RootObject : LogContext.RootObjectArray)
 	{
-		UE_LOG(LogIris, Display, TEXT("%s %s"), *PrintNetObject(NetRefHandleManager, RootObject.ObjectIndex), LogContext.OptionalObjectPrint ? *LogContext.OptionalObjectPrint(RootObject.ObjectIndex) : TEXT(""));
+		UE_LOGF(LogIris, Display, "%ls %ls", *PrintNetObject(NetRefHandleManager, RootObject.ObjectIndex), LogContext.OptionalObjectPrint ? *LogContext.OptionalObjectPrint(RootObject.ObjectIndex) : TEXT(""));
 
 		LogContext.NumRootObjects++;
 
@@ -293,7 +293,7 @@ void LogRootObjectList(FLogContext& LogContext, bool bLogSubObjects)
 			TArrayView<const FInternalNetRefIndex> SubObjects = NetRefHandleManager->GetSubObjects(RootObject.ObjectIndex);
 			for (FInternalNetRefIndex SubObjectIndex : SubObjects)
 			{
-				UE_LOG(LogIris, Display, TEXT("\t%s %s"), *PrintNetObject(NetRefHandleManager, SubObjectIndex), LogContext.OptionalObjectPrint ? *LogContext.OptionalObjectPrint(SubObjectIndex) : TEXT(""));
+				UE_LOGF(LogIris, Display, "\t%ls %ls", *PrintNetObject(NetRefHandleManager, SubObjectIndex), LogContext.OptionalObjectPrint ? *LogContext.OptionalObjectPrint(SubObjectIndex) : TEXT(""));
 
 				LogContext.NumSubObjects++;
 			}
@@ -425,14 +425,14 @@ FAutoConsoleCommand ObjectBridgePrintDynamicFilterConfig(
 	UReplicationSystem* RepSystem = FindReplicationSystemFromArg(Args);
 	if (!RepSystem)
 	{
-		UE_LOG(LogIris, Error, TEXT("Could not find ReplicationSystem."));
+		UE_LOGF(LogIris, Error, "Could not find ReplicationSystem.");
 		return;
 	}
 
 	UObjectReplicationBridge* ObjectBridge = RepSystem->GetReplicationBridge();
 	if (!ObjectBridge)
 	{
-		UE_LOG(LogIris, Error, TEXT("Could not find ObjectReplicationBridge."));
+		UE_LOGF(LogIris, Error, "Could not find ObjectReplicationBridge.");
 		return;
 	}
 
@@ -450,14 +450,14 @@ FAutoConsoleCommand ObjectBridgePrintDynamicFilterConfigIssues(
 	UReplicationSystem* RepSystem = FindReplicationSystemFromArg(Args);
 	if (!RepSystem)
 	{
-		UE_LOG(LogIris, Error, TEXT("Could not find ReplicationSystem."));
+		UE_LOGF(LogIris, Error, "Could not find ReplicationSystem.");
 		return;
 	}
 
 	UObjectReplicationBridge* ObjectBridge = RepSystem->GetReplicationBridge();
 	if (!ObjectBridge)
 	{
-		UE_LOG(LogIris, Error, TEXT("Could not find ObjectReplicationBridge."));
+		UE_LOGF(LogIris, Error, "Could not find ObjectReplicationBridge.");
 		return;
 	}
 
@@ -472,12 +472,12 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 
 	const UReplicationSystem* RepSystem = GetReplicationSystem();
 
-	UE_LOG(LogIrisFilterConfig, Display, TEXT(""));
+	UE_LOGF(LogIrisFilterConfig, Display, "");
 
 	const EDynamicFilterPrintTraits PrintTraits = static_cast<EDynamicFilterPrintTraits>(ArgTraits);
 	if (EnumHasAnyFlags(PrintTraits, EDynamicFilterPrintTraits::Config))
 	{
-		UE_LOG(LogIrisFilterConfig, Display, TEXT("### Begin Default Dynamic Filter Class Config ###"));
+		UE_LOGF(LogIrisFilterConfig, Display, "### Begin Default Dynamic Filter Class Config ###");
 		{
 			TMap<FName, FClassFilterInfo> SortedClassConfig = ClassesWithDynamicFilter;
 
@@ -487,15 +487,15 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 				const FName ClassName = MapIt.Key();
 				const FClassFilterInfo FilterInfo = MapIt.Value();
 
-				UE_LOG(LogIrisFilterConfig, Display, TEXT("\t%s -> %s"), *ClassName.ToString(), *RepSystem->GetFilterName(FilterInfo.FilterHandle).ToString());
+				UE_LOGF(LogIrisFilterConfig, Display, "\t%ls -> %ls", *ClassName.ToString(), *RepSystem->GetFilterName(FilterInfo.FilterHandle).ToString());
 			}
 		}
-		UE_LOG(LogIrisFilterConfig, Display, TEXT("### End Default Dynamic Filter Class Config ###"));
+		UE_LOGF(LogIrisFilterConfig, Display, "### End Default Dynamic Filter Class Config ###");
 	}
 
 	if (EnumHasAnyFlags(PrintTraits, EDynamicFilterPrintTraits::IssueDetection))
 	{
-		UE_LOG(LogIrisFilterConfig, Display, TEXT("### Begin Dynamic Filter Class Config Issue Detection ###"));
+		UE_LOGF(LogIrisFilterConfig, Display, "### Begin Dynamic Filter Class Config Issue Detection ###");
 		{
 			const UObjectReplicationBridgeConfig* BridgeConfig = UObjectReplicationBridgeConfig::GetConfig();
 
@@ -561,7 +561,7 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 				}
 				else
 				{
-					UE_LOG(LogIrisFilterConfig, Warning, TEXT("\tCan't find class %s. Check spelling."), ToCStr(ClassName));
+					UE_LOGF(LogIrisFilterConfig, Warning, "\tCan't find class %ls. Check spelling.", ToCStr(ClassName));
 				}
 			}
 
@@ -641,7 +641,7 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 										else
 										{
 											// Log a message and don't recurse into child classes
-											UE_LOG(LogIrisFilterConfig, Display, TEXT("Child class %s uses a different filter than its closest configured super class %s. Child class filter: %s Parent class filter: %s. Recommend adding an explicit filter config."), ToCStr(GetConfigClassPathName(ChildClass).ToString()), ToCStr(SuperClassPath.ToString()), ToCStr(RepSystem->GetFilterName(ChildClassFilter).ToString()), ToCStr(RepSystem->GetFilterName(SuperClassFilterInfo->FilterHandle).ToString()));
+											UE_LOGF(LogIrisFilterConfig, Display, "Child class %ls uses a different filter than its closest configured super class %ls. Child class filter: %ls Parent class filter: %ls. Recommend adding an explicit filter config.", ToCStr(GetConfigClassPathName(ChildClass).ToString()), ToCStr(SuperClassPath.ToString()), ToCStr(RepSystem->GetFilterName(ChildClassFilter).ToString()), ToCStr(RepSystem->GetFilterName(SuperClassFilterInfo->FilterHandle).ToString()));
 										}
 										break;
 									}
@@ -664,7 +664,7 @@ void UObjectReplicationBridge::PrintDynamicFilterClassConfig(uint32 ArgTraits)
 				}
 			}
 		}
-		UE_LOG(LogIrisFilterConfig, Display, TEXT("### End Dynamic Filter Class Config Issue Dection ###"));
+		UE_LOGF(LogIrisFilterConfig, Display, "### End Dynamic Filter Class Config Issue Dection ###");
 	}
 }
 
@@ -693,8 +693,8 @@ void UObjectReplicationBridge::PrintReplicatedObjects(uint32 ArgTraits) const
 	using namespace UE::Net::Private;
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
 
-	UE_LOG(LogIris, Display, TEXT("################ Start Printing ALL Replicated Objects ################"));
-	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOGF(LogIris, Display, "################ Start Printing ALL Replicated Objects ################");
+	UE_LOGF(LogIris, Display, "");
 
 	uint32 TotalRootObjects = 0;
 	uint32 TotalSubObjects = 0;
@@ -721,9 +721,9 @@ void UObjectReplicationBridge::PrintReplicatedObjects(uint32 ArgTraits) const
 	FLogContext LogContext = {.NetRefHandleManager = NetRefHandleManager, .RootObjectArray = RootObjectArray, .OptionalObjectPrint = PrintClassOrProtocol};
 	LogViaTrait(LogContext, (EPrintTraits)ArgTraits, EPrintTraits::Default);
 
-	UE_LOG(LogIris, Display, TEXT(""));
-	UE_LOG(LogIris, Display, TEXT("Printed %u root objects and %u sub objects"), LogContext.NumRootObjects, LogContext.NumSubObjects);
-	UE_LOG(LogIris, Display, TEXT("################ Stop Printing ALL Replicated Objects ################"));
+	UE_LOGF(LogIris, Display, "");
+	UE_LOGF(LogIris, Display, "Printed %u root objects and %u sub objects", LogContext.NumRootObjects, LogContext.NumSubObjects);
+	UE_LOGF(LogIris, Display, "################ Stop Printing ALL Replicated Objects ################");
 }
 
 //-----------------------------------------------
@@ -750,8 +750,8 @@ void UObjectReplicationBridge::PrintRelevantObjects(uint32 ArgTraits) const
 	using namespace UE::Net::Private;
 	using namespace UE::Net::Private::ObjectBridgeDebugging;
 
-	UE_LOG(LogIris, Display, TEXT("################ Start Printing Relevant Objects ################"));
-	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOGF(LogIris, Display, "################ Start Printing Relevant Objects ################");
+	UE_LOGF(LogIris, Display, "");
 
 	FNetBitArray RootObjects;
 	RootObjects.Init(NetRefHandleManager->GetCurrentMaxInternalNetRefIndex());
@@ -767,9 +767,9 @@ void UObjectReplicationBridge::PrintRelevantObjects(uint32 ArgTraits) const
 	FLogContext LogContext = {.NetRefHandleManager = NetRefHandleManager, .RootObjectArray = RootObjectArray };
 	LogViaTrait(LogContext, (EPrintTraits)ArgTraits, EPrintTraits::Default);
 
-	UE_LOG(LogIris, Display, TEXT(""));
-	UE_LOG(LogIris, Display, TEXT("Printed %u root objects and %u sub objects"), LogContext.NumRootObjects, LogContext.NumSubObjects);
-	UE_LOG(LogIris, Display, TEXT("################ Stop Printing Relevant Objects ################"));
+	UE_LOGF(LogIris, Display, "");
+	UE_LOGF(LogIris, Display, "Printed %u root objects and %u sub objects", LogContext.NumRootObjects, LogContext.NumSubObjects);
+	UE_LOGF(LogIris, Display, "################ Stop Printing Relevant Objects ################");
 }
 
 //-----------------------------------------------
@@ -798,8 +798,8 @@ void UObjectReplicationBridge::PrintAlwaysRelevantObjects(uint32 ArgTraits) cons
 
 	FReplicationSystemInternal* ReplicationSystemInternal = GetReplicationSystem()->GetReplicationSystemInternal();
 
-	UE_LOG(LogIris, Display, TEXT("################ Start Printing Always Relevant Objects ################"));
-	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOGF(LogIris, Display, "################ Start Printing Always Relevant Objects ################");
+	UE_LOGF(LogIris, Display, "");
 
 	FNetBitArray AlwaysRelevantList;
 	AlwaysRelevantList.Init(NetRefHandleManager->GetCurrentMaxInternalNetRefIndex());
@@ -835,9 +835,9 @@ void UObjectReplicationBridge::PrintAlwaysRelevantObjects(uint32 ArgTraits) cons
 	FLogContext LogContext = {.NetRefHandleManager=NetRefHandleManager, .RootObjectArray=AlwaysRelevantObjects };
 	LogViaTrait(LogContext, (EPrintTraits)ArgTraits, EPrintTraits::Default);
 
-	UE_LOG(LogIris, Display, TEXT(""));
-	UE_LOG(LogIris, Display, TEXT("Printed %u root objects and %u subobjects"), LogContext.NumRootObjects, LogContext.NumSubObjects);
-	UE_LOG(LogIris, Display, TEXT("################ Stop Printing Always Relevant Objects ################"));
+	UE_LOGF(LogIris, Display, "");
+	UE_LOGF(LogIris, Display, "Printed %u root objects and %u subobjects", LogContext.NumRootObjects, LogContext.NumSubObjects);
+	UE_LOGF(LogIris, Display, "################ Stop Printing Always Relevant Objects ################");
 }
 
 //-----------------------------------------------
@@ -893,13 +893,13 @@ void UObjectReplicationBridge::PrintRelevantObjectsForConnections(const TArray<F
 			}
 			else
 			{
-				UE_LOG(LogIris, Warning, TEXT("UObjectReplicationBridge::PrintRelevantObjectsForConnections ConnectionId: %u is not valid"), ConnectionId);
+				UE_LOGF(LogIris, Warning, "UObjectReplicationBridge::PrintRelevantObjectsForConnections ConnectionId: %u is not valid", ConnectionId);
 			}
 		}
 	}
 
-	UE_LOG(LogIris, Display, TEXT("################ Start Printing Relevant Objects of %d Connections ################"), ConnectionsToPrint.CountSetBits());
-	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOGF(LogIris, Display, "################ Start Printing Relevant Objects of %d Connections ################", ConnectionsToPrint.CountSetBits());
+	UE_LOGF(LogIris, Display, "");
 
 	const bool bWithFilterInfo = nullptr != Args.FindByPredicate([](const FString& Str) { return Str.Contains(TEXT("WithFilter")); });
 
@@ -914,9 +914,9 @@ void UObjectReplicationBridge::PrintRelevantObjectsForConnections(const TArray<F
 			ViewLocs += FString::Printf(TEXT("%s "), *UserView.Pos.ToCompactString());
 		}
 
-		UE_LOG(LogIris, Display, TEXT(""));
-		UE_LOG(LogIris, Display, TEXT("###### Begin Relevant list of Connection:%u ViewPos:%s Named: %s ######"), ConnectionId, *ViewLocs, *PrintConnectionInfo(ConnectionId));
-		UE_LOG(LogIris, Display, TEXT(""));
+		UE_LOGF(LogIris, Display, "");
+		UE_LOGF(LogIris, Display, "###### Begin Relevant list of Connection:%u ViewPos:%ls Named: %ls ######", ConnectionId, *ViewLocs, *PrintConnectionInfo(ConnectionId));
+		UE_LOGF(LogIris, Display, "");
 
 		FNetBitArray RootObjects;
 		RootObjects.Init(NetRefHandleManager->GetCurrentMaxInternalNetRefIndex());
@@ -937,13 +937,13 @@ void UObjectReplicationBridge::PrintRelevantObjectsForConnections(const TArray<F
 		FLogContext LogContext = {.NetRefHandleManager=NetRefHandleManager, .RootObjectArray=RelevantObjects, .OptionalObjectPrint=AddFilterInfo};
 		LogViaTrait(LogContext, ArgTraits, EPrintTraits::Default);
 
-		UE_LOG(LogIris, Display, TEXT(""));
-		UE_LOG(LogIris, Display, TEXT("###### Stop Relevant list of Connection:%u | Total: %u root objects relevant ######"), ConnectionId, LogContext.NumRootObjects);
-		UE_LOG(LogIris, Display, TEXT(""));
+		UE_LOGF(LogIris, Display, "");
+		UE_LOGF(LogIris, Display, "###### Stop Relevant list of Connection:%u | Total: %u root objects relevant ######", ConnectionId, LogContext.NumRootObjects);
+		UE_LOGF(LogIris, Display, "");
 	});
 
-	UE_LOG(LogIris, Display, TEXT(""));
-	UE_LOG(LogIris, Display, TEXT("################ Stop Printing Relevant Objects of %d Connections ################"), ConnectionsToPrint.CountSetBits());
+	UE_LOGF(LogIris, Display, "");
+	UE_LOGF(LogIris, Display, "################ Stop Printing Relevant Objects of %d Connections ################", ConnectionsToPrint.CountSetBits());
 }
 
 //-----------------------------------------------
@@ -1072,8 +1072,8 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 		});
 	}
 
-	UE_LOG(LogIris, Display, TEXT("################ Start Printing NetCullDistance Values ################"));
-	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOGF(LogIris, Display, "################ Start Printing NetCullDistance Values ################");
+	UE_LOGF(LogIris, Display, "");
 
 	int32 NumClassesPrinted = 0;
 	for (auto ClassIt = ClassCullDistanceMap.CreateIterator(); ClassIt; ++ClassIt)
@@ -1081,12 +1081,12 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 		FCullDistanceInfo& Info = ClassIt.Value();
 		UClass* Class = Info.Class;
 
-		UE_LOG(LogIris, Display, TEXT("MostCommon NetCullDistance: %f | Class: %s | Instances: %u | Overrides: %u"), Info.FindMostUsedCullDistance(), *Info.Class->GetName(), Info.NumTotal, Info.NumOverrides);
+		UE_LOGF(LogIris, Display, "MostCommon NetCullDistance: %f | Class: %ls | Instances: %u | Overrides: %u", Info.FindMostUsedCullDistance(), *Info.Class->GetName(), Info.NumTotal, Info.NumOverrides);
 
 		Info.UniqueCullDistances.KeySort([](const float& lhs, const float& rhs){ return lhs >= rhs; });
 		for (auto DivergentIt = Info.UniqueCullDistances.CreateConstIterator(); DivergentIt; ++DivergentIt)
 		{
-			UE_LOG(LogIris, Display, TEXT("\tNetCullDistance: %f | UseCount: %d/%d (%.2f%%)"), DivergentIt.Key(), DivergentIt.Value(), Info.NumTotal,((float)DivergentIt.Value()/(float)Info.NumTotal)*100.f);
+			UE_LOGF(LogIris, Display, "\tNetCullDistance: %f | UseCount: %d/%d (%.2f%%)", DivergentIt.Key(), DivergentIt.Value(), Info.NumTotal,((float)DivergentIt.Value()/(float)Info.NumTotal)*100.f);
 		}
 
 		if (++NumClassesPrinted == NumClassesToPrint)
@@ -1095,8 +1095,8 @@ void UObjectReplicationBridge::PrintNetCullDistances(const TArray<FString>& Args
 		}
 	}
 	
-	UE_LOG(LogIris, Display, TEXT(""));
-	UE_LOG(LogIris, Display, TEXT("################ Stop Printing NetCullDistance Values ################"));
+	UE_LOGF(LogIris, Display, "");
+	UE_LOGF(LogIris, Display, "################ Stop Printing NetCullDistance Values ################");
 }
 
 //-----------------------------------------------
@@ -1111,14 +1111,14 @@ FAutoConsoleCommand ObjectBridgePrintPushBasedStatuses(
 	UReplicationSystem* RepSystem = FindReplicationSystemFromArg(Args);
 	if (!RepSystem)
 	{
-		UE_LOG(LogIris, Error, TEXT("Could not find ReplicationSystem."));
+		UE_LOGF(LogIris, Error, "Could not find ReplicationSystem.");
 		return;
 	}
 
 	UObjectReplicationBridge* ObjectBridge = RepSystem->GetReplicationBridge();
 	if (!ObjectBridge)
 	{
-		UE_LOG(LogIris, Error, TEXT("Could not find ObjectReplicationBridge."));
+		UE_LOGF(LogIris, Error, "Could not find ObjectReplicationBridge.");
 		return;
 	}
 
@@ -1133,7 +1133,7 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 	FReplicationProtocolManager* ProtocolManager = GetReplicationProtocolManager();
 	if (!ProtocolManager)
 	{
-		UE_LOG(LogIris, Error, TEXT("Could not find ReplicationProtocolManager."));
+		UE_LOGF(LogIris, Error, "Could not find ReplicationProtocolManager.");
 		return;
 	}
 
@@ -1179,15 +1179,15 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 		return A.Class->GetName() < B.Class->GetName();
 	});
 
-	UE_LOG(LogIris, Display, TEXT("################ Start Printing Push-Based Statuses ################"));
-	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOGF(LogIris, Display, "################ Start Printing Push-Based Statuses ################");
+	UE_LOGF(LogIris, Display, "");
 
 	for (const FPushBasedInfo& Info : PushBasedInfos)
 	{
-		UE_LOG(LogIris, Display, TEXT("%s (RefCount: %d) (PushBased: %d)"), ToCStr(Info.Class->GetName()), Info.RefCount, (int32)Info.bIsFullyPushBased);
+		UE_LOGF(LogIris, Display, "%ls (RefCount: %d) (PushBased: %d)", ToCStr(Info.Class->GetName()), Info.RefCount, (int32)Info.bIsFullyPushBased);
 		if (!Info.bIsFullyPushBased)
 		{
-			UE_LOG(LogIris, Display, TEXT("\tPrinting properties that aren't push-based:"));
+			UE_LOGF(LogIris, Display, "\tPrinting properties that aren't push-based:");
 
 			TArray<FLifetimeProperty> LifetimeProps;
 			LifetimeProps.Reserve(Info.Class->ClassReps.Num());
@@ -1198,14 +1198,14 @@ void UObjectReplicationBridge::PrintPushBasedStatuses() const
 				{
 					const FRepRecord& RepRecord = Info.Class->ClassReps[LifetimeProp.RepIndex];
 					const FProperty* Prop = RepRecord.Property;
-					UE_LOG(LogIris, Display, TEXT("\t\t%s"), ToCStr(Prop->GetPathName()));
+					UE_LOGF(LogIris, Display, "\t\t%ls", ToCStr(Prop->GetPathName()));
 				}
 			}
 		}
 	}
 
-	UE_LOG(LogIris, Display, TEXT(""));
-	UE_LOG(LogIris, Display, TEXT("################ Stop Printing Push-Based Statuses ################"));
+	UE_LOGF(LogIris, Display, "");
+	UE_LOGF(LogIris, Display, "################ Stop Printing Push-Based Statuses ################");
 }
 
 //-----------------------------------------------
@@ -1230,14 +1230,14 @@ FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray< FString >& Args)
 	UReplicationSystem* RepSystem = FindReplicationSystemFromArg(Args);
 	if (!RepSystem)
 	{
-		UE_LOG(LogIris, Error, TEXT("Could not find ReplicationSystem."));
+		UE_LOGF(LogIris, Error, "Could not find ReplicationSystem.");
 		return;
 	}
 
 	UObjectReplicationBridge* ObjectBridge = RepSystem->GetReplicationBridge();
 	if (!ObjectBridge)
 	{
-		UE_LOG(LogIris, Error, TEXT("Could not find ObjectReplicationBridge."));
+		UE_LOGF(LogIris, Error, "Could not find ObjectReplicationBridge.");
 		return;
 	}
 
@@ -1305,8 +1305,8 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 
 	const FInternalNetRefIndex ObjectIndex = NetRefHandleManager->GetInternalIndex(NetRefHandle);
 
-	UE_LOG(LogIris, Display, TEXT("################ Start Printing debug info for: %s ################"), *NetRefHandleManager->PrintObjectFromNetRefHandle(NetRefHandle));
-	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOGF(LogIris, Display, "################ Start Printing debug info for: %ls ################", *NetRefHandleManager->PrintObjectFromNetRefHandle(NetRefHandle));
+	UE_LOGF(LogIris, Display, "");
 
 #if !UE_BUILD_SHIPPING
 	if (!EnumHasAnyFlags(PrintTraits, EPrintDebugInfoTraits::NoProtocolState))
@@ -1315,13 +1315,13 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 		IrisDebugHelper::NetObjectStateToString(StringBuilder, NetRefHandle);
 
 		// Protocol state
-		UE_LOG(LogIris, Display, TEXT("\tNetObjectState: %s"), *StringBuilder);
+		UE_LOGF(LogIris, Display, "\tNetObjectState: %ls", *StringBuilder);
 	}
 #endif
 
-	UE_LOG(LogIris, Display, TEXT(""));
-	UE_LOG(LogIris, Display, TEXT("For Connection: %s"), *PrintConnectionInfo(ConnectionId))
-	UE_LOG(LogIris, Display, TEXT(""));
+	UE_LOGF(LogIris, Display, "");
+	UE_LOGF(LogIris, Display, "For Connection: %ls", *PrintConnectionInfo(ConnectionId))
+	UE_LOGF(LogIris, Display, "");
 
 	if (GetReplicationSystem()->IsServer())
 	{
@@ -1330,62 +1330,62 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 		{
 			if (Filtering.GetRelevantObjectsInScope(ConnectionId).IsBitSet(ObjectIndex))
 			{
-				UE_LOG(LogIris, Display, TEXT("\tRelevant to connection: %d"), ConnectionId);
+				UE_LOGF(LogIris, Display, "\tRelevant to connection: %d", ConnectionId);
 			}
 			else
 			{
-				UE_LOG(LogIris, Display, TEXT("\tNot relevant to connection: %d"), ConnectionId);
+				UE_LOGF(LogIris, Display, "\tNot relevant to connection: %d", ConnectionId);
 			}
 
 			if (const FReplicationWriter* ReplicationWriter = Connection->ReplicationWriter)
 			{
 				// Replication Writer Info
-				UE_LOG(LogIris, Display, TEXT("\tReplicationWriter: %s"), *ReplicationWriter->PrintObjectInfo(ObjectIndex));
+				UE_LOGF(LogIris, Display, "\tReplicationWriter: %ls", *ReplicationWriter->PrintObjectInfo(ObjectIndex));
 			}
 			else
 			{
-				UE_LOG(LogIris, Display, TEXT("\tReplicationWriter: not found ?"));
+				UE_LOGF(LogIris, Display, "\tReplicationWriter: not found ?");
 			}
 
 			// Prioritizer
-			UE_LOG(LogIris, Display, TEXT("\tPrioritizer: Priority: %f"), Prioritization.GetObjectPriorityForConnection(ConnectionId, ObjectIndex));
+			UE_LOGF(LogIris, Display, "\tPrioritizer: Priority: %f", Prioritization.GetObjectPriorityForConnection(ConnectionId, ObjectIndex));
 
 			// DeltaCompression info
 			if (DeltaManager.GetDeltaCompressionStatus(ObjectIndex) == ENetObjectDeltaCompressionStatus::Allow)
 			{
-				UE_LOG(LogIris, Display, TEXT("\tDeltaCompression: %s"), *DeltaManager.PrintDeltaCompressionStatus(ConnectionId, ObjectIndex));
+				UE_LOGF(LogIris, Display, "\tDeltaCompression: %ls", *DeltaManager.PrintDeltaCompressionStatus(ConnectionId, ObjectIndex));
 			}
 			else
 			{
-				UE_LOG(LogIris, Display, TEXT("\tDeltaCompression: not enabled"));
+				UE_LOGF(LogIris, Display, "\tDeltaCompression: not enabled");
 			}
 		}
 		else
 		{
-			UE_LOG(LogIris, Display, TEXT("\tNo valid connection with id: %u"), ConnectionId);
+			UE_LOGF(LogIris, Display, "\tNo valid connection with id: %u", ConnectionId);
 		}
 
 		// World location
 		if (const TOptional<FWorldLocations::FWorldInfo> WorldInfo = WorldLocations.GetWorldInfo(ObjectIndex))
 		{
-			UE_LOG(LogIris, Display, TEXT("\tWorldLocation: %s | CullDistance: %f"), *WorldInfo->WorldLocation.ToCompactString(), WorldInfo->CullDistance);
+			UE_LOGF(LogIris, Display, "\tWorldLocation: %ls | CullDistance: %f", *WorldInfo->WorldLocation.ToCompactString(), WorldInfo->CullDistance);
 		}
 		else
 		{
-			UE_LOG(LogIris, Display, TEXT("\tWorldLocation: None"));
+			UE_LOGF(LogIris, Display, "\tWorldLocation: None");
 		}
 
 		// Filter Info
-		UE_LOG(LogIris, Display, TEXT("\tFilterInfo: %s"), *Filtering.PrintFilterObjectInfo(ObjectIndex, ConnectionId));
+		UE_LOGF(LogIris, Display, "\tFilterInfo: %ls", *Filtering.PrintFilterObjectInfo(ObjectIndex, ConnectionId));
 
 		// Child Dependents
 		{
 			const TArrayView<const FDependentObjectInfo> DependentInfos = NetRefHandleManager->GetDependentObjectInfos(ObjectIndex);
 			
-			UE_CLOG(!DependentInfos.IsEmpty(), LogIris, Display, TEXT("\tChildDependents: %d childs"), DependentInfos.Num());
+			UE_CLOGF(!DependentInfos.IsEmpty(), LogIris, Display, "\tChildDependents: %d childs", DependentInfos.Num());
 			for (int32 i=0; i < DependentInfos.Num(); ++i)
 			{
-				UE_LOG(LogIris, Display, TEXT("\t\t[%i] %s (%s)"), i, *NetRefHandleManager->PrintObjectFromIndex(DependentInfos[i].NetRefIndex), LexToString(DependentInfos[i].SchedulingHint));
+				UE_LOGF(LogIris, Display, "\t\t[%i] %ls (%ls)", i, *NetRefHandleManager->PrintObjectFromIndex(DependentInfos[i].NetRefIndex), LexToString(DependentInfos[i].SchedulingHint));
 			}
 
 		}
@@ -1393,20 +1393,20 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 		// Parent Dependents
 		{
 			const TArrayView<const FInternalNetRefIndex> ParentDependents = NetRefHandleManager->GetDependentObjectParents(ObjectIndex);
-			UE_CLOG(!ParentDependents.IsEmpty(), LogIris, Display, TEXT("\tParentDependents: %d parents"), ParentDependents.Num());
+			UE_CLOGF(!ParentDependents.IsEmpty(), LogIris, Display, "\tParentDependents: %d parents", ParentDependents.Num());
 			for (int32 i = 0; i < ParentDependents.Num(); ++i)
 			{
-				UE_LOG(LogIris, Display, TEXT("\t\t[%i] %s"), i, *NetRefHandleManager->PrintObjectFromIndex(ParentDependents[i]));
+				UE_LOGF(LogIris, Display, "\t\t[%i] %ls", i, *NetRefHandleManager->PrintObjectFromIndex(ParentDependents[i]));
 			}
 		}
 
 		// Creation dependencies
 		{
 			TConstArrayView<const FInternalNetRefIndex> CreationDependencies = NetRefHandleManager->GetCreationDependencies(ObjectIndex);
-			UE_CLOG(!CreationDependencies.IsEmpty(), LogIris, Display, TEXT("\tCreationDependencies: %d parents"), CreationDependencies.Num());
+			UE_CLOGF(!CreationDependencies.IsEmpty(), LogIris, Display, "\tCreationDependencies: %d parents", CreationDependencies.Num());
 			for (int32 i=0; i < CreationDependencies.Num(); i++)
 			{
-				UE_LOG(LogIris, Display, TEXT("\t\t[%i] %s"), i, *NetRefHandleManager->PrintObjectFromIndex(CreationDependencies[i]));
+				UE_LOGF(LogIris, Display, "\t\t[%i] %ls", i, *NetRefHandleManager->PrintObjectFromIndex(CreationDependencies[i]));
 			}
 		}
 	}
@@ -1416,21 +1416,21 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 		{
 			if (const FReplicationReader* ReplicationReader = Connection->ReplicationReader)
 			{
-				UE_LOG(LogIris, Display, TEXT("\tReplicationReader: %s"), *ReplicationReader->PrintObjectInfo(ObjectIndex, NetRefHandle));
+				UE_LOGF(LogIris, Display, "\tReplicationReader: %ls", *ReplicationReader->PrintObjectInfo(ObjectIndex, NetRefHandle));
 			}
 			else
 			{
-				UE_LOG(LogIris, Display, TEXT("\tReplicationReader not found ?"));
+				UE_LOGF(LogIris, Display, "\tReplicationReader not found ?");
 			}
 		}
 		else
 		{
-			UE_LOG(LogIris, Display, TEXT("\tNo valid connection with id: %u"), ConnectionId);
+			UE_LOGF(LogIris, Display, "\tNo valid connection with id: %u", ConnectionId);
 		}
 	}
 	
-	UE_LOG(LogIris, Display, TEXT(""));
-	UE_LOG(LogIris, Display, TEXT("################ Stopped Printing debug info for: %s ################"), *NetRefHandleManager->PrintObjectFromNetRefHandle(NetRefHandle));
+	UE_LOGF(LogIris, Display, "");
+	UE_LOGF(LogIris, Display, "################ Stopped Printing debug info for: %ls ################", *NetRefHandleManager->PrintObjectFromNetRefHandle(NetRefHandle));
 
 	// Log dependents if requested
 	if (GetReplicationSystem()->IsServer() && EnumHasAnyFlags(PrintTraits, EPrintDebugInfoTraits::WithDependents))
@@ -1438,9 +1438,9 @@ void UObjectReplicationBridge::PrintDebugInfoForNetRefHandle(const FNetRefHandle
 		const TArrayView<const FDependentObjectInfo> ChildDependents = NetRefHandleManager->GetDependentObjectInfos(ObjectIndex);
 		for (const FDependentObjectInfo& DependentInfo : ChildDependents)
 		{
-			UE_LOG(LogIris, Display, TEXT(""));
-			UE_LOG(LogIris, Display, TEXT("################ Start printing dependent %s of parent %s ################"), *NetRefHandleManager->PrintObjectFromIndex(DependentInfo.NetRefIndex), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex));
-			UE_LOG(LogIris, Display, TEXT(""));
+			UE_LOGF(LogIris, Display, "");
+			UE_LOGF(LogIris, Display, "################ Start printing dependent %ls of parent %ls ################", *NetRefHandleManager->PrintObjectFromIndex(DependentInfo.NetRefIndex), *NetRefHandleManager->PrintObjectFromIndex(ObjectIndex));
+			UE_LOGF(LogIris, Display, "");
 			PrintDebugInfoForNetRefHandle(NetRefHandleManager->GetNetRefHandleFromInternalIndex(DependentInfo.NetRefIndex), ConnectionId, PrintTraits);
 		}
 	}

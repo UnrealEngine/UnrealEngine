@@ -496,7 +496,7 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 
 	if (!IsValid(AnimBank->Asset))
 	{
-		UE_LOG(LogAnimBank, Error, TEXT("Cannot find a valid skinned asset to build the animation bank asset."));
+		UE_LOGF(LogAnimBank, Error, "Cannot find a valid skinned asset to build the animation bank asset.");
 		return false;
 	}
 
@@ -532,7 +532,7 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 		// We should always have compressed data at this point
 		if (!PlatformCompressedData.IsValid(Sequence) || PlatformCompressedData.BoneCompressionCodec == nullptr)
 		{
-			UE_LOG(LogAnimBank, Error, TEXT("Animation bank referenced sequence is missing compressed data!"));
+			UE_LOGF(LogAnimBank, Error, "Animation bank referenced sequence is missing compressed data!");
 			return false;
 		}
 
@@ -639,7 +639,7 @@ bool FAnimBankBuildAsyncCacheTask::BuildData(const UE::FSharedString& Name, cons
 
 		if (BankEntry.SampledBounds.ContainsNaN())
 		{
-			UE_LOG(LogAnimBank, Error, TEXT("BankEntry contains NaN in sampled bounds!"));
+			UE_LOGF(LogAnimBank, Error, "BankEntry contains NaN in sampled bounds!");
 			return false;
 		}
 

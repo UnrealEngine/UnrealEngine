@@ -47,7 +47,7 @@ bool FWaitForProcessToCompleteLatentCommand::Update()
 			ProcessOutput.ParseIntoArray(OutputLines, TEXT("\n"), false);
 			for( int32 i = 0; i < OutputLines.Num(); i++ )
 			{
-				UE_LOG(LogBaseAutomationTests, Log, TEXT("%s"), *OutputLines[i]);
+				UE_LOGF(LogBaseAutomationTests, Log, "%ls", *OutputLines[i]);
 			}
 		}
 
@@ -70,7 +70,7 @@ bool FWaitForProcessToCompleteLatentCommand::Update()
 
 		if( ReturnCode != 0 )
 		{
-			UE_LOG(LogBaseAutomationTests, Error, TEXT("External Tool failed with error code: %i"),ReturnCode);
+			UE_LOGF(LogBaseAutomationTests, Error, "External Tool failed with error code: %i",ReturnCode);
 		}
 	}
 
@@ -137,7 +137,7 @@ bool FRunExternalToolTest::RunTest(const FString& Parameters)
 
 	if( Commands.Num() != 3 )
 	{
-		UE_LOG(LogBaseAutomationTests, Error, TEXT("ERROR Parsing commands for external tool: %s"),*Parameters);
+		UE_LOGF(LogBaseAutomationTests, Error, "ERROR Parsing commands for external tool: %ls",*Parameters);
 		return false;
 	}
 
@@ -170,7 +170,7 @@ bool FRunExternalToolTest::RunTest(const FString& Parameters)
 	}
 	else
 	{
-		UE_LOG(LogBaseAutomationTests, Error, TEXT("Failed to launch executable (%s) for external tool %s"),*Executable, *Parameters);
+		UE_LOGF(LogBaseAutomationTests, Error, "Failed to launch executable (%ls) for external tool %ls",*Executable, *Parameters);
 		FPlatformProcess::ClosePipe(ProcessInfo.ReadPipe, ProcessInfo.WritePipe);
 		return false;
 	}

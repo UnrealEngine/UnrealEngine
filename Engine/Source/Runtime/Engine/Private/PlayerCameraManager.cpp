@@ -214,7 +214,7 @@ void APlayerCameraManager::AssignViewTarget(AActor* NewTarget, FTViewTarget& VT,
 		return;
 	}
 
-// 	UE_LOG(LogPlayerCameraManager, Log, TEXT("%f AssignViewTarget OldTarget: %s, NewTarget: %s, BlendTime: %f"), GetWorld()->TimeSeconds, VT.Target ? *VT.Target->GetFName().ToString() : TEXT("NULL"),
+// 	UE_LOGF(LogPlayerCameraManager, Log, "%f AssignViewTarget OldTarget: %ls, NewTarget: %ls, BlendTime: %f", GetWorld()->TimeSeconds, VT.Target ? *VT.Target->GetFName().ToString() : TEXT("NULL"),
 // 		NewTarget ? *NewTarget->GetFName().ToString() : TEXT("NULL"),
 // 		TransitionParams.BlendTime);
 

@@ -342,41 +342,41 @@ static void MaybeRemoveOverlappingNodesInIntervalTree(
 		FIntervalTreeNode& Root = GIntervalTreeNodeNodeAllocator.Get(*RootNode);
 		uint64 Center = (MinNode + MaxNode + 1) >> 1;
 
-		//UE_LOG(LogTemp, Warning, TEXT("Exploring Node %X [%d, %d] %d%d     interval %llX %llX    node interval %llX %llX   center %llX  "), *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted, MinInterval, MaxInterval, MinNode, MaxNode, Center);
+		//UE_LOGF(LogTemp, Warning, "Exploring Node %X [%d, %d] %d%d     interval %llX %llX    node interval %llX %llX   center %llX  ", *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted, MinInterval, MaxInterval, MinNode, MaxNode, Center);
 
 
 		if (!MinShifted)
 		{
 			if (CurrentShift == MaxShift)
 			{
-				//UE_LOG(LogTemp, Warning, TEXT("LeftBottom %X [%d, %d] %d%d"), *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted);
+				//UE_LOGF(LogTemp, Warning, "LeftBottom %X [%d, %d] %d%d", *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted);
 				ScanNodeListForRemovalFunc(&Root.LeftChildOrRootOfLeftList, Allocator, MinInterval, MaxInterval, Func);
 			}
 			else
 			{
-				//UE_LOG(LogTemp, Warning, TEXT("LeftRecur %X [%d, %d] %d%d"), *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted);
+				//UE_LOGF(LogTemp, Warning, "LeftRecur %X [%d, %d] %d%d", *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted);
 				MaybeRemoveOverlappingNodesInIntervalTree(&Root.LeftChildOrRootOfLeftList, Allocator, MinInterval, FMath::Min(MaxInterval, Center - 1), MinNode, Center - 1, CurrentShift + 1, MaxShift, Func);
 			}
 		}
 
-		//UE_LOG(LogTemp, Warning, TEXT("Center %X [%d, %d] %d%d"), *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted);
+		//UE_LOGF(LogTemp, Warning, "Center %X [%d, %d] %d%d", *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted);
 		ScanNodeListForRemovalFunc(&Root.RootOfOnList, Allocator, MinInterval, MaxInterval, Func);
 
 		if (MaxShifted)
 		{
 			if (CurrentShift == MaxShift)
 			{
-				//UE_LOG(LogTemp, Warning, TEXT("RightBottom %X [%d, %d] %d%d"), *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted);
+				//UE_LOGF(LogTemp, Warning, "RightBottom %X [%d, %d] %d%d", *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted);
 				ScanNodeListForRemovalFunc(&Root.RightChildOrRootOfRightList, Allocator, MinInterval, MaxInterval, Func);
 			}
 			else
 			{
-				//UE_LOG(LogTemp, Warning, TEXT("RightRecur %X [%d, %d] %d%d"), *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted);
+				//UE_LOGF(LogTemp, Warning, "RightRecur %X [%d, %d] %d%d", *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted);
 				MaybeRemoveOverlappingNodesInIntervalTree(&Root.RightChildOrRootOfRightList, Allocator, FMath::Max(MinInterval, Center), MaxInterval, Center, MaxNode, CurrentShift + 1, MaxShift, Func);
 			}
 		}
 
-		//UE_LOG(LogTemp, Warning, TEXT("Done Exploring Node %X [%d, %d] %d%d     interval %llX %llX    node interval %llX %llX   center %llX  "), *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted, MinInterval, MaxInterval, MinNode, MaxNode, Center);
+		//UE_LOGF(LogTemp, Warning, "Done Exploring Node %X [%d, %d] %d%d     interval %llX %llX    node interval %llX %llX   center %llX  ", *RootNode, CurrentShift, MaxShift, !!MinShifted, !!MaxShifted, MinInterval, MaxInterval, MinNode, MaxNode, Center);
 
 		if (Root.LeftChildOrRootOfLeftList == IntervalTreeInvalidIndex && Root.RootOfOnList == IntervalTreeInvalidIndex && Root.RightChildOrRootOfRightList == IntervalTreeInvalidIndex)
 		{
@@ -490,10 +490,10 @@ static bool ScanNodeListWithShrinkingInterval(
 		TItem& Item = Allocator.Get(Iter);
 		uint64 Offset = uint64(GetRequestOffset(Item.OffsetAndPakIndex));
 		uint64 LastByte = Offset + uint64(Item.Size) - 1;
-		//UE_LOG(LogTemp, Warning, TEXT("Test Overlap %llu %llu %llu %llu"), MinInterval, MaxInterval, Offset, LastByte);
+		//UE_LOGF(LogTemp, Warning, "Test Overlap %llu %llu %llu %llu", MinInterval, MaxInterval, Offset, LastByte);
 		if (IntervalsIntersect(MinInterval, MaxInterval, Offset, LastByte))
 		{
-			//UE_LOG(LogTemp, Warning, TEXT("Overlap %llu %llu %llu %llu"), MinInterval, MaxInterval, Offset, LastByte);
+			//UE_LOGF(LogTemp, Warning, "Overlap %llu %llu %llu %llu", MinInterval, MaxInterval, Offset, LastByte);
 			if (!Func(Iter))
 			{
 				return false;

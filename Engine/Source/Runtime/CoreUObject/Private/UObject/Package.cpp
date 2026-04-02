@@ -87,7 +87,7 @@ static FAutoConsoleVariable DumpStackTraceOnPackageDirty(
 					const SIZE_T StackTraceSize = 65536;
 					ANSICHAR StackTrace[StackTraceSize] = { 0 };
 					FPlatformStackWalk::StackWalkAndDump(StackTrace, StackTraceSize, 1);
-					UE_LOG(LogObj, Warning, TEXT("***** Package %s Marked Dirty ******\n%s"), *InPackage->GetPathName(), ANSI_TO_TCHAR(StackTrace));
+					UE_LOGF(LogObj, Warning, "***** Package %ls Marked Dirty ******\n%ls", *InPackage->GetPathName(), ANSI_TO_TCHAR(StackTrace));
 					RunsSoFar++;
 				}
 			});

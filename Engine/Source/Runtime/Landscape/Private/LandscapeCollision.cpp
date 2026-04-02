@@ -836,7 +836,7 @@ FPrimitiveSceneProxy* ULandscapeHeightfieldCollisionComponent::CreateSceneProxy(
 			break;
 
 		default:
-			UE_LOG(LogLandscape, Warning, TEXT("Invalid Value for CVar landscape.CollisionMesh.Show"));
+			UE_LOGF(LogLandscape, Warning, "Invalid Value for CVar landscape.CollisionMesh.Show");
 		}
 
 		if (LocalHeightfield != nullptr)
@@ -975,7 +975,7 @@ void ULandscapeHeightfieldCollisionComponent::CreateCollisionObject()
 					if (bCookedCollisionDataWasDeleted)
 					{
 						// only complain if we actually deleted the data.. otherwise it may have been intentional
-						UE_LOG(LogLandscape, Warning, TEXT("Tried to create heightfield collision for component '%s', but the collision data was deleted!"), *GetName());
+						UE_LOGF(LogLandscape, Warning, "Tried to create heightfield collision for component '%ls', but the collision data was deleted!", *GetName());
 					}
 					return;
 				}
@@ -1859,7 +1859,7 @@ void ULandscapeHeightfieldCollisionComponent::Serialize(FArchive& Ar)
 
 		if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 		{
-			UE_LOG(LogPhysics, Fatal, TEXT("This platform requires cooked packages, and physics data was not cooked into %s."), *GetFullName());
+			UE_LOGF(LogPhysics, Fatal, "This platform requires cooked packages, and physics data was not cooked into %ls.", *GetFullName());
 		}
 
 		if (bCooked)
@@ -1984,7 +1984,7 @@ void ULandscapeHeightfieldCollisionComponent::PostLoad()
 			if (!FMath::IsNearlyEqual(CheckRelativeLocationX, LocalRelativeLocation.X, UE_DOUBLE_KINDA_SMALL_NUMBER) ||
 				!FMath::IsNearlyEqual(CheckRelativeLocationY, LocalRelativeLocation.Y, UE_DOUBLE_KINDA_SMALL_NUMBER))
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("ULandscapeHeightfieldCollisionComponent RelativeLocation disagrees with its section base, attempted automated fix: '%s', %f,%f vs %f,%f."),
+				UE_LOGF(LogLandscape, Warning, "ULandscapeHeightfieldCollisionComponent RelativeLocation disagrees with its section base, attempted automated fix: '%ls', %f,%f vs %f,%f.",
 					*GetFullName(), LocalRelativeLocation.X, LocalRelativeLocation.Y, CheckRelativeLocationX, CheckRelativeLocationY);
 				LocalRelativeLocation.X = CheckRelativeLocationX;
 				LocalRelativeLocation.Y = CheckRelativeLocationY;

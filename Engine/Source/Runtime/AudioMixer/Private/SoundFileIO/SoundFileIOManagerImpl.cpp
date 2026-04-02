@@ -134,7 +134,7 @@ namespace Audio
 		SoundFileDllHandle = GetSoundFileDllHandle();
 		if (!SoundFileDllHandle)
 		{
-			UE_LOG(LogAudioMixer, Display, TEXT("Failed to load Sound File dll"));
+			UE_LOGF(LogAudioMixer, Display, "Failed to load Sound File dll");
 			return false;
 		}
 
@@ -151,7 +151,7 @@ namespace Audio
 				if (FuncPtr == nullptr)
 				{
 					bInSuccess = false;
-					UE_LOG(LogAudioMixer, Warning, TEXT("Failed to locate the expected DLL import function '%s' in the SoundFile DLL."), FuncName);
+					UE_LOGF(LogAudioMixer, Warning, "Failed to locate the expected DLL import function '%ls' in the SoundFile DLL.", FuncName);
 					FPlatformProcess::FreeDllHandle(LambdaDLLHandle);
 					LambdaDLLHandle = nullptr;
 				}
@@ -321,7 +321,7 @@ namespace Audio
 		// Check to see if the file exists
 		if (!FPaths::FileExists(FilePath))
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Sound file %s doesn't exist."), *FilePath);
+			UE_LOGF(LogAudioMixer, Error, "Sound file %ls doesn't exist.", *FilePath);
 			return ESoundFileError::Type::FILE_DOESNT_EXIST;
 		}
 
@@ -332,7 +332,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileOpen."));
+			UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileOpen.");
 			*OutFileHandle = nullptr;
 		}
 
@@ -344,7 +344,7 @@ namespace Audio
 			}
 
 			FString StrError = FString(SoundFileStrError(nullptr));
-			UE_LOG(LogAudioMixer, Error, TEXT("Failed to open sound file %s: %s"), *FilePath, *StrError);
+			UE_LOGF(LogAudioMixer, Error, "Failed to open sound file %ls: %ls", *FilePath, *StrError);
 			return ESoundFileError::Type::FAILED_TO_OPEN;
 		}
 
@@ -359,7 +359,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile wasn't properly loaded with symbols for SoundFileCommand."));
+			UE_LOGF(LogAudioMixer, Error, "LibSoundFile wasn't properly loaded with symbols for SoundFileCommand.");
 		}
 
 		// If we failed to get the file's channel map definition, then we set the default based on the number of channels
@@ -433,7 +433,7 @@ namespace Audio
 						}
 						else
 						{
-							UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile unable to read invalid chunk: %s"), *FString((ANSICHAR*)ChunkLookup.ChunkId));
+							UE_LOGF(LogAudioMixer, Error, "LibSoundFile unable to read invalid chunk: %ls", *FString((ANSICHAR*)ChunkLookup.ChunkId));
 							return ESoundFileError::Type::INVALID_CHUNK;
 						}
 					}
@@ -444,7 +444,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile wasn't properly loaded with symbols for accessing wav chunk data."));
+			UE_LOGF(LogAudioMixer, Error, "LibSoundFile wasn't properly loaded with symbols for accessing wav chunk data.");
 		}
 
 		return ESoundFileError::Type::NONE;
@@ -461,12 +461,12 @@ namespace Audio
 				int32 Result = SoundFileSetChunk(FileHandle, ChunkInfo.GetPtr());
 				if (Result)
 				{
-					UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to write chunk data; Result = %d"), Result);
+					UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to write chunk data; Result = %d", Result);
 					return ESoundFileError::Type::INVALID_STATE;
 				}
 				else
 				{
-					UE_LOG(LogAudioMixer, VeryVerbose, TEXT("Wrote ChunkId: %s, chunk DataLength: %d"), *FString((ANSICHAR*)ChunkInfo.GetPtr()->ChunkId), ChunkInfo.GetPtr()->DataLength);
+					UE_LOGF(LogAudioMixer, VeryVerbose, "Wrote ChunkId: %ls, chunk DataLength: %d", *FString((ANSICHAR*)ChunkInfo.GetPtr()->ChunkId), ChunkInfo.GetPtr()->DataLength);
 
 					// Update file header after adding a new chunk - UPDATE_HEADER_NOW command always returns 0
 					SoundFileCommand(FileHandle, UPDATE_HEADER_NOW, nullptr, 0);
@@ -475,7 +475,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile wasn't properly loaded with symbols for accessing wav chunk data."));
+			UE_LOGF(LogAudioMixer, Error, "LibSoundFile wasn't properly loaded with symbols for accessing wav chunk data.");
 		}
 
 		return ESoundFileError::Type::NONE;
@@ -511,14 +511,14 @@ namespace Audio
 			int32 Result = SoundFileSetChunk(FileHandle, &ChunkInfo);
 			if (Result)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to write chunk data; Result = %d"), Result);
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to write chunk data; Result = %d", Result);
 
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 			else
 			{
 				int32 DataLength = ChunkInfo.DataLength;
-				UE_LOG(LogAudioMixer, VeryVerbose, TEXT("Wrote ChunkId: %s, chunk DataLength: %d"), *FString((ANSICHAR*)&ChunkInfo.ChunkId), DataLength);
+				UE_LOGF(LogAudioMixer, VeryVerbose, "Wrote ChunkId: %ls, chunk DataLength: %d", *FString((ANSICHAR*)&ChunkInfo.ChunkId), DataLength);
 
 				// Update file header after adding a new chunk - UPDATE_HEADER_NOW command always returns 0
 				SoundFileCommand(FileHandle, UPDATE_HEADER_NOW, nullptr, 0);
@@ -526,7 +526,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile wasn't properly loaded with symbols for accessing wav data."));
+			UE_LOGF(LogAudioMixer, Error, "LibSoundFile wasn't properly loaded with symbols for accessing wav data.");
 
 			return ESoundFileError::Type::INVALID_STATE;
 		}
@@ -545,21 +545,21 @@ namespace Audio
 			if (SoundFileCommand(FileHandle, Command, InSoundFileData, sizeof(FSoundFileCues)))
 			{
 				int32 DataLength = 0;
-				UE_LOG(LogAudioMixer, VeryVerbose, TEXT("SoundFileCommand Completed... Updating Header Now"));
+				UE_LOGF(LogAudioMixer, VeryVerbose, "SoundFileCommand Completed... Updating Header Now");
 
 				// Update file header after adding a new chunk - UPDATE_HEADER_NOW command always returns 0
 				SoundFileCommand(FileHandle, UPDATE_HEADER_NOW, nullptr, 0);
 			}
 			else
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to write command data; Result = %hs"), SoundFileStrError(FileHandle));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to write command data; Result = %s", SoundFileStrError(FileHandle));
 
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile wasn't properly loaded with symbols for accessing wav data."));
+			UE_LOGF(LogAudioMixer, Error, "LibSoundFile wasn't properly loaded with symbols for accessing wav data.");
 
 			return ESoundFileError::Type::INVALID_STATE;
 		}
@@ -768,7 +768,7 @@ namespace Audio
 		{
 			if (!SoundFileClose)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileClose"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileClose");
 				FileHandle = nullptr;
 				return ESoundFileError::Type::INVALID_STATE;
 			}
@@ -793,7 +793,7 @@ namespace Audio
 		{
 			if (!SoundFileSeek)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileSeek"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileSeek");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -806,7 +806,7 @@ namespace Audio
 				}
 
 				FString StrErr = SoundFileStrError(FileHandle);
-				UE_LOG(LogAudioMixer, Error, TEXT("Failed to seek file: %s"), *StrErr);
+				UE_LOGF(LogAudioMixer, Error, "Failed to seek file: %ls", *StrErr);
 				return SetError(ESoundFileError::Type::FAILED_TO_SEEK);
 			}
 			return ESoundFileError::Type::NONE;
@@ -816,7 +816,7 @@ namespace Audio
 		{
 			if (!SoundFileReadFramesFloat)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileReadFramesFloat"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileReadFramesFloat");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -828,7 +828,7 @@ namespace Audio
 		{
 			if (!SoundFileReadFramesDouble)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileReadFramesDouble"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileReadFramesDouble");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -840,7 +840,7 @@ namespace Audio
 		{
 			if (!SoundFileReadSamplesFloat)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileReadSamplesFloat"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileReadSamplesFloat");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -852,7 +852,7 @@ namespace Audio
 		{
 			if (!SoundFileReadSamplesDouble)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileReadSamplesDouble"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileReadSamplesDouble");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -918,7 +918,7 @@ namespace Audio
 
 			if (!SoundFileFormatCheck)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileFormatCheck"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileFormatCheck");
 				return SetError(ESoundFileError::Type::INVALID_STATE);
 			}
 
@@ -929,7 +929,7 @@ namespace Audio
 
 			if (!SoundFileOpenVirtual)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileOpenVirtual"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileOpenVirtual");
 				FileHandle = nullptr;
 			}
 			else
@@ -945,7 +945,7 @@ namespace Audio
 				}
 
 				FString StrErr = SoundFileStrError(nullptr);
-				UE_LOG(LogAudioMixer, Error, TEXT("Failed to intitialize sound file: %s"), *StrErr);
+				UE_LOGF(LogAudioMixer, Error, "Failed to intitialize sound file: %ls", *StrErr);
 				return SetError(ESoundFileError::Type::FAILED_TO_OPEN);
 			}
 
@@ -1177,7 +1177,7 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileOpenVirtual."));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileOpenVirtual.");
 				FileHandle = nullptr;
 			}
 
@@ -1189,7 +1189,7 @@ namespace Audio
 				}
 
 				FString StrErr = SoundFileStrError(nullptr);
-				UE_LOG(LogAudioMixer, Error, TEXT("Failed to initialize sound file: %s"), *StrErr);
+				UE_LOGF(LogAudioMixer, Error, "Failed to initialize sound file: %ls", *StrErr);
 				return SetError(ESoundFileError::Type::FAILED_TO_OPEN);
 			}
 
@@ -1204,7 +1204,7 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileCommand."));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileCommand.");
 			}
 
 			// If we failed to get the file's channel map definition, then we set the default based on the number of channels
@@ -1256,7 +1256,7 @@ namespace Audio
 		{
 			if (!SoundFileSeek)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load."));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load.");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -1269,7 +1269,7 @@ namespace Audio
 				}
 
 				FString StrErr = SoundFileStrError(FileHandle);
-				UE_LOG(LogAudioMixer, Error, TEXT("Failed to seek file: %s"), *StrErr);
+				UE_LOGF(LogAudioMixer, Error, "Failed to seek file: %ls", *StrErr);
 				return SetError(ESoundFileError::Type::FAILED_TO_SEEK);
 			}
 			return ESoundFileError::Type::NONE;
@@ -1279,7 +1279,7 @@ namespace Audio
 		{
 			if (!SoundFileReadFramesFloat)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileReadFramesFloat"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileReadFramesFloat");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -1291,7 +1291,7 @@ namespace Audio
 		{
 			if (!SoundFileReadFramesDouble)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileReadFramesDouble"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileReadFramesDouble");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -1303,7 +1303,7 @@ namespace Audio
 		{
 			if (!SoundFileReadSamplesFloat)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileReadSamplesFloat"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileReadSamplesFloat");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -1315,7 +1315,7 @@ namespace Audio
 		{
 			if (!SoundFileReadSamplesDouble)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileReadSamplesDouble"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileReadSamplesDouble");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -1430,7 +1430,7 @@ namespace Audio
 
 			if (BulkData.Num() + NumExtraBytesNeeded > INT32_MAX)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while writing bytes, file too large... skipping"));
+				UE_LOGF(LogAudioMixer, Error, "Error encountered while writing bytes, file too large... skipping");
 
 				return ESoundFileError::Type::INVALID_DATA;
 			}
@@ -1469,16 +1469,16 @@ namespace Audio
 
 			if (!SoundFileFormatCheck)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileFormatCheck"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileFormatCheck");
 				return SetError(ESoundFileError::Type::INVALID_STATE);
 			}
 
 			// First check the input format to make sure it's valid
 			if (!SoundFileFormatCheck(&InDescription))
 			{
-				UE_LOG(LogAudioMixer,
+				UE_LOGF(LogAudioMixer,
 					Error,
-					TEXT("Sound file input format (%s - %s) is invalid."),
+					"Sound file input format (%ls - %ls) is invalid.",
 					ESoundFileFormat::ToStringMajor(InDescription.FormatFlags),
 					ESoundFileFormat::ToStringMinor(InDescription.FormatFlags));
 
@@ -1488,7 +1488,7 @@ namespace Audio
 			// Make sure we have the right number of channels and our channel map size
 			if (InChannelMap.Num() != InDescription.NumChannels)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Channel map didn't match the input NumChannels"));
+				UE_LOGF(LogAudioMixer, Error, "Channel map didn't match the input NumChannels");
 				return SetError(ESoundFileError::Type::INVALID_CHANNEL_MAP);
 			}
 
@@ -1505,7 +1505,7 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileOpenVirtual"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileOpenVirtual");
 				FileHandle = nullptr;
 			}
 
@@ -1517,7 +1517,7 @@ namespace Audio
 				}
 
 				FString StrErr = FString(SoundFileStrError(nullptr));
-				UE_LOG(LogAudioMixer, Error, TEXT("Failed to open empty sound file: %s"), *StrErr);
+				UE_LOGF(LogAudioMixer, Error, "Failed to open empty sound file: %ls", *StrErr);
 				return SetError(ESoundFileError::Type::FAILED_TO_OPEN);
 			}
 
@@ -1528,7 +1528,7 @@ namespace Audio
 			}
 			else
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileCommand"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileCommand");
 			}
 
 			if (Result != 1)
@@ -1543,7 +1543,7 @@ namespace Audio
 				FString StrErr = SoundFileStrError(nullptr);
 				if (StrErr != TEXT("No Error."))
 				{
-					UE_LOG(LogAudioMixer, Error, TEXT("Failed to set the channel map on empty file for writing: %s"), *StrErr);
+					UE_LOGF(LogAudioMixer, Error, "Failed to set the channel map on empty file for writing: %ls", *StrErr);
 					return SetError(ESoundFileError::Type::INVALID_CHANNEL_MAP);
 				}
 			}
@@ -1557,19 +1557,19 @@ namespace Audio
 				}
 				else
 				{
-					UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileCommand"));
+					UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileCommand");
 				}
 
 				if (Result2 != 1)
 				{
 					if (!SoundFileStrError)
 					{
-						UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileStrError"));
+						UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileStrError");
 						return ESoundFileError::Type::INVALID_DATA;
 					}
 
 					FString StrErr = SoundFileStrError(FileHandle);
-					UE_LOG(LogAudioMixer, Error, TEXT("Failed to set encoding quality: %s"), *StrErr);
+					UE_LOGF(LogAudioMixer, Error, "Failed to set encoding quality: %ls", *StrErr);
 					return SetError(ESoundFileError::Type::BAD_ENCODING_QUALITY);
 				}
 			}
@@ -1581,7 +1581,7 @@ namespace Audio
 		{
 			if (!SoundFileClose)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileClose"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileClose");
 				FileHandle = nullptr;
 				return ESoundFileError::Type::INVALID_STATE;
 			}
@@ -1599,7 +1599,7 @@ namespace Audio
 		{
 			if (!SoundFileSeek)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileSeek"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileSeek");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -1612,7 +1612,7 @@ namespace Audio
 				}
 
 				FString StrErr = SoundFileStrError(FileHandle);
-				UE_LOG(LogAudioMixer, Error, TEXT("Failed to seek file: %s"), *StrErr);
+				UE_LOGF(LogAudioMixer, Error, "Failed to seek file: %ls", *StrErr);
 				return SetError(ESoundFileError::Type::FAILED_TO_SEEK);
 			}
 			return ESoundFileError::Type::NONE;
@@ -1622,7 +1622,7 @@ namespace Audio
 		{
 			if (!SoundFileWriteFramesFloat)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileWriteFramesFloat"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileWriteFramesFloat");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -1634,7 +1634,7 @@ namespace Audio
 		{
 			if (!SoundFileWriteFramesDouble)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileWriteFramesDouble"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileWriteFramesDouble");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -1646,7 +1646,7 @@ namespace Audio
 		{
 			if (!SoundFileWriteSamplesFloat)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileWriteSamplesFloat"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileWriteSamplesFloat");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -1658,7 +1658,7 @@ namespace Audio
 		{
 			if (!SoundFileWriteSamplesDouble)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileWriteSamplesDouble"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileWriteSamplesDouble");
 				return ESoundFileError::Type::INVALID_STATE;
 			}
 
@@ -1757,7 +1757,7 @@ namespace Audio
 
 			if (!SoundFileClose)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileClose"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileClose");
 				return false;
 			}
 
@@ -1808,7 +1808,7 @@ namespace Audio
 		{
 			if (!SoundFileClose)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("LibSoundFile failed to load symbols for SoundFileClose"));
+				UE_LOGF(LogAudioMixer, Error, "LibSoundFile failed to load symbols for SoundFileClose");
 				return Error;
 			}
 

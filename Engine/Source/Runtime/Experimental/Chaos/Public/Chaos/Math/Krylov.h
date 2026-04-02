@@ -223,7 +223,7 @@ void LanczosCG(
 	T beta = FGenericPlatformMath::Sqrt(T(dotProduct(b, b)));
 	if (beta <= res) 
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Lanczos residual = %f. Lanczos converged in 0 iterations."), beta)
+		UE_LOGF(LogChaos, Warning, "Lanczos residual = %f. Lanczos converged in 0 iterations.", beta)
 		scale(x, T(0));
 		return;
 	}
@@ -249,7 +249,7 @@ void LanczosCG(
 			residual = FGenericPlatformMath::Sqrt(T(dotProduct(y, y)));
 			if (residual < res) 
 			{
-				UE_LOG(LogChaos, VeryVerbose, TEXT("Ax - b residual = %g. Lanczos converged in %d iterations."), residual, it);
+				UE_LOGF(LogChaos, VeryVerbose, "Ax - b residual = %g. Lanczos converged in %d iterations.", residual, it);
 				return;
 			}
 		}
@@ -257,7 +257,7 @@ void LanczosCG(
 		{
 			if (beta < res) 
 			{
-				UE_LOG(LogChaos, VeryVerbose, TEXT("Lanczos residual = %g. Lanczos converged in %d iterations."), beta, it);
+				UE_LOGF(LogChaos, VeryVerbose, "Lanczos residual = %g. Lanczos converged in %d iterations.", beta, it);
 				return;
 			}
 		}
@@ -279,11 +279,11 @@ void LanczosCG(
 
 	if (check_residual)
 	{
-		UE_LOG(LogChaos, Verbose, TEXT("Lanczos used max iterations (%d). Residual = %g."), max_it, residual);
+		UE_LOGF(LogChaos, Verbose, "Lanczos used max iterations (%d). Residual = %g.", max_it, residual);
 	}
 	else
 	{
-		UE_LOG(LogChaos, Verbose, TEXT("Lanczos used max iterations (%d)."), max_it);
+		UE_LOGF(LogChaos, Verbose, "Lanczos used max iterations (%d).", max_it);
 	}
 }
 

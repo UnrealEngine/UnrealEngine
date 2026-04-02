@@ -535,8 +535,8 @@ void FForkPageProtector::ProtectMemoryRegions()
 		return;
 	}
 
-	UE_LOG(LogHAL, Warning, TEXT("Protect Page Finder has been enabled and is about to protect pages. Output location:"));
-	UE_LOG(LogHAL, Warning, TEXT("'%s'"), *FPaths::ConvertRelativePathToFull(GetOutputFileLocation()));
+	UE_LOGF(LogHAL, Warning, "Protect Page Finder has been enabled and is about to protect pages. Output location:");
+	UE_LOGF(LogHAL, Warning, "'%ls'", *FPaths::ConvertRelativePathToFull(GetOutputFileLocation()));
 
 	// Setup our new signal handler before we protect *any* pages
 	if (!bSetupSignalHandler)

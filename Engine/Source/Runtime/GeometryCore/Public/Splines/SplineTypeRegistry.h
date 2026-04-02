@@ -75,7 +75,7 @@ public:
         GetNamesToId().Add(NamePair, TypeId);
         GetFactories().Add(TypeId, MoveTemp(Factory));
         
-        UE_LOG(LogSpline, Log, TEXT("Registered spline type: TypeId=0x%08X, Impl=%s, Value=%s"),
+        UE_LOGF(LogSpline, Log, "Registered spline type: TypeId=0x%08X, Impl=%ls, Value=%ls",
             TypeId, *ImplName, *ValueTypeName);
         
         return true;
@@ -101,12 +101,12 @@ public:
         const TPair<FString, FString>* Names = GetIdToNames().Find(TypeId);
         if (Names)
         {
-            UE_LOG(LogSpline, Warning, TEXT("No factory for type ID 0x%08X (Impl=%s, Value=%s)"),
+            UE_LOGF(LogSpline, Warning, "No factory for type ID 0x%08X (Impl=%ls, Value=%ls)",
                 TypeId, *Names->Key, *Names->Value);
         }
         else
         {
-            UE_LOG(LogSpline, Warning, TEXT("Unknown type ID 0x%08X"), TypeId);
+            UE_LOGF(LogSpline, Warning, "Unknown type ID 0x%08X", TypeId);
         }
         
         return nullptr;
@@ -133,7 +133,7 @@ public:
             return CreateSpline(*TypeId);
         }
         
-        UE_LOG(LogSpline, Warning, TEXT("No registered type for Impl=%s, Value=%s"),
+        UE_LOGF(LogSpline, Warning, "No registered type for Impl=%ls, Value=%ls",
             *ImplName, *ValueTypeName);
         return nullptr;
     }

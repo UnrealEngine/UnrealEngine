@@ -336,10 +336,10 @@ ENGINE_API bool BuildTextureStreamingComponentData(UWorld* InWorld, EMaterialQua
 	// Update TextureStreamer
 	ULevel::BuildStreamingData(InWorld);
 
-	UE_LOG(TextureStreamingBuild, Display, TEXT("Build Texture Streaming took %.3f seconds."), FPlatformTime::Seconds() - StartTime);
+	UE_LOGF(TextureStreamingBuild, Display, "Build Texture Streaming took %.3f seconds.", FPlatformTime::Seconds() - StartTime);
 	return true;
 #else
-	UE_LOG(TextureStreamingBuild, Fatal,TEXT("Build Texture Streaming should not be called on a console"));
+	UE_LOGF(TextureStreamingBuild, Fatal,"Build Texture Streaming should not be called on a console");
 	return false;
 #endif
 }

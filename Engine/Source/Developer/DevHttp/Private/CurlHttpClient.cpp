@@ -426,7 +426,7 @@ FCurlHttpConnectionPool::FCurlHttpConnectionPool(FCurlHttpManager& InManager, co
 	CURLcode InitResult = (CURLcode)UE::Curl::ConditionalInitialize(UE::Curl::InitializeData);
 	if (InitResult != CURLE_OK)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpConnectionPool could not initialize libcurl (result=%d)."), (int32)InitResult);
+		UE_LOGF(LogHttp, Warning, "FCurlHttpConnectionPool could not initialize libcurl (result=%d).", (int32)InitResult);
 	}
 
 	CurlShare = curl_share_init();
@@ -727,7 +727,7 @@ FCurlHttpRequest::FCurlHttpRequest(FCurlHttpClient& InClient)
 	CURLcode InitResult = (CURLcode)UE::Curl::ConditionalInitialize(UE::Curl::InitializeData);
 	if (InitResult != CURLE_OK)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FCurlHttpRequest could not initialize libcurl (result=%d)."), (int32)InitResult);
+		UE_LOGF(LogHttp, Warning, "FCurlHttpRequest could not initialize libcurl (result=%d).", (int32)InitResult);
 	}
 	Curl = curl_easy_init();
 	SetDefaultOptions();
@@ -1236,7 +1236,7 @@ void FCurlHttpResponse::SetComplete(CURLcode Code)
 			StatsText << TEXTVIEW("received ") << Stats.RecvSize << TEXTVIEW(" bytes, ");
 		}
 		StatsText.Appendf(TEXT("%.3f seconds"), Stats.TotalTime);
-		UE_LOG(LogHttp, Verbose, TEXT("%s (%s)"), *WriteToString<256>(*this), *StatsText);
+		UE_LOGF(LogHttp, Verbose, "%ls (%ls)", *WriteToString<256>(*this), *StatsText);
 	}
 
 	// DO NOT ACCESS THIS AGAIN PAST THIS POINT!
@@ -1303,11 +1303,11 @@ size_t FCurlHttpResponse::CurlDebug(CURL* Curl, curl_infotype DebugInfoType, cha
 	switch (DebugInfoType)
 	{
 	case CURLINFO_TEXT:
-		UE_LOG(LogHttp, VeryVerbose, TEXT("%.*hs %.*hs (%p): [TEXT] %.*hs"),
+		UE_LOGF(LogHttp, VeryVerbose, "%.*s %.*s (%p): [TEXT] %.*s",
 			Method.Len(), Method.GetData(), Uri.Len(), Uri.GetData(), Response, DebugText.Len(), DebugText.GetData());
 		break;
 	case CURLINFO_HEADER_IN:
-		UE_LOG(LogHttp, VeryVerbose, TEXT("%.*hs %.*hs (%p): [RESPONSE] %.*hs"),
+		UE_LOGF(LogHttp, VeryVerbose, "%.*s %.*s (%p): [RESPONSE] %.*s",
 			Method.Len(), Method.GetData(), Uri.Len(), Uri.GetData(), Response, DebugText.Len(), DebugText.GetData());
 		break;
 	}

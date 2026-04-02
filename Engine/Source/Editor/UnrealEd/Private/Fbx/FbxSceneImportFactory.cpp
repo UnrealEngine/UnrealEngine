@@ -883,7 +883,7 @@ UObject* UFbxSceneImportFactory::FactoryCreateFile(UClass* InClass, UObject* InP
 	
 	if (!IFileManager::Get().FileExists(*Filename))
 	{
-		UE_LOG(LogFbx, Error, TEXT("Failed to load file '%s'"), *Filename)
+		UE_LOGF(LogFbx, Error, "Failed to load file '%ls'", *Filename)
 		return nullptr;
 	}
 	

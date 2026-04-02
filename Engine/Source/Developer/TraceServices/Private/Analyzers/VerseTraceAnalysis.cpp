@@ -57,7 +57,7 @@ void FVerseAnalyzer::OnAnalysisEnd()
 	}
 	Timers.Reset();
 
-	UE_LOG(LogTraceServices, Log, TEXT("[Verse] Analysis completed (%u timers, %u samples; max stack size = %d)."), NumVerseTimers, NumSamples, MaxStackSize);
+	UE_LOGF(LogTraceServices, Log, "[Verse] Analysis completed (%u timers, %u samples; max stack size = %d).", NumVerseTimers, NumSamples, MaxStackSize);
 }
 
 bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -73,14 +73,14 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 		FString Name;
 		EventData.GetString("Name", Name);
 
-		UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] DeclareString Id=0x%X Name=\"%s\""), Id, *Name);
+		UE_LOGF(LogTraceServices, VeryVerbose, "[Verse] DeclareString Id=0x%X Name=\"%ls\"", Id, *Name);
 
 		uint32 TimerId = 0;
 		uint32* FoundTimerId = Timers.Find(Id);
 		if (FoundTimerId)
 		{
 			TimerId = *FoundTimerId;
-			UE_LOG(LogTraceServices, Warning, TEXT("[Verse] Duplicated timer Id=0x%X Name=\"%s\" --> TimerId=%u"), Id, *Name, TimerId);
+			UE_LOGF(LogTraceServices, Warning, "[Verse] Duplicated timer Id=0x%X Name=\"%ls\" --> TimerId=%u", Id, *Name, TimerId);
 		}
 		else
 		{
@@ -125,29 +125,29 @@ bool FVerseAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext
 		{
 			if (bStackSizeWarning)
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("[Verse] BytecodeSample Time=%f [%d callstack frames] BytecodeOffset=%d Line=%d"), Time, NewSampleStackSize, Offset, Line);
+				UE_LOGF(LogTraceServices, Warning, "[Verse] BytecodeSample Time=%f [%d callstack frames] BytecodeOffset=%d Line=%d", Time, NewSampleStackSize, Offset, Line);
 			}
 			else
 			{
-				UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] BytecodeSample Time=%f [%d callstack frames] BytecodeOffset=%d Line=%d"), Time, NewSampleStackSize, Offset, Line);
+				UE_LOGF(LogTraceServices, VeryVerbose, "[Verse] BytecodeSample Time=%f [%d callstack frames] BytecodeOffset=%d Line=%d", Time, NewSampleStackSize, Offset, Line);
 			}
 		}
 		else
 		{
 			if (bStackSizeWarning)
 			{
-				UE_LOG(LogTraceServices, Warning, TEXT("[Verse] NativeSample Time=%f [%d callstack frames]"), Time, NewSampleStackSize);
+				UE_LOGF(LogTraceServices, Warning, "[Verse] NativeSample Time=%f [%d callstack frames]", Time, NewSampleStackSize);
 			}
 			else
 			{
-				UE_LOG(LogTraceServices, VeryVerbose, TEXT("[Verse] NativeSample Time=%f [%d callstack frames]"), Time, NewSampleStackSize);
+				UE_LOGF(LogTraceServices, VeryVerbose, "[Verse] NativeSample Time=%f [%d callstack frames]", Time, NewSampleStackSize);
 			}
 		}
 
 		// Ensure monotonic increase of time values.
 		if (!ensure(Time >= LastSampleTime))
 		{
-			UE_LOG(LogTraceServices, Warning, TEXT("[Verse] Time should increase monotonically (Time=%f < %f)!"), Time, LastSampleTime);
+			UE_LOGF(LogTraceServices, Warning, "[Verse] Time should increase monotonically (Time=%f < %f)!", Time, LastSampleTime);
 			Time = LastSampleTime;
 		}
 

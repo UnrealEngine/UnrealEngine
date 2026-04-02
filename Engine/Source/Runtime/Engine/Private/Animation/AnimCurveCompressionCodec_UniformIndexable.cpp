@@ -38,7 +38,7 @@ FAnimCurveBufferAccess::FAnimCurveBufferAccess(const UAnimSequenceBase* InSequen
 				}
 				else
 				{
-					UE_LOG(LogAnimation, Warning, TEXT("Trying to use FAnimCurveBufferAccess on an animation that is not compressed with UniformIndexable, this is not supported and will not work in cooked builds. Animation: %s"), *InSequence->GetFullName());
+					UE_LOGF(LogAnimation, Warning, "Trying to use FAnimCurveBufferAccess on an animation that is not compressed with UniformIndexable, this is not supported and will not work in cooked builds. Animation: %ls", *InSequence->GetFullName());
 				}
 			}
 		}

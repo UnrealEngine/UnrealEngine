@@ -137,7 +137,7 @@ bool FStropheConnection::Connect(const FString& Domain, uint16 Port, FXmppConnec
 
 	if (xmpp_connect_client(XmppConnectionPtr, TCHAR_TO_UTF8(*Domain), Port, StropheConnectionEventHandler, &ConnectionManager) != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to connect to host %s:%d"), *Domain, Port);
+		UE_LOGF(LogXmpp, Error, "Failed to connect to host %ls:%d", *Domain, Port);
 		bSuccess = false;
 	}
 

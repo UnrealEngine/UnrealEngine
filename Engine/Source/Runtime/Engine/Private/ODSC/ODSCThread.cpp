@@ -116,7 +116,7 @@ void FODSCMessageHandler::FillPayload(FArchive& Payload)
 
 void FODSCMessageHandler::ProcessResponse(FArchive& Response)
 {
-	UE_LOG(LogODSC, Display, TEXT("Received response in %lf seconds."), FPlatformTime::Seconds() - RequestStartTime);
+	UE_LOGF(LogODSC, Display, "Received response in %lf seconds.", FPlatformTime::Seconds() - RequestStartTime);
 
 	// pull back the compiled mesh material data (if any)
 	Response << OutMeshMaterialMaps;
@@ -154,7 +154,7 @@ FODSCThread::FODSCThread(const FString& HostIP)
 	, AllRequestsDoneEvent(FPlatformProcess::GetSynchEventFromPool(true))
 	, ODSCHostIP(HostIP)
 {
-	UE_LOG(LogODSC, Log, TEXT("ODSC Thread active."));
+	UE_LOGF(LogODSC, Log, "ODSC Thread active.");
 
 	bHasDefaultConnection = (FModuleManager::LoadModuleChecked<UE::Cook::ICookOnTheFlyModule>(TEXT("CookOnTheFly")).GetDefaultServerConnection() != nullptr);
 	if (!bHasDefaultConnection)
@@ -181,7 +181,7 @@ bool FODSCThread::ConnectToODSCHost()
 	CookOnTheFlyServerConnection = FModuleManager::LoadModuleChecked<UE::Cook::ICookOnTheFlyModule>(TEXT("CookOnTheFly")).ConnectToServer(CookOnTheFlyHostOptions);
 	if (!CookOnTheFlyServerConnection)
 	{
-		UE_LOG(LogODSC, Warning, TEXT("Failed to connect to cook on the fly server."));
+		UE_LOGF(LogODSC, Warning, "Failed to connect to cook on the fly server.");
 		return false;
 	}
 	return CookOnTheFlyServerConnection != nullptr && CookOnTheFlyServerConnection->IsConnected();
@@ -198,7 +198,7 @@ bool FODSCThread::CheckODSCConnection()
 			return false;
 		}
 
-		UE_LOG(LogODSC, Display, TEXT("Detected that CookOnTheFlyServerConnection has been lost, trying again"));
+		UE_LOGF(LogODSC, Display, "Detected that CookOnTheFlyServerConnection has been lost, trying again");
 		if (!ConnectToODSCHost())
 		{
 			return false;
@@ -684,7 +684,7 @@ bool FODSCThread::SendMessageToServer(IPlatformFile::IFileServerMessageHandler* 
 	}
 	else
 	{
-		UE_LOG(LogODSC, Display, TEXT("Received error response from CookOnTheFlyServerConnection; disconnecting"));
+		UE_LOGF(LogODSC, Display, "Received error response from CookOnTheFlyServerConnection; disconnecting");
 		CookOnTheFlyServerConnection.Reset();
 		return false;
 	}

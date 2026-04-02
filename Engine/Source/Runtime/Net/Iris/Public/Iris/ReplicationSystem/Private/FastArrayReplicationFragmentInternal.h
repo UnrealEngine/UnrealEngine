@@ -180,7 +180,7 @@ void FFastArrayReplicationFragmentHelper::ConditionalRebuildItemMap(FastArrayTyp
 
 	if (bForceRebuild || ArraySerializer.ItemMap.Num() != Items.Num())
 	{
-		UE_LOG(LogNetFastTArray, Verbose, TEXT("FastArrayDeltaSerialize: Recreating Items map. Items.Num: %d Map.Num: %d"), Items.Num(), ArraySerializer.ItemMap.Num());
+		UE_LOGF(LogNetFastTArray, Verbose, "FastArrayDeltaSerialize: Recreating Items map. Items.Num: %d Map.Num: %d", Items.Num(), ArraySerializer.ItemMap.Num());
 
 		ArraySerializer.ItemMap.Reset();
 			
@@ -205,7 +205,7 @@ void FFastArrayReplicationFragmentHelper::ApplyReplicatedState(FastArrayType* Ds
 
 	CSV_SCOPED_TIMING_STAT(Networking, FastArray_Apply);
 
-	UE_LOG(LogNetFastTArray, Log, TEXT("FFastArrayReplicationFragmentHelper::ApplyReplicatedState for %s"), Context.Descriptor->DebugName->Name);
+	UE_LOGF(LogNetFastTArray, Log, "FFastArrayReplicationFragmentHelper::ApplyReplicatedState for %ls", Context.Descriptor->DebugName->Name);
 
 	const uint32* ChangeMaskData = Context.StateBufferData.ChangeMaskData;
 	FNetBitArrayView MemberChangeMask = MakeNetBitArrayView(ChangeMaskData, Context.Descriptor->ChangeMaskBitCount);
@@ -238,7 +238,7 @@ void FFastArrayReplicationFragmentHelper::ApplyReplicatedState(FastArrayType* Ds
 			const int32 ReplicationID = DstItems[It].ReplicationID;
 			if (ReplicationID != -1 && !SrcArraySerializer->ItemMap.Contains(ReplicationID))
 			{
-				UE_LOG(LogNetFastTArray, Log, TEXT("   Removed ID: %d local Idx: %d"), ReplicationID, It);
+				UE_LOGF(LogNetFastTArray, Log, "   Removed ID: %d local Idx: %d", ReplicationID, It);
 				RemovedIndices.Add(It);
 			}
 		}
@@ -265,7 +265,7 @@ void FFastArrayReplicationFragmentHelper::ApplyReplicatedState(FastArrayType* Ds
 				// Only compare if the changemask indicate that this might be a dirty entry, the compare is required since we do share entries in the changemask.
 				if (!InternalCompareArrayElement(ArrayElementDescriptor, &(*DstWrappedArray)[*ExistingIndex], &SrcItems[It]))
 				{
-					UE_LOG(LogNetFastTArray, Log, TEXT("   Changed. ID: %d -> Idx: %d"), SrcItems[It].ReplicationID, *ExistingIndex);
+					UE_LOGF(LogNetFastTArray, Log, "   Changed. ID: %d -> Idx: %d", SrcItems[It].ReplicationID, *ExistingIndex);
 
 					ModifiedIndices.Add(*ExistingIndex);
 
@@ -281,7 +281,7 @@ void FFastArrayReplicationFragmentHelper::ApplyReplicatedState(FastArrayType* Ds
 				{
 					int32 AddedIndex = DstWrappedArray->Add(SrcItems[It]);
 
-					UE_LOG(LogNetFastTArray, Log, TEXT("   New. ID: %d. New Element! local Idx: %d"), SrcItems[It].ReplicationID, AddedIndex);
+					UE_LOGF(LogNetFastTArray, Log, "   New. ID: %d. New Element! local Idx: %d", SrcItems[It].ReplicationID, AddedIndex);
 
 					// We need to propagate the ReplicationID in order to find our object
 					DstItem = &(*DstWrappedArray)[AddedIndex];
@@ -321,7 +321,7 @@ void FFastArrayReplicationFragmentHelper::ApplyReplicatedState(FastArrayType* Ds
 
 	if (PreRemoveSize != DstWrappedArray->Num())
 	{
-		UE_LOG(LogNetFastTArray, Error, TEXT("Item size changed after PreReplicatedRemove! PremoveSize: %d  Item.Num: %d"),
+		UE_LOGF(LogNetFastTArray, Error, "Item size changed after PreReplicatedRemove! PremoveSize: %d  Item.Num: %d",
 			PreRemoveSize, DstWrappedArray->Num());
 	}
 
@@ -341,7 +341,7 @@ void FFastArrayReplicationFragmentHelper::ApplyReplicatedState(FastArrayType* Ds
 
 	if (PreRemoveSize != DstWrappedArray->Num())
 	{
-		UE_LOG(LogNetFastTArray, Error, TEXT("Item size changed after PostReplicatedAdd/PostReplicatedChange! PreRemoveSize: %d  Item.Num: %d"),
+		UE_LOGF(LogNetFastTArray, Error, "Item size changed after PostReplicatedAdd/PostReplicatedChange! PreRemoveSize: %d  Item.Num: %d",
 			PreRemoveSize, DstWrappedArray->Num());
 	}
 

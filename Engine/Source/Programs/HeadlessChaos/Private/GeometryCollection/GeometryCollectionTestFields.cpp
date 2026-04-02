@@ -106,7 +106,7 @@ namespace GeometryCollectionTest
 			{
 				EXPECT_FALSE(bValueAsBool);
 			}
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d] %d"), Index, ResultsView[Index]);
+			//UE_LOGF(GCTF_Log, Error, "[%d] %d", Index, ResultsView[Index]);
 		}
 		delete RadialMask;
 	}
@@ -150,7 +150,7 @@ namespace GeometryCollectionTest
 			{
 				EXPECT_FALSE(ResultsView[Index]);
 			}
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d] sample:%3.5f (%3.5f,%3.5f,%3.5f) %3.5f"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d] sample:%3.5f (%3.5f,%3.5f,%3.5f) %3.5f", Index,
 			//	ExpectedVal ,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
 			//	ResultsView[Index]);
@@ -231,7 +231,7 @@ namespace GeometryCollectionTest
 		{
 			FVector ExpectedVal = UniformVector->Magnitude * UniformVector->Direction;
 			EXPECT_LT((ResultsView[Index] - ExpectedVal).Size(), KINDA_SMALL_NUMBER);
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)", Index,
 			//	ExpectedVal.X, ExpectedVal.Y, ExpectedVal.Z,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
 			//	ResultsView[Index].X, ResultsView[Index].Y, ResultsView[Index].Z);
@@ -268,7 +268,7 @@ namespace GeometryCollectionTest
 		{
 			FVector ExpectedVal = RadialVector->Magnitude * (ExecutionDatas.SamplePositions[Index] - RadialVector->Position).GetSafeNormal();
 			EXPECT_LT((ResultsView[Index] - ExpectedVal).Size(), KINDA_SMALL_NUMBER);
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)", Index,
 			//	ExpectedVal.X, ExpectedVal.Y, ExpectedVal.Z,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
 			//	ResultsView[Index].X, ResultsView[Index].Y, ResultsView[Index].Z);
@@ -332,7 +332,7 @@ namespace GeometryCollectionTest
 
 			FVector ExpectedVal = ScalarResult * (LeftResult * RightResult);
 
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)", Index,
 			//	(ResultsView[Index] - ExpectedVal).Size(),
 			//	ExpectedVal.X, ExpectedVal.Y, ExpectedVal.Z,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
@@ -402,7 +402,7 @@ namespace GeometryCollectionTest
 
 			FVector ExpectedVal = ScalarResult * (LeftResult / RightResult);
 
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)", Index,
 			//	(ResultsView[Index] - ExpectedVal).Size(),
 			//	ExpectedVal.X, ExpectedVal.Y, ExpectedVal.Z,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
@@ -469,7 +469,7 @@ namespace GeometryCollectionTest
 
 			FVector ExpectedVal = ScalarResult * (LeftResult + RightResult);
 
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)", Index,
 			//	(ResultsView[Index] - ExpectedVal).Size(),
 			//	ExpectedVal.X, ExpectedVal.Y, ExpectedVal.Z,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
@@ -536,7 +536,7 @@ namespace GeometryCollectionTest
 
 			FVector ExpectedVal = ScalarResult * (LeftResult - RightResult);
 
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)", Index,
 			//	(ResultsView[Index] - ExpectedVal).Size(),
 			//	ExpectedVal.X, ExpectedVal.Y, ExpectedVal.Z,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
@@ -603,7 +603,7 @@ namespace GeometryCollectionTest
 
 			FVector ExpectedVal = ScalarResult * (LeftResult);
 
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)", Index,
 			//	(ResultsView[Index] - ExpectedVal).Size(),
 			//	ExpectedVal.X, ExpectedVal.Y, ExpectedVal.Z,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
@@ -671,7 +671,7 @@ namespace GeometryCollectionTest
 
 			FVector ExpectedVal = ScalarResult * (RightResult);
 
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f) (%3.5f,%3.5f,%3.5f)", Index,
 			//	(ResultsView[Index] - ExpectedVal).Size(),
 			//	ExpectedVal.X, ExpectedVal.Y, ExpectedVal.Z,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
@@ -742,7 +742,7 @@ namespace GeometryCollectionTest
 
 			Chaos::FReal ExpectedVal = ScalarLeft * ScalarRight;
 
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) %3.5f -> %3.5f"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) %3.5f -> %3.5f", Index,
 			//	ResultsView[Index] - ExpectedVal,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
 			//	ExpectedVal, ResultsView[Index]);
@@ -797,7 +797,7 @@ namespace GeometryCollectionTest
 			Chaos::FReal ScalarLeft = 1.0;
 			Chaos::FReal ExpectedVal = ScalarLeft * ScalarRight;
 
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) %3.5f -> %3.5f"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) %3.5f -> %3.5f", Index,
 			//	ResultsView[Index] - ExpectedVal,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
 			//	ExpectedVal, ResultsView[Index]);
@@ -853,7 +853,7 @@ namespace GeometryCollectionTest
 
 			Chaos::FReal ExpectedVal = ScalarLeft * ScalarRight;
 
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) %3.5f -> %3.5f"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) %3.5f -> %3.5f", Index,
 			//	ResultsView[Index] - ExpectedVal,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
 			//	ExpectedVal, ResultsView[Index]);
@@ -922,7 +922,7 @@ namespace GeometryCollectionTest
 
 			Chaos::FReal ExpectedVal = ScalarLeft * ScalarRight;
 
-			//UE_LOG(GCTF_Log, Error, TEXT("[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) %3.5f -> %3.5f"), Index,
+			//UE_LOGF(GCTF_Log, Error, "[%d:%3.5f] sample:(%3.5f,%3.5f,%3.5f) %3.5f -> %3.5f", Index,
 			//	ResultsView[Index] - ExpectedVal,
 			//	ExecutionDatas.SamplePositions[Index].X, ExecutionDatas.SamplePositions[Index].Y, ExecutionDatas.SamplePositions[Index].Z,
 			//	ExpectedVal, ResultsView[Index]);

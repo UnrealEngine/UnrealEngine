@@ -855,7 +855,7 @@ bool FHttpCacheStoreStressPutTest::RunTest(const FString& Parameters)
 	{
 		FAutoScopedDurationTimer AutoTimer;
 		PutTestRecords(TestBackend, NumRecords, true);
-		UE_LOG(LogDerivedDataCache, Display, TEXT("Putting %u records (containing values of size 12 bytes): %.2f s"), NumRecords, AutoTimer.GetTime());
+		UE_LOGF(LogDerivedDataCache, Display, "Putting %u records (containing values of size 12 bytes): %.2f s", NumRecords, AutoTimer.GetTime());
 	}
 
 	return true;

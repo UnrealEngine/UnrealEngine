@@ -445,11 +445,11 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 	// Override platform settings with the command line
 	if (FParse::Value(FCommandLine::Get(), TEXT("-AudioCallbackBufferFrameSize="), PlatformSettings.CallbackBufferFrameSize))
 	{
-		UE_LOG(LogAudioMixer, Display, TEXT("Command Line CallbackBufferFrameSize Override: %d"), PlatformSettings.CallbackBufferFrameSize);
+		UE_LOGF(LogAudioMixer, Display, "Command Line CallbackBufferFrameSize Override: %d", PlatformSettings.CallbackBufferFrameSize);
 	}
 	if (FParse::Value(FCommandLine::Get(), TEXT("-AudioNumBuffersToEnqueue="), PlatformSettings.NumBuffers))
 	{
-		UE_LOG(LogAudioMixer, Display, TEXT("Command Line NumBuffersToEnqueue Override: %d"), PlatformSettings.NumBuffers);
+		UE_LOGF(LogAudioMixer, Display, "Command Line NumBuffersToEnqueue Override: %d", PlatformSettings.NumBuffers);
 	}
 
 	// Override arguments passed into this function trump command line argument overrides
@@ -473,7 +473,7 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 	const int32 PlatformMaxSources = PlatformSettings.MaxChannels > 0 ? PlatformSettings.MaxChannels : InMaxSources;
 	MaxSources = FMath::Max(PlatformMaxSources, AudioChannelCountCVar);
 	MaxSources = FMath::Max(MaxSources, 1);
-	UE_LOG(LogAudio, Display, TEXT("AudioDevice MaxSources: %d"), MaxSources);
+	UE_LOGF(LogAudio, Display, "AudioDevice MaxSources: %d", MaxSources);
 
 	MaxChannels = MaxSources;
 	MaxChannels_GameThread = MaxSources;
@@ -560,11 +560,11 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 
 		bSpatializationInterfaceEnabled = true;
 
-		UE_LOG(LogAudio, Display, TEXT("Audio Spatialization Plugin: %s is external send: %d"), *(SpatializationPluginFactory->GetDisplayName()), SpatializationPluginFactory->IsExternalSend());
+		UE_LOGF(LogAudio, Display, "Audio Spatialization Plugin: %ls is external send: %d", *(SpatializationPluginFactory->GetDisplayName()), SpatializationPluginFactory->IsExternalSend());
 	}
 	else
 	{
-		UE_LOG(LogAudio, Display, TEXT("Audio Spatialization Plugin: None (built-in)."));
+		UE_LOGF(LogAudio, Display, "Audio Spatialization Plugin: None (built-in).");
 	}
 
 	IAudioSourceDataOverrideFactory* SourceDataOverridePluginFactory = AudioPluginUtilities::GetDesiredSourceDataOverridePlugin();
@@ -572,7 +572,7 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 	{
 		SourceDataOverridePluginInterface = SourceDataOverridePluginFactory->CreateNewSourceDataOverridePlugin(this);
 		bSourceDataOverrideInterfaceEnabled = true;
-		UE_LOG(LogAudio, Display, TEXT("Audio Source Data Override Plugin: %s"), *(SourceDataOverridePluginFactory->GetDisplayName()));
+		UE_LOGF(LogAudio, Display, "Audio Source Data Override Plugin: %ls", *(SourceDataOverridePluginFactory->GetDisplayName()));
 	}
 
 	//Get the requested reverb plugin and set it up:
@@ -582,11 +582,11 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 		ReverbPluginInterface = ReverbPluginFactory->CreateNewReverbPlugin(this);
 		bReverbInterfaceEnabled = true;
 		bReverbIsExternalSend = ReverbPluginFactory->IsExternalSend();
-		UE_LOG(LogAudio, Display, TEXT("Audio Reverb Plugin: %s"), *(ReverbPluginFactory->GetDisplayName()));
+		UE_LOGF(LogAudio, Display, "Audio Reverb Plugin: %ls", *(ReverbPluginFactory->GetDisplayName()));
 	}
 	else
 	{
-		UE_LOG(LogAudio, Display, TEXT("Audio Reverb Plugin: None (built-in)."));
+		UE_LOGF(LogAudio, Display, "Audio Reverb Plugin: None (built-in).");
 	}
 
 	//Get the requested occlusion plugin and set it up.
@@ -596,11 +596,11 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 		OcclusionInterface = OcclusionPluginFactory->CreateNewOcclusionPlugin(this);
 		bOcclusionInterfaceEnabled = true;
 		bOcclusionIsExternalSend = OcclusionPluginFactory->IsExternalSend();
-		UE_LOG(LogAudio, Display, TEXT("Audio Occlusion Plugin: %s"), *(OcclusionPluginFactory->GetDisplayName()));
+		UE_LOGF(LogAudio, Display, "Audio Occlusion Plugin: %ls", *(OcclusionPluginFactory->GetDisplayName()));
 	}
 	else
 	{
-		UE_LOG(LogAudio, Display, TEXT("Audio Occlusion Plugin: None (built-in)."));
+		UE_LOGF(LogAudio, Display, "Audio Occlusion Plugin: None (built-in).");
 	}
 
 	//Get the requested modulation plugin and set it up.
@@ -616,7 +616,7 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 		ModulationInterface->Initialize(PluginInitializationParams);
 
 		bModulationInterfaceEnabled = true;
-		UE_LOG(LogAudio, Display, TEXT("Audio Modulation Plugin: %s"), *(ModulationPluginFactory->GetDisplayName().ToString()));
+		UE_LOGF(LogAudio, Display, "Audio Modulation Plugin: %ls", *(ModulationPluginFactory->GetDisplayName().ToString()));
 	}
 	}
 
@@ -624,7 +624,7 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 	if (!InitializeHardware())
 	{
 		// Could not initialize hardware. Tear down anything that was set up during initialization.
-		UE_LOG(LogAudio, Warning, TEXT("Could not initialize hardware. Tearing down anything that was set up during initialization"));
+		UE_LOGF(LogAudio, Warning, "Could not initialize hardware. Tearing down anything that was set up during initialization");
 		Teardown();
 
 		return false;
@@ -653,7 +653,7 @@ bool FAudioDevice::Init(Audio::FDeviceId InDeviceID, int32 InMaxSources, int32 I
 	FCoreUObjectDelegates::GetPreGarbageCollectDelegate().AddRaw(this, &FAudioDevice::OnPreGarbageCollect);
 	FCoreUObjectDelegates::PreGarbageCollectConditionalBeginDestroy.AddRaw(this, &FAudioDevice::OnPreGarbageCollect);
 
-	UE_LOG(LogInit, Log, TEXT("FAudioDevice initialized with ID %d."), InDeviceID);
+	UE_LOGF(LogInit, Log, "FAudioDevice initialized with ID %d.", InDeviceID);
 
 	return true;
 }
@@ -814,13 +814,13 @@ void FAudioDevice::SetMaxChannels(int32 InMaxChannels)
 {
 	if (InMaxChannels <= 0)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("MaxChannels must be set to a positive value."));
+		UE_LOGF(LogAudio, Warning, "MaxChannels must be set to a positive value.");
 		return;
 	}
 
 	if (InMaxChannels > MaxSources)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Can't increase MaxChannels past MaxSources"));
+		UE_LOGF(LogAudio, Warning, "Can't increase MaxChannels past MaxSources");
 		return;
 	}
 
@@ -1155,7 +1155,7 @@ void FAudioDevice::EnableRadioEffect(bool bEnable)
 	}
 	else
 	{
-		UE_LOG(LogAudio, Log, TEXT("Radio disabled for all sources"));
+		UE_LOGF(LogAudio, Log, "Radio disabled for all sources");
 		SetMixDebugState(DEBUGSTATE_DisableRadio);
 	}
 }
@@ -1825,11 +1825,11 @@ bool FAudioDevice::HandleAudioMemoryInfo(const TCHAR* Cmd, FOutputDevice& Ar)
 		FileArWrapper = new FOutputDeviceArchiveWrapper(FileAr);
 		ReportAr = FileArWrapper;
 
-		UE_LOG(LogEngine, Log, TEXT("AudioMemReport: saving to %s"), *FilenameFull);
+		UE_LOGF(LogEngine, Log, "AudioMemReport: saving to %ls", *FilenameFull);
 	}
 	else
 	{
-		UE_LOG(LogEngine, Log, TEXT("Use command \"AudioMemReport -log\" to output to client logs or the passed through FOutputDevice."));
+		UE_LOGF(LogEngine, Log, "Use command \"AudioMemReport -log\" to output to client logs or the passed through FOutputDevice.");
 	}
 
 	// Get the sound wave class
@@ -2125,7 +2125,7 @@ bool FAudioDevice::HandleGetDynamicSoundVolumeCommand(const TCHAR* Cmd, FOutputD
 				if (const FAudioDeviceManager* InDeviceManager = GEngine->GetAudioDeviceManager())
 				{
 					const float Volume = InDeviceManager->GetDynamicSoundVolume(InSoundType, InSoundName);
-					UE_LOG(LogAudio, Display, TEXT("'%s' Dynamic Volume: %.4f"), *InSoundName.GetPlainNameString(), Volume);
+					UE_LOGF(LogAudio, Display, "'%ls' Dynamic Volume: %.4f", *InSoundName.GetPlainNameString(), Volume);
 				}
 			}, GET_STATID(STAT_AudioGetDynamicSoundVolume));
 		}
@@ -2245,7 +2245,7 @@ bool FAudioDevice::Exec(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
 	{
 		if (FParse::Command(InCmd, InMatch))
 		{
-			UE_LOG(LogAudio, Warning, TEXT("The Exec command '%s' is deprecated. Use 'au.Debug.%s' instead"), InMatch, InMatch);
+			UE_LOGF(LogAudio, Warning, "The Exec command '%ls' is deprecated. Use 'au.Debug.%ls' instead", InMatch, InMatch);
 			return true;
 		}
 
@@ -2433,7 +2433,7 @@ void FAudioDevice::InitSoundSources()
 
 void FAudioDevice::InitializeSubsystemCollection()
 {
-	UE_LOG(LogAudio, Log, TEXT("Initializing audio subsystem collection for audio device with id %d"), DeviceID);
+	UE_LOGF(LogAudio, Log, "Initializing audio subsystem collection for audio device with id %d", DeviceID);
 
 	SubsystemCollectionRoot.Reset(NewObject<UAudioSubsystemCollectionRoot>(GetTransientPackage()));
 	check(SubsystemCollectionRoot.IsValid());
@@ -2519,7 +2519,7 @@ void FAudioDevice::RecurseIntoSoundClasses(USoundClass* CurrentClass, FSoundClas
 			}
 			else
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Couldn't find child class properties - sound class functionality will not work correctly! CurrentClass: %s ChildClass: %s"), *CurrentClass->GetFullName(), *ChildClass->GetFullName());
+				UE_LOGF(LogAudio, Warning, "Couldn't find child class properties - sound class functionality will not work correctly! CurrentClass: %ls ChildClass: %ls", *CurrentClass->GetFullName(), *ChildClass->GetFullName());
 			}
 		}
 	}
@@ -2627,7 +2627,7 @@ void FAudioDevice::RecursiveApplyAdjuster(const FSoundClassAdjuster& InAdjuster,
 	}
 	else
 	{
-		UE_LOG(LogAudio, Display, TEXT("RecursiveApplyAdjuster failed, likely because we are clearing the level."));
+		UE_LOGF(LogAudio, Display, "RecursiveApplyAdjuster failed, likely because we are clearing the level.");
 	}
 }
 
@@ -2690,7 +2690,7 @@ bool FAudioDevice::ApplySoundMix(USoundMix* NewMix, FSoundMixState* SoundMixStat
 {
 	if (NewMix && SoundMixState)
 	{
-		UE_LOG(LogAudio, Log, TEXT("FAudioDevice::ApplySoundMix(): %s"), *NewMix->GetName());
+		UE_LOGF(LogAudio, Log, "FAudioDevice::ApplySoundMix(): %ls", *NewMix->GetName());
 
 		SoundMixState->StartTime = GetAudioClock();
 		SoundMixState->FadeInStartTime = SoundMixState->StartTime + NewMix->InitialDelay;
@@ -3168,7 +3168,7 @@ void FAudioDevice::ApplyClassAdjusters(USoundMix* SoundMix, float InterpValue, f
 				}
 				else
 				{
-					UE_LOG(LogAudio, Warning, TEXT("Sound class '%s' does not exist"), *Entry.SoundClassObject->GetName());
+					UE_LOGF(LogAudio, Warning, "Sound class '%ls' does not exist", *Entry.SoundClassObject->GetName());
 				}
 			}
 		}
@@ -3292,7 +3292,7 @@ void FAudioDevice::VirtualizeInactiveLoops()
 			ActiveSoundToVirtualize->ClearAudioComponent();
 			if (USoundBase* Sound = ActiveSoundToVirtualize->GetSound())
 			{
-				UE_LOG(LogAudio, Verbose, TEXT("Playing ActiveSound %s Virtualizing: Out of audible range."), *Sound->GetName());
+				UE_LOGF(LogAudio, Verbose, "Playing ActiveSound %ls Virtualizing: Out of audible range.", *Sound->GetName());
 			}
 			AddVirtualLoop(VirtualLoop);
 		}
@@ -4168,7 +4168,7 @@ int32 FAudioDevice::GetSortedActiveWaveInstances(TArray<FWaveInstance*>& WaveIns
 
 		if (!ActiveSound)
 		{
-			UE_LOG(LogAudio, Error, TEXT("Null sound at index %d in ActiveSounds Array!"), i);
+			UE_LOGF(LogAudio, Error, "Null sound at index %d in ActiveSounds Array!", i);
 			continue;
 		}
 
@@ -4207,7 +4207,7 @@ int32 FAudioDevice::GetSortedActiveWaveInstances(TArray<FWaveInstance*>& WaveIns
 
 						if (bStopped)
 						{
-							UE_LOG(LogAudio, Log, TEXT("One-shot active sound stopped due to duration or because it didn't generate any audio: %g > %g : %s %s"),
+							UE_LOGF(LogAudio, Log, "One-shot active sound stopped due to duration or because it didn't generate any audio: %g > %g : %ls %ls",
 								ActiveSound->PlaybackTime,
 								Duration,
 								*ActiveSound->Sound->GetName(),
@@ -4608,7 +4608,7 @@ void FAudioDevice::StartSources(TArray<FWaveInstance*>& WaveInstances, int32 Fir
 					// If we failed, then we need to stop the wave instance and add the source back to the free list
 					// This can happen if e.g. the USoundWave pointed to by the WaveInstance is not a valid sound file.
 					// If we don't stop the wave file, it will continue to try initializing the file every frame, which is a perf hit
-					UE_LOG(LogAudio, Log, TEXT("Failed to start sound source for %s"), (WaveInstance->ActiveSound && WaveInstance->ActiveSound->Sound) ? *WaveInstance->ActiveSound->Sound->GetName() : TEXT("UNKNOWN") );
+					UE_LOGF(LogAudio, Log, "Failed to start sound source for %ls", (WaveInstance->ActiveSound && WaveInstance->ActiveSound->Sound) ? *WaveInstance->ActiveSound->Sound->GetName() : TEXT("UNKNOWN") );
 					AddSoundToStop(WaveInstance->ActiveSound);
 					WaveInstance->StopWithoutNotification();
 					Source->WaveInstance = nullptr;
@@ -5321,7 +5321,7 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 		// unify code paths determining if sound is audible.
 		if (!SoundIsAudible(InNewActiveSound))
 		{
-			UE_LOG(LogAudio, Log, TEXT("New ActiveSound not created for out of range Sound %s"), *InNewActiveSound.Sound->GetName());
+			UE_LOGF(LogAudio, Log, "New ActiveSound not created for out of range Sound %ls", *InNewActiveSound.Sound->GetName());
 
 			ReportSoundFailedToStart(InNewActiveSound.AudioComponentID, InVirtualLoopToRetrigger);
 
@@ -5365,7 +5365,7 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 		FAudioVirtualLoop VirtualLoop;
 		if (FAudioVirtualLoop::Virtualize(InNewActiveSound, *this, bDoRangeCheck, VirtualLoop))
 		{
-			UE_LOG(LogAudio, Verbose, TEXT("New ActiveSound %s Virtualizing: Failed to pass initial audible range check"), *Sound->GetName());
+			UE_LOGF(LogAudio, Verbose, "New ActiveSound %ls Virtualizing: Failed to pass initial audible range check", *Sound->GetName());
 			constexpr bool bIsVirtualLoopRealizing = false;
 			InitSoundParams(VirtualLoop.GetActiveSound(), MoveTemp(InDefaultParams), bIsVirtualLoopRealizing);
 			AddVirtualLoop(VirtualLoop);
@@ -5392,7 +5392,7 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 			FAudioVirtualLoop VirtualLoop;
 			if (FAudioVirtualLoop::Virtualize(InNewActiveSound, *this, bDoRangeCheck, VirtualLoop))
 			{
-				UE_LOG(LogAudioConcurrency, Verbose, TEXT("New ActiveSound %s Virtualizing: Failed to pass concurrency"), *Sound->GetName());
+				UE_LOGF(LogAudioConcurrency, Verbose, "New ActiveSound %ls Virtualizing: Failed to pass concurrency", *Sound->GetName());
 				constexpr bool bIsVirtualLoopRealizing = false;
 				InitSoundParams(VirtualLoop.GetActiveSound(), MoveTemp(InDefaultParams), bIsVirtualLoopRealizing);
 				AddVirtualLoop(VirtualLoop);
@@ -5428,7 +5428,7 @@ void FAudioDevice::AddNewActiveSoundInternal(const FActiveSound& InNewActiveSoun
 	(*PlayCount)++;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	UE_LOG(LogAudio, VeryVerbose, TEXT("New ActiveSound %s Comp: %s Loc: %s"), *Sound->GetName(), *InNewActiveSound.GetAudioComponentName(), *InNewActiveSound.Transform.GetTranslation().ToString());
+	UE_LOGF(LogAudio, VeryVerbose, "New ActiveSound %ls Comp: %ls Loc: %ls", *Sound->GetName(), *InNewActiveSound.GetAudioComponentName(), *InNewActiveSound.Transform.GetTranslation().ToString());
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 	// Cull one-shot active sounds if we've reached our max limit of one shot active sounds before we attempt to evaluate concurrency
@@ -5548,42 +5548,42 @@ void FAudioDevice::RetriggerVirtualLoop(FAudioVirtualLoop& VirtualLoopToRetrigge
 
 void FAudioDevice::AddEnvelopeFollowerDelegate(USoundSubmix* InSubmix, const FOnSubmixEnvelopeBP& OnSubmixEnvelopeBP)
 {
-	UE_LOG(LogAudio, Error, TEXT("Envelope following submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording."));
+	UE_LOGF(LogAudio, Error, "Envelope following submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording.");
 }
 
 void FAudioDevice::RemoveEnvelopeFollowerDelegate(USoundSubmix* InSubmix, const FOnSubmixEnvelopeBP& OnSubmixEnvelopeBP)
 {
-	UE_LOG(LogAudio, Error, TEXT("Envelope following submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording."));
+	UE_LOGF(LogAudio, Error, "Envelope following submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording.");
 }
 
 void FAudioDevice::StartSpectrumAnalysis(USoundSubmix* InSubmix, const FSoundSpectrumAnalyzerSettings& InSettings)
 {
-	UE_LOG(LogAudio, Error, TEXT("Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording."));
+	UE_LOGF(LogAudio, Error, "Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording.");
 }
 
 void FAudioDevice::StopSpectrumAnalysis(USoundSubmix* InSubmix)
 {
-	UE_LOG(LogAudio, Error, TEXT("Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording."));
+	UE_LOGF(LogAudio, Error, "Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording.");
 }
 
 void FAudioDevice::GetMagnitudesForFrequencies(USoundSubmix* InSubmix, const TArray<float>& InFrequencies, TArray<float>& OutMagnitudes)
 {
-	UE_LOG(LogAudio, Error, TEXT("Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording."));
+	UE_LOGF(LogAudio, Error, "Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording.");
 }
 
 void FAudioDevice::GetPhasesForFrequencies(USoundSubmix* InSubmix, const TArray<float>& InFrequencies, TArray<float>& OutPhases)
 {
-	UE_LOG(LogAudio, Error, TEXT("Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording."));
+	UE_LOGF(LogAudio, Error, "Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording.");
 }
 
 void FAudioDevice::AddSpectralAnalysisDelegate(USoundSubmix* InSubmix, const FSoundSpectrumAnalyzerDelegateSettings& InDelegateSettings, const FOnSubmixSpectralAnalysisBP& OnSubmixSpectralAnalysisBP)
 {
-	UE_LOG(LogAudio, Error, TEXT("Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording."));
+	UE_LOGF(LogAudio, Error, "Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording.");
 }
 
 void FAudioDevice::RemoveSpectralAnalysisDelegate(USoundSubmix* InSubmix, const FOnSubmixSpectralAnalysisBP& OnSubmixSpectralAnalysisBP)
 {
-	UE_LOG(LogAudio, Error, TEXT("Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording."));
+	UE_LOGF(LogAudio, Error, "Spectrum analysis of submixes only works with the audio mixer. Please run using -audiomixer or set INI file to use submix recording.");
 }
 
 void FAudioDevice::AddVirtualLoop(const FAudioVirtualLoop& InVirtualLoop)
@@ -5611,8 +5611,8 @@ void FAudioDevice::AddVirtualLoop(const FAudioVirtualLoop& InVirtualLoop)
 				const FActiveSound* ExistingSound = (*ExistingSounds)[i];
 				if (ensure(ExistingSound))
 				{
-					UE_LOG(LogAudio, Warning, TEXT("Attempting to add Sound '%s' to ComponentID when map already contains ID for Sound '%s'. "
-					"Associated AudioComponent can only play a single sound instance at one time. This may indicate a leak of FActiveSounds."),
+					UE_LOGF(LogAudio, Warning, "Attempting to add Sound '%ls' to ComponentID when map already contains ID for Sound '%ls'. "
+					"Associated AudioComponent can only play a single sound instance at one time. This may indicate a leak of FActiveSounds.",
 						ActiveSound.Sound ? *ActiveSound.Sound->GetName() : TEXT("N/A"),
 						ExistingSound->Sound ? *ExistingSound->Sound->GetName() : TEXT("N/A")
 					);
@@ -5632,7 +5632,7 @@ void FAudioDevice::AddVirtualLoop(const FAudioVirtualLoop& InVirtualLoop)
 	if (ActiveSound.Sound)
 	{
 		const FVector Location = ActiveSound.Transform.GetLocation();
-		UE_LOG(LogAudio, Verbose, TEXT("Adding virtual looping sound '%s' at location %s."), *ActiveSound.Sound->GetName(), *Location.ToCompactString());
+		UE_LOGF(LogAudio, Verbose, "Adding virtual looping sound '%ls' at location %ls.", *ActiveSound.Sound->GetName(), *Location.ToCompactString());
 	}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
@@ -5660,7 +5660,7 @@ bool FAudioDevice::RemoveVirtualLoop(FActiveSound& InActiveSound)
 		if (InActiveSound.Sound)
 		{
 			const FVector Location = InActiveSound.Transform.GetLocation();
-			UE_LOG(LogAudio, Verbose, TEXT("Removing virtual looping sound '%s' with play order %d at location %s."), *InActiveSound.Sound->GetName(), InActiveSound.GetPlayOrder(), *Location.ToCompactString());
+			UE_LOGF(LogAudio, Verbose, "Removing virtual looping sound '%ls' with play order %d at location %ls.", *InActiveSound.Sound->GetName(), InActiveSound.GetPlayOrder(), *Location.ToCompactString());
 		}
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
@@ -6269,7 +6269,7 @@ void FAudioDevice::GetMaxDistanceAndFocusFactor(USoundBase* Sound, const UWorld*
 			const int32 ClosestListenerIndex = FindClosestListenerIndex(SoundTransform);
 			if (ClosestListenerIndex == INDEX_NONE)
 			{
-				UE_LOG(LogAudio, Warning, TEXT("Invalid ClosestListenerIndex. Sound max distance and focus factor calculation failed."));
+				UE_LOGF(LogAudio, Warning, "Invalid ClosestListenerIndex. Sound max distance and focus factor calculation failed.");
 				return;
 			}
 
@@ -6580,7 +6580,7 @@ void FAudioDevice::FCreateComponentParams::SetLocation(const FVector InLocation)
 	}
 	else
 	{
-		UE_LOG(LogAudio, Warning, TEXT("AudioComponents created without a World cannot have a location."));
+		UE_LOGF(LogAudio, Warning, "AudioComponents created without a World cannot have a location.");
 	}
 }
 
@@ -6668,7 +6668,7 @@ UAudioComponent* FAudioDevice::CreateComponent(USoundBase* Sound, const FCreateC
 			else
 			{
 				// Don't create a sound component for short sounds that start out of range of any listener
-				UE_LOG(LogAudio, Log, TEXT("AudioComponent not created for out of range Sound %s"), *Sound->GetName());
+				UE_LOGF(LogAudio, Log, "AudioComponent not created for out of range Sound %ls", *Sound->GetName());
 			}
 		}
 	}
@@ -6745,7 +6745,7 @@ void FAudioDevice::PlaySoundAtLocation(USoundBase* Sound, UWorld* World, float V
 	else
 	{
 		// Don't play a sound for short sounds that start out of range of any listener
-		UE_LOG(LogAudio, Log, TEXT("Sound not played for out of range Sound %s"), *Sound->GetName());
+		UE_LOGF(LogAudio, Log, "Sound not played for out of range Sound %ls", *Sound->GetName());
 	}
 }
 
@@ -6985,7 +6985,7 @@ void FAudioDevice::Precache(USoundWave* SoundWave, bool bSynchronous, bool bTrac
 
 		if (SoundWave->Duration <= 0.0f)
 		{
-			UE_LOG(LogAudio, Warning, TEXT("Sound Wave reported a duration of zero. This will likely result in incorrect decoding."));
+			UE_LOGF(LogAudio, Warning, "Sound Wave reported a duration of zero. This will likely result in incorrect decoding.");
 		}
 		
 		static FName NAME_OGG("OGG");
@@ -7157,7 +7157,7 @@ void FAudioDevice::UnregisterSoundClass(USoundClass* InSoundClass)
 
 USoundSubmix& FAudioDevice::GetMainSubmixObject() const
 {
-	UE_LOG(LogAudio, Error, TEXT("Main submix accessor only supported with the audio mixer. Run with audio mixer enabled. Class Default Object returned."));
+	UE_LOGF(LogAudio, Error, "Main submix accessor only supported with the audio mixer. Run with audio mixer enabled. Class Default Object returned.");
 	USoundSubmix* CDO = USoundSubmix::StaticClass()->GetDefaultObject<USoundSubmix>();
 	check(CDO);
 	return *CDO;
@@ -7165,27 +7165,27 @@ USoundSubmix& FAudioDevice::GetMainSubmixObject() const
 
 void FAudioDevice::RegisterSubmixBufferListener(ISubmixBufferListener* InSubmixBufferListener, USoundSubmix* SoundSubmix)
 {
-	UE_LOG(LogAudio, Error, TEXT("Submix buffer listener only works with the audio mixer. Please run with audio mixer enabled."));
+	UE_LOGF(LogAudio, Error, "Submix buffer listener only works with the audio mixer. Please run with audio mixer enabled.");
 }
 
 void FAudioDevice::RegisterSubmixBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>, USoundSubmix& SoundSubmix)
 {
-	UE_LOG(LogAudio, Error, TEXT("Submix buffer listener only works with the audio mixer. Please run with audio mixer enabled."));
+	UE_LOGF(LogAudio, Error, "Submix buffer listener only works with the audio mixer. Please run with audio mixer enabled.");
 }
 
 void FAudioDevice::UnregisterSubmixBufferListener(ISubmixBufferListener* InSubmixBufferListener, USoundSubmix* SoundSubmix)
 {
-	UE_LOG(LogAudio, Error, TEXT("Submix buffer listener only works with the audio mixer. Please run with audio mixer enabled."));
+	UE_LOGF(LogAudio, Error, "Submix buffer listener only works with the audio mixer. Please run with audio mixer enabled.");
 }
 
 void FAudioDevice::UnregisterSubmixBufferListener(TSharedRef<ISubmixBufferListener, ESPMode::ThreadSafe>, USoundSubmix& SoundSubmix)
 {
-	UE_LOG(LogAudio, Error, TEXT("Submix buffer listener only works with the audio mixer. Please run with audio mixer enabled."));
+	UE_LOGF(LogAudio, Error, "Submix buffer listener only works with the audio mixer. Please run with audio mixer enabled.");
 }
 
 Audio::FPatchOutputStrongPtr FAudioDevice::AddPatchForSubmix(uint32 InObjectId, float InPatchGain)
 {
-	UE_LOG(LogAudio, Error, TEXT("Submix patching only works with the audio mixer. Please run with audio mixer enabled."));
+	UE_LOGF(LogAudio, Error, "Submix patching only works with the audio mixer. Please run with audio mixer enabled.");
 	return nullptr;
 }
 
@@ -7280,7 +7280,7 @@ void FAudioDevice::StopSoundsUsingResource(USoundWave* SoundWave, TArray<UAudioC
 
 	if (!GIsEditor && bStoppedSounds)
 	{
-		UE_LOG(LogAudio, Verbose, TEXT("All Sounds using SoundWave '%s' have been stopped"), *SoundWave->GetName());
+		UE_LOGF(LogAudio, Verbose, "All Sounds using SoundWave '%ls' have been stopped", *SoundWave->GetName());
 	}
 }
 
@@ -7352,7 +7352,7 @@ FVector FAudioDevice::GetListenerTransformedDirection(const FVector& Position, f
 	int32 ClosestListenerIndex = FindClosestListenerIndex(Position, DistSquared, bAllowAttenuationOverrides);
 	if (ClosestListenerIndex == INDEX_NONE || ClosestListenerIndex >= InverseListenerTransforms.Num())
 	{
-		UE_LOG(LogAudioMixer, Display, TEXT("Invalid listener index (%d) when trying to find listener-transformed direction"), ClosestListenerIndex);
+		UE_LOGF(LogAudioMixer, Display, "Invalid listener index (%d) when trying to find listener-transformed direction", ClosestListenerIndex);
 		return FVector::ForwardVector;
 	}
 

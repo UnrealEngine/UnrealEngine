@@ -396,7 +396,7 @@ EDDSError FDDSFile::Validate() const
 	const FDXGIFormatInfo* FormatInfo = DXGIFormatGetInfo(DXGIFormat);
 	if (!FormatInfo)
 	{
-		UE_LOG(LogDDSFile, Warning, TEXT("Unsupported format %d (%s)"), int(DXGIFormat), DXGIFormatGetName(DXGIFormat));
+		UE_LOGF(LogDDSFile, Warning, "Unsupported format %d (%ls)", int(DXGIFormat), DXGIFormatGetName(DXGIFormat));
 		return EDDSError::BadPixelFormat;
 	}
 
@@ -406,7 +406,7 @@ EDDSError FDDSFile::Validate() const
 	case 1:
 		if (Height != 1 || Depth != 1)
 		{
-			UE_LOG(LogDDSFile, Warning, TEXT("1D textures must have height and depth of 1."));
+			UE_LOGF(LogDDSFile, Warning, "1D textures must have height and depth of 1.");
 			return EDDSError::BadImageDimension;
 		}
 		break;
@@ -414,7 +414,7 @@ EDDSError FDDSFile::Validate() const
 	case 2:
 		if (Depth != 1)
 		{
-			UE_LOG(LogDDSFile, Warning, TEXT("2D textures must have depth of 1."));
+			UE_LOGF(LogDDSFile, Warning, "2D textures must have depth of 1.");
 			return EDDSError::BadImageDimension;
 		}
 		break;
@@ -422,20 +422,20 @@ EDDSError FDDSFile::Validate() const
 	case 3:
 		if (ArraySize != 1)
 		{
-			UE_LOG(LogDDSFile, Warning, TEXT("3D textures must have array size of 1."));
+			UE_LOGF(LogDDSFile, Warning, "3D textures must have array size of 1.");
 			return EDDSError::BadImageDimension;
 		}
 		break;
 
 	default:
-		UE_LOG(LogDDSFile, Warning, TEXT("DDS textures must be 1D, 2D or 3D."));
+		UE_LOGF(LogDDSFile, Warning, "DDS textures must be 1D, 2D or 3D.");
 		return EDDSError::BadResourceDimension;
 	}
 
 	// All dimensions must be non-zero
 	if (Width == 0 || Height == 0 || Depth == 0 || MipCount == 0 || ArraySize == 0)
 	{
-		UE_LOG(LogDDSFile, Warning, TEXT("One or more image dimensions are zero."));
+		UE_LOGF(LogDDSFile, Warning, "One or more image dimensions are zero.");
 		return EDDSError::BadImageDimension;
 	}
 
@@ -444,14 +444,14 @@ EDDSError FDDSFile::Validate() const
 	const uint32 MaxDimension = (1 << MAX_MIPS_SUPPORTED) - 1; // 1<<k is when we tip over into needing k+1 mip levels, (1<<k)-1 needs just k.
 	if (Width > MaxDimension || Height > MaxDimension || Depth > MaxDimension)
 	{
-		UE_LOG(LogDDSFile, Warning, TEXT("Image dimensions %ux%ux%u of DDS exceed maximum of %u."), Width, Height, Depth, MaxDimension);
+		UE_LOGF(LogDDSFile, Warning, "Image dimensions %ux%ux%u of DDS exceed maximum of %u.", Width, Height, Depth, MaxDimension);
 		return EDDSError::BadImageDimension;
 	}
 
 	// Check that mipmap count is supported and makes sense for the image dimensions.
 	if (MipCount > MAX_MIPS_SUPPORTED)
 	{
-		UE_LOG(LogDDSFile, Warning, TEXT("Invalid mipmap count of %u."), MipCount);
+		UE_LOGF(LogDDSFile, Warning, "Invalid mipmap count of %u.", MipCount);
 		return EDDSError::BadMipmapCount;
 	}
 	
@@ -459,7 +459,7 @@ EDDSError FDDSFile::Validate() const
 	// checking against max dim will ensure that :
 	if ( ArraySize > MaxDimension )
 	{
-		UE_LOG(LogDDSFile, Warning, TEXT("ArraySize %ux of DDS exceed maximum of %u."), ArraySize, MaxDimension);
+		UE_LOGF(LogDDSFile, Warning, "ArraySize %ux of DDS exceed maximum of %u.", ArraySize, MaxDimension);
 		return EDDSError::BadImageDimension;		
 	}
 
@@ -469,7 +469,7 @@ EDDSError FDDSFile::Validate() const
 	// note the limit at MaxPixelCount is not strict due to use of floats, but doesn't need to be
 	if ( float(Width) * float(Height) * float(Depth) * float(ArraySize) > float(MaxPixelCount) )
 	{
-		UE_LOG(LogDDSFile, Warning, TEXT("Image dimensions %ux%ux%ux%u of DDS exceed maximum pixel count."), Width, Height, Depth, ArraySize);
+		UE_LOGF(LogDDSFile, Warning, "Image dimensions %ux%ux%ux%u of DDS exceed maximum pixel count.", Width, Height, Depth, ArraySize);
 		return EDDSError::BadImageDimension;
 	}
 
@@ -481,7 +481,7 @@ EDDSError FDDSFile::Validate() const
 		(Height >> FinalMip) == 0 &&
 		(Depth >> FinalMip) == 0)
 	{
-		UE_LOG(LogDDSFile, Warning, TEXT("Invalid mipmap count of %u for %ux%ux%u image."), MipCount, Width, Height, Depth);
+		UE_LOGF(LogDDSFile, Warning, "Invalid mipmap count of %u for %ux%ux%u image.", MipCount, Width, Height, Depth);
 		return EDDSError::BadMipmapCount;
 	}
 
@@ -490,19 +490,19 @@ EDDSError FDDSFile::Validate() const
 	{
 		if (Dimension != 2 )
 		{
-			UE_LOG(LogDDSFile, Warning, TEXT("Cubemap must be dimension 2!"));
+			UE_LOGF(LogDDSFile, Warning, "Cubemap must be dimension 2!");
 			return EDDSError::BadCubemap;
 		}
 
 		if (Width != Height || Depth != 1)
 		{
-			UE_LOG(LogDDSFile, Warning, TEXT("Cubemap has non-square faces or non-1 depth!"));
+			UE_LOGF(LogDDSFile, Warning, "Cubemap has non-square faces or non-1 depth!");
 			return EDDSError::BadCubemap;
 		}
 
 		if (ArraySize < 6 || (ArraySize % 6) != 0)
 		{
-			UE_LOG(LogDDSFile, Warning, TEXT("Cubemap or cubemap array doesn't have a multiple of 6 faces."));
+			UE_LOGF(LogDDSFile, Warning, "Cubemap or cubemap array doesn't have a multiple of 6 faces.");
 			return EDDSError::BadCubemap;
 		}
 	}
@@ -678,7 +678,7 @@ static EDDSError ParseHeader(FDDSFile* InDDS, FDDSHeaderWithMagic const* InHeade
 		}
 		else
 		{
-			UE_LOG(LogDDSFile, Warning, TEXT("D3D10 resource dimension in DDS is neither 1D, 2D, nor 3D."));
+			UE_LOGF(LogDDSFile, Warning, "D3D10 resource dimension in DDS is neither 1D, 2D, nor 3D.");
 			return EDDSError::BadResourceDimension;
 		}
 		InDDS->DXGIFormat = (EDXGIFormat)InDX10Header->dxgi_format;
@@ -732,7 +732,7 @@ static EDDSError ReadPayload(FDDSFile* InDDS, const uint8* InReadCursor, const u
 	{
 		if (InReadEnd - InReadCursor < Mip.DataSize)
 		{
-			UE_LOG(LogDDSFile, Warning, TEXT("Error reading texture data."));
+			UE_LOGF(LogDDSFile, Warning, "Error reading texture data.");
 			return EDDSError::IoError;
 		}
 
@@ -776,7 +776,7 @@ FDDSFile* FDDSFile::CreateFromDDSInMemory(const uint8* InDDS, int64 InDDSSize, E
 	// definitely a bad file.
 	if (InDDSSize < sizeof(DDSHeader))
 	{
-		//UE_LOG(LogDDSFile, Display, TEXT("Too few bytes to read DDS header"));
+		//UE_LOGF(LogDDSFile, Display, "Too few bytes to read DDS header");
 		*OutError = EDDSError::IoError;
 		return nullptr;
 	}
@@ -792,7 +792,7 @@ FDDSFile* FDDSFile::CreateFromDDSInMemory(const uint8* InDDS, int64 InDDSSize, E
 
 	if (DDSHeader.Magic != DDS_MAGIC)
 	{
-		//UE_LOG(LogDDSFile, Display, TEXT("Not a DDS file."));
+		//UE_LOGF(LogDDSFile, Display, "Not a DDS file.");
 		*OutError = EDDSError::NotADds;
 		return nullptr;
 	}
@@ -803,7 +803,7 @@ FDDSFile* FDDSFile::CreateFromDDSInMemory(const uint8* InDDS, int64 InDDSSize, E
 	{
 		if (ReadEnd - ReadCursor < sizeof(DDS10Header))
 		{
-			UE_LOG(LogDDSFile, Display, TEXT("Failed to read DX10 DDS header"));
+			UE_LOGF(LogDDSFile, Display, "Failed to read DX10 DDS header");
 			*OutError = EDDSError::IoError;
 			return nullptr;
 		}
@@ -970,13 +970,13 @@ EDDSError FDDSFile::WriteDDS(TArray64<uint8>& OutDDS, EDDSFormatVersion InFormat
 		// If we found neither a bitmask format nor FourCC, we don't know how to save this pixel format for D3D9.
 		if (!D3d9BitmaskFormat && !D3d9FourCC)
 		{
-			UE_LOG(LogDDSFile, Warning, TEXT("Unsupported pixel format %s for D3D9 DDS."), DXGIFormatGetName(EffectiveFormat));
+			UE_LOGF(LogDDSFile, Warning, "Unsupported pixel format %ls for D3D9 DDS.", DXGIFormatGetName(EffectiveFormat));
 			return EDDSError::BadPixelFormat;
 		}
 
 		if (ArraySize != 1)
 		{
-			UE_LOG(LogDDSFile, Warning, TEXT("D3D9 .DDS does not support arrays."));
+			UE_LOGF(LogDDSFile, Warning, "D3D9 .DDS does not support arrays.");
 			return EDDSError::BadImageDimension;
 		}
 
@@ -1248,7 +1248,7 @@ bool FDDSFile::GetMipImage(const FImageView & ToImage, int MipIndex) const
 		{
 			if ( ! bIsExactMatch )
 			{
-				UE_LOG(LogDDSFile, Warning, TEXT("DDS BlitMip DXGIFormat isn't exact match fmt %d=(%s) to (%s)"), \
+				UE_LOGF(LogDDSFile, Warning, "DDS BlitMip DXGIFormat isn't exact match fmt %d=(%ls) to (%ls)", \
 							 int(DXGIFormat), DXGIFormatGetName(DXGIFormat),ERawImageFormat::GetName(ToImage.Format));
 				// but do it anyway
 			}
@@ -1261,7 +1261,7 @@ bool FDDSFile::GetMipImage(const FImageView & ToImage, int MipIndex) const
 			// formats mismatch but are same size
 			// very speculative, try it anyway, but log :
 		
-			UE_LOG(LogDDSFile, Warning, TEXT("DDS BlitMip DXGIFormat incompatible but same size! may be junk!  fmt %d=(%s) to (%s)"), \
+			UE_LOGF(LogDDSFile, Warning, "DDS BlitMip DXGIFormat incompatible but same size! may be junk!  fmt %d=(%ls) to (%ls)", \
 						 int(DXGIFormat), DXGIFormatGetName(DXGIFormat),ERawImageFormat::GetName(ToImage.Format));
 
 			memcpy(ToImage.RawData,FromMip.Data,FromMip.DataSize);
@@ -1272,7 +1272,7 @@ bool FDDSFile::GetMipImage(const FImageView & ToImage, int MipIndex) const
 	{
 		// no supported conversion
 		
-		UE_LOG(LogDDSFile, Warning, TEXT("DDS BlitMip DXGIFormat cannot blit!  %d (%s) to (%s)"), \
+		UE_LOGF(LogDDSFile, Warning, "DDS BlitMip DXGIFormat cannot blit!  %d (%ls) to (%ls)", \
 					 int(DXGIFormat), DXGIFormatGetName(DXGIFormat),ERawImageFormat::GetName(ToImage.Format));
 
 		return false;

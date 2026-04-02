@@ -245,7 +245,7 @@ namespace Audio
 	{
 		if (InNewFramesPerTick < 1)
 		{
-			UE_LOG(LogAudioQuartz, Warning, TEXT("Quartz Metronme requires at least 1 frame per tick, clamping request"));
+			UE_LOGF(LogAudioQuartz, Warning, "Quartz Metronme requires at least 1 frame per tick, clamping request");
 			InNewFramesPerTick = 1;
 		}
 
@@ -512,7 +512,7 @@ namespace Audio
 			}
 		}
 
-		UE_LOG(LogAudioQuartz, Verbose, TEXT("OnQueued() called for quantized event type: [%s]"), *GetCommandName().ToString());
+		UE_LOGF(LogAudioQuartz, Verbose, "OnQueued() called for quantized event type: [%ls]", *GetCommandName().ToString());
 		OnQueuedCustom(InCommandInitInfo);
 	}
 
@@ -565,7 +565,7 @@ namespace Audio
 			}
 		}
 
-		UE_LOG(LogAudioQuartz, Verbose, TEXT("FailedToQueue() called for quantized event type: [%s]"), *GetCommandName().ToString());
+		UE_LOGF(LogAudioQuartz, Verbose, "FailedToQueue() called for quantized event type: [%ls]", *GetCommandName().ToString());
 		FailedToQueueCustom();
 	}
 
@@ -587,7 +587,7 @@ namespace Audio
 			}
 		}
 
-		UE_LOG(LogAudioQuartz, Verbose, TEXT("AboutToStart() called for quantized event type: [%s]"), *GetCommandName().ToString());
+		UE_LOGF(LogAudioQuartz, Verbose, "AboutToStart() called for quantized event type: [%ls]", *GetCommandName().ToString());
 		AboutToStartCustom();
 	}
 
@@ -608,21 +608,21 @@ namespace Audio
 			}
 		}
 
-		UE_LOG(LogAudioQuartz, Verbose, TEXT("OnFinalCallback() called for quantized event type: [%s]"), *GetCommandName().ToString());
+		UE_LOGF(LogAudioQuartz, Verbose, "OnFinalCallback() called for quantized event type: [%ls]", *GetCommandName().ToString());
 		OnFinalCallbackCustom(InNumFramesLeft);
 	}
 
 	void IQuartzQuantizedCommand::OnClockPaused()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(QuartzQuantizedCommand::OnClockPaused);
-		UE_LOG(LogAudioQuartz, Verbose, TEXT("OnClockPaused() called for quantized event type: [%s]"), *GetCommandName().ToString());
+		UE_LOGF(LogAudioQuartz, Verbose, "OnClockPaused() called for quantized event type: [%ls]", *GetCommandName().ToString());
 		OnClockPausedCustom();
 	}
 
 	void IQuartzQuantizedCommand::OnClockStarted()
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(QuartzQuantizedCommand::OnClockStarted);
-		UE_LOG(LogAudioQuartz, Verbose, TEXT("OnClockStarted() called for quantized event type: [%s]"), *GetCommandName().ToString());
+		UE_LOGF(LogAudioQuartz, Verbose, "OnClockStarted() called for quantized event type: [%ls]", *GetCommandName().ToString());
 		OnClockStartedCustom();
 	}
 
@@ -640,7 +640,7 @@ namespace Audio
 			Subscriber.PushEvent(Data);
 		}
 
-		UE_LOG(LogAudioQuartz, Verbose, TEXT("Cancel() called for quantized event type: [%s]"), *GetCommandName().ToString());
+		UE_LOGF(LogAudioQuartz, Verbose, "Cancel() called for quantized event type: [%ls]", *GetCommandName().ToString());
 		CancelCustom();
 	}
 
@@ -652,7 +652,7 @@ namespace Audio
 
 		if (CommandPtr && !OwningClockName.IsNone())
 		{
-			UE_LOG(LogAudioQuartz, Verbose, TEXT("OnQueued() called for quantized event type: [%s]"), *CommandPtr->GetCommandName().ToString());
+			UE_LOGF(LogAudioQuartz, Verbose, "OnQueued() called for quantized event type: [%ls]", *CommandPtr->GetCommandName().ToString());
 			return MixerDevice->QuantizedEventClockManager.CancelCommandOnClock(OwningClockName, CommandPtr);
 		}
 

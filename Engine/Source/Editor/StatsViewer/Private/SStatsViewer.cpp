@@ -576,7 +576,7 @@ FReply SStatsViewer::OnExportClicked()
 	Info.ExpireDuration = 8.0f;
 	FSlateNotificationManager::Get().AddNotification(Info);
 
-	UE_LOG( LogStatsViewer, Log, TEXT("%s %s"), *Message.ToString(), *CSVFilename );
+	UE_LOGF( LogStatsViewer, Log, "%ls %ls", *Message.ToString(), *CSVFilename );
 
 	return FReply::Handled();
 }

@@ -173,7 +173,7 @@ namespace AVEncoder
 			FScopeLock Guard(&ProtectFrames);
 			if (ActiveFrames.Num() > 0)
 			{
-				UE_LOG(LogVideoEncoder, Error, TEXT("There are still %d active input frames."), ActiveFrames.Num());
+				UE_LOGF(LogVideoEncoder, Error, "There are still %d active input frames.", ActiveFrames.Num());
 			}
 
 			check(ActiveFrames.Num() == 0);
@@ -214,12 +214,12 @@ namespace AVEncoder
 		HRESULT	Result = static_cast<ID3D11Device*>(InApplicationD3DDevice)->QueryInterface(__uuidof(IDXGIDevice), (void**)DXGIDevice.GetInitReference());
 		if (Result != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("ID3D11Device::QueryInterface() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "ID3D11Device::QueryInterface() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		else if ((Result = DXGIDevice->GetAdapter(Adapter.GetInitReference())) != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("DXGIDevice::GetAdapter() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "DXGIDevice::GetAdapter() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -239,7 +239,7 @@ namespace AVEncoder
 			&ActualFeatureLevel,
 			FrameInfoD3D.EncoderDeviceContextD3D11.GetInitReference())) != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("D3D11CreateDevice() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "D3D11CreateDevice() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		DEBUG_SET_D3D11_OBJECT_NAME(FrameInfoD3D.EncoderDeviceD3D11, "FVideoEncoderInputImpl");
@@ -266,12 +266,12 @@ namespace AVEncoder
 		HRESULT		Result = static_cast<ID3D11Device*>(InApplicationD3DDevice)->QueryInterface(__uuidof(IDXGIDevice), (void**)DXGIDevice.GetInitReference());
 		if (Result != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("ID3D11Device::QueryInterface() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "ID3D11Device::QueryInterface() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		else if ((Result = DXGIDevice->GetAdapter(Adapter.GetInitReference())) != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("DXGIDevice::GetAdapter() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "DXGIDevice::GetAdapter() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -291,7 +291,7 @@ namespace AVEncoder
 			&ActualFeatureLevel,
 			FrameInfoD3D.EncoderDeviceContextD3D11.GetInitReference())) != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("D3D11CreateDevice() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "D3D11CreateDevice() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		DEBUG_SET_D3D11_OBJECT_NAME(FrameInfoD3D.EncoderDeviceD3D11, "FVideoEncoderInputImpl");
@@ -317,14 +317,14 @@ namespace AVEncoder
 		HRESULT						Result;
 		if ((Result = CreateDXGIFactory(IID_PPV_ARGS(DXGIFactory.GetInitReference()))) != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("CreateDXGIFactory() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "CreateDXGIFactory() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		// get the adapter game uses to render
 		TRefCountPtr<IDXGIAdapter>	Adapter;
 		if ((Result = DXGIFactory->EnumAdapterByLuid(AdapterLuid, IID_PPV_ARGS(Adapter.GetInitReference()))) != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("DXGIFactory::EnumAdapterByLuid() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "DXGIFactory::EnumAdapterByLuid() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -332,7 +332,7 @@ namespace AVEncoder
 		D3D_FEATURE_LEVEL	FeatureLevel = D3D_FEATURE_LEVEL_12_0; // TODO get this from the adaptor support
 		if ((Result = D3D12CreateDevice(Adapter, FeatureLevel, IID_PPV_ARGS(FrameInfoD3D.EncoderDeviceD3D12.GetInitReference()))) != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("D3D11CreateDevice() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "D3D11CreateDevice() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -357,14 +357,14 @@ namespace AVEncoder
 		HRESULT						Result;
 		if ((Result = CreateDXGIFactory(IID_PPV_ARGS(DXGIFactory.GetInitReference()))) != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("CreateDXGIFactory() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "CreateDXGIFactory() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 		// get the adapter game uses to render
 		TRefCountPtr<IDXGIAdapter>	Adapter;
 		if ((Result = DXGIFactory->EnumAdapterByLuid(AdapterLuid, IID_PPV_ARGS(Adapter.GetInitReference()))) != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("DXGIFactory::EnumAdapterByLuid() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "DXGIFactory::EnumAdapterByLuid() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
@@ -383,13 +383,13 @@ namespace AVEncoder
 			&ActualFeatureLevel,
 			FrameInfoD3D.EncoderDeviceContextD3D11.GetInitReference())) != S_OK)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("D3D11CreateDevice() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+			UE_LOGF(LogVideoEncoder, Error, "D3D11CreateDevice() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			return false;
 		}
 
 		if (ActualFeatureLevel != D3D_FEATURE_LEVEL_11_1)
 		{
-			UE_LOG(LogVideoEncoder, Error, TEXT("D3D11CreateDevice() - failed to create device w/ feature level 11.1 - needed to encode textures from D3D12."));
+			UE_LOGF(LogVideoEncoder, Error, "D3D11CreateDevice() - failed to create device w/ feature level 11.1 - needed to encode textures from D3D12.");
 			FrameInfoD3D.EncoderDeviceD3D11.SafeRelease();
 			FrameInfoD3D.EncoderDeviceContextD3D11.SafeRelease();
 			return false;
@@ -535,7 +535,7 @@ namespace AVEncoder
 		{
 			Frame = MakeShareable(CreateFrame());
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			UE_LOG(LogVideoEncoder, Verbose, TEXT("Created new frame total frames: %d"), NumBuffers);
+			UE_LOGF(LogVideoEncoder, Verbose, "Created new frame total frames: %d", NumBuffers);
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		
@@ -563,7 +563,7 @@ namespace AVEncoder
 		switch (FrameFormat)
 		{
 		case EVideoFrameFormat::Undefined:
-			UE_LOG(LogVideoEncoder, Error, TEXT("Got undefined frame format!"));
+			UE_LOGF(LogVideoEncoder, Error, "Got undefined frame format!");
 			break;
 		case EVideoFrameFormat::YUV420P:
 			SetupFrameYUV420P(Frame);
@@ -623,7 +623,7 @@ namespace AVEncoder
 			{
 				ProtectFrames.Unlock();
 				NumBuffers--;
-				UE_LOG(LogVideoEncoder, Verbose, TEXT("Deleted buffer (format mismatch) total remaining: %d"), NumBuffers);
+				UE_LOGF(LogVideoEncoder, Verbose, "Deleted buffer (format mismatch) total remaining: %d", NumBuffers);
 				return;
 			}
 
@@ -631,7 +631,7 @@ namespace AVEncoder
 			{
 				ProtectFrames.Unlock();
 				NumBuffers--;
-				UE_LOG(LogVideoEncoder, Verbose, TEXT("Deleted buffer (too many) total frames: %d"), NumBuffers);
+				UE_LOGF(LogVideoEncoder, Verbose, "Deleted buffer (too many) total frames: %d", NumBuffers);
 				return;
 			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -818,7 +818,7 @@ namespace AVEncoder
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			if (NumRef > 2)
 			{
-				UE_LOG(LogVideoEncoder, Warning, TEXT("VideoEncoderFame - D3D11 input texture still holds %d references."), NumRef);
+				UE_LOGF(LogVideoEncoder, Warning, "VideoEncoderFame - D3D11 input texture still holds %d references.", NumRef);
 			}
 			// Need to call release twice as we have added an extra reference just above (only way to count how many references we have)
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -843,7 +843,7 @@ namespace AVEncoder
 			auto	NumRef = D3D12.EncoderTexture->AddRef();
 			if (NumRef > 2)
 			{
-				UE_LOG(LogVideoEncoder, Warning, TEXT("VideoEncoderFame - D3D12 input texture still holds %d references."), NumRef);
+				UE_LOGF(LogVideoEncoder, Warning, "VideoEncoderFame - D3D12 input texture still holds %d references.", NumRef);
 			}
 			// Need to call release twice as we have added an extra reference just above (only way to count how many references we have)
 			D3D12.EncoderTexture->Release();
@@ -953,24 +953,24 @@ namespace AVEncoder
 				HRESULT		Result = InTexture->QueryInterface(IID_PPV_ARGS(DXGIResource.GetInitReference()));
 				if (FAILED(Result))
 				{
-					UE_LOG(LogVideoEncoder, Error, TEXT("ID3D11Device::QueryInterface() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+					UE_LOGF(LogVideoEncoder, Error, "ID3D11Device::QueryInterface() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 				}
 				//
 				// NOTE : The HANDLE IDXGIResource::GetSharedHandle gives us is NOT an NT Handle, and therefre we should not call CloseHandle on it
 				//
 				else if ((Result = DXGIResource->GetSharedHandle(&SharedHandle)) != S_OK)
 				{
-					UE_LOG(LogVideoEncoder, Error, TEXT("IDXGIResource::GetSharedHandle() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+					UE_LOGF(LogVideoEncoder, Error, "IDXGIResource::GetSharedHandle() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 				}
 				else if (SharedHandle == nullptr)
 				{
-					UE_LOG(LogVideoEncoder, Error, TEXT("IDXGIResource::GetSharedHandle() failed to return a shared texture resource no created as shared? (D3D11_RESOURCE_MISC_SHARED)."));
+					UE_LOGF(LogVideoEncoder, Error, "IDXGIResource::GetSharedHandle() failed to return a shared texture resource no created as shared? (D3D11_RESOURCE_MISC_SHARED).");
 				}
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				else if ((Result = D3D11.EncoderDevice->OpenSharedResource(SharedHandle, __uuidof(ID3D11Texture2D), (LPVOID*)&D3D11.EncoderTexture)) != S_OK)
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
-					UE_LOG(LogVideoEncoder, Error, TEXT("ID3D11Device::OpenSharedResource() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+					UE_LOGF(LogVideoEncoder, Error, "ID3D11Device::OpenSharedResource() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 				}
 				else
 				{
@@ -1001,7 +1001,7 @@ namespace AVEncoder
 			HRESULT						Result;
 			if ((Result = InTexture->GetDevice(IID_PPV_ARGS(OwnerDevice.GetInitReference()))) != S_OK)
 			{
-				UE_LOG(LogVideoEncoder, Error, TEXT("ID3D11Device::QueryInterface() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+				UE_LOGF(LogVideoEncoder, Error, "ID3D11Device::QueryInterface() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			}
 			//
 			// NOTE: ID3D12Device::CreateSharedHandle gives as an NT Handle, and so we need to call CloseHandle on it
@@ -1010,13 +1010,13 @@ namespace AVEncoder
 			else if ((Result = OwnerDevice->CreateSharedHandle(InTexture, NULL, GENERIC_ALL, *FString::Printf(TEXT("%s_FVideoEncoderInputFrame_%d"), *GetGUID(), _VideoEncoderInputFrameCnt.Increment()), &D3D11.SharedHandle)) != S_OK)
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
-				UE_LOG(LogVideoEncoder, Error, TEXT("ID3D12Device::CreateSharedHandle() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+				UE_LOGF(LogVideoEncoder, Error, "ID3D12Device::CreateSharedHandle() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 			}
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			else if (D3D11.SharedHandle == nullptr)
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
-				UE_LOG(LogVideoEncoder, Error, TEXT("ID3D12Device::CreateSharedHandle() failed to return a shared texture resource no created as shared? (D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS)."));
+				UE_LOGF(LogVideoEncoder, Error, "ID3D12Device::CreateSharedHandle() failed to return a shared texture resource no created as shared? (D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS).");
 			}
 			else
 			{
@@ -1025,13 +1025,13 @@ namespace AVEncoder
 				if ((Result = D3D11.EncoderDevice->QueryInterface(IID_PPV_ARGS(Device1.GetInitReference()))) != S_OK)
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
-					UE_LOG(LogVideoEncoder, Error, TEXT("ID3D11Device::QueryInterface() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+					UE_LOGF(LogVideoEncoder, Error, "ID3D11Device::QueryInterface() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 				}
 				PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				else if ((Result = Device1->OpenSharedResource1(D3D11.SharedHandle, IID_PPV_ARGS(&D3D11.EncoderTexture))) != S_OK)
 				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
-					UE_LOG(LogVideoEncoder, Error, TEXT("ID3D11Device::OpenSharedResource1() failed 0x%X - %s."), Result, *GetComErrorDescription(Result));
+					UE_LOGF(LogVideoEncoder, Error, "ID3D11Device::OpenSharedResource1() failed 0x%X - %ls.", Result, *GetComErrorDescription(Result));
 				}
 				else
 				{
@@ -1071,7 +1071,7 @@ namespace AVEncoder
 			OnReleaseCUDATexture = InOnReleaseTexture;
 			if (!CUDA.EncoderTexture)
 			{
-				UE_LOG(LogVideoEncoder, Warning, TEXT("SetTexture | Cuda device pointer is null"));
+				UE_LOGF(LogVideoEncoder, Warning, "SetTexture | Cuda device pointer is null");
 			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
@@ -1092,7 +1092,7 @@ namespace AVEncoder
 			OnReleaseVulkanTexture = InOnReleaseTexture;
 			if (!Vulkan.EncoderTexture)
 			{
-				UE_LOG(LogVideoEncoder, Warning, TEXT("SetTexture | Vulkan VkImage is null"));
+				UE_LOGF(LogVideoEncoder, Warning, "SetTexture | Vulkan VkImage is null");
 			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
@@ -1114,7 +1114,7 @@ namespace AVEncoder
 
 			if (!Vulkan.EncoderTexture || !InTextureDeviceMemory)
 			{
-				UE_LOG(LogVideoEncoder, Warning, TEXT("SetTexture | Vulkan VkImage or VkTextureDeviceMemory is null"));
+				UE_LOGF(LogVideoEncoder, Warning, "SetTexture | Vulkan VkImage or VkTextureDeviceMemory is null");
 			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}

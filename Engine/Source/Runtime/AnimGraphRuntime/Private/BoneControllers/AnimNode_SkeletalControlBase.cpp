@@ -239,7 +239,7 @@ void FAnimNode_SkeletalControlBase::InitializeAndValidateBoneRef(FBoneReference&
 #endif // WITH_EDITOR
 
 		// If the user specified a simulation root that is not used by the skelmesh, issue a warning 
-		UE_LOG(LogSkeletalControlBase, Log, TEXT("%s"), *ErrorText.ToString());
+		UE_LOGF(LogSkeletalControlBase, Log, "%ls", *ErrorText.ToString());
 	}
 }
 

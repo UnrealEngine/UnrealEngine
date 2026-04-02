@@ -214,7 +214,7 @@ TOptional<FResolvedProperty> FPropertyRegistry::ResolveProperty(UObject* Object,
 	TSharedPtr<FTrackInstancePropertyBindings> SlowBindings = MakeShared<FTrackInstancePropertyBindings>(PropertyBinding.PropertyName, PropertyBinding.PropertyPath.ToString());
 	if (!SlowBindings->HasValidBinding(*Object))
 	{
-		UE_LOG(LogMovieSceneECS, Warning, TEXT("Unable to resolve property '%s' from '%s' instance '%s'"), *PropertyBinding.PropertyPath.ToString(), *Object->GetClass()->GetName(), *Object->GetName());
+		UE_LOGF(LogMovieSceneECS, Warning, "Unable to resolve property '%ls' from '%ls' instance '%ls'", *PropertyBinding.PropertyPath.ToString(), *Object->GetClass()->GetName(), *Object->GetName());
 		return TOptional<FResolvedProperty>();
 	}
 

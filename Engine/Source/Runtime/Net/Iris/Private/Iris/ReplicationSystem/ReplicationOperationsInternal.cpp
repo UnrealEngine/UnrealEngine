@@ -98,7 +98,7 @@ uint32 FReplicationInstanceOperationsInternal::QuantizeObjectStateData(FNetBitSt
 				ChangeMaskStorageType* ChangeMaskData = Cache.GetChangeMaskStorage(Info);
 				ChangeMaskWriter.InitBytes(ChangeMaskData, ChangeMaskByteCount);
 
-				//UE_LOG(LogIris, Log, TEXT("Copying state data for ( InternalIndex: %u ) with NetRefHandle (Id=%u)"), InternalIndex, Object.RefHandle.GetId());
+				//UE_LOGF(LogIris, Log, "Copying state data for ( InternalIndex: %u ) with NetRefHandle (Id=%u)", InternalIndex, Object.RefHandle.GetId());
 				if (bUseFullCopyAndQuantize)
 				{
 					FReplicationInstanceOperations::Quantize(SerializationContext, NetRefHandleManager.GetReplicatedObjectStateBufferNoCheck(InternalIndex), &ChangeMaskWriter, Object.InstanceProtocol, Object.Protocol);					
@@ -124,7 +124,7 @@ uint32 FReplicationInstanceOperationsInternal::QuantizeObjectStateData(FNetBitSt
 					bShouldPropagateChangedStates = bShouldPropagateChangedStates && NetRefHandleManager.GetReplicatedObjectDataNoCheck(SubObjectOwnerIndex).bShouldPropagateChangedStates;
 					if (bShouldPropagateChangedStates)
 					{
-						//UE_LOG(LogIris, Log, TEXT("Marking SubObjectOwner( InternalIndex: %u ) as dirty for ( InternalIndex: %u ) with NetRefHandle (Id=%u)"), SubObjectOwnerIndex, InternalIndex, Object.RefHandle.GetId());
+						//UE_LOGF(LogIris, Log, "Marking SubObjectOwner( InternalIndex: %u ) as dirty for ( InternalIndex: %u ) with NetRefHandle (Id=%u)", SubObjectOwnerIndex, InternalIndex, Object.RefHandle.GetId());
 						Cache.AddSubObjectOwnerDirty(SubObjectOwnerIndex);
 					}
 				}
@@ -148,7 +148,7 @@ uint32 FReplicationInstanceOperationsInternal::QuantizeObjectStateData(FNetBitSt
 				// For now, we do and will not mark owner as dirty if owner should not propagate statechanges
 				if (NetRefHandleManager.GetReplicatedObjectDataNoCheck(SubObjectOwnerIndex).bShouldPropagateChangedStates)
 				{
-					//UE_LOG(LogIris, Log, TEXT("Marking SubObjectOwner( InternalIndex: %u ) as dirty for ( InternalIndex: %u ) with NetRefHandle (Id=%u)"), SubObjectOwnerIndex, InternalIndex, Object.Handle.GetIndex());
+					//UE_LOGF(LogIris, Log, "Marking SubObjectOwner( InternalIndex: %u ) as dirty for ( InternalIndex: %u ) with NetRefHandle (Id=%u)", SubObjectOwnerIndex, InternalIndex, Object.Handle.GetIndex());
 					Cache.AddSubObjectOwnerDirty(SubObjectOwnerIndex);
 				}
 			}			
@@ -157,7 +157,7 @@ uint32 FReplicationInstanceOperationsInternal::QuantizeObjectStateData(FNetBitSt
 	else
 	{
 		// Deal with error, object not found
-		UE_LOG(LogIris, Warning, TEXT("CopyObjectStateData called on object ( InternalIndex: %u ) not in scope"), InternalIndex);
+		UE_LOGF(LogIris, Warning, "CopyObjectStateData called on object ( InternalIndex: %u ) not in scope", InternalIndex);
 	}
 
 	return 0U;

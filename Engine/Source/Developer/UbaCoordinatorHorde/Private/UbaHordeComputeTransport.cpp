@@ -19,7 +19,7 @@ FUbaHordeComputeTransport::FUbaHordeComputeTransport(const FHordeRemoteMachineIn
 
 	if (!Socket->Connect(*Address))
 	{
-		UE_LOG(LogUbaHorde, Display, TEXT("Failed to connect to Horde compute service [%s]"), *Address->ToString(true));
+		UE_LOGF(LogUbaHorde, Display, "Failed to connect to Horde compute service [%ls]", *Address->ToString(true));
 
 		SocketSubsystem->DestroySocket(Socket);
 
@@ -43,12 +43,12 @@ size_t FUbaHordeComputeTransport::Send(const void* Data, size_t Size)
 	if (!Socket->Send((const uint8*)Data, Size, NumBytesSent))
 	{
 		// We can't log this since the other side could have disconnected us (causing recv to fail). This happens often in the horde setup
-		//UE_LOG(LogUbaHorde, Error, TEXT("Failed to send data to the Horde compute service: %llu %s"), (uint64)Size, Size == 1 ? TEXT("byte") : TEXT("bytes"));
+		//UE_LOGF(LogUbaHorde, Error, "Failed to send data to the Horde compute service: %llu %ls", (uint64)Size, Size == 1 ? TEXT("byte") : TEXT("bytes"));
 		bHasErrors = true;
 		return 0;
 	}
 
-	UE_LOG(LogUbaHorde, Verbose, TEXT("Sent message to Horde compute service: %d %s"), NumBytesSent, NumBytesSent == 1 ? TEXT("byte") : TEXT("bytes"));
+	UE_LOGF(LogUbaHorde, Verbose, "Sent message to Horde compute service: %d %ls", NumBytesSent, NumBytesSent == 1 ? TEXT("byte") : TEXT("bytes"));
 
 	return NumBytesSent;
 }
@@ -61,11 +61,11 @@ size_t FUbaHordeComputeTransport::Recv(void* Data, size_t Size)
 	{
 		// We can't log this since the other side could have disconnected us (causing recv to fail). This happens often in the horde setup
 		//if (!bIsClosed)
-		//	UE_LOG(LogUbaHorde, Error, TEXT("Failed to receive data from the Horde compute service: %llu %s"), (uint64)Size, Size == 1 ? TEXT("byte") : TEXT("bytes"));
+		//	UE_LOGF(LogUbaHorde, Error, "Failed to receive data from the Horde compute service: %llu %ls", (uint64)Size, Size == 1 ? TEXT("byte") : TEXT("bytes"));
 		return 0;
 	}
 
-	UE_LOG(LogUbaHorde, Verbose, TEXT("Received message from Horde compute service: %d %s"), NumBytesRead, NumBytesRead == 1 ? TEXT("byte") : TEXT("bytes"));
+	UE_LOGF(LogUbaHorde, Verbose, "Received message from Horde compute service: %d %ls", NumBytesRead, NumBytesRead == 1 ? TEXT("byte") : TEXT("bytes"));
 
 	return NumBytesRead;
 }

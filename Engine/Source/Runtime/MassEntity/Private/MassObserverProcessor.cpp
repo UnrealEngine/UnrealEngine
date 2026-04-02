@@ -33,53 +33,27 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				: EMassObservedOperationFlags::Remove;
 			Operation = EMassObservedOperation::MAX;
 		}
-
-		// Merge legacy single ObservedType into ObservedTypes array for backward compat
-		if (ObservedType != nullptr)
-		{
-			ObservedTypes.AddUnique(ObservedType);
-			ObservedType = nullptr;
-		}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-		if (ObservedOperations != EMassObservedOperationFlags::None)
+		if (ObservedType != nullptr && ObservedOperations != EMassObservedOperationFlags::None)
 		{
 			Register();
 		}
 		else if (bAutoRegisterWithObserverRegistry)
 		{
-			UE_LOG(LogMass, Error, TEXT("%hs attempting to register %s while it\'s misconfigured, OperationFlags: %#x")
-				, __FUNCTION__, *MyClass->GetName(), ObservedOperations);
+			UE_LOGF(LogMass, Error, "%s attempting to register %ls while it\'s misconfigured, Type: %ls, OperationFlags: %#x"
+				, __FUNCTION__, *MyClass->GetName(), *GetNameSafe(ObservedType), ObservedOperations);
 		}
 	}
 }
 
 void UMassObserverProcessor::Register()
 {
-	if (!bAutoRegisterWithObserverRegistry)
+	if (bAutoRegisterWithObserverRegistry)
 	{
-		return;
-	}
-
-	// remove nulls
-	const int32 NumRemoved = ObservedTypes.RemoveAll([](const TObjectPtr<const UScriptStruct>& Element)
-		{
-			return Element.Get() == nullptr;
-		});
-	ensureMsgf(NumRemoved == 0, TEXT("Null entries in ObservedTypes for %s"), *GetClass()->GetName());
-
-	if (ObservedTypes.IsEmpty())
-	{
-		UE_LOGF(LogMass, Error
-			, "%hs: %ls has bAutoRegisterWithObserverRegistry=true but no observed types configured"
-			, __FUNCTION__, *GetClass()->GetName());
-		return;
-	}
-
-	UMassObserverRegistry& Registry = UMassObserverRegistry::GetMutable();
-	const uint8 OperationFlags = static_cast<uint8>(ObservedOperations);
-	for (const UScriptStruct* Type : ObservedTypes)
-	{
-		Registry.RegisterObserver(Type, OperationFlags, GetClass());
+		check(ObservedType);
+		UMassObserverRegistry::GetMutable().RegisterObserver(ObservedType, static_cast<uint8>(ObservedOperations), GetClass());
 	}
 }
+
+

@@ -142,18 +142,18 @@ static void UnixPlatForm_CheckIfKSMUsable()
 		if (!KSMRunEnabled)
 		{
 			GUseKSM = 0;
-			UE_LOG(LogInit, Error, TEXT("Cannot run ksm when its disabled in the kernel. Please check /sys/kernel/mm/ksm/run"));
+			UE_LOGF(LogInit, Error, "Cannot run ksm when its disabled in the kernel. Please check /sys/kernel/mm/ksm/run");
 		}
 		else
 		{
 			if (PagesToScan <= 0)
 			{
 				GUseKSM = 0;
-				UE_LOG(LogInit, Error, TEXT("KSM enabled but number of pages to be scanned is 0 which will implicitly disable KSM. Please check /sys/kernel/mm/ksm/pages_to_scan"));
+				UE_LOGF(LogInit, Error, "KSM enabled but number of pages to be scanned is 0 which will implicitly disable KSM. Please check /sys/kernel/mm/ksm/pages_to_scan");
 			}
 			else
 			{
-				UE_LOG(LogInit, Log, TEXT("KSM enabled. Number of pages to be scanned before ksmd goes to sleep: %u"), PagesToScan);
+				UE_LOGF(LogInit, Log, "KSM enabled. Number of pages to be scanned before ksmd goes to sleep: %u", PagesToScan);
 			}
 		}
 	}
@@ -191,45 +191,45 @@ void FUnixPlatformMisc::PlatformInit()
 
 	FString GPUBrandInfo = GetPrimaryGPUBrand();
 
-	UE_LOG(LogInit, Log, TEXT("Unix hardware info:"));
-	UE_LOG(LogInit, Log, TEXT(" - we are %sthe first instance of this executable"), bFirstInstance ? TEXT("") : TEXT("not "));
-	UE_LOG(LogInit, Log, TEXT(" - this process' id (pid) is %d, parent process' id (ppid) is %d"), static_cast< int32 >(getpid()), static_cast< int32 >(getppid()));
-	UE_LOG(LogInit, Log, TEXT(" - we are %srunning under debugger"), IsDebuggerPresent() ? TEXT("") : TEXT("not "));
-	UE_LOG(LogInit, Log, TEXT(" - machine network name is '%s'"), FPlatformProcess::ComputerName());
-	UE_LOG(LogInit, Log, TEXT(" - user name is '%s' (%s)"), FPlatformProcess::UserName(), FPlatformProcess::UserName(false));
-	UE_LOG(LogInit, Log, TEXT(" - we're logged in %s"), FPlatformMisc::HasBeenStartedRemotely() ? TEXT("remotely") : TEXT("locally"));
-	UE_LOG(LogInit, Log, TEXT(" - we're running %s rendering"), bIsNullRHI ? TEXT("without") : TEXT("with"));
-	UE_LOG(LogInit, Log, TEXT(" - CPU: %s '%s' (signature: 0x%X)"), *FPlatformMisc::GetCPUVendor(), *FPlatformMisc::GetCPUBrand(), FPlatformMisc::GetCPUInfo());
-	UE_LOG(LogInit, Log, TEXT(" - Number of physical cores available for the process: %d"), FPlatformMisc::NumberOfCores());
-	UE_LOG(LogInit, Log, TEXT(" - Number of logical cores available for the process: %d"), FPlatformMisc::NumberOfCoresIncludingHyperthreads());
+	UE_LOGF(LogInit, Log, "Unix hardware info:");
+	UE_LOGF(LogInit, Log, " - we are %lsthe first instance of this executable", bFirstInstance ? TEXT("") : TEXT("not "));
+	UE_LOGF(LogInit, Log, " - this process' id (pid) is %d, parent process' id (ppid) is %d", static_cast< int32 >(getpid()), static_cast< int32 >(getppid()));
+	UE_LOGF(LogInit, Log, " - we are %lsrunning under debugger", IsDebuggerPresent() ? TEXT("") : TEXT("not "));
+	UE_LOGF(LogInit, Log, " - machine network name is '%ls'", FPlatformProcess::ComputerName());
+	UE_LOGF(LogInit, Log, " - user name is '%ls' (%ls)", FPlatformProcess::UserName(), FPlatformProcess::UserName(false));
+	UE_LOGF(LogInit, Log, " - we're logged in %ls", FPlatformMisc::HasBeenStartedRemotely() ? TEXT("remotely") : TEXT("locally"));
+	UE_LOGF(LogInit, Log, " - we're running %ls rendering", bIsNullRHI ? TEXT("without") : TEXT("with"));
+	UE_LOGF(LogInit, Log, " - CPU: %ls '%ls' (signature: 0x%X)", *FPlatformMisc::GetCPUVendor(), *FPlatformMisc::GetCPUBrand(), FPlatformMisc::GetCPUInfo());
+	UE_LOGF(LogInit, Log, " - Number of physical cores available for the process: %d", FPlatformMisc::NumberOfCores());
+	UE_LOGF(LogInit, Log, " - Number of logical cores available for the process: %d", FPlatformMisc::NumberOfCoresIncludingHyperthreads());
 
 	if (!GPUBrandInfo.IsEmpty())
 	{
-		UE_LOG(LogInit, Log, TEXT(" - GPU Brand Info: %s"), *GPUBrandInfo);
+		UE_LOGF(LogInit, Log, " - GPU Brand Info: %ls", *GPUBrandInfo);
 	}
 
-	UE_LOG(LogInit, Log, TEXT(" - Memory allocator used: %s"), UE::Private::GMalloc->GetDescriptiveName());
-	UE_LOG(LogInit, Log, TEXT(" - This is %s build."), BuildSettings::IsLicenseeVersion() ? TEXT("a licensee") : TEXT("an internal"));
+	UE_LOGF(LogInit, Log, " - Memory allocator used: %ls", UE::Private::GMalloc->GetDescriptiveName());
+	UE_LOGF(LogInit, Log, " - This is %ls build.", BuildSettings::IsLicenseeVersion() ? TEXT("a licensee") : TEXT("an internal"));
 
 	FPlatformTime::PrintCalibrationLog();
 
-	UE_LOG(LogInit, Log, TEXT("Unix-specific commandline switches:"));
-	UE_LOG(LogInit, Log, TEXT(" -ansimalloc - use malloc()/free() from libc (useful for tools like valgrind and electric fence)"));
-	UE_LOG(LogInit, Log, TEXT(" -jemalloc - use jemalloc for all memory allocation"));
-	UE_LOG(LogInit, Log, TEXT(" -binnedmalloc - use binned malloc  for all memory allocation"));
-	UE_LOG(LogInit, Log, TEXT(" -filemapcachesize=NUMBER - set the size for case-sensitive file mapping cache"));
-	UE_LOG(LogInit, Log, TEXT(" -useksm - uses kernel same-page mapping (KSM) for mapped memory (%s)"), GUseKSM ? TEXT("ON") : TEXT("OFF"));
-	UE_LOG(LogInit, Log, TEXT(" -ksmmergeall - marks all mmap'd memory pages suitable for KSM (%s)"), GKSMMergeAllPages ? TEXT("ON") : TEXT("OFF"));
-	UE_LOG(LogInit, Log, TEXT(" -preloadmodulesymbols - Loads the main module symbols file into memory (%s)"), bPreloadedModuleSymbolFile ? TEXT("ON") : TEXT("OFF"));
-	UE_LOG(LogInit, Log, TEXT(" -sigdfl=SIGNAL - Allows a specific signal to be set to its default handler rather then ignoring the signal"));
-	UE_LOG(LogInit, Log, TEXT(" -crashhandlerstacksize - Allows setting crash handler stack sizes (%lu)"), GCrashHandlerStackSize);
-	UE_LOG(LogInit, Log, TEXT(" -noexclusivelockonwrite - disables marking files created by the engine as exclusive locked while the engine has them opened"));
+	UE_LOGF(LogInit, Log, "Unix-specific commandline switches:");
+	UE_LOGF(LogInit, Log, " -ansimalloc - use malloc()/free() from libc (useful for tools like valgrind and electric fence)");
+	UE_LOGF(LogInit, Log, " -jemalloc - use jemalloc for all memory allocation");
+	UE_LOGF(LogInit, Log, " -binnedmalloc - use binned malloc  for all memory allocation");
+	UE_LOGF(LogInit, Log, " -filemapcachesize=NUMBER - set the size for case-sensitive file mapping cache");
+	UE_LOGF(LogInit, Log, " -useksm - uses kernel same-page mapping (KSM) for mapped memory (%ls)", GUseKSM ? TEXT("ON") : TEXT("OFF"));
+	UE_LOGF(LogInit, Log, " -ksmmergeall - marks all mmap'd memory pages suitable for KSM (%ls)", GKSMMergeAllPages ? TEXT("ON") : TEXT("OFF"));
+	UE_LOGF(LogInit, Log, " -preloadmodulesymbols - Loads the main module symbols file into memory (%ls)", bPreloadedModuleSymbolFile ? TEXT("ON") : TEXT("OFF"));
+	UE_LOGF(LogInit, Log, " -sigdfl=SIGNAL - Allows a specific signal to be set to its default handler rather then ignoring the signal");
+	UE_LOGF(LogInit, Log, " -crashhandlerstacksize - Allows setting crash handler stack sizes (%lu)", GCrashHandlerStackSize);
+	UE_LOGF(LogInit, Log, " -noexclusivelockonwrite - disables marking files created by the engine as exclusive locked while the engine has them opened");
 
 	// [RCL] FIXME: this should be printed in specific modules, if at all
-	UE_LOG(LogInit, Log, TEXT(" -httpproxy=ADDRESS:PORT - redirects HTTP requests to a proxy (only supported if compiled with libcurl)"));
-	UE_LOG(LogInit, Log, TEXT(" -reuseconn - allow libcurl to reuse HTTP connections (only matters if compiled with libcurl)"));
-	UE_LOG(LogInit, Log, TEXT(" -virtmemkb=NUMBER - sets process virtual memory (address space) limit (overrides VirtualMemoryLimitInKB value from .ini)"));
-	UE_LOG(LogInit, Log, TEXT(" -allowsyscallfilterfile=PATH_TO_FILE - sets up a system call filter allow list. any invalid syscall in this list *will* cause a crash"));
+	UE_LOGF(LogInit, Log, " -httpproxy=ADDRESS:PORT - redirects HTTP requests to a proxy (only supported if compiled with libcurl)");
+	UE_LOGF(LogInit, Log, " -reuseconn - allow libcurl to reuse HTTP connections (only matters if compiled with libcurl)");
+	UE_LOGF(LogInit, Log, " -virtmemkb=NUMBER - sets process virtual memory (address space) limit (overrides VirtualMemoryLimitInKB value from .ini)");
+	UE_LOGF(LogInit, Log, " -allowsyscallfilterfile=PATH_TO_FILE - sets up a system call filter allow list. any invalid syscall in this list *will* cause a crash");
 
 	if (bPreloadedModuleSymbolFile)
 	{
@@ -247,7 +247,7 @@ void FUnixPlatformMisc::PlatformInit()
 	extern uint8** GNameBlocksDebug;
 	if (GNameBlocksDebug)
 	{
-		UE_LOG(LogInit, VeryVerbose, TEXT("GNameBlocksDebug Valid - %i"), !!GNameBlocksDebug);
+		UE_LOGF(LogInit, VeryVerbose, "GNameBlocksDebug Valid - %i", !!GNameBlocksDebug);
 	}
 }
 
@@ -262,11 +262,11 @@ void FUnixPlatformMisc::PlatformTearDown()
 		uint8 OverriddenErrorLevel = 0;
 		if (FPlatformMisc::HasOverriddenReturnCode(&OverriddenErrorLevel))
 		{
-			UE_LOG(LogCore, Log, TEXT("FUnixPlatformMisc::RequestExit(bForce=false, ReturnCode=%d)"), OverriddenErrorLevel);
+			UE_LOGF(LogCore, Log, "FUnixPlatformMisc::RequestExit(bForce=false, ReturnCode=%d)", OverriddenErrorLevel);
 		}
 		else
 		{
-			UE_LOG(LogCore, Log, TEXT("FUnixPlatformMisc::RequestExit(false)"));
+			UE_LOGF(LogCore, Log, "FUnixPlatformMisc::RequestExit(false)");
 		}
 	}
 
@@ -330,7 +330,7 @@ void FUnixPlatformMisc::RequestExit(bool Force, const TCHAR* CallSite)
 	}
 	else
 	{
-		UE_LOG(LogCore, Log,  TEXT("FUnixPlatformMisc::RequestExit(%i, %s)"), Force,
+		UE_LOGF(LogCore, Log,  "FUnixPlatformMisc::RequestExit(%i, %ls)", Force,
 			CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 	}
 
@@ -388,7 +388,7 @@ void FUnixPlatformMisc::RequestExitWithStatus(bool Force, uint8 ReturnCode, cons
 	}
 	else
 	{
-		UE_LOG(LogCore, Log, TEXT("FUnixPlatformMisc::RequestExit(bForce=%s, ReturnCode=%d, CallSite=%s)"),
+		UE_LOGF(LogCore, Log, "FUnixPlatformMisc::RequestExit(bForce=%ls, ReturnCode=%d, CallSite=%ls)",
 			Force ? TEXT("true") : TEXT("false"), ReturnCode, CallSite ? CallSite : TEXT("<NoCallSiteInfo>"));
 	}
 
@@ -969,7 +969,7 @@ bool FPlatformProcCPUInfo::ParseCPUInfoEntries(const ANSICHAR *Filename, TArray<
 	if (!FsFile)
 	{
 		int ErrNo = errno;
-		UE_LOG(LogCore, Warning, TEXT("Unable to fopen('%s'): errno=%d (%s)"),
+		UE_LOGF(LogCore, Warning, "Unable to fopen('%ls'): errno=%d (%ls)",
 			UTF8_TO_TCHAR(Filename), ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 	}
 	else
@@ -1506,7 +1506,7 @@ bool FUnixPlatformMisc::GetDiskTotalAndFreeSpace(const FString& InPath, uint64& 
 	else
 	{
 		int ErrNo = errno;
-		UE_LOG(LogCore, Warning, TEXT("Unable to statfs('%s'): errno=%d (%s)"), *InPath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+		UE_LOGF(LogCore, Warning, "Unable to statfs('%ls'): errno=%d (%ls)", *InPath, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 	}
 	return (Err == 0);
 }
@@ -1774,7 +1774,7 @@ namespace
 
 			if (SyscallFilters.Num() > TNumericLimits<unsigned short>::Max())
 			{
-				UE_LOG(LogHAL, Warning, TEXT("To many filters have been added, max is %i"), TNumericLimits<unsigned short>::Max());
+				UE_LOGF(LogHAL, Warning, "To many filters have been added, max is %i", TNumericLimits<unsigned short>::Max());
 
 				return false;
 			}
@@ -1787,7 +1787,7 @@ namespace
 			if (prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0))
 			{
 				int ErrNo = errno;
-				UE_LOG(LogHAL, Warning, TEXT("prctl failed to set PR_SET_NO_NEW_PRIVS '%s'"), ANSI_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogHAL, Warning, "prctl failed to set PR_SET_NO_NEW_PRIVS '%ls'", ANSI_TO_TCHAR(strerror(ErrNo)));
 
 				return false;
 			}
@@ -1795,7 +1795,7 @@ namespace
 			if (prctl(PR_SET_SECCOMP, SECCOMP_MODE_FILTER, &SysFiltersSetup))
 			{
 				int ErrNo = errno;
-				UE_LOG(LogHAL, Warning, TEXT("prctl failed to set SECCOMP_MODE_FILTER '%s'"), ANSI_TO_TCHAR(strerror(ErrNo)));
+				UE_LOGF(LogHAL, Warning, "prctl failed to set SECCOMP_MODE_FILTER '%ls'", ANSI_TO_TCHAR(strerror(ErrNo)));
 
 				return false;
 			}
@@ -1816,7 +1816,7 @@ bool FUnixPlatformMisc::SetupSyscallFilters()
 
 	if (bHasBeenSetup)
 	{
-		UE_LOG(LogHAL, Warning, TEXT("Syscall Filters have already been setup"));
+		UE_LOGF(LogHAL, Warning, "Syscall Filters have already been setup");
 
 		return false;
 	}
@@ -1827,7 +1827,7 @@ bool FUnixPlatformMisc::SetupSyscallFilters()
 		return false;
 	}
 
-	UE_LOG(LogHAL, Display, TEXT("Setting up System call filters."));
+	UE_LOGF(LogHAL, Display, "Setting up System call filters.");
 
 	SyscallFilter SyscallFilters;
 
@@ -1863,7 +1863,7 @@ bool FUnixPlatformMisc::SetupSyscallFilters()
 
 				if (ArgList.Num() != 5)
 				{
-					UE_LOG(LogHAL, Warning, TEXT("Failed to parse syscall rule '%s', invalid number of arguments"), *SyscallRule);
+					UE_LOGF(LogHAL, Warning, "Failed to parse syscall rule '%ls', invalid number of arguments", *SyscallRule);
 				}
 				else
 				{
@@ -1878,11 +1878,11 @@ bool FUnixPlatformMisc::SetupSyscallFilters()
 
 						SyscallFilters.AddSyscallRule(SyscallNumber, SyscallArgNumber, Value, Allow, BitCheck);
 
-						UE_LOG(LogHAL, Verbose, TEXT("Adding syscall rule '%s'('%i') arg number %i value %i allow %i check bit only %i"), *ArgList[0], SyscallNumber, SyscallArgNumber, Value, Allow, BitCheck);
+						UE_LOGF(LogHAL, Verbose, "Adding syscall rule '%ls'('%i') arg number %i value %i allow %i check bit only %i", *ArgList[0], SyscallNumber, SyscallArgNumber, Value, Allow, BitCheck);
 					}
 					else
 					{
-						UE_LOG(LogHAL, Warning, TEXT("Failed to find the syscall number in the look-up table for '%s'"), *SyscallRule);
+						UE_LOGF(LogHAL, Warning, "Failed to find the syscall number in the look-up table for '%ls'", *SyscallRule);
 					}
 				}
 			}
@@ -1893,11 +1893,11 @@ bool FUnixPlatformMisc::SetupSyscallFilters()
 				{
 					SyscallFilters.AddAllowSyscall(SyscallNumber);
 
-					UE_LOG(LogHAL, Verbose, TEXT("Adding syscall '%s' mapped to syscall number '%i' to filter"), *SyscallRule, SyscallNumber);
+					UE_LOGF(LogHAL, Verbose, "Adding syscall '%ls' mapped to syscall number '%i' to filter", *SyscallRule, SyscallNumber);
 				}
 				else
 				{
-					UE_LOG(LogHAL, Warning, TEXT("Failed to find the syscall number in the look-up table for '%s'"), *SyscallRule);
+					UE_LOGF(LogHAL, Warning, "Failed to find the syscall number in the look-up table for '%ls'", *SyscallRule);
 				}
 
 			}
@@ -1934,13 +1934,13 @@ bool FUnixPlatformMisc::StartNewPGOCollection(const FString& AbsoluteFileName)
 	const TCHAR* ProfFileEnvVar = TEXT("LLVM_PROFILE_FILE");
 	if (FPlatformMisc::IsPGIActive())
 	{
-		UE_LOG(LogHAL, Error, TEXT("Profiling data collection is already under way! (file being written is '%s'"), *FPlatformMisc::GetEnvironmentVariable(ProfFileEnvVar));
+		UE_LOGF(LogHAL, Error, "Profiling data collection is already under way! (file being written is '%ls'", *FPlatformMisc::GetEnvironmentVariable(ProfFileEnvVar));
 		return false;
 	}
 
 	UnixPlatformMisc::GPGICollectionUnderway = true;
 	FPlatformMisc::SetEnvironmentVar(ProfFileEnvVar, *AbsoluteFileName);
-	UE_LOG(LogHAL, Log, TEXT("Starting PGI data collection to file '%s'"), *AbsoluteFileName);
+	UE_LOGF(LogHAL, Log, "Starting PGI data collection to file '%ls'", *AbsoluteFileName);
 	__llvm_profile_reset_counters();
 	__llvm_profile_initialize_file();
 	return true;
@@ -1956,15 +1956,15 @@ bool FUnixPlatformMisc::StopPGOCollectionAndCloseFile()
 {
 	if (!FPlatformMisc::IsPGIActive())
 	{
-		UE_LOG(LogHAL, Warning, TEXT("Cannot stop PGO data collection, it was not started."));
+		UE_LOGF(LogHAL, Warning, "Cannot stop PGO data collection, it was not started.");
 		return false;
 	}
 
-	UE_LOG(LogHAL, Log, TEXT("Stopping PGO data collection."));
+	UE_LOGF(LogHAL, Log, "Stopping PGO data collection.");
 
 	if (__llvm_profile_write_file() != 0)
 	{
-		UE_LOG(LogHAL, Error, TEXT("Error writing out PGO file."));
+		UE_LOGF(LogHAL, Error, "Error writing out PGO file.");
 	}
 	UnixPlatformMisc::GPGICollectionUnderway = false;
 	fflush(stdout);

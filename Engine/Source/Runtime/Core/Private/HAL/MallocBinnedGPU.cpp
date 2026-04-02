@@ -38,7 +38,7 @@ struct FMallocBinnedGPU::FPoolInfoSmall
 	{
 		if (Canary != ShouldBe)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x"), int32(Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x", int32(Canary), int32(ShouldBe));
 		}
 	}
 	void SetCanary(ECanary ShouldBe, bool bPreexisting, bool bGuarnteedToBeNew)
@@ -47,18 +47,18 @@ struct FMallocBinnedGPU::FPoolInfoSmall
 		{
 			if (bGuarnteedToBeNew)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense."), int32(Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense.", int32(Canary), int32(ShouldBe));
 			}
 			if (ShouldBe == ECanary::SmallUnassigned)
 			{
 				if (Canary != ECanary::SmallAssigned)
 				{
-					UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use."), int32(Canary), int32(ShouldBe));
+					UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use.", int32(Canary), int32(ShouldBe));
 				}
 			}
 			else if (Canary != ShouldBe)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting."), int32(Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting.", int32(Canary), int32(ShouldBe));
 			}
 		}
 		else
@@ -67,12 +67,12 @@ struct FMallocBinnedGPU::FPoolInfoSmall
 			{
 				if (Canary != ECanary::SmallUnassigned)
 				{
-					UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned."), int32(Canary), int32(ShouldBe));
+					UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned.", int32(Canary), int32(ShouldBe));
 				}
 			}
 			else if (Canary != ShouldBe && Canary != ECanary::SmallUnassigned)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x does not have an expected value."), int32(Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x does not have an expected value.", int32(Canary), int32(ShouldBe));
 			}
 		}
 		Canary = ShouldBe;
@@ -127,7 +127,7 @@ public:
 	{
 		if (Canary != ShouldBe)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x"), int32(Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x", int32(Canary), int32(ShouldBe));
 		}
 	}
 	void SetCanary(ECanary ShouldBe, bool bPreexisting, bool bGuarnteedToBeNew)
@@ -136,18 +136,18 @@ public:
 		{
 			if (bGuarnteedToBeNew)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense."), int32(Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense.", int32(Canary), int32(ShouldBe));
 			}
 			if (ShouldBe == ECanary::LargeUnassigned)
 			{
 				if (Canary != ECanary::LargeAssigned)
 				{
-					UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use."), int32(Canary), int32(ShouldBe));
+					UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use.", int32(Canary), int32(ShouldBe));
 				}
 			}
 			else if (Canary != ShouldBe)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting."), int32(Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting.", int32(Canary), int32(ShouldBe));
 			}
 		}
 		else
@@ -156,12 +156,12 @@ public:
 			{
 				if (Canary != ECanary::LargeUnassigned)
 				{
-					UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned."), int32(Canary), int32(ShouldBe));
+					UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned.", int32(Canary), int32(ShouldBe));
 				}
 			}
 			else if (Canary != ShouldBe && Canary != ECanary::LargeUnassigned)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x does not have an expected value."), int32(Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinnedGPU Corruption Canary was 0x%x, will be 0x%x does not have an expected value.", int32(Canary), int32(ShouldBe));
 			}
 		}
 		Canary = ShouldBe;
@@ -406,7 +406,7 @@ struct FMallocBinnedGPU::Private
 				FPoolInfoSmall* NodePoolBlock = Allocator.SmallPoolTables[InPoolIndex].PoolInfos[OutBlockOfBlocksIndex / Allocator.SmallPoolInfosPerPlatformPage];
 				if (!NodePoolBlock)
 				{
-					UE_LOG(LogMemory, Fatal, TEXT("FMallocBinnedGPU Attempt to free an unrecognized small block %p"), GPUNode);
+					UE_LOGF(LogMemory, Fatal, "FMallocBinnedGPU Attempt to free an unrecognized small block %p", GPUNode);
 				}
 				FPoolInfoSmall* NodePool = &NodePoolBlock[OutBlockOfBlocksIndex % Allocator.SmallPoolInfosPerPlatformPage];
 
@@ -803,8 +803,8 @@ FMallocBinnedGPU::~FMallocBinnedGPU()
 	UE::TUniqueLock Lock2(GetFreeBlockListsRegistrationMutex());
 
 	MBG_STAT(
-		UE_CLOG(BinnedGPUAllocatedOSSmallPoolMemory > 0, LogCore, Error, TEXT("FMallocBinnedGPU leaked small block memory: %fmb"), ((double)BinnedGPUAllocatedOSSmallPoolMemory) / (1024.0f * 1024.0f));
-		UE_CLOG(BinnedGPUAllocatedLargePoolMemoryWAlignment > 0, LogCore, Error, TEXT("FMallocBinnedGPU leaked large block memory: %fmb"), ((double)BinnedGPUAllocatedLargePoolMemoryWAlignment) / (1024.0f * 1024.0f));
+		UE_CLOGF(BinnedGPUAllocatedOSSmallPoolMemory > 0, LogCore, Error, "FMallocBinnedGPU leaked small block memory: %fmb", ((double)BinnedGPUAllocatedOSSmallPoolMemory) / (1024.0f * 1024.0f));
+		UE_CLOGF(BinnedGPUAllocatedLargePoolMemoryWAlignment > 0, LogCore, Error, "FMallocBinnedGPU leaked large block memory: %fmb", ((double)BinnedGPUAllocatedLargePoolMemoryWAlignment) / (1024.0f * 1024.0f));
 	)
 	for (FPerThreadFreeBlockLists* Lists : GetRegisteredFreeBlockLists())
 	{
@@ -915,7 +915,7 @@ void* FMallocBinnedGPU::MallocExternal(SIZE_T Size, uint32 Alignment)
 	SIZE_T CommitSize = 0;
 	void* Result = ArenaParams.LargeBlockAlloc(Size, Alignment, CommitSize, VMSizeDivVirtualSizeAlignment);
 
-	UE_CLOG(!IsAligned(Result, Alignment), LogMemory, Fatal, TEXT("FMallocBinnedGPU alignment was too large for OS. Alignment=%d   Ptr=%p"), Alignment, Result);
+	UE_CLOGF(!IsAligned(Result, Alignment), LogMemory, Fatal, "FMallocBinnedGPU alignment was too large for OS. Alignment=%d   Ptr=%p", Alignment, Result);
 
 	if (!Result)
 	{
@@ -981,7 +981,7 @@ void FMallocBinnedGPU::FreeExternal(void* Ptr)
 			FPoolInfoLarge* Pool = Private::FindPoolInfo(*this, Ptr);
 			if (!Pool)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("FMallocBinnedGPU Attempt to free an unrecognized block %p"), Ptr);
+				UE_LOGF(LogMemory, Fatal, "FMallocBinnedGPU Attempt to free an unrecognized block %p", Ptr);
 			}
 			UPTRINT PoolOsCommittedBytes = Pool->GetOsCommittedBytes();
 			UPTRINT PoolOSRequestedBytes = Pool->GetOSRequestedBytes();
@@ -1015,7 +1015,7 @@ bool FMallocBinnedGPU::GetAllocationSizeExternal(void* Ptr, SIZE_T& SizeOut)
 	FPoolInfoLarge* Pool = Private::FindPoolInfo(*this, Ptr);
 	if (!Pool)
 	{
-		UE_LOG(LogMemory, Fatal, TEXT("FMallocBinnedGPU Attempt to GetAllocationSizeExternal an unrecognized block %p"), Ptr);
+		UE_LOGF(LogMemory, Fatal, "FMallocBinnedGPU Attempt to GetAllocationSizeExternal an unrecognized block %p", Ptr);
 	}
 	UPTRINT PoolOsBytes = Pool->GetOsCommittedBytes();
 	uint32 PoolOSRequestedBytes = Pool->GetOSRequestedBytes();
@@ -1063,11 +1063,11 @@ void FMallocBinnedGPU::FlushCurrentThreadCache()
 	// These logs must happen outside the above mutex to avoid deadlocks
 	if (WaitForMutexTime > 0.02f)
 	{
-		UE_LOG(LogMemory, Warning, TEXT("FMallocBinnedGPU took %6.2fms to wait for mutex for trim."), WaitForMutexTime * 1000.0f);
+		UE_LOGF(LogMemory, Warning, "FMallocBinnedGPU took %6.2fms to wait for mutex for trim.", WaitForMutexTime * 1000.0f);
 	}
 	if (WaitForMutexAndTrimTime > 0.02f)
 	{
-		UE_LOG(LogMemory, Warning, TEXT("FMallocBinnedGPU took %6.2fms to wait for mutex AND trim."), WaitForMutexAndTrimTime * 1000.0f);
+		UE_LOGF(LogMemory, Warning, "FMallocBinnedGPU took %6.2fms to wait for mutex AND trim.", WaitForMutexAndTrimTime * 1000.0f);
 	}
 }
 
@@ -1086,7 +1086,7 @@ void FMallocBinnedGPU::Trim(bool bTrimThreadCaches)
 		};
 		// Skip task threads on desktop platforms as it is too slow and they don't have much memory
 		FTaskGraphInterface::BroadcastSlow_OnlyUseForSpecialPurposes(!PLATFORM_DESKTOP, false, Broadcast);
-		//UE_LOG(LogTemp, Display, TEXT("Trim Broadcast = %6.2fms"), 1000.0f * float(FPlatformTime::Seconds() - StartTime));
+		//UE_LOGF(LogTemp, Display, "Trim Broadcast = %6.2fms", 1000.0f * float(FPlatformTime::Seconds() - StartTime));
 	}
 }
 
@@ -1207,7 +1207,7 @@ int64 FMallocBinnedGPU::FPerThreadFreeBlockLists::ClearTLS(FMallocBinnedGPU& All
 
 void FMallocBinnedGPU::FFreeBlock::CanaryFail() const
 {
-	UE_LOG(LogMemory, Fatal, TEXT("FMallocBinnedGPU Attempt to realloc an unrecognized block %p   canary == 0x%x != 0x%x"), (void*)this, (int32)Canary, (int32)FMallocBinnedGPU::FFreeBlock::CANARY_VALUE);
+	UE_LOGF(LogMemory, Fatal, "FMallocBinnedGPU Attempt to realloc an unrecognized block %p   canary == 0x%x != 0x%x", (void*)this, (int32)Canary, (int32)FMallocBinnedGPU::FFreeBlock::CANARY_VALUE);
 }
 
 MBG_STAT(

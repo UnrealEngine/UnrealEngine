@@ -397,7 +397,7 @@ void FUnixTime::PrintCalibrationLog()
 
 	for(const FString& Line : Lines)
 	{
-		UE_LOG(LogCore, Log, TEXT("%s"), *Line);
+		UE_LOGF(LogCore, Log, "%ls", *Line);
 	}
 }
 

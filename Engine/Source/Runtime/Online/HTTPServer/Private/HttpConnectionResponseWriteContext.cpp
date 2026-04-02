@@ -115,14 +115,14 @@ bool FHttpConnectionResponseWriteContext::WriteBytes(const uint8* Bytes, int32 B
 		}
 		else
 		{
-			UE_LOG(LogHttpConnectionResponseWriteContext, Warning, TEXT("WriteBytes sent %d/%d bytes"), OutBytesWritten, BytesLen);
+			UE_LOGF(LogHttpConnectionResponseWriteContext, Warning, "WriteBytes sent %d/%d bytes", OutBytesWritten, BytesLen);
 		}
 	}
 
 	if (OutBytesWritten > 0)
 	{
-		UE_LOG(LogHttpConnectionResponseWriteContext, Verbose,
-			TEXT("ElapsedIdleTime\t %f"), ElapsedIdleTime);
+		UE_LOGF(LogHttpConnectionResponseWriteContext, Verbose,
+			"ElapsedIdleTime\t %f", ElapsedIdleTime);
 		ElapsedIdleTime = 0.0f;
 	}
 

@@ -73,13 +73,13 @@ public:
 			{
 				return nullptr;
 			}
-			UE_LOG(LogFileServer, Display, TEXT("Unreal Network File Server starting up..."));
+			UE_LOGF(LogFileServer, Display, "Unreal Network File Server starting up...");
 			if (CookOnTheFlyNetworkServer->Start())
 			{
 				TArray<TSharedPtr<FInternetAddr>> ListenAddresses;
 				if (CookOnTheFlyNetworkServer->GetAddressList(ListenAddresses))
 				{
-					UE_LOG(LogFileServer, Display, TEXT("Unreal Network File Server is ready for client connections on %s!"), *ListenAddresses[0]->ToString(true));
+					UE_LOGF(LogFileServer, Display, "Unreal Network File Server is ready for client connections on %ls!", *ListenAddresses[0]->ToString(true));
 				}
 				return new FNetworkFileServer(MoveTemp(FileServerOptions), CookOnTheFlyNetworkServer.ToSharedRef());
 			}

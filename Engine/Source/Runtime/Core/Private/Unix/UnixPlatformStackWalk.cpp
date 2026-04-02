@@ -67,7 +67,7 @@ void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile()
 		if (SymbolFileFD == -1)
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Warning, TEXT("UnixPlatformStackWalk_PreloadedModuleSymbol: open() failed on path %s errno=%d (%s)"),
+			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: open() failed on path %ls errno=%d (%ls)",
 				*ModuleSymbolPath,
 				ErrNo,
 				UTF8_TO_TCHAR(strerror(ErrNo)));
@@ -80,10 +80,10 @@ void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile()
 
 			// Allocate and jump by an extra page size so we can make sure we read only *our* memory and dont read only someone elses.
 			GModuleSymbolFileMemory = (uint8_t*)FMemory::Malloc(GModuleSymbolFileMemorySize +  2 * (FPlatformMemory::GetConstants().PageSize));
-			UE_LOG(LogHAL, Warning, TEXT("UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%x, GModuleSymbolFileMemorySize = %ld bytes"), GModuleSymbolFileMemory, GModuleSymbolFileMemorySize);
+			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%x, GModuleSymbolFileMemorySize = %ld bytes", GModuleSymbolFileMemory, GModuleSymbolFileMemorySize);
 
 			GModuleSymbolFileMemory += FPlatformMemory::GetConstants().PageSize;
-			UE_LOG(LogHAL, Warning, TEXT("UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%x (After adding additional memory page"), GModuleSymbolFileMemory);
+			UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadModuleSymbolFile: GModuleSymbolFileMemory = 0x%x (After adding additional memory page", GModuleSymbolFileMemory);
 
 			// On linux read() will transfer at most 2,147,479,552 bytes
 			const int32 MaxBytesToRead = 0x7FFFF000;
@@ -115,13 +115,13 @@ void CORE_API UnixPlatformStackWalk_PreloadModuleSymbolFile()
 			// Did not read expected amount of bytes
 			if (BytesRead != GModuleSymbolFileMemorySize)
 			{
-				UE_LOG(LogHAL, Warning, TEXT("UnixPlatformStackWalk_PreloadedModuleSymbol: BytesRead %d Expected %ld"), BytesRead, GModuleSymbolFileMemorySize);
+				UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: BytesRead %d Expected %ld", BytesRead, GModuleSymbolFileMemorySize);
 				UnixPlatformStackWalk_UnloadPreloadedModuleSymbol();
 
 				if (BytesRead == -1)
 				{
 					int ErrNo = errno;
-					UE_LOG(LogHAL, Warning, TEXT("UnixPlatformStackWalk_PreloadedModuleSymbol: read() failed, errno=%d (%s)"),
+					UE_LOGF(LogHAL, Warning, "UnixPlatformStackWalk_PreloadedModuleSymbol: read() failed, errno=%d (%ls)",
 						ErrNo,
 						UTF8_TO_TCHAR(strerror(ErrNo)));
 				}
@@ -329,7 +329,7 @@ namespace
 			{
 				if (CheckingEnsureTime)
 				{
-					UE_LOG(LogCore, VeryVerbose, TEXT("Symbol lookup time for 0x%016llx Dladdr: %lfms"), reinterpret_cast<void*>(ProgramCounter), (DladdrEndTime - StartTime) * 1000);
+					UE_LOGF(LogCore, VeryVerbose, "Symbol lookup time for 0x%016llx Dladdr: %lfms", reinterpret_cast<void*>(ProgramCounter), (DladdrEndTime - StartTime) * 1000);
 				}
 
 				// If we cannot find the module name or the module base return early
@@ -524,7 +524,7 @@ namespace
 
 		if (CheckingEnsureTime)
 		{
-			UE_LOG(LogCore, VeryVerbose, TEXT("Symbol lookup time for 0x%016llx Dladdr: %lfms Open: %lfms Search: %lfms"),
+			UE_LOGF(LogCore, VeryVerbose, "Symbol lookup time for 0x%016llx Dladdr: %lfms Open: %lfms Search: %lfms",
 					ProgramCounter,
 					(DladdrEndTime - StartTime) * 1000.0,
 					(RecordReaderEndTime - DladdrEndTime) * 1000.0,

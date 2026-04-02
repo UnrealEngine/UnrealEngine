@@ -389,11 +389,11 @@ namespace GeometryCollectionTest
 				DisabledFlags.Add(Handle->Disabled());
 			}
 
-			//UE_LOG(GCTCL_Log, Verbose, TEXT("FRAME : %d"), Frame);
+			//UE_LOGF(GCTCL_Log, Verbose, "FRAME : %d", Frame);
 			//for (int32 rdx = 0; rdx < (int32)Particles.Size(); rdx++)
 			//{
-			//  UE_LOG(GCTCL_Log, Verbose, TEXT("... ... ...Disabled[%d] : %d"), rdx, Particles.Disabled(rdx));
-			//  UE_LOG(GCTCL_Log, Verbose, TEXT("... ... ...    InvM[%d] : %f"), rdx, Particles.InvM(rdx));
+			//  UE_LOGF(GCTCL_Log, Verbose, "... ... ...Disabled[%d] : %d", rdx, Particles.Disabled(rdx));
+			//  UE_LOGF(GCTCL_Log, Verbose, "... ... ...    InvM[%d] : %f", rdx, Particles.InvM(rdx));
 			//}
 
 			if (Frame == 1)

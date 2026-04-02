@@ -285,7 +285,7 @@ bool TrackRenderAssetEvent(FStreamingRenderAsset* StreamingRenderAsset, UStreama
 						NewEvent.WantedMips				= LastEvent->WantedMips			= WantedMips;
 						NewEvent.Timestamp				= LastEvent->Timestamp			= float(FPlatformTime::Seconds() - GStartTime);
 						NewEvent.BoostFactor			= LastEvent->BoostFactor		= BoostFactor;
-						UE_LOG(LogContentStreaming, Log, TEXT("%s: \"%s\", ResidentMips: %d/%d, RequestedMips: %d, WantedMips: %d, Boost: %.1f (%s)"),
+						UE_LOGF(LogContentStreaming, Log, "%ls: \"%ls\", ResidentMips: %d/%d, RequestedMips: %d, WantedMips: %d, Boost: %.1f (%ls)",
 							FStreamingRenderAsset::GetStreamingAssetTypeStr(AssetType),
 							AssetName, LastEvent->NumResidentMips, ResourceState.MaxNumLODs, bIsDestroying ? 0 : LastEvent->NumRequestedMips, LastEvent->WantedMips, 
 							BoostFactor, bIsDestroying ? TEXT("DESTROYED") : TEXT("updated") );
@@ -550,7 +550,7 @@ void IStreamingManager::SetupViewInfos( float DeltaTime )
 			}
 			if ( !bFound )
 			{
-				UE_LOG(LogContentStreaming, Log, TEXT("Adding location: X=%.1f, Y=%.1f, Z=%.1f (override=%d, boost=%.1f)"), ViewInfo.ViewOrigin.X, ViewInfo.ViewOrigin.Y, ViewInfo.ViewOrigin.Z, ViewInfo.bOverrideLocation, ViewInfo.BoostFactor );
+				UE_LOGF(LogContentStreaming, Log, "Adding location: X=%.1f, Y=%.1f, Z=%.1f (override=%d, boost=%.1f)", ViewInfo.ViewOrigin.X, ViewInfo.ViewOrigin.Y, ViewInfo.ViewOrigin.Z, ViewInfo.bOverrideLocation, ViewInfo.BoostFactor );
 			}
 		}
 
@@ -570,7 +570,7 @@ void IStreamingManager::SetupViewInfos( float DeltaTime )
 			if ( !bFound )
 			{
 				FStreamingViewInfo& PrevViewInfo = GPrevViewLocations[PrevView];
-				UE_LOG(LogContentStreaming, Log, TEXT("Removing location: X=%.1f, Y=%.1f, Z=%.1f (override=%d, boost=%.1f)"), PrevViewInfo.ViewOrigin.X, PrevViewInfo.ViewOrigin.Y, PrevViewInfo.ViewOrigin.Z, PrevViewInfo.bOverrideLocation, PrevViewInfo.BoostFactor );
+				UE_LOGF(LogContentStreaming, Log, "Removing location: X=%.1f, Y=%.1f, Z=%.1f (override=%d, boost=%.1f)", PrevViewInfo.ViewOrigin.X, PrevViewInfo.ViewOrigin.Y, PrevViewInfo.ViewOrigin.Z, PrevViewInfo.bOverrideLocation, PrevViewInfo.BoostFactor );
 			}
 		}
 
@@ -797,7 +797,7 @@ FStreamingManagerCollection::~FStreamingManagerCollection()
 	delete RenderAssetStreamingManager;
 	RenderAssetStreamingManager = nullptr;
 
-	UE_CLOG(StreamingManagers.Num() > 0, LogContentStreaming, Display, TEXT("There are %d unreleased StreamingManagers"), StreamingManagers.Num());
+	UE_CLOGF(StreamingManagers.Num() > 0, LogContentStreaming, Display, "There are %d unreleased StreamingManagers", StreamingManagers.Num());
 }
 
 /**
@@ -1116,7 +1116,7 @@ bool FStreamingManagerCollection::Exec( UWorld* InWorld, const TCHAR* Cmd, FOutp
 void FStreamingManagerCollection::AddLevel( ULevel* Level )
 {
 #if STREAMING_LOG_LEVELS
-	UE_LOG(LogContentStreaming, Log, TEXT("FStreamingManagerCollection::AddLevel(\"%s\")"), *Level->GetOutermost()->GetName());
+	UE_LOGF(LogContentStreaming, Log, "FStreamingManagerCollection::AddLevel(\"%ls\")", *Level->GetOutermost()->GetName());
 #endif
 
 	// Route to streaming managers.
@@ -1131,7 +1131,7 @@ void FStreamingManagerCollection::AddLevel( ULevel* Level )
 void FStreamingManagerCollection::RemoveLevel( ULevel* Level )
 {
 #if STREAMING_LOG_LEVELS
-	UE_LOG(LogContentStreaming, Log, TEXT("FStreamingManagerCollection::RemoveLevel(\"%s\")"), *Level->GetOutermost()->GetName());
+	UE_LOGF(LogContentStreaming, Log, "FStreamingManagerCollection::RemoveLevel(\"%ls\")", *Level->GetOutermost()->GetName());
 #endif
 
 	// Route to streaming managers.
@@ -1535,7 +1535,7 @@ FAudioChunkHandle IAudioStreamingManager::BuildChunkHandle(const uint8* InData, 
 
 void IAudioStreamingManager::LogWarning()
 {
-	UE_LOG(LogContentStreaming, Warning, TEXT("This function is now deprecated on IAudioStreamingManager and no-ops."));
+	UE_LOGF(LogContentStreaming, Warning, "This function is now deprecated on IAudioStreamingManager and no-ops.");
 }
 
 void IStreamingManager::NotifyPrimitiveDetached(const UPrimitiveComponent* Primitive)

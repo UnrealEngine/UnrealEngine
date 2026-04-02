@@ -61,7 +61,7 @@ namespace UE::ReferenceChainSearch
 		FVertex ObjectToVertex(ConstObjectType Object) const
 		{
 			FVertex Vertex = GUObjectArray.ObjectToIndex(Object);
-			UE_CLOG(Vertex < 0 || Vertex >= GetNumVertices(), LogReferenceChain, Fatal, TEXT("Invalid object index in reference chain search %d"), Vertex);
+			UE_CLOGF(Vertex < 0 || Vertex >= GetNumVertices(), LogReferenceChain, Fatal, "Invalid object index in reference chain search %d", Vertex);
 			return Vertex;
 		}
 		ObjectType VertexToObject(FVertex Vertex) const
@@ -173,7 +173,7 @@ namespace UE::ReferenceChainSearch
 		FVertex ObjectToVertex(ObjectType Object) const
 		{
 			const FVertex* Vertex = ObjectInfoToVertex.Find(Object);
-			UE_CLOG(!Vertex || *Vertex < 0 || *Vertex >= GetNumVertices(), LogReferenceChain, Fatal, TEXT("Invalid object index in reference chain search %d"), Vertex ? *Vertex : -1);
+			UE_CLOGF(!Vertex || *Vertex < 0 || *Vertex >= GetNumVertices(), LogReferenceChain, Fatal, "Invalid object index in reference chain search %d", Vertex ? *Vertex : -1);
 			return *Vertex;
 		}
 
@@ -687,7 +687,7 @@ namespace UE::ReferenceChainSearch
 			Search.MergeGraph(MergedEdgeLists);
 
 			OutGraph = UE::Graph::ConstructTransposeGraph(MergedEdgeLists);
-			UE_LOG(LogReferenceChain, Display, TEXT("InitialGather memory usage: %.2f"), static_cast<double>(OutGraph.GetAllocatedSize() + Search.GetAllocatedSize()) / 1024.0 / 1024.0);
+			UE_LOGF(LogReferenceChain, Display, "InitialGather memory usage: %.2f", static_cast<double>(OutGraph.GetAllocatedSize() + Search.GetAllocatedSize()) / 1024.0 / 1024.0);
 		}
 		else
 		{
@@ -703,7 +703,7 @@ namespace UE::ReferenceChainSearch
 			Search.MergeGraph(MergedEdgeLists);
 
 			OutGraph = UE::Graph::ConstructTransposeGraph(MergedEdgeLists);
-			UE_LOG(LogReferenceChain, Display, TEXT("InitialGather memory usage: %.2f"), static_cast<double>(OutGraph.GetAllocatedSize() + Search.GetAllocatedSize()) / 1024.0 / 1024.0);
+			UE_LOGF(LogReferenceChain, Display, "InitialGather memory usage: %.2f", static_cast<double>(OutGraph.GetAllocatedSize() + Search.GetAllocatedSize()) / 1024.0 / 1024.0);
 		}
 	}
 
@@ -1593,7 +1593,7 @@ FReferenceChainSearch::FReferenceChainSearch(TConstArrayView<UObject*> InObjects
 		PrintResults(!!(Mode & EReferenceChainSearchMode::PrintAllResults), /*TargetObject*/nullptr, VerbosityForPrint);
 	}
 
-	UE_LOG(LogReferenceChain, Display, TEXT("Post-search memory usage: %.2f"), static_cast<double>(ReferenceGraph.GetAllocatedSize() + Paths.GetAllocatedSize() + GetAllocatedSize()) / 1024.0 / 1024.0);
+	UE_LOGF(LogReferenceChain, Display, "Post-search memory usage: %.2f", static_cast<double>(ReferenceGraph.GetAllocatedSize() + Paths.GetAllocatedSize() + GetAllocatedSize()) / 1024.0 / 1024.0);
 
 	GUObjectArray.UnlockInternalArray();
 }
@@ -1651,7 +1651,7 @@ void FReferenceChainSearch::PerformSearchFromGCSnapshot(TConstArrayView<UObject*
 		}
 		else
 		{
-			UE_LOG(LogReferenceChain, Warning, TEXT("Target object %s was not present in GC snapshot."), *Obj->GetPathName());
+			UE_LOGF(LogReferenceChain, Warning, "Target object %ls was not present in GC snapshot.", *Obj->GetPathName());
 		}
 	}
 
@@ -1661,9 +1661,9 @@ void FReferenceChainSearch::PerformSearchFromGCSnapshot(TConstArrayView<UObject*
 		{
 			if (RefInfo.Reference.IsGCObjectInfo() && ObjectInfosToFindReferencesTo.Contains(RefInfo.Reference.AsGCObjectInfo()))
 			{
-				UE_LOG(LogReferenceChain,
+				UE_LOGF(LogReferenceChain,
 					Display,
-					TEXT("Direct ref in GC history from %s to %s"),
+					"Direct ref in GC history from %ls to %ls",
 					*Pair.Key.GetDescription(),
 					*RefInfo.Reference.GetDescription());
 			}
@@ -1942,10 +1942,10 @@ TArray<FString> FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(TCon
 		break;
 	}
 
-	UE_LOG(LogLoad, Log, TEXT("Beginning reference chain search..."));
+	UE_LOGF(LogLoad, Log, "Beginning reference chain search...");
 	for (UObject* Obj : ObjectsToFindReferencesTo)
 	{
-		UE_LOG(LogLoad, Log, TEXT(" - %s"), *Obj->GetFullName());
+		UE_LOGF(LogLoad, Log, " - %ls", *Obj->GetFullName());
 	}
 
 	EReferenceChainSearchMode SearchMode = EReferenceChainSearchMode::GCOnly;
@@ -1987,7 +1987,7 @@ TArray<FString> FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(TCon
 			FGCSnapshot* LastGCSnapshot = FGCHistory::Get().GetLastSnapshot();
 			if (LastGCSnapshot)
 			{
-				UE_LOG(LogLoad, Log, TEXT("Looking for references to %s in the last GC run history..."), *ObjectToFindReferencesTo->GetFullName());
+				UE_LOGF(LogLoad, Log, "Looking for references to %ls in the last GC run history...", *ObjectToFindReferencesTo->GetFullName());
 
 				HistorySearch.PerformSearchFromGCSnapshot(ObjectsToFindReferencesTo, *LastGCSnapshot);
 

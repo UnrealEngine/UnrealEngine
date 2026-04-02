@@ -46,7 +46,7 @@ public:
 	{
 		if ( Args.Num() < 2 )
 		{
-			UE_LOG(LogCollectionManager, Log, TEXT("Usage: CollectionManager.Create [CollectionContainer] CollectionName CollectionType [CollectionStorageMode]"));
+			UE_LOGF(LogCollectionManager, Log, "Usage: CollectionManager.Create [CollectionContainer] CollectionName CollectionType [CollectionStorageMode]");
 			return;
 		}
 
@@ -62,7 +62,7 @@ public:
 			// otherwise if we have three args it may be that the first one is the collection container instead.
 			if (Args.Num() >= 4 && StorageMode == InvalidStorageMode)
 			{
-				UE_LOG(LogCollectionManager, Warning, TEXT("Invalid collection storage mode: %s"), *StorageModeStr);
+				UE_LOGF(LogCollectionManager, Warning, "Invalid collection storage mode: %ls", *StorageModeStr);
 				return;
 			}
 		}
@@ -76,7 +76,7 @@ public:
 			CollectionContainer = Module.Get().FindCollectionContainer(FName(CollectionSourceName, FNAME_Find));
 			if (!CollectionContainer)
 			{
-				UE_LOG(LogCollectionManager, Warning, TEXT("Invalid collection container: %s"), *CollectionSourceName);
+				UE_LOGF(LogCollectionManager, Warning, "Invalid collection container: %ls", *CollectionSourceName);
 				return;
 			}
 		}
@@ -104,7 +104,7 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogCollectionManager, Warning, TEXT("Invalid collection share type: %s"), *ShareStr);
+			UE_LOGF(LogCollectionManager, Warning, "Invalid collection share type: %ls", *ShareStr);
 			return;
 		}
 
@@ -115,11 +115,11 @@ public:
 
 		if (CollectionContainer->CreateCollection(CollectionName, ShareType, StorageMode) )
 		{
-			UE_LOG(LogCollectionManager, Log, TEXT("Collection created: %s"), *CollectionName.ToString());
+			UE_LOGF(LogCollectionManager, Log, "Collection created: %ls", *CollectionName.ToString());
 		}
 		else
 		{
-			UE_LOG(LogCollectionManager, Warning, TEXT("Failed to create collection: %s"), *CollectionName.ToString());
+			UE_LOGF(LogCollectionManager, Warning, "Failed to create collection: %ls", *CollectionName.ToString());
 		}
 	}
 
@@ -127,7 +127,7 @@ public:
 	{
 		if ( Args.Num() < 2 )
 		{
-			UE_LOG(LogCollectionManager, Log, TEXT("Usage: CollectionManager.Destroy [CollectionContainer] CollectionName CollectionType"));
+			UE_LOGF(LogCollectionManager, Log, "Usage: CollectionManager.Destroy [CollectionContainer] CollectionName CollectionType");
 			return;
 		}
 
@@ -139,7 +139,7 @@ public:
 			CollectionContainer = Module.Get().FindCollectionContainer(FName(CollectionSourceName, FNAME_Find));
 			if (!CollectionContainer)
 			{
-				UE_LOG(LogCollectionManager, Warning, TEXT("Invalid collection container: %s"), *CollectionSourceName);
+				UE_LOGF(LogCollectionManager, Warning, "Invalid collection container: %ls", *CollectionSourceName);
 				return;
 			}
 		}
@@ -166,17 +166,17 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogCollectionManager, Warning, TEXT("Invalid collection share type: %s"), *ShareStr);
+			UE_LOGF(LogCollectionManager, Warning, "Invalid collection share type: %ls", *ShareStr);
 			return;
 		}
 		
 		if ( CollectionContainer->DestroyCollection(CollectionName, Type) )
 		{
-			UE_LOG(LogCollectionManager, Log, TEXT("Collection destroyed: %s"), *CollectionName.ToString());
+			UE_LOGF(LogCollectionManager, Log, "Collection destroyed: %ls", *CollectionName.ToString());
 		}
 		else
 		{
-			UE_LOG(LogCollectionManager, Warning, TEXT("Failed to destroyed collection: %s"), *CollectionName.ToString());
+			UE_LOGF(LogCollectionManager, Warning, "Failed to destroyed collection: %ls", *CollectionName.ToString());
 		}
 	}
 
@@ -184,7 +184,7 @@ public:
 	{
 		if ( Args.Num() < 3 )
 		{
-			UE_LOG(LogCollectionManager, Log, TEXT("Usage: CollectionManager.Add [CollectionContainer] CollectionName CollectionType ObjectPath"));
+			UE_LOGF(LogCollectionManager, Log, "Usage: CollectionManager.Add [CollectionContainer] CollectionName CollectionType ObjectPath");
 			return;
 		}
 
@@ -196,7 +196,7 @@ public:
 			CollectionContainer = Module.Get().FindCollectionContainer(FName(CollectionSourceName, FNAME_Find));
 			if (!CollectionContainer)
 			{
-				UE_LOG(LogCollectionManager, Warning, TEXT("Invalid collection container: %s"), *CollectionSourceName);
+				UE_LOGF(LogCollectionManager, Warning, "Invalid collection container: %ls", *CollectionSourceName);
 				return;
 			}
 		}
@@ -224,17 +224,17 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogCollectionManager, Warning, TEXT("Invalid collection share type: %s"), *ShareStr);
+			UE_LOGF(LogCollectionManager, Warning, "Invalid collection share type: %ls", *ShareStr);
 			return;
 		}
 		
 		if ( CollectionContainer->AddToCollection(CollectionName, Type, ObjectPath) )
 		{
-			UE_LOG(LogCollectionManager, Log, TEXT("%s added to collection %s"), *ObjectPath.ToString(), *CollectionName.ToString());
+			UE_LOGF(LogCollectionManager, Log, "%ls added to collection %ls", *ObjectPath.ToString(), *CollectionName.ToString());
 		}
 		else
 		{
-			UE_LOG(LogCollectionManager, Warning, TEXT("Failed to add %s to collection %s"), *ObjectPath.ToString(), *CollectionName.ToString());
+			UE_LOGF(LogCollectionManager, Warning, "Failed to add %ls to collection %ls", *ObjectPath.ToString(), *CollectionName.ToString());
 		}
 	}
 
@@ -242,7 +242,7 @@ public:
 	{
 		if ( Args.Num() < 3 )
 		{
-			UE_LOG(LogCollectionManager, Log, TEXT("Usage: CollectionManager.Remove [CollectionContainer] CollectionName CollectionType ObjectPath"));
+			UE_LOGF(LogCollectionManager, Log, "Usage: CollectionManager.Remove [CollectionContainer] CollectionName CollectionType ObjectPath");
 			return;
 		}
 
@@ -254,7 +254,7 @@ public:
 			CollectionContainer = Module.Get().FindCollectionContainer(FName(CollectionSourceName, FNAME_Find));
 			if (!CollectionContainer)
 			{
-				UE_LOG(LogCollectionManager, Warning, TEXT("Invalid collection container: %s"), *CollectionSourceName);
+				UE_LOGF(LogCollectionManager, Warning, "Invalid collection container: %ls", *CollectionSourceName);
 				return;
 			}
 		}
@@ -283,17 +283,17 @@ public:
 		}
 		else
 		{
-			UE_LOG(LogCollectionManager, Warning, TEXT("Invalid collection share type: %s"), *ShareStr);
+			UE_LOGF(LogCollectionManager, Warning, "Invalid collection share type: %ls", *ShareStr);
 			return;
 		}
 		
 		if ( CollectionContainer->RemoveFromCollection(CollectionName, Type, ObjectPath) )
 		{
-			UE_LOG(LogCollectionManager, Log, TEXT("%s removed from collection %s"), *ObjectPath.ToString(), *CollectionName.ToString());
+			UE_LOGF(LogCollectionManager, Log, "%ls removed from collection %ls", *ObjectPath.ToString(), *CollectionName.ToString());
 		}
 		else
 		{
-			UE_LOG(LogCollectionManager, Warning, TEXT("Failed to remove %s from collection %s"), *ObjectPath.ToString(), *CollectionName.ToString());
+			UE_LOGF(LogCollectionManager, Warning, "Failed to remove %ls from collection %ls", *ObjectPath.ToString(), *CollectionName.ToString());
 		}
 	}
 };

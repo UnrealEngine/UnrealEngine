@@ -95,7 +95,7 @@ void FTimeline::AddInterpVector(UCurveVector* VectorCurve, FOnTimelineVector Int
 	}
 	else
 	{
-		UE_LOG(LogTimeline, Warning, TEXT("FTimeline::AddInterpVector: VectorCurve is null so it will not be added!"));
+		UE_LOGF(LogTimeline, Warning, "FTimeline::AddInterpVector: VectorCurve is null so it will not be added!");
 	}
 }
 
@@ -111,7 +111,7 @@ void FTimeline::AddInterpVector(UCurveVector* VectorCurve, FOnTimelineVectorStat
 	}
 	else
 	{
-		UE_LOG(LogTimeline, Warning, TEXT("FTimeline::AddInterpVector: VectorCurve is null so it will not be added!"));
+		UE_LOGF(LogTimeline, Warning, "FTimeline::AddInterpVector: VectorCurve is null so it will not be added!");
 	}
 }
 
@@ -129,7 +129,7 @@ void FTimeline::AddInterpFloat(UCurveFloat* FloatCurve, FOnTimelineFloat InterpF
 	}
 	else
 	{
-		UE_LOG(LogTimeline, Warning, TEXT("FTimeline::AddInterpFloat: FloatCurve is null so it will not be added!"));
+		UE_LOGF(LogTimeline, Warning, "FTimeline::AddInterpFloat: FloatCurve is null so it will not be added!");
 	}
 }
 
@@ -145,7 +145,7 @@ void FTimeline::AddInterpFloat(UCurveFloat* FloatCurve, FOnTimelineFloatStatic I
 	}
 	else
 	{
-		UE_LOG(LogTimeline, Warning, TEXT("FTimeline::AddInterpFloat: FloatCurve is null so it will not be added!"));
+		UE_LOGF(LogTimeline, Warning, "FTimeline::AddInterpFloat: FloatCurve is null so it will not be added!");
 	}
 }
 
@@ -163,7 +163,7 @@ void FTimeline::AddInterpLinearColor(UCurveLinearColor* LinearColorCurve, FOnTim
 	}
 	else
 	{
-		UE_LOG(LogTimeline, Warning, TEXT("FTimeline::AddInterpLinearColor: LinearColorCurve is null so it will not be added!"));
+		UE_LOGF(LogTimeline, Warning, "FTimeline::AddInterpLinearColor: LinearColorCurve is null so it will not be added!");
 	}
 }
 
@@ -179,7 +179,7 @@ void FTimeline::AddInterpLinearColor(UCurveLinearColor* LinearColorCurve, FOnTim
 	}
 	else
 	{
-		UE_LOG(LogTimeline, Warning, TEXT("FTimeline::AddInterpLinearColor: LinearColorCurve is null so it will not be added!"));
+		UE_LOGF(LogTimeline, Warning, "FTimeline::AddInterpLinearColor: LinearColorCurve is null so it will not be added!");
 	}
 }
 
@@ -203,12 +203,12 @@ void FTimeline::SetFloatCurve(UCurveFloat* NewFloatCurve, FName FloatTrackName)
 
 		if(!bFoundTrack)
 		{
-			UE_LOG(LogTimeline, Log, TEXT("SetFloatCurve: No float track with name %s!"), *FloatTrackName.ToString());
+			UE_LOGF(LogTimeline, Log, "SetFloatCurve: No float track with name %ls!", *FloatTrackName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogTimeline, Warning, TEXT("FTimeline::SetFloatCurve: NewFloatCurve is null so it will not be set!"));
+		UE_LOGF(LogTimeline, Warning, "FTimeline::SetFloatCurve: NewFloatCurve is null so it will not be set!");
 	}
 }
 
@@ -232,12 +232,12 @@ void FTimeline::SetVectorCurve(UCurveVector* NewVectorCurve, FName VectorTrackNa
 
 		if (!bFoundTrack)
 		{
-			UE_LOG(LogTimeline, Log, TEXT("SetVectorCurve: No vector track with name %s!"), *VectorTrackName.ToString());
+			UE_LOGF(LogTimeline, Log, "SetVectorCurve: No vector track with name %ls!", *VectorTrackName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogTimeline, Warning, TEXT("FTimeline::SetVectorCurve: NewVectorCurve is null so it will not be set!"));
+		UE_LOGF(LogTimeline, Warning, "FTimeline::SetVectorCurve: NewVectorCurve is null so it will not be set!");
 	}
 }
 
@@ -262,12 +262,12 @@ void FTimeline::SetLinearColorCurve(UCurveLinearColor* NewLinearColorCurve, FNam
 
 		if (!bFoundTrack)
 		{
-			UE_LOG(LogTimeline, Log, TEXT("SetLinearColorCurve: No color track with name %s!"), *LinearColorTrackName.ToString());
+			UE_LOGF(LogTimeline, Log, "SetLinearColorCurve: No color track with name %ls!", *LinearColorTrackName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogTimeline, Warning, TEXT("FTimeline::SetLinearColorCurve: NewLinearColorCurve is null so it will not be set!"));
+		UE_LOGF(LogTimeline, Warning, "FTimeline::SetLinearColorCurve: NewLinearColorCurve is null so it will not be set!");
 	}
 }
 
@@ -298,7 +298,7 @@ void FTimeline::SetPlaybackPosition(float NewPosition, bool bFireEvents, bool bF
 					VecEntry.VectorProperty = FindFProperty<FStructProperty>(PropSetObject->GetClass(), VecEntry.VectorPropertyName);
 					if(VecEntry.VectorProperty == NULL)
 					{
-						UE_LOG(LogTimeline, Log, TEXT("SetPlaybackPosition: No vector property '%s' in '%s'"), *VecEntry.VectorPropertyName.ToString(), *PropSetObject->GetName());
+						UE_LOGF(LogTimeline, Log, "SetPlaybackPosition: No vector property '%ls' in '%ls'", *VecEntry.VectorPropertyName.ToString(), *PropSetObject->GetName());
 					}
 				}
 				if (VecEntry.VectorProperty)
@@ -332,7 +332,7 @@ void FTimeline::SetPlaybackPosition(float NewPosition, bool bFireEvents, bool bF
 					FloatEntry.FloatProperty = FindFProperty<FFloatProperty>(PropSetObject->GetClass(), FloatEntry.FloatPropertyName);
 					if(FloatEntry.FloatProperty == NULL)
 					{
-						UE_LOG(LogTimeline, Log, TEXT("SetPlaybackPosition: No float property '%s' in '%s'"), *FloatEntry.FloatPropertyName.ToString(), *PropSetObject->GetName());
+						UE_LOGF(LogTimeline, Log, "SetPlaybackPosition: No float property '%ls' in '%ls'", *FloatEntry.FloatPropertyName.ToString(), *PropSetObject->GetName());
 					}
 				}
 				if (FloatEntry.FloatProperty)
@@ -366,7 +366,7 @@ void FTimeline::SetPlaybackPosition(float NewPosition, bool bFireEvents, bool bF
 					ColorEntry.LinearColorProperty = FindFProperty<FStructProperty>(PropSetObject->GetClass(), ColorEntry.LinearColorPropertyName);
 					if(ColorEntry.LinearColorProperty == NULL)
 					{
-						UE_LOG(LogTimeline, Log, TEXT("SetPlaybackPosition: No linear color property '%s' in '%s'"), *ColorEntry.LinearColorPropertyName.ToString(), *PropSetObject->GetName());
+						UE_LOGF(LogTimeline, Log, "SetPlaybackPosition: No linear color property '%ls' in '%ls'", *ColorEntry.LinearColorPropertyName.ToString(), *PropSetObject->GetName());
 					}
 				}
 				if (ColorEntry.LinearColorProperty)
@@ -394,7 +394,7 @@ void FTimeline::SetPlaybackPosition(float NewPosition, bool bFireEvents, bool bF
 
 				if (DirectionProperty == nullptr)
 				{
-					UE_LOG(LogTimeline, Log, TEXT("SetPlaybackPosition: No direction property '%s' in '%s'"), *DirectionPropertyName.ToString(), *PropSetObject->GetName());
+					UE_LOGF(LogTimeline, Log, "SetPlaybackPosition: No direction property '%ls' in '%ls'", *DirectionPropertyName.ToString(), *PropSetObject->GetName());
 				}
 			}
 			if (DirectionProperty)
@@ -614,7 +614,7 @@ float FTimeline::GetTimelineLength() const
 	case TL_LastKeyFrame:
 		return GetLastKeyframeTime();
 	default:
-		UE_LOG(LogTimeline, Error, TEXT("Invalid timeline length mode on timeline!"));
+		UE_LOGF(LogTimeline, Error, "Invalid timeline length mode on timeline!");
 		return 0.f;
 	}
 }
@@ -628,7 +628,7 @@ float FTimeline::GetScaledTimelineLength() const
 	}
 	else
 	{
-		UE_LOG(LogTimeline, Error, TEXT("Invalid timeline PlayRate!"));
+		UE_LOGF(LogTimeline, Error, "Invalid timeline PlayRate!");
 		return 0.0f;
 	}
 }

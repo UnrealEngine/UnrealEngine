@@ -683,7 +683,7 @@ void UMRMeshComponent::SendBrickData_Internal(IMRMesh::FSendBrickDataArgs Args)
 	
 	OnBrickDataUpdatedDelegate.Broadcast(this, Args);
 
-	UE_LOG(LogMrMesh, Log, TEXT("SendBrickData_Internal() processing brick %llu with %i triangles"), Args.BrickId, Args.Indices.Num() / 3);
+	UE_LOGF(LogMrMesh, Log, "SendBrickData_Internal() processing brick %llu with %i triangles", Args.BrickId, Args.Indices.Num() / 3);
 	
 	// Collision generation.
 	if (IsValidChecked(this) && !bNeverCreateCollisionMesh)
@@ -750,7 +750,7 @@ void UMRMeshComponent::SendBrickData_Internal(IMRMesh::FSendBrickDataArgs Args)
 			else
 			{
 				// In A WORLD without physics you cannot COOK collision!
-				UE_LOG(LogMrMesh, Warning, TEXT("UMRMeshComponent::SendBrickData_Internal tried to cook collision without a world or in a world without physics!  No collision cooked."));
+				UE_LOGF(LogMrMesh, Warning, "UMRMeshComponent::SendBrickData_Internal tried to cook collision without a world or in a world without physics!  No collision cooked.");
 			}
 	}
 
@@ -913,14 +913,14 @@ void UMRMeshComponent::ForceNavMeshUpdate()
 	}
 	else
 	{
-		UE_LOG(LogMrMesh, Log, TEXT("ForceNavMeshUpdate() called, but this MRMesh component has bCanEverAffectNavigation==false.  Ignoring forced update."));
+		UE_LOGF(LogMrMesh, Log, "ForceNavMeshUpdate() called, but this MRMesh component has bCanEverAffectNavigation==false.  Ignoring forced update.");
 	}
 }
 
 void UMRMeshComponent::Clear()
 {
 	ClearAllBrickData();
-	UE_LOG(LogMrMesh, Log, TEXT("Clearing all brick data"));
+	UE_LOGF(LogMrMesh, Log, "Clearing all brick data");
 }
 
 struct FMeshArrayHolder :

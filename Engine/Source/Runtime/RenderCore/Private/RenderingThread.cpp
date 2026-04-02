@@ -819,7 +819,7 @@ void CheckRenderingThreadHealth()
 	{
 		GErrorHist[0] = 0;
 		GIsCriticalError = false;
-		UE_LOG(LogRendererCore, Fatal,TEXT("Rendering thread exception:\r\n%s"),*GRenderingThreadError);
+		UE_LOGF(LogRendererCore, Fatal,"Rendering thread exception:\r\n%ls",*GRenderingThreadError);
 	}
 
 	if (IsInGameThread())
@@ -1103,7 +1103,7 @@ static void HandleRenderTaskHang(uint32 ThreadThatHung, double HangDuration)
 	}
 	
 #if !PLATFORM_WINDOWS || (PLATFORM_USE_MINIMAL_HANG_DETECTION && 1)
-	UE_LOG(LogRendererCore, Fatal, TEXT("GameThread timed out waiting for %s after %.02f secs"), *ThreadName, HangDuration);
+	UE_LOGF(LogRendererCore, Fatal, "GameThread timed out waiting for %ls after %.02f secs", *ThreadName, HangDuration);
 #else
 	// Capture the stack in the thread that hung
 	static const int32 MaxStackFrames = 100;
@@ -1122,10 +1122,10 @@ static void HandleRenderTaskHang(uint32 ThreadThatHung, double HangDuration)
 	
 	// Dump the callstack and the thread name to log
 	FString StackTrimmed;
-	UE_LOG(LogRendererCore, Error, TEXT("GameThread timed out waiting for %s after %.02f seconds:"), *ThreadName, HangDuration);
+	UE_LOGF(LogRendererCore, Error, "GameThread timed out waiting for %ls after %.02f seconds:", *ThreadName, HangDuration);
 	for (int32 Idx = 0; Idx < StackLines.Num(); Idx++)
 	{
-		UE_LOG(LogRendererCore, Error, TEXT("  %s"), *StackLines[Idx]);
+		UE_LOGF(LogRendererCore, Error, "  %ls", *StackLines[Idx]);
 		if (StackTrimmed.Len() < 512)
 		{
 			StackTrimmed += TEXT("  ");
@@ -1172,7 +1172,7 @@ static void GameThreadWaitForTask(const UE::Tasks::FTask& Task, bool bEmptyGameT
 			NumRecursiveCalls++;
 			if (NumRecursiveCalls > 1)
 			{
-				UE_LOG(LogRendererCore,Warning,TEXT("FlushRenderingCommands called recursively! %d calls on the stack."), NumRecursiveCalls);
+				UE_LOGF(LogRendererCore,Warning,"FlushRenderingCommands called recursively! %d calls on the stack.", NumRecursiveCalls);
 			}
 			if (NumRecursiveCalls > 1 || FTaskGraphInterface::Get().IsThreadProcessingTasks(ENamedThreads::GameThread))
 			{
@@ -1424,21 +1424,21 @@ static void HandleRHIThreadEnableChanged(const TArray<FString>& Args)
 	{
 	case 0:
 		GPendingRHIThreadMode = ERHIThreadMode::None;
-		UE_LOG(LogConsoleResponse, Display, TEXT("RHI thread will be disabled."))
+		UE_LOGF(LogConsoleResponse, Display, "RHI thread will be disabled.")
 		break;
 
 	case 1:
 		GPendingRHIThreadMode = ERHIThreadMode::DedicatedThread;
-		UE_LOG(LogConsoleResponse, Display, TEXT("RHI thread will be enabled (dedicated thread)."))
+		UE_LOGF(LogConsoleResponse, Display, "RHI thread will be enabled (dedicated thread).")
 		break;
 
 	case 2:
 		GPendingRHIThreadMode = ERHIThreadMode::Tasks;
-		UE_LOG(LogConsoleResponse, Display, TEXT("RHI thread will be enabled (task threads)."))
+		UE_LOGF(LogConsoleResponse, Display, "RHI thread will be enabled (task threads).")
 		break;
 
 	default:
-		UE_LOG(LogConsoleResponse, Display, TEXT("Usage: r.RHIThread.Enable 0=off,  1=dedicated thread,  2=task threads; Currently %d"), IsRunningRHIInSeparateThread() ? (IsRunningRHIInDedicatedThread() ? 1 : 2) : 0);
+		UE_LOGF(LogConsoleResponse, Display, "Usage: r.RHIThread.Enable 0=off,  1=dedicated thread,  2=task threads; Currently %d", IsRunningRHIInSeparateThread() ? (IsRunningRHIInDedicatedThread() ? 1 : 2) : 0);
 		break;
 	}
 }

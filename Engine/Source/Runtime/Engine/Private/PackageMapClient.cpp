@@ -317,7 +317,7 @@ bool UPackageMapClient::SerializeObject( FArchive& Ar, UClass* Class, UObject*& 
 		((DebugObjectCvar && !DebugObjectCvar->GetString().IsEmpty() && Object->GetName().Contains(DebugObjectCvar->GetString())) ||
 		(DebugAllObjectsCvar && DebugAllObjectsCvar->GetInt() != 0)))
 	{
-		UE_LOG(LogNetPackageMap, Log, TEXT("Serialized Object %s"), *Object->GetName());
+		UE_LOGF(LogNetPackageMap, Log, "Serialized Object %ls", *Object->GetName());
 	}
 #endif
 
@@ -349,7 +349,7 @@ bool UPackageMapClient::SerializeObject( FArchive& Ar, UClass* Class, UObject*& 
 			check(IsNetGUIDAuthority());
 			if ( !ExportNetGUID( NetGUID, Object, TEXT(""), NULL ) )
 			{
-				UE_LOG( LogNetPackageMap, Verbose, TEXT( "Failed to export in ::SerializeObject %s"), *Object->GetName() );
+				UE_LOGF( LogNetPackageMap, Verbose, "Failed to export in ::SerializeObject %ls", *Object->GetName() );
 			}
 		}
 
@@ -379,7 +379,7 @@ bool UPackageMapClient::SerializeObject( FArchive& Ar, UClass* Class, UObject*& 
 			if (NetGUID.IsValid() && Connection->IsInternalAck() && GuidCache->IsGUIDBroken(NetGUID, true))
 			{
 				Ar.SetError();
-				UE_LOG(LogNetPackageMap, Warning, TEXT("UPackageMapClient::SerializeObject: InternalAck GUID broken."));
+				UE_LOGF(LogNetPackageMap, Warning, "UPackageMapClient::SerializeObject: InternalAck GUID broken.");
 				return false;
 			}
 #endif
@@ -391,14 +391,14 @@ bool UPackageMapClient::SerializeObject( FArchive& Ar, UClass* Class, UObject*& 
 			// NULL if we haven't finished loading the objects level yet
 			if (!ObjectLevelHasFinishedLoading(Object))
 			{
-				UE_LOG(LogNetPackageMap, Warning, TEXT("Using None instead of replicated reference to %s because the level it's in has not been made visible"), *Object->GetFullName());
+				UE_LOGF(LogNetPackageMap, Warning, "Using None instead of replicated reference to %ls because the level it's in has not been made visible", *Object->GetFullName());
 				Object = NULL;
 			}
 
 			// Check that we got the right class
 			if (Object && !(Class->HasAnyClassFlags(CLASS_Interface) ? Object->GetClass()->ImplementsInterface(Class) : Object->IsA(Class)))
 			{
-				UE_LOG(LogNetPackageMap, Warning, TEXT("Forged object: got %s, expecting %s"), *Object->GetFullName(), *Class->GetFullName());
+				UE_LOGF(LogNetPackageMap, Warning, "Forged object: got %ls, expecting %ls", *Object->GetFullName(), *Class->GetFullName());
 				Object = NULL;
 			}
 
@@ -426,14 +426,14 @@ bool UPackageMapClient::SerializeObject( FArchive& Ar, UClass* Class, UObject*& 
 				}
 			}
 
-			UE_LOG(LogNetPackageMap, VeryVerbose, TEXT("UPackageMapClient::SerializeObject Serialized Object %s as <%s>"), Object ? *Object->GetPathName() : TEXT("NULL"), *NetGUID.ToString());
+			UE_LOGF(LogNetPackageMap, VeryVerbose, "UPackageMapClient::SerializeObject Serialized Object %ls as <%ls>", Object ? *Object->GetPathName() : TEXT("NULL"), *NetGUID.ToString());
 		}
 		
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		static IConsoleVariable* LongLoadThreshholdCVAR = IConsoleManager::Get().FindConsoleVariable(TEXT("net.PackageMap.LongLoadThreshhold"));		
 		if (LongLoadThreshholdCVAR && ((float)LoadTime > LongLoadThreshholdCVAR->GetFloat()))
 		{
-			UE_LOG(LogNetPackageMap, Warning, TEXT("Long net serialize: %fms, Serialized Object %s"), (float)LoadTime * 1000.0f, *GetNameSafe(Object));
+			UE_LOGF(LogNetPackageMap, Warning, "Long net serialize: %fms, Serialized Object %ls", (float)LoadTime * 1000.0f, *GetNameSafe(Object));
 		}
 #endif
 
@@ -454,13 +454,13 @@ bool UPackageMapClient::WriteObject( FArchive& Ar, UObject* ObjOuter, FNetworkGU
 	Ar << NetGUID;
 	NET_CHECKSUM(Ar);
 
-	UE_LOG(LogNetPackageMap, Log, TEXT("WroteObject %s NetGUID <%s>"), *ObjName, *NetGUID.ToString() );
+	UE_LOGF(LogNetPackageMap, Log, "WroteObject %ls NetGUID <%ls>", *ObjName, *NetGUID.ToString() );
 
 	if (NetGUID.IsStatic() && !NetGUID.IsDefault() && !NetGUIDHasBeenAckd(NetGUID))
 	{
 		if ( !ExportNetGUID( NetGUID, NULL, ObjName, ObjOuter ) )
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "Failed to export in ::WriteObject %s" ), *ObjName );
+			UE_LOGF( LogNetPackageMap, Warning, "Failed to export in ::WriteObject %ls", *ObjName );
 		}
 	}
 
@@ -492,7 +492,7 @@ bool UPackageMapClient::SerializeNewActor(FArchive& Ar, class UActorChannel *Cha
 {
 	LLM_SCOPE(ELLMTag::EngineMisc);
 
-	UE_LOG( LogNetPackageMap, VeryVerbose, TEXT( "SerializeNewActor START" ) );
+	UE_LOGF( LogNetPackageMap, VeryVerbose, "SerializeNewActor START" );
 
 	uint8 bIsClosingChannel = 0;
 
@@ -512,13 +512,13 @@ bool UPackageMapClient::SerializeNewActor(FArchive& Ar, class UActorChannel *Cha
 	SerializeObject(Ar, AActor::StaticClass(), NewObj, &NetGUID);
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-	UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("UPackageMapClient::SerializeNewActor: Actor=%s NetGUID=%s"),
+	UE_LOGF(LogNetPackageMapRemoteObject, Log, "UPackageMapClient::SerializeNewActor: Actor=%ls NetGUID=%ls",
 		   *GetNameSafe(NewObj), *NetGUID.ToString());
 #endif
 
 	if ( Ar.IsError() )
 	{
-		UE_LOG( LogNetPackageMap, Error, TEXT( "UPackageMapClient::SerializeNewActor: Ar.IsError after SerializeObject 1" ) );
+		UE_LOGF( LogNetPackageMap, Error, "UPackageMapClient::SerializeNewActor: Ar.IsError after SerializeObject 1" );
 		return false;
 	}
 
@@ -550,12 +550,12 @@ bool UPackageMapClient::SerializeNewActor(FArchive& Ar, class UActorChannel *Cha
 		// Not finding the actor can happen if the client streamed in this level after a dynamic actor has been spawned and deleted on the server side
 		if ( bIsClosingChannel == 0 )
 		{
-			UE_LOG( LogNetPackageMap, Error, TEXT( "UPackageMapClient::SerializeNewActor: bIsClosingChannel == 0 : %s [%s]" ), *GetNameSafe(Actor), *NetGUID.ToString() );
+			UE_LOGF( LogNetPackageMap, Error, "UPackageMapClient::SerializeNewActor: bIsClosingChannel == 0 : %ls [%ls]", *GetNameSafe(Actor), *NetGUID.ToString() );
 			Ar.SetError();
 			return false;
 		}
 
-		UE_LOG( LogNetPackageMap, Log, TEXT( "UPackageMapClient::SerializeNewActor:  Skipping full read because we are deleting dynamic actor: %s" ), *GetNameSafe(Actor) );
+		UE_LOGF( LogNetPackageMap, Log, "UPackageMapClient::SerializeNewActor:  Skipping full read because we are deleting dynamic actor: %ls", *GetNameSafe(Actor) );
 		return false;		// This doesn't mean an error. This just simply means we didn't spawn an actor.
 	}
 
@@ -649,11 +649,11 @@ bool UPackageMapClient::SerializeNewActor(FArchive& Ar, class UActorChannel *Cha
 
 			if ( ExistingCacheObjectPtr != NULL )
 			{
-				UE_LOG( LogNetPackageMap, Error, TEXT( "UPackageMapClient::SerializeNewActor. Unresolved Archetype GUID. Path: %s, NetGUID: %s." ), *ExistingCacheObjectPtr->PathName.ToString(), *ArchetypeNetGUID.ToString() );
+				UE_LOGF( LogNetPackageMap, Error, "UPackageMapClient::SerializeNewActor. Unresolved Archetype GUID. Path: %ls, NetGUID: %ls.", *ExistingCacheObjectPtr->PathName.ToString(), *ArchetypeNetGUID.ToString() );
 			}
 			else
 			{
-				UE_LOG( LogNetPackageMap, Error, TEXT( "UPackageMapClient::SerializeNewActor. Unresolved Archetype GUID. Guid not registered! NetGUID: %s." ), *ArchetypeNetGUID.ToString() );
+				UE_LOGF( LogNetPackageMap, Error, "UPackageMapClient::SerializeNewActor. Unresolved Archetype GUID. Guid not registered! NetGUID: %ls.", *ArchetypeNetGUID.ToString() );
 			}
 		}
 
@@ -785,17 +785,17 @@ bool UPackageMapClient::SerializeNewActor(FArchive& Ar, class UActorChannel *Cha
 						}
 						else
 						{
-							UE_LOG(LogNetPackageMap, Warning, TEXT("SerializeNewActor: Failed to spawn actor for NetGUID: %s, Channel: %d"), *NetGUID.ToString(), Channel->ChIndex);
+							UE_LOGF(LogNetPackageMap, Warning, "SerializeNewActor: Failed to spawn actor for NetGUID: %ls, Channel: %d", *NetGUID.ToString(), Channel->ChIndex);
 						}
 					}
 					else
 					{
-						UE_LOG(LogNetPackageMap, Log, TEXT("SerializeNewActor: Actor level has invalid world (may be streamed out). NetGUID: %s, Channel: %d"), *NetGUID.ToString(), Channel->ChIndex);
+						UE_LOGF(LogNetPackageMap, Log, "SerializeNewActor: Actor level has invalid world (may be streamed out). NetGUID: %ls, Channel: %d", *NetGUID.ToString(), Channel->ChIndex);
 					}
 				}
 				else
 				{
-					UE_LOG(LogNetPackageMap, Error, TEXT("UPackageMapClient::SerializeNewActor Unable to read Archetype for NetGUID %s / %s"), *NetGUID.ToString(), *ArchetypeNetGUID.ToString() );
+					UE_LOGF(LogNetPackageMap, Error, "UPackageMapClient::SerializeNewActor Unable to read Archetype for NetGUID %ls / %ls", *NetGUID.ToString(), *ArchetypeNetGUID.ToString() );
 				}
 			}
 		}
@@ -803,7 +803,7 @@ bool UPackageMapClient::SerializeNewActor(FArchive& Ar, class UActorChannel *Cha
 	else if ( Ar.IsLoading() && Actor == NULL )
 	{
 		// Do not log a warning during replay, since this is a valid case
-		UE_CLOG(!Connection->IsReplay(), LogNetPackageMap, Log, TEXT("SerializeNewActor: Failed to find static actor: FullNetGuidPath: %s, Channel: %d"), *GuidCache->FullNetGUIDPath(NetGUID), Channel->ChIndex);
+		UE_CLOGF(!Connection->IsReplay(), LogNetPackageMap, Log, "SerializeNewActor: Failed to find static actor: FullNetGuidPath: %ls, Channel: %d", *GuidCache->FullNetGUIDPath(NetGUID), Channel->ChIndex);
 
 		if (UE::Net::FilterGuidRemapping != 0)
 		{
@@ -820,7 +820,7 @@ bool UPackageMapClient::SerializeNewActor(FArchive& Ar, class UActorChannel *Cha
 		ReportSyncLoadsForActorSpawn(Actor);
 	}
 
-	UE_LOG( LogNetPackageMap, Log, TEXT( "SerializeNewActor END: Finished Serializing. Actor: %s, FullNetGUIDPath: %s, Channel: %d, IsLoading: %i, IsDynamic: %i" ), Actor ? *Actor->GetName() : TEXT("NULL"), *GuidCache->FullNetGUIDPath( NetGUID ), Channel->ChIndex, (int)Ar.IsLoading(), (int)NetGUID.IsDynamic() );
+	UE_LOGF( LogNetPackageMap, Log, "SerializeNewActor END: Finished Serializing. Actor: %ls, FullNetGUIDPath: %ls, Channel: %d, IsLoading: %i, IsDynamic: %i", Actor ? *Actor->GetName() : TEXT("NULL"), *GuidCache->FullNetGUIDPath( NetGUID ), Channel->ChIndex, (int)Ar.IsLoading(), (int)NetGUID.IsDynamic() );
 
 	return bActorWasSpawned;
 }
@@ -1055,24 +1055,24 @@ static void SanityCheckExport(
 	{
 		if ( CacheObject->OuterGUID != ExpectedOuterGUID )
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "SanityCheckExport: CacheObject->OuterGUID != ExpectedOuterGUID. NetGUID: %s, Object: %s, Expected: %s" ), *NetGUID.ToString(), *Object->GetPathName(), *ExpectedPathName );
+			UE_LOGF( LogNetPackageMap, Warning, "SanityCheckExport: CacheObject->OuterGUID != ExpectedOuterGUID. NetGUID: %ls, Object: %ls, Expected: %ls", *NetGUID.ToString(), *Object->GetPathName(), *ExpectedPathName );
 		}
 	}
 	else
 	{
-		UE_LOG( LogNetPackageMap, Warning, TEXT( "SanityCheckExport: CacheObject == NULL. NetGUID: %s, Object: %s, Expected: %s" ), *NetGUID.ToString(), *Object->GetPathName(), *ExpectedPathName );
+		UE_LOGF( LogNetPackageMap, Warning, "SanityCheckExport: CacheObject == NULL. NetGUID: %ls, Object: %ls, Expected: %ls", *NetGUID.ToString(), *Object->GetPathName(), *ExpectedPathName );
 	}
 
 	if ( Object->GetName() != ExpectedPathName )
 	{
-		UE_LOG( LogNetPackageMap, Warning, TEXT( "SanityCheckExport: Name mismatch. NetGUID: %s, Object: %s, Expected: %s" ), *NetGUID.ToString(), *Object->GetPathName(), *ExpectedPathName );
+		UE_LOGF( LogNetPackageMap, Warning, "SanityCheckExport: Name mismatch. NetGUID: %ls, Object: %ls, Expected: %ls", *NetGUID.ToString(), *Object->GetPathName(), *ExpectedPathName );
 	}
 
 	if ( Object->GetOuter() != ExpectedOuter )
 	{
 		const FString CurrentOuterName	= Object->GetOuter() != NULL ? *Object->GetOuter()->GetName() : TEXT( "NULL" );
 		const FString ExpectedOuterName = ExpectedOuter != NULL ? *ExpectedOuter->GetName() : TEXT( "NULL" );
-		UE_LOG( LogNetPackageMap, Warning, TEXT( "SanityCheckExport: Outer mismatch. Object: %s, NetGUID: %s, Current: %s, Expected: %s" ), *Object->GetPathName(), *NetGUID.ToString(), *CurrentOuterName, *ExpectedOuterName );
+		UE_LOGF( LogNetPackageMap, Warning, "SanityCheckExport: Outer mismatch. Object: %ls, NetGUID: %ls, Current: %ls, Expected: %ls", *Object->GetPathName(), *NetGUID.ToString(), *CurrentOuterName, *ExpectedOuterName );
 	}
 
 	const bool bIsPackage = ( NetGUID.IsStatic() && Object->GetOuter() == NULL );
@@ -1080,7 +1080,7 @@ static void SanityCheckExport(
 
 	if ( bIsPackage != ( Package != NULL ) )
 	{
-		UE_LOG( LogNetPackageMap, Warning, TEXT( "SanityCheckExport: Package type mismatch. Object:%s, NetGUID: %s" ), *Object->GetPathName(), *NetGUID.ToString() );
+		UE_LOGF( LogNetPackageMap, Warning, "SanityCheckExport: Package type mismatch. Object:%ls, NetGUID: %ls", *Object->GetPathName(), *NetGUID.ToString() );
 	}
 }
 
@@ -1089,7 +1089,7 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 {
 	if ( InternalLoadObjectRecursionCount > INTERNAL_LOAD_OBJECT_RECURSION_LIMIT ) 
 	{
-		UE_LOG( LogNetPackageMap, Warning, TEXT( "InternalLoadObject: Hit recursion limit." ) );
+		UE_LOGF( LogNetPackageMap, Warning, "InternalLoadObject: Hit recursion limit." );
 		Ar.SetError(); 
 		Object = NULL;
 		return FNetworkGUID(); 
@@ -1122,7 +1122,7 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 		Object = GetObjectFromNetGUID( NetGUID, GuidCache->IsExportingNetGUIDBunch );
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
-		UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("Looking up NetGUID %s in the local cache and found '%s'"), *NetGUID.ToString(), *GetNameSafe(Object));
+		UE_LOGF(LogNetPackageMapRemoteObject, Log, "Looking up NetGUID %ls in the local cache and found '%ls'", *NetGUID.ToString(), *GetNameSafe(Object));
 
 		if (Object == nullptr)
 		{
@@ -1131,19 +1131,19 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 			{
 				if (AutoRTFM::IsTransactional())
 				{
-					UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("Dereferencing a remote NetGUID %s (%s)."), *NetGUID.ToString(), *RemoteObjectId.ToString());
+					UE_LOGF(LogNetPackageMapRemoteObject, Log, "Dereferencing a remote NetGUID %ls (%ls).", *NetGUID.ToString(), *RemoteObjectId.ToString());
 					TObjectPtr<UObject> RemoteObjectPtr = TObjectPtr<UObject>(FObjectPtr(RemoteObjectId));
 					Object = RemoteObjectPtr.Get();
 				}
 				else
 				{
-					UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("Dereferencing a remote NetGUID %s (%s) that is outside a transaction."), *NetGUID.ToString(), *RemoteObjectId.ToString());
+					UE_LOGF(LogNetPackageMapRemoteObject, Log, "Dereferencing a remote NetGUID %ls (%ls) that is outside a transaction.", *NetGUID.ToString(), *RemoteObjectId.ToString());
 				}
 			}
 		}
 #endif
 
-		UE_LOG(LogNetPackageMap, VeryVerbose, TEXT( "InternalLoadObject loaded %s from NetGUID <%s>" ), Object ? *Object->GetFullName() : TEXT( "NULL" ), *NetGUID.ToString() );
+		UE_LOGF(LogNetPackageMap, VeryVerbose, "InternalLoadObject loaded %ls from NetGUID <%ls>", Object ? *Object->GetFullName() : TEXT( "NULL" ), *NetGUID.ToString() );
 	}
 
 	// ----------------	
@@ -1185,14 +1185,14 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 		{
 			Ar << NetworkChecksum;
 
-			UE_LOG(LogNetPackageMap, Verbose, TEXT("%s has network checksum %u"), *ObjectName, NetworkChecksum);
+			UE_LOGF(LogNetPackageMap, Verbose, "%ls has network checksum %u", *ObjectName, NetworkChecksum);
 		}
 
 		const bool bIsPackage = NetGUID.IsStatic() && !OuterGUID.IsValid();
 
 		if ( Ar.IsError() )
 		{
-			UE_LOG( LogNetPackageMap, Error, TEXT( "InternalLoadObject: Failed to load path name" ) );
+			UE_LOGF( LogNetPackageMap, Error, "InternalLoadObject: Failed to load path name" );
 			Object = NULL;
 			return NetGUID;
 		}
@@ -1219,7 +1219,7 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 			// relative path name is meaningless. This may happen if the outer has been garbage collected.
 			if (!bIsPackage && OuterGUID.IsValid() && ObjOuter == nullptr)
 			{
-				UE_LOG( LogNetPackageMap, Log, TEXT( "InternalLoadObject: couldn't find outer for non-package object. GUID: %s, ObjectName: %s" ), *NetGUID.ToString(), *ObjectName );
+				UE_LOGF( LogNetPackageMap, Log, "InternalLoadObject: couldn't find outer for non-package object. GUID: %ls, ObjectName: %ls", *NetGUID.ToString(), *ObjectName );
 				Object = nullptr;
 				return NetGUID;
 			}
@@ -1235,13 +1235,13 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 
 			if ( Object == NULL )
 			{
-				UE_LOG( LogNetPackageMap, Warning, TEXT( "UPackageMapClient::InternalLoadObject: Unable to resolve default guid from client: ObjectName: %s, ObjOuter: %s " ), *ObjectName, ObjOuter != NULL ? *ObjOuter->GetPathName() : TEXT( "NULL" ) );
+				UE_LOGF( LogNetPackageMap, Warning, "UPackageMapClient::InternalLoadObject: Unable to resolve default guid from client: ObjectName: %ls, ObjOuter: %ls ", *ObjectName, ObjOuter != NULL ? *ObjOuter->GetPathName() : TEXT( "NULL" ) );
 				return NetGUID;
 			}
 
 			if (!IsValid(Object))
 			{
-				UE_LOG( LogNetPackageMap, Warning, TEXT( "UPackageMapClient::InternalLoadObject: Received reference to invalid object from client: ObjectName: %s, ObjOuter: %s "), *ObjectName, ObjOuter != NULL ? *ObjOuter->GetPathName() : TEXT( "NULL" ) );
+				UE_LOGF( LogNetPackageMap, Warning, "UPackageMapClient::InternalLoadObject: Received reference to invalid object from client: ObjectName: %ls, ObjOuter: %ls ", *ObjectName, ObjOuter != NULL ? *ObjOuter->GetPathName() : TEXT( "NULL" ) );
 				Object = NULL;
 				return NetGUID;
 			}
@@ -1253,7 +1253,7 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 				if (CompareNetworkChecksum != NetworkChecksum )
 				{
 					FString ErrorStr = FString::Printf(TEXT("UPackageMapClient::InternalLoadObject: Default object package network checksum mismatch! ObjectName: %s, ObjOuter: %s, GUID1: %u, GUID2: %u "), *ObjectName, ObjOuter != NULL ? *ObjOuter->GetPathName() : TEXT("NULL"), CompareNetworkChecksum, NetworkChecksum);
-					UE_LOG( LogNetPackageMap, Error, TEXT("%s"), *ErrorStr);
+					UE_LOGF( LogNetPackageMap, Error, "%ls", *ErrorStr);
 					Object = NULL;
 
 					BroadcastNetFailure(GuidCache->Driver, ENetworkFailure::NetChecksumMismatch, ErrorStr);
@@ -1267,7 +1267,7 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 
 				if ( Package == NULL )
 				{
-					UE_LOG( LogNetPackageMap, Error, TEXT( "UPackageMapClient::InternalLoadObject: Default object not a package from client: ObjectName: %s, ObjOuter: %s " ), *ObjectName, ObjOuter != NULL ? *ObjOuter->GetPathName() : TEXT( "NULL" ) );
+					UE_LOGF( LogNetPackageMap, Error, "UPackageMapClient::InternalLoadObject: Default object not a package from client: ObjectName: %ls, ObjOuter: %ls ", *ObjectName, ObjOuter != NULL ? *ObjOuter->GetPathName() : TEXT( "NULL" ) );
 					Object = NULL;
 					return NetGUID;
 				}
@@ -1291,7 +1291,7 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 		// If we are the server, we should have found the object by now
 		if ( IsNetGUIDAuthority() )
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "UPackageMapClient::InternalLoadObject: Server could not resolve non default guid from client. ObjectName: %s, ObjOuter: %s " ), *ObjectName, ObjOuter != NULL ? *ObjOuter->GetPathName() : TEXT( "NULL" ) );
+			UE_LOGF( LogNetPackageMap, Warning, "UPackageMapClient::InternalLoadObject: Server could not resolve non default guid from client. ObjectName: %ls, ObjOuter: %ls ", *ObjectName, ObjOuter != NULL ? *ObjOuter->GetPathName() : TEXT( "NULL" ) );
 			return NetGUID;
 		}
 
@@ -1309,12 +1309,12 @@ FNetworkGUID UPackageMapClient::InternalLoadObject( FArchive & Ar, UObject *& Ob
 
 		if ( Object == NULL && !GuidCache->ShouldIgnoreWhenMissing( NetGUID ) )
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "InternalLoadObject: Unable to resolve object from path. Path: %s, Outer: %s, NetGUID: %s" ), *ObjectName, ObjOuter ? *ObjOuter->GetPathName() : TEXT( "NULL" ), *NetGUID.ToString() );
+			UE_LOGF( LogNetPackageMap, Warning, "InternalLoadObject: Unable to resolve object from path. Path: %ls, Outer: %ls, NetGUID: %ls", *ObjectName, ObjOuter ? *ObjOuter->GetPathName() : TEXT( "NULL" ), *NetGUID.ToString() );
 		}
 	}
 	else if ( Object == NULL && !GuidCache->ShouldIgnoreWhenMissing( NetGUID ) )
 	{
-		UE_LOG( LogNetPackageMap, Warning, TEXT( "InternalLoadObject: Unable to resolve object. FullNetGUIDPath: %s" ), *GuidCache->FullNetGUIDPath( NetGUID ) );
+		UE_LOGF( LogNetPackageMap, Warning, "InternalLoadObject: Unable to resolve object. FullNetGUIDPath: %ls", *GuidCache->FullNetGUIDPath( NetGUID ) );
 	}
 
 	return NetGUID;
@@ -1426,7 +1426,7 @@ bool UPackageMapClient::ExportNetGUID( FNetworkGUID NetGUID, UObject* Object, FS
 
 		if ( CurrentExportNetGUIDs.Num() != 0 )
 		{
-			UE_LOG( LogNetPackageMap, Fatal, TEXT( "ExportNetGUID - CurrentExportNetGUIDs.Num() != 0 (%s)." ), Object ? *Object->GetName() : *PathName );
+			UE_LOGF( LogNetPackageMap, Fatal, "ExportNetGUID - CurrentExportNetGUIDs.Num() != 0 (%ls).", Object ? *Object->GetName() : *PathName );
 			return false;
 		}
 
@@ -1446,7 +1446,7 @@ bool UPackageMapClient::ExportNetGUID( FNetworkGUID NetGUID, UObject* Object, FS
 		{
 			// Some how we failed to export this GUID 
 			// This means no path names were written, which means we possibly are incorrectly not writing paths out, or we shouldn't be here in the first place
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "ExportNetGUID - InternalWriteObject no GUID's were exported: %s " ), Object ? *Object->GetName() : *PathName );
+			UE_LOGF( LogNetPackageMap, Warning, "ExportNetGUID - InternalWriteObject no GUID's were exported: %ls ", Object ? *Object->GetName() : *PathName );
 			LastExportMark.Pop( *CurrentExportBunch );
 			return false;
 		}
@@ -1469,7 +1469,7 @@ bool UPackageMapClient::ExportNetGUID( FNetworkGUID NetGUID, UObject* Object, FS
 		if ( ExportNetGUIDCount == 0 || NumTries == 1 )
 		{
 			// This means we couldn't serialize this NetGUID into a single bunch. The path could be ridiculously big (> ~512 bytes) or something else is very wrong
-			UE_LOG( LogNetPackageMap, Fatal, TEXT( "ExportNetGUID - Failed to serialize NetGUID into single bunch. (%s)" ), Object ? *Object->GetName() : *PathName  );
+			UE_LOGF( LogNetPackageMap, Fatal, "ExportNetGUID - Failed to serialize NetGUID into single bunch. (%ls)", Object ? *Object->GetName() : *PathName  );
 			return false;
 		}
 
@@ -1511,10 +1511,10 @@ void UPackageMapClient::ExportNetGUIDHeader()
 	// If we've written new NetGUIDs to the 'bunch' set (current+1)
 	if (UE_LOG_ACTIVE(LogNetPackageMap,Verbose))
 	{
-		UE_LOG(LogNetPackageMap, Verbose, TEXT("ExportNetGUIDHeader: "));
+		UE_LOGF(LogNetPackageMap, Verbose, "ExportNetGUIDHeader: ");
 		for (auto It = CurrentExportBunch->ExportNetGUIDs.CreateIterator(); It; ++It)
 		{
-			UE_LOG(LogNetPackageMap, Verbose, TEXT("  NetGUID: %s"), *It->ToString());
+			UE_LOGF(LogNetPackageMap, Verbose, "  NetGUID: %ls", *It->ToString());
 		}
 	}
 
@@ -1525,7 +1525,7 @@ void UPackageMapClient::ExportNetGUIDHeader()
 	}
 	else
 	{
-		UE_LOG(LogNetPackageMap, Warning, TEXT("Attempted to export a NetGUID Bunch with no NetGUIDs!"));
+		UE_LOGF(LogNetPackageMap, Warning, "Attempted to export a NetGUID Bunch with no NetGUIDs!");
 	}
 
 	CSV_CUSTOM_STAT(PackageMap, NetGuidExports, ExportNetGUIDCount, ECsvCustomStatOp::Accumulate);
@@ -1555,14 +1555,14 @@ void UPackageMapClient::ReceiveNetGUIDBunch( FInBunch &InBunch )
 
 	if ( NumGUIDsInBunch > UE::Net::MaxSerializedNetGuids )
 	{
-		UE_LOG( LogNetPackageMap, Error, TEXT( "UPackageMapClient::ReceiveNetGUIDBunch: NumGUIDsInBunch > MaxSerializedNetGuids (%d / %d)" ), NumGUIDsInBunch, UE::Net::MaxSerializedNetGuids);
+		UE_LOGF( LogNetPackageMap, Error, "UPackageMapClient::ReceiveNetGUIDBunch: NumGUIDsInBunch > MaxSerializedNetGuids (%d / %d)", NumGUIDsInBunch, UE::Net::MaxSerializedNetGuids);
 		InBunch.SetError();
 		return;
 	}
 
 	NET_CHECKSUM(InBunch);
 
-	UE_LOG(LogNetPackageMap, Log, TEXT("UPackageMapClient::ReceiveNetGUIDBunch %d NetGUIDs. PacketId %d. ChSequence %d. ChIndex %d"), NumGUIDsInBunch, InBunch.PacketId, InBunch.ChSequence, InBunch.ChIndex );
+	UE_LOGF(LogNetPackageMap, Log, "UPackageMapClient::ReceiveNetGUIDBunch %d NetGUIDs. PacketId %d. ChSequence %d. ChIndex %d", NumGUIDsInBunch, InBunch.PacketId, InBunch.ChSequence, InBunch.ChIndex );
 
 	UE_NET_TRACE(NetGUIDExportBuncheader, Connection->GetInTraceCollector(), StartingBitPos, InBunch.GetPosBits(), ENetTraceVerbosity::Verbose);
 
@@ -1578,7 +1578,7 @@ void UPackageMapClient::ReceiveNetGUIDBunch( FInBunch &InBunch )
 
 		if ( InBunch.IsError() )
 		{
-			UE_LOG( LogNetPackageMap, Error, TEXT( "UPackageMapClient::ReceiveNetGUIDBunch: InBunch.IsError() after InternalLoadObject" ) );
+			UE_LOGF( LogNetPackageMap, Error, "UPackageMapClient::ReceiveNetGUIDBunch: InBunch.IsError() after InternalLoadObject" );
 			return;
 		}
 		NumGUIDsRead++;
@@ -1669,14 +1669,14 @@ void UPackageMapClient::SerializeNetFieldExportGroupMap(FArchive& Ar, bool bClea
 
 		if (Ar.IsError())
 		{
-			UE_LOG(LogNetPackageMap, Error, TEXT("UPackageMapClient::SerializeNetFieldExportGroupMap - Archive error while reading NumNetFieldExportGroups"));
+			UE_LOGF(LogNetPackageMap, Error, "UPackageMapClient::SerializeNetFieldExportGroupMap - Archive error while reading NumNetFieldExportGroups");
 			return;
 		}
 
 		if (NumNetFieldExportGroups > (uint32)UE::Net::MaxSerializedNetExportGroups)
 		{
 			Ar.SetError();
-			UE_LOG(LogNetPackageMap, Error, TEXT("UPackageMapClient::SerializeNetFieldExportGroupMap - NumNetFieldExportGroups exceeds MaxSerializedNetExportGroups (%u / %d)"), NumNetFieldExportGroups, UE::Net::MaxSerializedNetExportGroups);
+			UE_LOGF(LogNetPackageMap, Error, "UPackageMapClient::SerializeNetFieldExportGroupMap - NumNetFieldExportGroups exceeds MaxSerializedNetExportGroups (%u / %d)", NumNetFieldExportGroups, UE::Net::MaxSerializedNetExportGroups);
 			return;
 		}
 
@@ -1690,7 +1690,7 @@ void UPackageMapClient::SerializeNetFieldExportGroupMap(FArchive& Ar, bool bClea
 
 			if (Ar.IsError())
 			{
-				UE_LOG(LogNetPackageMap, Error, TEXT("UPackageMapClient::SerializeNetFieldExportGroupMap - Archive error while loading FNetFieldExportGroup, Index: %u"), i);
+				UE_LOGF(LogNetPackageMap, Error, "UPackageMapClient::SerializeNetFieldExportGroupMap - Archive error while loading FNetFieldExportGroup, Index: %u", i);
 				return;
 			}
 
@@ -1831,7 +1831,7 @@ void UPackageMapClient::ReceiveNetFieldExportsCompat(FInBunch &InBunch)
 {
 	if (!Connection->IsInternalAck())
 	{
-		UE_LOG(LogNetPackageMap, Error, TEXT("ReceiveNetFieldExportsCompat: connection is not a replay connection."));
+		UE_LOGF(LogNetPackageMap, Error, "ReceiveNetFieldExportsCompat: connection is not a replay connection.");
 		InBunch.SetError();
 		return;
 	}
@@ -1842,7 +1842,7 @@ void UPackageMapClient::ReceiveNetFieldExportsCompat(FInBunch &InBunch)
 
 	if (NumExportGroups > (uint32)UE::Net::MaxSerializedNetExportGroups)
 	{
-		UE_LOG(LogNetPackageMap, Error, TEXT("UPackageMapClient::ReceiveNetFieldExportsCompat - NumExportGroups exceeds MaxSerializedNetExportGroups (%u / %d)"), NumExportGroups, UE::Net::MaxSerializedNetExportGroups);
+		UE_LOGF(LogNetPackageMap, Error, "UPackageMapClient::ReceiveNetFieldExportsCompat - NumExportGroups exceeds MaxSerializedNetExportGroups (%u / %d)", NumExportGroups, UE::Net::MaxSerializedNetExportGroups);
 		InBunch.SetError();
 		return;
 	}
@@ -1855,7 +1855,7 @@ void UPackageMapClient::ReceiveNetFieldExportsCompat(FInBunch &InBunch)
 
 		if (InBunch.IsError())
 		{
-			UE_LOG(LogNetPackageMap, Error, TEXT("UPackageMapClient::ReceiveNetFieldExportsCompat - Error serializing export path index."));
+			UE_LOGF(LogNetPackageMap, Error, "UPackageMapClient::ReceiveNetFieldExportsCompat - Error serializing export path index.");
 			return;
 		}
 
@@ -1871,7 +1871,7 @@ void UPackageMapClient::ReceiveNetFieldExportsCompat(FInBunch &InBunch)
 
 			if (InBunch.IsError())
 			{
-				UE_LOG(LogNetPackageMap, Error, TEXT("UPackageMapClient::ReceiveNetFieldExportsCompat - Error serializing export path."));
+				UE_LOGF(LogNetPackageMap, Error, "UPackageMapClient::ReceiveNetFieldExportsCompat - Error serializing export path.");
 				return;
 			}
 
@@ -1879,7 +1879,7 @@ void UPackageMapClient::ReceiveNetFieldExportsCompat(FInBunch &InBunch)
 
 			if (NumExportsInGroup > UE::Net::MaxSerializedNetExportsPerGroup)
 			{
-				UE_LOG(LogNetPackageMap, Error, TEXT("UPackageMapClient::ReceiveNetFieldExportsCompat - NumExportsInGroup exceeds MaxSerializedNetExportsPerGroup (%d / %d)"), NumExportsInGroup, UE::Net::MaxSerializedNetExportsPerGroup);
+				UE_LOGF(LogNetPackageMap, Error, "UPackageMapClient::ReceiveNetFieldExportsCompat - NumExportsInGroup exceeds MaxSerializedNetExportsPerGroup (%d / %d)", NumExportsInGroup, UE::Net::MaxSerializedNetExportsPerGroup);
 				InBunch.SetError();
 				return;
 			}
@@ -1928,7 +1928,7 @@ void UPackageMapClient::ReceiveNetFieldExportsCompat(FInBunch &InBunch)
 		}
 		else
 		{
-			UE_LOG(LogNetPackageMap, Error, TEXT("ReceiveNetFieldExports: Invalid NetFieldExport Handle '%i', Max '%i'."),
+			UE_LOGF(LogNetPackageMap, Error, "ReceiveNetFieldExports: Invalid NetFieldExport Handle '%i', Max '%i'.",
 				NetFieldExport.Handle, NetFieldExportsRef.Num());
 
 			InBunch.SetError();
@@ -1949,7 +1949,7 @@ void UPackageMapClient::ReceiveNetFieldExports(FArchive& Archive)
 
 	if (NumNetExports > (uint32)UE::Net::MaxSerializedNetExportGroups)
 	{
-		UE_LOG(LogNetPackageMap, Error, TEXT("UPackageMapClient::ReceiveNetFieldExports - NumNetExports exceeds MaxSerializedNetExportGroups (%u / %d)"), NumNetExports, UE::Net::MaxSerializedNetExportGroups);
+		UE_LOGF(LogNetPackageMap, Error, "UPackageMapClient::ReceiveNetFieldExports - NumNetExports exceeds MaxSerializedNetExportGroups (%u / %d)", NumNetExports, UE::Net::MaxSerializedNetExportGroups);
 		Archive.SetError();
 		return;
 	}
@@ -1973,7 +1973,7 @@ void UPackageMapClient::ReceiveNetFieldExports(FArchive& Archive)
 
 			if (NumExportsInGroup > (uint32)UE::Net::MaxSerializedNetExportsPerGroup)
 			{
-				UE_LOG(LogNetPackageMap, Warning, TEXT("UPackageMapClient::ReceiveNetFieldExports - NumExportsInGroup exceeds MaxSerializedNetExportsPerGroup (%u / %d)"), NumExportsInGroup, UE::Net::MaxSerializedNetExportsPerGroup);
+				UE_LOGF(LogNetPackageMap, Warning, "UPackageMapClient::ReceiveNetFieldExports - NumExportsInGroup exceeds MaxSerializedNetExportsPerGroup (%u / %d)", NumExportsInGroup, UE::Net::MaxSerializedNetExportsPerGroup);
 				Archive.SetError();
 				return;
 			}
@@ -2021,12 +2021,12 @@ void UPackageMapClient::ReceiveNetFieldExports(FArchive& Archive)
 			}
 			else
 			{
-				UE_LOG(LogNetPackageMap, Error, TEXT("ReceiveNetFieldExports: Invalid NetFieldExportHandle '%i', Max '%i'"), Export.Handle, Exports.Num());
+				UE_LOGF(LogNetPackageMap, Error, "ReceiveNetFieldExports: Invalid NetFieldExportHandle '%i', Max '%i'", Export.Handle, Exports.Num());
 			}
 		}
 		else
 		{
-			UE_LOG(LogNetPackageMap, Error, TEXT("ReceiveNetFieldExports: Unable to find NetFieldExportGroup for export. Export.Handle=%i, Export.Name=%s, PathNameIndex=%lu, WasExported=%d, Archive.IsError()=%d"),
+			UE_LOGF(LogNetPackageMap, Error, "ReceiveNetFieldExports: Unable to find NetFieldExportGroup for export. Export.Handle=%i, Export.Name=%ls, PathNameIndex=%lu, WasExported=%d, Archive.IsError()=%d",
 				Export.Handle, *Export.ExportName.ToString(), PathNameIndex, !!WasExported, !!Archive.IsError());
 		}
 	}
@@ -2064,7 +2064,7 @@ void UPackageMapClient::ReceiveNetExportGUIDs(FArchive& Archive)
 
 	if (NumGUIDs > (uint32)UE::Net::MaxSerializedReplayNetGuids)
 	{
-		UE_LOG(LogNetPackageMap, Error, TEXT("UPackageMapClient::ReceiveNetExportGUIDs: NumGUIDs > MaxSerializedReplayNetGuids (%u / %d)"), NumGUIDs, UE::Net::MaxSerializedReplayNetGuids);
+		UE_LOGF(LogNetPackageMap, Error, "UPackageMapClient::ReceiveNetExportGUIDs: NumGUIDs > MaxSerializedReplayNetGuids (%u / %d)", NumGUIDs, UE::Net::MaxSerializedReplayNetGuids);
 		Archive.SetError();
 		return;
 	}
@@ -2122,7 +2122,7 @@ void UPackageMapClient::AppendExportBunches(TArray<FOutBunch *>& OutgoingBunches
 	{
 		if (UE_LOG_ACTIVE(LogNetPackageMap,Verbose))
 		{
-			UE_LOG(LogNetPackageMap, Verbose, TEXT("AppendExportBunches. ExportBunches: %d, ExportNetGUIDCount: %d"), ExportBunches.Num(), ExportNetGUIDCount);
+			UE_LOGF(LogNetPackageMap, Verbose, "AppendExportBunches. ExportBunches: %d, ExportNetGUIDCount: %d", ExportBunches.Num(), ExportNetGUIDCount);
 			for (auto It=ExportBunches.CreateIterator(); It; ++It)
 			{
 				UE_LOG(LogNetPackageMap, Verbose, TEXT("   BunchIndex: %d, ExportNetGUIDs: %d, NumBytes: %" INT64_FMT ", NumBits: %" INT64_FMT), It.GetIndex(), (*It)->ExportNetGUIDs.Num(), (*It)->GetNumBytes(), (*It)->GetNumBits() );
@@ -2320,7 +2320,7 @@ void UPackageMapClient::ReceiveCustomExportsBunch(FInBunch &InBunch)
 
 		NetTokenStore->ReadTokenData(InBunch, ImportedNetToken, *RemoteNetTokenStoreState, this);
 
-		UE_LOG(LogNetToken, VeryVerbose, TEXT("%hs: Imported token %s"), __func__, *ImportedNetToken.ToString());
+		UE_LOGF(LogNetToken, VeryVerbose, "%s: Imported token %ls", __func__, *ImportedNetToken.ToString());
 
 		// Continuation bit
 		InBunch.SerializeBits(&bHasExportsToRead, 1);
@@ -2448,7 +2448,7 @@ void UPackageMapClient::ReceivedAck( const int32 AckPacketId )
 	// Acknowledge NetTokenExports
 	for (TMultiMap<int32, UE::Net::FNetToken>::TConstKeyIterator It = NetTokenPendingAckMap.CreateConstKeyIterator(AckPacketId); It; ++It)
 	{
-		UE_LOG(LogNetToken, VeryVerbose, TEXT("%hs: Acked token %s"), __func__, *(It.Value().ToString()));
+		UE_LOGF(LogNetToken, VeryVerbose, "%s: Acked token %ls", __func__, *(It.Value().ToString()));
 		AcknowledgedExportedNetTokens.Add(It.Value());
 	}
 	NetTokenPendingAckMap.Remove(AckPacketId);
@@ -2513,7 +2513,7 @@ bool UPackageMapClient::NetGUIDHasBeenAckd(FNetworkGUID NetGUID)
 	if ( AckPacketId == GUID_PACKET_ACKED )
 	{
 		// This GUID has been fully Ackd
-		UE_LOG( LogNetPackageMap, Verbose, TEXT("NetGUID <%s> is fully ACKd (AckPacketId: %d <= Connection->OutAckPacketIdL %d) "), *NetGUID.ToString(), AckPacketId, Connection->OutAckPacketId );
+		UE_LOGF( LogNetPackageMap, Verbose, "NetGUID <%ls> is fully ACKd (AckPacketId: %d <= Connection->OutAckPacketIdL %d) ", *NetGUID.ToString(), AckPacketId, Connection->OutAckPacketId );
 		return true;
 	}
 	else if ( AckPacketId == GUID_PACKET_NOT_ACKED )
@@ -2535,7 +2535,7 @@ void UPackageMapClient::HandleUnAssignedObject(UObject* Obj)
 	{
 		if ( !ExportNetGUID( NetGUID, Obj, TEXT( "" ), NULL ) )
 		{
-			UE_LOG( LogNetPackageMap, Verbose, TEXT( "Failed to export in ::HandleUnAssignedObject %s" ), Obj ? *Obj->GetName() : TEXT("NULL") );
+			UE_LOGF( LogNetPackageMap, Verbose, "Failed to export in ::HandleUnAssignedObject %ls", Obj ? *Obj->GetName() : TEXT("NULL") );
 		}
 	}
 }
@@ -2659,7 +2659,7 @@ void UPackageMapClient::LogDebugInfo( FOutputDevice & Ar )
 		UObject *Obj = It.Key().Get();
 		FString Str = FString::Printf(TEXT("%s [%s] [%s] - %s"), *NetGUID.ToString(), *Status, NetGUID.IsDynamic() ? TEXT("Dynamic") : TEXT("Static") , Obj ? *Obj->GetFullName() : TEXT("NULL"));
 		Ar.Logf(TEXT("%s"), *Str);
-		UE_LOG(LogNetPackageMap, Log, TEXT("%s"), *Str);
+		UE_LOGF(LogNetPackageMap, Log, "%ls", *Str);
 	}
 }
 
@@ -2734,24 +2734,24 @@ bool UPackageMapClient::PrintExportBatch()
 		{
 			FString Str = It.Value();
 			FNetworkGUID NetGUID = It.Key();
-			UE_LOG(LogNetPackageMap, Warning, TEXT("<%s> - %s"), *NetGUID.ToString(), *Str);
+			UE_LOGF(LogNetPackageMap, Warning, "<%ls> - %ls", *NetGUID.ToString(), *Str);
 		}
 	}
 #endif
 
-	UE_LOG(LogNetPackageMap, Warning, TEXT("\n\n"));
+	UE_LOGF(LogNetPackageMap, Warning, "\n\n");
 	if ( CurrentExportBunch != NULL )
 	{
 		for (auto It = CurrentExportBunch->ExportNetGUIDs.CreateIterator(); It; ++It)
 		{
-			UE_LOG(LogNetPackageMap, Warning, TEXT("  CurrentExportBunch->ExportNetGUIDs: %s"), *It->ToString());
+			UE_LOGF(LogNetPackageMap, Warning, "  CurrentExportBunch->ExportNetGUIDs: %ls", *It->ToString());
 		}
 	}
 
-	UE_LOG(LogNetPackageMap, Warning, TEXT("\n"));
+	UE_LOGF(LogNetPackageMap, Warning, "\n");
 	for (auto It = CurrentExportNetGUIDs.CreateIterator(); It; ++It)
 	{
-		UE_LOG(LogNetPackageMap, Warning, TEXT("  CurrentExportNetGUIDs: %s"), *It->ToString());
+		UE_LOGF(LogNetPackageMap, Warning, "  CurrentExportNetGUIDs: %ls", *It->ToString());
 	}
 
 	return true;
@@ -2956,7 +2956,7 @@ void UPackageMapClient::AddUnmappedNetGUIDReference(FNetworkGUID UnmappedGUID)
 			FRefCountedNetGUIDArray& Inners = GuidCache->UnmappedStablyNamedGuids_OuterToInner.FindOrAdd(CacheObject->OuterGUID);
 			Inners.Add(UnmappedGUID);
 
-			UE_LOG(LogNetPackageMap, VeryVerbose, TEXT("Adding unmapped stably-named inner object NetGUID to tracking map: %s. With outer: %s"), *GuidCache->Describe(UnmappedGUID), *GuidCache->Describe(CacheObject->OuterGUID));
+			UE_LOGF(LogNetPackageMap, VeryVerbose, "Adding unmapped stably-named inner object NetGUID to tracking map: %ls. With outer: %ls", *GuidCache->Describe(UnmappedGUID), *GuidCache->Describe(CacheObject->OuterGUID));
 		}
 	}
 }
@@ -2975,7 +2975,7 @@ void UPackageMapClient::RemoveUnmappedNetGUIDReference(FNetworkGUID NetGUID)
 			FRefCountedNetGUIDArray* FoundInners = GuidCache->UnmappedStablyNamedGuids_OuterToInner.Find(CacheObject->OuterGUID);
 			if (FoundInners)
 			{
-				UE_LOG(LogNetPackageMap, VeryVerbose, TEXT("Removing stably-named inner GUID from tracking map: %s. With outer: %s"), *GuidCache->Describe(NetGUID), *GuidCache->Describe(CacheObject->OuterGUID));
+				UE_LOGF(LogNetPackageMap, VeryVerbose, "Removing stably-named inner GUID from tracking map: %ls. With outer: %ls", *GuidCache->Describe(NetGUID), *GuidCache->Describe(CacheObject->OuterGUID));
 				
 				FoundInners->RemoveSwap(NetGUID);
 
@@ -3171,8 +3171,8 @@ bool FNetGUIDCache::SupportsObject( const UObject* Object, const TWeakObjectPtr<
 	}
 	if (bDisplayWarning)
 	{
-		UE_LOG(LogNetPackageMap, Warning, TEXT("FNetGUIDCache::SupportsObject: %s NOT Supported."), *Object->GetFullName());
-		//UE_LOG( LogNetPackageMap, Warning, TEXT( "   %s"), *DebugContextString );
+		UE_LOGF(LogNetPackageMap, Warning, "FNetGUIDCache::SupportsObject: %ls NOT Supported.", *Object->GetFullName());
+		//UE_LOGF( LogNetPackageMap, Warning, "   %ls", *DebugContextString );
 	}
 	return false;
 }
@@ -3204,7 +3204,7 @@ FNetworkGUID FNetGUIDCache::GetOrAssignNetGUID(UObject* Object, const TWeakObjec
 	if (!Object || !SupportsObject(Object, &WeakObject))
 	{
 		// Null of unsupported object, leave as default NetGUID and just return mapped=true
-		UE_LOG(LogNetPackageMap, Verbose, TEXT("GetOrAssignNetGUID: Object is not supported. Object %s"), *GetPathNameSafe(Object));
+		UE_LOGF(LogNetPackageMap, Verbose, "GetOrAssignNetGUID: Object is not supported. Object %ls", *GetPathNameSafe(Object));
 		return FNetworkGUID();
 	}
 
@@ -3226,7 +3226,7 @@ FNetworkGUID FNetGUIDCache::GetOrAssignNetGUID(UObject* Object, const TWeakObjec
 		if (bReadOnly)
 		{
 			// Reset this object's guid, we will re-assign below (or send default as a client)
-			UE_LOG(LogNetPackageMap, Warning, TEXT("GetOrAssignNetGUID: Attempt to reassign read-only guid. FullNetGUIDPath: %s"), *FullNetGUIDPath(NetGUID));
+			UE_LOGF(LogNetPackageMap, Warning, "GetOrAssignNetGUID: Attempt to reassign read-only guid. FullNetGUIDPath: %ls", *FullNetGUIDPath(NetGUID));
 
 			const bool bAllowClientRemap = !bIsNetGUIDAuthority && GbAllowClientRemapCacheObject;
 			if (bAllowClientRemap)
@@ -3250,7 +3250,7 @@ FNetworkGUID FNetGUIDCache::GetOrAssignNetGUID(UObject* Object, const TWeakObjec
 		// We cannot make or assign new NetGUIDs
 		// Generate a default GUID, which signifies we write the full path
 		// The server should detect this, and assign a full-time guid, and send that back to us
-		UE_LOG(LogNetPackageMap, Verbose, TEXT("GetOrAssignNetGUID: NetGUIDLookup did not contain object on client, returning default. Object %s"), *Object->GetPathName());
+		UE_LOGF(LogNetPackageMap, Verbose, "GetOrAssignNetGUID: NetGUIDLookup did not contain object on client, returning default. Object %ls", *Object->GetPathName());
 		return FNetworkGUID::GetDefault();
 	}
 
@@ -3285,7 +3285,7 @@ FNetworkGUID FNetGUIDCache::AssignNewNetGUID_Server( UObject* Object )
 	const FRemoteObjectId RemoteObjectId = TObjectPtr<UObject>(Object).GetRemoteId();
 	const FNetworkGUID NewNetGuid = GetNetworkGUIDFromRemoteObjectId(RemoteObjectId, IsStatic != 0);
 
-	UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("Assigning object %s to use NetGUID %s based on remote object id %s"),
+	UE_LOGF(LogNetPackageMapRemoteObject, Log, "Assigning object %ls to use NetGUID %ls based on remote object id %ls",
 		   *Object->GetName(),
 		   *NewNetGuid.ToString(),
 		   *RemoteObjectId.ToString());
@@ -3315,7 +3315,7 @@ FNetworkGUID FNetGUIDCache::AssignNewNetGUIDFromPath_Server( const FString& Path
 	const FRemoteObjectId RemoteObjectId = TObjectPtr<UObject>(ObjOuter).GetRemoteId();
 	const FNetworkGUID NewNetGuid = FNetworkGUID::CreateFromIndex(RemoteObjectId.GetIdNumber(), true);
 
-	UE_LOG(LogNetPackageMapRemoteObject, Log, TEXT("Assigning object %s from path %s to use NetGUID %s based on remote object id %s"),
+	UE_LOGF(LogNetPackageMapRemoteObject, Log, "Assigning object %ls from path %ls to use NetGUID %ls based on remote object id %ls",
 		   *ObjOuter->GetName(),
 		   *PathName,
 		   *NewNetGuid.ToString(),
@@ -3401,7 +3401,7 @@ void FNetGUIDCache::RegisterNetGUID_Client( const FNetworkGUID& NetGUID, const U
 	check( !NetGUID.IsDefault() );
 	check( NetGUID.IsDynamic() );	// Clients should only assign dynamic guids through here (static guids go through RegisterNetGUIDFromPath_Client)
 
-	UE_LOG( LogNetPackageMap, Log, TEXT( "RegisterNetGUID_Client: NetGUID: %s, Object: %s" ), *NetGUID.ToString(), Object ? *Object->GetName() : TEXT( "NULL" ) );
+	UE_LOGF( LogNetPackageMap, Log, "RegisterNetGUID_Client: NetGUID: %ls, Object: %ls", *NetGUID.ToString(), Object ? *Object->GetName() : TEXT( "NULL" ) );
 	
 	//
 	// If we have an existing entry, make sure things match up properly
@@ -3414,7 +3414,7 @@ void FNetGUIDCache::RegisterNetGUID_Client( const FNetworkGUID& NetGUID, const U
 	{
 		if ( ExistingCacheObjectPtr->PathName != NAME_None )
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "RegisterNetGUID_Client: Guid with pathname. FullNetGUIDPath: %s" ), *FullNetGUIDPath( NetGUID ) );
+			UE_LOGF( LogNetPackageMap, Warning, "RegisterNetGUID_Client: Guid with pathname. FullNetGUIDPath: %ls", *FullNetGUIDPath( NetGUID ) );
 		}
 
 		// If this net guid was found but the old object is NULL, this can happen due to:
@@ -3432,11 +3432,11 @@ void FNetGUIDCache::RegisterNetGUID_Client( const FNetworkGUID& NetGUID, const U
 
 		if ( OldObject != NULL && OldObject != Object )
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "RegisterNetGUID_Client: Reassigning NetGUID <%s> to %s (was assigned to object %s)" ), *NetGUID.ToString(), Object ? *Object->GetPathName() : TEXT( "NULL" ), OldObject ? *OldObject->GetPathName() : TEXT( "NULL" ) );
+			UE_LOGF( LogNetPackageMap, Warning, "RegisterNetGUID_Client: Reassigning NetGUID <%ls> to %ls (was assigned to object %ls)", *NetGUID.ToString(), Object ? *Object->GetPathName() : TEXT( "NULL" ), OldObject ? *OldObject->GetPathName() : TEXT( "NULL" ) );
 		}
 		else
 		{
-			UE_LOG( LogNetPackageMap, Verbose, TEXT( "RegisterNetGUID_Client: Reassigning NetGUID <%s> to %s (was assigned to object %s)" ), *NetGUID.ToString(), Object ? *Object->GetPathName() : TEXT( "NULL" ), OldObject ? *OldObject->GetPathName() : TEXT( "NULL" ) );
+			UE_LOGF( LogNetPackageMap, Verbose, "RegisterNetGUID_Client: Reassigning NetGUID <%ls> to %ls (was assigned to object %ls)", *NetGUID.ToString(), Object ? *Object->GetPathName() : TEXT( "NULL" ), OldObject ? *OldObject->GetPathName() : TEXT( "NULL" ) );
 		}
 
 		NetGUIDLookup.Remove( ExistingCacheObjectPtr->Object );
@@ -3448,7 +3448,7 @@ void FNetGUIDCache::RegisterNetGUID_Client( const FNetworkGUID& NetGUID, const U
 	if ( ExistingNetworkGUIDPtr )
 	{
 		// This shouldn't happen on dynamic guids
-		UE_LOG( LogNetPackageMap, Warning, TEXT( "Changing NetGUID on object %s from <%s:%s> to <%s:%s>" ), Object ? *Object->GetPathName() : TEXT( "NULL" ), *ExistingNetworkGUIDPtr->ToString(), ExistingNetworkGUIDPtr->IsDynamic() ? TEXT("TRUE") : TEXT("FALSE"), *NetGUID.ToString(), NetGUID.IsDynamic() ? TEXT("TRUE") : TEXT("FALSE") );
+		UE_LOGF( LogNetPackageMap, Warning, "Changing NetGUID on object %ls from <%ls:%ls> to <%ls:%ls>", Object ? *Object->GetPathName() : TEXT( "NULL" ), *ExistingNetworkGUIDPtr->ToString(), ExistingNetworkGUIDPtr->IsDynamic() ? TEXT("TRUE") : TEXT("FALSE"), *NetGUID.ToString(), NetGUID.IsDynamic() ? TEXT("TRUE") : TEXT("FALSE") );
 		ObjectLookup.Remove( *ExistingNetworkGUIDPtr );
 		NetGUIDLookup.Remove( MakeWeakObjectPtr( const_cast<UObject*>( Object ) ) );
 	}
@@ -3469,7 +3469,7 @@ void FNetGUIDCache::RegisterNetGUIDFromPath_Client( const FNetworkGUID& NetGUID,
 	check( !IsNetGUIDAuthority() );		// Server never calls this locally
 	check( !NetGUID.IsDefault() );
 
-	UE_LOG( LogNetPackageMap, Log, TEXT( "RegisterNetGUIDFromPath_Client: NetGUID: %s, PathName: %s, OuterGUID: %s" ), *NetGUID.ToString(), *PathName, *OuterGUID.ToString() );
+	UE_LOGF( LogNetPackageMap, Log, "RegisterNetGUIDFromPath_Client: NetGUID: %ls, PathName: %ls, OuterGUID: %ls", *NetGUID.ToString(), *PathName, *OuterGUID.ToString() );
 
 	const FNetGuidCacheObject* ExistingCacheObjectPtr = ObjectLookup.Find( NetGUID );
 
@@ -3483,7 +3483,7 @@ void FNetGUIDCache::RegisterNetGUIDFromPath_Client( const FNetworkGUID& NetGUID,
 
 		if ( ExistingCacheObjectPtr->PathName.ToString() != PathName )
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "FNetGUIDCache::RegisterNetGUIDFromPath_Client: Path mismatch. Path: %s, Expected: %s, NetGUID: %s" ), *PathName, *ExistingCacheObjectPtr->PathName.ToString(), *NetGUID.ToString() );
+			UE_LOGF( LogNetPackageMap, Warning, "FNetGUIDCache::RegisterNetGUIDFromPath_Client: Path mismatch. Path: %ls, Expected: %ls, NetGUID: %ls", *PathName, *ExistingCacheObjectPtr->PathName.ToString(), *NetGUID.ToString() );
 			
 			ErrorStr = FString::Printf(TEXT("Path mismatch. Path: %s, Expected: %s, NetGUID: %s"), *PathName, *ExistingCacheObjectPtr->PathName.ToString(), *NetGUID.ToString());
 			bPathnameMismatch = true;
@@ -3491,7 +3491,7 @@ void FNetGUIDCache::RegisterNetGUIDFromPath_Client( const FNetworkGUID& NetGUID,
 
 		if ( ExistingCacheObjectPtr->OuterGUID != OuterGUID )
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "FNetGUIDCache::RegisterNetGUIDFromPath_Client: Outer mismatch. Path: %s, Outer: %s, Expected: %s, NetGUID: %s" ), *PathName, *OuterGUID.ToString(), *ExistingCacheObjectPtr->OuterGUID.ToString(), *NetGUID.ToString() );
+			UE_LOGF( LogNetPackageMap, Warning, "FNetGUIDCache::RegisterNetGUIDFromPath_Client: Outer mismatch. Path: %ls, Outer: %ls, Expected: %ls, NetGUID: %ls", *PathName, *OuterGUID.ToString(), *ExistingCacheObjectPtr->OuterGUID.ToString(), *NetGUID.ToString() );
 			ErrorStr = FString::Printf(TEXT("Outer mismatch. Path: %s, Outer: %s, Expected: %s, NetGUID: %s"), *PathName, *OuterGUID.ToString(), *ExistingCacheObjectPtr->OuterGUID.ToString(), *NetGUID.ToString());
 			bOuterMismatch = true;
 		}
@@ -3502,7 +3502,7 @@ void FNetGUIDCache::RegisterNetGUIDFromPath_Client( const FNetworkGUID& NetGUID,
 
 			if ( CurrentNetGUID != NetGUID )
 			{
-				UE_LOG( LogNetPackageMap, Warning, TEXT( "FNetGUIDCache::RegisterNetGUIDFromPath_Client: Netguid mismatch. Path: %s, NetGUID: %s, Expected: %s" ), *PathName, *NetGUID.ToString(), *CurrentNetGUID.ToString() );
+				UE_LOGF( LogNetPackageMap, Warning, "FNetGUIDCache::RegisterNetGUIDFromPath_Client: Netguid mismatch. Path: %ls, NetGUID: %ls, Expected: %ls", *PathName, *NetGUID.ToString(), *CurrentNetGUID.ToString() );
 				ErrorStr = FString::Printf(TEXT("Netguid mismatch. Path: %s, NetGUID: %s, Expected: %s"), *PathName, *NetGUID.ToString(), *CurrentNetGUID.ToString());
 				bNetGuidMismatch = true;
 			}
@@ -3537,7 +3537,7 @@ void FNetGUIDCache::RegisterNetGUIDFromPath_Server( const FNetworkGUID& NetGUID,
 	check( IsNetGUIDAuthority() );		// Server never calls this locally
 	check( !NetGUID.IsDefault() );
 
-	UE_LOG( LogNetPackageMap, Log, TEXT( "RegisterNetGUIDFromPath_Server: NetGUID: %s, PathName: %s, OuterGUID: %s" ), *NetGUID.ToString(), *PathName, *OuterGUID.ToString() );
+	UE_LOGF( LogNetPackageMap, Log, "RegisterNetGUIDFromPath_Server: NetGUID: %ls, PathName: %ls, OuterGUID: %ls", *NetGUID.ToString(), *PathName, *OuterGUID.ToString() );
 
 	const FNetGuidCacheObject* ExistingCacheObjectPtr = ObjectLookup.Find( NetGUID );
 
@@ -3550,7 +3550,7 @@ void FNetGUIDCache::RegisterNetGUIDFromPath_Server( const FNetworkGUID& NetGUID,
 
 		if ( ExistingCacheObjectPtr->PathName.ToString() != PathName )
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "FNetGUIDCache::RegisterNetGUIDFromPath_Server: Path mismatch. Path: %s, Expected: %s, NetGUID: %s" ), *PathName, *ExistingCacheObjectPtr->PathName.ToString(), *NetGUID.ToString() );
+			UE_LOGF( LogNetPackageMap, Warning, "FNetGUIDCache::RegisterNetGUIDFromPath_Server: Path mismatch. Path: %ls, Expected: %ls, NetGUID: %ls", *PathName, *ExistingCacheObjectPtr->PathName.ToString(), *NetGUID.ToString() );
 
 			ErrorStr = FString::Printf(TEXT("Path mismatch. Path: %s, Expected: %s, NetGUID: %s"), *PathName, *ExistingCacheObjectPtr->PathName.ToString(), *NetGUID.ToString());
 			bPathnameMismatch = true;
@@ -3558,7 +3558,7 @@ void FNetGUIDCache::RegisterNetGUIDFromPath_Server( const FNetworkGUID& NetGUID,
 
 		if ( ExistingCacheObjectPtr->OuterGUID != OuterGUID )
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "FNetGUIDCache::RegisterNetGUIDFromPath_Server: Outer mismatch. Path: %s, Outer: %s, Expected: %s, NetGUID: %s" ), *PathName, *OuterGUID.ToString(), *ExistingCacheObjectPtr->OuterGUID.ToString(), *NetGUID.ToString() );
+			UE_LOGF( LogNetPackageMap, Warning, "FNetGUIDCache::RegisterNetGUIDFromPath_Server: Outer mismatch. Path: %ls, Outer: %ls, Expected: %ls, NetGUID: %ls", *PathName, *OuterGUID.ToString(), *ExistingCacheObjectPtr->OuterGUID.ToString(), *NetGUID.ToString() );
 			ErrorStr = FString::Printf(TEXT("Outer mismatch. Path: %s, Outer: %s, Expected: %s, NetGUID: %s"), *PathName, *OuterGUID.ToString(), *ExistingCacheObjectPtr->OuterGUID.ToString(), *NetGUID.ToString());
 			bOuterMismatch = true;
 		}
@@ -3599,7 +3599,7 @@ void FNetGUIDCache::ValidateAsyncLoadingPackage(FNetGuidCacheObject& CacheObject
 
 	if (PendingLoadRequest.NetGUIDs.Last() != NetGUID)
 	{
-		UE_LOG(LogNetPackageMap, Log, TEXT("ValidateAsyncLoadingPackage: Already async loading package with a different NetGUID. Path: %s, original NetGUID: %s, new NetGUID: %s"),
+		UE_LOGF(LogNetPackageMap, Log, "ValidateAsyncLoadingPackage: Already async loading package with a different NetGUID. Path: %ls, original NetGUID: %ls, new NetGUID: %ls",
 			*CacheObject.PathName.ToString(), *PendingLoadRequest.NetGUIDs.Last().ToString(), *NetGUID.ToString());
 
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
@@ -3608,7 +3608,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
-		UE_LOG(LogNetPackageMap, Log, TEXT("ValidateAsyncLoadingPackage: Already async loading package. Path: %s, NetGUID: %s"), *CacheObject.PathName.ToString(), *NetGUID.ToString());
+		UE_LOGF(LogNetPackageMap, Log, "ValidateAsyncLoadingPackage: Already async loading package. Path: %ls, NetGUID: %ls", *CacheObject.PathName.ToString(), *NetGUID.ToString());
 	}
 	
 #if CSV_PROFILER_STATS
@@ -3672,7 +3672,7 @@ void FNetGUIDCache::AsyncPackageCallback(const FName& PackageName, UPackage* Pac
 			{
 				if (!CacheObject->bIsPending)
 				{
-					UE_LOG(LogNetPackageMap, Error, TEXT("AsyncPackageCallback: Package wasn't pending. Path: %s, NetGUID: %s"), *PackageName.ToString(), *NetGUIDToProcess.ToString());
+					UE_LOGF(LogNetPackageMap, Error, "AsyncPackageCallback: Package wasn't pending. Path: %ls, NetGUID: %ls", *PackageName.ToString(), *NetGUIDToProcess.ToString());
 				}
 
 				CacheObject->bIsPending = false;
@@ -3680,7 +3680,7 @@ void FNetGUIDCache::AsyncPackageCallback(const FName& PackageName, UPackage* Pac
 				if (bIsBroken)
 				{
 					CacheObject->bIsBroken = true;
-					UE_LOG(LogNetPackageMap, Error, TEXT("AsyncPackageCallback: Package FAILED to load. Path: %s, NetGUID: %s"), *PackageName.ToString(), *NetGUIDToProcess.ToString());
+					UE_LOGF(LogNetPackageMap, Error, "AsyncPackageCallback: Package FAILED to load. Path: %ls, NetGUID: %ls", *PackageName.ToString(), *NetGUIDToProcess.ToString());
 				}
 
 				if (UObject* Object = CacheObject->Object.Get())
@@ -3698,7 +3698,7 @@ void FNetGUIDCache::AsyncPackageCallback(const FName& PackageName, UPackage* Pac
 			}
 			else
 			{
-				UE_LOG(LogNetPackageMap, Error, TEXT("AsyncPackageCallback: Could not find net guid. Path: %s, NetGUID: %s"), *PackageName.ToString(), *NetGUIDToProcess.ToString());
+				UE_LOGF(LogNetPackageMap, Error, "AsyncPackageCallback: Could not find net guid. Path: %ls, NetGUID: %ls", *PackageName.ToString(), *NetGUIDToProcess.ToString());
 			}
 		}
 
@@ -3729,7 +3729,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 	else
 	{
-		UE_LOG(LogNetPackageMap, Error, TEXT( "AsyncPackageCallback: Could not find package. Path: %s" ), *PackageName.ToString());
+		UE_LOGF(LogNetPackageMap, Error, "AsyncPackageCallback: Could not find package. Path: %ls", *PackageName.ToString());
 	}
 }
 
@@ -3804,7 +3804,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 			// Shouldn't be possible, but just in case...
 			if ( CacheObjectPtr->OuterGUID.IsStatic() )
 			{
-				UE_LOG( LogNetPackageMap, Error, TEXT( "GetObjectFromNetGUID: Static outer not registered. FullNetGUIDPath: %s" ), *FullNetGUIDPath( NetGUID ) );
+				UE_LOGF( LogNetPackageMap, Error, "GetObjectFromNetGUID: Static outer not registered. FullNetGUIDPath: %ls", *FullNetGUIDPath( NetGUID ) );
 				CacheObjectPtr->bIsBroken = 1;	// Set this to 1 so that we don't keep spamming
 			}
 			return NULL;
@@ -3813,7 +3813,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 		// If outer is broken, we will never load, set ourselves to broken as well and bail
 		if ( OuterCacheObject->bIsBroken )
 		{
-			UE_LOG( LogNetPackageMap, Error, TEXT( "GetObjectFromNetGUID: Outer is broken. FullNetGUIDPath: %s" ), *FullNetGUIDPath( NetGUID ) );
+			UE_LOGF( LogNetPackageMap, Error, "GetObjectFromNetGUID: Outer is broken. FullNetGUIDPath: %ls", *FullNetGUIDPath( NetGUID ) );
 			CacheObjectPtr->bIsBroken = 1;	// Set this to 1 so that we don't keep spamming
 			return NULL;
 		}
@@ -3827,7 +3827,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 			// If the outer is missing, warn unless told to ignore
 			if ( !ShouldIgnoreWhenMissing( CacheObjectPtr->OuterGUID ) )
 			{
-				UE_LOG( LogNetPackageMap, Error, TEXT( "GetObjectFromNetGUID: Failed to find outer. FullNetGUIDPath: %s" ), *FullNetGUIDPath( NetGUID ) );
+				UE_LOGF( LogNetPackageMap, Error, "GetObjectFromNetGUID: Failed to find outer. FullNetGUIDPath: %ls", *FullNetGUIDPath( NetGUID ) );
 			}
 
 			return NULL;
@@ -3841,7 +3841,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 
 	if (!ensure(ObjOuter == nullptr || ObjOuter->GetPackage()->IsFullyLoaded() || ObjOuter->GetPackage()->HasAnyPackageFlags(TreatAsLoadedFlags)))
 	{
-		UE_LOG( LogNetPackageMap, Error, TEXT( "GetObjectFromNetGUID: Outer is null or package is not fully loaded.  FullNetGUIDPath: %s Outer: %s" ), *FullNetGUIDPath( NetGUID ), *GetFullNameSafe(ObjOuter) );
+		UE_LOGF( LogNetPackageMap, Error, "GetObjectFromNetGUID: Outer is null or package is not fully loaded.  FullNetGUIDPath: %ls Outer: %ls", *FullNetGUIDPath( NetGUID ), *GetFullNameSafe(ObjOuter) );
 	}
 
 	// See if this object is in memory
@@ -3863,7 +3863,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 		if (bIsNetGUIDAuthority)
 		{
 			// Log when the server needs to re-load an object, it's probably due to a GC after initially loading as default guid
-			UE_LOG(LogNetPackageMap, Warning, TEXT("GetObjectFromNetGUID: Server re-loading object (might have been GC'd). FullNetGUIDPath: %s"), *FullNetGUIDPath(NetGUID));
+			UE_LOGF(LogNetPackageMap, Warning, "GetObjectFromNetGUID: Server re-loading object (might have been GC'd). FullNetGUIDPath: %ls", *FullNetGUIDPath(NetGUID));
 		}
 
 		if ( bIsPackage )
@@ -3879,7 +3879,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 				if (!PendingAsyncLoadRequests.Contains(CacheObjectPtr->PathName))
 				{
 					StartAsyncLoadingPackage(*CacheObjectPtr, NetGUID, false);
-					UE_LOG(LogNetPackageMap, Log, TEXT("GetObjectFromNetGUID: Async loading package. Path: %s, NetGUID: %s"), *CacheObjectPtr->PathName.ToString(), *NetGUID.ToString());
+					UE_LOGF(LogNetPackageMap, Log, "GetObjectFromNetGUID: Async loading package. Path: %ls, NetGUID: %ls", *CacheObjectPtr->PathName.ToString(), *NetGUID.ToString());
 				}
 				else
 				{
@@ -3907,7 +3907,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 
 			if ( ShouldAsyncLoad() )
 			{
-				UE_LOG( LogNetPackageMap, Error, TEXT( "GetObjectFromNetGUID: Forced blocking load. Path: %s, NetGUID: %s" ), *CacheObjectPtr->PathName.ToString(), *NetGUID.ToString() );
+				UE_LOGF( LogNetPackageMap, Error, "GetObjectFromNetGUID: Forced blocking load. Path: %ls, NetGUID: %ls", *CacheObjectPtr->PathName.ToString(), *NetGUID.ToString() );
 			}
 		}
 	}
@@ -3917,7 +3917,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 		if ( !CacheObjectPtr->bIgnoreWhenMissing )
 		{
 			CacheObjectPtr->bIsBroken = 1;	// Set this to 1 so that we don't keep spamming
-			UE_LOG( LogNetPackageMap, Error, TEXT( "GetObjectFromNetGUID: Failed to resolve path. FullNetGUIDPath: %s" ), *FullNetGUIDPath( NetGUID ) );
+			UE_LOGF( LogNetPackageMap, Error, "GetObjectFromNetGUID: Failed to resolve path. FullNetGUIDPath: %ls", *FullNetGUIDPath( NetGUID ) );
 		}
 
 		return NULL;
@@ -3931,7 +3931,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 		{
 			// This isn't really a package but it should be
 			CacheObjectPtr->bIsBroken = true;
-			UE_LOG( LogNetPackageMap, Error, TEXT( "GetObjectFromNetGUID: Object is not a package but should be! Path: %s, NetGUID: %s" ), *CacheObjectPtr->PathName.ToString(), *NetGUID.ToString() );
+			UE_LOGF( LogNetPackageMap, Error, "GetObjectFromNetGUID: Object is not a package but should be! Path: %ls, NetGUID: %ls", *CacheObjectPtr->PathName.ToString(), *NetGUID.ToString() );
 			return NULL;
 		}
 
@@ -3942,7 +3942,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 			{
 				// Something else is already async loading this package, calling load again will add our callback to the existing load request
 				StartAsyncLoadingPackage(*CacheObjectPtr, NetGUID, true);
-				UE_LOG(LogNetPackageMap, Log, TEXT("GetObjectFromNetGUID: Listening to existing async load. Path: %s, NetGUID: %s"), *CacheObjectPtr->PathName.ToString(), *NetGUID.ToString());
+				UE_LOGF(LogNetPackageMap, Log, "GetObjectFromNetGUID: Listening to existing async load. Path: %ls, NetGUID: %ls", *CacheObjectPtr->PathName.ToString(), *NetGUID.ToString());
 
 				// We don't want to hook up this package into the cache yet or return it, because it's only partially loaded.
 				return nullptr;
@@ -3950,7 +3950,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 			else if (!GbNetCheckNoLoadPackages || !CacheObjectPtr->bNoLoad)
 			{
 				// If package isn't fully loaded, load it now
-				UE_LOG(LogNetPackageMap, Log, TEXT("GetObjectFromNetGUID: Blocking load of %s, NetGUID: %s"), *CacheObjectPtr->PathName.ToString(), *NetGUID.ToString());
+				UE_LOGF(LogNetPackageMap, Log, "GetObjectFromNetGUID: Blocking load of %ls, NetGUID: %ls", *CacheObjectPtr->PathName.ToString(), *NetGUID.ToString());
 				Object = LoadPackage(NULL, *CacheObjectPtr->PathName.ToString(), LOAD_None);
 				SyncLoadedGUIDs.AddUnique(NetGUID);
 			}
@@ -3971,7 +3971,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 			if ( NetworkChecksumMode == ENetworkChecksumMode::SaveAndUse )
 			{
 				FString ErrorStr = FString::Printf(TEXT("GetObjectFromNetGUID: Network checksum mismatch. FullNetGUIDPath: %s, %u, %u"), *FullNetGUIDPath(NetGUID), CacheObjectPtr->NetworkChecksum, NetworkChecksum);
-				UE_LOG( LogNetPackageMap, Warning, TEXT("%s"), *ErrorStr );
+				UE_LOGF( LogNetPackageMap, Warning, "%ls", *ErrorStr );
 
 				CacheObjectPtr->bIsBroken = true;
 
@@ -3980,14 +3980,14 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 			}
 			else
 			{
-				UE_LOG( LogNetPackageMap, Verbose, TEXT( "GetObjectFromNetGUID: Network checksum mismatch. FullNetGUIDPath: %s, %u, %u" ), *FullNetGUIDPath( NetGUID ), CacheObjectPtr->NetworkChecksum, NetworkChecksum );
+				UE_LOGF( LogNetPackageMap, Verbose, "GetObjectFromNetGUID: Network checksum mismatch. FullNetGUIDPath: %ls, %u, %u", *FullNetGUIDPath( NetGUID ), CacheObjectPtr->NetworkChecksum, NetworkChecksum );
 			}
 		}
 	}
 
 	if ( Object && !UE::Net::ObjectLevelHasFinishedLoading( Object, Driver ) )
 	{
-		UE_LOG(LogNetPackageMap, Verbose, TEXT("GetObjectFromNetGUID: Forcing object to NULL since level is not loaded yet. Object: %s"), *GetFullNameSafe(Object));
+		UE_LOGF(LogNetPackageMap, Verbose, "GetObjectFromNetGUID: Forcing object to NULL since level is not loaded yet. Object: %ls", *GetFullNameSafe(Object));
 		return NULL;
 	}
 
@@ -4004,7 +4004,7 @@ UObject* FNetGUIDCache::GetObjectFromNetGUID( const FNetworkGUID& NetGUID, const
 	{
 		if (CacheObjectPtr->ReadOnlyTimestamp > 0)
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "GetObjectFromNetGUID: Attempt to reassign read-only guid. FullNetGUIDPath: %s" ), *FullNetGUIDPath( NetGUID ) );
+			UE_LOGF( LogNetPackageMap, Warning, "GetObjectFromNetGUID: Attempt to reassign read-only guid. FullNetGUIDPath: %ls", *FullNetGUIDPath( NetGUID ) );
 
 			if (bAllowClientRemap)
 			{
@@ -4250,7 +4250,7 @@ void FNetGUIDCache::GenerateFullNetGUIDPath_r( const FNetworkGUID& NetGUID, FStr
 		// Sanity check that the names match if the path was stored
 		if ( !CacheObject->PathName.IsNone() && CacheObject->Object->GetFName() != CacheObject->PathName )
 		{
-			UE_LOG( LogNetPackageMap, Warning, TEXT( "GenerateFullNetGUIDPath_r: Name mismatch! %s != %s" ), *CacheObject->PathName.ToString(), *CacheObject->Object->GetName() );	
+			UE_LOGF( LogNetPackageMap, Warning, "GenerateFullNetGUIDPath_r: Name mismatch! %ls != %ls", *CacheObject->PathName.ToString(), *CacheObject->Object->GetName() );	
 		}
 
 		FullPath += FString::Printf( TEXT( "[%s]%s" ), *NetGUID.ToString(), *CacheObject->Object->GetName() );
@@ -4479,7 +4479,7 @@ FArchive& operator<<(FArchive& Ar, FNetFieldExportGroup& C)
 	{
 		if (NumNetFieldExports > (uint32)UE::Net::MaxSerializedNetExportsPerGroup)
 		{
-			UE_LOG(LogNetPackageMap, Error, TEXT("FNetFieldExportGroup - NumNetFieldExports exceeds MaxSerializedNetExportsPerGroup (%d / %d)"), NumNetFieldExports, UE::Net::MaxSerializedNetExportsPerGroup);
+			UE_LOGF(LogNetPackageMap, Error, "FNetFieldExportGroup - NumNetFieldExports exceeds MaxSerializedNetExportsPerGroup (%d / %d)", NumNetFieldExports, UE::Net::MaxSerializedNetExportsPerGroup);
 			Ar.SetError();
 			return Ar;
 		}
@@ -4555,7 +4555,7 @@ void FNetGUIDCache::CollectReferences(class FReferenceCollector& ReferenceCollec
 
 				if (!ObjectRefPtr->Object)
 				{
-					UE_LOG(LogNetPackageMap, Warning, TEXT("FNetGUIDCache::CollectReferences: QueuedBunchObjectReference was killed by GC. NetGUID=%s"), *It.Key().ToString());
+					UE_LOGF(LogNetPackageMap, Warning, "FNetGUIDCache::CollectReferences: QueuedBunchObjectReference was killed by GC. NetGUID=%ls", *It.Key().ToString());
 				}
 			}
 		}
@@ -4641,12 +4641,12 @@ static void	ListNetGUIDExports()
 		PackageMap->NetGUIDExportCountMap.ValueSort(FCompareNetGUIDCount());
 
 
-		UE_LOG(LogNetPackageMap, Warning, TEXT("-----------------------"));
+		UE_LOGF(LogNetPackageMap, Warning, "-----------------------");
 		for (auto It = PackageMap->NetGUIDExportCountMap.CreateIterator(); It; ++It)
 		{
-			UE_LOG(LogNetPackageMap, Warning, TEXT("NetGUID <%s> - %d"), *(It.Key().ToString()), It.Value() );	
+			UE_LOGF(LogNetPackageMap, Warning, "NetGUID <%ls> - %d", *(It.Key().ToString()), It.Value() );	
 		}
-		UE_LOG(LogNetPackageMap, Warning, TEXT("-----------------------"));
+		UE_LOGF(LogNetPackageMap, Warning, "-----------------------");
 	}			
 }
 

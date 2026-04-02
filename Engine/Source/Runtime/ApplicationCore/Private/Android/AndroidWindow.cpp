@@ -202,7 +202,7 @@ void JNICALL UE::Jni::FGameActivity::nativeSetSafezoneInfo(JNIEnv* jenv, jobject
 		FAppEventManager::GetInstance()->EnqueueAppEvent(APP_EVENT_STATE_SAFE_ZONE_UPDATED);
 	}
 #endif
-	UE_LOG(LogAndroid, Log, TEXT("nativeSetSafezoneInfo bIsPortrait=%d, left=%f, top=%f, right=%f, bottom=%f"), bIsPortrait ? 1 : 0, left, top, right, bottom);
+	UE_LOGF(LogAndroid, Log, "nativeSetSafezoneInfo bIsPortrait=%d, left=%f, top=%f, right=%f, bottom=%f", bIsPortrait ? 1 : 0, left, top, right, bottom);
 }
 #endif
 
@@ -238,7 +238,7 @@ void FAndroidWindow::AcquireWindowRef(ANativeWindow* InWindow)
 
 	if (InWindow == nullptr)
 	{
-		UE_LOG(LogAndroid, Log, TEXT("FAndroidWindow::AcquireWindowRef skipped because InWindow is null."));
+		UE_LOGF(LogAndroid, Log, "FAndroidWindow::AcquireWindowRef skipped because InWindow is null.");
 		return;
 	}
 
@@ -524,7 +524,7 @@ void CacheRect(bool bUseEventThreadWindow, const FAndroidCachedWindowRectParams&
 
 	(bUseEventThreadWindow ? CachedWindowRect_EventThread : CachedWindowRect) = NewValues;
 
-	UE_LOG(LogAndroid, Log, TEXT("***** Cached WindowRect %d, %d (%d)"), NewValues.WindowWidth, NewValues.WindowHeight, (int32)bUseEventThreadWindow);
+	UE_LOGF(LogAndroid, Log, "***** Cached WindowRect %d, %d (%d)", NewValues.WindowWidth, NewValues.WindowHeight, (int32)bUseEventThreadWindow);
 }
 
 struct FAndroidDisplayInfo
@@ -552,7 +552,7 @@ FPlatformRect FAndroidWindow::GetScreenRect(bool bUseEventThreadWindow)
 	// too much of the following code needs JNI things, just assume override
 #if !USE_ANDROID_JNI
 
-	UE_LOG(LogAndroid, Fatal, TEXT("FAndroidWindow::CalculateSurfaceSize currently expects non-JNI platforms to override resolution"));
+	UE_LOGF(LogAndroid, Fatal, "FAndroidWindow::CalculateSurfaceSize currently expects non-JNI platforms to override resolution");
 	return FPlatformRect();
 #else
 
@@ -606,7 +606,7 @@ FPlatformRect FAndroidWindow::GetScreenRect(bool bUseEventThreadWindow)
 
 		static auto* MobileHDRCvar = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MobileHDR"));
 		const bool bMobileHDR = (MobileHDRCvar && MobileHDRCvar->GetValueOnAnyThread() == 1);
-		UE_LOG(LogAndroid, Log, TEXT("Mobile HDR: %s"), bMobileHDR ? TEXT("YES") : TEXT("no"));
+		UE_LOGF(LogAndroid, Log, "Mobile HDR: %ls", bMobileHDR ? TEXT("YES") : TEXT("no"));
 
 		if (!bIsXRImmersiveHMDApp && (GAndroidWindowOverride == nullptr))
 		{
@@ -657,7 +657,7 @@ void FAndroidWindow::CalculateSurfaceSize(int32_t& SurfaceWidth, int32_t& Surfac
 	// too much of the following code needs JNI things, just assume override
 #if !USE_ANDROID_JNI
 
-	UE_LOG(LogAndroid, Fatal, TEXT("FAndroidWindow::CalculateSurfaceSize currently expects non-JNI platforms to override resolution"));
+	UE_LOGF(LogAndroid, Fatal, "FAndroidWindow::CalculateSurfaceSize currently expects non-JNI platforms to override resolution");
 
 #else
 	STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("::CalculateSurfaceSize(USE_ANDROID_JNI) -> bUseEventThreadWindow=%d, GAndroidWindowOverride(%p), IsInAndroidEventThread()=%d"), bUseEventThreadWindow, GAndroidWindowOverride, IsInAndroidEventThread());
@@ -711,7 +711,7 @@ bool FAndroidWindow::OnWindowOrientationChanged(EDeviceScreenOrientation DeviceS
 	{
 		GDeviceScreenOrientation = DeviceScreenOrientation;
 		bool bIsPortrait = GDeviceScreenOrientation == EDeviceScreenOrientation::Portrait || GDeviceScreenOrientation == EDeviceScreenOrientation::PortraitUpsideDown;
-		UE_LOG(LogAndroid, Log, TEXT("Window orientation changed: %s, GDeviceScreenOrientation=%d"), bIsPortrait ? TEXT("Portrait") : TEXT("Landscape"), GDeviceScreenOrientation);
+		UE_LOGF(LogAndroid, Log, "Window orientation changed: %ls, GDeviceScreenOrientation=%d", bIsPortrait ? TEXT("Portrait") : TEXT("Landscape"), GDeviceScreenOrientation);
 		GAndroidIsPortrait = bIsPortrait;
 		return true;
 	}
@@ -754,7 +754,7 @@ static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, 
 	int32 ydpi = metricsParams.Contains(TEXT("ydpi")) ? FCString::Atoi(*metricsParams.FindChecked(yDpiKey)) : 0;
 	int32 avgdpi = (xdpi + ydpi) / 2;
 
-	UE_LOG(LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : DPI info: DensityDPI %d, dpi %d, xdpi %d, ydpi %d"), DensityDPI, avgdpi, xdpi, ydpi);
+	UE_LOGF(LogAndroid, Display, "AndroidDisplayInfoFromDPITargets : DPI info: DensityDPI %d, dpi %d, xdpi %d, ydpi %d", DensityDPI, avgdpi, xdpi, ydpi);
 
 	int32 NativeScreenDensityDPI;
 	switch (GAndroidWindowDPIQueryMethod)
@@ -790,9 +790,9 @@ static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, 
 	Info.WindowDims = Sanitized;
 	//TargetDPI = ScaleFromSanitizing;
 
-	UE_LOG(LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : Native screen dpi %d, res %d x %d"), NativeScreenDensityDPI, NativeScreenPixelDims.X, NativeScreenPixelDims.Y);
+	UE_LOGF(LogAndroid, Display, "AndroidDisplayInfoFromDPITargets : Native screen dpi %d, res %d x %d", NativeScreenDensityDPI, NativeScreenPixelDims.X, NativeScreenPixelDims.Y);
 	UE_CLOG(TargetDPI <= NativeScreenDensityDPI, LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : New DPI target %d, window dims %d, %d"), TargetDPI, Info.WindowDims.X, Info.WindowDims.Y);
-	UE_CLOG(TargetDPI > NativeScreenDensityDPI, LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : TargetDPI too high, using native screen DPI %d, window dims %d, %d"), NativeScreenDensityDPI, Info.WindowDims.X, Info.WindowDims.Y);
+	UE_CLOGF(TargetDPI > NativeScreenDensityDPI, LogAndroid, Display, "AndroidDisplayInfoFromDPITargets : TargetDPI too high, using native screen DPI %d, window dims %d, %d", NativeScreenDensityDPI, Info.WindowDims.X, Info.WindowDims.Y);
 	TargetDPI = FMath::Min(TargetDPI, NativeScreenDensityDPI);
 
 	UE_CLOG(NativeScreenDensityDPI<LowerLimit3DDPI, LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : 3d scene lower limit is too high (%d) for a native screen, clamping lower limit to DPI %d"), LowerLimit3DDPI, NativeScreenDensityDPI);
@@ -803,7 +803,7 @@ static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, 
 	{
 		// if we're going to be pushing too many pixels, scale back 3d scene size to get us to SceneMaxDesiredPixelCount
 		Info.SceneScaleFactor = FMath::Sqrt((float)SceneMaxDesiredPixelCount / (float)DesiredPixelCount);
-		UE_LOG(LogAndroid, Warning, TEXT("AndroidDisplayInfoFromDPITargets : DPI %d has a %d pixels, this exceeds the pixels limit of %d by %d%%. 3d scene target is reduced to %d x %d"),
+		UE_LOGF(LogAndroid, Warning, "AndroidDisplayInfoFromDPITargets : DPI %d has a %d pixels, this exceeds the pixels limit of %d by %d%%. 3d scene target is reduced to %d x %d",
 			TargetDPI,
 			DesiredPixelCount, 
 			SceneMaxDesiredPixelCount, 
@@ -818,7 +818,7 @@ static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, 
 	{
 		float DPILimitScale = (float)LowerLimit3DDPI / (float)TargetDPI;
 
-		UE_LOG(LogAndroid, Warning, TEXT("AndroidDisplayInfoFromDPITargets : 3d scene target of %d DPI is lower than specified limit of %d DPI, increasing scene target dims %dx%d -> %dx%d"),
+		UE_LOGF(LogAndroid, Warning, "AndroidDisplayInfoFromDPITargets : 3d scene target of %d DPI is lower than specified limit of %d DPI, increasing scene target dims %dx%d -> %dx%d",
 			(uint32)FMath::RoundFromZero((float)TargetDPI * Info.SceneScaleFactor),
 			LowerLimit3DDPI,
 			(uint32)FMath::RoundFromZero((float)Info.WindowDims.X * Info.SceneScaleFactor),
@@ -832,7 +832,7 @@ static FAndroidDisplayInfo GetAndroidDisplayInfoFromDPITargets(int32 TargetDPI, 
 	if (SceneMaxDesiredPixelCount)
 	{
 		int FinalSceneTargetPixelCount = (int)((float)DesiredPixelCount * Info.SceneScaleFactor * Info.SceneScaleFactor);
-		UE_LOG(LogAndroid, Display, TEXT("AndroidDisplayInfoFromDPITargets : SceneTarget Pixel count %d%% of limit."), (uint32)(((float)FinalSceneTargetPixelCount / (float)SceneMaxDesiredPixelCount) * 100));
+		UE_LOGF(LogAndroid, Display, "AndroidDisplayInfoFromDPITargets : SceneTarget Pixel count %d%% of limit.", (uint32)(((float)FinalSceneTargetPixelCount / (float)SceneMaxDesiredPixelCount) * 100));
 	}
 	
 	return Info;

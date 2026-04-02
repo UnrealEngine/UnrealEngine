@@ -17,7 +17,7 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitt
 	World = UWorld::FindWorldInPackage(const_cast<UPackage*>(OwnerPackage));
 	check(World);
 
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Gathering packages to cook from generators for owner object %s."), *GetFullNameSafe(World));
+	UE_LOGF(LogWorldPartition, Display, "[Cook] Gathering packages to cook from generators for owner object %ls.", *GetFullNameSafe(World));
 
 	// Assume that the world is partitioned as per FWorldPartitionCookPackageSplitter::ShouldSplit
 	UWorldPartition* WorldPartition = World->PersistentLevel->GetWorldPartition();
@@ -29,15 +29,15 @@ TArray<ICookPackageSplitter::FGeneratedPackage> FWorldPartitionCookPackageSplitt
 	WorldPartition->BeginCook(CookContext);
 
 	bool bIsSuccess = CookContext.GatherPackagesToCook();
-	UE_CLOG(!bIsSuccess, LogWorldPartition, Warning, TEXT("[Cook] Errors while gathering packages to took from generators for owner object %s."), *GetFullNameSafe(World));
+	UE_CLOGF(!bIsSuccess, LogWorldPartition, Warning, "[Cook] Errors while gathering packages to took from generators for owner object %ls.", *GetFullNameSafe(World));
 
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Gathered %u packages to generate from %u Generators."), CookContext.NumPackageToGenerate(), CookContext.NumGenerators());
+	UE_LOGF(LogWorldPartition, Display, "[Cook] Gathered %u packages to generate from %u Generators.", CookContext.NumPackageToGenerate(), CookContext.NumGenerators());
 
 	TArray<ICookPackageSplitter::FGeneratedPackage> PackagesToGenerate;
 	BuildPackagesToGenerateList(PackagesToGenerate);
 
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Sending %u packages to be generated."), PackagesToGenerate.Num());
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Debug(GetGenerateList) : OwnerWorld=%s"), *GetFullNameSafe(World));
+	UE_LOGF(LogWorldPartition, Display, "[Cook] Sending %u packages to be generated.", PackagesToGenerate.Num());
+	UE_LOGF(LogWorldPartition, Display, "[Cook] Debug(GetGenerateList) : OwnerWorld=%ls", *GetFullNameSafe(World));
 
 	return PackagesToGenerate;
 }
@@ -56,7 +56,7 @@ bool FWorldPartitionCookPackageSplitter::PopulateGeneratedPackage(ICookPackageSp
 	const ICookPackageSplitter::FGeneratedPackageForPopulate& GeneratedPackage = *PopulateContext.GetTargetGeneratedPackage();
 	TGuardValue<ICookPackageSplitter::FPopulateContext*> Guard(CookContext.PopulateContext, &PopulateContext);
 
-	UE_LOG(LogWorldPartition, Verbose, TEXT("[Cook][PopulateGeneratedPackage] Processing %s"), *FWorldPartitionCookPackage::MakeGeneratedFullPath(GeneratedPackage.GeneratedRootPath, GeneratedPackage.RelativePath));
+	UE_LOGF(LogWorldPartition, Verbose, "[Cook][PopulateGeneratedPackage] Processing %ls", *FWorldPartitionCookPackage::MakeGeneratedFullPath(GeneratedPackage.GeneratedRootPath, GeneratedPackage.RelativePath));
 
 	bool bIsSuccess = true;
 
@@ -69,11 +69,11 @@ bool FWorldPartitionCookPackageSplitter::PopulateGeneratedPackage(ICookPackageSp
 	}
 	else
 	{
-		UE_LOG(LogWorldPartition, Error, TEXT("[Cook][PopulateGeneratedPackage] Could not find WorldPartitionCookPackage for %s"), *FWorldPartitionCookPackage::MakeGeneratedFullPath(GeneratedPackage.GeneratedRootPath, GeneratedPackage.RelativePath));
+		UE_LOGF(LogWorldPartition, Error, "[Cook][PopulateGeneratedPackage] Could not find WorldPartitionCookPackage for %ls", *FWorldPartitionCookPackage::MakeGeneratedFullPath(GeneratedPackage.GeneratedRootPath, GeneratedPackage.RelativePath));
 		bIsSuccess = false;
 	}
 
-	UE_LOG(LogWorldPartition, Verbose, TEXT("[Cook][PopulateGeneratedPackage] Gathered %u modified packages for %s"), ModifiedPackages.Num() , *FWorldPartitionCookPackage::MakeGeneratedFullPath(GeneratedPackage.GeneratedRootPath, GeneratedPackage.RelativePath));
+	UE_LOGF(LogWorldPartition, Verbose, "[Cook][PopulateGeneratedPackage] Gathered %u modified packages for %ls", ModifiedPackages.Num() , *FWorldPartitionCookPackage::MakeGeneratedFullPath(GeneratedPackage.GeneratedRootPath, GeneratedPackage.RelativePath));
 	PopulateContext.ReportKeepReferencedPackages(ModifiedPackages);
 
 	return bIsSuccess;
@@ -84,7 +84,7 @@ bool FWorldPartitionCookPackageSplitter::PopulateGeneratorPackage(ICookPackageSp
 	TConstArrayView<ICookPackageSplitter::FGeneratedPackageForPopulate> GeneratedPackages = PopulateContext.GetGeneratedPackages();
 	TGuardValue<ICookPackageSplitter::FPopulateContext*> Guard(CookContext.PopulateContext, &PopulateContext);
 
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook][PopulateGeneratorPackage] Processing %u packages"), GeneratedPackages.Num());
+	UE_LOGF(LogWorldPartition, Display, "[Cook][PopulateGeneratorPackage] Processing %u packages", GeneratedPackages.Num());
 
 	bool bIsSuccess = true;
 
@@ -98,7 +98,7 @@ bool FWorldPartitionCookPackageSplitter::PopulateGeneratorPackage(ICookPackageSp
 		}
 	}
 
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook][PopulateGeneratorPackage] Gathered %u modified packages"), ModifiedPackages.Num());
+	UE_LOGF(LogWorldPartition, Display, "[Cook][PopulateGeneratorPackage] Gathered %u modified packages", ModifiedPackages.Num());
 	PopulateContext.ReportKeepReferencedPackages(ModifiedPackages);
 
 	return bIsSuccess;
@@ -116,7 +116,7 @@ TOptional<bool> FWorldPartitionCookPackageSplitter::SkipSaveGeneratorPackage(con
 
 void FWorldPartitionCookPackageSplitter::Teardown(ICookPackageSplitter::ETeardown Status)
 {
-	UE_LOG(LogWorldPartition, Display, TEXT("[Cook] Debug(TearDown): OwnerWorld=%s"), *GetFullNameSafe(World));
+	UE_LOGF(LogWorldPartition, Display, "[Cook] Debug(TearDown): OwnerWorld=%ls", *GetFullNameSafe(World));
 
 	// We were destructed without GetGenerateList being called; nothing to teardown
 	// Assume that the world is partitioned as per FWorldPartitionCookPackageSplitter::ShouldSplit
@@ -145,7 +145,7 @@ void FWorldPartitionCookPackageSplitter::BuildPackagesToGenerateList(TArray<ICoo
 				GeneratedPackage.GenerationHash = CookPackage->GenerationHash;
 
 				CookContext.RegisterGeneratedPackage(CookPackage->GetFullGeneratedPath());
-				UE_LOG(LogWorldPartition, Log, TEXT("Adding Cell %s with GenerationHash: %s to packages to generate"), *CookPackage->GetFullGeneratedPath(), *LexToString(CookPackage->GenerationHash))
+				UE_LOGF(LogWorldPartition, Log, "Adding Cell %ls with GenerationHash: %ls to packages to generate", *CookPackage->GetFullGeneratedPath(), *LexToString(CookPackage->GenerationHash))
 
 				GeneratedPackage.SetCreateAsMap(CookPackage->Type == FWorldPartitionCookPackage::EType::Level);
 

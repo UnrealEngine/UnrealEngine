@@ -38,7 +38,7 @@ static int32 ResaveTocEntry(const FContext& Context)
 
 	if (FilePaths.IsEmpty())
 	{
-		UE_LOG(LogIoStoreOnDemand, Error, TEXT("Specify a filename or a directory."));
+		UE_LOGF(LogIoStoreOnDemand, Error, "Specify a filename or a directory.");
 		return -1;
 	}
 
@@ -50,7 +50,7 @@ static int32 ResaveTocEntry(const FContext& Context)
 			TUniquePtr<FArchive> Ar(Ifm.CreateFileReader(*FilePath));
 			if (Ar.IsValid() == false)
 			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to open '%s'"), *FilePath);
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to open '%ls'", *FilePath);
 				Result = -1;
 				continue;
 			}
@@ -58,19 +58,19 @@ static int32 ResaveTocEntry(const FContext& Context)
 
 			if (Ar->IsError())
 			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to load legacy TOC '%s'"), *FilePath);
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to load legacy TOC '%ls'", *FilePath);
 				Result = -1;
 				continue;
 			}
 
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT("Loaded legacy TOC '%s' (%.2lf KB)"),
+			UE_LOGF(LogIoStoreOnDemand, Display, "Loaded legacy TOC '%ls' (%.2lf KB)",
 				*FilePath, double(Ar->Tell()) / 1024.0);
 		}
 
 		FString BackupPath = FPaths::ChangeExtension(FilePath, TEXT("backup"));
 		if (Ifm.Move(*BackupPath, *FilePath) == false)
 		{
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to backup file '%s' -> '%s'"), *FilePath, *BackupPath);
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to backup file '%ls' -> '%ls'", *FilePath, *BackupPath);
 			Result = -1;
 			continue;
 		}
@@ -79,7 +79,7 @@ static int32 ResaveTocEntry(const FContext& Context)
 		if (TIoStatusOr<uint64> Status = Writer.Write(LegacyToc, FilePath); Status.IsOk())
 		{
 			Ifm.Delete(*BackupPath, false, true, true);
-			UE_LOG(LogIoStoreOnDemand, Display, TEXT("Successfully resaved '%s' (%.2lf KB)"),
+			UE_LOGF(LogIoStoreOnDemand, Display, "Successfully resaved '%ls' (%.2lf KB)",
 				*FilePath, double(Status.ConsumeValueOrDie()) / 1024.0);
 		}
 		else
@@ -87,10 +87,10 @@ static int32 ResaveTocEntry(const FContext& Context)
 			Ifm.Delete(*FilePath, false, true, true);
 			if (Ifm.Move(*FilePath, *BackupPath) == false)
 			{
-				UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to move file '%s' -> '%s'"), *BackupPath, *FilePath);
+				UE_LOGF(LogIoStoreOnDemand, Error, "Failed to move file '%ls' -> '%ls'", *BackupPath, *FilePath);
 			}
 
-			UE_LOG(LogIoStoreOnDemand, Error, TEXT("Failed to resave file '%s', reason: %s"),
+			UE_LOGF(LogIoStoreOnDemand, Error, "Failed to resave file '%ls', reason: %ls",
 				*FilePath, *Status.Status().ToString());
 			Result = -1;
 		}

@@ -15,7 +15,6 @@
 #include "Logic/Services/Interfaces/ICacheDataService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 #include "SubmitToolCoreUtils.h"
-#include "Telemetry/TelemetryService.h"
 
 FValidatorBase::FValidatorBase(const FName& InNameId, const FSubmitToolParameters& InParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	ValidatorNameID(InNameId),
@@ -26,7 +25,6 @@ FValidatorBase::FValidatorBase(const FName& InNameId, const FSubmitToolParameter
 {
 	ParseDefinition(InDefinition);
 	ValidatorName = Definition->CustomName.IsEmpty() ? ValidatorNameID.ToString() : Definition->CustomName;
-	CorrelationId = FGuid::NewGuid();
 }
 
 void FValidatorBase::ParseDefinition(const FString& InDefinition)
@@ -37,7 +35,7 @@ void FValidatorBase::ParseDefinition(const FString& InDefinition)
 
 	if (!Errors.IsEmpty())
 	{
-		UE_LOG(LogSubmitTool, Error, TEXT("[%s] Error loading parameter file %s"), *GetValidatorNameId().ToString(), *Errors);
+		UE_LOGF(LogSubmitTool, Error, "[%ls] Error loading parameter file %ls", *GetValidatorNameId().ToString(), *Errors);
 	}
 
 	// Convert the "flat" definition entries into an extension -> (path1, path2) map
@@ -68,17 +66,9 @@ void FValidatorBase::StartValidation()
 	RunTime = 0;
 	Start = FDateTime::UtcNow();
 	State = EValidationStates::Running;
-
-	if (LockdownIds.Num() != 0)
-	{
-		LockdownIds.Reset();
-		OnLockdownIdsChanged.Broadcast(*this);
-	}
-
-	FailureReason = EFailureReason::None;
-	ErrorListCache.Reset();
-	WarningListCache.Reset();
-	CorrelationId = FGuid::NewGuid();
+	FailureReason.Reset();
+	ErrorListCache.Empty();
+	WarningListCache.Empty();
 
 	const TSharedPtr<FChangelistService>& ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
 	const TSharedPtr<FTagService>& TagService = ServiceProvider.Pin()->GetService<FTagService>();
@@ -94,7 +84,7 @@ void FValidatorBase::StartValidation()
 	{
 		if (FilteredFiles.Num() > 0)
 		{
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("[%s] Validating files:\n - %s"), *ValidatorName, *FString::JoinBy(FilteredFiles, TEXT("\n - "), [](const FSCFileRef& FileRef) { return FileRef->GetFilename(); }));
+			UE_LOGF(LogSubmitToolDebug, Log, "[%ls] Validating files:\n - %ls", *ValidatorName, *FString::JoinBy(FilteredFiles, TEXT("\n - "), [](const FSCFileRef& FileRef) { return FileRef->GetFilename(); }));
 		}
 
 		if (!bIsValidSetup)
@@ -110,7 +100,7 @@ void FValidatorBase::StartValidation()
 					LogFailure(ActivationError);
 				}
 
-				FailureReason = EFailureReason::InvalidSetup;
+				FailureReason = TEXT("Validator setup is invalid");
 				ValidationFinished(false);
 			}
 		}
@@ -128,7 +118,7 @@ void FValidatorBase::StartValidation()
 						PreflightData->CachedResults.State == EPreflightState::Completed && 
 						(PreflightData->CachedResults.Outcome == EPreflightOutcome::Success || PreflightData->CachedResults.Outcome == EPreflightOutcome::Warnings))
 					{
-						UE_LOG(LogSubmitTool, Log, TEXT("[%s] Preflight %s with id %s has succeeded and covers this validation."), *GetValidatorName(), *PreflightData->Name, *PreflightData->ID);
+						UE_LOGF(LogSubmitTool, Log, "[%ls] Preflight %ls with id %ls has succeeded and covers this validation.", *GetValidatorName(), *PreflightData->Name, *PreflightData->ID);
 						Skip();
 						return;
 					}
@@ -140,7 +130,7 @@ void FValidatorBase::StartValidation()
 				FPlatformMemoryStats MemoryStats = FPlatformMemory::GetStats();
 
 				// Only consider Physical memory to be conservative 
-				UE_LOG(LogSubmitToolDebug, Log, TEXT("Available memory %llu"), (MemoryStats.AvailablePhysical / 1024 / 1024 / 1024));
+				UE_LOGF(LogSubmitToolDebug, Log, "Available memory %llu", (MemoryStats.AvailablePhysical / 1024 / 1024 / 1024));
 
 				if ((static_cast<uint64>(Definition->MinMemoryGBRequired) * 1024 * 1024 * 1024) > MemoryStats.AvailablePhysical)
 				{
@@ -162,8 +152,8 @@ void FValidatorBase::StartValidation()
 					{						
 						if(Definition->bAllowSkippingOnMemoryFail && Result == EDialogFactoryResult::SecondButton)
 						{
-							FailureReason = EFailureReason::SkippedOOM;
-							UE_LOG(LogSubmitTool, Log, TEXT("[%s] Skipped due to lack of memory.\n%s"), *GetValidatorName(), *FinalMessage);
+							FailureReason = TEXT("Skipped: Out of Memory");
+							UE_LOGF(LogSubmitTool, Log, "[%ls] Skipped due to lack of memory.\n%ls", *GetValidatorName(), *FinalMessage);
 							Skip();
 							return;
 						}
@@ -174,7 +164,7 @@ void FValidatorBase::StartValidation()
 							PreflightService->RequestPreflight(Definition->PreflightTemplate);
 						}
 
-						FailureReason = EFailureReason::OutOfMemory;
+						FailureReason = TEXT("Out of Memory");
 						ValidationFinished(false);
 						return;
 					}
@@ -184,17 +174,12 @@ void FValidatorBase::StartValidation()
 			if (IncrementallySkippedFiles.Num() != 0)
 			{
 				const FString FileList = FString::JoinBy(IncrementallySkippedFiles, TEXT("\n"), [](const FSCFileRef& InFile) { return InFile->GetFilename(); });
-				UE_LOG(LogValidators, Log, TEXT("[%s] Skipping Files because they were already validated in a previous execution:\n%s"), *GetValidatorName(), *FileList);
+				UE_LOGF(LogValidators, Log, "[%ls] Skipping Files because they were already validated in a previous execution:\n%ls", *GetValidatorName(), *FileList);
 			}
 
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("[%s] CorrelationId: %s"), *GetValidatorName(), *CorrelationId.ToString());
 			if (!Validate(ChangelistService->GetCLDescription(), FilteredFiles, TagService->GetTagsArray()))
 			{
-				if(FailureReason == EFailureReason::None)
-				{
-					FailureReason = EFailureReason::UnspecifiedFailure;
-				}
-
+				FailureReason = TEXT("Validation Failed");
 				ValidationFinished(false);
 			}
 		}
@@ -204,21 +189,21 @@ void FValidatorBase::StartValidation()
 		TRACE_CPUPROFILER_EVENT_SCOPE(Skip);
 		if (IncrementallySkippedFiles.Num() != 0)
 		{
-			UE_LOG(LogValidators, Log, TEXT("[%s] All files were validated in a previous validation and are still valid. To force a validation click 'Run' in the validator list"), *ValidatorName);
-			UE_LOG(LogValidatorsResult, Log, TEXT("[%s] All files were validated in a previous validation and are still valid. To force a validation click 'Run' in the validator list"), *ValidatorName);
+			UE_LOGF(LogValidators, Log, "[%ls] All files were validated in a previous validation and are still valid. To force a validation click 'Run' in the validator list", *ValidatorName);
+			UE_LOGF(LogValidatorsResult, Log, "[%ls] All files were validated in a previous validation and are still valid. To force a validation click 'Run' in the validator list", *ValidatorName);
 		}
 		else
 		{
 			if (!Definition->AppliesToCLRegex.IsEmpty())
 			{
-				UE_LOG(LogValidators, Log, TEXT("[%s] No files match the regex %s. %s"), *ValidatorName, *FConfiguration::Substitute(Definition->AppliesToCLRegex), *Definition->NotApplicableToCLMessage);
-				UE_LOG(LogValidatorsResult, Log, TEXT("[%s] No files match the regex %s. %s"), *ValidatorName, *FConfiguration::Substitute(Definition->AppliesToCLRegex), *Definition->NotApplicableToCLMessage);
+				UE_LOGF(LogValidators, Log, "[%ls] No files match the regex %ls. %ls", *ValidatorName, *FConfiguration::Substitute(Definition->AppliesToCLRegex), *Definition->NotApplicableToCLMessage);
+				UE_LOGF(LogValidatorsResult, Log, "[%ls] No files match the regex %ls. %ls", *ValidatorName, *FConfiguration::Substitute(Definition->AppliesToCLRegex), *Definition->NotApplicableToCLMessage);
 			}
 			else
 			{
 				const FString Extensions = Definition->IncludeFilesWithExtension.IsEmpty() ? TEXT(".*") : *FString::Join(Definition->IncludeFilesWithExtension, TEXT("|"));
-				UE_LOG(LogValidators, Log, TEXT("[%s] No files match the filter %s{%s} %s doesn't need to run"), *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
-				UE_LOG(LogValidatorsResult, Log, TEXT("[%s] No files match the filter %s{%s} %s doesn't need to run"), *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
+				UE_LOGF(LogValidators, Log, "[%ls] No files match the filter %ls{%ls} %ls doesn't need to run", *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
+				UE_LOGF(LogValidatorsResult, Log, "[%ls] No files match the filter %ls{%ls} %ls doesn't need to run", *ValidatorName, *Definition->IncludeFilesInDirectory, *Extensions, *ValidatorName);
 			}
 		}
 		Skip();
@@ -253,23 +238,6 @@ void FValidatorBase::Tick(float InDeltaTime)
 		StopInternalValidations();
 		SetValidationFinished(EValidationStates::Timeout);
 	}
-}
-
-void FValidatorBase::CancelValidation(const bool InbAsFailed)
-{
-	if (State == EValidationStates::Disabled)
-	{
-		return;
-	}
-
-	if (State == EValidationStates::Running)
-	{
-		StopInternalValidations();
-	}
-
-	FailureReason = EFailureReason::Cancelled;
-	State = InbAsFailed ? EValidationStates::Failed : EValidationStates::Not_Run;
-	SetValidationFinished(State);
 }
 
 bool FValidatorBase::CanStartTask() const
@@ -325,13 +293,13 @@ void FValidatorBase::InvalidateLocalFileModifications()
 				{
 					if (GetIsRunning())
 					{
-						UE_LOG(LogValidators, Warning, TEXT("[%s] File %s was modified during the run, this task needs to be run again."), *GetValidatorName(), *Filename);
-						UE_LOG(LogValidatorsResult, Warning, TEXT("[%s] File %s was modified during the run, this task needs to be run again."), *GetValidatorName(), *Filename);
+						UE_LOGF(LogValidators, Warning, "[%ls] File %ls was modified during the run, this task needs to be run again.", *GetValidatorName(), *Filename);
+						UE_LOGF(LogValidatorsResult, Warning, "[%ls] File %ls was modified during the run, this task needs to be run again.", *GetValidatorName(), *Filename);
 					}
 					else
 					{
-						UE_LOG(LogValidators, Warning, TEXT("[%s] File %s has been modified after the last run, this task needs to be run again."), *GetValidatorName(), *Filename);
-						UE_LOG(LogValidatorsResult, Warning, TEXT("[%s] File %s has been modified after the last run, this task needs to be run again."), *GetValidatorName(), *Filename);
+						UE_LOGF(LogValidators, Warning, "[%ls] File %ls has been modified after the last run, this task needs to be run again.", *GetValidatorName(), *Filename);
+						UE_LOGF(LogValidatorsResult, Warning, "[%ls] File %ls has been modified after the last run, this task needs to be run again.", *GetValidatorName(), *Filename);
 					}
 
 					Invalidate();
@@ -385,154 +353,51 @@ const FString FValidatorBase::GetStatusText() const
 const TArray<FAnalyticsEventAttribute> FValidatorBase::GetTelemetryAttributes() const
 {
 	const TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+	FString ChangelistNumber = ChangelistService->GetCLID();
 
-	FString StealthStateStr = TEXT("No Stealth Mode");
-
-	if (Definition->bIsStealthMode)
-	{
-		StealthStateStr = StaticEnum<EValidationStates>()->GetNameStringByValue(static_cast<int64>(StealthState)).Replace(TEXT("_"), TEXT(" "));
-	}
-
-	FString CLString = ChangelistService->GetCLID();
-	int64 CLNumber;
-	if (!LexTryParseString(CLNumber, *CLString))
-	{
-		CLNumber = 0;
-		CLString = TEXT("0");
-	}
 
 	return MakeAnalyticsEventAttributeArray(
 		TEXT("ValidatorID"), *GetValidatorNameId().ToString(),
 		TEXT("ValidatorName"), *GetValidatorName(),
-		TEXT("Status"), Definition->bIsStealthMode ? !bStealthFailure : GetHasPassed(),
-		TEXT("Success"), Definition->bIsStealthMode ? !bStealthFailure : GetHasPassed(),
-		TEXT("ValidatorState"), StaticEnum<EValidationStates>()->GetNameStringByValue(static_cast<int64>(State)).Replace(TEXT("_"), TEXT(" ")),
-		TEXT("IsStealthValidator"), Definition->bIsStealthMode,
-		TEXT("StealthActualState"), MoveTemp(StealthStateStr),
+		TEXT("Status"), GetHasPassed(),
 		TEXT("Runtime"), RunTime,
 		TEXT("Stream"), ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetCurrentStreamName(),
-		TEXT("PendingChangelist"), MoveTemp(CLString),
-		TEXT("PendingChangeNumber"), CLNumber,
-		TEXT("FailureReason"), StaticEnum<EFailureReason>()->GetNameStringByValue(static_cast<int64>(FailureReason)),
-		TEXT("FromEditor"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag),
-		TEXT("Errors"), ProcessMessagesForTelemetry(ErrorListCache),
-		TEXT("Warnings"), ProcessMessagesForTelemetry(WarningListCache),
-		TEXT("NumErrors"), ErrorListCache.Num(),
-		TEXT("NumWarnings"), WarningListCache.Num(),
-		TEXT("CorrelationId"), CorrelationId.ToString()
+		TEXT("PendingChangelist"), MoveTemp(ChangelistNumber),
+		TEXT("FailureReason"), FailureReason,
+		TEXT("FromEditor"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag)
 	);
 }
 
-TArray<FString> FValidatorBase::ProcessMessagesForTelemetry(const TArray<FString>& InMessages) const
+void FValidatorBase::ValidationFinished(const bool bHasPassed)
 {
-	TArray<FString> ProcessedMessages = InMessages;
-
-	for (FString& Message : ProcessedMessages)
+	if (bHasPassed)
 	{
-		ProcessSingleMessageForTelemetry(Message);
-	}
+		UE_LOGF(LogValidatorsResult, Log, "[%ls] Task Succeeded! (%ls)", *GetValidatorName(), *FGenericPlatformTime::PrettyTime(RunTime));
 
-	return ProcessedMessages;
-}
-
-void FValidatorBase::ProcessSingleMessageForTelemetry(FString& InOutMessage) const
-{
-	// Remove commas to not mess up with telemetry
-	InOutMessage.ReplaceInline(TEXT(","), TEXT("[comma]"));
-}
-
-TArray<FAnalyticsEventAttribute> FValidatorBase::GetSingleMessageTelemetryAttributes(const FString& InMessage) const
-{
-	return MakeAnalyticsEventAttributeArray(
-		TEXT("ValidatorID"), *GetValidatorNameId().ToString(),
-		TEXT("ValidatorName"), *GetValidatorName(),
-		TEXT("IsStealthValidator"), Definition->bIsStealthMode,
-		TEXT("Runtime"), RunTime,
-		TEXT("Stream"), ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetCurrentStreamName(),
-		TEXT("PendingChangelist"), ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID(),
-		TEXT("FromEditor"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag),
-		TEXT("Message"), InMessage
-	);
-}
-
-void FValidatorBase::ValidationFinished(const bool bPassed)
-{
-	if (!Definition->bIsStealthMode) // Only log results when not in stealth mode
-	{
-		if (bPassed)
+		if (Definition->bUsesIncrementalCache)
 		{
-			UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Task Succeeded! (%s)"), *GetValidatorName(), *FGenericPlatformTime::PrettyTime(RunTime));
-		}
-		else if (Definition->IsRequired)
-		{
-			UE_LOG(LogValidatorsResult, Error, TEXT("[%s] Failed on Required Task!"), *GetValidatorName());
-		}
-		else
-		{
-			UE_LOG(LogValidatorsResult, Warning, TEXT("[%s] Failed on Optional Task!"), *GetValidatorName());
-		}
-
-
-		if (!bPassed)
-		{
-			for (const FString& ErrorMsg : Definition->AdditionalValidationErrorMessages)
-			{
-				LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), *ErrorMsg));
-			}
+			ServiceProvider.Pin()->GetService<ICacheDataService>()->UpdateLastValidationForFiles(ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID(), GetValidatorNameId(), GetValidationConfigId(), FilteredFiles, FDateTime::UtcNow());
 		}
 	}
-
-	if (bPassed && Definition->bUsesIncrementalCache)
+	else if (Definition->IsRequired)
 	{
-		ServiceProvider.Pin()->GetService<ICacheDataService>()->UpdateLastValidationForFiles(ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID(), GetValidatorNameId(), GetValidationConfigId(), FilteredFiles, FDateTime::UtcNow());
-	}
-
-	EValidationStates NewState = bPassed ? EValidationStates::Valid : EValidationStates::Failed;
-	SetValidationFinished(NewState);
-}
-
-void FValidatorBase::LogFailure(const FString& FormattedMsg) const
-{
-	if (Definition->IsRequired)
-	{
-		if (Definition->bIsStealthMode)
-		{
-			UE_LOG(LogValidators, Log, TEXT("%s"), *FormattedMsg);
-		}
-		else
-		{
-			UE_LOG(LogValidators, Error, TEXT("%s"), *FormattedMsg);
-			UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *FormattedMsg);
-		}
-
-		FScopeLock Lock(&ErrorLogsMutex);
-		ErrorListCache.Add(FormattedMsg);
+		UE_LOGF(LogValidatorsResult, Error, "[%ls] Failed on Required Task!", *GetValidatorName());
 	}
 	else
 	{
-		if (Definition->bIsStealthMode)
-		{
-			UE_LOG(LogValidators, Log, TEXT("%s"), *FormattedMsg);
-		}
-		else
-		{
-			UE_LOG(LogValidators, Warning, TEXT("%s"), *FormattedMsg);
-			UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *FormattedMsg);
-		}
-
-		FScopeLock Lock(&ErrorLogsMutex);
-		WarningListCache.Add(FormattedMsg);
+		UE_LOGF(LogValidatorsResult, Warning, "[%ls] Failed on Optional Task!", *GetValidatorName());
 	}
 
-	// Launch the telemetry on the game thread
-	UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, FormattedMsg]() mutable
+	if (!bHasPassed)
 	{
-		FString TelemetryMsg = FormattedMsg;
-		ProcessSingleMessageForTelemetry(TelemetryMsg);
-		FString EventName = Definition->IsRequired ? TEXT("SubmitTool.Task.Error") : TEXT("SubmitTool.Task.Warning");
+		for (const FString& ErrorMsg : Definition->AdditionalValidationErrorMessages)
+		{
+			LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), *ErrorMsg));
+		}
+	}
 
-		FTelemetryService::Get()->CustomEvent(MoveTemp(EventName), GetSingleMessageTelemetryAttributes(TelemetryMsg));
-	}, LowLevelTasks::ETaskPriority::Normal, UE::Tasks::EExtendedTaskPriority::GameThreadNormalPri);
+	EValidationStates NewState = bHasPassed ? EValidationStates::Valid : EValidationStates::Failed;
+	SetValidationFinished(NewState);
 }
 
 void FValidatorBase::SetValidationFinished(EValidationStates NewState)
@@ -541,17 +406,6 @@ void FValidatorBase::SetValidationFinished(EValidationStates NewState)
 
 	check(NewState != EValidationStates::Running);
 	check(NewState != EValidationStates::Queued);
-
-	if (Definition->bIsStealthMode)
-	{
-		StealthState = NewState;
-		bStealthFailure = NewState == EValidationStates::Timeout || NewState == EValidationStates::Failed;
-		if (bStealthFailure)
-		{
-			NewState = EValidationStates::Valid;
-		}
-	}
-
 	State = NewState;
 
 	if (OnValidationFinished.IsBound())
@@ -584,8 +438,8 @@ bool FValidatorBase::EvaluateTagSkip()
 		{
 			if (ChangelistService->GetCLDescription().Find(Tag, ESearchCase::IgnoreCase) != INDEX_NONE)
 			{
-				UE_LOG(LogValidators, Log, TEXT("[%s] The Description contains '%s'. %s is not allowed to be skipped"), *ValidatorName, *Tag, *ValidatorName);
-				UE_LOG(LogValidatorsResult, Log, TEXT("[%s] The Description contains '%s'. %s is not allowed to be skipped"), *ValidatorName, *Tag, *ValidatorName);
+				UE_LOGF(LogValidators, Log, "[%ls] The Description contains '%ls'. %ls is not allowed to be skipped", *ValidatorName, *Tag, *ValidatorName);
+				UE_LOGF(LogValidatorsResult, Log, "[%ls] The Description contains '%ls'. %ls is not allowed to be skipped", *ValidatorName, *Tag, *ValidatorName);
 				return false;
 			}
 		}
@@ -599,8 +453,8 @@ bool FValidatorBase::EvaluateTagSkip()
 			{
 				if (File->GetDepotPath().StartsWith(Stream, ESearchCase::IgnoreCase))
 				{
-					UE_LOG(LogValidators, Log, TEXT("[%s] Changes in %s require the validation to be run from submit tool. %s won't be skipped"), *ValidatorName, *Stream, *ValidatorName);
-					UE_LOG(LogValidatorsResult, Log, TEXT("[%s] Changes in %s require the validation to be run from submit tool. %s won't be skipped"), *ValidatorName, *Stream, *ValidatorName);
+					UE_LOGF(LogValidators, Log, "[%ls] Changes in %ls require the validation to be run from submit tool. %ls won't be skipped", *ValidatorName, *Stream, *ValidatorName);
+					UE_LOGF(LogValidatorsResult, Log, "[%ls] Changes in %ls require the validation to be run from submit tool. %ls won't be skipped", *ValidatorName, *Stream, *ValidatorName);
 					return false;
 				}
 			}
@@ -610,7 +464,7 @@ bool FValidatorBase::EvaluateTagSkip()
 
 	if (Definition->bSkipWhenCalledFromEditor && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
 	{
-		UE_LOG(LogValidators, Log, TEXT("[%s] Submit tool has been called from the editor %s doesn't need to run."), *ValidatorName, *ValidatorName);
+		UE_LOGF(LogValidators, Log, "[%ls] Submit tool has been called from the editor %ls doesn't need to run.", *ValidatorName, *ValidatorName);
 		Start = FDateTime::UtcNow();
 		State = EValidationStates::Skipped;
 		return true;
@@ -620,8 +474,8 @@ bool FValidatorBase::EvaluateTagSkip()
 	{
 		if (ChangelistService->GetCLDescription().Find(Definition->ChangelistDescriptionAddendum, ESearchCase::IgnoreCase) != INDEX_NONE)
 		{
-			UE_LOG(LogValidators, Log, TEXT("[%s] The Description Addendum '%s' is already present in the CL. %s doesn't need to run"), *ValidatorName, *Definition->ChangelistDescriptionAddendum, *ValidatorName);
-			UE_LOG(LogValidatorsResult, Log, TEXT("[%s] The Description Addendum '%s' is already present in the CL. %s doesn't need to run"), *ValidatorName, *Definition->ChangelistDescriptionAddendum, *ValidatorName);
+			UE_LOGF(LogValidators, Log, "[%ls] The Description Addendum '%ls' is already present in the CL. %ls doesn't need to run", *ValidatorName, *Definition->ChangelistDescriptionAddendum, *ValidatorName);
+			UE_LOGF(LogValidatorsResult, Log, "[%ls] The Description Addendum '%ls' is already present in the CL. %ls doesn't need to run", *ValidatorName, *Definition->ChangelistDescriptionAddendum, *ValidatorName);
 			Start = FDateTime::UtcNow();
 			State = EValidationStates::Skipped;
 			return true;
@@ -647,14 +501,14 @@ bool FValidatorBase::IsRelevantToCL() const
 
 void FValidatorBase::SetSelectedOption(const FString& InOptionName, const FString& InOptionValue)
 {
-	UE_LOG(LogValidators, Log, TEXT("[%s] Task stopped due to a change in options, %s = %s"), *GetValidatorName(), *InOptionName, *InOptionValue);
+	UE_LOGF(LogValidators, Log, "[%ls] Task stopped due to a change in options, %ls = %ls", *GetValidatorName(), *InOptionName, *InOptionValue);
 	CancelValidation();
 	OptionsProvider.SetSelectedOption(InOptionName, InOptionValue);
 }
 
 bool FValidatorBase::CanPrintErrors() const
 {
-	if (!Definition->bIsStealthMode && (State == EValidationStates::Failed || State == EValidationStates::Timeout || State == EValidationStates::Valid))
+	if (State == EValidationStates::Failed || State == EValidationStates::Timeout || State == EValidationStates::Valid)
 	{
 		return !ErrorListCache.IsEmpty() || !WarningListCache.IsEmpty();
 	}
@@ -674,26 +528,23 @@ void FValidatorBase::PrintErrorSummary() const
 		{
 			for (const FString& ErrorStr : ErrorListCache)
 			{
-				UE_LOG(LogValidators, Error, TEXT("%s"), *ErrorStr);
-				UE_LOG(LogValidatorsResult, Error, TEXT("%s"), *ErrorStr);
+				UE_LOGF(LogValidators, Error, "%ls", *ErrorStr);
+				UE_LOGF(LogValidatorsResult, Error, "%ls", *ErrorStr);
 			}
 		}
 		else
 		{
 			for (const FString& ErrorStr : ErrorListCache)
 			{
-				UE_LOG(LogValidators, Warning, TEXT("%s"), *ErrorStr);
-				UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *ErrorStr);
+				UE_LOGF(LogValidators, Warning, "%ls", *ErrorStr);
+				UE_LOGF(LogValidatorsResult, Warning, "%ls", *ErrorStr);
 			}
 		}
 
-		if (Definition->bIncludeWarningsInErrorSummary)
+		for (const FString& WarningStr : WarningListCache)
 		{
-			for (const FString& WarningStr : WarningListCache)
-			{
-				UE_LOG(LogValidators, Warning, TEXT("%s"), *WarningStr);
-				UE_LOG(LogValidatorsResult, Warning, TEXT("%s"), *WarningStr);
-			}
+			UE_LOGF(LogValidators, Warning, "%ls", *WarningStr);
+			UE_LOGF(LogValidatorsResult, Warning, "%ls", *WarningStr);
 		}
 	}
 }
@@ -721,16 +572,6 @@ bool FValidatorBase::AppliesToFile(const FSCFileRef InFile, bool InbAllowIncreme
 	{
 		// For validators that do not work on local files, we always apply
 		return true;
-	}
-
-
-	// Check "-from-editor" cmdline arg
-	// Don't apply if the validator requires being launched from editor and the arg is not present
-	if ((Definition->bRequiresSTLaunchedFromEditor && !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
-		// Don't apply if the validator requires being launched from standalone and the arg is present
-		|| (Definition->bRequiresSTLaunchedStandalone && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag)))
-	{
-		return false;
 	}
 
 	FString Filename = InFile->GetFilename();
@@ -846,15 +687,6 @@ bool FValidatorBase::AppliesToCL(const FString& InCLDescription, const TArray<FS
 	{
 		// For validators that do not work on files, we always apply
 		return true;
-	}
-
-	// Check "-from-editor" cmdline arg
-	// Don't apply if the validator requires being launched from editor and the arg is not present
-	if ((Definition->bRequiresSTLaunchedFromEditor && !FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag))
-	// Don't apply if the validator requires being launched from standalone and the arg is present
-		|| (Definition->bRequiresSTLaunchedStandalone && FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag)))
-	{
-		return false;
 	}
 
 	for (const FString& Filepath : Definition->CheckFileExists)

@@ -87,13 +87,13 @@ bool UStaticMesh::CanBuild() const
 
 	if (GetNumSourceModels() <= 0)
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("Static mesh has no source models: %s"), *GetPathName());
+		UE_LOGF(LogStaticMesh, Warning, "Static mesh has no source models: %ls", *GetPathName());
 		return false;
 	}
 
 	if (GetNumSourceModels() > MAX_STATIC_MESH_LODS)
 	{
-		UE_LOG(LogStaticMesh, Warning, TEXT("Cannot build LOD %d.  The maximum allowed is %d.  Skipping."), GetNumSourceModels(), MAX_STATIC_MESH_LODS);
+		UE_LOGF(LogStaticMesh, Warning, "Cannot build LOD %d.  The maximum allowed is %d.  Skipping.", GetNumSourceModels(), MAX_STATIC_MESH_LODS);
 		return false;
 	}
 
@@ -378,7 +378,7 @@ void UStaticMesh::BatchBuild(const TArray<UStaticMesh*>& InStaticMeshes, const F
 		}
 	}
 #else
-	UE_LOG(LogStaticMesh, Fatal, TEXT("UStaticMesh::Build should not be called on non-editor builds."));
+	UE_LOGF(LogStaticMesh, Fatal, "UStaticMesh::Build should not be called on non-editor builds.");
 #endif
 }
 
@@ -563,11 +563,11 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 				//Automation and unattended log display instead of warning for tangents
 				if (FApp::IsUnattended())
 				{
-					UE_LOG(LogStaticMesh, Display, TEXT("%s"), *WarningMsg.ToString());
+					UE_LOGF(LogStaticMesh, Display, "%ls", *WarningMsg.ToString());
 				}
 				else
 				{
-					UE_LOG(LogStaticMesh, Warning, TEXT("%s"), *WarningMsg.ToString());
+					UE_LOGF(LogStaticMesh, Warning, "%ls", *WarningMsg.ToString());
 				}
 
 				if (!BuildParameters.bInSilent && BuildParameters.OutErrors)
@@ -587,11 +587,11 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 			//Automation and unattended log display instead of warning for normals
 			if (FApp::IsUnattended())
 			{
-				UE_LOG(LogStaticMesh, Display, TEXT("%s"), *WarningMsg.ToString());
+				UE_LOGF(LogStaticMesh, Display, "%ls", *WarningMsg.ToString());
 			}
 			else
 			{
-				UE_LOG(LogStaticMesh, Warning, TEXT("%s"), *WarningMsg.ToString());
+				UE_LOGF(LogStaticMesh, Warning, "%ls", *WarningMsg.ToString());
 			}
 			if (!BuildParameters.bInSilent && BuildParameters.OutErrors)
 			{
@@ -608,11 +608,11 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 			//Automation and unattended log display instead of warning for tangents
 			if (FApp::IsUnattended())
 			{
-				UE_LOG(LogStaticMesh, Display, TEXT("%s"), *WarningMsg.ToString());
+				UE_LOGF(LogStaticMesh, Display, "%ls", *WarningMsg.ToString());
 			}
 			else
 			{
-				UE_LOG(LogStaticMesh, Warning, TEXT("%s"), *WarningMsg.ToString());
+				UE_LOGF(LogStaticMesh, Warning, "%ls", *WarningMsg.ToString());
 			}
 
 			if (!BuildParameters.bInSilent && BuildParameters.OutErrors)
@@ -630,11 +630,11 @@ bool UStaticMesh::ExecuteBuildInternal(const FBuildParameters& BuildParameters)
 			//Automation and unattended log display instead of warning for tangents
 			if (FApp::IsUnattended())
 			{
-				UE_LOG(LogStaticMesh, Display, TEXT("%s"), *WarningMsg.ToString());
+				UE_LOGF(LogStaticMesh, Display, "%ls", *WarningMsg.ToString());
 			}
 			else
 			{
-				UE_LOG(LogStaticMesh, Warning, TEXT("%s"), *WarningMsg.ToString());
+				UE_LOGF(LogStaticMesh, Warning, "%ls", *WarningMsg.ToString());
 			}
 
 			if (!BuildParameters.bInSilent && BuildParameters.OutErrors)

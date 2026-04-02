@@ -67,7 +67,7 @@ namespace UE::RHICore
 
 	static FRHIBufferInitializer HandleUnknownBufferInitializerInitAction(FRHICommandListBase& RHICmdList, const FRHIBufferCreateDesc& CreateDesc)
 	{
-		UE_LOG(LogRHICore, Fatal, TEXT("Unknown or unhandled ERHIBufferInitAction: %d"), static_cast<uint32>(CreateDesc.InitAction));
+		UE_LOGF(LogRHICore, Fatal, "Unknown or unhandled ERHIBufferInitAction: %d", static_cast<uint32>(CreateDesc.InitAction));
 
 		FInvalidBuffer* Buffer = new FInvalidBuffer(CreateDesc);
 		return UE::RHICore::FDefaultBufferInitializer(RHICmdList, Buffer);

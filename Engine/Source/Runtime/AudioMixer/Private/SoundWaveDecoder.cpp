@@ -510,14 +510,14 @@ namespace Audio
 				FScopeLock Lock(&DecodingSourcesCritSec);
 				DecodingSources.Add(InitData.Handle.Id, DecodingSoundWaveDataPtr);
 
-				UE_LOG(LogAudioMixer, Verbose, TEXT("Decoding SoundWave '%s' (Num Decoding: %d)"),
+				UE_LOGF(LogAudioMixer, Verbose, "Decoding SoundWave '%ls' (Num Decoding: %d)",
 					*InitData.Handle.SoundWaveName.ToString(), DecodingSources.Num());
 			});
 
 			return true;
 		}
 
-		UE_LOG(LogAudioMixer, Warning, TEXT("Failed to initialize sound wave %s."), InitData.SoundWave ? *InitData.SoundWave->GetName() : TEXT("Unset"));
+		UE_LOGF(LogAudioMixer, Warning, "Failed to initialize sound wave %ls.", InitData.SoundWave ? *InitData.SoundWave->GetName() : TEXT("Unset"));
 		return false;
 	}
 
@@ -527,26 +527,26 @@ namespace Audio
 
 		if (InitData.SoundWave == nullptr)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Cannot Decode NULL SoundWave"));
+			UE_LOGF(LogAudioMixer, Error, "Cannot Decode NULL SoundWave");
 			return false;
 		}
 
 		if (InitData.SoundWave->NumChannels == 0)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Cannot Decode invalid or corrupt sound wave %s. NumChannels = 0"), *InitData.SoundWave->GetName());
+			UE_LOGF(LogAudioMixer, Error, "Cannot Decode invalid or corrupt sound wave %ls. NumChannels = 0", *InitData.SoundWave->GetName());
 			return false;
 		}
 
 		if (InitData.SoundWave->NumChannels <= 0 || InitData.SoundWave->NumChannels > 2)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Only supporting 1 or 2 channel decodes in sound source decoder."));
+			UE_LOGF(LogAudioMixer, Error, "Only supporting 1 or 2 channel decodes in sound source decoder.");
 			return false;
 		}
 
 
 		if (InitData.SoundWave->bIsSourceBus || InitData.SoundWave->bProcedural)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Sound wave decoder does not support buses or procedural sounds."));
+			UE_LOGF(LogAudioMixer, Warning, "Sound wave decoder does not support buses or procedural sounds.");
 			return false;
 		}
 

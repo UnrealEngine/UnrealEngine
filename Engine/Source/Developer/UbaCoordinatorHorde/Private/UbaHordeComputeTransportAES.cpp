@@ -57,7 +57,7 @@ struct FUbaHordeComputeTransportAES::FOpenSSLContext
 		// Flush any potential OpenSSL error codes that were left in the queue before this context was established
 		while (unsigned long ErrorCode = ERR_get_error())
 		{
-			UE_LOG(LogUbaHorde, Warning, TEXT("Unhandled OpenSSL error (%lu) left in queue: %s"), ErrorCode, ANSI_TO_TCHAR(ERR_error_string(ErrorCode, nullptr)));
+			UE_LOGF(LogUbaHorde, Warning, "Unhandled OpenSSL error (%lu) left in queue: %ls", ErrorCode, ANSI_TO_TCHAR(ERR_error_string(ErrorCode, nullptr)));
 		}
 	}
 
@@ -75,7 +75,7 @@ struct FUbaHordeComputeTransportAES::FOpenSSLContext
 		if (ReturnCode != 1)
 		{
 			const unsigned long ErrorCode = ERR_get_error();
-			UE_LOG(LogUbaHorde, Warning, TEXT("%s() failed with return code (%d) and error code (%lu): %s"), CommandName, ReturnCode, ErrorCode, ANSI_TO_TCHAR(ERR_error_string(ErrorCode, nullptr)));
+			UE_LOGF(LogUbaHorde, Warning, "%ls() failed with return code (%d) and error code (%lu): %ls", CommandName, ReturnCode, ErrorCode, ANSI_TO_TCHAR(ERR_error_string(ErrorCode, nullptr)));
 			bHasErrors = true;
 			return false;
 		}
@@ -290,7 +290,7 @@ size_t FUbaHordeComputeTransportAES::Recv(void* Data, size_t Size)
 
 	if (!InnerTransport->RecvMessage(&Header, sizeof(Header)))
 	{
-		UE_LOG(LogUbaHorde, VeryVerbose, TEXT("Failed to receive AES packet (Expected size = %d)"), (int32)Size);
+		UE_LOGF(LogUbaHorde, VeryVerbose, "Failed to receive AES packet (Expected size = %d)", (int32)Size);
 		return 0;
 	}
 
@@ -302,7 +302,7 @@ size_t FUbaHordeComputeTransportAES::Recv(void* Data, size_t Size)
 
 	if (!InnerTransport->RecvMessage(EncryptedData, (size_t)MessageLength))
 	{
-		UE_LOG(LogUbaHorde, VeryVerbose, TEXT("Failed to receive AES packet (Expected size = %d, Size specified in header = %d)"), (int32)Size, Header.DataLength);
+		UE_LOGF(LogUbaHorde, VeryVerbose, "Failed to receive AES packet (Expected size = %d, Size specified in header = %d)", (int32)Size, Header.DataLength);
 		return 0;
 	}
 

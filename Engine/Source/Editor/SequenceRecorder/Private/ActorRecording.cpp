@@ -139,7 +139,7 @@ bool UActorRecording::StartRecording(ULevelSequence* CurrentSequence, float Curr
 			IAssetEditorInstance* EditorInstance = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(TargetAnimation, false);
 			if (EditorInstance)
 			{
-				UE_LOG(LogAnimation, Log, TEXT("Closing '%s' so we don't invalidate the open version when unloading it."), *TargetAnimation->GetName());
+				UE_LOGF(LogAnimation, Log, "Closing '%ls' so we don't invalidate the open version when unloading it.", *TargetAnimation->GetName());
 				EditorInstance->CloseWindow(EAssetEditorCloseReason::AssetUnloadingOrInvalid);
 			}
 		}
@@ -513,7 +513,7 @@ void UActorRecording::StartRecordingActorProperties(ULevelSequence* CurrentSeque
 			check(TransformSettings);
 			if (!TransformSettings->bRecordTransforms)
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Transform recording is not enabled for '%s'. Resulting animation may not match gameplay."), *Actor->GetActorLabel());
+				UE_LOGF(LogAnimation, Warning, "Transform recording is not enabled for '%ls'. Resulting animation may not match gameplay.", *Actor->GetActorLabel());
 			}
 
 			// grab components so we can track attachments

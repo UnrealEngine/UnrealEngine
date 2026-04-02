@@ -132,7 +132,7 @@ static void CoreRedirectClassPath(FTopLevelAssetPath& ClassPath, bool* bWasRedir
 		}
 		else
 		{
-			UE_LOG(LogEditorDomain, Warning, TEXT("CoreRedirect for class %s redirects to %s which is not a TopLevelAssetPath. Ignoring it."),
+			UE_LOGF(LogEditorDomain, Warning, "CoreRedirect for class %ls redirects to %ls which is not a TopLevelAssetPath. Ignoring it.",
 				*ClassRedirect.ToString(), *RedirectedClassRedirect.ToString())
 		}
 	}
@@ -536,13 +536,13 @@ FPackageDigest CalculatePackageDigest(const FAssetPackageData& PackageData, FNam
 		TSharedRef<TJsonWriter<>> JsonWriter = TJsonWriterFactory<>::Create(&JsonStr);
 		FJsonSerializer::Serialize(DigestDependencies.ToSharedRef(), JsonWriter);
 
-		UE_LOG(LogEditorDomain, Display, TEXT("---Package digest dependencies---"));
-		UE_LOG(LogEditorDomain, Display, TEXT("%s"), *(PackageName.ToString()));
-		UE_LOG(LogEditorDomain, Display, TEXT("%s"), *JsonStr);
+		UE_LOGF(LogEditorDomain, Display, "---Package digest dependencies---");
+		UE_LOGF(LogEditorDomain, Display, "%ls", *(PackageName.ToString()));
+		UE_LOGF(LogEditorDomain, Display, "%ls", *JsonStr);
 		
 		FString PackageDigestHash = LexToString(Result.Hash);
-		UE_LOG(LogEditorDomain, Display, TEXT("Result Hash %s"), *PackageDigestHash);
-		UE_LOG(LogEditorDomain, Display, TEXT("---"));
+		UE_LOGF(LogEditorDomain, Display, "Result Hash %ls", *PackageDigestHash);
+		UE_LOGF(LogEditorDomain, Display, "---");
 	}
 
 	return Result;
@@ -694,13 +694,13 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 
 	if (bPrintLogsDebugNullCook)
 	{
-		UE_LOG(LogEditorDomain, Display, TEXT("[DebugNullCook] Calculating class digest for class %s"), *ClassPath.ToString());
-		UE_LOG(LogEditorDomain, Display, TEXT("[DebugNullCook] bAllowRedirects=%d"), bAllowRedirects);
+		UE_LOGF(LogEditorDomain, Display, "[DebugNullCook] Calculating class digest for class %ls", *ClassPath.ToString());
+		UE_LOGF(LogEditorDomain, Display, "[DebugNullCook] bAllowRedirects=%d", bAllowRedirects);
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
 		const PackageAccessTracking_Private::FTrackedData* TrackedData = PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadAccumulatedData();
 		if (TrackedData)
 		{
-			UE_LOG(LogEditorDomain, Display, TEXT("[DebugNullCook] Package %s"), *TrackedData->PackageName.ToString());
+			UE_LOGF(LogEditorDomain, Display, "[DebugNullCook] Package %ls", *TrackedData->PackageName.ToString());
 		}
 #endif
 
@@ -734,7 +734,7 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 
 		if (bPrintLogsDebugNullCook)
 		{
-			UE_LOG(LogEditorDomain, Display, TEXT("[DebugNullCook] Failed to find redirection for class %s"), *ClassPath.ToString());
+			UE_LOGF(LogEditorDomain, Display, "[DebugNullCook] Failed to find redirection for class %ls", *ClassPath.ToString());
 		}
 
 	}
@@ -767,8 +767,7 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 		}
 		else
 		{
-			UE_LOG(LogEditorDomain, Display, TEXT("Class %s is imported by a package but does not exist in memory. EditorDomain keys for packages using it will be invalid if it still exists.")
-				TEXT("\n\tTo clear this message, resave packages that use the deleted class, or load its module earlier than the packages that use it are referenced."),
+			UE_LOGF(LogEditorDomain, Display, "Class %ls is imported by a package but does not exist in memory. EditorDomain keys for packages using it will be invalid if it still exists." "\n\tTo clear this message, resave packages that use the deleted class, or load its module earlier than the packages that use it are referenced.",
 				*ClassPath.ToString());
 
 			// Create placeholder data that acts as if this class is a leaf off of UObject
@@ -844,8 +843,8 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 		DigestData = &ClassDigests.FindChecked(ClassPath);
 		if (!ParentDigest)
 		{
-			UE_LOG(LogEditorDomain, Display,
-				TEXT("Parent class %s of class %s not found. Allow flags for editordomain and incremental cooking will be invalid."),
+			UE_LOGF(LogEditorDomain, Display,
+				"Parent class %ls of class %ls not found. Allow flags for editordomain and incremental cooking will be invalid.",
 				*ParentClassPath.ToString(), *ClassPath.ToString());
 		}
 		else
@@ -859,8 +858,8 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 				// avoid the performance cost of doing so.
 				if (ClassPath != FTopLevelAssetPath(TEXT("/Script/CoreUObject.MulticastInlineDelegateProperty")))
 				{
-					UE_LOG(LogEditorDomain, Display,
-						TEXT("Cycle detected in parents of class %s. Allow flags for editordomain and incremental cooking will be invalid."),
+					UE_LOGF(LogEditorDomain, Display,
+						"Cycle detected in parents of class %ls. Allow flags for editordomain and incremental cooking will be invalid.",
 						*ClassPath.ToString());
 				}
 			}
@@ -900,8 +899,8 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 			FClassDigestData* ConstructClassDigest = GetRecursive(ConstructClass, true /* bAllowRedirects */);
 			if (!ConstructClassDigest)
 			{
-				UE_LOG(LogEditorDomain, Verbose,
-					TEXT("Construct class %s specified for class %s is not found."),
+				UE_LOGF(LogEditorDomain, Verbose,
+					"Construct class %ls specified for class %ls is not found.",
 					*ConstructClass.ToString(), *ClassPath.ToString());
 				ConstructClasses.RemoveAt(Index);
 				continue;
@@ -927,8 +926,8 @@ FClassDigestData* FPrecacheClassDigest::GetRecursive(FTopLevelAssetPath ClassPat
 			// Handling cycles is not yet implemented. If we need to handle it, we will have to change the graph
 			// algorithm to keep track of referencers of inprogress classes and set their construct classes to include
 			// all transitive constructclasses of the strongly connected component.
-			UE_LOG(LogEditorDomain, Error,
-				TEXT("Cycle detected in ConstructClasses of class %s. Packages with classes that can construct %s will sometimes fail to update during incremental cooks."),
+			UE_LOGF(LogEditorDomain, Error,
+				"Cycle detected in ConstructClasses of class %ls. Packages with classes that can construct %ls will sometimes fail to update during incremental cooks.",
 				*ClassPath.ToString(), *ClassPath.ToString());
 		}
 		// The map has possibly been modified so we need to recalculate the address of ClassName's DigestData
@@ -1007,7 +1006,7 @@ void InitializeGlobalConstructClasses()
 			}
 			else
 			{
-				UE_LOG(LogEditorDomain, Error, TEXT("Invalid ClassPath %.*s specified by Editor.ini:[EditorDomain]:GlobalCanConstructClasses."),
+				UE_LOGF(LogEditorDomain, Error, "Invalid ClassPath %.*ls specified by Editor.ini:[EditorDomain]:GlobalCanConstructClasses.",
 					ClassPathText.Len(), ClassPathText.GetData());
 			}
 		}
@@ -1026,9 +1025,7 @@ void InitializeGlobalConstructClasses()
 		FClassDigestData* ExistingData = ClassDigests.Map.Find(ClassPath);
 		if (!ExistingData)
 		{
-			UE_LOG(LogEditorDomain, Display, TEXT("Construct class %s specified by Editor.ini:[EditorDomain]:GlobalCanConstructClasses is not found. ")
-				TEXT("This is a class that can be constructed automatically by SavePackage when saving old packages. ")
-				TEXT("Old packages that do not yet have this class will load more slowly."),
+			UE_LOGF(LogEditorDomain, Display, "Construct class %ls specified by Editor.ini:[EditorDomain]:GlobalCanConstructClasses is not found. " "This is a class that can be constructed automatically by SavePackage when saving old packages. " "Old packages that do not yet have this class will load more slowly.",
 				*ClassPath.ToString());
 			GGlobalConstructClasses.RemoveAt(Index);
 		}
@@ -1198,7 +1195,7 @@ TMap<FName, EDomainUse> ConstructPackageNameBlockedUses()
 		{
 			if (!FPackageName::TryConvertFilenameToLongPackageName(PackageNameOrFilename, PackageNameString, &ErrorReason))
 			{
-				UE_LOG(LogEditorDomain, Warning, TEXT("Editor.ini:[EditorDomain]:PackageBlocklist: Could not convert %s to a LongPackageName: %s"),
+				UE_LOGF(LogEditorDomain, Warning, "Editor.ini:[EditorDomain]:PackageBlocklist: Could not convert %ls to a LongPackageName: %ls",
 					*PackageNameOrFilename, *ErrorReason);
 				continue;
 			}
@@ -1208,7 +1205,7 @@ TMap<FName, EDomainUse> ConstructPackageNameBlockedUses()
 				ECoreRedirectFlags::Type_Package, PackageRedirect);
 			if (!RedirectedPackageRedirect.OuterName.IsNone() || !RedirectedPackageRedirect.ObjectName.IsNone())
 			{
-				UE_LOG(LogEditorDomain, Warning, TEXT("CoreRedirect for package %s redirects to %s which is not a package path. Ignoring it."),
+				UE_LOGF(LogEditorDomain, Warning, "CoreRedirect for package %ls redirects to %ls which is not a package path. Ignoring it.",
 					*PackageRedirect.ToString(), *RedirectedPackageRedirect.ToString())
 			}
 			else
@@ -1346,9 +1343,7 @@ void ConstructTargetIterativeClassAllowList()
 		}
 		if (Command == EAllowCommand::Invalid || ScriptPath.IsEmpty())
 		{
-			UE_LOG(LogEditorDomain, Error, TEXT("Invalid value for Editor.ini:[CookSettings]:IncrementalClassScriptPackageAllowList:")
-				TEXT("\n\t%s")
-				TEXT("\n\tExpected form\n\t+IncrementalClassScriptPackageAllowList=<Allow|Deny>,../../../Engine"),
+			UE_LOGF(LogEditorDomain, Error, "Invalid value for Editor.ini:[CookSettings]:IncrementalClassScriptPackageAllowList:" "\n\t%ls" "\n\tExpected form\n\t+IncrementalClassScriptPackageAllowList=<Allow|Deny>,../../../Engine",
 				*Line);
 			continue;
 		}
@@ -1415,8 +1410,8 @@ void ConstructTargetIterativeClassAllowList()
 				{
 					// else not a module that can ever be found in the module manager; this can happen if the module is missing IMPLEMENT_MODULE
 					// e.g. CoreOnline
-					UE_LOG(LogEditorDomain, Verbose,
-						TEXT("Could not find module for script package %s. Packages with classes from this script package will not be incrementally skippable."),
+					UE_LOGF(LogEditorDomain, Verbose,
+						"Could not find module for script package %ls. Packages with classes from this script package will not be incrementally skippable.",
 						*PackageName);
 					continue;
 				}
@@ -1552,7 +1547,7 @@ TMultiMap<FTopLevelAssetPath, FTopLevelAssetPath> ConstructConstructClasses()
 			});
 		if (NumTokens != 2)
 		{
-			UE_LOG(LogEditorDomain, Warning, TEXT("Invalid value %s in config setting Editor.ini:[EditorDomain]:PostLoadCanConstructClasses"), *Line);
+			UE_LOGF(LogEditorDomain, Warning, "Invalid value %ls in config setting Editor.ini:[EditorDomain]:PostLoadCanConstructClasses", *Line);
 			continue;
 		}
 		PostLoadClassString.TrimStartAndEndInline();
@@ -1886,33 +1881,33 @@ bool TrySavePackage(UPackage* Package)
 	FPackageDigest PackageDigest = EditorDomain->GetPackageDigest(PackageName);
 	if (!PackageDigest.IsSuccessful())
 	{
-		UE_LOG(LogEditorDomain, Warning, TEXT("Could not save package to EditorDomain: %s. Reason: %s"),
+		UE_LOGF(LogEditorDomain, Warning, "Could not save package to EditorDomain: %ls. Reason: %ls",
 			*WriteToString<256>(PackageName), *PackageDigest.GetStatusString());
 		return false;
 	}
 	if (!EnumHasAnyFlags(PackageDigest.DomainUse, EDomainUse::SaveEnabled))
 	{
-		UE_LOG(LogEditorDomain, Verbose, TEXT("Skipping save of blocked package to EditorDomain: %s."),
+		UE_LOGF(LogEditorDomain, Verbose, "Skipping save of blocked package to EditorDomain: %ls.",
 			*WriteToString<256>(PackageName));
 		return false;
 	}
 	if (GMaxBulkDataSize >= 0 &&
 		IBulkDataRegistry::Get().GetBulkDataResaveSize(PackageName) > static_cast<uint64>(GMaxBulkDataSize))
 	{
-		UE_LOG(LogEditorDomain, Verbose, TEXT("Skipping save of package with new BulkData to EditorDomain: %s."),
+		UE_LOGF(LogEditorDomain, Verbose, "Skipping save of package with new BulkData to EditorDomain: %ls.",
 			*WriteToString<256>(PackageName));
 		return false;
 	}
 	TOptional<FAssetPackageData> PackageData = IAssetRegistry::Get()->GetAssetPackageDataCopy(Package->GetFName());
 	if (!PackageData)
 	{
-		UE_LOG(LogEditorDomain, Verbose, TEXT("Could not save %s to EditorDomain: It does not have An AssetPackageData in the AssetRegistry."),
+		UE_LOGF(LogEditorDomain, Verbose, "Could not save %ls to EditorDomain: It does not have An AssetPackageData in the AssetRegistry.",
 			*WriteToString<256>(PackageName));
 		return false;
 	}
 	COOK_STAT(auto Timer = UE::EditorDomain::CookStats::Usage.TimeSyncWork());
 
-	UE_LOG(LogEditorDomain, Verbose, TEXT("Saving to EditorDomain: %s."), *WriteToString<256>(PackageName));
+	UE_LOGF(LogEditorDomain, Verbose, "Saving to EditorDomain: %ls.", *WriteToString<256>(PackageName));
 
 	SCOPED_CUSTOM_EDITORDOMAINTIMER(EditorDomain_TrySavePackage)
 		ADD_CUSTOM_EDITORDOMAINTIMER_META(EditorDomain_TrySavePackage, PackageName, *WriteToString<256>(PackageName));
@@ -1964,7 +1959,7 @@ bool TrySavePackage(UPackage* Package)
 	FSavePackageResultStruct Result = GEditor->Save(Package, nullptr, TEXT("EditorDomainPackageWriter"), SaveArgs);
 	if (Result.Result != ESavePackageResult::Success)
 	{
-		UE_LOG(LogEditorDomain, Warning, TEXT("Could not save %s to EditorDomain: SavePackage returned %d."),
+		UE_LOGF(LogEditorDomain, Warning, "Could not save %ls to EditorDomain: SavePackage returned %d.",
 					 *Package->GetName(), int(Result.Result));
 		return false;
 	}
@@ -1979,7 +1974,7 @@ bool TrySavePackage(UPackage* Package)
 	FCustomVersionContainer SavedCustomVersions;
 	if (!PackageWriter->TryGetClassesAndVersions(SavedImportedClassPathNames, SavedCustomVersions))
 	{
-		UE_LOG(LogEditorDomain, Warning, TEXT("Could not save %s to EditorDomain: Could not read the PackageFileSummary from the saved bytes."),
+		UE_LOGF(LogEditorDomain, Warning, "Could not save %ls to EditorDomain: Could not read the PackageFileSummary from the saved bytes.",
 			*Package->GetName());
 		return false;
 	}
@@ -1990,7 +1985,7 @@ bool TrySavePackage(UPackage* Package)
 		FTopLevelAssetPath ClassPath(WriteToString<256>(ClassPathName).ToView());
 		if (!ClassPath.IsValid())
 		{
-			UE_LOG(LogEditorDomain, Warning, TEXT("Could not save %s to EditorDomain: It uses an importclass %s that is not a TopLevelAssetPath."),
+			UE_LOGF(LogEditorDomain, Warning, "Could not save %ls to EditorDomain: It uses an importclass %ls that is not a TopLevelAssetPath.",
 				*Package->GetName(), *ClassPathName.ToString());
 			return false;
 		}
@@ -2023,15 +2018,14 @@ bool TrySavePackage(UPackage* Package)
 		{
 			if (bHasTriedPrecacheClassDigests)
 			{
-				UE_LOG(LogEditorDomain, Warning, TEXT("Could not save %s to EditorDomain: It constructed an instance of class %s which which does not exist."),
+				UE_LOGF(LogEditorDomain, Warning, "Could not save %ls to EditorDomain: It constructed an instance of class %ls which which does not exist.",
 					*Package->GetName(), *SavedImportedClassPaths[NextClass].ToString());
 				return false;
 			}
 			// EDITORDOMAIN_TODO: Remove this !IsInGameThread check once FindObject no longer asserts if UE::IsSavingPackage()
 			if (!IsInGameThread())
 			{
-				UE_LOG(LogEditorDomain, Warning, TEXT("Could not save %s to EditorDomain: It constructed an instance of a class %s which is not yet saved in the EditorDomain, ")
-					TEXT("and we are not on the gamethread so we cannot add it."),
+				UE_LOGF(LogEditorDomain, Warning, "Could not save %ls to EditorDomain: It constructed an instance of a class %ls which is not yet saved in the EditorDomain, " "and we are not on the gamethread so we cannot add it.",
 					*Package->GetName(), *SavedImportedClassPaths[NextClass].ToString());
 				return false;
 			}
@@ -2089,9 +2083,7 @@ bool TrySavePackage(UPackage* Package)
 			// Suggested debugging technique for this message: Add a conditional breakpoint on the packagename
 			// at the start of LoadPackageInternal. After it gets hit, add a breakpoint in the constructor
 			// of the ImportedClass.
-			UE_LOG(LogEditorDomain, Display, TEXT("Could not save %s to EditorDomain: It uses an unexpected class. ")
-				TEXT("Optimized loading and incremental cooking will be disabled for this package.\n\t")
-				TEXT("Find the class that added %s and add it to its DeclareConstructClasses function."),
+			UE_LOGF(LogEditorDomain, Display, "Could not save %ls to EditorDomain: It uses an unexpected class. " "Optimized loading and incremental cooking will be disabled for this package.\n\t" "Find the class that added %ls and add it to its DeclareConstructClasses function.",
 				*Package->GetName(), *ImportedClass.ToString());
 			StorageResult = ESaveStorageResult::UnexpectedClass;
 		}
@@ -2128,9 +2120,7 @@ bool TrySavePackage(UPackage* Package)
 
 			// Suggested debugging technique for this message: SetNextStatement back to beginning of the function,
 			// add a conditional breakpoint in FArchive::UsingCustomVersion with Key.A == 0x<FirstHexWordFromGuid>
-			UE_LOG(LogEditorDomain, Display, TEXT("Could not save %s to EditorDomain: It uses an unexpected custom version. ")
-				TEXT("Optimized loading and incremental cooking will be disabled for this package. ")
-				TEXT("Modify the classes/structs to call Ar.UsingCustomVersion(Guid) in Serialize or DeclareCustomVersions.%s"),
+			UE_LOGF(LogEditorDomain, Display, "Could not save %ls to EditorDomain: It uses an unexpected custom version. " "Optimized loading and incremental cooking will be disabled for this package. " "Modify the classes/structs to call Ar.UsingCustomVersion(Guid) in Serialize or DeclareCustomVersions.%ls",
 				*Package->GetName(), VersionsText.ToString());
 			StorageResult = ESaveStorageResult::UnexpectedCustomVersion;
 		}
@@ -2153,11 +2143,11 @@ bool TrySavePackage(UPackage* Package)
 			*WriteToString<256>(PackageName), PackageWriter->GetBulkDataSize(), GMaxBulkDataSize);
 		if (bDisplayAsWarning)
 		{
-			UE_LOG(LogEditorDomain, Display, TEXT("%s"), *Message);
+			UE_LOGF(LogEditorDomain, Display, "%ls", *Message);
 		}
 		else
 		{
-			UE_LOG(LogEditorDomain, Verbose, TEXT("%s"), *Message);
+			UE_LOGF(LogEditorDomain, Verbose, "%ls", *Message);
 		}
 		StorageResult = ESaveStorageResult::BulkDataTooLarge;
 	}
@@ -2254,13 +2244,13 @@ void ValidateEditorDomainDeterminism(FName PackageName, bool bStorageResultValid
 	bool bPreviousStorageResultValid = MetaData["Valid"].AsBool(false);
 	auto LogHeaderWarning = [PackageName]()
 	{
-		UE_LOG(LogEditorDomain, Warning, TEXT("Indeterminism detected in EditorDomain save of %s."), *PackageName.ToString());
+		UE_LOGF(LogEditorDomain, Warning, "Indeterminism detected in EditorDomain save of %ls.", *PackageName.ToString());
 	};
 
 	if (bPreviousStorageResultValid != bStorageResultValid)
 	{
 		LogHeaderWarning();
-		UE_LOG(LogEditorDomain, Display, TEXT("\tStorageResultValid not equal. Previous: %s, Current: %s"),
+		UE_LOGF(LogEditorDomain, Display, "\tStorageResultValid not equal. Previous: %ls, Current: %ls",
 			*LexToString(bPreviousStorageResultValid), *LexToString(bStorageResultValid));
 		return;
 	}
@@ -2277,7 +2267,7 @@ void ValidateEditorDomainDeterminism(FName PackageName, bool bStorageResultValid
 		if (PreviousValues.Num() <= SegmentIndex || CurrentValues.Num() <= SegmentIndex)
 		{
 			LogHeaderWarning();
-			UE_LOG(LogEditorDomain, Display, TEXT("\tNumber of segments differ. Previous: %d, Current: %d"),
+			UE_LOGF(LogEditorDomain, Display, "\tNumber of segments differ. Previous: %d, Current: %d",
 				PreviousValues.Num(), CurrentValues.Num());
 			return;
 		}
@@ -2528,7 +2518,7 @@ static void DumpClassDigests()
 
 	for (int32 Index = 0; Index < ClassPaths.Num(); ++Index)
 	{
-		UE_LOG(LogEditorDomain, Display, TEXT("ClassDigest: %s=%s"),
+		UE_LOGF(LogEditorDomain, Display, "ClassDigest: %ls=%ls",
 			*WriteToString<256>(ClassPaths[Index]), *ClassTexts[Index]);
 	}
 }
@@ -2665,9 +2655,7 @@ void FConstructionDuringUpgradeTracker::OnObjectConstructed(UObject* Constructed
 		return;
 	}
 
-	UE_LOG(LogCore, Verbose, TEXT("ConstructedDuringPostLoad: %s constructed %s.")
-		TEXT("\n\tThe ability to construct other objects during PostLoad needs to be declared to support incremental cooks.")
-		TEXT("\n\tCreate the static override function %s%s::DeclareConstructClasses and add %s to OutConstructClasses."),
+	UE_LOGF(LogCore, Verbose, "ConstructedDuringPostLoad: %ls constructed %ls." "\n\tThe ability to construct other objects during PostLoad needs to be declared to support incremental cooks." "\n\tCreate the static override function %ls%ls::DeclareConstructClasses and add %ls to OutConstructClasses.",
 		*Referencer->GetFullName(), *Constructed->GetFullName(), ReferencerClass->GetPrefixCPP(), *ReferencerClass->GetName(),
 		*ConstructedClassPath.ToString());
 }

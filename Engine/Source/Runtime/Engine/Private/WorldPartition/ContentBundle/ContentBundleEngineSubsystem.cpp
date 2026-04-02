@@ -47,7 +47,7 @@ TSharedPtr<FContentBundleClient> UContentBundleEngineSubsystem::RegisterContentB
 
 			TSharedPtr<FContentBundleClient>& ContentBundleClient = ContentBundleClients.Add_GetRef(ContentBundleTypeFactory->CreateClient(Descriptor, ClientDisplayName));
 
-			UE_LOG(LogContentBundle, Log, TEXT("[Client] New client registered. Client: %s, Descriptor: %s"), *ContentBundleClient->GetDisplayName(), *ContentBundleClient->GetDescriptor()->GetDisplayName());
+			UE_LOGF(LogContentBundle, Log, "[Client] New client registered. Client: %ls, Descriptor: %ls", *ContentBundleClient->GetDisplayName(), *ContentBundleClient->GetDescriptor()->GetDisplayName());
 
 			OnContentBundleClientRegistered.Broadcast(ContentBundleClient);
 
@@ -55,7 +55,7 @@ TSharedPtr<FContentBundleClient> UContentBundleEngineSubsystem::RegisterContentB
 		}
 		else
 		{
-			UE_LOG(LogContentBundle, Error, TEXT("[Client] Content bundle descriptor %s is already registered by client %s"), *Descriptor->GetDisplayName(), *(*RegisteredClient)->GetDisplayName());
+			UE_LOGF(LogContentBundle, Error, "[Client] Content bundle descriptor %ls is already registered by client %ls", *Descriptor->GetDisplayName(), *(*RegisteredClient)->GetDisplayName());
 		}
 	}
 
@@ -70,7 +70,7 @@ void UContentBundleEngineSubsystem::UnregisterContentBundle(FContentBundleClient
 		const UContentBundleDescriptor* DescriptorBackup = InClient.GetDescriptor();
 		check(FindRegisteredClient(DescriptorBackup) != nullptr);
 
-		UE_LOG(LogContentBundle, Log, TEXT("[Client] Unregistered Client. Client: %s, Descriptor: %s"), *InClient.GetDisplayName(), *InClient.GetDescriptor()->GetDisplayName());
+		UE_LOGF(LogContentBundle, Log, "[Client] Unregistered Client. Client: %ls, Descriptor: %ls", *InClient.GetDisplayName(), *InClient.GetDescriptor()->GetDisplayName());
 
 		OnContentBundleClientUnregistered.Broadcast(*ContentBundleClients[Index]);
 		ContentBundleClients.RemoveAtSwap(Index);
@@ -79,7 +79,7 @@ void UContentBundleEngineSubsystem::UnregisterContentBundle(FContentBundleClient
 	}
 	else 
 	{
-		UE_LOG(LogContentBundle, Error, TEXT("[Client] Cannot unregister client %s. It was not registered"), *InClient.GetDisplayName());
+		UE_LOGF(LogContentBundle, Error, "[Client] Cannot unregister client %ls. It was not registered", *InClient.GetDisplayName());
 	}	
 }
 
@@ -87,13 +87,13 @@ void UContentBundleEngineSubsystem::RequestContentInjection(FContentBundleClient
 {
 	if (TSharedPtr<FContentBundleClient>* Client = FindRegisteredClient(InClient.GetDescriptor()))
 	{
-		UE_LOG(LogContentBundle, Log, TEXT("[Client] Client requested content injection. Client: %s, Descriptor: %s"), *InClient.GetDisplayName(), *InClient.GetDescriptor()->GetDisplayName());
+		UE_LOGF(LogContentBundle, Log, "[Client] Client requested content injection. Client: %ls, Descriptor: %ls", *InClient.GetDisplayName(), *InClient.GetDescriptor()->GetDisplayName());
 
 		OnContentBundleClientRequestedContentInjection.Broadcast(**Client);
 	}
 	else
 	{
-		UE_LOG(LogContentBundle, Error, TEXT("[Client] Cannot inject client %s\'s content. It was not registered"), *InClient.GetDisplayName());
+		UE_LOGF(LogContentBundle, Error, "[Client] Cannot inject client %ls\'s content. It was not registered", *InClient.GetDisplayName());
 	}
 }
 
@@ -101,13 +101,13 @@ void UContentBundleEngineSubsystem::RequestContentRemoval(FContentBundleClient& 
 {
 	if (TSharedPtr<FContentBundleClient>* Client = FindRegisteredClient(InClient.GetDescriptor()))
 	{
-		UE_LOG(LogContentBundle, Log, TEXT("[Client] Client requested content removal. Client: %s, Descriptor: %s"), *InClient.GetDisplayName(), *InClient.GetDescriptor()->GetDisplayName());
+		UE_LOGF(LogContentBundle, Log, "[Client] Client requested content removal. Client: %ls, Descriptor: %ls", *InClient.GetDisplayName(), *InClient.GetDescriptor()->GetDisplayName());
 
 		OnContentBundleClientRequestedContentRemoval.Broadcast(**Client);
 	}
 	else
 	{
-		UE_LOG(LogContentBundle, Error, TEXT("[Client] Cannot inject client %s\'s content. It was not registered"), *InClient.GetDisplayName());
+		UE_LOGF(LogContentBundle, Error, "[Client] Cannot inject client %ls\'s content. It was not registered", *InClient.GetDisplayName());
 	}
 }
 

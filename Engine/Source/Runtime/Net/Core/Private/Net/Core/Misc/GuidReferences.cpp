@@ -147,7 +147,7 @@ bool FGuidReferences::UpdateUnmappedGUIDs(UPackageMap* InPackageMap, UObject* Or
 
 		if (InPackageMap->IsGUIDBroken(GUID, false))
 		{
-			UE_LOG(LogNetCore, Warning, TEXT("FGuidReferences::UpdateUnmappedGUIDs: Broken GUID. NetGuid: %s"), *GUID.ToString());
+			UE_LOGF(LogNetCore, Warning, "FGuidReferences::UpdateUnmappedGUIDs: Broken GUID. NetGuid: %ls", *GUID.ToString());
 			InPackageMap->RemoveUnmappedNetGUIDReference(GUID);
 			UnmappedIt.RemoveCurrent();
 			continue;
@@ -157,7 +157,7 @@ bool FGuidReferences::UpdateUnmappedGUIDs(UPackageMap* InPackageMap, UObject* Or
 
 		if (Object != nullptr)
 		{
-			UE_LOG(LogNetCore, VeryVerbose, TEXT("FGuidReferences::UpdateUnmappedGUIDs: REMOVED unmapped property: Offset: %i, Guid: %s, PropName: %s, ObjName: %s"), AbsOffset, *GUID.ToString(), *Property->GetName(), *Object->GetName());
+			UE_LOGF(LogNetCore, VeryVerbose, "FGuidReferences::UpdateUnmappedGUIDs: REMOVED unmapped property: Offset: %i, Guid: %ls, PropName: %ls, ObjName: %ls", AbsOffset, *GUID.ToString(), *Property->GetName(), *Object->GetName());
 
 			if (GUID.IsDynamic())
 			{

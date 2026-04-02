@@ -157,7 +157,7 @@ void FCharacterNetworkSerializationPackedBitsNetSerializer::Deserialize(FNetSeri
 		if (NumDataBits > MaxNumDataBits)
 		{
 			Context.SetError(GNetError_ArraySizeTooLarge);
-			UE_LOG(LogNetPlayerMovement, Error, TEXT("FCharacterNetworkSerializationPackedBits::Deserialize: Invalidating move due to NumBits (%u) exceeding allowable limit (%u). See NetPackedMovementMaxBits."), NumDataBits, MaxNumDataBits);
+			UE_LOGF(LogNetPlayerMovement, Error, "FCharacterNetworkSerializationPackedBits::Deserialize: Invalidating move due to NumBits (%u) exceeding allowable limit (%u). See NetPackedMovementMaxBits.", NumDataBits, MaxNumDataBits);
 			ensureMsgf(false, TEXT("Invalidating move due to NumBits exceeding allowable limit"));
 			return;
 		}
@@ -191,7 +191,7 @@ void FCharacterNetworkSerializationPackedBitsNetSerializer::Quantize(FNetSeriali
 	if (NumDataBits > MaxNumDataBits)
 	{
 		// This is just to avoid disconnect and instead warn and invalidate the data on the sending side.
-		UE_LOG(LogNetPlayerMovement, Error, TEXT("FCharacterNetworkSerializationPackedBits::Quantize: Invalidating move due to NumBits (%u) exceeding allowable limit (%u). See NetPackedMovementMaxBits."), NumDataBits, MaxNumDataBits);
+		UE_LOGF(LogNetPlayerMovement, Error, "FCharacterNetworkSerializationPackedBits::Quantize: Invalidating move due to NumBits (%u) exceeding allowable limit (%u). See NetPackedMovementMaxBits.", NumDataBits, MaxNumDataBits);
 		NumDataBits = 0U;
 		ensureMsgf(false, TEXT("Invalidating move due to NumBits exceeding allowable limit"));
 	}

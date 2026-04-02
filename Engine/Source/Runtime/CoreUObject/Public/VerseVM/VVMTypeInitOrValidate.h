@@ -304,13 +304,13 @@ struct FVerseVMInitOrValidate : FInitOrValidatorSelector<UEType>::Validator
 	{
 		if (bGotError)
 		{
-			UE_LOG(LogVerseValidation, Fatal, TEXT("Type \"%s\" validation terminated due to mismatches with UHT type."), *Super::GetField()->GetName());
+			UE_LOGF(LogVerseValidation, Fatal, "Type \"%ls\" validation terminated due to mismatches with UHT type.", *Super::GetField()->GetName());
 		}
 	}
 
 	virtual void LogError(const FString& text) const override
 	{
-		UE_LOG(LogVerseValidation, Error, TEXT("Type \"%s\" %s"), *Super::GetField()->GetName(), *text);
+		UE_LOGF(LogVerseValidation, Error, "Type \"%ls\" %ls", *Super::GetField()->GetName(), *text);
 		bGotError = true;
 	}
 

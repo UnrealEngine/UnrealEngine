@@ -76,7 +76,7 @@ namespace Audio
 		Encoding = DetermineAudioEncoding(WaveFormat);
 		if (Encoding == EWasapiAudioEncoding::UNKNOWN)
 		{
-			UE_LOG(LogAudioPlatformSupportWasapi, Error, TEXT("FWasapiAudioFormat unknown audio format"));
+			UE_LOGF(LogAudioPlatformSupportWasapi, Error, "FWasapiAudioFormat unknown audio format");
 		}
 	}
 

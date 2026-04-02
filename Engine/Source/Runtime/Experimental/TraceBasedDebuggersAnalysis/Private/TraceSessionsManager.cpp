@@ -260,7 +260,7 @@ FString FTraceSessionsManager::ConnectToLiveSession(const FStringView InSessionH
 	FStoreClient::FTraceData TraceData = GetTraceDataStreamFromStore(InSessionHost, SessionID);
 	if (!TraceData.IsValid())
 	{
-		UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed to get trace data stream from the trace store | Host [%s] | Session ID [%u]"), __func__, InSessionHost.GetData(), SessionID);
+		UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to get trace data stream from the trace store | Host [%ls] | Session ID [%u]", __func__, InSessionHost.GetData(), SessionID);
 		return FString();
 	}
 
@@ -269,7 +269,7 @@ FString FTraceSessionsManager::ConnectToLiveSession(const FStringView InSessionH
 		return LiveSessionName;
 	}
 
-	UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed connect to session | Host [%s] | Session ID [%u]"), __func__, InSessionHost.GetData(), SessionID);
+	UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed connect to session | Host [%ls] | Session ID [%u]", __func__, InSessionHost.GetData(), SessionID);
 
 	return FString();
 }
@@ -284,7 +284,7 @@ FString FTraceSessionsManager::ConnectToLiveSession_Direct(FGuid RemoteSessionID
 		TraceFileWriter = OpenTraceFileForWrite(GetSaveDirPath());
 		if (!TraceFileWriter)
 		{
-			UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed to open open file for direct trace stream"), __func__);
+			UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to open open file for direct trace stream", __func__);
 			return FString();
 		}
 	}
@@ -298,7 +298,7 @@ FString FTraceSessionsManager::ConnectToLiveSession_Direct(FGuid RemoteSessionID
 
 	if (OutSessionPort == 0)
 	{
-		UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed to open direct trace stream socket"), __func__);
+		UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to open direct trace stream socket", __func__);
 		return FString();
 	}
 
@@ -313,7 +313,7 @@ FString FTraceSessionsManager::ConnectToLiveSession_Direct(FGuid RemoteSessionID
 		return DirectSessionName;
 	}
 
-	UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed start trace analysis with direct trace stream socket | [%s]"), __func__, *DirectSessionName);
+	UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed start trace analysis with direct trace stream socket | [%ls]", __func__, *DirectSessionName);
 #endif // WITH_TRACE_BASED_DEBUGGERS
 
 	return FString();
@@ -331,7 +331,7 @@ FString FTraceSessionsManager::ConnectToLiveSession_Relay(const FGuid RemoteSess
 	}
 	else
 	{
-		UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed start trace analysis with relay trace stream | [%s]"), __func__, *RelaySessionName);
+		UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed start trace analysis with relay trace stream | [%ls]", __func__, *RelaySessionName);
 		return FString();
 	}
 }
@@ -343,14 +343,14 @@ FString FTraceSessionsManager::GetLocalTraceStoreDirPath()
 
 	if (!StoreClient)
 	{
-		UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed to connect to local Trace Store client"), __func__);
+		UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to connect to local Trace Store client", __func__);
 		return TEXT("");
 	}
 
 	const Trace::FStoreClient::FStatus* Status = StoreClient->GetStatus();
 	if (!Status)
 	{
-		UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed to to get Trace Store status"), __func__);
+		UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to to get Trace Store status", __func__);
 		return TEXT("");
 	}
 
@@ -402,7 +402,7 @@ const Trace::FStoreClient::FSessionInfo* FTraceSessionsManager::GetTraceSessionI
 {
 	if (InSessionHost.IsEmpty())
 	{
-		UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed to connect to trace store. Provided session host is empty"), __func__);
+		UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to connect to trace store. Provided session host is empty", __func__);
 		return nullptr;
 	}
 
@@ -411,7 +411,7 @@ const Trace::FStoreClient::FSessionInfo* FTraceSessionsManager::GetTraceSessionI
 
 	if (!StoreClient)
 	{
-		UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed to connect to trace store at [%s]"), __func__, InSessionHost.GetData())
+		UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to connect to trace store at [%ls]", __func__, InSessionHost.GetData())
 		return nullptr;
 	}
 
@@ -503,14 +503,14 @@ TUniquePtr<FArchiveFileWriterGeneric> FTraceSessionsManager::OpenTraceFileForWri
 
 	if (InDirectoryToSavePath.IsEmpty())
 	{
-		UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed open file for write | No save directory was provided"), __func__);
+		UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed open file for write | No save directory was provided", __func__);
 		return nullptr;
 	}
 
 	PlatformFile.CreateDirectory(*InDirectoryToSavePath);
 	if (!PlatformFile.DirectoryExists(*InDirectoryToSavePath))
 	{
-		UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed open file for write | Failed to create or access provided save directory [%s]"), __func__, *InDirectoryToSavePath);
+		UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed open file for write | Failed to create or access provided save directory [%ls]", __func__, *InDirectoryToSavePath);
 		return nullptr;
 	}
 
@@ -585,7 +585,7 @@ TUniquePtr<FRelayDataStream> FTraceSessionsManager::CreateRelayDataStream(FGuid 
 		TraceFileWriter = OpenTraceFileForWrite(GetSaveDirPath());
 		if (!TraceFileWriter)
 		{
-			UE_LOG(LogTraceBasedDebuggers, Error, TEXT("[%hs] Failed to open file for relay trace stream"), __func__);
+			UE_LOGF(LogTraceBasedDebuggers, Error, "[%s] Failed to open file for relay trace stream", __func__);
 			return nullptr;
 		}
 	}

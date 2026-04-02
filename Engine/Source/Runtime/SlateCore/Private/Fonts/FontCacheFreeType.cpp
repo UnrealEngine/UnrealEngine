@@ -369,7 +369,7 @@ FFreeTypeLibrary::FFreeTypeLibrary()
 		FT_Int Major, Minor, Patch;
 
 		FT_Library_Version(FTLibrary, &Major, &Minor, &Patch);
-		UE_LOG(LogSlate, Log, TEXT("Using FreeType %d.%d.%d"), Major, Minor, Patch);
+		UE_LOGF(LogSlate, Log, "Using FreeType %d.%d.%d", Major, Minor, Patch);
 	}
 
 #endif // WITH_FREETYPE

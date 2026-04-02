@@ -519,7 +519,7 @@ bool FSlateRHIResourceManager::LoadTexture( const FName& TextureName, const FStr
 	FImage Image;
 	if ( ! FImageUtils::LoadImage(*ResourcePath,Image) )
 	{
-		UE_CLOG(!IsRunningCommandlet(), LogSlate, Log, TEXT("Could not load file for Slate resource: [%s] file: [%s]"), *TextureName.ToString(),*ResourcePath );
+		UE_CLOGF(!IsRunningCommandlet(), LogSlate, Log, "Could not load file for Slate resource: [%ls] file: [%ls]", *TextureName.ToString(),*ResourcePath );
 		return false;
 	}
 
@@ -611,7 +611,7 @@ static void LoadUObjectForBrush( const FSlateBrush& InBrush )
 		// Set the texture object to a default texture to prevent constant loading of missing textures
 		if( !TextureObject )
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Error loading UTexture from path: %s not found"), *Path);
+			UE_LOGF(LogSlate, Warning, "Error loading UTexture from path: %ls not found", *Path);
 			TextureObject = GEngine->DefaultTexture;
 		}
 		else
@@ -623,7 +623,7 @@ static void LoadUObjectForBrush( const FSlateBrush& InBrush )
 		
 		Brush->SetResourceObject(TextureObject);
 
-		UE_LOG(LogSlate, Warning, TEXT("The texture:// method of loading UTextures for use in Slate is deprecated.  Please convert %s to a Brush Asset"), *Path);
+		UE_LOGF(LogSlate, Warning, "The texture:// method of loading UTextures for use in Slate is deprecated.  Please convert %ls to a Brush Asset", *Path);
 	}
 }
 
@@ -638,7 +638,7 @@ FSlateShaderResourceProxy* FSlateRHIResourceManager::GetShaderResource(const FSl
 
 	if (ResourceObject != nullptr && (!IsValidChecked(ResourceObject) || ResourceObject->IsUnreachable() || ResourceObject->HasAnyFlags(RF_BeginDestroyed)))
 	{
-		UE_LOG(LogSlate, Warning, TEXT("Attempted to access resource for %s which is pending kill, unreachable or pending destroy"), *ResourceObject->GetName());
+		UE_LOGF(LogSlate, Warning, "Attempted to access resource for %ls which is pending kill, unreachable or pending destroy", *ResourceObject->GetName());
 	}
 	else
 	{
@@ -683,7 +683,7 @@ FSlateShaderResource* FSlateRHIResourceManager::GetFontShaderResource( int32 InT
 
 		if (GSlateCheckUObjectRenderResourcesShouldLogFatal)
 		{
-			UE_LOG(LogSlate, Fatal, TEXT("%s"), *ErrorMsg);
+			UE_LOGF(LogSlate, Fatal, "%ls", *ErrorMsg);
 		}
 		else
 		{

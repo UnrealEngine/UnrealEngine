@@ -35,7 +35,7 @@ UConvertLevelsToExternalActorsCommandlet::UConvertLevelsToExternalActorsCommandl
 ULevel* UConvertLevelsToExternalActorsCommandlet::LoadLevel(const FString& LevelToLoad) const
 {
 	SET_WARN_COLOR(COLOR_WHITE);
-	UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Log, TEXT("Loading level %s."), *LevelToLoad);
+	UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Log, "Loading level %ls.", *LevelToLoad);
 	CLEAR_WARN_COLOR();
 
 	FString MapLoadCommand = FString::Printf(TEXT("MAP LOAD FILE=%s TEMPLATE=0 SHOWPROGRESS=0 FEATURELEVEL=3"), *LevelToLoad);
@@ -139,7 +139,7 @@ bool UConvertLevelsToExternalActorsCommandlet::CheckExternalActors(const FString
 				{
 					FString Filename = FPackageName::LongPackageNameToFilename(DuplicatedActorFilesPaths[i].ToString(), FPackageName::GetAssetPackageExtension());
 
-					UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Warning, TEXT("Found duplicated actor file %s"), *Filename);
+					UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Warning, "Found duplicated actor file %ls", *Filename);
 
 					if (bRepair)
 					{
@@ -164,10 +164,10 @@ bool UConvertLevelsToExternalActorsCommandlet::AddPackageToSourceControl(UPackag
 
 		if (SourceControlState.IsValid() && !SourceControlState->IsSourceControlled())
 		{
-			UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Log, TEXT("Adding package %s to revision control"), *PackageFilename);
+			UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Log, "Adding package %ls to revision control", *PackageFilename);
 			if (GetSourceControlProvider().Execute(ISourceControlOperation::Create<FMarkForAdd>(), Package) != ECommandResult::Succeeded)
 			{
-				UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Error adding %s to revision control."), *PackageFilename);
+				UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Error adding %ls to revision control.", *PackageFilename);
 				return false;
 			}
 		}
@@ -186,7 +186,7 @@ bool UConvertLevelsToExternalActorsCommandlet::SavePackage(UPackage* Package)
 
 	if (SaveResult.Result != ESavePackageResult::Success)
 	{
-		UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Error saving %s"), *PackageFileName);
+		UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Error saving %ls", *PackageFileName);
 		return false;
 	}
 
@@ -205,22 +205,22 @@ bool UConvertLevelsToExternalActorsCommandlet::CheckoutPackage(UPackage* Package
 			FString OtherCheckedOutUser;
 			if (SourceControlState->IsCheckedOutOther(&OtherCheckedOutUser))
 			{
-				UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Overwriting package %s already checked out by %s, will not submit"), *PackageFilename, *OtherCheckedOutUser);
+				UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Overwriting package %ls already checked out by %ls, will not submit", *PackageFilename, *OtherCheckedOutUser);
 				return false;
 			}
 			else if (!SourceControlState->IsCurrent())
 			{
-				UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Overwriting package %s (not at head revision), will not submit"), *PackageFilename);
+				UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Overwriting package %ls (not at head revision), will not submit", *PackageFilename);
 				return false;
 			}
 			else if (SourceControlState->IsCheckedOut() || SourceControlState->IsAdded())
 			{
-				UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Log, TEXT("Skipping package %s (already checked out)"), *PackageFilename);
+				UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Log, "Skipping package %ls (already checked out)", *PackageFilename);
 				return true;
 			}
 			else if (SourceControlState->IsSourceControlled())
 			{
-				UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Log, TEXT("Checking out package %s from revision control"), *PackageFilename);
+				UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Log, "Checking out package %ls from revision control", *PackageFilename);
 				return GetSourceControlProvider().Execute(ISourceControlOperation::Create<FCheckOut>(), Package) == ECommandResult::Succeeded;
 			}
 		}
@@ -232,7 +232,7 @@ bool UConvertLevelsToExternalActorsCommandlet::CheckoutPackage(UPackage* Package
 		{
 			if (!IPlatformFile::GetPlatformPhysical().SetReadOnly(*PackageFilename, false))
 			{
-				UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Error setting %s writable"), *PackageFilename);
+				UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Error setting %ls writable", *PackageFilename);
 				return false;
 			}
 		}
@@ -248,7 +248,7 @@ bool UConvertLevelsToExternalActorsCommandlet::DeleteFile(const FString& Filenam
 		if (!IPlatformFile::GetPlatformPhysical().SetReadOnly(*Filename, false) ||
 			!IPlatformFile::GetPlatformPhysical().DeleteFile(*Filename))
 		{
-			UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Error deleting %s"), *Filename);
+			UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Error deleting %ls", *Filename);
 			return false;
 		}
 	}
@@ -261,38 +261,38 @@ bool UConvertLevelsToExternalActorsCommandlet::DeleteFile(const FString& Filenam
 			FString OtherCheckedOutUser;
 			if (SourceControlState->IsCheckedOutOther(&OtherCheckedOutUser))
 			{
-				UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Overwriting package %s already checked out by %s, will not submit"), *Filename, *OtherCheckedOutUser);
+				UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Overwriting package %ls already checked out by %ls, will not submit", *Filename, *OtherCheckedOutUser);
 				return false;
 			}
 			else if (!SourceControlState->IsCurrent())
 			{
-				UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Overwriting package %s (not at head revision), will not submit"), *Filename);
+				UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Overwriting package %ls (not at head revision), will not submit", *Filename);
 				return false;
 			}
 			else if (SourceControlState->IsAdded())
 			{
 				if (GetSourceControlProvider().Execute(ISourceControlOperation::Create<FRevert>(), Filename) != ECommandResult::Succeeded)
 				{
-					UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Error reverting package %s from revision control"), *Filename);
+					UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Error reverting package %ls from revision control", *Filename);
 					return false;
 				}
 			}
 			else
 			{
-				UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Log, TEXT("Deleting package %s from revision control"), *Filename);
+				UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Log, "Deleting package %ls from revision control", *Filename);
 
 				if (SourceControlState->IsCheckedOut())
 				{
 					if (GetSourceControlProvider().Execute(ISourceControlOperation::Create<FRevert>(), Filename) != ECommandResult::Succeeded)
 					{
-						UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Error reverting package %s from revision control"), *Filename);
+						UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Error reverting package %ls from revision control", *Filename);
 						return false;
 					}
 				}
 
 				if (GetSourceControlProvider().Execute(ISourceControlOperation::Create<FDelete>(), Filename) != ECommandResult::Succeeded)
 				{
-					UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Error deleting package %s from revision control"), *Filename);
+					UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Error deleting package %ls from revision control", *Filename);
 					return false;
 				}
 			}
@@ -301,7 +301,7 @@ bool UConvertLevelsToExternalActorsCommandlet::DeleteFile(const FString& Filenam
 		{
 			if (!IFileManager::Get().Delete(*Filename, false, true))
 			{
-				UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Error deleting package %s locally"), *Filename);
+				UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Error deleting package %ls locally", *Filename);
 				return false;
 			}
 		}
@@ -320,7 +320,7 @@ int32 UConvertLevelsToExternalActorsCommandlet::Main(const FString& Params)
 	// Need at least the level to convert
 	if (Tokens.Num() < 1)
 	{
-		UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("ConvertLevelToExternalActors bad parameters"));
+		UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "ConvertLevelToExternalActors bad parameters");
 		return 1;
 	}
 
@@ -336,14 +336,14 @@ int32 UConvertLevelsToExternalActorsCommandlet::Main(const FString& Params)
 	// This will convert incomplete package name to a fully qualifed path
 	if (!FPackageName::SearchForPackageOnDisk(Tokens[0], &Tokens[0]))
 	{
-		UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Unknown level '%s'"), *Tokens[0]);
+		UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Unknown level '%ls'", *Tokens[0]);
 		return 1;
 	}
 
 	// Check external actors consistency for this level
 	if (!CheckExternalActors(Tokens[0], bRepairActorFiles))
 	{
-		UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("External actor files inconsistency"));
+		UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "External actor files inconsistency");
 		return 1;
 	}
 
@@ -351,7 +351,7 @@ int32 UConvertLevelsToExternalActorsCommandlet::Main(const FString& Params)
 	ULevel* MainLevel = LoadLevel(Tokens[0]);
 	if (!MainLevel)
 	{
-		UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Unable to load level '%s'"), *Tokens[0]);
+		UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Unable to load level '%ls'", *Tokens[0]);
 		return 1;
 	}
 
@@ -371,7 +371,7 @@ int32 UConvertLevelsToExternalActorsCommandlet::Main(const FString& Params)
 		if (!Level->bContainsStableActorGUIDs)
 		{
 			bNeedsResaveSubLevels |= true;
-			UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Error, TEXT("Unable to convert level '%s' with non-stable actor GUIDs. Resave the level before converting."), *Level->GetPackage()->GetName());
+			UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Error, "Unable to convert level '%ls' with non-stable actor GUIDs. Resave the level before converting.", *Level->GetPackage()->GetName());
 		}
 	}
 
@@ -405,7 +405,7 @@ int32 UConvertLevelsToExternalActorsCommandlet::Main(const FString& Params)
 	}
 
 	// Save packages
-	UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Log, TEXT("Saving %d packages."), PackagesToSave.Num());
+	UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Log, "Saving %d packages.", PackagesToSave.Num());
 	for (UPackage* PackageToSave : PackagesToSave)
 	{
 		if (!SavePackage(PackageToSave))
@@ -423,6 +423,6 @@ int32 UConvertLevelsToExternalActorsCommandlet::Main(const FString& Params)
 		}
 	}
 
-	UE_LOG(LogConvertLevelsToExternalActorsCommandlet, Log, TEXT("Conversion took %.2f seconds"), ConversionTimer.GetTime());
+	UE_LOGF(LogConvertLevelsToExternalActorsCommandlet, Log, "Conversion took %.2f seconds", ConversionTimer.GetTime());
 	return 0;
 }

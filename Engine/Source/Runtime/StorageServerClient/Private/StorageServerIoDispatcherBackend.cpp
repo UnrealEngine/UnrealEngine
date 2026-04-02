@@ -126,7 +126,7 @@ uint32 FStorageServerIoDispatcherBackend::Run()
 		{
 			if (!WaitForBatchToComplete(10000))
 			{
-				UE_LOG(LogIoDispatcher, Warning, TEXT("Outstanding requests when shutting down storage server backend"));
+				UE_LOGF(LogIoDispatcher, Warning, "Outstanding requests when shutting down storage server backend");
 				return 0;
 			}
 		}

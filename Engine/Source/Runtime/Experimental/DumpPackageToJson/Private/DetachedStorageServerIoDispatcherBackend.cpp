@@ -130,7 +130,7 @@ void FDetachedStorageServerIoDispatcherBackend::PatchPackageNameInZenPackageHead
 
 	if (NewNameMapBytes.Num() != NameMapSize)
 	{
-		UE_LOG(LogDumpPackageToJson, Error, TEXT("Unable to patch zen header in place, old name table size %lli new name table size %d"), NameMapSize, NewNameMapBytes.Num());
+		UE_LOGF(LogDumpPackageToJson, Error, "Unable to patch zen header in place, old name table size %lli new name table size %d", NameMapSize, NewNameMapBytes.Num());
 		return;
 	}
 

@@ -893,7 +893,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 						// If all slots are uploading on a server, skip the report instead of hitching
 						if (IsRunningDedicatedServer())
 						{
-							UE_LOG(LogCore, Warning, TEXT("Too many reports already in progress, skipping upload of this one."));
+							UE_LOGF(LogCore, Warning, "Too many reports already in progress, skipping upload of this one.");
 							bFoundEmptySlot = true;
 						}
 						else
@@ -912,7 +912,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 								// Take over this uploading slot and kill it
 								if (UnixCrashReporterTracker::Processes[0].Status.compare_exchange_weak(IsUploading, IsKilling))
 								{
-									UE_LOG(LogCore, Warning, TEXT("Terminated CrashReport process[0]"));
+									UE_LOGF(LogCore, Warning, "Terminated CrashReport process[0]");
 
 									FPlatformProcess::TerminateProc(UnixCrashReporterTracker::Processes[0].Process);
 									UnixCrashReporterTracker::Processes[0].Process = FProcHandle();
@@ -947,7 +947,7 @@ void FUnixCrashContext::GenerateCrashInfoAndLaunchReporter() const
 		}
 		else
 		{
-			UE_LOG(LogCore, Warning, TEXT("MakeDirectory %s failed"), *CrashInfoAbsolute);
+			UE_LOGF(LogCore, Warning, "MakeDirectory %ls failed", *CrashInfoAbsolute);
 		}
 	}
 

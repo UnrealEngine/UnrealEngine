@@ -1055,7 +1055,7 @@ private:
 		}
 #endif // WITH_EDITOR
 
-		UE_CLOG(Controller == nullptr, LogConsoleResponse, Error, TEXT("GameplayDebugger not available"));
+		UE_CLOGF(Controller == nullptr, LogConsoleResponse, Error, "GameplayDebugger not available");
 		return Controller;
 	}
 
@@ -1118,13 +1118,13 @@ private:
 
 		if (Args.Num() != 1)
 		{
-			UE_LOG(LogConsoleResponse, Error, TEXT("Missing category index parameter. Usage: gdt.ToggleCategory <CategoryIdx>"));
+			UE_LOGF(LogConsoleResponse, Error, "Missing category index parameter. Usage: gdt.ToggleCategory <CategoryIdx>");
 			return;
 		}
 
 		if (!Args[0].IsNumeric())
 		{
-			UE_LOG(LogConsoleResponse, Error, TEXT("Must provide numerical value as index. Usage: gdt.ToggleCategory <CategoryIdx>"));
+			UE_LOGF(LogConsoleResponse, Error, "Must provide numerical value as index. Usage: gdt.ToggleCategory <CategoryIdx>");
 			return;
 		}
 		
@@ -1139,7 +1139,7 @@ private:
 		
 		if (!(Controller->SlotCategoryIds.IsValidIndex(SlotIdx) && SlotIdx <= MaxSlotIdx))
 		{
-			UE_LOG(LogConsoleResponse, Error, TEXT("Requires a category index in the active row [0..%d]. Usage: gdt.ToggleCategory CategoryIndex"), MaxSlotIdx);
+			UE_LOGF(LogConsoleResponse, Error, "Requires a category index in the active row [0..%d]. Usage: gdt.ToggleCategory CategoryIndex", MaxSlotIdx);
 			return;
 		}
 		
@@ -1151,14 +1151,14 @@ private:
 		UGameplayDebuggerLocalController* Controller = GetController(InWorld);
 		if (Controller == nullptr || Controller->CachedReplicator == nullptr)
 		{
-			UE_CLOG(Controller != nullptr && Controller->CachedReplicator == nullptr, 
-				LogConsoleResponse, Error, TEXT("Failed due to CachedReplicator being Null"));
+			UE_CLOGF(Controller != nullptr && Controller->CachedReplicator == nullptr, 
+				LogConsoleResponse, Error, "Failed due to CachedReplicator being Null");
 			return;
 		}
 
 		if (Args.Num() < 1)
 		{
-			UE_LOG(LogConsoleResponse, Error, TEXT("Missing category name parameter. Usage: gdt.EnableCategory <CategoryNamePattern> [Enable]"));
+			UE_LOGF(LogConsoleResponse, Error, "Missing category name parameter. Usage: gdt.EnableCategory <CategoryNamePattern> [Enable]");
 			return;
 		}
 
@@ -1183,13 +1183,13 @@ private:
 	{
 		if (Args.Num() != 1)
 		{
-			UE_LOG(LogConsoleResponse, Error, TEXT("Missing \'fontSize\' parameter. Usage: gdt.fontsize <fontSize>"));
+			UE_LOGF(LogConsoleResponse, Error, "Missing \'fontSize\' parameter. Usage: gdt.fontsize <fontSize>");
 			return;
 		}
 
 		if (!Args[0].IsNumeric())
 		{
-			UE_LOG(LogConsoleResponse, Error, TEXT("Must provide numerical value as \'fontSize\'. Usage: gdt.fontsize <fontSize>"));
+			UE_LOGF(LogConsoleResponse, Error, "Must provide numerical value as \'fontSize\'. Usage: gdt.fontsize <fontSize>");
 			return;
 		}
 	

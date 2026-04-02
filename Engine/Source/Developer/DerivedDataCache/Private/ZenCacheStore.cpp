@@ -159,7 +159,7 @@ public:
 
 	~FZenCacheStore() final;
 
-	inline const FSharedString& GetName() const { return NodeName; }
+	inline const FString& GetName() const { return NodeName; }
 
 	/**
 	 * Checks if cache service is usable (reachable and accessible).
@@ -203,6 +203,7 @@ public:
 	// ILegacyCacheStore
 
 	void LegacyStats(FDerivedDataCacheStatsNode& OutNode) final;
+	bool LegacyDebugOptions(FBackendDebugOptions& Options) final;
 
 	const Zen::FZenServiceInstance& GetServiceInstance() const { return ZenService.GetInstance(); }
 
@@ -271,7 +272,7 @@ private:
 
 	class FRequestAsyncCbPackageReceiver;
 
-	FSharedString NodeName;
+	FString NodeName;
 	FString Namespace;
 	UE::Zen::FScopeZenService ZenService;
 	ICacheStoreOwner* StoreOwner = nullptr;
@@ -285,6 +286,7 @@ private:
 	int32 MaxBatchPutKB = 1024;
 	int32 CacheRecordBatchSize = 8;
 	int32 CacheChunksBatchSize = 8;
+	FBackendDebugOptions DebugOptions;
 	FAnsiString RpcUri;
 	std::atomic<int64> LastPerformanceEvaluationTicks;
 	TOptional<FThread> PerformanceEvaluationThread;
@@ -391,8 +393,8 @@ bool FZenCacheStore::ValidateAndPrepareReceivedValue(
 
 	if (!Value.HasData())
 	{
-		UE_LOG(LogDerivedDataCache, Verbose,
-			TEXT("%s: Cache miss with missing value %s with hash %s for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose,
+			"%ls: Cache miss with missing value %ls with hash %ls for %ls from '%.*ls'",
 			*GetName(), *WriteToString<16>(Id), *WriteToString<48>(Value.GetRawHash()), *WriteToString<96>(Key),
 			Name.Len(), Name.GetData());
 		return false;
@@ -400,7 +402,7 @@ bool FZenCacheStore::ValidateAndPrepareReceivedValue(
 
 	if (Value.GetRawHash().IsZero() || Value.GetRawSize() == MAX_uint64)
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache miss with invalid value for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache miss with invalid value for %ls from '%.*ls'",
 			*GetName(), *WriteToString<96>(Key), Name.Len(), Name.GetData());
 		OutValue = Value.RemoveData();
 		return false;
@@ -408,8 +410,8 @@ bool FZenCacheStore::ValidateAndPrepareReceivedValue(
 
 	if (Value.GetData().GetRawHash() != Value.GetRawHash())
 	{
-		UE_LOG(LogDerivedDataCache, Display,
-			TEXT("%s: Cache miss with corrupted value %s with hash %s for %s from '%.*s'"),
+		UE_LOGF(LogDerivedDataCache, Display,
+			"%ls: Cache miss with corrupted value %ls with hash %ls for %ls from '%.*ls'",
 			*GetName(), *WriteToString<16>(Id), *WriteToString<48>(Value.GetRawHash()),
 			*WriteToString<96>(Key), Name.Len(), Name.GetData());
 		OutValue = Value.RemoveData();
@@ -513,22 +515,29 @@ public:
 						RequestWithStats.Stats.Latency = FMonotonicTimeSpan::Infinity();
 
 						const FCacheKey& Key = RequestWithStats.Request.Record.GetKey();
-						const bool bPutSucceeded = ResponseField.AsBool();
+						bool bPutSucceeded = ResponseField.AsBool();
+
+						if (CacheStore.DebugOptions.ShouldSimulatePutMiss(Key))
+						{
+							UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for put of %ls from '%ls'",
+								*CacheStore.GetName(), *WriteToString<96>(Key), *RequestWithStats.Request.Name);
+							bPutSucceeded = false;
+						}
 
 						bPutSucceeded ? OnHit(RequestWithStats, DetailsFieldIt.AsObject()) : OnMiss(RequestWithStats, DetailsFieldIt.AsObject());
 						++DetailsFieldIt;
 					}
 					if (RequestIndex != Batch.Num())
 					{
-						UE_LOG(LogDerivedDataCache, Display,
-							TEXT("%s: Invalid response received from PutCacheRecords RPC: %d results expected, received %d, from %s"),
+						UE_LOGF(LogDerivedDataCache, Display,
+							"%ls: Invalid response received from PutCacheRecords RPC: %d results expected, received %d, from %ls",
 							*CacheStore.GetName(), Batch.Num(), RequestIndex, *WriteToString<256>(*HttpResponse));
 					}
 				}
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
-					UE_LOG(LogDerivedDataCache, Display,
-						TEXT("%s: Error response received from PutCacheRecords RPC: from %s. \"%.*s\""),
+					UE_LOGF(LogDerivedDataCache, Display,
+						"%ls: Error response received from PutCacheRecords RPC: from %ls. \"%.*ls\"",
 						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse), ResponseText.Len(), ResponseText.GetData());
 				}
 
@@ -601,7 +610,7 @@ private:
 				};
 				if (ExistingRecord && !Algo::CompareBy(ExistingRecord.Get().GetValues(), RequestWithStats.Request.Record.GetValues(), MakeValueTuple))
 				{
-					UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic record for %s from '%s'"),
+					UE_LOGF(LogDerivedDataCache, Display, "%ls: Cache put found non-deterministic record for %ls from '%ls'",
 						*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
 				}
 
@@ -633,7 +642,7 @@ private:
 			return;
 		}
 
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put complete for %s from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put complete for %ls from '%ls'",
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
@@ -647,12 +656,12 @@ private:
 		FUtf8StringView DetailsMessage = DetailsObject[ANSITEXTVIEW("Message")].AsString();
 		if (DetailsObject && !DetailsMessage.IsEmpty())
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put failed with message '%s' for '%s' from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put failed with message '%ls' for '%ls' from '%ls'",
 				*CacheStore.GetName(), *WriteToString<64>(DetailsMessage), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put failed for '%s' from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put failed for '%ls' from '%ls'",
 				*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
 		}
 
@@ -664,7 +673,7 @@ private:
 	void OnCanceled(const TRequestWithStats<FCachePutRequest>& RequestWithStats)
 	{
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put failed with canceled request for '%s' from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put failed with canceled request for '%ls' from '%ls'",
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Record.GetKey()), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
@@ -779,7 +788,12 @@ public:
 						const FCacheKey& Key = RequestWithStats.Request.Key;
 						FOptionalCacheRecord Record;
 
-						if (!RecordField.IsNull())
+						if (CacheStore.DebugOptions.ShouldSimulateGetMiss(Key))
+						{
+							UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of '%ls' from '%ls'",
+								*CacheStore.GetName(), *WriteToString<96>(Key), *RequestWithStats.Request.Name);
+						}
+						else if (!RecordField.IsNull())
 						{
 							Record = FCacheRecord::Load(Response, RecordField.AsObject());
 						}
@@ -788,15 +802,15 @@ public:
 					}
 					if (RequestIndex != Batch.Num())
 					{
-						UE_LOG(LogDerivedDataCache, Display,
-							TEXT("%s: Invalid response received from GetCacheRecords RPC: %d results expected, received %d, from %s"),
+						UE_LOGF(LogDerivedDataCache, Display,
+							"%ls: Invalid response received from GetCacheRecords RPC: %d results expected, received %d, from %ls",
 							*CacheStore.GetName(), Batch.Num(), RequestIndex, *WriteToString<256>(*HttpResponse));
 					}
 				}
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
-					UE_LOG(LogDerivedDataCache, Display,
-						TEXT("%s: Error response received from GetCacheRecords RPC: from %s.\"%.*s\""),
+					UE_LOGF(LogDerivedDataCache, Display,
+						"%ls: Error response received from GetCacheRecords RPC: from %ls.\"%.*ls\"",
 						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse), ResponseText.Len(), ResponseText.GetData());
 				}
 					
@@ -874,7 +888,7 @@ private:
 
 		if (Status == EStatus::Ok)
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for '%s' from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for '%ls' from '%ls'",
 				*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 		}
 
@@ -889,7 +903,7 @@ private:
 	void OnMiss(const TRequestWithStats<FCacheGetRequest>& RequestWithStats)
 	{
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss for '%s' from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss for '%ls' from '%ls'",
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
@@ -900,7 +914,7 @@ private:
 	void OnCanceled(const TRequestWithStats<FCacheGetRequest>& RequestWithStats)
 	{
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with canceled request for '%s' from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with canceled request for '%ls' from '%ls'",
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
@@ -1006,21 +1020,27 @@ public:
 						// Latency can't be measured for Put operations because it is intertwined with upload time.
 						RequestWithStats.Stats.Latency = FMonotonicTimeSpan::Infinity();
 
-						const bool bPutSucceeded = ResponseField.AsBool();
+						bool bPutSucceeded = ResponseField.AsBool();
+						if (CacheStore.DebugOptions.ShouldSimulatePutMiss(RequestWithStats.Request.Key))
+						{
+							UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for PutValue of %ls from '%ls'",
+								*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
+							bPutSucceeded = false;
+						}
 						bPutSucceeded ? OnHit(RequestWithStats, DetailsFieldIt.AsObjectView()) : OnMiss(RequestWithStats, DetailsFieldIt.AsObjectView());
 						++DetailsFieldIt;
 					}
 					if (RequestIndex != Batch.Num())
 					{
-						UE_LOG(LogDerivedDataCache, Display,
-							TEXT("%s: Invalid response received from PutCacheValues RPC: %d results expected, received %d, from %s"),
+						UE_LOGF(LogDerivedDataCache, Display,
+							"%ls: Invalid response received from PutCacheValues RPC: %d results expected, received %d, from %ls",
 							*CacheStore.GetName(), Batch.Num(), RequestIndex, *WriteToString<256>(*HttpResponse));
 					}
 				}
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
-					UE_LOG(LogDerivedDataCache, Display,
-						TEXT("%s: Error response received from PutCacheValues RPC: from %s. \"%.*s\""),
+					UE_LOGF(LogDerivedDataCache, Display,
+						"%ls: Error response received from PutCacheValues RPC: from %ls. \"%.*ls\"",
 						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse), ResponseText.Len(), ResponseText.GetData());
 				}
 
@@ -1072,9 +1092,9 @@ private:
 			const FIoHash RawHash = DetailsObjectView["RawHash"].AsHash();
 			const uint64 RawSize = DetailsObjectView["RawSize"].AsUInt64(MAX_uint64);
 
-			UE_CLOG(!EnumHasAnyFlags(RequestWithStats.Request.Policy, ECachePolicy::NonDeterministic),
-				LogDerivedDataCache, Display, TEXT("%s: Cache put found non-deterministic value "
-				"with new hash %s and existing hash %s for %s from '%s'"),
+			UE_CLOGF(!EnumHasAnyFlags(RequestWithStats.Request.Policy, ECachePolicy::NonDeterministic),
+				LogDerivedDataCache, Display, "%ls: Cache put found non-deterministic value "
+				"with new hash %ls and existing hash %ls for %ls from '%ls'",
 				*CacheStore.GetName(), *WriteToString<48>(Value.GetRawHash()), *WriteToString<48>(RawHash),
 				*WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
@@ -1088,7 +1108,7 @@ private:
 			return;
 		}
 
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put complete for %s from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put complete for %ls from '%ls'",
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
@@ -1102,12 +1122,12 @@ private:
 		FUtf8StringView DetailsMessage = DetailsObjectView[ANSITEXTVIEW("Message")].AsString();
 		if (DetailsObjectView && !DetailsMessage.IsEmpty())
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put failed for '%s' from '%s' with message '%s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put failed for '%ls' from '%ls' with message '%ls'",
 				*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name, *WriteToString<64>(DetailsMessage));
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put failed for '%s' from '%s'"),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put failed for '%ls' from '%ls'",
 				*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 		}
 
@@ -1119,7 +1139,7 @@ private:
 	void OnCanceled(const TRequestWithStats<FCachePutValueRequest>& RequestWithStats)
 	{
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put failed with canceled request for '%s' from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put failed with canceled request for '%ls' from '%ls'",
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
@@ -1230,7 +1250,12 @@ public:
 
 						FCbObjectView ResultObj = ResultField.AsObjectView();
 						TOptional<FValue> Value;
-						if (FIoHash RawHash = ResultObj[ANSITEXTVIEW("RawHash")].AsHash(); !RawHash.IsZero())
+						if (CacheStore.DebugOptions.ShouldSimulateGetMiss(RequestWithStats.Request.Key))
+						{
+							UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for GetValue of '%ls' from '%ls'",
+								*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
+						}
+						else if (FIoHash RawHash = ResultObj[ANSITEXTVIEW("RawHash")].AsHash(); !RawHash.IsZero())
 						{
 							if (EnumHasAnyFlags(RequestWithStats.Request.Policy, ECachePolicy::SkipData))
 							{
@@ -1255,15 +1280,15 @@ public:
 					}
 					if (RequestIndex != Batch.Num())
 					{
-						UE_LOG(LogDerivedDataCache, Display,
-							TEXT("%s: Invalid response received from GetCacheValues RPC: %d results expected, received %d from %s"),
+						UE_LOGF(LogDerivedDataCache, Display,
+							"%ls: Invalid response received from GetCacheValues RPC: %d results expected, received %d from %ls",
 							*CacheStore.GetName(), Batch.Num(), RequestIndex, *WriteToString<256>(*HttpResponse));
 					}
 				}
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
-					UE_LOG(LogDerivedDataCache, Display,
-						TEXT("%s: Error response received from GetCacheValues RPC: from %s. \"%.*s\""),
+					UE_LOGF(LogDerivedDataCache, Display,
+						"%ls: Error response received from GetCacheValues RPC: from %ls. \"%.*ls\"",
 						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse), ResponseText.Len(), ResponseText.GetData());
 				}
 
@@ -1303,7 +1328,7 @@ private:
 			return;
 		}
 
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for '%s' from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for '%ls' from '%ls'",
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
@@ -1317,7 +1342,7 @@ private:
 	void OnMiss(const TRequestWithStats<FCacheGetValueRequest>& RequestWithStats)
 	{
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss for '%s' from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss for '%ls' from '%ls'",
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
@@ -1328,7 +1353,7 @@ private:
 	void OnCanceled(const TRequestWithStats<FCacheGetValueRequest>& RequestWithStats)
 	{
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with canceled request for '%s' from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with canceled request for '%ls' from '%ls'",
 			*CacheStore.GetName(), *WriteToString<96>(RequestWithStats.Request.Key), *RequestWithStats.Request.Name);
 
 		RequestTimer.Stop();
@@ -1459,7 +1484,12 @@ public:
 						uint64 RawSize = 0;
 						FSharedBuffer RequestedBytes;
 						const FCacheGetChunkRequest& Request = RequestWithStats.Request;
-						if (RawHash = ResultView[ANSITEXTVIEW("RawHash")].AsHash(); !RawHash.IsZero())
+						if (CacheStore.DebugOptions.ShouldSimulateGetMiss(Request.Key))
+						{
+							UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Simulated miss for get of '%ls' from '%ls'",
+								*CacheStore.GetName(), *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
+						}
+						else if (RawHash = ResultView[ANSITEXTVIEW("RawHash")].AsHash(); !RawHash.IsZero())
 						{
 							if (EnumHasAnyFlags(RequestWithStats.Request.Policy, ECachePolicy::SkipData))
 							{
@@ -1498,8 +1528,8 @@ public:
 				}
 				else if (!bCanceled && (HttpResponse->GetStatusCode() != 404))
 				{
-					UE_LOG(LogDerivedDataCache, Display,
-						TEXT("%s: Error response received from GetChunks RPC: from %s. \"%.*s\""),
+					UE_LOGF(LogDerivedDataCache, Display,
+						"%ls: Error response received from GetChunks RPC: from %ls. \"%.*ls\"",
 						*CacheStore.GetName(), *WriteToString<256>(*HttpResponse), ResponseText.Len(), ResponseText.GetData());
 				}
 
@@ -1524,7 +1554,7 @@ private:
 	{
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
 		const FCacheGetChunkRequest& Request = RequestWithStats.Request;
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache hit for '%s' from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache hit for '%ls' from '%ls'",
 			*CacheStore.GetName(), *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 
 		// This is a rough estimate of physical read size until Zen communicates stats with each response.
@@ -1544,7 +1574,7 @@ private:
 	{
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
 		const FCacheGetChunkRequest& Request = RequestWithStats.Request;
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with missing value '%s' for '%s' from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with missing value '%ls' for '%ls' from '%ls'",
 			*CacheStore.GetName(), *WriteToString<16>(Request.Id), *WriteToString<96>(Request.Key), *Request.Name);
 
 		RequestTimer.Stop();
@@ -1556,7 +1586,7 @@ private:
 	{
 		FRequestTimer RequestTimer(RequestWithStats.Stats);
 		const FCacheGetChunkRequest& Request = RequestWithStats.Request;
-		UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache miss with canceled request for '%s' from '%s'"),
+		UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache miss with canceled request for '%ls' from '%ls'",
 			*CacheStore.GetName(), *WriteToString<96>(Request.Key, '/', Request.Id), *Request.Name);
 
 		RequestTimer.Stop();
@@ -1584,7 +1614,7 @@ void FZenCacheStore::FPutOp::ForwardAsGet(const TRequestWithStats<FCachePutReque
 				Response.Status = EStatus::Ok;
 			}
 
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put %s for %s from '%s'"), *CacheStore.GetName(),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put %ls for %ls from '%ls'", *CacheStore.GetName(),
 				Response.Status == EStatus::Ok ? TEXT("complete") :
 				Response.Status == EStatus::Canceled ? TEXT("failed with canceled request") : TEXT("failed"),
 				*WriteToString<96>(Response.Record.GetKey()), *Response.Name);
@@ -1603,7 +1633,7 @@ void FZenCacheStore::FPutValueOp::ForwardAsGet(const TRequestWithStats<FCachePut
 	TRefCountPtr<FGetValueOp> GetValueOp = CacheStore.MakeAsyncOp<FGetValueOp>(CacheStore, Owner, MakeArrayView(Request),
 		[this, OpRef = TRefCountPtr<FPutValueOp>(this), &RequestWithStats](FCacheGetValueResponse&& Response)
 		{
-			UE_LOG(LogDerivedDataCache, Verbose, TEXT("%s: Cache put %s for %s from '%s'"), *CacheStore.GetName(),
+			UE_LOGF(LogDerivedDataCache, Verbose, "%ls: Cache put %ls for %ls from '%ls'", *CacheStore.GetName(),
 				Response.Status == EStatus::Ok ? TEXT("complete") :
 				Response.Status == EStatus::Canceled ? TEXT("failed with canceled request") : TEXT("failed"),
 				*WriteToString<96>(Response.Key), *Response.Name);
@@ -1907,16 +1937,16 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 		if (ReadinessResponse->GetErrorCode() == EHttpErrorCode::None &&
 			(ReadinessResponse->GetStatusCode() >= 200 && ReadinessResponse->GetStatusCode() <= 299))
 		{
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Using ZenServer HTTP service at %s with namespace %s status: %s."),
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Using ZenServer HTTP service at %ls with namespace %ls status: %ls.",
 				*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace, *ResponseString);
 		}
 		else
 		{
 			if (ZenService.GetInstance().IsServiceRunningLocally())
 			{
-				UE_LOG(LogDerivedDataCache, Warning,
-					TEXT("%s: Unable to reach ZenServer HTTP service at %s with namespace %s. ErrorCode: %s, Error: %s, Status: %d, Response: %s"),
+				UE_LOGF(LogDerivedDataCache, Warning,
+					"%ls: Unable to reach ZenServer HTTP service at %ls with namespace %ls. ErrorCode: %ls, Error: %ls, Status: %d, Response: %ls",
 					*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace,
 					*WriteToString<16>(LexToString(ReadinessResponse->GetErrorCode())),
 					ReadinessResponse->GetStatusCode() == 0 ? TEXT("") : *WriteToString<64>(ReadinessResponse->GetError()),
@@ -1925,8 +1955,8 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 			}
 			else
 			{
-				UE_LOG(LogDerivedDataCache, Display,
-					TEXT("%s: Unable to reach ZenServer HTTP service at %s with namespace %s. ErrorCode: %s, Error: %s, Status: %d, Response: %s"),
+				UE_LOGF(LogDerivedDataCache, Display,
+					"%ls: Unable to reach ZenServer HTTP service at %ls with namespace %ls. ErrorCode: %ls, Error: %ls, Status: %d, Response: %ls",
 					*GetName(), ZenServiceEndpoint.GetName().GetData(), *Namespace,
 					*WriteToString<16>(LexToString(ReadinessResponse->GetErrorCode())),
 					ReadinessResponse->GetStatusCode() == 0 ? TEXT("") : *WriteToString<64>(ReadinessResponse->GetError()),
@@ -1972,27 +2002,27 @@ void FZenCacheStore::Initialize(const FZenCacheStoreParams& Params)
 			Flags = OperationalFlags & ~(ECacheStoreFlags::Store | ECacheStoreFlags::Query);
 			if (bIsLocalConnection)
 			{
-				UE_LOG(LogDerivedDataCache, Display,
-					TEXT("%s: Readiness check failed. "
+				UE_LOGF(LogDerivedDataCache, Display,
+					"%ls: Readiness check failed. "
 						"It will be deactivated until responsiveness improves. "
 						"If this is consistent, consider disabling this cache store through "
 						"the use of the '-ddc=NoZenLocalFallback' or '-ddc=InstalledNoZenLocalFallback' "
-						"commandline arguments."),
+						"commandline arguments.",
 					*GetName());
 			}
 			else
 			{
-				UE_LOG(LogDerivedDataCache, Display,
-					TEXT("%s: Readiness check failed. "
+				UE_LOGF(LogDerivedDataCache, Display,
+					"%ls: Readiness check failed. "
 						"It will be deactivated until responsiveness improves. "
 						"If this is consistent, consider disabling this cache store through "
-						"environment variables or other configuration."),
+						"environment variables or other configuration.",
 					*GetName());
 			}
 			bDeactivatedForPerformance.store(true, std::memory_order_relaxed);
 		}
 
-		StoreOwner->Add(NodeName, this, Flags);
+		StoreOwner->Add(this, Flags);
 		TStringBuilder<256> Path(InPlace, ZenService.GetInstance().GetPath(), TEXTVIEW(" ("), Namespace, TEXTVIEW(")"));
 		StoreStats = StoreOwner->CreateStats(this, Flags, TEXT("Zen"), *Params.Name, Path);
 		bTryEvaluatePerformance = !GIsBuildMachine && (StoreStats != nullptr) && (DeactivateAtMs > 0.0f);
@@ -2127,9 +2157,9 @@ void FZenCacheStore::ActivatePerformanceEvaluationThread()
 							if (bDeactivatedForPerformance.load(std::memory_order_relaxed))
 							{
 								StoreOwner->SetFlags(this, OperationalFlags);
-								UE_LOG(LogDerivedDataCache, Display,
-									TEXT("%s: Performance has improved and meets minimum performance criteria. "
-										"It will be reactivated now."),
+								UE_LOGF(LogDerivedDataCache, Display,
+									"%ls: Performance has improved and meets minimum performance criteria. "
+										"It will be reactivated now.",
 									*GetName());
 								bDeactivatedForPerformance.store(false, std::memory_order_relaxed);
 								UpdateStatus();
@@ -2222,11 +2252,11 @@ void FZenCacheStore::ConditionalEvaluatePerformance()
 		if (!bDeactivatedForPerformance.load(std::memory_order_relaxed))
 		{
 			StoreOwner->SetFlags(this, OperationalFlags & ~(ECacheStoreFlags::Store | ECacheStoreFlags::Query));
-			UE_LOG(LogDerivedDataCache, Display,
-				TEXT("%s: Performance does not meet minimum criteria. "
+			UE_LOGF(LogDerivedDataCache, Display,
+				"%ls: Performance does not meet minimum criteria. "
 					"It will be deactivated until performance measurements improve. "
 					"If this is consistent, consider disabling this cache store through "
-					"environment variables or other configuration."),
+					"environment variables or other configuration.",
 				*GetName());
 			bDeactivatedForPerformance.store(true, std::memory_order_relaxed);
 			UpdateStatus();
@@ -2254,6 +2284,12 @@ void FZenCacheStore::UpdateStatus()
 void FZenCacheStore::LegacyStats(FDerivedDataCacheStatsNode& OutNode)
 {
 	checkNoEntry();
+}
+
+bool FZenCacheStore::LegacyDebugOptions(FBackendDebugOptions& InOptions)
+{
+	DebugOptions = InOptions;
+	return true;
 }
 
 void FZenCacheStore::Put(
@@ -2320,7 +2356,7 @@ void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Using ServerID=%s which was not found in [%s]"), NodeName, *ServerId, ServerSection);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Using ServerID=%ls which was not found in [%ls]", NodeName, *ServerId, ServerSection);
 		}
 	}
 
@@ -2334,7 +2370,7 @@ void FZenCacheStoreParams::Parse(const TCHAR* NodeName, const TCHAR* Config)
 
 	if (bReadOnly && bWriteOnly)
 	{
-		UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Both ReadOnly and WriteOnly specified.  This cache store will be inactive."), NodeName);
+		UE_LOGF(LogDerivedDataCache, Display, "%ls: Both ReadOnly and WriteOnly specified.  This cache store will be inactive.", NodeName);
 	}
 
 	// Sandbox and flush configuration for use in Cold/Warm type use cases
@@ -2370,14 +2406,14 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 
 	if (Params.Host == TEXTVIEW("None"))
 	{
-		UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Disabled because Host is set to 'None'"), NodeName);
+		UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because Host is set to 'None'", NodeName);
 		return nullptr;
 	}
 
 	if (Params.Namespace.IsEmpty())
 	{
 		Params.Namespace = FApp::GetProjectName();
-		UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Missing required parameter 'Namespace', falling back to '%s'"), NodeName, *Params.Namespace);
+		UE_LOGF(LogDerivedDataCache, Warning, "%ls: Missing required parameter 'Namespace', falling back to '%ls'", NodeName, *Params.Namespace);
 	}
 
 	if (!Params.Host.IsEmpty())
@@ -2397,8 +2433,7 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 		else
 		{
 			// If we have multiple hosts and fail to resolve any, we don't want to supply an arbitrary one to use.  We should just disable this cache storage layer.
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Disabled due to inability to resolve best host candidate to use, most likely none of the suggested hosts was reachable.")
-				TEXT(" Attempted hosts were: '%s'."), NodeName, *HostBuilder.GetHostCandidatesString());
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Disabled due to inability to resolve best host candidate to use, most likely none of the suggested hosts was reachable." " Attempted hosts were: '%ls'.", NodeName, *HostBuilder.GetHostCandidatesString());
 			return nullptr;
 		}
 	}
@@ -2411,7 +2446,7 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 	{
 		if (CachePathOverride == TEXT("None"))
 		{
-			UE_LOG(LogDerivedDataCache, Log, TEXT("%s: Disabled because path is set to 'None'"), NodeName);
+			UE_LOGF(LogDerivedDataCache, Log, "%ls: Disabled because path is set to 'None'", NodeName);
 			return nullptr;
 		}
 	}
@@ -2425,7 +2460,7 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 
 		if (!DefaultServiceSettings.IsAutoLaunch())
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Attempting to use a sandbox when there is no default autolaunch configured to inherit settings from.  Cache will be disabled."), NodeName);
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Attempting to use a sandbox when there is no default autolaunch configured to inherit settings from.  Cache will be disabled.", NodeName);
 			return nullptr;
 		}
 
@@ -2463,7 +2498,7 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 			}
 			else
 			{
-				UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Zen DDC could not be flushed due to an existing instance not shutting down when requested."), NodeName);
+				UE_LOGF(LogDerivedDataCache, Warning, "%ls: Zen DDC could not be flushed due to an existing instance not shutting down when requested.", NodeName);
 			}
 		}
 
@@ -2478,11 +2513,11 @@ ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Confi
 	{
 		if (Backend->IsLocalConnection())
 		{
-			UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Failed to contact the service (%s), will not use it."), NodeName, *Backend->GetName());
+			UE_LOGF(LogDerivedDataCache, Warning, "%ls: Failed to contact the service (%ls), will not use it.", NodeName, *Backend->GetName());
 		}
 		else
 		{
-			UE_LOG(LogDerivedDataCache, Display, TEXT("%s: Failed to contact the service (%s), will not use it."), NodeName, *Backend->GetName());
+			UE_LOGF(LogDerivedDataCache, Display, "%ls: Failed to contact the service (%ls), will not use it.", NodeName, *Backend->GetName());
 		}
 		Backend.Reset();
 		return nullptr;
@@ -2500,7 +2535,7 @@ namespace UE::DerivedData
 
 ILegacyCacheStore* CreateZenCacheStore(const TCHAR* NodeName, const TCHAR* Config, ICacheStoreOwner* Owner)
 {
-	UE_LOG(LogDerivedDataCache, Warning, TEXT("%s: Zen cache is not yet supported in the current build configuration."), NodeName);
+	UE_LOGF(LogDerivedDataCache, Warning, "%ls: Zen cache is not yet supported in the current build configuration.", NodeName);
 	return nullptr;
 }
 

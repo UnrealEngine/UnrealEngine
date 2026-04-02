@@ -55,6 +55,6 @@ int32 UShaderCodeLibraryToolsCommandlet::StaticMain(const FString& Params)
 		return FShaderLibraryCooker::CreatePatchLibrary(OldMetaDataDirs, Right, Output, bNativeFormat, bNeedsDeterministicOrder) ? 0 : 1;
 	}
 	
-	UE_LOG(LogShaderCodeLibraryTools, Warning, TEXT("Usage: <Path-To-Old-MetaData> <Path-To-New-MetaData> <Output-Path> [-PreferNativeArchives]\n"));
+	UE_LOGF(LogShaderCodeLibraryTools, Warning, "Usage: <Path-To-Old-MetaData> <Path-To-New-MetaData> <Output-Path> [-PreferNativeArchives]\n");
 	return 0;
 }

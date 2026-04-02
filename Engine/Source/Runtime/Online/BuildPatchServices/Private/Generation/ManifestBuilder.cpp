@@ -120,7 +120,7 @@ namespace BuildPatchServices
 		BuildStructureAdded.Add(Structure);
 		// Add match to map. One chunk can have multiple matches.
 		AllMatches.FindOrAdd(ChunkGuid).Add(Structure);
-		UE_LOG(LogManifestBuilder, Verbose, TEXT("Match added for chunk %s."), *ChunkGuid.ToString());
+		UE_LOGF(LogManifestBuilder, Verbose, "Match added for chunk %ls.", *ChunkGuid.ToString());
 	}
 
 	bool FManifestBuilder::FinalizeData(const TArray<FFileSpan>& FileSpans, TArray<FChunkInfo> ChunkInfo)
@@ -154,13 +154,13 @@ namespace BuildPatchServices
 			}
 			FileManifest.ChunkParts = GetChunkPartsForFile(FileSpan.StartIdx, FileSpan.Size, ReferencedChunks);
 		}
-		UE_LOG(LogManifestBuilder, Verbose, TEXT("Manifest references %d chunks."), ReferencedChunks.Num());
+		UE_LOGF(LogManifestBuilder, Verbose, "Manifest references %d chunks.", ReferencedChunks.Num());
 
 		// Setup chunk list, removing all that were not referenced.
 		Manifest->ChunkDataList.ChunkList = MoveTemp(ChunkInfo);
 		int32 TotalChunkListNum = Manifest->ChunkDataList.ChunkList.Num();
 		Manifest->ChunkDataList.ChunkList.RemoveAll([&](FChunkInfo& Candidate){ return ReferencedChunks.Contains(Candidate.Guid) == false; });
-		UE_LOG(LogManifestBuilder, Verbose, TEXT("Chunk info list trimmed from %d to %d."), TotalChunkListNum, Manifest->ChunkDataList.ChunkList.Num());
+		UE_LOGF(LogManifestBuilder, Verbose, "Chunk info list trimmed from %d to %d.", TotalChunkListNum, Manifest->ChunkDataList.ChunkList.Num());
 
 		// Call OnPostLoad for the file manifest list.
 		Manifest->FileManifestList.OnPostLoad();
@@ -180,7 +180,7 @@ namespace BuildPatchServices
 			uint64 ChunkHash;
 			if(Manifest->GetChunkHash(ReferencedChunk, ChunkHash) == false)
 			{
-				UE_LOG(LogManifestBuilder, Error, TEXT("Generated manifest is missing ChunkInfo for chunk %s."), *ReferencedChunk.ToString());
+				UE_LOGF(LogManifestBuilder, Error, "Generated manifest is missing ChunkInfo for chunk %ls.", *ReferencedChunk.ToString());
 				bHasAllInfo = false;
 			}
 		}
@@ -192,7 +192,7 @@ namespace BuildPatchServices
 		// Insert the legacy SHA-based prereq id if we have a prereq path specified but no prereq id.
 		if (Manifest->ManifestMeta.PrereqIds.Num() == 0 && !Manifest->ManifestMeta.PrereqPath.IsEmpty())
 		{
-			UE_LOG(LogManifestBuilder, Log, TEXT("Setting PrereqIds to be the SHA hash of the PrereqPath."));
+			UE_LOGF(LogManifestBuilder, Log, "Setting PrereqIds to be the SHA hash of the PrereqPath.");
 			FSHAHash PrereqHash;
 			Manifest->GetFileHash(Manifest->ManifestMeta.PrereqPath, PrereqHash);
 			Manifest->ManifestMeta.PrereqIds.Add(PrereqHash.ToString());
@@ -205,17 +205,17 @@ namespace BuildPatchServices
 		const bool bBuildStructureIsWhole = BuildStructureAdded.GetHead() == nullptr ? true : BuildStructureAdded.GetHead()->GetNext() == nullptr;
 		if (BuildStructureSize == 0 && !Config.bAllowEmptyBuilds)
 		{
-			UE_LOG(LogManifestBuilder, Error, TEXT("Build structure is empty and was not explicitly allowed."));
+			UE_LOGF(LogManifestBuilder, Error, "Build structure is empty and was not explicitly allowed.");
 			return false;
 		}
 		if (!bBuildStructureIsWhole)
 		{
-			UE_LOG(LogManifestBuilder, Error, TEXT("Build structure added was not whole or complete."));
+			UE_LOGF(LogManifestBuilder, Error, "Build structure added was not whole or complete.");
 			return false;
 		}
 		if (BuildStructureSize != Manifest->GetBuildSize())
 		{
-			UE_LOG(LogManifestBuilder, Error, TEXT("Generated manifest build size did not equal build structure added."));
+			UE_LOGF(LogManifestBuilder, Error, "Generated manifest build size did not equal build structure added.");
 			return false;
 		}
 
@@ -259,7 +259,7 @@ namespace BuildPatchServices
 		}
 		else
 		{
-			UE_LOG(LogManifestBuilder, Error, TEXT("Cannot save manifest when build integrity check did not succeed."));
+			UE_LOGF(LogManifestBuilder, Error, "Cannot save manifest when build integrity check did not succeed.");
 		}
 		return bSuccess;
 	}

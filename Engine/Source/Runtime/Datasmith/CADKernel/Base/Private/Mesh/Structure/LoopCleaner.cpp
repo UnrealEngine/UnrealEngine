@@ -109,7 +109,7 @@ bool FLoopCleaner::CleanLoops()
 		{
 			if (StartSegmentIndex == 0)
 			{
-				UE_LOG(LogCADKernelBase, Warning, TEXT("The outer loop of the surface %d is degenerated. The mesh of this surface is canceled.\n"), Grid.GetFace().GetId());
+				UE_LOGF(LogCADKernelBase, Warning, "The outer loop of the surface %d is degenerated. The mesh of this surface is canceled.\n", Grid.GetFace().GetId());
 				return false;
 			}
 			continue;
@@ -144,7 +144,7 @@ bool FLoopCleaner::CleanLoops()
 		{
 			if (StartSegmentIndex == 0)
 			{
-				UE_LOG(LogCADKernelBase, Warning, TEXT("The outer loop of the surface %d is degenerated. The mesh of this surface is canceled.\n"), Grid.GetFace().GetId());
+				UE_LOGF(LogCADKernelBase, Warning, "The outer loop of the surface %d is degenerated. The mesh of this surface is canceled.\n", Grid.GetFace().GetId());
 				return false;
 			}
 			continue;
@@ -161,7 +161,7 @@ bool FLoopCleaner::CleanLoops()
 		{
 			if (!RemoveSelfIntersectionsOfLoop())
 			{
-				UE_LOG(LogCADKernelBase, Warning, TEXT("Loop intersections of the surface %d cannot be fixed. The mesh of this surface is canceled.\n"), Grid.GetFace().GetId());
+				UE_LOGF(LogCADKernelBase, Warning, "Loop intersections of the surface %d cannot be fixed. The mesh of this surface is canceled.\n", Grid.GetFace().GetId());
 				return false;
 			}
 
@@ -169,7 +169,7 @@ bool FLoopCleaner::CleanLoops()
 			FindLoopIntersections();
 			if (Intersections.Num())
 			{
-				UE_LOG(LogCADKernelBase, Warning, TEXT("Loop intersections of the surface %d cannot be fixed. The mesh of this surface is canceled.\n"), Grid.GetFace().GetId());
+				UE_LOGF(LogCADKernelBase, Warning, "Loop intersections of the surface %d cannot be fixed. The mesh of this surface is canceled.\n", Grid.GetFace().GetId());
 				return false;
 			}
 #ifdef DEBUG_CLEAN_LOOPS		
@@ -180,7 +180,7 @@ bool FLoopCleaner::CleanLoops()
 
 		if (!RemoveLoopPicks())
 		{
-			UE_LOG(LogCADKernelBase, Warning, TEXT("Loop picks of the surface %d cannot be fixed. The mesh of this surface is canceled.\n"), Grid.GetFace().GetId());
+			UE_LOGF(LogCADKernelBase, Warning, "Loop picks of the surface %d cannot be fixed. The mesh of this surface is canceled.\n", Grid.GetFace().GetId());
 			return false;
 		}
 

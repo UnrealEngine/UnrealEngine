@@ -389,7 +389,7 @@ struct FContextAndCommands
 			if (ArchiveVer > FTempCustomVersion::LatestVersion)
 			{
 				OutFailReason = FText::Format(NSLOCTEXT("MovieSceneSerializer", "FileOpenFailedIncorrectVersion", "Cannot open file.\nFile version: {0}.\nMax supported version: {1}."), FText::AsNumber(ArchiveVer), FText::AsNumber((int32)FTempCustomVersion::LatestVersion));
-				UE_LOG(MovieSceneSerialization, Error, TEXT("Cannot open Movie Scene Serialization cache %s. File version: %d. Max supported version: %d"), *Context.Filename, ArchiveVer, FTempCustomVersion::LatestVersion);
+				UE_LOGF(MovieSceneSerialization, Error, "Cannot open Movie Scene Serialization cache %ls. File version: %d. Max supported version: %d", *Context.Filename, ArchiveVer, FTempCustomVersion::LatestVersion);
 				Context.Close();
 				return false;
 			}
@@ -714,7 +714,7 @@ bool TMovieSceneSerializer<HeaderData, FrameData>::OpenForWrite(const FString& I
 		IFileHandle* Handle = FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*AbsoluteFilePath, false, true);
 		if (Handle != nullptr)
 		{
-			UE_LOG(MovieSceneSerialization, Display, TEXT("Opened Data cache: %s"), *AbsoluteFilePath);
+			UE_LOGF(MovieSceneSerialization, Display, "Opened Data cache: %ls", *AbsoluteFilePath);
 
 			// Create runnable
 			if (!Runnable)
@@ -736,7 +736,7 @@ bool TMovieSceneSerializer<HeaderData, FrameData>::OpenForWrite(const FString& I
 				{
 					FString ThreadName = (Header.SerializedType.ToString());
 					Thread = FRunnableThread::Create(Runnable, *ThreadName);
-					UE_LOG(MovieSceneSerialization, Display, TEXT("Created Thread For Type: %s"), *ThreadName);
+					UE_LOGF(MovieSceneSerialization, Display, "Created Thread For Type: %ls", *ThreadName);
 				}
 
 				return true;
@@ -756,7 +756,7 @@ bool TMovieSceneSerializer<HeaderData, FrameData>::OpenForWrite(const FString& I
 		{
 			OutFailReason = NSLOCTEXT("MovieSceneSerializer", "FileOpenFailedToCreateArchive", "Cannot open file.\nFailed to create archive.");
 
-			UE_LOG(MovieSceneSerialization, Error, TEXT("Cannot open Movie Scene Serialization cache %s. Failed to create archive."), *InFilename);
+			UE_LOGF(MovieSceneSerialization, Error, "Cannot open Movie Scene Serialization cache %ls. Failed to create archive.", *InFilename);
 			return false;
 		}
 	}
@@ -780,7 +780,7 @@ bool TMovieSceneSerializer<HeaderData, FrameData>::OpenForRead(const FString& Ab
 	IFileHandle* Handle = bFileExists ? FPlatformFileManager::Get().GetPlatformFile().OpenRead(*AbsoluteFilePath) : nullptr;
 	if (Handle != nullptr)
 	{
-		UE_LOG(MovieSceneSerialization, Display, TEXT("Opened Movie Scene Serialization cache: %s"), *AbsoluteFilePath);
+		UE_LOGF(MovieSceneSerialization, Display, "Opened Movie Scene Serialization cache: %ls", *AbsoluteFilePath);
 
 		// Create runnable
 		if (!Runnable)
@@ -802,7 +802,7 @@ bool TMovieSceneSerializer<HeaderData, FrameData>::OpenForRead(const FString& Ab
 			{
 				FString ThreadName = (Header.SerializedType.ToString());
 				Thread = FRunnableThread::Create(Runnable, *ThreadName);
-				UE_LOG(MovieSceneSerialization, Display, TEXT("Created Thread For Type: %s"), *ThreadName);
+				UE_LOGF(MovieSceneSerialization, Display, "Created Thread For Type: %ls", *ThreadName);
 			}
 
 			// Add a command to populate the dictionaries/maps from this existing file first
@@ -855,7 +855,7 @@ bool TMovieSceneSerializer<HeaderData, FrameData>::OpenForRead(const FString& Ab
 	{
 		OutFailReason = NSLOCTEXT("MovieSceneSerializer", "FileOpenFailedToCreateArchive", "Cannot open file.\nFailed to create archive.");
 
-		UE_LOG(MovieSceneSerialization, Error, TEXT("Cannot open Movie Scene Serialization cache %s. Failed to create archive."), *AbsoluteFilePath);
+		UE_LOGF(MovieSceneSerialization, Error, "Cannot open Movie Scene Serialization cache %ls. Failed to create archive.", *AbsoluteFilePath);
 		return false;
 	}
 }

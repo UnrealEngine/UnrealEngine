@@ -153,11 +153,11 @@ static void PrivateDumpSelection(USelection* Selection)
 		UObject *CurObject = *Itor;
 		if ( CurObject )
 		{
-			UE_LOG(LogUnrealEdSrv, Log, TEXT("    %s"), *CurObject->GetClass()->GetName() );
+			UE_LOGF(LogUnrealEdSrv, Log, "    %ls", *CurObject->GetClass()->GetName() );
 		}
 		else
 		{
-			UE_LOG(LogUnrealEdSrv, Log, TEXT("    NULL object"));
+			UE_LOGF(LogUnrealEdSrv, Log, "    NULL object");
 		}
 	}
 }
@@ -262,7 +262,7 @@ private:
 
 		FSlateApplication::Get().AddModalWindow( ModalWindow, AsShared() );
 
-		UE_LOG(LogUnrealEdSrv, Log, TEXT("Modal Window Returned"));
+		UE_LOGF(LogUnrealEdSrv, Log, "Modal Window Returned");
 
 		return FReply::Handled();
 	}
@@ -368,9 +368,9 @@ UPackage* UUnrealEdEngine::GeneratePackageThumbnailsIfRequired( const TCHAR* Str
 				const FObjectThumbnail* ExistingThumbnail = ThumbnailTools::FindCachedThumbnail( CurObject->GetFullName() );
 				if (bPrintThumbnailDiagnostics)
 				{
-					UE_LOG(LogUnrealEdSrv, Log, TEXT("Saving Thumb for %s"), *CurObject->GetFullName());
-					UE_LOG(LogUnrealEdSrv, Log, TEXT("   Thumb existed = %d"), (ExistingThumbnail!=NULL) ? 1: 0);
-					UE_LOG(LogUnrealEdSrv, Log, TEXT("   Shared Thumb = %d"), (bUsesGenericThumbnail) ? 1: 0);
+					UE_LOGF(LogUnrealEdSrv, Log, "Saving Thumb for %ls", *CurObject->GetFullName());
+					UE_LOGF(LogUnrealEdSrv, Log, "   Thumb existed = %d", (ExistingThumbnail!=NULL) ? 1: 0);
+					UE_LOGF(LogUnrealEdSrv, Log, "   Shared Thumb = %d", (bUsesGenericThumbnail) ? 1: 0);
 				}
 				//if it's not generatable, let's make sure it doesn't have a custom thumbnail before saving
 				if (!ExistingThumbnail && bUsesGenericThumbnail)
@@ -390,16 +390,16 @@ UPackage* UUnrealEdEngine::GeneratePackageThumbnailsIfRequired( const TCHAR* Str
 
 						if (bPrintThumbnailDiagnostics)
 						{
-							UE_LOG(LogUnrealEdSrv, Log, TEXT("   Unloaded thumb loaded successfully"));
+							UE_LOGF(LogUnrealEdSrv, Log, "   Unloaded thumb loaded successfully");
 						}
 
 						ExistingThumbnail = LoadedThumbnails.Find( ObjectFullNameFName );
 						if (bPrintThumbnailDiagnostics)
 						{
-							UE_LOG(LogUnrealEdSrv, Log, TEXT("   Newly loaded thumb exists = %d"), (ExistingThumbnail!=NULL) ? 1: 0);
+							UE_LOGF(LogUnrealEdSrv, Log, "   Newly loaded thumb exists = %d", (ExistingThumbnail!=NULL) ? 1: 0);
 							if (ExistingThumbnail)
 							{
-								UE_LOG(LogUnrealEdSrv, Log, TEXT("   Thumb created after proper version = %d"), (ExistingThumbnail->IsCreatedAfterCustomThumbsEnabled()) ? 1: 0);
+								UE_LOGF(LogUnrealEdSrv, Log, "   Thumb created after proper version = %d", (ExistingThumbnail->IsCreatedAfterCustomThumbsEnabled()) ? 1: 0);
 							}
 						}
 
@@ -407,7 +407,7 @@ UPackage* UUnrealEdEngine::GeneratePackageThumbnailsIfRequired( const TCHAR* Str
 						{
 							if (bPrintThumbnailDiagnostics)
 							{
-								UE_LOG(LogUnrealEdSrv, Log,  TEXT("   WIPING OUT THUMBNAIL!!!!"));
+								UE_LOGF(LogUnrealEdSrv, Log,  "   WIPING OUT THUMBNAIL!!!!");
 							}
 
 							//Casting away const to save memory behind the scenes
@@ -420,7 +420,7 @@ UPackage* UUnrealEdEngine::GeneratePackageThumbnailsIfRequired( const TCHAR* Str
 					{
 						if (bPrintThumbnailDiagnostics)
 						{
-							UE_LOG(LogUnrealEdSrv, Log, TEXT("   Unloaded thumb does not exist"));
+							UE_LOGF(LogUnrealEdSrv, Log, "   Unloaded thumb does not exist");
 						}
 					}
 				}
@@ -524,7 +524,7 @@ bool UUnrealEdEngine::HandleDumpModelGUIDCommand( const TCHAR* Str, FOutputDevic
 {
 	for (TObjectIterator<UModel> It; It; ++It)
 	{
-		UE_LOG(LogUnrealEdSrv, Log, TEXT("%s Guid = '%s'"), *It->GetFullName(), *It->LightingGuid.ToString());
+		UE_LOGF(LogUnrealEdSrv, Log, "%ls Guid = '%ls'", *It->GetFullName(), *It->LightingGuid.ToString());
 	}
 return true;
 }
@@ -543,7 +543,7 @@ bool UUnrealEdEngine::HandleModalTestCommand( const TCHAR* Str, FOutputDevice& A
 
 	GEditor->EditorAddModalWindow( ModalWindow );
 
-	UE_LOG(LogUnrealEdSrv, Log,  TEXT("User response was: %s"), MessageBox->GetResponse() ? TEXT("OK") : TEXT("Cancel") );
+	UE_LOGF(LogUnrealEdSrv, Log,  "User response was: %ls", MessageBox->GetResponse() ? TEXT("OK") : TEXT("Cancel") );
 	return true;
 }
 
@@ -562,7 +562,7 @@ bool UUnrealEdEngine::HandleDisallowExportCommand(const TCHAR* Str, FOutputDevic
 			UPackage* Package = Object->GetOutermost();
 			Package->SetPackageFlags(EPackageFlags::PKG_DisallowExport);
 			Package->MarkPackageDirty();
-			UE_LOG(LogUnrealEdSrv, Log, TEXT("Marked '%s' as not exportable"), *Object->GetName());
+			UE_LOGF(LogUnrealEdSrv, Log, "Marked '%ls' as not exportable", *Object->GetName());
 		}
 	}
 
@@ -571,13 +571,13 @@ bool UUnrealEdEngine::HandleDisallowExportCommand(const TCHAR* Str, FOutputDevic
 
 bool UUnrealEdEngine::HandleDumpBPClassesCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
-	UE_LOG(LogUnrealEdSrv, Log, TEXT("--- Listing all blueprint generated classes ---"));
+	UE_LOGF(LogUnrealEdSrv, Log, "--- Listing all blueprint generated classes ---");
 	for( TObjectIterator<UClass> it; it; ++it )
 	{
 		const UClass* CurrentClass = *it;
 		if( CurrentClass && CurrentClass->ClassGeneratedBy )
 		{
-			UE_LOG(LogUnrealEdSrv, Log, TEXT("  %s (%s)"), *CurrentClass->GetName(), *CurrentClass->GetOutermost()->GetName());
+			UE_LOGF(LogUnrealEdSrv, Log, "  %ls (%ls)", *CurrentClass->GetName(), *CurrentClass->GetOutermost()->GetName());
 		}
 	}
 	return true;
@@ -585,26 +585,26 @@ bool UUnrealEdEngine::HandleDumpBPClassesCommand( const TCHAR* Str, FOutputDevic
 
 bool UUnrealEdEngine::HandleFindOutdateInstancesCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
-	UE_LOG(LogUnrealEdSrv, Log, TEXT("--- Finding all actor instances with outdated classes ---"));
+	UE_LOGF(LogUnrealEdSrv, Log, "--- Finding all actor instances with outdated classes ---");
 	int32 NumFound = 0;
 	for( TObjectIterator<UObject> it; it; ++it )
 	{
 		const UObject* CurrentObj = *it;
 		if( CurrentObj->GetClass()->HasAnyClassFlags(CLASS_NewerVersionExists) )
 		{
-			UE_LOG(LogUnrealEdSrv, Log, TEXT("  %s (%s)"), *CurrentObj->GetName(), *CurrentObj->GetClass()->GetName());
+			UE_LOGF(LogUnrealEdSrv, Log, "  %ls (%ls)", *CurrentObj->GetName(), *CurrentObj->GetClass()->GetName());
 			NumFound++;
 		}
 	}
-	UE_LOG(LogUnrealEdSrv, Log, TEXT("Found %d instance(s)."), NumFound);
+	UE_LOGF(LogUnrealEdSrv, Log, "Found %d instance(s).", NumFound);
 	return true;
 }
 
 bool UUnrealEdEngine::HandleDumpSelectionCommand( const TCHAR* Str, FOutputDevice& Ar )
 {
-	UE_LOG(LogUnrealEdSrv, Log, TEXT("Selected Actors:"));
+	UE_LOGF(LogUnrealEdSrv, Log, "Selected Actors:");
 	PrivateDumpSelection( GetSelectedActors() );
-	UE_LOG(LogUnrealEdSrv, Log, TEXT("Selected Non-Actors:"));
+	UE_LOGF(LogUnrealEdSrv, Log, "Selected Non-Actors:");
 	PrivateDumpSelection( GetSelectedObjects() );
 	return true;
 }
@@ -1044,7 +1044,7 @@ bool UUnrealEdEngine::Exec( UWorld* InWorld, const TCHAR* Stream, FOutputDevice&
 						}
 						Model.BuildSettings.BuildScale3D *= ScaleVec;	// Scale by the current modification
 						
-						UE_LOG(LogUnrealEdSrv, Log, TEXT("Rescaling mesh '%s' with scale: %s"), *Mesh->GetName(), *Model.BuildSettings.BuildScale3D.ToString() );
+						UE_LOGF(LogUnrealEdSrv, Log, "Rescaling mesh '%ls' with scale: %ls", *Mesh->GetName(), *Model.BuildSettings.BuildScale3D.ToString() );
 						
 						Mesh->Build();
 					}
@@ -1069,7 +1069,7 @@ bool UUnrealEdEngine::Exec( UWorld* InWorld, const TCHAR* Stream, FOutputDevice&
 
 					if( bRemoveFile )
 					{
-						UE_LOG(LogUnrealEdSrv, Log, TEXT("Removing Path: %s"), *File.RelativeFilename);
+						UE_LOGF(LogUnrealEdSrv, Log, "Removing Path: %ls", *File.RelativeFilename);
 						bModified = true;
 					}
 					else
@@ -2620,7 +2620,7 @@ bool UUnrealEdEngine::Exec_Actor( UWorld* InWorld, const TCHAR* Str, FOutputDevi
 		}
 		else if (FParse::Command(&Str, TEXT("RELEVANTLIGHTS")))	// ACTOR SELECT RELEVANTLIGHTS
 		{
-			UE_LOG(LogUnrealEdSrv, Log, TEXT("Select relevant lights!"));
+			UE_LOGF(LogUnrealEdSrv, Log, "Select relevant lights!");
 			edactSelectRelevantLights( InWorld );
 		}
 		else

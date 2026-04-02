@@ -205,7 +205,7 @@ void FWindowsConfigRules::Init()
 		if (!bResult)
 		{
 			ConfigRulesBytes.Reset();
-			UE_LOG(LogConfigRules, Error, TEXT("Failed to load Testing file: %s"), *TestRawConfigRulesPath);
+			UE_LOGF(LogConfigRules, Error, "Failed to load Testing file: %ls", *TestRawConfigRulesPath);
 		}
 		return;
 	}
@@ -253,12 +253,12 @@ void FWindowsConfigRules::Init()
 			}
 			else
 			{
-				UE_LOG(LogConfigRules, Error, TEXT("Could not LoadFileToArray: %s"), *FilePath);
+				UE_LOGF(LogConfigRules, Error, "Could not LoadFileToArray: %ls", *FilePath);
 			}
 		}
 		else
 		{
-			UE_LOG(LogConfigRules, Log, TEXT("Could not find file: %s"), *FilePath);
+			UE_LOGF(LogConfigRules, Log, "Could not find file: %ls", *FilePath);
 		}
 	}
 
@@ -286,14 +286,14 @@ void FWindowsConfigRules::Init()
 	}
 	else
 	{
-		UE_LOG(LogConfigRules, Warning, TEXT("DownloadThread unsuccessful, only using bundled file"));
+		UE_LOGF(LogConfigRules, Warning, "DownloadThread unsuccessful, only using bundled file");
 	}
 	
 	// Decrypt and Inflate the latest file
 	if (LatestFileIndex != INDEX_NONE && LatestVersion >= 0)
 	{
 		const FConfigRuleFile& File = Files[LatestFileIndex];
-		UE_LOG(LogConfigRules, Log, TEXT("Using file %s with version %d"), File.FilePath, LatestVersion);
+		UE_LOGF(LogConfigRules, Log, "Using file %ls with version %d", File.FilePath, LatestVersion);
 
 		TArray<uint8> DecryptedBytes;
 		const bool bDecrypted = File.Decrypt(DecryptedBytes);
@@ -310,17 +310,17 @@ void FWindowsConfigRules::Init()
 			}
 			else
 			{
-				UE_LOG(LogConfigRules, Error, TEXT("Failed to Uncompress file"));
+				UE_LOGF(LogConfigRules, Error, "Failed to Uncompress file");
 			}
 		}
 		else
 		{
-			UE_LOG(LogConfigRules, Error, TEXT("Failed to Decrypt file"));
+			UE_LOGF(LogConfigRules, Error, "Failed to Decrypt file");
 		}
 	}
 	else
 	{
-		UE_LOG(LogConfigRules, Error, TEXT("Unable to find a file with valid version"));
+		UE_LOGF(LogConfigRules, Error, "Unable to find a file with valid version");
 	}
 }
 
@@ -441,12 +441,12 @@ static DWORD ReportInternetError(const TCHAR* Str)
 		WCHAR IErrorStr[1024] = {};
 		DWORD IErrorStrLen = UE_ARRAY_COUNT(IErrorStr);
 		BOOL IErrorResult = ::InternetGetLastResponseInfoW(&IError, (LPWSTR)&IErrorStr, &IErrorStrLen);
-		UE_LOG(LogConfigRules, Log, TEXT("%s, LastError %d, Response (%d: %s)"),
+		UE_LOGF(LogConfigRules, Log, "%ls, LastError %d, Response (%d: %ls)",
 			Str, (uint32)LastError, (uint32)IError, IErrorStr);
 	}
 	else
 	{
-		UE_LOG(LogConfigRules, Log, TEXT("%s, LastError: %d"), Str, (uint32)LastError);
+		UE_LOGF(LogConfigRules, Log, "%ls, LastError: %d", Str, (uint32)LastError);
 	}
 
 	return LastError;
@@ -547,11 +547,11 @@ void FWindowsConfigRulesDownload::SaveDownloadedFile()
 			bool bWriteResult = Handle->Write(DownloadContent.GetData(), DownloadContent.Num());
 			if (bWriteResult)
 			{
-				UE_LOG(LogConfigRules, Log, TEXT("Wrote %d bytes to %s"), DownloadContent.Num(), *FilePath);
+				UE_LOGF(LogConfigRules, Log, "Wrote %d bytes to %ls", DownloadContent.Num(), *FilePath);
 			}
 			else
 			{
-				UE_LOG(LogConfigRules, Error, TEXT("Failed to write to %s"), *FilePath);
+				UE_LOGF(LogConfigRules, Error, "Failed to write to %ls", *FilePath);
 			}
 
 			delete Handle;
@@ -559,12 +559,12 @@ void FWindowsConfigRulesDownload::SaveDownloadedFile()
 		}
 		else
 		{
-			UE_LOG(LogConfigRules, Error, TEXT("Failed to OpenWrite %s"), *FilePath);
+			UE_LOGF(LogConfigRules, Error, "Failed to OpenWrite %ls", *FilePath);
 		}
 	}
 	else
 	{
-		UE_LOG(LogConfigRules, Error, TEXT("Failed to CreateDirectoryTree %s"), *DirectoryPath);
+		UE_LOGF(LogConfigRules, Error, "Failed to CreateDirectoryTree %ls", *DirectoryPath);
 	}
 }
 

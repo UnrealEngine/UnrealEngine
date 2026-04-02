@@ -150,7 +150,7 @@ void STableViewBase::ConstructChildren( const TAttribute<float>& InItemWidth, co
 	OnTableViewScrolled = InOnTableViewScrolled;
 
 	Orientation = InHeaderRow ? Orient_Vertical : InScrollOrientation;
-	UE_CLOG(InScrollOrientation != Orientation, LogSlate, Error, TEXT("STableViewBase does not support horizontal scrolling when displaying a header row"));
+	UE_CLOGF(InScrollOrientation != Orientation, LogSlate, Error, "STableViewBase does not support horizontal scrolling when displaying a header row");
 
 	ItemsPanel = SNew(SListPanel)
 		.Clipping(GetClipping())

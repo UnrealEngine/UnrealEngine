@@ -566,7 +566,7 @@ void UEnum::AddNamesToPrimaryList()
 		}
 		else if (Enum != this && Enum->GetOutermost() != GetTransientPackage())
 		{
-			UE_LOG(LogEnum, Warning, TEXT("Enum name collision: '%s' is in both '%s' and '%s'"), *Name.ToString(), *GetPathName(), *Enum->GetPathName());
+			UE_LOGF(LogEnum, Warning, "Enum name collision: '%ls' is in both '%ls' and '%ls'", *Name.ToString(), *GetPathName(), *Enum->GetPathName());
 		}
 	}
 }
@@ -1031,7 +1031,7 @@ int32 UEnum::GetIndexByNameString(const FString& InSearchString, EGetByNameFlags
 	if (!InSearchString.Equals(SearchEnumEntryString, StringComparisonMethod))
 	{
 		// There was an actual redirect, and we didn't find it
-		UE_LOG(LogEnum, Warning, TEXT("EnumRedirect for enum %s maps '%s' to invalid value '%s'!"), *GetName(), *InSearchString, *SearchEnumEntryString);
+		UE_LOGF(LogEnum, Warning, "EnumRedirect for enum %ls maps '%ls' to invalid value '%ls'!", *GetName(), *InSearchString, *SearchEnumEntryString);
 	}
 	else if (!!(Flags & EGetByNameFlags::ErrorIfNotFound) && !InSearchString.IsEmpty() && !InSearchString.Equals(FName().ToString(), StringComparisonMethod))
 	{
@@ -1042,7 +1042,7 @@ int32 UEnum::GetIndexByNameString(const FString& InSearchString, EGetByNameFlags
 			SerializedObject = LoadContext->SerializedObject;
 		}
 		const bool bIsNativeOrLoaded = (!HasAnyFlags(RF_WasLoaded) || HasAnyFlags(RF_LoadCompleted));
-		UE_LOG(LogEnum, Warning, TEXT("UEnum: In asset '%s', there is an enum property of type '%s' with an invalid value of '%s' - %s - %d"), 
+		UE_LOGF(LogEnum, Warning, "UEnum: In asset '%ls', there is an enum property of type '%ls' with an invalid value of '%ls' - %ls - %d", 
 			*GetPathNameSafe(SerializedObject ? SerializedObject : FUObjectThreadContext::Get().ConstructedObject), 
 			*GetName(), 
 			*InSearchString,

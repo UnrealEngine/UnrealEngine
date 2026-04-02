@@ -67,7 +67,7 @@ public:
 	{
 		for (int ItemIndex = 0; ItemIndex < Items.Num(); ++ItemIndex)
 		{
-			UE_LOG(LogAnimationCompression, Display, TEXT("%i) %s"), ItemIndex+1, *Items[ItemIndex].ToText().ToString());
+			UE_LOGF(LogAnimationCompression, Display, "%i) %ls", ItemIndex+1, *Items[ItemIndex].ToText().ToString());
 		}
 	}
 

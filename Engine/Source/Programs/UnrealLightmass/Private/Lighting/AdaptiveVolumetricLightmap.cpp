@@ -709,7 +709,7 @@ bool FStaticLightingSystem::ProcessVolumetricLightmapTaskIfAvailable()
 
 	while (FVolumetricLightmapBrickTaskDescription * NextTask = VolumetricLightmapBrickTasks.Pop())
 	{
-		//UE_LOG(LogLightmass, Warning, TEXT("Thread picked up volumetric lightmap task"));
+		//UE_LOGF(LogLightmass, Warning, "Thread picked up volumetric lightmap task");
 		ProcessVolumetricLightmapBrickTask(NextTask);
 		FPlatformAtomics::InterlockedDecrement(NextTask->NumOutstandingBrickTasks);
 

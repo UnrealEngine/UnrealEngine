@@ -19,7 +19,7 @@ FLargeMemoryReader::FLargeMemoryReader(const uint8* InData, const int64 Num, ELa
 	, NumBytes(Num)
 	, ArchiveName(InArchiveName)
 {
-	UE_CLOG(!(InData && Num > 0), LogSerialization, Fatal, TEXT("Tried to initialize an FLargeMemoryReader with a null or empty buffer. Archive name: %s."), *ArchiveName.ToString());
+	UE_CLOGF(!(InData && Num > 0), LogSerialization, Fatal, "Tried to initialize an FLargeMemoryReader with a null or empty buffer. Archive name: %ls.", *ArchiveName.ToString());
 	this->SetIsLoading(true);
 	this->SetIsPersistent((InFlags & ELargeMemoryReaderFlags::Persistent) != ELargeMemoryReaderFlags::None);
 }

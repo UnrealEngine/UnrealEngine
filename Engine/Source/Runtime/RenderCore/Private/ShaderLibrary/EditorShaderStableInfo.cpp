@@ -72,9 +72,9 @@ void FEditorShaderStableInfo::AddShader(FStableShaderKeyAndValue& StableKeyValue
 		case EMergeRule::OverwriteUnmodifiedWarnModified:
 			if ((**Existing).OutputHash != StableKeyValue.OutputHash)
 			{
-				UE_LOG(LogShaderLibrary, Warning, TEXT("Duplicate key in stable shader library, but different output, skipping new item:"));
-				UE_LOG(LogShaderLibrary, Warning, TEXT("    Existing: %s"), *(**Existing).ToString());
-				UE_LOG(LogShaderLibrary, Warning, TEXT("    New     : %s"), *StableKeyValue.ToString());
+				UE_LOGF(LogShaderLibrary, Warning, "Duplicate key in stable shader library, but different output, skipping new item:");
+				UE_LOGF(LogShaderLibrary, Warning, "    Existing: %ls", *(**Existing).ToString());
+				UE_LOGF(LogShaderLibrary, Warning, "    New     : %ls", *StableKeyValue.ToString());
 				return;
 			}
 			*Existing->Get() = StableKeyValue;
@@ -162,7 +162,7 @@ bool FEditorShaderStableInfo::SaveToDisk(FString const& OutputDir, FString& OutS
 		{
 			if (!UE::PipelineCacheUtilities::SaveStableKeysFile(IntermediateFormatPath, StableMap))
 			{
-				UE_LOG(LogShaderLibrary, Error, TEXT("Could not save stable map to file '%s'"), *IntermediateFormatPath);
+				UE_LOGF(LogShaderLibrary, Error, "Could not save stable map to file '%ls'", *IntermediateFormatPath);
 			}
 
 			// check that it works in a Debug build pm;u
@@ -171,13 +171,13 @@ bool FEditorShaderStableInfo::SaveToDisk(FString const& OutputDir, FString& OutS
 				TArray<FStableShaderKeyAndValue> LoadedBack;
 				if (!UE::PipelineCacheUtilities::LoadStableKeysFile(IntermediateFormatPath, LoadedBack))
 				{
-					UE_LOG(LogShaderLibrary, Error, TEXT("Saved stable map could not be loaded back (from file '%s')"), *IntermediateFormatPath);
+					UE_LOGF(LogShaderLibrary, Error, "Saved stable map could not be loaded back (from file '%ls')", *IntermediateFormatPath);
 				}
 				else
 				{
 					if (LoadedBack.Num() != StableMap.Num())
 					{
-						UE_LOG(LogShaderLibrary, Error, TEXT("Loaded stable map has a different number of entries (%d) than a saved one (%d)"), LoadedBack.Num(), StableMap.Num());
+						UE_LOGF(LogShaderLibrary, Error, "Loaded stable map has a different number of entries (%d) than a saved one (%d)", LoadedBack.Num(), StableMap.Num());
 					}
 					else
 					{
@@ -186,8 +186,8 @@ bool FEditorShaderStableInfo::SaveToDisk(FString const& OutputDir, FString& OutS
 							Value.ComputeKeyHash();
 							if (!StableMap.Contains(Value))
 							{
-								UE_LOG(LogShaderLibrary, Error, TEXT("Loaded stable map has an entry that is not present in the saved one"));
-								UE_LOG(LogShaderLibrary, Error, TEXT("  %s"), *Value.ToString());
+								UE_LOGF(LogShaderLibrary, Error, "Loaded stable map has an entry that is not present in the saved one");
+								UE_LOGF(LogShaderLibrary, Error, "  %ls", *Value.ToString());
 							}
 						}
 					}
@@ -227,7 +227,7 @@ bool FEditorShaderStableInfo::SaveToDisk(FString const& OutputDir, FString& OutS
 		}
 		else
 		{
-			UE_LOG(LogShaderLibrary, Error, TEXT("FEditorShaderStableInfo copy failed to %s. Failed to finalize Shared Shader Library %s with format %s"), *OutputFilePath, *LibraryName, *FormatName.ToString());
+			UE_LOGF(LogShaderLibrary, Error, "FEditorShaderStableInfo copy failed to %ls. Failed to finalize Shared Shader Library %ls with format %ls", *OutputFilePath, *LibraryName, *FormatName.ToString());
 			bSuccess = false;
 		}
 	}

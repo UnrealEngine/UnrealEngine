@@ -268,19 +268,19 @@ void FGenericPlatformMemory::OnOutOfMemory(uint64 Size, uint32 Alignment)
 		{
 			const uint32 BackupPoolSize = FPlatformMemory::GetBackMemoryPoolSize();
 			FPlatformMemory::BinnedFreeToOS(BackupOOMMemoryPool, BackupPoolSize);
-			UE_LOG(LogMemory, Warning, TEXT("Freeing %d bytes (%.1f MiB) from backup pool to handle out of memory."), BackupPoolSize, double(BackupPoolSize) / (1024 * 1024));
+			UE_LOGF(LogMemory, Warning, "Freeing %d bytes (%.1f MiB) from backup pool to handle out of memory.", BackupPoolSize, double(BackupPoolSize) / (1024 * 1024));
         
 			LLM_IF_ENABLED(FLowLevelMemTracker::Get().OnLowLevelFree(ELLMTracker::Default, BackupOOMMemoryPool));
 			MemoryTrace_Free((uint64)BackupOOMMemoryPool, EMemoryTraceRootHeap::SystemMemory);
 		}
 
-		UE_LOG(LogMemory, Warning, TEXT("MemoryStats:"
+		UE_LOGF(LogMemory, Warning, "MemoryStats:"
 			"\n\tAvailablePhysical %llu (%.2f GiB)"
 			"\n\t AvailableVirtual %llu (%.2f GiB)"
 			"\n\t     UsedPhysical %llu (%.2f GiB)"
 			"\n\t PeakUsedPhysical %llu (%.2f GiB)"
 			"\n\t      UsedVirtual %llu (%.2f GiB)"
-			"\n\t  PeakUsedVirtual %llu (%.2f GiB)"),
+			"\n\t  PeakUsedVirtual %llu (%.2f GiB)",
 			(uint64)PlatformMemoryStats.AvailablePhysical, double(PlatformMemoryStats.AvailablePhysical) / (1024 * 1024 * 1024),
 			(uint64)PlatformMemoryStats.AvailableVirtual, double(PlatformMemoryStats.AvailableVirtual) / (1024 * 1024 * 1024),
 			(uint64)PlatformMemoryStats.UsedPhysical, double(PlatformMemoryStats.UsedPhysical) / (1024 * 1024 * 1024),
@@ -297,7 +297,7 @@ void FGenericPlatformMemory::OnOutOfMemory(uint64 Size, uint32 Alignment)
 		FCoreDelegates::GetOutOfMemoryDelegate().Broadcast();
 
 		// ErrorMsg might be unrelated to OoM error in some cases as the code that calls OnOutOfMemory could have called other system functions that modified errno
-		UE_LOG(LogMemory, Fatal, TEXT("Ran out of memory allocating %llu (%.1f MiB) bytes with alignment %u. Last error msg: %s."), Size, double(Size) / (1024 * 1024), Alignment, ErrorMsg);
+		UE_LOGF(LogMemory, Fatal, "Ran out of memory allocating %llu (%.1f MiB) bytes with alignment %u. Last error msg: %ls.", Size, double(Size) / (1024 * 1024), Alignment, ErrorMsg);
 	};
 	
 	UE_CALL_ONCE(HandleOOM);
@@ -319,7 +319,7 @@ FMalloc* FGenericPlatformMemory::BaseAllocator()
 
 FPlatformMemoryStats FGenericPlatformMemory::GetStats()
 {
-	UE_LOG(LogMemory, Warning, TEXT("FGenericPlatformMemory::GetStats not implemented on this platform"));
+	UE_LOGF(LogMemory, Warning, "FGenericPlatformMemory::GetStats not implemented on this platform");
 	return FPlatformMemoryStats();
 }
 
@@ -354,7 +354,7 @@ void FGenericPlatformMemory::GetStatsForMallocProfiler( FGenericMemoryStats& out
 
 const FPlatformMemoryConstants& FGenericPlatformMemory::GetConstants()
 {
-	UE_LOG(LogMemory, Warning, TEXT("FGenericPlatformMemory::GetConstants not implemented on this platform"));
+	UE_LOGF(LogMemory, Warning, "FGenericPlatformMemory::GetConstants not implemented on this platform");
 	static FPlatformMemoryConstants MemoryConstants;
 	return MemoryConstants;
 }
@@ -366,7 +366,7 @@ uint32 FGenericPlatformMemory::GetPhysicalGBRam()
 
 bool FGenericPlatformMemory::PageProtect(void* const Ptr, const SIZE_T Size, const bool bCanRead, const bool bCanWrite)
 {
-	UE_LOG(LogMemory, Verbose, TEXT("FGenericPlatformMemory::PageProtect not implemented on this platform"));
+	UE_LOGF(LogMemory, Verbose, "FGenericPlatformMemory::PageProtect not implemented on this platform");
 	return false;
 }
 
@@ -482,12 +482,12 @@ EPlatformMemorySizeBucket FGenericPlatformMemory::GetMemorySizeBucket()
 
 		if (BucketOverride == -1)
 		{
-			UE_LOG(LogHAL, Display, TEXT("Platform has ~ %d GB [%lld / %lld / %d], which maps to %s [LargestMinGB=%d, LargerMinGB=%d, DefaultMinGB=%d, SmallerMinGB=%d, SmallestMinGB=0)"),
+			UE_LOGF(LogHAL, Display, "Platform has ~ %d GB [%lld / %lld / %d], which maps to %ls [LargestMinGB=%d, LargerMinGB=%d, DefaultMinGB=%d, SmallerMinGB=%d, SmallestMinGB=0)",
 				CurMemoryGB, Stats.TotalPhysical, Stats.AddressLimit, Stats.TotalPhysicalGB, BucketName, LargestMemoryGB, LargerMemoryGB, DefaultMemoryGB, SmallerMemoryGB);
 		}
 		else
 		{
-			UE_LOG(LogHAL, Display, TEXT("Platform has ~ %d GB [%lld / %lld / %d], but commandline overrode bucket to %s"),
+			UE_LOGF(LogHAL, Display, "Platform has ~ %d GB [%lld / %lld / %d], but commandline overrode bucket to %ls",
 				CurMemoryGB, Stats.TotalPhysical, Stats.AddressLimit, Stats.TotalPhysicalGB, BucketName);
 		}
 	}
@@ -575,13 +575,13 @@ FGenericPlatformMemory::FSharedMemoryRegion::FSharedMemoryRegion(const FString& 
 
 FGenericPlatformMemory::FSharedMemoryRegion * FGenericPlatformMemory::MapNamedSharedMemoryRegion(const FString& Name, bool bCreate, uint32 AccessMode, SIZE_T Size)
 {
-	UE_LOG(LogHAL, Error, TEXT("FGenericPlatformMemory::MapNamedSharedMemoryRegion not implemented on this platform"));
+	UE_LOGF(LogHAL, Error, "FGenericPlatformMemory::MapNamedSharedMemoryRegion not implemented on this platform");
 	return NULL;
 }
 
 bool FGenericPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * MemoryRegion)
 {
-	UE_LOG(LogHAL, Error, TEXT("FGenericPlatformMemory::UnmapNamedSharedMemoryRegion not implemented on this platform"));
+	UE_LOGF(LogHAL, Error, "FGenericPlatformMemory::UnmapNamedSharedMemoryRegion not implemented on this platform");
 	return false;
 }
 

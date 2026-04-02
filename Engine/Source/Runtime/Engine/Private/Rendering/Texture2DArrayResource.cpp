@@ -30,7 +30,7 @@ FTexture2DArrayResource::FTexture2DArrayResource(UTexture2DArray* InOwner, const
 	if (InOwner->GetMipData(State.LODCountToAssetFirstLODIdx(State.NumRequestedLODs), AllMipsData) == false)
 	{
 		// This is fatal as we will crash trying to upload the data below, this way we crash at the cause.
-		UE_LOG(LogTexture, Fatal, TEXT("Corrupt texture [%s]! Unable to load mips (bulk data missing)"), *TextureName.ToString());
+		UE_LOGF(LogTexture, Fatal, "Corrupt texture [%ls]! Unable to load mips (bulk data missing)", *TextureName.ToString());
 		return;
 	}
 	
@@ -79,7 +79,7 @@ void FTexture2DArrayResource::CreateTexture(FRHICommandListBase& RHICmdList)
 			}
 			else
 			{
-				UE_LOG(LogTexture, Warning, TEXT("Failed to lock texture 2d array mip/slice %d / %d (%s)"), MipIndex, ArrayIndex, *TextureName.ToString());
+				UE_LOGF(LogTexture, Warning, "Failed to lock texture 2d array mip/slice %d / %d (%ls)", MipIndex, ArrayIndex, *TextureName.ToString());
 			}
 			RHICmdList.GetAsImmediate().UnlockTexture2DArray(TextureRHI, ArrayIndex, MipIndex, false);
 		}

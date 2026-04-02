@@ -113,7 +113,7 @@ void FStropheStanza::AddChild(const FStropheStanza& Child)
 {
 	if (xmpp_stanza_add_child(XmppStanzaPtr, Child.XmppStanzaPtr) != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to add child"));
+		UE_LOGF(LogXmpp, Error, "Failed to add child");
 	}
 }
 
@@ -242,7 +242,7 @@ void FStropheStanza::SetNamespace(const FString& Namespace)
 {
 	if (xmpp_stanza_set_ns(XmppStanzaPtr, TCHAR_TO_UTF8(*Namespace)) != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to set namespace to %s"), *Namespace);
+		UE_LOGF(LogXmpp, Error, "Failed to set namespace to %ls", *Namespace);
 	}
 }
 
@@ -255,7 +255,7 @@ void FStropheStanza::SetAttribute(const FString& Key, const FString& Value)
 {
 	if (xmpp_stanza_set_attribute(XmppStanzaPtr, TCHAR_TO_UTF8(*Key), TCHAR_TO_UTF8(*Value)) != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to set attribute %s to %s"), *Key, *Value);
+		UE_LOGF(LogXmpp, Error, "Failed to set attribute %ls to %ls", *Key, *Value);
 	}
 }
 
@@ -273,7 +273,7 @@ void FStropheStanza::SetName(const FString& Name)
 {
 	if (xmpp_stanza_set_name(XmppStanzaPtr, TCHAR_TO_UTF8(*Name)) != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to set name to %s"), *Name);
+		UE_LOGF(LogXmpp, Error, "Failed to set name to %ls", *Name);
 	}
 }
 
@@ -292,7 +292,7 @@ void FStropheStanza::SetText(const FString& Text)
 	}
 	else
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to set text to %s"), *Text);
+		UE_LOGF(LogXmpp, Error, "Failed to set text to %ls", *Text);
 	}
 }
 
@@ -308,7 +308,7 @@ FString FStropheStanza::GetText() const
 	}
 	else
 	{
-		UE_LOG(LogXmpp, Warning, TEXT("No text found in stanza"));
+		UE_LOGF(LogXmpp, Warning, "No text found in stanza");
 	}
 
 	return Result;
@@ -318,7 +318,7 @@ void FStropheStanza::SetType(const FString& Type)
 {
 	if (xmpp_stanza_set_type(XmppStanzaPtr, TCHAR_TO_UTF8(*Type)) != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to set type to %s"), *Type);
+		UE_LOGF(LogXmpp, Error, "Failed to set type to %ls", *Type);
 	}
 }
 
@@ -331,7 +331,7 @@ void FStropheStanza::SetId(const FString& Id)
 {
 	if (xmpp_stanza_set_id(XmppStanzaPtr, TCHAR_TO_UTF8(*Id)) != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to set ID to %s"), *Id);
+		UE_LOGF(LogXmpp, Error, "Failed to set ID to %ls", *Id);
 	}
 }
 
@@ -349,7 +349,7 @@ void FStropheStanza::SetTo(const FString& To)
 {
 	if (xmpp_stanza_set_to(XmppStanzaPtr, TCHAR_TO_UTF8(*To)) != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to set To value to %s"), *To);
+		UE_LOGF(LogXmpp, Error, "Failed to set To value to %ls", *To);
 	}
 }
 
@@ -367,7 +367,7 @@ void FStropheStanza::SetFrom(const FString& From)
 {
 	if (xmpp_stanza_set_from(XmppStanzaPtr, TCHAR_TO_UTF8(*From)) != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to set From value to %s"), *From);
+		UE_LOGF(LogXmpp, Error, "Failed to set From value to %ls", *From);
 	}
 }
 
@@ -380,7 +380,7 @@ bool FStropheStanza::AddBodyWithText(const FString& Text)
 {
 	if (xmpp_message_set_body(XmppStanzaPtr, TCHAR_TO_UTF8(*Text)) != XMPP_EOK)
 	{
-		UE_LOG(LogXmpp, Error, TEXT("Failed to add body text: %s"), *Text);
+		UE_LOGF(LogXmpp, Error, "Failed to add body text: %ls", *Text);
 		return false;
 	}
 

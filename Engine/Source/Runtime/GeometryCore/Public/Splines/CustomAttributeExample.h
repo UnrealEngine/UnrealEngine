@@ -213,7 +213,7 @@ void CreatePolyBezierWithFooAttributes()
         
         // We can use any BSpline-specific methods
         int32 NumFooValues = FooSpline->NumKeys();
-        UE_LOG(LogTemp, Display, TEXT("Attribute channel has %d values"), NumFooValues);
+        UE_LOGF(LogTemp, Display, "Attribute channel has %d values", NumFooValues);
         
         // Or access internal methods like reparameterization
         FooSpline->Reparameterize(EParameterizationPolicy::Uniform);
@@ -225,7 +225,7 @@ void CreatePolyBezierWithFooAttributes()
         FVector Position = Spline.GetSpline().Evaluate(t);
 		FFoo Foo = Spline.EvaluateAttribute<FFoo>("FooValues", t);
     
-		UE_LOG(LogTemp, Display, TEXT("At t=%.1f: Position=(%.1f, %.1f, %.1f), Foo=%.2f"),
+		UE_LOGF(LogTemp, Display, "At t=%.1f: Position=(%.1f, %.1f, %.1f), Foo=%.2f",
 			t, Position.X, Position.Y, Position.Z, Foo.Value);
 	}
 }

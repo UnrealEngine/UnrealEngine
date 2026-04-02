@@ -899,8 +899,8 @@ void FPackageHarvester::ProcessImport(TObjectPtr<UObject> InObjPtr,
 					{
 						// CDO Subobjects are supposed to be public; we rely on that because otherwise they could be garbage collected by
 						// SoftGC during cooking and then not saved out, causing a missing export.
-						UE_LOG(LogSavePackage, Warning,
-							TEXT("Invalid subobject on a CDO; we will skip importing it. Found when saving package %s which imported the CDO containing subobject %s."),
+						UE_LOGF(LogSavePackage, Warning,
+							"Invalid subobject on a CDO; we will skip importing it. Found when saving package %ls which imported the CDO containing subobject %ls.",
 							*SaveContext.GetPackage()->GetName(), *ObjTemplate->GetPathName());
 					}
 				}

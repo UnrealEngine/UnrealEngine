@@ -105,7 +105,7 @@ TEXTUREBUILDUTILITIES_API const FName TextureFormatRemovePrefixFromName(FName co
 	{
 		// prefix not recognized
 		// LogTexture doesn't exist in SCW
-		UE_LOG(LogCore,Warning,TEXT("Texture Format Prefix not recognized: %s [%s]"),*Prefix,*InNameWithPlatform.ToString());
+		UE_LOGF(LogCore,Warning,"Texture Format Prefix not recognized: %ls [%ls]",*Prefix,*InNameWithPlatform.ToString());
 		
 		return NameWithoutPlatform;
 	}
@@ -401,7 +401,7 @@ static int GetWithinSliceRDOMemoryUsePerPixel(EPixelFormat PixelFormat)
 	default:
 		// is this possible?
 		UE_CALL_ONCE([&]() {
-			UE_LOG(LogTextureBuildUtilities, Display, TEXT("Unexpected non-BC PixelFormat: %d."), (int)PixelFormat);
+			UE_LOGF(LogTextureBuildUtilities, Display, "Unexpected non-BC PixelFormat: %d.", (int)PixelFormat);
 		});
 
 		return 100;
@@ -696,7 +696,7 @@ TEXTUREBUILDUTILITIES_API int64 GetVirtualTextureRequiredMemoryEstimate(const FT
 
 	MemoryEstimate += 1024 * 1024; // overhead room
 
-	//UE_LOG(LogTextureBuildUtilities,Display,TEXT("GetBuildRequiredMemoryEstimate VT : %.3f MB"),MemoryEstimate/(1024*1024.f));
+	//UE_LOGF(LogTextureBuildUtilities,Display,"GetBuildRequiredMemoryEstimate VT : %.3f MB",MemoryEstimate/(1024*1024.f));
 
 	return MemoryEstimate;
 }
@@ -927,7 +927,7 @@ TEXTUREBUILDUTILITIES_API int64 GetPhysicalTextureBuildMemoryEstimate(const FTex
 
 	MemoryEstimate += 1024 * 1024; // overhead room
 
-	//UE_LOG(LogTextureBuildUtilities,Display,TEXT("GetBuildRequiredMemoryEstimate non-VT : %.3f MB"),MemoryEstimate/(1024*1024.f));
+	//UE_LOGF(LogTextureBuildUtilities,Display,"GetBuildRequiredMemoryEstimate non-VT : %.3f MB",MemoryEstimate/(1024*1024.f));
 
 	return MemoryEstimate;
 

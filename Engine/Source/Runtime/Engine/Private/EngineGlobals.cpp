@@ -76,14 +76,14 @@ void ReattachMaterialInstances(const TArray<FString>& Args)
 {
 	FMaterialUpdateContext MaterialUpdateContext;
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("Reattach.MaterialInstances:"));
+	UE_LOGF(LogConsoleResponse, Display, "Reattach.MaterialInstances:");
 
 	// Clear the parents out of combination material instances
 	for( TObjectIterator<UMaterialInstanceConstant> MaterialIt; MaterialIt; ++MaterialIt )
 	{
 		if(Args.Num() == 1)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("   %s"), *MaterialIt->GetName());
+			UE_LOGF(LogConsoleResponse, Display, "   %ls", *MaterialIt->GetName());
 
 			if(MaterialIt->GetName() == Args[0])
 			{
@@ -91,7 +91,7 @@ void ReattachMaterialInstances(const TArray<FString>& Args)
 			}
 		}
 	}
-	UE_LOG(LogConsoleResponse, Display, TEXT(""));
+	UE_LOGF(LogConsoleResponse, Display, "");
 }
 
 FAutoConsoleCommand ReattachMaterialInstancesCmd(
@@ -104,14 +104,14 @@ void ReattachMaterials(const TArray<FString>& Args)
 {
 	FMaterialUpdateContext MaterialUpdateContext;
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("Reattach.Materials:"));
+	UE_LOGF(LogConsoleResponse, Display, "Reattach.Materials:");
 
 	// Clear the parents out of combination material
 	for( TObjectIterator<UMaterial> MaterialIt; MaterialIt; ++MaterialIt )
 	{
 		if(Args.Num() == 1)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("   %s"), *MaterialIt->GetName());
+			UE_LOGF(LogConsoleResponse, Display, "   %ls", *MaterialIt->GetName());
 
 			if(MaterialIt->GetName() == Args[0])
 			{
@@ -119,7 +119,7 @@ void ReattachMaterials(const TArray<FString>& Args)
 			}
 		}
 	}
-	UE_LOG(LogConsoleResponse, Display, TEXT(""));
+	UE_LOGF(LogConsoleResponse, Display, "");
 }
 
 FAutoConsoleCommand ReattachMaterialsCmd(
@@ -133,11 +133,11 @@ void ReattachComponents(const TArray<FString>& Args)
 {
 	if(Args.Num() != 1)
 	{
-		UE_LOG(LogConsoleResponse, Warning, TEXT("Reattach.Components: missing class name parameter"));
+		UE_LOGF(LogConsoleResponse, Warning, "Reattach.Components: missing class name parameter");
 		return;
 	}
 
-	UE_LOG(LogConsoleResponse, Display, TEXT("Reattach.Components:"));
+	UE_LOGF(LogConsoleResponse, Display, "Reattach.Components:");
 
 	UClass* Class=NULL;
 	if( ParseObject<UClass>( *Args[0], TEXT("CLASS="), Class, nullptr ) &&
@@ -148,17 +148,17 @@ void ReattachComponents(const TArray<FString>& Args)
 			UActorComponent* ActorComponent = Cast<UActorComponent>(*It);
 			if( ActorComponent )
 			{
-				UE_LOG(LogConsoleResponse, Display, TEXT("   Component: %s"), 
+				UE_LOGF(LogConsoleResponse, Display, "   Component: %ls", 
 					*ActorComponent->GetName());
 
 				FComponentReregisterContext Reregister(ActorComponent);
 			}
 		}
-		UE_LOG(LogConsoleResponse, Display, TEXT(""));
+		UE_LOGF(LogConsoleResponse, Display, "");
 	}
 	else
 	{
-		UE_LOG(LogConsoleResponse, Warning, TEXT("Reattach.Components: No objects with the class name '%s' found"), *Args[0]);
+		UE_LOGF(LogConsoleResponse, Warning, "Reattach.Components: No objects with the class name '%ls' found", *Args[0]);
 	}
 
 }

@@ -300,7 +300,7 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 	if (GLatentActionDurationLoggingThreshold > 0.0 && Duration >= GLatentActionDurationLoggingThreshold)
 	{
 
-		UE_LOG(LogScript, Warning, TEXT("%s took longer than %f ms when updating %d latent actions!  Dumping all actions that took longer than %f ms."), ANSI_TO_TCHAR(__FUNCTION__), GLatentActionDurationLoggingThreshold * 1000.0, GLatentActionStats.Num(), GLatentActionMinDurationToLog * 1000.0);
+		UE_LOGF(LogScript, Warning, "%ls took longer than %f ms when updating %d latent actions!  Dumping all actions that took longer than %f ms.", ANSI_TO_TCHAR(__FUNCTION__), GLatentActionDurationLoggingThreshold * 1000.0, GLatentActionStats.Num(), GLatentActionMinDurationToLog * 1000.0);
 
 		GLatentActionStats.Sort([](const auto& Lhs, const auto& Rhs) { return Lhs.Duration > Rhs.Duration; });
 
@@ -308,7 +308,7 @@ void FLatentActionManager::ProcessLatentActions(UObject* InObject, float DeltaTi
 		{
 			if (GLatentActionStats[i].Duration > GLatentActionMinDurationToLog)
 			{
-				UE_LOG(LogScript, Warning, TEXT("Class = %s, Object = %s, Duration = %f ms"), *GLatentActionStats[i].ClassName.ToString(), *GLatentActionStats[i].ObjectName.ToString(), GLatentActionStats[i].Duration * 1000.0);
+				UE_LOGF(LogScript, Warning, "Class = %ls, Object = %ls, Duration = %f ms", *GLatentActionStats[i].ClassName.ToString(), *GLatentActionStats[i].ObjectName.ToString(), GLatentActionStats[i].Duration * 1000.0);
 			}
 		}
 	}
@@ -369,13 +369,13 @@ void FLatentActionManager::TickLatentActionForObject(float DeltaTime, FActionLis
 				}
 				else
 				{
-					UE_LOG(LogScript, Warning, TEXT("FLatentActionManager::ProcessLatentActions: Could not find latent action resume point named '%s' on '%s' called by '%s'"),
+					UE_LOGF(LogScript, Warning, "FLatentActionManager::ProcessLatentActions: Could not find latent action resume point named '%ls' on '%ls' called by '%ls'",
 						*LinkInfo.ExecutionFunction.ToString(), *(CallbackTarget->GetPathName()), *(InObject->GetPathName()));
 				}
 			}
 			else
 			{
-				UE_LOG(LogScript, Warning, TEXT("FLatentActionManager::ProcessLatentActions: CallbackTarget is None."));
+				UE_LOGF(LogScript, Warning, "FLatentActionManager::ProcessLatentActions: CallbackTarget is None.");
 			}
 		}
 	}

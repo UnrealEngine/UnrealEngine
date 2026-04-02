@@ -1109,7 +1109,7 @@ public:
 				InName.ToString(NameString);
 				checkSlow(FCString::Stricmp(NameString, UTF8_TO_TCHAR(InternedString)) == 0);
 
-				UE_LOG(LogMemoryImage, Verbose, TEXT("FHashedName: \"%s\", \"%s\", %016llX"), NameString, UTF8_TO_TCHAR(InHashedString), InHash);
+				UE_LOGF(LogMemoryImage, Verbose, "FHashedName: \"%ls\", \"%ls\", %016llX", NameString, UTF8_TO_TCHAR(InHashedString), InHash);
 
 				Entry = &Entries.Add(InHash);
 				Entry->String = InternedString;
@@ -1383,12 +1383,12 @@ bool FPointerTableBase::LoadFromArchive(FArchive& Ar, const FPlatformTypeLayoutP
 			const uint32 CheckLayoutSize = Freeze::HashLayout(*DependencyType, LayoutParams, CheckLayoutHash);
 			if (CheckLayoutSize != SavedLayoutSize)
 			{
-				UE_LOG(LogMemoryImage, Error, TEXT("Mismatch size for type %s, compiled size is %d, loaded size is %d"), *Name.ToString(), CheckLayoutSize, SavedLayoutSize);
+				UE_LOGF(LogMemoryImage, Error, "Mismatch size for type %ls, compiled size is %d, loaded size is %d", *Name.ToString(), CheckLayoutSize, SavedLayoutSize);
 				bValid = false;
 			}
 			else if (CheckLayoutHash != SavedLayoutHash)
 			{
-				UE_LOG(LogMemoryImage, Error, TEXT("Mismatch hash for type %s"), *Name.ToString());
+				UE_LOGF(LogMemoryImage, Error, "Mismatch hash for type %ls", *Name.ToString());
 				bValid = false;
 			}
 		}
@@ -1396,7 +1396,7 @@ bool FPointerTableBase::LoadFromArchive(FArchive& Ar, const FPlatformTypeLayoutP
 		{
 			// When the content was cooked with a different build configuration than the editor, some type layouts are unknown to the editor build.
 			// This condition can be considered a benign warning, so we only emit it as a Verbose log entry.
-			UE_LOG(LogMemoryImage, Verbose, TEXT("Unknown TypeLayout %s"), *Name.ToString());
+			UE_LOGF(LogMemoryImage, Verbose, "Unknown TypeLayout %ls", *Name.ToString());
 		}
 #endif // UE_MEMORYIMAGE_TRACK_TYPE_DEPENDENCIES
 	}
@@ -1819,7 +1819,7 @@ FMemoryImageObject FMemoryImageResult::LoadFromArchive(FArchive& Ar, const FType
 		FPlatformTypeLayoutParameters CurrentPlatform;
 		CurrentPlatform.InitializeForCurrent();
 
-		UE_LOG(LogMemoryImage, Error, TEXT("Attempting to load an incompatible memory image and conversion isn't supported. Image layout: MaxFieldAlignment=%u, Flags=0x%x, CurrentPlatform: MaxFieldAlignment=%u, Flags=0x%x"),
+		UE_LOGF(LogMemoryImage, Error, "Attempting to load an incompatible memory image and conversion isn't supported. Image layout: MaxFieldAlignment=%u, Flags=0x%x, CurrentPlatform: MaxFieldAlignment=%u, Flags=0x%x",
 			LayoutParameters.MaxFieldAlignment, LayoutParameters.Flags, CurrentPlatform.MaxFieldAlignment, CurrentPlatform.Flags
 			);
 #endif // UE_MEMORYIMAGE_TRACK_TYPE_DEPENDENCIES

@@ -80,7 +80,7 @@ void AGameSession::HandleMatchHasStarted()
 	{
 		if (FParse::Param(FCommandLine::Get(), TEXT("MatchAutoStatCapture")))
 		{
-			UE_LOG(LogGameSession, Log, TEXT("Match has started - begin automatic stat capture"));
+			UE_LOGF(LogGameSession, Log, "Match has started - begin automatic stat capture");
 			GEngine->Exec(GetWorld(), TEXT("stat startfile"));
 		}
 	}
@@ -88,7 +88,7 @@ void AGameSession::HandleMatchHasStarted()
 
 void AGameSession::OnStartSessionComplete(FName InSessionName, bool bWasSuccessful)
 {
-	UE_LOG(LogGameSession, Verbose, TEXT("OnStartSessionComplete %s bSuccess: %d"), *InSessionName.ToString(), bWasSuccessful);
+	UE_LOGF(LogGameSession, Verbose, "OnStartSessionComplete %ls bSuccess: %d", *InSessionName.ToString(), bWasSuccessful);
 }
 
 void AGameSession::HandleMatchHasEnded()
@@ -97,7 +97,7 @@ void AGameSession::HandleMatchHasEnded()
 	{
 		if (FParse::Param(FCommandLine::Get(), TEXT("MatchAutoStatCapture")))
 		{
-			UE_LOG(LogGameSession, Log, TEXT("Match has ended - end automatic stat capture"));
+			UE_LOGF(LogGameSession, Log, "Match has ended - end automatic stat capture");
 			GEngine->Exec(GetWorld(), TEXT("stat stopfile"));
 		}
 	}
@@ -121,7 +121,7 @@ void AGameSession::HandleMatchHasEnded()
 
 void AGameSession::OnEndSessionComplete(FName InSessionName, bool bWasSuccessful)
 {
-	UE_LOG(LogGameSession, Verbose, TEXT("OnEndSessionComplete %s bSuccess: %d"), *InSessionName.ToString(), bWasSuccessful);
+	UE_LOGF(LogGameSession, Verbose, "OnEndSessionComplete %ls bSuccess: %d", *InSessionName.ToString(), bWasSuccessful);
 }
 
 void AGameSession::PostReloadConfig(FProperty* PropertyThatWasLoaded)
@@ -175,7 +175,7 @@ void AGameSession::InitOptions( const FString& Options )
 		}
 		else
 		{
-			UE_LOG(LogGameSession, Error, TEXT("Player State class is invalid for game mode: %s!"), *GameMode->GetName());
+			UE_LOGF(LogGameSession, Error, "Player State class is invalid for game mode: %ls!", *GameMode->GetName());
 		}
 	}
 }
@@ -214,7 +214,7 @@ void AGameSession::RegisterServer()
 
 void AGameSession::RegisterServerFailed()
 {
-	UE_LOG(LogGameSession, Warning, TEXT("Autologin attempt failed, unable to register server!"));
+	UE_LOGF(LogGameSession, Warning, "Autologin attempt failed, unable to register server!");
 }
 
 FString AGameSession::ApproveLogin(const FString& Options)
@@ -238,7 +238,7 @@ FString AGameSession::ApproveLogin(const FString& Options)
 
 	if (SplitscreenCount > MaxSplitscreensPerConnection)
 	{
-		UE_LOG(LogGameSession, Warning, TEXT("ApproveLogin: A maximum of %i splitscreen players are allowed"), MaxSplitscreensPerConnection);
+		UE_LOGF(LogGameSession, Warning, "ApproveLogin: A maximum of %i splitscreen players are allowed", MaxSplitscreensPerConnection);
 		return TEXT("Maximum splitscreen players");
 	}
 
@@ -260,7 +260,7 @@ int32 AGameSession::GetNextPlayerID()
 	// Prevent possible integer overflow by wrapping the value to the max player ID
 	if (NextPlayerID >= MaxPlayerId)
 	{
-		UE_LOG(LogGameSession, Warning, TEXT("AGameSession::GetNextPlayerID had to wrap the Player ID, this probably shouldn't have happened. PlayerID collisions may occur! Is this function being called incorrectly in a loop?"));
+		UE_LOGF(LogGameSession, Warning, "AGameSession::GetNextPlayerID had to wrap the Player ID, this probably shouldn't have happened. PlayerID collisions may occur! Is this function being called incorrectly in a loop?");
 		NextPlayerID = MinPlayerId;
 	}
 	
@@ -423,8 +423,8 @@ void AGameSession::PostSeamlessTravel()
 
 void AGameSession::DumpSessionState()
 {
-	UE_LOG(LogGameSession, Log, TEXT("  MaxPlayers: %i"), MaxPlayers);
-	UE_LOG(LogGameSession, Log, TEXT("  MaxSpectators: %i"), MaxSpectators);
+	UE_LOGF(LogGameSession, Log, "  MaxPlayers: %i", MaxPlayers);
+	UE_LOGF(LogGameSession, Log, "  MaxSpectators: %i", MaxSpectators);
 
 	UOnlineEngineInterface::Get()->DumpSessionState(GetWorld());
 }

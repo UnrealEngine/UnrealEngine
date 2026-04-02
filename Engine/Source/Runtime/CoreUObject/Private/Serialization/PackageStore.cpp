@@ -289,7 +289,7 @@ EPackageStoreEntryStatus FHybridPackageStoreBackend::GetPackageStoreEntry(FPacka
 			}
 		}
 
-		UE_LOG(LogPackageStore, Verbose, TEXT("Hybrid Cooked Editor Discovery: Package: %s, AssetPackageData.Exists: %d, bAllowZen: %d"), 
+		UE_LOGF(LogPackageStore, Verbose, "Hybrid Cooked Editor Discovery: Package: %ls, AssetPackageData.Exists: %d, bAllowZen: %d", 
 			*PackageName.ToString(), (int)Result, bAllowZenLoad);
 	}
 

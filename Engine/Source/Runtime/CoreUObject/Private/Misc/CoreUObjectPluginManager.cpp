@@ -259,7 +259,7 @@ namespace UE::CoreUObject::Private
 			}
 
 			const int32 OmittedCount = FMath::Max(0, LeakedPackages.Num() - PackagesToSearchFor.Num());
-			UE_LOG(PluginHandlerLog, Display, TEXT("Searching for references to %d leaked packages (%d omitted for speed)"), LeakedPackages.Num(), OmittedCount);
+			UE_LOGF(PluginHandlerLog, Display, "Searching for references to %d leaked packages (%d omitted for speed)", LeakedPackages.Num(), OmittedCount);
 			FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(MakeArrayView((UObject**)PackagesToSearchFor.GetData(), PackagesToSearchFor.Num()), Options);
 
 			for (UObject* Object : ObjectsThatHadStandaloneCleared)
@@ -271,7 +271,7 @@ namespace UE::CoreUObject::Private
 		// Rename the packages that we are streaming out so that we can possibly reload another copy of them
 		for (UPackage* Package : LeakedPackages)
 		{
-			UE_LOG(PluginHandlerLog, Warning, TEXT("Marking leaking package %s as Garbage"), *Package->GetName());
+			UE_LOGF(PluginHandlerLog, Warning, "Marking leaking package %ls as Garbage", *Package->GetName());
 			ForEachObjectWithPackage(Package, [](UObject* Object)
 				{
 					Object->MarkAsGarbage();

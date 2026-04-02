@@ -93,11 +93,11 @@ namespace
 		TSharedPtr<const icu::Collator, ESPMode::ThreadSafe> Ptr = MakeShareable(icu::Collator::createInstance(ICULocale, ICUStatus));
 		if (!ensureAlwaysMsgf(Ptr, TEXT("Creating a collator object failed using locale %s. Perhaps this locale has no data."), StringCast<TCHAR>(ICULocale.getName()).Get()))
 		{
-			UE_LOG(LogICUCulture, Warning, TEXT("ICU collator instance creation failed locale '%s', %s (%d)"), StringCast<TCHAR>(ICULocale.getName()).Get(), StringCast<TCHAR>(u_errorName(ICUStatus)).Get(), ICUStatus);
+			UE_LOGF(LogICUCulture, Warning, "ICU collator instance creation failed locale '%ls', %ls (%d)", StringCast<TCHAR>(ICULocale.getName()).Get(), StringCast<TCHAR>(u_errorName(ICUStatus)).Get(), ICUStatus);
 			// Reset the ICUStatus value, this must be non-error or the icu api will immediately fail.
 			ICUStatus = U_ZERO_ERROR;
 			Ptr = MakeShareable(icu::Collator::createInstance(GetInvariantLocale(), ICUStatus));
-			UE_CLOG(!Ptr, LogICUCulture, Fatal, TEXT("ICU collator instance creation failed to create invariant locale %s (%d)"), StringCast<TCHAR>(u_errorName(ICUStatus)).Get(), ICUStatus);
+			UE_CLOGF(!Ptr, LogICUCulture, Fatal, "ICU collator instance creation failed to create invariant locale %ls (%d)", StringCast<TCHAR>(u_errorName(ICUStatus)).Get(), ICUStatus);
 			check(Ptr);
 		}
 		return Ptr.ToSharedRef();

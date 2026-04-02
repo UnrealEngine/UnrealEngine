@@ -909,7 +909,7 @@ void UAnimSequence::Serialize(FArchive& Ar)
 		// Test whether or not there are more track keys than the value stored, check for greater than or less than if the # of keys does not indicate single key or identity tracks
 		if (MaxNumberOfTrackKeys > NumberOfKeys	|| (!bUniformOrIdentityKeys && MaxNumberOfTrackKeys < NumberOfKeys))
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Animation %s needs resaving - Invalid number of keys %i stored according to maximum number animation data track keys. Setting new number of keys %i."), *GetName(), NumberOfKeys, MaxNumberOfTrackKeys);
+			UE_LOGF(LogAnimation, Warning, "Animation %ls needs resaving - Invalid number of keys %i stored according to maximum number animation data track keys. Setting new number of keys %i.", *GetName(), NumberOfKeys, MaxNumberOfTrackKeys);
 			NumberOfKeys = MaxNumberOfTrackKeys;
 		}
 
@@ -925,7 +925,7 @@ void UAnimSequence::Serialize(FArchive& Ar)
 			// Validate that provided the number of keys and frame-rate the sequence length is accurate
 			if (!FMath::IsNearlyEqual(SampledTime, SequenceLength, UE_KINDA_SMALL_NUMBER))
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Animation %s needs resaving - Inaccurate sequence length %5.5f according to number of frames and frame rate (delta of %f). Setting new length %5.5f."), *GetName(), SequenceLength, SampledTime - SequenceLength, SampledTime);
+				UE_LOGF(LogAnimation, Warning, "Animation %ls needs resaving - Inaccurate sequence length %5.5f according to number of frames and frame rate (delta of %f). Setting new length %5.5f.", *GetName(), SequenceLength, SampledTime - SequenceLength, SampledTime);
 				SequenceLength = SampledTime;
 			}
 		}
@@ -1189,7 +1189,7 @@ void UAnimSequence::PostLoad()
 		if (RefPoseSeq && RefPoseSeq->GetSkeleton() == nullptr)
 		{
 			// if this happens, there was a issue with retargeting
-			UE_LOG(LogAnimation, Warning, TEXT("Animation %s - Invalid additive animation base animation (%s)"), *GetName(), *RefPoseSeq->GetName());
+			UE_LOGF(LogAnimation, Warning, "Animation %ls - Invalid additive animation base animation (%ls)", *GetName(), *RefPoseSeq->GetName());
 			RefPoseSeq = nullptr;
 		}
 	}
@@ -1209,7 +1209,7 @@ void UAnimSequence::PostLoad()
 
 			if(!IsCompressedDataValid())
 			{
-				UE_LOG(LogAnimation, Fatal, TEXT("No animation compression exists for sequence %s (%s)"), *GetName(), (GetOuter() ? *GetOuter()->GetFullName() : *GetFullName()) );
+				UE_LOGF(LogAnimation, Fatal, "No animation compression exists for sequence %ls (%ls)", *GetName(), (GetOuter() ? *GetOuter()->GetFullName() : *GetFullName()) );
 			}
 		}
 	}
@@ -1250,7 +1250,7 @@ void ShowResaveMessage(const UAnimSequence* Sequence)
 {
 	if (IsRunningCommandlet())
 	{
-		UE_LOG(LogAnimation, Log, TEXT("Resave Animation Required(%s, %s): Fixing track data and recompressing."), *GetNameSafe(Sequence), *Sequence->GetPathName());
+		UE_LOGF(LogAnimation, Log, "Resave Animation Required(%ls, %ls): Fixing track data and recompressing.", *GetNameSafe(Sequence), *Sequence->GetPathName());
 
 		static FName NAME_LoadErrors("LoadErrors");
 		FMessageLog LoadErrors(NAME_LoadErrors);
@@ -1403,7 +1403,7 @@ bool UAnimSequence::HasCompressedDataForHash(const FIoHash& InKeyHash) const
 	
 	if (InKeyHash.IsZero())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("HasCompressedDataForHash: Zero key hash %s "), *GetName());
+		UE_LOGF(LogAnimation, Warning, "HasCompressedDataForHash: Zero key hash %ls ", *GetName());
 		return false;
 	}
 		
@@ -1429,7 +1429,7 @@ bool UAnimSequence::IsCachedCookedPlatformDataLoaded(const ITargetPlatform* Targ
 	const FIoHash KeyHash = GetDerivedDataKeyHash(TargetPlatform);
 	if (KeyHash.IsZero())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Zero key hash compressed animation data for %s requested platform %s"), *GetName(), *TargetPlatform->PlatformName());
+		UE_LOGF(LogAnimation, Warning, "Zero key hash compressed animation data for %ls requested platform %ls", *GetName(), *TargetPlatform->PlatformName());
 		return true;
 	}
 
@@ -1633,7 +1633,7 @@ FTransform UAnimSequence::ExtractRootMotionFromRange(double StartTime, double En
 	}
 	else
 	{
-		UE_LOG(LogAnimation, Error, TEXT("ExtractRootMotionFromRange for %s failed, Skeleton == nullptr."), *GetName());
+		UE_LOGF(LogAnimation, Error, "ExtractRootMotionFromRange for %ls failed, Skeleton == nullptr.", *GetName());
 		return FTransform::Identity;
 	}
 
@@ -2343,7 +2343,7 @@ void UAnimSequence::SetRetargetSourceAsset(USkeletalMesh* InRetargetSourceAsset)
 {
 	if (InRetargetSourceAsset != nullptr && InRetargetSourceAsset->HasAnyFlags(RF_Transient))
 	{
-		UE_LOG(LogAnimation, Error, TEXT("Error, Transient asset [%s] can not be assigned as Retarget Source for AnimSequence [%s]. Please, use a non transient asset as retarget surce.")
+		UE_LOGF(LogAnimation, Error, "Error, Transient asset [%ls] can not be assigned as Retarget Source for AnimSequence [%ls]. Please, use a non transient asset as retarget surce."
 			, *(InRetargetSourceAsset->GetFullName())
 			, *GetFullName());
 		ensure(false);
@@ -2507,7 +2507,7 @@ void UAnimSequence::OnAnimModelLoaded()
 
 		if ( DataModelInterface->GetNumberOfKeys() == 0 && DataModelInterface->GetNumberOfFloatCurves() == 0 )
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("No animation data exists for sequence %s (%s)"), *GetName(), (GetOuter() ? *GetOuter()->GetFullName() : *GetFullName()) );
+			UE_LOGF(LogAnimation, Warning, "No animation data exists for sequence %ls (%ls)", *GetName(), (GetOuter() ? *GetOuter()->GetFullName() : *GetFullName()) );
 
 			if (!IsRunningGame())
 			{
@@ -3939,7 +3939,7 @@ void UAnimSequence::MoveAttributesToModel()
 						}
 						else
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Failed to upgrade float attribute %s for bone %s"), *Attribute.Name.ToString(), *BoneName.ToString());
+							UE_LOGF(LogAnimation, Warning, "Failed to upgrade float attribute %ls for bone %ls", *Attribute.Name.ToString(), *BoneName.ToString());
 
 						}
 
@@ -3966,7 +3966,7 @@ void UAnimSequence::MoveAttributesToModel()
 						}
 						else
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Failed to upgrade integer attribute %s for bone %s"), *Attribute.Name.ToString(), *BoneName.ToString());
+							UE_LOGF(LogAnimation, Warning, "Failed to upgrade integer attribute %ls for bone %ls", *Attribute.Name.ToString(), *BoneName.ToString());
 						}
 
 						break;
@@ -3991,7 +3991,7 @@ void UAnimSequence::MoveAttributesToModel()
 						}
 						else
 						{
-							UE_LOG(LogAnimation, Warning, TEXT("Failed to upgrade string attribute %s for bone %s"), *Attribute.Name.ToString(), *BoneName.ToString());
+							UE_LOGF(LogAnimation, Warning, "Failed to upgrade string attribute %ls for bone %ls", *Attribute.Name.ToString(), *BoneName.ToString());
 						}
 						break;
 					}
@@ -4011,7 +4011,7 @@ void UAnimSequence::MoveAttributesToModel()
 			}
 			else
 			{
-				UE_LOG(LogAnimation, Warning, TEXT("Failed to upgrade custom attributes for bone index %i as no such bone index existing in the Skeleton %s"), PerBoneData.BoneTreeIndex, *TargetSkeleton->GetName());
+				UE_LOGF(LogAnimation, Warning, "Failed to upgrade custom attributes for bone index %i as no such bone index existing in the Skeleton %ls", PerBoneData.BoneTreeIndex, *TargetSkeleton->GetName());
 			}
 		}
 
@@ -4626,7 +4626,7 @@ void UAnimSequence::PopulateModel()
 
 	if (!((bValidNumberOfTrackArrayEntries || bValidCurveData) && bValidAnimationData && bValidFrameRate && bValidNumberOfKeys && bValidSequenceLength))
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Possible invalid animation data during model generation %s - \n\tNumber of Keys: %i\n\tPlay length: %f\n\tNumber of Tracks: %i\n\tFrameRate: %s\n\tNumber of float Curves: %i"), *GetName(), NumKeys, PlayLength, RawAnimationData.Num(), *SamplingFrameRate.ToPrettyText().ToString(), RawCurveData.FloatCurves.Num());
+		UE_LOGF(LogAnimation, Warning, "Possible invalid animation data during model generation %ls - \n\tNumber of Keys: %i\n\tPlay length: %f\n\tNumber of Tracks: %i\n\tFrameRate: %ls\n\tNumber of float Curves: %i", *GetName(), NumKeys, PlayLength, RawAnimationData.Num(), *SamplingFrameRate.ToPrettyText().ToString(), RawCurveData.FloatCurves.Num());
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -5040,13 +5040,13 @@ FString UAnimSequence::CreateDerivedDataKeyString(const ITargetPlatform* TargetP
 	const USkeleton* CurrentSkeleton = GetSkeleton();
 	if (CurrentSkeleton == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Animation Compression request for %s failed, Skeleton == nullptr."), *GetName());
+		UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, Skeleton == nullptr.", *GetName());
 		return FString();
 	}
 
 	if (BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Animation Compression request for %s failed, BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr."), *GetName());
+		UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls failed, BoneCompressionSettings == nullptr || CurveCompressionSettings == nullptr.", *GetName());
 		return FString();
 	}
 
@@ -5160,7 +5160,7 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 	
 	if(bBlockCompressionRequests)
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Animation Compression request for %s was blocked, bBlockCompressionRequests == true."), *GetName());
+		UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls was blocked, bBlockCompressionRequests == true.", *GetName());
 		return FIoHash::Zero;
 	}
 
@@ -5193,7 +5193,7 @@ FIoHash UAnimSequence::BeginCacheDerivedData(const ITargetPlatform* TargetPlatfo
 
 		if (RequiresResidency(KeyHash))
 		{
-			UE_LOG(LogAnimation, Warning, TEXT("Animation Compression request for %s was blocked, Residency."), *GetName());
+			UE_LOGF(LogAnimation, Warning, "Animation Compression request for %ls was blocked, Residency.", *GetName());
 			return FIoHash::Zero;
 		}
 
@@ -5407,7 +5407,7 @@ void UAnimSequence::RequestResidency(const ITargetPlatform* InPlatform, uint32 I
 	// First request for residency
 	if (ReferencerHashes.Num() == 0)
 	{
-		UE_CLOG(false, LogAnimationCompression, Display, TEXT("RequestResidency platform data [KeyHash]: %s %s %x %s"), *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
+		UE_CLOGF(false, LogAnimationCompression, Display, "RequestResidency platform data [KeyHash]: %ls %ls %x %ls", *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
 		BeginCacheForCookedPlatformData(InPlatform);
 	}
 
@@ -5436,7 +5436,7 @@ void UAnimSequence::ReleaseResidency(const ITargetPlatform* InPlatform, uint32 I
 		PlatformHashToReferencers.MultiFind(KeyHash, ReferencerHashes);
 
 	
-		UE_CLOG(false, LogAnimationCompression, Display, TEXT("ReleaseResidency platform data [KeyHash]: %s %s %x %s"), *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
+		UE_CLOGF(false, LogAnimationCompression, Display, "ReleaseResidency platform data [KeyHash]: %ls %ls %x %ls", *InPlatform->DisplayName().ToString(), *LexToString(KeyHash), InReferencerHash, *GetPathName());
 	}
 	
 	if (ReferencerHashes.Num() == 0 && !KeyHash.IsZero())
@@ -5550,7 +5550,7 @@ void UAnimSequence::FinishAsyncTasks()
 				else
 				{
 					// Failed to compress
-					UE_LOG(LogAnimationCompression, Display, TEXT("Failed to finish async Animation Compression task for %s, as the generated data is not valid."), *GetName());
+					UE_LOGF(LogAnimationCompression, Display, "Failed to finish async Animation Compression task for %ls, as the generated data is not valid.", *GetName());
 					ResetData();
 				}
 			}

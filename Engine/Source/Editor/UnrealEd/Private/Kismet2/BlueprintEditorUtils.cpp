@@ -705,8 +705,8 @@ void FBlueprintEditorUtils::RefreshAllNodes(UBlueprint* Blueprint)
 {
 	if (!Blueprint || (Blueprint->HasAllFlags(RF_WasLoaded) && !Blueprint->HasAllFlags(RF_LoadCompleted)))
 	{
-		UE_LOG(LogBlueprint, Warning, 
-			TEXT("RefreshAllNodes was called on an invalid or incompletely loaded blueprint '%s'"), 
+		UE_LOGF(LogBlueprint, Warning, 
+			"RefreshAllNodes was called on an invalid or incompletely loaded blueprint '%ls'", 
 			Blueprint ? *Blueprint->GetFullName() : TEXT("NULL"));
 		return;
 	}
@@ -758,8 +758,8 @@ void FBlueprintEditorUtils::ReconstructAllNodes(UBlueprint* Blueprint)
 {
 	if (!Blueprint || (Blueprint->HasAllFlags(RF_WasLoaded) && !Blueprint->HasAllFlags(RF_LoadCompleted)))
 	{
-		UE_LOG(LogBlueprint, Warning,
-			TEXT("ReconstructAllNodes was called on an invalid or incompletely loaded blueprint '%s'"),
+		UE_LOGF(LogBlueprint, Warning,
+			"ReconstructAllNodes was called on an invalid or incompletely loaded blueprint '%ls'",
 			Blueprint ? *Blueprint->GetFullName() : TEXT("NULL"));
 		return;
 	}
@@ -791,8 +791,8 @@ void FBlueprintEditorUtils::RefreshExternalBlueprintDependencyNodes(UBlueprint* 
 
 	if (!Blueprint || (Blueprint->HasAllFlags(RF_WasLoaded) && !Blueprint->HasAllFlags(RF_LoadCompleted)))
 	{
-		UE_LOG(LogBlueprint, Warning,
-			TEXT("RefreshExternalBlueprintDependencyNodes was called on an invalid or incompletely loaded blueprint '%s'"),
+		UE_LOGF(LogBlueprint, Warning,
+			"RefreshExternalBlueprintDependencyNodes was called on an invalid or incompletely loaded blueprint '%ls'",
 			Blueprint ? *Blueprint->GetFullName() : TEXT("NULL"));
 		return;
 	}
@@ -2046,8 +2046,8 @@ bool FBlueprintEditorUtils::IsCompileOnLoadDisabled(UBlueprint* Blueprint)
 		if(!bHasWarned)
 		{
 			bHasWarned = true;
-			UE_LOG(LogBlueprint, Warning, 
-				TEXT("Blueprints are loading but RecompileOnLoad is disabled - no bytecode will be available unless SkipByteCodeSerialization is disabled"));
+			UE_LOGF(LogBlueprint, Warning, 
+				"Blueprints are loading but RecompileOnLoad is disabled - no bytecode will be available unless SkipByteCodeSerialization is disabled");
 		}
 	}
 	if(Blueprint->GetLinker())
@@ -5050,7 +5050,7 @@ void FBlueprintEditorUtils::RenameMemberVariable(UBlueprint* Blueprint, const FN
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Warning, TEXT("Could not find default value of renamed variable '%s' (previously '%s') in %s"), *NewName.ToString(), *OldName.ToString(), *GetPathNameSafe(Blueprint));
+					UE_LOGF(LogBlueprint, Warning, "Could not find default value of renamed variable '%ls' (previously '%ls') in %ls", *NewName.ToString(), *OldName.ToString(), *GetPathNameSafe(Blueprint));
 				}
 
 				// Validate child blueprints and adjust variable names to avoid a potential name collision
@@ -5149,7 +5149,7 @@ bool FBlueprintEditorUtils::VerifyUserWantsToSearch(FText Reason, const FString&
 	FText LocalizedMessage = FText::Format( 
 		LOCTEXT( "SearchSkipped", "{0} - search skipped as requested by editor settings, consider searching \"{1}\""),
 		Reason, FText::FromString(SearchString));
-	UE_LOG(LogBlueprint, Warning, TEXT("%s"), *LocalizedMessage.ToString());
+	UE_LOGF(LogBlueprint, Warning, "%ls", *LocalizedMessage.ToString());
 	
 	return false;
 }
@@ -5564,7 +5564,7 @@ void FBlueprintEditorUtils::RemoveLocalVariable(UBlueprint* InBlueprint, const U
 		// Check if we found the local variable, it is a problem if we do not.
 		if(!bFoundLocalVariable)
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Could not find local variable '%s'!"), *InVarName.ToString());
+			UE_LOGF(LogBlueprint, Warning, "Could not find local variable '%ls'!", *InVarName.ToString());
 		}
 	}
 }
@@ -5665,7 +5665,7 @@ void FBlueprintEditorUtils::RenameLocalVariable(UBlueprint* InBlueprint, const U
 		const bool bHasExistingProperty = ExistingProperty && ExistingProperty != OldProperty;
 		if (bHasExistingProperty)
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Cannot name local variable '%s'. The name is already used."), *InNewName.ToString());
+			UE_LOGF(LogBlueprint, Warning, "Cannot name local variable '%ls'. The name is already used.", *InNewName.ToString());
 		}
 
 		if (LocalVariable && !bHasExistingProperty)
@@ -6178,7 +6178,7 @@ bool FBlueprintEditorUtils::ValidateAllMemberVariables(UBlueprint* InBlueprint, 
 		{
 			FName NewChildName = FBlueprintEditorUtils::FindUniqueKismetName(InBlueprint, InVariableName.ToString(), InParentBlueprint ? InParentBlueprint->SkeletonGeneratedClass : InBlueprint->ParentClass);
 
-			UE_LOG(LogBlueprint, Warning, TEXT("Blueprint %s (child of/implements %s) has a member variable with a conflicting name (%s). Changing to %s."), *InBlueprint->GetName(), *GetNameSafe(InParentBlueprint), *InVariableName.ToString(), *NewChildName.ToString());
+			UE_LOGF(LogBlueprint, Warning, "Blueprint %ls (child of/implements %ls) has a member variable with a conflicting name (%ls). Changing to %ls.", *InBlueprint->GetName(), *GetNameSafe(InParentBlueprint), *InVariableName.ToString(), *NewChildName.ToString());
 
 			FBlueprintEditorUtils::RenameMemberVariable(InBlueprint, InBlueprint->NewVariables[VariableIdx].VarName, NewChildName);
 			return true;
@@ -6200,7 +6200,7 @@ bool FBlueprintEditorUtils::ValidateAllComponentMemberVariables(UBlueprint* InBl
 			{
 				FName NewChildName = FBlueprintEditorUtils::FindUniqueKismetName(InBlueprint, InVariableName.ToString());
 
-				UE_LOG(LogBlueprint, Warning, TEXT("Blueprint %s (child of/implements %s) has a component variable with a conflicting name (%s). Changing to %s."), *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewChildName.ToString());
+				UE_LOGF(LogBlueprint, Warning, "Blueprint %ls (child of/implements %ls) has a component variable with a conflicting name (%ls). Changing to %ls.", *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewChildName.ToString());
 
 				FBlueprintEditorUtils::RenameComponentMemberVariable(InBlueprint, SCS_Node, NewChildName);
 				return true;
@@ -6222,7 +6222,7 @@ bool FBlueprintEditorUtils::ValidateAllTimelines(UBlueprint* InBlueprint, UBluep
 				FName NewName = FBlueprintEditorUtils::FindUniqueKismetName(InBlueprint, TimelineTemplate->GetName());
 				FBlueprintEditorUtils::RenameTimeline(InBlueprint, TimelineTemplate->GetFName(), NewName);
 
-				UE_LOG(LogBlueprint, Warning, TEXT("Blueprint %s (child of/implements %s) has a timeline with a conflicting name (%s). Changing to %s."), *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewName.ToString());
+				UE_LOGF(LogBlueprint, Warning, "Blueprint %ls (child of/implements %ls) has a timeline with a conflicting name (%ls). Changing to %ls.", *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewName.ToString());
 				return true;
 			}
 		}
@@ -6241,7 +6241,7 @@ bool FBlueprintEditorUtils::ValidateAllFunctionGraphs(UBlueprint* InBlueprint, U
 			FName NewName = FBlueprintEditorUtils::FindUniqueKismetName(InBlueprint, FunctionGraph->GetName());
 			FBlueprintEditorUtils::RenameGraph(FunctionGraph, NewName.ToString());
 
-			UE_LOG(LogBlueprint, Warning, TEXT("Blueprint %s (child of/implements %s) has a function graph with a conflicting name (%s). Changing to %s."), *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewName.ToString());
+			UE_LOGF(LogBlueprint, Warning, "Blueprint %ls (child of/implements %ls) has a function graph with a conflicting name (%ls). Changing to %ls.", *InBlueprint->GetName(), *InParentBlueprint->GetName(), *InVariableName.ToString(), *NewName.ToString());
 			return true;
 		}
 	}
@@ -6280,7 +6280,7 @@ void FBlueprintEditorUtils::FixupVariableDescription(UBlueprint* Blueprint, FBPV
 				}
 				else
 				{
-					UE_LOG(LogBlueprint, Error, TEXT("Enum %s cannot be loaded"), *BitmaskEnumTypePath);
+					UE_LOGF(LogBlueprint, Error, "Enum %ls cannot be loaded", *BitmaskEnumTypePath);
 				}
 			}
 			else
@@ -6430,14 +6430,14 @@ static void ShowNotification(const FText& Message, EMessageSeverity::Type Severi
 		switch(Severity)
 		{
 		case EMessageSeverity::Error:
-			UE_LOG(LogBlueprint, Error, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogBlueprint, Error, "%ls", *Message.ToString());
 			break;
 		case EMessageSeverity::PerformanceWarning:
 		case EMessageSeverity::Warning:
-			UE_LOG(LogBlueprint, Warning, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogBlueprint, Warning, "%ls", *Message.ToString());
 			break;
 		case EMessageSeverity::Info:
-			UE_LOG(LogBlueprint, Log, TEXT("%s"), *Message.ToString());
+			UE_LOGF(LogBlueprint, Log, "%ls", *Message.ToString());
 			break;
 		}
 	}
@@ -6747,8 +6747,8 @@ void FBlueprintEditorUtils::RemoveInterface(UBlueprint* Blueprint, FTopLevelAsse
 							}
 							else
 							{
-								UE_LOG(LogBlueprint, Warning,
-									TEXT("Failed to transfer pin %s on function %s while removing interface from blueprint %s"),
+								UE_LOGF(LogBlueprint, Warning,
+									"Failed to transfer pin %ls on function %ls while removing interface from blueprint %ls",
 									*CurrentPin->PinName.ToString(), *PreviousSignatureFunction->GetPathName(), *Blueprint->GetPathName());
 							}
 						}
@@ -7172,8 +7172,8 @@ namespace
 				ensure(TargetFunction != ActualTargetFunction);
 				if (!ensure(!TargetFunction || TargetFunction->IsSignatureCompatibleWith(ActualTargetFunction)))
 				{
-					UE_LOG(LogBlueprint, Error
-						, TEXT("FixOverriddenEventSignature function \"%s\" is not compatible with \"%s\" node \"%s\"")
+					UE_LOGF(LogBlueprint, Error
+						, "FixOverriddenEventSignature function \"%ls\" is not compatible with \"%ls\" node \"%ls\""
 						, *GetPathNameSafe(ActualTargetFunction), *GetPathNameSafe(TargetFunction), *GetPathNameSafe(EventNode));
 				}
 
@@ -7644,7 +7644,7 @@ void FBlueprintEditorUtils::UpdateOutOfDateAnimBlueprints(UBlueprint* InBlueprin
 					UEdGraph* FuncGraph = AnimBlueprint->FunctionGraphs[i];
 					if ((FuncGraph != nullptr) && (FuncGraph->GetFName() == UEdGraphSchema_K2::GN_AnimGraph))
 					{
-						UE_LOG(LogBlueprint, Log, TEXT("!!! Removing AnimGraph from %s, because it has a parent anim blueprint that defines the AnimGraph"), *AnimBlueprint->GetPathName());
+						UE_LOGF(LogBlueprint, Log, "!!! Removing AnimGraph from %ls, because it has a parent anim blueprint that defines the AnimGraph", *AnimBlueprint->GetPathName());
 						AnimBlueprint->FunctionGraphs.RemoveAt(i);
 						break;
 					}
@@ -7684,7 +7684,7 @@ void FBlueprintEditorUtils::UpdateOutOfDateCompositeWithOuter(UBlueprint* Bluepr
 					// change the outer of the BoundGraph to be the composite node instead of the OuterGraph
 					if (false == BoundGraph->Rename(*BoundGraph->GetName(), Node, (BoundGraph->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad) ? REN_AllowPackageLinkerMismatch : 0) | REN_DontCreateRedirectors))
 					{
-						UE_LOG(LogBlueprintDebug, Log, TEXT("CompositeNode: On Blueprint '%s' could not fix Outer() for BoundGraph of composite node '%s'"), *Blueprint->GetPathName(), *Node->GetName());
+						UE_LOGF(LogBlueprintDebug, Log, "CompositeNode: On Blueprint '%ls' could not fix Outer() for BoundGraph of composite node '%ls'", *Blueprint->GetPathName(), *Node->GetName());
 					}
 				}
 			}
@@ -7717,8 +7717,8 @@ void FBlueprintEditorUtils::UpdateComponentTemplates(UBlueprint* Blueprint)
 			// fix up AddComponent nodes that don't have their own unique template objects
 			if (ReferencedTemplates.Contains(ActorComp))
 			{
-				UE_LOG(LogBlueprint, Warning,
-					TEXT("Blueprint '%s' has an AddComponent node '%s' with a non-unique component template name (%s). Moving it to a new template object with a unique name. Re-save the Blueprint to remove this warning on the next load."),
+				UE_LOGF(LogBlueprint, Warning,
+					"Blueprint '%ls' has an AddComponent node '%ls' with a non-unique component template name (%ls). Moving it to a new template object with a unique name. Re-save the Blueprint to remove this warning on the next load.",
 					*Blueprint->GetPathName(), *ComponentNode->GetPathName(), *ActorComp->GetName());
 
 				ComponentNode->MakeNewComponentTemplate();
@@ -8048,7 +8048,7 @@ UTimelineTemplate* FBlueprintEditorUtils::AddNewTimeline(UBlueprint* Blueprint, 
 	UTimelineTemplate* Timeline = Blueprint->FindTimelineTemplateByVariableName(TimelineVarName);
 	if (Timeline != nullptr)
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("AddNewTimeline: Blueprint '%s' already contains a timeline called '%s'"), *Blueprint->GetPathName(), *TimelineVarName.ToString());
+		UE_LOGF(LogBlueprint, Log, "AddNewTimeline: Blueprint '%ls' already contains a timeline called '%ls'", *Blueprint->GetPathName(), *TimelineVarName.ToString());
 		return nullptr;
 	}
 	else
@@ -8640,7 +8640,7 @@ bool FBlueprintEditorUtils::KismetDiagnosticExec(const TCHAR* InStream, FOutputD
 	}
 	else if (FParse::Command(&Str, TEXT("ListOrphanClasses")))
 	{
-		UE_LOG(LogBlueprintDebug, Log, TEXT("--- LISTING ORPHANED CLASSES ---"));
+		UE_LOGF(LogBlueprintDebug, Log, "--- LISTING ORPHANED CLASSES ---");
 		for( TObjectIterator<UClass> it; it; ++it )
 		{
 			UClass* CurrClass = *it;
@@ -8650,7 +8650,7 @@ bool FBlueprintEditorUtils::KismetDiagnosticExec(const TCHAR* InStream, FOutputD
 				{
 					if( CurrClass != GeneratingBP->GeneratedClass && CurrClass != GeneratingBP->SkeletonGeneratedClass )
 					{
-						UE_LOG(LogBlueprintDebug, Log, TEXT(" - %s"), *CurrClass->GetFullName());				
+						UE_LOGF(LogBlueprintDebug, Log, " - %ls", *CurrClass->GetFullName());				
 					}
 				}	
 			}
@@ -8660,13 +8660,13 @@ bool FBlueprintEditorUtils::KismetDiagnosticExec(const TCHAR* InStream, FOutputD
 	}
 	else if (FParse::Command(&Str, TEXT("ListRootSetObjects")))
 	{
-		UE_LOG(LogBlueprintDebug, Log, TEXT("--- LISTING ROOTSET OBJ ---"));
+		UE_LOGF(LogBlueprintDebug, Log, "--- LISTING ROOTSET OBJ ---");
 		for( FThreadSafeObjectIterator it; it; ++it )
 		{
 			UObject* CurrObj = *it;
 			if( CurrObj->IsRooted() )
 			{
-				UE_LOG(LogBlueprintDebug, Log, TEXT(" - %s"), *CurrObj->GetFullName());
+				UE_LOGF(LogBlueprintDebug, Log, " - %ls", *CurrObj->GetFullName());
 			}
 		}
 	}
@@ -9301,10 +9301,10 @@ bool FBlueprintEditorUtils::PropertyValueFromString_Direct(const FProperty* Prop
 			}
 			else
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogBlueprint,
 					Warning,
-					TEXT("Member 'Enum' of EnumProperty is nullptr, copy   operation would fail. You could ignore this message if you moved the enum class. EnumProperty name:'%s', OwningObject: '%s', outer of OwningObject: '%s', outer of outer: '%s'"),
+					"Member 'Enum' of EnumProperty is nullptr, copy   operation would fail. You could ignore this message if you moved the enum class. EnumProperty name:'%ls', OwningObject: '%ls', outer of OwningObject: '%ls', outer of outer: '%ls'",
 					*EnumProperty->GetName(),
 					*GetNameSafe(OwningObject),
 					*GetNameSafe(OwningObject ? OwningObject->GetOuter() : nullptr),
@@ -10624,8 +10624,8 @@ static FAutoConsoleCommand AuditThreadSafeFunctions(
 	TEXT("Audit currently loaded thread safe functions. Writes results to the log."),
 	FConsoleCommandDelegate::CreateLambda([]()
 		{
-			UE_LOG(LogBlueprint, Display, TEXT("--- BEGIN audit all BlueprintThreadSafe functions ---"));
-			UE_LOG(LogBlueprint, Display, TEXT("Name, Path, Type, BPCallType"));
+			UE_LOGF(LogBlueprint, Display, "--- BEGIN audit all BlueprintThreadSafe functions ---");
+			UE_LOGF(LogBlueprint, Display, "Name, Path, Type, BPCallType");
 
 			for (TObjectIterator<UFunction> It; It; ++It)
 			{
@@ -10642,11 +10642,11 @@ static FAutoConsoleCommand AuditThreadSafeFunctions(
 
 						return TEXT("NotCallable");
 					}();
-					UE_LOG(LogBlueprint, Display, TEXT("%s, %s, %s, %s"), *Function->GetName(), *Function->GetPathName(), Native, Purity);
+					UE_LOGF(LogBlueprint, Display, "%ls, %ls, %ls, %ls", *Function->GetName(), *Function->GetPathName(), Native, Purity);
 				}
 			}
 
-			UE_LOG(LogBlueprint, Display, TEXT("--- END audit all BlueprintThreadSafe functions ---"));
+			UE_LOGF(LogBlueprint, Display, "--- END audit all BlueprintThreadSafe functions ---");
 		}));
 
 static FAutoConsoleCommand AuditFunctionCallsForBlueprint(
@@ -10663,18 +10663,18 @@ static FAutoConsoleCommand AuditFunctionCallsForBlueprint(
 			UBlueprint* Blueprint = LoadObject<UBlueprint>(nullptr, *InArgs[0]);
 			if (Blueprint == nullptr)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("--- Could not load Blueprint %s ---"), *InArgs[0]);
+				UE_LOGF(LogBlueprint, Warning, "--- Could not load Blueprint %ls ---", *InArgs[0]);
 				return;
 			}
 
 			if (Blueprint->GeneratedClass == nullptr)
 			{
-				UE_LOG(LogBlueprint, Warning, TEXT("--- Blueprint %s as a null GeneratedClass ---"), *InArgs[0]);
+				UE_LOGF(LogBlueprint, Warning, "--- Blueprint %ls as a null GeneratedClass ---", *InArgs[0]);
 				return;
 			}
 
-			UE_LOG(LogBlueprint, Display, TEXT("--- BEGIN audit function calls for Blueprint %s ---"), *InArgs[0]);
-			UE_LOG(LogBlueprint, Display, TEXT("Name, Path, Type, BPCallType"));
+			UE_LOGF(LogBlueprint, Display, "--- BEGIN audit function calls for Blueprint %ls ---", *InArgs[0]);
+			UE_LOGF(LogBlueprint, Display, "Name, Path, Type, BPCallType");
 
 			struct FFunctionReferenceProcessor : public FSimpleReferenceProcessorBase
 			{
@@ -10692,7 +10692,7 @@ static FAutoConsoleCommand AuditFunctionCallsForBlueprint(
 
 							return TEXT("NotCallable");
 						}();
-						UE_LOG(LogBlueprint, Display, TEXT("%s, %s, %s, %s"), *Function->GetName(), *Function->GetOuterUClass()->GetPathName(), Native, Purity);
+						UE_LOGF(LogBlueprint, Display, "%ls, %ls, %ls, %ls", *Function->GetName(), *Function->GetOuterUClass()->GetPathName(), Native, Purity);
 					}
 				}
 			} Processor;
@@ -10703,7 +10703,7 @@ static FAutoConsoleCommand AuditFunctionCallsForBlueprint(
 			Context.SetInitialObjectsUnpadded(InitialObjects);
 			CollectReferences(Processor, Context);
 
-			UE_LOG(LogBlueprint, Display, TEXT("--- END audit all BlueprintThreadSafe functions ---"));
+			UE_LOGF(LogBlueprint, Display, "--- END audit all BlueprintThreadSafe functions ---");
 		}));
 
 

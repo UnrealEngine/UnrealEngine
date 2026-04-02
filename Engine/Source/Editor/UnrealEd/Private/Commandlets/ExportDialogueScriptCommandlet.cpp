@@ -74,7 +74,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 		const FString* ConfigPathParamVal = ParamVals.Find(FString(TEXT("Config")));
 		if (!ConfigPathParamVal)
 		{
-			UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("No config specified."));
+			UE_LOGF(LogExportDialogueScriptCommandlet, Error, "No config specified.");
 			return -1;
 		}
 		ConfigPath = *ConfigPathParamVal;
@@ -86,7 +86,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 		const FString* SectionNameParamVal = ParamVals.Find(FString(TEXT("Section")));
 		if (!SectionNameParamVal)
 		{
-			UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("No config section specified."));
+			UE_LOGF(LogExportDialogueScriptCommandlet, Error, "No config section specified.");
 			return -1;
 		}
 		SectionName = *SectionNameParamVal;
@@ -96,7 +96,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 	FString SourcePath;
 	if (!GetPathFromConfig(*SectionName, TEXT("SourcePath"), SourcePath, ConfigPath))
 	{
-		UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("No source path specified."));
+		UE_LOGF(LogExportDialogueScriptCommandlet, Error, "No source path specified.");
 		return -1;
 	}
 
@@ -104,7 +104,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 	FString DestinationPath;
 	if (!GetPathFromConfig(*SectionName, TEXT("DestinationPath"), DestinationPath, ConfigPath))
 	{
-		UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("No destination path specified."));
+		UE_LOGF(LogExportDialogueScriptCommandlet, Error, "No destination path specified.");
 		return -1;
 	}
 
@@ -119,7 +119,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 	FString NativeCulture;
 	if (!GetStringFromConfig(*SectionName, TEXT("NativeCulture"), NativeCulture, ConfigPath))
 	{
-		UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("No native culture specified."));
+		UE_LOGF(LogExportDialogueScriptCommandlet, Error, "No native culture specified.");
 		return -1;
 	}
 
@@ -127,7 +127,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 	TArray<FString> CulturesToGenerate;
 	if (GetStringArrayFromConfig(*SectionName, TEXT("CulturesToGenerate"), CulturesToGenerate, ConfigPath) == 0)
 	{
-		UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("No cultures specified for import."));
+		UE_LOGF(LogExportDialogueScriptCommandlet, Error, "No cultures specified for import.");
 		return -1;
 	}
 
@@ -135,7 +135,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 	FString ManifestName;
 	if (!GetStringFromConfig(*SectionName, TEXT("ManifestName"), ManifestName, ConfigPath))
 	{
-		UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("No manifest name specified."));
+		UE_LOGF(LogExportDialogueScriptCommandlet, Error, "No manifest name specified.");
 		return -1;
 	}
 
@@ -143,7 +143,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 	FString ArchiveName;
 	if (!GetStringFromConfig(*SectionName, TEXT("ArchiveName"), ArchiveName, ConfigPath))
 	{
-		UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("No archive name specified."));
+		UE_LOGF(LogExportDialogueScriptCommandlet, Error, "No archive name specified.");
 		return -1;
 	}
 
@@ -151,14 +151,14 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 	FString DialogueScriptName;
 	if (!GetStringFromConfig(*SectionName, TEXT("DialogueScriptName"), DialogueScriptName, ConfigPath))
 	{
-		UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("No dialogue script name specified."));
+		UE_LOGF(LogExportDialogueScriptCommandlet, Error, "No dialogue script name specified.");
 		return -1;
 	}
 
 	// We may only have a single culture if using this setting
 	if (!bUseCultureDirectory && CulturesToGenerate.Num() > 1)
 	{
-		UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("bUseCultureDirectory may only be used with a single culture."));
+		UE_LOGF(LogExportDialogueScriptCommandlet, Error, "bUseCultureDirectory may only be used with a single culture.");
 		return -1;
 	}
 
@@ -169,7 +169,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 		FText LoadError;
 		if (!LocTextHelper.LoadAll(ELocTextHelperLoadFlags::Load, &LoadError))
 		{
-			UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("%s"), *LoadError.ToString());
+			UE_LOGF(LogExportDialogueScriptCommandlet, Error, "%ls", *LoadError.ToString());
 			return -1;
 		}
 	}
@@ -185,7 +185,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 	TArray<FAssetData> AssetDataArrayForDialogueWaves;
 	if (!FLocalizedAssetUtil::GetAssetsByPathAndClass(AssetRegistry, *RootAssetPath, UDialogueWave::StaticClass()->GetClassPathName(), /*bIncludeLocalizedAssets*/false, AssetDataArrayForDialogueWaves))
 	{
-		UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("Unable to get dialogue wave asset data from asset registry."));
+		UE_LOGF(LogExportDialogueScriptCommandlet, Error, "Unable to get dialogue wave asset data from asset registry.");
 		return -1;
 	}
 
@@ -201,7 +201,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 			// Verify that the found asset is a dialogue wave
 			if (AssetData.GetClass() != UDialogueWave::StaticClass())
 			{
-				UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("Asset registry found asset '%s', but the asset with this name is not actually a dialogue wave."), *AssetData.AssetName.ToString());
+				UE_LOGF(LogExportDialogueScriptCommandlet, Error, "Asset registry found asset '%ls', but the asset with this name is not actually a dialogue wave.", *AssetData.AssetName.ToString());
 				continue;
 			}
 
@@ -211,7 +211,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 			// Verify that the dialogue wave was loaded
 			if (!DialogueWave)
 			{
-				UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("Asset registry found asset '%s', but the dialogue wave could not be accessed."), *AssetData.AssetName.ToString());
+				UE_LOGF(LogExportDialogueScriptCommandlet, Error, "Asset registry found asset '%ls', but the dialogue wave could not be accessed.", *AssetData.AssetName.ToString());
 				continue;
 			}
 			
@@ -229,7 +229,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 				TSharedPtr<FManifestEntry> ContextManifestEntry = LocTextHelper.FindSourceText(FDialogueConstants::DialogueNamespace, ContextLocalizationKey, &DialogueWave->SpokenText);
 				if (!ContextManifestEntry.IsValid())
 				{
-					UE_LOG(LogExportDialogueScriptCommandlet, Log, TEXT("No internationalization manifest entry was found for context '%s' in culture '%s'. This context will be skipped."), *ContextLocalizationKey, *CultureName);
+					UE_LOGF(LogExportDialogueScriptCommandlet, Log, "No internationalization manifest entry was found for context '%ls' in culture '%ls'. This context will be skipped.", *ContextLocalizationKey, *CultureName);
 					continue;
 				}
 
@@ -244,7 +244,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 
 				if (ExportedTranslation.Text.IsEmpty())
 				{
-					UE_LOG(LogExportDialogueScriptCommandlet, Log, TEXT("Empty translation found for context '%s' in culture '%s'. This context will be skipped."), *ContextLocalizationKey, *CultureName);
+					UE_LOGF(LogExportDialogueScriptCommandlet, Log, "Empty translation found for context '%ls' in culture '%ls'. This context will be skipped.", *ContextLocalizationKey, *CultureName);
 					continue;
 				}
 
@@ -320,7 +320,7 @@ int32 UExportDialogueScriptCommandlet::Main(const FString& Params)
 
 			if (!bCSVFileSaved)
 			{
-				UE_LOG(LogExportDialogueScriptCommandlet, Error, TEXT("Failed to write CSV file for culture '%s' to '%s'."), *CultureName, *CSVFileName);
+				UE_LOGF(LogExportDialogueScriptCommandlet, Error, "Failed to write CSV file for culture '%ls' to '%ls'.", *CultureName, *CSVFileName);
 				continue;
 			}
 		}

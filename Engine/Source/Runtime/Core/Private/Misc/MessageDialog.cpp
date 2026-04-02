@@ -61,7 +61,7 @@ void FMessageDialog::ShowLastError()
 	TCHAR ErrorBuffer[1024];
 	if (FApp::IsUnattended())
 	{
-		UE_LOG(LogOutputDevice, Fatal, TEXT("GetLastError : %d\n\n%s"), LastError, FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, LastError));
+		UE_LOGF(LogOutputDevice, Fatal, "GetLastError : %d\n\n%ls", LastError, FPlatformMisc::GetSystemErrorMessage(ErrorBuffer, 1024, LastError));
 	}
 	else
 	{

@@ -506,7 +506,7 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 #endif
 	if (!SUCCEEDED(Result))
 	{
-		UE_LOG(LogShaders, Warning, TEXT("Failed to create DxcUtils"));
+		UE_LOGF(LogShaders, Warning, "Failed to create DxcUtils");
 		return false;
 	}
 
@@ -523,7 +523,7 @@ static bool ReflectDXILAndBuildDescriptorRanges(const TArray<uint32>& DXILReflec
 		Result = Utils->CreateReflection(&ReflBuffer, IID_PPV_ARGS(ShaderReflection.GetInitReference()));
 		if (!SUCCEEDED(Result))
 		{
-			UE_LOG(LogShaders, Warning, TEXT("Failed to create shader reflection (CreateReflection returned 0x%x)"), Result);
+			UE_LOGF(LogShaders, Warning, "Failed to create shader reflection (CreateReflection returned 0x%x)", Result);
 			return false;
 		}
 
@@ -1075,12 +1075,12 @@ void FMetalCompileShaderMSC::DoCompileMetalShader(
 		
 		if (!CompilerContext.CompileHlslToDxil(Options, DxilData))
 		{
-			UE_LOG(LogShaders, Error, TEXT("Failed to produce DXIL bytecode for '%s' '%s'!"), *Input.EntryPointName, *Input.DumpDebugInfoPath);
+			UE_LOGF(LogShaders, Error, "Failed to produce DXIL bytecode for '%ls' '%ls'!", *Input.EntryPointName, *Input.DumpDebugInfoPath);
 			CompilerContext.FlushErrors(Output.Errors);
 			
 			for (const FShaderCompilerError& Error : Output.Errors)
 			{
-				UE_LOG(LogShaders, Error, TEXT("%s"), *Error.GetErrorStringWithLineMarker());
+				UE_LOGF(LogShaders, Error, "%ls", *Error.GetErrorStringWithLineMarker());
 			}
 			
 			Output.bSucceeded = false;

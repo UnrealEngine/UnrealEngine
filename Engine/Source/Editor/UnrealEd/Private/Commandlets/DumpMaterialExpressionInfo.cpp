@@ -333,19 +333,19 @@ int32 UDumpMaterialExpressionInfoCommandlet::Main(const FString& Params)
 
 	auto PrintHelp = []()
 	{
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT("DumpMaterialExpressionInfo"));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT("Find all instances of material expressions and dump their data."));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT("For example, to dump a listing of all custom hlsl nodes along with their inputs and snippets:"));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT("<YourProject> -dx12 -run=DumpMaterialExpressionInfo -unattended -expression=MaterialExpressionCustom -columns=Inputs,Code -csv=C:/output.csv"));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT(""));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT("Options:"));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT(" -help                 Print this message."));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT(" -csv=filename         Write the output to a CSV file at this path."));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT(" -collections=name     Optional. Comma-separated list of asset collections that should be searched."));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT(" -tag:TagName=TagValue Optional. Only dump assets with a matching tag. Can have multiple of these."));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT(" -material=name        Optional. Only dump materials or material functions matching this name or regular expression."));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT(" -expression=name      Optional. Only dump expressions matching this name or regular expression."));
-		UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT(" -columns=a,b          Optional. Comma-separated list of the properties that should be included in the output. Dumps all by default."));
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, "DumpMaterialExpressionInfo");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, "Find all instances of material expressions and dump their data.");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, "For example, to dump a listing of all custom hlsl nodes along with their inputs and snippets:");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, "<YourProject> -dx12 -run=DumpMaterialExpressionInfo -unattended -expression=MaterialExpressionCustom -columns=Inputs,Code -csv=C:/output.csv");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, "");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, "Options:");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, " -help                 Print this message.");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, " -csv=filename         Write the output to a CSV file at this path.");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, " -collections=name     Optional. Comma-separated list of asset collections that should be searched.");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, " -tag:TagName=TagValue Optional. Only dump assets with a matching tag. Can have multiple of these.");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, " -material=name        Optional. Only dump materials or material functions matching this name or regular expression.");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, " -expression=name      Optional. Only dump expressions matching this name or regular expression.");
+		UE_LOGF(LogDumpMaterialExpressionInfo, Display, " -columns=a,b          Optional. Comma-separated list of the properties that should be included in the output. Dumps all by default.");
 	};
 
 	// Display help
@@ -359,7 +359,7 @@ int32 UDumpMaterialExpressionInfoCommandlet::Main(const FString& Params)
 	FString* CsvPath = ParamVals.Find(TEXT("csv"));
 	if (!CsvPath)
 	{
-		UE_LOG(LogDumpMaterialExpressionInfo, Error, TEXT("No output CSV file path was specified. \n"));
+		UE_LOGF(LogDumpMaterialExpressionInfo, Error, "No output CSV file path was specified. \n");
 		PrintHelp();
 		return 1;
 	}
@@ -386,7 +386,7 @@ int32 UDumpMaterialExpressionInfoCommandlet::Main(const FString& Params)
 	}
 
 	// Search assets
-	UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT("Searching for materials..."));
+	UE_LOGF(LogDumpMaterialExpressionInfo, Display, "Searching for materials...");
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
@@ -394,13 +394,13 @@ int32 UDumpMaterialExpressionInfoCommandlet::Main(const FString& Params)
 
 	TArray<FAssetData> Assets;
 	AssetRegistry.GetAssets(Filter, Assets);
-	UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT("Found %d materials and material functions"), Assets.Num());
+	UE_LOGF(LogDumpMaterialExpressionInfo, Display, "Found %d materials and material functions", Assets.Num());
 
 	// Open CSV
 	FArchive* CsvFileWriter = IFileManager::Get().CreateFileWriter(**CsvPath);
 	if (!CsvFileWriter)
 	{
-		UE_LOG(LogDumpMaterialExpressionInfo, Error, TEXT("Failed to open output file %s"), **CsvPath);
+		UE_LOGF(LogDumpMaterialExpressionInfo, Error, "Failed to open output file %ls", **CsvPath);
 		return 1;
 	}
 
@@ -448,7 +448,7 @@ int32 UDumpMaterialExpressionInfoCommandlet::Main(const FString& Params)
 		uint64 NumAssetsDone = Index+1;
 		if (NumAssetsDone % 100 == 0 || NumAssetsDone == Assets.Num())
 		{
-			UE_LOG(LogDumpMaterialExpressionInfo, Display, TEXT("%llu/%d done (%f%%)"), (uint64)NumAssetsDone, (uint64)Assets.Num(), (float)NumAssetsDone * 100.0f / Assets.Num());
+			UE_LOGF(LogDumpMaterialExpressionInfo, Display, "%llu/%d done (%f%%)", (uint64)NumAssetsDone, (uint64)Assets.Num(), (float)NumAssetsDone * 100.0f / Assets.Num());
 		}
 	}
 

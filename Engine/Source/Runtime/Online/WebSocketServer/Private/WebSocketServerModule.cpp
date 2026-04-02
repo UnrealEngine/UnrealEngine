@@ -68,7 +68,7 @@ TSharedPtr<IWebSocketServer> FWebSocketServerModule::GetWebSocketServer(uint32 P
 	Servers.Add(Port, NewServer);
 	return NewServer;
 #else
-	UE_LOG(LogWebSocketServer, Warning, TEXT("WebSocketServer is not supported on this platform."));
+	UE_LOGF(LogWebSocketServer, Warning, "WebSocketServer is not supported on this platform.");
 	return nullptr;
 #endif
 }

@@ -179,7 +179,7 @@ void FMeshDescription::Serialize(FArchive& BaseAr)
 
 	if (Ar.IsLoading() && Ar.CustomVer(FReleaseObjectVersion::GUID) < FReleaseObjectVersion::MeshDescriptionNewSerialization)
 	{
-		UE_LOG(LogLoad, Warning, TEXT("Deprecated serialization format"));
+		UE_LOGF(LogLoad, Warning, "Deprecated serialization format");
 	}
 
 	if (Ar.IsLoading() &&
@@ -199,7 +199,7 @@ void FMeshDescription::Serialize(FArchive& BaseAr)
 			// Ensure there's a UV element container
 			if (Elements.Find(UVsName) == nullptr)
 			{
-				UE_LOG(LogLoad, Warning, TEXT("Couldn't find UV element container in mesh - adding an empty one"));
+				UE_LOGF(LogLoad, Warning, "Couldn't find UV element container in mesh - adding an empty one");
 				UVElements = Elements.Emplace(UVsName).Get();
 			}
 

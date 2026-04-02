@@ -89,7 +89,7 @@ void FGenericPlatformBackgroundHttpRequest::FGenericPlatformBackgroundHttpWrappe
 		}
 		else
 		{
-			UE_LOG(LogBackgroundHttpRequest, Display, TEXT("No valid URL for Request. (No valid URL, or out of Retries) - RequestID:%s | RetryNumber:%d | MaxRetries:%d"), *OriginalRequest.Pin()->GetRequestID(), CurrentRetryNumber, MaxRetries);
+			UE_LOGF(LogBackgroundHttpRequest, Display, "No valid URL for Request. (No valid URL, or out of Retries) - RequestID:%ls | RetryNumber:%d | MaxRetries:%d", *OriginalRequest.Pin()->GetRequestID(), CurrentRetryNumber, MaxRetries);
 
 			//We don't have a valid URL, so just error immediately
 			HttpRequestComplete(HttpRequest, nullptr, false);
@@ -147,7 +147,7 @@ void FGenericPlatformBackgroundHttpRequest::FGenericPlatformBackgroundHttpWrappe
 		//Let the FGenericPlatformBackgroundHttpResponse drive if this succeeded or not
 		const bool bRequestWasSuccessful = EHttpResponseCodes::IsOk(ConstructedResponse->GetResponseCode());
 
-		UE_LOG(LogBackgroundHttpRequest, Display, TEXT("Underlying HttpRequest complete - RequestID:%s | bRequestWasSuccessfull:%d | CurrentRetryNumber:%d | MaxRetries:%d"), *OriginalRequest.Pin()->GetRequestID(), (int)(bRequestWasSuccessful), CurrentRetryNumber, MaxRetries);
+		UE_LOGF(LogBackgroundHttpRequest, Display, "Underlying HttpRequest complete - RequestID:%ls | bRequestWasSuccessfull:%d | CurrentRetryNumber:%d | MaxRetries:%d", *OriginalRequest.Pin()->GetRequestID(), (int)(bRequestWasSuccessful), CurrentRetryNumber, MaxRetries);
 
 		//Attempt a retry on failure
 		if (!bRequestWasSuccessful && HasRetriesRemaining())
@@ -176,7 +176,7 @@ void FGenericPlatformBackgroundHttpRequest::FGenericPlatformBackgroundHttpWrappe
 		const uint64 ByteDifference = BytesReceived - LastProgressUpdateBytes;
 		LastProgressUpdateBytes = BytesReceived;
 
-		UE_LOG(LogBackgroundHttpRequest, VeryVerbose, TEXT("HttpRequest Progress Update- RequestID:%s | BytesSent: %llu | BytesReceived:%llu | BytesReceivedSinceLastUpdate:%llu"), *OriginalRequest.Pin()->GetRequestID(), BytesSent, BytesReceived, ByteDifference);
+		UE_LOGF(LogBackgroundHttpRequest, VeryVerbose, "HttpRequest Progress Update- RequestID:%ls | BytesSent: %llu | BytesReceived:%llu | BytesReceivedSinceLastUpdate:%llu", *OriginalRequest.Pin()->GetRequestID(), BytesSent, BytesReceived, ByteDifference);
 
 		OriginalRequest.Pin()->OnProgressUpdated().ExecuteIfBound(OriginalRequest.Pin(), BytesReceived, ByteDifference);
 	}

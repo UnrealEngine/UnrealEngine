@@ -461,7 +461,7 @@ bool FSlateFlushableAtlasCache::UpdateInternal(int32 CurrentNum, int32& MaxNum, 
 		else if (LastFlushRequestFrameDelta <= FrameWindowNum)
 		{
 			MaxNum = CurrentNum;
-			UE_LOG(LogSlate, Warning, TEXT("Setting the threshold to trigger a flush to %d non-atlased textures as there is a lot of font data being cached."), CurrentNum);
+			UE_LOGF(LogSlate, Warning, "Setting the threshold to trigger a flush to %d non-atlased textures as there is a lot of font data being cached.", CurrentNum);
 		}
 		else
 		{

@@ -345,7 +345,7 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 					// Tattle on configs & other paths that raise the level after boot so we can quickly rule out code defaults for log spam
 					if ((OriginalVerbosityLevel < ELogVerbosity::Verbose) && (VerbosityLevel >= ELogVerbosity::Verbose))
 					{
-						UE_LOG(LogHAL, Log, TEXT("Log category %s verbosity has been raised to %s."), *Category.ToString(), ToString(static_cast<ELogVerbosity::Type>(VerbosityLevel)));
+						UE_LOGF(LogHAL, Log, "Log category %ls verbosity has been raised to %ls.", *Category.ToString(), ToString(static_cast<ELogVerbosity::Type>(VerbosityLevel)));
 					}
 				}
 			}
@@ -451,13 +451,13 @@ class FLogSuppressionImplementation: public FLogSuppressionInterface, private FS
 			{
 				if (!IsReloadActive())
 				{
-					UE_LOG(LogHAL, Fatal,TEXT("Log suppression category %s was somehow declared twice with the same data."), *NameFName.ToString());
+					UE_LOGF(LogHAL, Fatal,"Log suppression category %ls was somehow declared twice with the same data.", *NameFName.ToString());
 				}
 			}
 			// if it is registered, it better be the same
 			if (It.Value()->CompileTimeVerbosity != Destination->CompileTimeVerbosity)
 			{
-				UE_LOG(LogHAL, Fatal,TEXT("Log suppression category %s is defined multiple times with different compile time verbosity."), *NameFName.ToString());
+				UE_LOGF(LogHAL, Fatal,"Log suppression category %ls is defined multiple times with different compile time verbosity.", *NameFName.ToString());
 			}
 			// we take whatever the existing one has to keep them in sync always
 			checkSlow(!(It.Value()->Verbosity & ELogVerbosity::BreakOnLog)); // this bit is factored out of this variable, always

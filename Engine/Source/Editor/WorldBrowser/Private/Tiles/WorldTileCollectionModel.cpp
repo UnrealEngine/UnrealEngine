@@ -1510,7 +1510,7 @@ static bool ReadHeightmapFile(TArray<uint16>& Result, const FString& Filename, i
 	}
 	else
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("%s"), *ImportData.ErrorMessage.ToString());
+		UE_LOGF(LogStreaming, Warning, "%ls", *ImportData.ErrorMessage.ToString());
 		Result.Empty();
 		bResult = false;
 	}
@@ -1532,7 +1532,7 @@ static bool ReadWeightmapFile(TArray<uint8>& Result, const FString& Filename, FN
 	}
 	else
 	{
-		UE_LOG(LogStreaming, Warning, TEXT("%s"), *ImportData.ErrorMessage.ToString());
+		UE_LOGF(LogStreaming, Warning, "%ls", *ImportData.ErrorMessage.ToString());
 		Result.Empty();
 		bResult = false;
 	}

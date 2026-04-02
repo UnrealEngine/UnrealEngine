@@ -61,7 +61,7 @@ void FEventLoopHttpThread::StopThread()
 		const double ShutdownStartTime = FPlatformTime::Seconds();
 		ShutdownEventLoop.SetTimer([ShutdownStartTime]()
 		{
-			UE_LOG(LogHttp, Warning, TEXT("Still waiting for event loop shutdown. Elapsed time: %f seconds"), FPlatformTime::Seconds() - ShutdownStartTime);
+			UE_LOGF(LogHttp, Warning, "Still waiting for event loop shutdown. Elapsed time: %f seconds", FPlatformTime::Seconds() - ShutdownStartTime);
 		},
 		ShutdownWarnTime,
 		true /* repeat */);
@@ -152,7 +152,7 @@ bool FEventLoopHttpThread::Init()
 {
 	if (!GetEventLoopChecked().Init())
 	{
-		UE_LOG(LogHttp, Error, TEXT("Failed to initialize the event loop."));
+		UE_LOGF(LogHttp, Error, "Failed to initialize the event loop.");
 		return false;
 	}
 

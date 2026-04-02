@@ -408,11 +408,11 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 {
 	if (GUObjectArray.GetObjectArrayEstimatedAvailable() < MinFreeUObjectIndicesBeforeGC)
 	{
-		UE_LOG(LogCook, Display, TEXT("Running out of available UObject indices (%d remaining)"), GUObjectArray.GetObjectArrayEstimatedAvailable());
+		UE_LOGF(LogCook, Display, "Running out of available UObject indices (%d remaining)", GUObjectArray.GetObjectArrayEstimatedAvailable());
 		static bool bPerformedObjListWhenNearMaxObjects = false;
 		if (GEngine && !bPerformedObjListWhenNearMaxObjects)
 		{
-			UE_LOG(LogCook, Display, TEXT("Performing 'obj list' to show counts of types of objects due to low availability of UObject indices."));
+			UE_LOGF(LogCook, Display, "Performing 'obj list' to show counts of types of objects due to low availability of UObject indices.");
 			GEngine->Exec(nullptr, TEXT("OBJ LIST -COUNTSORT -SKIPMEMORYSIZE"));
 			bPerformedObjListWhenNearMaxObjects = true;
 		}
@@ -459,7 +459,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 		if (MaxMaxUsed >= MemStats.TotalPhysical)
 		{
 			UE_CALL_ONCE([&]() {
-				UE_LOG(LogCook, Warning, TEXT("Warning MemoryMaxUsed condition is larger than total memory (%dMiB >= %dMiB).  System does not have enough memory to cook this project."),
+				UE_LOGF(LogCook, Warning, "Warning MemoryMaxUsed condition is larger than total memory (%dMiB >= %dMiB).  System does not have enough memory to cook this project.",
 				static_cast<uint32>(MaxMaxUsed / 1024 / 1024), static_cast<uint32>(MemStats.TotalPhysical / 1024 / 1024));
 				});
 		}
@@ -487,8 +487,8 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 		if (PressureStatus == FPlatformMemoryStats::EMemoryPressureStatus::Unknown)
 		{
 			UE_CALL_ONCE([&]() {
-				UE_LOG(LogCook, Warning,
-				TEXT("MemoryPressureStatus is not available from the operating system. We may run out of memory due to lack of knowledge of when to collect garbage."));
+				UE_LOGF(LogCook, Warning,
+				"MemoryPressureStatus is not available from the operating system. We may run out of memory due to lack of knowledge of when to collect garbage.");
 				});
 		}
 		else
@@ -585,9 +585,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 		{
 			bWarnedExceededMaxMemoryWithinGCCooldown = true;
 			// If we are in a cooldown period, return false.
-			UE_LOG(LogCook, Display, TEXT("Garbage collection triggers ignored: Out of memory condition has been detected, but is only %.0fs after the last GC. ")
-				TEXT("It will be prevented until %.0f seconds have passed and we may run out of memory.\n")
-				TEXT("Garbage collection triggered by conditions: %s"),
+			UE_LOGF(LogCook, Display, "Garbage collection triggers ignored: Out of memory condition has been detected, but is only %.0fs after the last GC. " "It will be prevented until %.0f seconds have passed and we may run out of memory.\n" "Garbage collection triggered by conditions: %ls",
 				static_cast<float>(CurrentTime - LastFullGCTime), GCCooldown, TriggerMessages.ToString());
 		}
 		return false;
@@ -595,7 +593,7 @@ bool UCookOnTheFlyServer::PumpHasExceededMaxMemory(uint32& OutResultFlags)
 
 	const TCHAR* TypeMessage = bIsSoftGC ? TEXT("Soft") : (IsCookFlagSet(ECookInitializationFlags::EnablePartialGC) ? TEXT("Partial") : TEXT("Full"));
 
-	UE_LOG(LogCook, Display, TEXT("Garbage collection triggered (%s). Triggered by conditions:%s"),
+	UE_LOGF(LogCook, Display, "Garbage collection triggered (%ls). Triggered by conditions:%ls",
 		TypeMessage, TriggerMessages.ToString());
 	OutResultFlags |= COSR_RequiresGC | COSR_YieldTick;
 	OutResultFlags |= bPeriodicTriggered ? COSR_RequiresGC_Periodic : COSR_RequiresGC_OOM;
@@ -1124,7 +1122,7 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 					return true;
 				}
 			}
-			UE_LOG(LogCook, Error, TEXT("Invalid commandline %s argument for -%s=%s. Valid values are { None, Simple, Full }."),
+			UE_LOGF(LogCook, Error, "Invalid commandline %ls argument for -%ls=%ls. Valid values are { None, Simple, Full }.",
 				*Text, FlagPattern, *Text);
 			return false;
 		};
@@ -1224,10 +1222,8 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 	else
 	{
 		check(DisplayLevel == EDisplayLevel::Full || DisplayLevel == EDisplayLevel::FullWithDiagnostics);
-		UE_LOG(LogCook, Display, TEXT("%s"), *HeaderMessage);
-		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: General:\n")
-			TEXT("\t\tType: %s\n")
-			TEXT("\tDuration: %.3fs"),
+		UE_LOGF(LogCook, Display, "%ls", *HeaderMessage);
+		UE_LOGF(LogCook, Display, "\tMemoryAnalysis: General:\n" "\t\tType: %ls\n" "\tDuration: %.3fs",
 			(bWasSoftGC ? TEXT("Soft") : (bWasPartialGC ? TEXT("Partial") : TEXT("Full"))),
 			GCDurationSeconds);
 		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: NumObjects:\n")
@@ -1267,19 +1263,19 @@ void UCookOnTheFlyServer::EvaluateGarbageCollectionResults(bool bWasDueToOOM, bo
 			}
 			return FString(*Writer);
 		};
-		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: Allocator Stats Before:%s"),
+		UE_LOGF(LogCook, Display, "\tMemoryAnalysis: Allocator Stats Before:%ls",
 			*AllocatorStatsToString(AllocatorStatsBeforeGC));
-		UE_LOG(LogCook, Display, TEXT("\tMemoryAnalysis: Allocator Stats After:%s"),
+		UE_LOGF(LogCook, Display, "\tMemoryAnalysis: Allocator Stats After:%ls",
 			*AllocatorStatsToString(AllocatorStatsAfterGC));
 
 		if (DisplayLevel == EDisplayLevel::Full)
 		{
-			UE_LOG(LogCook, Display,
-				TEXT("Extended memory diagnostics are disabled. Run with -llm or -trace=memtag or -CookMemoryAnalysis for more diagnostics."));
+			UE_LOGF(LogCook, Display,
+				"Extended memory diagnostics are disabled. Run with -llm or -trace=memtag or -CookMemoryAnalysis for more diagnostics.");
 		}
 		else if (!bWasSoftGC)
 		{
-			UE_LOG(LogCook, Display, TEXT("See log for package info and LLM tag diagnostics."));
+			UE_LOGF(LogCook, Display, "See log for package info and LLM tag diagnostics.");
 			UE::Cook::DumpPackageReferencers(TEXT("Non-startup Packages"), CookByTheBookOptions->SessionStartupObjects);
 			GLog->Logf(TEXT("Memory Analysis: LLM Tags:"));
 #if ENABLE_LOW_LEVEL_MEM_TRACKER

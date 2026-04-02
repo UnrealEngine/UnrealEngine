@@ -558,7 +558,7 @@ void FInEditorCapture::OnPIEViewportStarted()
 		}
 	}
 
-	UE_LOG(LogTemp, Warning, TEXT("Received PIE Creation callback but failed to find PIE World or missing FSlatePlayInEditorInfo for world."));
+	UE_LOGF(LogTemp, Warning, "Received PIE Creation callback but failed to find PIE World or missing FSlatePlayInEditorInfo for world.");
 }
 
 void FInEditorCapture::Shutdown()
@@ -665,7 +665,7 @@ void FMovieSceneCaptureBase::OnCaptureFinished(bool bSuccess)
 	}
 	else
 	{
-		UE_LOG(LogTemp, Error, TEXT("MovieSceneCapture failed to capture."));
+		UE_LOGF(LogTemp, Error, "MovieSceneCapture failed to capture.");
 		InProgressCaptureNotification->SetCompletionState(SNotificationItem::CS_Fail);
 	}
 
@@ -851,7 +851,7 @@ class FMovieSceneCaptureDialogModule : public IMovieSceneCaptureDialogModule
 		/** Called when the capture object finishes its capture (success or fail). */
 		auto OnCaptureFinished = [this](bool bSuccess)
 		{
-			UE_LOG(LogTemp, Log, TEXT("Movie Capture finished. Success: %d"), bSuccess);
+			UE_LOGF(LogTemp, Log, "Movie Capture finished. Success: %d", bSuccess);
 			
 			// CurrentCapture has to be null so that StartRecording can be called again which means we can't
 			// broadcast this until after we've nulled out Current Capture. Thus we store the delegate
@@ -880,7 +880,7 @@ class FMovieSceneCaptureDialogModule : public IMovieSceneCaptureDialogModule
 			CurrentCapture = MakeShared<FInEditorCapture>(InCaptureSettings, OnCaptureFinished);
 		}
 
-		UE_LOG(LogTemp, Log, TEXT("Starting movie scene capture..."));
+		UE_LOGF(LogTemp, Log, "Starting movie scene capture...");
 		CurrentCapture->Start();
 	}
 

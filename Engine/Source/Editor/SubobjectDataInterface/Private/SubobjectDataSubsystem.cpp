@@ -295,7 +295,7 @@ void USubobjectDataSubsystem::GatherSubobjectData(const UE::Editor::FSubobjectEd
 	
 	if (!Context.ObjectContext)
 	{
-		UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Could not gather subobject data, there was no context given!"));
+		UE_LOGF(LogSubobjectSubsystem, Warning, "Could not gather subobject data, there was no context given!");
 		return;
 	}
 
@@ -699,7 +699,7 @@ UClass* USubobjectDataSubsystem::CreateNewCPPComponent(TSubclassOf<UActorCompone
 		}
 		else
 		{
-			UE_LOG(LogSubobjectSubsystem, Error, TEXT("Failed to create a new CPP component: %s"), *FailReason.ToString())
+			UE_LOGF(LogSubobjectSubsystem, Error, "Failed to create a new CPP component: %ls", *FailReason.ToString())
 		}
 	}
 
@@ -716,15 +716,15 @@ UClass* USubobjectDataSubsystem::CreateNewBPComponent(TSubclassOf<UActorComponen
 		// Add logging to make it easier to debug what is going on if you are calling this function from a Blueprint
 		if(!FKismetEditorUtilities::CanCreateBlueprintOfClass(ComponentClass))
 		{
-			UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to Create new BP Component: '%s' is not a blueprintable class!"), *ComponentClass->GetDisplayNameText().ToString());
+			UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to Create new BP Component: '%ls' is not a blueprintable class!", *ComponentClass->GetDisplayNameText().ToString());
 		}
 		else if (NewClassName.IsEmpty())
 		{
-			UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to Create new BP Component: An NewClassName was given!"));
+			UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to Create new BP Component: An NewClassName was given!");
 		}
 		else if (NewClassPath.IsEmpty())
 		{
-			UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to Create new BP Component: An invalid class path was given!"));
+			UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to Create new BP Component: An invalid class path was given!");
 		}
 		else
 		{
@@ -733,7 +733,7 @@ UClass* USubobjectDataSubsystem::CreateNewBPComponent(TSubclassOf<UActorComponen
 			// Check for an existing object
 			if(UObject* ExistingObject = StaticFindObject(UObject::StaticClass(), nullptr, *PackagePath))
 			{
-				UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to Create new BP Component: A class with a name '%s' already exists!"), *PackagePath);
+				UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to Create new BP Component: A class with a name '%ls' already exists!", *PackagePath);
 				return nullptr;
 			}
 		
@@ -754,7 +754,7 @@ UClass* USubobjectDataSubsystem::CreateNewBPComponent(TSubclassOf<UActorComponen
 	}
 	else
 	{
-		UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to Create new BP Component: ComponentClass is required!"));
+		UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to Create new BP Component: ComponentClass is required!");
 	}
 	
 	return NewClass;
@@ -1264,7 +1264,7 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 				{
 					if (!Data->CanDelete() && !bForce)
 					{
-						UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Cannot delete subobject '%s' from '%s'!"), *Data->GetDisplayString(), *BPContext->GetFullName());
+						UE_LOGF(LogSubobjectSubsystem, Warning, "Cannot delete subobject '%ls' from '%ls'!", *Data->GetDisplayString(), *BPContext->GetFullName());
 						continue;
 					}
 
@@ -1359,7 +1359,7 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 						}
 						else if(!bForce)
 						{
-							UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Cannot remove subobject '%s' because it is the default scene root!"), *Data->GetDisplayString());
+							UE_LOGF(LogSubobjectSubsystem, Warning, "Cannot remove subobject '%ls' because it is the default scene root!", *Data->GetDisplayString());
 						}
 
 						if (Data->IsDefaultSceneRoot())
@@ -1387,7 +1387,7 @@ int32 USubobjectDataSubsystem::DeleteSubobjects(const FSubobjectDataHandle& Cont
 				{
 					if (!Data->CanDelete())
 					{
-						UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Cannot delete subobject '%s' from '%s'!"), *Data->GetDisplayString(), *ContextObj->GetFullName());
+						UE_LOGF(LogSubobjectSubsystem, Warning, "Cannot delete subobject '%ls' from '%ls'!", *Data->GetDisplayString(), *ContextObj->GetFullName());
 						continue;
 					}
 
@@ -1785,7 +1785,7 @@ bool USubobjectDataSubsystem::MakeNewSceneRoot(const FSubobjectDataHandle& Conte
 {
 	if(!ensure(Context.IsValid()) || !ensure(DroppedNewSceneRootHandle.IsValid()))
 	{
-		UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to make new scene root: Invalid context or scene root handle!"));
+		UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to make new scene root: Invalid context or scene root handle!");
 		return false;
 	}
 
@@ -1958,7 +1958,7 @@ bool USubobjectDataSubsystem::ReparentSubobjects(const FReparentSubobjectParams&
 {
 	if(!Params.NewParentHandle.IsValid())
 	{
-		UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to reparent: Invalid parent handle when reparenting!"));
+		UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to reparent: Invalid parent handle when reparenting!");
 		return false;
 	}
 	
@@ -1973,7 +1973,7 @@ bool USubobjectDataSubsystem::ReparentSubobjects(const FReparentSubobjectParams&
 	{
 		if (!Params.ActorPreviewContext)
 		{
-			UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Failed to reparent: In a blueprint context there must be an actor preview!"));
+			UE_LOGF(LogSubobjectSubsystem, Warning, "Failed to reparent: In a blueprint context there must be an actor preview!");
 			return false;
 		}
 
@@ -2699,7 +2699,7 @@ void USubobjectDataSubsystem::DuplicateSubobjects(const FSubobjectDataHandle& Co
 	{
 		if(!OriginalHandle.IsValid())
 		{
-			UE_LOG(LogSubobjectSubsystem, Warning, TEXT("Could not duplicate one or more subobjects, an invalid SubobjectToDup was given!"));
+			UE_LOGF(LogSubobjectSubsystem, Warning, "Could not duplicate one or more subobjects, an invalid SubobjectToDup was given!");
 			continue;
 		}
 

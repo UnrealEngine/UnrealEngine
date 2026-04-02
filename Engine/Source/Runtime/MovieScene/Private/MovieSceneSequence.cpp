@@ -225,7 +225,7 @@ void UMovieSceneSequence::OptimizeForCook()
 		{				
 			Track->RemoveForCook();
 			MovieScene->RemoveTrack(*Track);
-			UE_LOG(LogMovieScene, Display, TEXT("Removing muted track: %s from: %s"), *Track->GetDisplayName().ToString(), *GetPathName());
+			UE_LOGF(LogMovieScene, Display, "Removing muted track: %ls from: %ls", *Track->GetDisplayName().ToString(), *GetPathName());
 			continue;
 		}
 		++TrackIndex;
@@ -247,7 +247,7 @@ void UMovieSceneSequence::OptimizeForCook()
 				{
 					Section->RemoveForCook();
 					Track->RemoveSection(*Section);
-					UE_LOG(LogMovieScene, Display, TEXT("Removing muted section: %s from: %s"), *Section->GetPathName(), *Track->GetDisplayName().ToString());
+					UE_LOGF(LogMovieScene, Display, "Removing muted section: %ls from: %ls", *Section->GetPathName(), *Track->GetDisplayName().ToString());
 					continue;
 				}
 				if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
@@ -287,7 +287,7 @@ void UMovieSceneSequence::OptimizeForCook()
 			{
 				Track->RemoveForCook();
 				MovieScene->RemoveTrack(*Track);
-				UE_LOG(LogMovieScene, Display, TEXT("Removing muted track: %s from: %s"), *Track->GetDisplayName().ToString(), *GetPathName());
+				UE_LOGF(LogMovieScene, Display, "Removing muted track: %ls from: %ls", *Track->GetDisplayName().ToString(), *GetPathName());
 				continue;
 			}
 			++TrackIndex;
@@ -307,7 +307,7 @@ void UMovieSceneSequence::OptimizeForCook()
 					{
 						Section->RemoveForCook();
 						Track->RemoveSection(*Section);
-						UE_LOG(LogMovieScene, Display, TEXT("Removing muted section: %s from: %s"), *Section->GetPathName(), *Track->GetDisplayName().ToString());
+						UE_LOGF(LogMovieScene, Display, "Removing muted section: %ls from: %ls", *Section->GetPathName(), *Track->GetDisplayName().ToString());
 						continue;
 					}
 					if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
@@ -326,7 +326,7 @@ void UMovieSceneSequence::OptimizeForCook()
 		{
 			FGuid GuidToRemove = Bindings[ObjectBindingIndex].GetObjectGuid();
 			FText ObjectDisplayName = MovieScene->GetObjectDisplayName(GuidToRemove);
-			UE_LOG(LogMovieScene, Display, TEXT("Removing muted object: %s from: %s"), *ObjectDisplayName.ToString(), *GetPathName());
+			UE_LOGF(LogMovieScene, Display, "Removing muted object: %ls from: %ls", *ObjectDisplayName.ToString(), *GetPathName());
 			MovieScene->RemoveSpawnable(GuidToRemove);
 			MovieScene->RemovePossessable(GuidToRemove);
 		}

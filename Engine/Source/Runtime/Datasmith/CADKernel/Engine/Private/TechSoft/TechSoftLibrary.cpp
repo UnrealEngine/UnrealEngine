@@ -359,12 +359,12 @@ namespace UE::CADKernel
 	#if !PLATFORM_EXCEPTIONS_DISABLED
 		catch (...)
 		{
-			UE_LOG(LogCADKernelEngine, Warning, TEXT("Failed to load %s. An exception is thrown."), Filename);
+			UE_LOGF(LogCADKernelEngine, Warning, "Failed to load %ls. An exception is thrown.", Filename);
 			return nullptr;
 		}
 	#endif
 
-		UE_LOG(LogCADKernelEngine, Log, TEXT("A3DAsmModelFileLoadFromFile for '%s' returned %d status."), Filename, Status);
+		UE_LOGF(LogCADKernelEngine, Log, "A3DAsmModelFileLoadFromFile for '%ls' returned %d status.", Filename, Status);
 
 		switch (Status)
 		{
@@ -373,31 +373,31 @@ namespace UE::CADKernel
 		case A3D_SUCCESS:
 			if (!ModelFile)
 			{
-				UE_LOG(LogCADKernelEngine, Warning, TEXT("File %s hasn't been loaded with success Status: %d."), Filename, Status);
+				UE_LOGF(LogCADKernelEngine, Warning, "File %ls hasn't been loaded with success Status: %d.", Filename, Status);
 			}
 			return ModelFile;
 
 		case A3DStatus::A3D_LOAD_FILE_TOO_OLD:
 		{
-			UE_LOG(LogCADKernelEngine, Warning, TEXT("File %s hasn't been loaded because the version is less than the oldest supported version."), Filename);
+			UE_LOGF(LogCADKernelEngine, Warning, "File %ls hasn't been loaded because the version is less than the oldest supported version.", Filename);
 			break;
 		}
 
 		case A3DStatus::A3D_LOAD_FILE_TOO_RECENT:
 		{
-			UE_LOG(LogCADKernelEngine, Warning, TEXT("File %s hasn't been loaded because the version is more recent than supported version."), Filename);
+			UE_LOGF(LogCADKernelEngine, Warning, "File %ls hasn't been loaded because the version is more recent than supported version.", Filename);
 			break;
 		}
 
 		case A3DStatus::A3D_LOAD_CANNOT_ACCESS_CADFILE:
 		{
-			UE_LOG(LogCADKernelEngine, Warning, TEXT("File %s hasn't been loaded because the input path cannot be opened by the running process for reading."), Filename);
+			UE_LOGF(LogCADKernelEngine, Warning, "File %ls hasn't been loaded because the input path cannot be opened by the running process for reading.", Filename);
 			break;
 		}
 
 		case A3DStatus::A3D_LOAD_INVALID_FILE_FORMAT:
 		{
-			UE_LOG(LogCADKernelEngine, Warning, TEXT("File %s hasn't been loaded because the format is not supported."), Filename);
+			UE_LOGF(LogCADKernelEngine, Warning, "File %ls hasn't been loaded because the format is not supported.", Filename);
 			break;
 		}
 
@@ -588,11 +588,11 @@ namespace UE::CADKernel
 		if ((Ret == A3D_SUCCESS || Ret == A3D_TOOLS_CONTINUE_ON_ERROR) && ErrorCount > 0)
 		{
 			// Add message about non-critical errors during the adaptation
-			UE_LOG(LogCADKernelEngine, Warning, TEXT("File %s had %d non-critical error(s) during BRep adaptation step."), Filename, ErrorCount);
+			UE_LOGF(LogCADKernelEngine, Warning, "File %ls had %d non-critical error(s) during BRep adaptation step.", Filename, ErrorCount);
 		}
 		else if (Ret != A3D_SUCCESS)
 		{
-			UE_LOG(LogCADKernelEngine, Warning, TEXT("File %s failed during BRep adaptation step."), Filename);
+			UE_LOGF(LogCADKernelEngine, Warning, "File %ls failed during BRep adaptation step.", Filename);
 			return A3D_ERROR;
 		}
 		return A3D_SUCCESS;

@@ -404,7 +404,7 @@ static void MotionDelayClient_Impl::CalulateDelayTransform(uint32 DesiredDelay, 
 
 	if (SampleBIndex == INDEX_NONE)
 	{
-		UE_CLOG(SampleBuffer.IsFull(), LogMotionDelayBuffer, Warning, TEXT("Not enough space in this motion delay buffer to accomedate the desired delay."));
+		UE_CLOGF(SampleBuffer.IsFull(), LogMotionDelayBuffer, Warning, "Not enough space in this motion delay buffer to accomedate the desired delay.");
 		if (IncrementDir > 0)
 		{
 			TransformOut = MakeTransform(SampleAIndex);

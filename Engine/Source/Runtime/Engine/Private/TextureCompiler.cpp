@@ -207,22 +207,20 @@ void FTextureCompilingManager::UpdateCompilationNotification()
 	Notification->Update(GetNumRemainingTextures());
 }
 
-bool FTextureCompilingManager::PostCompilation(UTexture* Texture)
+void FTextureCompilingManager::PostCompilation(UTexture* Texture)
 {
 	TGuardValue PostCompilationGuard(bIsRoutingPostCompilation, true);
-	TGuardValue PostCompilationTextureGuard(PostCompilationTexture, Texture);
-	bIsRoutingPostCompilationError = false;
 
 	check(IsInGameThread());
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCompilingManager::PostCompilation);
 
-	UE_LOG(LogTexture, Verbose, TEXT("Refreshing texture %s because it is ready"), *Texture->GetName());
+	UE_LOGF(LogTexture, Verbose, "Refreshing texture %ls because it is ready", *Texture->GetName());
 
 	Texture->FinishCachePlatformData();
 
 	// Track the DDC key suffix of the texture we are done with so that if we re-enter we can
 	// log info and hopefully be able to do some post-mortem on it.
-
+	CurrentPostCompilationTexture = Texture;
 	CurrentPostCompilationDDCKey.Empty();
 	if (FTexturePlatformData** RunningPlatformData = Texture->GetRunningPlatformData(); RunningPlatformData && *RunningPlatformData)
 	{
@@ -235,19 +233,10 @@ bool FTextureCompilingManager::PostCompilation(UTexture* Texture)
 
 	Texture->UpdateResource();
 
-	// Most likely a recursion happened during UpdateResource to add the texture again
-	// so we must return an error and take action on it.
-	if (bIsRoutingPostCompilationError)
-	{
-		return false;
-	}
-
 	// Generate an empty property changed event, to force the asset registry tag
 	// to be refreshed now that pixel format and alpha channels are available.
 	FPropertyChangedEvent EmptyPropertyChangedEvent(nullptr);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(Texture, EmptyPropertyChangedEvent);
-
-	return true;
 }
 
 bool FTextureCompilingManager::IsAsyncCompilationAllowed(UTexture* Texture) const
@@ -302,58 +291,41 @@ void FTextureCompilingManager::AddTextures(TArrayView<UTexture* const> InTexture
 	// in question - only the compilation manager shoulid be calling that for editor resources.
 	if (bIsRoutingPostCompilation)
 	{
-		TStringBuilder<1024> StringBuilder;
-
-		StringBuilder.Appendf(
-			TEXT("Registering a texture to the compile manager from inside a texture postcompilation usually\n")
-			TEXT(" indicates that the previous async operation wasn't completed (i.e. missing call to PreEditChange) before modifying a texture property.\n")
-		);
-
-		StringBuilder.Appendf(TEXT("  PostCompilation Texture: %s\n"), PostCompilationTexture ? *PostCompilationTexture->GetPathName() : TEXT("<nullptr>"));
+		UE_LOGF(LogTexture, Error, "PostCompilation Texture: %ls", CurrentPostCompilationTexture ? *CurrentPostCompilationTexture->GetPathName() : TEXT("<nullptr>"));
 
 		// Empty keys most likely means we are on ddc2.
-		StringBuilder.Appendf(TEXT("  PostCompilation DDCKey: %s\n"), *CurrentPostCompilationDDCKey);
-		StringBuilder.Appendf(TEXT("  AddTextures Count: %d\n"), InTextures.Num());
+		UE_LOGF(LogTexture, Error, "PostCompilation DDCKey: %ls", *CurrentPostCompilationDDCKey);
+		UE_LOGF(LogTexture, Error, "AddTextures Count: %d", InTextures.Num());
 
 		for (const UTexture* ConstTexture : InTextures)
 		{
-			if (ConstTexture)
+			// We're about to crash anyway.
+			UTexture* Texture = const_cast<UTexture*>(ConstTexture);
+
+			UE_LOGF(LogTexture, Error, "%ls:", *Texture->GetPathName());
+
+			FTexturePlatformData** RunningPlatformData = Texture->GetRunningPlatformData();
+			if (!RunningPlatformData || !RunningPlatformData[0])
 			{
-				if (ConstTexture == PostCompilationTexture)
-				{
-					bIsRoutingPostCompilationError = true;
-				}
-
-				// We're about to crash anyway.
-				UTexture* Texture = const_cast<UTexture*>(ConstTexture);
-
-				StringBuilder.Appendf(TEXT("    %s:\n"), *Texture->GetPathName());
-
-				FTexturePlatformData** RunningPlatformData = Texture->GetRunningPlatformData();
-				if (!RunningPlatformData || !RunningPlatformData[0])
-				{
-					StringBuilder.Appendf(TEXT("      -> No RunningPlatformData!\n"));
-				}
-				else
-				{
-					FString* Key = RunningPlatformData[0]->FetchFirstDerivedDataKey.TryGet<FString>();
-					StringBuilder.Appendf(TEXT("       FetchFirstKey: %s\n"), Key ? **Key : TEXT("<empty, likely new texture build flow?>"));
-					Key = RunningPlatformData[0]->FetchOrBuildDerivedDataKey.TryGet<FString>();
-					StringBuilder.Appendf(TEXT("       FetchOrBuildKey: %s\n"), Key ? **Key : TEXT("<empty, likely new texture build flow?>"));
-				}
+				UE_LOGF(LogTexture, Error, "   -> No RunningPlatformData!");
+			}
+			else
+			{
+				FString* Key = RunningPlatformData[0]->FetchFirstDerivedDataKey.TryGet<FString>();
+				UE_LOGF(LogTexture, Error, "    FetchFirstKey: %ls", Key ? **Key : TEXT("<empty, likely new texture build flow?>"));
+				Key = RunningPlatformData[0]->FetchOrBuildDerivedDataKey.TryGet<FString>();
+				UE_LOGF(LogTexture, Error, "    FetchOrBuildKey: %ls", Key ? **Key : TEXT("<empty, likely new texture build flow?>"));
 			}
 		}
 
-		if (bIsRoutingPostCompilationError && InTextures.Num() == 1)
-		{
-			// Just log as error, will be catched and returned by PostCompilation, and acted on accordingly.
-			UE_LOG(LogTexture, Error, TEXT("%s"), StringBuilder.ToString());
-			return;
-		}
-
-		// Treat any other case that we didn't plan on as fatal...
-		UE_LOG(LogTexture, Fatal, TEXT("%s"), StringBuilder.ToString());
+		// This has been updated to Fatal because it potentially modifies RegisteredTextureBuckets below which is iterated upon
+		// during PostCompilation routing. That modification can put us in an unstable state and crash in unexpected and rather
+		// undebuggable ways.
+		UE_LOGF(LogTexture, Fatal, 
+			"Registering a texture to the compile manager from inside a texture postcompilation is not supported and usually" " indicates that the previous async operation wasn't completed (i.e. missing call to PreEditChange) before modifying a texture property."
+			);
 	}
+		
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(FTextureCompilingManager::AddTextures)
 
@@ -365,25 +337,22 @@ void FTextureCompilingManager::AddTextures(TArrayView<UTexture* const> InTexture
 	// in the RHI.
 	for (UTexture* Texture : InTextures)
 	{
-		if (Texture)
+		int32 TexturePriority = 2;
+		switch (Texture->LODGroup)
 		{
-			int32 TexturePriority = 2;
-			switch (Texture->LODGroup)
-			{
-				case TEXTUREGROUP_UI:
-					TexturePriority = 0;
-				break;
-				case TEXTUREGROUP_Terrain_Heightmap:
-					TexturePriority = 1;
-				break;
-			}
-
-			if (RegisteredTextureBuckets.Num() <= TexturePriority)
-			{
-				RegisteredTextureBuckets.SetNum(TexturePriority + 1);
-			}
-			RegisteredTextureBuckets[TexturePriority].Emplace(Texture);
+			case TEXTUREGROUP_UI:
+				TexturePriority = 0;
+			break;
+			case TEXTUREGROUP_Terrain_Heightmap:
+				TexturePriority = 1;
+			break;
 		}
+
+		if (RegisteredTextureBuckets.Num() <= TexturePriority)
+		{
+			RegisteredTextureBuckets.SetNum(TexturePriority + 1);
+		}
+		RegisteredTextureBuckets[TexturePriority].Emplace(Texture);
 	}
 
 	TRACE_COUNTER_SET(QueuedTextureCompilation, GetNumRemainingTextures());
@@ -442,7 +411,7 @@ void FTextureCompilingManager::MarkCompilationAsCanceled(TArrayView<UObject* con
 					UTexture* Texture = Iterator->GetEvenIfUnreachable();
 					if (Texture && Textures.Contains(Texture))
 					{
-						UE_LOG(LogTexture, Verbose, TEXT("Canceling texture %s async compilation as requested"), *Texture->GetName());
+						UE_LOGF(LogTexture, Verbose, "Canceling texture %ls async compilation as requested", *Texture->GetName());
 
 						// On success, we can remove them from the list right away.
 						// Otherwise, they are marked as canceled and will finish ASAP if the tasks support early cancellation.
@@ -481,8 +450,9 @@ void FTextureCompilingManager::FinishCompilation(TArrayView<UTexture* const> InT
 		// PostCompilation and it's randomly running during the wait, causing crashes.
 		// Workers that need to interact with textures should do that work in response to
 		// a game tick via e.g. ExecuteOnGameThread
-		UE_LOG(LogTexture, Fatal, TEXT("Calling FinishCompilation is not allowed during PostCompilation. NumTextures = %d, Texture[0] = %s"), InTextures.Num(), *InTextures[0]->GetPathName());
+		UE_LOGF(LogTexture, Fatal, "Calling FinishCompilation is not allowed during PostCompilation. NumTextures = %d, Texture[0] = %ls", InTextures.Num(), *InTextures[0]->GetPathName());
 	}
+
 
 	using namespace TextureCompilingManagerImpl;
 	check(IsInGameThread());
@@ -502,57 +472,51 @@ void FTextureCompilingManager::FinishCompilation(TArrayView<UTexture* const> InT
 		}
 	}
 
-	if (!PendingTextures.Num())
+	if (PendingTextures.Num())
 	{
-		return;
-	}
-
-	class FCompilableTexture final : public AsyncCompilationHelpers::ICompilable
-	{
-	public:
-		FCompilableTexture(UTexture* InTexture)
-			: Texture(InTexture)
+		class FCompilableTexture final : public AsyncCompilationHelpers::ICompilable
 		{
-		}
-
-		FTextureAsyncCacheDerivedDataTask* GetAsyncTask()
-		{
-			if (FTexturePlatformData** PlatformDataPtr = Texture->GetRunningPlatformData())
+		public:
+			FCompilableTexture(UTexture* InTexture)
+				: Texture(InTexture)
 			{
-				if (FTexturePlatformData* PlatformData = *PlatformDataPtr)
+			}
+
+			FTextureAsyncCacheDerivedDataTask* GetAsyncTask()
+			{
+				if (FTexturePlatformData** PlatformDataPtr = Texture->GetRunningPlatformData())
 				{
-					return PlatformData->AsyncTask;
+					if (FTexturePlatformData* PlatformData = *PlatformDataPtr)
+					{
+						return PlatformData->AsyncTask;
+					}
+				}
+
+				return nullptr;
+			}
+
+			void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority) final
+			{
+				if (FTextureAsyncCacheDerivedDataTask* AsyncTask = GetAsyncTask())
+				{
+					AsyncTask->SetPriority(InPriority);
 				}
 			}
-
-			return nullptr;
-		}
-
-		void Reschedule(FQueuedThreadPool* InThreadPool, EQueuedWorkPriority InPriority) final
-		{
-			if (FTextureAsyncCacheDerivedDataTask* AsyncTask = GetAsyncTask())
+		
+			bool WaitCompletionWithTimeout(float TimeLimitSeconds) final
 			{
-				AsyncTask->SetPriority(InPriority);
+				if (FTextureAsyncCacheDerivedDataTask* AsyncTask = GetAsyncTask())
+				{
+					return AsyncTask->WaitWithTimeout(TimeLimitSeconds);
+				}
+				return true;
 			}
-		}
 
-		bool WaitCompletionWithTimeout(float TimeLimitSeconds) final
-		{
-			if (FTextureAsyncCacheDerivedDataTask* AsyncTask = GetAsyncTask())
-			{
-				return AsyncTask->WaitWithTimeout(TimeLimitSeconds);
-			}
-			return true;
-		}
+			FName GetName() override { return Texture->GetOutermost()->GetFName(); }
 
-		FName GetName() override { return Texture->GetOutermost()->GetFName(); }
+			TStrongObjectPtr<UTexture> Texture;
+		};
 
-		TStrongObjectPtr<UTexture> Texture;
-	};
-
-	TArray<UTexture*> InitialTextures(PendingTextures.Array());
-	while (PendingTextures.Num())
-	{
 		TArray<UTexture*> UniqueTextures(PendingTextures.Array());
 		TArray<FCompilableTexture> CompilableTextures(UniqueTextures);
 		using namespace AsyncCompilationHelpers;
@@ -562,26 +526,20 @@ void FTextureCompilingManager::FinishCompilation(TArrayView<UTexture* const> InT
 			CompilableTextures.Num(),
 			LOCTEXT("Textures", "Textures"),
 			LogTexture,
-			[this, &PendingTextures](ICompilable* Object)
+			[this](ICompilable* Object)
 			{
 				UTexture* Texture = static_cast<FCompilableTexture*>(Object)->Texture.Get();
-				// If the compilation doesn't succeed, it means we need to do another pass on it
-				// to wait and postcompile again, so leave it in the PendingTextures.
-				if (PostCompilation(Texture))
-				{
-					PendingTextures.Remove(Texture);
+				PostCompilation(Texture);
 
-					for (TSet<TWeakObjectPtr<UTexture>>& Bucket : RegisteredTextureBuckets)
-					{
-						Bucket.Remove(Texture);
-					}
+				for (TSet<TWeakObjectPtr<UTexture>>& Bucket : RegisteredTextureBuckets)
+				{
+					Bucket.Remove(Texture);
 				}
 			}
 		);
-	}
 
-	// Do the group post compilation only once after all textures has successfully passed individual PostCompilation.
-	PostCompilation(InitialTextures);
+		PostCompilation(UniqueTextures);
+	}
 }
 
 void FTextureCompilingManager::PostCompilation(TArrayView<UTexture* const> InCompiledTextures)
@@ -725,10 +683,10 @@ bool FTextureCompilingManager::RequestPriorityChange(UTexture* InTexture, EQueue
 				{
 					if (AsyncTask->SetPriority(InPriority))
 					{
-						UE_LOG(
+						UE_LOGF(
 							LogTexture,
 							Verbose,
-							TEXT("Changing priority of %s (%s) from %s to %s"),
+							"Changing priority of %ls (%ls) from %ls to %ls",
 							*InTexture->GetName(),
 							*GetLODGroupName(InTexture),
 							LexToString(OldPriority),
@@ -778,8 +736,9 @@ void FTextureCompilingManager::ProcessTextures(bool bLimitExecutionTime, int32 M
 						if (Texture.IsValid())
 						{
 							const bool bHasTimeLeft = bLimitExecutionTime ? ((FPlatformTime::Seconds() - TickStartTime) < MaxSecondsPerFrame) : true;
-							if ((bIsHighestPrio || bHasTimeLeft) && Texture->IsAsyncCacheComplete() && PostCompilation(Texture.Get()))
+							if ((bIsHighestPrio || bHasTimeLeft) && Texture->IsAsyncCacheComplete())
 							{
+								PostCompilation(Texture.Get());
 								ProcessedTextures.Add(Texture.Get());
 							}
 							else
@@ -911,7 +870,7 @@ void FTextureCompilingManager::ProcessAsyncTasks(const AssetCompilation::FProces
 		// PostCompilation and it's randomly running during the wait, causing crashes.
 		// Workers that need to interact with textures should do that work in response to
 		// a game tick via e.g. ExecuteOnGameThread
-		UE_LOG(LogTexture, Fatal, TEXT("Calling ProcessAsyncTasks is not allowed during PostCompilation."));
+		UE_LOGF(LogTexture, Fatal, "Calling ProcessAsyncTasks is not allowed during PostCompilation.");
 	}
 
 	FObjectCacheContextScope ObjectCacheScope;

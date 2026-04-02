@@ -72,7 +72,7 @@ void FWindowsPlatformHttp::Init()
 	if (FParse::Value(FCommandLine::Get(), TEXT("HTTP="), HttpMode) &&
 		(HttpMode.Equals(TEXT("WinInet"), ESearchCase::IgnoreCase)))
 	{
-		UE_LOG(LogHttp, Warning, TEXT("-HTTP=WinInet is no longer valid"));
+		UE_LOGF(LogHttp, Warning, "-HTTP=WinInet is no longer valid");
 	}
 
 	FGenericPlatformHttp::Init();

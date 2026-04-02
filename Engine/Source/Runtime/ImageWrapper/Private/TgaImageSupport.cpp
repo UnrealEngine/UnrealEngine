@@ -332,7 +332,7 @@ bool DecompressTGA_helper( const FTGAFileHeader* TgaHeader, const int64 TGABuffe
 		}
 		else
 		{
-			UE_LOG( LogImageWrapper, Error, TEXT("TgaHeader uses an unsupported rle-compressed bit-depth: %u"), TgaHeader->BitsPerPixel );
+			UE_LOGF( LogImageWrapper, Error, "TgaHeader uses an unsupported rle-compressed bit-depth: %u", TgaHeader->BitsPerPixel );
 			return false;
 		}
 	}
@@ -354,7 +354,7 @@ bool DecompressTGA_helper( const FTGAFileHeader* TgaHeader, const int64 TGABuffe
 		}
 		else
 		{
-			UE_LOG( LogImageWrapper, Error, TEXT("TgaHeader uses an unsupported bit-depth: %u"), TgaHeader->BitsPerPixel );
+			UE_LOGF( LogImageWrapper, Error, "TgaHeader uses an unsupported bit-depth: %u", TgaHeader->BitsPerPixel );
 			return false;
 		}
 	}
@@ -374,13 +374,13 @@ bool DecompressTGA_helper( const FTGAFileHeader* TgaHeader, const int64 TGABuffe
 	}
 	else
 	{
-		UE_LOG( LogImageWrapper, Error, TEXT("TgaHeader is an unsupported type: %u"), TgaHeader->ImageTypeCode );
+		UE_LOGF( LogImageWrapper, Error, "TgaHeader is an unsupported type: %u", TgaHeader->ImageTypeCode );
 		return false;
 	}
 
 	if (!bSuccess)
 	{
-		UE_LOG(LogImageWrapper, Error, TEXT("The TGA file is invalid or corrupted"));
+		UE_LOGF(LogImageWrapper, Error, "The TGA file is invalid or corrupted");
 		return false;
 	}
 

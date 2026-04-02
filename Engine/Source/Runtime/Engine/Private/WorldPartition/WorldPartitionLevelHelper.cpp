@@ -334,7 +334,7 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 		}
 		else
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("Can't find actor %s."), *PackageObjectMapping.Path.ToString());
+			UE_LOGF(LogWorldPartition, Warning, "Can't find actor %ls.", *PackageObjectMapping.Path.ToString());
 		}
 	}
 
@@ -422,7 +422,7 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 
 							if (!IsValidChecked(PropertyObject))
 							{
-								UE_LOG(LogWorldPartition, Log, TEXT("Reachable invalid object '%s' from '%s' will be nulled out"), *GetNameSafe(PropertyObject), *Path.ToString());
+								UE_LOGF(LogWorldPartition, Log, "Reachable invalid object '%ls' from '%ls' will be nulled out", *GetNameSafe(PropertyObject), *Path.ToString());
 								ObjectProperty->SetObjectPropertyValue(Data.PropertyData, nullptr);
 								return EPropertyVisitorControlFlow::StepOver;
 							}
@@ -440,11 +440,11 @@ void FWorldPartitionLevelHelper::MoveExternalActorsToLevel(const TArray<FWorldPa
 
 		if (MovedObjects.Num())
 		{
-			UE_LOG(LogWorldPartition, Log, TEXT("Unreferenced objects from '%s'"), *InLevel->GetPackage()->GetName());
+			UE_LOGF(LogWorldPartition, Log, "Unreferenced objects from '%ls'", *InLevel->GetPackage()->GetName());
 
 			for (UObject* Object : MovedObjects)
 			{
-				UE_LOG(LogWorldPartition, Log, TEXT("\t'%s'"), *Object->GetName());
+				UE_LOGF(LogWorldPartition, Log, "\t'%ls'", *Object->GetName());
 			}
 		}
 	}
@@ -885,7 +885,7 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 			UWorld* OuterWorld = WeakOuterWorld.Get();
 			if (!OuterWorld)
 			{
-				UE_LOG(LogWorldPartition, Verbose, TEXT("LoadActors completion callback invoked when OuterWorld is no longer valid. Treating this request as failed. Actor: %s."), *ActorName.ToString());
+				UE_LOGF(LogWorldPartition, Verbose, "LoadActors completion callback invoked when OuterWorld is no longer valid. Treating this request as failed. Actor: %ls.", *ActorName.ToString());
 
 				LoadProgress->NumFailedLoadedRequests++;
 				if (!LoadProgress->NumPendingLoadRequests)
@@ -1056,7 +1056,7 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 					});
 				}
 
-				UE_LOG(LogWorldPartition, Verbose, TEXT(" ==> Loaded %s (remaining: %d)"), *Actor->GetFullName(), LoadProgress->NumPendingLoadRequests);
+				UE_LOGF(LogWorldPartition, Verbose, " ==> Loaded %ls (remaining: %d)", *Actor->GetFullName(), LoadProgress->NumPendingLoadRequests);
 			}
 			else
 			{
@@ -1064,10 +1064,10 @@ bool FWorldPartitionLevelHelper::LoadActorsInternal(FLoadActorsParams&& InParams
 				{
 					if (LoadedPackage)
 					{
-						UE_LOG(LogWorldPartition, Warning, TEXT("\tPackage Content for '%s:"), *LoadedPackage->GetName());
+						UE_LOGF(LogWorldPartition, Warning, "\tPackage Content for '%ls:", *LoadedPackage->GetName());
 						ForEachObjectWithOuter(LoadedPackage, [](UObject* Object)
 						{
-							UE_LOG(LogWorldPartition, Warning, TEXT("\t\tObject %s, Flags 0x%llx"), *Object->GetPathName(), static_cast<uint64>(Object->GetFlags()));
+							UE_LOGF(LogWorldPartition, Warning, "\t\tObject %ls, Flags 0x%llx", *Object->GetPathName(), static_cast<uint64>(Object->GetFlags()));
 							return true;
 						}, EGetObjectsFlags::IncludeNestedObjects);
 					}

@@ -99,7 +99,7 @@ bool ShouldCheckPak()
 static bool CheckIoStoreContainerBlockSignatures(const TCHAR* InContainerPath)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CheckIoStoreContainerBlockSignatures);
-	UE_LOG(LogPakFile, Display, TEXT("Checking container file \"%s\"..."), InContainerPath);
+	UE_LOGF(LogPakFile, Display, "Checking container file \"%ls\"...", InContainerPath);
 	double StartTime = FPlatformTime::Seconds();
 
 	FIoStoreTocResourceView TocResource;
@@ -107,13 +107,13 @@ static bool CheckIoStoreContainerBlockSignatures(const TCHAR* InContainerPath)
 	FIoStatus Status = FIoStoreTocResourceView::Read(InContainerPath, EIoStoreTocReadOptions::Default, TocResource, TocResourceStorage);
 	if (!Status.IsOk())
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Failed reading toc file \"%s\"."), InContainerPath);
+		UE_LOGF(LogPakFile, Error, "Failed reading toc file \"%ls\".", InContainerPath);
 		return false;
 	}
 
 	if (TocResource.ChunkBlockSignatures.Num() != TocResource.CompressionBlocks.Num())
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Toc file \"%s\" doesn't contain any chunk block signatures."), InContainerPath);
+		UE_LOGF(LogPakFile, Error, "Toc file \"%ls\" doesn't contain any chunk block signatures.", InContainerPath);
 		return false;
 	}
 
@@ -145,7 +145,7 @@ static bool CheckIoStoreContainerBlockSignatures(const TCHAR* InContainerPath)
 			IFileHandle* ContainerFileHandle = Ipf.OpenRead(*UcasFilePath, /* allowwrite */ false);
 			if (!ContainerFileHandle)
 			{
-				UE_LOG(LogPakFile, Error, TEXT("Failed opening container file \"%s\"."), *UcasFilePath);
+				UE_LOGF(LogPakFile, Error, "Failed opening container file \"%ls\".", *UcasFilePath);
 				return false;
 			}
 			ContainerFileReader.Reset(new FArchiveFileReaderGeneric(ContainerFileHandle, *UcasFilePath, ContainerFileHandle->Size(), 256 << 10));
@@ -158,7 +158,7 @@ static bool CheckIoStoreContainerBlockSignatures(const TCHAR* InContainerPath)
 		FSHA1::HashBuffer(BlockBuffer.GetData(), BlockRawSize, BlockHash.Hash);
 		if (TocResource.ChunkBlockSignatures[BlockIndex] != BlockHash)
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("Hash mismatch for block [%i/%i]! Expected %s, Received %s"), BlockIndex, BlockCount, *TocResource.ChunkBlockSignatures[BlockIndex].ToString(), *BlockHash.ToString());
+			UE_LOGF(LogPakFile, Warning, "Hash mismatch for block [%i/%i]! Expected %ls, Received %ls", BlockIndex, BlockCount, *TocResource.ChunkBlockSignatures[BlockIndex].ToString(), *BlockHash.ToString());
 
 			FPakChunkSignatureCheckFailedData Data(*UcasFilePath, TPakChunkHash(), TPakChunkHash(), BlockIndex);
 #if PAKHASH_USE_CRC
@@ -175,7 +175,7 @@ static bool CheckIoStoreContainerBlockSignatures(const TCHAR* InContainerPath)
 
 	double EndTime = FPlatformTime::Seconds();
 	double ElapsedTime = EndTime - StartTime;
-	UE_LOG(LogPakFile, Display, TEXT("Container file \"%s\" checked in %.2fs"), InContainerPath, ElapsedTime);
+	UE_LOGF(LogPakFile, Display, "Container file \"%ls\" checked in %.2fs", InContainerPath, ElapsedTime);
 
 	return ErrorCount == 0;
 }
@@ -770,7 +770,7 @@ class FPakPrecacher
 				}
 				MaxNode = MAX_uint64 >> StartShift;
 				check(MaxNode >= StartingLastByte && (MaxNode >> 1) < StartingLastByte);
-				//				UE_LOG(LogTemp, Warning, TEXT("Test %d %llX %llX "), MaxShift, (uint64(PAK_CACHE_GRANULARITY) << (MaxShift + 1)), (uint64(PAK_CACHE_GRANULARITY) << MaxShift));
+				//				UE_LOGF(LogTemp, Warning, "Test %d %llX %llX ", MaxShift, (uint64(PAK_CACHE_GRANULARITY) << (MaxShift + 1)), (uint64(PAK_CACHE_GRANULARITY) << MaxShift));
 				check(MaxShift && (uint64(PAK_CACHE_GRANULARITY) << (MaxShift + 1)) == 0 && (uint64(PAK_CACHE_GRANULARITY) << MaxShift) != 0);
 			}
 		}
@@ -836,7 +836,7 @@ public:
 					FPlatformProcess::SleepNoStats(0.001f);
 					if (FPlatformTime::Seconds() - StartTime > 10.0)
 					{
-						UE_LOG(LogPakFile, Error, TEXT("FPakPrecacher was not idle after 10s, exiting anyway and leaking."));
+						UE_LOGF(LogPakFile, Error, "FPakPrecacher was not idle after 10s, exiting anyway and leaking.");
 						return;
 					}
 				}
@@ -942,7 +942,7 @@ public:
 				Pak.ActualPakFile->SetCacheIndex(0);
 			}
 
-			UE_LOG(LogPakFile, Log, TEXT("New pak file %s added to pak precacher."), *PakFilename);
+			UE_LOGF(LogPakFile, Log, "New pak file %ls added to pak precacher.", *PakFilename);
 
 			// Load signature data
 			Pak.Signatures = FPakPlatformFile::GetPakSignatureFile(*PakFilename);
@@ -1196,7 +1196,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 
 	void ClearBlock(FCacheBlock &Block)
 	{
-		UE_LOG(LogPakFile, VeryVerbose, TEXT("FPakReadRequest[%016llX, %016llX) ClearBlock"), Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
+		UE_LOGF(LogPakFile, VeryVerbose, "FPakReadRequest[%016llX, %016llX) ClearBlock", Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
 
 		if (Block.Memory)
 		{
@@ -1268,7 +1268,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 						// It appears that rare crashes in shipped builds can hit this case.
 						// Without the CacheIndex we will no longer be able to trim the cache. This isn't a problem if the PakFile
 						// has actually been deleted, but that doesn't appear to be the case since Handle is still non-null.
-						UE_LOG(LogPakFile, Error, TEXT("TrimCache1: Non-deleted Pak File %s has invalid CacheIndex %d."), *CachedPakData[RealPakIndex].Name.ToString(), CacheIndex);
+						UE_LOGF(LogPakFile, Error, "TrimCache1: Non-deleted Pak File %ls has invalid CacheIndex %d.", *CachedPakData[RealPakIndex].Name.ToString(), CacheIndex);
 						continue;
 					}
 					if (CacheVisitedAlready[CacheIndex] == true)
@@ -1303,7 +1303,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 								FCacheBlock &Block = CacheBlockAllocator.Get(BlockIndex);
 								if (!Block.InRequestRefCount)
 								{
-									UE_LOG(LogPakFile, VeryVerbose, TEXT("FPakReadRequest[%016llX, %016llX) Discard Cached"), Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
+									UE_LOGF(LogPakFile, VeryVerbose, "FPakReadRequest[%016llX, %016llX) Discard Cached", Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
 									ClearBlock(Block);
 									return true;
 								}
@@ -1338,7 +1338,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 						// It appears that rare crashes in shipped builds can hit this case.
 						// Without the CacheIndex we will no longer be able to trim the cache. This isn't a problem if the PakFile
 						// has actually been deleted, but that doesn't appear to be the case since Handle is still non-null.
-						UE_LOG(LogPakFile, Error, TEXT("TrimCache2: Non-deleted Pak File %s has invalid CacheIndex %d."), *CachedPakData[RealPakIndex].Name.ToString(), CacheIndex);
+						UE_LOGF(LogPakFile, Error, "TrimCache2: Non-deleted Pak File %ls has invalid CacheIndex %d.", *CachedPakData[RealPakIndex].Name.ToString(), CacheIndex);
 						continue;
 					}
 
@@ -1367,7 +1367,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 								FCacheBlock &Block = CacheBlockAllocator.Get(BlockIndex);
 								if (!Block.InRequestRefCount && (CurrentTime - Block.TimeNoLongerReferenced >= GPakCache_TimeToTrim))
 								{
-									UE_LOG(LogPakFile, VeryVerbose, TEXT("FPakReadRequest[%016llX, %016llX) Discard Cached Based on Time"), Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
+									UE_LOGF(LogPakFile, VeryVerbose, "FPakReadRequest[%016llX, %016llX) Discard Cached Based on Time", Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
 									ClearBlock(Block);
 									return true;
 								}
@@ -1414,7 +1414,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 					// It appears that rare crashes in shipped builds can hit this case.
 					// Without the CacheIndex we will no longer be able to trim the cache. This isn't a problem if the PakFile
 					// has actually been deleted, but that doesn't appear to be the case since Handle is still non-null.
-					UE_LOG(LogPakFile, Error, TEXT("TrimCache3: Non-deleted Pak File %s has invalid CacheIndex %d."), *CachedPakData[RealPakIndex].Name.ToString(), CacheIndex);
+					UE_LOGF(LogPakFile, Error, "TrimCache3: Non-deleted Pak File %ls has invalid CacheIndex %d.", *CachedPakData[RealPakIndex].Name.ToString(), CacheIndex);
 					continue;
 				}
 				int32 NumToKeep = bDiscardAll ? 0 : GPakCache_NumUnreferencedBlocksToCache;
@@ -1441,7 +1441,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 							FCacheBlock &Block = CacheBlockAllocator.Get(BlockIndex);
 							if (!Block.InRequestRefCount)
 							{
-								UE_LOG(LogPakFile, VeryVerbose, TEXT("FPakReadRequest[%016llX, %016llX) Discard Cached"), Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
+								UE_LOGF(LogPakFile, VeryVerbose, "FPakReadRequest[%016llX, %016llX) Discard Cached", Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
 								ClearBlock(Block);
 								return true;
 							}
@@ -1557,7 +1557,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 
 		if (Request.Status == EInRequestStatus::Complete && Request.UniqueID == Request.Owner->UniqueID && RequestIndex == Request.Owner->InRequestIndex &&  Request.OffsetAndPakIndex == Request.Owner->OffsetAndPakIndex)
 		{
-			UE_LOG(LogPakFile, VeryVerbose, TEXT("FPakReadRequest[%016llX, %016llX) Notify complete"), Request.OffsetAndPakIndex, Request.OffsetAndPakIndex + Request.Size);
+			UE_LOGF(LogPakFile, VeryVerbose, "FPakReadRequest[%016llX, %016llX) Notify complete", Request.OffsetAndPakIndex, Request.OffsetAndPakIndex + Request.Size);
 			Request.Owner->RequestIsComplete();
 			return;
 		}
@@ -1965,7 +1965,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 		}
 		EAsyncIOPriorityAndFlags Priority = AIOP_Normal; // the lower level requests are not prioritized at the moment
 		check(Block.Status == EBlockStatus::InFlight);
-		UE_LOG(LogPakFile, VeryVerbose, TEXT("FPakReadRequest[%016llX, %016llX) StartBlockTask"), Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
+		UE_LOGF(LogPakFile, VeryVerbose, "FPakReadRequest[%016llX, %016llX) StartBlockTask", Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
 		uint16 PakIndex = GetRequestPakIndex(Block.OffsetAndPakIndex);
 		FPakData& Pak = CachedPakData[PakIndex];
 		RequestsToLower[IndexToFill].BlockIndex = Block.Index;
@@ -2050,7 +2050,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 		{
 			check(Block.Size > 0);
 			FMemory::Free(Memory);
-			UE_LOG(LogPakFile, VeryVerbose, TEXT("FPakReadRequest[%016llX, %016llX) Cancelled"), Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
+			UE_LOGF(LogPakFile, VeryVerbose, "FPakReadRequest[%016llX, %016llX) Cancelled", Block.OffsetAndPakIndex, Block.OffsetAndPakIndex + Block.Size);
 			ClearBlock(Block);
 		}
 		else
@@ -2073,7 +2073,7 @@ private: // below here we assume CachedFilesScopeLock until we get to the next s
 				{
 					LastPrint = BlockMemoryHighWater / 1024 / 1024 / 16;
 					//FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Precache HighWater %dMB\r\n"), int32(LastPrint));
-					UE_LOG(LogPakFile, Log, TEXT("Precache HighWater %dMB\r\n"), int32(LastPrint * 16));
+					UE_LOGF(LogPakFile, Log, "Precache HighWater %dMB\r\n", int32(LastPrint * 16));
 				}
 #endif
 			}
@@ -2283,14 +2283,14 @@ public:
 #if USE_PAK_PRECACHE && CSV_PROFILER_STATS
 			FPlatformAtomics::InterlockedIncrement(&GPreCacheHotBlocksCount);
 #endif
-			UE_LOG(LogPakFile, VeryVerbose, TEXT("FPakReadRequest[%016llX, %016llX) QueueRequest HOT"), RequestOffsetAndPakIndex, RequestOffsetAndPakIndex + Request.Size);
+			UE_LOGF(LogPakFile, VeryVerbose, "FPakReadRequest[%016llX, %016llX) QueueRequest HOT", RequestOffsetAndPakIndex, RequestOffsetAndPakIndex + Request.Size);
 		}
 		else
 		{
 #if USE_PAK_PRECACHE && CSV_PROFILER_STATS
 			FPlatformAtomics::InterlockedIncrement(&GPreCacheColdBlocksCount);
 #endif
-			UE_LOG(LogPakFile, VeryVerbose, TEXT("FPakReadRequest[%016llX, %016llX) QueueRequest COLD"), RequestOffsetAndPakIndex, RequestOffsetAndPakIndex + Request.Size);
+			UE_LOGF(LogPakFile, VeryVerbose, "FPakReadRequest[%016llX, %016llX) QueueRequest COLD", RequestOffsetAndPakIndex, RequestOffsetAndPakIndex + Request.Size);
 		}
 
 		TrimCache();
@@ -2463,12 +2463,12 @@ public:
 				}
 				if (!bHasOutstandingRequests)
 				{
-					UE_LOG(LogPakFile, Log, TEXT("Pak file %s removed from pak precacher."), *PakFile.ToString());
+					UE_LOGF(LogPakFile, Log, "Pak file %ls removed from pak precacher.", *PakFile.ToString());
 					if (Pak.ActualPakFile != UnmountedPak)
 					{
 						if (UnmountedPak)
 						{
-							UE_LOG(LogPakFile, Warning, TEXT("FPakPrecacher::Unmount found multiple PakFiles with the name %s. Unmounting all of them."), *PakFile.ToString());
+							UE_LOGF(LogPakFile, Warning, "FPakPrecacher::Unmount found multiple PakFiles with the name %ls. Unmounting all of them.", *PakFile.ToString());
 						}
 						Pak.ActualPakFile->SetIsMounted(false);
 					}
@@ -2498,7 +2498,7 @@ public:
 				}
 				else
 				{
-					UE_LOG(LogPakFile, Log, TEXT("Pak file %s was NOT removed from pak precacher because it had outstanding requests."), *PakFile.ToString());
+					UE_LOGF(LogPakFile, Log, "Pak file %ls was NOT removed from pak precacher because it had outstanding requests.", *PakFile.ToString());
 				}
 
 			}
@@ -2539,11 +2539,11 @@ public:
 
 		if (!bDone)
 		{
-			UE_LOG(LogPakFile, Log, TEXT("PakCache has outstanding requests with %llu total memory."), BlockMemory);
+			UE_LOGF(LogPakFile, Log, "PakCache has outstanding requests with %llu total memory.", BlockMemory);
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Log, TEXT("PakCache has no outstanding requests with %llu total memory."), BlockMemory);
+			UE_LOGF(LogPakFile, Log, "PakCache has no outstanding requests with %llu total memory.", BlockMemory);
 		}
 	}
 };
@@ -2567,7 +2567,7 @@ static void WaitPrecache(const TArray<FString>& Args)
 	float TimeSpent = FloatCastChecked<float>(FPlatformTime::Seconds() - StartTime, UE::LWC::DefaultFloatPrecision);
 	float LoadSizeMB = float(LoadSize) / (1024.0f * 1024.0f);
 	float MBs = LoadSizeMB / TimeSpent;
-	UE_LOG(LogPakFile, Log, TEXT("Loaded %4d blocks (align %4dKB) totalling %7.2fMB in %4.2fs   = %6.2fMB/s"), Loads, PAK_CACHE_GRANULARITY / 1024, LoadSizeMB, TimeSpent, MBs);
+	UE_LOGF(LogPakFile, Log, "Loaded %4d blocks (align %4dKB) totalling %7.2fMB in %4.2fs   = %6.2fMB/s", Loads, PAK_CACHE_GRANULARITY / 1024, LoadSizeMB, TimeSpent, MBs);
 }
 
 static FAutoConsoleCommand WaitPrecacheCmd(
@@ -2804,15 +2804,15 @@ public:
 	void PanicSyncRead(uint8* Buffer)
 	{
 		IFileHandle* Handle = IPlatformFile::GetPlatformPhysical().OpenRead(*PanicPakFile.ToString());
-		UE_CLOG(!Handle, LogPakFile, Fatal, TEXT("PanicSyncRead failed to open pak file %s"), *PanicPakFile.ToString());
+		UE_CLOGF(!Handle, LogPakFile, Fatal, "PanicSyncRead failed to open pak file %ls", *PanicPakFile.ToString());
 		if (!Handle->Seek(Offset))
 		{
-			UE_LOG(LogPakFile, Fatal, TEXT("PanicSyncRead failed to seek pak file %s   %d bytes at %lld "), *PanicPakFile.ToString(), BytesToRead, Offset);
+			UE_LOGF(LogPakFile, Fatal, "PanicSyncRead failed to seek pak file %ls   %d bytes at %lld ", *PanicPakFile.ToString(), BytesToRead, Offset);
 		}
 
 		if (!Handle->Read(Buffer, BytesToRead))
 		{
-			UE_LOG(LogPakFile, Fatal, TEXT("PanicSyncRead failed to read pak file %s   %d bytes at %lld "), *PanicPakFile.ToString(), BytesToRead, Offset);
+			UE_LOGF(LogPakFile, Fatal, "PanicSyncRead failed to read pak file %ls   %d bytes at %lld ", *PanicPakFile.ToString(), BytesToRead, Offset);
 		}	
 		delete Handle;
 	}
@@ -2948,7 +2948,7 @@ public:
 
 	virtual ~FPakProcessedReadRequest()
 	{
-		UE_CLOG(!bCompleteAndCallbackCalled, LogPakFile, Fatal, TEXT("IAsyncReadRequests must not be deleted until they are completed."));
+		UE_CLOGF(!bCompleteAndCallbackCalled, LogPakFile, Fatal, "IAsyncReadRequests must not be deleted until they are completed.");
 		check(!MyCanceledBlocks.Num());
 		DoneWithRawRequests();
 		if (Memory && !bUserSuppliedMemory)
@@ -3203,12 +3203,12 @@ void FPakPrecacher::DoSignatureCheck(bool bWasCanceled, IAsyncReadRequest* Reque
 				FScopeLock Lock(&CachedFilesScopeLock);
 				FPakData* PakData = &CachedPakData[PakIndex];
 
-				UE_LOG(LogPakFile, Warning, TEXT("Pak chunk signing mismatch on chunk [%i/%i]! Expected %s, Received %s"), SignatureIndex, PakData->Signatures->ChunkHashes.Num() - 1, *ChunkHashToString(PakData->Signatures->ChunkHashes[SignatureIndex]), *ChunkHashToString(ThisHash));
+				UE_LOGF(LogPakFile, Warning, "Pak chunk signing mismatch on chunk [%i/%i]! Expected %ls, Received %ls", SignatureIndex, PakData->Signatures->ChunkHashes.Num() - 1, *ChunkHashToString(PakData->Signatures->ChunkHashes[SignatureIndex]), *ChunkHashToString(ThisHash));
 
 				// Check the signatures are still as we expected them
 				if (PakData->Signatures->DecryptedHash != PakData->Signatures->ComputeCurrentPrincipalHash())
 				{
-					UE_LOG(LogPakFile, Warning, TEXT("Principal signature table has changed since initialization!"));
+					UE_LOGF(LogPakFile, Warning, "Principal signature table has changed since initialization!");
 				}
 
 				FPakChunkSignatureCheckFailedData FailedData(PakData->Name.ToString(), HashCache[SignedChunkIndex % MaxHashesToCache], ThisHash, SignatureIndex);
@@ -3329,7 +3329,7 @@ public:
 			Blocks.AddDefaulted(FileEntry.CompressionBlocks.Num());
 			CompressedChunkOffset = InPakFile->GetInfo().HasRelativeCompressedChunkOffsets() ? FileEntry.Offset : 0;
 		}
-		UE_LOG(LogPakFile, VeryVerbose, TEXT("FPakPlatformFile::OpenAsyncRead[%016llX, %016llX) %s"), OffsetInPak, OffsetInPak + CompressedFileSize, Filename);
+		UE_LOGF(LogPakFile, VeryVerbose, "FPakPlatformFile::OpenAsyncRead[%016llX, %016llX) %ls", OffsetInPak, OffsetInPak + CompressedFileSize, Filename);
 		check(PakFileSize > 0 && OffsetInPak + CompressedFileSize <= PakFileSize && OffsetInPak >= 0);
 
 		ReadCallbackFunction = [this](bool bWasCancelled, IAsyncReadRequest* Request)
@@ -3343,7 +3343,7 @@ public:
 		FScopeLock ScopedLock(&CriticalSection);
 		if (LiveRequests.Num() > 0 || NumLiveRawRequests > 0)
 		{
-			UE_LOG(LogPakFile, Fatal, TEXT("LiveRequests.Num or NumLiveRawReqeusts was > 0 in ~FPakAsyncReadFileHandle!"));
+			UE_LOGF(LogPakFile, Fatal, "LiveRequests.Num or NumLiveRawReqeusts was > 0 in ~FPakAsyncReadFileHandle!");
 		}
 		check(!LiveRequests.Num()); // must delete all requests before you delete the handle
 		check(!NumLiveRawRequests); // must delete all requests before you delete the handle
@@ -3497,7 +3497,7 @@ public:
 				uint8 CorruptValue = uint8(FMath::Clamp(FMath::RandRange(0, 255), 0, 255));
 				if (Block.Raw[CorruptOffset] != CorruptValue)
 				{
-					UE_LOG(LogPakFile, Error, TEXT("Forcing corruption of decompression source data (predecryption) to verify panic read recovery.  Offset = %d, Value = 0x%x"), CorruptOffset, int32(CorruptValue));
+					UE_LOGF(LogPakFile, Error, "Forcing corruption of decompression source data (predecryption) to verify panic read recovery.  Offset = %d, Value = 0x%x", CorruptOffset, int32(CorruptValue));
 					Block.Raw[CorruptOffset] = CorruptValue;
 					bCorrupted = true;
 				}
@@ -3546,7 +3546,7 @@ public:
 			}
 			if (bCorrupted && !bFailed)
 			{
-				UE_LOG(LogPakFile, Error, TEXT("The payload was corrupted, but this did not trigger a decompression failed.....pretending it failed anyway because otherwise it can crash later."));
+				UE_LOGF(LogPakFile, Error, "The payload was corrupted, but this did not trigger a decompression failed.....pretending it failed anyway because otherwise it can crash later.");
 				bFailed = true;
 			}
 #endif
@@ -3555,14 +3555,14 @@ public:
 			{
 				{
 					const FString HexBytes = BytesToHex(Block.Raw, FMath::Min(Block.DecompressionRawSize, 32));
-					UE_LOG(LogPakFile, Error, TEXT("Pak Decompression failed. PakFile:%s, EntryOffset:%lld, EntrySize:%lld, Method:%s, ProcessedSize:%d, RawSize:%d, Crc32:%u, BlockIndex:%d, Encrypt:%d, Delete:%d, Output:%p, Raw:%p, Processed:%p, Bytes:[%s...]"),
+					UE_LOGF(LogPakFile, Error, "Pak Decompression failed. PakFile:%ls, EntryOffset:%lld, EntrySize:%lld, Method:%ls, ProcessedSize:%d, RawSize:%d, Crc32:%u, BlockIndex:%d, Encrypt:%d, Delete:%d, Output:%p, Raw:%p, Processed:%p, Bytes:[%ls...]",
 						*PakFile.ToString(), FileEntry.Offset, FileEntry.Size, *CompressionMethod.ToString(), Block.ProcessedSize, Block.DecompressionRawSize,
 						FCrc::MemCrc32(Block.Raw, Block.DecompressionRawSize), Block.BlockIndex, FileEntry.IsEncrypted() ? 1 : 0, FileEntry.IsDeleteRecord() ? 1 : 0, Output, Block.Raw, Block.Processed, *HexBytes);
 				}
 				uint8* TempBuffer = (uint8*)FMemory::Malloc(Block.RawSize);
 				{
 					FScopeLock ScopedLock(&CriticalSection);
-					UE_CLOG(!Block.RawRequest, LogPakFile, Fatal, TEXT("Cannot retry because Block.RawRequest is null."));
+					UE_CLOGF(!Block.RawRequest, LogPakFile, Fatal, "Cannot retry because Block.RawRequest is null.");
 
 					Block.RawRequest->PanicSyncRead(TempBuffer);
 				}
@@ -3573,7 +3573,7 @@ public:
 				}
 				if (FMemory::Memcmp(TempBuffer, Block.Raw, Block.DecompressionRawSize) != 0)
 				{
-					UE_LOG(LogPakFile, Warning, TEXT("Panic re-read (and decrypt if applicable) resulted in a different buffer."));
+					UE_LOGF(LogPakFile, Warning, "Panic re-read (and decrypt if applicable) resulted in a different buffer.");
 
 					int32 Offset = 0;
 					for (; Offset < Block.DecompressionRawSize; Offset++)
@@ -3583,21 +3583,21 @@ public:
 							break;
 						}
 					}
-					UE_CLOG(Offset >= Block.DecompressionRawSize, LogPakFile, Fatal, TEXT("Buffers were different yet all bytes were the same????"));
+					UE_CLOGF(Offset >= Block.DecompressionRawSize, LogPakFile, Fatal, "Buffers were different yet all bytes were the same????");
 
-					UE_LOG(LogPakFile, Warning, TEXT("Buffers differ at offset %d."), Offset);
+					UE_LOGF(LogPakFile, Warning, "Buffers differ at offset %d.", Offset);
 					const FString HexBytes1 = BytesToHex(Block.Raw + Offset, FMath::Min(Block.DecompressionRawSize - Offset, 64));
-					UE_LOG(LogPakFile, Warning, TEXT("Original read (and decrypt) %s"), *HexBytes1);
+					UE_LOGF(LogPakFile, Warning, "Original read (and decrypt) %ls", *HexBytes1);
 					const FString HexBytes2 = BytesToHex(TempBuffer + Offset, FMath::Min(Block.DecompressionRawSize - Offset, 64));
-					UE_LOG(LogPakFile, Warning, TEXT("Panic reread  (and decrypt) %s"), *HexBytes2);
+					UE_LOGF(LogPakFile, Warning, "Panic reread  (and decrypt) %ls", *HexBytes2);
 				}
 				if (!FCompression::UncompressMemory(CompressionMethod, Output, Block.ProcessedSize, TempBuffer, Block.DecompressionRawSize))
 				{
-					UE_LOG(LogPakFile, Fatal, TEXT("Retry was NOT sucessful."));
+					UE_LOGF(LogPakFile, Fatal, "Retry was NOT sucessful.");
 				}
 				else
 				{
-					UE_LOG(LogPakFile, Warning, TEXT("Retry was sucessful."));
+					UE_LOGF(LogPakFile, Warning, "Retry was sucessful.");
 				}
 				FMemory::Free(TempBuffer);
 			}
@@ -3719,7 +3719,7 @@ public:
 				// the block has been canceled and assumes it is present in OutstandingCancelMapBlock
 				// We have to fatally assert instead of doing what cancel does, because RemoveRequest is called from the request's destructor,
 				// and therefore we don't have a persistent request that can take responsibility for staying alive until the canceled block finishes processing
-				UE_CLOG(Block.bInFlight && !Block.bCPUWorkIsComplete, LogPakFile, Fatal, TEXT("RemoveRequest called on Request that still has a block in processing."));
+				UE_CLOGF(Block.bInFlight && !Block.bCPUWorkIsComplete, LogPakFile, Fatal, "RemoveRequest called on Request that still has a block in processing.");
 				if (Block.RawRequest)
 				{
 					Block.RawRequest->Cancel();
@@ -3898,7 +3898,7 @@ public:
 		UncompressedFileSize = FileEntry.UncompressedSize;
 		int64 CompressedFileSize = FileEntry.UncompressedSize;
 		check(FileEntry.CompressionMethodIndex == 0);
-		UE_LOG(LogPakFile, VeryVerbose, TEXT("FPakPlatformFile::OpenAsyncRead (FBypassPakAsyncReadFileHandle)[%016llX, %016llX) %s"), OffsetInPak, OffsetInPak + CompressedFileSize, Filename);
+		UE_LOGF(LogPakFile, VeryVerbose, "FPakPlatformFile::OpenAsyncRead (FBypassPakAsyncReadFileHandle)[%016llX, %016llX) %ls", OffsetInPak, OffsetInPak + CompressedFileSize, Filename);
 		check(PakFileSize > 0 && OffsetInPak + CompressedFileSize <= PakFileSize && OffsetInPak >= 0);
 
 		LowerHandle = FPlatformFileManager::Get().GetPlatformPhysical().OpenAsyncRead(*InPakFile->GetFilename());
@@ -4367,22 +4367,22 @@ bool FPakEntry::VerifyPakEntriesMatch(const FPakEntry& FileEntryA, const FPakEnt
 	bool bResult = true;
 	if (FileEntryA.Size != FileEntryB.Size)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Pak header file size mismatch, got: %lld, expected: %lld"), FileEntryB.Size, FileEntryA.Size);
+		UE_LOGF(LogPakFile, Error, "Pak header file size mismatch, got: %lld, expected: %lld", FileEntryB.Size, FileEntryA.Size);
 		bResult = false;
 	}
 	if (FileEntryA.UncompressedSize != FileEntryB.UncompressedSize)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Pak header uncompressed file size mismatch, got: %lld, expected: %lld"), FileEntryB.UncompressedSize, FileEntryA.UncompressedSize);
+		UE_LOGF(LogPakFile, Error, "Pak header uncompressed file size mismatch, got: %lld, expected: %lld", FileEntryB.UncompressedSize, FileEntryA.UncompressedSize);
 		bResult = false;
 	}
 	if (FileEntryA.CompressionMethodIndex != FileEntryB.CompressionMethodIndex)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Pak header file compression method mismatch, got: %d, expected: %d"), FileEntryB.CompressionMethodIndex, FileEntryA.CompressionMethodIndex);
+		UE_LOGF(LogPakFile, Error, "Pak header file compression method mismatch, got: %d, expected: %d", FileEntryB.CompressionMethodIndex, FileEntryA.CompressionMethodIndex);
 		bResult = false;
 	}
 	if (FMemory::Memcmp(FileEntryA.Hash, FileEntryB.Hash, sizeof(FileEntryA.Hash)) != 0)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("Pak file hash does not match its index entry"));
+		UE_LOGF(LogPakFile, Error, "Pak file hash does not match its index entry");
 		bResult = false;
 	}
 	return bResult;
@@ -4544,7 +4544,7 @@ FPakPlatformFile::FPakPlatformFile()
 
 FPakPlatformFile::~FPakPlatformFile()
 {
-	UE_LOG(LogPakFile, Log, TEXT("Destroying PakPlatformFile"));
+	UE_LOGF(LogPakFile, Log, "Destroying PakPlatformFile");
 
 	FTSTicker::RemoveTicker(RetireReadersHandle);
 
@@ -4578,7 +4578,7 @@ bool FPakPlatformFile::IsNonPakFilenameAllowed(const FString& InFilename)
 	{
 		FName Ext = FName(*FPaths::GetExtension(InFilename));
 		bAllowed = !ExcludedNonPakExtensions.Contains(Ext);
-		UE_CLOG(!bAllowed, LogPakFile, VeryVerbose, TEXT("Access to file '%s' is limited to pak contents due to file extension being listed in ExcludedNonPakExtensions."), *InFilename)
+		UE_CLOGF(!bAllowed, LogPakFile, VeryVerbose, "Access to file '%ls' is limited to pak contents due to file extension being listed in ExcludedNonPakExtensions.", *InFilename)
 	}
 #endif
 
@@ -4601,7 +4601,7 @@ bool FPakPlatformFile::IsNonPakFilenameAllowed(const FString& InFilename)
 			if (InFilename == Files[Index])
 			{
 				bAllowed = true;
-				UE_LOG(LogPakFile, Log, TEXT(" Override -inifile: %s"), *InFilename);
+				UE_LOGF(LogPakFile, Log, " Override -inifile: %ls", *InFilename);
 				break;
 			}
 		}
@@ -4888,7 +4888,7 @@ TSharedPtr<const FPakSignatureFile, ESPMode::ThreadSafe> FPakPlatformFile::GetPa
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("Couldn't find pak signature file '%s'"), InFilename);
+			UE_LOGF(LogPakFile, Warning, "Couldn't find pak signature file '%ls'", InFilename);
 			BroadcastPakPrincipalSignatureTableCheckFailure(InFilename);
 		}
 	}
@@ -4915,7 +4915,7 @@ void FPakPlatformFile::GetPakEncryptionKey(FAES::FAESKey& OutKey, const FGuid& I
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Fatal, TEXT("Failed to find requested encryption key %s"), *InEncryptionKeyGuid.ToString());
+			UE_LOGF(LogPakFile, Fatal, "Failed to find requested encryption key %ls", *InEncryptionKeyGuid.ToString());
 		}
 	}
 }
@@ -5391,25 +5391,25 @@ bool FPakPlatformFile::FindFileInPakFiles(TArray<FPakListEntry>& Paks, const TCH
 			{
 				*OutPakFile = PakFile;
 			}
-			UE_CLOG(!PaksWithDeleteRecord.IsEmpty(), LogPakFile, Verbose,
-				TEXT("Delete Record: Ignored delete record for %s - found it in %s instead (asset was moved or duplicated between chunks)"),
+			UE_CLOGF(!PaksWithDeleteRecord.IsEmpty(), LogPakFile, Verbose,
+				"Delete Record: Ignored delete record for %ls - found it in %ls instead (asset was moved or duplicated between chunks)",
 				Filename, *PakFile->GetFilename());
 			return true;
 		}
 		else if (FindResult == FPakFile::EFindResult::FoundDeleted)
 		{
 			PaksWithDeleteRecord.Add(&PakEntry);
-			UE_LOG(LogPakFile, Verbose, TEXT("Delete Record: Found a delete record for %s in %s"),
+			UE_LOGF(LogPakFile, Verbose, "Delete Record: Found a delete record for %ls in %ls",
 				Filename, *PakFile->GetFilename());
 		}
 	}
 
 	if (!PaksWithDeleteRecord.IsEmpty())
 	{
-		UE_CLOG(bFoundOlderVersionOfDeleteRecordPak, LogPakFile, Verbose,
-			TEXT("Delete Record: Accepted a delete record for %s"), Filename);
-		UE_CLOG(!bFoundOlderVersionOfDeleteRecordPak, LogPakFile, Warning,
-			TEXT("Delete Record: No lower priority pak files looking for %s. (maybe not downloaded?)"), Filename);
+		UE_CLOGF(bFoundOlderVersionOfDeleteRecordPak, LogPakFile, Verbose,
+			"Delete Record: Accepted a delete record for %ls", Filename);
+		UE_CLOGF(!bFoundOlderVersionOfDeleteRecordPak, LogPakFile, Warning,
+			"Delete Record: No lower priority pak files looking for %ls. (maybe not downloaded?)", Filename);
 	}
 	return false;
 }
@@ -5612,7 +5612,7 @@ bool FPakPlatformFile::ShouldBeUsed(IPlatformFile* Inner, const TCHAR* CmdLine) 
 		GetPakFolders(CmdLine, PakFolders);
 		if (!CheckIfPakFilesExist(Inner, PakFolders))
 		{
-			UE_LOG(LogPakFile, Log, TEXT("No Pak files were found when checking to make Pak Environment"));
+			UE_LOGF(LogPakFile, Log, "No Pak files were found when checking to make Pak Environment");
 		}
 		return true;
 	}
@@ -5648,7 +5648,7 @@ static bool PakPlatformFile_IsForceUseIoStore(const TCHAR* CmdLine)
 
 bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 {
-	UE_LOG(LogPakFile, Log, TEXT("Initializing PakPlatformFile"));
+	UE_LOGF(LogPakFile, Log, "Initializing PakPlatformFile");
 
 	LLM_SCOPE_BYNAME(TEXT("FileSystem/PakFile"));
 	SCOPED_BOOT_TIMING("FPakPlatformFile::Initialize");
@@ -5718,7 +5718,7 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 				TIoStatusOr<FIoContainerHeader> IoDispatcherMountStatus = IoDispatcherFileBackend->Mount(*GlobalUTocPath, 0, FGuid(), FAES::FAESKey());
 				if (IoDispatcherMountStatus.IsOk())
 				{
-					UE_LOG(LogPakFile, Display, TEXT("Initialized I/O dispatcher file backend. Mounted the global container: %s"), *GlobalUTocPath);
+					UE_LOGF(LogPakFile, Display, "Initialized I/O dispatcher file backend. Mounted the global container: %ls", *GlobalUTocPath);
 					IoDispatcher.OnSignatureError().AddLambda([](const FIoSignatureError& Error)
 					{
 						FPakChunkSignatureCheckFailedData FailedData(Error.ContainerName, TPakChunkHash(), TPakChunkHash(), Error.BlockIndex);
@@ -5735,12 +5735,12 @@ bool FPakPlatformFile::Initialize(IPlatformFile* Inner, const TCHAR* CmdLine)
 				}
 				else
 				{
-					UE_LOG(LogPakFile, Error, TEXT("Initialized I/O dispatcher file backend. Failed to mount the global container: '%s'"), *IoDispatcherMountStatus.Status().ToString());
+					UE_LOGF(LogPakFile, Error, "Initialized I/O dispatcher file backend. Failed to mount the global container: '%ls'", *IoDispatcherMountStatus.Status().ToString());
 				}
 			}
 			else
 			{
-				UE_LOG(LogPakFile, Display, TEXT("Initialized I/O dispatcher file backend. Running with -useiostore without the global container."));
+				UE_LOGF(LogPakFile, Display, "Initialized I/O dispatcher file backend. Running with -useiostore without the global container.");
 			}
 		}
 	}
@@ -5794,7 +5794,7 @@ void FPakPlatformFile::InitializeNewAsyncIO()
 	else
 #endif
 	{
-		UE_CLOG(FParse::Param(FCommandLine::Get(), TEXT("FileOpenLog")), LogPakFile, Display, TEXT("Disabled pak precacher to get an accurate load order. This should only be used to collect gameopenorder.log, as it is quite slow."));
+		UE_CLOGF(FParse::Param(FCommandLine::Get(), TEXT("FileOpenLog")), LogPakFile, Display, "Disabled pak precacher to get an accurate load order. This should only be used to collect gameopenorder.log, as it is quite slow.");
 		GPakCache_Enable = 0;
 	}
 #endif
@@ -5862,11 +5862,7 @@ void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 	GConfig->GetBool(TEXT("Pak"), TEXT("UnloadPakEntryFilenamesIfPossible"), bUnloadPakEntryFilenamesIfPossible, GEngineIni);
 	if (bUnloadPakEntryFilenamesIfPossible)
 	{
-		UE_LOG(LogPakFile, Warning, TEXT("The UnloadPakEntryFilenamesIfPossible has been deprecated and is no longer sufficient to specify the unloading of pak files.\n")
-			TEXT("The choice to not load pak files is now made earlier than Ini settings are available.\n")
-			TEXT("To specify that filenames should be removed from the runtime PakFileIndex, use the new runtime delegate FPakPlatformFile::GetPakSetIndexSettingsDelegate().\n")
-			TEXT("In a global variable constructor that executes before the process main function, bind this delegate to a function that sets the output bool bKeepFullDirectory to false.\n")
-			TEXT("See FShooterPreMainCallbacks in Samples\\Games\\ShooterGame\\Source\\ShooterGame\\Private\\ShooterGameModule.cpp for an example binding."));
+		UE_LOGF(LogPakFile, Warning, "The UnloadPakEntryFilenamesIfPossible has been deprecated and is no longer sufficient to specify the unloading of pak files.\n" "The choice to not load pak files is now made earlier than Ini settings are available.\n" "To specify that filenames should be removed from the runtime PakFileIndex, use the new runtime delegate FPakPlatformFile::GetPakSetIndexSettingsDelegate().\n" "In a global variable constructor that executes before the process main function, bind this delegate to a function that sets the output bool bKeepFullDirectory to false.\n" "See FShooterPreMainCallbacks in Samples\\Games\\ShooterGame\\Source\\ShooterGame\\Private\\ShooterGameModule.cpp for an example binding.");
 	}
 #endif
 
@@ -5943,7 +5939,7 @@ void FPakPlatformFile::OptimizeMemoryUsageForMountedPaks()
 		EntriesSize += PakFile->EncodedPakEntries.GetAllocatedSize();
 		EntriesSize += PakFile->Files.GetAllocatedSize();
 	}
-	UE_LOG(LogPakFile, Log, TEXT("AllPaks IndexSizes: DirectoryHashSize=%llu, PathHashSize=%llu, EntriesSize=%llu, DirTreeIndexSize=%llu, TotalSize=%llu"),
+	UE_LOGF(LogPakFile, Log, "AllPaks IndexSizes: DirectoryHashSize=%llu, PathHashSize=%llu, EntriesSize=%llu, DirTreeIndexSize=%llu, TotalSize=%llu",
 	 DirectoryHashSize, PathHashSize, EntriesSize, DirTreeIndexSize, DirectoryHashSize + PathHashSize + EntriesSize + DirTreeIndexSize);
 #endif
 }
@@ -6023,7 +6019,7 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 			}
 			else
 			{
-				UE_LOG(LogPakFile, Display, TEXT("Deferring mount of pak \"%s\" until encryption key '%s' becomes available"), InPakFilename, *Pak->GetInfo().EncryptionKeyGuid.ToString());
+				UE_LOGF(LogPakFile, Display, "Deferring mount of pak \"%ls\" until encryption key '%ls' becomes available", InPakFilename, *Pak->GetInfo().EncryptionKeyGuid.ToString());
 
 				check(!UE::FEncryptionKeyManager::Get().ContainsKey(Pak->GetInfo().EncryptionKeyGuid));
 				FPakListDeferredEntry& Entry = PendingEncryptedPakFiles[PendingEncryptedPakFiles.Add(FPakListDeferredEntry())];
@@ -6045,7 +6041,7 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 		}
 		else
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("Failed to mount pak \"%s\", pak is invalid."), InPakFilename);
+			UE_LOGF(LogPakFile, Warning, "Failed to mount pak \"%ls\", pak is invalid.", InPakFilename);
 			IoStoreSuccess = FIoStatus(EIoErrorCode::SignatureError, TEXT("Pak is invalid"));
 		}
 
@@ -6105,31 +6101,31 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 							if (MountResult.IsOk())
 							{
 								PackageStoreBackend->Mount(Pak->IoContainerHeader.Get(), PakOrder);
-								UE_LOG(LogPakFile, Display, TEXT("Mounted IoStore container \"%s\""), *UtocPath);
+								UE_LOGF(LogPakFile, Display, "Mounted IoStore container \"%ls\"", *UtocPath);
 
 								Pak->OptionalSegmentIoContainerHeader = MakeUnique<FIoContainerHeader>(MountResult.ConsumeValueOrDie());
 								PackageStoreBackend->Mount(Pak->OptionalSegmentIoContainerHeader.Get(), PakOrder);
-								UE_LOG(LogPakFile, Display, TEXT("Mounted optional segment extension IoStore container \"%s\""), *OptionalSegmentUtocPath);
+								UE_LOGF(LogPakFile, Display, "Mounted optional segment extension IoStore container \"%ls\"", *OptionalSegmentUtocPath);
 							}
 							else
 							{
-								UE_LOG(LogPakFile, Warning, TEXT("Failed to mount optional segment extension IoStore container \"%s\" [%s]"), *OptionalSegmentUtocPath, *MountResult.Status().ToString());
+								UE_LOGF(LogPakFile, Warning, "Failed to mount optional segment extension IoStore container \"%ls\" [%ls]", *OptionalSegmentUtocPath, *MountResult.Status().ToString());
 								FCoreDelegates::PakFileMountFailedDelegate.Broadcast(OptionalSegmentUtocPath);
 							}
 						}
 						else
 						{
 							PackageStoreBackend->Mount(Pak->IoContainerHeader.Get(), PakOrder);
-							UE_LOG(LogPakFile, Display, TEXT("Mounted IoStore container \"%s\""), *UtocPath);
+							UE_LOGF(LogPakFile, Display, "Mounted IoStore container \"%ls\"", *UtocPath);
 						}
 #else
 						PackageStoreBackend->Mount(Pak->IoContainerHeader.Get(), PakOrder);
-						UE_LOG(LogPakFile, Display, TEXT("Mounted IoStore container \"%s\""), *UtocPath);
+						UE_LOGF(LogPakFile, Display, "Mounted IoStore container \"%ls\"", *UtocPath);
 #endif
 					}
 					else
 					{
-						UE_LOG(LogPakFile, Warning, TEXT("Failed to mount IoStore container \"%s\" [%s]"), *UtocPath, *MountResult.Status().ToString()); 
+						UE_LOGF(LogPakFile, Warning, "Failed to mount IoStore container \"%ls\" [%ls]", *UtocPath, *MountResult.Status().ToString()); 
 						FCoreDelegates::PakFileMountFailedDelegate.Broadcast(UtocPath);
 					}
 				}
@@ -6138,7 +6134,7 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 					if (UE::PakFile::Private::MountFailsOnMissingUToc())
 					{
 						IoStoreSuccess = FIoStatus(EIoErrorCode::NotFound, TEXT("utoc not found"));
-						UE_LOG(LogPakFile, Warning, TEXT("IoStore container \"%s\" not found"), *UtocPath);
+						UE_LOGF(LogPakFile, Warning, "IoStore container \"%ls\" not found", *UtocPath);
 						FCoreDelegates::PakFileMountFailedDelegate.Broadcast(UtocPath);
 					}
 					else
@@ -6181,8 +6177,8 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 					FCoreDelegates::GetOnPakFileMounted2().Broadcast(*Pak);
 				}
 
-				UE_LOG(LogPakFile, Display, TEXT("Mounted Pak file '%s', mount point: '%s'"), InPakFilename, *Pak->GetMountPoint());
-				UE_LOG(LogPakFile, Verbose, TEXT("OnPakFileMounted2Time == %lf"), OnPakFileMounted2Time);
+				UE_LOGF(LogPakFile, Display, "Mounted Pak file '%ls', mount point: '%ls'", InPakFilename, *Pak->GetMountPoint());
+				UE_LOGF(LogPakFile, Verbose, "OnPakFileMounted2Time == %lf", OnPakFileMounted2Time);
 
 				// skip this check for the default mountpoint, it is a frequently used known-good mount point
 				FString NormalizedPakMountPoint = FPaths::CreateStandardFilename(Pak->GetMountPoint());
@@ -6211,9 +6207,8 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 						}
 						if (!bParentOfMountPoint)
 						{
-							UE_LOG(LogPakFile, Display,
-								TEXT("Mount point '%s' is not mounted to a valid Root Path yet, ")
-								TEXT("assets in this pak file may not be accessible until a corresponding UFS Mount Point is added through FPackageName::RegisterMountPoint."),
+							UE_LOGF(LogPakFile, Display,
+								"Mount point '%ls' is not mounted to a valid Root Path yet, " "assets in this pak file may not be accessible until a corresponding UFS Mount Point is added through FPackageName::RegisterMountPoint.",
 								*MountPoint);
 						}
 					}
@@ -6223,7 +6218,7 @@ bool FPakPlatformFile::Mount(const FPakMountArgs& MountArgs, FIoStatus* OutIoMou
 	}
 	else
 	{
-		UE_LOG(LogPakFile, Warning, TEXT("Failed to open pak \"%s\""), InPakFilename);
+		UE_LOGF(LogPakFile, Warning, "Failed to open pak \"%ls\"", InPakFilename);
 		IoStoreSuccess = FIoStatus(EIoErrorCode::NotFound, TEXT("Pak not found"));
 	}
 
@@ -6407,7 +6402,7 @@ int32 FPakPlatformFile::MountAllPakFiles(const TArray<FString>& PakFolders, cons
 		{
 			const FString& PakFilename = FoundPakFiles[PakFileIndex];
 
-			UE_LOG(LogPakFile, Display, TEXT("Found Pak file %s attempting to mount."), *PakFilename);
+			UE_LOGF(LogPakFile, Display, "Found Pak file %ls attempting to mount.", *PakFilename);
 
 			if (PaksToLoad.Num() && !PaksToLoad.Contains(FPaths::GetBaseFilename(PakFilename)))
 			{
@@ -6416,13 +6411,13 @@ int32 FPakPlatformFile::MountAllPakFiles(const TArray<FString>& PakFolders, cons
 
 			if (ExistingPaksFileName.Contains(PakFilename))
 			{
-				UE_LOG(LogPakFile, Display, TEXT("Pak file %s already exists."), *PakFilename);
+				UE_LOGF(LogPakFile, Display, "Pak file %ls already exists.", *PakFilename);
 				continue;
 			}
 
 			uint32 PakOrder = GetPakOrderFromPakFilePath(PakFilename);
 
-			UE_LOG(LogPakFile, Display, TEXT("Mounting pak file %s."), *PakFilename);
+			UE_LOGF(LogPakFile, Display, "Mounting pak file %ls.", *PakFilename);
 
 			SCOPED_BOOT_TIMING("Pak_Mount");
 			if (Mount(*PakFilename, PakOrder))
@@ -6522,7 +6517,7 @@ bool UE::PakFile::Private::FHandleMountPaksExDelegate::HandleDelegate(
 
 		if (const FPakPlatformFile::FPakListEntry* MountedPak = MountedPaks.FindByHash(GetTypeHash(PakFilePathView), Args.PakFilePath))
 		{
-			UE_LOG(LogPakFile, Warning, TEXT("Pak file %s already exists, skipping mount."), Args.PakFilePath);
+			UE_LOGF(LogPakFile, Warning, "Pak file %ls already exists, skipping mount.", Args.PakFilePath);
 			Args.Result = MakeValue(UE::FMountPaksExArgs::FMountResult{ MountedPak->PakFile.GetReference() });
 			continue;
 		}
@@ -6589,7 +6584,7 @@ void FPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const FAES::FA
 			{
 				if (Mount(*Entry.Filename, Entry.ReadOrder, Entry.Path.Len() == 0 ? nullptr : *Entry.Path))
 				{
-					UE_LOG(LogPakFile, Log, TEXT("Successfully mounted deferred pak file '%s'"), *Entry.Filename);
+					UE_LOGF(LogPakFile, Log, "Successfully mounted deferred pak file '%ls'", *Entry.Filename);
 					NumMounted++;
 
 					int32 PakchunkIndex = GetPakchunkIndexFromPakFile(Entry.Filename);
@@ -6600,7 +6595,7 @@ void FPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const FAES::FA
 				}
 				else
 				{
-					UE_LOG(LogPakFile, Warning, TEXT("Failed to mount deferred pak file '%s'"), *Entry.Filename);
+					UE_LOGF(LogPakFile, Warning, "Failed to mount deferred pak file '%ls'", *Entry.Filename);
 				}
 			}
 		}
@@ -6624,7 +6619,7 @@ void FPakPlatformFile::RegisterEncryptionKey(const FGuid& InGuid, const FAES::FA
 			OptimizeMemoryUsageForMountedPaks();
 		}
 
-		UE_LOG(LogPakFile, Log, TEXT("Registered encryption key '%s': %d pak files mounted, %d remain pending"), *InGuid.ToString(), NumMounted, PendingEncryptedPakFiles.Num());
+		UE_LOGF(LogPakFile, Log, "Registered encryption key '%ls': %d pak files mounted, %d remain pending", *InGuid.ToString(), NumMounted, PendingEncryptedPakFiles.Num());
 	}
 }
 
@@ -6852,7 +6847,7 @@ static void AsyncFileTest(const TArray<FString>& Args)
 	FString TestFile;
 	if (Args.Num() == 0)
 	{
-		UE_LOG(LogPakFile, Error, TEXT("pak.AsyncFileTest requires a filename argument: \"pak.AsyncFileTest <filename> <size> <offset>\""));
+		UE_LOGF(LogPakFile, Error, "pak.AsyncFileTest requires a filename argument: \"pak.AsyncFileTest <filename> <size> <offset>\"");
 		return;
 	}
 
@@ -6864,7 +6859,7 @@ static void AsyncFileTest(const TArray<FString>& Args)
 		LexFromString(Size, *Args[1]);
 		if (Size <= 0)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("pak.AsyncFileTest size must be > 0: \"pak.AsyncFileTest <filename> <size> <offset>\""));
+			UE_LOGF(LogPakFile, Error, "pak.AsyncFileTest size must be > 0: \"pak.AsyncFileTest <filename> <size> <offset>\"");
 			return;
 		}
 	}
@@ -6876,7 +6871,7 @@ static void AsyncFileTest(const TArray<FString>& Args)
 		LexFromString(Offset, *Args[2]);
 		if (Size < 0)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("pak.AsyncFileTest offset must be >= 0: \"pak.AsyncFileTest <filename> <size> <offset>\""));
+			UE_LOGF(LogPakFile, Error, "pak.AsyncFileTest offset must be >= 0: \"pak.AsyncFileTest <filename> <size> <offset>\"");
 			return;
 		}
 	}
@@ -6888,7 +6883,7 @@ static void AsyncFileTest(const TArray<FString>& Args)
 		TUniquePtr<IAsyncReadRequest> SizeRequest(FileHandle->SizeRequest());
 		if (!SizeRequest)
 		{
-			UE_LOG(LogPakFile, Error, TEXT("pak.AsyncFileTest: SizeRequest failed for %s."), *TestFile);
+			UE_LOGF(LogPakFile, Error, "pak.AsyncFileTest: SizeRequest failed for %ls.", *TestFile);
 			return;
 		}
 		SizeRequest->WaitCompletion();

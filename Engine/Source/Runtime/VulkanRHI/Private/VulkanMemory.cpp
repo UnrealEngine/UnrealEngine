@@ -7,7 +7,6 @@
 #include "VulkanRHIPrivate.h"
 #include "VulkanMemory.h"
 #include "Misc/OutputDeviceRedirector.h"
-#include "HAL/PlatformMemory.h"
 #include "HAL/PlatformStackWalk.h"
 #include "VulkanContext.h"
 #include "VulkanLLM.h"
@@ -558,9 +557,7 @@ namespace VulkanRHI
 
 	void FDeviceMemoryManager::UpdateMemoryProperties()
 	{
-		const bool bHasMemoryBudget = Device->GetOptionalExtensions().HasMemoryBudget;
-
-		if (bHasMemoryBudget)
+		if (Device->GetOptionalExtensions().HasMemoryBudget)
 		{
 			VkPhysicalDeviceMemoryProperties2 MemoryProperties2;
 			ZeroVulkanStruct(MemoryBudget, VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MEMORY_BUDGET_PROPERTIES_EXT);
@@ -598,51 +595,6 @@ namespace VulkanRHI
 		{
 			VulkanRHI::vkGetPhysicalDeviceMemoryProperties(Device->GetPhysicalHandle(), &MemoryProperties);
 		}
-
-		// Save Memory stats in FRHIMemoryStats format
-		MemoryStats = FRHIMemoryStats{};
-		uint64 HeapBudget, HeapUsed;
-
-		for (uint32 HeapIndex = 0; HeapIndex < MemoryProperties.memoryHeapCount; ++HeapIndex)
-		{
-			const bool bLocalHeap = (MemoryProperties.memoryHeaps[HeapIndex].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0;
-
-			if (bHasMemoryBudget)
-			{
-				HeapBudget = MemoryBudget.heapBudget[HeapIndex];
-				HeapUsed = MemoryBudget.heapUsage[HeapIndex];
-			}
-			else
-			{
-				HeapBudget = MemoryProperties.memoryHeaps[HeapIndex].size;
-				
-				if (HeapIndex < (uint32)HeapInfos.Num())
-				{
-					HeapUsed = HeapInfos[HeapIndex].UsedSize;
-				}
-				else
-				{
-					HeapUsed = 0;
-				}
-			}
-
-			if (bLocalHeap)
-			{
-				MemoryStats.BudgetLocal += HeapBudget;
-				MemoryStats.UsedLocal += HeapUsed;
-			}
-			else
-			{
-				MemoryStats.BudgetSystem += HeapBudget;
-				MemoryStats.UsedSystem += HeapUsed;
-			}
-		}
-
-		MemoryStats.AvailableLocal = (MemoryStats.UsedLocal < MemoryStats.BudgetLocal) ? (MemoryStats.BudgetLocal - MemoryStats.UsedLocal) : 0;
-		MemoryStats.AvailableSystem = (MemoryStats.UsedSystem < MemoryStats.BudgetSystem) ? (MemoryStats.BudgetSystem - MemoryStats.UsedSystem) : 0;
-
-		MemoryStats.DemotedLocal = (MemoryStats.UsedLocal > MemoryStats.BudgetLocal) ? (MemoryStats.UsedLocal - MemoryStats.BudgetLocal) : 0;
-		MemoryStats.DemotedSystem = (MemoryStats.UsedSystem > MemoryStats.BudgetSystem) ? (MemoryStats.UsedSystem - MemoryStats.BudgetSystem) : 0;
 	}
 
 	void FDeviceMemoryManager::Init(FVulkanDevice* InDevice)
@@ -793,7 +745,7 @@ namespace VulkanRHI
 		{
 			if (HeapInfos[Index].Allocations.Num())
 			{
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Found %d unfreed allocations!"), HeapInfos[Index].Allocations.Num());
+				UE_LOGF(LogVulkanRHI, Warning, "Found %d unfreed allocations!", HeapInfos[Index].Allocations.Num());
 				DumpMemory();
 			}
 		}
@@ -822,6 +774,11 @@ namespace VulkanRHI
 		else
 		{
 			OutAllocated = HeapInfos[PrimaryHeapIndex].UsedSize;
+			if (Device->GetOptionalExtensions().HasMemoryBudget && (FPlatformTime::Seconds() - MemoryUpdateTime >= 1.0))
+			{
+				MemoryUpdateTime = FPlatformTime::Seconds();
+				UpdateMemoryProperties();
+			}			
 			OutLimit = GetBaseHeapSize(PrimaryHeapIndex);
 	}
 	}
@@ -962,7 +919,7 @@ namespace VulkanRHI
 		{
 			if (bCanFail)
 			{
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Failed to allocate Device Memory, Requested=%.2fKb MemTypeIndex=%d"), (float)Info.allocationSize / 1024.0f, Info.memoryTypeIndex);
+				UE_LOGF(LogVulkanRHI, Warning, "Failed to allocate Device Memory, Requested=%.2fKb MemTypeIndex=%d", (float)Info.allocationSize / 1024.0f, Info.memoryTypeIndex);
 				return nullptr;
 			}
 			const TCHAR* MemoryType = TEXT("?");
@@ -975,7 +932,7 @@ namespace VulkanRHI
 			Device->GetMemoryManager().DumpMemory();
 			GLog->Panic();
 
-			UE_LOG(LogVulkanRHI, Fatal, TEXT("Out of %s Memory, Requested%.2fKB MemTypeIndex=%d\n"), MemoryType, AllocationSize / 1024.f, MemoryTypeIndex);
+			UE_LOGF(LogVulkanRHI, Fatal, "Out of %ls Memory, Requested%.2fKB MemTypeIndex=%d\n", MemoryType, AllocationSize / 1024.f, MemoryTypeIndex);
 		}
 		else
 		{
@@ -1001,7 +958,7 @@ namespace VulkanRHI
 
 		if (NumAllocations == Device->GetLimits().maxMemoryAllocationCount && !GVulkanSingleAllocationPerResource)
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("Hit Maximum # of allocations (%d) reported by device!"), NumAllocations);
+			UE_LOGF(LogVulkanRHI, Warning, "Hit Maximum # of allocations (%d) reported by device!", NumAllocations);
 		}
 
 		uint32 HeapIndex = MemoryProperties.memoryTypes[MemoryTypeIndex].heapIndex;
@@ -1382,13 +1339,11 @@ namespace VulkanRHI
 		{
 			check(IsMapped());
 			check(InOffset + InSize <= Size);
-			const VkMappedMemoryRange Range = {
-				.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-				.pNext = nullptr,
-				.memory = Handle,
-				.offset = InOffset,
-				.size = InSize
-			};
+			VkMappedMemoryRange Range;
+			ZeroVulkanStruct(Range, VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE);
+			Range.memory = Handle;
+			Range.offset = InOffset;
+			Range.size = InSize;
 			VERIFYVULKANRESULT(VulkanRHI::vkFlushMappedMemoryRanges(DeviceHandle, 1, &Range));
 		}
 	}
@@ -1399,13 +1354,11 @@ namespace VulkanRHI
 		{
 			check(IsMapped());
 			check(InOffset + InSize <= Size);
-			const VkMappedMemoryRange Range = {
-				.sType = VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE,
-				.pNext = nullptr,
-				.memory = Handle,
-				.offset = InOffset,
-				.size = InSize
-			};
+			VkMappedMemoryRange Range;
+			ZeroVulkanStruct(Range, VK_STRUCTURE_TYPE_MAPPED_MEMORY_RANGE);
+			Range.memory = Handle;
+			Range.offset = InOffset;
+			Range.size = InSize;
 			VERIFYVULKANRESULT(VulkanRHI::vkInvalidateMappedMemoryRanges(DeviceHandle, 1, &Range));
 		}
 	}
@@ -2048,7 +2001,7 @@ namespace VulkanRHI
 		}
 		if (!DeviceMemoryAllocation)
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("Out of memory on Vulkan; MemoryTypeIndex=%d, AllocSize=%0.3fMB"), MemoryTypeIndex, (float)AllocationSize / 1048576.0f);
+			UE_LOGF(LogVulkanRHI, Warning, "Out of memory on Vulkan; MemoryTypeIndex=%d, AllocSize=%0.3fMB", MemoryTypeIndex, (float)AllocationSize / 1048576.0f);
 			return false;
 		}
 		if (bMapAllocation)
@@ -2174,7 +2127,7 @@ namespace VulkanRHI
 				else
 				{
 					// Redundant as it would have asserted above...
-					UE_LOG(LogVulkanRHI, Fatal, TEXT("No Memory Type found supporting VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT!"));
+					UE_LOGF(LogVulkanRHI, Fatal, "No Memory Type found supporting VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT!");
 				}
 			}
 			uint64 HeapSize = MemoryProperties.memoryHeaps[MemoryProperties.memoryTypes[TypeIndex].heapIndex].size;
@@ -2259,7 +2212,7 @@ namespace VulkanRHI
 				FVulkanSubresourceAllocator* BufferAllocation = UsedAllocations[Index];
 				if (!BufferAllocation->JoinFreeBlocks())
 				{
-					UE_LOG(LogVulkanRHI, Warning, TEXT("Suballocation(s) for Buffer %p were not released.%s"), (void*)BufferAllocation->Buffer, *VULKAN_TRACK_STRING(BufferAllocation->Track));
+					UE_LOGF(LogVulkanRHI, Warning, "Suballocation(s) for Buffer %p were not released.%ls", (void*)BufferAllocation->Buffer, *VULKAN_TRACK_STRING(BufferAllocation->Track));
 				}
 
 				BufferAllocation->Destroy(&Device);
@@ -2639,13 +2592,13 @@ namespace VulkanRHI
 	{
 		if (!JoinFreeBlocks())
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("FVulkanSubresourceAllocator %p has unfreed %s resources %s"), (void*)this, VulkanAllocationTypeToString(Type), *VULKAN_TRACK_STRING(Track));
+			UE_LOGF(LogVulkanRHI, Warning, "FVulkanSubresourceAllocator %p has unfreed %ls resources %ls", (void*)this, VulkanAllocationTypeToString(Type), *VULKAN_TRACK_STRING(Track));
 			uint32 LeakCount = 0;
 			for (FVulkanAllocationInternal& Data : InternalData)
 			{
 				if (Data.State == FVulkanAllocationInternal::EALLOCATED)
 				{
-					UE_LOG(LogVulkanRHI, Warning, TEXT(" ** LEAK %03d [%08x-%08x] %u  %s \n%s"), LeakCount++, Data.AllocationOffset, Data.AllocationSize,  Data.Size, VulkanAllocationMetaTypeToString(Data.MetaType), *VULKAN_TRACK_STRING(Data.Track));
+					UE_LOGF(LogVulkanRHI, Warning, " ** LEAK %03d [%08x-%08x] %u  %ls \n%ls", LeakCount++, Data.AllocationOffset, Data.AllocationSize,  Data.Size, VulkanAllocationMetaTypeToString(Data.MetaType), *VULKAN_TRACK_STRING(Data.Track));
 				}
 			}
 		}
@@ -2763,11 +2716,7 @@ namespace VulkanRHI
 		{
 			MemFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
 
-			if (EnumHasAnyFlags(AllocFlags, EVulkanAllocationFlags::Protected))
-			{
-				MemFlags |= VK_MEMORY_PROPERTY_PROTECTED_BIT;
-			}
-			else if (bHasUnifiedMemory)
+			if (bHasUnifiedMemory)
 			{
 				MemFlags |= (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 			}
@@ -2987,12 +2936,12 @@ namespace VulkanRHI
 			}
 			else
 			{
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Cannot find memory type for MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"), (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
+				UE_LOGF(LogVulkanRHI, Fatal, "Cannot find memory type for MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
 		}
 		if (!ResourceTypeHeaps[TypeIndex])
 		{
-			UE_LOG(LogVulkanRHI, Fatal, TEXT("Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"), TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
+			UE_LOGF(LogVulkanRHI, Fatal, "Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 		}
 
 		check(MemoryReqs.size <= (uint64)MAX_uint32);
@@ -3010,8 +2959,7 @@ namespace VulkanRHI
 			if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, AllocationOwner, EType::Image, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
 			{
 				DumpMemory();
-				FPlatformMemory::bIsOOM = true;
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Out Of Memory, trying to allocate %d bytes\n"), MemoryReqs.size);
+				UE_LOGF(LogVulkanRHI, Fatal, "Out Of Memory, trying to allocate %d bytes\n", MemoryReqs.size);
 				return false;
 			}
 		}
@@ -3049,13 +2997,13 @@ namespace VulkanRHI
 			uint32 OriginalTypeIndex = TypeIndex;
 			if (DeviceMemoryManager->GetMemoryTypeFromPropertiesExcluding(MemoryReqs.memoryTypeBits, MemoryPropertyFlags, (Result == VK_SUCCESS) ? TypeIndex : (uint32)-1, &TypeIndex) != VK_SUCCESS)
 			{
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Unable to find alternate type for index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"),
+				UE_LOGF(LogVulkanRHI, Fatal, "Unable to find alternate type for index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)",
 					OriginalTypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
 			if (!ResourceTypeHeaps[TypeIndex])
 			{
 				DumpMemory();
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Missing memory type index %d (originally requested %d), MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"), TypeIndex, OriginalTypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
+				UE_LOGF(LogVulkanRHI, Fatal, "Missing memory type index %d (originally requested %d), MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", TypeIndex, OriginalTypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
 		}
 
@@ -3073,13 +3021,12 @@ namespace VulkanRHI
 			bMapped = (MemoryPropertyFlags & VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) == VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
 			if (!ResourceTypeHeaps[TypeIndex])
 			{
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"), TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
+				UE_LOGF(LogVulkanRHI, Fatal, "Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
 			if (!ResourceTypeHeaps[TypeIndex]->AllocateResource(OutAllocation, AllocationOwner, EType::Buffer, MemoryReqs.size, MemoryReqs.alignment, bMapped, bForceSeparateAllocation, MetaType, bExternal, File, Line))
 			{
 				DumpMemory();
-				FPlatformMemory::bIsOOM = true;
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Out Of Memory, trying to allocate %d bytes\n"), MemoryReqs.size);
+				UE_LOGF(LogVulkanRHI, Fatal, "Out Of Memory, trying to allocate %d bytes\n", MemoryReqs.size);
 				return false;
 			}
 		}
@@ -3147,8 +3094,9 @@ namespace VulkanRHI
 		return OutAllocation.IsValid();
 	}
 
-	bool FMemoryManager::AllocateDedicatedImageMemory(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, VkImage Image, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, bool bForceDedicatedAllocation, const char* File, uint32 Line)
+	bool FMemoryManager::AllocateDedicatedImageMemory(FVulkanAllocation& OutAllocation, FVulkanEvictable* AllocationOwner, VkImage Image, const VkMemoryRequirements& MemoryReqs, VkMemoryPropertyFlags MemoryPropertyFlags, EVulkanAllocationMetaType MetaType, bool bExternal, const char* File, uint32 Line)
 	{
+#if VULKAN_SUPPORTS_DEDICATED_ALLOCATION
 		SCOPED_NAMED_EVENT(FVulkanMemoryManager_AllocateDedicatedImageMemory, FColor::Cyan);
 		VkImageMemoryRequirementsInfo2KHR ImageMemoryReqs2;
 		ZeroVulkanStruct(ImageMemoryReqs2, VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2_KHR);
@@ -3162,9 +3110,8 @@ namespace VulkanRHI
 		MemoryReqs2.pNext = &DedMemoryReqs;
 
 		VulkanRHI::vkGetImageMemoryRequirements2(Device.GetHandle(), &ImageMemoryReqs2, &MemoryReqs2);
-		const VkMemoryRequirements& MemoryReqs = MemoryReqs2.memoryRequirements;
 
-		const bool bUseDedicated = bForceDedicatedAllocation || (DedMemoryReqs.prefersDedicatedAllocation != VK_FALSE || DedMemoryReqs.requiresDedicatedAllocation != VK_FALSE);
+		bool bUseDedicated = DedMemoryReqs.prefersDedicatedAllocation != VK_FALSE || DedMemoryReqs.requiresDedicatedAllocation != VK_FALSE;
 		if (bUseDedicated)
 		{
 			uint32 TypeIndex = 0;
@@ -3173,7 +3120,7 @@ namespace VulkanRHI
 			check(MemoryReqs.size <= (uint64)MAX_uint32);
 			if (!ResourceTypeHeaps[TypeIndex])
 			{
-				UE_LOG(LogVulkanRHI, Fatal, TEXT("Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %s(%d)"), TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
+				UE_LOGF(LogVulkanRHI, Fatal, "Missing memory type index %d, MemSize %d, MemPropTypeBits %u, MemPropertyFlags %u, %ls(%d)", TypeIndex, (uint32)MemoryReqs.size, (uint32)MemoryReqs.memoryTypeBits, (uint32)MemoryPropertyFlags, ANSI_TO_TCHAR(File), Line);
 			}
 			if (!ResourceTypeHeaps[TypeIndex]->AllocateDedicatedImage(OutAllocation, AllocationOwner, Image, MemoryReqs.size, MemoryReqs.alignment, MetaType, bExternal, File, Line))
 			{
@@ -3196,6 +3143,10 @@ namespace VulkanRHI
 		{
 			return AllocateImageMemory(OutAllocation, AllocationOwner, MemoryReqs, MemoryPropertyFlags, MetaType, bExternal, File, Line);
 		}
+#else
+		checkNoEntry();
+		return false;
+#endif
 	}
 
 
@@ -3696,15 +3647,13 @@ namespace VulkanRHI
 			DumpRenderTargetPoolMemory(*GLog);
 			GLog->Flush();
 
-			FPlatformMemory::bIsOOM = true;
-			UE_LOG(LogVulkanRHI, Fatal, TEXT("Out of %s Memory, Requested%.2fKB MemTypeIndex=%d\n"), MemoryType, float(AllocationSize), MemoryTypeIndex);
+			UE_LOGF(LogVulkanRHI, Fatal, "Out of %ls Memory, Requested%.2fKB MemTypeIndex=%d\n", MemoryType, float(AllocationSize), MemoryTypeIndex);
 		}
 	}
 
 	void FMemoryManager::AllocUniformBuffer(FVulkanAllocation& OutAllocation, uint32 Size)
 	{
-		const int32 UBAlignment = FMath::Max<uint32>(Device.GetLimits().minUniformBufferOffsetAlignment, 16u);
-		if (!AllocateBufferPooled(OutAllocation, nullptr, Size, UBAlignment, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, EVulkanAllocationMetaUniformBuffer, __FILE__, __LINE__))
+		if (!AllocateBufferPooled(OutAllocation, nullptr, Size, 0, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, EVulkanAllocationMetaUniformBuffer, __FILE__, __LINE__))
 		{
 			HandleOOM(false);
 			checkNoEntry();
@@ -3714,14 +3663,7 @@ namespace VulkanRHI
 	}
 	void FMemoryManager::FreeUniformBuffer(FVulkanAllocation& InAllocation)
 	{
-		if (InAllocation.bTempBlockAllocator)
-		{
-			Device.GetDeferredDeletionQueue().EnqueueFunc([InAllocation](FVulkanDevice& Device)
-			{
-				Device.GetTempBlockAllocator().FreeReference(InAllocation);
-			});
-		}
-		else if (InAllocation.HasAllocation())
+		if (InAllocation.HasAllocation())
 		{
 			DEC_MEMORY_STAT_BY(STAT_UniformBufferMemory, InAllocation.Size);
 
@@ -3823,7 +3765,7 @@ namespace VulkanRHI
 	}
 
 	FVulkanAllocation::FVulkanAllocation()
-		: bHasOwnership(0), bTransient(false), bTempBlockAllocator(false)
+		: bHasOwnership(0), bTransient(false)
 	{
 		SetType(EVulkanAllocationEmpty);
 	}
@@ -3971,13 +3913,6 @@ namespace VulkanRHI
 			check(0);
 		}
 		return 0;
-	}
-	VkMemoryPropertyFlags FVulkanAllocation::GetMemoryPropertyFlags(FVulkanDevice* Device) const
-	{
-		const VkPhysicalDeviceMemoryProperties& MemoryProperties = Device->GetDeviceMemoryManager().GetMemoryProperties();
-		const uint32 MemoryTypeIndex = GetSubresourceAllocator(Device)->GetMemoryTypeIndex();
-		check(MemoryTypeIndex < MemoryProperties.memoryTypeCount);
-		return MemoryProperties.memoryTypes[MemoryTypeIndex].propertyFlags;
 	}
 
 	void FVulkanSubresourceAllocator::FreeInternalData(int32 Index)
@@ -4380,8 +4315,8 @@ namespace VulkanRHI
 
 		if ((UsedStagingBuffers.Num() != 0) || (PendingFreeStagingBuffers.Num() != 0) || (FreeStagingBuffers.Num() != 0))
 		{
-			UE_LOG(LogVulkanRHI, Warning,
-				TEXT("Some resources in the FStagingManager were not freed!  (UsedBuffer=%d, PendingFree=%d, FreeBuffer=%d)"),
+			UE_LOGF(LogVulkanRHI, Warning,
+				"Some resources in the FStagingManager were not freed!  (UsedBuffer=%d, PendingFree=%d, FreeBuffer=%d)",
 				UsedStagingBuffers.Num(), PendingFreeStagingBuffers.Num(), FreeStagingBuffers.Num());
 		}
 	}
@@ -4608,7 +4543,7 @@ namespace VulkanRHI
 		{
 			FScopeLock ScopeLock(&CS);
 
-#if (UE_BUILD_DEBUG || UE_BUILD_DEVELOPMENT)
+#if VULKAN_HAS_DEBUGGING_ENABLED
 			FEntry* ExistingEntry = Entries.FindByPredicate([&](const FEntry& InEntry)
 				{
 					return (InEntry.Handle == Entry.Handle) && (InEntry.StructureType == Entry.StructureType);
@@ -4849,7 +4784,7 @@ namespace VulkanRHI
 		return NewBlock;
 	}
 
-	FTempBlockAllocator::FInternalAlloc FTempBlockAllocator::InternalAlloc(uint32 InSize, FVulkanContextCommon* Context)
+	FTempBlockAllocator::FInternalAlloc FTempBlockAllocator::InternalAlloc(uint32 InSize, FVulkanContextCommon& Context)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
 		checkfSlow(BlockAlignment < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
@@ -4858,16 +4793,11 @@ namespace VulkanRHI
 		{
 			FReadScopeLock ScopeLock(RWLock);
 
-			if (!Context || CurrentBlock->SyncPoints.Contains(Context->GetContextSyncPoint()))
+			if (CurrentBlock->SyncPoints.Contains(Context.GetContextSyncPoint()))
 			{
 				const uint32 AllocOffset = CurrentBlock->CurrentOffset.fetch_add(AlignedSize);
 				if (AllocOffset + InSize < BlockSize)
 				{
-					if (!Context)
-					{
-						CurrentBlock->References++;
-					}
-
 					return FInternalAlloc{ CurrentBlock, AllocOffset };
 				}
 			}
@@ -4881,14 +4811,7 @@ namespace VulkanRHI
 			uint32 AllocOffset = CurrentBlock->CurrentOffset.fetch_add(AlignedSize);
 			if (AllocOffset + InSize < BlockSize)
 			{
-				if (Context)
-				{
-					CurrentBlock->SyncPoints.AddUnique(Context->GetContextSyncPoint());
-				}
-				else
-				{
-					CurrentBlock->References++;
-				}
+				CurrentBlock->SyncPoints.AddUnique(Context.GetContextSyncPoint());
 				return FInternalAlloc{ CurrentBlock, AllocOffset };
 			}
 
@@ -4903,14 +4826,7 @@ namespace VulkanRHI
 				CurrentBlock = AllocBlock();
 			}
 
-			if (Context)
-			{
-				CurrentBlock->SyncPoints.AddUnique(Context->GetContextSyncPoint());
-			}
-			else
-			{
-				CurrentBlock->References++;
-			}
+			CurrentBlock->SyncPoints.AddUnique(Context.GetContextSyncPoint());
 
 			AllocOffset = CurrentBlock->CurrentOffset.fetch_add(AlignedSize);
 			checkSlow(AllocOffset == 0);
@@ -4921,7 +4837,7 @@ namespace VulkanRHI
 
 	uint8* FTempBlockAllocator::Alloc(uint32 InSize, FVulkanContextCommon& Context, VkDescriptorBufferBindingInfoEXT& OutBindingInfo, VkDeviceSize& OutOffset)
 	{
-		FInternalAlloc Alloc = InternalAlloc(InSize, &Context);
+		FInternalAlloc Alloc = InternalAlloc(InSize, Context);
 
 		ZeroVulkanStruct(OutBindingInfo, VK_STRUCTURE_TYPE_DESCRIPTOR_BUFFER_BINDING_INFO_EXT);
 		OutBindingInfo.address = Alloc.Block->BufferAddress;
@@ -4930,7 +4846,7 @@ namespace VulkanRHI
 		return Alloc.Block->MappedPointer + Alloc.Offset;
 	}
 
-	uint8* FTempBlockAllocator::Alloc(uint32 InSize, uint32 InAlignment, FVulkanContextCommon* Context, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo)
+	uint8* FTempBlockAllocator::Alloc(uint32 InSize, uint32 InAlignment, FVulkanContextCommon& Context, FVulkanAllocation& OutAllocation, VkDescriptorAddressInfoEXT* OutDescriptorAddressInfo)
 	{
 		const uint32 AlignedSize = Align(InSize, BlockAlignment);
 		checkfSlow(AlignedSize < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
@@ -4941,7 +4857,6 @@ namespace VulkanRHI
 		OutAllocation.VulkanHandle = (uint64)Alloc.Block->Buffer;
 		OutAllocation.Size = InSize;
 		OutAllocation.Offset += Alloc.Offset;
-		OutAllocation.bTempBlockAllocator = (Context == nullptr);
 
 		if (OutDescriptorAddressInfo)
 		{
@@ -4959,40 +4874,11 @@ namespace VulkanRHI
 		checkfSlow(AlignedSize < BlockSize, TEXT("Requested size of %d (%d aligned) is too large for block size of %d"), InSize, AlignedSize, BlockSize);
 		checkSlow(OutStridedDeviceAddressRegion);
 
-		FInternalAlloc Alloc = InternalAlloc(InSize, &Context);
+		FInternalAlloc Alloc = InternalAlloc(InSize, Context);
 		OutStridedDeviceAddressRegion->deviceAddress = Alloc.Block->BufferAddress + Alloc.Offset;
 		OutStridedDeviceAddressRegion->size = InSize;
 		OutStridedDeviceAddressRegion->stride = OutStridedDeviceAddressRegion->size;
 		return Alloc.Block->MappedPointer + Alloc.Offset;
-	}
-
-	void FTempBlockAllocator::FreeReference(const FVulkanAllocation& InAllocation)
-	{
-		FReadScopeLock ScopeLock(RWLock);
-
-		if ((InAllocation.VulkanHandle == (uint64)CurrentBlock->Buffer) &&
-			(InAllocation.AllocatorIndex == CurrentBlock->Allocation.AllocatorIndex) &&
-			(InAllocation.AllocationIndex == CurrentBlock->Allocation.AllocationIndex))
-		{
-			CurrentBlock->References--;
-			return;
-		}
-
-		for (int32 Index = 0; Index < BusyBlocks.Num(); ++Index)
-		{
-			FTempMemoryBlock* Block = BusyBlocks[Index];
-			FVulkanAllocation& BlockAllocation = Block->Allocation;
-			if ((InAllocation.VulkanHandle == (uint64)Block->Buffer) &&
-				(InAllocation.AllocatorIndex == BlockAllocation.AllocatorIndex) &&
-				(InAllocation.AllocationIndex == BlockAllocation.AllocationIndex))
-			{
-				check(Block->References > 0);
-				Block->References--;
-				return;
-			}
-		}
-
-		checkf(false, TEXT("Freed allocation's block was not found in the temp allocator!"));
 	}
 
 	void FTempBlockAllocator::UpdateBlocks()
@@ -5003,17 +4889,13 @@ namespace VulkanRHI
 		{
 			FTempMemoryBlock* Block = BusyBlocks[Index];
 
-			bool BlockReady = (Block->References == 0);
-
-			if (BlockReady)
+			bool BlockReady = true;
+			for (FVulkanSyncPointRef& SyncPoint : Block->SyncPoints)
 			{
-				for (FVulkanSyncPointRef& SyncPoint : Block->SyncPoints)
+				if (!SyncPoint->IsComplete())
 				{
-					if (!SyncPoint->IsComplete())
-					{
-						BlockReady = false;
-						break;
-					}
+					BlockReady = false;
+					break;
 				}
 			}
 
@@ -5165,152 +5047,4 @@ VkResult VulkanRHI::FDeviceMemoryManager::GetMemoryTypeFromPropertiesExcluding(u
 const VkPhysicalDeviceMemoryProperties& VulkanRHI::FDeviceMemoryManager::GetMemoryProperties() const
 {
 	return MemoryProperties;
-}
-
-// Patch external allocations into the engine's allocators
-class FVulkanMemoryAllocator : public IVulkanMemoryAllocator
-{
-public:
-	FVulkanMemoryAllocator(FVulkanDevice& InDevice) : Device(InDevice), MemoryManager(InDevice.GetMemoryManager()) {}
-	virtual ~FVulkanMemoryAllocator() {}
-
-	virtual VkResult AllocateImageMemory(VkImage Image, VkMemoryPropertyFlags Flags, bool bForceDedicatedAllocation, AllocHandle* OutAllocHandle) override final
-	{
-		const VulkanRHI::EVulkanAllocationMetaType MetaType = VulkanRHI::EVulkanAllocationMetaImageOther;
-
-		// AllocateDedicatedImageMemory will let the driver decide if allocation should be dedicated
-		VulkanRHI::FVulkanAllocation* Allocation = new VulkanRHI::FVulkanAllocation();
-		if (Device.GetMemoryManager().AllocateDedicatedImageMemory(*Allocation, nullptr, Image, Flags, MetaType, false, bForceDedicatedAllocation, __FILE__, __LINE__))
-		{
-			(*OutAllocHandle) = Allocation;
-			return VK_SUCCESS;
-		}
-		else
-		{
-			delete Allocation;
-			(*OutAllocHandle) = nullptr;
-
-			const bool bIsHostMemory = VKHasAnyFlags(Flags, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
-			return bIsHostMemory ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_ERROR_OUT_OF_DEVICE_MEMORY;
-		}
-	}
-
-	virtual VkResult AllocateBufferMemory(VkBuffer Buffer, VkMemoryPropertyFlags Flags, bool bForceDedicatedAllocation, AllocHandle* OutAllocHandle) override final
-	{
-		VulkanRHI::EVulkanAllocationFlags UEAllocFlags = VulkanRHI::EVulkanAllocationFlags::None;
-
-		const bool bIsHostMemory = VKHasAnyFlags(Flags, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT);
-		if (bIsHostMemory)
-		{
-			UEAllocFlags |= VulkanRHI::EVulkanAllocationFlags::HostVisible;
-		}
-		if (VKHasAnyFlags(Flags, VK_MEMORY_PROPERTY_HOST_CACHED_BIT))
-		{
-			UEAllocFlags |= VulkanRHI::EVulkanAllocationFlags::HostCached;
-		}
-		if (VKHasAnyFlags(Flags, VK_MEMORY_PROPERTY_LAZILY_ALLOCATED_BIT))
-		{
-			UEAllocFlags |= VulkanRHI::EVulkanAllocationFlags::Memoryless;
-		}
-		if (VKHasAnyFlags(Flags, VK_MEMORY_PROPERTY_PROTECTED_BIT))
-		{
-			UEAllocFlags |= VulkanRHI::EVulkanAllocationFlags::Protected;
-		}
-		if (bForceDedicatedAllocation)
-		{
-			UEAllocFlags |= VulkanRHI::EVulkanAllocationFlags::Dedicated;
-		}
-
-		VulkanRHI::FVulkanAllocation* Allocation = new VulkanRHI::FVulkanAllocation();
-		if (MemoryManager.AllocateBufferMemory(*Allocation, Buffer, UEAllocFlags, TEXT("External")))
-		{
-			(*OutAllocHandle) = Allocation;
-			return VK_SUCCESS;
-		}
-		else
-		{
-			delete Allocation;
-			(*OutAllocHandle) = nullptr;
-			return bIsHostMemory ? VK_ERROR_OUT_OF_HOST_MEMORY : VK_ERROR_OUT_OF_DEVICE_MEMORY;
-		}
-	}
-
-	virtual void FreeMemory(const AllocHandle& AllocHandle) override final
-	{
-		VulkanRHI::FVulkanAllocation* Allocation = reinterpret_cast<VulkanRHI::FVulkanAllocation*>(AllocHandle);
-		Allocation->Free(Device);
-		delete Allocation;
-	}
-
-	virtual FVulkanRHIAllocationInfo GetAllocInfo(const AllocHandle& AllocHandle) override final
-	{
-		VulkanRHI::FVulkanAllocation* Allocation = reinterpret_cast<VulkanRHI::FVulkanAllocation*>(AllocHandle);
-		FVulkanRHIAllocationInfo Info;
-		Info.Handle = Allocation->GetDeviceMemoryHandle(&Device);
-		Info.Offset = Allocation->Offset;
-		Info.Size = Allocation->Size;
-		Info.Flags = Allocation->GetMemoryPropertyFlags(&Device);
-		return Info;
-	}
-
-	virtual void* MapMemory(const AllocHandle& AllocHandle) override final
-	{
-		VulkanRHI::FVulkanAllocation* Allocation = reinterpret_cast<VulkanRHI::FVulkanAllocation*>(AllocHandle);
-		return Allocation->GetMappedPointer(&Device);
-	}
-
-	virtual void UnmapMemory(const AllocHandle& AllocHandle) override final
-	{
-		// Not needed for current allocator since all host visible blocks are always mapped
-		// Keep the hooks around in case future allocators don't behave the same way
-	}
-
-	virtual void FlushMemory(const AllocHandle& AllocHandle, VkDeviceSize Offset, VkDeviceSize Size) override final
-	{
-		VulkanRHI::FVulkanAllocation* Allocation = reinterpret_cast<VulkanRHI::FVulkanAllocation*>(AllocHandle);
-		if (Size == VK_WHOLE_SIZE)
-		{
-			check(Offset < Allocation->Size);
-			Size = Allocation->Size - Offset;
-		}
-		else
-		{
-			checkf(Offset + Size <= Allocation->Size, TEXT("Flushing memory beyond the allocation size."));
-		}
-		VulkanRHI::FVulkanSubresourceAllocator* Allocator = Allocation->GetSubresourceAllocator(&Device);
-		Offset += Allocation->Offset;
-		Allocator->Flush(Offset, Size);
-	}
-
-	virtual void InvalidateMemory(const AllocHandle& AllocHandle, VkDeviceSize Offset, VkDeviceSize Size) override final
-	{
-		VulkanRHI::FVulkanAllocation* Allocation = reinterpret_cast<VulkanRHI::FVulkanAllocation*>(AllocHandle);
-		if (Size == VK_WHOLE_SIZE)
-		{
-			check(Offset < Allocation->Size);
-			Size = Allocation->Size - Offset;
-		}
-		else
-		{
-			checkf(Offset + Size <= Allocation->Size, TEXT("Invalidating memory beyond the allocation size."));
-		}
-		VulkanRHI::FVulkanSubresourceAllocator* Allocator = Allocation->GetSubresourceAllocator(&Device);
-		Offset += Allocation->Offset;
-		Allocator->Invalidate(Offset, Size);
-	}
-
-	virtual FRHIMemoryStats GetMemoryStats() override final
-	{
-		return Device.GetDeviceMemoryManager().GetRHIMemoryStats();
-	}
-
-protected:
-
-	FVulkanDevice& Device;
-	VulkanRHI::FMemoryManager& MemoryManager;
-};
-
-IVulkanMemoryAllocator* FVulkanDynamicRHI::RHIGetVulkanMemoryAllocator()
-{
-	return new FVulkanMemoryAllocator(*Device);
 }

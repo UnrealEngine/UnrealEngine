@@ -53,7 +53,7 @@ class FSkinCacheExecHelper : public FSelfRegisteringExec
 		/** Command to list all skeletal mesh lods which have the skin cache disabled. */
 		if (FParse::Command(&Cmd, TEXT("list skincacheusage")))
 		{
-			UE_LOG(LogTemp, Display, TEXT("Name, Lod Index, Skin Cache Usage"));
+			UE_LOGF(LogTemp, Display, "Name, Lod Index, Skin Cache Usage");
 
 			for (TObjectIterator<USkeletalMesh> It; It; ++It)
 			{
@@ -63,7 +63,7 @@ class FSkinCacheExecHelper : public FSelfRegisteringExec
 					{
 						if (FSkeletalMeshLODInfo* LODInfo = SkeletalMesh->GetLODInfo(LODIndex))
 						{
-							UE_LOG(LogTemp, Display, TEXT("%s, %d, %d"), *SkeletalMesh->GetFullName(), LODIndex, int(LODInfo->SkinCacheUsage));
+							UE_LOGF(LogTemp, Display, "%ls, %d, %d", *SkeletalMesh->GetFullName(), LODIndex, int(LODInfo->SkinCacheUsage));
 						}
 					}
 				}
@@ -1098,7 +1098,7 @@ FGPUSkinCache::FGPUSkinCache(ERHIFeatureLevel::Type InFeatureLevel, UWorld* InWo
 
 	if (GetGPUSkinCacheRecomputeTangentsMode(FeatureLevel) == 1 && GStoreDuplicatedVerticesForRecomputeTangents == 0)
 	{
-		UE_LOG(LogSkinCache, Warning, TEXT("r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1."));
+		UE_LOGF(LogSkinCache, Warning, "r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1.");
 	}
 }
 
@@ -2241,7 +2241,7 @@ void FGPUSkinCache::ProcessEntry(FRHICommandList& RHICmdList, const FProcessEntr
 			}
 			else
 			{
-				UE_LOG(LogSkinCache, Error, TEXT("Cloth sim data is missing on mesh %s"), *GetSkeletalMeshObjectName(Inputs.Skin));
+				UE_LOGF(LogSkinCache, Error, "Cloth sim data is missing on mesh %ls", *GetSkeletalMeshObjectName(Inputs.Skin));
 			}
 
 			SectionDispatchData.ClothToLocal = Section.ClothToLocal;
@@ -2489,7 +2489,7 @@ void FGPUSkinCache::OnCVarUpdate()
 {
 	if (GSkinCacheRecomputeTangents == 1 && GStoreDuplicatedVerticesForRecomputeTangents == 0)
 	{
-		UE_LOG(LogSkinCache, Warning, TEXT("r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1."));
+		UE_LOGF(LogSkinCache, Warning, "r.SkinCache.RecomputeTangents is set to 1 to update all skinned objects but duplicated vertices are not are not always stored. Set r.SkinCache.RecomputeTangents to 2 or r.SkinCache.StoreDuplicatedVerticesForRecomputeTangents to 1.");
 	}
 
 	ENQUEUE_RENDER_COMMAND(DoEnableSkinCaching)(UE::RenderCommandPipe::SkeletalMesh, [](FRHICommandList& RHICmdList)
@@ -2511,7 +2511,7 @@ void FGPUSkinCache::OnCVarUpdate()
 
 void FGPUSkinCache::PrintMemorySummary() const
 {
-	UE_LOG(LogSkinCache, Display, TEXT("======= Skin Cache Memory Usage Summary ======="));
+	UE_LOGF(LogSkinCache, Display, "======= Skin Cache Memory Usage Summary =======");
 
 	uint64 TotalMemInBytes = 0;
 	for (int32 i = 0; i < Entries.Num(); ++i)
@@ -2547,7 +2547,7 @@ void FGPUSkinCache::PrintMemorySummary() const
 			uint64 IntermediateTangentsInBytes = (Entry->PositionAllocation && Entry->PositionAllocation->GetIntermediateTangentBuffer()) ? Entry->PositionAllocation->GetIntermediateTangentBuffer()->Buffer.NumBytes : 0;
 			uint64 IntermediateAccumulatedTangentsInBytes = (Entry->PositionAllocation && Entry->PositionAllocation->GetIntermediateAccumulatedTangentBuffer()) ? Entry->PositionAllocation->GetIntermediateAccumulatedTangentBuffer()->Buffer.NumBytes : 0;
 
-			UE_LOG(LogSkinCache, Display, TEXT("   SkinCacheEntry_%d: %sMesh=%s, LOD=%d, RecomputeTangent=%s, Mem=%.3fKB (Tangents=%.3fKB, InterTangents=%.3fKB, InterAccumTangents=%.3fKB)")
+			UE_LOGF(LogSkinCache, Display, "   SkinCacheEntry_%d: %lsMesh=%ls, LOD=%d, RecomputeTangent=%ls, Mem=%.3fKB (Tangents=%.3fKB, InterTangents=%.3fKB, InterAccumTangents=%.3fKB)"
 				, i
 				, Entry->Mode == EGPUSkinCacheEntryMode::RayTracing ? TEXT("[RT]") : TEXT("")
 				, *GetSkeletalMeshObjectName(Entry->GPUSkin)
@@ -2564,8 +2564,8 @@ void FGPUSkinCache::PrintMemorySummary() const
 	}
 	ensure(TotalMemInBytes == UsedMemoryInBytes);
 
-	UE_LOG(LogSkinCache, Display, TEXT("Used: %.3fMB"), UsedMemoryInBytes / MBSize);
-	UE_LOG(LogSkinCache, Display, TEXT("==============================================="));
+	UE_LOGF(LogSkinCache, Display, "Used: %.3fMB", UsedMemoryInBytes / MBSize);
+	UE_LOGF(LogSkinCache, Display, "===============================================");
 }
 
 FString FGPUSkinCache::GetSkeletalMeshObjectName(const FSkeletalMeshObject* GPUSkin) const

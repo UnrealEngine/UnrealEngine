@@ -96,7 +96,7 @@ FSharedBuffer FBuildJobContext::FindInput(FUtf8StringView Key) const
 				<< TEXT(" and raw size ") << Buffer.GetSize() << TEXT(" after decompression for build of '")
 				<< Job.GetName() << TEXT("' by ") << Job.GetFunction() << TEXT(".");
 			OutputBuilder.AddLog({ANSITEXTVIEW("LogDerivedDataBuild"), FTCHARToUTF8(Error), EBuildOutputLogLevel::Error});
-			UE_LOG(LogDerivedDataBuild, Error, TEXT("%.*s"), Error.Len(), Error.GetData());
+			UE_LOGF(LogDerivedDataBuild, Error, "%.*ls", Error.Len(), Error.GetData());
 		}
 	}
 	return FSharedBuffer();

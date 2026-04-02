@@ -105,7 +105,7 @@ namespace UE::Private::DataLayerEditorModule
 {
 	void LogWarningAndNotify(const FText& InWarningMessage, const FText& InDetailedMessage)
 	{
-		UE_LOG(LogWorldPartition, Warning, TEXT("%s : %s"), *InWarningMessage.ToString(), *InDetailedMessage.ToString());
+		UE_LOGF(LogWorldPartition, Warning, "%ls : %ls", *InWarningMessage.ToString(), *InDetailedMessage.ToString());
 		FNotificationInfo WarningInfo(InWarningMessage);
 		WarningInfo.SubText = InDetailedMessage;
 		WarningInfo.ExpireDuration = 5.0f;

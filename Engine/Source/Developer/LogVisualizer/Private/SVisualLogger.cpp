@@ -747,7 +747,7 @@ void SVisualLogger::HandleSaveCommand(bool bSaveAllData)
 					}
 					else
 					{
-						UE_LOG(LogVisualLogger, Error, TEXT("Failed to create file \"%s\""), *SaveFilenames[0]);
+						UE_LOGF(LogVisualLogger, Error, "Failed to create file \"%ls\"", *SaveFilenames[0]);
 					}
 				}
 			}
@@ -986,7 +986,7 @@ void SVisualLogger::OnFiltersChanged()
 			}
 		}
 	}
-	UE_LOG(LogVisualLogger, Display, TEXT("SVisualLogger::OnFiltersChanged: %5.2fms"), FPlatformTime::ToMilliseconds(BlockingCycles));
+	UE_LOGF(LogVisualLogger, Display, "SVisualLogger::OnFiltersChanged: %5.2fms", FPlatformTime::ToMilliseconds(BlockingCycles));
 }
 
 void SVisualLogger::OnFiltersSearchChanged(const FText& Filter)
@@ -1048,7 +1048,7 @@ void SVisualLogger::OnFiltersSearchChanged(const FText& Filter)
 	}
 
 	const int32 BlockingCycles = int32(FPlatformTime::Cycles() - StartCycles);
-	UE_LOG(LogVisualLogger, Display, TEXT("SVisualLogger::OnFiltersSearchChanged: %5.2fms"), FPlatformTime::ToMilliseconds(BlockingCycles));
+	UE_LOGF(LogVisualLogger, Display, "SVisualLogger::OnFiltersSearchChanged: %5.2fms", FPlatformTime::ToMilliseconds(BlockingCycles));
 }
 
 void SVisualLogger::OnNewItemHandler(const FVisualLoggerDBRow& DBRow, int32 ItemIndex)

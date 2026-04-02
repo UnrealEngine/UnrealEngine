@@ -200,7 +200,7 @@ int32 UAudioSettings::GetQualityLevelSettingsNum() const
 
 void UAudioSettings::LoadDefaultObjects()
 {
-	UE_LOG(LogAudio, Display, TEXT("Loading Default Audio Settings Objects..."));
+	UE_LOGF(LogAudio, Display, "Loading Default Audio Settings Objects...");
 
 	// TODO: Move all soft object paths to load here (SoundMixes, Submixes, etc.)
 	static const FString EngineSoundsDir = "/Engine/EngineSounds";
@@ -231,7 +231,7 @@ void UAudioSettings::LoadDefaultObjects()
 
 	if (!DefaultSoundClass)
 	{
-		UE_LOG(LogAudio, Warning, TEXT("Failed to load Default SoundClassObject from path '%s'.  Attempting to fall back to engine default."), *DefaultSoundClassName.GetAssetPathString());
+		UE_LOGF(LogAudio, Warning, "Failed to load Default SoundClassObject from path '%ls'.  Attempting to fall back to engine default.", *DefaultSoundClassName.GetAssetPathString());
 		DefaultSoundClassName.SetPath(EngineSoundsDir / TEXT("Master"));
 		if (UObject* SoundClassObject = DefaultSoundClassName.TryLoad())
 		{
@@ -242,7 +242,7 @@ void UAudioSettings::LoadDefaultObjects()
 
 	if (!DefaultSoundClass)
 	{
-		UE_LOG(LogAudio, Error, TEXT("Failed to load Default SoundClassObject from path '%s'."), *DefaultSoundClassName.GetAssetPathString());
+		UE_LOGF(LogAudio, Error, "Failed to load Default SoundClassObject from path '%ls'.", *DefaultSoundClassName.GetAssetPathString());
 	}
 
 	if (DefaultMediaSoundClass)
@@ -258,7 +258,7 @@ void UAudioSettings::LoadDefaultObjects()
 	}
 	else
 	{
-		UE_LOG(LogAudio, Display, TEXT("No default MediaSoundClassObject specified (or failed to load)."));
+		UE_LOGF(LogAudio, Display, "No default MediaSoundClassObject specified (or failed to load).");
 	}
 
 	if (DefaultSoundConcurrency)
@@ -274,7 +274,7 @@ void UAudioSettings::LoadDefaultObjects()
 	}
 	else
 	{
-		UE_LOG(LogAudio, Display, TEXT("No default SoundConcurrencyObject specified (or failed to load)."));
+		UE_LOGF(LogAudio, Display, "No default SoundConcurrencyObject specified (or failed to load).");
 	}
 }
 
@@ -282,7 +282,7 @@ void UAudioSettings::RegisterParameterInterfaces()
 {
 	if (!bParameterInterfacesRegistered)
 	{
-		UE_LOG(LogAudio, Display, TEXT("Registering Engine Module Parameter Interfaces..."));
+		UE_LOGF(LogAudio, Display, "Registering Engine Module Parameter Interfaces...");
 		bParameterInterfacesRegistered = true;
 		Audio::IAudioParameterInterfaceRegistry& InterfaceRegistry = Audio::IAudioParameterInterfaceRegistry::Get();
 		InterfaceRegistry.RegisterInterface(Audio::AttenuationInterface::GetInterface());

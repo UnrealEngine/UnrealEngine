@@ -71,7 +71,7 @@ void USoundClass::PostLoad()
 			// if already set, we can't be a parent of this child
 			else if (ChildClasses[ChildIndex]->ParentClass != this)
 			{
-				UE_LOG(LogAudio, Warning, TEXT("SoundClass '%s' - '%s' removed from children as '%s' is its parent."), *GetName(), *ChildClasses[ChildIndex]->GetName(), *ChildClasses[ChildIndex]->ParentClass->GetName());
+				UE_LOGF(LogAudio, Warning, "SoundClass '%ls' - '%ls' removed from children as '%ls' is its parent.", *GetName(), *ChildClasses[ChildIndex]->GetName(), *ChildClasses[ChildIndex]->ParentClass->GetName());
 				ChildClasses.RemoveAt(ChildIndex);
 			}
 		}

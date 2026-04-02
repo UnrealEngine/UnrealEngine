@@ -100,12 +100,12 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogJson, Warning, TEXT("Field %.*s is of the wrong type."), FieldName.Len(), FieldName.GetData());
+				UE_LOGF(LogJson, Warning, "Field %.*ls is of the wrong type.", FieldName.Len(), FieldName.GetData());
 			}
 		}
 		else
 		{
-			UE_LOG(LogJson, Warning, TEXT("Field %.*s was not found."), FieldName.Len(), FieldName.GetData());
+			UE_LOGF(LogJson, Warning, "Field %.*ls was not found.", FieldName.Len(), FieldName.GetData());
 		}
 
 		return MakeShared<FJsonValueNull>();

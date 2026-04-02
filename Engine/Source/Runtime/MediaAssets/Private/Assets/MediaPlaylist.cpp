@@ -58,7 +58,7 @@ bool UMediaPlaylist::AddUrl(const FString& Url)
 
 	if (!MediaSource->Validate())
 	{
-		UE_LOG(LogMediaAssets, Error, TEXT("Failed to validate URL %s"), *Url);
+		UE_LOGF(LogMediaAssets, Error, "Failed to validate URL %ls", *Url);
 
 		return false;
 	}

@@ -317,7 +317,7 @@ namespace UE::Anim
 			}
 			else if (InAnimSequence)
 			{				
-				UE_LOG(LogAnimation, Display, TEXT("Failed to finish Async Animation Compression for %s, as it is either unreachable (%i) has a null skeleton (%i) or its skeleton (%s) is unreachable (%i)"), *InAnimSequence->GetName(),
+				UE_LOGF(LogAnimation, Display, "Failed to finish Async Animation Compression for %ls, as it is either unreachable (%i) has a null skeleton (%i) or its skeleton (%ls) is unreachable (%i)", *InAnimSequence->GetName(),
 					InAnimSequence->IsUnreachable(), InAnimSequence->GetSkeleton() == nullptr,  InAnimSequence->GetSkeleton() == nullptr ? TEXT("null") :  *InAnimSequence->GetName(), InAnimSequence->GetSkeleton()->IsUnreachable());
 			}
 		}
@@ -356,7 +356,7 @@ namespace UE::Anim
 							PendingAnimationSequences.Add(AnimSequence);
 						}
 						
-						UE_LOG(LogAnimation, Display, TEXT("Cancelling Async Animation Compression for %s, as it is either unreachable (%i) has a null skeleton (%i) or its skeleton (%s) is unreachable (%i)"), *AnimSequence->GetName(),
+						UE_LOGF(LogAnimation, Display, "Cancelling Async Animation Compression for %ls, as it is either unreachable (%i) has a null skeleton (%i) or its skeleton (%ls) is unreachable (%i)", *AnimSequence->GetName(),
 							AnimSequence->IsUnreachable(), AnimSequence->GetSkeleton() == nullptr,  AnimSequence->GetSkeleton() == nullptr ? TEXT("null") :  *AnimSequence->GetName(), AnimSequence->GetSkeleton()->IsUnreachable());
 					}
 				}

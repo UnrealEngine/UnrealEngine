@@ -39,16 +39,16 @@ bool FMovieSceneDirectorBlueprintConditionInvoker::EvaluateDirectorBlueprintCond
 	if (!DirectorInstance)
 	{
 #if !NO_LOGGING
-		UE_LOG(LogMovieScene, Warning,
-			TEXT("%s: Failed to evaluate director blueprint condition '%s' because no director instance was available."),
+		UE_LOGF(LogMovieScene, Warning,
+			"%ls: Failed to evaluate director blueprint condition '%ls' because no director instance was available.",
 			*SharedPlaybackState->GetRootSequence()->GetName(), *ConditionFunc->GetName());
 #endif
 		// Fallback to default behavior.
 		return true;
 	}
 
-	UE_LOG(LogMovieScene, VeryVerbose,
-		TEXT("%s: Evaluating director blueprint condition '%s' with function '%s'."),
+	UE_LOGF(LogMovieScene, VeryVerbose,
+		"%ls: Evaluating director blueprint condition '%ls' with function '%ls'.",
 		*SharedPlaybackState->GetRootSequence()->GetName(), *LexToString(BindingGuid), *ConditionFunc->GetName());
 
 	TArray<TObjectPtr<UObject>> BoundObjects;

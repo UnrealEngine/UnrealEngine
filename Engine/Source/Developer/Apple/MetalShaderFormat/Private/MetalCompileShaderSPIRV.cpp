@@ -1029,7 +1029,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				}
 				default:
 				{
-					UE_LOG(LogShaders, Warning, TEXT("Metal Shader Version Unsupported, switching to default 2.2")); //EMacMetalShaderStandard::MacMetalSLStandard_Minimum
+					UE_LOGF(LogShaders, Warning, "Metal Shader Version Unsupported, switching to default 2.2"); //EMacMetalShaderStandard::MacMetalSLStandard_Minimum
 					TargetDesc.Version = 20200;
 					break;
 				}
@@ -1051,7 +1051,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 				}
 				default:
 				{
-					UE_LOG(LogShaders, Warning, TEXT("Metal Shader Version Unsupported, switching to default 2.4")); //EIOSMetalShaderStandard::IOSMetalSLStandard_Minimum
+					UE_LOGF(LogShaders, Warning, "Metal Shader Version Unsupported, switching to default 2.4"); //EIOSMetalShaderStandard::IOSMetalSLStandard_Minimum
 					TargetDesc.Version = 20400;
 					break;
 				}
@@ -1395,7 +1395,7 @@ void FMetalCompileShaderSPIRV::DoCompileMetalShader(
 		{
 			for (const FShaderCompilerError& Error : Output.Errors)
 			{
-				UE_LOG(LogShaders, Error, TEXT("%s"), *Error.GetErrorStringWithLineMarker());
+				UE_LOGF(LogShaders, Error, "%ls", *Error.GetErrorStringWithLineMarker());
 			}
 			GLog->Flush();
 		}

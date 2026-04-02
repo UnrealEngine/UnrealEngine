@@ -478,7 +478,7 @@ void AActor::RerunConstructionScripts()
 					// Root component should never be attached to another component in the same actor!
 					if (Parent == this)
 					{
-						UE_LOG(LogActor, Warning, TEXT("RerunConstructionScripts: RootComponent (%s) attached to another component in this Actor (%s)."), *RootComponent->GetPathName(), *Parent->GetPathName());
+						UE_LOGF(LogActor, Warning, "RerunConstructionScripts: RootComponent (%ls) attached to another component in this Actor (%ls).", *RootComponent->GetPathName(), *Parent->GetPathName());
 						Parent = nullptr;
 					}
 					AttachParentComponent = RootComponent->GetAttachParent();
@@ -650,8 +650,8 @@ void AActor::RerunConstructionScripts()
 						// if we couldn't find component by name, attach it to root and log a warning
 						if (!ChildRoot->GetAttachParent())
 						{
-							UE_LOG(LogBlueprint, Warning,
-								TEXT("Couldn't find a component named \'%s\' when reattaching. Attaching to root component instead."),
+							UE_LOGF(LogBlueprint, Warning,
+								"Couldn't find a component named \'%ls\' when reattaching. Attaching to root component instead.",
 								*Info.AttachParentName.ToString()
 							);
 							ChildRoot->AttachToComponent(RootComponent, FAttachmentTransformRules::KeepWorldTransform, Info.AttachedToSocket);
@@ -1145,7 +1145,7 @@ UActorComponent* AActor::CreateComponentFromTemplate(UActorComponent* Template, 
 #if !UE_BUILD_SHIPPING
 		if (CVarLogBlueprintComponentInstanceCalls.GetValueOnGameThread())
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("%s: CreateComponentFromTemplate() - %s \'%s\' completed in %.02g ms"), *GetName(), *Template->GetClass()->GetName(), *InName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
+			UE_LOGF(LogBlueprint, Log, "%ls: CreateComponentFromTemplate() - %ls \'%ls\' completed in %.02g ms", *GetName(), *Template->GetClass()->GetName(), *InName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
 		}
 #endif
 	}
@@ -1229,7 +1229,7 @@ UActorComponent* AActor::CreateComponentFromTemplateData(const FBlueprintCookedC
 #if !UE_BUILD_SHIPPING
 		if (CVarLogBlueprintComponentInstanceCalls.GetValueOnGameThread())
 		{
-			UE_LOG(LogBlueprint, Log, TEXT("%s: CreateComponentFromTemplateData() - %s \'%s\' completed in %.02g ms"), *GetName(), *TemplateData->ComponentTemplateClass->GetName(), *InName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
+			UE_LOGF(LogBlueprint, Log, "%ls: CreateComponentFromTemplateData() - %ls \'%ls\' completed in %.02g ms", *GetName(), *TemplateData->ComponentTemplateClass->GetName(), *InName.ToString(), (FPlatformTime::Seconds() - StartTime) * 1000.0);
 		}
 #endif
 	}
@@ -1242,7 +1242,7 @@ UActorComponent* AActor::AddComponent(FName TemplateName, bool bManualAttachment
 	{
 		if (World->bIsTearingDown)
 		{
-			UE_LOG(LogActor, Warning, TEXT("AddComponent failed for actor: [%s] with param TemplateName: [%s] because we are in the process of tearing down the world")
+			UE_LOGF(LogActor, Warning, "AddComponent failed for actor: [%ls] with param TemplateName: [%ls] because we are in the process of tearing down the world"
 				, *GetName()
 				, *TemplateName.ToString());
 			return nullptr;
@@ -1250,7 +1250,7 @@ UActorComponent* AActor::AddComponent(FName TemplateName, bool bManualAttachment
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("AddComponent failed for actor: [%s] with param TemplateName: [%s] because world == nullptr")
+		UE_LOGF(LogActor, Warning, "AddComponent failed for actor: [%ls] with param TemplateName: [%ls] because world == nullptr"
 			, *GetName()
 			, *TemplateName.ToString());
 		return nullptr;
@@ -1299,7 +1299,7 @@ UActorComponent* AActor::AddComponentByClass(TSubclassOf<UActorComponent> Class,
 	{
 		if (World->bIsTearingDown)
 		{
-			UE_LOG(LogActor, Warning, TEXT("AddComponentByClass failed for actor: [%s] with param Class: [%s] because we are in the process of tearing down the world")
+			UE_LOGF(LogActor, Warning, "AddComponentByClass failed for actor: [%ls] with param Class: [%ls] because we are in the process of tearing down the world"
 				, *GetName()
 				, *GetNameSafe(Class));
 			return nullptr;
@@ -1307,7 +1307,7 @@ UActorComponent* AActor::AddComponentByClass(TSubclassOf<UActorComponent> Class,
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("AddComponentByClass failed for actor: [%s] with param Class: [%s] because world == nullptr")
+		UE_LOGF(LogActor, Warning, "AddComponentByClass failed for actor: [%ls] with param Class: [%ls] because world == nullptr"
 			, *GetName()
 			, *GetNameSafe(Class));
 		return nullptr;

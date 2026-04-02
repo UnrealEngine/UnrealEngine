@@ -59,7 +59,7 @@ bool FDirectoryWatcherMac::RegisterDirectoryChangedCallback_Handle( const FStrin
 		// Begin reading directory changes
 		if ( !Request->Init(Directory) )
 		{
-			UE_LOG(LogDirectoryWatcher, Warning, TEXT("Failed to begin reading directory changes for %s."), *Directory);
+			UE_LOGF(LogDirectoryWatcher, Warning, "Failed to begin reading directory changes for %ls.", *Directory);
 			delete Request;
 			NumRequests--;
 			return false;

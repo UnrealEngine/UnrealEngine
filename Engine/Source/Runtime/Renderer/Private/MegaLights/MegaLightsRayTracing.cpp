@@ -577,7 +577,7 @@ namespace MegaLights
 
 			if (bWarnOnce && MaterialMode != EMaterialMode::Disabled)
 			{
-				UE_LOG(LogRenderer, Warning, TEXT("Ignoring r.MegaLights.HardwareRayTracing.EvaluateMaterialMode because RHI doesn't support ray tracing shaders. Check platform settings."));
+				UE_LOGF(LogRenderer, Warning, "Ignoring r.MegaLights.HardwareRayTracing.EvaluateMaterialMode because RHI doesn't support ray tracing shaders. Check platform settings.");
 				bWarnOnce = false;
 			}
 

@@ -257,7 +257,7 @@ struct FOodleDataCompressionFormat : ICompressionFormat
 			}
 
 			// verbose log all compresses :
-			//UE_LOG(OodleDataCompression, Display, TEXT("Oodle Compress : %d -> %d"), UncompressedSize, Result);
+			//UE_LOGF(OodleDataCompression, Display, "Oodle Compress : %d -> %d", UncompressedSize, Result);
 		
 			if (Result <= 0)
 			{
@@ -456,7 +456,7 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 
 		if ( bUseCompressionFormatOodle )			
 		{
-			UE_LOG(OodleDataCompression, Display, TEXT("Oodle v%s format for pak/iostore with method=%s, level=%d=%s"), TEXT(OodleVersion), **MethodMap.FindKey(UsedCompressor), (int)UsedLevel, **LevelMap.FindKey(UsedLevel) );
+			UE_LOGF(OodleDataCompression, Display, "Oodle v%ls format for pak/iostore with method=%ls, level=%d=%ls", TEXT(OodleVersion), **MethodMap.FindKey(UsedCompressor), (int)UsedLevel, **LevelMap.FindKey(UsedLevel) );
 		
 			// OodleCompressDLL to use an earlier *encoder* to maintain identical bit streams
 			// mainly for shipped games to avoid patches
@@ -477,7 +477,7 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 			
 			if ( ! OodleDLL.IsEmpty() )
 			{
-				UE_LOG(OodleDataCompression, Display, TEXT("OodleCompressDLL=%s"), *OodleDLL);
+				UE_LOGF(OodleDataCompression, Display, "OodleCompressDLL=%ls", *OodleDLL);
 				
 				// just load from default locations :
 				//  the DLL you want here should be added in RuntimeDependencies.Add in a build.cs
@@ -486,7 +486,7 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 
 				if ( OodleDLLHandle == nullptr )
 				{
-					UE_LOG(OodleDataCompression, Warning, TEXT("OodleCompressDLL %s requested but could not be loaded"), *OodleDLL);
+					UE_LOGF(OodleDataCompression, Warning, "OodleCompressDLL %ls requested but could not be loaded", *OodleDLL);
 				}
 				else
 				{
@@ -494,7 +494,7 @@ ICompressionFormat * CreateOodleDataCompressionFormat()
 					OodleCompressFuncPtr = FPlatformProcess::GetDllExport( OodleDLLHandle, TEXT("OodleLZ_Compress") );
 					if ( OodleCompressFuncPtr == nullptr )
 					{
-						UE_LOG(OodleDataCompression, Warning, TEXT("OodleCompressDLL %s loaded but no OodleLZ_Compress !?"), *OodleDLL);
+						UE_LOGF(OodleDataCompression, Warning, "OodleCompressDLL %ls loaded but no OodleLZ_Compress !?", *OodleDLL);
 					}
 					OodleSetAllocatorsFuncPtr = FPlatformProcess::GetDllExport( OodleDLLHandle, TEXT("OodlePlugins_SetAllocators") );
 				}

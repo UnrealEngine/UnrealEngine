@@ -919,7 +919,7 @@ namespace ChaosTest
 		const FStringView TimeSliceMode = FAABBTimeSliceCVars::bUseTimeSliceMillisecondBudget ? TEXT("MillisecondsBudget") : TEXT("AmountOfWorkToDo");
 		const double TotalGenerationTime = FPlatformTime::Seconds() - SlicedTreeGenerationStartTime;
 
-		UE_LOG(LogHeadlessChaos, Verbose, TEXT("Time Sliced Tree Generation took [%f] seconds | Using Mode [%s] | In [%d] Iterations | LargestSliceDuration [%f] | EvaluatedMaxTimeSlicedDurarion [%f]"), TotalGenerationTime, TimeSliceMode.GetData(), IterationNumber, LargestSliceDuration, MaxSliceDurationWithErrorMargin);
+		UE_LOGF(LogHeadlessChaos, Verbose, "Time Sliced Tree Generation took [%f] seconds | Using Mode [%ls] | In [%d] Iterations | LargestSliceDuration [%f] | EvaluatedMaxTimeSlicedDurarion [%f]", TotalGenerationTime, TimeSliceMode.GetData(), IterationNumber, LargestSliceDuration, MaxSliceDurationWithErrorMargin);
 
 		// now check both AABBs have the same hierarchy
 		// (indices will be different but walking tree should give same results)
@@ -1165,7 +1165,7 @@ namespace ChaosTest
 			float Milliseconds = FPlatformTime::ToMilliseconds(Cycles);
 			float AvgMicroseconds = (Milliseconds * 1000) / Queries;
 
-			UE_LOG(LogHeadlessChaos, Warning, TEXT("Raycast Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)"), DirtyNum, Queries, AvgMicroseconds, Milliseconds);
+			UE_LOGF(LogHeadlessChaos, Warning, "Raycast Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)", DirtyNum, Queries, AvgMicroseconds, Milliseconds);
 		}
 
 		// SWEEPS
@@ -1191,7 +1191,7 @@ namespace ChaosTest
 			float Milliseconds = FPlatformTime::ToMilliseconds(Cycles);
 			float AvgMicroseconds = (Milliseconds * 1000) / Queries;
 
-			UE_LOG(LogHeadlessChaos, Warning, TEXT("Sweep Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)"), DirtyNum, Queries, AvgMicroseconds, Milliseconds);
+			UE_LOGF(LogHeadlessChaos, Warning, "Sweep Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)", DirtyNum, Queries, AvgMicroseconds, Milliseconds);
 		}
 
 		// OVERLAPS
@@ -1213,7 +1213,7 @@ namespace ChaosTest
 			float Milliseconds = FPlatformTime::ToMilliseconds(Cycles);
 			float AvgMicroseconds = (Milliseconds * 1000) / Queries;
 
-			UE_LOG(LogHeadlessChaos, Error, TEXT("Overlap Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)"), DirtyNum, Queries, AvgMicroseconds, Milliseconds);
+			UE_LOGF(LogHeadlessChaos, Error, "Overlap Test: Dirty Particles: %d, Queries: %d, Avg Query Time: %f(us), Total:%f(ms)", DirtyNum, Queries, AvgMicroseconds, Milliseconds);
 		}
 	}
 

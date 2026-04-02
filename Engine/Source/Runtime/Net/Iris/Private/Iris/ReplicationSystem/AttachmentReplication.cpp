@@ -774,7 +774,7 @@ public:
 		const bool bIsBlobReliable = NetBlob->IsReliable();
 		if (bIsBlobReliable && bOnlyProcessUnreliable)
 		{
-			UE_LOG(LogIris, Error, TEXT("Received reliable blob when only unreliable is supported."));
+			UE_LOGF(LogIris, Error, "Received reliable blob when only unreliable is supported.");
 			Context.SetError(GNetError_UnsupportedNetBlob);
 			return;
 		}
@@ -1072,7 +1072,7 @@ uint32 FNetObjectAttachmentReceiveQueue::DeserializeUnreliable(FNetSerialization
 		// If the unreliable queue overflows this could be a carefully crafted malicious packet.
 		if (DeferredProcessingQueue->GetQueueCount() == MaxUnreliableCount)
 		{
-			UE_LOG(LogIris, Error, TEXT("Unreliable queue is full for %s"), *RefHandle.ToString());
+			UE_LOGF(LogIris, Error, "Unreliable queue is full for %ls", *RefHandle.ToString());
 			Context.SetError(NetError_UnreliableQueueFull);
 			break;
 		}
@@ -1100,14 +1100,14 @@ uint32 FNetObjectAttachmentReceiveQueue::DeserializeUnreliable(FNetSerialization
 		// Break if something went wrong with deserialization.
 		if (Context.HasErrorOrOverflow())
 		{
-			UE_LOG(LogIris, Error, TEXT("Failed to deserialize unreliable attachments for %s"), *RefHandle.ToString());
+			UE_LOGF(LogIris, Error, "Failed to deserialize unreliable attachments for %ls", *RefHandle.ToString());
 			break;
 		}
 
 		DeferredProcessingQueue->Enqueue(Context, RefHandle, Attachment, IsPartialNetBlob(Attachment));
 		if (Context.HasErrorOrOverflow())
 		{
-			UE_LOG(LogIris, Error, TEXT("Failed to deserialize unreliable attachments for %s"), *RefHandle.ToString());
+			UE_LOGF(LogIris, Error, "Failed to deserialize unreliable attachments for %ls", *RefHandle.ToString());
 			break;
 		}
 

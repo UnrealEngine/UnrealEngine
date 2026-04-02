@@ -156,15 +156,11 @@ void UUserDefinedStruct::Serialize(FStructuredArchive::FRecord Record)
 				}
 			}
 
-			// While duplicating, the struct is not linked and is therefore invalid.
-			if (!(UnderlyingArchive.GetPortFlags() & PPF_Duplicate))
+			const FUserDefinedStructEditorUtils::EStructureError Result = FUserDefinedStructEditorUtils::IsStructureValid(this, NULL, &ErrorMessage);
+			if (FUserDefinedStructEditorUtils::EStructureError::Ok != Result)
 			{
-				const FUserDefinedStructEditorUtils::EStructureError Result = FUserDefinedStructEditorUtils::IsStructureValid(this, NULL, &ErrorMessage);
-				if (FUserDefinedStructEditorUtils::EStructureError::Ok != Result)
-				{
-					Status = EUserDefinedStructureStatus::UDSS_Error;
-					UE_LOG(LogClass, Log, TEXT("UUserDefinedStruct.Serialize '%s' validation: %s"), *GetName(), *ErrorMessage);
-				}
+				Status = EUserDefinedStructureStatus::UDSS_Error;
+				UE_LOGF(LogClass, Log, "UUserDefinedStruct.Serialize '%ls' validation: %ls", *GetName(), *ErrorMessage);
 			}
 		}
 	}
@@ -182,6 +178,7 @@ void UUserDefinedStruct::PostDuplicate(bool bDuplicateForPIE)
 	}
 	if (!bDuplicateForPIE && (GetOuter() != GetTransientPackage()))
 	{
+		SetMetaData(TEXT("BlueprintType"), TEXT("true"));
 		FUserDefinedStructEditorUtils::OnStructureChanged(this);
 	}
 }
@@ -218,6 +215,13 @@ void UUserDefinedStruct::PostSaveRoot(FObjectPostSaveRootContext ObjectSaveConte
 	Super::PostSaveRoot(ObjectSaveContext);
 
 	PurgeCookedMetaData();
+}
+
+void UUserDefinedStruct::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
+{
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
+	Super::GetAssetRegistryTags(OutTags);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 }
 
 void UUserDefinedStruct::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
@@ -346,7 +350,7 @@ void UUserDefinedStruct::InitializeStruct(void* Dest, int32 ArrayDim) const
 	}
 }
 
-void UUserDefinedStruct::SerializeTaggedProperties(FStructuredArchive::FSlot Slot, TNotNull<uint8*> Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const 
+void UUserDefinedStruct::SerializeTaggedProperties(FStructuredArchive::FSlot Slot, uint8* Data, const UStruct* DefaultsStruct, const uint8* Defaults, const UObject* BreakRecursionIfFullyLoad) const 
 {
 	bool bTemporarilyEnableDelta = false;
 	FArchive& Ar = Slot.GetUnderlyingArchive();
@@ -495,12 +499,7 @@ uint32 UUserDefinedStruct::GetUserDefinedStructTypeHash(const void* Src, const U
 
 const uint8* UUserDefinedStruct::GetDefaultInstance() const
 {
-	if (ensureMsgf(DefaultStructInstance.IsValid(), TEXT("DefaultStructInstance is invalid for '%s'."), *GetPathName()))
-	{
-		const UStruct* DefaultStruct = DefaultStructInstance.GetStruct();
-		ensureMsgf(DefaultStruct == this, TEXT("DefaultStructInstance struct mismatch: '%s' vs. '%s'"), *GetPathNameSafe(DefaultStruct),
-			*GetPathName());
-	}
+	ensure(DefaultStructInstance.IsValid() && DefaultStructInstance.GetStruct() == this);
 	return DefaultStructInstance.GetStructMemory();
 }
 

@@ -325,8 +325,8 @@ bool FPackageResourceManagerFile::TryMatchCaseOnDisk(const FPackagePath& Package
 		{
 			if (!FPackagePath::TryMatchCase(PackagePath, FilenameOnDisk, *OutPackagePath))
 			{
-				UE_LOG(LogPackageName, Verbose,
-					TEXT("TryMatchCaseOnDisk: Unexpected non-matching LocalPath \"%s\" found when searching for PackagePath \"%s\". Case will not be normalized."),
+				UE_LOGF(LogPackageName, Verbose,
+					"TryMatchCaseOnDisk: Unexpected non-matching LocalPath \"%ls\" found when searching for PackagePath \"%ls\". Case will not be normalized.",
 					*FilenameOnDisk, *PackagePath.GetLocalFullPath());
 			}
 			OutPackagePath->SetHeaderExtension(ExtensionOnDisk, PackagePath.GetCustomExtension());
@@ -438,8 +438,8 @@ void FPackageResourceManagerFile::FindPackagesRecursive(TArray<TPair<FPackagePat
 			}
 			else
 			{
-				UE_LOG(LogPackageResourceManager, Warning,
-					TEXT("FindPackagesRecursive: Filename \"%s\" returned from FindFilesRecursive does not start with RootPath \"%s\". Ignoring it."),
+				UE_LOGF(LogPackageResourceManager, Warning,
+					"FindPackagesRecursive: Filename \"%ls\" returned from FindFilesRecursive does not start with RootPath \"%ls\". Ignoring it.",
 					*Filename, *FileMountAbsPath);
 				continue;
 			}
@@ -488,8 +488,8 @@ bool FPackageResourceManagerFile::FDirectoryVisitorBaseMounted::TryConvertToPack
 		Filename = BufferPath;
 		if (!Filename.StartsWith(FileMount, ESearchCase::IgnoreCase))
 		{
-			UE_LOG(LogPackageResourceManager, Warning,
-				TEXT("FDirectoryVisitorBaseMounted: FileManager IterateDirectoryRecursively(\"%s\") returned file \"%s\" that is not a subpath of the root \"%s\"."),
+			UE_LOGF(LogPackageResourceManager, Warning,
+				"FDirectoryVisitorBaseMounted: FileManager IterateDirectoryRecursively(\"%ls\") returned file \"%ls\" that is not a subpath of the root \"%ls\".",
 				*RootDir, FilenameOrDirectory, *FileMount);
 			return false;
 		}

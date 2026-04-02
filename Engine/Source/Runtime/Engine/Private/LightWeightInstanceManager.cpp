@@ -73,8 +73,8 @@ AActor* ADEPRECATED_LightWeightInstanceManager::FindOrCreateActor(const FActorIn
 			const bool bSpawnInProgress = InstanceToActorConversionsInProgress.Contains(Handle.GetInstanceIndex());
 			if (!ensure(!bSpawnInProgress))
 			{
-				UE_LOG(LogLightWeightInstance, Error, 
-					TEXT("Calling FetchActorFromHandle on ActorInstance [ %s ] index [ %d ] - actor is spawned but may not be fully setup"),
+				UE_LOGF(LogLightWeightInstance, Error, 
+					"Calling FetchActorFromHandle on ActorInstance [ %ls ] index [ %d ] - actor is spawned but may not be fully setup",
 					*BaseInstanceName,
 					Handle.GetInstanceIndex());
 			}
@@ -116,8 +116,8 @@ AActor* ADEPRECATED_LightWeightInstanceManager::ConvertInstanceToActor(const FAc
 	//this may occur if an FActorInstanceHandle was cached before a spawned actor was destroyed and fetched after.
 	if (DestroyedActorIndices.Contains(Handle.GetInstanceIndex()))
 	{
-		UE_LOG(LogLightWeightInstance, Verbose,
-			TEXT("ADEPRECATED_LightWeightInstanceManager::ConvertInstanceToActor - manager [ %s ] had already spawned an actor for index [ %d ] that was destroyed"),
+		UE_LOGF(LogLightWeightInstance, Verbose,
+			"ADEPRECATED_LightWeightInstanceManager::ConvertInstanceToActor - manager [ %ls ] had already spawned an actor for index [ %d ] that was destroyed",
 			*GetActorNameOrLabel(),
 			Handle.GetInstanceIndex());
 		return nullptr;
@@ -159,8 +159,8 @@ void ADEPRECATED_LightWeightInstanceManager::OnSpawnedActorDestroyed(AActor* Des
 	check(DestroyedActor);
 	if (!ensure(DestroyedActorInstanceIndex != INDEX_NONE))
 	{
-		UE_LOG(LogLightWeightInstance, Error,
-			TEXT("OnSpawnedActorDestroyed - actor [ %s ] is not being tracked by manager [ %s ]"),
+		UE_LOGF(LogLightWeightInstance, Error,
+			"OnSpawnedActorDestroyed - actor [ %ls ] is not being tracked by manager [ %ls ]",
 			*DestroyedActor->GetName(),
 			*BaseInstanceName);
 	}
@@ -174,8 +174,8 @@ void ADEPRECATED_LightWeightInstanceManager::OnSpawnedActorDestroyed(AActor* Des
 	}
 	else
 	{
-		UE_LOG(LogLightWeightInstance, Error,
-			TEXT("ADEPRECATED_LightWeightInstanceManager::OnSpawnedActorDestroyed - manager [ %s ] DestroyedActorIndices already has an entry for index [ %d ]"),
+		UE_LOGF(LogLightWeightInstance, Error,
+			"ADEPRECATED_LightWeightInstanceManager::OnSpawnedActorDestroyed - manager [ %ls ] DestroyedActorIndices already has an entry for index [ %d ]",
 			*GetActorNameOrLabel(),
 			DestroyedActorInstanceIndex);
 	}

@@ -621,14 +621,14 @@ static bool CalculateVelocity(
 		FVector Velocity = (RelativePos2 - RelativePos1) / DeltaTime;
 
 #ifdef ANALYSIS_VERBOSE_LOG
-		UE_LOG(LogAnimation, Log, TEXT("%d Velocity = %f %f %f Height = %f"), 
+		UE_LOGF(LogAnimation, Log, "%d Velocity = %f %f %f Height = %f", 
 			   Key, Velocity.X, Velocity.Y, Velocity.Z, 0.5f * (RelativePos1 + RelativePos2).Z);
 #endif
 		Result += Velocity;
 	}
 	Result /= (1 + LastKey - FirstKey);
 	Result *= Animation.RateScale * RateScale;
-	UE_LOG(LogAnimation, Log, TEXT("%s vel = %f %f %f"), *BoneName.ToString(), Result.X, Result.Y, Result.Z);
+	UE_LOGF(LogAnimation, Log, "%ls vel = %f %f %f", *BoneName.ToString(), Result.X, Result.Y, Result.Z);
 	return true;
 }
 
@@ -736,12 +736,12 @@ static bool CalculateOrientation(
 			RollPitchYaw, Animation, Key, BoneName, BoneOffset, 
 			AnalysisProperties, FrameFacingDir, FrameRightDir, FrameUpDir);
 #ifdef ANALYSIS_VERBOSE_LOG
-		UE_LOG(LogAnimation, Log, TEXT("Roll/pitch/yaw = %f %f %f"), RollPitchYaw.X, RollPitchYaw.Y, RollPitchYaw.Z);
+		UE_LOGF(LogAnimation, Log, "Roll/pitch/yaw = %f %f %f", RollPitchYaw.X, RollPitchYaw.Y, RollPitchYaw.Z);
 #endif
 		Result += RollPitchYaw;
 	}
 	Result /= (1 + LastKey - FirstKey);
-	UE_LOG(LogAnimation, Log, TEXT("%s Orientation = %f %f %f"), *BoneName.ToString(), Result.X, Result.Y, Result.Z);
+	UE_LOGF(LogAnimation, Log, "%ls Orientation = %f %f %f", *BoneName.ToString(), Result.X, Result.Y, Result.Z);
 	return true;
 }
 
@@ -867,13 +867,13 @@ static bool CalculateAngularVelocity(
 		Rotation.ToAxisAndAngle(Axis, Angle);
 		FVector AngularVelocity = FMath::RadiansToDegrees(Axis * (Angle / DeltaTime));
 #ifdef ANALYSIS_VERBOSE_LOG
-		UE_LOG(LogAnimation, Log, TEXT("Angular Velocity = %f %f %f"), AngularVelocity.X, AngularVelocity.Y, AngularVelocity.Z);
+		UE_LOGF(LogAnimation, Log, "Angular Velocity = %f %f %f", AngularVelocity.X, AngularVelocity.Y, AngularVelocity.Z);
 #endif
 		Result += AngularVelocity;
 	}
 	Result /= (1 + LastKey - FirstKey);
 	Result *= Animation.RateScale * RateScale;
-	UE_LOG(LogAnimation, Log, TEXT("%s angular velocity = %f %f %f"), *BoneName.ToString(), Result.X, Result.Y, Result.Z);
+	UE_LOGF(LogAnimation, Log, "%ls angular velocity = %f %f %f", *BoneName.ToString(), Result.X, Result.Y, Result.Z);
 	return true;
 }
 
@@ -948,13 +948,13 @@ static bool CalculateOrientationRate(
 
 		const FVector OrientationRate = (RollPitchYaw2 - RollPitchYaw1) / DeltaTime;
 #ifdef ANALYSIS_VERBOSE_LOG
-		UE_LOG(LogAnimation, Log, TEXT("Orientation rate = %f %f %f"), OrientationRate.X, OrientationRate.Y, OrientationRate.Z);
+		UE_LOGF(LogAnimation, Log, "Orientation rate = %f %f %f", OrientationRate.X, OrientationRate.Y, OrientationRate.Z);
 #endif
 		Result += OrientationRate;
 	}
 	Result /= (1 + LastKey - FirstKey);
 	Result *= Animation.RateScale * RateScale;
-	UE_LOG(LogAnimation, Log, TEXT("%s Orientation rate = %f %f %f"), *BoneName.ToString(), Result.X, Result.Y, Result.Z);
+	UE_LOGF(LogAnimation, Log, "%ls Orientation rate = %f %f %f", *BoneName.ToString(), Result.X, Result.Y, Result.Z);
 	return true;
 }
 

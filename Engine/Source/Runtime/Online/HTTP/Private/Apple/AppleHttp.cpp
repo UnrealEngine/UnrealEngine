@@ -164,7 +164,7 @@
 	{
 		return;
 	}
-	UE_LOG(LogHttp, VeryVerbose, TEXT("URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend: totalBytesSent = %lld, totalBytesSent = %lld: %p"), totalBytesSent, totalBytesExpectedToSend, self);
+	UE_LOGF(LogHttp, VeryVerbose, "URLSession:task:didSendBodyData:totalBytesSent:totalBytesExpectedToSend: totalBytesSent = %lld, totalBytesSent = %lld: %p", totalBytesSent, totalBytesExpectedToSend, self);
 	self.BytesWritten = totalBytesSent;
 }
 
@@ -187,7 +187,7 @@
 	[self HandleResponseHeadersReceived];
 
 	uint64 ExpectedResponseLength = response.expectedContentLength;
-	UE_LOG(LogHttp, VeryVerbose, TEXT("URLSession:dataTask:didReceiveResponse:completionHandler: expectedContentLength = %lld"), ExpectedResponseLength);
+	UE_LOGF(LogHttp, VeryVerbose, "URLSession:dataTask:didReceiveResponse:completionHandler: expectedContentLength = %lld", ExpectedResponseLength);
 	completionHandler(NSURLSessionResponseAllow);
 }
 
@@ -212,7 +212,7 @@
 	}
 	// Keep BytesReceived as a separated value to avoid concurrent accesses to Payload
 	self.BytesReceived += NewBytesReceived;
-	UE_LOG(LogHttp, VeryVerbose, TEXT("URLSession:dataTask:didReceiveData with %llu bytes. After Append, Payload Length = %llu: %p"), NewBytesReceived, self.BytesReceived, self);
+	UE_LOGF(LogHttp, VeryVerbose, "URLSession:dataTask:didReceiveData with %llu bytes. After Append, Payload Length = %llu: %p", NewBytesReceived, self.BytesReceived, self);
 	
 	NewAppleHttpEventDelegate.ExecuteIfBound();
 }
@@ -229,7 +229,7 @@
 	self.RequestStatus = EHttpRequestStatus::Failed;
 	if (error == nil)
 	{
-		UE_LOG(LogHttp, VeryVerbose, TEXT("URLSession:task:didCompleteWithError. Http request succeeded: %p"), self);
+		UE_LOGF(LogHttp, VeryVerbose, "URLSession:task:didCompleteWithError. Http request succeeded: %p", self);
 		self.RequestStatus = EHttpRequestStatus::Succeeded;
 	}
 	else
@@ -252,7 +252,7 @@
 				break;
 		}
 
-		UE_CLOG(self.FailureReason != EHttpFailureReason::Cancelled, LogHttp, Warning, TEXT("URLSession:task:didCompleteWithError. Http request failed - %s %s: %p"),
+		UE_CLOGF(self.FailureReason != EHttpFailureReason::Cancelled, LogHttp, Warning, "URLSession:task:didCompleteWithError. Http request failed - %ls %ls: %p",
 			   *FString([error localizedDescription]),
 			   *FString([[error userInfo] objectForKey:NSURLErrorFailingURLStringErrorKey]),
 			   self);
@@ -282,7 +282,7 @@
 						TrustResultString = TEXT("unknown");
 						break;
 				}
-				UE_LOG(LogHttp, Verbose, TEXT("URLSession:task:didCompleteWithError. SSL trust result: %s (%d)"), *TrustResultString, TrustResult);
+				UE_LOGF(LogHttp, Verbose, "URLSession:task:didCompleteWithError. SSL trust result: %ls (%d)", *TrustResultString, TrustResult);
 			}
 		}
 	}
@@ -519,7 +519,7 @@ const TArray<uint8>& FAppleHttpRequest::GetContent() const
 	}
 	else
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FAppleHttpRequest::GetContent() called on a request that is set up for streaming a file. Return value is an empty buffer"));
+		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::GetContent() called on a request that is set up for streaming a file. Return value is an empty buffer");
 	}
 	return StorageForGetContent;
 }
@@ -528,7 +528,7 @@ void FAppleHttpRequest::SetContent(const TArray<uint8>& ContentPayload)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FAppleHttpRequest::SetContent() - attempted to set content on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContent() - attempted to set content on a request that is inflight");
 		return;
 	}
 	
@@ -541,11 +541,11 @@ void FAppleHttpRequest::SetContent(TArray<uint8>&& ContentPayload)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FAppleHttpRequest::SetContent() - attempted to set content on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContent() - attempted to set content on a request that is inflight");
 		return;
 	}
 
-	UE_LOG(LogHttp, Verbose, TEXT("FAppleHttpRequest::SetContent(). Payload size %d"), ContentPayload.Num());
+	UE_LOGF(LogHttp, Verbose, "FAppleHttpRequest::SetContent(). Payload size %d", ContentPayload.Num());
 
 	StreamedContentSource.Emplace<FNoStreamSource>();
 	// We cannot use NSData dataWithBytesNoCopy:length:freeWhenDone: and keep the data in this instance because we don't have control
@@ -572,11 +572,11 @@ void FAppleHttpRequest::SetContentAsString(const FString& ContentString)
 {
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FAppleHttpRequest::SetContentAsString() - attempted to set content on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContentAsString() - attempted to set content on a request that is inflight");
 		return;
 	}
 
-	UE_LOG(LogHttp, Verbose, TEXT("FAppleHttpRequest::SetContentAsString() - %s"), *ContentString);
+	UE_LOGF(LogHttp, Verbose, "FAppleHttpRequest::SetContentAsString() - %ls", *ContentString);
 	FTCHARToUTF8 Converter(*ContentString);
 
 	StreamedContentSource.Emplace<FNoStreamSource>();
@@ -591,11 +591,11 @@ bool FAppleHttpRequest::SetContentAsStreamedFile(const FString& Filename)
 
 	FString PlatformFilename = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*Filename);
 
-	UE_LOG(LogHttp, Verbose, TEXT("FAppleHttpRequest::SetContentAsStreamedFile() - %s"), *PlatformFilename);
+	UE_LOGF(LogHttp, Verbose, "FAppleHttpRequest::SetContentAsStreamedFile() - %ls", *PlatformFilename);
 	
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FAppleHttpRequest::SetContentAsStreamedFile() - attempted to set content on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContentAsStreamedFile() - attempted to set content on a request that is inflight");
 		return false;
 	}
 
@@ -604,14 +604,14 @@ bool FAppleHttpRequest::SetContentAsStreamedFile(const FString& Filename)
 	if (IPlatformFile::GetPlatformPhysical().FileExists(*PlatformFilename))
 	{
 		FFileStatData FileStatData = IPlatformFile::GetPlatformPhysical().GetStatData(*PlatformFilename);
-		UE_LOG(LogHttp, VeryVerbose, TEXT("FAppleHttpRequest::SetContentAsStreamedFile succeeded in getting the file size - %lld"), FileStatData.FileSize);
+		UE_LOGF(LogHttp, VeryVerbose, "FAppleHttpRequest::SetContentAsStreamedFile succeeded in getting the file size - %lld", FileStatData.FileSize);
 		StreamedContentSource.Emplace<FString>(PlatformFilename);
 		ContentBytesLength = FileStatData.FileSize;
 		return true;
 	}
 	else
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FAppleHttpRequest::SetContentAsStreamedFile failed to get file size errno: %d: %s"), errno, UTF8_TO_TCHAR(strerror(errno)));
+		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContentAsStreamedFile failed to get file size errno: %d: %ls", errno, UTF8_TO_TCHAR(strerror(errno)));
 		StreamedContentSource.Emplace<FInvalidStreamSource>();
 		ContentBytesLength = 0;
 		return false;
@@ -621,11 +621,11 @@ bool FAppleHttpRequest::SetContentAsStreamedFile(const FString& Filename)
 bool FAppleHttpRequest::SetContentFromStream(TSharedRef<FArchive> Stream)
 {
 	SCOPED_AUTORELEASE_POOL;
-	UE_LOG(LogHttp, Verbose, TEXT("FAppleHttpRequest::SetContentFromStream() - %p"), &Stream.Get());
+	UE_LOGF(LogHttp, Verbose, "FAppleHttpRequest::SetContentFromStream() - %p", &Stream.Get());
 
 	if (CompletionStatus == EHttpRequestStatus::Processing)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("FAppleHttpRequest::SetContentFromStream() - attempted to set content on a request that is inflight"));
+		UE_LOGF(LogHttp, Warning, "FAppleHttpRequest::SetContentFromStream() - attempted to set content on a request that is inflight");
 		return false;
 	}
 
@@ -645,7 +645,7 @@ FString FAppleHttpRequest::GetVerb() const
 void FAppleHttpRequest::SetVerb(const FString& Verb)
 {
 	SCOPED_AUTORELEASE_POOL;
-	UE_LOG(LogHttp, Verbose, TEXT("FAppleHttpRequest::SetVerb() - %s"), *Verb);
+	UE_LOGF(LogHttp, Verbose, "FAppleHttpRequest::SetVerb() - %ls", *Verb);
 	Request.HTTPMethod = Verb.GetNSString();
 }
 
@@ -678,7 +678,7 @@ bool FAppleHttpRequest::ProcessRequest()
 		// it is a requirement for the background session to handle these requests while in background
 		Task = [BackgroundSession uploadTaskWithStreamedRequest:Request];
 
-		UE_LOG(LogHttp, VeryVerbose, TEXT("Starting immediate request %p with task %p"), this, Task);
+		UE_LOGF(LogHttp, VeryVerbose, "Starting immediate request %p with task %p", this, Task);
 
 		FApplePlatformHttp::Add([Task retain], SharedThis(this));
 
@@ -723,7 +723,7 @@ bool FAppleHttpRequest::SetupRequest()
 	// set the content-length and user-agent (it is possible that the OS ignores this value)
 	if(GetContentLength() > 0)
 	{
-		UE_LOG(LogHttp, VeryVerbose, TEXT("Setting content length: %d"), GetContentLength());
+		UE_LOGF(LogHttp, VeryVerbose, "Setting content length: %d", GetContentLength());
 		SetHeader(TEXT("Content-Length"), FString::Printf(TEXT("%llu"), GetContentLength()));
 	}
 
@@ -754,7 +754,7 @@ bool FAppleHttpRequest::SetupRequest()
 	}
 	else if (!StreamedContentSource.IsType<FNoStreamSource>())
 	{
-		UE_LOG(LogHttp, Warning, TEXT("Could not create native stream from stream source"));
+		UE_LOGF(LogHttp, Warning, "Could not create native stream from stream source");
 		SetStatus(EHttpRequestStatus::Failed);
 		SetFailureReason(EHttpFailureReason::Other);
 		return false;
@@ -916,13 +916,13 @@ bool FAppleHttpRequest::StartThreadedRequest()
 {
 	if (bCanceled)
 	{
-		UE_LOG(LogHttp, Verbose, TEXT("StartThreadedRequest ignored because request has been canceled. %s url=%s"), *GetVerb(), *GetURL());
+		UE_LOGF(LogHttp, Verbose, "StartThreadedRequest ignored because request has been canceled. %ls url=%ls", *GetVerb(), *GetURL());
 		return false;
 	}
 
 	if (Task != nil)
 	{
-		UE_LOG(LogHttp, Verbose, TEXT("StartThreadedRequest ignored because task was already in progress. %s url=%s"), *GetVerb(), *GetURL());
+		UE_LOGF(LogHttp, Verbose, "StartThreadedRequest ignored because task was already in progress. %ls url=%ls", *GetVerb(), *GetURL());
 		return false;
 	}
 
@@ -930,7 +930,7 @@ bool FAppleHttpRequest::StartThreadedRequest()
 
 	if (Task == nil)
 	{
-		UE_LOG(LogHttp, Warning, TEXT("StartThreadedRequest failed. Could not initialize NSURLSessionTask."));
+		UE_LOGF(LogHttp, Warning, "StartThreadedRequest failed. Could not initialize NSURLSessionTask.");
 		SetStatus(EHttpRequestStatus::Failed);
 		SetFailureReason(EHttpFailureReason::ConnectionError);
 		return false;
@@ -969,7 +969,7 @@ FAppleHttpResponse::FAppleHttpResponse(FAppleHttpRequest& InRequest)
 	: FHttpResponseCommon(InRequest)
 {
 	ResponseDelegate = [[FAppleHttpResponseDelegate alloc] initWithRequest: InRequest];
-	UE_LOG(LogHttp, VeryVerbose, TEXT("FAppleHttpResponse::FAppleHttpResponse(). Request: %p ResponseDelegate: %p"), &InRequest, ResponseDelegate);
+	UE_LOGF(LogHttp, VeryVerbose, "FAppleHttpResponse::FAppleHttpResponse(). Request: %p ResponseDelegate: %p", &InRequest, ResponseDelegate);
 }
 
 FAppleHttpResponse::~FAppleHttpResponse()

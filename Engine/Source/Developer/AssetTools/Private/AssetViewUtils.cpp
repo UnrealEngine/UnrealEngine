@@ -658,7 +658,7 @@ bool AssetViewUtils::RenameFolder(const FString& DestPath, const FString& Source
 	FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
 	if (!PreDestructiveArgs.Result.bSuccess)
 	{
-		UE_LOG(LogAssetViewTools, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
+		UE_LOGF(LogAssetViewTools, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 		return false;
 	}
 
@@ -790,7 +790,7 @@ bool AssetViewUtils::MoveFolders(const TArray<FString>& InSourcePathNames, const
 	FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
 	if (!PreDestructiveArgs.Result.bSuccess)
 	{
-		UE_LOG(LogAssetViewTools, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
+		UE_LOGF(LogAssetViewTools, Warning, "%ls", *PreDestructiveArgs.Result.ErrorMessage);
 		return false;
 	}
 	

@@ -15,7 +15,7 @@ namespace UE::Object
 		FName NewName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), Package->GetFName());
 		TStringBuilder<FName::StringBufferSize> NewNameString;
 		NewNameString << NewName;
-		UE_LOG(LogObj, Log, TEXT("Renaming leaked package %s to %s"), *Package->GetName(), *NewNameString);
+		UE_LOGF(LogObj, Log, "Renaming leaked package %ls to %ls", *Package->GetName(), *NewNameString);
 		Package->Rename(*NewNameString, nullptr, REN_DontCreateRedirectors | REN_NonTransactional | REN_AllowPackageLinkerMismatch);
 	}
 }

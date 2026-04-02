@@ -452,7 +452,7 @@ bool FVirtualTextureBuiltData::ValidateData(FStringView const& InDDCDebugContext
 
 			if (ChunkDataDDC.IsNull())
 			{
-				UE_LOG(LogTexture, Log, TEXT("Virtual Texture %s failed to retrieve DDC data (%s) for chunk %d"), *TextureName, *Chunk.DerivedDataKey, ChunkIndex);
+				UE_LOGF(LogTexture, Log, "Virtual Texture %ls failed to retrieve DDC data (%ls) for chunk %d", *TextureName, *Chunk.DerivedDataKey, ChunkIndex);
 				bResult = false;
 				break;
 			}
@@ -464,7 +464,7 @@ bool FVirtualTextureBuiltData::ValidateData(FStringView const& InDDCDebugContext
 
 		if (!ChunkData || ChunkDataSize < sizeof(FVirtualTextureChunkHeader))
 		{
-			UE_LOG(LogTexture, Error, TEXT("Virtual Texture %s has invalid size %lld for chunk %d"), *TextureName, ChunkDataSize, ChunkIndex);
+			UE_LOGF(LogTexture, Error, "Virtual Texture %ls has invalid size %lld for chunk %d", *TextureName, ChunkDataSize, ChunkIndex);
 			bResult = false;
 			break;
 		}
@@ -473,7 +473,7 @@ bool FVirtualTextureBuiltData::ValidateData(FStringView const& InDDCDebugContext
 		FSHA1::HashBuffer(ChunkData, ChunkDataSize, Hash.Hash);
 		if (Hash != Chunk.BulkDataHash)
 		{
-			UE_LOG(LogTexture, Error, TEXT("Virtual Texture %s has invalid hash for chunk %d"), *TextureName, ChunkIndex);
+			UE_LOGF(LogTexture, Error, "Virtual Texture %ls has invalid hash for chunk %d", *TextureName, ChunkIndex);
 			bResult = false;
 			break;
 		}
@@ -505,7 +505,7 @@ bool FVirtualTextureBuiltData::ValidateData(FStringView const& InDDCDebugContext
 							const bool bUncompressResult = FCompression::UncompressMemory(NAME_Zlib, UncompressedResult.GetData(), PackedOutputSize, static_cast<const uint8*>(ChunkData) + TileOffset, CompressedTileSize);
 							if (!bUncompressResult)
 							{
-								UE_LOG(LogTexture, Error, TEXT("Virtual Texture %s failed to validate compression for chunk %d"), *TextureName, ChunkIndex);
+								UE_LOGF(LogTexture, Error, "Virtual Texture %ls failed to validate compression for chunk %d", *TextureName, ChunkIndex);
 								bResult = false;
 								break;
 							}

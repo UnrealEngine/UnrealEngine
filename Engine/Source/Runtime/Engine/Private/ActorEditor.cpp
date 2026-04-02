@@ -347,14 +347,14 @@ void AActor::DebugShowComponentHierarchy(  const TCHAR* Info, bool bShowPosition
 	GetAttachedActors( ParentedActors );
 	if( Info  )
 	{
-		UE_LOG( LogActor, Warning, TEXT("--%s--"), Info );
+		UE_LOGF( LogActor, Warning, "--%ls--", Info );
 	}
 	else
 	{
-		UE_LOG( LogActor, Warning, TEXT("--------------------------------------------------") );
+		UE_LOGF( LogActor, Warning, "--------------------------------------------------" );
 	}
-	UE_LOG( LogActor, Warning, TEXT("--------------------------------------------------") );
-	UE_LOG( LogActor, Warning, TEXT("Actor [%p] (%s)"), this, *GetFName().ToString() );
+	UE_LOGF( LogActor, Warning, "--------------------------------------------------" );
+	UE_LOGF( LogActor, Warning, "Actor [%p] (%ls)", this, *GetFName().ToString() );
 	USceneComponent* SceneComp = GetRootComponent();
 	if( SceneComp )
 	{
@@ -363,9 +363,9 @@ void AActor::DebugShowComponentHierarchy(  const TCHAR* Info, bool bShowPosition
 	}
 	else
 	{
-		UE_LOG( LogActor, Warning, TEXT("Actor has no root.") );		
+		UE_LOGF( LogActor, Warning, "Actor has no root." );		
 	}
-	UE_LOG( LogActor, Warning, TEXT("--------------------------------------------------") );
+	UE_LOGF( LogActor, Warning, "--------------------------------------------------" );
 }
 
 void AActor::DebugShowOneComponentHierarchy( USceneComponent* SceneComp, int32& NestLevel, bool bShowPosition )
@@ -390,11 +390,11 @@ void AActor::DebugShowOneComponentHierarchy( USceneComponent* SceneComp, int32& 
 	AActor* OwnerActor = SceneComp->GetOwner();
 	if( OwnerActor )
 	{
-		UE_LOG(LogActor, Warning, TEXT("%sSceneComp [%p] (%s) Owned by %s %s"), *Nest, SceneComp, *SceneComp->GetFName().ToString(), *OwnerActor->GetFName().ToString(), *PosString );
+		UE_LOGF(LogActor, Warning, "%lsSceneComp [%p] (%ls) Owned by %ls %ls", *Nest, SceneComp, *SceneComp->GetFName().ToString(), *OwnerActor->GetFName().ToString(), *PosString );
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("%sSceneComp [%p] (%s) No Owner"), *Nest, SceneComp, *SceneComp->GetFName().ToString() );
+		UE_LOGF(LogActor, Warning, "%lsSceneComp [%p] (%ls) No Owner", *Nest, SceneComp, *SceneComp->GetFName().ToString() );
 	}
 	if( SceneComp->GetAttachParent())
 	{
@@ -408,11 +408,11 @@ void AActor::DebugShowOneComponentHierarchy( USceneComponent* SceneComp, int32& 
 		{
 			PosString = "";
 		}
-		UE_LOG(LogActor, Warning, TEXT("%sAttachParent [%p] (%s) %s"), *Nest, SceneComp->GetAttachParent(), *SceneComp->GetAttachParent()->GetFName().ToString(), *PosString );
+		UE_LOGF(LogActor, Warning, "%lsAttachParent [%p] (%ls) %ls", *Nest, SceneComp->GetAttachParent(), *SceneComp->GetAttachParent()->GetFName().ToString(), *PosString );
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("%s[NO PARENT]"), *Nest );
+		UE_LOGF(LogActor, Warning, "%ls[NO PARENT]", *Nest );
 	}
 
 	if( SceneComp->GetAttachChildren().Num() != 0 )
@@ -424,7 +424,7 @@ void AActor::DebugShowOneComponentHierarchy( USceneComponent* SceneComp, int32& 
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("%s[NO CHILDREN]"), *Nest );
+		UE_LOGF(LogActor, Warning, "%ls[NO CHILDREN]", *Nest );
 	}
 }
 
@@ -751,7 +751,7 @@ bool AActor::InternalPostEditUndo()
 		UClass* NewClass = OldClass->GetAuthoritativeClass();
 		if (!ensure(NewClass != OldClass))
 		{
-			UE_LOG(LogActor, Warning, TEXT("WARNING: %s is out of date and is the same as its AuthoritativeClass during PostEditUndo!"), *OldClass->GetName());
+			UE_LOGF(LogActor, Warning, "WARNING: %ls is out of date and is the same as its AuthoritativeClass during PostEditUndo!", *OldClass->GetName());
 		};
 
 		// Early exit, letting anything more occur would be invalid due to the REINST_ class
@@ -843,7 +843,7 @@ void AActor::EditorApplyTranslation(const FVector& DeltaTranslation, bool bAltDo
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("WARNING: EditorApplyTranslation %s has no root component"), *GetName() );
+		UE_LOGF(LogActor, Warning, "WARNING: EditorApplyTranslation %ls has no root component", *GetName() );
 	}
 }
 
@@ -885,7 +885,7 @@ void AActor::EditorApplyRotation(const FRotator& DeltaRotation, bool bAltDown, b
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("WARNING: EditorApplyRotation %s has no root component"), *GetName() );
+		UE_LOGF(LogActor, Warning, "WARNING: EditorApplyRotation %ls has no root component", *GetName() );
 	}
 }
 
@@ -927,7 +927,7 @@ void AActor::EditorApplyScale( const FVector& DeltaScale, const FVector* PivotLo
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("WARNING: EditorApplyTranslation %s has no root component"), *GetName() );
+		UE_LOGF(LogActor, Warning, "WARNING: EditorApplyTranslation %ls has no root component", *GetName() );
 	}
 
 	FEditorSupportDelegates::UpdateUI.Broadcast();
@@ -959,7 +959,7 @@ void AActor::EditorApplyMirror(const FVector& MirrorScale, const FVector& PivotL
 	}
 	else
 	{
-		UE_LOG(LogActor, Warning, TEXT("WARNING: EditorApplyMirror %s has no root component"), *GetName() );
+		UE_LOGF(LogActor, Warning, "WARNING: EditorApplyMirror %ls has no root component", *GetName() );
 	}
 }
 
@@ -1298,7 +1298,7 @@ void AActor::SetActorLabel(const FString& NewActorLabelDirty, bool bMarkDirty)
 	if (!FActorEditorUtils::ValidateActorName(FText::FromString(NewActorLabel), OutErrorMessage))
 	{
 		//Invalid actor name
-		UE_LOG(LogActor, Warning, TEXT("SetActorLabel failed: %s"), *OutErrorMessage.ToString());
+		UE_LOGF(LogActor, Warning, "SetActorLabel failed: %ls", *OutErrorMessage.ToString());
 	}
 	// Only update the label if it has actually changed. We pass 'false' to GetActorLabel to prevent it
 	//    creating a redundant name and broadcasting PostEditChangeProperty and OnActorLabelChanged unnecessarily
@@ -1325,7 +1325,7 @@ void AActor::SetInitialActorLabel(FStringView InitialLabel)
 	FText OutErrorMessage;
 	if (!FActorEditorUtils::ValidateActorLabel(InitialLabel, OutErrorMessage))
 	{
-		UE_LOG(LogActor, Warning, TEXT("SetActorLabel failed: %s"), *OutErrorMessage.ToString());
+		UE_LOGF(LogActor, Warning, "SetActorLabel failed: %ls", *OutErrorMessage.ToString());
 	}
 	else
 	{
@@ -1455,7 +1455,7 @@ void AActor::FixupActorFolder()
 	{
 		if (FolderGuid.IsValid())
 		{
-			UE_LOG(LogActor, Warning, TEXT("Actor folder %s for actor %s encountered when not using actor folders"), *FolderGuid.ToString(), *GetName());
+			UE_LOGF(LogActor, Warning, "Actor folder %ls for actor %ls encountered when not using actor folders", *FolderGuid.ToString(), *GetName());
 			FolderGuid = FGuid();
 		}
 	}
@@ -1488,7 +1488,7 @@ void AActor::FixupActorFolder()
 
 		if (!FolderPath.IsNone())
 		{
-			UE_LOG(LogActor, Warning, TEXT("Actor folder path %s for actor %s encountered when using actor folders"), *FolderPath.ToString(), *GetName());
+			UE_LOGF(LogActor, Warning, "Actor folder path %ls for actor %ls encountered when using actor folders", *FolderPath.ToString(), *GetName());
 			FolderPath = NAME_None;
 		}
 	}
@@ -2116,7 +2116,7 @@ bool FAssignActorDataLayer::AddDataLayerAsset(AActor* InActor, const UDataLayerA
 			return true;
 		}
 
-		UE_CLOG(InActor->ExternalDataLayerAsset != ExternalDataLayerAsset, LogActor, Warning, TEXT("Trying to assign external data layer %s on actor %s while %s is already assigned."), 
+		UE_CLOGF(InActor->ExternalDataLayerAsset != ExternalDataLayerAsset, LogActor, Warning, "Trying to assign external data layer %ls on actor %ls while %ls is already assigned.", 
 			*ExternalDataLayerAsset->GetPathName(), *InActor->GetActorNameOrLabel(), *InActor->ExternalDataLayerAsset->GetPathName());
 	}
 	else if (!InActor->DataLayerAssets.Contains(InDataLayerAsset))

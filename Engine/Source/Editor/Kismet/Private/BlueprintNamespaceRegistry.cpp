@@ -367,14 +367,14 @@ void FBlueprintNamespaceRegistry::DumpAllRegisteredPaths()
 	TArray<FString> AllPaths;
 	GetAllRegisteredPaths(AllPaths);
 
-	UE_LOG(LogNamespace, Log, TEXT("=== Registered Blueprint namespace paths:"));
+	UE_LOGF(LogNamespace, Log, "=== Registered Blueprint namespace paths:");
 
 	for (const FString& Path : AllPaths)
 	{
-		UE_LOG(LogNamespace, Log, TEXT("%s"), *Path);
+		UE_LOGF(LogNamespace, Log, "%ls", *Path);
 	}
 
-	UE_LOG(LogNamespace, Log, TEXT("=== (end) %d total paths ==="), AllPaths.Num());
+	UE_LOGF(LogNamespace, Log, "=== (end) %d total paths ===", AllPaths.Num());
 }
 
 void FBlueprintNamespaceRegistry::OnDefaultNamespaceTypeChanged()

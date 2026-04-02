@@ -34,14 +34,14 @@ UFieldSystemComponent::UFieldSystemComponent(const FObjectInitializer& ObjectIni
 	, WorldGPUPersistentFields()
 	, WorldCPUPersistentFields()
 {
-	UE_LOG(FSC_Log, Log, TEXT("FieldSystemComponent[%p]::UFieldSystemComponent()"),this);
+	UE_LOGF(FSC_Log, Log, "FieldSystemComponent[%p]::UFieldSystemComponent()",this);
 
 	SetGenerateOverlapEvents(false);
 }
 
 FPrimitiveSceneProxy* UFieldSystemComponent::CreateSceneProxy()
 {
-	UE_LOG(FSC_Log, Log, TEXT("FieldSystemComponent[%p]::CreateSceneProxy()"), this);
+	UE_LOGF(FSC_Log, Log, "FieldSystemComponent[%p]::CreateSceneProxy()", this);
 
 	return new FFieldSystemSceneProxy(this);
 }

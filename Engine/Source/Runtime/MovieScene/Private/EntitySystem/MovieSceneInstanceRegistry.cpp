@@ -121,7 +121,7 @@ void FInstanceRegistry::DestroyInstance(FInstanceHandle InstanceHandle)
 		const bool bHasFinished = (GExitPurge || Instance.HasFinished());
 		if (!bHasFinished)
 		{
-			UE_LOG(LogMovieSceneECS, Verbose, TEXT("Instance being destroyed without finishing evaluation."));
+			UE_LOGF(LogMovieSceneECS, Verbose, "Instance being destroyed without finishing evaluation.");
 		}
 		Instance.DestroyImmediately();
 		Instances.RemoveAt(InstanceHandle.InstanceID);

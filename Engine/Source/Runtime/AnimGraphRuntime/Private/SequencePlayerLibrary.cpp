@@ -36,7 +36,7 @@ FSequencePlayerReference USequencePlayerLibrary::SetStartPosition(const FSequenc
 		{
 			if(!InSequencePlayer.SetStartPosition(StartPosition))
 			{
-				UE_LOG(LogSequencePlayerLibrary, Warning, TEXT("Could not set start position on sequence player, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogSequencePlayerLibrary, Warning, "Could not set start position on sequence player, value is not dynamic. Set it as Always Dynamic.");
 			}
 		});
 
@@ -51,7 +51,7 @@ FSequencePlayerReference USequencePlayerLibrary::SetPlayRate(const FSequencePlay
 		{
 			if(!InSequencePlayer.SetPlayRate(PlayRate))
 			{
-				UE_LOG(LogSequencePlayerLibrary, Warning, TEXT("Could not set play rate on sequence player, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogSequencePlayerLibrary, Warning, "Could not set play rate on sequence player, value is not dynamic. Set it as Always Dynamic.");
 			}
 		});
 
@@ -66,7 +66,7 @@ FSequencePlayerReference USequencePlayerLibrary::SetSequence(const FSequencePlay
 		{
 			if(!InSequencePlayer.SetSequence(Sequence))
 			{
-				UE_LOG(LogSequencePlayerLibrary, Warning, TEXT("Could not set sequence on sequence player, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogSequencePlayerLibrary, Warning, "Could not set sequence on sequence player, value is not dynamic. Set it as Always Dynamic.");
 			}
 		});
 
@@ -84,7 +84,7 @@ FSequencePlayerReference USequencePlayerLibrary::SetSequenceWithInertialBlending
 			
 			if(!InSequencePlayer.SetSequence(Sequence))
 			{
-				UE_LOG(LogSequencePlayerLibrary, Warning, TEXT("Could not set sequence on sequence player, value is not dynamic. Set it as Always Dynamic."));
+				UE_LOGF(LogSequencePlayerLibrary, Warning, "Could not set sequence on sequence player, value is not dynamic. Set it as Always Dynamic.");
 			}
 
 			if(bAnimSequenceChanged && BlendTime > 0.0f)
@@ -105,7 +105,7 @@ FSequencePlayerReference USequencePlayerLibrary::SetSequenceWithInertialBlending
 				}
 				else
 				{
-					UE_LOG(LogSequencePlayerLibrary, Warning, TEXT("SetSequenceWithInertialBlending called with invalid context"));
+					UE_LOGF(LogSequencePlayerLibrary, Warning, "SetSequenceWithInertialBlending called with invalid context");
 				}
 			}
 		});

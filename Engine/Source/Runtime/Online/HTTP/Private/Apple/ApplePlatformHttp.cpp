@@ -61,13 +61,13 @@ static bool ValidateCertificatePublicKeyPinningApple(NSURLAuthenticationChalleng
 	FString RemoteHost = FString(UTF8_TO_TCHAR([challenge.protectionSpace.host UTF8String]));
 	if ((RemoteTrust == NULL) || (RemoteHost.IsEmpty()))
 	{
-		UE_LOG(LogHttp, Error, TEXT("failed certificate pinning validation: could not parse parameters during certificate pinning evaluation"));
+		UE_LOGF(LogHttp, Error, "failed certificate pinning validation: could not parse parameters during certificate pinning evaluation");
 		return false;
 	}
 
 	if (!SecTrustEvaluateWithError(RemoteTrust, nil))
 	{
-		UE_LOG(LogHttp, Error, TEXT("failed certificate pinning validation: default certificate trust evaluation failed for domain '%s'"), *RemoteHost);
+		UE_LOGF(LogHttp, Error, "failed certificate pinning validation: default certificate trust evaluation failed for domain '%ls'", *RemoteHost);
 		return false;
 	}
 	// look at all certs in the remote chain and calculate the SHA256 hash of their DER-encoded SPKI
@@ -77,7 +77,7 @@ static bool ValidateCertificatePublicKeyPinningApple(NSURLAuthenticationChalleng
 	TCFRef<CFArrayRef> Certificates = SecTrustCopyCertificateChain(RemoteTrust);
 	if (Certificates == nil)
 	{
-		UE_LOG(LogHttp, Error, TEXT("No certificate could be copied in the certificate chain used to evaluate trust."));
+		UE_LOGF(LogHttp, Error, "No certificate could be copied in the certificate chain used to evaluate trust.");
 		return false;
 	}
 	
@@ -87,14 +87,14 @@ static bool ValidateCertificatePublicKeyPinningApple(NSURLAuthenticationChalleng
 		SecCertificateRef Cert = (SecCertificateRef)CFArrayGetValueAtIndex(Certificates, i);
 
 		TCFRef<CFStringRef> Summary = SecCertificateCopySubjectSummary(Cert);
-		UE_LOG(LogHttp, VeryVerbose, TEXT("inspecting certificate. Summary: %s "), *AppleGetCertificateSummary(Cert));
+		UE_LOGF(LogHttp, VeryVerbose, "inspecting certificate. Summary: %ls ", *AppleGetCertificateSummary(Cert));
 
 		TCFRef<SecKeyRef> CertPubKey = SecCertificateCopyKey(Cert);
 
 		TCFRef<CFDataRef> CertPubKeyData = SecKeyCopyExternalRepresentation(CertPubKey, NULL);
 		if (!CertPubKeyData)
 		{
-			UE_LOG(LogHttp, Warning, TEXT("could not extract public key from certificate %i for domain '%s'; skipping!"), i, *RemoteHost);
+			UE_LOGF(LogHttp, Warning, "could not extract public key from certificate %i for domain '%ls'; skipping!", i, *RemoteHost);
 			continue;
 		}
 		
@@ -109,17 +109,17 @@ static bool ValidateCertificatePublicKeyPinningApple(NSURLAuthenticationChalleng
 			switch ([CertPubKeySize integerValue])
 			{
 				case 2048:
-					UE_LOG(LogHttp, VeryVerbose, TEXT("found 2048 bit RSA pubkey"));
+					UE_LOGF(LogHttp, VeryVerbose, "found 2048 bit RSA pubkey");
 					CertPubKeyASN1Header = (char *)rsa2048Asn1Header;
 					CertPubKeyASN1HeaderSize = sizeof(rsa2048Asn1Header);
 					break;
 				case 4096:
-					UE_LOG(LogHttp, VeryVerbose, TEXT("found 4096 bit RSA pubkey"));
+					UE_LOGF(LogHttp, VeryVerbose, "found 4096 bit RSA pubkey");
 					CertPubKeyASN1Header = (char *)rsa4096Asn1Header;
 					CertPubKeyASN1HeaderSize = sizeof(rsa4096Asn1Header);
 					break;
 				default:
-					UE_LOG(LogHttp, Log, TEXT("unsupported RSA key length %i for certificate %i for domain '%s'; skipping!"), [CertPubKeySize integerValue], i, *RemoteHost);
+					UE_LOGF(LogHttp, Log, "unsupported RSA key length %i for certificate %i for domain '%ls'; skipping!", [CertPubKeySize integerValue], i, *RemoteHost);
 					continue;
 			}
 		}
@@ -128,45 +128,45 @@ static bool ValidateCertificatePublicKeyPinningApple(NSURLAuthenticationChalleng
 			switch ([CertPubKeySize integerValue])
 			{
 				case 256:
-					UE_LOG(LogHttp, VeryVerbose, TEXT("found 256 bit ECDSA pubkey"));
+					UE_LOGF(LogHttp, VeryVerbose, "found 256 bit ECDSA pubkey");
 					CertPubKeyASN1Header = (char *)ecdsaSecp256r1Asn1Header;
 					CertPubKeyASN1HeaderSize = sizeof(ecdsaSecp256r1Asn1Header);
 					break;
 				case 384:
-					UE_LOG(LogHttp, VeryVerbose, TEXT("found 384 bit ECDSA pubkey"));
+					UE_LOGF(LogHttp, VeryVerbose, "found 384 bit ECDSA pubkey");
 					CertPubKeyASN1Header = (char *)ecdsaSecp384r1Asn1Header;
 					CertPubKeyASN1HeaderSize = sizeof(ecdsaSecp384r1Asn1Header);
 					break;
 				default:
-					UE_LOG(LogHttp, Log, TEXT("unsupported ECDSA key length %i for certificate %i for domain '%s'; skipping!"), [CertPubKeySize integerValue], i, *RemoteHost);
+					UE_LOGF(LogHttp, Log, "unsupported ECDSA key length %i for certificate %i for domain '%ls'; skipping!", [CertPubKeySize integerValue], i, *RemoteHost);
 					continue;
 			}
 		}
 		else {
-			UE_LOG(LogHttp, Log, TEXT("unsupported key type (not RSA or ECDSA) for certificate %i for domain '%s'; skipping!"), i, *RemoteHost);
+			UE_LOGF(LogHttp, Log, "unsupported key type (not RSA or ECDSA) for certificate %i for domain '%ls'; skipping!", i, *RemoteHost);
 			continue;
 		}
 		
-		UE_LOG(LogHttp, VeryVerbose, TEXT("constructed key header: [%d] %s"), CertPubKeyASN1HeaderSize, *FString::FromHexBlob((const uint8*)CertPubKeyASN1Header, CertPubKeyASN1HeaderSize));
-		UE_LOG(LogHttp, VeryVerbose, TEXT("current pubkey: [%d] %s"), [(NSData*)CertPubKeyData length], *FString::FromHexBlob((const uint8*)[(NSData*)CertPubKeyData bytes], [(NSData*)CertPubKeyData length]));
+		UE_LOGF(LogHttp, VeryVerbose, "constructed key header: [%d] %ls", CertPubKeyASN1HeaderSize, *FString::FromHexBlob((const uint8*)CertPubKeyASN1Header, CertPubKeyASN1HeaderSize));
+		UE_LOGF(LogHttp, VeryVerbose, "current pubkey: [%d] %ls", [(NSData*)CertPubKeyData length], *FString::FromHexBlob((const uint8*)[(NSData*)CertPubKeyData bytes], [(NSData*)CertPubKeyData length]));
 		
 		// smash 'em together to get a proper key with an ASN.1 header
 		NSMutableData *ReconstructedPubKey = [NSMutableData data];
 		[ReconstructedPubKey appendBytes:CertPubKeyASN1Header length:CertPubKeyASN1HeaderSize];
 		[ReconstructedPubKey appendData:CertPubKeyData];
-		UE_LOG(LogHttp, VeryVerbose, TEXT("reconstructed key: [%d] %s"), [ReconstructedPubKey length], *FString::FromHexBlob((const uint8*)[ReconstructedPubKey bytes], [ReconstructedPubKey length]));
+		UE_LOGF(LogHttp, VeryVerbose, "reconstructed key: [%d] %ls", [ReconstructedPubKey length], *FString::FromHexBlob((const uint8*)[ReconstructedPubKey bytes], [ReconstructedPubKey length]));
 		
 		TArray<uint8, TFixedAllocator<ISslCertificateManager::PUBLIC_KEY_DIGEST_SIZE>> CertCalcDigest;
 		CertCalcDigest.AddUninitialized(CC_SHA256_DIGEST_LENGTH);
 		if (!CC_SHA256([ReconstructedPubKey bytes], (CC_LONG)[ReconstructedPubKey length], CertCalcDigest.GetData()))
 		{
-			UE_LOG(LogHttp, Warning, TEXT("could not calculate SHA256 digest of public key %d for domain '%s'; skipping!"), i, *RemoteHost);
+			UE_LOGF(LogHttp, Warning, "could not calculate SHA256 digest of public key %d for domain '%ls'; skipping!", i, *RemoteHost);
 		}
 		else
 		{
 			CertDigests.Add(CertCalcDigest);
-			UE_LOG(LogHttp, Verbose, TEXT("added SHA256 digest to list for evaluation: domain: '%s' Base64 digest: %s"), *RemoteHost, *FBase64::Encode(CertCalcDigest.GetData(), CertCalcDigest.Num()));
-			UE_LOG(LogHttp, VeryVerbose, TEXT("Certificate digest binary content: [%d] '%s'"), CertCalcDigest.Num(), *FString::FromHexBlob(CertCalcDigest.GetData(), CertCalcDigest.Num()));
+			UE_LOGF(LogHttp, Verbose, "added SHA256 digest to list for evaluation: domain: '%ls' Base64 digest: %ls", *RemoteHost, *FBase64::Encode(CertCalcDigest.GetData(), CertCalcDigest.Num()));
+			UE_LOGF(LogHttp, VeryVerbose, "Certificate digest binary content: [%d] '%ls'", CertCalcDigest.Num(), *FString::FromHexBlob(CertCalcDigest.GetData(), CertCalcDigest.Num()));
 		}
 	}
 	
@@ -174,12 +174,12 @@ static bool ValidateCertificatePublicKeyPinningApple(NSURLAuthenticationChalleng
 	if (CertDigests.IsEmpty() || !FSslModule::Get().GetCertificateManager().VerifySslCertificates(CertDigests, RemoteHost))
 	{
 		// we could not validate any of the provided certs in chain with the pinned hashes for this host
-		UE_LOG(LogHttp, Error, TEXT("failed certificate pinning validation: no SPKI hashes in request matched pinned hashes for domain '%s' (was provided %d certificates in request)"), *RemoteHost, CertDigests.Num());
+		UE_LOGF(LogHttp, Error, "failed certificate pinning validation: no SPKI hashes in request matched pinned hashes for domain '%ls' (was provided %d certificates in request)", *RemoteHost, CertDigests.Num());
 		return false;
 	}
 	else
 	{
-		UE_LOG(LogHttp, Verbose, TEXT("certificate public key pinning either succeeded or is disabled; continuing with auth"));
+		UE_LOGF(LogHttp, Verbose, "certificate public key pinning either succeeded or is disabled; continuing with auth");
 		return true;
 	}
 }
@@ -195,7 +195,7 @@ static bool ValidateCertificatePublicKeyPinningApple(NSURLAuthenticationChalleng
 {
 	if (!ensure(ISslCertificateManager::PUBLIC_KEY_DIGEST_SIZE == CC_SHA256_DIGEST_LENGTH))
 	{
-		UE_LOG(LogHttp, Error, TEXT("failed certificate pinning validation: SslCertificateManager is using non-SHA256 SPKI hashes [expected %d bytes, got %d bytes]"), CC_SHA256_DIGEST_LENGTH, ISslCertificateManager::PUBLIC_KEY_DIGEST_SIZE);
+		UE_LOGF(LogHttp, Error, "failed certificate pinning validation: SslCertificateManager is using non-SHA256 SPKI hashes [expected %d bytes, got %d bytes]", CC_SHA256_DIGEST_LENGTH, ISslCertificateManager::PUBLIC_KEY_DIGEST_SIZE);
 		completionHandler(NSURLSessionAuthChallengeCancelAuthenticationChallenge, nil);
 		return;
 	}
@@ -203,7 +203,7 @@ static bool ValidateCertificatePublicKeyPinningApple(NSURLAuthenticationChalleng
 	// we only care about challenges to the received certificate chain
 	if ([challenge.protectionSpace.authenticationMethod isEqualToString:NSURLAuthenticationMethodServerTrust] == NO)
 	{
-		UE_LOG(LogHttp, Verbose, TEXT("challenge was not a server trust; continuing with auth"));
+		UE_LOGF(LogHttp, Verbose, "challenge was not a server trust; continuing with auth");
 		completionHandler(NSURLSessionAuthChallengePerformDefaultHandling, nil);
 		return;
 	}

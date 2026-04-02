@@ -664,28 +664,28 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** Prints the details of the asset to the log */
 	void PrintAssetData() const
 	{
-		UE_LOG(LogAssetData, Log, TEXT("    FAssetData for %s"), *GetObjectPathString());
-		UE_LOG(LogAssetData, Log, TEXT("    ============================="));
-		UE_LOG(LogAssetData, Log, TEXT("        PackageName: %s"), *PackageName.ToString());
-		UE_LOG(LogAssetData, Log, TEXT("        PackagePath: %s"), *PackagePath.ToString());
-		UE_LOG(LogAssetData, Log, TEXT("        AssetName: %s"), *AssetName.ToString());
-		UE_LOG(LogAssetData, Log, TEXT("        AssetClassPath: %s"), *AssetClassPath.ToString());
-		UE_LOG(LogAssetData, Log, TEXT("        TagsAndValues: %d"), TagsAndValues.Num());
+		UE_LOGF(LogAssetData, Log, "    FAssetData for %ls", *GetObjectPathString());
+		UE_LOGF(LogAssetData, Log, "    =============================");
+		UE_LOGF(LogAssetData, Log, "        PackageName: %ls", *PackageName.ToString());
+		UE_LOGF(LogAssetData, Log, "        PackagePath: %ls", *PackagePath.ToString());
+		UE_LOGF(LogAssetData, Log, "        AssetName: %ls", *AssetName.ToString());
+		UE_LOGF(LogAssetData, Log, "        AssetClassPath: %ls", *AssetClassPath.ToString());
+		UE_LOGF(LogAssetData, Log, "        TagsAndValues: %d", TagsAndValues.Num());
 
 		for (const auto TagValue: TagsAndValues)
 		{
-			UE_LOG(LogAssetData, Log, TEXT("            %s : %s"), *TagValue.Key.ToString(), *TagValue.Value.AsString());
+			UE_LOGF(LogAssetData, Log, "            %ls : %ls", *TagValue.Key.ToString(), *TagValue.Value.AsString());
 		}
 
 		const TConstArrayView<int32> CurrentChunkIDs = GetChunkIDs();
-		UE_LOG(LogAssetData, Log, TEXT("        ChunkIDs: %d"), CurrentChunkIDs.Num());
+		UE_LOGF(LogAssetData, Log, "        ChunkIDs: %d", CurrentChunkIDs.Num());
 
 		for (int32 Chunk : CurrentChunkIDs)
 		{
-			UE_LOG(LogAssetData, Log, TEXT("                 %d"), Chunk);
+			UE_LOGF(LogAssetData, Log, "                 %d", Chunk);
 		}
 
-		UE_LOG(LogAssetData, Log, TEXT("        PackageFlags: %d"), PackageFlags);
+		UE_LOGF(LogAssetData, Log, "        PackageFlags: %d", PackageFlags);
 	}
 
 	/** Get the first FAssetData of a particular class from an Array of FAssetData */

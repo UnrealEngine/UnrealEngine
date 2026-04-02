@@ -145,7 +145,7 @@ STableTreeView::~STableTreeView()
 {
 	if (bRunInAsyncMode && !bIsCloseScheduled)
 	{
-		UE_LOG(LogInsights, Log, TEXT("TableTreeView running in async mode was closed but OnClose() was not called. Call OnClose() from the owner tab/window."));
+		UE_LOGF(LogInsights, Log, "TableTreeView running in async mode was closed but OnClose() was not called. Call OnClose() from the owner tab/window.");
 	}
 
 	// Backup call to OnClose() in case it was not called from the owner.
@@ -1152,7 +1152,7 @@ void STableTreeView::ApplyNodeFiltering()
 	const double FilteringTime = Stopwatch.GetAccumulatedTime();
 	if (FilteringTime > 0.1)
 	{
-		UE_LOG(LogInsights, Log, TEXT("[Tree - %s] Node filtering completed in %.3fs."), *Table->GetDisplayName().ToString(), FilteringTime);
+		UE_LOGF(LogInsights, Log, "[Tree - %ls] Node filtering completed in %.3fs.", *Table->GetDisplayName().ToString(), FilteringTime);
 	}
 }
 
@@ -1446,7 +1446,7 @@ void STableTreeView::ApplyHierarchyFiltering()
 	const double FilteringTime = Stopwatch.GetAccumulatedTime();
 	if (FilteringTime > 0.1)
 	{
-		UE_LOG(LogInsights, Log, TEXT("[Tree - %s] Hierarchy filtering completed in %.3fs."), *Table->GetDisplayName().ToString(), FilteringTime);
+		UE_LOGF(LogInsights, Log, "[Tree - %ls] Hierarchy filtering completed in %.3fs.", *Table->GetDisplayName().ToString(), FilteringTime);
 	}
 }
 
@@ -1875,7 +1875,7 @@ void STableTreeView::CreateGroups(const TArray<TSharedPtr<FTreeNodeGrouping>>& G
 	const double GroupingTime = Stopwatch.GetAccumulatedTime();
 	if (GroupingTime > 0.1)
 	{
-		UE_LOG(LogInsights, Log, TEXT("[Tree - %s] Grouping completed in %.3fs."), *Table->GetDisplayName().ToString(), GroupingTime);
+		UE_LOGF(LogInsights, Log, "[Tree - %ls] Grouping completed in %.3fs.", *Table->GetDisplayName().ToString(), GroupingTime);
 	}
 
 	UpdateAggregatedValuesRec(*Root);
@@ -2810,7 +2810,7 @@ void STableTreeView::UpdateAggregatedValues(TSharedPtr<FTable> InTable, FTableTr
 	const double AggregationTime = Stopwatch.GetAccumulatedTime();
 	if (AggregationTime > 0.1)
 	{
-		UE_LOG(LogInsights, Log, TEXT("[Tree - %s] Aggregation completed in %.3fs."), *InTable->GetDisplayName().ToString(), AggregationTime);
+		UE_LOGF(LogInsights, Log, "[Tree - %ls] Aggregation completed in %.3fs.", *InTable->GetDisplayName().ToString(), AggregationTime);
 	}
 }
 
@@ -3002,7 +3002,7 @@ void STableTreeView::SortTreeNodes(ITableCellValueSorter* InSorter, EColumnSortM
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
 	if (TotalTime > 0.1)
 	{
-		UE_LOG(LogInsights, Log, TEXT("[Tree - %s] Sorting completed in %.3fs."), *Table->GetDisplayName().ToString(), TotalTime);
+		UE_LOGF(LogInsights, Log, "[Tree - %ls] Sorting completed in %.3fs.", *Table->GetDisplayName().ToString(), TotalTime);
 	}
 }
 
@@ -3932,7 +3932,7 @@ void STableTreeView::ContextMenu_ExportToFile_Execute(bool bInExportCollapsed, b
 
 	Stopwatch.Stop();
 	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	UE_LOG(LogInsights, Log, TEXT("Exported table to file in %.3fs."), TotalTime);
+	UE_LOGF(LogInsights, Log, "Exported table to file in %.3fs.", TotalTime);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

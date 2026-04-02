@@ -7,5 +7,5 @@
 #define WASAPI_CAPTURE_LOG_RESULT(FunctionName, Result) \
 	{ \
 		FString ErrorString = FString::Printf(TEXT("%s -> 0x%X (line: %d)"), TEXT( FunctionName ), (uint32)Result, __LINE__); \
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("WasapiCapture Error: %s"), *ErrorString);				  \
+		UE_LOGF(LogAudioCaptureCore, Error, "WasapiCapture Error: %ls", *ErrorString);				  \
 	}

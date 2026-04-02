@@ -262,7 +262,7 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 		else
 		{
-			UE_LOG(LogRaceDetector, Fatal, TEXT("Too many threads active at once"));
+			UE_LOGF(LogRaceDetector, Fatal, "Too many threads active at once");
 		}
 		
 		if (Context.DetailedLogDepth || bDetailedLogGlobal)
@@ -284,7 +284,7 @@ namespace UE::Sanitizer::RaceDetector {
 		{
 			if (Context->InstrumentationDepth != 0)
 			{
-				UE_LOG(LogRaceDetector, Fatal, TEXT("Trying to release an instrumentation context still in use"));
+				UE_LOGF(LogRaceDetector, Fatal, "Trying to release an instrumentation context still in use");
 			}
 
 			// Check if the context has ever been registered
@@ -1461,7 +1461,7 @@ namespace UE::Sanitizer::RaceDetector {
 			Platform::SetTlsValue(ContextTLSIndex, Context);
 			if (GetTlsValueFast(ContextTLSValue) != Context)
 			{
-				UE_LOG(LogRaceDetector, Fatal, TEXT("GetTlsValueFast implementation is invalid"));
+				UE_LOGF(LogRaceDetector, Fatal, "GetTlsValueFast implementation is invalid");
 			}
 		}
 
@@ -1610,7 +1610,7 @@ namespace UE::Sanitizer::RaceDetector {
 		// detected when the stack memory used as synchronization during logging starts being reused.
 		if (Result)
 		{
-			UE_LOG(LogRaceDetector, Log, TEXT("Race detector has been toggled %s"), Result == 1 ? TEXT("on") : TEXT("off"))
+			UE_LOGF(LogRaceDetector, Log, "Race detector has been toggled %ls", Result == 1 ? TEXT("on") : TEXT("off"))
 		}
 	}
 

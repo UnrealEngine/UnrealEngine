@@ -429,7 +429,7 @@ void SStandaloneAssetEditorToolkitHost::OnToolkitHostingFinished( const TSharedR
 UWorld* SStandaloneAssetEditorToolkitHost::GetWorld() const 
 {
 	// Currently, standalone asset editors never have a world
-	UE_LOG(LogInit, Warning, TEXT("IToolkitHost::GetWorld() doesn't make sense in SStandaloneAssetEditorToolkitHost currently"));
+	UE_LOGF(LogInit, Warning, "IToolkitHost::GetWorld() doesn't make sense in SStandaloneAssetEditorToolkitHost currently");
 	return NULL;
 }
 

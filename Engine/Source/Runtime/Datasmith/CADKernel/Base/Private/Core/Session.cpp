@@ -16,7 +16,7 @@ bool FSession::SaveDatabase(const TCHAR* FileName)
 	TSharedPtr<FCADKernelArchive> Archive = FCADKernelArchive::CreateArchiveWriter(*this, FileName);
 	if (!Archive.IsValid())
 	{
-		UE_LOG(LogCADKernelBase, Warning, TEXT("The archive file %s is corrupted\n"), FileName);
+		UE_LOGF(LogCADKernelBase, Warning, "The archive file %ls is corrupted\n", FileName);
 		return false;
 	}
 
@@ -31,7 +31,7 @@ bool FSession::SaveDatabase(TArray<uint8>& Bytes)
 	TSharedPtr<FCADKernelArchive> Archive = MakeShared<FCADKernelArchive>(*this, Bytes);
 	if (!Archive.IsValid())
 	{
-		UE_LOG(LogCADKernelBase, Warning, TEXT("The archive is corrupted\n"));
+		UE_LOGF(LogCADKernelBase, Warning, "The archive is corrupted\n");
 		return false;
 	}
 
@@ -89,7 +89,7 @@ bool FSession::LoadDatabase(const TCHAR* FilePath)
 	TSharedPtr<FCADKernelArchive> Archive = FCADKernelArchive::CreateArchiveReader(*this, FilePath);
 	if (!Archive.IsValid())
 	{
-		UE_LOG(LogCADKernelBase, Warning, TEXT("The archive file %s is corrupted\n"), FilePath);
+		UE_LOGF(LogCADKernelBase, Warning, "The archive file %ls is corrupted\n", FilePath);
 		return false;
 	}
 
@@ -115,7 +115,7 @@ bool FSession::LoadDatabase(const TArray<uint8>& Bytes)
 	TSharedPtr<FCADKernelArchive> Archive = MakeShared<FCADKernelArchive>(*this, Bytes);
 	if (!Archive.IsValid())
 	{
-		UE_LOG(LogCADKernelBase, Warning, TEXT("The archive buffer is corrupted\n"));
+		UE_LOGF(LogCADKernelBase, Warning, "The archive buffer is corrupted\n");
 		return false;
 	}
 

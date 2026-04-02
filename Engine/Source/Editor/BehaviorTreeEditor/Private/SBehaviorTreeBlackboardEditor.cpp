@@ -145,7 +145,7 @@ void SBehaviorTreeBlackboardEditor::HandleDeleteEntry()
 	UBlackboardData* BlackboardDataPtr = BlackboardData.Get();
 	if (!BlackboardDataPtr)
 	{
-		UE_LOG(LogBlackboardEditor, Error, TEXT("Trying to delete an entry from a blackboard while no Blackboard Asset is set!"));
+		UE_LOGF(LogBlackboardEditor, Error, "Trying to delete an entry from a blackboard while no Blackboard Asset is set!");
 		return;
 	}
 
@@ -214,7 +214,7 @@ void SBehaviorTreeBlackboardEditor::HandleCopyEntry()
 	UBlackboardData* BlackboardDataPtr = BlackboardData.Get();
 	if (!BlackboardDataPtr)
 	{
-		UE_LOG(LogBlackboardEditor, Error, TEXT("Trying to copy an entry from a blackboard while no Blackboard Asset is set!"));
+		UE_LOGF(LogBlackboardEditor, Error, "Trying to copy an entry from a blackboard while no Blackboard Asset is set!");
 		return;
 	}
 
@@ -235,7 +235,7 @@ void SBehaviorTreeBlackboardEditor::HandlePasteEntry()
 	UBlackboardData* BlackboardDataPtr = BlackboardData.Get();
 	if (!BlackboardDataPtr)
 	{
-		UE_LOG(LogBlackboardEditor, Error, TEXT("Trying to paste an entry from a blackboard while no Blackboard Asset is set!"));
+		UE_LOGF(LogBlackboardEditor, Error, "Trying to paste an entry from a blackboard while no Blackboard Asset is set!");
 		return;
 	}
 
@@ -277,7 +277,7 @@ void SBehaviorTreeBlackboardEditor::HandleDuplicateEntry()
 	UBlackboardData* BlackboardDataPtr = BlackboardData.Get();
 	if (!BlackboardDataPtr)
 	{
-		UE_LOG(LogBlackboardEditor, Error, TEXT("Trying to duplicate an entry from a blackboard while no Blackboard Asset is set!"));
+		UE_LOGF(LogBlackboardEditor, Error, "Trying to duplicate an entry from a blackboard while no Blackboard Asset is set!");
 		return;
 	}
 
@@ -453,7 +453,7 @@ void SBehaviorTreeBlackboardEditor::HandleKeyClassPicked(UClass* InClass)
 	UBlackboardData* BlackboardDataPtr = BlackboardData.Get();
 	if (BlackboardDataPtr == nullptr)
 	{
-		UE_LOG(LogBlackboardEditor, Error, TEXT("Trying to delete an entry from a blackboard while no Blackboard Asset is set!"));
+		UE_LOGF(LogBlackboardEditor, Error, "Trying to delete an entry from a blackboard while no Blackboard Asset is set!");
 		return;
 	}
 

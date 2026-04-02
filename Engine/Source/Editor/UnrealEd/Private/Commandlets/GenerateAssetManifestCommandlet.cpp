@@ -87,7 +87,7 @@ int32 UGenerateAssetManifestCommandlet::Main(const FString& InParams)
 	// Check that output file path is specified
 	if (ManifestFile.IsEmpty())
 	{
-		UE_LOG(LogGenerateAssetManifestCommandlet, Error, TEXT("Please specify a valid location for -ManifestFile on the commandline"));
+		UE_LOGF(LogGenerateAssetManifestCommandlet, Error, "Please specify a valid location for -ManifestFile on the commandline");
 		return 1;
 	}
 
@@ -107,7 +107,7 @@ int32 UGenerateAssetManifestCommandlet::Main(const FString& InParams)
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
 	// Update Registry Module
-	UE_LOG(LogGenerateAssetManifestCommandlet, Display, TEXT("Searching Asset Registry"));
+	UE_LOGF(LogGenerateAssetManifestCommandlet, Display, "Searching Asset Registry");
 	AssetRegistryModule.Get().SearchAllAssets(true);
 
 	TArray<FAssetData> FinalAssetList;
@@ -115,7 +115,7 @@ int32 UGenerateAssetManifestCommandlet::Main(const FString& InParams)
 	// Get assets from paths and classes that we want to include
 	if (IncludedPaths.Num() > 0)
 	{
-		UE_LOG(LogGenerateAssetManifestCommandlet, Display, TEXT("Getting Assets from specified paths"));
+		UE_LOGF(LogGenerateAssetManifestCommandlet, Display, "Getting Assets from specified paths");
 		FARFilter Filter;
 		Filter.bIncludeOnlyOnDiskAssets = true;
 		Filter.bRecursivePaths = true;
@@ -132,7 +132,7 @@ int32 UGenerateAssetManifestCommandlet::Main(const FString& InParams)
 	}
 	if (IncludedClasses.Num() > 0)
 	{
-		UE_LOG(LogGenerateAssetManifestCommandlet, Display, TEXT("Getting Assets of specified classes"));
+		UE_LOGF(LogGenerateAssetManifestCommandlet, Display, "Getting Assets of specified classes");
 		FARFilter Filter;
 		Filter.bIncludeOnlyOnDiskAssets = true;
 		Filter.PackagePaths = ClassPackagePaths;
@@ -142,7 +142,7 @@ int32 UGenerateAssetManifestCommandlet::Main(const FString& InParams)
 			FTopLevelAssetPath IncludedClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(IncludedClass, ELogVerbosity::Error, TEXT("UGenerateAssetManifestCommandlet::Main"));
 			if (IncludedClassPathName.IsNull())
 			{
-				UE_LOG(LogGenerateAssetManifestCommandlet, Error, TEXT("Failed to convert short class name \"%s\" to path name. Please use class path names for IncludedClasses."), *IncludedClass);
+				UE_LOGF(LogGenerateAssetManifestCommandlet, Error, "Failed to convert short class name \"%ls\" to path name. Please use class path names for IncludedClasses.", *IncludedClass);
 			}
 			else
 			{
@@ -160,7 +160,7 @@ int32 UGenerateAssetManifestCommandlet::Main(const FString& InParams)
 	// Run through paths and classes that should be excluded
 	if (FinalAssetList.Num() > 0 && ExcludedPaths.Num() > 0)
 	{
-		UE_LOG(LogGenerateAssetManifestCommandlet, Display, TEXT("Excluding Assets from specified paths"));
+		UE_LOGF(LogGenerateAssetManifestCommandlet, Display, "Excluding Assets from specified paths");
 		FARFilter Filter;
 		Filter.bIncludeOnlyOnDiskAssets = true;
 		Filter.bRecursivePaths = true;
@@ -174,7 +174,7 @@ int32 UGenerateAssetManifestCommandlet::Main(const FString& InParams)
 	}
 	if (FinalAssetList.Num() > 0 && ExcludedClasses.Num() > 0)
 	{
-		UE_LOG(LogGenerateAssetManifestCommandlet, Display, TEXT("Excluding Assets of specified classes"));
+		UE_LOGF(LogGenerateAssetManifestCommandlet, Display, "Excluding Assets of specified classes");
 		FARFilter Filter;
 		Filter.bIncludeOnlyOnDiskAssets = true;
 		Filter.PackagePaths = ClassPackagePaths;
@@ -184,7 +184,7 @@ int32 UGenerateAssetManifestCommandlet::Main(const FString& InParams)
 			FTopLevelAssetPath ExcludedClassPathName = UClass::TryConvertShortTypeNameToPathName<UStruct>(ExcludedClass, ELogVerbosity::Error, TEXT("UGenerateAssetManifestCommandlet::Main"));
 			if (ExcludedClassPathName.IsNull())
 			{
-				UE_LOG(LogGenerateAssetManifestCommandlet, Error, TEXT("Failed to convert short class name \"%s\" to path name. Please use class path names for ExcludedClasses."), *ExcludedClass);
+				UE_LOGF(LogGenerateAssetManifestCommandlet, Error, "Failed to convert short class name \"%ls\" to path name. Please use class path names for ExcludedClasses.", *ExcludedClass);
 			}
 			else
 			{
@@ -199,7 +199,7 @@ int32 UGenerateAssetManifestCommandlet::Main(const FString& InParams)
 	FString FinalFileList;
 	if (FinalAssetList.Num() > 0)
 	{
-		UE_LOG(LogGenerateAssetManifestCommandlet, Display, TEXT("Converting Package Names to File Paths"));
+		UE_LOGF(LogGenerateAssetManifestCommandlet, Display, "Converting Package Names to File Paths");
 		for (FAssetData& RemovedAsset : FinalAssetList)
 		{
 			FString ActualFile;
@@ -212,7 +212,7 @@ int32 UGenerateAssetManifestCommandlet::Main(const FString& InParams)
 
 		if (!FFileHelper::SaveStringToFile(FinalFileList, *ManifestFile))
 		{
-			UE_LOG(LogGenerateAssetManifestCommandlet, Error, TEXT("Failed to save output file '%s'"), *ManifestFile);
+			UE_LOGF(LogGenerateAssetManifestCommandlet, Error, "Failed to save output file '%ls'", *ManifestFile);
 			return 1;
 		}
 	}

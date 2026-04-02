@@ -1581,7 +1581,7 @@ public:
 				LastMouseAngle = MouseAngle;
 				LastMouseSampleTime = SampleTime;
 				OldMousePosition = LastMousePosition;
-				// UE_LOG(LogLandscape, Log, TEXT("(%f,%f) delta (%f,%f) angle %f"), LandscapeX, LandscapeY, MouseDirection.X, MouseDirection.Y, MouseAngle);
+				// UE_LOGF(LogLandscape, Log, "(%f,%f) delta (%f,%f) angle %f", LandscapeX, LandscapeY, MouseDirection.X, MouseDirection.Y, MouseAngle);
 			}
 		}
 	}

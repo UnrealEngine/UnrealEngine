@@ -121,7 +121,7 @@ void SerializeForLog(FCbWriter& Writer, const FIoStatus& Status)
 
 void StatusOrCrash(const FIoStatus& Status)
 {
-	UE_LOG(LogIoStatus, Fatal, TEXT("I/O Error '%s'"), *Status.ToString());
+	UE_LOGF(LogIoStatus, Fatal, "I/O Error '%ls'", *Status.ToString());
 }
 
 //////////////////////////////////////////////////////////////////////////

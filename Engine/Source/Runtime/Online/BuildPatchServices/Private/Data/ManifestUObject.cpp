@@ -457,7 +457,7 @@ bool FManifestUObject::LoadFromMemory(const TArray<uint8>& DataInput, FBuildPatc
 
 #else // !BUILDPATCHSERVICES_NOUOBJECT
 
-	UE_LOG(LogManifestUObject, Error, TEXT("FManifestUObject::LoadFromMemory called but UObjects are disabled for BuildPatchServices"));
+	UE_LOGF(LogManifestUObject, Error, "FManifestUObject::LoadFromMemory called but UObjects are disabled for BuildPatchServices");
 	return false;
 
 #endif // !BUILDPATCHSERVICES_NOUOBJECT
@@ -512,7 +512,7 @@ bool FManifestUObject::SaveToArchive(FArchive& Ar, const FBuildPatchAppManifest&
 
 #else // !BUILDPATCHSERVICES_NOUOBJECT
 
-	UE_LOG(LogManifestUObject, Error, TEXT("FManifestUObject::SaveToArchive called but UObjects are disabled for BuildPatchServices"));
+	UE_LOGF(LogManifestUObject, Error, "FManifestUObject::SaveToArchive called but UObjects are disabled for BuildPatchServices");
 	Ar.SetError();
 	return false;
 
@@ -596,7 +596,7 @@ bool FManifestUObject::LoadInternal(FArchive& Ar, FBuildPatchAppManifest& AppMan
 
 #else // !BUILDPATCHSERVICES_NOUOBJECT
 
-	UE_LOG(LogManifestUObject, Error, TEXT("FManifestUObject::SerializeInternal called but UObjects are disabled for BuildPatchServices"));
+	UE_LOGF(LogManifestUObject, Error, "FManifestUObject::SerializeInternal called but UObjects are disabled for BuildPatchServices");
 	return false;
 
 #endif // !BUILDPATCHSERVICES_NOUOBJECT
@@ -664,7 +664,7 @@ bool FManifestUObject::SaveInternal(FArchive& Ar, const FBuildPatchAppManifest& 
 
 #else // !BUILDPATCHSERVICES_NOUOBJECT
 
-	UE_LOG(LogManifestUObject, Error, TEXT("FManifestUObject::SerializeInternal called but UObjects are disabled for BuildPatchServices"));
+	UE_LOGF(LogManifestUObject, Error, "FManifestUObject::SerializeInternal called but UObjects are disabled for BuildPatchServices");
 	return false;
 
 #endif // !BUILDPATCHSERVICES_NOUOBJECT

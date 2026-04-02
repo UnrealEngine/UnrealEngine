@@ -1222,11 +1222,11 @@ namespace SlateElementBatcher
 			bool bIsValidLowLevel = InFontMaterial->IsValidLowLevelFast(false);
 			if (!bIsValidLowLevel || !IsValid(InFontMaterial) || InFontMaterial->GetClass()->GetFName() == MaterialInterfaceClassName)
 			{
-				UE_LOG(LogSlate, Error, TEXT("We are rendering a string with an invalid font. The string is: '%s'")
+				UE_LOGF(LogSlate, Error, "We are rendering a string with an invalid font. The string is: '%ls'"
 					, InDrawElement.GetText());
 				// We expect to log more info in the SlateMaterialResource.
 				//In case we crash before that, we also log some info here.
-				UE_LOG(LogSlate, Error, TEXT("Material is not valid. PendingKill:'%d'. ValidLowLevelFast:'%d'. InvalidClass:'%d'")
+				UE_LOGF(LogSlate, Error, "Material is not valid. PendingKill:'%d'. ValidLowLevelFast:'%d'. InvalidClass:'%d'"
 					, (bIsValidLowLevel ? !IsValid(InFontMaterial) : false)
 					, bIsValidLowLevel
 					, (bIsValidLowLevel ? InFontMaterial->GetClass()->GetFName() == MaterialInterfaceClassName : false));
@@ -2722,7 +2722,7 @@ void FSlateElementBatcher::AddViewportElement( const FSlateViewportElement& Draw
 
 	if (ViewportResource != nullptr && ViewportResource->Debug_IsDestroyed())
 	{
-		UE_LOG(LogSlate, Error, TEXT("Adding a viewport element with an already destroyed viewport resource."));
+		UE_LOGF(LogSlate, Error, "Adding a viewport element with an already destroyed viewport resource.");
 		return;
 	}
 

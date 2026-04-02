@@ -32,22 +32,22 @@ bool FLinkerManager::Exec_Dev(class UWorld* InWorld, const TCHAR* Cmd, FOutputDe
 #if !UE_BUILD_SHIPPING
 	if (FParse::Command(&Cmd, TEXT("LinkerLoadList")))
 	{		
-		UE_LOG(LogLinker, Display, TEXT("ObjectLoaders: %d"), ObjectLoaders.Num());
+		UE_LOGF(LogLinker, Display, "ObjectLoaders: %d", ObjectLoaders.Num());
 		for (auto Linker : ObjectLoaders)
 		{
-			UE_LOG(LogLinker, Display, TEXT("%s"), *Linker->GetDebugName());
+			UE_LOGF(LogLinker, Display, "%ls", *Linker->GetDebugName());
 		}
 
-		UE_LOG(LogLinker, Display, TEXT("LoadersWithNewImports: %d"), LoadersWithNewImports.Num());
+		UE_LOGF(LogLinker, Display, "LoadersWithNewImports: %d", LoadersWithNewImports.Num());
 		for (auto Linker : LoadersWithNewImports)
 		{
-			UE_LOG(LogLinker, Display, TEXT("%s"), *Linker->GetDebugName());
+			UE_LOGF(LogLinker, Display, "%ls", *Linker->GetDebugName());
 		}
 #if !UE_BUILD_SHIPPING && !UE_BUILD_TEST
-		UE_LOG(LogLinker, Display, TEXT("LiveLinkers: %d"), LiveLinkers.Num());
+		UE_LOGF(LogLinker, Display, "LiveLinkers: %d", LiveLinkers.Num());
 		for (auto Linker : LiveLinkers)
 		{
-			UE_LOG(LogLinker, Display, TEXT("%s"), *Linker->GetDebugName());
+			UE_LOGF(LogLinker, Display, "%ls", *Linker->GetDebugName());
 		}
 #endif
 		return true;

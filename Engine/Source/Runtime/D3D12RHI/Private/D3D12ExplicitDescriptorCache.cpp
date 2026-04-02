@@ -126,7 +126,7 @@ FD3D12ExplicitDescriptorHeapCache::FEntry FD3D12ExplicitDescriptorHeapCache::All
 	ID3D12DescriptorHeap* D3D12Heap = nullptr;
 
 	const TCHAR* HeapName = Desc.Type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV ? TEXT("Explicit View Heap") : TEXT("Explicit Sampler Heap");
-	UE_LOG(LogD3D12RHI, Log, TEXT("Creating %s with %d entries"), HeapName, NumDescriptors);
+	UE_LOGF(LogD3D12RHI, Log, "Creating %ls with %d entries", HeapName, NumDescriptors);
 
 	VERIFYD3D12RESULT(GetParentDevice()->GetDevice()->CreateDescriptorHeap(&Desc, IID_PPV_ARGS(&D3D12Heap)));
 	SetD3D12ObjectName(D3D12Heap, Desc.Type == D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV ? L"Explicit View Heap" : L"Explicit Sampler Heap");
@@ -251,18 +251,16 @@ int32 FD3D12ExplicitDescriptorHeap::Allocate(uint32 InNumDescriptors)
 	{
 		if (Type == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER)
 		{
-			UE_LOG(LogD3D12RHI, Fatal,
-			       TEXT("Explicit sampler descriptor heap overflow. ")
-			       TEXT("It is not possible to recover from this error, as maximum D3D12 sampler heap size is 2048."));
+			UE_LOGF(LogD3D12RHI, Fatal,
+			       "Explicit sampler descriptor heap overflow. " "It is not possible to recover from this error, as maximum D3D12 sampler heap size is 2048.");
 		}
 		else if ((uint32)GD3D12ExplicitViewDescriptorHeapSize <= MaxNumDescriptors && FPlatformAtomics::InterlockedOr(&GD3D12ExplicitViewDescriptorHeapOverflowReported, 1) == 0)
 		{
 			// NOTE: GD3D12RayTracingViewDescriptorHeapOverflowReported is set atomically because multiple 
 			// allocations may be happening simultaneously, but we only want to report the error once.
 
-			UE_LOG(LogD3D12RHI, Error,
-			       TEXT("Explicit view descriptor heap overflow. Current frame will not be rendered correctly. ")
-			       TEXT("Increase r.D3D12.RayTracingViewDescriptorHeapSize to at least %d to fix this issue."),
+			UE_LOGF(LogD3D12RHI, Error,
+			       "Explicit view descriptor heap overflow. Current frame will not be rendered correctly. " "Increase r.D3D12.RayTracingViewDescriptorHeapSize to at least %d to fix this issue.",
 			       MaxNumDescriptors * 2);
 		}
 

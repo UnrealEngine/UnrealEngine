@@ -207,7 +207,7 @@ TSharedRef<ISlateStyle> FUMGCoreStyle::Create()
 	if (!FPaths::FileExists(CanaryPath))
 	{
 		// Checkerboard is the default brush so we check for that. No slate fonts are required as those will fall back properly
-		UE_LOG(LogSlate, Warning, TEXT("FUMGCoreStyle assets not detected, skipping FUMGCoreStyle initialization"));
+		UE_LOGF(LogSlate, Warning, "FUMGCoreStyle assets not detected, skipping FUMGCoreStyle initialization");
 
 		return Style;
 	}

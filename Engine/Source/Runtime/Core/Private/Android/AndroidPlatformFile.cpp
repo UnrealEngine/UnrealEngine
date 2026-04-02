@@ -1396,7 +1396,7 @@ public:
 #if LOG_ANDROID_FILE
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Failed to mmap region from %s, errno=%s"), *Filename, UTF8_TO_TCHAR(strerror(errno)));
 #endif
-			UE_LOG(LogAndroidFile, Warning, TEXT("Failed to map memory %s, error is %d"), *Filename, errno);
+			UE_LOGF(LogAndroidFile, Warning, "Failed to map memory %ls, error is %d", *Filename, errno);
 			return nullptr;
 		}
 

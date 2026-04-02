@@ -320,19 +320,19 @@ uint32 FUdpPingWorker::Run()
 
 	if (bOk && !SocketSubsystem)
 	{
-		UE_LOG(LogPing, Warning, TEXT("Run: no socket subsystem"));
+		UE_LOGF(LogPing, Warning, "Run: no socket subsystem");
 		bOk = false;
 	}
 
 	if (bOk && (Targets.Num() == 0))
 	{
-		UE_LOG(LogPing, Warning, TEXT("Run; no ping targets"));
+		UE_LOGF(LogPing, Warning, "Run; no ping targets");
 		bOk = false;
 	}
 
 	if (bOk && !InitProgressTable(Targets))
 	{
-		UE_LOG(LogPing, Warning, TEXT("Run; cannot init progress table"));
+		UE_LOGF(LogPing, Warning, "Run; cannot init progress table");
 		bOk = false;
 	}
 
@@ -468,7 +468,7 @@ bool FUdpPingWorker::SendPings(ISocketSubsystem& SocketSub)
 {
 	if (ProgressTable.Num() == 0)
 	{
-		UE_LOG(LogPing, Warning, TEXT("SendPings; empty progress table"));
+		UE_LOGF(LogPing, Warning, "SendPings; empty progress table");
 		return false;
 	}
 
@@ -520,12 +520,12 @@ bool FUdpPingWorker::SendPings(ISocketSubsystem& SocketSub)
 						// Failed to get a complete reply packet from socket this time,
 						// so exit this inner loop to allow more pings to be sent out
 						// and replies on other sockets to be checked.
-						UE_LOG(LogPing, Verbose, TEXT("SendPings; recv failed"));
+						UE_LOGF(LogPing, Verbose, "SendPings; recv failed");
 
 						break;
 					}
 
-					UE_LOG(LogPing, VeryVerbose, TEXT("SendPings; recv reply from %s"), *RecvFromAddr->ToString(false));
+					UE_LOGF(LogPing, VeryVerbose, "SendPings; recv reply from %ls", *RecvFromAddr->ToString(false));
 
 					FProgress* const Progress = ProcessReply(*RecvFromAddr, RecvBuf, RecvDataSize, RecvTimeCode, ProgressTable);
 					if (Progress)
@@ -543,7 +543,7 @@ bool FUdpPingWorker::SendPings(ISocketSubsystem& SocketSub)
 				const ESocketErrors LastRecvError = SocketSub.GetLastErrorCode();
 				if (LastRecvError != ESocketErrors::SE_NO_ERROR)
 				{
-					UE_LOG(LogPing, Verbose, TEXT("SendPings; recv error: %u"), LastRecvError);
+					UE_LOGF(LogPing, Verbose, "SendPings; recv error: %u", LastRecvError);
 				}
 			}
 		} // for (socket table)
@@ -568,7 +568,7 @@ bool FUdpPingWorker::SendPings(ISocketSubsystem& SocketSub)
 				{
 					// Waiting too long for availability to send any more pings, so abort the whole send/recv loop.
 					// Allows task thread to complete with "canceled" status.
-					UE_LOG(LogPing, Warning, TEXT("SendPings; aborting due to inactivity after %.4f seconds"),
+					UE_LOGF(LogPing, Warning, "SendPings; aborting due to inactivity after %.4f seconds",
 						DeltaSeconds);
 
 					bCancelOperation = true;
@@ -585,7 +585,7 @@ bool FUdpPingWorker::SendPings(ISocketSubsystem& SocketSub)
 
 				if (NumSkippedPings > 0)
 				{
-					UE_LOG(LogPing, VeryVerbose, TEXT("SendPings: paused sending pings for %d iterations (for %.4f ms, configured wait time is %.4f ms); resuming sends"), NumSkippedPings, DeltaMs, MinPingSendWaitTimeMs);
+					UE_LOGF(LogPing, VeryVerbose, "SendPings: paused sending pings for %d iterations (for %.4f ms, configured wait time is %.4f ms); resuming sends", NumSkippedPings, DeltaMs, MinPingSendWaitTimeMs);
 				}
 
 				// Send ping for current target in progress table.
@@ -622,7 +622,7 @@ bool FUdpPingWorker::SendPings(ISocketSubsystem& SocketSub)
 
 					if (bInternalError)
 					{
-						UE_LOG(LogPing, Verbose, TEXT("SendPings; (busy) internal socket error: %u"), LastSendError);
+						UE_LOGF(LogPing, Verbose, "SendPings; (busy) internal socket error: %u", LastSendError);
 
 						// Send failed, mark the failure in the results and advance to next target address.
 						Progress.Result.Status = EIcmpResponseStatus::Unresolvable;
@@ -633,7 +633,7 @@ bool FUdpPingWorker::SendPings(ISocketSubsystem& SocketSub)
 				{
 					// Status is one of: BadTarget, NoSocket, BadBuffer, SocketSendFail, BadSendSize
 
-					UE_LOG(LogPing, Verbose, TEXT("SendPings; send error, status: %u"), int(Status));
+					UE_LOGF(LogPing, Verbose, "SendPings; send error, status: %u", int(Status));
 
 					// Send failed, mark the failure in the results and advance to next target address.
 					Progress.Result.Status = EIcmpResponseStatus::Unresolvable;
@@ -654,7 +654,7 @@ bool FUdpPingWorker::SendPings(ISocketSubsystem& SocketSub)
 
 		if (Result.Status != EIcmpResponseStatus::Success && Result.Status != EIcmpResponseStatus::Timeout)
 		{
-			UE_LOG(LogPing, Verbose, TEXT("SendPings(Done): %s:%d (id: %d, seq: %d) had non-successful status '%s' after send loop"), *Progress.Address, Progress.Port, Progress.EchoId, Progress.SequenceNum, LexToString(Result.Status));
+			UE_LOGF(LogPing, Verbose, "SendPings(Done): %ls:%d (id: %d, seq: %d) had non-successful status '%ls' after send loop", *Progress.Address, Progress.Port, Progress.EchoId, Progress.SequenceNum, LexToString(Result.Status));
 			Result.Time = Progress.TimeoutDuration;
 			Result.ReplyFrom.Empty();
 			const FIcmpTarget SendInfo(Progress.Address, Progress.Port);
@@ -683,7 +683,7 @@ int FUdpPingWorker::CheckAwaitReplies()
 
 			if (ReplyWaitDuration >= Progress.TimeoutDuration)
 			{
-				UE_LOG(LogPing, Log, TEXT("CheckAwaitReplies: %s:%d (id: %d, seq: %d) timed out after %.4f seconds"), *Progress.Address, Progress.Port, Progress.EchoId, Progress.SequenceNum, Progress.TimeoutDuration);
+				UE_LOGF(LogPing, Log, "CheckAwaitReplies: %ls:%d (id: %d, seq: %d) timed out after %.4f seconds", *Progress.Address, Progress.Port, Progress.EchoId, Progress.SequenceNum, Progress.TimeoutDuration);
 				bShouldNotifyFailure = true;
 
 				Result.Time = Progress.TimeoutDuration;
@@ -727,7 +727,7 @@ FUdpPingWorker::ESendStatus FUdpPingWorker::SendPing(ISocketSubsystem& SocketSub
 		IpAddr->SetIp(*Result.ResolvedAddress, bIsValidAddress);
 		if (!bIsValidAddress)
 		{
-			UE_LOG(LogPing, Verbose, TEXT("SendPing; unresolvable IP address"));
+			UE_LOGF(LogPing, Verbose, "SendPing; unresolvable IP address");
 			Result.Status = EIcmpResponseStatus::Unresolvable;
 
 			return ESendStatus::BadTarget;
@@ -747,7 +747,7 @@ FUdpPingWorker::ESendStatus FUdpPingWorker::SendPing(ISocketSubsystem& SocketSub
 		FSocket* NewSocketPtr = GetOrCreateSocket(ToAddr->GetProtocolType());
 		if (!NewSocketPtr)
 		{
-			UE_LOG(LogPing, Verbose, TEXT("SendPing; failed to get socket for IP address: %s"), *Result.ResolvedAddress);
+			UE_LOGF(LogPing, Verbose, "SendPing; failed to get socket for IP address: %ls", *Result.ResolvedAddress);
 
 			return ESendStatus::NoSocket;
 		}
@@ -775,7 +775,7 @@ FUdpPingWorker::ESendStatus FUdpPingWorker::SendPing(ISocketSubsystem& SocketSub
 FUdpPingWorker::ESendStatus FUdpPingWorker::SendPing(FSocket& Socket, uint8* SendBuf, const uint32 BufSize,
 	const FInternetAddr& ToAddr, UDPPing::FUdpPingPacket& Packet, double& OutSendTimeSecs)
 {
-	UE_LOG(LogPing, VeryVerbose, TEXT("SendPing; %s  id=%u (%#06x)"),
+	UE_LOGF(LogPing, VeryVerbose, "SendPing; %ls  id=%u (%#06x)",
 		*ToAddr.ToString(true), Packet.Header.Id, Packet.Header.Id);
 
 	check(BufSize >= SendDataSize);
@@ -797,7 +797,7 @@ FUdpPingWorker::ESendStatus FUdpPingWorker::SendPing(FSocket& Socket, uint8* Sen
 
 	if (!Socket.SendTo(SendBuf, SendDataSize, BytesSent, ToAddr))
 	{
-		UE_LOG(LogPing, Verbose, TEXT("SendPing: failed to send datagram"));
+		UE_LOGF(LogPing, Verbose, "SendPing: failed to send datagram");
 		return ESendStatus::SocketSendFail;
 	}
 
@@ -836,7 +836,7 @@ bool FUdpPingWorker::RecvReplyFrom(FSocket& Socket, uint8* RecvBuf, const uint32
 		OutRecvTimeCode = FPlatformTime::Cycles64();
 	}
 
-	UE_LOG(LogPing, VeryVerbose, TEXT("RecvReplyFrom: recv %d/%d bytes"), BytesRead, RecvSize);
+	UE_LOGF(LogPing, VeryVerbose, "RecvReplyFrom: recv %d/%d bytes", BytesRead, RecvSize);
 
 	return bRecvOk && (BytesRead == RecvSize);
 }
@@ -860,7 +860,7 @@ FUdpPingWorker::FProgress* FUdpPingWorker::ProcessReply(const FInternetAddr& Fro
 
 	if (RecvChecksum != LocalChecksum)
 	{
-		UE_LOG(LogPing, Verbose, TEXT("ProcessReply; checksum mismatch: recv{%#06x} != local{%#06x}"),
+		UE_LOGF(LogPing, Verbose, "ProcessReply; checksum mismatch: recv{%#06x} != local{%#06x}",
 			RecvChecksum, LocalChecksum);
 		return nullptr;
 	}
@@ -871,7 +871,7 @@ FUdpPingWorker::FProgress* FUdpPingWorker::ProcessReply(const FInternetAddr& Fro
 	FProgress* const FoundProgress = ProgressTable.Find(LookupKey);
 	if (!FoundProgress)
 	{
-		UE_LOG(LogPing, Verbose, TEXT("ProcessReply; progress info not found for %s"), *LookupKey.Address);
+		UE_LOGF(LogPing, Verbose, "ProcessReply; progress info not found for %ls", *LookupKey.Address);
 		return nullptr;
 	}
 
@@ -883,7 +883,7 @@ FUdpPingWorker::FProgress* FUdpPingWorker::ProcessReply(const FInternetAddr& Fro
 	{
 		// If we get here, the initial progress table setup is wrong, as the resolved address
 		// of the remote target is also part of the table element key.
-		UE_LOG(LogPing, Verbose, TEXT("ProcessReply; address mismatch  %s != %s"),
+		UE_LOGF(LogPing, Verbose, "ProcessReply; address mismatch  %ls != %ls",
 			*LookupKey.Address, *Result.ResolvedAddress);
 		return nullptr;
 	}
@@ -898,7 +898,7 @@ FUdpPingWorker::FProgress* FUdpPingWorker::ProcessReply(const FInternetAddr& Fro
 	// number of the ping originally sent out.
 	if (!RecvPacket.Validate(Progress.EchoId, Progress.SequenceNum))
 	{
-		UE_LOG(LogPing, Verbose, TEXT("ProcessReply; data mismatch: recv{id=%u  seq=%u} != expect{id=%u  seq=%u}"),
+		UE_LOGF(LogPing, Verbose, "ProcessReply; data mismatch: recv{id=%u  seq=%u} != expect{id=%u  seq=%u}",
 			Progress.EchoId, Progress.SequenceNum, RecvPacket.Header.Id, RecvPacket.Header.Sequence);
 		return nullptr;
 	}
@@ -911,7 +911,7 @@ FUdpPingWorker::FProgress* FUdpPingWorker::ProcessReply(const FInternetAddr& Fro
 	Result.ReplyFrom = LookupKey.Address;
 	CalculateTripTime(RecvPacket.Body.TimeCode, RecvTimeCode, TimeoutSecs, Result.Time, Result.Status);
 
-	UE_LOG(LogPing, VeryVerbose, TEXT("ProcessReply; ok: %s:%u (%s)  id=%u (%#06x)  seq=%#06x  ping=%.4f s  status=%d"),
+	UE_LOGF(LogPing, VeryVerbose, "ProcessReply; ok: %ls:%u (%ls)  id=%u (%#06x)  seq=%#06x  ping=%.4f s  status=%d",
 				 *Progress.Address, Progress.Port, *Result.ResolvedAddress, Progress.EchoId, Progress.EchoId,
 				 Progress.SequenceNum, Result.Time, int(Result.Status));
 
@@ -935,7 +935,7 @@ bool FUdpPingWorker::CalculateTripTime(const uint64 ReplyTimeCode, const uint64 
 		OutStatus = EIcmpResponseStatus::InternalError;
 	}
 
-	UE_LOG(LogPing, VeryVerbose, TEXT("CalculateTripTime; time=%.4f s  status=%d"), DurationSecs, int(OutStatus));
+	UE_LOGF(LogPing, VeryVerbose, "CalculateTripTime; time=%.4f s  status=%d", DurationSecs, int(OutStatus));
 
 	return bIsValid;
 }

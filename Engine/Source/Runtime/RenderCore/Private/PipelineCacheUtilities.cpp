@@ -654,20 +654,20 @@ bool UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(const FString& File
 
 	if (Header.Magic != SupportedHeader.Magic)
 	{
-		UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting %s, wrong magic (0x%llx vs expected 0x%llx)."), *Filename, int(Header.Magic), int(SupportedHeader.Magic));
+		UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting %ls, wrong magic (0x%llx vs expected 0x%llx).", *Filename, int(Header.Magic), int(SupportedHeader.Magic));
 		return false;
 	}
 
 	// start restrictive, as the format is neither forward compatible, nor backward compatible
 	if (Header.Version != SupportedHeader.Version)
 	{
-		UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting %s, version %d is not supported (current supported version is %d)."), *Filename, int(Header.Version), int(SupportedHeader.Version));
+		UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting %ls, version %d is not supported (current supported version is %d).", *Filename, int(Header.Version), int(SupportedHeader.Version));
 		return false;
 	}
 
 	if (Header.Sizeof_FPipelineCacheFileFormatPSO != SupportedHeader.Sizeof_FPipelineCacheFileFormatPSO)
 	{
-		UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting %s, different size of FPipelineCacheFileFormatPSO, serialization issues possible (%u vs expected %u)."), *Filename, Header.Sizeof_FPipelineCacheFileFormatPSO, SupportedHeader.Sizeof_FPipelineCacheFileFormatPSO);
+		UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting %ls, different size of FPipelineCacheFileFormatPSO, serialization issues possible (%u vs expected %u).", *Filename, Header.Sizeof_FPipelineCacheFileFormatPSO, SupportedHeader.Sizeof_FPipelineCacheFileFormatPSO);
 		return false;
 	}
 
@@ -984,7 +984,7 @@ bool UE::PipelineCacheUtilities::LoadChunkInfo(const FString& Filename, const FS
 		TSharedPtr<FJsonValue> FileVersionValue = JsonObject->Values.FindRef(TEXT("CacheChunkInfoVersion"));
 		if (!FileVersionValue.IsValid())
 		{
-			UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting asset info file %s: missing CacheChunkInfoVersion (damaged file?)"),
+			UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting asset info file %ls: missing CacheChunkInfoVersion (damaged file?)",
 				*Filename);
 			return false;
 		}
@@ -992,7 +992,7 @@ bool UE::PipelineCacheUtilities::LoadChunkInfo(const FString& Filename, const FS
 		const int32 FileVersion = static_cast<int32>(FileVersionValue->AsNumber());
 		if (FileVersion != static_cast<int32>(UE::PipelineCacheUtilities::Private::FPSOCacheChunkInfo::EVersion::Current))
 		{
-			UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting cache chunk info file %s: expected version %d, got unsupported version %d."),
+			UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting cache chunk info file %ls: expected version %d, got unsupported version %d.",
 						 *Filename, int(UE::PipelineCacheUtilities::Private::FPSOCacheChunkInfo::EVersion::Current), FileVersion);
 			return false;
 		}
@@ -1003,7 +1003,7 @@ bool UE::PipelineCacheUtilities::LoadChunkInfo(const FString& Filename, const FS
 		TSharedPtr<FJsonValue> ChunkIdValue = JsonObject->Values.FindRef(TEXT("ChunkId"));
 		if (!ChunkIdValue.IsValid())
 		{
-			UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting asset info file %s: missing ChunkId (damaged file?)"),
+			UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting asset info file %ls: missing ChunkId (damaged file?)",
 				*Filename);
 			return false;
 		}
@@ -1018,7 +1018,7 @@ bool UE::PipelineCacheUtilities::LoadChunkInfo(const FString& Filename, const FS
 		TSharedPtr<FJsonValue> OutputFilesPerFormatArrayValue = JsonObject->Values.FindRef(TEXT("OutputFilesPerFormat"));
 		if (!OutputFilesPerFormatArrayValue.IsValid())
 		{
-			UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting cache chunk info info file %s: missing OutputFilesPerFormat array (damaged file?)"),
+			UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting cache chunk info info file %ls: missing OutputFilesPerFormat array (damaged file?)",
 				*Filename);
 			return false;
 		}
@@ -1029,7 +1029,7 @@ bool UE::PipelineCacheUtilities::LoadChunkInfo(const FString& Filename, const FS
 			TSharedPtr<FJsonObject> Pair = OutputFilesPerFormatArray[IdxPair]->AsObject();
 			if (UNLIKELY(!Pair.IsValid()))
 			{
-				UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting cache chunk info file %s: OutputFilesPerFormat array contains unreadable mapping format #%d (damaged file?)"),
+				UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting cache chunk info file %ls: OutputFilesPerFormat array contains unreadable mapping format #%d (damaged file?)",
 					*Filename,
 					IdxPair
 				);
@@ -1039,7 +1039,7 @@ bool UE::PipelineCacheUtilities::LoadChunkInfo(const FString& Filename, const FS
 			TSharedPtr<FJsonValue> ShaderFormatJson = Pair->Values.FindRef(TEXT("ShaderFormat"));
 			if (UNLIKELY(!ShaderFormatJson.IsValid()))
 			{
-				UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting cache chunk info file %s: OutputFilesPerFormat array contains unreadable ShaderFormat %d (damaged file?)"),
+				UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting cache chunk info file %ls: OutputFilesPerFormat array contains unreadable ShaderFormat %d (damaged file?)",
 					*Filename,
 					IdxPair
 				);
@@ -1052,7 +1052,7 @@ bool UE::PipelineCacheUtilities::LoadChunkInfo(const FString& Filename, const FS
 				TSharedPtr<FJsonValue> OutputFileValue = Pair->Values.FindRef(TEXT("OutputFile"));
 				if (UNLIKELY(!OutputFileValue.IsValid()))
 				{
-					UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting cache chunk info file %s: OutputFilesPerFormat array contains unreadable OutputFile %d (damaged file?)"),
+					UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting cache chunk info file %ls: OutputFilesPerFormat array contains unreadable OutputFile %d (damaged file?)",
 						*Filename,
 						IdxPair
 					);
@@ -1066,7 +1066,7 @@ bool UE::PipelineCacheUtilities::LoadChunkInfo(const FString& Filename, const FS
 
 		if (OutChunkedCacheFilename.IsEmpty())
 		{
-			UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting cache chunk info file %s: unable to determine output file format for shader format %s"),
+			UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting cache chunk info file %ls: unable to determine output file format for shader format %ls",
 				*Filename,
 				*InShaderFormat
 			);
@@ -1079,7 +1079,7 @@ bool UE::PipelineCacheUtilities::LoadChunkInfo(const FString& Filename, const FS
 		TSharedPtr<FJsonValue> PackagesArrayValue = JsonObject->Values.FindRef(TEXT("Packages"));
 		if (!PackagesArrayValue.IsValid())
 		{
-			UE_LOG(LogPipelineCacheUtilities, Warning, TEXT("Rejecting cache chunk info info file %s: missing Packages array (damaged file?)"),
+			UE_LOGF(LogPipelineCacheUtilities, Warning, "Rejecting cache chunk info info file %ls: missing Packages array (damaged file?)",
 				*Filename);
 			return false;
 		}

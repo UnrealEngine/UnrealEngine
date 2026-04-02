@@ -30,7 +30,7 @@ void FAppleContactManager::RequestContactAccess()
 		{
 			const char* DomainCString = [Error.domain UTF8String];
 			
-			UE_LOG(LogAppleContactManager, Error, TEXT("Couldn't get access to contacts due to NSError %hs:%d"), DomainCString, Error.code)
+			UE_LOGF(LogAppleContactManager, Error, "Couldn't get access to contacts due to NSError %s:%d", DomainCString, Error.code)
 		}
 		
 		OnContactsPermissionChanged.Broadcast(static_cast<bool>(Granted));       
@@ -63,8 +63,8 @@ TArray<FAppleContactManager::FAppleContact> FAppleContactManager::GetAllContacts
 {
 	if(!HaveContactAccessAuthorization())
 	{
-		UE_LOG(LogAppleContactManager, Warning, 
-			   TEXT("HaveContactAccessAuthorization() returned false and thus GetAllContacts will likely fail. Did you call RequestContactAccess before GetAllContacts? Do you have a NSContactsUsageDescription string in your plist?"));
+		UE_LOGF(LogAppleContactManager, Warning, 
+			   "HaveContactAccessAuthorization() returned false and thus GetAllContacts will likely fail. Did you call RequestContactAccess before GetAllContacts? Do you have a NSContactsUsageDescription string in your plist?");
 	}
 	
 	// Change keys for which contact details to grab here
@@ -126,8 +126,8 @@ TArray<FAppleContactManager::FAppleContact> FAppleContactManager::GetAllContacts
 	{
 		const char* ErrorDomain = [Error.domain UTF8String];
 		
-		UE_LOG(LogAppleContactManager, Error, 
-			   TEXT("Couldn't fetch contacts! NSError domain %hs, code %d"), ErrorDomain, Error.code);
+		UE_LOGF(LogAppleContactManager, Error, 
+			   "Couldn't fetch contacts! NSError domain %s, code %d", ErrorDomain, Error.code);
 	}
 	
 	return ReturnValue;

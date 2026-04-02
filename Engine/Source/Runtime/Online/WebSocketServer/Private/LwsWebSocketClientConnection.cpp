@@ -42,7 +42,7 @@ void FLwsWebSocketClientConnection::Close(int32 Code, const FString& Reason)
 	}
 
 	// Store close params — lws_close_reason() must be called on the lws thread
-	UE_LOG(LogWebSocketServer, Display, TEXT("WS Close(): storing close request code=%d, calling lws_callback_on_writable"), Code);
+	UE_LOGF(LogWebSocketServer, Display, "WS Close(): storing close request code=%d, calling lws_callback_on_writable", Code);
 	CloseReason = Reason;
 	CloseCode.Store(Code, EMemoryOrder::Relaxed);
 	bCloseRequested.Store(true, EMemoryOrder::SequentiallyConsistent);
@@ -60,16 +60,16 @@ bool FLwsWebSocketClientConnection::LwsThreadFlushAndCheckClose()
 		const int32 PayloadLen = Frame.Num() - LWS_PRE;
 		if (PayloadLen > 0)
 		{
-			UE_LOG(LogWebSocketServer, Display, TEXT("WS lws_write: %d bytes"), PayloadLen);
+			UE_LOGF(LogWebSocketServer, Display, "WS lws_write: %d bytes", PayloadLen);
 			int32 Written = lws_write(Wsi, Frame.GetData() + LWS_PRE, static_cast<size_t>(PayloadLen), LWS_WRITE_TEXT);
-			UE_LOG(LogWebSocketServer, Display, TEXT("WS lws_write returned: %d"), Written);
+			UE_LOGF(LogWebSocketServer, Display, "WS lws_write returned: %d", Written);
 		}
 	}
 
 	// If a close was requested, initiate it now on the lws thread
 	if (bCloseRequested.Load(EMemoryOrder::SequentiallyConsistent))
 	{
-		UE_LOG(LogWebSocketServer, Display, TEXT("WS lws_close_reason: code=%d reason='%s'"), CloseCode.Load(EMemoryOrder::Relaxed), *CloseReason);
+		UE_LOGF(LogWebSocketServer, Display, "WS lws_close_reason: code=%d reason='%ls'", CloseCode.Load(EMemoryOrder::Relaxed), *CloseReason);
 		FTCHARToUTF8 ReasonUtf8(*CloseReason);
 		lws_close_reason(Wsi,
 			static_cast<lws_close_status>(CloseCode.Load(EMemoryOrder::Relaxed)),

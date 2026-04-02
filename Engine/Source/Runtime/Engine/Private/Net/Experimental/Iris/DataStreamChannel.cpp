@@ -531,7 +531,7 @@ bool UDataStreamChannel::IsPacketWindowFull() const
 	const uint32 IrisPacketSequenceSafetyMarginUnsigned = static_cast<uint32>(FPlatformMath::Max(0, UE::Net::Private::IrisPacketSequenceSafetyMargin));
 	if (Connection->IsPacketSequenceWindowFull(IrisPacketSequenceSafetyMarginUnsigned))
 	{
-		UE_LOG(LogIris, Verbose, TEXT("Packet window full."));
+		UE_LOGF(LogIris, Verbose, "Packet window full.");
 		return true;
 	}
 

@@ -415,7 +415,7 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 								// Reporting more information for UE-81655
 								if (!NewMenu->GetOwnedWindow().IsValid())
 								{
-									UE_LOG(LogSlate, Error, TEXT("!NewMenu->GetOwnedWindow().IsValid(), WidgetPath:\n%s"), *MyWidgetPath.ToString());
+									UE_LOGF(LogSlate, Error, "!NewMenu->GetOwnedWindow().IsValid(), WidgetPath:\n%ls", *MyWidgetPath.ToString());
 
 									static const FName SMultiBoxWidgetTypeName = "SMultiBoxWidget";
 									for (int32 WidgetIndex = MyWidgetPath.Widgets.Num() - 1; WidgetIndex >= 0; --WidgetIndex)
@@ -432,12 +432,12 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 												const TSharedRef< const FMultiBlock >& Block = Blocks[BlockIndex];
 												BlockText += FString::Printf(TEXT("%s (%d)%s"), *Block->GetExtensionHook().ToString(), (int32)Block->GetType(), bIsFinalBlock ? TEXT("") : TEXT(", "));
 											}
-											UE_LOG(LogSlate, Error, TEXT(" Blocks: %s"), *BlockText);
+											UE_LOGF(LogSlate, Error, " Blocks: %ls", *BlockText);
 											break;
 										}
 									}
 
-									UE_LOG(LogSlate, Error, TEXT(" MenuContentRef: %s"), *MenuContentRef->ToString());
+									UE_LOGF(LogSlate, Error, " MenuContentRef: %ls", *MenuContentRef->ToString());
 								}
 #endif
 								// We want to be sure the menu content ends up hidden if this SMenuAnchor is also hidden
@@ -454,7 +454,7 @@ void SMenuAnchor::SetIsOpen( bool InIsOpen, const bool bFocusMenu, const int32 F
 								}
 								else
 								{
-									UE_LOG(LogSlate, Error, TEXT(" Menu '%s' could not open '%s'"), *ToString(), *MenuContentRef->ToString());
+									UE_LOGF(LogSlate, Error, " Menu '%ls' could not open '%ls'", *ToString(), *MenuContentRef->ToString());
 									if (TSharedPtr<IMenu> Pinned = PopupMenuPtr.Pin())
 									{
 										Pinned->Dismiss();

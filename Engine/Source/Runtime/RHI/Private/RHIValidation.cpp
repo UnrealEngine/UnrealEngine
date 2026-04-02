@@ -571,7 +571,7 @@ FValidationRHI::FValidationRHI(FDynamicRHI* InRHI)
 	: RHI(InRHI)
 {
 	check(RHI);
-	UE_LOG(LogRHI, Log, TEXT("FValidationRHI on, intercepting %s RHI!"), InRHI && InRHI->GetName() ? InRHI->GetName() : TEXT("<NULL>"));
+	UE_LOGF(LogRHI, Log, "FValidationRHI on, intercepting %ls RHI!", InRHI && InRHI->GetName() ? InRHI->GetName() : TEXT("<NULL>"));
 	GRHIValidationEnabled = true;
 	SeenFailureHashes.Reserve(256);
 }
@@ -1338,7 +1338,7 @@ void FValidationRHI::ReportValidationFailure(const TCHAR* InMessage, FRHICommand
 		Message = InMessage;
 	}
 
-	UE_LOG(LogRHI, Error, TEXT("%s"), *Message);
+	UE_LOGF(LogRHI, Error, "%ls", *Message);
 
 	if (FPlatformMisc::IsDebuggerPresent() && RHIValidation::GBreakOnTransitionError)
 	{
@@ -2782,7 +2782,7 @@ namespace RHIValidation
 			FRHIBreadcrumb::FBuffer Buffer;
 			const TCHAR* Str = Node->GetTCHAR(Buffer);
 			Output += Str;
-			UE_LOG(LogRHI, Display, TEXT(" ## BC (0x%016p, 0x%08x) [%12s] [%s]: %s")
+			UE_LOGF(LogRHI, Display, " ## BC (0x%016p, 0x%08x) [%12ls] [%ls]: %ls"
 				, Node
 				, Node->ID
 				, *GetRHIPipelineName(Pipeline)

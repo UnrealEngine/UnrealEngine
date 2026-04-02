@@ -226,7 +226,7 @@ namespace UE::Landscape::Editor::Private
 			}
 			else
 			{
-				UE_LOG(LogLandscapeTools, Error, TEXT("Invalid enum value read from config file for enum %s : %i, defaulting to : %s"), 
+				UE_LOGF(LogLandscapeTools, Error, "Invalid enum value read from config file for enum %ls : %i, defaulting to : %ls", 
 					*Enum->GetName(), ParsedValue, *Enum->GetDisplayNameTextByValue(static_cast<int64>(InDefaultValue)).ToString());
 			}
 		}
@@ -267,7 +267,7 @@ void ULandscapeEditorObject::Load()
 	UTexture2D* LoadedTexture = LoadObject<UTexture2D>(nullptr, *AlphaTextureName, nullptr, LOAD_NoWarn);
 	if ((LoadedTexture == nullptr) && !AlphaTextureName.IsEmpty())
 	{
-		UE_LOG(LogLandscapeTools, Error, TEXT("Cannot load alpha texture (%s)"), *AlphaTextureName);
+		UE_LOGF(LogLandscapeTools, Error, "Cannot load alpha texture (%ls)", *AlphaTextureName);
 	}
 	SetAlphaTexture(LoadedTexture, AlphaTextureChannel);
 
@@ -603,7 +603,7 @@ void ULandscapeEditorObject::SetAlphaTexture(UTexture2D* InTexture, ELandscapeTe
 		}
 		else
 		{
-			UE_LOG(LogLandscapeTools, Error, TEXT("Invalid source data detected for texture (%s), the default AlphaTexture (%s) will be used."), *InTexture->GetPathName(), DefaultAlphaTexture ? *DefaultAlphaTexture->GetPathName() : TEXT("None"));
+			UE_LOGF(LogLandscapeTools, Error, "Invalid source data detected for texture (%ls), the default AlphaTexture (%ls) will be used.", *InTexture->GetPathName(), DefaultAlphaTexture ? *DefaultAlphaTexture->GetPathName() : TEXT("None"));
 		}
 	}
 
@@ -611,7 +611,7 @@ void ULandscapeEditorObject::SetAlphaTexture(UTexture2D* InTexture, ELandscapeTe
 	{
 		if (DefaultAlphaTexture == nullptr)
 		{
-			UE_LOG(LogLandscapeTools, Error, TEXT("No default AlphaTexture specified : the alpha brush won't work as expected."));
+			UE_LOGF(LogLandscapeTools, Error, "No default AlphaTexture specified : the alpha brush won't work as expected.");
 		}
 		else if (LoadAlphaTextureSourceData(DefaultAlphaTexture, AlphaTextureData, AlphaTextureSizeX, AlphaTextureSizeY, AlphaTextureChannel))
 		{
@@ -619,7 +619,7 @@ void ULandscapeEditorObject::SetAlphaTexture(UTexture2D* InTexture, ELandscapeTe
 		}
 		else
 		{
-			UE_LOG(LogLandscapeTools, Error, TEXT("Invalid source data detected for default AlphaTexture (%s)"), *DefaultAlphaTexture->GetPathName());
+			UE_LOGF(LogLandscapeTools, Error, "Invalid source data detected for default AlphaTexture (%ls)", *DefaultAlphaTexture->GetPathName());
 		}
 	}
 

@@ -45,7 +45,7 @@ FHighlightRecorder::FHighlightRecorder()
 FHighlightRecorder::~FHighlightRecorder()
 {
 	Stop();
-	UE_LOG(HighlightRecorder, Log, TEXT("destroyed"));
+	UE_LOGF(HighlightRecorder, Log, "destroyed");
 }
 
 bool FHighlightRecorder::Start(double RingBufferDurationSecs)
@@ -54,7 +54,7 @@ bool FHighlightRecorder::Start(double RingBufferDurationSecs)
 
 	if (State != EState::Stopped)
 	{
-		UE_LOG(HighlightRecorder, Error, TEXT("cannot start recording, invalid state: %d"), static_cast<int32>(State.Load()));
+		UE_LOGF(HighlightRecorder, Error, "cannot start recording, invalid state: %d", static_cast<int32>(State.Load()));
 		return false;
 	}
 
@@ -75,7 +75,7 @@ bool FHighlightRecorder::Start(double RingBufferDurationSecs)
 
 	State = EState::Recording;
 
-	UE_LOG(HighlightRecorder, Log, TEXT("recording started, ring buffer %.2f secs"), RingBufferDurationSecs);
+	UE_LOGF(HighlightRecorder, Log, "recording started, ring buffer %.2f secs", RingBufferDurationSecs);
 
 	return true;
 }
@@ -86,7 +86,7 @@ bool FHighlightRecorder::Pause(bool bPause)
 
 	if (State == EState::Stopped)
 	{
-		UE_LOG(HighlightRecorder, Error, TEXT("cannot pause/resume recording, recording is stopped"));
+		UE_LOGF(HighlightRecorder, Error, "cannot pause/resume recording, recording is stopped");
 		return false;
 	}
 
@@ -94,7 +94,7 @@ bool FHighlightRecorder::Pause(bool bPause)
 	{
 		PauseTimestamp = GetRecordingTime();
 		State = EState::Paused;
-		UE_LOG(HighlightRecorder, Log, TEXT("paused"));
+		UE_LOGF(HighlightRecorder, Log, "paused");
 	}
 	//allow unpause to occur if we are actually paused or if we happened to pause on the same frame as recording start
 	else if (!bPause && (PauseTimestamp != 0 || PauseTimestamp == GetRecordingTime()))
@@ -104,7 +104,7 @@ bool FHighlightRecorder::Pause(bool bPause)
 		PauseTimestamp = 0;
 		FPlatformMisc::MemoryBarrier();
 		State = EState::Recording;
-		UE_LOG(HighlightRecorder, Log, TEXT("resumed after %.3f s"), LastPausedDuration.GetTotalSeconds());
+		UE_LOGF(HighlightRecorder, Log, "resumed after %.3f s", LastPausedDuration.GetTotalSeconds());
 	}
 
 	return true;
@@ -125,7 +125,7 @@ void FHighlightRecorder::Stop()
 		BackgroundSaving.Reset();
 	}
 
-	UE_LOG(HighlightRecorder, Log, TEXT("recording stopped"));
+	UE_LOGF(HighlightRecorder, Log, "recording stopped");
 }
 
 FTimespan FHighlightRecorder::GetRecordingTime() const
@@ -178,17 +178,17 @@ bool FHighlightRecorder::SaveHighlight(const TCHAR* Filename, FDoneCallback InDo
 
 	if (State == EState::Stopped)
 	{
-		UE_LOG(HighlightRecorder, Error, TEXT("cannot save clip when recording is stopped"));
+		UE_LOGF(HighlightRecorder, Error, "cannot save clip when recording is stopped");
 		return false;
 	}
 
 	if (bSaving)
 	{
-		UE_LOG(HighlightRecorder, Error, TEXT("saving is busy with the previous clip"));
+		UE_LOGF(HighlightRecorder, Error, "saving is busy with the previous clip");
 		return false;
 	}
 
-	UE_LOG(HighlightRecorder, Log, TEXT("start saving to %s, max duration %.3f"), Filename, MaxDurationSecs);
+	UE_LOGF(HighlightRecorder, Log, "start saving to %ls, max duration %.3f", Filename, MaxDurationSecs);
 
 	auto& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 	FString FullFilename = PlatformFile.ConvertToAbsolutePathForExternalAppForWrite(*(FPaths::VideoCaptureDir() + Filename));
@@ -224,7 +224,7 @@ bool FHighlightRecorder::SaveHighlightInBackground(const FString& Filename, doub
 	bool bRes = SaveHighlightInBackgroundImpl(Filename, MaxDurationSecs);
 
 	double PassedSecs = FPlatformTime::Seconds() - T0;
-	UE_LOG(HighlightRecorder, Log, TEXT("saving to %s %s, took %.3f secs"), *Filename, bRes ? TEXT("succeeded") : TEXT("failed"), PassedSecs);
+	UE_LOGF(HighlightRecorder, Log, "saving to %ls %ls, took %.3f secs", *Filename, bRes ? TEXT("succeeded") : TEXT("failed"), PassedSecs);
 
 	DoneCallback(bRes, Filename);
 	bSaving = false;
@@ -242,7 +242,7 @@ bool FHighlightRecorder::SaveHighlightInBackgroundImpl(const FString& Filename, 
 
 	if (Samples.Num()==0)
 	{
-		UE_LOG(HighlightRecorder, Error, TEXT("no samples to save to .mp4"));
+		UE_LOGF(HighlightRecorder, Error, "no samples to save to .mp4");
 		return false;
 	}
 
@@ -277,12 +277,12 @@ bool FHighlightRecorder::SaveHighlightInBackgroundImpl(const FString& Filename, 
 
 	if (FirstSampleIndex == Samples.Num())
 	{
-		UE_LOG(HighlightRecorder, Error, TEXT("no samples to save to .mp4"));
+		UE_LOGF(HighlightRecorder, Error, "no samples to save to .mp4");
 		return false;
 	}
 
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_LOG(HighlightRecorder, Verbose, TEXT("writting %d samples to .mp4, %.3f s, starting from %.3f s, index %d"),
+	UE_LOGF(HighlightRecorder, Verbose, "writting %d samples to .mp4, %.3f s, starting from %.3f s, index %d",
 		Samples.Num() - FirstSampleIndex,
 		(Samples.Last().Timestamp - StartTime + Samples.Last().Duration).GetTotalSeconds(),
 		StartTime.GetTotalSeconds(),
@@ -321,7 +321,7 @@ bool FHighlightRecorder::InitialiseMp4Writer(const FString& FullFilename, bool b
 		bool bRes = PlatformFile.CreateDirectory(*DirName);
 		if (!bRes)
 		{
-			UE_LOG(HighlightRecorder, Error, TEXT("Can't create directory %s"), *DirName);
+			UE_LOGF(HighlightRecorder, Error, "Can't create directory %ls", *DirName);
 			return false;
 		}
 	}
@@ -340,7 +340,7 @@ bool FHighlightRecorder::InitialiseMp4Writer(const FString& FullFilename, bool b
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		if (AudioConfig.Key == "")
 		{
-			UE_LOG(HighlightRecorder, Error, TEXT("Could not get audio config"));
+			UE_LOGF(HighlightRecorder, Error, "Could not get audio config");
 			return false;
 		}
 		
@@ -360,7 +360,7 @@ bool FHighlightRecorder::InitialiseMp4Writer(const FString& FullFilename, bool b
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	if (VideoConfig.Key == "")
 	{
-		UE_LOG(HighlightRecorder, Error, TEXT("Could not get video config"));
+		UE_LOGF(HighlightRecorder, Error, "Could not get video config");
 		return false;
 	}
 
@@ -398,7 +398,7 @@ bool FHighlightRecorder::GetSavingStart(const TArray<AVEncoder::FMediaPacket>& S
 	if (Samples.Num() == 0)
 	{
 		StartIndex = 0;
-		UE_LOG(HighlightRecorder, Error, TEXT("No samples to write to .mp4, max duration: %.3f"), MaxDuration.GetTotalSeconds());
+		UE_LOGF(HighlightRecorder, Error, "No samples to write to .mp4, max duration: %.3f", MaxDuration.GetTotalSeconds());
 		return false;
 	}
 
@@ -427,7 +427,7 @@ bool FHighlightRecorder::GetSavingStart(const TArray<AVEncoder::FMediaPacket>& S
 
 	if (!bFound)
 	{
-		UE_LOG(HighlightRecorder, Error, TEXT("No samples found to write to .mp4, max duration: %.3f"), MaxDuration.GetTotalSeconds());
+		UE_LOGF(HighlightRecorder, Error, "No samples found to write to .mp4, max duration: %.3f", MaxDuration.GetTotalSeconds());
 		return false;
 	}
 

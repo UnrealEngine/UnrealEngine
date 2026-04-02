@@ -1064,7 +1064,7 @@ namespace ImmediatePhysics_Chaos
 
 		UpdateInertiaConditioning(InGravity);
 
-		UE_LOG(LogChaosJoint, Verbose, TEXT("Simulate Dt = %f Steps %d x %f (Rewind %f)"), DeltaTime, NumSteps, StepTime, RewindTime);
+		UE_LOGF(LogChaosJoint, Verbose, "Simulate Dt = %f Steps %d x %f (Rewind %f)", DeltaTime, NumSteps, StepTime, RewindTime);
 		Implementation->Evolution.SetGravity(InGravity);
 		Implementation->Evolution.SetSimulationSpace(Implementation->SimulationSpace);
 		Implementation->Evolution.Advance(StepTime, NumSteps, RewindTime);

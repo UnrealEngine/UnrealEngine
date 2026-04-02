@@ -126,7 +126,7 @@ void UAssetEditorSubsystem::InitializeRecentAssets()
 	if(RecentAssetsList->GetNumItems() != RecentAssetEditors.Num())
 	{
 		bFoundRecentAssetEditorsCleanly = false;
-		UE_LOG(LogAssetEditorSubsystem, Display, TEXT("Something went wrong while loading recent assets! Num Recent Assets  = %d, Num Recent Asset Editors = %d"), RecentAssetsList->GetNumItems(), RecentAssetEditors.Num());
+		UE_LOGF(LogAssetEditorSubsystem, Display, "Something went wrong while loading recent assets! Num Recent Assets  = %d, Num Recent Asset Editors = %d", RecentAssetsList->GetNumItems(), RecentAssetEditors.Num());
 	}
 
 	// If we have corrupt data, simply ignore the asset editor list instead of potentially showing an asset in the wrong asset editor's recents
@@ -510,7 +510,7 @@ bool UAssetEditorSubsystem::OpenEditorForAsset(UObject* Asset, const EToolkitMod
 		// We also log the error if the asset was null
 		if(!Asset)
 		{
-			UE_LOG(LogAssetEditorSubsystem, Error, TEXT("%s"), *ErrorMessage.ToString());
+			UE_LOGF(LogAssetEditorSubsystem, Error, "%ls", *ErrorMessage.ToString());
 		}
 		
 		if (TSharedPtr<SNotificationItem> InfoItem = FSlateNotificationManager::Get().AddNotification(FNotificationInfo(ErrorMessage)))
@@ -544,7 +544,7 @@ bool UAssetEditorSubsystem::OpenEditorForAsset(UObject* Asset, const EToolkitMod
 		}
 	}
 
-	UE_LOG(LogAssetEditorSubsystem, Log, TEXT("Opening Asset editor for %s"), *Asset->GetFullName());
+	UE_LOGF(LogAssetEditorSubsystem, Log, "Opening Asset editor for %ls", *Asset->GetFullName());
 
 	const FString AssetPath = Asset->GetPathName();
 	EAssetOpenMethod AssetOpenMethod = OpenedMethod == EAssetTypeActivationOpenedMethod::View ? EAssetOpenMethod::View : EAssetOpenMethod::Edit;
@@ -643,11 +643,11 @@ bool UAssetEditorSubsystem::OpenEditorForAssets_Advanced(const TArray <UObject*>
 
 	if (NumNullAssets > 1)
 	{
-		UE_LOG(LogAssetEditorSubsystem, Error, TEXT("Opening Asset editors failed because of null assets"));
+		UE_LOGF(LogAssetEditorSubsystem, Error, "Opening Asset editors failed because of null assets");
 	}
 	else if (NumNullAssets > 0)
 	{
-		UE_LOG(LogAssetEditorSubsystem, Error, TEXT("Opening Asset editor failed because of null asset"));
+		UE_LOGF(LogAssetEditorSubsystem, Error, "Opening Asset editor failed because of null asset");
 	}
 
 	if (Assets.Num() == 1)
@@ -1669,10 +1669,10 @@ void UAssetEditorSubsystem::RegisterEditorModes()
 		if (EditorModes.Contains(EditorModeInfo.ID))
 		{
 			TWeakObjectPtr<UClass> RegisteredClass = EditorModes[EditorModeInfo.ID].ModeClass;
-			UE_LOG(
+			UE_LOGF(
 				LogAssetEditorSubsystem,
 				Warning,
-				TEXT("UAssetEditorSubsystem::RegisterEditorModes : Attempting to initialize duplicate mode with name '%s'. Conflicting classes: '%s' and '%s'."),
+				"UAssetEditorSubsystem::RegisterEditorModes : Attempting to initialize duplicate mode with name '%ls'. Conflicting classes: '%ls' and '%ls'.",
 				*EditorModeInfo.ID.ToString(),
 				*ModeClass->GetName(),
 				*RegisteredClass.Get()->GetName()

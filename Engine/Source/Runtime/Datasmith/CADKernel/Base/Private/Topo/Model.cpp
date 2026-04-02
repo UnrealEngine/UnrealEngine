@@ -126,21 +126,21 @@ void FModel::CheckTopology()
 				{
 					if (SubShells[0].BorderEdgeCount > 0 || SubShells[0].NonManifoldEdgeCount > 0)
 					{
-						UE_LOG(LogCADKernelBase, Verbose, TEXT("Body %d shell %d is opened and has %d faces "), Body->GetId(), Shell->GetId(), Shell->FaceCount());
-						UE_LOG(LogCADKernelBase, Verbose, TEXT("and has %d border edges and %d nonManifold edges\n"), SubShells[0].BorderEdgeCount, SubShells[0].NonManifoldEdgeCount);
+						UE_LOGF(LogCADKernelBase, Verbose, "Body %d shell %d is opened and has %d faces ", Body->GetId(), Shell->GetId(), Shell->FaceCount());
+						UE_LOGF(LogCADKernelBase, Verbose, "and has %d border edges and %d nonManifold edges\n", SubShells[0].BorderEdgeCount, SubShells[0].NonManifoldEdgeCount);
 					}
 					else
 					{
-						UE_LOG(LogCADKernelBase, Verbose, TEXT("Body %d shell %d is closed and has %d faces\n"), Body->GetId(), Shell->GetId(), Shell->FaceCount());
+						UE_LOGF(LogCADKernelBase, Verbose, "Body %d shell %d is closed and has %d faces\n", Body->GetId(), Shell->GetId(), Shell->FaceCount());
 					}
 				}
 			}
 			else
 			{
-				UE_LOG(LogCADKernelBase, Verbose, TEXT("Body %d shell %d has %d subshells\n"), Body->GetId(), Shell->GetId(), SubShells.Num());
+				UE_LOGF(LogCADKernelBase, Verbose, "Body %d shell %d has %d subshells\n", Body->GetId(), Shell->GetId(), SubShells.Num());
 				for (const FFaceSubset& Subset : SubShells)
 				{
-					UE_LOG(LogCADKernelBase, Verbose, TEXT("     - Subshell of %d faces %d border edges and %d nonManifold edges\n"), Subset. Faces.Num(), Subset.BorderEdgeCount, Subset.NonManifoldEdgeCount);
+					UE_LOGF(LogCADKernelBase, Verbose, "     - Subshell of %d faces %d border edges and %d nonManifold edges\n", Subset. Faces.Num(), Subset.BorderEdgeCount, Subset.NonManifoldEdgeCount);
 				}
 			}
 		}

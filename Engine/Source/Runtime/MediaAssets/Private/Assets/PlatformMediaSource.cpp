@@ -39,7 +39,7 @@ FString UPlatformMediaSource::GetUrl() const
 	static bool bIsGettingUrl = false;
 	if (bIsGettingUrl)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::GetUrl - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaAssets, Warning, "UPlatformMediaSource::GetUrl - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return FString();
 	}
 	TGuardValue<bool> GettingUrlGuard(bIsGettingUrl, true);
@@ -165,7 +165,7 @@ bool UPlatformMediaSource::Validate() const
 	static bool bIsValidating = false;
 	if (bIsValidating)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::Validate - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaAssets, Warning, "UPlatformMediaSource::Validate - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return false;
 	}
 	TGuardValue<bool> ValidatingGuard(bIsValidating, true);
@@ -194,7 +194,7 @@ FString UPlatformMediaSource::GetDescriptionString() const
 	static bool bIsGettingConfigText = false;
 	if (bIsGettingConfigText)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::GetConfigurationDisplayText - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaAssets, Warning, "UPlatformMediaSource::GetConfigurationDisplayText - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return FString();
 	}
 	TGuardValue<bool> Guard(bIsGettingConfigText, true);
@@ -209,7 +209,7 @@ void UPlatformMediaSource::GetDetailsPanelInfoElements(TArray<FInfoElement>& Out
 	static bool bIsGettingInfoElements = false;
 	if (bIsGettingInfoElements)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::GetDetailsPanelInfoElements - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaAssets, Warning, "UPlatformMediaSource::GetDetailsPanelInfoElements - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return;
 	}
 	TGuardValue<bool> Guard(bIsGettingInfoElements, true);
@@ -265,7 +265,7 @@ bool UPlatformMediaSource::GetMediaOption(const FName& Key, bool DefaultValue) c
 	static bool bIsGettingOption = false;
 	if (bIsGettingOption)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::GetMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaAssets, Warning, "UPlatformMediaSource::GetMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return DefaultValue;
 	}
 	TGuardValue<bool> GettingOptionGuard(bIsGettingOption, true);
@@ -287,7 +287,7 @@ double UPlatformMediaSource::GetMediaOption(const FName& Key, double DefaultValu
 	static bool bIsGettingOption = false;
 	if (bIsGettingOption)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::GetMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaAssets, Warning, "UPlatformMediaSource::GetMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return DefaultValue;
 	}
 	TGuardValue<bool> GettingOptionGuard(bIsGettingOption, true);
@@ -309,7 +309,7 @@ int64 UPlatformMediaSource::GetMediaOption(const FName& Key, int64 DefaultValue)
 	static bool bIsGettingOption = false;
 	if (bIsGettingOption)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::GetMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaAssets, Warning, "UPlatformMediaSource::GetMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return DefaultValue;
 	}
 	TGuardValue<bool> GettingOptionGuard(bIsGettingOption, true);
@@ -331,7 +331,7 @@ FString UPlatformMediaSource::GetMediaOption(const FName& Key, const FString& De
 	static bool bIsGettingOption = false;
 	if (bIsGettingOption)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::GetMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaAssets, Warning, "UPlatformMediaSource::GetMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return DefaultValue;
 	}
 	TGuardValue<bool> GettingOptionGuard(bIsGettingOption, true);
@@ -353,7 +353,7 @@ FText UPlatformMediaSource::GetMediaOption(const FName& Key, const FText& Defaul
 	static bool bIsGettingOption = false;
 	if (bIsGettingOption)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::GetMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaAssets, Warning, "UPlatformMediaSource::GetMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return DefaultValue;
 	}
 	TGuardValue<bool> GettingOptionGuard(bIsGettingOption, true);
@@ -375,7 +375,7 @@ bool UPlatformMediaSource::HasMediaOption(const FName& Key) const
 	static bool bIsHasOption = false;
 	if (bIsHasOption)
 	{
-		UE_LOG(LogMediaAssets, Warning, TEXT("UPlatformMediaSource::HasMediaOption - Reentrant calls are not supported. Asset: %s"), *GetPathName());
+		UE_LOGF(LogMediaAssets, Warning, "UPlatformMediaSource::HasMediaOption - Reentrant calls are not supported. Asset: %ls", *GetPathName());
 		return false;
 	}
 	TGuardValue<bool> HasOptionGuard(bIsHasOption, true);

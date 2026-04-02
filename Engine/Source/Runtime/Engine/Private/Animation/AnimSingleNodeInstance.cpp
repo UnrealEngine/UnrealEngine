@@ -38,7 +38,7 @@ void UAnimSingleNodeInstance::SetAnimationAsset(class UAnimationAsset* NewAsset,
 #endif
 		NewAsset && NewAsset->IsValidAdditive())
 	{
-		UE_LOG(LogAnimation, Warning, TEXT("Setting an additive animation (%s) on an AnimSingleNodeInstance (%s) is not allowed. This will not function correctly in cooked builds!"), *NewAsset->GetName(), *GetFullName());
+		UE_LOGF(LogAnimation, Warning, "Setting an additive animation (%ls) on an AnimSingleNodeInstance (%ls) is not allowed. This will not function correctly in cooked builds!", *NewAsset->GetName(), *GetFullName());
 	}
 
 	USkeletalMeshComponent* MeshComponent = GetSkelMeshComponent();

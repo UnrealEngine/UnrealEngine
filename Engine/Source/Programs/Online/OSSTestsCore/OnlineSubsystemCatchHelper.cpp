@@ -126,7 +126,7 @@ TArray<FOnlineAccountCredentials> FOnlineSubsystemTestBaseFixture::GetIniCredent
 
 	if (TestAccountIndex > CredentialsArr.Num())
 	{
-		UE_LOG(LogOSSTests, Error, TEXT("Attempted to GetCredentials for more than we have stored! Add more credentials to the DefaultEngine.ini for OssTests"));
+		UE_LOGF(LogOSSTests, Error, "Attempted to GetCredentials for more than we have stored! Add more credentials to the DefaultEngine.ini for OssTests");
 		return TArray<FOnlineAccountCredentials>();
 	}
 
@@ -562,22 +562,22 @@ bool FOnlineSubsystemFixtureInvoker::IsRunningTestSkipOnTags(const FString& Serv
 		}
 		case EDisableReason::AgainstService:
 		{
-			UE_LOG(LogOSSTests, Verbose, TEXT("Test skipped due to run against this service."));
+			UE_LOGF(LogOSSTests, Verbose, "Test skipped due to run against this service.");
 			break;
 		}
 		case EDisableReason::ExclusiveService:
 		{
-			UE_LOG(LogOSSTests, Verbose, TEXT("Test skipped due to exclusive service run."));
+			UE_LOGF(LogOSSTests, Verbose, "Test skipped due to exclusive service run.");
 			break;
 		}
 		case EDisableReason::DisableTagPresence:
 		{
-			UE_LOG(LogOSSTests, Verbose, TEXT("Test skipped due to disable tag presence."));
+			UE_LOGF(LogOSSTests, Verbose, "Test skipped due to disable tag presence.");
 			break;
 		}
 		default:
 		{
-			UE_LOG(LogOSSTests, Error, TEXT("Test skipped due to unknown reason!"));
+			UE_LOGF(LogOSSTests, Error, "Test skipped due to unknown reason!");
 			break;
 		}
 	}

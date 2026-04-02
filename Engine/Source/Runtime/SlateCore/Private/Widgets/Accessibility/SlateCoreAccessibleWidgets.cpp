@@ -192,7 +192,7 @@ bool FSlateAccessibleWidget::SetUserFocus(const FAccessibleUserIndex UserIndex)
 	// Most likely a mistake to set focus on a widget that cannot currently accept focus
 	if (!CanCurrentlyAcceptAccessibleFocus())
 	{
-		UE_LOG(LogAccessibility, Warning, TEXT("Accessible widget %s cannot currently be focused. Focus not changed."), *ToString());
+		UE_LOGF(LogAccessibility, Warning, "Accessible widget %ls cannot currently be focused. Focus not changed.", *ToString());
 		return false;
 	}
 	if (SupportsFocus())

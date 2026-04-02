@@ -61,17 +61,17 @@ void FDatabase::RemoveEntity(FEntity& Entity)
 	FIdent EntityId = Entity.GetId();
 	if (EntityId == 0)
 	{
-		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the entity is not in the database.\n"));
+		UE_LOGF(LogCADKernelBase, Verbose, "Warning in FDataBasse::RemoveEntity: the entity is not in the database.\n");
 	}
 	else if (EntityId >= (FIdent)DatabaseEntities.Num())
 	{
-		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the Id=%d is not yet defined, the entity has never exist.\n"), EntityId);
+		UE_LOGF(LogCADKernelBase, Verbose, "Warning in FDataBasse::RemoveEntity: the Id=%d is not yet defined, the entity has never exist.\n", EntityId);
 	}
 	else if (DatabaseEntities[EntityId].IsValid())
 	{
 		if (DatabaseEntities[EntityId].Get() != &Entity)
 		{
-			UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the entity with Id=%d is not in the database.\n"), EntityId);
+			UE_LOGF(LogCADKernelBase, Verbose, "Warning in FDataBasse::RemoveEntity: the entity with Id=%d is not in the database.\n", EntityId);
 			return;
 		}
 		DatabaseEntities[EntityId] = TSharedPtr<FEntity>();
@@ -79,7 +79,7 @@ void FDatabase::RemoveEntity(FEntity& Entity)
 	}
 	else
 	{
-		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the entity with Id=%d is already deleted.\n"), EntityId);
+		UE_LOGF(LogCADKernelBase, Verbose, "Warning in FDataBasse::RemoveEntity: the entity with Id=%d is already deleted.\n", EntityId);
 	}
 }
 
@@ -87,7 +87,7 @@ void FDatabase::RemoveEntity(FIdent EntityId)
 {
 	if (EntityId >= (FIdent)DatabaseEntities.Num())
 	{
-		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the Id=%d is not yet defined, the entity has never exist.\n"), EntityId);
+		UE_LOGF(LogCADKernelBase, Verbose, "Warning in FDataBasse::RemoveEntity: the Id=%d is not yet defined, the entity has never exist.\n", EntityId);
 	}
 	else if (DatabaseEntities[EntityId].IsValid())
 	{
@@ -96,7 +96,7 @@ void FDatabase::RemoveEntity(FIdent EntityId)
 	}
 	else
 	{
-		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::RemoveEntity: the entity with Id=%d is already deleted.\n"), EntityId);
+		UE_LOGF(LogCADKernelBase, Verbose, "Warning in FDataBasse::RemoveEntity: the entity with Id=%d is already deleted.\n", EntityId);
 	}
 }
 
@@ -104,12 +104,12 @@ TSharedPtr<FEntity> FDatabase::GetEntity(FIdent EntityId) const
 {
 	if (EntityId >= (FIdent)DatabaseEntities.Num())
 	{
-		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::GetEntity: the Id=%d is not yet defined\n"), EntityId);
+		UE_LOGF(LogCADKernelBase, Verbose, "Warning in FDataBasse::GetEntity: the Id=%d is not yet defined\n", EntityId);
 		return TSharedPtr<FEntity>();
 	}
 	if (!DatabaseEntities[EntityId].IsValid())
 	{
-		UE_LOG(LogCADKernelBase, Verbose, TEXT("Warning in FDataBasse::GetEntity: the entity with Id=%d no longer exists.\n"), EntityId);
+		UE_LOGF(LogCADKernelBase, Verbose, "Warning in FDataBasse::GetEntity: the entity with Id=%d no longer exists.\n", EntityId);
 	}
 	return DatabaseEntities[EntityId];
 }

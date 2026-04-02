@@ -297,7 +297,7 @@ bool FPIEPreviewDeviceModule::ReadDeviceSpecification()
 	bool bValidDeviceSpec = Device.IsValid();
 	if (!bValidDeviceSpec)
 	{
-		UE_LOG(LogPIEPreviewDevice, Warning, TEXT("Could not load device specifications for preview target device '%s'"), *PreviewDevice);
+		UE_LOGF(LogPIEPreviewDevice, Warning, "Could not load device specifications for preview target device '%ls'", *PreviewDevice);
 	}
 
 	return bValidDeviceSpec;

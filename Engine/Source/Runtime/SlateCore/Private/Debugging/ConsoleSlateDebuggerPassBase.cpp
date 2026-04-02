@@ -251,7 +251,7 @@ void FConsoleSlateDebuggerPassBase::HandlePaintDebugInfo(const FPaintArgs& InArg
 			++NumberOfWidgetsUpdatedThisFrame;
 			if (bLogWidgetNameOnce)
 			{
-				UE_LOG(LogSlateDebugger, Log, TEXT("%s"), *WidgetInfo.WidgetName);
+				UE_LOGF(LogSlateDebugger, Log, "%ls", *WidgetInfo.WidgetName);
 			}
 		}
 
@@ -369,13 +369,13 @@ FConsoleSlateDebuggerPassBase::FWidgetInfo& FConsoleSlateDebuggerPassBase::AddUp
 	}
 	else if (FoundItem->Window != WindowId)
 	{
-		UE_LOG(LogSlateDebugger, Log, TEXT("The WindowId of this widget '%s' has changed since the last time it was seen."), *FoundItem->WidgetName);
+		UE_LOGF(LogSlateDebugger, Log, "The WindowId of this widget '%ls' has changed since the last time it was seen.", *FoundItem->WidgetName);
 		FoundItem->Window = WindowId;
 	}
 	
 	if (bLogWidgetName)
 	{
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), *(FoundItem->WidgetName));
+		UE_LOGF(LogSlateDebugger, Log, "%ls", *(FoundItem->WidgetName));
 	}
 	
 	FoundItem->Widget = Widget.AsWeak();

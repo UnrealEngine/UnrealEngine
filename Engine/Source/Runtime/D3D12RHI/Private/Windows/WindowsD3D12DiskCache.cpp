@@ -50,7 +50,7 @@ void FDiskCacheInterface::Init(FString &filename, bool bEnable)
 		mHeader = *(FDiskCacheHeader*)mFileStart;
 		if (mHeader.mHeaderVersion != mCurrentHeaderVersion)
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("Disk cache is stale. Disk Cache version: %d App version: %d"), mHeader.mHeaderVersion, mCurrentHeaderVersion);
+			UE_LOGF(LogD3D12RHI, Warning, "Disk cache is stale. Disk Cache version: %d App version: %d", mHeader.mHeaderVersion, mCurrentHeaderVersion);
 			ClearAndReinitialize();
 		}
 	}
@@ -264,7 +264,7 @@ void FDiskCacheInterface::ClearDiskCache()
 #else
 	bool result = DeleteFileA(mFileName.GetCharArray().GetData());
 #endif
-	UE_LOG(LogD3D12RHI, Warning, TEXT("Deleted PSO Cache with result %d"), result);
+	UE_LOGF(LogD3D12RHI, Warning, "Deleted PSO Cache with result %d", result);
 }
 
 void FDiskCacheInterface::Flush(uint32 numberOfPSOs)

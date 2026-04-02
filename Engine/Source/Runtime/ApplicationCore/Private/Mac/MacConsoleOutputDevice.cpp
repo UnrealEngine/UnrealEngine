@@ -297,7 +297,7 @@ void FMacConsoleOutputDevice::SetDefaultTextColor()
 	// Only force exit when we are not already exiting
 	if (!IsEngineExitRequested() && !MacApplication && [[NSApp orderedWindows] count] == 1)
 	{
-		UE_LOG(LogCore, Warning, TEXT("*** INTERRUPTED *** : Console Window Closed, Shutting Down"));
+		UE_LOGF(LogCore, Warning, "*** INTERRUPTED *** : Console Window Closed, Shutting Down");
 		if (GLog)
 		{
 			GLog->Panic();

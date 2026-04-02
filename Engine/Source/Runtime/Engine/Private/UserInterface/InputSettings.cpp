@@ -64,7 +64,7 @@ void UInputSettings::RemoveInvalidKeys()
 	{
 		if (!(KeyMapping.Key.IsValid() || (KeyMapping.Key.GetFName() == TEXT("None"))))
 		{
-			UE_LOG(LogInput, Warning, TEXT("Action %s uses invalid key %s."), *KeyMapping.ActionName.ToString(), *KeyMapping.Key.ToString());
+			UE_LOGF(LogInput, Warning, "Action %ls uses invalid key %ls.", *KeyMapping.ActionName.ToString(), *KeyMapping.Key.ToString());
 			InvalidIndices.Add(CurrentIndex);
 		}
 		CurrentIndex++;
@@ -86,7 +86,7 @@ void UInputSettings::RemoveInvalidKeys()
 		}
 		else
 		{
-			UE_LOG(LogInput, Warning, TEXT("Use -RemoveInvalidKeys to remove instances of these keys from the action mapping."));
+			UE_LOGF(LogInput, Warning, "Use -RemoveInvalidKeys to remove instances of these keys from the action mapping.");
 		}
 	}
 }
@@ -103,7 +103,7 @@ void UInputSettings::PostInitProperties()
 	{
 		if (KeyMapping.Key.IsDeprecated())
 		{
-			UE_LOG(LogInput, Warning, TEXT("Action %s uses deprecated key %s."), *KeyMapping.ActionName.ToString(), *KeyMapping.Key.ToString());
+			UE_LOGF(LogInput, Warning, "Action %ls uses deprecated key %ls.", *KeyMapping.ActionName.ToString(), *KeyMapping.Key.ToString());
 		}
 	}
 
@@ -111,7 +111,7 @@ void UInputSettings::PostInitProperties()
 	{
 		if (KeyMapping.Key.IsDeprecated())
 		{
-			UE_LOG(LogInput, Warning, TEXT("Axis %s uses deprecated key %s."), *KeyMapping.AxisName.ToString(), *KeyMapping.Key.ToString());
+			UE_LOGF(LogInput, Warning, "Axis %ls uses deprecated key %ls.", *KeyMapping.AxisName.ToString(), *KeyMapping.Key.ToString());
 		}
 	}
 

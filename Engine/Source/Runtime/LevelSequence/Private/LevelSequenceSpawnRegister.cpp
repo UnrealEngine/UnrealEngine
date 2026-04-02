@@ -54,9 +54,9 @@ void FLevelSequenceSpawnRegister::DestroySpawnedObject(UObject& Object, UMovieSc
 			}
 		}
 
-		UE_LOG(
+		UE_LOGF(
 			LogMovieScene, Error,
-			TEXT("No valid object spawner found to destroy spawned object '%s' of type '%s'."),
+			"No valid object spawner found to destroy spawned object '%ls' of type '%ls'.",
 			*Object.GetPathName(), *Object.GetClass()->GetName());
 	}
 }

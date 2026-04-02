@@ -32,7 +32,7 @@ namespace Audio
 	{
 		if (bAllocationInPermanentPool)
 		{
-			UE_LOG(LogAudioMixer, Fatal, TEXT("Can't free resource '%s' as it was allocated in permanent pool."), *ResourceName);
+			UE_LOGF(LogAudioMixer, Fatal, "Can't free resource '%ls' as it was allocated in permanent pool.", *ResourceName);
 		}
 
 		if (DecompressionState)
@@ -134,7 +134,7 @@ namespace Audio
 	{
 		if (!DecompressionState)
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Attempting to read compressed info without a compression state instance for resource '%s'"), *ResourceName);
+			UE_LOGF(LogAudioMixer, Warning, "Attempting to read compressed info without a compression state instance for resource '%ls'", *ResourceName);
 			return false;
 		}
 
@@ -144,7 +144,7 @@ namespace Audio
 
 		if (!SoundWave->GetResourceData() || !SoundWave->GetResourceSize())
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Failed to read compressed info of '%s' because there was no resource data or invalid resource size."), *ResourceName);
+			UE_LOGF(LogAudioMixer, Warning, "Failed to read compressed info of '%ls' because there was no resource data or invalid resource size.", *ResourceName);
 			return false;
 		}
 
@@ -155,7 +155,7 @@ namespace Audio
 		}
 		else
 		{
-			UE_LOG(LogAudioMixer, Warning, TEXT("Failed to read compressed info of '%s'."), *ResourceName);
+			UE_LOGF(LogAudioMixer, Warning, "Failed to read compressed info of '%ls'.", *ResourceName);
 		}
 		return false;
 	}
@@ -276,7 +276,7 @@ namespace Audio
 		// Ignore attempts to create if this wave has been flagged as containing errors
 		if (InWave->HasError())
 		{
-			UE_LOG(LogAudioMixer, VeryVerbose, TEXT("FMixerBuffer::CreateStreamingBuffer, ignoring '%s' as it contains previously seen errors"), *InWave->GetName() );
+			UE_LOGF(LogAudioMixer, VeryVerbose, "FMixerBuffer::CreateStreamingBuffer, ignoring '%ls' as it contains previously seen errors", *InWave->GetName() );
 			return nullptr;
 		}
 
@@ -330,8 +330,8 @@ namespace Audio
 			// does not signify any issue with the asset itself, so don't mark it as invalid.
 			if (InWave && !InWave->IsSeekable())
 			{
-				UE_LOG(LogAudioMixer, Warning,
-					TEXT("FMixerBuffer::CreateStreamingBuffer failed to StreamCompressedInfo on SoundWave '%s'.  Invalidating wave resource data (asset now requires re-cook)."),
+				UE_LOGF(LogAudioMixer, Warning,
+					"FMixerBuffer::CreateStreamingBuffer failed to StreamCompressedInfo on SoundWave '%ls'.  Invalidating wave resource data (asset now requires re-cook).",
 					*InWave->GetName());
 
 				InWave->DecompressionType = DTYPE_Invalid;

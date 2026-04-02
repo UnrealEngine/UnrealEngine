@@ -24,7 +24,7 @@ bool FBoneReference::Initialize(const FBoneContainer& RequiredBones)
 		{
 			if (SkeletonAsset->GetReferenceSkeleton().FindBoneIndex(BoneName) == INDEX_NONE)
 			{
-				UE_LOG(LogAnimation, Log, TEXT("FBoneReference::Initialize BoneIndex for Bone '%s' does not exist in Skeleton '%s'"),
+				UE_LOGF(LogAnimation, Log, "FBoneReference::Initialize BoneIndex for Bone '%ls' does not exist in Skeleton '%ls'",
 					*BoneName.ToString(), *GetNameSafe(SkeletonAsset));
 			}
 		}

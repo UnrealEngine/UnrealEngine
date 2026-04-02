@@ -1358,7 +1358,7 @@ FIncrementalCookAttachments FIncrementalCookAttachments::Collect(const UPackage*
 
 		// INCREMENTALCOOK_TODO: This error occurs due to dependencies on _Verse.
 		// Raise Verbosity to Error once that is fixed.
-		UE_LOG(LogCook, Verbose, TEXT("%s"), *LogText);
+		UE_LOGF(LogCook, Verbose, "%ls", *LogText);
 	}
 
 	Result.BuildDefinitions = FBuildDefinitionList::Collect(Package, TargetPlatform);
@@ -1412,8 +1412,7 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 			case EWhereCooked::ExtraReleaseVersionAssets:
 				UE_CALL_ONCE([&]
 					{
-						UE_LOG(LogCook, Warning, TEXT("CookDependency fetch was requested for package %s with EWhereCooked::ExtraReleaseVersionAssets, which is not handled. ")
-							TEXT("TransitiveBuildDepencies will be missing and false positive incremental skips could result."),
+						UE_LOGF(LogCook, Warning, "CookDependency fetch was requested for package %ls with EWhereCooked::ExtraReleaseVersionAssets, which is not handled. " "TransitiveBuildDepencies will be missing and false positive incremental skips could result.",
 							*Id.PackageName.ToString());
 					});
 				Callback(Id.PackageName, FIncrementalCookAttachments());
@@ -1421,8 +1420,7 @@ void FIncrementalCookAttachments::Fetch(TArrayView<FPackageIncrementalCookId> Pa
 			default:
 				UE_CALL_ONCE([&]
 					{
-						UE_LOG(LogCook, Warning, TEXT("CookDependency fetch was requested for package %s with EWhereCooked value %d, which is not handled. ")
-							TEXT("TransitiveBuildDepencies will be missing and false positive incremental skips could result."),
+						UE_LOGF(LogCook, Warning, "CookDependency fetch was requested for package %ls with EWhereCooked value %d, which is not handled. " "TransitiveBuildDepencies will be missing and false positive incremental skips could result.",
 							*Id.PackageName.ToString(), Id.WhereCooked);
 					});
 				Callback(Id.PackageName, FIncrementalCookAttachments());

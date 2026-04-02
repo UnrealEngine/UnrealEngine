@@ -29,7 +29,7 @@ namespace UE::NNE
 
 			if (Runtimes.Contains(RuntimeName))
 			{
-				UE_LOG(LogNNE, Warning, TEXT("Runtime %s is already registered"), *RuntimeName);
+				UE_LOGF(LogNNE, Warning, "Runtime %ls is already registered", *RuntimeName);
 				return EResultStatus::Fail;
 			}
 

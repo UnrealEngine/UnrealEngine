@@ -501,7 +501,7 @@ namespace LumenScreenProbeGather
 
 			if (!bLogged)
 			{
-				UE_LOG(LogRenderer, Warning, TEXT("Increased Lumen ScreenProbeGather DownsampleFactor to %u (%u requested) to avoid overflowing max 2d texture size, quality loss."), MinDownsampleFactor, UnclampedDownsampleFactor);
+				UE_LOGF(LogRenderer, Warning, "Increased Lumen ScreenProbeGather DownsampleFactor to %u (%u requested) to avoid overflowing max 2d texture size, quality loss.", MinDownsampleFactor, UnclampedDownsampleFactor);
 				bLogged = true;
 			}
 		}

@@ -1953,7 +1953,7 @@ static void ToggleLight(const TArray<FString>& Args)
 				if (LightName.Contains(ToggleName) )
 				{
 					Light->ToggleVisibility(/*bPropagateToChildren=*/ false);
-					UE_LOG(LogConsoleResponse,Display,TEXT("Now%svisible: %s"),
+					UE_LOGF(LogConsoleResponse,Display,"Now%lsvisible: %ls",
 						Light->IsVisible() ? TEXT("") : TEXT(" not "),
 						*Light->GetFullName()
 						);

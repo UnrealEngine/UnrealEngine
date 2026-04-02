@@ -611,7 +611,7 @@ void FWidgetSnapshotData::LoadSnapshotFromJson(const TSharedRef<FJsonObject>& In
 		const double VersionNumber = InRootJsonObject->GetNumberField(TEXT("Version"));
 		if (VersionNumber < SnapshotJsonVersion)
 		{
-			UE_LOG(LogSlate, Error, TEXT("The version of the snapshot (%f) is older than the current version (%f). New fields will be initialized to their defaulted value."), VersionNumber, SnapshotJsonVersion);
+			UE_LOGF(LogSlate, Error, "The version of the snapshot (%f) is older than the current version (%f). New fields will be initialized to their defaulted value.", VersionNumber, SnapshotJsonVersion);
 		}
 	}
 

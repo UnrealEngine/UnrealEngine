@@ -13,7 +13,7 @@
 TSharedPtr<FContentBundleClient> FContentBundleClient::CreateClient(const UContentBundleDescriptor* InContentBundleDescriptor, FString const& InDisplayName)
 {
 	TSharedPtr<FContentBundleClient> ContentBundleClient = GEngine->GetEngineSubsystem<UContentBundleEngineSubsystem>()->RegisterContentBundle(InContentBundleDescriptor, InDisplayName);
-	UE_CLOG(ContentBundleClient == nullptr, LogContentBundle, Error, TEXT("FContentBundleClient::CreateClient failed to create a content bundle client for %s using %s"), *InDisplayName, *InContentBundleDescriptor->GetDisplayName());
+	UE_CLOGF(ContentBundleClient == nullptr, LogContentBundle, Error, "FContentBundleClient::CreateClient failed to create a content bundle client for %ls using %ls", *InDisplayName, *InContentBundleDescriptor->GetDisplayName());
 	return ContentBundleClient;
 }
 
@@ -22,7 +22,7 @@ FContentBundleClient::FContentBundleClient(const UContentBundleDescriptor* InCon
 	, DisplayName(InDisplayName)
 	, State(EContentBundleClientState::Unregistered)
 {
-	UE_LOG(LogContentBundle, Verbose, TEXT("[CB: %s] Client Created"), *GetDescriptor()->GetDisplayName());
+	UE_LOGF(LogContentBundle, Verbose, "[CB: %ls] Client Created", *GetDescriptor()->GetDisplayName());
 	SetState(EContentBundleClientState::Registered);
 }
 
@@ -35,7 +35,7 @@ void FContentBundleClient::RequestContentInjection()
 	}
 	else
 	{
-		UE_LOG(LogContentBundle, Log, TEXT("[CB: %s] Client failed to request content injection. Its state is %s"), *GetDescriptor()->GetDisplayName(), *UEnum::GetDisplayValueAsText(State).ToString());
+		UE_LOGF(LogContentBundle, Log, "[CB: %ls] Client failed to request content injection. Its state is %ls", *GetDescriptor()->GetDisplayName(), *UEnum::GetDisplayValueAsText(State).ToString());
 	}
 }
 
@@ -44,7 +44,7 @@ void FContentBundleClient::RequestRemoveContent()
 	if (State == EContentBundleClientState::Unregistered)
 	{
 		check(!HasContentToRemove());
-		UE_LOG(LogContentBundle, Warning, TEXT("[CB: %s] Requesting content removal on an unregistered client."), *GetDescriptor()->GetDisplayName());
+		UE_LOGF(LogContentBundle, Warning, "[CB: %ls] Requesting content removal on an unregistered client.", *GetDescriptor()->GetDisplayName());
 		return;
 	}
 
@@ -72,7 +72,7 @@ void FContentBundleClient::RequestUnregister()
 	}
 	else
 	{
-		UE_LOG(LogContentBundle, Log, TEXT("[CB: %s] Client failed to request unregister. Its state is %s"), *GetDescriptor()->GetDisplayName(), *UEnum::GetDisplayValueAsText(State).ToString());
+		UE_LOGF(LogContentBundle, Log, "[CB: %ls] Client failed to request unregister. Its state is %ls", *GetDescriptor()->GetDisplayName(), *UEnum::GetDisplayValueAsText(State).ToString());
 	}
 }
 
@@ -128,12 +128,12 @@ void FContentBundleClient::SetWorldContentState(UWorld* World, EWorldContentStat
 {
 	if (EWorldContentState* OldState = WorldContentStates.Find(World))
 	{
-		UE_LOG(LogContentBundle, Verbose, TEXT("%s Client WorldState changing from %s to %s"), *ContentBundle::Log::MakeDebugInfoString(*this, World), *UEnum::GetDisplayValueAsText(*OldState).ToString(), *UEnum::GetDisplayValueAsText(NewState).ToString());
+		UE_LOGF(LogContentBundle, Verbose, "%ls Client WorldState changing from %ls to %ls", *ContentBundle::Log::MakeDebugInfoString(*this, World), *UEnum::GetDisplayValueAsText(*OldState).ToString(), *UEnum::GetDisplayValueAsText(NewState).ToString());
 		*OldState = NewState;
 		return;
 	}
 	
-	UE_LOG(LogContentBundle, Verbose, TEXT("%s Client WorldState changing to %s"), *ContentBundle::Log::MakeDebugInfoString(*this, World), *UEnum::GetDisplayValueAsText(NewState).ToString());
+	UE_LOGF(LogContentBundle, Verbose, "%ls Client WorldState changing to %ls", *ContentBundle::Log::MakeDebugInfoString(*this, World), *UEnum::GetDisplayValueAsText(NewState).ToString());
 	WorldContentStates.Add(World, NewState);
 }
 
@@ -165,7 +165,7 @@ void FContentBundleClient::SetState(EContentBundleClientState NewState)
 {
 	check(NewState != State);
 
-	UE_LOG(LogContentBundle, Verbose, TEXT("%s Client State changing from %s to %s"), 
+	UE_LOGF(LogContentBundle, Verbose, "%ls Client State changing from %ls to %ls", 
 		*ContentBundle::Log::MakeDebugInfoString(*this), *UEnum::GetDisplayValueAsText(State).ToString(), *UEnum::GetDisplayValueAsText(NewState).ToString());
 
 	State = NewState;

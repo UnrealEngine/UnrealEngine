@@ -694,7 +694,7 @@ class FFileHandleWindows : public IFileHandle
 			// we render the file handle unusable if this condition occurs
 			FileSize = -1;
 
-			UE_LOG(LogTemp, Warning, TEXT("GetFileSizeEx: Failed to get file size for handle!"));
+			UE_LOGF(LogTemp, Warning, "GetFileSizeEx: Failed to get file size for handle!");
 		}
 	}
 
@@ -1038,9 +1038,9 @@ public:
 	{
 		// can't delete the file before you delete all outstanding regions
 #if UE_BUILD_SHIPPING
-		UE_CLOG(NumOutstandingRegions.load(std::memory_order_relaxed), LogHAL, Error, TEXT("Cleaning mapped file with alive mapped regions: %s"), *DebugFilename);
+		UE_CLOGF(NumOutstandingRegions.load(std::memory_order_relaxed), LogHAL, Error, "Cleaning mapped file with alive mapped regions: %ls", *DebugFilename);
 #else
-		UE_CLOG(NumOutstandingRegions.load(std::memory_order_relaxed), LogHAL, Fatal, TEXT("Cleaning mapped file with alive mapped regions: %s"), *DebugFilename);
+		UE_CLOGF(NumOutstandingRegions.load(std::memory_order_relaxed), LogHAL, Fatal, "Cleaning mapped file with alive mapped regions: %ls", *DebugFilename);
 #endif
 
 		CloseHandle(MappingHandle);

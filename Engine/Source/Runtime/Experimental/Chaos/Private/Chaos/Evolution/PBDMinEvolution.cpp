@@ -104,7 +104,7 @@ namespace Chaos
 			// E.g., for 4 steps this will be: 1/4, 1/2, 3/4, 1
 			const FReal StepFraction = (FReal)(Step + 1) / (FReal)(NumSteps);
 
-			UE_LOG(LogChaosMinEvolution, Verbose, TEXT("Advance dt = %f [%d/%d]"), StepDt, Step + 1, NumSteps);
+			UE_LOGF(LogChaosMinEvolution, Verbose, "Advance dt = %f [%d/%d]", StepDt, Step + 1, NumSteps);
 
 			AdvanceOneTimeStep(StepDt, StepFraction);
 		}
@@ -178,7 +178,7 @@ namespace Chaos
 		SCOPE_CYCLE_COUNTER(STAT_MinEvolution_Rewind);
 
 		const FReal T = (Dt - RewindDt) / Dt;
-		UE_LOG(LogChaosMinEvolution, Verbose, TEXT("Rewind dt = %f; rt = %f; T = %f"), Dt, RewindDt, T);
+		UE_LOGF(LogChaosMinEvolution, Verbose, "Rewind dt = %f; rt = %f; T = %f", Dt, RewindDt, T);
 		for (TTransientPBDRigidParticleHandle<FReal, 3>& Particle : Particles.GetActiveParticlesView())
 		{
 			if (Particle.ObjectState() == EObjectStateType::Dynamic)

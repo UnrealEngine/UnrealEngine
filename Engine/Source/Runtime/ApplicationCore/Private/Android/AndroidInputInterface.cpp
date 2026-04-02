@@ -207,7 +207,7 @@ FAndroidInputInterface::FAndroidInputInterface(const TSharedRef< FGenericApplica
 		extern bool AndroidThunkCpp_InitGameControllerManager();
 		if (!AndroidThunkCpp_InitGameControllerManager())
 		{
-			UE_LOG(LogAndroid, Error, TEXT("GameControllerManager initialization failed!"));
+			UE_LOGF(LogAndroid, Error, "GameControllerManager initialization failed!");
 		}
 	}
 }
@@ -1142,7 +1142,7 @@ void FAndroidInputInterface::SendControllerEvents()
 						if (Pair.Value.Descriptor.Equals(CurrentDevice.Descriptor))
 						{
 							DeviceToRemove.Push(Pair.Key);
-							UE_LOG(LogAndroid, Error, TEXT("Found input device with same descriptor! DeviceId = %d, DeviceName=%s, Descriptor=%s"),
+							UE_LOGF(LogAndroid, Error, "Found input device with same descriptor! DeviceId = %d, DeviceName=%ls, Descriptor=%ls",
 								Pair.Key, *(Pair.Value.Name.ToString()), *(Pair.Value.Descriptor));
 						}
 					}
@@ -1160,8 +1160,8 @@ void FAndroidInputInterface::SendControllerEvents()
 						}
 					}
 
-					UE_LOG(LogAndroid, Log, 
-						TEXT("New input device recorded: ControllerId = %d, DeviceId=%d, ControllerType=%d, DeviceName=%s, Descriptor=%s, FeedbackMotorCount=%d"),
+					UE_LOGF(LogAndroid, Log, 
+						"New input device recorded: ControllerId = %d, DeviceId=%d, ControllerType=%d, DeviceName=%ls, Descriptor=%ls, FeedbackMotorCount=%d",
 						FindControllerId(CurrentDevice.DeviceId), CurrentDevice.DeviceId, CurrentDevice.DeviceType, 
 						*(CurrentDevice.Name.ToString()), *CurrentDevice.Descriptor, CurrentDevice.FeedbackMotorCount);
 				}
@@ -1169,7 +1169,7 @@ void FAndroidInputInterface::SendControllerEvents()
 				{
 					// Couldn't get the device info from Java side. Discard this device.
 					DeviceToRemove.Push(KVPair.Key);
-					UE_LOG(LogAndroid, Error, TEXT("Failed to assign gamepad controller %d: DeviceId=%d"), FindControllerId(KVPair.Key), CurrentDevice.DeviceId);
+					UE_LOGF(LogAndroid, Error, "Failed to assign gamepad controller %d: DeviceId=%d", FindControllerId(KVPair.Key), CurrentDevice.DeviceId);
 				}
 			}
 		}
@@ -1216,7 +1216,7 @@ void FAndroidInputInterface::SendControllerEvents()
 					MapControllerToPlayer(TouchDeviceInfo->Descriptor, EInputDeviceConnectionState::Connected);
 				}
 
-				UE_LOG(LogAndroid, Log, TEXT("Touch Screen state changed to Valid, DeviceId = %d"), Touch.DeviceId);
+				UE_LOGF(LogAndroid, Log, "Touch Screen state changed to Valid, DeviceId = %d", Touch.DeviceId);
 
 				DumpInputDevices();
 			}
@@ -1603,7 +1603,7 @@ void FAndroidInputInterface::RemoveInputDevice(int32 DeviceId)
 	FAndroidInputDeviceInfo* DeviceInfo = InputDeviceInfoMap.Find(DeviceId);
 	if (DeviceInfo == nullptr)
 	{
-		UE_LOG(LogAndroid, Error, TEXT("Nonexistent input device removed, DeviceId = %d"), DeviceId);
+		UE_LOGF(LogAndroid, Error, "Nonexistent input device removed, DeviceId = %d", DeviceId);
 		return;
 	}
 
@@ -1636,7 +1636,7 @@ void FAndroidInputInterface::RemoveInputDevice(int32 DeviceId)
 void FAndroidInputInterface::DumpInputDevices()
 {
 #if UE_BUILD_DEVELOPMENT
-	UE_LOG(LogAndroid, Log, TEXT("===== Dump Input Devices ====="));
+	UE_LOGF(LogAndroid, Log, "===== Dump Input Devices =====");
 
 	for (TPair<int32, FAndroidInputDeviceInfo> KVP : InputDeviceInfoMap)
 	{
@@ -1644,11 +1644,11 @@ void FAndroidInputInterface::DumpInputDevices()
 		FInputDeviceId InputDeviceId = InternalDeviceIdMappings.FindDeviceId(Info.Descriptor);
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		FPlatformUserId UserId = DeviceMapper.GetUserForInputDevice(InputDeviceId);
-		UE_LOG(LogAndroid, Log, TEXT("DeviceInfo, DeviceId = %03d, Type = %d, State = %d, IsExternal = %d, InputDeviceId = %02d, UserId = %02d, Name = %s"),
+		UE_LOGF(LogAndroid, Log, "DeviceInfo, DeviceId = %03d, Type = %d, State = %d, IsExternal = %d, InputDeviceId = %02d, UserId = %02d, Name = %ls",
 			Info.DeviceId, Info.DeviceType, Info.DeviceState, Info.IsExternal, InputDeviceId.GetId(), UserId.GetInternalId(), *(Info.Name.ToString()));
 	}
 	
-	UE_LOG(LogAndroid, Log, TEXT("---"));
+	UE_LOGF(LogAndroid, Log, "---");
 
 	for (TPair<FInputDeviceId, FAndroidGamepadDeviceMapping> KVP : GameControllerDataMap)
 	{
@@ -1656,19 +1656,19 @@ void FAndroidInputInterface::DumpInputDevices()
 		const FAndroidGamepadDeviceMapping& Data = KVP.Value;
 		if (Data.DeviceConfig.IsValid())
 		{
-			UE_LOG(LogAndroid, Log, TEXT("DeviceData, InputDeviceId = %02d, ControllerClass = %d"),
+			UE_LOGF(LogAndroid, Log, "DeviceData, InputDeviceId = %02d, ControllerClass = %d",
 				InputDeviceId.GetId(), Data.DeviceConfig.Pin()->ControllerClass);
 		}
 	}
 
-	UE_LOG(LogAndroid, Log, TEXT("---"));
+	UE_LOGF(LogAndroid, Log, "---");
 
 	for (int32 DeviceId : GameControllerIdMapping)
 	{
-		UE_LOG(LogAndroid, Log, TEXT("ControllerId, DeviceId = %03d"), DeviceId);
+		UE_LOGF(LogAndroid, Log, "ControllerId, DeviceId = %03d", DeviceId);
 	}
 
-	UE_LOG(LogAndroid, Log, TEXT("=============================="));
+	UE_LOGF(LogAndroid, Log, "==============================");
 #endif //UE_BUILD_DEVELOPMENT
 }
 
@@ -1711,7 +1711,7 @@ void FAndroidInputInterface::JoystickAxisEvent(int32 DeviceId, int32 AxisId, flo
 	{
 		MapControllerToPlayer(DeviceInfo->Descriptor, EInputDeviceConnectionState::Connected);
 		DeviceInfo->DeviceState = MappingState::Valid;
-		UE_LOG(LogAndroid, Log, TEXT("Gamepad state changed to Valid, DeviceId = %d"), DeviceId);
+		UE_LOGF(LogAndroid, Log, "Gamepad state changed to Valid, DeviceId = %d", DeviceId);
 	}
 
 	if (DeviceData == nullptr || !DeviceData->DeviceConfig.IsValid())
@@ -1859,7 +1859,7 @@ void FAndroidInputInterface::JoystickButtonEvent(int32 deviceId, int32 buttonId,
 	{
 		MapControllerToPlayer(DeviceInfo->Descriptor, EInputDeviceConnectionState::Connected);
 		DeviceInfo->DeviceState = MappingState::Valid;
-		UE_LOG(LogAndroid, Log, TEXT("Gamepad state changed to Valid, DeviceId = %d"), deviceId);
+		UE_LOGF(LogAndroid, Log, "Gamepad state changed to Valid, DeviceId = %d", deviceId);
 		DumpInputDevices();
 	}
 

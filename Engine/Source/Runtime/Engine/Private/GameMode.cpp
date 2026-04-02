@@ -60,12 +60,12 @@ void AGameMode::InitGame(const FString& MapName, const FString& Options, FString
 
 	if (GameStateClass == nullptr)
 	{
-		UE_LOG(LogGameMode, Error, TEXT("GameStateClass is not set, falling back to AGameState."));
+		UE_LOGF(LogGameMode, Error, "GameStateClass is not set, falling back to AGameState.");
 		GameStateClass = AGameState::StaticClass();
 	}
 	else if (!GameStateClass->IsChildOf<AGameState>())
 	{
-		UE_LOG(LogGameMode, Error, TEXT("Mixing AGameStateBase with AGameMode is not compatible. Change AGameStateBase subclass (%s) to derive from AGameState, or make both derive from Base"), *GameStateClass->GetName());
+		UE_LOGF(LogGameMode, Error, "Mixing AGameStateBase with AGameMode is not compatible. Change AGameStateBase subclass (%ls) to derive from AGameState, or make both derive from Base", *GameStateClass->GetName());
 	}
 
 	// Bind to delegates
@@ -331,7 +331,7 @@ void AGameMode::SetMatchState(FName NewState)
 		return;
 	}
 
-	UE_LOG(LogGameMode, Display, TEXT("Match State Changed from %s to %s"), *MatchState.ToString(), *NewState.ToString());
+	UE_LOGF(LogGameMode, Display, "Match State Changed from %ls to %ls", *MatchState.ToString(), *NewState.ToString());
 	FMoviePlayerProxyBlock MoviePlayerProxyBlock;
 
 	MatchState = NewState;
@@ -382,7 +382,7 @@ void AGameMode::Tick(float DeltaSeconds)
 		// Check to see if we should start the match
 		if (ReadyToStartMatch())
 		{
-			UE_LOG(LogGameMode, Log, TEXT("GameMode returned ReadyToStartMatch"));
+			UE_LOGF(LogGameMode, Log, "GameMode returned ReadyToStartMatch");
 			StartMatch();
 		}
 	}
@@ -391,7 +391,7 @@ void AGameMode::Tick(float DeltaSeconds)
 		// Check to see if we should end the match
 		if (ReadyToEndMatch())
 		{
-			UE_LOG(LogGameMode, Log, TEXT("GameMode returned ReadyToEndMatch"));
+			UE_LOGF(LogGameMode, Log, "GameMode returned ReadyToEndMatch");
 			EndMatch();
 		}
 	}
@@ -399,7 +399,7 @@ void AGameMode::Tick(float DeltaSeconds)
 
 void AGameMode::HandleSeamlessTravelPlayer(AController*& C)
 {
-	UE_LOG(LogGameMode, Log, TEXT(">> GameMode::HandleSeamlessTravelPlayer: %s "), *C->GetName());
+	UE_LOGF(LogGameMode, Log, ">> GameMode::HandleSeamlessTravelPlayer: %ls ", *C->GetName());
 
 	APlayerController* PC = Cast<APlayerController>(C);
 
@@ -413,7 +413,7 @@ void AGameMode::HandleSeamlessTravelPlayer(AController*& C)
 			APlayerController* const NewPC = SpawnPlayerControllerCommon(PC->IsLocalPlayerController() ? ROLE_SimulatedProxy : ROLE_AutonomousProxy, PC->GetFocalLocation(), PC->GetControlRotation(), PCClassToSpawn);
 			if (NewPC == nullptr)
 			{
-				UE_LOG(LogGameMode, Warning, TEXT("Failed to spawn new PlayerController for %s (old class %s)"), *PC->GetHumanReadableName(), *PC->GetClass()->GetName());
+				UE_LOGF(LogGameMode, Warning, "Failed to spawn new PlayerController for %ls (old class %ls)", *PC->GetHumanReadableName(), *PC->GetClass()->GetName());
 				PC->Destroy();
 				return;
 			}
@@ -455,7 +455,7 @@ void AGameMode::HandleSeamlessTravelPlayer(AController*& C)
 		HandleStartingNewPlayer(PC);
 	}
 
-	UE_LOG(LogGameMode, Log, TEXT("<< GameMode::HandleSeamlessTravelPlayer: %s"), *C->GetName());
+	UE_LOGF(LogGameMode, Log, "<< GameMode::HandleSeamlessTravelPlayer: %ls", *C->GetName());
 }
 
 void AGameMode::InitSeamlessTravelPlayer(AController* NewController)
@@ -770,7 +770,7 @@ bool AGameMode::CanServerTravel(const FString& URL, bool bAbsolute)
 	// Check for an error in the server's connection
 	if (GetMatchState() == MatchState::Aborted)
 	{
-		UE_LOG(LogGameMode, Log, TEXT("Not traveling because of network error"));
+		UE_LOGF(LogGameMode, Log, "Not traveling because of network error");
 		return false;
 	}
 

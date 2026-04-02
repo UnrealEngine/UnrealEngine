@@ -336,7 +336,7 @@ void FRawStatStackNode::DebugPrint(TCHAR const* Filter, int32 InMaxDepth, int32 
 		if (!Filter || !*Filter)
 		{
 			FString TmpDebugStr = FStatsUtils::DebugPrint(Meta);
-			UE_LOG(LogStats, Log, TEXT("%s%s"), FCString::Spc(FMath::Min(TCStringSpcHelper<TCHAR>::MAX_SPACES, Depth*2)), *TmpDebugStr);
+			UE_LOGF(LogStats, Log, "%ls%ls", FCString::Spc(FMath::Min(TCStringSpcHelper<TCHAR>::MAX_SPACES, Depth*2)), *TmpDebugStr);
 		}
 
 		static int64 MinPrint = -1;
@@ -389,7 +389,7 @@ void FRawStatStackNode::DebugPrintLeafFilterInner(TCHAR const* Filter, int32 Dep
 		check(Offset >= 0);
 		for (int32 Index = 0; Index < Stack.Num(); Index++)
 		{
-			UE_LOG(LogStats, Log, TEXT("%s%s"), FCString::Spc((Index + Offset) * 2), *Stack[Index]);
+			UE_LOGF(LogStats, Log, "%ls%ls", FCString::Spc((Index + Offset) * 2), *Stack[Index]);
 		}
 		Stack.Reset();
 	}
@@ -692,7 +692,7 @@ void FStatsThreadState::ScanForAdvance(const FStatMessagesArray& Data)
 		{
 			LastFrame = GFrameCounter;
 			Profile.ValueSort(TGreater<>());
-			UE_LOG(LogStats, Log, TEXT("---- stats spam profile -------------"));
+			UE_LOGF(LogStats, Log, "---- stats spam profile -------------");
 			for (TPair<FName, int32> Pair : Profile)
 			{
 				float PerFrame = float(Pair.Value) / float(FramesPerSpew);
@@ -701,7 +701,7 @@ void FStatsThreadState::ScanForAdvance(const FStatMessagesArray& Data)
 				{
 					break;
 				}
-				UE_LOG(LogStats, Log, TEXT("       %6.0f    %s"), PerFrame, *Pair.Key.ToString());
+				UE_LOGF(LogStats, Log, "       %6.0f    %ls", PerFrame, *Pair.Key.ToString());
 			}
 			Profile.Reset();
 		}
@@ -837,7 +837,7 @@ void FStatsThreadState::ProcessMetaDataOnly(TArray64<FStatMessage>& Data)
 void FStatsThreadState::ToggleFindMemoryExtensiveStats()
 {
 	bFindMemoryExtensiveStats = !bFindMemoryExtensiveStats;
-	UE_LOG(LogStats, Log, TEXT("bFindMemoryExtensiveStats is %s now"), bFindMemoryExtensiveStats?TEXT("enabled"):TEXT("disabled"));
+	UE_LOGF(LogStats, Log, "bFindMemoryExtensiveStats is %ls now", bFindMemoryExtensiveStats?TEXT("enabled"):TEXT("disabled"));
 }
 
 void FStatsThreadState::ProcessNonFrameStats(FStatMessagesArray& Data, TSet<FName>* NonFrameStatsFound)
@@ -860,7 +860,7 @@ void FStatsThreadState::ProcessNonFrameStats(FStatMessagesArray& Data, TSet<FNam
 				Op != EStatOperation::AdvanceFrameEventEndOfPipe
 				))
 			{
-				UE_LOG(LogStats, Fatal, TEXT( "Stat %s was not cleared every frame, but was used with a scope cycle counter." ), *Item.NameAndInfo.GetRawName().ToString() );
+				UE_LOGF(LogStats, Fatal, "Stat %ls was not cleared every frame, but was used with a scope cycle counter.", *Item.NameAndInfo.GetRawName().ToString() );
 			}
 			else if (Op == EStatOperation::SpecialMessageMarker)
 			{
@@ -871,10 +871,9 @@ void FStatsThreadState::ProcessNonFrameStats(FStatMessagesArray& Data, TSet<FNam
 				FStatMessage* Result = NotClearedEveryFrame.Find(Item.NameAndInfo.GetRawName());
 				if (!Result)
 				{
-					UE_LOG(
+					UE_LOGF(
 						LogStats, Error,
-						TEXT("Stat %s was cleared every frame, but we don't have metadata for it. Data loss.")
-						TEXT(" (N.B. One cause for this can be duplicately named stats)"),
+						"Stat %ls was cleared every frame, but we don't have metadata for it. Data loss." " (N.B. One cause for this can be duplicately named stats)",
 						*Item.NameAndInfo.GetRawName().ToString()
 					);
 				}
@@ -1133,7 +1132,7 @@ void FStatsThreadState::UpdateStatMessagesMemoryUsage()
 		const FString Max = FString::Printf( TEXT("Max: %.1f"), float(InvMB*double((int64)MaxNumStatMessages*sizeof(FStatMessage))) );
 		const FString Total = FString::Printf( TEXT("Total: %.1f") , float(InvMB*double(TotalNumStatMessages*sizeof(FStatMessage))) );
 
-		UE_LOG(LogStats, Verbose, TEXT("%s, %s, %s"), *Current, *Max, *Total );
+		UE_LOGF(LogStats, Verbose, "%ls, %ls, %ls", *Current, *Max, *Total );
 
 		ToGame->GroupDescriptions.Add( TEXT("RawStats memory usage (MB)") );
 		ToGame->GroupDescriptions.Add( Current );
@@ -1688,7 +1687,7 @@ FName FStatsThreadState::GetStatThreadName( const FStatPacket& Packet ) const
 		FName& NewThreadName = MutableThreads.FindOrAdd( Packet.ThreadId );
 		if( NewThreadName == NAME_None )
 		{
-			UE_LOG( LogStats, Display, TEXT( "There is no thread with id: %u. Please add thread metadata for this thread." ), Packet.ThreadId );
+			UE_LOGF( LogStats, Display, "There is no thread with id: %u. Please add thread metadata for this thread.", Packet.ThreadId );
 
 			static const FName NAME_UnknownThread = "UnknownThread";
 			NewThreadName = FName( *FStatsUtils::BuildUniqueThreadName( Packet.ThreadId ) );
@@ -1755,7 +1754,7 @@ void FStatsThreadState::FindOrAddMetaData(FStatMessage const& Item)
 			FPlatformMemory::EMemoryCounterRegion Region = FPlatformMemory::EMemoryCounterRegion(Item.NameAndInfo.GetField<EMemoryRegion>());
 			if (MemoryPoolToCapacityLongName.Contains(Region))
 			{
-				UE_LOG(LogStats, Warning, TEXT("MetaData mismatch. Did you assign a memory pool capacity two different ways? %s vs %s"), *LongName.ToString(), *MemoryPoolToCapacityLongName[Region].ToString());
+				UE_LOGF(LogStats, Warning, "MetaData mismatch. Did you assign a memory pool capacity two different ways? %ls vs %ls", *LongName.ToString(), *MemoryPoolToCapacityLongName[Region].ToString());
 			}
 			else
 			{
@@ -1817,10 +1816,10 @@ void FStatsThreadState::FindAndDumpMemoryExtensiveStats( const FStatPacketArray&
 	const float MaxPctDisplayed = 0.9f;
 	int32 CurrentIndex = 0;
 	int32 DisplayedSoFar = 0;
-	UE_LOG( LogStats, Warning, TEXT("%2s, %32s, %5s"), TEXT("No"), TEXT("Name"), TEXT("Count") );
+	UE_LOGF( LogStats, Warning, "%2ls, %32ls, %5ls", TEXT("No"), TEXT("Name"), TEXT("Count") );
 	for( const auto& It : NameToCount )
 	{
-		UE_LOG( LogStats, Warning, TEXT("%2i, %32s, %5i"), CurrentIndex, *It.Key.ToString(), It.Value );
+		UE_LOGF( LogStats, Warning, "%2i, %32ls, %5i", CurrentIndex, *It.Key.ToString(), It.Value );
 		CurrentIndex++;
 		DisplayedSoFar += It.Value;
 

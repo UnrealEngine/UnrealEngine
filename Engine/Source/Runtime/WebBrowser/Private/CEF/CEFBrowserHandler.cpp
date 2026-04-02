@@ -690,7 +690,7 @@ bool FCEFBrowserHandler::OnProcessMessageReceived(CefRefPtr<CefBrowser> Browser,
 {
 	if (IWebBrowserModule::Get().GetSingleton()->IsShuttingDown())
 	{
-		UE_LOG(LogWebBrowser, Warning, TEXT("Received a process message while the module is shutting down, ignoring."));
+		UE_LOGF(LogWebBrowser, Warning, "Received a process message while the module is shutting down, ignoring.");
 		return false;
 	}
 

@@ -17,7 +17,7 @@ namespace UE::UnrealMultiUserServer
 			TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("MultiUserServer"));
 			if (!Plugin || !Plugin->IsEnabled())
 			{
-				UE_LOG(LogSyncServer, Error, TEXT("The 'MultiUserServer' plugin is disabled."));
+				UE_LOGF(LogSyncServer, Error, "The 'MultiUserServer' plugin is disabled.");
 			}
 			else
 			{

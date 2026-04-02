@@ -1257,7 +1257,7 @@ bool FPhysInterface_Chaos::GetSquaredDistanceToBody(const FBodyInstance* InInsta
 
 	if (!bFoundValidBody && !bEarlyOut)
 	{
-		UE_LOG(LogPhysics, Verbose, TEXT("GetDistanceToBody: Component (%s) has no simple collision and cannot be queried for closest point."), InInstance->OwnerComponent.Get() ? *(InInstance->OwnerComponent->GetPathName()) : TEXT("NONE"));
+		UE_LOGF(LogPhysics, Verbose, "GetDistanceToBody: Component (%ls) has no simple collision and cannot be queried for closest point.", InInstance->OwnerComponent.Get() ? *(InInstance->OwnerComponent->GetPathName()) : TEXT("NONE"));
 	}
 
 	return bFoundValidBody;

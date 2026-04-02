@@ -50,7 +50,7 @@ bool UWorldPartitionMiniMapBuilder::PreRun(UWorld* World, FPackageSourceControlH
 
 	if (!WorldMiniMap)
 	{
-		UE_LOG(LogWorldPartitionMiniMapBuilder, Error, TEXT("Failed to create Minimap. WorldPartitionMiniMap actor not found in the persistent level."));
+		UE_LOGF(LogWorldPartitionMiniMapBuilder, Error, "Failed to create Minimap. WorldPartitionMiniMap actor not found in the persistent level.");
 		return false;
 	}
 
@@ -222,7 +222,7 @@ bool UWorldPartitionMiniMapBuilder::PostRun(UWorld* World, FPackageSourceControl
 
 	if (!PackageHelper.Checkout(WorldMiniMapExternalPackage))
 	{
-		UE_LOG(LogWorldPartitionMiniMapBuilder, Error, TEXT("Error checking out package %s."), *WorldMiniMapExternalPackage->GetName());
+		UE_LOGF(LogWorldPartitionMiniMapBuilder, Error, "Error checking out package %ls.", *WorldMiniMapExternalPackage->GetName());
 		return false;
 	}
 
@@ -230,13 +230,13 @@ bool UWorldPartitionMiniMapBuilder::PostRun(UWorld* World, FPackageSourceControl
 	SaveArgs.TopLevelFlags = RF_Standalone;
 	if (!UPackage::SavePackage(WorldMiniMapExternalPackage, nullptr, *PackageFileName, SaveArgs))
 	{
-		UE_LOG(LogWorldPartitionMiniMapBuilder, Error, TEXT("Error saving package %s."), *WorldMiniMapExternalPackage->GetName());
+		UE_LOGF(LogWorldPartitionMiniMapBuilder, Error, "Error saving package %ls.", *WorldMiniMapExternalPackage->GetName());
 		return false;
 	}
 
 	if (!PackageHelper.AddToSourceControl(WorldMiniMapExternalPackage))
 	{
-		UE_LOG(LogWorldPartitionMiniMapBuilder, Error, TEXT("Error adding package %s to revision control."), *WorldMiniMapExternalPackage->GetName());
+		UE_LOGF(LogWorldPartitionMiniMapBuilder, Error, "Error adding package %ls to revision control.", *WorldMiniMapExternalPackage->GetName());
 		return false;
 	}
 

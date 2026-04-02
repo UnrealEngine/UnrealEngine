@@ -575,7 +575,7 @@ bool FStringTable::ImportStringsFromCSVString(const FString& InCSVString, const 
 	// Must have at least 2 rows (header and content)
 	if (Rows.Num() <= 1)
 	{
-		UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Incorrect number of rows (must be at least 2)."), InErrorContext);
+		UE_LOGF(LogStringTable, Warning, "Failed to import string table from '%ls'. Incorrect number of rows (must be at least 2).", InErrorContext);
 		return false;
 	}
 
@@ -621,12 +621,12 @@ bool FStringTable::ImportStringsFromCSVString(const FString& InCSVString, const 
 		if (KeyColumn == INDEX_NONE)
 		{
 			bValidHeader = false;
-			UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Failed to find required column 'Key'."), InErrorContext);
+			UE_LOGF(LogStringTable, Warning, "Failed to import string table from '%ls'. Failed to find required column 'Key'.", InErrorContext);
 		}
 		if (SourceStringColumn == INDEX_NONE)
 		{
 			bValidHeader = false;
-			UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Failed to find required column 'SourceString'."), InErrorContext);
+			UE_LOGF(LogStringTable, Warning, "Failed to import string table from '%ls'. Failed to find required column 'SourceString'.", InErrorContext);
 		}
 		if (!bValidHeader)
 		{
@@ -689,7 +689,7 @@ bool FStringTable::ImportStringsFromCSVFile(const FString& InFilename)
 	FString ImportedStrings;
 	if (!FFileHelper::LoadFileToString(ImportedStrings, *InFilename))
 	{
-		UE_LOG(LogStringTable, Warning, TEXT("Failed to import string table from '%s'. Could not open file."), *InFilename);
+		UE_LOGF(LogStringTable, Warning, "Failed to import string table from '%ls'. Could not open file.", *InFilename);
 		return false;
 	}
 	return ImportStringsFromCSVString(ImportedStrings, *InFilename);
@@ -719,7 +719,7 @@ void FStringTableRedirects::InitStringTableRedirects()
 				if (FParse::Value(*ConfigValue, TEXT("OldStringTable="), OldStringTable))
 				{
 					FParse::Value(*ConfigValue, TEXT("NewStringTable="), NewStringTable);
-					UE_CLOG(NewStringTable.IsNone(), LogStringTable, Warning, TEXT("Failed to parse string table redirect '%s'. Missing or empty 'NewStringTable'."), *ConfigValue);
+					UE_CLOGF(NewStringTable.IsNone(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'NewStringTable'.", *ConfigValue);
 
 					if (!NewStringTable.IsNone())
 					{
@@ -729,10 +729,10 @@ void FStringTableRedirects::InitStringTableRedirects()
 				else if (FParse::Value(*ConfigValue, TEXT("StringTable="), OldStringTable))
 				{
 					FParse::Value(*ConfigValue, TEXT("OldKey="), OldKey);
-					UE_CLOG(OldKey.IsEmpty(), LogStringTable, Warning, TEXT("Failed to parse string table redirect '%s'. Missing or empty 'OldKey'."), *ConfigValue);
+					UE_CLOGF(OldKey.IsEmpty(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'OldKey'.", *ConfigValue);
 
 					FParse::Value(*ConfigValue, TEXT("NewKey="), NewKey);
-					UE_CLOG(NewKey.IsEmpty(), LogStringTable, Warning, TEXT("Failed to parse string table redirect '%s'. Missing or empty 'NewKey'."), *ConfigValue);
+					UE_CLOGF(NewKey.IsEmpty(), LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Missing or empty 'NewKey'.", *ConfigValue);
 
 					if (!OldKey.IsEmpty() && !NewKey.IsEmpty())
 					{
@@ -741,7 +741,7 @@ void FStringTableRedirects::InitStringTableRedirects()
 				}
 				else
 				{
-					UE_LOG(LogStringTable, Warning, TEXT("Failed to parse string table redirect '%s'. Expected 'OldStringTable' and 'NewStringTable' for a table ID redirect, or 'StringTable', 'OldKey', 'NewKey' for a key redirect."), *ConfigValue);
+					UE_LOGF(LogStringTable, Warning, "Failed to parse string table redirect '%ls'. Expected 'OldStringTable' and 'NewStringTable' for a table ID redirect, or 'StringTable', 'OldKey', 'NewKey' for a key redirect.", *ConfigValue);
 				}
 			}
 		}

@@ -23,7 +23,7 @@ void CALLBACK UE_WinHttpStatusHttpCallback(HINTERNET hInternet, DWORD_PTR dwCont
 	const EWinHttpCallbackStatus Status = static_cast<EWinHttpCallbackStatus>(dwInternetStatus);
 	if (!IsValidStatus(Status))
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Received unknown WinHttp Status %lu"), dwInternetStatus);
+		UE_LOGF(LogWinHttp, Warning, "Received unknown WinHttp Status %lu", dwInternetStatus);
 		return;
 	}
 
@@ -44,40 +44,40 @@ TSharedPtr<FWinHttpConnectionHttp, ESPMode::ThreadSafe> FWinHttpConnectionHttp::
 {
 	if (!InSession.IsValid())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Attempted to create a WinHttp Request with no active session"));
+		UE_LOGF(LogWinHttp, Warning, "Attempted to create a WinHttp Request with no active session");
 		return nullptr;
 	}
 
 	if (InVerb.IsEmpty())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Attempted to create a WinHttp Request with an empty verb"));
+		UE_LOGF(LogWinHttp, Warning, "Attempted to create a WinHttp Request with an empty verb");
 		return nullptr;
 	}
 	
 	if (InUrl.IsEmpty())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Attempted to create a WinHttp Request with an empty url"));
+		UE_LOGF(LogWinHttp, Warning, "Attempted to create a WinHttp Request with an empty url");
 		return nullptr;
 	}
 
 	const bool bIsSecure = FGenericPlatformHttp::IsSecureProtocol(InUrl).Get(false);
 	if (!bIsSecure && InSession.AreOnlySecureConnectionsAllowed())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Attempted to create an insecure WinHttp Request which is disabled on this platform"));
+		UE_LOGF(LogWinHttp, Warning, "Attempted to create an insecure WinHttp Request which is disabled on this platform");
 		return nullptr;
 	}
 
 	const FString Domain = FGenericPlatformHttp::GetUrlDomain(InUrl);
 	if (Domain.IsEmpty())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Attempted to create a WinHttp Request with an unset domain"));
+		UE_LOGF(LogWinHttp, Warning, "Attempted to create a WinHttp Request with an unset domain");
 		return nullptr;
 	}
 
 	const FString PathAndQuery = FGenericPlatformHttp::GetUrlPath(InUrl, true, false);
 	if (PathAndQuery.IsEmpty())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("Attempted to create a WinHttp Request with an unset path"));
+		UE_LOGF(LogWinHttp, Warning, "Attempted to create a WinHttp Request with an unset path");
 		return nullptr;
 	}
 	
@@ -93,7 +93,7 @@ TSharedPtr<FWinHttpConnectionHttp, ESPMode::ThreadSafe> FWinHttpConnectionHttp::
 
 FWinHttpConnectionHttp::~FWinHttpConnectionHttp()
 {
-	UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Destructing WinHttp request"), this);
+	UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Destructing WinHttp request", this);
 
 	RequestHandle.Reset();
 	ConnectionHandle.Reset();
@@ -127,7 +127,7 @@ bool FWinHttpConnectionHttp::StartRequest()
 	FScopeLock ScopeLock(&SyncObject);
 	if (CurrentAction != EState::WaitToStart)
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp Http[%p]: Attempted to start a request that has already started"), this);
+		UE_LOGF(LogWinHttp, Warning, "WinHttp Http[%p]: Attempted to start a request that has already started", this);
 		return false;
 	}
 
@@ -176,17 +176,17 @@ bool FWinHttpConnectionHttp::CancelRequest()
 
 	if (bRequestCancelled)
 	{
-		UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Attempting to cancel an already cancelling WinHttp Request"), this);
+		UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Attempting to cancel an already cancelling WinHttp Request", this);
 		return true;
 	}
 	
 	if (FinalState.IsSet())
 	{
-		UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Attempted to cancel finished WinHttp Request"), this);
+		UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Attempted to cancel finished WinHttp Request", this);
 		return false;
 	}
 
-	UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Cancelling WinHttp Request"), this);
+	UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Cancelling WinHttp Request", this);
 	bRequestCancelled = true;
 	
 	FinishRequest(EHttpRequestStatus::Failed);
@@ -380,7 +380,7 @@ void FWinHttpConnectionHttp::SetDataTransferredHandler(FWinHttpConnectionHttpOnD
 	FScopeLock ScopeLock(&SyncObject);
 	if (CurrentAction != EState::WaitToStart)
 	{
-		UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Attempting to set the Data Transfer handler on a request that has already started"), this);
+		UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Attempting to set the Data Transfer handler on a request that has already started", this);
 		return;
 	}
 
@@ -392,7 +392,7 @@ void FWinHttpConnectionHttp::SetHeaderReceivedHandler(FWinHttpConnectionHttpOnHe
 	FScopeLock ScopeLock(&SyncObject);
 	if (CurrentAction != EState::WaitToStart)
 	{
-		UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Attempting to set the Header Received handler on a request that has already started"), this);
+		UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Attempting to set the Header Received handler on a request that has already started", this);
 		return;
 	}
 
@@ -404,7 +404,7 @@ void FWinHttpConnectionHttp::SetRequestCompletedHandler(FWinHttpConnectionHttpOn
 	FScopeLock ScopeLock(&SyncObject);
 	if (CurrentAction != EState::WaitToStart)
 	{
-		UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Attempting to set the Request Complete handler on a request that has already started"), this);
+		UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Attempting to set the Request Complete handler on a request that has already started", this);
 		return;
 	}
 
@@ -426,7 +426,7 @@ FWinHttpConnectionHttp::FWinHttpConnectionHttp(
 	const uint32 LogPort = InPort.Get(bInIsSecure ? 443 : 80);
 	const uint64 LogPayloadSize = InPayload.IsValid() ? InPayload->GetContentLength() : 0;
 
-	UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Creating request. InVerb=[%s] bIsSecure=[%d] Domain=[%s] Port=[%u] Path=[%s] PaylodSize=[%llu]"), this, *InVerb, bInIsSecure, *InDomain, LogPort, *InPathAndQuery, LogPayloadSize);
+	UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Creating request. InVerb=[%ls] bIsSecure=[%d] Domain=[%ls] Port=[%u] Path=[%ls] PaylodSize=[%llu]", this, *InVerb, bInIsSecure, *InDomain, LogPort, *InPathAndQuery, LogPayloadSize);
 
 	// Note: Microsoft say not to reuse Connection Handles for multiple requests, despite what the API would suggest!  Microsoft say the Session handle
 	// is to be reused amongst requests with the same Security Protocol. If the same Session is used, backing sockets for connections will be reused
@@ -485,7 +485,7 @@ bool FWinHttpConnectionHttp::SetHeaders(const TMap<FString, FString>& Headers)
 	FScopeLock ScopeLock(&SyncObject);
 	if (CurrentAction != EState::WaitToStart)
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp Http[%p]: Attempted to set headers on request that has already started"), this);
+		UE_LOGF(LogWinHttp, Warning, "WinHttp Http[%p]: Attempted to set headers on request that has already started", this);
 		return false;
 	}
 
@@ -494,7 +494,7 @@ bool FWinHttpConnectionHttp::SetHeaders(const TMap<FString, FString>& Headers)
 	{
 		if (HeaderPair.Key.IsEmpty())
 		{
-			UE_LOG(LogWinHttp, Warning, TEXT("WinHttp Http[%p]: Attempted to set empty header key"), this);
+			UE_LOGF(LogWinHttp, Warning, "WinHttp Http[%p]: Attempted to set empty header key", this);
 			return false;
 		}
 	}
@@ -530,13 +530,13 @@ bool FWinHttpConnectionHttp::SetHeaders(const TMap<FString, FString>& Headers)
 			// Therefore, acknowleding the fact that a blank header was not added is valid.
 			if (HeaderPair.Value.IsEmpty() && ErrorCode == ERROR_WINHTTP_HEADER_NOT_FOUND)
 			{
-				UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Ignoring request to clear header as it was not set. HeaderKey=[%s]"), this, *HeaderPair.Key);
+				UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Ignoring request to clear header as it was not set. HeaderKey=[%ls]", this, *HeaderPair.Key);
 				continue;
 			}
 
 			FWinHttpErrorHelper::LogWinHttpAddRequestHeadersFailure(ErrorCode);
 
-			UE_LOG(LogWinHttp, Warning, TEXT("WinHttp Http[%p]: Failed to add header to request. Header=[%s]"), this, *HeaderBuffer);
+			UE_LOGF(LogWinHttp, Warning, "WinHttp Http[%p]: Failed to add header to request. Header=[%ls]", this, *HeaderBuffer);
 			return false;
 		}
 	}
@@ -548,14 +548,14 @@ bool FWinHttpConnectionHttp::SetHeader(const FString& Key, const FString& Value)
 {
 	if (Key.IsEmpty())
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp Http[%p]: Attempted to set empty header key"), this);
+		UE_LOGF(LogWinHttp, Warning, "WinHttp Http[%p]: Attempted to set empty header key", this);
 		return false;
 	}
 
 	FScopeLock ScopeLock(&SyncObject);
 	if (CurrentAction != EState::WaitToStart)
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp Http[%p]: Attempted to set headers on request that has already started"), this);
+		UE_LOGF(LogWinHttp, Warning, "WinHttp Http[%p]: Attempted to set headers on request that has already started", this);
 		return false;
 	}
 
@@ -584,13 +584,13 @@ bool FWinHttpConnectionHttp::SetHeader(const FString& Key, const FString& Value)
 		// Therefore, acknowleding the fact that a blank header was not added is valid.
 		if (Value.IsEmpty() && ErrorCode == ERROR_WINHTTP_HEADER_NOT_FOUND)
 		{
-			UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Ignoring request to clear header as it was not set. HeaderKey=[%s]"), this, *Key);
+			UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Ignoring request to clear header as it was not set. HeaderKey=[%ls]", this, *Key);
 			return true;
 		}
 
 		FWinHttpErrorHelper::LogWinHttpAddRequestHeadersFailure(ErrorCode);
 
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp Http[%p]: Failed to add header to request. Header=[%s]"), this, *HeaderBuffer);
+		UE_LOGF(LogWinHttp, Warning, "WinHttp Http[%p]: Failed to add header to request. Header=[%ls]", this, *HeaderBuffer);
 		return false;
 	}
 
@@ -602,7 +602,7 @@ bool FWinHttpConnectionHttp::SetPayload(const TSharedRef<FRequestPayload, ESPMod
 	FScopeLock ScopeLock(&SyncObject);
 	if (CurrentAction != EState::WaitToStart)
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp Http[%p]: Attempted to set playload for request that has already started"), this);
+		UE_LOGF(LogWinHttp, Warning, "WinHttp Http[%p]: Attempted to set playload for request that has already started", this);
 		return false;
 	}
 
@@ -715,7 +715,7 @@ bool FWinHttpConnectionHttp::SendAdditionalRequestBody()
 	// Resize our buffer based on how much was actually written to it
 	PayloadBuffer.SetNumUninitialized(ActualDataSize, EAllowShrinking::No);
 
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Writing Data. NumBytes=[%llu] TotalBytesWritten=[%llu] TotalBytes=[%llu]"), this, PayloadBuffer.Num(), NumBytesSuccessfullySent, Payload->GetContentLength())
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Writing Data. NumBytes=[%llu] TotalBytesWritten=[%llu] TotalBytes=[%llu]", this, PayloadBuffer.Num(), NumBytesSuccessfullySent, Payload->GetContentLength())
 
 	CurrentAction = EState::WaitForSendComplete;
 	if (!WinHttpWriteData(RequestHandle.Get(), PayloadBuffer.GetData(), PayloadBuffer.Num(), NULL))
@@ -811,7 +811,7 @@ bool FWinHttpConnectionHttp::ProcessResponseHeaders()
 			ReadIndex += StringLength + 1;
 
 			// This log is only safe because these headers are actually null-terminated!
-			UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Received Header Header=[%ls]"), this, CompleteHeader.GetData());
+			UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Received Header Header=[%ls]", this, CompleteHeader.GetData());
 
 			int32 OutIndex = INDEX_NONE;
 			if (CompleteHeader.FindChar(L':', OutIndex))
@@ -899,7 +899,7 @@ bool FWinHttpConnectionHttp::RequestNextResponseBodyChunkData()
 	if (NumBytesAvailable == 0)
 	{
 		// We're finished reading data
-		UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Request Completed Successfully"), this);
+		UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Request Completed Successfully", this);
 		FinishRequest(EHttpRequestStatus::Succeeded);
 		return true;
 	}
@@ -943,11 +943,11 @@ bool FWinHttpConnectionHttp::FinishRequest(const EHttpRequestStatus::Type NewFin
 	// Log-level Log if successful, Warning if failure
 	if (FinalState == EHttpRequestStatus::Succeeded)
 	{
-		UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Request Complete. State=[%s]"), this, EHttpRequestStatus::ToString(FinalState.GetValue()));
+		UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Request Complete. State=[%ls]", this, EHttpRequestStatus::ToString(FinalState.GetValue()));
 	}
 	else
 	{
-		UE_LOG(LogWinHttp, Warning, TEXT("WinHttp Http[%p]: Request Complete. State=[%s]"), this, EHttpRequestStatus::ToString(FinalState.GetValue()));
+		UE_LOGF(LogWinHttp, Warning, "WinHttp Http[%p]: Request Complete. State=[%ls]", this, EHttpRequestStatus::ToString(FinalState.GetValue()));
 	}
 
 	// We have a pending action now that our final state is set
@@ -961,12 +961,12 @@ bool FWinHttpConnectionHttp::FinishRequest(const EHttpRequestStatus::Type NewFin
 
 void FWinHttpConnectionHttp::HandleConnectedToServer(const wchar_t* ServerIP)
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Callback Status=[CONNECTED_TO_SERVER] ServerIP=[%s]"), this, WCHAR_TO_TCHAR(ServerIP));
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Callback Status=[CONNECTED_TO_SERVER] ServerIP=[%ls]", this, WCHAR_TO_TCHAR(ServerIP));
 }
 
 void FWinHttpConnectionHttp::HandleSendingRequest()
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Callback Status=[SENDING_REQUEST]"), this);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Callback Status=[SENDING_REQUEST]", this);
 	
 	FScopeLock ScopeLock(&SyncObject);
 
@@ -982,7 +982,7 @@ void FWinHttpConnectionHttp::HandleSendingRequest()
 
 void FWinHttpConnectionHttp::HandleWriteComplete(const uint64 NumBytesSent)
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Callback Status=[WRITE_COMPLETE] NumBytesSent=[%llu]"), this, NumBytesSent);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Callback Status=[WRITE_COMPLETE] NumBytesSent=[%llu]", this, NumBytesSent);
 
 	FScopeLock ScopeLock(&SyncObject);
 
@@ -1010,7 +1010,7 @@ void FWinHttpConnectionHttp::HandleWriteComplete(const uint64 NumBytesSent)
 
 void FWinHttpConnectionHttp::HandleSendRequestComplete()
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Callback Status=[SEND_REQUEST_COMPLETE]"), this);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Callback Status=[SEND_REQUEST_COMPLETE]", this);
 
 	FScopeLock ScopeLock(&SyncObject);
 	
@@ -1041,7 +1041,7 @@ void FWinHttpConnectionHttp::HandleSendRequestComplete()
 
 void FWinHttpConnectionHttp::HandleHeadersAvailable()
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Callback Status=[HEADERS_AVAILABLE]"), this);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Callback Status=[HEADERS_AVAILABLE]", this);
 
 	FScopeLock ScopeLock(&SyncObject);
 
@@ -1062,7 +1062,7 @@ void FWinHttpConnectionHttp::HandleHeadersAvailable()
 
 void FWinHttpConnectionHttp::HandleDataAvailable(const uint64 NumBytesAvailable)
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Callback Status=[DATA_AVAILABLE] NumBytesAvailable=[%llu]"), this, NumBytesAvailable);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Callback Status=[DATA_AVAILABLE] NumBytesAvailable=[%llu]", this, NumBytesAvailable);
 
 	FScopeLock ScopeLock(&SyncObject);
 
@@ -1077,7 +1077,7 @@ void FWinHttpConnectionHttp::HandleDataAvailable(const uint64 NumBytesAvailable)
 
 void FWinHttpConnectionHttp::HandleReadComplete(const uint64 NumBytesRead)
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Callback Status=[READ_COMPLETE] NumBytesRead=[%llu]"), this, NumBytesRead);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Callback Status=[READ_COMPLETE] NumBytesRead=[%llu]", this, NumBytesRead);
 
 	FScopeLock ScopeLock(&SyncObject);
 	
@@ -1109,7 +1109,7 @@ namespace
 
 void FWinHttpConnectionHttp::HandleRequestError(const uint32 ErrorApiId, const uint32 ErrorCode)
 {
-	UE_LOG(LogWinHttp, Warning, TEXT("WinHttp Http[%p]: Callback Status=[REQUEST_ERROR] ErrorCode=[0x%0.8X]"), this, ErrorCode);
+	UE_LOGF(LogWinHttp, Warning, "WinHttp Http[%p]: Callback Status=[REQUEST_ERROR] ErrorCode=[0x%0.8X]", this, ErrorCode);
 
 	FScopeLock ScopeLock(&SyncObject);
 
@@ -1138,10 +1138,10 @@ void FWinHttpConnectionHttp::HandleRequestError(const uint32 ErrorApiId, const u
 		break;
 	case API_GET_PROXY_FOR_URL:
 		// We don't call this function so this shouldn't happen, but here for completions sake
-		UE_LOG(LogWinHttp, Error, TEXT("GetProxyForUrl failed with error code 0x%0.8X"), ErrorCode);
+		UE_LOGF(LogWinHttp, Error, "GetProxyForUrl failed with error code 0x%0.8X", ErrorCode);
 		break;
 	default:
-		UE_LOG(LogWinHttp, Error, TEXT("Unknown API (%u) failed with error code 0x%0.8X"), ErrorApiId, ErrorCode);
+		UE_LOGF(LogWinHttp, Error, "Unknown API (%u) failed with error code 0x%0.8X", ErrorApiId, ErrorCode);
 		break;
 	}
 
@@ -1159,7 +1159,7 @@ void FWinHttpConnectionHttp::HandleRequestError(const uint32 ErrorApiId, const u
 
 void FWinHttpConnectionHttp::HandleHandleClosing()
 {
-	UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Callback Status=[HANDLE_CLOSING]"), this);
+	UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Callback Status=[HANDLE_CLOSING]", this);
 
 	// If we are closing the request handle, we can release the payload memory
 	ReleasePayloadData();
@@ -1246,7 +1246,7 @@ void FWinHttpConnectionHttp::HandleHttpStatusCallback(HINTERNET ResourceHandle, 
 			check(StatusInformation != nullptr);
 
 			const wchar_t* const ServerName = static_cast<const wchar_t*>(StatusInformation);
-			UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Callback Status=[%s] ServerName=[%s]"), this, LexToString(Status), WCHAR_TO_TCHAR(ServerName));
+			UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Callback Status=[%ls] ServerName=[%ls]", this, LexToString(Status), WCHAR_TO_TCHAR(ServerName));
 			return;
 		}
 		case EWinHttpCallbackStatus::NameResolved:
@@ -1255,7 +1255,7 @@ void FWinHttpConnectionHttp::HandleHttpStatusCallback(HINTERNET ResourceHandle, 
 			check(StatusInformation != nullptr);
 
 			const wchar_t* const ServerIPString = static_cast<const wchar_t*>(StatusInformation);
-			UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Callback Status=[%s] ServerIP=[%s]"), this, LexToString(Status), WCHAR_TO_TCHAR(ServerIPString));
+			UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Callback Status=[%ls] ServerIP=[%ls]", this, LexToString(Status), WCHAR_TO_TCHAR(ServerIPString));
 			return;
 		}
 		case EWinHttpCallbackStatus::RequestSent:
@@ -1263,7 +1263,7 @@ void FWinHttpConnectionHttp::HandleHttpStatusCallback(HINTERNET ResourceHandle, 
 			check(StatusInformationLength == sizeof(DWORD));
 			check(StatusInformation != nullptr);
 			const DWORD NumBytesSent = *static_cast<DWORD*>(StatusInformation);
-			UE_LOG(LogWinHttp, Verbose, TEXT("WinHttp Http[%p]: Callback Status=[REQUEST_SENT] NumBytesSent=[%llu]"), this, NumBytesSent);
+			UE_LOGF(LogWinHttp, Verbose, "WinHttp Http[%p]: Callback Status=[REQUEST_SENT] NumBytesSent=[%llu]", this, NumBytesSent);
 			return;
 		}
 		case EWinHttpCallbackStatus::ConnectingToServer:
@@ -1281,7 +1281,7 @@ void FWinHttpConnectionHttp::HandleHttpStatusCallback(HINTERNET ResourceHandle, 
 		case EWinHttpCallbackStatus::ShutdownComplete:
 		case EWinHttpCallbackStatus::SettingsWriteComplete:
 		case EWinHttpCallbackStatus::SettingsReadComplete:
-			UE_LOG(LogWinHttp, VeryVerbose, TEXT("WinHttp Http[%p]: Callback Status=[%s]"), this, LexToString(Status));
+			UE_LOGF(LogWinHttp, VeryVerbose, "WinHttp Http[%p]: Callback Status=[%ls]", this, LexToString(Status));
 			return;
 	}
 

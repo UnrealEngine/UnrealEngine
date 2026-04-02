@@ -268,7 +268,7 @@ void FD3D12CommandContext::RHICopyToStagingBuffer(FRHIBuffer* SourceBufferRHI, F
 
 		if (bRayTracingAccellerationStruct)
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("RHICopyToStagingBuffer cannot be used on the RayTracing Accelleration structure %s"), *SourceBufferRHI->GetName().GetPlainNameString());
+			UE_LOGF(LogD3D12RHI, Warning, "RHICopyToStagingBuffer cannot be used on the RayTracing Accelleration structure %ls", *SourceBufferRHI->GetName().GetPlainNameString());
 		}
 		else
 		{
@@ -1409,9 +1409,9 @@ void FD3D12CommandContext::RHIClearMRTImpl(bool* bClearColorArray, int32 NumClea
 
 		if (bSpewPerfWarnings)
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("RHIClearMRTImpl: Using non-fast clear path! This has performance implications"));
-			UE_LOG(LogD3D12RHI, Warning, TEXT("       Viewport: Width %d, Height: %d"), static_cast<LONG>(FMath::RoundToInt(Viewport.Width)), static_cast<LONG>(FMath::RoundToInt(Viewport.Height)));
-			UE_LOG(LogD3D12RHI, Warning, TEXT("   Scissor Rect: Width %d, Height: %d"), ScissorRect.right, ScissorRect.bottom);
+			UE_LOGF(LogD3D12RHI, Warning, "RHIClearMRTImpl: Using non-fast clear path! This has performance implications");
+			UE_LOGF(LogD3D12RHI, Warning, "       Viewport: Width %d, Height: %d", static_cast<LONG>(FMath::RoundToInt(Viewport.Width)), static_cast<LONG>(FMath::RoundToInt(Viewport.Height)));
+			UE_LOGF(LogD3D12RHI, Warning, "   Scissor Rect: Width %d, Height: %d", ScissorRect.right, ScissorRect.bottom);
 		}
 	}
 
@@ -1427,7 +1427,7 @@ void FD3D12CommandContext::RHIClearMRTImpl(bool* bClearColorArray, int32 NumClea
 		}
 		else if (bClearDepth)
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("RHIClearMRTImpl: Asking to clear a DSV that does not store depth."));
+			UE_LOGF(LogD3D12RHI, Warning, "RHIClearMRTImpl: Asking to clear a DSV that does not store depth.");
 		}
 
 		if (bClearStencil && DepthStencilView->HasStencil())
@@ -1436,7 +1436,7 @@ void FD3D12CommandContext::RHIClearMRTImpl(bool* bClearColorArray, int32 NumClea
 		}
 		else if (bClearStencil)
 		{
-			UE_LOG(LogD3D12RHI, Warning, TEXT("RHIClearMRTImpl: Asking to clear a DSV that does not store stencil."));
+			UE_LOGF(LogD3D12RHI, Warning, "RHIClearMRTImpl: Asking to clear a DSV that does not store stencil.");
 		}
 	}
 

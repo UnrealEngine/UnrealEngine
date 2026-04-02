@@ -143,7 +143,7 @@ void  U##NetworkClassName::Update(UARTrackedGeometry* TrackedGeometry) \
 	} \
 	else \
 	{ \
-		UE_LOG(LogAR, Warning, TEXT("%s unable to cast to %s from %s in Update"), *U##NetworkClassName::StaticClass()->GetName(), *U##NativeClassName::StaticClass()->GetName(), *TrackedGeometry->GetName()); \
+		UE_LOGF(LogAR, Warning, "%ls unable to cast to %ls from %ls in Update", *U##NetworkClassName::StaticClass()->GetName(), *U##NativeClassName::StaticClass()->GetName(), *TrackedGeometry->GetName()); \
 	} \
 } \
 void U##NetworkClassName::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const \

@@ -421,13 +421,13 @@ FLandscapeDebugOptions::FLandscapeDebugOptions()
 void FLandscapeDebugOptions::Patches()
 {
 	bShowPatches = !bShowPatches;
-	UE_LOG(LogLandscape, Display, TEXT("Landscape.Patches: %s"), bShowPatches ? TEXT("Show") : TEXT("Hide"));
+	UE_LOGF(LogLandscape, Display, "Landscape.Patches: %ls", bShowPatches ? TEXT("Show") : TEXT("Hide"));
 }
 
 void FLandscapeDebugOptions::Static()
 {
 	bDisableStatic = !bDisableStatic;
-	UE_LOG(LogLandscape, Display, TEXT("Landscape.Static: %s"), bDisableStatic ? TEXT("Disabled") : TEXT("Enabled"));
+	UE_LOGF(LogLandscape, Display, "Landscape.Static: %ls", bDisableStatic ? TEXT("Disabled") : TEXT("Enabled"));
 }
 
 FLandscapeDebugOptions GLandscapeDebugOptions;
@@ -755,7 +755,7 @@ void FLandscapeRenderSystem::CreateResources_Internal(FRHICommandListBase& RHICm
 			bool bYVectorMatches = (SectionYVector - ComponentYVector).IsNearlyZero(UE_KINDA_SMALL_NUMBER * 100.0);
 			if (!(bResolutionMatches && bXVectorMatches && bYVectorMatches))
 			{
-				UE_LOG(LogLandscape, Warning, TEXT("Landscapes in LOD Group %u do not have matching resolution (%d == %d), scale (%f == %f, %f == %f) and/or rotation; geometry seam artifacts may appear. If using HLOD, it may need to be updated to reflect changed resolutions or transforms."),
+				UE_LOGF(LogLandscape, Warning, "Landscapes in LOD Group %u do not have matching resolution (%d == %d), scale (%f == %f, %f == %f) and/or rotation; geometry seam artifacts may appear. If using HLOD, it may need to be updated to reflect changed resolutions or transforms.",
 					SectionInfo->LODGroupKey,
 					ComponentResolution, SectionComponentResolution,
 					ComponentXVector.Length(), SectionXVector.Length(),
@@ -3005,7 +3005,7 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 				return MaxMipCount > 0 ? 1 << (MaxMipCount - 1) : 0;
 			}();
 
-			UE_LOG(LogLandscape, Display, TEXT("\nView: %d, %s, LODValue: %f (LOD: %d), Resolution: %d, LoadedHeightmapResolution: %d, LoadedWeightmapResolution: %d"),
+			UE_LOGF(LogLandscape, Display, "\nView: %d, %ls, LODValue: %f (LOD: %d), Resolution: %d, LoadedHeightmapResolution: %d, LoadedWeightmapResolution: %d",
 			       View->GetViewKey(), *DebugName.ToString(), LODValue, LOD, Resolution, LoadedHeightmapResolution, LoadedWeightmapResolution);
 		}
 
@@ -3021,7 +3021,7 @@ void FLandscapeComponentSceneProxy::GetDynamicMeshElements(const TArray<const FS
 					MipToMipInfoString += FString::Printf(TEXT("- %i->%i: %f\n"), SourceMipIndex, DestinationMipIndex, WorldSpaceMipToMipMaxDeltas[MipToMipDeltaIndex]);
 				}
 			}
-			UE_LOG(LogLandscape, Display, TEXT("%s, WorldSpaceMipToMipMaxDeltas:\n%s"), *DebugName.ToString(), *MipToMipInfoString);
+			UE_LOGF(LogLandscape, Display, "%ls, WorldSpaceMipToMipMaxDeltas:\n%ls", *DebugName.ToString(), *MipToMipInfoString);
 		}
 	}
 #endif // !UE_BUILD_SHIPPING
@@ -3983,12 +3983,12 @@ public:
 					if (bIsRayHitGroupShader
 						|| Algo::Find(GetExcludedShaderTypesInThumbnailRender(), ShaderType->GetFName()))
 					{
-						UE_LOG(LogLandscape, VeryVerbose, TEXT("Excluding shader %s from landscape thumbnail material"), ShaderType->GetName());
+						UE_LOGF(LogLandscape, VeryVerbose, "Excluding shader %ls from landscape thumbnail material", ShaderType->GetName());
 						return false;
 					}
 					else
 					{
-						UE_LOG(LogLandscape, Warning, TEXT("Shader %s unknown by landscape thumbnail material, please add to either AllowedShaderTypes or ExcludedShaderTypes"), ShaderType->GetName());
+						UE_LOGF(LogLandscape, Warning, "Shader %ls unknown by landscape thumbnail material, please add to either AllowedShaderTypes or ExcludedShaderTypes", ShaderType->GetName());
 						return FMaterialResource::ShouldCache(ShaderType, VertexFactoryType);
 					}
 				}
@@ -4637,9 +4637,9 @@ bool FLandscapeComponentSceneProxy::ShouldInvalidateShadows(const FSceneView& In
 #if !UE_BUILD_SHIPPING
 	if (bShouldInvalidateShadow)
 	{
-		UE_LOG(LogLandscape, Verbose, TEXT("Shadow invalidation occured: View: %d, %s, LODValue: %f, LastShadowInvalidationLODValue: %f, \n"
+		UE_LOGF(LogLandscape, Verbose, "Shadow invalidation occured: View: %d, %ls, LODValue: %f, LastShadowInvalidationLODValue: %f, \n"
 			"MipToMipMaxDelta(%d<->%d): %f (unscaled: %f), OtherMipToMipMaxDelta(%d<->%d): %f (unscaled: %f)\n"
-			"AttenuatedMaxDelta: %f, (MaxDelta: %f, MaxDeltaLODAttenuationFactor: %f, InvalidationLimitLOD: %f)"),
+			"AttenuatedMaxDelta: %f, (MaxDelta: %f, MaxDeltaLODAttenuationFactor: %f, InvalidationLimitLOD: %f)",
 			InView.GetViewKey(), *DebugName.ToString(), InLODValue, InLastShadowInvalidationLODValue,
 			SourceMipIndex, SourceMipIndex + 1, SourceMaxDelta, SourceMipToMipMaxDelta, SourceMipIndex, DestinationMipIndex + 1, DestinationMaxDelta, DestinationMipToMipMaxDelta,
 			AttenuatedMaxDelta, MaxDelta, MaxDeltaLODAttenuationFactor, LODSettings.VirtualShadowMapInvalidationLimitLOD);
@@ -4847,7 +4847,7 @@ FPrimitiveSceneProxy* ULandscapeMeshProxyComponent::CreateSceneProxy()
 	if ((LODGroupKey != 0) && (ComponentResolution == 0))
 	{
 		// this is an OLD HLOD not built with the new resolution/x/y/center information, which we need if LODGroups are used.
-		UE_LOG(LogLandscape, Warning, TEXT("HLOD for Landscape needs to be rebuilt!  Landscape Mesh Proxy Component '%s' is using LODGroups but does not have the position and orientation information necessary to register it with the Landscape renderer.  This HLOD will not render until it is fixed."),
+		UE_LOGF(LogLandscape, Warning, "HLOD for Landscape needs to be rebuilt!  Landscape Mesh Proxy Component '%ls' is using LODGroups but does not have the position and orientation information necessary to register it with the Landscape renderer.  This HLOD will not render until it is fixed.",
 			*GetName());
 		return nullptr;
 	}
@@ -4855,7 +4855,7 @@ FPrimitiveSceneProxy* ULandscapeMeshProxyComponent::CreateSceneProxy()
 	// Check mesh overwrite version of proxy creation strategy to allow different strategy for HLODs
 	if (CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest) && GetPSOPrecacheProxyCreationStrategy(GLandscapePSOPrecacheMeshProxyCreationStrategy) == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 	{
-		UE_LOG(LogLandscape, Verbose, TEXT("Skipping CreateSceneProxy for ULandscapeMeshProxyComponent %s (Its PSOs are still compiling)"), *GetFullName());
+		UE_LOGF(LogLandscape, Verbose, "Skipping CreateSceneProxy for ULandscapeMeshProxyComponent %ls (Its PSOs are still compiling)", *GetFullName());
 		return nullptr;
 	}
 
@@ -4950,7 +4950,7 @@ FPrimitiveSceneProxy* ULandscapeNaniteComponent::CreateSceneProxy()
 	{
 		if (CheckPSOPrecachingAndBoostPriority(EPSOPrecachePriority::Highest) && GetPSOPrecacheProxyCreationStrategy(GLandscapePSOPrecacheProxyCreationStrategy) == EPSOPrecacheProxyCreationStrategy::DelayUntilPSOPrecached)
 		{
-			UE_LOG(LogLandscape, Verbose, TEXT("Skipping CreateSceneProxy for ULandscapeNaniteComponent %s (Its PSOs are still compiling)"), *GetFullName());
+			UE_LOGF(LogLandscape, Verbose, "Skipping CreateSceneProxy for ULandscapeNaniteComponent %ls (Its PSOs are still compiling)", *GetFullName());
 			return nullptr;
 		}
 

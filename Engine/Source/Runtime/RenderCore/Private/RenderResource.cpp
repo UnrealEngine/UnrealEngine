@@ -251,7 +251,7 @@ FRenderResource::~FRenderResource()
 	if (IsInitialized() && !GIsCriticalError)
 	{
 		// Deleting an initialized FRenderResource will result in a crash later since it is still linked
-		UE_LOG(LogRendererCore, Fatal, TEXT("A FRenderResource was deleted without being released first! [Resource=%s, Owner=%s, Scope=%s]"), *GetResourceName().ToString(), *GetOwnerName().ToString(), *GRenderResourceScopeName.ToString());
+		UE_LOGF(LogRendererCore, Fatal, "A FRenderResource was deleted without being released first! [Resource=%ls, Owner=%ls, Scope=%ls]", *GetResourceName().ToString(), *GetOwnerName().ToString(), *GRenderResourceScopeName.ToString());
 	}
 }
 

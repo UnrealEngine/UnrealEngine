@@ -39,7 +39,7 @@ void FIOSErrorOutputDevice::HandleError()
 	int32 NewCallCount = FPlatformAtomics::InterlockedIncrement(&CallCount);
 	if (NewCallCount != 1)
 	{
-		UE_LOG(LogIOS, Error, TEXT("HandleError re-entered.") );
+		UE_LOGF(LogIOS, Error, "HandleError re-entered." );
 		return;
 	}
 

@@ -35,7 +35,7 @@ FSlateFontInfo USlateFontBlueprintLibrary::MakeSlateFontInfo(const UObject* Font
 		else
 #endif
 		{
-			UE_LOG(LogSlateFontBlueprint, Warning, TEXT("Font Material is not of type material. It will be replaced with an empty material."));
+			UE_LOGF(LogSlateFontBlueprint, Warning, "Font Material is not of type material. It will be replaced with an empty material.");
 		}
 		SlateFontInfo.FontMaterial = nullptr;
 	}

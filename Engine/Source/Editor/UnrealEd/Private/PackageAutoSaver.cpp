@@ -794,7 +794,7 @@ void FPackageAutoSaver::OnEndFrame()
 				{
 					TGuardValue<EPackageAutoSaveType> IsAutoSavingScope(CurrentAutoSaveType, EPackageAutoSaveType::Transient); // Set EPackageAutoSaveType::Transient so this doesn't get re-added to the auto-save queue
 					Pkg->MarkPackageDirty();
-					UE_LOG(LogPackageAutoSaver, Log, TEXT("Package '%s' was marked dirty by the auto-save uncontrolled changelist"), FNameBuilder(Pkg->GetFName()).ToString());
+					UE_LOGF(LogPackageAutoSaver, Log, "Package '%ls' was marked dirty by the auto-save uncontrolled changelist", FNameBuilder(Pkg->GetFName()).ToString());
 				}
 			};
 

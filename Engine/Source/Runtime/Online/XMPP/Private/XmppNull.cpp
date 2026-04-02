@@ -69,7 +69,7 @@ private:
 
 TSharedRef<IXmppConnection> FXmppNull::CreateConnection()
 {
-	UE_LOG(LogXmpp, Warning, TEXT("Xmpp not implemented. Creating FXmppNull connection"));
+	UE_LOGF(LogXmpp, Warning, "Xmpp not implemented. Creating FXmppNull connection");
 
 	return MakeShareable(new FXmppConnectionNull());
 }

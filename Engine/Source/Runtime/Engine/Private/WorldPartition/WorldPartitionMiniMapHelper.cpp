@@ -26,7 +26,7 @@ AWorldPartitionMiniMap* FWorldPartitionMiniMapHelper::GetWorldPartitionMiniMap(U
 {
 	if (!World->IsPartitionedWorld())
 	{
-		UE_LOG(LogWorldPartitionMiniMapHelper, Error, TEXT("No WorldPartition Found. WorldPartition must exist to get WorldPartitionMiniMap"));
+		UE_LOGF(LogWorldPartitionMiniMapHelper, Error, "No WorldPartition Found. WorldPartition must exist to get WorldPartitionMiniMap");
 		return nullptr;
 	}
 
@@ -132,7 +132,7 @@ void FWorldPartitionMiniMapHelper::CaptureBoundsMiniMapToTexture(UWorld* InWorld
 		}
 		else
 		{
-			UE_LOG(LogWorldPartitionMiniMapHelper, Error, TEXT("Couldn't copy render target to internal texture: %s"), *ErrorMessage.ToString());
+			UE_LOGF(LogWorldPartitionMiniMapHelper, Error, "Couldn't copy render target to internal texture: %ls", *ErrorMessage.ToString());
 		}
 	}
 }

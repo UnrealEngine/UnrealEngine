@@ -41,7 +41,7 @@ void UBehaviorTreeDecoratorGraphNode_Decorator::PostPlacedNewNode()
 
 		if (!NodeClass->IsChildOf(UBTDecorator::StaticClass()))
 		{
-			UE_LOG(LogAIGraph, Error, TEXT("Unexpected instance class:%s in composite decorator[%d]: [%s][%s]"),
+			UE_LOGF(LogAIGraph, Error, "Unexpected instance class:%ls in composite decorator[%d]: [%ls][%ls]",
 				*GetNameSafe(NodeClass),
 				OwningNode ? OwningNode->FirstExecutionIndex : -1,
 				OwningNode ? *OwningNode->GetNodeTitle(ENodeTitleType::FullTitle).ToString() : TEXT("??"),

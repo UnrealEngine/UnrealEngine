@@ -728,7 +728,7 @@ void SGameLayerManager::SetDefaultWindowTitleBarHeight(float Height)
 
 void SGameLayerManager::SetWindowTitleBarState(const TSharedPtr<SWidget>& TitleBarContent, EWindowTitleBarMode Mode, bool bTitleBarDragEnabled, bool bWindowButtonsVisible, bool bTitleBarVisible)
 {
-	UE_LOG(LogSlate, Log, TEXT("Updating window title bar state: %s mode, drag %s, window buttons %s, title bar %s"),
+	UE_LOGF(LogSlate, Log, "Updating window title bar state: %ls mode, drag %ls, window buttons %ls, title bar %ls",
 		Mode == EWindowTitleBarMode::Overlay ? TEXT("overlay") : TEXT("vertical box"),
 		bTitleBarDragEnabled ? TEXT("enabled") : TEXT("disabled"),
 		bWindowButtonsVisible ? TEXT("visible") : TEXT("hidden"),

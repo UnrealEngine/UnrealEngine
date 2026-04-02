@@ -296,7 +296,7 @@ bool FBulkMetaData::FromSerialized(FArchive& Ar, int64 ElementSize, FBulkMetaDat
 	{
 		// Note that setting the error flag on the archive is not enough to stop the package from being loaded so for now we 
 		// need to fatal error to prevent the process from continuing to use the corrupted package.
-		UE_LOG(LogSerialization, Fatal, TEXT("Bulkdata error when serializing '%s', could not serialize FBulkMetaResource correctly"), *GetDebugNameFromArchive(Ar));
+		UE_LOGF(LogSerialization, Fatal, "Bulkdata error when serializing '%ls', could not serialize FBulkMetaResource correctly", *GetDebugNameFromArchive(Ar));
 		return false;
 	}
 
@@ -694,23 +694,23 @@ void FBulkData::DumpBulkDataUsage( FOutputDevice& Log )
 	PerClassSizeArray.Sort( FCompareFObjectAndSize() );
 
 	// Log information.
-	UE_LOG(LogSerialization, Log, TEXT(""));
-	UE_LOG(LogSerialization, Log, TEXT("Per class summary of bulk data use:"));
+	UE_LOGF(LogSerialization, Log, "");
+	UE_LOGF(LogSerialization, Log, "Per class summary of bulk data use:");
 	for( int32 PerClassIndex=0; PerClassIndex<PerClassSizeArray.Num(); PerClassIndex++ )
 	{
 		const FObjectAndSize& PerClassSize = PerClassSizeArray[ PerClassIndex ];
 		Log.Logf( TEXT("  %5lld KByte of bulk data for Class %s"), PerClassSize.Size / 1024, *PerClassSize.Object->GetPathName() );
 	}
-	UE_LOG(LogSerialization, Log, TEXT(""));
-	UE_LOG(LogSerialization, Log, TEXT("Detailed per object stats of bulk data use:"));
+	UE_LOGF(LogSerialization, Log, "");
+	UE_LOGF(LogSerialization, Log, "Detailed per object stats of bulk data use:");
 	for( int32 PerObjectIndex=0; PerObjectIndex<PerObjectSizeArray.Num(); PerObjectIndex++ )
 	{
 		const FObjectAndSize& PerObjectSize = PerObjectSizeArray[ PerObjectIndex ];
 		Log.Logf( TEXT("  %5lld KByte of bulk data for %s"), PerObjectSize.Size / 1024, *PerObjectSize.Object->GetFullName() );
 	}
-	UE_LOG(LogSerialization, Log, TEXT(""));
+	UE_LOGF(LogSerialization, Log, "");
 #else
-	UE_LOG(LogSerialization, Log, TEXT("Please recompiled with TRACK_BULKDATA_USE set to 1 in UnBulkData.cpp."));
+	UE_LOGF(LogSerialization, Log, "Please recompiled with TRACK_BULKDATA_USE set to 1 in UnBulkData.cpp.");
 #endif
 }
 
@@ -833,7 +833,7 @@ void FBulkData::GetCopy( void** Dest, bool bDiscardInternalCopy )
 			if( bDiscardInternalCopy && CanDiscardInternalData() )
 			{
 #if USE_RUNTIME_BULKDATA && !WITH_LOW_LEVEL_TESTS 
-				UE_LOG(LogSerialization, Warning, TEXT("FBulkData::GetCopy both copied and discarded it's data, passing in an empty pointer would avoid an extra allocate and memcpy!"));
+				UE_LOGF(LogSerialization, Warning, "FBulkData::GetCopy both copied and discarded it's data, passing in an empty pointer would avoid an extra allocate and memcpy!");
 #endif
 				FreeData();
 			}
@@ -935,7 +935,7 @@ void* FBulkData::Lock(uint32 LockFlags, UE::FSourceLocation Location)
 	}
 	else
 	{
-		UE_LOG(LogSerialization, Fatal, TEXT("Unknown lock flag '%u'"), LockFlags);
+		UE_LOGF(LogSerialization, Fatal, "Unknown lock flag '%u'", LockFlags);
 		return nullptr;
 	}
 }
@@ -1639,7 +1639,7 @@ bool FBulkData::TryLoadDataIntoMemory(FIoBuffer Dest)
 	   
 	if (CanLoadFromDisk() == false)
 	{
-		UE_LOG(LogSerialization, Error, TEXT("Attempting to load a BulkData object that cannot be loaded from disk"));
+		UE_LOGF(LogSerialization, Error, "Attempting to load a BulkData object that cannot be loaded from disk");
 		return false;
 	}
 

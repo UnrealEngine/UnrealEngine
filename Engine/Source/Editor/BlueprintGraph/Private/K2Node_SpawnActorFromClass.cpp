@@ -418,7 +418,7 @@ void UK2Node_SpawnActorFromClass::FixupScaleMethodPin()
         }
         else
         {
-	        UE_LOG(LogBlueprint, Warning, TEXT("Blueprint Node '%s' is missing '%s' pin. Proceeding as if it's default is SelectDefaultAtRuntime"),
+	        UE_LOGF(LogBlueprint, Warning, "Blueprint Node '%ls' is missing '%ls' pin. Proceeding as if it's default is SelectDefaultAtRuntime",
 	        	*GetNodeTitle(ENodeTitleType::FullTitle).ToString(),
 	        	*FK2Node_SpawnActorFromClassHelper::TransformScaleMethodPinName.ToString()
 	        )

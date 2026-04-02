@@ -224,7 +224,7 @@ public:
 			ADD_SLOT(YesAll)
 			break;
 		default:
-			UE_LOG(LogDialogs, Fatal, TEXT("Invalid Message Type"));
+			UE_LOGF(LogDialogs, Fatal, "Invalid Message Type");
 		}
 
 		// Route user focus to the default dialog button. 
@@ -402,7 +402,7 @@ EAppReturnType::Type OpenMessageDialog_Internal(EAppMsgCategory InMessageCategor
 	EAppReturnType::Type Response = InDefaultValue;
 	if (FApp::IsUnattended() == true || GIsRunningUnattendedScript)
 	{
-		UE_LOG(LogDialogs, Log, TEXT("Message Dialog was triggered in unattended script mode without a default value. %d will be used."), (int32)InDefaultValue);
+		UE_LOGF(LogDialogs, Log, "Message Dialog was triggered in unattended script mode without a default value. %d will be used.", (int32)InDefaultValue);
 	}
 	else
 	{
@@ -450,7 +450,7 @@ EAppReturnType::Type OpenMessageDialog_Internal(EAppMsgCategory InMessageCategor
 
 	if (GIsRunningUnattendedScript && InMessageType != EAppMsgType::Ok)
 	{
-		UE_LOG(LogDialogs, Error, TEXT("Message Dialog was triggered in unattended script mode without a default value. %d will be used."), (int32)DefaultValue);
+		UE_LOGF(LogDialogs, Error, "Message Dialog was triggered in unattended script mode without a default value. %d will be used.", (int32)DefaultValue);
 		if (FPlatformMisc::IsDebuggerPresent())
 		{
 			UE_DEBUG_BREAK();
@@ -952,7 +952,7 @@ FSuppressableWarningDialog::EResult FSuppressableWarningDialog::ShowModal() cons
 	else
 	{
 		// If the dialog is suppressed, log the warning
-		UE_LOG(LogDialogs, Warning, TEXT("Suppressed: %s"), *Prompt.ToString());
+		UE_LOGF(LogDialogs, Warning, "Suppressed: %ls", *Prompt.ToString());
 
 		if (DialogMode == EMode::PersistUserResponse)
 		{

@@ -75,11 +75,11 @@ void FOutputDiffResults::LogOutput()
 	const bool bDisplaySummary = LoggerOptions == ELogOptions::Summary;
 	if (bDisplaySummary)
 	{
-		UE_LOG(LogZenOplogDiffTool, Display, TEXT("Identical Ops: %d"), DiffResults.IdenticalOps.Num());
-		UE_LOG(LogZenOplogDiffTool, Display, TEXT("New Ops: %d"), DiffResults.OpsMissingInManifest1.Num());
-		UE_LOG(LogZenOplogDiffTool, Display, TEXT("Deleted Ops: %d"), DiffResults.OpsMissingInManifest2.Num());
-		UE_LOG(LogZenOplogDiffTool, Display, TEXT("Changed Ops With Different Output: %d"), DiffResults.ChangedOpsWithOutputDifferences.Num());
-		UE_LOG(LogZenOplogDiffTool, Display, TEXT("Changed Ops With Same: %d"), DiffResults.ChangedOpsWithSameOutput.Num());
+		UE_LOGF(LogZenOplogDiffTool, Display, "Identical Ops: %d", DiffResults.IdenticalOps.Num());
+		UE_LOGF(LogZenOplogDiffTool, Display, "New Ops: %d", DiffResults.OpsMissingInManifest1.Num());
+		UE_LOGF(LogZenOplogDiffTool, Display, "Deleted Ops: %d", DiffResults.OpsMissingInManifest2.Num());
+		UE_LOGF(LogZenOplogDiffTool, Display, "Changed Ops With Different Output: %d", DiffResults.ChangedOpsWithOutputDifferences.Num());
+		UE_LOGF(LogZenOplogDiffTool, Display, "Changed Ops With Same: %d", DiffResults.ChangedOpsWithSameOutput.Num());
 	}
 }
 
@@ -177,7 +177,7 @@ bool FOutputDiffResults::OutputJson(const FDiffSummary& Summary, UE::EOutputMani
 	JsonWriter->Close();
 	if (!FFileHelper::SaveStringToFile(OutputString, *OutputPath))
 	{
-		UE_LOG(LogZenOplogDiffTool, Error, TEXT("Failed to write diff results to '%s'"), *OutputPath);
+		UE_LOGF(LogZenOplogDiffTool, Error, "Failed to write diff results to '%ls'", *OutputPath);
 		return false;
 	}
 	return true;
@@ -185,7 +185,7 @@ bool FOutputDiffResults::OutputJson(const FDiffSummary& Summary, UE::EOutputMani
 
 IOplogDiffOperation::ERunningState FOutputDiffResults::Run()
 {
-	UE_LOG(LogZenOplogDiffTool, Display, TEXT("Sorting diff results"));
+	UE_LOGF(LogZenOplogDiffTool, Display, "Sorting diff results");
 	UE::SortDiffResults(DiffResults);
 	FDiffSummary DiffSummary = SummarizeDiffResults();
 
@@ -203,23 +203,23 @@ IOplogDiffOperation::ERunningState FOutputDiffResults::Run()
 		bool WriteSucceeded = false;
 		if (FileExtension == TEXT("json"))
 		{
-			UE_LOG(LogZenOplogDiffTool, Display, TEXT("Writing results to %s"), *OutputPath);
+			UE_LOGF(LogZenOplogDiffTool, Display, "Writing results to %ls", *OutputPath);
 			WriteSucceeded = OutputJson(DiffSummary, OutputFlags);
 		}
 		else if (FileExtension == TEXT("cb"))
 		{
-			UE_LOG(LogZenOplogDiffTool, Display, TEXT("Writing results to %s"), *OutputPath);
+			UE_LOGF(LogZenOplogDiffTool, Display, "Writing results to %ls", *OutputPath);
 			WriteSucceeded = OutputCompactBinary(DiffSummary, OutputFlags);
 		}
 		else
 		{
-			UE_LOG(LogZenOplogDiffTool, Error, TEXT("Unsupported diff output path '%s'. Expected .cb or .json extension"), *OutputPath);
+			UE_LOGF(LogZenOplogDiffTool, Error, "Unsupported diff output path '%ls'. Expected .cb or .json extension", *OutputPath);
 			return ERunningState::Error;
 		}
 
 		if(!WriteSucceeded)
 		{
-			UE_LOG(LogZenOplogDiffTool, Warning, TEXT("Failed to write results to file"));
+			UE_LOGF(LogZenOplogDiffTool, Warning, "Failed to write results to file");
 			return ERunningState::Error;
 		}
 	}

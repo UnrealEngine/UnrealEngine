@@ -47,13 +47,13 @@ void FTexture2DStreamIn_DerivedData::DoBeginIoRequests(const FContext& Context)
 		}
 		else if (MipMap.BulkData.IsBulkDataLoaded())
 		{
-			UE_LOG(LogTexture, Error, TEXT("Attempting to stream data for non-streaming mip %d of %s."),
+			UE_LOGF(LogTexture, Error, "Attempting to stream data for non-streaming mip %d of %ls.",
 				MipIndex, *Context.Texture->GetPathName());
 			MarkAsCancelled();
 		}
 		else
 		{
-			UE_LOG(LogTexture, Error, TEXT("Attempting to stream data that has not yet been generated for mip %d of %s."),
+			UE_LOGF(LogTexture, Error, "Attempting to stream data that has not yet been generated for mip %d of %ls.",
 				MipIndex, *Context.Texture->GetPathName());
 			MarkAsCancelled();
 		}

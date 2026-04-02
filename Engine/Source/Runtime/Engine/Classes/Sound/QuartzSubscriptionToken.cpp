@@ -27,7 +27,7 @@ void FQuartzSubscriptionToken::Subscribe(FQuartzTickableObject* Subscriber, UQua
 	}
 	else
 	{
-		UE_LOG(LogAudioQuartz, Error, TEXT("Invalid subscribing object."));
+		UE_LOGF(LogAudioQuartz, Error, "Invalid subscribing object.");
 		return;
 	}
 	
@@ -37,7 +37,7 @@ void FQuartzSubscriptionToken::Subscribe(FQuartzTickableObject* Subscriber, UQua
 	}
 	else
 	{
-		UE_LOG(LogAudioQuartz, Error, TEXT("Unable to obtain Tickable Object Manager."));
+		UE_LOGF(LogAudioQuartz, Error, "Unable to obtain Tickable Object Manager.");
 		return;
 	}
 	
@@ -48,7 +48,7 @@ void FQuartzSubscriptionToken::Subscribe(FQuartzTickableObject* Subscriber, UQua
 	}
 	else
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Unable to subscribe to Quartz tick. Tickable Object Manager pointer is not valid."));
+		UE_LOGF(LogAudioQuartz, Warning, "Unable to subscribe to Quartz tick. Tickable Object Manager pointer is not valid.");
 	}
 }
 

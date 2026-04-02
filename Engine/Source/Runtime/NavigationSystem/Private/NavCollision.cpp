@@ -532,7 +532,7 @@ void UNavCollision::Serialize(FArchive& Ar)
 
 	if (FPlatformProperties::RequiresCookedData() && !bCooked && Ar.IsLoading())
 	{
-		UE_LOG(LogNavigation, Fatal, TEXT("This platform requires cooked packages, and NavCollision data was not cooked into %s."), *GetFullName());
+		UE_LOGF(LogNavigation, Fatal, "This platform requires cooked packages, and NavCollision data was not cooked into %ls.", *GetFullName());
 	}
 
 	const bool bUseConvexCollisionVer3 = bGatherConvexGeometry || (CylinderCollision.Num() == 0 && BoxCollision.Num() == 0);
@@ -606,7 +606,7 @@ FByteBulkData* UNavCollision::GetCookedData(FName Format)
 	{
 		if (FPlatformProperties::RequiresCookedData())
 		{
-			UE_LOG(LogNavigation, Error, TEXT("Attempt to build nav collision data for %s when we are unable to. This platform requires cooked packages."), *GetPathName());
+			UE_LOGF(LogNavigation, Error, "Attempt to build nav collision data for %ls when we are unable to. This platform requires cooked packages.", *GetPathName());
 			return nullptr;
 		}
 		
@@ -629,7 +629,7 @@ FByteBulkData* UNavCollision::GetCookedData(FName Format)
 		}
 	}
 
-	UE_CLOG(!Result, LogNavigation, Error, TEXT("Failed to read CoockedDataFormat for %s."), *GetPathName());
+	UE_CLOGF(!Result, LogNavigation, Error, "Failed to read CoockedDataFormat for %ls.", *GetPathName());
 	return (Result && Result->GetBulkDataSize() > 0) ? Result : nullptr; // we don't return empty bulk data...but we save it to avoid thrashing the DDC
 }
 

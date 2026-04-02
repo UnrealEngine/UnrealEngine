@@ -664,7 +664,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		if (DefaultData != ZeroedData)
 		{
-			UE_LOG(LogMass, Error, TEXT("%hs assumption about default FEntityData values is no longer true."), __FUNCTION__);
+			UE_LOGF(LogMass, Error, "%s assumption about default FEntityData values is no longer true.", __FUNCTION__);
 			return false;
 		}
 

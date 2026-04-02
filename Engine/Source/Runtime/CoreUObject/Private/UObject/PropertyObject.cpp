@@ -84,7 +84,7 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 			{
 				if (LoaderType != ELoaderType::ZenLoader)
 				{
-					UE_LOG(LogClass, Error, TEXT("Failed to convert soft path %s to unloaded object as this is not supported during async loading with the currently active loader '%s'. Load and resave %s in the editor to fix!"), *PreviousValue.ToString(), LexToString(LoaderType), *Slot.GetUnderlyingArchive().GetArchiveName());
+					UE_LOGF(LogClass, Error, "Failed to convert soft path %ls to unloaded object as this is not supported during async loading with the currently active loader '%ls'. Load and resave %ls in the editor to fix!", *PreviousValue.ToString(), LexToString(LoaderType), *Slot.GetUnderlyingArchive().GetArchiveName());
 				}
 #if WITH_EDITOR && UE_WITH_OBJECT_HANDLE_LATE_RESOLVE
 				// Only for the parallel loading path first so that we can do some opt-in testing
@@ -96,7 +96,7 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 					const FPackedObjectRef PackedObjectRef = MakePackedObjectRef(ImportRef);
 					PreviousValueObj = (UObject*)PackedObjectRef.EncodedRef;
 
-					UE_LOG(LogProperty, Log, TEXT("ConvertFromType is replacing softobjectpath %s with lazyref %p"), *SoftObjectPath.GetLongPackageFName().ToString(), PreviousValueObj);
+					UE_LOGF(LogProperty, Log, "ConvertFromType is replacing softobjectpath %ls with lazyref %p", *SoftObjectPath.GetLongPackageFName().ToString(), PreviousValueObj);
 
 					SoftObjectPath.LoadAsync(
 						FLoadSoftObjectPathAsyncDelegate(),
@@ -139,7 +139,7 @@ EConvertFromTypeResult FObjectProperty::ConvertFromType(const FPropertyTag& Tag,
 
 		if (ObjectValue && !ObjectValue->IsA(PropertyClass))
 		{
-			UE_LOG(LogClass, Warning, TEXT("Failed to convert interface property %s of %s from Interface to %s"), *this->GetName(), *Slot.GetUnderlyingArchive().GetArchiveName(), *PropertyClass->GetName());
+			UE_LOGF(LogClass, Warning, "Failed to convert interface property %ls of %ls from Interface to %ls", *this->GetName(), *Slot.GetUnderlyingArchive().GetArchiveName(), *PropertyClass->GetName());
 			return EConvertFromTypeResult::CannotConvert;
 		}
 
@@ -325,8 +325,8 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 
 		if (DefaultValue)
 		{
-			UE_LOG(LogProperty, Warning,
-				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be defaulted to %s."),
+			UE_LOGF(LogProperty, Warning,
+				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be defaulted to %ls.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
 				*GetFullNameSafe(DefaultValue)
@@ -334,8 +334,8 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		}
 		else if (NonNullableBehavior == ENonNullableBehavior::LogWarning)
 		{
-			UE_LOG(LogProperty, Warning,
-				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be nulled%s - will cause a runtime error if accessed."),
+			UE_LOGF(LogProperty, Warning,
+				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be nulled%ls - will cause a runtime error if accessed.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
 				*DefaultValueFailureReason
@@ -343,8 +343,8 @@ void FObjectProperty::PostSerializeObjectItem(FArchive& SerializingArchive, void
 		}
 		else
 		{
-			UE_LOG(LogProperty, Error,
-				TEXT("Failed to serialize value for non-nullable property %s (previously: %s). Reference will be nulled%s - will cause a runtime error if accessed."),
+			UE_LOGF(LogProperty, Error,
+				"Failed to serialize value for non-nullable property %ls (previously: %ls). Reference will be nulled%ls - will cause a runtime error if accessed.",
 				*GetFullName(),
 				*GetFullNameSafe(CurrentValue),
 				*DefaultValueFailureReason

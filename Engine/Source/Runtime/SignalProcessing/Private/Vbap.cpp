@@ -238,7 +238,7 @@ namespace Audio
 			else 
 			{
 				// Don't warn about the wrap span if it's too wide.
-				//UE_CLOG(NextIndex != 0, LogTemp, Warning, TEXT("Speaker A=%d,Az=%.2f and Speaker B=%d,Az=%.2f has Width %.2f"),
+				//UE_CLOGF(NextIndex != 0, LogTemp, Warning, "Speaker A=%d,Az=%.2f and Speaker B=%d,Az=%.2f has Width %.2f",
 				//	Speaker.Speaker.ChannelID,
 				//	Speaker.Speaker.AzimuthDegrees,
 				//	NextSpeaker.Speaker.ChannelID,

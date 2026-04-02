@@ -44,8 +44,8 @@ FMovieSceneDynamicBindingResolveResult FMovieSceneDynamicBindingInvoker::Resolve
 	if (!DirectorInstance)
 	{
 #if !NO_LOGGING
-		UE_LOG(LogMovieScene, Warning,
-			TEXT("%s: Failed to resolve dynamic binding '%s' because no director instance was available."),
+		UE_LOGF(LogMovieScene, Warning,
+			"%ls: Failed to resolve dynamic binding '%ls' because no director instance was available.",
 			*Sequence->GetName(), *DynamicBindingFunc->GetName());
 #endif
 		// Fallback to default behavior.
@@ -54,8 +54,8 @@ FMovieSceneDynamicBindingResolveResult FMovieSceneDynamicBindingInvoker::Resolve
 
 	if (!DynamicBindingFunc->IsIn(DirectorInstance->GetClass()))
 	{
-		UE_LOG(LogMovieScene, Warning,
-			TEXT("%s: Failed to resolve dynamic binding '%s' because the function is not contained within the director instance."),
+		UE_LOGF(LogMovieScene, Warning,
+			"%ls: Failed to resolve dynamic binding '%ls' because the function is not contained within the director instance.",
 			*Sequence->GetName(), *DynamicBindingFunc->GetName());
 
 		return FMovieSceneDynamicBindingResolveResult();
@@ -69,16 +69,16 @@ FMovieSceneDynamicBindingResolveResult FMovieSceneDynamicBindingInvoker::Resolve
 
 	if (!bIsGameWorld && !DynamicBindingFunc->HasMetaData(NAME_CallInEditor))
 	{
-		UE_LOG(LogMovieScene, Verbose,
-			TEXT("%s: Refusing to resolve dynamic binding '%s' in editor world because function '%s' has 'Call in Editor' set to false."),
+		UE_LOGF(LogMovieScene, Verbose,
+			"%ls: Refusing to resolve dynamic binding '%ls' in editor world because function '%ls' has 'Call in Editor' set to false.",
 			*Sequence->GetName(), *LexToString(InGuid), *DynamicBindingFunc->GetName());
 		// Fallback to default behavior.
 		return FMovieSceneDynamicBindingResolveResult();
 	}
 #endif // WITH_EDITOR
 
-	UE_LOG(LogMovieScene, VeryVerbose,
-		TEXT("%s: Resolving dynamic binding '%s' with function '%s'."),
+	UE_LOGF(LogMovieScene, VeryVerbose,
+		"%ls: Resolving dynamic binding '%ls' with function '%ls'.",
 		*Sequence->GetName(), *LexToString(InGuid), *DynamicBindingFunc->GetName());
 
 	FMovieSceneDynamicBindingResolveParams ResolveParams;

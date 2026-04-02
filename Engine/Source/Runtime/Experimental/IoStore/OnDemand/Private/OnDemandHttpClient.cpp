@@ -121,7 +121,7 @@ FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded)
 				{
 					uint32 NumCerts = CaRoots.Num();
 					FCertRoots::SetDefault(MoveTemp(CaRoots));
-					UE_LOG(LogIoStoreOnDemand, Display, TEXT("Loaded %u certificates from system"), NumCerts);
+					UE_LOGF(LogIoStoreOnDemand, Display, "Loaded %u certificates from system", NumCerts);
 					return;
 				}
 			}
@@ -145,7 +145,7 @@ FIoStatus LoadDefaultHttpCertificates(bool& bWasLoaded)
 				const uint32 NumCerts = CaRoots.Num();
 				FCertRoots::SetDefault(MoveTemp(CaRoots));
 
-				UE_LOG(LogIoStoreOnDemand, Display, TEXT("Loaded %u certificates from '%s'"), NumCerts, *PemPath);
+				UE_LOGF(LogIoStoreOnDemand, Display, "Loaded %u certificates from '%ls'", NumCerts, *PemPath);
 			}
 			else if (bVerifyPeer)
 			{
@@ -357,7 +357,7 @@ void FMultiEndpointHttpClient::CancelRequest(FHttpTicketId TicketId)
 		if (Ticket->HttpTicket != 0)
 		{
 #if !NO_LOGGING
-			UE_LOG(LogHttpIoDispatcher, Verbose, TEXT("Canceling FHttpTicketId %u with FTicket: %llu"), TicketId, Ticket->HttpTicket);
+			UE_LOGF(LogHttpIoDispatcher, Verbose, "Canceling FHttpTicketId %u with FTicket: %llu", TicketId, Ticket->HttpTicket);
 #endif // !NO_LOGGING
 
 			EventLoop.Cancel(Ticket->HttpTicket);
@@ -540,7 +540,7 @@ FMultiEndpointHttpClient::FHttpTicketId FMultiEndpointHttpClient::IssueRequest(F
 			{
 				checkNoReentry();
 				bCompleted = bCanceled = true;
-				UE_LOG(LogHttpIoDispatcher, Error, TEXT("Unexpected HTTP ticket status"));
+				UE_LOGF(LogHttpIoDispatcher, Error, "Unexpected HTTP ticket status");
 				break;
 			}
 		}
@@ -614,7 +614,7 @@ void FMultiEndpointHttpClient::CompleteRequest(FRequest&& Request, const UE::IoS
 			// Try to limit how frequently we log warnings about this to avoid spam
 			const uint64 LogSpamLimit = 50; 
 			static uint64 LogCounter = 0;
-			UE_CLOG(LogCounter++ % LogSpamLimit == 0, LogIoStoreOnDemand, Warning, TEXT("A partial content request failed and the full data blob was downloaded, check if the CDN supports this"));
+			UE_CLOGF(LogCounter++ % LogSpamLimit == 0, LogIoStoreOnDemand, Warning, "A partial content request failed and the full data blob was downloaded, check if the CDN supports this");
 		}
 		else
 		{

@@ -107,7 +107,7 @@ void FFilter_HideOtherDevelopers::BuildFilter()
 	if (OtherDeveloperFolders.Num() != PreviousPaths.Num() || OtherDeveloperFolders.Difference(PreviousPaths).Num() != 0
 		|| PreviousPaths.Difference(OtherDeveloperFolders).Num() != 0)
 	{
-		UE_LOG(LogContentBrowser, Verbose, TEXT("[%s] FFilterHideOtherDevelopers rebuilt exclusion list: %s"), *FilterBarIdentifier.ToString(), 
+		UE_LOGF(LogContentBrowser, Verbose, "[%ls] FFilterHideOtherDevelopers rebuilt exclusion list: %ls", *FilterBarIdentifier.ToString(), 
 			*FString::JoinBy(OtherDeveloperFolders, TEXT(","), UE_PROJECTION_MEMBER(FName, ToString)));
 		
 		// Recreate the permission list so that the content browser can do pointer comparison to tell that the list has changed rather than tbinding the delegate
@@ -120,7 +120,7 @@ void FFilter_HideOtherDevelopers::BuildFilter()
 	}
 	else
 	{
-		UE_LOG(LogContentBrowser, Verbose, TEXT("[%s] FFilterHideOtherDevelopers keeping previous exclusion list"), *FilterBarIdentifier.ToString());
+		UE_LOGF(LogContentBrowser, Verbose, "[%ls] FFilterHideOtherDevelopers keeping previous exclusion list", *FilterBarIdentifier.ToString());
 	}
 }
 
@@ -171,11 +171,11 @@ void FFilter_HideOtherDevelopers::ActiveStateChanged(bool bActive)
 {
 	if (bActive)
 	{
-		UE_LOG(LogContentBrowser, Verbose, TEXT("[%s] FFilterHideOtherDevelopers active, hiding content from other developers"), *FilterBarIdentifier.ToString());
+		UE_LOGF(LogContentBrowser, Verbose, "[%ls] FFilterHideOtherDevelopers active, hiding content from other developers", *FilterBarIdentifier.ToString());
 	}
 	else
 	{
-		UE_LOG(LogContentBrowser, Verbose, TEXT("[%s] FFilterHideOtherDevelopers inactive, showing content from all developers"), *FilterBarIdentifier.ToString());
+		UE_LOGF(LogContentBrowser, Verbose, "[%ls] FFilterHideOtherDevelopers inactive, showing content from all developers", *FilterBarIdentifier.ToString());
 	}
 }
 

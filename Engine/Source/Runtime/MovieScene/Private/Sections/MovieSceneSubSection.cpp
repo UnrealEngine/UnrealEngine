@@ -606,7 +606,7 @@ void UMovieSceneSubSection::PostEditChangeProperty(FPropertyChangedEvent& Proper
 					{
 						if (SubTrack->ContainsSequence(*CurrentSequence, true))
 						{
-							UE_LOG(LogMovieScene, Error, TEXT("Invalid level sequence %s. It is already contained by: %s."), *SubSequence->GetDisplayName().ToString(), *CurrentSequence->GetDisplayName().ToString());
+							UE_LOGF(LogMovieScene, Error, "Invalid level sequence %ls. It is already contained by: %ls.", *SubSequence->GetDisplayName().ToString(), *CurrentSequence->GetDisplayName().ToString());
 
 							// Restore to the previous sub sequence because there was a circular dependency
 							SubSequence = PreviousSubSequence;
@@ -616,7 +616,7 @@ void UMovieSceneSubSection::PostEditChangeProperty(FPropertyChangedEvent& Proper
 				}
 				else
 				{
-					UE_LOG(LogMovieScene, Error, TEXT("Level sequence %s is not a compatible subsequence for %s."), *SubSequence->GetDisplayName().ToString(), *CurrentSequence->GetDisplayName().ToString());
+					UE_LOGF(LogMovieScene, Error, "Level sequence %ls is not a compatible subsequence for %ls.", *SubSequence->GetDisplayName().ToString(), *CurrentSequence->GetDisplayName().ToString());
 					SubSequence = PreviousSubSequence;
 				}
 			}

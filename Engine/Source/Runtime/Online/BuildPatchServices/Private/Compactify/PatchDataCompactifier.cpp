@@ -2,141 +2,64 @@
 
 #include "Compactify/PatchDataCompactifier.h"
 
-#include "Algo/Accumulate.h"
 #include "Algo/Partition.h"
 #include "Algo/Transform.h"
 #include "Async/Async.h"
+#include "Logging/LogMacros.h"
+
 #include "Common/FileSystem.h"
-#include "Common/StatsCollector.h"
-#include "Core/AsyncHelpers.h"
 #include "Core/ProcessTimer.h"
 #include "Enumeration/PatchDataEnumeration.h"
-#include "Logging/LogMacros.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Misc/OutputDeviceRedirector.h"
 
-DECLARE_LOG_CATEGORY_EXTERN(LogDataCompactifier, Log, All);
-DEFINE_LOG_CATEGORY(LogDataCompactifier);
+DECLARE_LOG_CATEGORY_CLASS(LogDataCompactifier, Log, All);
 
 namespace BuildPatchServices
 {
-	constexpr int MaxManifestHandlingThreads = 150;
-	constexpr int MaxFileHandlingThreads = 500;
-
-	struct FReferencedFileData
-	{
-	public:
-		FString Name;
-		int64 Size = 0;
-
-		bool operator==(const FString& Rhs) const
-		{
-			return Name == Rhs;
-		}
-		bool operator==(const FReferencedFileData& Rhs) const
-		{
-			return Name == Rhs.Name;
-		}
-	};
-
-	FORCEINLINE uint32 GetTypeHash(const FReferencedFileData& Data)
-	{
-		return GetTypeHash(Data.Name);
-	}
-
 	struct FManifestResult
 	{
 	public:
-		FManifestResult() = default;
+		FManifestResult()
+			: bSuccess(false)
+			, FileSize(0)
+		{ }
 
-		FManifestResult(bool bInSuccess, int64 InFileSize, TSet<FReferencedFileData>&& InReferences)
+		FManifestResult(bool bInSuccess, int64 InFileSize, TSet<FString>&& InReferences)
 			: bSuccess(bInSuccess)
 			, FileSize(InFileSize)
 			, References(MoveTemp(InReferences))
 		{ }
 
 	public:
-		bool bSuccess = false;
-		int64 FileSize = 0;
-		TSet<FReferencedFileData> References;
+		bool bSuccess;
+		int64 FileSize;
+		TSet<FString> References;
 	};
-
-	struct FStatsTimeGuard
-	{
-	public:
-		FStatsTimeGuard(FStatsCollector& StatsCollector, const TCHAR* Type)
-		{
-			TotalTime = StatsCollector.CreateStat(Type, EStatFormat::Timer);
-		}
-
-		~FStatsTimeGuard()
-		{
-			Refresh();
-		}
-
-		FStatsTimeGuard& Refresh()
-		{
-			FStatsCollector::Set(TotalTime, FStatsCollector::GetCycles() - StartTime);
-			return *this;
-		}
-
-		FString GetAsString()
-		{
-			return FPlatformTime::PrettyTime(FStatsCollector::CyclesToSeconds(*TotalTime));
-		}
-
-	private:
-		volatile int64* TotalTime;
-		const uint64 StartTime = FStatsCollector::GetCycles();
-	};
-
-	struct FProcessingStats
-	{
-	public:
-		FProcessingStats(FStatsCollector& StatsCollector, const TCHAR* Type)
-		{
-			Num = StatsCollector.CreateStat(FString::Printf(TEXT("Data Compactifier: %s Num"), Type), EStatFormat::Value);
-			Bytes = StatsCollector.CreateStat(FString::Printf(TEXT("Data Compactifier: %s Bytes"), Type), EStatFormat::DataSize);
-		}
-
-		void Accumulate(uint64 ProcessedBytes)
-		{
-			Accumulate(1, ProcessedBytes);
-		}
-
-		void Accumulate(uint64 FilesNum, uint64 ProcessedBytes)
-		{
-			FStatsCollector::Accumulate(Num, FilesNum);
-			FStatsCollector::Accumulate(Bytes, ProcessedBytes);
-		}
-
-		void Accumulate(const FProcessingStats& Stats)
-		{
-			Accumulate(*Stats.Num, *Stats.Bytes);
-		}
-
-	public:
-		volatile FStatsCollector::FAtomicValue* Num;
-		volatile FStatsCollector::FAtomicValue* Bytes;
-	};	
 
 	struct FDataFileResult
 	{
 	public:
-		FDataFileResult() = default;
+		FDataFileResult()
+			: bIsReferenced(false)
+			, bIsOldEnough(false)
+			, bIsRecognisedFileType(false)
+			, bShouldDelete(false)
+			, FileSize(0)
+		{ }
 
-		FDataFileResult(bool bInIsOldEnough, bool bInIsRecognisedFileType, bool bInShouldDelete, int64 InFileSize)
-			: bIsOldEnough(bInIsOldEnough)
+		FDataFileResult(bool bInIsReferenced, bool bInIsOldEnough, bool bInIsRecognisedFileType, bool bInShouldDelete, int64 InFileSize)
+			: bIsReferenced(bInIsReferenced)
+			, bIsOldEnough(bInIsOldEnough)
 			, bIsRecognisedFileType(bInIsRecognisedFileType)
 			, bShouldDelete(bInShouldDelete)
 			, FileSize(InFileSize)
 		{ }
 
 	public:
-		bool bIsOldEnough = false;
-		bool bIsRecognisedFileType = false;
-		bool bShouldDelete = false;
-		int64 FileSize = 0;
+		bool bIsReferenced;
+		bool bIsOldEnough;
+		bool bIsRecognisedFileType;
+		bool bShouldDelete;
+		int64 FileSize;
 	};
 
 	class FPatchDataCompactifier
@@ -151,23 +74,19 @@ namespace BuildPatchServices
 		// IPatchDataCompactifier interface end.
 
 	private:
-		void LogStats(float TimeBetweenLogs = 0.f);
-		TArray<FString> FindAllFiles();
-		bool FindAllReferencedFiles(float StatsLoggerTimeSeconds, int32 FirstNonManifest, const TArray<FString>& AllFiles, FProcessingStats& ProcessedFilesStat, TSet<FReferencedFileData>& ReferencedFileSet);
 		void DeleteFile(const FString& FilePath) const;
 		bool IsPatchData(const FString& FilePath) const;
+		FString BuildSizeString(uint64 Size) const;
 
 	private:
 		const FCompactifyConfiguration Configuration;
+		FNumberFormattingOptions SizeFormattingOptions;
 		TUniquePtr<IFileSystem> FileSystem;
-		TUniquePtr<FStatsCollector> StatsCollector{FStatsCollectorFactory::Create()};
-		volatile int64* StatTotalTime = StatsCollector->CreateStat(TEXT("Data Compactifier: Total Time"), EStatFormat::Timer);
-		uint64 StartCompactifierTime = FStatsCollector::GetCycles();
-		volatile FStatsCollector::FAtomicValue* AllFilesProgress = StatsCollector->CreateStat(TEXT("Data Compactifier: All Files Progress"), EStatFormat::Percentage);
 	};
 
 	FPatchDataCompactifier::FPatchDataCompactifier(const FCompactifyConfiguration& InConfiguration)
 		: Configuration(InConfiguration)
+		, SizeFormattingOptions(FNumberFormattingOptions().SetMaximumFractionalDigits(3).SetMinimumFractionalDigits(3))
 		, FileSystem(FFileSystemFactory::Create())
 	{
 	}
@@ -176,121 +95,8 @@ namespace BuildPatchServices
 	{
 	}
 
-	void FPatchDataCompactifier::LogStats(float TimeBetweenLogs)
-	{
-		FStatsCollector::Set(StatTotalTime, FStatsCollector::GetCycles() - StartCompactifierTime);
-		if (StatsCollector->LogStats(TimeBetweenLogs))
-		{
-			GLog->Flush();
-		}
-	}
-
-	TArray<FString> FPatchDataCompactifier::FindAllFiles()
-	{
-		FStatsTimeGuard FindFilesTotalTimeStat(*StatsCollector, TEXT("Data Compactifier: Find All Files Time"));
-		TArray<FString> AllFiles;
-		FileSystem->ParallelFindFilesRecursively(AllFiles, *Configuration.CloudDirectory, nullptr, EAsyncExecution::Thread);
-		UE_LOG(LogDataCompactifier, Log, TEXT("Found %d files in %s"), AllFiles.Num(), *FindFilesTotalTimeStat.Refresh().GetAsString());
-		return AllFiles;
-	}
-
-	bool FPatchDataCompactifier::FindAllReferencedFiles(float StatsLoggerTimeSeconds, int32 FirstNonManifest, const TArray<FString>& AllFiles, FProcessingStats &ProcessedFilesStat, TSet<FReferencedFileData>& ReferencedFileSet)
-	{
-		// Track some statistics.
-		FProcessingStats ManifestFilesStat(*StatsCollector, TEXT("Manifest Files"));
-		FProcessingStats ReferencedFilesStat(*StatsCollector, TEXT("Referenced Files"));
-
-		FStatsTimeGuard FindAllReferencedFilesTimeStat(*StatsCollector, TEXT("Data Compactifier: Handle Manifests Time"));
-
-		bool bSuccess = true;
-		FTaskScheduler<FManifestResult, MaxManifestHandlingThreads> ManifestTasks;
-		for (int32 FileIdx = 0; FileIdx < FirstNonManifest; ++FileIdx)
-		{
-			const FString& Filename = AllFiles[FileIdx];
-			auto TaskFunc = [&]()
-			{
-				bool bEnumerateSuccess = true;
-				TSet<FReferencedFileData> ManifestReferences;
-				FFileStatData FileStatData = FileSystem->GetStatData(*Filename);
-				const bool bGotFileSize = FileStatData.FileSize >= 0;
-				const bool bFileStillExists = FileStatData.bIsValid;
-				if (bGotFileSize)
-				{
-					BuildPatchServices::FPatchDataEnumerationConfiguration EnumerationConfig;
-					EnumerationConfig.InputFile = Filename;
-					EnumerationConfig.bIncludeSizes = true;
-					TUniquePtr<IPatchDataEnumeration> PatchDataEnumeration(FPatchDataEnumerationFactory::Create(EnumerationConfig));
-					TArray<FString> ManifestReferencesArray;
-					bEnumerateSuccess = PatchDataEnumeration->Run(ManifestReferencesArray);
-					if (bEnumerateSuccess)
-					{
-						ManifestReferences.Reserve(ManifestReferencesArray.Num());
-						for (FString& Elem : ManifestReferencesArray)
-						{
-							FReferencedFileData FileData;
-							int32 BytesPos = Elem.Find("\t");
-							if (BytesPos > 0)
-							{
-								FileData.Size = FCString::Atoi(*Elem + BytesPos + 1); // skip \t
-								Elem.LeftInline(BytesPos);
-							}
-							else
-							{
-								UE_LOG(LogDataCompactifier, Warning, TEXT("Could not find a size position of %s. Assuming 0 bytes."), *Elem);
-							}
-							FileData.Name = Configuration.CloudDirectory / Elem;
-							ManifestReferences.Add(MoveTemp(FileData));
-						}
-					}
-				}
-				else if (bFileStillExists)
-				{
-					UE_LOG(LogDataCompactifier, Warning, TEXT("Could not determine size of %s. Assuming 0 bytes."), *Filename);
-					FileStatData.FileSize = 0;
-				}
-				else
-				{
-					UE_LOG(LogDataCompactifier, Log, TEXT("File removed since enumeration %s. Using 0 bytes."), *Filename);
-					FileStatData.FileSize = 0;
-				}
-				return FManifestResult(bEnumerateSuccess, FileStatData.FileSize, MoveTemp(ManifestReferences));
-			};
-			auto CompleteFunc = [&](FManifestResult Result)
-			{
-				ManifestFilesStat.Accumulate(Result.FileSize);
-				if (!Result.bSuccess)
-				{
-					bSuccess = false;
-					UE_LOG(LogDataCompactifier, Error, TEXT("Failed to extract references from %s."), *Filename);
-				}
-				else
-				{
-					const int32 NumReferences = Result.References.Num();
-					ReferencedFileSet.Append(MoveTemp(Result.References));
-					UE_LOG(LogDataCompactifier, Display, TEXT("Extracted %d references from %s. Unioning with existing files, new count of %d."), NumReferences, *Filename, ReferencedFileSet.Num());
-				}
-			};
-
-			ManifestTasks.ScheduleTask(MoveTemp(TaskFunc), MoveTemp(CompleteFunc));
-			FindAllReferencedFilesTimeStat.Refresh();
-			LogStats(StatsLoggerTimeSeconds);
-		}
-		ManifestTasks.WaitAll();
-
-		uint64 FilesSize = Algo::Accumulate(ReferencedFileSet, uint64(0), [](uint64 Result, const FReferencedFileData& FileData) { return Result + FileData.Size; });
-		ReferencedFilesStat.Accumulate(ReferencedFileSet.Num(), FilesSize);
-		ProcessedFilesStat.Accumulate(ReferencedFilesStat);
-		FStatsCollector::SetAsPercentage(AllFilesProgress, (double)FirstNonManifest / (double)AllFiles.Num());
-
-		LogStats();
-		UE_LOG(LogDataCompactifier, Display, TEXT("Manifests handling completed in %s. Found %u references in manifests."), *FindAllReferencedFilesTimeStat.Refresh().GetAsString(), ReferencedFileSet.Num());
-
-		return bSuccess;
-	}
-
 	bool FPatchDataCompactifier::Run()
 	{
-		StartCompactifierTime = FStatsCollector::GetCycles();
 		bool bSuccess = true;
 
 		// We output filenames deleted if requested.
@@ -300,27 +106,35 @@ namespace BuildPatchServices
 			DeletedChunkOutput = FileSystem->CreateFileWriter(*Configuration.DeletedChunkLogFile);
 			if (!DeletedChunkOutput.IsValid())
 			{
-				UE_LOG(LogDataCompactifier, Error, TEXT("Could not open output file for writing %s."), *Configuration.DeletedChunkLogFile);
+				UE_LOGF(LogDataCompactifier, Error, "Could not open output file for writing %ls.", *Configuration.DeletedChunkLogFile);
 				bSuccess = false;
 			}
 		}
 
 		if (bSuccess)
 		{
+			// Track some statistics.
+			uint32 FilesProcessed = 0;
+			uint32 FilesSkipped = 0;
+			uint32 NonPatchFilesProcessed = 0;
+			uint32 FilesDeleted = 0;
+			uint64 BytesProcessed = 0;
+			uint64 BytesSkipped = 0;
+			uint64 NonPatchBytesProcessed = 0;
+			uint64 BytesDeleted = 0;
+
 			// We'll work out the date of the oldest unreferenced file we'll keep
 			FDateTime Cutoff = FDateTime::UtcNow() - FTimespan::FromDays(Configuration.DataAgeThreshold);
 
 			// List all files first, and then we'll work with the list.
-			TArray<FString> AllFiles = FindAllFiles();
-			if (AllFiles.Num() == 0)
-			{
-				UE_LOG(LogDataCompactifier, Log, TEXT("Could not find any file in the cloud directory %s."), *Configuration.CloudDirectory);
-				return true;
-			}
-
-			volatile FStatsCollector::FAtomicValue* AllFilesNum = StatsCollector->CreateStat(TEXT("Data Compactifier: All Files Num"), EStatFormat::Value);
-			FStatsCollector::Accumulate(AllFilesNum, AllFiles.Num());
-			FStatsCollector::SetAsPercentage(AllFilesProgress, 0);
+			TArray<FString> AllFiles;
+			const bool bFindFiles = true;
+			const bool bFindDirectories = false;
+			FProcessTimer FindFilesTimer;
+			FindFilesTimer.Start();
+			FileSystem->ParallelFindFilesRecursively(AllFiles, *Configuration.CloudDirectory, nullptr, EAsyncExecution::Thread);
+			FindFilesTimer.Stop();
+			UE_LOGF(LogDataCompactifier, Log, "Found %d files in %ls.", AllFiles.Num(), *FPlatformTime::PrettyTime(FindFilesTimer.GetSeconds()));
 
 			// Filter for manifest files.
 			int32 FirstNonManifest = Algo::Partition(AllFiles.GetData(), AllFiles.Num(), [&](const FString& Elem) { return Elem.EndsWith(TEXT(".manifest"), ESearchCase::IgnoreCase); });
@@ -328,95 +142,155 @@ namespace BuildPatchServices
 			// If we don't have any manifest files, notify that we'll continue to delete all mature chunks.
 			if (FirstNonManifest == 0)
 			{
-				UE_LOG(LogDataCompactifier, Log, TEXT("Could not find any manifest files. Proceeding to delete all mature data."));
+				UE_LOGF(LogDataCompactifier, Log, "Could not find any manifest files. Proceeding to delete all mature data.");
 			}
 
-			float StatsLoggerTimeSeconds = 60.0f;
-			GConfig->GetFloat(TEXT("BuildPatchServices"), TEXT("StatsLoggerTimeSeconds"), StatsLoggerTimeSeconds, GEngineIni);
-
 			// Handle all manifests first.
-			FProcessingStats ProcessedFilesStat(*StatsCollector, TEXT("Processed Files"));
-			TSet<FReferencedFileData> ReferencedFileSet;
-			bSuccess = FindAllReferencedFiles(StatsLoggerTimeSeconds, FirstNonManifest, AllFiles, ProcessedFilesStat, ReferencedFileSet);
+			TArray<TFuture<FManifestResult>> ManifestFutures;
+			for (int32 FileIdx = 0; FileIdx < FirstNonManifest; ++FileIdx)
+			{
+				const FString& Filename = AllFiles[FileIdx];
+				ManifestFutures.Add(Async(EAsyncExecution::ThreadPool, [this, &Filename]()
+				{
+					bool bEnumerateSuccess = true;
+					TSet<FString> ManifestReferences;
+					int64 FileSize = 0;
+					const bool bGotFileSize = FileSystem->GetFileSize(*Filename, FileSize);
+					const bool bFileStillExists = FileSystem->FileExists(*Filename);
+					if (bGotFileSize)
+					{
+						BuildPatchServices::FPatchDataEnumerationConfiguration EnumerationConfig;
+						EnumerationConfig.InputFile = Filename;
+						TUniquePtr<IPatchDataEnumeration> PatchDataEnumeration(FPatchDataEnumerationFactory::Create(EnumerationConfig));
+						TArray<FString> ManifestReferencesArray;
+						bEnumerateSuccess = PatchDataEnumeration->Run(ManifestReferencesArray);
+						if (bEnumerateSuccess)
+						{
+							Algo::Transform(ManifestReferencesArray, ManifestReferences, [&](const FString& Elem) { return Configuration.CloudDirectory / Elem; });
+						}
+					}
+					else if (bFileStillExists)
+					{
+						UE_LOGF(LogDataCompactifier, Warning, "Could not determine size of %ls. Assuming 0 bytes.", *Filename);
+						FileSize = 0;
+					}
+					else
+					{
+						UE_LOGF(LogDataCompactifier, Log, "File removed since enumeration %ls. Using 0 bytes.", *Filename);
+						FileSize = 0;
+					}
+					return FManifestResult(bEnumerateSuccess, FileSize, MoveTemp(ManifestReferences));
+				}));
+			}
+			TSet<FString> ReferencedFileSet;
+			int32 ManifestFileIdx = 0;
+			for (TFuture<FManifestResult>& ManifestFuture : ManifestFutures)
+			{
+				// Grab result.
+				FManifestResult ManifestResult = ManifestFuture.Get();
+				const FString& ManifestFilename = AllFiles[ManifestFileIdx];
+				// Process result.
+				++FilesProcessed;
+				BytesProcessed += ManifestResult.FileSize;
+				if (!ManifestResult.bSuccess)
+				{
+					bSuccess = false;
+					UE_LOGF(LogDataCompactifier, Error, "Failed to extract references from %ls.", *ManifestFilename);
+				}
+				else
+				{
+					const int32 NumReferences = ManifestResult.References.Num();
+					ReferencedFileSet.Append(MoveTemp(ManifestResult.References));
+					UE_LOGF(LogDataCompactifier, Display, "Extracted %d references from %ls. Unioning with existing files, new count of %d.", NumReferences, *ManifestFilename, ReferencedFileSet.Num());
+				}
+				++ManifestFileIdx;
+			}
+
 			if (bSuccess)
 			{
-				FProcessingStats UnreferencedFilesStat(*StatsCollector, TEXT("Unreferenced Files"));
-				FProcessingStats SkippedFilesStat(*StatsCollector, TEXT("Skipped Files"));
-				FProcessingStats NonPatchFilesStat(*StatsCollector, TEXT("Unknown Files"));
-				FProcessingStats DeletedFilesStat(*StatsCollector, TEXT("Deleted Files"));
-
-				FStatsTimeGuard HandleAllCloudFilesTimeStat(*StatsCollector, TEXT("Data Compactifier: Handle Cloud Files Time"));
-
 				// Now handle all CloudDir files.
-				FTaskScheduler<FDataFileResult, MaxFileHandlingThreads> DataFileTasks;
-				UE_LOG(LogDataCompactifier, Log, TEXT("Using %d queue depth for file handling operations."), MaxFileHandlingThreads);
+				TArray<TFuture<FDataFileResult>> DataFileFutures;
 				for (int32 FileIdx = FirstNonManifest; FileIdx < AllFiles.Num(); ++FileIdx)
 				{
 					const FString& Filename = AllFiles[FileIdx];
-					if (ReferencedFileSet.ContainsByHash(GetTypeHash(Filename), Filename))
+					DataFileFutures.Add(Async(EAsyncExecution::ThreadPool, [this, &Filename, &ReferencedFileSet, &Cutoff]()
 					{
-						continue;
-					}
-					auto TaskFunc = [&]()
-					{
-						FFileStatData FileStatData = FileSystem->GetStatData(*Filename);
-						const bool bGotFileSize = FileStatData.FileSize >= 0;
-						const bool bFileStillExists = FileStatData.bIsValid;
+						int64 FileSize = 0;
+						bool bIsReferenced = false;
+						bool bIsOldEnough = false;
+						bool bIsRecognisedFileType = false;
+						bool bShouldDelete = false;
+						const bool bGotFileSize = FileSystem->GetFileSize(*Filename, FileSize);
+						const bool bFileStillExists = FileSystem->FileExists(*Filename);
 						if (bGotFileSize)
 						{
-							bool bIsOldEnough = FileStatData.ModificationTime < Cutoff;
-							bool bIsRecognisedFileType = IsPatchData(Filename);
-							bool bShouldDelete = bIsOldEnough && bIsRecognisedFileType;
-							if (bShouldDelete)
+							bIsReferenced = ReferencedFileSet.Contains(Filename);
+							if (!bIsReferenced)
 							{
-								DeleteFile(Filename);
+								FDateTime FileTimeStamp;
+								bIsOldEnough = FileSystem->GetTimeStamp(*Filename, FileTimeStamp) && FileTimeStamp < Cutoff;
+								bIsRecognisedFileType = IsPatchData(Filename);
+								bShouldDelete = bIsOldEnough && bIsRecognisedFileType;
+								if (bShouldDelete)
+								{
+									DeleteFile(Filename);
+								}
 							}
-							return FDataFileResult(bIsOldEnough, bIsRecognisedFileType, bShouldDelete, FileStatData.FileSize);
 						}
 						else if (bFileStillExists)
 						{
-							UE_LOG(LogDataCompactifier, Warning, TEXT("Could not determine size of %s. Assuming 0 bytes."), *Filename);
+							UE_LOGF(LogDataCompactifier, Warning, "Could not determine size of %ls. Assuming 0 bytes.", *Filename);
+							FileSize = 0;
 						}
 						else
 						{
-							UE_LOG(LogDataCompactifier, Log, TEXT("File removed since enumeration %s. Using 0 bytes."), *Filename);
+							UE_LOGF(LogDataCompactifier, Log, "File removed since enumeration %ls. Using 0 bytes.", *Filename);
+							FileSize = 0;
 						}
-						return FDataFileResult();
-					};
-					auto CompleteFunc = [&](FDataFileResult Result)
+						return FDataFileResult(bIsReferenced, bIsOldEnough, bIsRecognisedFileType, bShouldDelete, FileSize);
+					}));
+				}
+				int32 DataFileIdx = FirstNonManifest;
+				for (TFuture<FDataFileResult>& DataFileFuture : DataFileFutures)
+				{
+					// Grab result.
+					FDataFileResult DataFileResult = DataFileFuture.Get();
+					const FString& DataFilename = AllFiles[DataFileIdx];
+					// Process result.
+					++FilesProcessed;
+					BytesProcessed += DataFileResult.FileSize;
+					if (!DataFileResult.bIsReferenced)
 					{
-						ProcessedFilesStat.Accumulate(Result.FileSize);
-						UnreferencedFilesStat.Accumulate(Result.FileSize);
-						if (!Result.bIsOldEnough)
+						if (!DataFileResult.bIsOldEnough)
 						{
-							SkippedFilesStat.Accumulate(Result.FileSize);
+							++FilesSkipped;
+							BytesSkipped += DataFileResult.FileSize;
 						}
-						else if (!Result.bIsRecognisedFileType)
+						else if (!DataFileResult.bIsRecognisedFileType)
 						{
-							NonPatchFilesStat.Accumulate(Result.FileSize);
+							++NonPatchFilesProcessed;
+							NonPatchBytesProcessed += DataFileResult.FileSize;
 						}
-						else if (Result.bShouldDelete)
+						else if (DataFileResult.bShouldDelete)
 						{
-							DeletedFilesStat.Accumulate(Result.FileSize);
+							++FilesDeleted;
+							BytesDeleted += DataFileResult.FileSize;
 							if (DeletedChunkOutput.IsValid())
 							{
-								FString OutputLine = Filename + TEXT("\r\n");
+								FString OutputLine = DataFilename + TEXT("\r\n");
 								FTCHARToUTF8 UTF8String(*OutputLine);
 								DeletedChunkOutput->Serialize((UTF8CHAR*)UTF8String.Get(), UTF8String.Length() * sizeof(UTF8CHAR));
 							}
-							UE_LOG(LogDataCompactifier, Log, TEXT("Deprecated data %s%s."), *Filename, Configuration.bRunPreview ? TEXT("") : TEXT(" deleted"));
+							UE_LOGF(LogDataCompactifier, Log, "Deprecated data %ls%ls.", *DataFilename, Configuration.bRunPreview ? TEXT("") : TEXT(" deleted"));
 						}
-					};
-
-					DataFileTasks.ScheduleTask(MoveTemp(TaskFunc), MoveTemp(CompleteFunc));
-					HandleAllCloudFilesTimeStat.Refresh();
-					FStatsCollector::SetAsPercentage(AllFilesProgress, (double)FileIdx / (double)AllFiles.Num());
-					LogStats(StatsLoggerTimeSeconds);
+					}
+					++DataFileIdx;
 				}
-				DataFileTasks.WaitAll();
-				FStatsCollector::SetAsPercentage(AllFilesProgress, 1);
-				UE_LOG(LogDataCompactifier, Display, TEXT("Cloud files handling completed in %s."), *HandleAllCloudFilesTimeStat.Refresh().GetAsString());
-				LogStats();
+
+				UE_LOGF(LogDataCompactifier, Display, "Found %u files totalling %ls.", FilesProcessed, *BuildSizeString(BytesProcessed));
+				UE_LOGF(LogDataCompactifier, Display, "Found %u unknown files totalling %ls.", NonPatchFilesProcessed, *BuildSizeString(NonPatchBytesProcessed));
+				UE_LOGF(LogDataCompactifier, Display, "Deleted %u files totalling %ls.", FilesDeleted, *BuildSizeString(BytesDeleted));
+				UE_LOGF(LogDataCompactifier, Display, "Skipped %u young files totalling %ls.", FilesSkipped, *BuildSizeString(BytesSkipped));
 			}
 		}
 
@@ -433,10 +307,15 @@ namespace BuildPatchServices
 
 	bool FPatchDataCompactifier::IsPatchData(const FString& FilePath) const
 	{
-		static const TCHAR* ChunkFile = TEXT(".chunk");
-		static const TCHAR* DeltaFile = TEXT(".delta");
-		static const TCHAR* LegacyFile = TEXT(".file");
+		const TCHAR* ChunkFile = TEXT(".chunk");
+		const TCHAR* DeltaFile = TEXT(".delta");
+		const TCHAR* LegacyFile = TEXT(".file");
 		return FilePath.EndsWith(ChunkFile) || FilePath.EndsWith(DeltaFile) || FilePath.EndsWith(LegacyFile);
+	}
+
+	FString FPatchDataCompactifier::BuildSizeString(uint64 Size) const
+	{
+		return FString::Printf(TEXT("%s bytes (%s, %s)"), *FText::AsNumber(Size).ToString(), *FText::AsMemory(Size, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::SI).ToString(), *FText::AsMemory(Size, &SizeFormattingOptions, nullptr, EMemoryUnitStandard::IEC).ToString());
 	}
 
 	IPatchDataCompactifier* FPatchDataCompactifierFactory::Create(const FCompactifyConfiguration& Configuration)

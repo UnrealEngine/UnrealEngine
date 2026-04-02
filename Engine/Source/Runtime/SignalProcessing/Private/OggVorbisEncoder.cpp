@@ -24,7 +24,7 @@ struct FOggVorbisEncoderPrivateState
 		vorbis_info_init(&BitstreamSettings);
 		if (vorbis_encode_init_vbr(&BitstreamSettings, InInfo.NumChannels, InInfo.SampleRate, ((float)InInfo.Quality) / 100.0f))
 		{
-			UE_LOG(LogTemp, Warning, TEXT(" Error initializing Ogg Vorbis encoder!"));
+			UE_LOGF(LogTemp, Warning, " Error initializing Ogg Vorbis encoder!");
 		}
 
 		// Init analyzer:

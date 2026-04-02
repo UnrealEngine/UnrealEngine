@@ -46,15 +46,15 @@ private:
 			}
 			else
 			{
-				UE_LOG(LogMovieScene, Warning, 
-						TEXT("Notification function '%s' on object class '%s' must take no parameters and return no value."),
+				UE_LOGF(LogMovieScene, Warning, 
+						"Notification function '%ls' on object class '%ls' must take no parameters and return no value.",
 						*NotifyFuncName.ToString(), *BoundObject->GetClass()->GetName());
 			}
 		}
 		else
 		{
-			UE_LOG(LogMovieScene, Warning, 
-					TEXT("Notification function '%s' not found on object class '%s'."),
+			UE_LOGF(LogMovieScene, Warning, 
+					"Notification function '%ls' not found on object class '%ls'.",
 					*NotifyFuncName.ToString(), *BoundObject->GetClass()->GetName());
 		}
 

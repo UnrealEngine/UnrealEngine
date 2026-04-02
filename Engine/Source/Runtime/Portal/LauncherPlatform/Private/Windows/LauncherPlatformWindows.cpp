@@ -25,7 +25,7 @@ bool FLauncherPlatformWindows::OpenLauncher(const FOpenLauncherOptions& Options)
 		FPlatformProcess::LaunchURL(*LauncherUriRequest, nullptr, &Error);
 		if (!Error.IsEmpty())
 		{
-			UE_LOG(LogLauncherPlatform, Warning, TEXT("FPlatformProcess::LaunchURL had an error: %s"), *Error);
+			UE_LOGF(LogLauncherPlatform, Warning, "FPlatformProcess::LaunchURL had an error: %ls", *Error);
 		}
 		return true;
 	}

@@ -379,7 +379,7 @@ private:
 			{
 				/** TODO: This is failing because of `Key.GetLoadingBehavior()`. We could get this from the FSoundWaveData or
 				 * store it, or ignore it here. 
-				UE_LOG(LogAudioStreamCaching, Error, TEXT("Tried to destroy streaming cache while the cached data was in use! (Sound: %s - Loading Behavior: %s - Chunk Index: %i)")
+				UE_LOGF(LogAudioStreamCaching, Error, "Tried to destroy streaming cache while the cached data was in use! (Sound: %ls - Loading Behavior: %ls - Chunk Index: %i)"
 					, *Key.SoundWaveName.ToString(), EnumToString(Key.GetLoadingBehavior()), Key.ChunkIndex);
 				*/
 			}

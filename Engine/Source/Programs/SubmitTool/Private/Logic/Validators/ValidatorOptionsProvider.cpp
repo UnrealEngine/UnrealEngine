@@ -36,7 +36,7 @@ const FString FValidatorOptionsProvider::GetSelectedOptionKey(const FString& InO
 			return SelectedOptions[InOptionName];
 		}
 
-		UE_LOG(LogSubmitTool, Warning, TEXT("Option %s is not part of the selected option list"), *InOptionName);
+		UE_LOGF(LogSubmitTool, Warning, "Option %ls is not part of the selected option list", *InOptionName);
 	}
 
 	return FString{};

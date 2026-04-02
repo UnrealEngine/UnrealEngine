@@ -186,7 +186,7 @@ void UHapticFeedbackEffect_SoundWave::PrepareSoundWaveBuffer()
 
 	if (SoundWave->LoadingBehavior != ESoundWaveLoadingBehavior::ForceInline)
 	{
-		UE_LOG(LogHaptics, Error, TEXT("The LoadingBehavior of a SoundWave needs to be 'ESoundWaveLoadingBehavior::ForceInline' for use in Haptic Feedback. ('%s' requires a change)"), *GetNameSafe(SoundWave));
+		UE_LOGF(LogHaptics, Error, "The LoadingBehavior of a SoundWave needs to be 'ESoundWaveLoadingBehavior::ForceInline' for use in Haptic Feedback. ('%ls' requires a change)", *GetNameSafe(SoundWave));
 		return;
 	}
 
@@ -212,7 +212,7 @@ void UHapticFeedbackEffect_SoundWave::PrepareSoundWaveMonoBuffer(uint8* PCMData,
 	int32 NumChannels = SoundWave->NumChannels;
 	if (NumChannels > 1)
 	{
-		UE_LOG(LogHaptics, Warning, TEXT("%s used for mono vibration has more than 1 channel. Only the first channel will be used."), *SoundWave->GetPathName());
+		UE_LOGF(LogHaptics, Warning, "%ls used for mono vibration has more than 1 channel. Only the first channel will be used.", *SoundWave->GetPathName());
 		check(RawPCMDataSize % (sizeof(int16) * NumChannels) == 0);
 		int32 NumSamples = RawPCMDataSize / sizeof(int16) / NumChannels;
 		RawData.AddUninitialized(NumSamples * sizeof(int16));
@@ -236,7 +236,7 @@ void UHapticFeedbackEffect_SoundWave::PrepareSoundWaveStereoBuffer(uint8* PCMDat
 	if (NumChannels < 2)
 	{
 		constexpr static int StereoChannels = 2;
-		UE_LOG(LogHaptics, Warning, TEXT("%s used for stereo vibration has only 1 channel. The first channel will be copied into the second channel."), *SoundWave->GetPathName());
+		UE_LOGF(LogHaptics, Warning, "%ls used for stereo vibration has only 1 channel. The first channel will be copied into the second channel.", *SoundWave->GetPathName());
 		check(RawPCMDataSize % (sizeof(int16)) == 0);
 		int32 NumSamples = RawPCMDataSize / sizeof(int16);
 		RawData.AddUninitialized(NumSamples * StereoChannels * sizeof(int16));

@@ -45,7 +45,7 @@ FIoChunkId FPackageNameRemapping::Map(FIoChunkId TempChunkId) const
 	const FPackageId OriginalPackageId = Map(TempPackageId);
 	const FIoChunkId OriginalChunkId = ReplaceChunkIdsPackageId(TempChunkId, OriginalPackageId);
 
-	// UE_LOG(LogDumpPackageToJson, Display, TEXT("Mapping %s -> %s"), *LexToString(TempChunkId), *LexToString(OriginalChunkId));
+	// UE_LOGF(LogDumpPackageToJson, Display, "Mapping %ls -> %ls", *LexToString(TempChunkId), *LexToString(OriginalChunkId));
 	return OriginalChunkId;
 }
 
@@ -67,7 +67,7 @@ FIoChunkId FPackageNameRemapping::Remap(FIoChunkId OriginalChunkId) const
 	const FPackageId TempPackageId = Remap(OriginalPackageId);
 	const FIoChunkId TempChunkId = ReplaceChunkIdsPackageId(OriginalChunkId, TempPackageId);
 
-	//UE_LOG(LogDumpPackageToJson, Display, TEXT("Remapping %s -> %s"), *LexToString(OriginalChunkId), *LexToString(TempChunkId));
+	//UE_LOGF(LogDumpPackageToJson, Display, "Remapping %ls -> %ls", *LexToString(OriginalChunkId), *LexToString(TempChunkId));
 	return TempChunkId;
 }
 

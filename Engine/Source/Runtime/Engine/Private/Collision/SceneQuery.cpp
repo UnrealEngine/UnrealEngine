@@ -234,7 +234,7 @@ bool BuildQueryShape(const FPhysicsGeometryCollection& GeometryCollection, Chaos
 		}
 		default:
 		{
-			UE_LOG(LogChaos, Warning, TEXT("PhysicsQueryHandler: Invalid shape type. Shape type %d is not yet supported"), (int)ShapeType);
+			UE_LOGF(LogChaos, Warning, "PhysicsQueryHandler: Invalid shape type. Shape type %d is not yet supported", (int)ShapeType);
 		}
 	}
 	return false;
@@ -573,16 +573,16 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 			if (!bSuccess)
 			{
 				// We don't need to change bBlockingHit, that's done by ConvertTraceResults if it removed the blocking hit.
-				UE_LOG(LogCollision, Error, TEXT("%s%s resulted in a NaN/INF in PHit!"), Traits::IsRay() ? TEXT("Raycast") : TEXT("Sweep"), Traits::IsMulti() ? TEXT("Multi") : (Traits::IsSingle() ? TEXT("Single") : TEXT("Test")));
+				UE_LOGF(LogCollision, Error, "%ls%ls resulted in a NaN/INF in PHit!", Traits::IsRay() ? TEXT("Raycast") : TEXT("Sweep"), Traits::IsMulti() ? TEXT("Multi") : (Traits::IsSingle() ? TEXT("Single") : TEXT("Test")));
 #if ENABLE_NAN_DIAGNOSTIC
-				UE_LOG(LogCollision, Error, TEXT("--------TraceChannel : %d"), (int32)TraceChannel);
-				UE_LOG(LogCollision, Error, TEXT("--------Start : %s"), *Start.ToString());
-				UE_LOG(LogCollision, Error, TEXT("--------End : %s"), *End.ToString());
+				UE_LOGF(LogCollision, Error, "--------TraceChannel : %d", (int32)TraceChannel);
+				UE_LOGF(LogCollision, Error, "--------Start : %ls", *Start.ToString());
+				UE_LOGF(LogCollision, Error, "--------End : %ls", *End.ToString());
 				if (Traits::IsSweep())
 				{
-					UE_LOG(LogCollision, Error, TEXT("--------GeomRotation : %s"), *(GeomInputs.GetGeometryOrientation()->ToString()));
+					UE_LOGF(LogCollision, Error, "--------GeomRotation : %ls", *(GeomInputs.GetGeometryOrientation()->ToString()));
 				}
-				UE_LOG(LogCollision, Error, TEXT("--------%s"), *Params.ToString());
+				UE_LOGF(LogCollision, Error, "--------%ls", *Params.ToString());
 #endif
 			}
 
@@ -712,7 +712,7 @@ bool TSceneCastCommonImpWithRetryRequest(const UWorld* World, typename Traits::O
 								OutRetryParams.AddIgnoredActor(ActorIDFromShape);
 								if (ActorIDFromShape != ClusterUnionActor->GetUniqueID())
 								{
-									UE_LOG(LogChaos, Warning, TEXT("TSceneCastCommonImpWithRetryRequest: Incorrect Shape Actor ID detected"));
+									UE_LOGF(LogChaos, Warning, "TSceneCastCommonImpWithRetryRequest: Incorrect Shape Actor ID detected");
 								}								
 								bOutRequestRetry = true;
 								return false;
@@ -768,7 +768,7 @@ bool TSceneCastCommonImp(const UWorld* World, typename Traits::OutHitsType& OutH
 
 	if (InfiniteLoopProtection <= 0)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("TSceneCastCommonImp: Potential Infinite Loop Detected"));
+		UE_LOGF(LogChaos, Warning, "TSceneCastCommonImp: Potential Infinite Loop Detected");
 		bReturnResult = false;
 	}
 
@@ -1231,7 +1231,7 @@ bool GeomOverlapMultiImp(const UWorld* World, const FPhysicsGeometry& Geom, cons
 	}
 	else
 	{
-		UE_LOG(LogCollision, Log, TEXT("GeomOverlapMulti : unsupported shape - only supports sphere, capsule, box"));
+		UE_LOGF(LogCollision, Log, "GeomOverlapMulti : unsupported shape - only supports sphere, capsule, box");
 	}
 
 #if ENABLE_COLLISION_ANALYZER

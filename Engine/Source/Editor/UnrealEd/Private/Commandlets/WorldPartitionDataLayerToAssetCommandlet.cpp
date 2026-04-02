@@ -95,7 +95,7 @@ UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreExistingDataL
 	UDataLayerConversionInfo* ConversionInfo = NewObject<UDataLayerConversionInfo>();
 	ConversionInfo->DataLayerAsset = CastChecked<UDataLayerAsset>(AssetData.GetAsset());
 
-	UE_LOG(LogDataLayerToAssetCommandlet, Verbose, TEXT("Data Layer Asset %s discovered."),
+	UE_LOGF(LogDataLayerToAssetCommandlet, Verbose, "Data Layer Asset %ls discovered.",
 		*ConversionInfo->DataLayerAsset->GetFullName());
 	return DataLayerConversionInfo.Add_GetRef(ConversionInfo).Get();
 }
@@ -105,7 +105,7 @@ UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreDataLayerAsse
 {
 	if (UDataLayerConversionInfo* ConversionInfo = GetDataLayerConversionInfo(DataLayerToConvert))
 	{
-		UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to assign asset %s to data Layer %s. The data layer is already associated to asset %s."), 
+		UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to assign asset %ls to data Layer %ls. The data layer is already associated to asset %ls.", 
 			*NewDataLayerAsset->GetFullName() , *DataLayerToConvert->GetDataLayerShortName() , *ConversionInfo->DataLayerAsset->GetFullName());
 		return nullptr;
 	}
@@ -115,7 +115,7 @@ UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreDataLayerAsse
 	{
 		if (ConversionInfo->DataLayerToConvert != nullptr)
 		{
-			UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to assign asset %s to data Layer %s. The asset is already associated to data layer %s."),
+			UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to assign asset %ls to data Layer %ls. The asset is already associated to data layer %ls.",
 				*NewDataLayerAsset->GetFullName(), *DataLayerToConvert->GetDataLayerShortName(), *ConversionInfo->DataLayerToConvert->GetDataLayerShortName());
 			return nullptr;
 		}
@@ -129,7 +129,7 @@ UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreDataLayerAsse
 
 	ConversionInfo->SetDataLayerToConvert(DataLayerToConvert);
 
-	UE_LOG(LogDataLayerToAssetCommandlet, Log, TEXT("Data Layer Asset %s is associated to Data Layer %s for conversion"),
+	UE_LOGF(LogDataLayerToAssetCommandlet, Log, "Data Layer Asset %ls is associated to Data Layer %ls for conversion",
 		*ConversionInfo->DataLayerAsset->GetFullName(), *ConversionInfo->DataLayerToConvert->GetDataLayerShortName());
 	return ConvertingDataLayerInfo.Add_GetRef(ConversionInfo).Get();
 }
@@ -139,7 +139,7 @@ UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreDataLayerInst
 {
 	if (UDataLayerConversionInfo* ConversionInfo = GetDataLayerConversionInfo(NewDataLayerInstance))
 	{
-		UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to assign asset %s to data layer instance %s. The instance is already associated to asset %s."),
+		UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to assign asset %ls to data layer instance %ls. The instance is already associated to asset %ls.",
 			*DataLayerAsset->GetFullName(), *NewDataLayerInstance->GetFName().ToString(), *ConversionInfo->DataLayerAsset->GetFullName());
 		return nullptr;
 	}
@@ -149,12 +149,12 @@ UDataLayerConversionInfo* UDataLayerToAssetCommandletContext::StoreDataLayerInst
 		check(ConversionInfo->DataLayerInstance == nullptr);
 		ConversionInfo->SetDataLayerInstance(NewDataLayerInstance);
 
-		UE_LOG(LogDataLayerToAssetCommandlet, Log, TEXT("Data Layer Instance %s is associated to Data Layer Asset %s for conversion"),
+		UE_LOGF(LogDataLayerToAssetCommandlet, Log, "Data Layer Instance %ls is associated to Data Layer Asset %ls for conversion",
 			*ConversionInfo->DataLayerInstance->GetFName().ToString(), *ConversionInfo->DataLayerAsset->GetFullName());
 		return ConversionInfo;
 	}
 
-	UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to assign asset %s to data layer instance %s. The asset was not retrieved in conversion data."),
+	UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to assign asset %ls to data layer instance %ls. The asset was not retrieved in conversion data.",
 		*DataLayerAsset->GetFullName(), *NewDataLayerInstance->GetFName().ToString());
 	return nullptr;
 }
@@ -175,8 +175,8 @@ bool UDataLayerToAssetCommandletContext::SetPreviousConversions(UDataLayerConver
 		if (PreviousConversion->DataLayerInstance != nullptr)
 		{
 			ErrorCount++;
-			UE_LOG(LogDataLayerToAssetCommandlet, Error,
-				TEXT("DataLayer %s was already converted but is still to be converted. Re-Sync Data to a clean conversion or pre-conversion state and re-run the commandlet"),
+			UE_LOGF(LogDataLayerToAssetCommandlet, Error,
+				"DataLayer %ls was already converted but is still to be converted. Re-Sync Data to a clean conversion or pre-conversion state and re-run the commandlet",
 				*CurrentConversion->DataLayerAsset->GetFullName());
 		}
 
@@ -227,7 +227,7 @@ void UDataLayerToAssetCommandletContext::LogConversionInfos() const
 			}
 			
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			UE_LOG(LogDataLayerToAssetCommandlet, Verbose, TEXT("[Conversion Info] Data Layer %s\t\tData Layer Asset: %s\t\t\t\t\t\tData Layer Instance: %s\t\tConverting By: %s\t\t\t\t\t\tConflicting Previous Conversion: %s"),
+			UE_LOGF(LogDataLayerToAssetCommandlet, Verbose, "[Conversion Info] Data Layer %ls\t\tData Layer Asset: %ls\t\t\t\t\t\tData Layer Instance: %ls\t\tConverting By: %ls\t\t\t\t\t\tConflicting Previous Conversion: %ls",
 				info->DataLayerToConvert != nullptr ? *info->DataLayerToConvert->GetDataLayerShortName() : TEXT("None"),
 				info->DataLayerAsset != nullptr ? *info->DataLayerAsset->GetFullName() : TEXT("None"),
 				info->DataLayerInstance != nullptr ? *info->DataLayerInstance->GetFName().ToString() : TEXT("None"),
@@ -321,7 +321,7 @@ bool UDataLayerToAssetCommandlet::InitializeFromCommandLine(TArray<FString>& Tok
 	}
 	else
 	{
-		UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("No \"%s\" switch specified"), DestinationFolderSwitch);
+		UE_LOGF(LogDataLayerToAssetCommandlet, Error, "No \"%ls\" switch specified", DestinationFolderSwitch);
 		return false;
 	}
 
@@ -337,7 +337,7 @@ bool UDataLayerToAssetCommandlet::InitializeFromCommandLine(TArray<FString>& Tok
 	MainWorld = WorldPartitionCommandletHelpers::LoadAndInitWorld(Tokens[0]);
 	if (!MainWorld)
 	{
-		UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to Load %s, Conversion will abort"), *Tokens[0]);
+		UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to Load %ls, Conversion will abort", *Tokens[0]);
 		return false;
 	}
 
@@ -430,7 +430,7 @@ TObjectPtr<UDataLayerAsset> UDataLayerToAssetCommandlet::GetOrCreateDataLayerAss
 		}
 	}
 
-	UE_LOG(LogDataLayerToAssetCommandlet, Log, TEXT("Creating new Data Layer Asset %s in folder %s"),
+	UE_LOGF(LogDataLayerToAssetCommandlet, Log, "Creating new Data Layer Asset %ls in folder %ls",
 		*DataLayerAssetName.ToString(), *ConversionFolder);
 
 	FString SanitizedAssetName = DataLayerAssetName.ToString();
@@ -448,7 +448,7 @@ TObjectPtr<UDataLayerAsset> UDataLayerToAssetCommandlet::GetOrCreateDataLayerAss
 	}
 	else
 	{
-		UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to create asset for %s in folder %s. Consult log for more details"),
+		UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to create asset for %ls in folder %ls. Consult log for more details",
 			*DataLayerAssetName.ToString(), *ConversionFolder);
 	}
 
@@ -458,7 +458,7 @@ TObjectPtr<UDataLayerAsset> UDataLayerToAssetCommandlet::GetOrCreateDataLayerAss
 bool UDataLayerToAssetCommandlet::ResolvePreviousConversionsToCurrent(TStrongObjectPtr<UDataLayerToAssetCommandletContext>& CommandletContext)
 {
 	UE_SCOPED_TIMER(TEXT("Resolving Conflicting Conversions"), LogDataLayerToAssetCommandlet, Display);
-	UE_LOG(LogDataLayerToAssetCommandlet, Log, TEXT("Resolving Conflicting Conversions"));
+	UE_LOGF(LogDataLayerToAssetCommandlet, Log, "Resolving Conflicting Conversions");
 
 	uint32 ErrorCount = 0;
 	for (const TObjectPtr<UDataLayerConversionInfo>& ConversionInfo : CommandletContext->GetDataLayerConversionInfos())
@@ -487,7 +487,7 @@ bool UDataLayerToAssetCommandlet::ResolvePreviousConversionsToCurrent(TStrongObj
 bool UDataLayerToAssetCommandlet::RemapActorDataLayersToAssets(TStrongObjectPtr<UDataLayerToAssetCommandletContext>& CommandletContext, FPackageSourceControlHelper& PackageHelper)
 {
 	UE_SCOPED_TIMER(TEXT("Remapping Actors Data Layers"), LogDataLayerToAssetCommandlet, Display);
-	UE_LOG(LogDataLayerToAssetCommandlet, Log, TEXT("Starting Actor Data Layer Remapping To Data Layer Asset. This can take a while."));
+	UE_LOGF(LogDataLayerToAssetCommandlet, Log, "Starting Actor Data Layer Remapping To Data Layer Asset. This can take a while.");
 
 	uint32 ErrorCount = 0;
 	FWorldPartitionHelpers::ForEachActorWithLoading(MainWorld->GetWorldPartition(), [&ErrorCount, &CommandletContext, this, &PackageHelper](const FWorldPartitionActorDescInstance* ActorDescInstance)
@@ -521,7 +521,7 @@ bool UDataLayerToAssetCommandlet::RemapActorDataLayersToAssets(TStrongObjectPtr<
 			{
 				FString DataLayerString = FString::JoinBy(ActDescDataLayers.ToArray(), TEXT(", "), [](const FName& DataLayerName) { return DataLayerName.ToString(); });
 
-				UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Actor %s failed to load. Its data layers %s will not be remapped to a data layer asset."),
+				UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Actor %ls failed to load. Its data layers %ls will not be remapped to a data layer asset.",
 					*ActorDescInstance->GetActorNameString(), *DataLayerString);
 				if (!bIgnoreActorLoadingErrors)
 				{
@@ -534,7 +534,7 @@ bool UDataLayerToAssetCommandlet::RemapActorDataLayersToAssets(TStrongObjectPtr<
 		return true;
 	});
 
-	UE_LOG(LogDataLayerToAssetCommandlet, Log, TEXT("Actor Data Layer Remapping To Data Layer Asset Done."));
+	UE_LOGF(LogDataLayerToAssetCommandlet, Log, "Actor Data Layer Remapping To Data Layer Asset Done.");
 
 	return ErrorCount == 0;
 }
@@ -550,7 +550,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		const FActorDataLayer& ActorDataLayer = ActorDataLayers[i];
 		if (UDataLayerConversionInfo* DataLayerConversionInfo = CommandletContext->GetDataLayerConversionInfo(ActorDataLayer))
 		{
-			UE_LOG(LogDataLayerToAssetCommandlet, Verbose, TEXT("Data layer %s in Actor %s remapped to data layer asset %s"),
+			UE_LOGF(LogDataLayerToAssetCommandlet, Verbose, "Data layer %ls in Actor %ls remapped to data layer asset %ls",
 				*ActorDataLayer.Name.ToString(), *Actor->GetName(), *DataLayerConversionInfo->DataLayerAsset->GetName());
 
 			if (Actor->AddDataLayer(DataLayerConversionInfo->DataLayerInstance))
@@ -558,14 +558,14 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				if (!Actor->RemoveDataLayer(DataLayerConversionInfo->DataLayerToConvert))
 				{
 					ErrorCount++;
-					UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to remove data layer %s in Actor %s"),
+					UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to remove data layer %ls in Actor %ls",
 						*DataLayerConversionInfo->DataLayerToConvert->GetDataLayerShortName(), *Actor->GetName());
 				}
 			}
 			else
 			{
 				ErrorCount++;
-				UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to add data layer asset %s in Actor %s"),
+				UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to add data layer asset %ls in Actor %ls",
 					*DataLayerConversionInfo->DataLayerAsset->GetFullName(), *Actor->GetName());
 			}
 
@@ -573,7 +573,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		else
 		{
 			ErrorCount++;
-			UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Actor %s is referencing data layer %s but it does not match any data layer asset."),
+			UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Actor %ls is referencing data layer %ls but it does not match any data layer asset.",
 				*Actor->GetName(), *ActorDataLayer.Name.ToString());
 		}
 	}
@@ -598,7 +598,7 @@ uint32 UDataLayerToAssetCommandlet::RemapDataLayersAssetsFromPreviousConversions
 				if (!DataLayerConversionInfo->GetCurrentConversion()->DataLayerInstance->AddActor(Actor))
 				{
 					ErrorCount++;
-					UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to replace data layer asset %s in Actor %s"),
+					UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to replace data layer asset %ls in Actor %ls",
 						*DataLayerConversionInfo->GetCurrentConversion()->DataLayerAsset->GetFullName(), *Actor->GetName());
 				}
 			}
@@ -618,7 +618,7 @@ bool UDataLayerToAssetCommandlet::CreateDataLayerInstances(TStrongObjectPtr<UDat
 		if (ConvertingInfo->DataLayerInstance == nullptr)
 		{
 			UDataLayerInstanceWithAsset* DataLayerInstance = WorldDataLayers->CreateDataLayer<UDataLayerInstanceWithAsset>(ConvertingInfo->DataLayerAsset);
-			UE_LOG(LogDataLayerToAssetCommandlet, Log, TEXT("Created new Data Layer Instance %s"),
+			UE_LOGF(LogDataLayerToAssetCommandlet, Log, "Created new Data Layer Instance %ls",
 				*DataLayerInstance->GetFName().ToString());
 
 			CommandletContext->StoreDataLayerInstanceConversion(ConvertingInfo->DataLayerAsset, DataLayerInstance);
@@ -649,7 +649,7 @@ bool UDataLayerToAssetCommandlet::RebuildDataLayerHierarchies(TStrongObjectPtr<U
 		UDataLayerInstance* Child = ConvertingInfo->DataLayerInstance;
 		if (Child == nullptr)
 		{
-			UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to retrieve data layer instance when re-building hiearchy for %s"),
+			UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to retrieve data layer instance when re-building hiearchy for %ls",
 				*ConvertingInfo->DataLayerAsset->GetFullName());
 			ErrorCount++;
 			continue;
@@ -666,7 +666,7 @@ bool UDataLayerToAssetCommandlet::RebuildDataLayerHierarchies(TStrongObjectPtr<U
 		const UDeprecatedDataLayerInstance* DeprecatedParent = Cast<UDeprecatedDataLayerInstance>(OldParent);
 		if (DeprecatedParent == nullptr)
 		{
-			UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Deprecated Data Layer Instance %s has %s as a parent. But %s is not depcrated. This is not permitted"),
+			UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Deprecated Data Layer Instance %ls has %ls as a parent. But %ls is not depcrated. This is not permitted",
 				*Child->GetDataLayerFullName(), *OldParent->GetDataLayerShortName(), *OldParent->GetDataLayerShortName());
 			ErrorCount++;
 			continue;
@@ -675,7 +675,7 @@ bool UDataLayerToAssetCommandlet::RebuildDataLayerHierarchies(TStrongObjectPtr<U
 		UDataLayerConversionInfo* ParentConversionInfo = CommandletContext->GetDataLayerConversionInfo(DeprecatedParent);
 		if (ParentConversionInfo == nullptr)
 		{
-			UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to find conversion info for parent %s of %s while rebuilding data layer hierarchy"),
+			UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to find conversion info for parent %ls of %ls while rebuilding data layer hierarchy",
 				*DeprecatedParent->GetDataLayerFullName(), *Child->GetDataLayerShortName());
 			ErrorCount++;
 			continue;
@@ -686,14 +686,14 @@ bool UDataLayerToAssetCommandlet::RebuildDataLayerHierarchies(TStrongObjectPtr<U
 		{
 			if (!Child->SetParent(NewParent))
 			{
-				UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to set %s as the parent of %s"),
+				UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to set %ls as the parent of %ls",
 					*NewParent->GetDataLayerFullName(), *Child->GetDataLayerShortName());
 				ErrorCount++;
 			}
 		}
 		else
 		{
-			UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to retrieve data layer instance for parent %s when re-building hiearchy for %s"),
+			UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to retrieve data layer instance for parent %ls when re-building hiearchy for %ls",
 				*DeprecatedParent->GetDataLayerFullName(), *Child->GetDataLayerShortName());
 			ErrorCount++;
 		}
@@ -720,7 +720,7 @@ bool UDataLayerToAssetCommandlet::DeletePreviousConversionsData(TStrongObjectPtr
 				}
 				else
 				{
-					UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to delete Data Layer Asset %s from previous conversion. (Conflicting with %s)"),
+					UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to delete Data Layer Asset %ls from previous conversion. (Conflicting with %ls)",
 						*PreviousConversion->DataLayerAsset->GetFullName(), *ConvertingInfo->DataLayerAsset->GetFullName());
 					ErrorCount++;
 				}
@@ -743,12 +743,12 @@ bool UDataLayerToAssetCommandlet::CommitConversion(TStrongObjectPtr<UDataLayerTo
 			// Remove directly from DataLayerInstances as RemoveDataLayer method also cleans DeprecatedDataLayerNameToDataLayerInstance which is used for runtime conversion
 			if (WorldDataLayers->DataLayerInstances.Remove(ConversionInfo->DataLayerToConvert))
 			{
-				UE_LOG(LogDataLayerToAssetCommandlet, Log, TEXT("Deleted old data layer %s, it is now converted to Data Layer Asset %s and Data Layer Instance %s"),
+				UE_LOGF(LogDataLayerToAssetCommandlet, Log, "Deleted old data layer %ls, it is now converted to Data Layer Asset %ls and Data Layer Instance %ls",
 					*ConversionInfo->DataLayerToConvert->GetDataLayerShortName(), *ConversionInfo->DataLayerAsset->GetFullName(), *ConversionInfo->DataLayerInstance->GetFName().ToString());
 			}
 			else
 			{
-				UE_LOG(LogDataLayerToAssetCommandlet, Error, TEXT("Failed to delete converting data layer %s."),
+				UE_LOGF(LogDataLayerToAssetCommandlet, Error, "Failed to delete converting data layer %ls.",
 					*ConversionInfo->DataLayerToConvert->GetDataLayerShortName());
 				ErrorCount++;
 			}

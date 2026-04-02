@@ -278,25 +278,25 @@ TMap<FString, TArray<FString>> FCrossChangelistValidator::LoadUncontrolledCLs(co
 
 		if (!FJsonSerializer::Deserialize(JsonReader, RootObject))
 		{
-			UE_LOG(LogValidators, Warning, TEXT("[%s] Cannot deserialize RootObject."), *GetValidatorName());
+			UE_LOGF(LogValidators, Warning, "[%ls] Cannot deserialize RootObject.", *GetValidatorName());
 			return FilesInUncontrolledCL;
 		}
 
 		if (!RootObject->TryGetNumberField(VERSION_NAME, VersionNumber))
 		{
-			UE_LOG(LogValidators, Warning, TEXT("[%s] Cannot get field %s."), *GetValidatorName(), VERSION_NAME);
+			UE_LOGF(LogValidators, Warning, "[%ls] Cannot get field %ls.", *GetValidatorName(), VERSION_NAME);
 			return FilesInUncontrolledCL;
 		}
 
 		if (VersionNumber > VERSION_NUMBER)
 		{
-			UE_LOG(LogValidators, Warning, TEXT("[%s] Version number is invalid (file: %u, current: %u)."), *GetValidatorName(), VersionNumber, VERSION_NUMBER);
+			UE_LOGF(LogValidators, Warning, "[%ls] Version number is invalid (file: %u, current: %u).", *GetValidatorName(), VersionNumber, VERSION_NUMBER);
 			return FilesInUncontrolledCL;
 		}
 
 		if (!RootObject->TryGetArrayField(CHANGELISTS_NAME, UncontrolledChangelistsArray))
 		{
-			UE_LOG(LogValidators, Warning, TEXT("[%s] Cannot get field %s."), *GetValidatorName(), CHANGELISTS_NAME);
+			UE_LOGF(LogValidators, Warning, "[%ls] Cannot get field %ls.", *GetValidatorName(), CHANGELISTS_NAME);
 			return FilesInUncontrolledCL;
 		}
 
@@ -308,13 +308,13 @@ TMap<FString, TArray<FString>> FCrossChangelistValidator::LoadUncontrolledCLs(co
 			FString CLDescription;
 			if (!JsonObject->TryGetStringField(DESCRIPTION_NAME, CLDescription))
 			{
-				UE_LOG(LogValidators, Warning, TEXT("[%s] Cannot get field %s."), *GetValidatorName(), DESCRIPTION_NAME);
+				UE_LOGF(LogValidators, Warning, "[%ls] Cannot get field %ls.", *GetValidatorName(), DESCRIPTION_NAME);
 			}
 
 
 			if ((!JsonObject->TryGetArrayField(FILES_NAME, FileValues)) || (FileValues == nullptr))
 			{
-				UE_LOG(LogValidators, Warning, TEXT("[%s] Cannot get field %s."), *GetValidatorName(), FILES_NAME);
+				UE_LOGF(LogValidators, Warning, "[%ls] Cannot get field %ls.", *GetValidatorName(), FILES_NAME);
 				return FilesInUncontrolledCL;
 			}
 
@@ -327,7 +327,7 @@ TMap<FString, TArray<FString>> FCrossChangelistValidator::LoadUncontrolledCLs(co
 			FilesInUncontrolledCL.FindOrAdd(CLDescription, Filenames);
 		}
 
-		UE_LOG(LogValidators, Display, TEXT("[%s] Uncontrolled Changelist persistency file loaded %s, %d uncontrolled CLs"), *GetValidatorName(), *InFile, FilesInUncontrolledCL.Num());
+		UE_LOGF(LogValidators, Display, "[%ls] Uncontrolled Changelist persistency file loaded %ls, %d uncontrolled CLs", *GetValidatorName(), *InFile, FilesInUncontrolledCL.Num());
 	}
 
 	return FilesInUncontrolledCL;

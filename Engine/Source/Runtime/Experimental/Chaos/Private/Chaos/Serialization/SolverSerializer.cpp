@@ -44,7 +44,7 @@ namespace Chaos
 
 			if (!ensure(InParticle))
 			{
-				UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize particle | Invalid Particle"), __func__);
+				UE_LOGF(LogChaos, Warning, "[%s]: Failed to serialize particle | Invalid Particle", __func__);
 				return;
 			}
 
@@ -135,7 +135,7 @@ namespace Chaos
 
 		if (!ensure(ConstraintHandlePtr))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize constraint | Invalid Handle"), __func__);
+			UE_LOGF(LogChaos, Warning, "[%s]: Failed to serialize constraint | Invalid Handle", __func__);
 			return;
 		}
 
@@ -169,7 +169,7 @@ namespace Chaos
 
 		if (!ensure(GTConstraintPtr))
 		{
-			UE_LOG(LogChaos, Warning, TEXT("[%hs]: Failed to serialize constraint | Invalid Constraint"), __func__);
+			UE_LOGF(LogChaos, Warning, "[%s]: Failed to serialize constraint | Invalid Constraint", __func__);
 			return;
 		}
 
@@ -323,7 +323,7 @@ namespace Chaos
 		}
 		else
 		{
-			UE_LOG(LogChaos, Warning, TEXT("Attempted to apply a serialized state to an unsupported constraint type | Type [%s]. The data will be discarded"), *ConstraintHandlePtr->GetType().ToString())
+			UE_LOGF(LogChaos, Warning, "Attempted to apply a serialized state to an unsupported constraint type | Type [%ls]. The data will be discarded", *ConstraintHandlePtr->GetType().ToString())
 		}
 	}
 

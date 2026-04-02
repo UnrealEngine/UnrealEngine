@@ -18,7 +18,7 @@ namespace MemoryMiscInternal
 
 	void LogMemoryDiff(const TCHAR* Context, const FPlatformMemoryStats& StartStats, const FPlatformMemoryStats& EndStats)
 	{
-		UE_LOG(LogMemory, Log, TEXT("ScopedMemoryStat[%s] UsedPhysical %.02fMB (%+.02fMB), PeakPhysical: %.02fMB (%+.02fMB), UsedVirtual: %.02fMB (%+.02fMB) PeakVirtual: %.02fMB (%+.02fMB)"),
+		UE_LOGF(LogMemory, Log, "ScopedMemoryStat[%ls] UsedPhysical %.02fMB (%+.02fMB), PeakPhysical: %.02fMB (%+.02fMB), UsedVirtual: %.02fMB (%+.02fMB) PeakVirtual: %.02fMB (%+.02fMB)",
 			Context,
 			BytesToMB(EndStats.UsedPhysical),
 			MemDeltaInMB(EndStats.UsedPhysical, StartStats.UsedPhysical),
@@ -35,7 +35,7 @@ namespace MemoryMiscInternal
 	{
 		if (EndStats.bIs_KSM_Enabled)
 		{
-			UE_LOG(LogMemory, Log, TEXT("SharedMemoryTracker[%s] Unique: %.02fMB (%+.02fMB), Shared: %.02fMB (%+.02fMB), KSM Profit: %.02fMB (%+.02fMB)"),
+			UE_LOGF(LogMemory, Log, "SharedMemoryTracker[%ls] Unique: %.02fMB (%+.02fMB), Shared: %.02fMB (%+.02fMB), KSM Profit: %.02fMB (%+.02fMB)",
 				   Context,
 				   BytesToMB(EndStats.Private_Clean + EndStats.Private_Dirty),
 				   MemDeltaInMB(EndStats.Private_Clean + EndStats.Private_Dirty, StartStats.Private_Clean + StartStats.Private_Dirty),
@@ -46,7 +46,7 @@ namespace MemoryMiscInternal
 		}
 		else
 		{
-			UE_LOG(LogMemory, Log, TEXT("SharedMemoryTracker[%s] Unique: %.02fMB (%+.02fMB), Shared: %.02fMB (%+.02fMB)"),
+			UE_LOGF(LogMemory, Log, "SharedMemoryTracker[%ls] Unique: %.02fMB (%+.02fMB), Shared: %.02fMB (%+.02fMB)",
 				   Context,
 				   BytesToMB(EndStats.Private_Clean + EndStats.Private_Dirty),
 				   MemDeltaInMB(EndStats.Private_Clean + EndStats.Private_Dirty, StartStats.Private_Clean + StartStats.Private_Dirty),

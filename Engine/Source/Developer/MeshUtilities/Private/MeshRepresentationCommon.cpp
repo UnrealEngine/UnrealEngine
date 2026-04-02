@@ -108,7 +108,7 @@ void EmbreeErrorFunc(void* userPtr, RTCError code, const char* str)
 	FUTF8ToTCHAR_Convert::Convert(ErrorStringArray.GetData(), ErrorStringArray.Num(), reinterpret_cast<const ANSICHAR*>(str), StrLen);
 	ErrorStringArray[Length] = TEXT('\0');
 
-	UE_LOG(LogMeshUtilities, Error, TEXT("Embree error: %s Code=%u"), *ErrorString, (uint32)code);
+	UE_LOGF(LogMeshUtilities, Error, "Embree error: %ls Code=%u", *ErrorString, (uint32)code);
 }
 
 LLM_DEFINE_TAG(Embree);
@@ -150,13 +150,13 @@ void MeshRepresentation::SetupEmbreeScene(FString MeshName, bool bGenerateAsIfTw
 	RTCError ReturnErrorNewDevice = rtcGetDeviceError(OutEmbreeScene.Device);
 	if (ReturnErrorNewDevice == RTC_ERROR_OUT_OF_MEMORY)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to created Embree device for %s (OUT_OF_MEMORY)."), *MeshName);
+		UE_LOGF(LogMeshUtilities, Warning, "Failed to created Embree device for %ls (OUT_OF_MEMORY).", *MeshName);
 		FPlatformMemory::OnOutOfMemory(0, 16);
 		return;
 	}
 	if (ReturnErrorNewDevice != RTC_ERROR_NONE)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to created Embree device for %s. Code: %d"), *MeshName, (int32)ReturnErrorNewDevice);
+		UE_LOGF(LogMeshUtilities, Warning, "Failed to created Embree device for %ls. Code: %d", *MeshName, (int32)ReturnErrorNewDevice);
 		return;
 	}
 
@@ -166,13 +166,13 @@ void MeshRepresentation::SetupEmbreeScene(FString MeshName, bool bGenerateAsIfTw
 	RTCError ReturnErrorNewScene = rtcGetDeviceError(OutEmbreeScene.Device);
 	if (ReturnErrorNewScene == RTC_ERROR_OUT_OF_MEMORY)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to created Embree scene for %s (OUT_OF_MEMORY)."), *MeshName);
+		UE_LOGF(LogMeshUtilities, Warning, "Failed to created Embree scene for %ls (OUT_OF_MEMORY).", *MeshName);
 		FPlatformMemory::OnOutOfMemory(0, 16);
 		return;
 	}
 	if (ReturnErrorNewScene != RTC_ERROR_NONE)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to created Embree scene for %s. Code: %d"), *MeshName, (int32)ReturnErrorNewScene);
+		UE_LOGF(LogMeshUtilities, Warning, "Failed to created Embree scene for %ls. Code: %d", *MeshName, (int32)ReturnErrorNewScene);
 		rtcReleaseDevice(OutEmbreeScene.Device);
 		return;
 	}
@@ -201,7 +201,7 @@ bool MeshRepresentation::AddMeshDataToEmbreeScene(FEmbreeScene& EmbreeScene, con
 {
 	if ((MeshData.SourceMeshData == nullptr || !MeshData.SourceMeshData->IsValid()) && MeshData.LODModel == nullptr)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Provided MeshData for %s doesn't contain any data."), *EmbreeScene.MeshName);
+		UE_LOGF(LogMeshUtilities, Warning, "Provided MeshData for %ls doesn't contain any data.", *EmbreeScene.MeshName);
 		return false;
 	}
 
@@ -232,7 +232,7 @@ bool MeshRepresentation::AddMeshDataToEmbreeScene(FEmbreeScene& EmbreeScene, con
 		}
 		else
 		{
-			UE_LOG(LogStaticMesh, Warning, TEXT("Nanite Assembly node ignored because corresponding part doesn't have a valid representation. See previous line(s) for details."));
+			UE_LOGF(LogStaticMesh, Warning, "Nanite Assembly node ignored because corresponding part doesn't have a valid representation. See previous line(s) for details.");
 		}
 	}
 
@@ -306,7 +306,7 @@ const FEmbreeGeometryAsset* FEmbreeScene::AddGeometryAsset(
 					}
 					else if (bWarnOnceSectionData)
 					{
-						UE_LOG(LogMeshUtilities, Warning, TEXT("Missing section data for %s, section = %d."), *MeshName, SectionIndex);
+						UE_LOGF(LogMeshUtilities, Warning, "Missing section data for %ls, section = %d.", *MeshName, SectionIndex);
 						bWarnOnceSectionData = false;
 					}
 
@@ -380,7 +380,7 @@ const FEmbreeGeometryAsset* FEmbreeScene::AddGeometryAsset(
 				}
 				else if (bWarnOnceSectionData)
 				{
-					UE_LOG(LogMeshUtilities, Warning, TEXT("Missing section data for %s, section = %d."), *MeshName, SectionIndex);
+					UE_LOGF(LogMeshUtilities, Warning, "Missing section data for %ls, section = %d.", *MeshName, SectionIndex);
 					bWarnOnceSectionData = false;
 				}
 
@@ -426,7 +426,7 @@ const FEmbreeGeometryAsset* FEmbreeScene::AddGeometryAsset(
 			}
 			else if (bWarnOnceSectionData)
 			{
-				UE_LOG(LogMeshUtilities, Warning, TEXT("Missing section data for %s, section = %d."), *MeshName, SectionIndex);
+				UE_LOGF(LogMeshUtilities, Warning, "Missing section data for %ls, section = %d.", *MeshName, SectionIndex);
 				bWarnOnceSectionData = false;
 			}
 		}
@@ -454,13 +454,13 @@ const FEmbreeGeometryAsset* FEmbreeScene::AddGeometryAsset(
 		RTCError ReturnError = rtcGetDeviceError(Device);
 		if (ReturnError == RTC_ERROR_OUT_OF_MEMORY)
 		{
-			UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to create instantiable Embree geometry for %s (OUT_OF_MEMORY)."), *MeshName);
+			UE_LOGF(LogMeshUtilities, Warning, "Failed to create instantiable Embree geometry for %ls (OUT_OF_MEMORY).", *MeshName);
 			FPlatformMemory::OnOutOfMemory(0, 16);
 			//return nullptr; // unreachable code
 		}
 		if (ReturnError != RTC_ERROR_NONE)
 		{
-			UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to create instantiable Embree geometry for %s. Code: %d"), *MeshName, (int32)ReturnError);
+			UE_LOGF(LogMeshUtilities, Warning, "Failed to create instantiable Embree geometry for %ls. Code: %d", *MeshName, (int32)ReturnError);
 			return nullptr;
 		}
 	}
@@ -495,13 +495,13 @@ const FEmbreeGeometry* FEmbreeScene::AddGeometry(const FEmbreeGeometryAsset* Geo
 	RTCError ReturnError = rtcGetDeviceError(Device);
 	if (ReturnError == RTC_ERROR_OUT_OF_MEMORY)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to add geometry to Embree scene for %s (OUT_OF_MEMORY)."), *MeshName);
+		UE_LOGF(LogMeshUtilities, Warning, "Failed to add geometry to Embree scene for %ls (OUT_OF_MEMORY).", *MeshName);
 		FPlatformMemory::OnOutOfMemory(0, 16);
 		//return nullptr; // unreachable code
 	}
 	if (ReturnError != RTC_ERROR_NONE)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to add geometry to Embree scene for %s. Code: %d"), *MeshName, (int32)ReturnError);
+		UE_LOGF(LogMeshUtilities, Warning, "Failed to add geometry to Embree scene for %ls. Code: %d", *MeshName, (int32)ReturnError);
 		return nullptr;
 	}
 
@@ -533,13 +533,13 @@ const FEmbreeGeometry* FEmbreeScene::AddGeometryInstance(const FEmbreeGeometryAs
 	RTCError ReturnError = rtcGetDeviceError(Device);
 	if (ReturnError == RTC_ERROR_OUT_OF_MEMORY)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to add geometry instance to Embree scene for %s (OUT_OF_MEMORY)."), *MeshName);
+		UE_LOGF(LogMeshUtilities, Warning, "Failed to add geometry instance to Embree scene for %ls (OUT_OF_MEMORY).", *MeshName);
 		FPlatformMemory::OnOutOfMemory(0, 16);
 		//return nullptr; // unreachable code
 	}
 	if (ReturnError != RTC_ERROR_NONE)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to add geometry instance to Embree scene for %s. Code: %d"), *MeshName, (int32)ReturnError);
+		UE_LOGF(LogMeshUtilities, Warning, "Failed to add geometry instance to Embree scene for %ls. Code: %d", *MeshName, (int32)ReturnError);
 		return nullptr;
 	}
 
@@ -579,13 +579,13 @@ void FEmbreeScene::Commit()
 	RTCError ReturnError = rtcGetDeviceError(Device);
 	if (ReturnError == RTC_ERROR_OUT_OF_MEMORY)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to commit Embree scene for %s (OUT_OF_MEMORY)."), *MeshName);
+		UE_LOGF(LogMeshUtilities, Warning, "Failed to commit Embree scene for %ls (OUT_OF_MEMORY).", *MeshName);
 		FPlatformMemory::OnOutOfMemory(0, 16);
 		return;
 	}
 	if (ReturnError != RTC_ERROR_NONE)
 	{
-		UE_LOG(LogMeshUtilities, Warning, TEXT("Failed to commit Embree scene for %s. Code: %d"), *MeshName, (int32)ReturnError);
+		UE_LOGF(LogMeshUtilities, Warning, "Failed to commit Embree scene for %ls. Code: %d", *MeshName, (int32)ReturnError);
 		return;
 	}
 #endif

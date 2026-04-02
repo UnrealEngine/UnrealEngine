@@ -1506,7 +1506,7 @@ bool UDynamicMeshComponent::ContainsPhysicsTriMeshData(bool InUseAllTriData) con
 			static bool bHavePrintedWarningMessage = false;
 			if (!bHavePrintedWarningMessage)
 			{
-				UE_LOG(LogGeometry, Warning, TEXT("Ignoring attempt to build Complex Collision for a DynamicMeshComponent with triangle count larger than %d. Increase the geometry.DynamicMesh.MaxComplexCollisionTriCount value if you are certain you want to build Complex Collision for very large meshes."), MaxComplexCollisionTriCount);
+				UE_LOGF(LogGeometry, Warning, "Ignoring attempt to build Complex Collision for a DynamicMeshComponent with triangle count larger than %d. Increase the geometry.DynamicMesh.MaxComplexCollisionTriCount value if you are certain you want to build Complex Collision for very large meshes.", MaxComplexCollisionTriCount);
 				bHavePrintedWarningMessage = true;
 			}
 			return false;

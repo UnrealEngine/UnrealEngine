@@ -287,7 +287,7 @@ void STraceListRow::Rename(FTraceViewModel& Trace, const FText& InText)
 		return;
 	}
 
-	UE_LOG(LogInsightsFrontend, Log, TEXT("[TraceStore] Renaming \"%s\" to \"%s\"..."), *TraceName, *NewTraceName);
+	UE_LOGF(LogInsightsFrontend, Log, "[TraceStore] Renaming \"%ls\" to \"%ls\"...", *TraceName, *NewTraceName);
 
 	const FString TraceFile = Trace.GetUri();
 	const FString NewTraceFile = FPaths::Combine(FPaths::GetPath(TraceFile), NewTraceName + TEXT(".utrace"));
@@ -312,7 +312,7 @@ void STraceListRow::Rename(FTraceViewModel& Trace, const FText& InText)
 
 	if (FPaths::FileExists(NewTraceFile))
 	{
-		UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to rename \"%s\" to \"%s\"! File already exists."), *TraceName, *NewTraceName);
+		UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to rename \"%ls\" to \"%ls\"! File already exists.", *TraceName, *NewTraceName);
 
 		FText Message = FText::Format(LOCTEXT("RenameFailFmt1", "Failed to rename \"{0}\" to \"{1}\"!\nFile already exists."), Trace.GetNameText(), FText::FromString(NewTraceName));
 		TraceStoreWindow->ShowFailMessage(Message);
@@ -322,14 +322,14 @@ void STraceListRow::Rename(FTraceViewModel& Trace, const FText& InText)
 	if (!FPaths::FileExists(TraceFile) ||
 		!IFileManager::Get().Move(*NewTraceFile, *TraceFile, false))
 	{
-		UE_LOG(LogInsightsFrontend, Warning, TEXT("[TraceStore] Failed to rename \"%s\" to \"%s\"!"), *TraceName, *NewTraceName);
+		UE_LOGF(LogInsightsFrontend, Warning, "[TraceStore] Failed to rename \"%ls\" to \"%ls\"!", *TraceName, *NewTraceName);
 
 		FText Message = FText::Format(LOCTEXT("RenameFailFmt2", "Failed to rename \"{0}\" to \"{1}\"!"), Trace.GetNameText(), FText::FromString(NewTraceName));
 		TraceStoreWindow->ShowFailMessage(Message);
 		return;
 	}
 
-	UE_LOG(LogInsightsFrontend, Verbose, TEXT("[TraceStore] Renamed utrace file (\"%s\")."), *NewTraceFile);
+	UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Renamed utrace file (\"%ls\").", *NewTraceFile);
 	Trace.SetName(NewTraceName);
 	Trace.SetUri(NewTraceFile);
 
@@ -343,7 +343,7 @@ void STraceListRow::Rename(FTraceViewModel& Trace, const FText& InText)
 		const FString NewCacheFile = FPaths::Combine(FPaths::GetPath(CacheFile), NewTraceName + TEXT(".ucache"));
 		if (IFileManager::Get().Move(*NewCacheFile, *CacheFile, true))
 		{
-			UE_LOG(LogInsightsFrontend, Verbose, TEXT("[TraceStore] Renamed ucache file (\"%s\")."), *NewCacheFile);
+			UE_LOGF(LogInsightsFrontend, Verbose, "[TraceStore] Renamed ucache file (\"%ls\").", *NewCacheFile);
 		}
 	}
 

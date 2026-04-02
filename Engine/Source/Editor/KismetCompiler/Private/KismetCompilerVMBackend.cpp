@@ -949,7 +949,7 @@ public:
 					Struct->InitializeStruct(StructData, ArrayDim);
 					if (!ensure(bAllowStaticArray || 1 == ArrayDim))
 					{
-						UE_LOG(LogK2Compiler, Error, TEXT("Unsupported static array. Property: %s, Struct: %s"), *GetPathNameSafe(StructProperty), *Struct->GetName());
+						UE_LOGF(LogK2Compiler, Error, "Unsupported static array. Property: %ls, Struct: %ls", *GetPathNameSafe(StructProperty), *Struct->GetName());
 					}
 
 					// Assume that any errors on the import of the name string have been caught in the function call generation
@@ -2276,7 +2276,7 @@ public:
 			EmitCastStatement(Statement);
 			break;
 		default:
-			UE_LOG(LogK2Compiler, Warning, TEXT("VM backend encountered unsupported statement type %d"), (int32)Statement.Type);
+			UE_LOGF(LogK2Compiler, Warning, "VM backend encountered unsupported statement type %d", (int32)Statement.Type);
 		}
 	}
 

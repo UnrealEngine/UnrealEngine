@@ -448,7 +448,7 @@ void UDataLayerEditorSubsystem::MoveActorToExternalDataLayer(AActor* InActor, co
 	{
 		if (bInNotifyFailureReason)
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("%s"), *FailureReason.ToString());
+			UE_LOGF(LogWorldPartition, Warning, "%ls", *FailureReason.ToString());
 			LastWarningNotification = FailureReason;
 		}
 	}
@@ -613,7 +613,7 @@ void UDataLayerEditorSubsystem::ApplyContext(AActor* InActor, bool bInForceTryAp
 
 void UDataLayerEditorSubsystem::OnExecuteActorEditorContextAction(UWorld* InWorld, const EActorEditorContextAction& InType, AActor* InActor)
 {
-	UE_CLOG(!InWorld, LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!InWorld, LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(InWorld))
 	{
 		switch (InType)
@@ -1578,7 +1578,7 @@ void UDataLayerEditorSubsystem::ToggleDataLayersVisibility(const TArray<UDataLay
 
 void UDataLayerEditorSubsystem::MakeAllDataLayersVisible()
 {
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{
 		DataLayerManager->ForEachDataLayerInstance([this](UDataLayerInstance* DataLayerInstance)
@@ -1680,7 +1680,7 @@ TArray<UDataLayerInstance*> UDataLayerEditorSubsystem::GetAllDataLayers()
 bool UDataLayerEditorSubsystem::ResetUserSettings()
 {
 	bool bChanged = false;
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{
 		DataLayerManager->ForEachDataLayerInstance([this, &bChanged](UDataLayerInstance* DataLayerInstance)
@@ -1770,7 +1770,7 @@ TArray<UDataLayerInstance*> UDataLayerEditorSubsystem::GetDataLayerInstances(con
 
 void UDataLayerEditorSubsystem::AddAllDataLayersTo(TArray<TWeakObjectPtr<UDataLayerInstance>>& OutDataLayers) const
 {
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{
 		DataLayerManager->ForEachDataLayerInstance([&OutDataLayers](UDataLayerInstance* DataLayerInstance)
@@ -1785,7 +1785,7 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 {
 	UDataLayerInstance* NewDataLayerInstance = nullptr;
 
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 
 	if (AWorldDataLayers* WorldDataLayers = Parameters.WorldDataLayers != nullptr ? Parameters.WorldDataLayers.Get() : (GetWorld() ? GetWorld()->GetWorldDataLayers() : nullptr))
 	{
@@ -1821,7 +1821,7 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 									}
 									else
 									{
-										UE_LOG(LogDataLayerEditorSubsystem, Warning, TEXT("[EDL %s] Failed to inject External Data Layer."), *ExternalDataLayerAsset->GetName());
+										UE_LOGF(LogDataLayerEditorSubsystem, Warning, "[EDL %ls] Failed to inject External Data Layer.", *ExternalDataLayerAsset->GetName());
 									}
 								}
 							}
@@ -1829,11 +1829,11 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 					}
 					else
 					{
-						UE_LOG(LogDataLayerEditorSubsystem, Warning, TEXT("%s"), *FailureReason.ToString());
+						UE_LOGF(LogDataLayerEditorSubsystem, Warning, "%ls", *FailureReason.ToString());
 						LastWarningNotification = FailureReason;
 					}
 				}
-				UE_CLOG(!NewDataLayerInstance, LogDataLayerEditorSubsystem, Error, TEXT("[EDL %s] Failed to create External Data Layer Instance."), *ExternalDataLayerAsset->GetName());
+				UE_CLOGF(!NewDataLayerInstance, LogDataLayerEditorSubsystem, Error, "[EDL %ls] Failed to create External Data Layer Instance.", *ExternalDataLayerAsset->GetName());
 			}
 			else
 			{
@@ -1850,7 +1850,7 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 			FText Reason;
 			if (!NewDataLayerInstance->CanBeChildOf(Parent, &Reason))
 			{
-				UE_LOG(LogDataLayerEditorSubsystem, Warning, TEXT("Can't create Data Layer Instance %s under %s : %s"), *NewDataLayerInstance->GetDataLayerShortName(), *Parent->GetDataLayerShortName(), *Reason.ToString());
+				UE_LOGF(LogDataLayerEditorSubsystem, Warning, "Can't create Data Layer Instance %ls under %ls : %ls", *NewDataLayerInstance->GetDataLayerShortName(), *Parent->GetDataLayerShortName(), *Reason.ToString());
 			}
 			// Failed to root Data Layer Instance under root EDL
 			DeleteDataLayer(NewDataLayerInstance);
@@ -1868,7 +1868,7 @@ UDataLayerInstance* UDataLayerEditorSubsystem::CreateDataLayerInstance(const FDa
 
 void UDataLayerEditorSubsystem::DeleteDataLayers(const TArray<UDataLayerInstance*>& DataLayersToDelete)
 {
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	
 	TArray<UDataLayerInstance*> DeletedDataLayerInstances;
 	for (UDataLayerInstance* DataLayerToDelete : DataLayersToDelete)
@@ -1897,7 +1897,7 @@ void UDataLayerEditorSubsystem::DeleteDataLayers(const TArray<UDataLayerInstance
 
 void UDataLayerEditorSubsystem::DeleteDataLayer(UDataLayerInstance* DataLayerToDelete)
 {
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 
 	if (!DataLayerToDelete)
 	{
@@ -1947,7 +1947,7 @@ void UDataLayerEditorSubsystem::OnDataLayerEditorLoadingStateChanged(bool bIsFro
 
 void UDataLayerEditorSubsystem::BroadcastDataLayerEditorLoadingStateChanged(bool bIsFromUserChange)
 {
-	UE_CLOG(!GetWorld(), LogDataLayerEditorSubsystem, Error, TEXT("%s - Failed because world in null."), ANSI_TO_TCHAR(__FUNCTION__));
+	UE_CLOGF(!GetWorld(), LogDataLayerEditorSubsystem, Error, "%ls - Failed because world in null.", ANSI_TO_TCHAR(__FUNCTION__));
 	DataLayerEditorLoadingStateChanged.Broadcast(bIsFromUserChange);
 	if (UDataLayerManager* DataLayerManager = UDataLayerManager::GetDataLayerManager(GetWorld()))
 	{
@@ -2084,7 +2084,7 @@ bool UDataLayerEditorSubsystem::MoveActorToDataLayers(AActor* InActor, const TAr
 	{
 		if (!AllDataLayerInstance.Contains(DataLayerInstance))
 		{
-			UE_LOG(LogWorldPartition, Warning, TEXT("Can't move actor %s to Data Layers: Invalid Data Layer %s"), *InActor->GetActorNameOrLabel(), *DataLayerInstance->GetDataLayerShortName());
+			UE_LOGF(LogWorldPartition, Warning, "Can't move actor %ls to Data Layers: Invalid Data Layer %ls", *InActor->GetActorNameOrLabel(), *DataLayerInstance->GetDataLayerShortName());
 			return false;
 		}
 	}
@@ -2121,7 +2121,7 @@ bool UDataLayerEditorSubsystem::MoveActorToDataLayers(AActor* InActor, const TAr
 			FText FailureReason;
 			if (!FExternalDataLayerHelper::CanMoveActorsToExternalDataLayer({ InActor }, Params, &FailureReason))
 			{
-				UE_LOG(LogWorldPartition, Warning, TEXT("Can't move actor %s to External Data Layer. %s"), *InActor->GetName(), *FailureReason.ToString());
+				UE_LOGF(LogWorldPartition, Warning, "Can't move actor %ls to External Data Layer. %ls", *InActor->GetName(), *FailureReason.ToString());
 				return false;
 			}
 		}

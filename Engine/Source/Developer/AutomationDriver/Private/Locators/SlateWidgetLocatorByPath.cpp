@@ -271,7 +271,7 @@ private:
 				{
 					if (Matchers.Last()->bAllowRelativeDescendants)
 					{
-						UE_LOG(LogAutomationDriver, Error, TEXT("Invalid path specified as widget locator: %s"), *Path);
+						UE_LOGF(LogAutomationDriver, Error, "Invalid path specified as widget locator: %ls", *Path);
 						Matchers.Empty();
 						break;
 					}

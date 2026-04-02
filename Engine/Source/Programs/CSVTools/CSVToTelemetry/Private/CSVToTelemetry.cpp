@@ -41,7 +41,7 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 
 		if (FParse::Value(FCommandLine::Get(), TEXT("event="), EventName) == false)
 		{
-			UE_LOG(LogCSVToTelemetry, Error, TEXT("Must provide a Event name with -event=[eventname]"));
+			UE_LOGF(LogCSVToTelemetry, Error, "Must provide a Event name with -event=[eventname]");
 			return Result;
 		}
 
@@ -50,7 +50,7 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 		if (FParse::Param(FCommandLine::Get(), TEXT("validate")))
 		{
 			Validate = true;
-			UE_LOG(LogCSVToTelemetry, Error, TEXT("Validating CSV file %s, events will not be sent"), *FilePath);
+			UE_LOGF(LogCSVToTelemetry, Error, "Validating CSV file %ls, events will not be sent", *FilePath);
 		}
 
 		STUDIO_TELEMETRY_SESSION_SCOPE
@@ -70,12 +70,12 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 				if ( Rows.Num()==0 )
 				{
 					// The CSV file failed to parse
-					UE_LOG(LogCSVToTelemetry, Warning, TEXT("Failed to import rows from file %s"), *FilePath);
+					UE_LOGF(LogCSVToTelemetry, Warning, "Failed to import rows from file %ls", *FilePath);
 					return -1;
 				}
 				else
 				{
-					UE_LOG(LogCSVToTelemetry, Display, TEXT("Imported %d rows from file %s"), Rows.Num(), *FilePath);
+					UE_LOGF(LogCSVToTelemetry, Display, "Imported %d rows from file %ls", Rows.Num(), *FilePath);
 				}
 				
 				uint32 TotalUploadSize = 0;
@@ -130,16 +130,16 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 							}
 							else
 							{
-								UE_LOG(LogCSVToTelemetry, Error, TEXT("Invalid additional attributes \"%s\". They must be a valid Key Value Pair Key=Value"), *AttributesArray[AttributeIndex]);
+								UE_LOGF(LogCSVToTelemetry, Error, "Invalid additional attributes \"%ls\". They must be a valid Key Value Pair Key=Value", *AttributesArray[AttributeIndex]);
 								return Result;
 							}
 						}
 
-						UE_LOG(LogCSVToTelemetry, Display, TEXT("Appending %d additional attributes"), AdditionalAttributes.Num());
+						UE_LOGF(LogCSVToTelemetry, Display, "Appending %d additional attributes", AdditionalAttributes.Num());
 					}
 					else
 					{
-						UE_LOG(LogCSVToTelemetry, Warning, TEXT("No additional attributes found in %s"), *AttributesString);
+						UE_LOGF(LogCSVToTelemetry, Warning, "No additional attributes found in %ls", *AttributesString);
 					}
 				}
 
@@ -167,7 +167,7 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 				if (KeyArray.IsEmpty())
 				{
 					// No keys we found at all
-					UE_LOG(LogCSVToTelemetry, Error, TEXT("No keys are specified for csv file %s"), *FilePath);
+					UE_LOGF(LogCSVToTelemetry, Error, "No keys are specified for csv file %ls", *FilePath);
 					return Result;
 				}
 				else
@@ -178,7 +178,7 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 						if (Key.IsEmpty())
 						{
 							// Keys can't ever be empty
-							UE_LOG(LogCSVToTelemetry, Error, TEXT("Empty key specifed in csv file %s"), *FilePath);
+							UE_LOGF(LogCSVToTelemetry, Error, "Empty key specifed in csv file %ls", *FilePath);
 							return Result;
 						}
 					}
@@ -235,24 +235,24 @@ static int GenerateTelemetryFromCSVFile(const FString& FilePath)
 					else
 					{
 						// The key/value counts don't match	
-						UE_LOG(LogCSVToTelemetry, Warning, TEXT("Row %d contains an incorrect number of values %d ( expected %d ) and will be skipped."), RowIndex, ValueArray.Num(), KeyArray.Num());
+						UE_LOGF(LogCSVToTelemetry, Warning, "Row %d contains an incorrect number of values %d ( expected %d ) and will be skipped.", RowIndex, ValueArray.Num(), KeyArray.Num());
 					}
 				}
 
-				UE_LOG(LogCSVToTelemetry, Display, TEXT("Generated %d bytes of event data"), TotalUploadSize);
-				UE_LOG(LogCSVToTelemetry, Display, TEXT("Uploading %d %s event(s)..."), TotalEventsSent, *EventName);
+				UE_LOGF(LogCSVToTelemetry, Display, "Generated %d bytes of event data", TotalUploadSize);
+				UE_LOGF(LogCSVToTelemetry, Display, "Uploading %d %ls event(s)...", TotalEventsSent, *EventName);
 
 				// Everything worked as expected return code should be zero
 				Result = 0;
 			}
 			else
 			{
-				UE_LOG(LogCSVToTelemetry, Error, TEXT("Unable to read rows from CSV file %s"), *FilePath);
+				UE_LOGF(LogCSVToTelemetry, Error, "Unable to read rows from CSV file %ls", *FilePath);
 			}
 		}
 		else
 		{
-			UE_LOG(LogCSVToTelemetry, Error, TEXT("Unable to start a telemetry session"));
+			UE_LOGF(LogCSVToTelemetry, Error, "Unable to start a telemetry session");
 		}
 	}
 
@@ -268,7 +268,7 @@ static int GenerateTelemetryFromCSVProfileFile(const FString& FilePath)
 
 	if (FParse::Value(FCommandLine::Get(), TEXT("event="), EventName) == false)
 	{
-		UE_LOG(LogCSVToTelemetry, Error, TEXT("Must provide a Event name with -event=[eventname]"));
+		UE_LOGF(LogCSVToTelemetry, Error, "Must provide a Event name with -event=[eventname]");
 		return Result;
 	}
 
@@ -338,7 +338,7 @@ static int GenerateTelemetryFromCSVProfileFile(const FString& FilePath)
 
 static int ShowHelp()
 {
-	UE_LOG(LogCSVToTelemetry, Display, TEXT("\n\nCSVToTelemetry Help\n\nUsage:\n\tCSVToTelemetry.exe -csv=[filename] -event=[eventname] ( -schema=[value] -columns=[name1|name2|....] -attributes=[key1=value1|key2=value2|....] -normalize-bool-strings -maxrows=[value] )\n\tCSVToTelemetry.exe -csvprofile=[filename] -event=[eventname]\n\tCSVToTelemetry.exe -help\n\nRequired:\n\t-csv=[filename]\t\t\tGeneric text based csv input file.\n\t-csvprofile=[filename]\t\tCSVProfiler csv input file. Denote binary with .csv.bin otherwise assumed text.\n\t-event=[name]\t\t\tName of telemetry event to send each row to.\nOptional:\n\t-schema=[value]\t\t\tEvent schema value.\n\t-columns=[name1|name2|....]\tSpecify column names.\n\t-normalize-bool-strings\t\tNormalizes any (\"True\"|\"False\"|\"TRUE\"|\"FALSE\") strings to lowercase.\n\t-maxrows=[value]\t\tLimits the number of rows sent."));
+	UE_LOGF(LogCSVToTelemetry, Display, "\n\nCSVToTelemetry Help\n\nUsage:\n\tCSVToTelemetry.exe -csv=[filename] -event=[eventname] ( -schema=[value] -columns=[name1|name2|....] -attributes=[key1=value1|key2=value2|....] -normalize-bool-strings -maxrows=[value] )\n\tCSVToTelemetry.exe -csvprofile=[filename] -event=[eventname]\n\tCSVToTelemetry.exe -help\n\nRequired:\n\t-csv=[filename]\t\t\tGeneric text based csv input file.\n\t-csvprofile=[filename]\t\tCSVProfiler csv input file. Denote binary with .csv.bin otherwise assumed text.\n\t-event=[name]\t\t\tName of telemetry event to send each row to.\nOptional:\n\t-schema=[value]\t\t\tEvent schema value.\n\t-columns=[name1|name2|....]\tSpecify column names.\n\t-normalize-bool-strings\t\tNormalizes any (\"True\"|\"False\"|\"TRUE\"|\"FALSE\") strings to lowercase.\n\t-maxrows=[value]\t\tLimits the number of rows sent.");
 	return 0;
 }
 
@@ -357,7 +357,7 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	int32 Result = 1;
 	const float Version = 1.0;
 
-	UE_LOG(LogCSVToTelemetry, Display, TEXT("CSVToTelemetry v%.1f"), Version);
+	UE_LOGF(LogCSVToTelemetry, Display, "CSVToTelemetry v%.1f", Version);
 
 	FString FilePath;
 
@@ -380,14 +380,14 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		if (Result == 0)
 		{
 			// Upload completed successfully
-			UE_LOG(LogCSVToTelemetry, Display, TEXT("CSVToTelemetry upload succeeded in %0.2f seconds"), (FDateTime::UtcNow() - StartTime).GetTotalSeconds());
+			UE_LOGF(LogCSVToTelemetry, Display, "CSVToTelemetry upload succeeded in %0.2f seconds", (FDateTime::UtcNow() - StartTime).GetTotalSeconds());
 		}
 	}
 
 	if (Result != 0)
 	{
 		// Always show the usage example if we have not been successful
-		UE_LOG(LogCSVToTelemetry, Error, TEXT("\nUsage:\n\tCSVToTelemetry.exe -csv=[filename] -event=[eventname] ( -schema=[value] -columns=[name1|name2|....] -attributes=[key1=value1|key2=value2|....] )\n\tCSVToTelemetry.exe -csvprofile=[filename] -event=[eventname]\n\tCSVToTelemetry.exe -help"));
+		UE_LOGF(LogCSVToTelemetry, Error, "\nUsage:\n\tCSVToTelemetry.exe -csv=[filename] -event=[eventname] ( -schema=[value] -columns=[name1|name2|....] -attributes=[key1=value1|key2=value2|....] )\n\tCSVToTelemetry.exe -csvprofile=[filename] -event=[eventname]\n\tCSVToTelemetry.exe -help");
 	}
 
 	if (FParse::Param(FCommandLine::Get(), TEXT("fastexit")))

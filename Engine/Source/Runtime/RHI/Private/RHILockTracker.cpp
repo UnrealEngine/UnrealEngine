@@ -7,5 +7,5 @@ FRHILockTracker GRHILockTracker;
 
 void FRHILockTracker::RaiseMismatchError()
 {
-	UE_LOG(LogRHI, Fatal, TEXT("Mismatched RHI buffer locks."));
+	UE_LOGF(LogRHI, Fatal, "Mismatched RHI buffer locks.");
 }

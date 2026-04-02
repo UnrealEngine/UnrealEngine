@@ -23,7 +23,7 @@
 		UE_LOG(LogTraceServices, Error, TEXT("[LoadTime] ") __VA_ARGS__); \
 		if (ErrorCount == MaxErrorCount) \
 		{ \
-			UE_LOG(LogTraceServices, Error, TEXT("[LoadTime] Too many errors! Further LoadTime analysis errors will not be reported anymore.")); \
+			UE_LOGF(LogTraceServices, Error, "[LoadTime] Too many errors! Further LoadTime analysis errors will not be reported anymore."); \
 		} \
 	} \
 }
@@ -37,7 +37,7 @@
 		UE_LOG(LogTraceServices, Warning, TEXT("[LoadTime] ") __VA_ARGS__); \
 		if (WarningCount == MaxWarningCount) \
 		{ \
-			UE_LOG(LogTraceServices, Warning, TEXT("[LoadTime] Too many warnings! Further LoadTime analysis warnings will not be reported anymore.")); \
+			UE_LOGF(LogTraceServices, Warning, "[LoadTime] Too many warnings! Further LoadTime analysis warnings will not be reported anymore."); \
 		} \
 	} \
 }

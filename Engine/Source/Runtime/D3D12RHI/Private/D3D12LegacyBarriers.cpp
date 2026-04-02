@@ -151,7 +151,7 @@ static void LogResourceBarriers(
 
 				if (!bCheckResourceName || BarrierResourceName.Contains(Filter))
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: %s %016llX (Sub: %u), %s -> %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(),
+					UE_LOGF(LogD3D12RHI, Log, "*** BARRIER (CmdList: %016llX, Queue: %ls) %u/%u: %ls %016llX (Sub: %u), %ls -> %ls", pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(),
 						*BarrierResourceName,
 						currentBarrier.Transition.pResource,
 						currentBarrier.Transition.Subresource,
@@ -167,7 +167,7 @@ static void LogResourceBarriers(
 				const FString BarrierResourceName = GetD312ObjectName(currentBarrier.UAV.pResource);
 				if (!bCheckResourceName || BarrierResourceName.Contains(Filter))
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: UAV Barrier %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), *BarrierResourceName);
+					UE_LOGF(LogD3D12RHI, Log, "*** BARRIER (CmdList: %016llX, Queue: %ls) %u/%u: UAV Barrier %ls", pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), *BarrierResourceName);
 				}
 			}
 			break;
@@ -179,7 +179,7 @@ static void LogResourceBarriers(
 				
 				if (!bCheckResourceName || BarrierResourceNameBefore.Contains(Filter) || BarrierResourceNameAfter.Contains(Filter))
 				{
-					UE_LOG(LogD3D12RHI, Log, TEXT("*** BARRIER (CmdList: %016llX, Queue: %s) %u/%u: Aliasing Barrier, %016llX %s -> %016llX %s"), pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), currentBarrier.Aliasing.pResourceBefore, *BarrierResourceNameBefore, currentBarrier.Aliasing.pResourceAfter, *BarrierResourceNameAfter);
+					UE_LOGF(LogD3D12RHI, Log, "*** BARRIER (CmdList: %016llX, Queue: %ls) %u/%u: Aliasing Barrier, %016llX %ls -> %016llX %ls", pCommandList, GetD3DCommandQueueTypeName(QueueType), i + 1, Barriers.Num(), currentBarrier.Aliasing.pResourceBefore, *BarrierResourceNameBefore, currentBarrier.Aliasing.pResourceAfter, *BarrierResourceNameAfter);
 				}
 			}
 			break;
@@ -324,7 +324,7 @@ static D3D12_RESOURCE_STATES GetD3D12ResourceState(
 					static bool bLogOnce = true;
 					if (bLogOnce)
 					{
-						UE_LOG(LogD3D12RHI, Warning, TEXT("(%s) Resource state is D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE but RHI does not support VRS."), InRHID3D12Texture == nullptr ? TEXT("Unknown") : *InRHID3D12Texture->GetName().GetPlainNameString());
+						UE_LOGF(LogD3D12RHI, Warning, "(%ls) Resource state is D3D12_RESOURCE_STATE_SHADING_RATE_SOURCE but RHI does not support VRS.", InRHID3D12Texture == nullptr ? TEXT("Unknown") : *InRHID3D12Texture->GetName().GetPlainNameString());
 					}
 					bLogOnce = false;
 				}
@@ -1515,7 +1515,7 @@ void FD3D12LegacyBarriersForContext::TransitionResource(
 	FString IncompatibilityReason;
 	if (CheckResourceStateCompatibility(InAfterState, InResource->GetDesc().Flags, IncompatibilityReason) == false)
 	{
-		UE_LOG(LogRHI, Error, TEXT("Incompatible Transition State for Resource %s - %s"), *InResource->GetName().ToString(), *IncompatibilityReason);
+		UE_LOGF(LogRHI, Error, "Incompatible Transition State for Resource %ls - %ls", *InResource->GetName().ToString(), *IncompatibilityReason);
 	}
 #endif
 

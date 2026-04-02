@@ -192,7 +192,7 @@ bool FSuspensionUtility::ComputeSprungMasses(const TArray<FVector>& MassSpringPo
 	// Make sure the matrix is invertible!
 	if (!(DetLL > SMALL_NUMBER || DetLL < -SMALL_NUMBER))
 	{
-		UE_LOG(LogVehicleUtility, Warning, TEXT("Spring configuration is invalid! Please make sure no two springs are at the same location."));
+		UE_LOGF(LogVehicleUtility, Warning, "Spring configuration is invalid! Please make sure no two springs are at the same location.");
 		return false;
 	}
 
@@ -227,7 +227,7 @@ bool FSuspensionUtility::ComputeSprungMasses(const TArray<FVector>& MassSpringPo
 		{
 			// #TODO: it is technically possible for say a trailer to have all of its wheels at the rear and none at the front 
 			// hence violating this condition, need to think about handling this.
-			UE_LOG(LogVehicleUtility, Warning, TEXT("Spring configuration is invalid! Please make sure the center of mass is located inside the area covered by the springs."));
+			UE_LOGF(LogVehicleUtility, Warning, "Spring configuration is invalid! Please make sure the center of mass is located inside the area covered by the springs.");
 			return false;
 		}
 	}

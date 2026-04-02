@@ -148,7 +148,7 @@ bool FEditorDomainPackageSegments::Serialize(void* V, int64 Length, bool bIsErro
 			int64 ExpectedSize = SegmentEnd - MRUSegment->Start;
 			if (MRUSegment->Data.GetSize() != ExpectedSize)
 			{
-				UE_CLOG(!bIsError, LogEditorDomain, Error, TEXT("Package %s is missing cache data in segment %d."),
+				UE_CLOGF(!bIsError, LogEditorDomain, Error, "Package %ls is missing cache data in segment %d.",
 					*PackagePath.GetDebugName(), (int32)(MRUSegment - &Segments[0]));
 				MRUSegment = nullptr;
 				return false;
@@ -321,8 +321,8 @@ void FEditorDomainPackageSegments::OnRecordRequestComplete(UE::DerivedData::FCac
 		if (CompositeSize != FileSize)
 		{
 			bool bMetaDataExists = bool(Record.GetMeta());
-			UE_LOG(LogEditorDomain, Warning,
-				TEXT("Package %s received an invalid CacheRecord from DDC: %s. Reading from workspace domain instead."),
+			UE_LOGF(LogEditorDomain, Warning,
+				"Package %ls received an invalid CacheRecord from DDC: %ls. Reading from workspace domain instead.",
 				*PackagePath.GetDebugName(),
 				bMetaDataExists ? *WriteToString<128>(
 					TEXT("size of all segments "), CompositeSize, TEXT(" is not equal to FileSize in metadata "), FileSize
@@ -361,7 +361,7 @@ void FEditorDomainPackageSegments::OnRecordRequestComplete(UE::DerivedData::FCac
 				Segments.Empty();
 				if (!bEditorDomainAvailable)
 				{
-					UE_LOG(LogEditorDomain, Warning, TEXT("%s read after EditorDomain shutdown. Archive Set to Error."),
+					UE_LOGF(LogEditorDomain, Warning, "%ls read after EditorDomain shutdown. Archive Set to Error.",
 						*PackagePath.GetDebugName());
 					NewAsyncSource = ESource::Segments;
 					CreateSegmentData(false /* bValid */);
@@ -370,7 +370,7 @@ void FEditorDomainPackageSegments::OnRecordRequestComplete(UE::DerivedData::FCac
 		}
 	}
 
-	UE_LOG(LogEditorDomain, Verbose, TEXT("Loading from %s: %s."),
+	UE_LOGF(LogEditorDomain, Verbose, "Loading from %ls: %ls.",
 		NewAsyncSource == ESource::Segments ? TEXT("EditorDomain") : TEXT("WorkspaceDomain"), *PackagePath.GetDebugName());
 	if (NewAsyncSource == ESource::Uninitialized)
 	{
@@ -379,7 +379,7 @@ void FEditorDomainPackageSegments::OnRecordRequestComplete(UE::DerivedData::FCac
 		{
 			if (PackageSource->Source == FEditorDomain::EPackageSource::Editor)
 			{
-				UE_LOG(LogEditorDomain, Error, TEXT("%s was previously loaded from the EditorDomain but now is unavailable. This may cause failures during serialization due to changed FileSize and Format."),
+				UE_LOGF(LogEditorDomain, Error, "%ls was previously loaded from the EditorDomain but now is unavailable. This may cause failures during serialization due to changed FileSize and Format.",
 					*PackagePath.GetDebugName());
 			}
 			FEditorDomain& EditorDomain(*EditorDomainLocks->Owner);
@@ -396,7 +396,7 @@ void FEditorDomainPackageSegments::OnRecordRequestComplete(UE::DerivedData::FCac
 		}
 		else
 		{
-			UE_LOG(LogEditorDomain, Warning, TEXT("%s read after EditorDomain shutdown. Archive Set to Error."),
+			UE_LOGF(LogEditorDomain, Warning, "%ls read after EditorDomain shutdown. Archive Set to Error.",
 				*PackagePath.GetDebugName());
 			NewAsyncSource = ESource::Segments;
 			CreateSegmentData(false /* bValid */);
@@ -437,7 +437,7 @@ void FEditorDomainPackageSegments::SendSegmentRequest(FSegment& Segment)
 
 			if (Response.Status != EStatus::Ok)
 			{
-				UE_LOG(LogEditorDomain, Error, TEXT("Package %s is missing cache data in segment %d."), *PackagePath.GetDebugName(), (int32)(&Segment - &Segments[0]));
+				UE_LOGF(LogEditorDomain, Error, "Package %ls is missing cache data in segment %d.", *PackagePath.GetDebugName(), (int32)(&Segment - &Segments[0]));
 			}
 			else
 			{
@@ -446,7 +446,7 @@ void FEditorDomainPackageSegments::SendSegmentRequest(FSegment& Segment)
 				uint64 SegmentSize = SegmentEnd - Segment.Start;
 				if (Segment.Data.GetSize() != SegmentSize)
 				{
-					UE_LOG(LogEditorDomain, Error, TEXT("Package %s has corrupted cache data in segment %d."), *PackagePath.GetDebugName(), (int32)(&Segment - &Segments[0]));
+					UE_LOGF(LogEditorDomain, Error, "Package %ls has corrupted cache data in segment %d.", *PackagePath.GetDebugName(), (int32)(&Segment - &Segments[0]));
 					Segment.Data.Reset();
 				}
 				COOK_STAT(auto Timer = UE::EditorDomain::CookStats::Usage.TimeSyncWork());
@@ -531,7 +531,7 @@ bool FEditorDomainReadArchive::TryCreateFallbackData(FEditorDomain& EditorDomain
 	}
 	else
 	{
-		UE_LOG(LogEditorDomain, Warning, TEXT("%s could not be read from WorkspaceDomain. Archive Set to Error."),
+		UE_LOGF(LogEditorDomain, Warning, "%ls could not be read from WorkspaceDomain. Archive Set to Error.",
 			*Segments.GetPackagePath().GetDebugName());
 		PackageFormat = EPackageFormat::Binary;
 		SetError();
@@ -616,7 +616,7 @@ void FEditorDomainReadArchive::Serialize(void* V, int64 Length)
 		InnerArchive->Serialize(V, Length);
 		break;
 	case FEditorDomainPackageSegments::ESource::Closed:
-		UE_LOG(LogEditorDomain, Error, TEXT("Requested read after close (file=%s)"), *Segments.GetPackagePath().GetDebugName());
+		UE_LOGF(LogEditorDomain, Error, "Requested read after close (file=%ls)", *Segments.GetPackagePath().GetDebugName());
 		break;
 	default:
 		checkNoEntry();

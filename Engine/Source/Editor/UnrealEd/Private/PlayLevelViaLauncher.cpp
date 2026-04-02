@@ -50,15 +50,15 @@ static void HandleOutputReceived(const FString& InMessage)
 {
 	if (InMessage.Contains(TEXT("Error:")))
 	{
-		UE_LOG(LogPlayLevel, Error, TEXT("UAT: %s"), *InMessage);
+		UE_LOGF(LogPlayLevel, Error, "UAT: %ls", *InMessage);
 	}
 	else if (InMessage.Contains(TEXT("Warning:")))
 	{
-		UE_LOG(LogPlayLevel, Warning, TEXT("UAT: %s"), *InMessage);
+		UE_LOGF(LogPlayLevel, Warning, "UAT: %ls", *InMessage);
 	}
 	else
 	{
-		UE_LOG(LogPlayLevel, Log, TEXT("UAT: %s"), *InMessage);
+		UE_LOGF(LogPlayLevel, Log, "UAT: %ls", *InMessage);
 	}
 }
 
@@ -116,7 +116,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 				else
 				{
 					DeviceGroup->AddDevice(PlayDeviceId);
-					UE_LOG(LogPlayLevel, Log, TEXT("Launcher Device ID: %s"), *PlayDeviceId);
+					UE_LOGF(LogPlayLevel, Log, "Launcher Device ID: %ls", *PlayDeviceId);
 				}
 			}
 		}
@@ -131,7 +131,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 			{
 
 				DeviceGroup->AddDevice(LastPlayUsingLauncherDeviceId);
-				UE_LOG(LogPlayLevel, Log, TEXT("Launcher Device ID: %s"), *LastPlayUsingLauncherDeviceId);
+				UE_LOGF(LogPlayLevel, Log, "Launcher Device ID: %ls", *LastPlayUsingLauncherDeviceId);
 			}
 		}
 
@@ -268,7 +268,7 @@ void UEditorEngine::StartPlayUsingLauncherSession(FRequestPlaySessionParams& InR
 			FString ErrorMsg = FString::Printf(TEXT("Error launching map %s : Quick launch with WorldPartition doesn't yet support cooking in the editor process.\n")
 				TEXT("To launch this map using Quick launch, set EditorPerProjectUserSettings.ini:[/Script/UnrealEd.EditorExperimentalSettings]:bDisableCookInEditor=true and relaunch the editor."),
 				*EditorContext.World()->GetOutermost()->GetName());
-			UE_LOG(LogPlayLevel, Error, TEXT("%s"), *ErrorMsg);
+			UE_LOGF(LogPlayLevel, Error, "%ls", *ErrorMsg);
 			FMessageLog("EditorErrors").Error(FText::FromString(ErrorMsg));
 			FMessageLog("EditorErrors").Open();
 			CancelRequestPlaySession();
@@ -583,7 +583,7 @@ void UEditorEngine::HandleStageStarted(const FString& InStage, TWeakPtr<SNotific
 {
 	if (!LauncherSessionInfo.IsSet())
 	{
-		UE_LOG(LogPlayLevel, Warning, TEXT("HandleStageStarted called for Stage: %s but the session was canceled, ignoring."), *InStage);
+		UE_LOGF(LogPlayLevel, Warning, "HandleStageStarted called for Stage: %ls but the session was canceled, ignoring.", *InStage);
 		return;
 	}
 
@@ -653,7 +653,7 @@ void UEditorEngine::HandleStageStarted(const FString& InStage, TWeakPtr<SNotific
 
 void UEditorEngine::HandleStageCompleted(const FString& InStage, double StageTime, bool bHasCode, TWeakPtr<SNotificationItem> NotificationItemPtr)
 {
-	UE_LOG(LogPlayLevel, Log, TEXT("Completed Launch On Stage: %s, Time: %f"), *InStage, StageTime);
+	UE_LOGF(LogPlayLevel, Log, "Completed Launch On Stage: %ls, Time: %f", *InStage, StageTime);
 
 	// analytics for launch on
 	TArray<FAnalyticsEventAttribute> ParamArray;
@@ -706,7 +706,7 @@ void UEditorEngine::HandleLaunchCompleted(bool Succeeded, double TotalTime, int3
 		ParamArray.Add(FAnalyticsEventAttribute(TEXT("Time"), TotalTime));
 		FEditorAnalytics::ReportEvent(TEXT( "Editor.LaunchOn.Completed" ), LastPlayUsingLauncherDeviceId.Left(LastPlayUsingLauncherDeviceId.Find(TEXT("@"))), bHasCode, ParamArray);
 
-		UE_LOG(LogPlayLevel, Log, TEXT("Launch On Completed. Time: %f"), TotalTime);
+		UE_LOGF(LogPlayLevel, Log, "Launch On Completed. Time: %f", TotalTime);
 
 		bUATSuccessfullyCompiledOnce = true;
 	}

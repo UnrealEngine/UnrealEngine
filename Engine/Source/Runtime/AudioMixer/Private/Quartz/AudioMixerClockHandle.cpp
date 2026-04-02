@@ -122,7 +122,7 @@ void UQuartzClockHandle::StartOtherClock(const UObject* WorldContextObject, FNam
 {
 	if (OtherClockName == CurrentClockId)
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Clock: (%s) is attempting to start itself on a quantization boundary.  Ignoring command"), *CurrentClockId.ToString());
+		UE_LOGF(LogAudioQuartz, Warning, "Clock: (%ls) is attempting to start itself on a quantization boundary.  Ignoring command", *CurrentClockId.ToString());
 		return;
 	}
 
@@ -137,7 +137,7 @@ void UQuartzClockHandle::SubscribeToQuantizationEvent(const UObject* WorldContex
 
 	if (InQuantizationBoundary == EQuartzCommandQuantization::None)
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Clock: (%s) is attempting to subscribe to 'NONE' as a Quantization Boundary.  Ignoring request"), *CurrentClockId.ToString());
+		UE_LOGF(LogAudioQuartz, Warning, "Clock: (%ls) is attempting to subscribe to 'NONE' as a Quantization Boundary.  Ignoring request", *CurrentClockId.ToString());
 		return;
 	}
 
@@ -182,7 +182,7 @@ void UQuartzClockHandle::SetMillisecondsPerTick(const UObject* WorldContextObjec
 	ClockHandle = this;
 	if (MillisecondsPerTick < 0 || FMath::IsNearlyZero(MillisecondsPerTick))
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Ignoring invalid request on Clock: %s: MillisecondsPerTick was %f"), *this->CurrentClockId.ToString(), MillisecondsPerTick);
+		UE_LOGF(LogAudioQuartz, Warning, "Ignoring invalid request on Clock: %ls: MillisecondsPerTick was %f", *this->CurrentClockId.ToString(), MillisecondsPerTick);
 		return;
 	}
 
@@ -196,7 +196,7 @@ void UQuartzClockHandle::SetTicksPerSecond(const UObject* WorldContextObject, co
 	ClockHandle = this;
 	if (TicksPerSecond < 0 || FMath::IsNearlyZero(TicksPerSecond))
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Ignoring invalid request on Clock: %s: TicksPerSecond was %f"), *this->CurrentClockId.ToString(), TicksPerSecond);
+		UE_LOGF(LogAudioQuartz, Warning, "Ignoring invalid request on Clock: %ls: TicksPerSecond was %f", *this->CurrentClockId.ToString(), TicksPerSecond);
 		return;
 	}
 
@@ -210,7 +210,7 @@ void UQuartzClockHandle::SetSecondsPerTick(const UObject* WorldContextObject, co
 	ClockHandle = this;
 	if (SecondsPerTick < 0 || FMath::IsNearlyZero(SecondsPerTick))
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Ignoring invalid request on Clock: %s: SecondsPerTick was %f"), *this->CurrentClockId.ToString(), SecondsPerTick);
+		UE_LOGF(LogAudioQuartz, Warning, "Ignoring invalid request on Clock: %ls: SecondsPerTick was %f", *this->CurrentClockId.ToString(), SecondsPerTick);
 		return;
 	}
 
@@ -224,7 +224,7 @@ void UQuartzClockHandle::SetThirtySecondNotesPerMinute(const UObject* WorldConte
 	ClockHandle = this;
 	if (ThirtySecondsNotesPerMinute < 0 || FMath::IsNearlyZero(ThirtySecondsNotesPerMinute))
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Ignoring invalid request on Clock: %s: ThirtySecondsNotesPerMinute was %f"), *this->CurrentClockId.ToString(), ThirtySecondsNotesPerMinute);
+		UE_LOGF(LogAudioQuartz, Warning, "Ignoring invalid request on Clock: %ls: ThirtySecondsNotesPerMinute was %f", *this->CurrentClockId.ToString(), ThirtySecondsNotesPerMinute);
 		return;
 	}
 
@@ -238,7 +238,7 @@ void UQuartzClockHandle::SetBeatsPerMinute(const UObject* WorldContextObject, co
 	ClockHandle = this;
 	if (BeatsPerMinute < 0 || FMath::IsNearlyZero(BeatsPerMinute))
 	{
-		UE_LOG(LogAudioQuartz, Warning, TEXT("Ignoring invalid request on Clock: %s: BeatsPerMinute was %f"), *this->CurrentClockId.ToString(), BeatsPerMinute);
+		UE_LOGF(LogAudioQuartz, Warning, "Ignoring invalid request on Clock: %ls: BeatsPerMinute was %f", *this->CurrentClockId.ToString(), BeatsPerMinute);
 		return;
 	}
 
@@ -342,7 +342,7 @@ float UQuartzClockHandle::GetBeatProgressPercent(EQuartzCommandQuantization Quan
 // 	ClockHandle = this;
 // 	if(Milliseconds < 0.0)
 // 	{
-// 		UE_LOG(LogAudioQuartz, Warning, TEXT("Setting a negative notification anticipation amount is not supported. (request ignored)"));
+// 		UE_LOGF(LogAudioQuartz, Warning, "Setting a negative notification anticipation amount is not supported. (request ignored)");
 // 		return;
 // 	}
 //
@@ -355,7 +355,7 @@ float UQuartzClockHandle::GetBeatProgressPercent(EQuartzCommandQuantization Quan
 // 	ClockHandle = this;
 // 	if(Multiplier < 0.0)
 // 	{
-// 		UE_LOG(LogAudioQuartz, Warning, TEXT("Setting a negative notification anticipation amount is not supported. (request ignored)"));
+// 		UE_LOGF(LogAudioQuartz, Warning, "Setting a negative notification anticipation amount is not supported. (request ignored)");
 // 		return;
 // 	}
 //

@@ -724,8 +724,8 @@ FRHITransientBuffer* FRHITransientResourceHeapAllocator::CreateBufferInternal(
 
 	if (!Buffer)
 	{
-		UE_LOG(LogRHICore, Fatal,
-			TEXT("Transient allocator failed to allocate Buffer %s. Size: %u, Stride: %u. Allocation Size: %u, Allocation Alignment %u."),
+		UE_LOGF(LogRHICore, Fatal,
+			"Transient allocator failed to allocate Buffer %ls. Size: %u, Stride: %u. Allocation Size: %u, Allocation Alignment %u.",
 			DebugName, CreateInfo.Size, CreateInfo.Stride, BufferSize, BufferAlignment);
 	}
 

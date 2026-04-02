@@ -116,7 +116,7 @@ void FMallocBinned4::FPoolInfo::CheckCanary(ECanary ShouldBe) const
 {
 	if (Canary != ShouldBe)
 	{
-		UE_LOG(LogMemory, Fatal, TEXT("MallocBinned4 Corruption Canary was 0x%x, should be 0x%x"), int32(Canary), int32(ShouldBe));
+		UE_LOGF(LogMemory, Fatal, "MallocBinned4 Corruption Canary was 0x%x, should be 0x%x", int32(Canary), int32(ShouldBe));
 	}
 }
 
@@ -126,18 +126,18 @@ void FMallocBinned4::FPoolInfo::SetCanary(ECanary ShouldBe, bool bPreexisting, b
 	{
 		if (bGuaranteedToBeNew)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned4 Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense."), int32(Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinned4 Corruption Canary was 0x%x, should be 0x%x. This block is both preexisting and guaranteed to be new; which makes no sense.", int32(Canary), int32(ShouldBe));
 		}
 		if (ShouldBe == ECanary::Unassigned)
 		{
 			if (Canary != ECanary::FirstFreeBlockIsOSAllocSize && Canary != ECanary::FirstFreeBlockIsPtr)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned4 Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use."), int32(Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinned4 Corruption Canary was 0x%x, will be 0x%x because this block should be preexisting and in use.", int32(Canary), int32(ShouldBe));
 			}
 		}
 		else if (Canary != ShouldBe)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned4 Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting."), int32(Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinned4 Corruption Canary was 0x%x, should be 0x%x because this block should be preexisting.", int32(Canary), int32(ShouldBe));
 		}
 	}
 	else
@@ -146,12 +146,12 @@ void FMallocBinned4::FPoolInfo::SetCanary(ECanary ShouldBe, bool bPreexisting, b
 		{
 			if (Canary != ECanary::Unassigned)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("MallocBinned4 Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned."), int32(Canary), int32(ShouldBe));
+				UE_LOGF(LogMemory, Fatal, "MallocBinned4 Corruption Canary was 0x%x, will be 0x%x. This block is guaranteed to be new yet is it already assigned.", int32(Canary), int32(ShouldBe));
 			}
 		}
 		else if (Canary != ShouldBe && Canary != ECanary::Unassigned)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("MallocBinned4 Corruption Canary was 0x%x, will be 0x%x does not have an expected value."), int32(Canary), int32(ShouldBe));
+			UE_LOGF(LogMemory, Fatal, "MallocBinned4 Corruption Canary was 0x%x, will be 0x%x does not have an expected value.", int32(Canary), int32(ShouldBe));
 		}
 	}
 	Canary = ShouldBe;
@@ -241,7 +241,7 @@ struct FMallocBinned4::Private
 			FPoolInfo*   NodePool = Internal::FindPoolInfo(Allocator, Node);
 			if (!NodePool)
 			{
-				UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned4 Attempt to free an unrecognized small block %p"), Node);
+				UE_LOGF(LogMemory, Fatal, "FMallocBinned4 Attempt to free an unrecognized small block %p", Node);
 			}
 			NodePool->CheckCanary(FPoolInfo::ECanary::FirstFreeBlockIsPtr);
 
@@ -300,8 +300,8 @@ struct FMallocBinned4::Private
 		{
 			UE::TUniqueLock Lock(GetFreeBlockListsRegistrationMutex());
 			TArray<FPerThreadFreeBlockLists*>& List = GetRegisteredFreeBlockLists();
-			UE_CLOG(List.Num() == 1 && List[0] != FPerThreadFreeBlockLists::Get(), LogMemory, Fatal, TEXT("There was a thread-local free list at fork time which did not belong to the main forking thread. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned4::ClearAndDisableTLSCachesOnCurrentThread() must be called."));
-			UE_CLOG(List.Num() > 1, LogMemory, Fatal, TEXT("There were multiple thread-local free lists at fork time. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned4::ClearAndDisableTLSCachesOnCurrentThread() must be called."));
+			UE_CLOGF(List.Num() == 1 && List[0] != FPerThreadFreeBlockLists::Get(), LogMemory, Fatal, "There was a thread-local free list at fork time which did not belong to the main forking thread. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned4::ClearAndDisableTLSCachesOnCurrentThread() must be called.");
+			UE_CLOGF(List.Num() > 1, LogMemory, Fatal, "There were multiple thread-local free lists at fork time. No other threads should be alive at fork time. If threads are spawned before forking, they must be killed and FMallocBinned4::ClearAndDisableTLSCachesOnCurrentThread() must be called.");
 		}
 	}
 #endif
@@ -498,7 +498,7 @@ void FMallocBinned4::OnPostFork()
 		FMallocBinned4::Private::CheckThreadFreeBlockListsForFork();
 	}
 
-	UE_CLOG(CurrentCanary != EBlockCanary::PreFork, LogMemory, Fatal, TEXT("FMallocBinned4 only supports forking once!"));
+	UE_CLOGF(CurrentCanary != EBlockCanary::PreFork, LogMemory, Fatal, "FMallocBinned4 only supports forking once!");
 
 	OldCanary = CurrentCanary;
 	CurrentCanary = EBlockCanary::PostFork;
@@ -661,7 +661,7 @@ void* FMallocBinned4::MallocExternalLarge(SIZE_T Size, uint32 Alignment)
 		Pool = Internal::GetOrCreatePoolInfo(*this, Result, FPoolInfo::ECanary::FirstFreeBlockIsOSAllocSize);
 	}
 
-	UE_CLOG(!IsAligned(Result, Alignment) ,LogMemory, Fatal, TEXT("FMallocBinned4 alignment was too large for OS. Alignment=%d   Ptr=%p"), Alignment, Result);
+	UE_CLOGF(!IsAligned(Result, Alignment) ,LogMemory, Fatal, "FMallocBinned4 alignment was too large for OS. Alignment=%d   Ptr=%p", Alignment, Result);
 	check(IsAligned(Result, GMB4PageSize) && IsOSAllocation(Result));
 
 #if UE_MB4_ALLOCATOR_STATS
@@ -723,7 +723,7 @@ void* FMallocBinned4::Realloc(void* Ptr, SIZE_T NewSize, uint32 Alignment)
 	// Allocated from OS.
 	ExternalAllocMutex.Lock();
 	FPoolInfo* Pool = Internal::FindPoolInfo(*this, Ptr);
-	UE_CLOG(!Pool, LogMemory, Fatal, TEXT("FMallocBinned4 Attempt to realloc an unrecognized pointer %p"), Ptr);
+	UE_CLOGF(!Pool, LogMemory, Fatal, "FMallocBinned4 Attempt to realloc an unrecognized pointer %p", Ptr);
 
 	const UPTRINT PoolOsBytes = Pool->GetOsAllocatedBytes();
 	const SIZE_T PoolOSRequestedBytes = Pool->GetOSRequestedBytes();
@@ -824,7 +824,7 @@ void FMallocBinned4::Free(void* Ptr)
 		FPoolInfo* Pool = Internal::FindPoolInfo(*this, Ptr);
 		if (!Pool)
 		{
-			UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned4 Attempt to free an unrecognized pointer %p"), Ptr);
+			UE_LOGF(LogMemory, Fatal, "FMallocBinned4 Attempt to free an unrecognized pointer %p", Ptr);
 		}
 		const UPTRINT PoolOsBytes = Pool->GetOsAllocatedBytes();
 		const SIZE_T PoolOSRequestedBytes = Pool->GetOSRequestedBytes();
@@ -900,7 +900,7 @@ void FMallocBinned4::Trim(bool bTrimThreadCaches)
 		// this cache is recycled anyway, if you need to trim it based on being OOM, it's already too late.
 		CachedOSPageAllocator.FreeAll(&ExternalAllocMutex);
 #endif
-		//UE_LOG(LogTemp, Display, TEXT("Trim CachedOSPageAllocator = %6.2fms"), 1000.0f * float(FPlatformTime::Seconds() - StartTime));
+		//UE_LOGF(LogTemp, Display, "Trim CachedOSPageAllocator = %6.2fms", 1000.0f * float(FPlatformTime::Seconds() - StartTime));
 	}
 }
 
@@ -912,9 +912,9 @@ void FMallocBinned4::FlushCurrentThreadCacheInternal(bool bNewEpochOnly)
 void FMallocBinned4::CanaryFail(const void* Ptr) const
 {
 #if BINNED4_FORK_SUPPORT
-	UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned4 Attempt to free/realloc an unrecognized block %p  (no side table entry - expected pre-fork or post-fork registered block)"), Ptr);
+	UE_LOGF(LogMemory, Fatal, "FMallocBinned4 Attempt to free/realloc an unrecognized block %p  (no side table entry - expected pre-fork or post-fork registered block)", Ptr);
 #else
-	UE_LOG(LogMemory, Fatal, TEXT("FMallocBinned4 Attempt to free/realloc an unrecognized block %p  (no side table entry)"), Ptr);
+	UE_LOGF(LogMemory, Fatal, "FMallocBinned4 Attempt to free/realloc an unrecognized block %p  (no side table entry)", Ptr);
 #endif
 }
 

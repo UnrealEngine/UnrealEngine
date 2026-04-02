@@ -1,24 +1,20 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolModes/ChunkDeltaOptimiseMode.h"
-
-#include "BuildPatchTool.h"
-#include "Common/DiffAbortThresholdArgument.h"
-#include "Interfaces/ToolMode.h"
 #include "Misc/CommandLine.h"
-#include "Misc/ConfigCacheIni.h"
-#include "Misc/Optional.h"
 #include "Misc/Paths.h"
-#include "ToolModes/ToolModesHelp.h"
+#include "Interfaces/IBuildPatchServicesModule.h"
+#include "BuildPatchTool.h"
 
 using namespace BuildPatchTool;
 
 class FChunkDeltaOptimiseMode : public IToolMode
 {
 public:
-	FChunkDeltaOptimiseMode(IBuildPatchServicesModule& InBpsInterface, const TCHAR* InCommandLine)
+	FChunkDeltaOptimiseMode(IBuildPatchServicesModule& InBpsInterface)
 		: BpsInterface(InBpsInterface)
-		, CommandLine(InCommandLine)
+		, ScanWindowSize(8191)
+		, OutputChunkSize(1024 * 1024)
 	{}
 
 	virtual ~FChunkDeltaOptimiseMode()
@@ -26,9 +22,7 @@ public:
 
 	virtual EReturnCode Execute() override
 	{
-		using namespace BuildPatchServices;
-
-		// Parse command line.
+		// Parse commandline.
 		if (ProcessCommandline() == false)
 		{
 			return EReturnCode::ArgumentProcessingError;
@@ -37,137 +31,44 @@ public:
 		// Print help if requested.
 		if (bHelp)
 		{
-			PrintHelp<FChunkDeltaOptimiseModeHelp>();
+			UE_LOGF(LogBuildPatchTool, Display, "CHUNK DELTA OPTIMISE MODE");
+			UE_LOGF(LogBuildPatchTool, Display, "This tool supports optimising chunk based patches to reduce the number of chunks required to download when patching between specific versions.");
+			UE_LOGF(LogBuildPatchTool, Display, "");
+			UE_LOGF(LogBuildPatchTool, Display, "Required arguments:");
+			UE_LOGF(LogBuildPatchTool, Display, "  -mode=ChunkDeltaOptimise  Must be specified to launch the tool in chunk delta optimise mode.");
+			UE_LOGF(LogBuildPatchTool, Display, "  -ManifestA=\"\"             Specifies in quotes the file path to the base manifest.");
+			UE_LOGF(LogBuildPatchTool, Display, "  -ManifestB=\"\"             Specifies in quotes the file path to the update manifest.");
+			UE_LOGF(LogBuildPatchTool, Display, "");
+			UE_LOGF(LogBuildPatchTool, Display, "Optional arguments:");
+			UE_LOGF(LogBuildPatchTool, Display, "  -CloudDir=\"\"                     Specifies in quotes the cloud directory where existing data will be recognized from, and new data added to. If not provided, location of ManifestB will be used.");
+			UE_LOGF(LogBuildPatchTool, Display, "  -ScanWindowSize=1000000          Specifies in bytes, the scan window to use. Range accepted is 128KiB >= n >= 8Kb, defaults to 8191 (Closest prime to 8KiB).");
+			UE_LOGF(LogBuildPatchTool, Display, "  -OutputChunkSize=1000000         Specifies in bytes, the chunk size to save out unknown data with. Range accepted is 10MiB >= n >= 1MB, defaults to 1048576 (1MiB).");
+			UE_LOGF(LogBuildPatchTool, Display, "  -DiffAbortThreshold=10000000000  Specifies in bytes, an upper limit for original diffs to try to enhance.");
+			UE_LOGF(LogBuildPatchTool, Display, "                                   This allows short circuiting lengthy optimisation attempts on large diffs which may not benefit. Range accepted is n >= 1GB, defaults to never aborting.");
+			UE_LOGF(LogBuildPatchTool, Display, "");
 			return EReturnCode::OK;
 		}
 
-		LogConfig();
-
-		// Register secrets.
-		for (const TPair<FGuid, TArray<uint8>>& IdKeyPair : EncryptionSecrets)
-		{
-			BpsInterface.RegisterEncryptionSecret(IdKeyPair.Key, IdKeyPair.Value);
-		}
-
-		// Set any commandline based config.
-		GConfig->SetInt(TEXT("Portal.BuildPatch"), TEXT("ChunkRetries"), MaxRetryCount, GEngineIni);
-
 		// Setup and run.
-		FChunkDeltaOptimiserConfiguration Configuration;
+		BuildPatchServices::FChunkDeltaOptimiserConfiguration Configuration;
 		Configuration.ManifestAUri = ManifestA;
 		Configuration.ManifestBUri = ManifestB;
-		Configuration.OutputCloudDirectory = CloudDir;
-		Configuration.DownloadCloudDirectories = DownloadCloudDirectories;
+		Configuration.CloudDirectory = CloudDir;
 		Configuration.ScanWindowSize = ScanWindowSize;
 		Configuration.OutputChunkSize = OutputChunkSize;
 		Configuration.DiffAbortThreshold = DiffAbortThreshold;
-		Configuration.DeltaFilenameTrailer = DeltaFilenameTrailer;
-		Configuration.SourceDetailsLogFilename = SourceDetailsLogFilename;
-		Configuration.ManifestBTagAliases = MoveTemp(ManifestBTagAliases);
-		Configuration.ManifestATagAliases = MoveTemp(ManifestATagAliases);
-		Configuration.ManifestAIgnoreTags = MoveTemp(ManifestAIgnoreTags);
-		Configuration.ManifestBIgnoreTags = MoveTemp(ManifestBIgnoreTags);
 
 		// Run the build generation.
-		IChunkDeltaOptimiserRef ChunkDeltaOptimiser = BpsInterface.CreateChunkDeltaOptimiser(Configuration);
-
-		bool bSuccess = ChunkDeltaOptimiser->Run();
-
+		bool bSuccess = BpsInterface.OptimiseChunkDelta(Configuration);
 		return bSuccess ? EReturnCode::OK : EReturnCode::ToolFailure;
 	}
 
 private:
-	// returns false on an error, not if the switch is present! Check OutMap for presence.
-	bool ParseManyToOneMap(const TCHAR* SwitchName, const TArray<FString>& Switches, TMap<FString, FString>& OutMap)
-	{
-		TArray<FString> RawStrings;
-		FString SwitchNameWithEq = FString(SwitchName) + TEXT("=");
-		if (ParseSwitches(*SwitchNameWithEq, RawStrings, Switches))
-		{
-			for (const FString& ManyToOneString : RawStrings)
-			{
-				FString From, To;
-				if (!ManyToOneString.Split(TEXT(";"), &From, &To))
-				{
-					UE_LOG(LogBuildPatchTool, Error, TEXT("%s must contain a ';' separating the 'from' tags and the 'to' tag (%s)"), SwitchName, *ManyToOneString);
-					return false;
-				}
-
-				TArray<FString> FromArray;
-				From.ParseIntoArray(FromArray, TEXT(","));
-				if (FromArray.Num() == 0)
-				{
-					UE_LOG(LogBuildPatchTool, Error, TEXT("%s must contain a comma separated list of 'from' tags (%s)"), SwitchName, *ManyToOneString);
-					return false;
-				}
-				To.TrimStartAndEndInline();
-				if (To.Len() == 0)
-				{
-					UE_LOG(LogBuildPatchTool, Error, TEXT("%s must contain a 'to' tag after a ';' (%s)"), SwitchName, *ManyToOneString);
-					return false;
-				}
-
-				for (const FString& FromEntry : FromArray)
-				{
-					FString Trimmed = FromEntry.TrimStartAndEnd();
-					if (Trimmed.Len() == 0)
-					{
-						UE_LOG(LogBuildPatchTool, Error, TEXT("%s contained an empty entry in the 'from' list (%s)"), SwitchName, *ManyToOneString);
-						return false;
-					}
-					OutMap.Add(MoveTemp(Trimmed), To);
-				}
-			}
-		}
-		return true;
-	}
-
-	bool ParseCommaSetSwitch(const TCHAR* SwitchName, const TArray<FString>& Switches, TSet<FString>& OutValues)
-	{
-		TArray<FString> RawStrings;
-		FString SwitchNameWithEq = FString(SwitchName) + TEXT("=");
-		if (ParseSwitches(*SwitchNameWithEq, RawStrings, Switches))
-		{
-			for (const FString& ListString : RawStrings)
-			{
-				TArray<FString> Entries;
-				ListString.ParseIntoArray(Entries, TEXT(","));
-				if (Entries.Num() == 0)
-				{
-					UE_LOG(LogBuildPatchTool, Error, TEXT("%s must contain a comma separated list tags (%s)"), SwitchName, *ListString);
-					return false;
-				}
-
-				for (const FString& Entry : Entries)
-				{
-					FString Trimmed = Entry.TrimStartAndEnd();
-					if (Trimmed.Len() == 0)
-					{
-						UE_LOG(LogBuildPatchTool, Error, TEXT("%s contained an empty entry (%s)"), SwitchName, *ListString);
-						return false;
-					}
-
-					OutValues.Emplace(MoveTemp(Trimmed));
-				}
-			}
-		}
-		return true;
-	}
-
 	bool ProcessCommandline()
 	{
 #define PARSE_SWITCH(Switch) ParseSwitch(TEXT(#Switch "="), Switch, Switches)
-#define _PARSE_REQUIRED_SWITCH(Switch, bExpect) \
-		if (PARSE_SWITCH(Switch) != bExpect) \
-		{ \
-			UE_LOG(LogBuildPatchTool, Error, #Switch SENTENCE_END); \
-			bParametersOk = false; \
-		}
-#define PARSE_REQUIRED_SWITCH(Switch) _PARSE_REQUIRED_SWITCH(Switch, true)
-#define PARSE_UNEXPECTED_SWITCH(Switch) _PARSE_REQUIRED_SWITCH(Switch, false)
-
 		TArray<FString> Tokens, Switches;
-		FCommandLine::Parse(CommandLine, Tokens, Switches);
+		FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);
 
 		bHelp = ParseOption(TEXT("help"), Switches);
 		if (bHelp)
@@ -175,68 +76,35 @@ private:
 			return true;
 		}
 
-		// TODOBPTONLINE
-#undef SENTENCE_END
-#define SENTENCE_END TEXT(" is a required parameter for offline mode.")
-		bool bParametersOk = true;
-		PARSE_REQUIRED_SWITCH(ManifestA);
-		PARSE_REQUIRED_SWITCH(ManifestB);
-#undef SENTENCE_END
-#define SENTENCE_END TEXT(" should only be used when uploading to Epic services.")
-		FString BuildVersionA, BuildVersionB;
-		PARSE_UNEXPECTED_SWITCH(BuildVersionA);
-		PARSE_UNEXPECTED_SWITCH(BuildVersionB);
-#undef SENTENCE_END
-#define SENTENCE_END TEXT(" is only supported when Epic services are available. Download an official build from Epic to enable this functionality.")
-		FString ClientId, OrganizationId, ProductId;
-		PARSE_UNEXPECTED_SWITCH(ClientId);
-		PARSE_UNEXPECTED_SWITCH(OrganizationId);
-		PARSE_UNEXPECTED_SWITCH(ProductId);
-
-		if (!bParametersOk)
+		// Get all required parameters.
+		if (!(PARSE_SWITCH(ManifestA) && PARSE_SWITCH(ManifestB)))
 		{
+			UE_LOGF(LogBuildPatchTool, Error, "ManifestA and ManifestB are required parameters");
 			return false;
 		}
-
-		if (ManifestA.IsEmpty() || ManifestB.IsEmpty())
-		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestA/B arguments can't be empty"));
-			return false;
-		}
-		
 		NormalizeUriFile(ManifestA);
 		NormalizeUriFile(ManifestB);
 
 		// Get optional values.
 		const bool bHasCloudDir = PARSE_SWITCH(CloudDir);
-		const bool bHasDownloadCloudDirectory = ParseSwitches(TEXT("DownloadCloudDirectory="), DownloadCloudDirectories, Switches);
-
-		PARSE_SWITCH(SourceDetailsLogFilename);
-		PARSE_SWITCH(DeltaFilenameTrailer);
 		PARSE_SWITCH(ScanWindowSize);
 		PARSE_SWITCH(OutputChunkSize);
-		PARSE_SWITCH(MaxRetryCount);
 		if (!bHasCloudDir)
 		{
 			CloudDir = FPaths::GetPath(ManifestB);
 		}
-		if (!bHasDownloadCloudDirectory)
-		{
-			DownloadCloudDirectories.Add(FPaths::GetPath(ManifestB));
-		}
-
 		NormalizeUriPath(CloudDir);
-		for (FString& DownloadCloudDirectory : DownloadCloudDirectories)
+		if (!PARSE_SWITCH(DiffAbortThreshold))
 		{
-			NormalizeUriPath(DownloadCloudDirectory);
+			DiffAbortThreshold = TNumericLimits<int64>::Max();
 		}
 
 		// Clamp ScanWindowSize to sane range.
 		const uint32 RequestedScanWindowSize = ScanWindowSize;
-		ScanWindowSize = FMath::Clamp<uint32>(ScanWindowSize, 128, 128*1024);
+		ScanWindowSize = FMath::Clamp<uint32>(ScanWindowSize, 8000, 128*1024);
 		if (RequestedScanWindowSize != ScanWindowSize)
 		{
-			UE_LOG(LogBuildPatchTool, Warning, TEXT("Requested -ScanWindowSize=%u is outside of allowed range 128KiB >= n >= 128b. Please update your arg to be within range. Continuing with %u."), RequestedScanWindowSize, ScanWindowSize);
+			UE_LOGF(LogBuildPatchTool, Warning, "Requested -ScanWindowSize=%u is outside of allowed range 128KiB >= n >= 8Kb. Please update your arg to be within range. Continuing with %u.", RequestedScanWindowSize, ScanWindowSize);
 		}
 
 		// Clamp OutputChunkSize to sane range.
@@ -244,137 +112,33 @@ private:
 		OutputChunkSize = FMath::Clamp<uint32>(OutputChunkSize, 1000000, 10*1024*1024);
 		if (RequestedOutputChunkSize != OutputChunkSize)
 		{
-			UE_LOG(LogBuildPatchTool, Warning, TEXT("Requested -OutputChunkSize=%u is outside of allowed range 10MiB >= n >= 1MB. Please update your arg to be within range. Continuing with %u."), RequestedOutputChunkSize, OutputChunkSize);
-		}
-		DiffAbortThreshold = FDiffAbortThresholdArgument::Parse(*this, Switches);
-
-		// Parse all the secret key and ID pairs.
-		FString ParseErrorMessage;
-		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
-		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
-			return false;
+			UE_LOGF(LogBuildPatchTool, Warning, "Requested -OutputChunkSize=%u is outside of allowed range 10MiB >= n >= 1MB. Please update your arg to be within range. Continuing with %u.", RequestedOutputChunkSize, OutputChunkSize);
 		}
 
-		// Parse any tag aliases we want to use. This is for constructing multiple optimized deltas
-		// where we know we have a larger installation set to draw from instead of just the same tag.
-		// Format is: -ManifestATagAliases="tag1,tag2,tag3,tag4;alias"
-		if (!ParseManyToOneMap(TEXT("ManifestATagAliases"), Switches, ManifestATagAliases))
+		// Clamp DiffAbortThreshold to sane min.
+		const uint64 RequestedDiffAbortThreshold = DiffAbortThreshold;
+		DiffAbortThreshold = FMath::Max<uint64>(DiffAbortThreshold, 1000000000);
+		if (RequestedDiffAbortThreshold != DiffAbortThreshold)
 		{
-			return false; // already logged.
-		}
-		if (!ParseManyToOneMap(TEXT("ManifestBTagAliases"), Switches, ManifestBTagAliases))
-		{
-			return false; // already logged.
-		}
-
-		// Parse tags that should not affect whether a file is allowed to produce matches or not. For example,
-		// without this:
-		// filename_1.txt tag:one tag:two
-		// filename_2.txt tag:one
-		// The files will not be able to provide matches during patching to each other as their tagsets do not match.
-		// However if you pass "two" as an ignore tag, it will be removed from consideration and the matcher will only
-		// se tag:one for filename_1.txt. You can specify different ignore tags for the two manifests used for optimization.
-		if (!ParseCommaSetSwitch(TEXT("ManifestAIgnoreTags"), Switches, ManifestAIgnoreTags))
-		{
-			return false; // already logged.
-		}
-		if (!ParseCommaSetSwitch(TEXT("ManifestBIgnoreTags"), Switches, ManifestBIgnoreTags))
-		{
-			return false; // already logged.
+			UE_LOGF(LogBuildPatchTool, Warning, "Requested -DiffAbortThreshold=%llu is below allowed minimum n >= 1GB. Please update your arg to be above limit. Continuing with %llu.", RequestedDiffAbortThreshold, DiffAbortThreshold);
 		}
 
 		return true;
-#undef SENTENCE_END
-#undef PARSE_UNEXPECTED_SWITCH
-#undef PARSE_REQUIRED_SWITCH
-#undef _PARSE_REQUIRED_SWITCH
 #undef PARSE_SWITCH
 	}
 
-	void LogConfig() const
-	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for ChunkDeltaOptimise------"));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   DiffAbortThreshold: %s"), *LexToString(DiffAbortThreshold));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestA: %s"), *ManifestA);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestB: %s"), *ManifestB);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   CloudDir: %s"), *CloudDir);
-		for (const FString& DownloadCloudDirectory : DownloadCloudDirectories)
-		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   DownloadCloudDirectory: %s"), *DownloadCloudDirectory);
-		}
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ScanWindowSize: %u"), ScanWindowSize);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputChunkSize: %u"), OutputChunkSize);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   MaxRetryCount: %u"), MaxRetryCount);
-		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
-		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
-		}
-		if (ManifestATagAliases.Num())
-		{
-			// For logging we reverse the map
-			TMap<FString, TArray<FString>> BackwardsMap;
-			for (const TPair<FString, FString>& Pair : ManifestATagAliases)
-			{
-				BackwardsMap.FindOrAdd(Pair.Value).Add(Pair.Key);
-			}
-			for (const TPair<FString, TArray<FString>>& TagAlias : BackwardsMap)
-			{
-				UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestATagAliases: %s -> %s"), *FString::Join(TagAlias.Value, TEXT(",")), *TagAlias.Key);
-			}
-		}
-		if (ManifestBTagAliases.Num())
-		{
-			// For logging we reverse the map
-			TMap<FString, TArray<FString>> BackwardsMap;
-			for (const TPair<FString, FString>& Pair : ManifestBTagAliases)
-			{
-				BackwardsMap.FindOrAdd(Pair.Value).Add(Pair.Key);
-			}
-			for (const TPair<FString, TArray<FString>>& TagAlias : BackwardsMap)
-			{
-				UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestBTagAliases: %s -> %s"), *FString::Join(TagAlias.Value, TEXT(",")), *TagAlias.Key);
-			}
-		}
-		if (DeltaFilenameTrailer.Len())
-		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   DeltaFilenameTrailer: %s"), *DeltaFilenameTrailer);
-		}
-		if (SourceDetailsLogFilename.Len())
-		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   SourceDetailsLogFilename: %s"), *SourceDetailsLogFilename);
-		}
-		if (ManifestAIgnoreTags.Num())
-		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestAIgnoreTags: %s"), *FString::Join(ManifestAIgnoreTags, TEXT(",")));
-		}
-		if (ManifestBIgnoreTags.Num())
-		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestBIgnoreTags: %s"), *FString::Join(ManifestBIgnoreTags, TEXT(",")));
-		}
-	}
-
 private:
-	static TCHAR const* const MODE_NAME;
 	IBuildPatchServicesModule& BpsInterface;
-	const TCHAR* CommandLine;
-	bool bHelp = false;
+	bool bHelp;
 	FString ManifestA;
 	FString ManifestB;
 	FString CloudDir;
-	TArray<FString> DownloadCloudDirectories;
-	uint32 ScanWindowSize = 8191U;
-	uint32 OutputChunkSize = 1024U * 1024U;
-	uint32 MaxRetryCount = 30;
-	TOptional<BuildPatchServices::FDiffAbortThreshold> DiffAbortThreshold;
-	TMap<FString, FString> ManifestBTagAliases;
-	TMap<FString, FString> ManifestATagAliases;
-	TSet<FString> ManifestAIgnoreTags;
-	TSet<FString> ManifestBIgnoreTags;
-	FString DeltaFilenameTrailer;
-	FString SourceDetailsLogFilename;
-	TMap<FGuid, TArray<uint8>> EncryptionSecrets;
+	uint32 ScanWindowSize;
+	uint32 OutputChunkSize;
+	uint64 DiffAbortThreshold;
 };
 
-IMPLEMENT_BPT_MODE(ChunkDeltaOptimise, FChunkDeltaOptimiseMode);
-IMPLEMENT_BPT_MODE_ALIAS(ChunkDeltaOptimize, FChunkDeltaOptimiseMode);
+BuildPatchTool::IToolModeRef BuildPatchTool::FChunkDeltaOptimiseToolModeFactory::Create(IBuildPatchServicesModule& BpsInterface)
+{
+	return MakeShareable(new FChunkDeltaOptimiseMode(BpsInterface));
+}

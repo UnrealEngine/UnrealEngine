@@ -292,7 +292,7 @@ ETextDirection ComputeTextDirection(UBiDi* InICUBiDi, const icu::UnicodeString& 
 	}
 	else
 	{
-		UE_LOG(LogCore, Warning, TEXT("Failed to set the string data on the ICU BiDi object (error code: %d). Text will assumed to be left-to-right"), static_cast<int32>(ICUStatus));
+		UE_LOGF(LogCore, Warning, "Failed to set the string data on the ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
 	}
 
 	return ETextDirection::LeftToRight;
@@ -327,7 +327,7 @@ ETextDirection ComputeTextDirection(UBiDi* InICUBiDi, const icu::UnicodeString& 
 	}
 	else
 	{
-		UE_LOG(LogCore, Warning, TEXT("Failed to set the string data on the ICU BiDi object (error code: %d). Text will assumed to be left-to-right"), static_cast<int32>(ICUStatus));
+		UE_LOGF(LogCore, Warning, "Failed to set the string data on the ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
 	}
 
 	return ETextDirection::LeftToRight;
@@ -472,7 +472,7 @@ ETextDirection ComputeTextDirection(const TCHAR* InString, const int32 InStringS
 	}
 	else
 	{
-		UE_LOG(LogCore, Warning, TEXT("Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right"), static_cast<int32>(ICUStatus));
+		UE_LOGF(LogCore, Warning, "Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
 	}
 
 	return ETextDirection::LeftToRight;
@@ -512,7 +512,7 @@ ETextDirection ComputeTextDirection(const TCHAR* InString, const int32 InStringS
 	}
 	else
 	{
-		UE_LOG(LogCore, Warning, TEXT("Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right"), static_cast<int32>(ICUStatus));
+		UE_LOGF(LogCore, Warning, "Failed to create ICU BiDi object (error code: %d). Text will assumed to be left-to-right", static_cast<int32>(ICUStatus));
 	}
 
 	return ETextDirection::LeftToRight;

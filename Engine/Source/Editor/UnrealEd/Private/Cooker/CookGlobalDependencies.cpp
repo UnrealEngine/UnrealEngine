@@ -27,25 +27,25 @@ namespace UE::Cook
 
 		Hasher.Update(&CookIncrementalVersion, sizeof(CookIncrementalVersion));
 
-		UE_LOG(LogCook, Display, TEXT("CalculateGlobalDependenciesHash(%s):"), *Platform->PlatformName());
+		UE_LOGF(LogCook, Display, "CalculateGlobalDependenciesHash(%ls):", *Platform->PlatformName());
 		{
 			bool bValue = false;
 			GConfig->GetBool(TEXT("Core.System"), TEXT("CanStripEditorOnlyExportsAndImports"), bValue, GEngineIni);
 			Hasher.Update(&bValue, sizeof(bValue));
-			UE_LOG(LogCook, Display, TEXT("\t[Engine]:Core.System.CanStripEditorOnlyExportsAndImports = %s"), bValue ? TEXT("True") : TEXT("False"));
+			UE_LOGF(LogCook, Display, "\t[Engine]:Core.System.CanStripEditorOnlyExportsAndImports = %ls", bValue ? TEXT("True") : TEXT("False"));
 		}
 
 		{
 			bool bValue = false;
 			GConfig->GetBool(TEXT("Core.System"), TEXT("CanSkipEditorReferencedPackagesWhenCooking"), bValue, GEngineIni);
 			Hasher.Update(&bValue, sizeof(bValue));
-			UE_LOG(LogCook, Display, TEXT("\t[Engine]:Core.System.CanSkipEditorReferencedPackagesWhenCooking = %s"), bValue ? TEXT("True") : TEXT("False"));
+			UE_LOGF(LogCook, Display, "\t[Engine]:Core.System.CanSkipEditorReferencedPackagesWhenCooking = %ls", bValue ? TEXT("True") : TEXT("False"));
 		}
 
 		{
 			bool bCanUseUnversionedPropertySerialization = CanUseUnversionedPropertySerialization(Platform);
 			Hasher.Update(&bCanUseUnversionedPropertySerialization, sizeof(bCanUseUnversionedPropertySerialization));
-			UE_LOG(LogCook, Display, TEXT("\tCanUseUnversionedPropertySerialization = %s"), bCanUseUnversionedPropertySerialization ? TEXT("True") : TEXT("False"));
+			UE_LOGF(LogCook, Display, "\tCanUseUnversionedPropertySerialization = %ls", bCanUseUnversionedPropertySerialization ? TEXT("True") : TEXT("False"));
 		}
 
 		{
@@ -55,13 +55,13 @@ namespace UE::Cook
 			{
 				Hasher.Update(*AssetType, AssetType.NumBytesWithoutNull());
 			}
-			UE_LOG(LogCook, Display, TEXT("\t[Editor]:CookSettings.AutomaticOptionalInclusionAssetType = %s"), *FString::Join(AssetList, TEXT(", ")));
+			UE_LOGF(LogCook, Display, "\t[Editor]:CookSettings.AutomaticOptionalInclusionAssetType = %ls", *FString::Join(AssetList, TEXT(", ")));
 		}
 
 		{
 			bool bIsUnversioned = COTFS.IsCookFlagSet(ECookInitializationFlags::Unversioned);
 			Hasher.Update(&bIsUnversioned, sizeof(bIsUnversioned));
-			UE_LOG(LogCook, Display, TEXT("\tIsCookFlagSet(ECookInitializationFlags::Unversioned) = %s"), bIsUnversioned ? TEXT("True") : TEXT("False"));
+			UE_LOGF(LogCook, Display, "\tIsCookFlagSet(ECookInitializationFlags::Unversioned) = %ls", bIsUnversioned ? TEXT("True") : TEXT("False"));
 		}
 
 		{
@@ -72,11 +72,11 @@ namespace UE::Cook
 			Hasher.Update(&GlobalRedirectHash, sizeof(GlobalRedirectHash));
 
 			FString GlobalRedirectHashString = LexToString(GlobalRedirectHash);
-			UE_LOG(LogCook, Display, TEXT("\tFCoreRedirects::AppendHashOfGlobalRedirects = %s"), *GlobalRedirectHashString);
+			UE_LOGF(LogCook, Display, "\tFCoreRedirects::AppendHashOfGlobalRedirects = %ls", *GlobalRedirectHashString);
 		}
 
 		FBlake3Hash Hash = Hasher.Finalize();
-		UE_LOG(LogCook, Display, TEXT("\tGlobalDependenciesHash(%s) = %s"), *Platform->PlatformName(), *LexToString(Hash));
+		UE_LOGF(LogCook, Display, "\tGlobalDependenciesHash(%ls) = %ls", *Platform->PlatformName(), *LexToString(Hash));
 		GlobalHash.Add(Platform, Hash);
 	}
 
@@ -85,7 +85,7 @@ namespace UE::Cook
 		FBlake3Hash* Hash = GlobalHash.Find(Platform);
 		if (!Hash)
 		{
-			UE_LOG(LogCook, Error, TEXT("CalculateGlobalDependenciesHash was not called for platform %s"), *Platform->PlatformName());
+			UE_LOGF(LogCook, Error, "CalculateGlobalDependenciesHash was not called for platform %ls", *Platform->PlatformName());
 			return FBlake3Hash();
 		}
 

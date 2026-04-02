@@ -262,7 +262,7 @@ TSharedRef<IMenu> FMenuStack::Push(const FWidgetPath& InOwnerPath, const TShared
 		{
 			for (const FName SourceFilename : DebugSourceFilenames)
 			{
-				UE_LOG(LogSlate, Warning, TEXT("  WidgetSourceFile: %s"), *SourceFilename.ToString());
+				UE_LOGF(LogSlate, Warning, "  WidgetSourceFile: %ls", *SourceFilename.ToString());
 			}
 		});
 	}
@@ -620,7 +620,7 @@ void FMenuStack::PostPush(TSharedPtr<IMenu> InParentMenu, TSharedRef<FMenuBase> 
 			MenuStackInternal::MenuStackPushDebuggingInfo.ExecuteIfBound();
 
 			// A menu was unexpectedly removed or added
-			UE_LOG(LogSlate, Warning, TEXT("A menu was unexpectedly removed or added. InsertIndex:%d, Stack.Num:%d, InParentMenu.IsValid:%d"), InsertIndex, Stack.Num(), InParentMenu.IsValid());
+			UE_LOGF(LogSlate, Warning, "A menu was unexpectedly removed or added. InsertIndex:%d, Stack.Num:%d, InParentMenu.IsValid:%d", InsertIndex, Stack.Num(), InParentMenu.IsValid());
 		}
 
 		Stack.Add(InMenu);

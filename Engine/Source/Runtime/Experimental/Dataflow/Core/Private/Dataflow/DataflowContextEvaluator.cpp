@@ -36,10 +36,10 @@ namespace UE::Dataflow
 	{
 		if (IsScheduledOrRunning(Entry.Id))
 		{
-			UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::ScheduleEvaluation : skipped [%s]"), *Entry.ToString());
+			UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::ScheduleEvaluation : skipped [%ls]", *Entry.ToString());
 			return;
 		}
-		UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::ScheduleEvaluation : [%s]"), *Entry.ToString());
+		UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::ScheduleEvaluation : [%ls]", *Entry.ToString());
 		PendingEvaluationEntries.Add(Entry.Id, Entry);
 
 		// add upstream nodes
@@ -49,7 +49,7 @@ namespace UE::Dataflow
 			FindInvalidUpstreamNodes(*Node, InvalidUpstreamNodes);
 			for (const FDataflowNode* UpstreamNode: InvalidUpstreamNodes)
 			{
-				UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::ScheduleEvaluation :  [%s] -- Invalid Upstream Node [%s]"), *Entry.ToString(), *UpstreamNode->GetName().ToString());
+				UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::ScheduleEvaluation :  [%ls] -- Invalid Upstream Node [%ls]", *Entry.ToString(), *UpstreamNode->GetName().ToString());
 			}
 			for (const FDataflowNode* UpstreamNode : InvalidUpstreamNodes)
 			{
@@ -83,7 +83,7 @@ namespace UE::Dataflow
 			{
 				if (const FDataflowOutput* UpstreamOutput = Input->GetConnection())
 				{
-					UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::FindInvalidUpstreamOutputs :  [%s] input[%s] -> output [%s]"),
+					UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::FindInvalidUpstreamOutputs :  [%ls] input[%ls] -> output [%ls]",
 						*Node.GetName().ToString(),
 						*Input->GetName().ToString(),
 						*UpstreamOutput->GetName().ToString()
@@ -159,10 +159,10 @@ namespace UE::Dataflow
 
 		if (NumScheduleTasks == 0)
 		{
-			UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::Process : No Task Scheduled NumPendingTasks=[%d]"), PendingEvaluationEntries.Num());
+			UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::Process : No Task Scheduled NumPendingTasks=[%d]", PendingEvaluationEntries.Num());
 			for (const TPair<FNodeId, FEvaluationEntry>& Entry : PendingEvaluationEntries)
 			{
-				UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::Process : \t -[%s]"), *Entry.Value.ToString());
+				UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::Process : \t -[%ls]", *Entry.Value.ToString());
 			}
 		}
 
@@ -195,7 +195,7 @@ namespace UE::Dataflow
 
 			const bool bUseGameThread = ShouldRunOnGameThread(*Node);
 
-			UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::ScheduleTask : [%s] GameThread=[%d] previousTasks=[%d]"),
+			UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::ScheduleTask : [%ls] GameThread=[%d] previousTasks=[%d]",
 				*Entry.ToString(),
 				(int32)bUseGameThread,
 				(int32)ExistingTasks.Num()
@@ -212,7 +212,7 @@ namespace UE::Dataflow
 							Node->SetAsyncEvaluating(true);
 							Node->EvaluateNode(*ContextPtr);
 							Node->SetAsyncEvaluating(false);
-							UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FContextEvaluator::EndTask : [%s]"), *Entry.ToString());
+							UE_LOGF(LogDataflowEvaluator, Verbose, "FContextEvaluator::EndTask : [%ls]", *Entry.ToString());
 						}
 					}
 				},
@@ -452,7 +452,7 @@ namespace UE::Dataflow
 	{
 		constexpr double TickTimeBudget = 5.0;
 
-		UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FDataflowTickEvaluator::Tick -- START"));
+		UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowTickEvaluator::Tick -- START");
 
 		const double StartTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
 		double CurrentTimeMs = StartTimeMs;
@@ -482,7 +482,7 @@ namespace UE::Dataflow
 
 				const double EndEvalTimeMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64());
 
-				UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FDataflowTickEvaluator::Tick --     Node [%s] : [%.3f ms]"), *Node->GetName().ToString(), (float)(EndEvalTimeMs - StartEvalTimeMs));
+				UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowTickEvaluator::Tick --     Node [%ls] : [%.3f ms]", *Node->GetName().ToString(), (float)(EndEvalTimeMs - StartEvalTimeMs));
 			}
 			LastNodeIndex++;
 
@@ -494,7 +494,7 @@ namespace UE::Dataflow
 			}
 		}
 
-		UE_LOG(LogDataflowEvaluator, Verbose, TEXT("FDataflowTickEvaluator::Tick -- END : [%.3f ms]"), (float)(CurrentTimeMs - StartTimeMs));
+		UE_LOGF(LogDataflowEvaluator, Verbose, "FDataflowTickEvaluator::Tick -- END : [%.3f ms]", (float)(CurrentTimeMs - StartTimeMs));
 
 		if (bIsCanceled)
 		{

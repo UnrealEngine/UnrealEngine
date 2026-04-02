@@ -301,7 +301,7 @@ void UTimelineTemplate::PostDuplicate(bool bDuplicateForPIE)
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Timeline %s Track %s in %s has an invalid curve.  Please fix!"), *GetVariableName().ToString(), *Track.GetTrackName().ToString(), *GetPathNameSafe(GetOuter()));
+			UE_LOGF(LogBlueprint, Warning, "Timeline %ls Track %ls in %ls has an invalid curve.  Please fix!", *GetVariableName().ToString(), *Track.GetTrackName().ToString(), *GetPathNameSafe(GetOuter()));
 		}
 	}
 
@@ -320,7 +320,7 @@ void UTimelineTemplate::PostDuplicate(bool bDuplicateForPIE)
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Timeline %s Track %s in %s has an invalid curve.  Please fix!"), *GetVariableName().ToString(), *Track.GetTrackName().ToString(), *GetPathNameSafe(GetOuter()));
+			UE_LOGF(LogBlueprint, Warning, "Timeline %ls Track %ls in %ls has an invalid curve.  Please fix!", *GetVariableName().ToString(), *Track.GetTrackName().ToString(), *GetPathNameSafe(GetOuter()));
 		}
 	}
 
@@ -339,7 +339,7 @@ void UTimelineTemplate::PostDuplicate(bool bDuplicateForPIE)
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Timeline %s Track %s in %s has an invalid curve.  Please fix!"), *GetVariableName().ToString(), *Track.GetTrackName().ToString(), *GetPathNameSafe(GetOuter()));
+			UE_LOGF(LogBlueprint, Warning, "Timeline %ls Track %ls in %ls has an invalid curve.  Please fix!", *GetVariableName().ToString(), *Track.GetTrackName().ToString(), *GetPathNameSafe(GetOuter()));
 		}
 	}
 
@@ -358,7 +358,7 @@ void UTimelineTemplate::PostDuplicate(bool bDuplicateForPIE)
 		}
 		else
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("Timeline %s Track %s in %s has an invalid curve.  Please fix!"), *GetVariableName().ToString(), *Track.GetTrackName().ToString(), *GetPathNameSafe(GetOuter()));
+			UE_LOGF(LogBlueprint, Warning, "Timeline %ls Track %ls in %ls has an invalid curve.  Please fix!", *GetVariableName().ToString(), *Track.GetTrackName().ToString(), *GetPathNameSafe(GetOuter()));
 		}
 	}
 

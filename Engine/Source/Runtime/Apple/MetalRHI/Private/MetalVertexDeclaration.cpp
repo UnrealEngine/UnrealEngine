@@ -240,7 +240,7 @@ void FMetalVertexDeclaration::GenerateLayout(const FVertexDeclarationElementList
 				// look for any unset strides coming from the Engine (this can be removed when all are fixed)
 				if (Element.Stride == 0xFFFF)
 				{
-					UE_LOG(LogMetal, Display, TEXT("Setting illegal stride - break here if you want to find out why, but this won't break until we try to render with it"));
+					UE_LOGF(LogMetal, Display, "Setting illegal stride - break here if you want to find out why, but this won't break until we try to render with it");
 					Stride = 200;
 				}
 				

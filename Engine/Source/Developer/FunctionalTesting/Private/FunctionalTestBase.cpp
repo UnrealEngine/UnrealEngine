@@ -64,12 +64,12 @@ void FFunctionalTestBase::SetFunctionalTestRunning(const FString& InName)
 {
 	if (bIsFunctionalTestRunning)
 	{
-		UE_LOG(LogFunctionalTest, Error, TEXT("A Functional test is already running!"));
+		UE_LOGF(LogFunctionalTest, Error, "A Functional test is already running!");
 	}
 
 	if (InName.Len() == 0)
 	{
-		UE_LOG(LogFunctionalTest, Error, TEXT("No test name supplied!"));
+		UE_LOGF(LogFunctionalTest, Error, "No test name supplied!");
 	}
 
 	bIsFunctionalTestRunning = true;
@@ -83,12 +83,12 @@ void FFunctionalTestBase::SetFunctionalTestComplete(const FString& InName)
 {
 	if (!bIsFunctionalTestRunning)
 	{
-		UE_LOG(LogFunctionalTest, Error, TEXT("SetFunctionalComplete() called with no active test"));
+		UE_LOGF(LogFunctionalTest, Error, "SetFunctionalComplete() called with no active test");
 	}
 
 	if (InName != ActiveTestName)
 	{
-		UE_LOG(LogFunctionalTest, Error, TEXT("SetFunctionalComplete: Complete name %s did not match active name %s"), *InName, *ActiveTestName);
+		UE_LOGF(LogFunctionalTest, Error, "SetFunctionalComplete: Complete name %ls did not match active name %ls", *InName, *ActiveTestName);
 	}
 
 	bIsFunctionalTestRunning = false;

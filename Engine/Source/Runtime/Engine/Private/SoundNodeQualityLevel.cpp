@@ -51,9 +51,9 @@ void USoundNodeQualityLevel::PostLoad()
 	ReconcileNode(false);
 #endif //WITH_EDITOR
 
-	UE_CLOG(Cast<USoundCue>(GetOuter()) && Cast<USoundCue>(GetOuter())->GetCookedQualityIndex() != CookedQualityLevelIndex && CookedQualityLevelIndex != INDEX_NONE,
+	UE_CLOGF(Cast<USoundCue>(GetOuter()) && Cast<USoundCue>(GetOuter())->GetCookedQualityIndex() != CookedQualityLevelIndex && CookedQualityLevelIndex != INDEX_NONE,
 		LogAudio,
-		Warning, TEXT("'%s' has been cooked with multiple quality levels. '%s'(%d) vs '%s'(%d)"),
+		Warning, "'%ls' has been cooked with multiple quality levels. '%ls'(%d) vs '%ls'(%d)",
 		*GetFullNameSafe(this),
 		*GetDefault<UAudioSettings>()->FindQualityNameByIndex(USoundCue::GetCachedQualityLevel()),
 		USoundCue::GetCachedQualityLevel(),
@@ -179,11 +179,11 @@ void USoundNodeQualityLevel::Serialize(FArchive& Ar)
 				}
 
 				int32 BranchesPruned = ChildNodesBackup.Num() - ChildNodes.Num();
-				UE_CLOG(
+				UE_CLOGF(
 					BranchesPruned > 0,
 					LogAudio,
 					Display,
-					TEXT("Pruning '%s' of '%d' quality branches, as it's cooked at '%s' quality."),
+					"Pruning '%ls' of '%d' quality branches, as it's cooked at '%ls' quality.",
 					*GetFullNameSafe(this),
 					BranchesPruned,
 					*GetDefault<UAudioSettings>()->FindQualityNameByIndex(CookedQualityLevelIndex)

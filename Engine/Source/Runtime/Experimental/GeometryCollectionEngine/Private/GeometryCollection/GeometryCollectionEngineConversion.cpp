@@ -1153,7 +1153,7 @@ void FGeometryCollectionEngineConversion::AppendGeometryCollection(const UGeomet
 bool FGeometryCollectionEngineConversion::AppendSkeletalMesh(const USkeletalMesh* InSkeletalMesh, int32 MaterialStartIndex, const FTransform& SkeletalMeshTransform, 
 	FManagedArrayCollection* InManagedArrayCollection, bool bReindexMaterials, bool bImportTransformOnly)
 {
-	//UE_LOG(UGeometryCollectionConversionLogging, Log, TEXT("FGeometryCollectionEngineConversion::AppendSkeletalMesh()"));
+	//UE_LOGF(UGeometryCollectionConversionLogging, Log, "FGeometryCollectionEngineConversion::AppendSkeletalMesh()");
 #if WITH_EDITOR
 	int LODIndex = 0;
 	if (!InManagedArrayCollection || !InSkeletalMesh)
@@ -1449,7 +1449,7 @@ bool FGeometryCollectionEngineConversion::AppendSkeletalMesh(const USkeletalMesh
 
 void FGeometryCollectionEngineConversion::AppendSkeleton(const USkeleton* InSkeleton, const FTransform& SkeletalMeshTransform, FManagedArrayCollection* InCollection)
 {
-	//UE_LOG(UGeometryCollectionConversionLogging, Log, TEXT("FGeometryCollectionEngineConversion::AppendSkeletalMesh()"));
+	//UE_LOGF(UGeometryCollectionConversionLogging, Log, "FGeometryCollectionEngineConversion::AppendSkeletalMesh()");
 	if (!InCollection || !InSkeleton)
 	{
 		return;
@@ -1510,7 +1510,7 @@ const FSkeletalMeshLODRenderData* FGeometryCollectionEngineConversion::GetSkelet
 
 void FGeometryCollectionEngineConversion::AppendSkeletalMesh(const USkeletalMesh* SkeletalMesh, const USkeletalMeshComponent* SkeletalMeshComponent, const FTransform& SkeletalMeshTransform, UGeometryCollection* GeometryCollectionObject, bool bReindexMaterials)
 {
-	//UE_LOG(UGeometryCollectionConversionLogging, Log, TEXT("FGeometryCollectionEngineConversion::AppendSkeletalMesh()"));
+	//UE_LOGF(UGeometryCollectionConversionLogging, Log, "FGeometryCollectionEngineConversion::AppendSkeletalMesh()");
 	check(SkeletalMesh);
 	if (GeometryCollectionObject)
 	{
@@ -1773,7 +1773,7 @@ void FGeometryCollectionEngineConversion::ConvertActorToGeometryCollection(const
 
 		if (ConversionParameters.bParentAllBonesUnderNewRoot && FGeometryCollectionClusteringUtility::ContainsMultipleRootBones(NewGeometryCollection->GetGeometryCollection().Get()))
 		{
-			UE_LOG(UGeometryCollectionConversionLogging, Log, TEXT("FGeometryCollectionEngineConversion::ConvertActorToGeometryCollection() - All bones were parented under new root."));
+			UE_LOGF(UGeometryCollectionConversionLogging, Log, "FGeometryCollectionEngineConversion::ConvertActorToGeometryCollection() - All bones were parented under new root.");
 
 			FGeometryCollectionClusteringUtility::ClusterAllBonesUnderNewRoot(NewGeometryCollection->GetGeometryCollection().Get(), FName("root"), false);
 		}
@@ -1815,7 +1815,7 @@ void FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton(const FMan
 	const GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
 	if (!BoundsFacade.IsValid())
 	{
-		UE_LOG(UGeometryCollectionConversionLogging, Error, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton() - Bounds Facade not valid - check the schema of the collection"));
+		UE_LOGF(UGeometryCollectionConversionLogging, Error, "FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton() - Bounds Facade not valid - check the schema of the collection");
 		return;
 	}
 
@@ -1908,7 +1908,7 @@ void FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton(const FMan
 		}
 
 		TransformFacade.EnforceSingleRoot("root");
-		UE_LOG(UGeometryCollectionConversionLogging, Log, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton(NumTransforms:%d)"), OutSkeleton->GetReferenceSkeleton().GetRawBoneNum());
+		UE_LOGF(UGeometryCollectionConversionLogging, Log, "FGeometryCollectionEngineConversion::ConvertCollectionToSkeleton(NumTransforms:%d)", OutSkeleton->GetReferenceSkeleton().GetRawBoneNum());
 	}
 }
 
@@ -1920,21 +1920,21 @@ void FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh(const 
 	const GeometryCollection::Facades::FCollectionTransformFacade TransformFacade(InCollection);
 	if (!TransformFacade.IsValid())
 	{
-		UE_LOG(UGeometryCollectionConversionLogging, Error, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - Transform Facade not valid - check the schema of the collection"));
+		UE_LOGF(UGeometryCollectionConversionLogging, Error, "FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - Transform Facade not valid - check the schema of the collection");
 		return;
 	}
 
 	const GeometryCollection::Facades::FCollectionMeshFacade MeshFacade(InCollection);
 	if (!MeshFacade.IsValid())
 	{
-		UE_LOG(UGeometryCollectionConversionLogging, Error, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - Mesh Facade not valid - check the schema of the collection"));
+		UE_LOGF(UGeometryCollectionConversionLogging, Error, "FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - Mesh Facade not valid - check the schema of the collection");
 		return;
 	}
 
 	const GeometryCollection::Facades::FBoundsFacade BoundsFacade(InCollection);
 	if (!BoundsFacade.IsValid())
 	{
-		UE_LOG(UGeometryCollectionConversionLogging, Error, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - Bounds Facade not valid - check the schema of the collection"));
+		UE_LOGF(UGeometryCollectionConversionLogging, Error, "FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - Bounds Facade not valid - check the schema of the collection");
 		return;
 	}
 
@@ -2126,7 +2126,7 @@ void FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh(const 
 	OutSkeleton.RecreateBoneTree(&OutSkeletalMesh);
 
 #else
-	UE_LOG(UGeometryCollectionConversionLogging, Error, TEXT("FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - conversion only supported in editor."));
+	UE_LOGF(UGeometryCollectionConversionLogging, Error, "FGeometryCollectionEngineConversion::ConvertCollectionToSkeletalMesh() - conversion only supported in editor.");
 #endif // WITH_EDITOR
 }
 

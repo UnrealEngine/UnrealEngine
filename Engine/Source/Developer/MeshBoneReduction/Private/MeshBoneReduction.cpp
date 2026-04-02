@@ -613,13 +613,13 @@ public:
 	{
 		if (!SkeletalMesh)
 		{
-			UE_LOG(LogMeshBoneReduction, Error, TEXT("Failed to remove Skeletal Mesh LOD %i bones, as the Skeletal Mesh is invalid."), DesiredLOD);
+			UE_LOGF(LogMeshBoneReduction, Error, "Failed to remove Skeletal Mesh LOD %i bones, as the Skeletal Mesh is invalid.", DesiredLOD);
 			return false;
 		}
 
 		if(!SkeletalMesh->GetSkeleton())
 		{
-			UE_LOG(LogMeshBoneReduction, Error, TEXT("Failed to remove bones from LOD %i in %s, as its Skeleton is invalid."), DesiredLOD, *SkeletalMesh->GetPathName());
+			UE_LOGF(LogMeshBoneReduction, Error, "Failed to remove bones from LOD %i in %ls, as its Skeleton is invalid.", DesiredLOD, *SkeletalMesh->GetPathName());
 			return false;
 		}
 

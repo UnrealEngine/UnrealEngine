@@ -9,7 +9,7 @@
 
 FORCENOINLINE void UE::Core::Private::ReportNotNullPtr()
 {
-	UE_LOG(LogCore, Fatal, TEXT("Null assigned to TNotNull"));
+	UE_LOGF(LogCore, Fatal, "Null assigned to TNotNull");
 	for (;;);
 }
 
@@ -17,7 +17,7 @@ FORCENOINLINE void UE::Core::Private::CheckLoadingNotNullPtr(FArchive& Ar)
 {
 	if (Ar.IsLoading())
 	{
-		UE_LOG(LogCore, Fatal, TEXT("Null assigned to TNotNull while reading from archive '%s'"), *Ar.GetArchiveName());
+		UE_LOGF(LogCore, Fatal, "Null assigned to TNotNull while reading from archive '%ls'", *Ar.GetArchiveName());
 	}
 }
 

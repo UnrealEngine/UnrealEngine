@@ -236,7 +236,7 @@ void FVirtualTextureConversionWorker::FindAllTexturesAndMaterials_Iteration(TSet
 
 		if (VisitedMaterials.Contains(ParentMaterial))
 		{
-			UE_LOG(LogVirtualTextureConversion, Display, TEXT("Circular inheritance chain!? %s"), *ParentMaterial->GetName());
+			UE_LOGF(LogVirtualTextureConversion, Display, "Circular inheritance chain!? %ls", *ParentMaterial->GetName());
 			continue;
 		}
 
@@ -258,7 +258,7 @@ void FVirtualTextureConversionWorker::FindAllTexturesAndMaterials_Iteration(TSet
 				{
 					if (InAffectedTextures.Contains(ParamValue2D))
 					{
-						//UE_LOG(LogVirtualTextureConversion, Display, TEXT("Adding parameter %s because it references  %s on %s >> %s"), *ParamInfo.Name.ToString(), *ParamValue2D->GetPathName(), *ParentMaterial->GetMaterial()->GetPathName(), *ParentMaterial->GetPathName());
+						//UE_LOGF(LogVirtualTextureConversion, Display, "Adding parameter %ls because it references  %ls on %ls >> %ls", *ParamInfo.Name.ToString(), *ParamValue2D->GetPathName(), *ParentMaterial->GetMaterial()->GetPathName(), *ParentMaterial->GetPathName());
 						ParametersToVtIze.FindOrAdd(ParentMaterial->GetMaterial()).Add(ParamInfo);
 					}
 				}
@@ -528,7 +528,7 @@ void FVirtualTextureConversionWorker::DoConvert()
 
 	TMap<UTexture2D*, UTexture2D*> EngineTextureToCopyMap;
 
-	UE_LOG(LogVirtualTextureConversion, Display, TEXT("Beginning conversion..."));
+	UE_LOGF(LogVirtualTextureConversion, Display, "Beginning conversion...");
 	SlowTask.EnterProgressFrame();
 	{
 		FScopedSlowTask TextureTask(static_cast<float>(Textures.Num()), LOCTEXT("ConvertToVT_Progress_TextureTask", "Updating textures..."));
@@ -572,13 +572,13 @@ void FVirtualTextureConversionWorker::DoConvert()
 				EngineTextureToCopyMap.Add(Tex, TextureToUpdate);
 				if (!TextureToUpdate)
 				{
-					UE_LOG(LogVirtualTextureConversion, Warning, TEXT("Failed to duplicate engine texture %s"), *Tex->GetPathName());
+					UE_LOGF(LogVirtualTextureConversion, Warning, "Failed to duplicate engine texture %ls", *Tex->GetPathName());
 				}
 			}
 
 			if (TextureToUpdate)
 			{
-				UE_LOG(LogVirtualTextureConversion, Display, TEXT("Texture %s"), *TextureToUpdate->GetName());
+				UE_LOGF(LogVirtualTextureConversion, Display, "Texture %ls", *TextureToUpdate->GetName());
 				TextureTask.EnterProgressFrame();
 
 				if (TextureToUpdate->VirtualTextureStreaming != bVirtualTextureEnable)
@@ -602,7 +602,7 @@ void FVirtualTextureConversionWorker::DoConvert()
 
 		for (UMaterial *Mat : Materials)
 		{
-			UE_LOG(LogVirtualTextureConversion, Display, TEXT("Material %s"), *Mat->GetName());
+			UE_LOGF(LogVirtualTextureConversion, Display, "Material %ls", *Mat->GetName());
 
 			MaterialTask.EnterProgressFrame();
 
@@ -614,7 +614,7 @@ void FVirtualTextureConversionWorker::DoConvert()
 				{
 					if (Textures.Contains(TexExpr->Texture))
 					{
-						UE_LOG(LogVirtualTextureConversion, Display, TEXT("Adjusting sampler %s."), *TexExpr->GetName());
+						UE_LOGF(LogVirtualTextureConversion, Display, "Adjusting sampler %ls.", *TexExpr->GetName());
 						UTexture2D** FoundTextureCopy = EngineTextureToCopyMap.Find(CastChecked<UTexture2D>(TexExpr->Texture));
 						UTexture2D* TextureCopy = nullptr;
 						bool bShouldUpdateMaterial = true;
@@ -649,12 +649,12 @@ void FVirtualTextureConversionWorker::DoConvert()
 
 			if (MatModified)
 			{
-				UE_LOG(LogVirtualTextureConversion, Display, TEXT("Material %s added to update list."), *Mat->GetName());
+				UE_LOGF(LogVirtualTextureConversion, Display, "Material %ls added to update list.", *Mat->GetName());
 				ModifiedMaterials.Add(Mat);
 			}
 			else
 			{
-				UE_LOG(LogVirtualTextureConversion, Display, TEXT("Material %s was not modified, skipping."), *Mat->GetName());
+				UE_LOGF(LogVirtualTextureConversion, Display, "Material %ls was not modified, skipping.", *Mat->GetName());
 			}
 		}
 
@@ -662,7 +662,7 @@ void FVirtualTextureConversionWorker::DoConvert()
 
 		for (UMaterialFunctionInterface *Func : Functions)
 		{
-			UE_LOG(LogVirtualTextureConversion, Display, TEXT("Function %s"), *Func->GetName());
+			UE_LOGF(LogVirtualTextureConversion, Display, "Function %ls", *Func->GetName());
 
 			MaterialTask.EnterProgressFrame();
 
@@ -674,7 +674,7 @@ void FVirtualTextureConversionWorker::DoConvert()
 				{
 					if (Textures.Contains(TexExpr->Texture))
 					{
-						UE_LOG(LogVirtualTextureConversion, Display, TEXT("Adjusting sampler %s."), *TexExpr->GetName());
+						UE_LOGF(LogVirtualTextureConversion, Display, "Adjusting sampler %ls.", *TexExpr->GetName());
 						UTexture2D** FoundTextureCopy = EngineTextureToCopyMap.Find(CastChecked<UTexture2D>(TexExpr->Texture));
 						UTexture2D* TextureCopy = nullptr;
 						bool bShouldUpdateMaterial = true;
@@ -709,12 +709,12 @@ void FVirtualTextureConversionWorker::DoConvert()
 
 			if (FuncModified)
 			{
-				UE_LOG(LogVirtualTextureConversion, Display, TEXT("Function %s added to update list."), *Func->GetName());
+				UE_LOGF(LogVirtualTextureConversion, Display, "Function %ls added to update list.", *Func->GetName());
 				ModifiedMaterialFunctions.Add(Func);
 			}
 			else
 			{
-				UE_LOG(LogVirtualTextureConversion, Display, TEXT("Function %s was not modified, skipping."), *Func->GetName());
+				UE_LOGF(LogVirtualTextureConversion, Display, "Function %ls was not modified, skipping.", *Func->GetName());
 			}
 		}
 
@@ -732,7 +732,7 @@ void FVirtualTextureConversionWorker::DoConvert()
 		}
 
 		// Update the world's viewports.
-		UE_LOG(LogVirtualTextureConversion, Display, TEXT("Broadcasting to editor."));
+		UE_LOGF(LogVirtualTextureConversion, Display, "Broadcasting to editor.");
 		FEditorDelegates::RefreshEditor.Broadcast();
 		FEditorSupportDelegates::RedrawAllViewports.Broadcast();
 	}

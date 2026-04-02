@@ -116,7 +116,7 @@ void FMetalSuballocatedUniformBuffer::PushToGPUBacking(const void* Contents)
 	
 	if(!BackingBuffer)
 	{
-		UE_LOG(LogMetal, Fatal, TEXT("BackingBuffer returned from MetalTempAllocator::Allocate is nullptr"));
+		UE_LOGF(LogMetal, Fatal, "BackingBuffer returned from MetalTempAllocator::Allocate is nullptr");
 	}
 	
 	uint8* ConstantSpace = reinterpret_cast<uint8*>(BackingBuffer->Contents());

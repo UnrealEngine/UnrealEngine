@@ -273,7 +273,7 @@ void FDynamicMesh3::Serialize(FArchive& Ar)
 	// Check validity for debugging after loading data.
 	checkSlow(!bCheckValidityForDebugging || (!Ar.IsLoading() || CheckValidity(FValidityOptions(), EValidityCheckFailMode::Ensure)));
 
-	UE_LOG(LogGeometry, Verbose, TEXT("NEW %s of dynamic mesh took %2.3f ms"), ANSI_TO_TCHAR(Ar.IsLoading() ? "deserialization" : "serialization"),
+	UE_LOGF(LogGeometry, Verbose, "NEW %ls of dynamic mesh took %2.3f ms", ANSI_TO_TCHAR(Ar.IsLoading() ? "deserialization" : "serialization"),
 	       1000.0f * static_cast<float>(FPlatformTime::Seconds() - TimeStart));
 }
 

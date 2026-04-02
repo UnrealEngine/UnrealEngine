@@ -193,7 +193,7 @@ void FColorVertexBuffer::Serialize( FArchive& Ar, bool bNeedsCPUAccess )
 		// This situation should never occur because VertexData should not be null if NumVertices
 		// is greater than zero. So really this should be a checkf but I don't want to crash
 		// the Editor when saving a package.
-		UE_LOG(LogStaticMesh, Warning, TEXT("Color vertex buffer being saved with NumVertices=%d Stride=%d VertexData=NULL. This should never happen."),
+		UE_LOGF(LogStaticMesh, Warning, "Color vertex buffer being saved with NumVertices=%d Stride=%d VertexData=NULL. This should never happen.",
 			NumVertices, Stride );
 
 		int32 SerializedStride = 0;

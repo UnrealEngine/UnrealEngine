@@ -76,7 +76,7 @@ void FPackageLocalizationManager::PerformLazyInitialization()
 {
 	if (PackageLocalizationInternal::ShouldSkipPackageRemapping())
 	{
-		UE_LOG(LogPackageLocalizationManager, Display, TEXT("Localization packages disabled."));
+		UE_LOGF(LogPackageLocalizationManager, Display, "Localization packages disabled.");
 		return;
 	}
 
@@ -92,7 +92,7 @@ void FPackageLocalizationManager::PerformLazyInitialization()
 
 		if (!ActiveCache.IsValid())
 		{
-			UE_LOG(LogPackageLocalizationManager, Warning, TEXT("InitializeFromLazyCallback was bound to a callback that didn't initialize the active cache."));
+			UE_LOGF(LogPackageLocalizationManager, Warning, "InitializeFromLazyCallback was bound to a callback that didn't initialize the active cache.");
 		}
 	}
 }
@@ -141,13 +141,13 @@ FName FPackageLocalizationManager::FindLocalizedPackageName(const FName InSource
 	}
 	else
 	{
-		UE_LOG(LogPackageLocalizationManager, Warning, TEXT("Localized package requested for '%s' before the package localization manager cache was ready. Falling back to a non-cached look-up..."), *InSourcePackageName.ToString());
+		UE_LOGF(LogPackageLocalizationManager, Warning, "Localized package requested for '%ls' before the package localization manager cache was ready. Falling back to a non-cached look-up...", *InSourcePackageName.ToString());
 
 		const FString CurrentCultureName = FInternationalization::Get().GetCurrentLanguage()->GetName();
 		LocalizedPackageName = FindLocalizedPackageNameNoCache(InSourcePackageName, CurrentCultureName);
 	}
 
-	UE_CLOG(!LocalizedPackageName.IsNone(), LogPackageLocalizationManager, Verbose, TEXT("Resolved localized package '%s' for source package '%s'"), *LocalizedPackageName.ToString(), *InSourcePackageName.ToString());
+	UE_CLOGF(!LocalizedPackageName.IsNone(), LogPackageLocalizationManager, Verbose, "Resolved localized package '%ls' for source package '%ls'", *LocalizedPackageName.ToString(), *InSourcePackageName.ToString());
 
 	return LocalizedPackageName;
 }
@@ -169,12 +169,12 @@ FName FPackageLocalizationManager::FindLocalizedPackageNameForCulture(const FNam
 	}
 	else
 	{
-		UE_LOG(LogPackageLocalizationManager, Warning, TEXT("Localized package requested for '%s' before the package localization manager cache was ready. Falling back to a non-cached look-up..."), *InSourcePackageName.ToString());
+		UE_LOGF(LogPackageLocalizationManager, Warning, "Localized package requested for '%ls' before the package localization manager cache was ready. Falling back to a non-cached look-up...", *InSourcePackageName.ToString());
 
 		LocalizedPackageName = FindLocalizedPackageNameNoCache(InSourcePackageName, InCultureName);
 	}
 
-	UE_CLOG(!LocalizedPackageName.IsNone(), LogPackageLocalizationManager, Verbose, TEXT("Resolved localized package '%s' for source package '%s'"), *LocalizedPackageName.ToString(), *InSourcePackageName.ToString());
+	UE_CLOGF(!LocalizedPackageName.IsNone(), LogPackageLocalizationManager, Verbose, "Resolved localized package '%ls' for source package '%ls'", *LocalizedPackageName.ToString(), *InSourcePackageName.ToString());
 
 	return LocalizedPackageName;
 }

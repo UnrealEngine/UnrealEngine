@@ -426,13 +426,13 @@ void MergeCoincidentEdges(FTopologicalEdge* Edge, double MinEdgeLength)
 	{
 		if (Edge->GetTwinEntityCount() > 1)
 		{
-			UE_LOG(LogCADKernelBase, Warning, TEXT("Face %d Edge %d was self connected\n"), Edge->GetFace()->GetId(), Edge->GetId());
+			UE_LOGF(LogCADKernelBase, Warning, "Face %d Edge %d was self connected\n", Edge->GetFace()->GetId(), Edge->GetId());
 			Edge->GetStartVertex()->UnlinkTo(*Edge->GetEndVertex());
 		}
 		else
 		{
 			Edge->SetAsDegenerated();
-			UE_LOG(LogCADKernelBase, Warning, TEXT("Face %d Edge %d is set as degenerated\n"), Edge->GetFace()->GetId(), Edge->GetId());
+			UE_LOGF(LogCADKernelBase, Warning, "Face %d Edge %d is set as degenerated\n", Edge->GetFace()->GetId(), Edge->GetId());
 		}
 		return;
 	}
@@ -1066,13 +1066,13 @@ void FTopomaker::CheckSelfConnectedEdge(double MaxLengthOfDegeneratedEdge, TArra
 					{
 						if (Edge->GetTwinEntityCount() > 1)
 						{
-							UE_LOG(LogCADKernelBase, Warning, TEXT("Face %d Edge %d was self connected\n"), Face->GetId(), Edge->GetId());
+							UE_LOGF(LogCADKernelBase, Warning, "Face %d Edge %d was self connected\n", Face->GetId(), Edge->GetId());
 							Edge->GetStartVertex()->UnlinkTo(*Edge->GetEndVertex());
 						}
 						else
 						{
 							Edge->SetAsDegenerated();
-							UE_LOG(LogCADKernelBase, Warning, TEXT("Face %d Edge %d is set as degenerated\n"), Face->GetId(), Edge->GetId());
+							UE_LOGF(LogCADKernelBase, Warning, "Face %d Edge %d is set as degenerated\n", Face->GetId(), Edge->GetId());
 						}
 					}
 				}

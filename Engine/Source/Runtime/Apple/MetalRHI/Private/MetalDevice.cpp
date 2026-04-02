@@ -18,17 +18,11 @@
 #include "HAL/PlatformFramePacer.h"
 #include "Runtime/HeadMountedDisplay/Public/IHeadMountedDisplayModule.h"
 
-#include "MetalStaticSamplers.h"
 #include "MetalProfiler.h"
 #include "MetalCommandBuffer.h"
 
 #include "MetalBindlessDescriptors.h"
 #include "MetalTempAllocator.h"
-
-#if PLATFORM_MAC
-#include "Mac/MacGPUDescriptor.h"
-#include "Misc/MessageDialog.h"
-#endif
 
 int32 GMetalSupportsIntermediateBackBuffer = 0;
 static FAutoConsoleVariableRef CVarMetalSupportsIntermediateBackBuffer(
@@ -164,6 +158,144 @@ static FAutoConsoleVariableRef CVarMetalShaderValidationShaderName(
 
 #if PLATFORM_MAC
 static NS::Object* GMetalDeviceObserver;
+static MTL::Device* GetMTLDevice(uint32& DeviceIndex)
+{
+#if PLATFORM_MAC_ARM64
+    return MTL::CreateSystemDefaultDevice();
+#else
+    MTL_SCOPED_AUTORELEASE_POOL;
+	
+	DeviceIndex = 0;
+	
+	NS::Array* DeviceList;
+	
+    DeviceList = MTL::CopyAllDevicesWithObserver(&GMetalDeviceObserver, [](const MTL::Device* Device, const NS::String* Notification)
+    {
+        if (Notification->isEqualToString(MTL::DeviceWasAddedNotification))
+        {
+            FPlatformMisc::GPUChangeNotification(Device->registryID(), FPlatformMisc::EMacGPUNotification::Added);
+        }
+        else if (Notification->isEqualToString(MTL::DeviceRemovalRequestedNotification))
+        {
+            FPlatformMisc::GPUChangeNotification(Device->registryID(), FPlatformMisc::EMacGPUNotification::RemovalRequested);
+        }
+        else if (Notification->isEqualToString(MTL::DeviceWasRemovedNotification))
+        {
+            FPlatformMisc::GPUChangeNotification(Device->registryID(), FPlatformMisc::EMacGPUNotification::Removed);
+        }
+    });
+	
+	const int32 NumDevices = DeviceList->count();
+	
+	TArray<FMacPlatformMisc::FGPUDescriptor> const& GPUs = FPlatformMisc::GetGPUDescriptors();
+	check(GPUs.Num() > 0);
+
+	// @TODO  here, GetGraphicsAdapterLuid() is used as a device index (how the function "GetGraphicsAdapter" used to work)
+	//        eventually we want the HMD module to return the MTLDevice's registryID, but we cannot fully handle that until
+	//        we drop support for 10.12
+	//  NOTE: this means any implementation of GetGraphicsAdapterLuid() for Mac should return an index, and use -1 as a 
+	//        sentinel value representing "no device" (instead of 0, which is used in the LUID case)
+	int32 HmdGraphicsAdapter  = IHeadMountedDisplayModule::IsAvailable() ? (int32)IHeadMountedDisplayModule::Get().GetGraphicsAdapterLuid() : -1;
+ 	int32 OverrideRendererId = FPlatformMisc::GetExplicitRendererIndex();
+	
+	int32 ExplicitRendererId = OverrideRendererId >= 0 ? OverrideRendererId : HmdGraphicsAdapter;
+	if(ExplicitRendererId < 0 && GPUs.Num() > 1)
+	{
+		OverrideRendererId = -1;
+		bool bForceExplicitRendererId = false;
+		for(uint32 i = 0; i < GPUs.Num(); i++)
+		{
+			FMacPlatformMisc::FGPUDescriptor const& GPU = GPUs[i];
+			if(!GPU.GPUHeadless && GPU.GPUVendorId != (uint32)EGpuVendorId::Intel)
+			{
+				OverrideRendererId = i;
+			}
+		}
+		if (bForceExplicitRendererId)
+		{
+			ExplicitRendererId = OverrideRendererId;
+		}
+	}
+	
+	MTL::Device* SelectedDevice = nullptr;
+	if (ExplicitRendererId >= 0 && ExplicitRendererId < GPUs.Num())
+	{
+		FMacPlatformMisc::FGPUDescriptor const& GPU = GPUs[ExplicitRendererId];
+		TArray<FString> NameComponents;
+		FString(GPU.GPUName).TrimStart().ParseIntoArray(NameComponents, TEXT(" "));	
+		for (uint32 index = 0; index < NumDevices; index++)
+		{
+			MTL::Device* Device = (MTL::Device*)DeviceList->object(index);
+			
+            FString DeviceName = NSStringToFString(Device->name());
+            
+            if((Device->registryID() == GPU.RegistryID))
+            {
+                DeviceIndex = ExplicitRendererId;
+                SelectedDevice = Device;
+            }
+			else if((DeviceName.Find(TEXT("AMD"), ESearchCase::IgnoreCase) != -1 && GPU.GPUVendorId == (uint32)EGpuVendorId::Amd)
+			   || (DeviceName.Find(TEXT("Intel"), ESearchCase::IgnoreCase) != -1 && GPU.GPUVendorId == (uint32)EGpuVendorId::Intel))
+			{
+				bool bMatchesName = (NameComponents.Num() > 0);
+				for (FString& Component : NameComponents)
+				{
+					bMatchesName &= DeviceName.Contains(Component);
+				}
+				if((Device->isHeadless() == GPU.GPUHeadless || GPU.GPUVendorId != (uint32)EGpuVendorId::Amd) && bMatchesName)
+                {
+					DeviceIndex = ExplicitRendererId;
+					SelectedDevice = Device;
+					break;
+				}
+			}
+		}
+		if(!SelectedDevice)
+		{
+			UE_LOGF(LogMetal, Warning,  "Couldn't find Metal device to match GPU descriptor (%ls) from IORegistry - using default device.", *FString(GPU.GPUName));
+		}
+	}
+	if (SelectedDevice == nullptr)
+	{
+		TArray<FString> NameComponents;
+		SelectedDevice = MTL::CreateSystemDefaultDevice();
+		bool bFoundDefault = false;
+		for (uint32 i = 0; i < GPUs.Num(); i++)
+		{
+			FMacPlatformMisc::FGPUDescriptor const& GPU = GPUs[i];
+            FString DeviceName = NSStringToFString(SelectedDevice->name());
+
+            if((SelectedDevice->registryID() == GPU.RegistryID))
+            {
+                DeviceIndex = i;
+                bFoundDefault = true;
+                break;
+            }
+            else if((DeviceName.Find(TEXT("AMD"), ESearchCase::IgnoreCase) != -1 && GPU.GPUVendorId == (uint32)EGpuVendorId::Amd)
+                   || (DeviceName.Find(TEXT("Intel"), ESearchCase::IgnoreCase) != -1 && GPU.GPUVendorId == (uint32)EGpuVendorId::Intel))
+			{
+				NameComponents.Empty();
+				bool bMatchesName = FString(GPU.GPUName).TrimStart().ParseIntoArray(NameComponents, TEXT(" ")) > 0;
+				for (FString& Component : NameComponents)
+				{
+					bMatchesName &= DeviceName.Contains(Component);
+				}
+				if((SelectedDevice->isHeadless() == GPU.GPUHeadless || GPU.GPUVendorId != (uint32)EGpuVendorId::Amd) && bMatchesName)
+                {
+					DeviceIndex = i;
+					bFoundDefault = true;
+					break;
+				}
+			}
+		}
+		if(!bFoundDefault)
+		{
+			UE_LOGF(LogMetal, Warning,  "Couldn't find Metal device %ls in GPU descriptors from IORegistry - capability reporting may be wrong.", *NSStringToFString(SelectedDevice->name()));
+		}
+	}
+	return SelectedDevice;
+#endif // PLATFORM_MAC_ARM64
+}
 
 MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType)
 {
@@ -177,7 +309,7 @@ MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType)
 		case PT_PointList:
 			return MTL::PrimitiveTopologyClassPoint;
 		default:
-			UE_LOG(LogMetal, Fatal, TEXT("Unsupported primitive topology %d"), (int32)PrimitiveType);
+			UE_LOGF(LogMetal, Fatal, "Unsupported primitive topology %d", (int32)PrimitiveType);
 			return MTL::PrimitiveTopologyClassTriangle;
 	}
 }
@@ -185,27 +317,18 @@ MTL::PrimitiveTopologyClass TranslatePrimitiveTopology(uint32 PrimitiveType)
 
 FMetalDevice* FMetalDevice::CreateDevice()
 {
+	uint32 DeviceIndex = 0;
 #if PLATFORM_VISIONOS && UE_USE_SWIFT_UI_MAIN
 	// get the device from the compositor layer
 	MTL::Device* Device = (__bridge MTL::Device*)cp_layer_renderer_get_device([IOSAppDelegate GetDelegate].SwiftLayer);
 #elif PLATFORM_IOS
 	MTL::Device* Device = [IOSAppDelegate GetDelegate].IOSView->MetalDevice;
 #else
-	MTL::Device* Device = MTL::CreateSystemDefaultDevice();
+	MTL::Device* Device = GetMTLDevice(DeviceIndex);
 	if (!Device)
 	{
-		static const FText UnsupportedMetal = NSLOCTEXT("MetalRHI", "UnsupportedMetal", "The graphics card in this Mac doesn't support Metal graphics technology, which is required to run this application. The application will now exit.");
-		UE_LOG(LogMetal, Log, TEXT("%s"), *UnsupportedMetal.ToString());
-		FMessageDialog::Open(EAppMsgType::Ok, UnsupportedMetal); 
-		FPlatformMisc::RequestExit(true, TEXT("FMetalDynamicRHI::FMetalDynamicRHI.UnsupportedMetal"));
-	}
-	// Ensure the GPU support is at least a M1
-	else if(!Device->supportsFamily(MTL::GPUFamilyApple7))
-	{
-		static const FText UnsupportedIntelMac = NSLOCTEXT("MetalRHI", "UnsupportedIntelMac", "Rendering support for Intel based Mac has been removed in this version of the engine.");
-		UE_LOG(LogMetal, Log, TEXT("%s"), *UnsupportedIntelMac.ToString());
-		FMessageDialog::Open(EAppMsgType::Ok, UnsupportedIntelMac); 
-		FPlatformMisc::RequestExit(true, TEXT("FMetalDynamicRHI::FMetalDynamicRHI.UnsupportedIntelMac"));
+		FPlatformMisc::MessageBoxExt(EAppMsgType::Ok, TEXT("The graphics card in this Mac appears to erroneously report support for Metal graphics technology, which is required to run this application, but failed to create a Metal device. The application will now exit."), TEXT("Failed to initialize Metal"));
+		exit(0);
 	}
 #endif
 	
@@ -216,7 +339,7 @@ FMetalDevice* FMetalDevice::CreateDevice()
 		GMetalRuntimeDebugLevel = MetalDebug;
 	}
 	
-	FMetalDevice* MetalDevice = new FMetalDevice(Device);
+	FMetalDevice* MetalDevice = new FMetalDevice(Device, DeviceIndex);
 	
 #if !UE_BUILD_SHIPPING
 	bool bShaderValidationEnabled = FParse::Param(FCommandLine::Get(), TEXT("metalshadervalidation"));
@@ -231,8 +354,9 @@ FMetalDevice* FMetalDevice::CreateDevice()
 	return MetalDevice;
 }
 
-FMetalDevice::FMetalDevice(MTL::Device* MetalDevice)
+FMetalDevice::FMetalDevice(MTL::Device* MetalDevice, uint32 InDeviceIndex)
 	: Device(MetalDevice)
+	, DeviceIndex(InDeviceIndex)
 	, Heap(*this)
 	, FrameCounter(0)
 	, PSOManager(0)
@@ -292,7 +416,6 @@ FMetalDevice::FMetalDevice(MTL::Device* MetalDevice)
 #endif
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     BindlessDescriptorManager = new FMetalBindlessDescriptorManager(*this);
-	StaticSamplers = new FMetalStaticSamplers(*this);
 #endif
 	
 	CounterSampler = new FMetalCounterSampler(this, 4096);
@@ -323,7 +446,6 @@ FMetalDevice::~FMetalDevice()
 #endif
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
     delete BindlessDescriptorManager;
-	delete StaticSamplers;
 #endif
 	
 #if PLATFORM_MAC
@@ -336,33 +458,40 @@ FMetalDevice::~FMetalDevice()
 void FMetalDevice::EnumerateFeatureSupport()
 {
 	FString DeviceName(Device->name()->cString(NS::UTF8StringEncoding));
+
+	bool bSupportsMetal3 = Device->supportsFamily(MTL::GPUFamilyMetal3);
+	bool bSupportsMac2 = Device->supportsFamily(MTL::GPUFamilyMac2);
+	bool bSupportsMac2Minimum = bSupportsMac2 || bSupportsMetal3;
 	
 	if (!GForceNoMetalFence && FParse::Param(FCommandLine::Get(),TEXT("metalfence")))
 	{
 		Features |= EMetalFeaturesFences;
 	}
-	
+
+	if (!DeviceName.Contains(TEXT("Intel")) &&
+		  Device->hasUnifiedMemory() 
 #if !PLATFORM_MAC
-	if (!GForceNoMetalHeap
-		&& FParse::Param(FCommandLine::Get(),TEXT("metalheap")))
+		&& !GForceNoMetalHeap
+		&& FParse::Param(FCommandLine::Get(),TEXT("metalheap"))
 #endif
+		)
 	{
 		Features |= EMetalFeaturesHeaps;
 	}
 	
-	if(Device->supportsFamily(MTL::GPUFamilyApple3))
+	if(bSupportsMac2Minimum || Device->supportsFamily(MTL::GPUFamilyApple3))
 	{
 		Features |= EMetalFeaturesCountingQueries | EMetalFeaturesBaseVertexInstance | EMetalFeaturesIndirectBuffer | EMetalFeaturesMSAADepthResolve | EMetalFeaturesMSAAStoreAndResolve;
 	}
 	
 #if PLATFORM_MAC // on iOS we use emulate_cube_array with SPIRV
-	if( Device->supportsFamily(MTL::GPUFamilyApple4))
+	if(bSupportsMac2Minimum || Device->supportsFamily(MTL::GPUFamilyApple4))
 	{
 		Features |= EMetalFeaturesCubemapArrays;
 	}
 #endif // PLATFORM_MAC
 	
-	if(Device->supportsFamily(MTL::GPUFamilyApple5))
+	if(bSupportsMac2Minimum || Device->supportsFamily(MTL::GPUFamilyApple5))
 	{
 		Features |= EMetalFeaturesLayeredRendering;
 	}
@@ -393,6 +522,12 @@ void FMetalDevice::EnumerateFeatureSupport()
 	// Using Private Memory & BlitEncoders for Vertex & Index data should be *much* faster.
 	Features |= EMetalFeaturesEfficientBufferBlits;
 	Features |= EMetalFeaturesBufferSubAllocation;
+			
+	// On earlier OS versions Vega didn't like non-zero blit offsets
+	if (!DeviceName.Contains(TEXT("Vega")))
+	{
+		Features |= EMetalFeaturesPrivateBufferSubAllocation;
+	}
 #endif
 	
 #if !UE_BUILD_SHIPPING
@@ -504,6 +639,11 @@ MTLSharedEventPtr FMetalDevice::CreateSharedEvent()
 	return Event;
 }
 
+uint32 FMetalDevice::GetDeviceIndex(void) const
+{
+	return DeviceIndex;
+}
+
 #if METAL_DEBUG_OPTIONS
 void FMetalDevice::AddActiveBuffer(MTL::Buffer* Buffer, const NS::Range& Range)
 {
@@ -556,7 +696,7 @@ bool FMetalDevice::ValidateIsInactiveBuffer(MTL::Buffer* Buffer, const NS::Range
                     continue;
                 }
                 
-                UE_LOG(LogMetal, Error, TEXT("ValidateIsInactiveBuffer failed on overlapping ranges ({%d, %d} vs {%d, %d}) of buffer %p."), (uint32)Range.location, (uint32)Range.length, (uint32)DestRange.location, (uint32)DestRange.length, Buffer);
+                UE_LOGF(LogMetal, Error, "ValidateIsInactiveBuffer failed on overlapping ranges ({%d, %d} vs {%d, %d}) of buffer %p.", (uint32)Range.location, (uint32)Range.length, (uint32)DestRange.location, (uint32)DestRange.length, Buffer);
                 return false;
             }
         }

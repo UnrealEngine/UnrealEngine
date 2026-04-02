@@ -58,14 +58,14 @@ void UAudioAnalyzer::StartAnalyzing(const Audio::FDeviceId InAudioDeviceId, UAud
 {
 	if (!AudioBusToAnalyze)
 	{
-		UE_LOG(LogAudioAnalyzer, Error, TEXT("Unable to analyze audio without an audio bus to analyze."));
+		UE_LOGF(LogAudioAnalyzer, Error, "Unable to analyze audio without an audio bus to analyze.");
 		return;
 	}
 
 	const FAudioDeviceManager* AudioDeviceManager = FAudioDeviceManager::Get();
 	if (!AudioDeviceManager)
 	{
-		UE_LOG(LogAudioAnalyzer, Error, TEXT("Unable to analyze audio with a null audio device manager."));
+		UE_LOGF(LogAudioAnalyzer, Error, "Unable to analyze audio with a null audio device manager.");
 		return;
 	}
 
@@ -73,7 +73,7 @@ void UAudioAnalyzer::StartAnalyzing(const Audio::FDeviceId InAudioDeviceId, UAud
 
 	if (!MixerDevice)
 	{
-		UE_LOG(LogAudioAnalyzer, Error, TEXT("Audio analyzer only works with the audio mixer."));
+		UE_LOGF(LogAudioAnalyzer, Error, "Audio analyzer only works with the audio mixer.");
 		return;
 	}
 
@@ -130,7 +130,7 @@ void UAudioAnalyzer::StartAnalyzing(const UObject* WorldContextObject, UAudioBus
 {
 	if (!AudioBusToAnalyze)
 	{
-		UE_LOG(LogAudioAnalyzer, Error, TEXT("Unable to analyze audio without an audio bus to analyze."));
+		UE_LOGF(LogAudioAnalyzer, Error, "Unable to analyze audio without an audio bus to analyze.");
 		return;
 	}
 

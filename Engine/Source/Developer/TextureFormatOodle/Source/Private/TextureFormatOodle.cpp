@@ -302,12 +302,12 @@ struct FOodleTextureVTable
 		#endif
 		#endif
 
-		UE_LOG(LogTextureFormatOodle,VerboseIfNotEditor,TEXT("Oodle Texture loading DLL: %s"), *DynamicLibName);
+		UE_LOGF(LogTextureFormatOodle,VerboseIfNotEditor,"Oodle Texture loading DLL: %ls", *DynamicLibName);
 
 		void * DynamicLib = FPlatformProcess::GetDllHandle(*DynamicLibName);
 		if ( DynamicLib == nullptr )
 		{
-			UE_LOG(LogTextureFormatOodle, Warning, TEXT("Oodle Texture %s requested but could not be loaded"), *DynamicLibName);
+			UE_LOGF(LogTextureFormatOodle, Warning, "Oodle Texture %ls requested but could not be loaded", *DynamicLibName);
 			
 			//don't change Version after Init, not thread safe (FName is not atomic)
 			//Version = FName("invalid"); // so we can't be found in later searches
@@ -334,7 +334,7 @@ struct FOodleTextureVTable
 		{
 			const char * OodleErrStr = (*fp_OodleTex_Err_GetName)(OodleErr);
 
-			UE_LOG(LogTextureFormatOodle, Warning, TEXT("Oodle Texture %s loaded but failed in LogVersion with error %d=%s"), *DynamicLibName,
+			UE_LOGF(LogTextureFormatOodle, Warning, "Oodle Texture %ls loaded but failed in LogVersion with error %d=%ls", *DynamicLibName,
 				(int)OodleErr, ANSI_TO_TCHAR(OodleErrStr) );
 
 			//don't change Version after Init, not thread safe (FName is not atomic)
@@ -539,7 +539,7 @@ static bool OodleJobifyUseExampleJobify = false;
 // enable this to make the DDC key unique (per build) for testing
 //#define DO_FORCE_UNIQUE_DDC_KEY_PER_BUILD
 
-#define ENUM_SUPPORTED_FORMATS(op) \
+#define ENUSUPPORTED_FORMATS(op) \
     op(DXT1) \
     op(DXT3) \
     op(DXT5) \
@@ -551,39 +551,19 @@ static bool OodleJobifyUseExampleJobify = false;
 	op(BC7)
 
 // register support for TFO_ prefixed names like "TFO_DXT1"
-//	change : 1-20-2026 : ALSO register unprefixed names
-//	note this means if the legacy NVTT/ISPC is also registered then we get two registrations for the unprefixed names
-//	 and then the order of insertion of the TextureFormat in TFManager matters
 #define TEXTURE_FORMAT_PREFIX	"TFO_"
-#define DECL_FORMAT_NAME(FormatName) \
-	static FName GPrefixedTextureFormatName##FormatName = FName(TEXT(TEXTURE_FORMAT_PREFIX #FormatName)); \
-	static FName GUnprefixedTextureFormatName##FormatName = FName(TEXT(#FormatName));
+#define DECL_FORMAT_NAME(FormatName) static FName GTextureFormatName##FormatName = FName(TEXT(TEXTURE_FORMAT_PREFIX #FormatName));
 
-ENUM_SUPPORTED_FORMATS(DECL_FORMAT_NAME);
+ENUSUPPORTED_FORMATS(DECL_FORMAT_NAME);
 #undef DECL_FORMAT_NAME
 
-#define DECL_FORMAT_NAME_ENTRY(FormatName) \
-	GPrefixedTextureFormatName##FormatName,\
-	GUnprefixedTextureFormatName##FormatName,
+#define DECL_FORMAT_NAME_ENTRY(FormatName) GTextureFormatName##FormatName ,
 static FName GSupportedTextureFormatNames[] =
 {
-	ENUM_SUPPORTED_FORMATS(DECL_FORMAT_NAME_ENTRY)
+	ENUSUPPORTED_FORMATS(DECL_FORMAT_NAME_ENTRY)
 };
 #undef DECL_FORMAT_NAME_ENTRY
-
-static FName RemoveTFOPrefix(const FName & InName)
-{
-	#define REMOVEPREFIX_FORMAT_NAME(FormatName) \
-		if ( InName == GPrefixedTextureFormatName##FormatName ) \
-			return GUnprefixedTextureFormatName##FormatName;
-
-	ENUM_SUPPORTED_FORMATS(REMOVEPREFIX_FORMAT_NAME);
-	#undef REMOVEPREFIX_FORMAT_NAME
-
-	return InName;
-}
-
-#undef ENUM_SUPPORTED_FORMATS
+#undef ENUSUPPORTED_FORMATS
 
 class FTextureFormatOodleConfig
 {
@@ -629,13 +609,13 @@ public:
 		FString CmdLineString;
 		if (FParse::Value(FCommandLine::Get(), TEXT("-OodleDebugDumpFilter="), CmdLineString) )
 		{
-			UE_LOG(LogTextureFormatOodle, Display, TEXT("Enabling debug dump from command line: -OodleDebugDumpFilter=%s"), *CmdLineString);
+			UE_LOGF(LogTextureFormatOodle, Display, "Enabling debug dump from command line: -OodleDebugDumpFilter=%ls", *CmdLineString);
 			LocalDebugConfig.DebugDumpFilter = CmdLineString;
 		}
 
 		if (FParse::Param(FCommandLine::Get(), TEXT("OodleDebugColor")))
 		{
-			UE_LOG(LogTextureFormatOodle, Display, TEXT("Enabling debug color encoding from command line (-OodleDebugColor)"));
+			UE_LOGF(LogTextureFormatOodle, Display, "Enabling debug color encoding from command line (-OodleDebugColor)");
 			bDebugColor = true;
 		}
 
@@ -645,11 +625,11 @@ public:
 			GlobalLambdaMultiplier = 1.f;
 		}
 
-		UE_LOG(LogTextureFormatOodle,VerboseIfNotEditor,
-			TEXT("Oodle Texture TFO init; latest sdk version = %s"),TEXT(OodleTextureVersion)
+		UE_LOGF(LogTextureFormatOodle,VerboseIfNotEditor,
+			"Oodle Texture TFO init; latest sdk version = %ls",TEXT(OodleTextureVersion)
 			);
 		#ifdef DO_FORCE_UNIQUE_DDC_KEY_PER_BUILD
-		UE_LOG(LogTextureFormatOodle, Display, TEXT("Oodle Texture DO_FORCE_UNIQUE_DDC_KEY_PER_BUILD"));
+		UE_LOGF(LogTextureFormatOodle, Display, "Oodle Texture DO_FORCE_UNIQUE_DDC_KEY_PER_BUILD");
 		#endif
 	}
 
@@ -683,22 +663,22 @@ public:
 	{
 		//TRACE_CPUPROFILER_EVENT_SCOPE(Texture.GetOodleCompressParameters);
 
-		FName TextureFormatName = RemoveTFOPrefix( InBuildSettings.BaseTextureFormatName );
+		FName TextureFormatName = InBuildSettings.BaseTextureFormatName;
 
 		EPixelFormat CompressedPixelFormat = PF_Unknown;
-		if (TextureFormatName == GUnprefixedTextureFormatNameDXT1)
+		if (TextureFormatName == GTextureFormatNameDXT1)
 		{
 			CompressedPixelFormat = PF_DXT1;
 		}
-		else if (TextureFormatName == GUnprefixedTextureFormatNameDXT3)
+		else if (TextureFormatName == GTextureFormatNameDXT3)
 		{
 			CompressedPixelFormat = PF_DXT3;
 		}
-		else if (TextureFormatName == GUnprefixedTextureFormatNameDXT5)
+		else if (TextureFormatName == GTextureFormatNameDXT5)
 		{
 			CompressedPixelFormat = PF_DXT5;
 		}
-		else if (TextureFormatName == GUnprefixedTextureFormatNameAutoDXT)
+		else if (TextureFormatName == GTextureFormatNameAutoDXT)
 		{
 			//not all "AutoDXT" comes in here
 			// some AutoDXT is converted to "DXT1" before it gets here
@@ -706,7 +686,7 @@ public:
 
 			CompressedPixelFormat = bHasAlpha ? PF_DXT5 : PF_DXT1;
 		}
-		else if (TextureFormatName == GUnprefixedTextureFormatNameDXT5n)
+		else if (TextureFormatName == GTextureFormatNameDXT5n)
 		{
 			// Unreal already has global UseDXT5NormalMap config option
 			// EngineSettings.GetString(TEXT("SystemSettings"), TEXT("Compat.UseDXT5NormalMaps")
@@ -715,26 +695,26 @@ public:
 			// (we prefer BC5 over DXT5n)
 			CompressedPixelFormat = PF_DXT5;
 		}
-		else if (TextureFormatName == GUnprefixedTextureFormatNameBC4)
+		else if (TextureFormatName == GTextureFormatNameBC4)
 		{
 			CompressedPixelFormat = PF_BC4;
 		}
-		else if (TextureFormatName == GUnprefixedTextureFormatNameBC5)
+		else if (TextureFormatName == GTextureFormatNameBC5)
 		{
 			CompressedPixelFormat = PF_BC5;
 		}
-		else if (TextureFormatName == GUnprefixedTextureFormatNameBC6H)
+		else if (TextureFormatName == GTextureFormatNameBC6H)
 		{
 			CompressedPixelFormat = PF_BC6H;
 		}
-		else if (TextureFormatName == GUnprefixedTextureFormatNameBC7)
+		else if (TextureFormatName == GTextureFormatNameBC7)
 		{
 			CompressedPixelFormat = PF_BC7;
 		}
 		else
 		{
-			UE_LOG(LogTextureFormatOodle,Fatal,
-				TEXT("Unsupported TextureFormatName for compression: %s"),
+			UE_LOGF(LogTextureFormatOodle,Fatal,
+				"Unsupported TextureFormatName for compression: %ls",
 				*TextureFormatName.ToString()
 				);
 		}
@@ -776,7 +756,7 @@ public:
 			EffortLevel != OodleTex_EncodeEffortLevel_Normal &&
 			EffortLevel != OodleTex_EncodeEffortLevel_High)
 		{
-			UE_LOG(LogTextureFormatOodle, Warning, TEXT("Invalid effort level passed to texture format oodle: %d is invalid, using default"), (uint32)EffortLevel);
+			UE_LOGF(LogTextureFormatOodle, Warning, "Invalid effort level passed to texture format oodle: %d is invalid, using default", (uint32)EffortLevel);
 			EffortLevel = OodleTex_EncodeEffortLevel_Default;
 		}
 
@@ -787,7 +767,7 @@ public:
 			UniversalTiling != OodleTex_RDO_UniversalTiling_256KB &&
 			UniversalTiling != OodleTex_RDO_UniversalTiling_64KB )
 		{
-			UE_LOG(LogTextureFormatOodle, Warning, TEXT("Invalid universal tiling value passed to texture format oodle: %d is invalid, disabling"), (uint32)UniversalTiling);
+			UE_LOGF(LogTextureFormatOodle, Warning, "Invalid universal tiling value passed to texture format oodle: %d is invalid, disabling", (uint32)UniversalTiling);
 			UniversalTiling = OodleTex_RDO_UniversalTiling_Disable;
 		}
 
@@ -918,7 +898,6 @@ public:
 #endif
 			TEXT("2.9.14"),
 			TEXT("2.9.15"),
-			TEXT("2.9.16"),
 		};
 		const int32 OodleTextureVersionsCount = (int32)( sizeof(OodleTextureVersions)/sizeof(OodleTextureVersions[0]) );
 
@@ -931,16 +910,21 @@ public:
 			VTables[i].Init( OodleTextureVersions[i] );
 		}
 
-		// verify the latest DLL can be found :
-		if ( GetOodleTextureVTable(OodleTextureVersionLatest) == nullptr )
+		#if 1
+		// verify the latest and oldest can be found :
+		//	(this forces loading of two DLLs that we might not actually need, could stop doing this)
+		if ( GetOodleTextureVTable(OodleTextureVersionLatest) == nullptr ||
+			GetOodleTextureVTable(OodleTextureSdkVersionToUseIfNone) == nullptr )
 		{
-			UE_LOG(LogTextureFormatOodle,Warning,
-				TEXT("Required Oodle Texture versions not available : (%s), will be disabled."),
-				*OodleTextureVersionLatest.ToString()
+			UE_LOGF(LogTextureFormatOodle,Warning,
+				"Required Oodle Texture versions not available : (%ls and %ls), will be disabled.",
+				*OodleTextureVersionLatest.ToString(),
+				*OodleTextureSdkVersionToUseIfNone.ToString()
 				);
 
 			return false;
 		}
+		#endif
 
 		return true;
 	}
@@ -1079,9 +1063,8 @@ public:
 			
 			if (!bAlreadySeen)
 			{
-				// ?? Warning ??
-				UE_LOG(LogTextureFormatOodle,Display,
-					TEXT("Unsupported OodleTextureSdkVersion: %s ; instead using: %s"),
+				UE_LOGF(LogTextureFormatOodle,Display,
+					"Unsupported OodleTextureSdkVersion: %ls ; instead using: %ls",
 					*DesiredOodleTextureSdkVersion.ToString(),
 					*OodleTextureVersionLatest.ToString()
 					);
@@ -1123,7 +1106,7 @@ public:
 
 			if ( DDS->Mips[0].DataSize != PixelDataSize )
 			{
-				UE_LOG(LogTextureFormatOodle, Warning, TEXT("DebugDump mip sizes don't match %dx%d: %lld != %lld"), SizeX,SizeY, DDS->Mips[0].DataSize, PixelDataSize);
+				UE_LOGF(LogTextureFormatOodle, Warning, "DebugDump mip sizes don't match %dx%d: %lld != %lld", SizeX,SizeY, DDS->Mips[0].DataSize, PixelDataSize);
 			}
 			size_t MipCopySize = FMath::Min(PixelDataSize,(size_t)DDS->Mips[0].DataSize);
 			FMemory::Memcpy(DDS->Mips[0].Data, PixelData, MipCopySize);
@@ -1156,7 +1139,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogTextureFormatOodle, Error, TEXT("Failed to open DDS debug file: %s"), *FileName);
+				UE_LOGF(LogTextureFormatOodle, Error, "Failed to open DDS debug file: %ls", *FileName);
 			}
 
 			delete DDS;
@@ -1227,7 +1210,7 @@ public:
 			OodleTex_Err Result = VTable->fp_OodleTex_DecodeBCN_LinearSurfaces(&LinearSurface, 1, DestOoFormat, OodleBCN, SliceBytes, BlocksPerSlice, nullptr);
 			if (Result != OodleTex_Err_OK)
 			{
-				UE_LOG(LogTextureFormatOodle, Error, TEXT("Failed to decode %hs"), (VTable->fp_OodleTex_Err_GetName)(Result));
+				UE_LOGF(LogTextureFormatOodle, Error, "Failed to decode %s", (VTable->fp_OodleTex_Err_GetName)(Result));
 				return false;
 			}
 		}
@@ -1245,8 +1228,8 @@ public:
 
 		if ( InImage.SizeX > OODLETEX_MAX_SURFACE_DIMENSION || InImage.SizeY > OODLETEX_MAX_SURFACE_DIMENSION )
 		{
-			UE_LOG(LogTextureFormatOodle,Error,
-				TEXT("Image larger than OODLETEX_MAX_SURFACE_DIMENSION : %dx%d > %d"),
+			UE_LOGF(LogTextureFormatOodle,Error,
+				"Image larger than OODLETEX_MAX_SURFACE_DIMENSION : %dx%d > %d",
 				InImage.SizeX,InImage.SizeY,
 				OODLETEX_MAX_SURFACE_DIMENSION
 				);
@@ -1274,8 +1257,8 @@ public:
 		OodleTex_BC OodleBCN = OodleBCNFromPixelFormat(CompressedPixelFormat);
 		if (OodleBCN == OodleTex_BC_Invalid)
 		{
-			UE_LOG(LogTextureFormatOodle,Fatal,
-				TEXT("Unsupported CompressedPixelFormat for compression: %d"),
+			UE_LOGF(LogTextureFormatOodle,Fatal,
+				"Unsupported CompressedPixelFormat for compression: %d",
 				(int)CompressedPixelFormat
 				);
 		}
@@ -1291,7 +1274,7 @@ public:
 		{
 			// legacy texture without version, and no remap is set up in prefs
 			// use default:
-			CompressOodleTextureVersion = ValidateOodleTextureSdkVersion(OodleTextureSdkVersionToUseIfNone);
+			CompressOodleTextureVersion = OodleTextureSdkVersionToUseIfNone;
 		}
 		else
 		{
@@ -1310,15 +1293,15 @@ public:
 		const FOodleTextureVTable * VTable = GetOodleTextureVTable(CompressOodleTextureVersion);
 		if (VTable == nullptr)
 		{
-			UE_LOG(LogTextureFormatOodle,Error,
-				TEXT("Unsupported OodleTextureSdkVersion: %s"),
+			UE_LOGF(LogTextureFormatOodle,Error,
+				"Unsupported OodleTextureSdkVersion: %ls",
 				*CompressOodleTextureVersion.ToString()
 				);
 			
 			return false;
 		}
 
-		FName TextureFormatName = RemoveTFOPrefix( InBuildSettings.TextureFormatName );
+		FName TextureFormatName = InBuildSettings.TextureFormatName;
 		bool bIsVT = InBuildSettings.bVirtualStreamable;
 
 		// LogVerbosity 0 : never
@@ -1328,7 +1311,7 @@ public:
 
 		if ( GlobalFormatConfig.GetLocalDebugConfig().LogVerbosity >= 2 || (GlobalFormatConfig.GetLocalDebugConfig().LogVerbosity && bIsLargeMip) )
 		{
-			UE_LOG(LogTextureFormatOodle, Display, TEXT("Oodle%s %s encode %i x %i x %i to format %s%s (%s) lambda=%i effort=%i "),
+			UE_LOGF(LogTextureFormatOodle, Display, "Oodle%ls %ls encode %i x %i x %i to format %ls%ls (%ls) lambda=%i effort=%i ",
 				*CompressOodleTextureVersion.ToString(),
 				RDOLambda ? TEXT("RDO") : TEXT("non-RDO"), InImage.SizeX, InImage.SizeY, InImage.NumSlices, 
 				*TextureFormatName.ToString(),
@@ -1349,7 +1332,7 @@ public:
 		{
 			// BC4,5,6 should always be encoded to linear gamma
 			
-			UE_LOG(LogTextureFormatOodle, Display, TEXT("Image format %s (Oodle %s) encoded with non-Linear Gamma"), \
+			UE_LOGF(LogTextureFormatOodle, Display, "Image format %ls (Oodle %ls) encoded with non-Linear Gamma", \
 				*TextureFormatName.ToString(), *FString((VTable->fp_OodleTex_BC_GetName)(OodleBCN)) );
 		}
 
@@ -1453,7 +1436,7 @@ public:
 
 		bool bNeedsImageCopy = ImageFormat != InImage.Format ||
 			Gamma != InImage.GammaSpace ||
-			(CompressedPixelFormat == PF_DXT5 && TextureFormatName == GUnprefixedTextureFormatNameDXT5n) ||
+			(CompressedPixelFormat == PF_DXT5 && TextureFormatName == GTextureFormatNameDXT5n) ||
 			bDebugColor || bIsSpecial2U16;
 		FImage ImageCopy;
 		if (bNeedsImageCopy)
@@ -1503,7 +1486,7 @@ public:
 		
 
 		if ( CompressedPixelFormat == PF_DXT5 &&
-			TextureFormatName == GUnprefixedTextureFormatNameDXT5n)
+			TextureFormatName == GTextureFormatNameDXT5n)
 		{
 			// this is only used if Compat.UseDXT5NormalMaps
 
@@ -1654,7 +1637,7 @@ public:
 		}
 
 		/*
-		UE_LOG(LogTextureFormatOodle, Display, TEXT("bHasAlpha=%d OodlePF=%d=%s OodleBCN=%d=%s"),
+		UE_LOGF(LogTextureFormatOodle, Display, "bHasAlpha=%d OodlePF=%d=%ls OodleBCN=%d=%ls",
 			(int)bHasAlpha,
 			(int)OodlePF,
 			*FString((VTable->fp_OodleTex_PixelFormat_GetName)(OodlePF)),
@@ -1791,12 +1774,12 @@ public:
 							if (OodleErr == OodleTex_Err_Canceled)
 							{
 								// Cancelations are not real errors and don't belong in the "Warning" category.
-								UE_LOG(LogTextureFormatOodle, Display, TEXT("Oodle Texture encode cancelled by user request."));
+								UE_LOGF(LogTextureFormatOodle, Display, "Oodle Texture encode cancelled by user request.");
 							}
 							else
 							{
 								const char * OodleErrStr = (VTable->fp_OodleTex_Err_GetName)(OodleErr);
-								UE_LOG(LogTextureFormatOodle, Warning, TEXT("Oodle Texture encode failed!? %d=%s"), (int)OodleErr, ANSI_TO_TCHAR(OodleErrStr) );
+								UE_LOGF(LogTextureFormatOodle, Warning, "Oodle Texture encode failed!? %d=%ls", (int)OodleErr, ANSI_TO_TCHAR(OodleErrStr) );
 							}
 						}
 						return;
@@ -1942,7 +1925,7 @@ static void TFO_Plugins_Init()
 
 	if (OodleJobifyUseExampleJobify)
 	{
-		UE_LOG(LogTextureFormatOodle, Display, TEXT("Using Oodle Example Jobify"));
+		UE_LOGF(LogTextureFormatOodle, Display, "Using Oodle Example Jobify");
 
 		// Optionally we allow for users to use the internal Oodle job system instead of
 		// thunking to the Unreal task graph.
@@ -2018,7 +2001,7 @@ public:
 			}
 			else
 			{
-				UE_LOG(LogTextureFormatOodle,Warning,TEXT("Oodle Texture Init failed, not installed"));
+				UE_LOGF(LogTextureFormatOodle,Warning,"Oodle Texture Init failed, not installed");
 				delete ptr;
 		}
 		};

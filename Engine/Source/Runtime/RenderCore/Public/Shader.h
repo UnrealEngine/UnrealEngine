@@ -1065,7 +1065,7 @@ public:
 			RHIShader = GetResourceChecked().GetShader(ShaderContent->GetResourceIndex(), bRequired);
 			if (RHIShader == nullptr)
 			{
-				UE_LOG(LogShaders, Log, TEXT("Failed to create shader for type %s with resource index %d."), GetType()->GetName(), ShaderContent->GetResourceIndex());
+				UE_LOGF(LogShaders, Log, "Failed to create shader for type %ls with resource index %d.", GetType()->GetName(), ShaderContent->GetResourceIndex());
 				return nullptr;
 			}
 			checkSlow(RHIShader->GetFrequency() == Frequency);
@@ -1082,7 +1082,7 @@ public:
 			RHIShader = static_cast<FRHIGraphicsShader*>(GetResourceChecked().GetShader(ShaderContent->GetResourceIndex(), bRequired));
 			if (RHIShader == nullptr)
 			{
-				UE_LOG(LogShaders, Log, TEXT("Failed to create shader for type %s with resource index %d."), GetType()->GetName(), ShaderContent->GetResourceIndex());
+				UE_LOGF(LogShaders, Log, "Failed to create shader for type %ls with resource index %d.", GetType()->GetName(), ShaderContent->GetResourceIndex());
 				return nullptr;
 			}
 			checkSlow(IsValidGraphicsFrequency(RHIShader->GetFrequency()));

@@ -56,7 +56,7 @@ void FParametricFaceMesher::Mesh()
 
 	if (!GenerateCloud() || Grid.IsDegenerated())
 	{
-		UE_LOG(LogCADKernelBase, Warning, TEXT("The meshing of the surface %d failed due to a degenerated grid\n"), Face.GetId());
+		UE_LOGF(LogCADKernelBase, Warning, "The meshing of the surface %d failed due to a degenerated grid\n", Face.GetId());
 
 		Face.IsDegenerated();
 		Face.SetMeshedMarker();

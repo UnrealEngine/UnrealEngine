@@ -191,17 +191,17 @@ bool FSlateOpenGLTextureManager::LoadTexture(const FSlateBrush& InBrush, uint32&
 			}
 			else
 			{
-				UE_LOG(LogSlateOpenGL, Log, TEXT("Couldn't convert to raw data. [%s] '%s'"), *InBrush.GetResourceName().ToString(), *ResourcePath);
+				UE_LOGF(LogSlateOpenGL, Log, "Couldn't convert to raw data. [%ls] '%ls'", *InBrush.GetResourceName().ToString(), *ResourcePath);
 			}
 		}
 		else
 		{
-			UE_LOG(LogSlateOpenGL, Log, TEXT("Only pngs are supported in Slate. [%s] '%s'"), *InBrush.GetResourceName().ToString(), *ResourcePath);
+			UE_LOGF(LogSlateOpenGL, Log, "Only pngs are supported in Slate. [%ls] '%ls'", *InBrush.GetResourceName().ToString(), *ResourcePath);
 		}
 	}
 	else
 	{
-		UE_CLOG(!IsRunningCommandlet(), LogSlateOpenGL, Log, TEXT("Could not load file for Slate resource: [%s] '%s'"), *InBrush.GetResourceName().ToString(), *ResourcePath);
+		UE_CLOGF(!IsRunningCommandlet(), LogSlateOpenGL, Log, "Could not load file for Slate resource: [%ls] '%ls'", *InBrush.GetResourceName().ToString(), *ResourcePath);
 	}
 
 

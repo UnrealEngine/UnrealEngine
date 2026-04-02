@@ -725,7 +725,7 @@ namespace UE { namespace TasksTests
 	{
 		if (!FTaskGraphInterface::IsMultithread())
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("WARNING: TestLockFree disabled for non multi-threading platforms"));
+			UE_LOGF(LogConsoleResponse, Display, "WARNING: TestLockFree disabled for non multi-threading platforms");
 			return;
 		}
 
@@ -735,7 +735,7 @@ namespace UE { namespace TasksTests
 		const int32 MinWorkersForTest = 2; // With less than two threads we're not testing threading at all, so the test is pointless.
 		if (NumWorkers < MinWorkersForTest)
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("WARNING: TestLockFree disabled for current machine because of not enough worker threads.  Need %d, have %d."), MinWorkersForTest, NumWorkers);
+			UE_LOGF(LogConsoleResponse, Display, "WARNING: TestLockFree disabled for current machine because of not enough worker threads.  Need %d, have %d.", MinWorkersForTest, NumWorkers);
 			return;
 		}
 
@@ -754,7 +754,7 @@ namespace UE { namespace TasksTests
 		for (int32 Iter = 0; Iter < OuterIters; Iter++)
 		{
 			{
-				UE_LOG(LogTemp, Display, TEXT("******************************* Iter FIFO %d"), Iter);
+				UE_LOGF(LogTemp, Display, "******************************* Iter FIFO %d", Iter);
 				FTestRigFIFO Rig;
 				for (int32 Index = 0; Index < 1000; Index++)
 				{
@@ -865,11 +865,11 @@ namespace UE { namespace TasksTests
 					delete Item;
 				}
 
-				UE_LOG(LogTemp, Display, TEXT("******************************* Pass FTestRigFIFO"));
+				UE_LOGF(LogTemp, Display, "******************************* Pass FTestRigFIFO");
 
 			}
 			{
-				UE_LOG(LogTemp, Display, TEXT("******************************* Iter LIFO %d"), Iter);
+				UE_LOGF(LogTemp, Display, "******************************* Iter LIFO %d", Iter);
 				FTestRigLIFO Rig;
 				for (int32 Index = 0; Index < 1000; Index++)
 				{
@@ -883,7 +883,7 @@ namespace UE { namespace TasksTests
 					{
 						if (Index % 200000 == 1)
 						{
-							//UE_LOG(LogTemp, Log, TEXT("%8d iters thread=%d"), Index, int32(WorkerIndex));
+							//UE_LOGF(LogTemp, Log, "%8d iters thread=%d", Index, int32(WorkerIndex));
 						}
 						if (Stream.FRand() < .03f)
 						{
@@ -984,7 +984,7 @@ namespace UE { namespace TasksTests
 					delete Item;
 				}
 
-				UE_LOG(LogTemp, Display, TEXT("******************************* Pass FTestRigLIFO"));
+				UE_LOGF(LogTemp, Display, "******************************* Pass FTestRigLIFO");
 			}
 		}
 	}

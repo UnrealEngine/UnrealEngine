@@ -85,7 +85,7 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 {
 	uint64 CycleStart = FPlatformTime::Cycles64();
 
-	UE_LOG(LogVulkanRHI, Log, TEXT("Starting late shader associations..."));
+	UE_LOGF(LogVulkanRHI, Log, "Starting late shader associations...");
 
 	TArray<FShaderPair>     Shaders;
 	TSet<const FRHIShader*> ShaderSet;
@@ -172,7 +172,7 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 		}
 	}
 
-	UE_LOG(LogVulkanRHI, Log, TEXT("Late shader associations ignored %u pipelines based on frame fences"), IgnoredPipelines);
+	UE_LOGF(LogVulkanRHI, Log, "Late shader associations ignored %u pipelines based on frame fences", IgnoredPipelines);
 
 	// Parallelize as much as possible to avoid timeouts
 	ParallelFor(Shaders.Num(), [CycleStart, TimeLimitSeconds, &Shaders](int32 Index)
@@ -183,7 +183,7 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 		{
 			UE_CALL_ONCE([Elapsed]
 			{
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Late shader associations timed out at %.0fs"), Elapsed);
+				UE_LOGF(LogVulkanRHI, Warning, "Late shader associations timed out at %.0fs", Elapsed);
 			});
 			return;
 		}
@@ -211,7 +211,7 @@ void AftermathLateAssociate(float TimeLimitSeconds, uint32 FrameLimit)
 	});
 	
 	double TimeMS = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - CycleStart);
-	UE_LOG(LogVulkanRHI, Log, TEXT("Created late shader associations, took %.0fms"), TimeMS);
+	UE_LOGF(LogVulkanRHI, Log, "Created late shader associations, took %.0fms", TimeMS);
 }
 #endif // NV_AFTERMATH
 
@@ -436,7 +436,7 @@ namespace VulkanRHI
 		}
 
 		FString Message = FString::Printf(TEXT("%s failed, VkResult=%d\n at %s:%u \n with error %s"), ANSI_TO_TCHAR(VkFunction), (int32)Result, ANSI_TO_TCHAR(Filename), Line, *ErrorString);
-#define VULKAN_PRINT_ERROR_MSG(Verbosity) UE_LOG(LogVulkanRHI, Verbosity, TEXT("%s"), *Message)
+#define VULKAN_PRINT_ERROR_MSG(Verbosity) UE_LOGF(LogVulkanRHI, Verbosity, "%ls", *Message)
 
 		if (GIsGPUCrashed)
 		{
@@ -517,7 +517,7 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 
 		if (!ShaderDiagnostics.IsEmpty())
 		{
-			UE_LOG(LogVulkanRHI, Error, TEXT("Shader diagnostic messages and asserts:%s\r\n"), *ShaderDiagnostics);
+			UE_LOGF(LogVulkanRHI, Error, "Shader diagnostic messages and asserts:%ls\r\n", *ShaderDiagnostics);
 		}
 	}
 
@@ -575,12 +575,8 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 						return VendorStr;
 					};
 
-					UE_LOG(LogVulkanRHI, Error, 
-						TEXT("\nDEVICE FAULT REPORT:\n")
-						TEXT("* Description: %s\n")
-						TEXT("* Address Info: %s\n")
-						TEXT("* Vendor Info: %s\n")
-						TEXT("* Vendor Binary Size: %llu\n"),
+					UE_LOGF(LogVulkanRHI, Error, 
+						"\nDEVICE FAULT REPORT:\n" "* Description: %ls\n" "* Address Info: %ls\n" "* Vendor Info: %ls\n" "* Vendor Binary Size: %llu\n",
 
 						StringCast<TCHAR>((UTF8CHAR*)FaultInfo.description).Get(), *ReportAddrToStr(), *ReportVendorToStr(), FaultCounts.vendorBinarySize
 					);
@@ -618,7 +614,7 @@ void FVulkanDynamicRHI::DumpCrashMarkers()
 				{
 					check(Checkpoints[Index].sType == VK_STRUCTURE_TYPE_CHECKPOINT_DATA_NV);
 					FRHIBreadcrumbNode* Breadcrumb = (FRHIBreadcrumbNode*)Checkpoints[Index].pCheckpointMarker;
-					UE_LOG(LogVulkanRHI, Error, TEXT("[VK_NV_device_diagnostic_checkpoints] %i: Stage %s (0x%08x), %s"),
+					UE_LOGF(LogVulkanRHI, Error, "[VK_NV_device_diagnostic_checkpoints] %i: Stage %ls (0x%08x), %ls",
 						Index, VK_TYPE_TO_STRING(VkPipelineStageFlagBits, Checkpoints[Index].stage), Checkpoints[Index].stage,
 						*Breadcrumb->GetFullPath());
 				}

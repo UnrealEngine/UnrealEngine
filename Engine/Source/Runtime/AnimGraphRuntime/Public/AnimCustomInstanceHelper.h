@@ -136,7 +136,7 @@ public:
 					}
 					else
 					{
-						UE_LOG(LogAnimation, Warning, TEXT("Currently Sequencer doesn't support Source Instance. They're not compatible to work together."));
+						UE_LOGF(LogAnimation, Warning, "Currently Sequencer doesn't support Source Instance. They're not compatible to work together.");
 					}
 				}
 				// if source is same as what's requested, just return this.

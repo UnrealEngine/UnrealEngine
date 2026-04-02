@@ -23,17 +23,17 @@ IAdvertisingProvider * FAdvertising::GetAdvertisingProvider( const FName& Provid
 		IAdvertisingProvider * Module = FModuleManager::Get().LoadModulePtr<IAdvertisingProvider>(ProviderName);
 		if ( Module != NULL )
 		{
-			UE_LOG(LogAdvertising, Log, TEXT("Creating Advertising provider %s"), *ProviderName.ToString());
+			UE_LOGF(LogAdvertising, Log, "Creating Advertising provider %ls", *ProviderName.ToString());
 			return Module;
 		}
 		else
 		{
-			UE_LOG(LogAdvertising, Warning, TEXT("Failed to find Advertising provider named %s."), *ProviderName.ToString());
+			UE_LOGF(LogAdvertising, Warning, "Failed to find Advertising provider named %ls.", *ProviderName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogAdvertising, Warning, TEXT("GetAdvertisingProvider called with a module name of None."));
+		UE_LOGF(LogAdvertising, Warning, "GetAdvertisingProvider called with a module name of None.");
 	}
 	return NULL;
 }

@@ -63,7 +63,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 	{
 		uint64 CycleStart = FPlatformTime::Cycles64();
 
-		UE_LOG(LogD3D12RHI, Log, TEXT("Starting late shader associations..."));
+		UE_LOGF(LogD3D12RHI, Log, "Starting late shader associations...");
 
 		TArray<FRHIShader*> Shaders;
 		TSet<FRHIShader*>   ShaderSet;
@@ -168,7 +168,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 			}
 		}
 
-		UE_LOG(LogD3D12RHI, Log, TEXT("Late shader associations ignored %u pipelines based on frame fences"), IgnoredPipelines);
+		UE_LOGF(LogD3D12RHI, Log, "Late shader associations ignored %u pipelines based on frame fences", IgnoredPipelines);
 
 		// Parallelize as much as possible to avoid timeouts
 		ParallelFor(Shaders.Num(), [CycleStart, TimeLimitSeconds, &Shaders](int32 Index)
@@ -179,7 +179,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 			{
 				UE_CALL_ONCE([Elapsed]
 				{
-					UE_LOG(LogD3D12RHI, Warning, TEXT("Late shader associations timed out at %.0fs"), Elapsed);
+					UE_LOGF(LogD3D12RHI, Warning, "Late shader associations timed out at %.0fs", Elapsed);
 				});
 				return;
 			}
@@ -226,7 +226,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 		});
 		
 		double TimeMS = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - CycleStart);
-		UE_LOG(LogD3D12RHI, Log, TEXT("Created late shader associations, took %.0fms"), TimeMS);
+		UE_LOGF(LogD3D12RHI, Log, "Created late shader associations, took %.0fms", TimeMS);
 	}
 
 	FCommandList RegisterCommandList(ID3D12CommandList* D3DCommandList)
@@ -237,7 +237,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 			GFSDK_Aftermath_Result Result = GFSDK_Aftermath_DX12_CreateContextHandle(D3DCommandList, &Handle);
 			if (Result != GFSDK_Aftermath_Result_Success)
 			{
-				UE_LOG(LogD3D12RHI, VeryVerbose, TEXT("GFSDK_Aftermath_DX12_CreateContextHandle failed: 0x%08x"), Result);
+				UE_LOGF(LogD3D12RHI, VeryVerbose, "GFSDK_Aftermath_DX12_CreateContextHandle failed: 0x%08x", Result);
 				Handle = {};
 			}
 		}
@@ -250,7 +250,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 		if (IsEnabled() && CommandList)
 		{
 			GFSDK_Aftermath_Result Result = GFSDK_Aftermath_ReleaseContextHandle(CommandList);
-			UE_CLOG(Result != GFSDK_Aftermath_Result_Success, LogD3D12RHI, VeryVerbose, TEXT("GFSDK_Aftermath_ReleaseContextHandle failed: 0x%08x"), Result);
+			UE_CLOGF(Result != GFSDK_Aftermath_Result_Success, LogD3D12RHI, VeryVerbose, "GFSDK_Aftermath_ReleaseContextHandle failed: 0x%08x", Result);
 		}
 	}
 
@@ -262,7 +262,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 			GFSDK_Aftermath_Result Result = GFSDK_Aftermath_DX12_RegisterResource(D3DResource, &Handle);
 			if (Result != GFSDK_Aftermath_Result_Success)
 			{
-				UE_LOG(LogD3D12RHI, VeryVerbose, TEXT("GFSDK_Aftermath_DX12_RegisterResource failed: 0x%08x"), Result);
+				UE_LOGF(LogD3D12RHI, VeryVerbose, "GFSDK_Aftermath_DX12_RegisterResource failed: 0x%08x", Result);
 				Handle = {};
 			}
 		}
@@ -274,7 +274,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 		if (IsResourceTrackingEnabled() && Resource)
 		{
 			GFSDK_Aftermath_Result Result = GFSDK_Aftermath_DX12_UnregisterResource(Resource);
-			UE_CLOG(Result != GFSDK_Aftermath_Result_Success, LogD3D12RHI, VeryVerbose, TEXT("GFSDK_Aftermath_DX12_UnregisterResource failed: 0x%08x"), Result);
+			UE_CLOGF(Result != GFSDK_Aftermath_Result_Success, LogD3D12RHI, VeryVerbose, "GFSDK_Aftermath_DX12_UnregisterResource failed: 0x%08x", Result);
 		}
 	}
 
@@ -285,7 +285,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 		if (Marker)
 		{
 			GFSDK_Aftermath_Result Result = GFSDK_Aftermath_SetEventMarker(CommandList, Marker.GetPtr(), Marker.GetSize());
-			UE_CLOG(Result != GFSDK_Aftermath_Result_Success, LogD3D12RHI, VeryVerbose, TEXT("GFSDK_Aftermath_SetEventMarker failed in BeginBreadcrumb: 0x%08x"), Result);
+			UE_CLOGF(Result != GFSDK_Aftermath_Result_Success, LogD3D12RHI, VeryVerbose, "GFSDK_Aftermath_SetEventMarker failed in BeginBreadcrumb: 0x%08x", Result);
 		}
 	}
 
@@ -295,7 +295,7 @@ namespace UE::RHICore::Nvidia::Aftermath::D3D12
 		if (Marker)
 		{
 			GFSDK_Aftermath_Result Result = GFSDK_Aftermath_SetEventMarker(CommandList, Marker.GetPtr(), Marker.GetSize());
-			UE_CLOG(Result != GFSDK_Aftermath_Result_Success, LogD3D12RHI, VeryVerbose, TEXT("GFSDK_Aftermath_SetEventMarker failed in EndBreadcrumb: 0x%08x"), Result);
+			UE_CLOGF(Result != GFSDK_Aftermath_Result_Success, LogD3D12RHI, VeryVerbose, "GFSDK_Aftermath_SetEventMarker failed in EndBreadcrumb: 0x%08x", Result);
 		}
 	}
 #endif

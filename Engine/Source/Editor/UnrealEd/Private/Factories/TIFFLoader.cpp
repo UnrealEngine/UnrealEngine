@@ -104,7 +104,7 @@ bool FTiffLoadHelper::Load(const uint8 * Buffer, uint32 Length)
 	// FreeImage keeps all images upside-down
 	if (!ensure(FreeImage_FlipVertical(Bitmap)))
 	{
-		UE_LOG(LogTIFFLoader, Error, TEXT("Can't flip TIFF image"));
+		UE_LOGF(LogTIFFLoader, Error, "Can't flip TIFF image");
 	}
 
 	int32 BitsPerPixel = FreeImage_GetBPP(Bitmap);
@@ -183,7 +183,7 @@ bool FTiffLoadHelper::Load(const uint8 * Buffer, uint32 Length)
 
 	if (!bIsSourceSupported)
 	{
-		UE_LOG(LogTIFFLoader, Error, TEXT("Unsupported TIFF format"));
+		UE_LOGF(LogTIFFLoader, Error, "Unsupported TIFF format");
 		return false;
 	}
 

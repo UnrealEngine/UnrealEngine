@@ -759,7 +759,7 @@ void FPhysScene_Chaos::RemoveObject(FSkeletalMeshPhysicsProxy* InObject)
 
 	if(NumRemoved == 0)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed."));
+		UE_LOGF(LogChaos, Warning, "Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed.");
 	}
 
 	RemoveFromComponentMaps(InObject);
@@ -778,7 +778,7 @@ void FPhysScene_Chaos::RemoveObject(FStaticMeshPhysicsProxy* InObject)
 
 	if(NumRemoved == 0)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed."));
+		UE_LOGF(LogChaos, Warning, "Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed.");
 	}
 
 	RemoveFromComponentMaps(InObject);
@@ -797,7 +797,7 @@ void FPhysScene_Chaos::RemoveObject(Chaos::FSingleParticlePhysicsProxy* InObject
 
 	if (NumRemoved == 0)
 	{
-		UE_LOG(LogChaos, Warning, TEXT("Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed."));
+		UE_LOGF(LogChaos, Warning, "Attempted to remove an object that wasn't found in its solver's gamethread storage - it's likely the solver has been mistakenly changed.");
 	}
 
 	RemoveFromComponentMaps(InObject);
@@ -1406,7 +1406,7 @@ void FPhysScene_Chaos::OnUpdateWorldPause()
 		Chaos::IDispatcher* const PhysDispatcher = ChaosModule->GetDispatcher();
 		if (PhysDispatcher)
 		{
-			UE_LOG(LogFPhysScene_ChaosSolver, Verbose, TEXT("FPhysScene_Chaos::OnUpdateWorldPause() pause status changed for actor %s, bIsPaused = %d"), Actor ? *Actor->GetName() : TEXT("None"), bIsPaused);
+			UE_LOGF(LogFPhysScene_ChaosSolver, Verbose, "FPhysScene_Chaos::OnUpdateWorldPause() pause status changed for actor %ls, bIsPaused = %d", Actor ? *Actor->GetName() : TEXT("None"), bIsPaused);
 			PhysDispatcher->EnqueueCommandImmediate(SceneSolver, [bIsPaused](Chaos::FPhysicsSolver* Solver)
 			{
 				Solver->SetPaused(bIsPaused);
@@ -2018,10 +2018,10 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 					{
 						if (GKinematicDeferralLogInvalidBodies)
 						{
-							UE_LOG(LogChaos, Warning, TEXT("\n"
+							UE_LOGF(LogChaos, Warning, "\n"
 								"Invalid FBodyInstance in FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMesh - Gathering Proxies\n"
-								"SkeletalMesh: %s\n"
-								"OwningActor: %s"),
+								"SkeletalMesh: %ls\n"
+								"OwningActor: %ls",
 								*SkelComp->GetName(),
 								*(SkelComp->GetOwner() ? SkelComp->GetOwner()->GetName() : FString("None")));
 						}
@@ -2033,10 +2033,10 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 					{
 						if (GKinematicDeferralLogInvalidBodies)
 						{
-							UE_LOG(LogChaos, Warning, TEXT("\n"
+							UE_LOGF(LogChaos, Warning, "\n"
 								"Invalid FPhysicsActorHandle in FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMesh - Gathering Proxies\n"
-								"SkeletalMesh: %s\n"
-								"OwningActor: %s"),
+								"SkeletalMesh: %ls\n"
+								"OwningActor: %ls",
 								*SkelComp->GetName(),
 								*(SkelComp->GetOwner() ? SkelComp->GetOwner()->GetName() : FString("None")));
 						}
@@ -2103,10 +2103,10 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 					{
 						if (GKinematicDeferralLogInvalidBodies)
 						{
-							UE_LOG(LogChaos, Warning, TEXT("\n"
+							UE_LOGF(LogChaos, Warning, "\n"
 								"Invalid FBodyInstance in FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMesh - Add to Teleport Pool\n"
-								"SkeletalMesh: %s\n"
-								"OwningActor: %s"),
+								"SkeletalMesh: %ls\n"
+								"OwningActor: %ls",
 								*SkelComp->GetName(),
 								*(SkelComp->GetOwner() ? SkelComp->GetOwner()->GetName() : FString("None")));
 						}
@@ -2118,10 +2118,10 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 					{
 						if (GKinematicDeferralLogInvalidBodies)
 						{
-							UE_LOG(LogChaos, Warning, TEXT("\n"
+							UE_LOGF(LogChaos, Warning, "\n"
 								"Invalid FPhysicsActorHandle in FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMesh - Add to Teleport Pool\n"
-								"SkeletalMesh: %s\n"
-								"OwningActor: %s"),
+								"SkeletalMesh: %ls\n"
+								"OwningActor: %ls",
 								*SkelComp->GetName(),
 								*(SkelComp->GetOwner() ? SkelComp->GetOwner()->GetName() : FString("None")));
 						}
@@ -2160,7 +2160,7 @@ void FPhysScene_Chaos::UpdateKinematicsOnDeferredSkelMeshes()
 							}
 							else
 							{
-								UE_LOG(LogChaos,Log,TEXT("Bone Index %d out of bounds (%d Bones)"), BoneIndex, ComponentSpaceTransforms.Num());
+								UE_LOGF(LogChaos,Log,"Bone Index %d out of bounds (%d Bones)", BoneIndex, ComponentSpaceTransforms.Num());
 							}
 						}
 					}
@@ -2760,7 +2760,7 @@ void FPhysScene_Chaos::ResimNFrames(const int32 NumFramesRequested)
 				const TArray<FDesyncedParticleInfo> DesyncedParticles = Solver->GetRewindData()->ComputeDesyncInfo();
 				if(DesyncedParticles.Num())
 				{
-					UE_LOG(LogChaos,Log,TEXT("Resim had %d desyncs"),DesyncedParticles.Num());
+					UE_LOGF(LogChaos,Log,"Resim had %d desyncs",DesyncedParticles.Num());
 					for(const FDesyncedParticleInfo& Info : DesyncedParticles)
 					{
 						const FBodyInstance* BI = ChaosInterface::GetUserData(Info.Particle);

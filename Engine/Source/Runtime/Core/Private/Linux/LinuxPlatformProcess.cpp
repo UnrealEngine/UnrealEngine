@@ -22,7 +22,7 @@ const TCHAR* FLinuxPlatformProcess::BaseDir()
 		if (!CmdLineFile)
 		{
 			int ErrNo = errno;
-			UE_LOG(LogHAL, Fatal, TEXT("fopen() for cmdline failed with errno = %d (%s)"), ErrNo,
+			UE_LOGF(LogHAL, Fatal, "fopen() for cmdline failed with errno = %d (%ls)", ErrNo,
 				StringCast< TCHAR >(strerror(ErrNo)).Get());
 			// unreachable
 			return CachedResult;
@@ -56,7 +56,7 @@ const TCHAR* FLinuxPlatformProcess::BaseDir()
 			if (readlink( "/proc/self/exe", SelfPath, UE_ARRAY_COUNT(SelfPath) - 1) == -1)
 			{
 				int ErrNo = errno;
-				UE_LOG(LogHAL, Fatal, TEXT("readlink() failed with errno = %d (%s)"), ErrNo,
+				UE_LOGF(LogHAL, Fatal, "readlink() failed with errno = %d (%ls)", ErrNo,
 					StringCast< TCHAR >(strerror(ErrNo)).Get());
 				// unreachable
 				return CachedResult;

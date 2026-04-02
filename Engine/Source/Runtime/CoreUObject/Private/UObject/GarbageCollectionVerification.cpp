@@ -100,7 +100,7 @@ public:
 					DebugInfo = TEXT("Native Reference");
 				}
 
-				UE_LOG(LogGarbage, Fatal, TEXT("Invalid object while verifying Disregard for GC assumptions: 0x%016llx, ReferencingObject: %s, %s, MemberId: %d"),
+				UE_LOGF(LogGarbage, Fatal, "Invalid object while verifying Disregard for GC assumptions: 0x%016llx, ReferencingObject: %ls, %ls, MemberId: %d",
 					(int64)(PTRINT)Object,
 					ReferencingObject ? *ReferencingObject->GetFullName() : TEXT("NULL"),
 					*DebugInfo, MemberId.AsPrintableIndex());
@@ -112,7 +112,7 @@ public:
 					  GUObjectArray.ObjectToObjectItem(Object)->GetOwnerIndex() > 0 ||
 					  GUObjectArray.ObjectToObjectItem(Object)->HasAnyFlags(EInternalObjectFlags::ClusterRoot)))
 			{
-				UE_LOG(LogGarbage, Warning, TEXT("Disregard for GC object %s referencing %s which is not part of root set. Property: %s"),
+				UE_LOGF(LogGarbage, Warning, "Disregard for GC object %ls referencing %ls which is not part of root set. Property: %ls",
 					*GetFullNameSafe(ReferencingObject),
 					*Object->GetFullName(),
 					ObjectsToSerializeStruct.SchemaStack ? *ObjectsToSerializeStruct.SchemaStack->ToString() : TEXT("unknown"));
@@ -153,7 +153,7 @@ void VerifyGCAssumptions()
 		CollectReferences(Processor, Context);
 	});
 
-	UE_CLOG(Processor.GetErrorCount() > 0, LogGarbage, Fatal, TEXT("Encountered %d object(s) breaking Disregard for GC assumptions. Please check log for details."), Processor.GetErrorCount());
+	UE_CLOGF(Processor.GetErrorCount() > 0, LogGarbage, Fatal, "Encountered %d object(s) breaking Disregard for GC assumptions. Please check log for details.", Processor.GetErrorCount());
 }
 
 /**
@@ -226,7 +226,7 @@ public:
 				DumpClusterToLog(*Cluster, true, true);
 #endif
 
-				UE_LOG(LogGarbage, Fatal, TEXT("Invalid object while verifying cluster assumptions: 0x%016llx, ReferencingObject: %s, %s, MemberId: %d"),
+				UE_LOGF(LogGarbage, Fatal, "Invalid object while verifying cluster assumptions: 0x%016llx, ReferencingObject: %ls, %ls, MemberId: %d",
 					(int64)(PTRINT)Object,
 					ReferencingObject ? *ReferencingObject->GetFullName() : TEXT("NULL"),
 					*DebugInfo, MemberId.AsPrintableIndex());
@@ -245,12 +245,12 @@ public:
 					const FUObjectItem* OtherClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(OtherClusterRootIndex);
 					check(OtherClusterRootItem && OtherClusterRootItem->GetObject());
 					UObject* OtherClusterRootObject = static_cast<UObject*>(OtherClusterRootItem->GetObject());
-					UE_CLOG(
+					UE_CLOGF(
 						OtherClusterRootIndex != Cluster->RootIndex  // Same cluster is legal 
 					&&	!Cluster->ReferencedClusters.Contains(OtherClusterRootIndex)  // cluster-cluster reference is legal
 					&&  !Cluster->MutableObjects.Contains(OtherClusterRootIndex),  // reference to an external object which later became a cluster root is legal 
 						LogGarbage, Warning,
-						TEXT("Object %s from source cluster %s (%d) is referencing cluster root object %s (0x%016llx) (%d) which is not referenced by the source cluster."),
+						"Object %ls from source cluster %ls (%d) is referencing cluster root object %ls (0x%016llx) (%d) which is not referenced by the source cluster.",
 						*GetFullNameSafe(ReferencingObject),
 						*ClusterRootObject->GetFullName(),
 						ClusterRootObjectItem->GetClusterIndex(),
@@ -264,7 +264,7 @@ public:
 				) 
 				{
 					// There is a danger this object could be freed leaving a dangling pointer in an object inside the cluster
-					UE_LOG(LogGarbage, Warning, TEXT("Object %s (0x%016llx) from cluster %s (0x%016llx / 0x%016llx) is referencing 0x%016llx %s which is not part of root set or cluster."),
+					UE_LOGF(LogGarbage, Warning, "Object %ls (0x%016llx) from cluster %ls (0x%016llx / 0x%016llx) is referencing 0x%016llx %ls which is not part of root set or cluster.",
 						*CurrentObject->GetFullName(),
 						(int64)(PTRINT)CurrentObject,
 						*ClusterRootObject->GetFullName(),
@@ -287,12 +287,12 @@ public:
 				const FUObjectItem* OtherClusterRootItem = GUObjectArray.IndexToObjectUnsafeForGC(OtherClusterRootIndex);
 				check(OtherClusterRootItem && OtherClusterRootItem->GetObject());
 				UObject* OtherClusterRootObject = static_cast<UObject*>(OtherClusterRootItem->GetObject());
-				UE_CLOG(
+				UE_CLOGF(
 						OtherClusterRootIndex != Cluster->RootIndex  // Same cluster is legal 
 					&&	!Cluster->ReferencedClusters.Contains(OtherClusterRootIndex)  // Cluster-cluster reference 
 					&&	!Cluster->MutableObjects.Contains(GUObjectArray.ObjectToIndex(Object)), // Reference to an object which was later clustered
 					LogGarbage, Warning,
-					TEXT("Object %s from source cluster %s (%d) is referencing object %s (0x%016llx) from cluster %s (%d) which is not referenced by the source cluster."),
+					"Object %ls from source cluster %ls (%d) is referencing object %ls (0x%016llx) from cluster %ls (%d) which is not referenced by the source cluster.",
 					*GetFullNameSafe(ReferencingObject),
 					*ClusterRootObject->GetFullName(),
 					ClusterRootObjectItem->GetClusterIndex(),
@@ -325,10 +325,10 @@ public:
 			check(CurrentObject);
 
 			const FUObjectItem* ClusterRootObjectItem = GUObjectArray.ObjectToObjectItem(ClusterRootObject);
-			UE_CLOG(
+			UE_CLOGF(
 				!Cluster->MutableCells.Contains(Cell),
 				LogGarbage, Warning,
-				TEXT("Object %s from source cluster %s (%d) is referencing cell (0x%016llx) which is not part of cluster."),
+				"Object %ls from source cluster %ls (%d) is referencing cell (0x%016llx) which is not part of cluster.",
 				*GetFullNameSafe(ReferencingObject),
 				*ClusterRootObject->GetFullName(),
 				ClusterRootObjectItem->GetClusterIndex(),
@@ -383,7 +383,7 @@ void VerifyClustersAssumptions()
 	});
 
 
-	UE_CLOG(NumErrors.GetValue() > 0, LogGarbage, Fatal, TEXT("Encountered %d object(s) breaking GC Clusters assumptions. Please check log for details."), NumErrors.GetValue());
+	UE_CLOGF(NumErrors.GetValue() > 0, LogGarbage, Fatal, "Encountered %d object(s) breaking GC Clusters assumptions. Please check log for details.", NumErrors.GetValue());
 }
 
 void VerifyObjectFlags()
@@ -410,7 +410,7 @@ void VerifyObjectFlags()
 				bool bHasInternalFlag = ObjectItem.HasAnyFlags(EInternalObjectFlags::Garbage);
 				if (bHasObjectFlag != bHasInternalFlag)
 				{
-					UE_LOG(LogGarbage, Warning, TEXT("RF_Garbage (%d) and EInternalObjectFlags::Garbage (%d) flag mismatch on %s%s"),
+					UE_LOGF(LogGarbage, Warning, "RF_Garbage (%d) and EInternalObjectFlags::Garbage (%d) flag mismatch on %ls%ls",
 						(int32)bHasObjectFlag,
 						(int32)bHasInternalFlag,
 						*FReferenceChainSearch::GetObjectFlags(FGCObjectInfo(Object)),
@@ -421,7 +421,7 @@ void VerifyObjectFlags()
 
 				if (!FGCFlags::IsReachable_ForGC(&ObjectItem) && !GUObjectArray.IsDisregardForGC(Object))
 				{
-					UE_LOG(LogGarbage, Warning, TEXT("Object %s%s is NOT marked as Reachable at the beginning of GC"),
+					UE_LOGF(LogGarbage, Warning, "Object %ls%ls is NOT marked as Reachable at the beginning of GC",
 						*FReferenceChainSearch::GetObjectFlags(FGCObjectInfo(Object)),
 						*Object->GetFullName());
 
@@ -430,7 +430,7 @@ void VerifyObjectFlags()
 
 				if (FGCFlags::IsMaybeUnreachable_ForGC(&ObjectItem) || ObjectItem.IsUnreachable())
 				{
-					UE_LOG(LogGarbage, Warning, TEXT("Object %s%s is marked with at least one of the unreachable flags at the beginning of GC"),
+					UE_LOGF(LogGarbage, Warning, "Object %ls%ls is marked with at least one of the unreachable flags at the beginning of GC",
 						*FReferenceChainSearch::GetObjectFlags(FGCObjectInfo(Object)),
 						*Object->GetFullName());
 
@@ -440,7 +440,7 @@ void VerifyObjectFlags()
 		}
 	});
 
-	UE_CLOG(NumErrors > 0, LogGarbage, Fatal, TEXT("Encountered %d object(s) breaking Object and Internal flag assumptions. Please check log for details."), (uint32)NumErrors);
+	UE_CLOGF(NumErrors > 0, LogGarbage, Fatal, "Encountered %d object(s) breaking Object and Internal flag assumptions. Please check log for details.", (uint32)NumErrors);
 }
 
 /**
@@ -502,7 +502,7 @@ public:
 					ReferencingObjectName = GetFullNameSafe(ReferencingObject);
 				}
 
-				UE_LOG(LogGarbage, Warning, TEXT("Object %s%s is being referenced by reachable object %s through %s"),
+				UE_LOGF(LogGarbage, Warning, "Object %ls%ls is being referenced by reachable object %ls through %ls",
 					*FReferenceChainSearch::GetObjectFlags(FGCObjectInfo(Object)),
 					*Object->GetFullName(),
 					*ReferencingObjectName,
@@ -545,7 +545,7 @@ void VerifyNoUnreachableObjects(int32 NumUnreachable)
 				{
 					if (FGCFlags::IsMaybeUnreachable_ForGC(&ObjectItem))
 					{
-						UE_LOG(LogGarbage, Warning, TEXT("Object [%d] %s%s is still marked as MaybeUnreachable after Reachability Analysis is complete."),
+						UE_LOGF(LogGarbage, Warning, "Object [%d] %ls%ls is still marked as MaybeUnreachable after Reachability Analysis is complete.",
 							ObjectIndexInGlobalArray,
 							*FReferenceChainSearch::GetObjectFlags(FGCObjectInfo(Object)),
 							*Object->GetFullName());
@@ -553,7 +553,7 @@ void VerifyNoUnreachableObjects(int32 NumUnreachable)
 					}
 					if (!FGCFlags::IsReachable_ForGC(&ObjectItem) && !GUObjectArray.IsDisregardForGC(Object))
 					{
-						UE_LOG(LogGarbage, Warning, TEXT("Object [%d] %s%s is NOT marked as Unreachable and NOT marked as Reachable."),
+						UE_LOGF(LogGarbage, Warning, "Object [%d] %ls%ls is NOT marked as Unreachable and NOT marked as Reachable.",
 							ObjectIndexInGlobalArray,
 							*FReferenceChainSearch::GetObjectFlags(FGCObjectInfo(Object)),
 							*Object->GetFullName());
@@ -567,7 +567,7 @@ void VerifyNoUnreachableObjects(int32 NumUnreachable)
 
 					if (FGCFlags::IsReachable_ForGC(&ObjectItem))
 					{
-						UE_LOG(LogGarbage, Warning, TEXT("Object [%d] %s%s is still marked as Reachable."),
+						UE_LOGF(LogGarbage, Warning, "Object [%d] %ls%ls is still marked as Reachable.",
 							ObjectIndexInGlobalArray,
 							*FReferenceChainSearch::GetObjectFlags(FGCObjectInfo(Object)),
 							*Object->GetFullName());
@@ -593,12 +593,12 @@ void VerifyNoUnreachableObjects(int32 NumUnreachable)
 	if (VerifiedNumUnreachable.load() != NumUnreachable)
 	{
 		NumErrors++;
-		UE_LOG(LogGarbage, Warning, TEXT("The actual number of objects with the Unreachable flag (%d) does not match the number of gathered unreachable objects (%d)."), VerifiedNumUnreachable.load(), NumUnreachable);
+		UE_LOGF(LogGarbage, Warning, "The actual number of objects with the Unreachable flag (%d) does not match the number of gathered unreachable objects (%d).", VerifiedNumUnreachable.load(), NumUnreachable);
 	}
 
-	UE_CLOG(NumErrors > 0, LogGarbage, Fatal, TEXT("Detected %d case(s) of breaking reachability assumptions."), NumErrors.load());
+	UE_CLOGF(NumErrors > 0, LogGarbage, Fatal, "Detected %d case(s) of breaking reachability assumptions.", NumErrors.load());
 
-	UE_LOG(LogGarbage, Log, TEXT("%f ms for VerifyNoUnreachableObjects"), (FPlatformTime::Seconds() - StartTime) * 1000);
+	UE_LOGF(LogGarbage, Log, "%f ms for VerifyNoUnreachableObjects", (FPlatformTime::Seconds() - StartTime) * 1000);
 }
 
 #endif // VERIFY_DISREGARD_GC_ASSUMPTIONS
@@ -613,7 +613,7 @@ void FScopedCBDProfile::DumpProfile()
 	int32 NumPrint = 0;
 	for (auto& Item : CBDTimings)
 	{
-		UE_LOG(LogGarbage, Log, TEXT("    %6d cnt %6.2fus per   %6.2fms total  %s"), Item.Value.Items, 1000.0f * 1000.0f * Item.Value.TotalTime / float(Item.Value.Items), 1000.0f * Item.Value.TotalTime, *Item.Key.ToString());
+		UE_LOGF(LogGarbage, Log, "    %6d cnt %6.2fus per   %6.2fms total  %ls", Item.Value.Items, 1000.0f * 1000.0f * Item.Value.TotalTime / float(Item.Value.Items), 1000.0f * Item.Value.TotalTime, *Item.Key.ToString());
 		if (NumPrint++ > 3000000000)
 		{
 			break;

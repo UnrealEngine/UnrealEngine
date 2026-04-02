@@ -25,35 +25,35 @@
 
 void UImportAssetsCommandlet::PrintUsage()
 {
-	UE_LOG(LogAutomatedImport, Display, TEXT("LogAutomatedImport Usage: LogAutomatedImport {arglist}"));
-	UE_LOG(LogAutomatedImport, Display, TEXT("Arglist:"));
+	UE_LOGF(LogAutomatedImport, Display, "LogAutomatedImport Usage: LogAutomatedImport {arglist}");
+	UE_LOGF(LogAutomatedImport, Display, "Arglist:");
 
-	UE_LOG(LogAutomatedImport, Display, TEXT("-help or -?"));
-	UE_LOG(LogAutomatedImport, Display, TEXT("\tDisplays this help"));
+	UE_LOGF(LogAutomatedImport, Display, "-help or -?");
+	UE_LOGF(LogAutomatedImport, Display, "\tDisplays this help");
 
-	UE_LOG(LogAutomatedImport, Display, TEXT("-source=\"path\""));
-	UE_LOG(LogAutomatedImport, Display, TEXT("\tThe source file to import.  This must be specified when importing a single asset\n[IGNORED when using -importparams]"));
+	UE_LOGF(LogAutomatedImport, Display, "-source=\"path\"");
+	UE_LOGF(LogAutomatedImport, Display, "\tThe source file to import.  This must be specified when importing a single asset\n[IGNORED when using -importparams]");
 
-	UE_LOG(LogAutomatedImport, Display, TEXT("-dest=\"path\""));
-	UE_LOG(LogAutomatedImport, Display, TEXT("\tThe destination path in the project's content directory to import to.\nThis must be specified when importing a single asset\n[IGNORED when using -importparams]"));
+	UE_LOGF(LogAutomatedImport, Display, "-dest=\"path\"");
+	UE_LOGF(LogAutomatedImport, Display, "\tThe destination path in the project's content directory to import to.\nThis must be specified when importing a single asset\n[IGNORED when using -importparams]");
 
-	UE_LOG(LogAutomatedImport, Display, TEXT("-factory={factory class name}"));
-	UE_LOG(LogAutomatedImport, Display, TEXT("\tForces the asset to be opened with a specific UFactory class type.  If not specified import type will be auto detected.\n[IGNORED when using -importparams]"));
+	UE_LOGF(LogAutomatedImport, Display, "-factory={factory class name}");
+	UE_LOGF(LogAutomatedImport, Display, "\tForces the asset to be opened with a specific UFactory class type.  If not specified import type will be auto detected.\n[IGNORED when using -importparams]");
 
-	UE_LOG(LogAutomatedImport, Display, TEXT("-importsettings=\"path to import settings json file\""));
-	UE_LOG(LogAutomatedImport, Display, TEXT("\tPath to a json file that has asset import parameters when importing multiple files. If this argument is used all other import arguments are ignored as they are specified in the json file"));
+	UE_LOGF(LogAutomatedImport, Display, "-importsettings=\"path to import settings json file\"");
+	UE_LOGF(LogAutomatedImport, Display, "\tPath to a json file that has asset import parameters when importing multiple files. If this argument is used all other import arguments are ignored as they are specified in the json file");
 
-	UE_LOG(LogAutomatedImport, Display, TEXT("-replaceexisting"));
-	UE_LOG(LogAutomatedImport, Display, TEXT("\tWhether or not to replace existing assets when importing"));
+	UE_LOGF(LogAutomatedImport, Display, "-replaceexisting");
+	UE_LOGF(LogAutomatedImport, Display, "\tWhether or not to replace existing assets when importing");
 
-	UE_LOG(LogAutomatedImport, Display, TEXT("-nosourcecontrol"));
-	UE_LOG(LogAutomatedImport, Display, TEXT("\tDisables revision control.  Prevents checking out, adding files, and submitting files"));
+	UE_LOGF(LogAutomatedImport, Display, "-nosourcecontrol");
+	UE_LOGF(LogAutomatedImport, Display, "\tDisables revision control.  Prevents checking out, adding files, and submitting files");
 
-	UE_LOG(LogAutomatedImport, Display, TEXT("-submitdesc"));
-	UE_LOG(LogAutomatedImport, Display, TEXT("\tSubmit description/comment to use checking in to revision control.  If this is empty no files will be submitted"));
+	UE_LOGF(LogAutomatedImport, Display, "-submitdesc");
+	UE_LOGF(LogAutomatedImport, Display, "\tSubmit description/comment to use checking in to revision control.  If this is empty no files will be submitted");
 
-	UE_LOG(LogAutomatedImport, Display, TEXT("-skipreadonly"));
-	UE_LOG(LogAutomatedImport, Display, TEXT("\tIf an asset cannot be saved because it is read only, the commandlet will not clear the read only flag and will not save the file"));
+	UE_LOGF(LogAutomatedImport, Display, "-skipreadonly");
+	UE_LOGF(LogAutomatedImport, Display, "\tIf an asset cannot be saved because it is read only, the commandlet will not clear the read only flag and will not save the file");
 }
 
 UImportAssetsCommandlet::UImportAssetsCommandlet(const FObjectInitializer& ObjectInitializer)
@@ -99,7 +99,7 @@ bool UImportAssetsCommandlet::ParseParams(const FString& InParams)
 		FText FailReason;
 		if (!FPackageName::IsValidLongPackageName(GlobalImportData->LevelToLoad, false, &FailReason))
 		{
-			UE_LOG(LogAutomatedImport, Error, TEXT("Invalid level specified: %s"), *FailReason.ToString());
+			UE_LOGF(LogAutomatedImport, Error, "Invalid level specified: %ls", *FailReason.ToString());
 		}
 	}
 
@@ -109,7 +109,7 @@ bool UImportAssetsCommandlet::ParseParams(const FString& InParams)
 
 	if(ImportSettingsPath.IsEmpty() && (GlobalImportData->Filenames.Num() == 0 || GlobalImportData->DestinationPath.IsEmpty()))
 	{
-		UE_LOG(LogAutomatedImport, Error, TEXT("Invalid Arguments.  Missing, Source (-source), Destination (-dest), or Import settings file (-importsettings)"));
+		UE_LOGF(LogAutomatedImport, Error, "Invalid Arguments.  Missing, Source (-source), Destination (-dest), or Import settings file (-importsettings)");
 	}
 	const bool bEnoughParams = (ParamVals.Num() > 1) || !ImportSettingsPath.IsEmpty();
 
@@ -159,12 +159,12 @@ bool UImportAssetsCommandlet::ParseImportSettings(const FString& InImportSetting
 		}
 		else
 		{
-			UE_LOG(LogAutomatedImport, Error, TEXT("Json settings file was found but was invalid: %s"), *JsonReader->GetErrorMessage());
+			UE_LOGF(LogAutomatedImport, Error, "Json settings file was found but was invalid: %ls", *JsonReader->GetErrorMessage());
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomatedImport, Error, TEXT("Import settings file %s could not be found"), *InImportSettingsFile);
+		UE_LOGF(LogAutomatedImport, Error, "Import settings file %ls could not be found", *InImportSettingsFile);
 	}
 
 	return bSuccess;
@@ -188,7 +188,7 @@ bool UImportAssetsCommandlet::ImportAndSave(const TArray<UAutomatedAssetImportDa
 
 	for(const UAutomatedAssetImportData* ImportData : AssetImportList)
 	{
-		UE_LOG(LogAutomatedImport, Log, TEXT("Importing group %s"), *ImportData->GetDisplayName() );
+		UE_LOGF(LogAutomatedImport, Log, "Importing group %ls", *ImportData->GetDisplayName() );
 
 		UFactory* Factory = ImportData->Factory;
 		const TSharedPtr<FJsonObject>* ImportSettingsJsonObject = nullptr;
@@ -207,7 +207,7 @@ bool UImportAssetsCommandlet::ImportAndSave(const TArray<UAutomatedAssetImportDa
 		}
 		else if(Factory == nullptr && ImportSettingsJsonObject)
 		{
-			UE_LOG(LogAutomatedImport, Warning, TEXT("A vaild factory name must be specfied in order to specify settings"));
+			UE_LOGF(LogAutomatedImport, Warning, "A vaild factory name must be specfied in order to specify settings");
 		}
 
 		// Load a level if specified
@@ -248,13 +248,13 @@ bool UImportAssetsCommandlet::ImportAndSave(const TArray<UAutomatedAssetImportDa
 					if(PackageSCState->IsCheckedOutOther())
 					{
 						// Cannot checkout, file is already checked out
-						UE_LOG(LogAutomatedImport, Error, TEXT("%s is already checked out by someone else, can not submit!"), *PackageFilename);
+						UE_LOGF(LogAutomatedImport, Error, "%ls is already checked out by someone else, can not submit!", *PackageFilename);
 						bImportAndSaveSucceeded = false;
 					}
 					else if(!PackageSCState->IsCurrent())
 					{
 						// Cannot checkout, file is not at head revision
-						UE_LOG(LogAutomatedImport, Error, TEXT("%s is not at the head revision and cannot be checked out"), *PackageFilename);
+						UE_LOGF(LogAutomatedImport, Error, "%ls is not at the head revision and cannot be checked out", *PackageFilename);
 						bImportAndSaveSucceeded = false;
 					}
 					else if(PackageSCState->CanCheckout())
@@ -263,7 +263,7 @@ bool UImportAssetsCommandlet::ImportAndSave(const TArray<UAutomatedAssetImportDa
 						bShouldAttemptToSave = bWasCheckedOut;
 						if(!bWasCheckedOut)
 						{
-							UE_LOG(LogAutomatedImport, Error, TEXT("%s could not be checked out"), *PackageFilename);
+							UE_LOGF(LogAutomatedImport, Error, "%ls could not be checked out", *PackageFilename);
 							bImportAndSaveSucceeded = false;
 						}
 					}
@@ -283,7 +283,7 @@ bool UImportAssetsCommandlet::ImportAndSave(const TArray<UAutomatedAssetImportDa
 						bShouldAttemptToSave = false;
 						if(bIsReadOnly)
 						{
-							UE_LOG(LogAutomatedImport, Error, TEXT("%s is read only and -skipreadonly was specified.  Will not save"), *PackageFilename);
+							UE_LOGF(LogAutomatedImport, Error, "%ls is read only and -skipreadonly was specified.  Will not save", *PackageFilename);
 							bImportAndSaveSucceeded = false;
 						}
 					}
@@ -292,7 +292,7 @@ bool UImportAssetsCommandlet::ImportAndSave(const TArray<UAutomatedAssetImportDa
 						bShouldAttemptToSave = FPlatformFileManager::Get().GetPlatformFile().SetReadOnly(*PackageFilename, false);
 						if(!bShouldAttemptToSave)
 						{
-							UE_LOG(LogAutomatedImport, Error, TEXT("%s is read only and could not be made writable.  Will not save"), *PackageFilename);
+							UE_LOGF(LogAutomatedImport, Error, "%ls is read only and could not be made writable.  Will not save", *PackageFilename);
 							bImportAndSaveSucceeded = false;
 						}
 					}
@@ -311,7 +311,7 @@ bool UImportAssetsCommandlet::ImportAndSave(const TArray<UAutomatedAssetImportDa
 						const bool bWasAdded = SourceControlHelpers::MarkFileForAdd(PackageFilename);
 						if(!bWasAdded)
 						{
-							UE_LOG(LogAutomatedImport, Error, TEXT("%s could not be added to revision control"), *PackageFilename);
+							UE_LOGF(LogAutomatedImport, Error, "%ls could not be added to revision control", *PackageFilename);
 							bImportAndSaveSucceeded = false;
 						}
 					}
@@ -321,7 +321,7 @@ bool UImportAssetsCommandlet::ImportAndSave(const TArray<UAutomatedAssetImportDa
 		else
 		{
 			bImportAndSaveSucceeded = false;
-			UE_LOG(LogAutomatedImport, Error, TEXT("Failed to import all assets in group %s"), *ImportData->GetDisplayName());
+			UE_LOGF(LogAutomatedImport, Error, "Failed to import all assets in group %ls", *ImportData->GetDisplayName());
 		}
 	}
 
@@ -334,7 +334,7 @@ bool UImportAssetsCommandlet::LoadLevel(const FString& LevelToLoad)
 
 	if (!LevelToLoad.IsEmpty())
 	{
-		UE_LOG(LogAutomatedImport, Log, TEXT("Loading Map %s"), *LevelToLoad);
+		UE_LOGF(LogAutomatedImport, Log, "Loading Map %ls", *LevelToLoad);
 
 		FString Filename;
 		if (FPackageName::TryConvertLongPackageNameToFilename(LevelToLoad, Filename))
@@ -377,7 +377,7 @@ bool UImportAssetsCommandlet::LoadLevel(const FString& LevelToLoad)
 
 	if (!bResult)
 	{
-		UE_LOG(LogAutomatedImport, Error, TEXT("Could not find or load level %s"), *LevelToLoad);
+		UE_LOGF(LogAutomatedImport, Error, "Could not find or load level %ls", *LevelToLoad);
 	}
 
 	return bResult;
@@ -420,7 +420,7 @@ int32 UImportAssetsCommandlet::Main(const FString& InParams)
 			bHasSourceControl = SourceControlProvider.IsEnabled();
 			if(!bHasSourceControl)
 			{
-				UE_LOG(LogAutomatedImport, Error, TEXT("Could not connect to revision control!"))
+				UE_LOGF(LogAutomatedImport, Error, "Could not connect to revision control!")
 			}
 		}
 		else
@@ -442,7 +442,7 @@ int32 UImportAssetsCommandlet::Main(const FString& InParams)
 
 		if(!ImportAndSave(ImportDataList))
 		{
-			UE_LOG(LogAutomatedImport, Error, TEXT("Could not import all groups"));
+			UE_LOGF(LogAutomatedImport, Error, "Could not import all groups");
 		}
 		else
 		{

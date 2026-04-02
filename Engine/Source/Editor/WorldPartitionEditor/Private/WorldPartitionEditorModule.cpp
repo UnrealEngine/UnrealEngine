@@ -735,7 +735,7 @@ static void LoadMap(const FString& MapToLoad)
 	UWorld* World = GEditor->GetEditorWorldContext().World();
 	if (!World || World->GetPackage()->GetLoadedPath().GetPackageName() != MapToLoad)
 	{
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("Failed to reopen world."));
+		UE_LOGF(LogWorldPartitionEditor, Error, "Failed to reopen world.");
 	}
 }
 
@@ -785,7 +785,7 @@ void FWorldPartitionEditorModule::RunCommandletAsExternalProcess(const FString& 
 		Arguments += AdditionalArg;
 	}
 	
-	UE_LOG(LogWorldPartitionEditor, Display, TEXT("Running commandlet: %s %s"), *CurrentExecutableName, *Arguments);
+	UE_LOGF(LogWorldPartitionEditor, Display, "Running commandlet: %ls %ls", *CurrentExecutableName, *Arguments);
 
 	uint32 ProcessID;
 	const bool bLaunchDetached = false;
@@ -824,16 +824,16 @@ void FWorldPartitionEditorModule::RunCommandletAsExternalProcess(const FString& 
 
 	if (OutResult == 0)
 	{
-		UE_LOG(LogWorldPartitionEditor, Display, TEXT("Commandlet executed successfully."));
-		UE_LOG(LogWorldPartitionEditor, Display, TEXT("Detailed output can be found in %s"), *AbsLogFilePath);
+		UE_LOGF(LogWorldPartitionEditor, Display, "Commandlet executed successfully.");
+		UE_LOGF(LogWorldPartitionEditor, Display, "Detailed output can be found in %ls", *AbsLogFilePath);
 	}
 	else
 	{
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("#### Commandlet Failed ####"));
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("%s %s"), *CurrentExecutableName, *Arguments);
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("Return Code: %i"), OutResult);
+		UE_LOGF(LogWorldPartitionEditor, Error, "#### Commandlet Failed ####");
+		UE_LOGF(LogWorldPartitionEditor, Error, "%ls %ls", *CurrentExecutableName, *Arguments);
+		UE_LOGF(LogWorldPartitionEditor, Error, "Return Code: %i", OutResult);
 
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("#### BEGIN COMMANDLET OUTPUT (from %s) ####"), *AbsLogFilePath);
+		UE_LOGF(LogWorldPartitionEditor, Error, "#### BEGIN COMMANDLET OUTPUT (from %ls) ####", *AbsLogFilePath);
 
 		TArray<FString> OutputLines;
 		FFileHelper::LoadFileToStringArray(OutputLines, *AbsLogFilePath);
@@ -847,16 +847,16 @@ void FWorldPartitionEditorModule::RunCommandletAsExternalProcess(const FString& 
 				ELogVerbosity::Type Verbosity = ParseLogVerbosityFromString(VerbosityString);
 				switch (Verbosity)
 				{
-				case ELogVerbosity::Display: UE_LOG(LogWorldPartitionEditor, Display, TEXT("#### COMMANDLET OUTPUT >> %s"), *OutputLine); break;
-				case ELogVerbosity::Warning: UE_LOG(LogWorldPartitionEditor, Warning, TEXT("#### COMMANDLET OUTPUT >> %s"), *OutputLine); break;
-				case ELogVerbosity::Error:	 UE_LOG(LogWorldPartitionEditor, Error, TEXT("  #### COMMANDLET OUTPUT >> %s"), *OutputLine); break;
-				case ELogVerbosity::Fatal:	 UE_LOG(LogWorldPartitionEditor, Error, TEXT("  #### COMMANDLET OUTPUT >> %s"), *OutputLine); break; // Do not output as FATAL as it would crash the editor
+				case ELogVerbosity::Display: UE_LOGF(LogWorldPartitionEditor, Display, "#### COMMANDLET OUTPUT >> %ls", *OutputLine); break;
+				case ELogVerbosity::Warning: UE_LOGF(LogWorldPartitionEditor, Warning, "#### COMMANDLET OUTPUT >> %ls", *OutputLine); break;
+				case ELogVerbosity::Error:	 UE_LOGF(LogWorldPartitionEditor, Error, "  #### COMMANDLET OUTPUT >> %ls", *OutputLine); break;
+				case ELogVerbosity::Fatal:	 UE_LOGF(LogWorldPartitionEditor, Error, "  #### COMMANDLET OUTPUT >> %ls", *OutputLine); break; // Do not output as FATAL as it would crash the editor
 				default: break;	// Ignore the non displayable log lines, they can be found in the log file
 				}
 			}
 		}		
 
-		UE_LOG(LogWorldPartitionEditor, Error, TEXT("#### END COMMANDLET OUTPUT ####"));
+		UE_LOGF(LogWorldPartitionEditor, Error, "#### END COMMANDLET OUTPUT ####");
 	}
 }
 

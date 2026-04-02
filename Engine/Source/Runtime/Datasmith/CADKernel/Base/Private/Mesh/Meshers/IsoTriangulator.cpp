@@ -96,7 +96,7 @@ bool FIsoTriangulator::Triangulate()
 	FLoopCleaner LoopCleaner(*this);
 	if (!LoopCleaner.Run())
 	{
-		UE_LOG(LogCADKernelBase, Warning, TEXT("The meshing of the surface %d failed due to a degenerated loop\n"), Grid.GetFace().GetId());
+		UE_LOGF(LogCADKernelBase, Warning, "The meshing of the surface %d failed due to a degenerated loop\n", Grid.GetFace().GetId());
 		return false;
 	}
 
@@ -829,7 +829,7 @@ bool FIsoTriangulator::CanCycleBeMeshed(const TArray<FIsoSegment*>& Cycle, FInte
 	{
 		if (CycleIntersectionTool.DoesIntersect(*Segment))
 		{
-			UE_LOG(LogCADKernelBase, Warning, TEXT("A cycle of the surface %d is in self intersecting. The mesh of this sector is canceled.\n"), Grid.GetFace().GetId());
+			UE_LOGF(LogCADKernelBase, Warning, "A cycle of the surface %d is in self intersecting. The mesh of this sector is canceled.\n", Grid.GetFace().GetId());
 
 			return false;
 		}

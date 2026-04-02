@@ -180,7 +180,7 @@ namespace Audio::SoundFileUtils
 
 			if (TotalSamplesRead > static_cast<SoundFileCount>(INT32_MAX))
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while converting audio to wav, file too large... skipping"));
+				UE_LOGF(LogAudioMixer, Error, "Error encountered while converting audio to wav, file too large... skipping");
 
 				return false;
 			}
@@ -214,7 +214,7 @@ namespace Audio::SoundFileUtils
 			ESoundFileError::Type Error = InSoundDataReader->GetOptionalChunks(OptionalChunks, ChunkIdsToSkip);
 			if (Error != ESoundFileError::Type::NONE)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while reading optional chunk data...skipping"));
+				UE_LOGF(LogAudioMixer, Error, "Error encountered while reading optional chunk data...skipping");
 			}
 			else
 			{
@@ -222,7 +222,7 @@ namespace Audio::SoundFileUtils
 				Error = InSoundFileWriter->WriteOptionalChunks(OptionalChunks);
 				if (Error != ESoundFileError::Type::NONE)
 				{
-					UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while writing optional chunk data...skipping"));
+					UE_LOGF(LogAudioMixer, Error, "Error encountered while writing optional chunk data...skipping");
 				}
 			}
 		}
@@ -249,7 +249,7 @@ namespace Audio::SoundFileUtils
 		ESoundFileError::Type Error = InputSoundDataReader->Init(&InAudioData);
 		if (Error != ESoundFileError::Type::NONE)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while initializing InputSoundDataReader... returning false"));
+			UE_LOGF(LogAudioMixer, Error, "Error encountered while initializing InputSoundDataReader... returning false");
 	
 			return false;
 		}
@@ -273,7 +273,7 @@ namespace Audio::SoundFileUtils
 		Error = SoundFileWriter->Init(NewSoundFileDescription, ChannelMap, ConvertFormat.EncodingQuality);
 		if (Error != ESoundFileError::Type::NONE)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while initializing SoundFileWriter... returning false"));
+			UE_LOGF(LogAudioMixer, Error, "Error encountered while initializing SoundFileWriter... returning false");
 	
 			return false;
 		}
@@ -326,7 +326,7 @@ namespace Audio::SoundFileUtils
 			Error = SoundFileWriter->WriteCueCommandData(Cues);
 			if (Error != ESoundFileError::Type::NONE)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while writing cue data... returning false"));
+				UE_LOGF(LogAudioMixer, Error, "Error encountered while writing cue data... returning false");
 
 				return false;
 			}
@@ -416,7 +416,7 @@ namespace Audio::SoundFileUtils
 			Error = SoundFileWriter->WriteByteArrayChunk(ListChunkData);
 			if (Error != ESoundFileError::Type::NONE)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while writing list chunk data... returning false"));
+				UE_LOGF(LogAudioMixer, Error, "Error encountered while writing list chunk data... returning false");
 
 				return false;
 			}
@@ -514,7 +514,7 @@ namespace Audio::SoundFileUtils
 			Error = SoundFileWriter->WriteByteArrayChunk(SampleChunkData);
 			if (Error != ESoundFileError::Type::NONE)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while writing sample chunk data... returning false"));
+				UE_LOGF(LogAudioMixer, Error, "Error encountered while writing sample chunk data... returning false");
 
 				return false;
 			}
@@ -530,7 +530,7 @@ namespace Audio::SoundFileUtils
 		Error = InputSoundDataReader->ReadSamples(ProcessBuffer.GetData(), ProcessBufferSamples, InputSamplesRead);
 		if (Error != ESoundFileError::Type::NONE)
 		{
-			UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while ReadingSamples... returning false"));
+			UE_LOGF(LogAudioMixer, Error, "Error encountered while ReadingSamples... returning false");
 
 			return false;
 		}
@@ -547,7 +547,7 @@ namespace Audio::SoundFileUtils
 			Error = InputSoundDataReader->ReadSamples(ProcessBuffer.GetData(), ProcessBufferSamples, InputSamplesRead);
 			if (Error != ESoundFileError::Type::NONE)
 			{
-				UE_LOG(LogAudioMixer, Error, TEXT("Error encountered while ReadingSamples... returning false"));
+				UE_LOGF(LogAudioMixer, Error, "Error encountered while ReadingSamples... returning false");
 
 				return false;
 			}

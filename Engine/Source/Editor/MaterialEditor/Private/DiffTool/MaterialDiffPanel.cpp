@@ -247,7 +247,7 @@ void FMaterialDiffPanel::SelectDownstreamNodes() const
 
 	if (WatchDogWhile >= LimitIteration)
 	{
-		UE_LOG(LogMaterialEditorDiff, Warning, TEXT("FMaterialDiffPanel::SelectDownstreamNodes - Infinite loop encounter"));
+		UE_LOGF(LogMaterialEditorDiff, Warning, "FMaterialDiffPanel::SelectDownstreamNodes - Infinite loop encounter");
 		return;
 	}
 
@@ -311,7 +311,7 @@ void FMaterialDiffPanel::SelectUpstreamNodes() const
 
 	if (WatchDogWhile >= LimitIteration)
 	{
-		UE_LOG(LogMaterialEditorDiff, Warning, TEXT("FMaterialDiffPanel::SelectUpstreamNodes - Infinite loop encounter"));
+		UE_LOGF(LogMaterialEditorDiff, Warning, "FMaterialDiffPanel::SelectUpstreamNodes - Infinite loop encounter");
 		return;
 	}
 

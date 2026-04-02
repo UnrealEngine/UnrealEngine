@@ -91,12 +91,12 @@ FLwsWebSocket::FLwsWebSocket(FPrivateToken, const FString& InUrl, const TArray<F
 	, MaxTextMessageBufferSize(TextMessageMemoryLimit)
 	, Identifier(++IncrementingIdentifier)
 {
-	UE_LOG(LogWebSockets, VeryVerbose, TEXT("FLwsWebSocket[%d]: Constructed url=%s protocols=%s"), Identifier, *InUrl, *FString::Join(Protocols, TEXT(",")));
+	UE_LOGF(LogWebSockets, VeryVerbose, "FLwsWebSocket[%d]: Constructed url=%ls protocols=%ls", Identifier, *InUrl, *FString::Join(Protocols, TEXT(",")));
 }
 
 FLwsWebSocket::~FLwsWebSocket()
 {
-	UE_LOG(LogWebSockets, VeryVerbose, TEXT("FLwsWebSocket[%d]: Destroyed"), Identifier);
+	UE_LOGF(LogWebSockets, VeryVerbose, "FLwsWebSocket[%d]: Destroyed", Identifier);
 	checkf(LwsConnection == nullptr, TEXT("FLwsWebSocket: Must have closed connection before destruction"));
 	ClearData();
 }
@@ -105,7 +105,7 @@ void FLwsWebSocket::Connect()
 {
 	if (LastGameThreadState != EState::None)
 	{
-		UE_LOG(LogWebSockets, Warning, TEXT("FLwsWebSocket[%d]::Connect: State is not None (%s), unable to start connecting!"), Identifier, ToString(LastGameThreadState));
+		UE_LOGF(LogWebSockets, Warning, "FLwsWebSocket[%d]::Connect: State is not None (%ls), unable to start connecting!", Identifier, ToString(LastGameThreadState));
 		return;
 	}
 
@@ -115,14 +115,14 @@ void FLwsWebSocket::Connect()
 		if (!DomainFilter.IsRequestAllowed(Url))
 		{
 			State = EState::Error;
-			UE_LOG(LogWebSockets, Warning, TEXT("FLwsWebSocket[%d]::Connect: %s is not allowlisted. Refusing to connect."), Identifier, *Url);
+			UE_LOGF(LogWebSockets, Warning, "FLwsWebSocket[%d]::Connect: %ls is not allowlisted. Refusing to connect.", Identifier, *Url);
 			OnConnectionError().Broadcast(TEXT("Invalid Domain"));
 			return;
 		}
 	}
 	else
 	{
-		UE_LOG(LogWebSockets, Log, TEXT("FLwsWebSocket[%d]::Connect: Domain allowlisting has been disabled by config."), Identifier);
+		UE_LOGF(LogWebSockets, Log, "FLwsWebSocket[%d]::Connect: Domain allowlisting has been disabled by config.", Identifier);
 	}
 
 	// No lock, we are not being processed on the websockets thread yet
@@ -133,7 +133,7 @@ void FLwsWebSocket::Connect()
 	bWantsRawMessageEvents = OnRawMessage().IsBound();
 	bWantsBinaryMessageEvents = OnBinaryMessage().IsBound();
 	
-	UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::Connect: setting State=%s url=%s bWantsMessageEvents=%d bWantsRawMessageEvents=%d"), Identifier, ToString(State), *Url, (int32)bWantsMessageEvents, (int32)bWantsRawMessageEvents);
+	UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::Connect: setting State=%ls url=%ls bWantsMessageEvents=%d bWantsRawMessageEvents=%d", Identifier, ToString(State), *Url, (int32)bWantsMessageEvents, (int32)bWantsRawMessageEvents);
 
 	// Clear up any data from previous runs
 	ClearData();
@@ -146,7 +146,7 @@ void FLwsWebSocket::Close(int32 Code, const FString& Reason)
 {
 	if (CloseRequest.Code != 0)
 	{
-		UE_LOG(LogWebSockets, Warning, TEXT("FLwsWebSocket[%d]::Close: Already closing, ignoring subsequent attempt"), Identifier);
+		UE_LOGF(LogWebSockets, Warning, "FLwsWebSocket[%d]::Close: Already closing, ignoring subsequent attempt", Identifier);
 		return;
 	}
 
@@ -156,7 +156,7 @@ void FLwsWebSocket::Close(int32 Code, const FString& Reason)
 	FCStringAnsi::Strncpy(ANSIReason, (const ANSICHAR*)Convert.Get(), Convert.Length() + 1);
 	ANSIReason[Convert.Length()] = 0;
 
-	UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::Close: Close queued with code=%d reason=%s"), Identifier, Code, *Reason);
+	UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::Close: Close queued with code=%d reason=%ls", Identifier, Code, *Reason);
 
 	{
 		UE::TScopeLock ScopeLock(StateLock);
@@ -201,12 +201,12 @@ void FLwsWebSocket::SendFromQueue()
 		if (!bWriteSuccessful)
 		{
 			// @TODO: bubble up error
-			UE_LOG(LogWebSockets, Warning, TEXT("FLwsWebSocket[%d]::SendFromQueue: Error writing buffer Size=%d BytesWritten=%d bIsBinary=%d"), 
+			UE_LOGF(LogWebSockets, Warning, "FLwsWebSocket[%d]::SendFromQueue: Error writing buffer Size=%d BytesWritten=%d bIsBinary=%d", 
 				Identifier, CurrentBuffer->GetPayloadSize(), CurrentBuffer->BytesWritten, (int32)CurrentBuffer->bIsBinary);
 		}
 		else if (LastBytesWritten != CurrentBuffer->BytesWritten)
 		{
-			UE_LOG(LogWebSockets, VeryVerbose, TEXT("FLwsWebSocket[%d]::SendFromQueue: Wrote %d bytes, %d bytes remaining in this packet"), 
+			UE_LOGF(LogWebSockets, VeryVerbose, "FLwsWebSocket[%d]::SendFromQueue: Wrote %d bytes, %d bytes remaining in this packet", 
 				Identifier, (CurrentBuffer->BytesWritten - LastBytesWritten), (CurrentBuffer->GetPayloadSize() - CurrentBuffer->BytesWritten));
 		}
 
@@ -289,7 +289,7 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 			UE::TScopeLock ScopeLock(StateLock);
 			State = EState::Connected;
 		}
-		UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_CLIENT_ESTABLISHED, setting State=%s PreviousState=%s"), Identifier, ToString(State), ToString(PreviousState));
+		UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_CLIENT_ESTABLISHED, setting State=%ls PreviousState=%ls", Identifier, ToString(State), ToString(PreviousState));
 
 		LwsConnection = Instance;
 		bWasSendQueueEmpty = SendQueue.IsEmpty();
@@ -315,7 +315,7 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 				FString ReasonString = FString::Printf(TEXT("Received text message exceeded memory limit of %" UINT64_FMT " bytes"), MaxTextMessageBufferSize);
 				Close(LWS_CLOSE_STATUS_MESSAGE_TOO_LARGE, ReasonString);
 
-				UE_LOG(LogWebSockets, Verbose, TEXT("Received text message too large - use SetTextMessageMemoryLimit() to increase buffer size. Current Size=%lu"), MaxTextMessageBufferSize);
+				UE_LOGF(LogWebSockets, Verbose, "Received text message too large - use SetTextMessageMemoryLimit() to increase buffer size. Current Size=%lu", MaxTextMessageBufferSize);
 			}
 			else
 			{
@@ -370,7 +370,7 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 			{
 				CloseReasonString = TEXT("Peer did not specify a reason for initiating the closing");
 			}
-			UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_WS_PEER_INITIATED_CLOSE, setting State=%s CloseStatus=%d Reason=%s bPeerSpecifiedReason=%d PreviousState=%s"),
+			UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_WS_PEER_INITIATED_CLOSE, setting State=%ls CloseStatus=%d Reason=%ls bPeerSpecifiedReason=%d PreviousState=%ls",
 				Identifier, ToString(EState::Closed), (int32)CloseStatus, *CloseReasonString, (int32)bPeerSpecifiedReason, ToString(State));
 			{
 				UE::TScopeLock ScopeLock(StateLock);
@@ -383,7 +383,7 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 		}
 		else
 		{
-			UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_WS_PEER_INITIATED_CLOSE, but ignoring because our State=%s CloseStatus=%d Reason=%s"),
+			UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_WS_PEER_INITIATED_CLOSE, but ignoring because our State=%ls CloseStatus=%d Reason=%ls",
 				Identifier, ToString(EState::Closed), (int32)CloseStatus, *CloseReasonString);
 		}
 		// TODO:  Confirm what we want to return here.  non-zero will close the socket immediately, zero will cause libwebsockets to mirror the close packet back to the server and wait for a response
@@ -394,7 +394,7 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 		if (State == EState::Connecting)
 		{
 			FString CloseReasonString("Connection timed out");
-			UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_WSI_DESTROY, setting State=%s PreviousState=%s"), Identifier, ToString(EState::Error), ToString(State));
+			UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_WSI_DESTROY, setting State=%ls PreviousState=%ls", Identifier, ToString(EState::Error), ToString(State));
 		
 			{
 				UE::TScopeLock ScopeLock(StateLock);
@@ -440,7 +440,7 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 				}
 				FEmbeddedCommunication::WakeGameThread();
 			}
-			UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_WSI_DESTROY, State=%s"), Identifier, ToString(State));
+			UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_WSI_DESTROY, State=%ls", Identifier, ToString(State));
 		}
 		LwsConnection = nullptr;
 		break;
@@ -456,7 +456,7 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 			static const FString LocalInitiatedReason = "Successfully closed connection to our peer";
 			static const FString PeerInitiatedReason = "Connection closed by peer";
 			FString CloseReasonString = bClosingByRequest ? LocalInitiatedReason : PeerInitiatedReason;
-			UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_CLOSED, setting State=%s CloseReason=%s PreviousState=%s"),
+			UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_CLOSED, setting State=%ls CloseReason=%ls PreviousState=%ls",
 				Identifier, ToString(EState::Closed), *CloseReasonString, ToString(State));
 			{
 				UE::TScopeLock ScopeLock(StateLock);
@@ -469,7 +469,7 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 		}
 		else
 		{
-			UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_CLOSED, ignoring and waiting for LWS_CALLBACK_WSI_DESTROY, State=%s"),
+			UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_CLOSED, ignoring and waiting for LWS_CALLBACK_WSI_DESTROY, State=%ls",
 				Identifier, ToString(EState::Closed));
 		}
 		break;
@@ -481,7 +481,7 @@ int FLwsWebSocket::LwsCallback(lws* Instance, lws_callback_reasons Reason, void*
 		FUTF8ToTCHAR Convert((const ANSICHAR*)Data, Length);
 		FString CloseReasonString = FString::ConstructFromPtrSize(Convert.Get(), Convert.Length());
 		bool bWakeGameThread = false;
-		UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_CLIENT_CONNECTION_ERROR, setting State=%s CloseReason=%s PreviousState=%s"),
+		UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::LwsCallback: Received LWS_CALLBACK_CLIENT_CONNECTION_ERROR, setting State=%ls CloseReason=%ls PreviousState=%ls",
 			Identifier, ToString(EState::Error), *CloseReasonString, ToString(State));
 		{
 			UE::TScopeLock ScopeLock(StateLock);
@@ -634,7 +634,7 @@ void FLwsWebSocket::GameThreadFinalize()
 		LastClosedReason = MoveTemp(ClosedReason);
 	}
 
-	UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::GameThreadFinalize: setting State=%s PreviousState=%s"),
+	UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::GameThreadFinalize: setting State=%ls PreviousState=%ls",
 		Identifier, ToString(EState::None), ToString(PreviousState));
 
 	const bool bWasError = (PreviousState == EState::Error);
@@ -672,7 +672,7 @@ void FLwsWebSocket::LwsThreadTick()
 
 		if (State == EState::ClosingByRequest)
 		{
-			UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::LwsThreadTick: Close requested while connected, setting State=%s PreviousState=%s"),
+			UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::LwsThreadTick: Close requested while connected, setting State=%ls PreviousState=%ls",
 				Identifier, ToString(EState::ClosingByRequest), ToString(EState::Connected));
 			if (bWasSendQueueEmpty)
 			{
@@ -697,7 +697,7 @@ void FLwsWebSocket::ConnectInternal(struct lws_context &LwsContext)
 	check(!LwsConnection);
 	checkf(State == EState::StartConnecting, TEXT("FLwsWebSocket::ConnectInternal: State must be %s, but is %s instead"), ToString(EState::StartConnecting), ToString(State));
 
-	UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::ConnectInternal: setting State=%s PreviousState=%s"),
+	UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::ConnectInternal: setting State=%ls PreviousState=%ls",
 		Identifier, ToString(EState::Connecting), ToString(EState::StartConnecting));
 	{
 		UE::TScopeLock ScopeLock(StateLock);
@@ -713,7 +713,7 @@ void FLwsWebSocket::ConnectInternal(struct lws_context &LwsContext)
 	{
 		FString Reason("Bad URL");
 
-		UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::ConnectInternal: setting State=%s PreviousState=%s Reason=%s"),
+		UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::ConnectInternal: setting State=%ls PreviousState=%ls Reason=%ls",
 			Identifier, ToString(EState::Error), ToString(EState::Connecting), *Reason);
 		{
 			UE::TScopeLock ScopeLock(StateLock);
@@ -758,7 +758,7 @@ void FLwsWebSocket::ConnectInternal(struct lws_context &LwsContext)
 	{
 		FString Reason(FString::Printf(TEXT("Bad protocol '%s'. Use either 'ws', 'wss', or 'wss+insecure'"), UTF8_TO_TCHAR(UrlProtocol)));
 
-		UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::ConnectInternal: setting State=%s PreviousState=%s Reason=%s"),
+		UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::ConnectInternal: setting State=%ls PreviousState=%ls Reason=%ls",
 			Identifier, ToString(EState::Error), ToString(EState::Connecting), *Reason);
 		{
 			UE::TScopeLock ScopeLock(StateLock);
@@ -808,13 +808,13 @@ void FLwsWebSocket::ConnectInternal(struct lws_context &LwsContext)
 
 	if (lws_client_connect_via_info(&ConnectInfo))
 	{
-		UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::ConnectInternal: lws_client_connect_via_info succeeded"), Identifier);
+		UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::ConnectInternal: lws_client_connect_via_info succeeded", Identifier);
 	}
 	else
 	{
 		FString Reason("Could not initialize connection");
 		
-		UE_LOG(LogWebSockets, Verbose, TEXT("FLwsWebSocket[%d]::ConnectInternal: setting State=%s PreviousState=%s Reason=%s"),
+		UE_LOGF(LogWebSockets, Verbose, "FLwsWebSocket[%d]::ConnectInternal: setting State=%ls PreviousState=%ls Reason=%ls",
 			Identifier, ToString(EState::Error), ToString(EState::Connecting), *Reason);
 		{
 			UE::TScopeLock ScopeLock(StateLock);

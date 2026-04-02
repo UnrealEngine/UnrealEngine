@@ -550,7 +550,7 @@ bool FCrashDebugHelperIOS::ParseCrashDump(const FString& InCrashDumpName, FCrash
 {
 	if (bInitialized == false)
 	{
-		UE_LOG(LogCrashDebugHelper, Warning, TEXT("ParseCrashDump: CrashDebugHelper not initialized"));
+		UE_LOGF(LogCrashDebugHelper, Warning, "ParseCrashDump: CrashDebugHelper not initialized");
 		return false;
 	}
 	

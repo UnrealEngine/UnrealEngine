@@ -284,7 +284,7 @@ void UMovementComponent::PhysicsLockedAxisSettingChanged()
 
 void UMovementComponent::PhysicsVolumeChanged(APhysicsVolume* NewVolume)
 {
-	//UE_LOG(LogMovement, Log, TEXT("PhysicsVolumeChanged : No implementation"));
+	//UE_LOGF(LogMovement, Log, "PhysicsVolumeChanged : No implementation");
 }
 
 APhysicsVolume* UMovementComponent::GetPhysicsVolume() const
@@ -635,7 +635,7 @@ bool UMovementComponent::ResolvePenetrationImpl(const FVector& ProposedAdjustmen
 			return false;
 		}
 
-		UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration: %s.%s at location %s inside %s.%s at location %s by %.3f (netmode: %d)"),
+		UE_LOGF(LogMovement, Verbose, "ResolvePenetration: %ls.%ls at location %ls inside %ls.%ls at location %ls by %.3f (netmode: %d)",
 			   *ActorOwner->GetName(),
 			   *UpdatedComponent->GetName(),
 			   *UpdatedComponent->GetComponentLocation().ToString(),
@@ -653,7 +653,7 @@ bool UMovementComponent::ResolvePenetrationImpl(const FVector& ProposedAdjustmen
 		{
 			// Move without sweeping.
 			MoveUpdatedComponent(Adjustment, NewRotationQuat, false, nullptr, ETeleportType::TeleportPhysics);
-			UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration:   teleport by %s"), *Adjustment.ToString());
+			UE_LOGF(LogMovement, Verbose, "ResolvePenetration:   teleport by %ls", *Adjustment.ToString());
 			return true;
 		}
 		else
@@ -664,7 +664,7 @@ bool UMovementComponent::ResolvePenetrationImpl(const FVector& ProposedAdjustmen
 			// Try sweeping as far as possible...
 			FHitResult SweepOutHit(1.f);
 			bool bMoved = MoveUpdatedComponent(Adjustment, NewRotationQuat, true, &SweepOutHit, ETeleportType::TeleportPhysics);
-			UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration:   sweep by %s (success = %d)"), *Adjustment.ToString(), bMoved);
+			UE_LOGF(LogMovement, Verbose, "ResolvePenetration:   sweep by %ls (success = %d)", *Adjustment.ToString(), bMoved);
 			
 			// Still stuck?
 			if (!bMoved && SweepOutHit.bStartPenetrating)
@@ -675,7 +675,7 @@ bool UMovementComponent::ResolvePenetrationImpl(const FVector& ProposedAdjustmen
 				if (SecondMTD != Adjustment && !CombinedMTD.IsZero())
 				{
 					bMoved = MoveUpdatedComponent(CombinedMTD, NewRotationQuat, true, nullptr, ETeleportType::TeleportPhysics);
-					UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration:   sweep by %s (MTD combo success = %d)"), *CombinedMTD.ToString(), bMoved);
+					UE_LOGF(LogMovement, Verbose, "ResolvePenetration:   sweep by %ls (MTD combo success = %d)", *CombinedMTD.ToString(), bMoved);
 				}
 			}
 
@@ -687,7 +687,7 @@ bool UMovementComponent::ResolvePenetrationImpl(const FVector& ProposedAdjustmen
 				if (!MoveDelta.IsZero())
 				{
 					bMoved = MoveUpdatedComponent(Adjustment + MoveDelta, NewRotationQuat, true, nullptr, ETeleportType::TeleportPhysics);
-					UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration:   sweep by %s (adjusted attempt success = %d)"), *(Adjustment + MoveDelta).ToString(), bMoved);
+					UE_LOGF(LogMovement, Verbose, "ResolvePenetration:   sweep by %ls (adjusted attempt success = %d)", *(Adjustment + MoveDelta).ToString(), bMoved);
 
 					// Finally, try the original move without MTD adjustments, but allowing depenetration along the MTD normal.
 					// This was blocked because MOVECOMP_NeverIgnoreBlockingOverlaps was true for the original move to try a better depenetration normal, but we might be running in to other geometry in the attempt.
@@ -695,7 +695,7 @@ bool UMovementComponent::ResolvePenetrationImpl(const FVector& ProposedAdjustmen
 					if (!bMoved && FVector::DotProduct(MoveDelta, Adjustment) > 0.f)
 					{
 						bMoved = MoveUpdatedComponent(MoveDelta, NewRotationQuat, true, nullptr, ETeleportType::TeleportPhysics);
-						UE_LOG(LogMovement, Verbose, TEXT("ResolvePenetration:   sweep by %s (Original move, attempt success = %d)"), *(MoveDelta).ToString(), bMoved);
+						UE_LOGF(LogMovement, Verbose, "ResolvePenetration:   sweep by %ls (Original move, attempt success = %d)", *(MoveDelta).ToString(), bMoved);
 					}
 				}
 			}

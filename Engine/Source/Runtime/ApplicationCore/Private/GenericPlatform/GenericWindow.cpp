@@ -26,7 +26,7 @@ bool FGenericWindow::GetFullScreenInfo( int32& X, int32& Y, int32& Width, int32&
 	if (!FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
 	{
 		// this function cannot return valid results, and should not be needed on consoles, etc
-		UE_LOG(LogGenericPlatformWindow, Fatal, TEXT("GetFullScreenInfo is not expected to be called on this platform"));
+		UE_LOGF(LogGenericPlatformWindow, Fatal, "GetFullScreenInfo is not expected to be called on this platform");
 	}
 	return false;
 }
@@ -110,7 +110,7 @@ bool FGenericWindow::GetRestoredDimensions(int32& X, int32& Y, int32& Width, int
 	if (!FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen")))
 	{
 		// this function cannot return valid results, and should not be needed on consoles, etc
-		UE_LOG(LogGenericPlatformWindow, Fatal, TEXT("GetRestoredDimensions is not expected to be called on this platform"));
+		UE_LOGF(LogGenericPlatformWindow, Fatal, "GetRestoredDimensions is not expected to be called on this platform");
 	}
 	return false;
 }

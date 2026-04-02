@@ -961,7 +961,7 @@ void UReflectionCaptureComponent::Serialize(FArchive& Ar)
 	else
 	{
 		// If we're cooking, display a deterministic cook warning if we didn't overwrite the generated GUID at load time
-		UE_CLOG(Ar.IsCooking() && !GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn) && !bMapBuildDataIdLoaded, LogReflectionCaptureComponent, Warning, TEXT("%s contains a legacy UReflectionCaptureComponent and is being non-deterministically cooked - please resave the asset and recook."), *GetOutermost()->GetName());
+		UE_CLOGF(Ar.IsCooking() && !GetOutermost()->HasAnyPackageFlags(PKG_CompiledIn) && !bMapBuildDataIdLoaded, LogReflectionCaptureComponent, Warning, "%ls contains a legacy UReflectionCaptureComponent and is being non-deterministically cooked - please resave the asset and recook.", *GetOutermost()->GetName());
 	}
 #endif
 }

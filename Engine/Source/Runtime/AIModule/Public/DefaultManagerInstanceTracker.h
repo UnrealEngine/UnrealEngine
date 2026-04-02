@@ -45,8 +45,8 @@ struct TDefaultManagerInstanceTracker
 		}
 		else
 		{
-			UE_LOG(LogManagerInstanceTracker, Warning
-				, TEXT("Calling FManager::GetCurrent while no instance for world %s has been created, and bCreateIfMissing == false")
+			UE_LOGF(LogManagerInstanceTracker, Warning
+				, "Calling FManager::GetCurrent while no instance for world %ls has been created, and bCreateIfMissing == false"
 				, *World.GetName());
 		}
 

@@ -165,9 +165,9 @@ static FAutoConsoleVariableRef WorkStealingQueueRetryLimitCVar(
 		}
 		else
 		{
-			UE_LOG(LogConsoleResponse, Display, TEXT("This command requires two arguments, both 0 or 1 to control the use of high priority and background priority threads, respectively."));
+			UE_LOGF(LogConsoleResponse, Display, "This command requires two arguments, both 0 or 1 to control the use of high priority and background priority threads, respectively.");
 		}
-		UE_LOG(LogConsoleResponse, Display, TEXT("High priority task threads: %d    Background priority threads: %d"), ENamedThreads::bHasHighPriorityThreads, ENamedThreads::bHasBackgroundThreads);
+		UE_LOGF(LogConsoleResponse, Display, "High priority task threads: %d    Background priority threads: %d", ENamedThreads::bHasHighPriorityThreads, ENamedThreads::bHasBackgroundThreads);
 	}
 
 	static FAutoConsoleCommand ThreadSwitchForABTestCommand(
@@ -243,7 +243,7 @@ static FAutoConsoleVariableRef CVarUseHiPriThreads(
 						Total += Target->Samples[Index];
 					}
 					float MsPer = FPlatformTime::GetSecondsPerCycle() * double(Total);
-					UE_LOG(LogTemp, Display, TEXT("%6.4f ms / scope %s"),MsPer, Target->Name);
+					UE_LOGF(LogTemp, Display, "%6.4f ms / scope %ls",MsPer, Target->Name);
 
 					Target->NumSamplesStarted.Reset();
 				}
@@ -382,11 +382,11 @@ static void EnableRandomizedThreads(const TArray<FString>& Args)
 	LocalState->Enabled = !LocalState->Enabled;
 	if (LocalState->Enabled)
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Random sleeps are enabled."));
+		UE_LOGF(LogConsoleResponse, Display, "Random sleeps are enabled.");
 	}
 	else
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Random sleeps are disabled."));
+		UE_LOGF(LogConsoleResponse, Display, "Random sleeps are disabled.");
 	}
 }
 
@@ -1530,7 +1530,7 @@ private:
 			{
 				return;
 			}
-			UE_LOG(LogTaskGraph, Fatal, TEXT("Recursive waits are not allowed in single threaded mode."));
+			UE_LOGF(LogTaskGraph, Fatal, "Recursive waits are not allowed in single threaded mode.");
 		}
 
 		// We will just stall this thread on an event while we wait
@@ -1566,7 +1566,7 @@ private:
 			if (!ensure(RemainingTasks[TaskIndex] != nullptr))
 			{
 				// Fail if one of the events is not initialized
-				UE_LOG(LogTaskGraph, Error, TEXT("ProcessUntilTasksComplete was passed an invalid event!"));
+				UE_LOGF(LogTaskGraph, Error, "ProcessUntilTasksComplete was passed an invalid event!");
 				return false;
 			}
 		}
@@ -1869,7 +1869,7 @@ public:
 			const double ThisTime = FPlatformTime::Seconds() - StartTime;
 			if (!bNamedThread && ThisTime > 0.02)
 			{
-				UE_CLOG(GPrintBroadcastWarnings, LogTaskGraph, Warning, TEXT("Task graph took %6.2fms for %s to %s"), ThisTime * 1000.0, Name, Msg);
+				UE_CLOGF(GPrintBroadcastWarnings, LogTaskGraph, Warning, "Task graph took %6.2fms for %ls to %ls", ThisTime * 1000.0, Name, Msg);
 			}
 		};
 
@@ -1960,7 +1960,7 @@ void FTaskGraphInterface::BroadcastSlow_OnlyUseForSpecialPurposes(bool bDoTaskTh
 		check(MyEvent);
 		if (MyEvent && !MyEvent->Wait(3000))
 		{
-			UE_LOG(LogTaskGraph, Log, TEXT("FTaskGraphInterface::BroadcastSlow_OnlyUseForSpecialPurposes Broadcast failed after three seconds. Ok during automated tests."));
+			UE_LOGF(LogTaskGraph, Log, "FTaskGraphInterface::BroadcastSlow_OnlyUseForSpecialPurposes Broadcast failed after three seconds. Ok during automated tests.");
 		}
 		for (FEvent* TaskEvent : TaskEvents)
 		{
@@ -1975,7 +1975,7 @@ void FTaskGraphInterface::BroadcastSlow_OnlyUseForSpecialPurposes(bool bDoTaskTh
 				const double ThisTime = FPlatformTime::Seconds() - StartTimeInner;
 				if (ThisTime > 0.02)
 				{
-					UE_CLOG(GPrintBroadcastWarnings, LogTaskGraph, Warning, TEXT("Task graph took %6.2fms to wait for task thread broadcast."), ThisTime * 1000.0);
+					UE_CLOGF(GPrintBroadcastWarnings, LogTaskGraph, Warning, "Task graph took %6.2fms to wait for task thread broadcast.", ThisTime * 1000.0);
 				}
 			}
 		}
@@ -2003,7 +2003,7 @@ void FTaskGraphInterface::BroadcastSlow_OnlyUseForSpecialPurposes(bool bDoTaskTh
 		const double ThisTime = FPlatformTime::Seconds() - StartTime;
 		if (ThisTime > 0.02)
 		{
-			UE_CLOG(GPrintBroadcastWarnings, LogTaskGraph, Warning, TEXT("Task graph took %6.2fms to broadcast."), ThisTime * 1000.0);
+			UE_CLOGF(GPrintBroadcastWarnings, LogTaskGraph, Warning, "Task graph took %6.2fms to broadcast.", ThisTime * 1000.0);
 		}
 	}
 }
@@ -2033,7 +2033,7 @@ static void HandleNumWorkerThreadsToIgnore(const TArray<FString>& Args)
 			GNumWorkerThreadsToIgnore = Arg;
 		}
 	}
-	UE_LOG(LogConsoleResponse, Display, TEXT("Currently ignoring %d threads per priority bank"), GNumWorkerThreadsToIgnore);
+	UE_LOGF(LogConsoleResponse, Display, "Currently ignoring %d threads per priority bank", GNumWorkerThreadsToIgnore);
 }
 
 static FAutoConsoleCommand CVarNumWorkerThreadsToIgnore(
@@ -2048,16 +2048,16 @@ static void SetTaskThreadPriority(const TArray<FString>& Args)
 	if (Args.Num() && Args[0] == TEXT("abovenormal"))
 	{
 		Pri = TPri_AboveNormal;
-		UE_LOG(LogConsoleResponse, Display, TEXT("Setting task thread priority to above normal."));
+		UE_LOGF(LogConsoleResponse, Display, "Setting task thread priority to above normal.");
 	}
 	else if (Args.Num() && Args[0] == TEXT("belownormal"))
 	{
 		Pri = TPri_BelowNormal;
-		UE_LOG(LogConsoleResponse, Display, TEXT("Setting task thread priority to below normal."));
+		UE_LOGF(LogConsoleResponse, Display, "Setting task thread priority to below normal.");
 	}
 	else
 	{
-		UE_LOG(LogConsoleResponse, Display, TEXT("Setting task thread priority to normal."));
+		UE_LOGF(LogConsoleResponse, Display, "Setting task thread priority to normal.");
 	}
 
 	FTaskGraphCompatibilityImplementation::Get().SetTaskThreadPriorities(Pri);

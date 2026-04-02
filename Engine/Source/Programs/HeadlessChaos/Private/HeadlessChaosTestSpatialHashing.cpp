@@ -36,7 +36,7 @@ namespace ChaosTest {
 
 	void SpatialHashing()
 	{
-		UE_LOG(AHSP_Test, Verbose, TEXT("SpatialHashing"));
+		UE_LOGF(AHSP_Test, Verbose, "SpatialHashing");
 		TArray<FVec3> Samples = Chaos::CleanCollisionParticles(GenerateSamplePoints(100, 1000), 1.0);
 		for (int32 Index1 = 0; Index1 < Samples.Num(); Index1++)
 		{
@@ -48,9 +48,9 @@ namespace ChaosTest {
 					float Delta = (Sample2 - Sample1).Size();
 					if (Delta < 1.0)
 					{
-						UE_LOG(AHSP_Test, Verbose, TEXT("... [%d](%3.5f,%3.5f,%3.5f)"), Index1, Sample1.X, Sample1.Y, Sample1.Z);
-						UE_LOG(AHSP_Test, Verbose, TEXT("... [%d](%3.5f,%3.5f,%3.5f)"), Index2, Sample2.X, Sample2.Y, Sample2.Z);
-						UE_LOG(AHSP_Test, Verbose, TEXT("... ... %3.5f"), Delta);
+						UE_LOGF(AHSP_Test, Verbose, "... [%d](%3.5f,%3.5f,%3.5f)", Index1, Sample1.X, Sample1.Y, Sample1.Z);
+						UE_LOGF(AHSP_Test, Verbose, "... [%d](%3.5f,%3.5f,%3.5f)", Index2, Sample2.X, Sample2.Y, Sample2.Z);
+						UE_LOGF(AHSP_Test, Verbose, "... ... %3.5f", Delta);
 						EXPECT_TRUE(false);
 					}
 				}

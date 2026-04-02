@@ -340,7 +340,7 @@ void UCrowdManager::RegisterAgent(ICrowdAgentInterface* Agent)
 {
 	if (Agent == nullptr)
 	{
-		UE_LOG(LogCrowdFollowing, Warning, TEXT("%hs, Trying to add an invalid agent interface pointer."), __FUNCTION__);
+		UE_LOGF(LogCrowdFollowing, Warning, "%s, Trying to add an invalid agent interface pointer.", __FUNCTION__);
 		return;
 	}
 	
@@ -902,7 +902,7 @@ void UCrowdManager::CreateCrowdManager()
 		// if navigation mesh is found
 		UpdateNavData();
 
-		UE_CLOG(MyNavData == nullptr, LogCrowdFollowing, Warning, TEXT("Unable to find RecastNavMesh instance while trying to create UCrowdManager instance"));
+		UE_CLOGF(MyNavData == nullptr, LogCrowdFollowing, Warning, "Unable to find RecastNavMesh instance while trying to create UCrowdManager instance");
 		return;
 	}
 

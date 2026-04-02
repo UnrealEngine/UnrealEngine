@@ -513,14 +513,14 @@ SRetainerWidget::EPaintRetainedContentResult SRetainerWidget::PaintRetainedConte
 				{
 					if (bEnableWarnOnInvalidSize)
 					{
-						UE_LOG(LogUMG, Warning, TEXT("The requested size for SRetainerWidget is too large. W:%i H:%i"), RenderTargetWidth, RenderTargetHeight);
+						UE_LOGF(LogUMG, Warning, "The requested size for SRetainerWidget is too large. W:%i H:%i", RenderTargetWidth, RenderTargetHeight);
 					}
 				}
 				else
 				{
 					if (bEnableWarnOnInvalidSize)
 					{
-						UE_LOG(LogUMG, Warning, TEXT("The requested size for SRetainerWidget is 0. W:%i H:%i"), RenderTargetWidth, RenderTargetHeight);
+						UE_LOGF(LogUMG, Warning, "The requested size for SRetainerWidget is 0. W:%i H:%i", RenderTargetWidth, RenderTargetHeight);
 					}
 				}
 			}

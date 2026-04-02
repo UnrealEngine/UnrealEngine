@@ -137,7 +137,7 @@ extern RENDERCORE_API class FRHICommandListImmediate& GetImmediateCommandList_Fo
 
 // Log render commands on server for debugging
 #if 0 // UE_SERVER && UE_BUILD_DEBUG
-	#define LogRenderCommand(TypeName)				UE_LOG(LogRHI, Warning, TEXT("Render command '%s' is being executed on a dedicated server."), TEXT(#TypeName))
+	#define LogRenderCommand(TypeName)				UE_LOGF(LogRHI, Warning, "Render command '%ls' is being executed on a dedicated server.", TEXT(#TypeName))
 #else
 	#define LogRenderCommand(TypeName)
 #endif 

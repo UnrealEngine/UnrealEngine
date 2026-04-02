@@ -27,7 +27,7 @@ FWindowsEventLogOutputDevice::FWindowsEventLogOutputDevice()
 	EventLog = RegisterEventSource(NULL,*InstanceName);
 	if (EventLog == NULL)
 	{
-		UE_LOG(LogWindows, Error,TEXT("Failed to open the Windows Event Log for writing (%d)"),GetLastError());
+		UE_LOGF(LogWindows, Error,"Failed to open the Windows Event Log for writing (%d)",GetLastError());
 	}
 }
 

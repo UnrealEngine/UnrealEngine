@@ -543,7 +543,7 @@ namespace UE::Dataflow
 					OnNodeBeginEvaluateMulticast.Broadcast(Node, Output);
 				}
 
-				UE_LOG(LogChaosDataflow, Verbose, TEXT("FDataflowNode::Evaluate(): Node [%s], Output [nullptr], NodeTimestamp [%lu]"), *Node->GetName().ToString(), Node->GetTimestamp().Value);
+				UE_LOGF(LogChaosDataflow, Verbose, "FDataflowNode::Evaluate(): Node [%ls], Output [nullptr], NodeTimestamp [%lu]", *Node->GetName().ToString(), Node->GetTimestamp().Value);
 				Node->Evaluate(*this, nullptr);
 
 				if (!IsThreaded() && OnNodeFinishEvaluateMulticast.IsBound())
@@ -615,7 +615,7 @@ namespace UE::Dataflow
 				OnNodeBeginEvaluateMulticast.Broadcast(Connection.GetOwningNode(), &Connection);
 			}
 
-			UE_LOG(LogChaosDataflow, VeryVerbose, TEXT("FContext::Evaluate(): Node [%s], Output [%s]"), *Connection.GetOwningNode()->GetName().ToString(), *Connection.GetName().ToString());
+			UE_LOGF(LogChaosDataflow, VeryVerbose, "FContext::Evaluate(): Node [%ls], Output [%ls]", *Connection.GetOwningNode()->GetName().ToString(), *Connection.GetName().ToString());
 			bool RetValue = false;
 			{
 				FScopedOptionalLock Lock(IsThreaded() ? Connection.OutputLock.Get() : nullptr);

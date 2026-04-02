@@ -84,7 +84,7 @@ namespace BuildPatchServices
 		TStringBuilder<512> ThreadNameBuilder;
 		ThreadNameBuilder.Appendf(TEXT("%s #%d"), DebugName, ThreadCount);
 
-		UE_LOG(LogBuildPatchServices, Display, TEXT("Creating thread %s #%d"), DebugName, ThreadCount);
+		UE_LOGF(LogBuildPatchServices, Display, "Creating thread %ls #%d", DebugName, ThreadCount);
 
 		FBuildInstallerThread* Thread = new FBuildInstallerThread();
 		if (Thread->StartThread(ThreadNameBuilder.ToString()))
@@ -144,7 +144,7 @@ namespace BuildPatchServices
 		// All threads should have been freed before deleting the context
 		if (ThreadFreeList.Num() != ThreadCount)
 		{
-			UE_LOG(LogBuildPatchServices, Error, TEXT("Threads still allocated: Expected %d, Actual %u"), ThreadFreeList.Num(), ThreadCount);
+			UE_LOGF(LogBuildPatchServices, Error, "Threads still allocated: Expected %d, Actual %u", ThreadFreeList.Num(), ThreadCount);
 
 			checkf(false, TEXT("Threads still allocated: Expected %d, Actual %u"), ThreadFreeList.Num(), ThreadCount);
 		}
@@ -174,7 +174,7 @@ namespace BuildPatchServices
 
 		if (!Thread)
 		{
-			UE_CLOG(bWarnOnCreateThread, LogBuildPatchServices, Warning, TEXT("Allocating installer thread, free list exhausted, check PreallocateResources()"));
+			UE_CLOGF(bWarnOnCreateThread, LogBuildPatchServices, Warning, "Allocating installer thread, free list exhausted, check PreallocateResources()");
 			FScopeLock Lock(&ThreadFreeListCS);
 			Thread = CreateThreadInternal();
 		}

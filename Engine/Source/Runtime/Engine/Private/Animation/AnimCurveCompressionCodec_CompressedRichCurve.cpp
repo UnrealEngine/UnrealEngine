@@ -89,7 +89,7 @@ bool UAnimCurveCompressionCodec_CompressedRichCurve::Compress(const FCompressibl
 				if (!FMath::IsNearlyZero(AbsDelta, MaxCurveError + UE_KINDA_SMALL_NUMBER))
 				{
 					// Delta larger than tolerated error value
-					UE_LOG(LogAnimationCompression, Warning, TEXT("Curve %s: delta too large %f, between %f and %f, at %f"), *Curve.GetName().ToString(), AbsDelta, RawValue, CompressedValue, EvalTime);
+					UE_LOGF(LogAnimationCompression, Warning, "Curve %ls: delta too large %f, between %f and %f, at %f", *Curve.GetName().ToString(), AbsDelta, RawValue, CompressedValue, EvalTime);
 				}
 			}
 		}

@@ -223,7 +223,7 @@ void UMovieSceneFolder::PostLoad()
 				ChildTracks.RemoveAt(ChildTrackIndex);
 				ChildTrackIndex--;
 
-				UE_LOG(LogMovieScene, Warning, TEXT("Folder (%s) in Sequence (%s) contained a reference to a Track (%s) that no longer exists in the sequence, removing."), *GetFolderName().ToString(), *OwningScene->GetPathName(), *GetNameSafe(ChildTrack));
+				UE_LOGF(LogMovieScene, Warning, "Folder (%ls) in Sequence (%ls) contained a reference to a Track (%ls) that no longer exists in the sequence, removing.", *GetFolderName().ToString(), *OwningScene->GetPathName(), *GetNameSafe(ChildTrack));
 			}
 		}
 
@@ -233,7 +233,7 @@ void UMovieSceneFolder::PostLoad()
 			const FGuid& ChildBinding = ChildObjectBindings[ChildObjectBindingIndex];
 			if (!OwningScene->FindBinding(ChildBinding))
 			{
-				UE_LOG(LogMovieScene, Warning, TEXT("Folder (%s) in Sequence (%s) contained a reference to an Object Binding (%s) that no longer exists in the sequence, removing."), *GetFolderName().ToString(), *OwningScene->GetPathName(), *ChildBinding.ToString());
+				UE_LOGF(LogMovieScene, Warning, "Folder (%ls) in Sequence (%ls) contained a reference to an Object Binding (%ls) that no longer exists in the sequence, removing.", *GetFolderName().ToString(), *OwningScene->GetPathName(), *ChildBinding.ToString());
 
 				ChildObjectBindings.RemoveAt(ChildObjectBindingIndex);
 				ChildObjectBindingIndex--;
@@ -251,7 +251,7 @@ void UMovieSceneFolder::PostLoad()
 			int32 NumFolderInstances = Algo::Count(AllFolders, ChildFolders[ChildFolderIndex]);
 			if (NumFolderInstances > 1)
 			{
-				UE_LOG(LogMovieScene, Warning, TEXT("Folder (%s) in Sequence (%s) contained a reference to an Folder (%s) that exists in multiple places in the sequence, removing."), *GetFolderName().ToString(), *OwningScene->GetPathName(), *ChildFolders[ChildFolderIndex]->GetFolderName().ToString());
+				UE_LOGF(LogMovieScene, Warning, "Folder (%ls) in Sequence (%ls) contained a reference to an Folder (%ls) that exists in multiple places in the sequence, removing.", *GetFolderName().ToString(), *OwningScene->GetPathName(), *ChildFolders[ChildFolderIndex]->GetFolderName().ToString());
 
 				ChildFolders.RemoveAt(ChildFolderIndex);
 				ChildFolderIndex--;

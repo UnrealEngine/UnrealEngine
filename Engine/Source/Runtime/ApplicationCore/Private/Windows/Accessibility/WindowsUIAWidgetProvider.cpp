@@ -271,7 +271,7 @@ FWindowsUIAWidgetProvider::~FWindowsUIAWidgetProvider()
 //	}
 //	else if (CachedValue != CurrentValue)
 //	{
-//		UE_LOG(LogAccessibility, VeryVerbose, TEXT("UIA Property Changed: %i"), PropertyId);
+//		UE_LOGF(LogAccessibility, VeryVerbose, "UIA Property Changed: %i", PropertyId);
 //		UiaRaiseAutomationPropertyChangedEvent(
 //			static_cast<IRawElementProviderSimple*>(this), PropertyId,
 //			WindowsUIAPropertyGetters::FVariantToWindowsVariant(CachedValue),
@@ -462,7 +462,7 @@ HRESULT STDCALL FWindowsUIAWidgetProvider::GetPatternProvider(PATTERNID patternI
 					*pRetVal = static_cast<ISelectionItemProvider*>(ControlProvider);
 					break;
 				default:
-					UE_LOG(LogAccessibility, Error, TEXT("FWindowsUIAWidgetProvider::SupportsInterface() returned true, but was unhandled in GetPatternProvider(). PatternId = %i"), patternId);
+					UE_LOGF(LogAccessibility, Error, "FWindowsUIAWidgetProvider::SupportsInterface() returned true, but was unhandled in GetPatternProvider(). PatternId = %i", patternId);
 					*pRetVal = nullptr;
 					ControlProvider->Release();
 					break;

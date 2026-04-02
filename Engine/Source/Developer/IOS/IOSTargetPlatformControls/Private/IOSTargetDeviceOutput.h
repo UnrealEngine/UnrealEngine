@@ -20,7 +20,7 @@ static FString GetLibImobileDeviceExe(const FString& ExeName)
 #elif PLATFORM_MAC
 	ToReturn = FPaths::ConvertRelativePathToFull(FPaths::EngineDir() / TEXT("Extras/ThirdPartyNotUE/libimobiledevice/Mac/"));
 #else
-	UE_LOG(LogIOSDeviceHelper, Error, TEXT("The current platform is unsupported by Libimobile library."));
+	UE_LOGF(LogIOSDeviceHelper, Error, "The current platform is unsupported by Libimobile library.");
 #endif
 	ToReturn += ExeName;
 #if PLATFORM_WINDOWS

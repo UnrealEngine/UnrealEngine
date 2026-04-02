@@ -528,7 +528,7 @@ FReply SMemInvestigationView::RunQuery()
 	TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
 	if (!ProfilerWindow.IsValid())
 	{
-		UE_LOG(LogMemoryProfiler, Error, TEXT("[MemQuery] Invalid Profiler Window!"));
+		UE_LOGF(LogMemoryProfiler, Error, "[MemQuery] Invalid Profiler Window!");
 		return FReply::Handled();
 	}
 
@@ -536,7 +536,7 @@ FReply SMemInvestigationView::RunQuery()
 	TSharedPtr<FMemoryRuleSpec> Rule = SharedState.GetCurrentMemoryRule();
 	if (!Rule)
 	{
-		UE_LOG(LogMemoryProfiler, Error, TEXT("[MemQuery] Invalid Rule!"));
+		UE_LOGF(LogMemoryProfiler, Error, "[MemQuery] Invalid Rule!");
 		return FReply::Handled();
 	}
 
@@ -544,7 +544,7 @@ FReply SMemInvestigationView::RunQuery()
 	const uint32 RuleNumTimeMarkers = Rule->GetNumTimeMarkers();
 	if (RuleNumTimeMarkers > NumTimeMarkers)
 	{
-		UE_LOG(LogMemoryProfiler, Error, TEXT("[MemQuery] Only %d time markers available. Current rule (%s) requires %u time markers!"),
+		UE_LOGF(LogMemoryProfiler, Error, "[MemQuery] Only %d time markers available. Current rule (%ls) requires %u time markers!",
 			NumTimeMarkers, *Rule->GetShortName().ToString(), RuleNumTimeMarkers);
 		return FReply::Handled();
 	}
@@ -567,7 +567,7 @@ FReply SMemInvestigationView::RunQuery()
 		}
 		Builder.Append(TEXT(")"));
 	}
-	UE_LOG(LogMemoryProfiler, Log, TEXT("[MemQuery] Run Query %s%s..."), *Rule->GetShortName().ToString(), Builder.ToString());
+	UE_LOGF(LogMemoryProfiler, Log, "[MemQuery] Run Query %ls%ls...", *Rule->GetShortName().ToString(), Builder.ToString());
 #endif
 
 	TSharedPtr<SMemAllocTableTreeView> MemAllocTableTreeView = ProfilerWindow->ShowMemAllocTableTreeViewTab();

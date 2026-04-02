@@ -232,7 +232,7 @@ namespace ClothingMeshUtils
 		OutNormals.AddZeroed(NumVerts);
 
 		const int32 MaxInfluences = InMesh.MaxBoneWeights;
-		UE_CLOG(MaxInfluences > 12, LogClothingMeshUtils, Warning, TEXT("The cloth physics mesh skinning code can't cope with more than 12 bone influences."));
+		UE_CLOGF(MaxInfluences > 12, LogClothingMeshUtils, Warning, "The cloth physics mesh skinning code can't cope with more than 12 bone influences.");
 
 		const int32* const RESTRICT BoneMap = InBoneMap.GetData();  // Remove RangeCheck for faster skinning in development builds
 		const FMatrix44f* const RESTRICT BoneMatrices = InBoneMatrices;
@@ -468,7 +468,7 @@ namespace ClothingMeshUtils
 				FText Error = FText::Format(LOCTEXT("DegenerateTriangleError", "Failed to generate skinning data, found coincident vertices in triangle ({0}, {1}, {2}), points A={3} B={4} C={5}"),
 					IndexA, IndexB, IndexC,
 					FText::FromString(A.ToString()), FText::FromString(B.ToString()), FText::FromString(C.ToString()));
-				UE_LOG(LogClothingMeshUtils, Warning, TEXT("%s"), *Error.ToString());
+				UE_LOGF(LogClothingMeshUtils, Warning, "%ls", *Error.ToString());
 
 				return false;
 			}
@@ -549,7 +549,7 @@ namespace ClothingMeshUtils
 					FText Error = FText::Format(LOCTEXT("DegenerateTriangleErrorMultipleInfluences", "Failed to generate skinning data, found coincident vertices in triangle ({0}, {1}, {2}), points A={3} B={4} C={5}"),
 						IndexA, IndexB, IndexC,
 						FText::FromString(A.ToString()), FText::FromString(B.ToString()), FText::FromString(C.ToString()));
-					UE_LOG(LogClothingMeshUtils, Warning, TEXT("%s"), *Error.ToString());
+					UE_LOGF(LogClothingMeshUtils, Warning, "%ls", *Error.ToString());
 
 					return false;
 				}
@@ -696,13 +696,13 @@ namespace ClothingMeshUtils
 
 		if (!TargetMesh.HasValidMesh())  // Check that the number of positions is equal to the number of normals and that the number of indices is divisible by 3
 		{
-			UE_LOG(LogClothingMeshUtils, Warning, TEXT("Failed to generate mesh to mesh skinning data. Invalid Target Mesh."));
+			UE_LOGF(LogClothingMeshUtils, Warning, "Failed to generate mesh to mesh skinning data. Invalid Target Mesh.");
 			return;
 		}
 
 		if (!SourceMesh.HasValidMesh())  // Check that the number of positions is equal to the number of normals and that the number of indices is divisible by 3
 		{
-			UE_LOG(LogClothingMeshUtils, Warning, TEXT("Failed to generate mesh to mesh skinning data. Invalid Source Mesh."));
+			UE_LOGF(LogClothingMeshUtils, Warning, "Failed to generate mesh to mesh skinning data. Invalid Source Mesh.");
 			return;
 		}
 
@@ -737,7 +737,7 @@ namespace ClothingMeshUtils
 				// If we find _any_ degenerate triangles we will notify and fail to generate the skinning data
 				if (!bOK)
 				{
-					UE_LOG(LogClothingMeshUtils, Warning, TEXT("Error generating mesh-to-mesh skinning data"));
+					UE_LOGF(LogClothingMeshUtils, Warning, "Error generating mesh-to-mesh skinning data");
 					OutMeshToMeshVertData.Reset();
 					return;
 				}

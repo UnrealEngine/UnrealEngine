@@ -106,7 +106,7 @@ static void LoadValidationCache(VkDevice Device, VkValidationCacheEXT& OutValida
 	TArray<uint8> InData;
 
 	const FString& CacheFilename = VulkanRHI::GetValidationCacheFilename();
-	UE_LOG(LogVulkanRHI, Display, TEXT("Trying validation cache file %s"), *CacheFilename);
+	UE_LOGF(LogVulkanRHI, Display, "Trying validation cache file %ls", *CacheFilename);
 	if (FFileHelper::LoadFileToArray(InData, *CacheFilename, FILEREAD_Silent) && InData.Num() > 0)
 	{
 		// The code below supports SDK 1.0.65 Vulkan spec, which contains the following table:
@@ -131,13 +131,13 @@ static void LoadValidationCache(VkDevice Device, VkValidationCacheEXT& OutValida
 			}
 			else
 			{
-				UE_LOG(LogVulkanRHI, Warning, TEXT("Bad validation cache file %s, version=%d, expected %d"), *CacheFilename, Version, VK_PIPELINE_CACHE_HEADER_VERSION_ONE);
+				UE_LOGF(LogVulkanRHI, Warning, "Bad validation cache file %ls, version=%d, expected %d", *CacheFilename, Version, VK_PIPELINE_CACHE_HEADER_VERSION_ONE);
 				InData.Reset(0);
 			}
 		}
 		else
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("Bad validation cache file %s, header size=%d"), *CacheFilename, *DataPtr);
+			UE_LOGF(LogVulkanRHI, Warning, "Bad validation cache file %ls, header size=%d", *CacheFilename, *DataPtr);
 			InData.Reset(0);
 		}
 	}
@@ -151,7 +151,7 @@ static void LoadValidationCache(VkDevice Device, VkValidationCacheEXT& OutValida
 		VkResult Result = vkCreateValidationCache(Device, &ValidationCreateInfo, VULKAN_CPU_ALLOCATOR, &OutValidationCache);
 		if (Result != VK_SUCCESS)
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("Failed to create Vulkan validation cache, VkResult=%d"), Result);
+			UE_LOGF(LogVulkanRHI, Warning, "Failed to create Vulkan validation cache, VkResult=%d", Result);
 		}
 	}
 }
@@ -261,11 +261,11 @@ FVulkanDevice::FVulkanDevice(FVulkanDynamicRHI* InRHI, VkPhysicalDevice InGpu)
 	// First get the VendorId. We'll have to get properties again after finding out which extensions we want to use
 	VendorId = RHIConvertToGpuVendorId(GpuProps.vendorID);
 
-	UE_LOG(LogVulkanRHI, Display, TEXT("- DeviceName: %s"), ANSI_TO_TCHAR(GpuProps.deviceName));
-	UE_LOG(LogVulkanRHI, Display, TEXT("- API=%d.%d.%d (0x%x) Driver=0x%x VendorId=0x%x"), VK_VERSION_MAJOR(GpuProps.apiVersion), VK_VERSION_MINOR(GpuProps.apiVersion), VK_VERSION_PATCH(GpuProps.apiVersion), GpuProps.apiVersion, GpuProps.driverVersion, GpuProps.vendorID);
-	UE_LOG(LogVulkanRHI, Display, TEXT("- DeviceID=0x%x Type=%s"), GpuProps.deviceID, VK_TYPE_TO_STRING(VkPhysicalDeviceType, GpuProps.deviceType));
-	UE_LOG(LogVulkanRHI, Display, TEXT("- Max Descriptor Sets Bound %d"), GpuProps.limits.maxBoundDescriptorSets);
-	UE_LOG(LogVulkanRHI, Display, TEXT("- Timestamps:  ComputeAndGraphics=%d  Domain=%s  Period=%f"), 
+	UE_LOGF(LogVulkanRHI, Display, "- DeviceName: %ls", ANSI_TO_TCHAR(GpuProps.deviceName));
+	UE_LOGF(LogVulkanRHI, Display, "- API=%d.%d.%d (0x%x) Driver=0x%x VendorId=0x%x", VK_VERSION_MAJOR(GpuProps.apiVersion), VK_VERSION_MINOR(GpuProps.apiVersion), VK_VERSION_PATCH(GpuProps.apiVersion), GpuProps.apiVersion, GpuProps.driverVersion, GpuProps.vendorID);
+	UE_LOGF(LogVulkanRHI, Display, "- DeviceID=0x%x Type=%ls", GpuProps.deviceID, VK_TYPE_TO_STRING(VkPhysicalDeviceType, GpuProps.deviceType));
+	UE_LOGF(LogVulkanRHI, Display, "- Max Descriptor Sets Bound %d", GpuProps.limits.maxBoundDescriptorSets);
+	UE_LOGF(LogVulkanRHI, Display, "- Timestamps:  ComputeAndGraphics=%d  Domain=%ls  Period=%f", 
 		GpuProps.limits.timestampComputeAndGraphics, VK_TYPE_TO_STRING(VkTimeDomainKHR, FVulkanPlatform::GetTimeDomain()), GpuProps.limits.timestampPeriod);
 
 	ensureMsgf(VendorId != EGpuVendorId::Unknown, TEXT("Unknown vendor ID 0x%x"), GpuProps.vendorID);
@@ -334,7 +334,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	int32 GfxQueueFamilyIndex = -1;
 	int32 ComputeQueueFamilyIndex = -1;
 	int32 TransferQueueFamilyIndex = -1;
-	UE_LOG(LogVulkanRHI, Display, TEXT("Found %d Queue Families"), QueueFamilyProps.Num());
+	UE_LOGF(LogVulkanRHI, Display, "Found %d Queue Families", QueueFamilyProps.Num());
 	uint32 NumPriorities = 0;
 	for (int32 FamilyIndex = 0; FamilyIndex < QueueFamilyProps.Num(); ++FamilyIndex)
 	{
@@ -397,7 +397,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 
 		if (!bIsValidQueue)
 		{
-			UE_LOG(LogVulkanRHI, Display, TEXT("Skipping unnecessary Queue Family %d: %d queues%s"), FamilyIndex, CurrProps.queueCount, *GetQueueInfoString(CurrProps));
+			UE_LOGF(LogVulkanRHI, Display, "Skipping unnecessary Queue Family %d: %d queues%ls", FamilyIndex, CurrProps.queueCount, *GetQueueInfoString(CurrProps));
 			continue;
 		}
 
@@ -406,7 +406,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 		CurrQueue.queueFamilyIndex = FamilyIndex;
 		CurrQueue.queueCount = CurrProps.queueCount;
 		NumPriorities += CurrProps.queueCount;
-		UE_LOG(LogVulkanRHI, Display, TEXT("Initializing Queue Family %d: %d queues%s"), FamilyIndex, CurrProps.queueCount, *GetQueueInfoString(CurrProps));
+		UE_LOGF(LogVulkanRHI, Display, "Initializing Queue Family %d: %d queues%ls", FamilyIndex, CurrProps.queueCount, *GetQueueInfoString(CurrProps));
 	}
 
 	TArray<float> QueuePriorities;
@@ -441,7 +441,7 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 	ActiveQueueFamilies.Reserve((int32)EVulkanQueueType::Count);
 
 	const uint32 NumBits = QueueFamilyProps[GfxQueueFamilyIndex].timestampValidBits;
-	UE_LOG(LogVulkanRHI, Display, TEXT("TimestampValidBits=%u"), NumBits);
+	UE_LOGF(LogVulkanRHI, Display, "TimestampValidBits=%u", NumBits);
 
 	// Create Graphics Queue, here we submit command buffers for execution
 	Queues[(int32)EVulkanQueueType::Graphics] = new FVulkanQueue(*this, GfxQueueFamilyIndex, EVulkanQueueType::Graphics);
@@ -491,16 +491,16 @@ void FVulkanDevice::CreateDevice(TArray<const ANSICHAR*>& DeviceLayers, FVulkanD
 		}
 	}
 
-	UE_LOG(LogVulkanRHI, Display, TEXT("Using %d device layers%s"), DeviceLayers.Num(), DeviceLayers.Num() ? TEXT(":") : TEXT("."));
+	UE_LOGF(LogVulkanRHI, Display, "Using %d device layers%ls", DeviceLayers.Num(), DeviceLayers.Num() ? TEXT(":") : TEXT("."));
 	for (const ANSICHAR* Layer : DeviceLayers)
 	{
-		UE_LOG(LogVulkanRHI, Display, TEXT("* %s"), ANSI_TO_TCHAR(Layer));
+		UE_LOGF(LogVulkanRHI, Display, "* %ls", ANSI_TO_TCHAR(Layer));
 	}
 
-	UE_LOG(LogVulkanRHI, Display, TEXT("Using %d device extensions:"), DeviceExtensions.Num());
+	UE_LOGF(LogVulkanRHI, Display, "Using %d device extensions:", DeviceExtensions.Num());
 	for (const ANSICHAR* Extension : DeviceExtensions)
 	{
-		UE_LOG(LogVulkanRHI, Display, TEXT("* %s"), ANSI_TO_TCHAR(Extension));
+		UE_LOGF(LogVulkanRHI, Display, "* %ls", ANSI_TO_TCHAR(Extension));
 	}
 
 	GVulkanDelayAcquireImage = DelayAcquireBackBuffer();
@@ -586,7 +586,7 @@ void FVulkanDevice::SetupDrawMarkers()
 				{
 					bTraceToolFound = true;
 				}
-				UE_LOG(LogVulkanRHI, Display, TEXT("Tool \"%s\" version %s PurposeFlags=0x%x"), ANSI_TO_TCHAR(Tool.name), ANSI_TO_TCHAR(Tool.version), Tool.purposes);
+				UE_LOGF(LogVulkanRHI, Display, "Tool \"%ls\" version %ls PurposeFlags=0x%x", ANSI_TO_TCHAR(Tool.name), ANSI_TO_TCHAR(Tool.version), Tool.purposes);
 			}
 		}
 
@@ -665,7 +665,7 @@ void FVulkanDevice::SetupDrawMarkers()
 			}
 		}
 
-		UE_LOG(LogVulkanRHI, Display, TEXT("Vulkan debug markers support: resource names %s, begin/end labels %s."), bUseName ? TEXT("enabled") : TEXT("disabled"), bUseLabel ? TEXT("enabled") : TEXT("disabled"));
+		UE_LOGF(LogVulkanRHI, Display, "Vulkan debug markers support: resource names %ls, begin/end labels %ls.", bUseName ? TEXT("enabled") : TEXT("disabled"), bUseLabel ? TEXT("enabled") : TEXT("disabled"));
 	}
 
 #if VULKAN_HAS_DEBUGGING_ENABLED
@@ -676,7 +676,7 @@ void FVulkanDevice::SetupDrawMarkers()
 	}
 	else if(bTraceToolFound)
 	{
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Vulkan API trace tool detected but not running in ideal GPU capture mode."));
+		UE_LOGF(LogVulkanRHI, Warning, "Vulkan API trace tool detected but not running in ideal GPU capture mode.");
 	}
 #endif // VULKAN_HAS_DEBUGGING_ENABLED
 #endif // VULKAN_ENABLE_DRAW_MARKERS
@@ -783,7 +783,7 @@ void FVulkanDevice::SetupFormats()
 		GPixelFormats[PF_R64_UINT].Capabilities &= ~(EPixelFormatCapabilities::AnyTexture | EPixelFormatCapabilities::TextureSample);
 		if (GRHISupportsAtomicUInt64 && !EnumHasAnyFlags(GPixelFormats[PF_R64_UINT].Capabilities, EPixelFormatCapabilities::UAV))
 		{
-			UE_LOG(LogVulkanRHI, Warning, TEXT("64bit image atomics were enabled, but the R64 format does not have UAV capabilities.  Disabling support."));
+			UE_LOGF(LogVulkanRHI, Warning, "64bit image atomics were enabled, but the R64 format does not have UAV capabilities.  Disabling support.");
 			GRHISupportsAtomicUInt64 = false;
 		}
 	}
@@ -865,7 +865,7 @@ void FVulkanDevice::SetupFormats()
 			const VkFormatProperties& VertexFormatProperties = GetFormatProperties(VulkanFormat);
 			if (VertexFormatProperties.bufferFeatures == 0)
 			{
-				UE_LOG(LogVulkanRHI, Warning, TEXT("EVertexElementType(%d) is not supported with VkFormat %d"), (int32)UEType, (int32)VulkanFormat);
+				UE_LOGF(LogVulkanRHI, Warning, "EVertexElementType(%d) is not supported with VkFormat %d", (int32)UEType, (int32)VulkanFormat);
 			}
 		}
 	}
@@ -969,8 +969,8 @@ void FVulkanDevice::SetupFormats()
 #undef VULKAN_CHECK_FORMAT_CAPABILITY
 		};
 
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Pixel Format Mappings for Vulkan:"));
-		UE_LOG(LogVulkanRHI, Warning, TEXT("%24s | %24s | BlockBytes | Components | ComponentMapping | BufferFormat | Capabilities | SRGBFormat"), 
+		UE_LOGF(LogVulkanRHI, Warning, "Pixel Format Mappings for Vulkan:");
+		UE_LOGF(LogVulkanRHI, Warning, "%24ls | %24ls | BlockBytes | Components | ComponentMapping | BufferFormat | Capabilities | SRGBFormat", 
 			TEXT("PixelFormatName"), TEXT("VulkanFormat"));
 		for (int32 PixelFormatIndex = 0; PixelFormatIndex < PF_MAX; ++PixelFormatIndex)
 		{
@@ -989,7 +989,7 @@ void FVulkanDevice::SetupFormats()
 					SRGBFormat.RightChopInline(10);  // Chop the VK_FORMAT_
 				}
 
-				UE_LOG(LogVulkanRHI, Warning, TEXT("%24s | %24s | %10d | %10d | %10d,%d,%d,%d | %12d |  0x%08X  | %s"),
+				UE_LOGF(LogVulkanRHI, Warning, "%24ls | %24ls | %10d | %10d | %10d,%d,%d,%d | %12d |  0x%08X  | %ls",
 					GPixelFormats[PixelFormatIndex].Name,
 					*VulkanFormatStr,
 					GPixelFormats[PixelFormatIndex].BlockBytes,
@@ -1002,13 +1002,13 @@ void FVulkanDevice::SetupFormats()
 			}
 		}
 
-		UE_LOG(LogVulkanRHI, Warning, TEXT("Pixel Format Capabilities for Vulkan:"));
+		UE_LOGF(LogVulkanRHI, Warning, "Pixel Format Capabilities for Vulkan:");
 		for (int32 PixelFormatIndex = 0; PixelFormatIndex < PF_MAX; ++PixelFormatIndex)
 		{
 			if (GPixelFormats[PixelFormatIndex].Supported)
 			{
 				const FString CapabilitiesString = GetFormatCapabilities(GPixelFormats[PixelFormatIndex].Capabilities);
-				UE_LOG(LogVulkanRHI, Warning, TEXT("%24s : %s"), GPixelFormats[PixelFormatIndex].Name, *CapabilitiesString);
+				UE_LOGF(LogVulkanRHI, Warning, "%24ls : %ls", GPixelFormats[PixelFormatIndex].Name, *CapabilitiesString);
 			}
 		}
 	}
@@ -1169,7 +1169,7 @@ void FVulkanDevice::MapImageFormatSupport(FPixelFormatInfo& PixelFormatInfo, con
 
 			if (FormatIndex > 0)
 			{
-				UE_LOG(LogVulkanRHI, Display, TEXT("MapImageFormatSupport: %s is not supported with VkFormat %d, falling back to VkFormat %d"), PixelFormatInfo.Name, (int32)PrioritizedFormats[0], (int32)PrioritizedFormats[FormatIndex]);
+				UE_LOGF(LogVulkanRHI, Display, "MapImageFormatSupport: %ls is not supported with VkFormat %d, falling back to VkFormat %d", PixelFormatInfo.Name, (int32)PrioritizedFormats[0], (int32)PrioritizedFormats[FormatIndex]);
 			}
 
 			break;
@@ -1206,7 +1206,7 @@ void FVulkanDevice::MapFormatSupport(EPixelFormat UEFormat, std::initializer_lis
 	}
 	else
 	{
-		UE_LOG(LogVulkanRHI, Error, TEXT("MapFormatSupport: %s is not supported with VkFormat %d"), PixelFormatInfo.Name, (int32)PrioritizedFormats[0]);
+		UE_LOGF(LogVulkanRHI, Error, "MapFormatSupport: %ls is not supported with VkFormat %d", PixelFormatInfo.Name, (int32)PrioritizedFormats[0]);
 	}
 }
 
@@ -1261,7 +1261,7 @@ void FVulkanDevice::ChooseVariableRateShadingMethod()
 	};
 
 	int32 VRSFormatPreference = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Vulkan.VRSFormat"))->GetValueOnAnyThread();
-	UE_LOG(LogVulkanRHI, Display, TEXT("Vulkan Variable Rate Shading choice: %d."), VRSFormatPreference);
+	UE_LOGF(LogVulkanRHI, Display, "Vulkan Variable Rate Shading choice: %d.", VRSFormatPreference);
 
 	// If both FSR and FDM are available we turn off the one that we're not using to prevent Vulkan validation layers warnings.
 	if (IsFragmentDensityMapAvailable(OptionalDeviceExtensions) && IsFragmentShadingRateAvailable(OptionalDeviceExtensionProperties.FragmentShadingRateFeatures))
@@ -1281,11 +1281,11 @@ void FVulkanDevice::ChooseVariableRateShadingMethod()
 	{
 		if (VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::UseFDMOnlyIfAvailable)
 		{
-			UE_LOG(LogVulkanRHI, Display, TEXT("Fragment Density Map was requested but is not available."));
+			UE_LOGF(LogVulkanRHI, Display, "Fragment Density Map was requested but is not available.");
 		}
 		else if (VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::RequireFDM)
 		{
-			UE_LOG(LogVulkanRHI, Error, TEXT("Fragment Density Map was required but is not available."));
+			UE_LOGF(LogVulkanRHI, Error, "Fragment Density Map was required but is not available.");
 		}
 		TurnOffFragmentDensityMap(OptionalDeviceExtensions, OptionalDeviceExtensionProperties.FragmentDensityMapFeatures, OptionalDeviceExtensionProperties.FragmentDensityMap2Features);
 	}
@@ -1294,11 +1294,11 @@ void FVulkanDevice::ChooseVariableRateShadingMethod()
 	{
 		if (VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::UseFSROnlyIfAvailable)
 		{
-			UE_LOG(LogVulkanRHI, Display, TEXT("Fragment Shading Rate was requested but is not available."));
+			UE_LOGF(LogVulkanRHI, Display, "Fragment Shading Rate was requested but is not available.");
 		}
 		else if (VRSFormatPreference == (uint8)EVulkanVariableRateShadingPreference::RequireFSR)
 		{
-			UE_LOG(LogVulkanRHI, Error, TEXT("Fragment Shading Rate was required but is not available."));
+			UE_LOGF(LogVulkanRHI, Error, "Fragment Shading Rate was required but is not available.");
 		}
 		TurnOffFragmentShadingRate(OptionalDeviceExtensionProperties.FragmentShadingRateFeatures);
 	}
@@ -1374,7 +1374,7 @@ void FVulkanDevice::InitGPU()
 
 	ChooseVariableRateShadingMethod();
 
-	UE_LOG(LogVulkanRHI, Display, TEXT("Device properties: Geometry %d BufferAtomic64 %d ImageAtomic64 %d"), 
+	UE_LOGF(LogVulkanRHI, Display, "Device properties: Geometry %d BufferAtomic64 %d ImageAtomic64 %d", 
 		PhysicalDeviceFeatures.Core_1_0.geometryShader, OptionalDeviceExtensions.HasKHRShaderAtomicInt64, OptionalDeviceExtensions.HasImageAtomicInt64);
 
 	CreateDevice(DeviceLayers, UEExtensions);

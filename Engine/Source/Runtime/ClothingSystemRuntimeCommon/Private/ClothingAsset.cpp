@@ -46,8 +46,8 @@ void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset,
 	FSkeletalMeshModel* const Mesh = SkeletalMesh.GetImportedModel();
 	if (!Mesh)
 	{
-		UE_LOG(LogClothingAsset, Warning,
-			TEXT("UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%s] from Skeletal Mesh [%s], the Skeletal Mesh imported model doesn't exist."),
+		UE_LOGF(LogClothingAsset, Warning,
+			"UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%ls] from Skeletal Mesh [%ls], the Skeletal Mesh imported model doesn't exist.",
 			*Asset.GetName(),
 			*SkeletalMesh.GetName());
 		return;
@@ -65,8 +65,8 @@ void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset,
 	}
 	else
 	{
-		UE_LOG(LogClothingAsset, Warning,
-			TEXT("UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%s] from Skeletal Mesh [%s], LOD%d doesn't exist."),
+		UE_LOGF(LogClothingAsset, Warning,
+			"UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%ls] from Skeletal Mesh [%ls], LOD%d doesn't exist.",
 			*Asset.GetName(),
 			*SkeletalMesh.GetName(),
 			MeshLodIndex);
@@ -98,8 +98,8 @@ void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset,
 		}
 		else
 		{
-			UE_LOG(LogClothingAsset, Warning,
-				TEXT("UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%s] from Skeletal Mesh [%s], LOD%d section %d doesn't exist."),
+			UE_LOGF(LogClothingAsset, Warning,
+				"UnbindFromSkeletalMesh: Failed to unbind Clothing Data [%ls] from Skeletal Mesh [%ls], LOD%d section %d doesn't exist.",
 				*Asset.GetName(),
 				*SkeletalMesh.GetName(),
 				MeshLodIndex,
@@ -123,9 +123,9 @@ void ClothingAssetUtils::UnbindFromSkeletalMesh(const UClothingAssetBase& Asset,
 				{
 					const int32 LodBias = LodIndex - BiasLodIndex;
 
-					UE_CLOG(Section.ClothMappingDataLODs.IsValidIndex(LodBias) && Section.ClothMappingDataLODs[LodBias].Num(),
+					UE_CLOGF(Section.ClothMappingDataLODs.IsValidIndex(LodBias) && Section.ClothMappingDataLODs[LodBias].Num(),
 						LogClothingAsset, Verbose,
-						TEXT("Removed deformer data for [%s/%s], section %d LOD bias = %d, render mesh LOD = %d, sim mesh LOD = %d"),
+						"Removed deformer data for [%ls/%ls], section %d LOD bias = %d, render mesh LOD = %d, sim mesh LOD = %d",
 						*SkeletalMesh.GetName(),
 						*Asset.GetName(),
 						SectionIndex,
@@ -382,7 +382,7 @@ void ClothingAssetUtils::UpdateLODBiasMappings(
 				bUseMultipleInfluences,
 				SkinningKernelRadius);
 
-			UE_LOG(LogClothingAsset, Verbose, TEXT("Added deformer data for [%s/%s], section %d, LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d"),
+			UE_LOGF(LogClothingAsset, Verbose, "Added deformer data for [%ls/%ls], section %d, LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d",
 				*SkeletalMesh->GetName(),
 				*Asset.GetName(),
 				SectionIndex,
@@ -418,7 +418,7 @@ void ClothingAssetUtils::UpdateLODBiasMappings(
 			const UClothingAssetBase* const ClothingAsset = SkeletalMesh->GetClothingAsset(SourceSection.ClothingData.AssetGuid);
 			if (!ClothingAsset)
 			{
-				UE_LOG(LogClothingAsset, Warning, TEXT("Incomplete raytracing cloth LOD bias mappings generation on [%s/%s], section %d, LOD %d due to no clothing data set to LOD %d."),
+				UE_LOGF(LogClothingAsset, Warning, "Incomplete raytracing cloth LOD bias mappings generation on [%ls/%ls], section %d, LOD %d due to no clothing data set to LOD %d.",
 					*SkeletalMesh->GetName(),
 					*Asset.GetName(),
 					SectionIndex,
@@ -448,7 +448,7 @@ void ClothingAssetUtils::UpdateLODBiasMappings(
 				bUseMultipleInfluences,
 				SkinningKernelRadius);
 
-			UE_LOG(LogClothingAsset, Verbose, TEXT("Added deformer data for [%s/%s], section %d, LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d"),
+			UE_LOGF(LogClothingAsset, Verbose, "Added deformer data for [%ls/%ls], section %d, LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d",
 				*SkeletalMesh->GetName(),
 				*Asset.GetName(),
 				SectionIndex,
@@ -489,7 +489,7 @@ void ClothingAssetUtils::ClearLODBiasMappings(USkeletalMesh& SkeletalMesh, const
 
 						const UClothingAssetBase* const Asset = SkeletalMesh.GetClothingAsset(BiasSection.ClothingData.AssetGuid);
 
-						UE_LOG(LogClothingAsset, Verbose, TEXT("Removed deformer data for [%s/%s], section %d LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d"),
+						UE_LOGF(LogClothingAsset, Verbose, "Removed deformer data for [%ls/%ls], section %d LODBias = %d, render mesh LOD = %d, sim mesh LOD = %d",
 							*SkeletalMesh.GetName(),
 							Asset ? *Asset->GetName() : TEXT("?"),
 							SectionIndex,

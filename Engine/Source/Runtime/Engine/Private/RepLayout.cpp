@@ -178,7 +178,7 @@ namespace UE_RepLayout_Private
 			if (Property->ArrayDim != 1)
 			{
 				// For static arrays, we build the meta data here, but adding the Element index that was just read into the PropMetaData array.
-				UE_LOG(LogRepTraffic, Verbose, TEXT("Property %s had ArrayDim: %d change"), *Property->GetName(), StaticArrayIndex);
+				UE_LOGF(LogRepTraffic, Verbose, "Property %ls had ArrayDim: %d change", *Property->GetName(), StaticArrayIndex);
 
 				// Property is multi dimensional, keep track of what elements changed
 				TArray<uint8>& PropMetaData = ReceivingRepState->RepNotifyMetaData.FindOrAdd(Property);
@@ -283,7 +283,7 @@ namespace UE_RepLayout_Private
 
 			// Keep these separate so that we always log the error even if we only fire the ensure once
 			// or if ensures are disabled.
-			UE_LOG(LogRepTraffic, Error, TEXT("%s"), *ErrorString);
+			UE_LOGF(LogRepTraffic, Error, "%ls", *ErrorString);
 
 			ensureMsgf(false, TEXT("%s"), *ErrorString);
 			return false;
@@ -746,7 +746,7 @@ static FORCEINLINE bool PropertiesAreIdenticalNative(
 			return Cmd.Property->Identical(A, B);
 
 		default: 
-			UE_LOG(LogRep, Fatal, TEXT("PropertiesAreIdentical: Unsupported type! %i (%s)"), (uint8)Cmd.Type, *Cmd.Property->GetName());
+			UE_LOGF(LogRep, Fatal, "PropertiesAreIdentical: Unsupported type! %i (%ls)", (uint8)Cmd.Type, *Cmd.Property->GetName());
 	}
 
 	return false;
@@ -771,7 +771,7 @@ static FORCEINLINE bool CompareNetSerializeStructWithObjectProperties(
 		// This will work with packed or unpacked shadow buffers, because net serialize structs
 		// aren't packed.
 
-		UE_LOG(LogRepCompares, VeryVerbose, TEXT("CompareNetSerializeStructWithObjectProperties: CmdIndex: %d CmdType: %s Property: %s"), CmdIndex, LexToString(Cmd.Type), *GetNameSafe(Cmd.Property));
+		UE_LOGF(LogRepCompares, VeryVerbose, "CompareNetSerializeStructWithObjectProperties: CmdIndex: %d CmdType: %ls Property: %ls", CmdIndex, LexToString(Cmd.Type), *GetNameSafe(Cmd.Property));
 
 		if (ERepLayoutCmdType::DynamicArray == Cmd.Type)
 		{
@@ -816,7 +816,7 @@ static FORCEINLINE bool PropertiesAreIdentical(
 	// Sanity check result
 	if (bIsIdentical != Cmd.Property->Identical(A, B))
 	{
-		UE_LOG(LogRep, Fatal, TEXT("PropertiesAreIdentical: Result mismatch! (%s)"), *Cmd.Property->GetFullName());
+		UE_LOGF(LogRep, Fatal, "PropertiesAreIdentical: Result mismatch! (%ls)", *Cmd.Property->GetFullName());
 	}
 #endif
 	return bIsIdentical;
@@ -834,7 +834,7 @@ static FORCEINLINE bool PropertiesAreIdentical(
 
 static FORCEINLINE void StoreProperty(const FRepLayoutCmd& Cmd, void* A, const void* B)
 {
-	UE_LOG(LogRepCompares, VeryVerbose, TEXT("StoreProperty: %s"), *GetNameSafe(Cmd.Property));
+	UE_LOGF(LogRepCompares, VeryVerbose, "StoreProperty: %ls", *GetNameSafe(Cmd.Property));
 
 	if (GbWithObjectValidationCheck)
 	{
@@ -847,13 +847,13 @@ static FORCEINLINE void StoreProperty(const FRepLayoutCmd& Cmd, void* A, const v
 				const UObject* AObjValue = ObjProperty->GetObjectPropertyValue(A);
 				if (AObjValue && !IsValid(AObjValue))
 				{
-					UE_LOG(LogRepCompares, Warning, TEXT("Destination Object %s was not valid when storing for replication. StoreProperty: %s"), *GetNameSafe(AObjValue), *GetFullNameSafe(Cmd.Property));
+					UE_LOGF(LogRepCompares, Warning, "Destination Object %ls was not valid when storing for replication. StoreProperty: %ls", *GetNameSafe(AObjValue), *GetFullNameSafe(Cmd.Property));
 				}
 
 				const UObject* BObjValue = ObjProperty->GetObjectPropertyValue(B);
 				if (BObjValue && !IsValid(BObjValue))
 				{
-					UE_LOG(LogRepCompares, Warning, TEXT("Source Object %s was not valid when storing for replication. StoreProperty: %s"), *GetNameSafe(BObjValue), *GetFullNameSafe(Cmd.Property));
+					UE_LOGF(LogRepCompares, Warning, "Source Object %ls was not valid when storing for replication. StoreProperty: %ls", *GetNameSafe(BObjValue), *GetFullNameSafe(Cmd.Property));
 				}
 			}
 		}
@@ -893,7 +893,7 @@ static void SerializeReadWritePropertyChecksum(
 	if (MarkerChecksum != OriginalMarkerChecksum)
 	{
 		// This is fatal, as it means we are out of sync to the point we can't recover
-		UE_LOG(LogRep, Fatal, TEXT("SerializeReadWritePropertyChecksum: Property checksum marker failed! [%s]"), *Cmd.Property->GetFullName());
+		UE_LOGF(LogRep, Fatal, "SerializeReadWritePropertyChecksum: Property checksum marker failed! [%ls]", *Cmd.Property->GetFullName());
 	}
 
 	if (Cmd.Property->IsA(FObjectPropertyBase::StaticClass()))
@@ -957,7 +957,7 @@ static void SerializeReadWritePropertyChecksum(
 	if (PropertyChecksum != OriginalPropertyChecksum)
 	{
 		// This is a warning, because for some reason, float rounding issues in the quantization functions cause this to return false positives
-		UE_LOG(LogRep, Warning, TEXT("Property checksum failed! [%s]"), *Cmd.Property->GetFullName());
+		UE_LOGF(LogRep, Warning, "Property checksum failed! [%ls]", *Cmd.Property->GetFullName());
 	}
 }
 
@@ -1024,7 +1024,7 @@ struct FNetPrivatePushIdHelper
 		{
 			if (CurrentId.IsValid())
 			{
-				UE_LOG(LogRep, Error, TEXT("SetNetPushID: %s already has a push id. Existing ID = %s, New ID = %s"),
+				UE_LOGF(LogRep, Error, "SetNetPushID: %ls already has a push id. Existing ID = %ls, New ID = %ls",
 					*InObject->GetPathName(),
 					*UEPushModelPrivate::ToString(CurrentId),
 					*UEPushModelPrivate::ToString(UEPushModelPrivate::FNetPushObjectId(ObjectId)));
@@ -1390,7 +1390,7 @@ static bool CompareRoleProperty(
 	const uint16 Handle = RoleOrRemoteRoleCmd.RelativeHandle;
 	const TEnumAsByte<ENetRole> ActorRoleOrRemoteRole = *(const TEnumAsByte<ENetRole>*)(StackParams.Data + RoleOrRemoteRoleParent).Data;
 
-	UE_LOG(LogRepCompares, VeryVerbose, TEXT("CompareRoleProperty: bForceFail: %d, SavedRole: %s ActorRole: %s"), SharedParams.bForceFail, *UEnum::GetValueAsString<ENetRole>(SavedRoleOrRemoteRole.GetValue()), *UEnum::GetValueAsString<ENetRole>(ActorRoleOrRemoteRole.GetValue()));
+	UE_LOGF(LogRepCompares, VeryVerbose, "CompareRoleProperty: bForceFail: %d, SavedRole: %ls ActorRole: %ls", SharedParams.bForceFail, *UEnum::GetValueAsString<ENetRole>(SavedRoleOrRemoteRole.GetValue()), *UEnum::GetValueAsString<ENetRole>(ActorRoleOrRemoteRole.GetValue()));
 
 	if (SharedParams.bForceFail || SavedRoleOrRemoteRole != ActorRoleOrRemoteRole)
 	{
@@ -1541,7 +1541,7 @@ static void CompareParentProperties(
 		// If we're forcibly comparing all properties, then don't bother checking dirty state.
 		if (UNLIKELY(SharedParams.bForceFail))
 		{
-			UE_LOG(LogRepCompares, VeryVerbose, TEXT("CompareParentProperties: Force failed"));
+			UE_LOGF(LogRepCompares, VeryVerbose, "CompareParentProperties: Force failed");
 
 			for (int32 ParentIndex = 0; ParentIndex < SharedParams.Parents.Num(); ++ParentIndex)
 			{
@@ -1553,7 +1553,7 @@ static void CompareParentProperties(
 		// If we're running validation, then we'll check everything regardless of push model state.
 		else if (SharedParams.bValidateProperties)
 		{
-			UE_LOG(LogRepCompares, VeryVerbose, TEXT("CompareParentProperties: Property validation"));
+			UE_LOGF(LogRepCompares, VeryVerbose, "CompareParentProperties: Property validation");
 
 			for (int32 ParentIndex = 0; ParentIndex < SharedParams.Parents.Num(); ++ParentIndex)
 			{
@@ -1597,7 +1597,7 @@ static void CompareParentProperties(
 				properties, we will consider them dirty.
 			*/
 
-			UE_LOG(LogRepCompares, VeryVerbose, TEXT("CompareParentProperties: Initial only test"));
+			UE_LOGF(LogRepCompares, VeryVerbose, "CompareParentProperties: Initial only test");
 
 			for (int32 ParentIndex = 0; ParentIndex < SharedParams.Parents.Num(); ++ParentIndex)
 			{
@@ -1613,7 +1613,7 @@ static void CompareParentProperties(
 		// If we have full push model property support, then we only need to check properties that are actually dirty.
 		else if (EnumHasAnyFlags(SharedParams.Flags, ERepLayoutFlags::FullPushProperties) && !bRecentlyCollectedGarbage)
 		{
-			UE_LOG(LogRepCompares, VeryVerbose, TEXT("CompareParentProperties: Full push properties: Has Dirty: %d"), !!SharedParams.PushModelState->HasDirtyProperties());
+			UE_LOGF(LogRepCompares, VeryVerbose, "CompareParentProperties: Full push properties: Has Dirty: %d", !!SharedParams.PushModelState->HasDirtyProperties());
 
 			for (TConstSetBitIterator<> It = SharedParams.PushModelState->GetDirtyProperties(); It; ++It)
 			{
@@ -1622,7 +1622,7 @@ static void CompareParentProperties(
 		}
 		else
 		{
-			UE_LOG(LogRepCompares, VeryVerbose, TEXT("CompareParentProperties: Default"));
+			UE_LOGF(LogRepCompares, VeryVerbose, "CompareParentProperties: Default");
 
 			for (int32 ParentIndex = 0; ParentIndex < SharedParams.Parents.Num(); ++ParentIndex)
 			{
@@ -1663,7 +1663,7 @@ static uint16 CompareProperties_r(
 		const FConstRepObjectDataBuffer Data = StackParams.Data + Cmd;
 		FRepShadowDataBuffer ShadowData = StackParams.ShadowData + Cmd;
 
-		UE_LOG(LogRepCompares, VeryVerbose, TEXT("CompareProperties_r: CmdIndex: %d CmdType: %s Property: %s"), CmdIndex, LexToString(Cmd.Type), *GetNameSafe(Cmd.Property));
+		UE_LOGF(LogRepCompares, VeryVerbose, "CompareProperties_r: CmdIndex: %d CmdType: %ls Property: %ls", CmdIndex, LexToString(Cmd.Type), *GetNameSafe(Cmd.Property));
 
 		if (Cmd.Type == ERepLayoutCmdType::DynamicArray)
 		{
@@ -1729,7 +1729,7 @@ static void CompareProperties_Array_r(
 		bool& bForceFail = const_cast<bool&>(SharedParams.bForceFail);
 		TGuardValue<bool> ForceFailGuard(bForceFail, bForceFail);
 
-		UE_LOG(LogRepCompares, VeryVerbose, TEXT("CompareProperties_Array_r: ArrayNum: %d"), ArrayNum);
+		UE_LOGF(LogRepCompares, VeryVerbose, "CompareProperties_Array_r: ArrayNum: %d", ArrayNum);
 
 		for (int32 i = 0; i < ArrayNum; i++)
 		{
@@ -1795,7 +1795,7 @@ ERepLayoutResult FRepLayout::CompareProperties(
 
 	FRepChangedHistory& NewHistoryItem = RepChangelistState->ChangeHistory[HistoryIndex];
 
-	UE_LOG(LogRepCompares, VeryVerbose, TEXT("CompareProperties: Owner: %s CompareIndex: %d HistoryIndex: %d"), *GetFullNameSafe(Owner), RepChangelistState->CompareIndex, HistoryIndex);
+	UE_LOGF(LogRepCompares, VeryVerbose, "CompareProperties: Owner: %ls CompareIndex: %d HistoryIndex: %d", *GetFullNameSafe(Owner), RepChangelistState->CompareIndex, HistoryIndex);
 
 	TArray<uint16>& Changed = NewHistoryItem.Changed;
 	Changed.Empty(1);
@@ -1931,7 +1931,7 @@ static FORCEINLINE void WritePropertyHandle(
 	uint32 LocalHandle = Handle;
 	Writer.SerializeIntPacked(LocalHandle);
 
-	UE_LOG(LogRepProperties, VeryVerbose, TEXT("WritePropertyHandle: Handle=%d"), Handle);
+	UE_LOGF(LogRepProperties, VeryVerbose, "WritePropertyHandle: Handle=%d", Handle);
 
 #ifdef ENABLE_PROPERTY_CHECKSUMS
 	if (bDoChecksum)
@@ -1955,7 +1955,7 @@ static void WritePropertyName(
 	FName LocalPropertyName = PropertyName;
 	Writer << LocalPropertyName;
 
-	UE_LOG(LogRepProperties, VeryVerbose, TEXT("WritePropertyName: Name=%s"), *PropertyName.ToString());
+	UE_LOGF(LogRepProperties, VeryVerbose, "WritePropertyName: Name=%ls", *PropertyName.ToString());
 
 #ifdef ENABLE_PROPERTY_CHECKSUMS
 	if (bDoChecksum)
@@ -2081,7 +2081,7 @@ bool FRepLayout::ReplicateProperties(
 	{
 		if (RepState->LastChangelistIndex != 0)
 		{
-			UE_LOG(LogRep, Verbose, TEXT("FRepLayout::ReplicatePropertiesUsingChangelistState: Entire history sent for: %s"), *GetNameSafe(ObjectClass));
+			UE_LOGF(LogRep, Verbose, "FRepLayout::ReplicatePropertiesUsingChangelistState: Entire history sent for: %ls", *GetNameSafe(ObjectClass));
 		}
 
 		RepState->LastChangelistIndex = RepChangelistState->HistoryStart;
@@ -2222,7 +2222,7 @@ void FRepLayout::UpdateChangelistHistory(
 	// If our buffer is currently full, forcibly send the entire history
 	if (bDumpHistory)
 	{
-		UE_LOG(LogRep, Verbose, TEXT("FRepLayout::UpdateChangelistHistory: History overflow, forcing history dump %s, %s"), *ObjectClass->GetName(), *Connection->Describe());
+		UE_LOGF(LogRep, Verbose, "FRepLayout::UpdateChangelistHistory: History overflow, forcing history dump %ls, %ls", *ObjectClass->GetName(), *Connection->Describe());
 	}
 
 	const bool bDeltaCheckpoint = (Connection->ResendAllDataState == EResendAllDataState::SinceCheckpoint);
@@ -2736,7 +2736,7 @@ const FRepSerializedPropertyInfo* FRepSerializationSharedInfo::WriteSharedProper
 	SharedPropInfo.PropertyKey = PropertyKey;
 	SharedPropInfo.BitOffset = SerializedProperties->GetNumBits();
 
-	UE_LOG(LogRepProperties, VeryVerbose, TEXT("WriteSharedProperty: Handle=%d, Key=%s"), Handle, *PropertyKey.ToDebugString());
+	UE_LOGF(LogRepProperties, VeryVerbose, "WriteSharedProperty: Handle=%d, Key=%ls", Handle, *PropertyKey.ToDebugString());
 
 	if (bWriteHandle)
 	{
@@ -2781,7 +2781,7 @@ void FRepLayout::SendProperties_r(
 		const FRepLayoutCmd& Cmd = Cmds[HandleIterator.CmdIndex];
 		const FRepParentCmd& ParentCmd = Parents[Cmd.ParentIndex];
 
-		UE_LOG(LogRepProperties, VeryVerbose, TEXT("SendProperties_r: Parent=%d, Cmd=%d, ArrayIndex=%d"), Cmd.ParentIndex, HandleIterator.CmdIndex, HandleIterator.ArrayIndex);
+		UE_LOGF(LogRepProperties, VeryVerbose, "SendProperties_r: Parent=%d, Cmd=%d, ArrayIndex=%d", Cmd.ParentIndex, HandleIterator.CmdIndex, HandleIterator.ArrayIndex);
 		
 		FConstRepObjectDataBuffer Data = (SourceData + Cmd) + HandleIterator.ArrayOffset;
 
@@ -2805,7 +2805,7 @@ void FRepLayout::SendProperties_r(
 			uint16 ArrayNum = Array->Num();
 			Writer << ArrayNum;
 
-			UE_LOG(LogRepProperties, VeryVerbose, TEXT("SendProperties_r: ArrayNum=%d"), ArrayNum);
+			UE_LOGF(LogRepProperties, VeryVerbose, "SendProperties_r: ArrayNum=%d", ArrayNum);
 
 			// Read the jump offset
 			// We won't need to actually jump over anything because we expect the change list to be pruned once we get here
@@ -2859,14 +2859,14 @@ void FRepLayout::SendProperties_r(
 			UE_NET_TRACE_DYNAMIC_NAME_SCOPE(Cmd.Property->GetFName(), Writer, GetTraceCollector(Writer), ENetTraceVerbosity::Trace);
 			UE_NET_TRACE_SCOPE(Shared, Writer, GetTraceCollector(Writer), ENetTraceVerbosity::Trace);
 
-			UE_LOG(LogRepProperties, VeryVerbose, TEXT("SerializeProperties_r: SharedSerialization - Handle=%d, Key=%s"), HandleIterator.Handle, *SharedPropInfo->PropertyKey.ToDebugString());
+			UE_LOGF(LogRepProperties, VeryVerbose, "SerializeProperties_r: SharedSerialization - Handle=%d, Key=%ls", HandleIterator.Handle, *SharedPropInfo->PropertyKey.ToDebugString());
 			GNumSharedSerializationHit++;
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (GNetVerifyShareSerializedData != 0)
 			{
 				FBitWriterMark BitWriterMark(Writer);
 			
-				UE_LOG(LogRepProperties, VeryVerbose, TEXT("SerializeProperties_r: Verify SharedSerialization, NetSerializeItem"));
+				UE_LOGF(LogRepProperties, VeryVerbose, "SerializeProperties_r: Verify SharedSerialization, NetSerializeItem");
 
 				WritePropertyHandle(Writer, HandleIterator.Handle, bDoChecksum);
 				Cmd.Property->NetSerializeItem(Writer, Writer.PackageMap, const_cast<uint8*>(Data.Data));
@@ -2888,7 +2888,7 @@ void FRepLayout::SendProperties_r(
 
 				if (StandardBuffer != SharedBuffer)
 				{
-					UE_LOG(LogRep, Error, TEXT("Shared serialization data mismatch!"));
+					UE_LOGF(LogRep, Error, "Shared serialization data mismatch!");
 				}
 			}
 			else
@@ -2913,7 +2913,7 @@ void FRepLayout::SendProperties_r(
 			}
 			else
 			{
-				UE_LOG(LogRep, Error, TEXT("Unsupported ESerializePropertyType encountered"));
+				UE_LOGF(LogRep, Error, "Unsupported ESerializePropertyType encountered");
 			}
 
 			UE_NET_TRACE_DYNAMIC_NAME_SCOPE(Cmd.Property->GetFName(), Writer, GetTraceCollector(Writer), ENetTraceVerbosity::Trace);
@@ -2922,7 +2922,7 @@ void FRepLayout::SendProperties_r(
 
 			// This property changed, so send it
 			Cmd.Property->NetSerializeItem(Writer, Writer.PackageMap, const_cast<uint8*>(Data.Data));
-			UE_LOG(LogRepProperties, VeryVerbose, TEXT("SerializeProperties_r: NetSerializeItem"));
+			UE_LOGF(LogRepProperties, VeryVerbose, "SerializeProperties_r: NetSerializeItem");
 
 			const int32 NumEndBits = Writer.GetNumBits();
 
@@ -2978,7 +2978,7 @@ void FRepLayout::SendProperties(
 
 	const int32 NumBits = Writer.GetNumBits();
 
-	UE_LOG(LogRepProperties, VeryVerbose, TEXT("SendProperties: Owner=%s, LastChangelistIndex=%d"), *Owner->GetPathName(), RepState->LastChangelistIndex);
+	UE_LOGF(LogRepProperties, VeryVerbose, "SendProperties: Owner=%ls, LastChangelistIndex=%d", *Owner->GetPathName(), RepState->LastChangelistIndex);
 
 	FChangelistIterator ChangelistIterator(Changed, 0);
 	FRepHandleIterator HandleIterator(Owner, ChangelistIterator, Cmds, BaseHandleToCmdIndex, 0, 1, 0, Cmds.Num() - 1);
@@ -3006,7 +3006,7 @@ static FORCEINLINE void WritePropertyHandle_BackwardsCompatible(
 	const int NumStartingBits = Writer.GetNumBits();
 
 	Writer.SerializeIntPacked(NetFieldExportHandle);
-	UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("WritePropertyHandle_BackwardsCompatible: %d"), NetFieldExportHandle);
+	UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "WritePropertyHandle_BackwardsCompatible: %d", NetFieldExportHandle);
 
 #ifdef ENABLE_PROPERTY_CHECKSUMS
 	if (bDoChecksum)
@@ -3059,12 +3059,12 @@ static FORCEINLINE void WriteProperty_BackwardsCompatible(
 
 	// This property changed, so send it
 	Cmd.Property->NetSerializeItem(TempWriter, TempWriter.PackageMap, const_cast<uint8*>(Data.Data));
-	UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("WriteProperty_BackwardsCompatible: (Temp) NetSerializeItem"));
+	UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "WriteProperty_BackwardsCompatible: (Temp) NetSerializeItem");
 
 	uint32 NumBits = TempWriter.GetNumBits();
 	Writer.SerializeIntPacked(NumBits);
 	Writer.SerializeBits(TempWriter.GetData(), NumBits);
-	UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("WriteProperty_BackwardsComptaible: Write Temp, NumBits=%d"), NumBits);
+	UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "WriteProperty_BackwardsComptaible: Write Temp, NumBits=%d", NumBits);
 
 	const int32 NumEndBits = Writer.GetNumBits();
 
@@ -3106,7 +3106,7 @@ void FRepLayout::SendProperties_BackwardsCompatible_r(
 		const FRepLayoutCmd& Cmd = Cmds[HandleIterator.CmdIndex];
 		const FRepParentCmd& ParentCmd = Parents[Cmd.ParentIndex];
 
-		UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendProperties_BackwardsCompatible_r: Parent=%d, Cmd=%d, ArrayIndex=%d"), Cmd.ParentIndex, HandleIterator.CmdIndex, HandleIterator.ArrayIndex);
+		UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendProperties_BackwardsCompatible_r: Parent=%d, Cmd=%d, ArrayIndex=%d", Cmd.ParentIndex, HandleIterator.CmdIndex, HandleIterator.ArrayIndex);
 
 		FConstRepObjectDataBuffer Data = (SourceData + Cmd) + HandleIterator.ArrayOffset;
 
@@ -3119,7 +3119,7 @@ void FRepLayout::SendProperties_BackwardsCompatible_r(
 				WritePropertyHandle_BackwardsCompatible(Writer, 0, bDoChecksum);
 			}
 
-			UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendProperties_BackwardsCompatible_r: WriteArrayIndex=%d"), HandleIterator.ArrayIndex)
+			UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendProperties_BackwardsCompatible_r: WriteArrayIndex=%d", HandleIterator.ArrayIndex)
 			uint32 Index = HandleIterator.ArrayIndex + 1;
 			Writer.SerializeIntPacked(Index);
 			OldIndex = HandleIterator.ArrayIndex;
@@ -3153,23 +3153,23 @@ void FRepLayout::SendProperties_BackwardsCompatible_r(
 			TempWriter.Reset();
 
 			// Write array num
-			UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendProperties_BackwardsCompatible_r: (Temp) ArrayNum=%d"), ArrayNum);
+			UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendProperties_BackwardsCompatible_r: (Temp) ArrayNum=%d", ArrayNum);
 			TempWriter.SerializeIntPacked(ArrayNum);
 
 			if (ArrayNum> 0)
 			{
-				UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendProperties_BackwardsCompatible_r: (Temp) Array Recurse Properties"));
+				UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendProperties_BackwardsCompatible_r: (Temp) Array Recurse Properties");
 				SendProperties_BackwardsCompatible_r(RepState, PackageMapClient, NetFieldExportGroup, ChangedTracker, TempWriter, bDoChecksum, ArrayHandleIterator, ArrayData);
 			}
 
 			uint32 EndArrayIndex = 0;
 			TempWriter.SerializeIntPacked(EndArrayIndex);
-			UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendProperties_BackwardsCompatible_r: (Temp) Array Footer"));
+			UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendProperties_BackwardsCompatible_r: (Temp) Array Footer");
 
 			uint32 NumBits = TempWriter.GetNumBits();
 			Writer.SerializeIntPacked(NumBits);
 			Writer.SerializeBits(TempWriter.GetData(), NumBits);
-			UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendProperties_BackwardsCompatible_r: Write Temp, NumBits=%d"), NumBits);
+			UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendProperties_BackwardsCompatible_r: Write Temp, NumBits=%d", NumBits);
 
 			check(HandleIterator.ChangelistIterator.ChangedIndex - OldChangedIndex == ArrayChangedCount);				// Make sure we read correct amount
 			check(HandleIterator.ChangelistIterator.Changed[HandleIterator.ChangelistIterator.ChangedIndex] == 0);	// Make sure we are at the end
@@ -3200,7 +3200,7 @@ void FRepLayout::SendAllProperties_BackwardsCompatible_r(
 	{
 		const FRepLayoutCmd& Cmd = Cmds[CmdIndex];
 
-		UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendAllProperties_BackwardsCompatible_r: Parent=%d, Cmd=%d"), Cmd.ParentIndex, CmdIndex);
+		UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendAllProperties_BackwardsCompatible_r: Parent=%d, Cmd=%d", Cmd.ParentIndex, CmdIndex);
 
 		check(Cmd.Type != ERepLayoutCmdType::Return);
 
@@ -3227,26 +3227,26 @@ void FRepLayout::SendAllProperties_BackwardsCompatible_r(
 			uint32 ArrayNum = Array->Num();
 			TempWriter.SerializeIntPacked(ArrayNum);
 
-			UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendAllProperties_BackwardsCompatible_r: (Temp) ArrayNum=%d"), ArrayNum);
+			UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendAllProperties_BackwardsCompatible_r: (Temp) ArrayNum=%d", ArrayNum);
 
 			for (int32 i = 0; i < Array->Num(); i++)
 			{
 				uint32 ArrayIndex = i + 1;
 				TempWriter.SerializeIntPacked(ArrayIndex);
 
-				UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendAllProperties_BackwardsCompatible_r: (Temp) ArrayIndex=%d"), ArrayIndex);
+				UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendAllProperties_BackwardsCompatible_r: (Temp) ArrayIndex=%d", ArrayIndex);
 				const int32 ArrayElementOffset = Cmd.ElementSize * i;
 				SendAllProperties_BackwardsCompatible_r(RepState, TempWriter, bDoChecksum, PackageMapClient, NetFieldExportGroup, CmdIndex + 1, Cmd.EndCmd - 1, ArrayData + ArrayElementOffset);
 			}
 
 			uint32 EndArrayIndex = 0;
 			TempWriter.SerializeIntPacked(EndArrayIndex);
-			UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendAllProperties_BackwardsCompatible_r: (Temp) ArrayFooter"));
+			UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendAllProperties_BackwardsCompatible_r: (Temp) ArrayFooter");
 
 			uint32 NumBits = TempWriter.GetNumBits();
 			Writer.SerializeIntPacked(NumBits);
 			Writer.SerializeBits(TempWriter.GetData(), NumBits);
-			UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendAllProperties_BackwardsCompatible_r: Write Temp, NumBits=%d"), NumBits);
+			UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendAllProperties_BackwardsCompatible_r: Write Temp, NumBits=%d", NumBits);
 
 			CmdIndex = Cmd.EndCmd - 1;		// The -1 to handle the ++ in the for loop
 			continue;
@@ -3279,13 +3279,13 @@ void FRepLayout::SendProperties_BackwardsCompatible(
 
 	UPackageMapClient* PackageMapClient = (UPackageMapClient*)Connection->PackageMap;
 	const FString OwnerPathName = Owner->GetPathName();
-	UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendProperties_BackwardsCompatible: Owner=%s, LastChangelistIndex=%d"), *OwnerPathName, RepState ? RepState->LastChangelistIndex : INDEX_NONE);
+	UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendProperties_BackwardsCompatible: Owner=%ls, LastChangelistIndex=%d", *OwnerPathName, RepState ? RepState->LastChangelistIndex : INDEX_NONE);
 
 	TSharedPtr<FNetFieldExportGroup> NetFieldExportGroup = PackageMapClient->GetNetFieldExportGroup(OwnerPathName);
 
 	if (!NetFieldExportGroup.IsValid())
 	{
-		UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendProperties_BackwardsCompatible: Create Netfield Export Group."))
+		UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendProperties_BackwardsCompatible: Create Netfield Export Group.")
 		NetFieldExportGroup = CreateNetfieldExportGroup();
 
 		PackageMapClient->AddNetFieldExportGroup(OwnerPathName, NetFieldExportGroup);
@@ -3299,12 +3299,12 @@ void FRepLayout::SendProperties_BackwardsCompatible(
 
 	if (Changed.Num() == 0)
 	{
-		UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendProperties_BackwardsCompatible: SendAllProperties."));
+		UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendProperties_BackwardsCompatible: SendAllProperties.");
 		SendAllProperties_BackwardsCompatible_r(RepState, Writer, bDoChecksum, PackageMapClient, NetFieldExportGroup.Get(), 0, Cmds.Num() - 1, Data);
 	}
 	else
 	{
-		UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("SendProperties_BackwardsCompatible: SendProperties."));
+		UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "SendProperties_BackwardsCompatible: SendProperties.");
 		FChangelistIterator ChangelistIterator(Changed, 0);
 		FRepHandleIterator HandleIterator(Owner, ChangelistIterator, Cmds, BaseHandleToCmdIndex, 0, 1, 0, Cmds.Num() - 1);
 
@@ -3379,7 +3379,7 @@ static bool ReceivePropertyHelper(
 
 		// Read the property
 		Cmd.Property->NetSerializeItem(Bunch, Bunch.PackageMap, Data + SwappedCmd);
-		UE_LOG(LogRepProperties, VeryVerbose, TEXT("ReceivePropertyHelper: NetSerializeItem (WithRepNotify)"));
+		UE_LOGF(LogRepProperties, VeryVerbose, "ReceivePropertyHelper: NetSerializeItem (WithRepNotify)");
 
 		// Check to see if this property changed
 		if (Parent.RepNotifyCondition == REPNOTIFY_Always || !PropertiesAreIdentical(Cmd, ShadowData + Cmd, Data + SwappedCmd, NetSerializeLayouts))
@@ -3388,13 +3388,13 @@ static bool ReceivePropertyHelper(
 		}
 		else
 		{
-			UE_CLOG(LogSkippedRepNotifies > 0, LogRep, Display, TEXT("2 FReceivedPropertiesStackState Skipping RepNotify for property %s because local value has not changed."), *Cmd.Property->GetName());
+			UE_CLOGF(LogSkippedRepNotifies > 0, LogRep, Display, "2 FReceivedPropertiesStackState Skipping RepNotify for property %ls because local value has not changed.", *Cmd.Property->GetName());
 		}
 	}
 	else
 	{
 		Cmd.Property->NetSerializeItem(Bunch, Bunch.PackageMap, Data + SwappedCmd);
-		UE_LOG(LogRepProperties, VeryVerbose, TEXT("ReceivePropertyHelper: NetSerializeItem (WithoutRepNotify)"));
+		UE_LOGF(LogRepProperties, VeryVerbose, "ReceivePropertyHelper: NetSerializeItem (WithoutRepNotify)");
 	}
 
 #ifdef ENABLE_PROPERTY_CHECKSUMS
@@ -3509,7 +3509,7 @@ static FGuidReferencesMap* PrepReceivedArray(
 		}
 		else
 		{
-			UE_CLOG(LogSkippedRepNotifies > 0, LogRep, Display, TEXT("1 FReceivedPropertiesStackState Skipping RepNotify for property %s because local value has not changed."), *Cmd.Property->GetName());
+			UE_CLOGF(LogSkippedRepNotifies > 0, LogRep, Display, "1 FReceivedPropertiesStackState Skipping RepNotify for property %ls because local value has not changed.", *Cmd.Property->GetName());
 		}
 		check(ShadowArray != nullptr);
 
@@ -3592,7 +3592,7 @@ static FORCEINLINE void ReadPropertyHandle(FReceivePropertiesSharedParams& Param
 	uint32 Handle = 0;
 	Params.Bunch.SerializeIntPacked(Handle);
 
-	UE_LOG(LogRepProperties, VeryVerbose, TEXT("ReadPropertyHandle: Handle=%d"), Handle);
+	UE_LOGF(LogRepProperties, VeryVerbose, "ReadPropertyHandle: Handle=%d", Handle);
 
 #ifdef ENABLE_PROPERTY_CHECKSUMS
 	if (Params.bDoChecksum)
@@ -3627,12 +3627,12 @@ static bool ReceiveProperties_r(FReceivePropertiesSharedParams& Params, FReceive
 				CmdIndex = Cmd.EndCmd - 1;
 			}
 
-			UE_LOG(LogRepProperties, VeryVerbose, TEXT("ReceiveProperties_r: Skipping Property Parent=%d, Cmd=%d, CurrentHandle=%d, ReadHandle=%d"),
+			UE_LOGF(LogRepProperties, VeryVerbose, "ReceiveProperties_r: Skipping Property Parent=%d, Cmd=%d, CurrentHandle=%d, ReadHandle=%d",
 				Cmd.ParentIndex, CmdIndex, StackParams.CurrentHandle, Params.ReadHandle);
 		}
 		else
 		{
-			UE_LOG(LogRepProperties, VeryVerbose, TEXT("ReceiveProperties_r: Parent=%d, Cmd=%d"), Cmd.ParentIndex, CmdIndex);
+			UE_LOGF(LogRepProperties, VeryVerbose, "ReceiveProperties_r: Parent=%d, Cmd=%d", Cmd.ParentIndex, CmdIndex);
 
 			const FRepParentCmd& Parent = Params.Parents[Cmd.ParentIndex];
 
@@ -3680,7 +3680,7 @@ static bool ReceiveProperties_r(FReceivePropertiesSharedParams& Params, FReceive
 				uint16 ArrayNum = 0;
 				Params.Bunch << ArrayNum;
 
-				UE_LOG(LogRepProperties, VeryVerbose, TEXT("ReceiveProperties_r: ArrayNum=%d"), ArrayNum);
+				UE_LOGF(LogRepProperties, VeryVerbose, "ReceiveProperties_r: ArrayNum=%d", ArrayNum);
 
 				ArrayStackParams.GuidReferences = PrepReceivedArray(
 					ArrayNum,
@@ -3719,10 +3719,10 @@ static bool ReceiveProperties_r(FReceivePropertiesSharedParams& Params, FReceive
 						ArrayStackParams.ShadowData = (ShadowArrayBuffer && i < ShadowArray->Num()) ? (ShadowArrayBuffer + ElementOffset) : nullptr;
 						ArrayStackParams.RepNotifies = ArrayStackParams.ShadowData ? StackParams.RepNotifies : nullptr;
 
-						UE_LOG(LogRepProperties, VeryVerbose, TEXT("ReceivePropertiesArray_r: Recursing - Parent=%d, Cmd=%d, Index=%d"), Cmd.ParentIndex, CmdIndex, i);
+						UE_LOGF(LogRepProperties, VeryVerbose, "ReceivePropertiesArray_r: Recursing - Parent=%d, Cmd=%d, Index=%d", Cmd.ParentIndex, CmdIndex, i);
 						if (!ReceiveProperties_r(Params, ArrayStackParams))
 						{
-							UE_LOG(LogRep, Error, TEXT("ReceiveProperties_r: Failed to receive property, Array Property - Property=%s, Parent=%d, Cmd=%d, Index=%d"), *Parent.CachedPropertyName.ToString(), Cmd.ParentIndex, CmdIndex, i);
+							UE_LOGF(LogRep, Error, "ReceiveProperties_r: Failed to receive property, Array Property - Property=%ls, Parent=%d, Cmd=%d, Index=%d", *Parent.CachedPropertyName.ToString(), Cmd.ParentIndex, CmdIndex, i);
 							return false;
 						}
 					}
@@ -3730,7 +3730,7 @@ static bool ReceiveProperties_r(FReceivePropertiesSharedParams& Params, FReceive
 					// Make sure we've hit the array terminator.
 					if (0 != Params.ReadHandle)
 					{
-						UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_r: Failed to receive property, Array Property Improperly Terminated - Property=%s, Parent=%d, CmdIndex=%d, ReadHandle=%d"), *Parent.CachedPropertyName.ToString(), Cmd.ParentIndex, CmdIndex, Params.ReadHandle);
+						UE_LOGF(LogRep, Warning, "ReceiveProperties_r: Failed to receive property, Array Property Improperly Terminated - Property=%ls, Parent=%d, CmdIndex=%d, ReadHandle=%d", *Parent.CachedPropertyName.ToString(), Cmd.ParentIndex, CmdIndex, Params.ReadHandle);
 						return false;
 					}
 				}
@@ -3767,7 +3767,7 @@ static bool ReceiveProperties_r(FReceivePropertiesSharedParams& Params, FReceive
 			// TODO: Might be worth doing this before and after ReadNextHandle, or having ReadNextHandle check for errors?
 			if (Params.Bunch.IsError())
 			{
-				UE_LOG(LogRep, Error, TEXT("ReceiveProperties_r: Failed to receive property, BunchIsError - Property=%s, Parent=%d, Cmd=%d, ReadHandle=%d"), *Parent.CachedPropertyName.ToString(), Cmd.ParentIndex, CmdIndex, Params.ReadHandle);
+				UE_LOGF(LogRep, Error, "ReceiveProperties_r: Failed to receive property, BunchIsError - Property=%ls, Parent=%d, Cmd=%d, ReadHandle=%d", *Parent.CachedPropertyName.ToString(), Cmd.ParentIndex, CmdIndex, Params.ReadHandle);
 				return false;
 			}
 
@@ -3778,7 +3778,7 @@ static bool ReceiveProperties_r(FReceivePropertiesSharedParams& Params, FReceive
 			if (Params.ReadHandle != 0 && StackParams.CurrentHandle > Params.ReadHandle)
 			{
 				// Serialization of this property possibly has a bug and corrupted state, causing an invalid handle value to be read.
-				UE_LOG(LogRep, Error, TEXT("Replicated property %s has likely corrupted serialization of %s. Check its serialization code."), *Cmd.Property->GetFullName(), *GetFullNameSafe(Params.OwningObject));
+				UE_LOGF(LogRep, Error, "Replicated property %ls has likely corrupted serialization of %ls. Check its serialization code.", *Cmd.Property->GetFullName(), *GetFullNameSafe(Params.OwningObject));
 			}
 		}
 	}
@@ -3814,7 +3814,7 @@ bool FRepLayout::ReceiveProperties(
 	const bool bDoChecksum = false;
 #endif
 
-	UE_LOG(LogRepProperties, VeryVerbose, TEXT("ReceiveProperties: Owner=%s"), *Owner->GetPathName());
+	UE_LOGF(LogRepProperties, VeryVerbose, "ReceiveProperties: Owner=%ls", *Owner->GetPathName());
 
 	bOutHasUnmapped = false;
 
@@ -3852,7 +3852,7 @@ bool FRepLayout::ReceiveProperties(
 	{
 		if (0 != Params.ReadHandle)
 		{
-			UE_LOG(LogRep, Error, TEXT("ReceiveProperties: Invalid property terminator handle - Handle=%d"), Params.ReadHandle);
+			UE_LOGF(LogRep, Error, "ReceiveProperties: Invalid property terminator handle - Handle=%d", Params.ReadHandle);
 			return false;
 		}
 
@@ -3890,7 +3890,7 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible(
 	const FString OwnerPathName = Owner->GetPathName();
 	TSharedPtr<FNetFieldExportGroup> NetFieldExportGroup = ((UPackageMapClient*)Connection->PackageMap)->GetNetFieldExportGroup(OwnerPathName);
 
-	UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("ReceiveProperties_BackwardsCompatible: Owner=%s, NetFieldExportGroupFound=%d"), *OwnerPathName, !!NetFieldExportGroup.IsValid());
+	UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "ReceiveProperties_BackwardsCompatible: Owner=%ls, NetFieldExportGroupFound=%d", *OwnerPathName, !!NetFieldExportGroup.IsValid());
 
 	return ReceiveProperties_BackwardsCompatible_r(RepState, NetFieldExportGroup.Get(), InBunch, 0, Cmds.Num() - 1, (bEnableRepNotifies && RepState) ? RepState->StaticBuffer.GetData() : nullptr, Data, Data, RepState ? &RepState->GuidReferencesMap : nullptr, bOutHasUnmapped, bOutGuidsChanged, OwningObject);
 }
@@ -3941,11 +3941,11 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 
 		if (Reader.IsError())
 		{
-			UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: Error reading handle. Owner: %s"), *Owner->GetName());
+			UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: Error reading handle. Owner: %ls", *Owner->GetName());
 			return false;
 		}
 
-		UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("ReceiveProperties_BackwardsCompatible_r: NetFieldExportHandle=%d"), Handle);
+		UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "ReceiveProperties_BackwardsCompatible_r: NetFieldExportHandle=%d", Handle);
 		return true;
 	};
 
@@ -3958,7 +3958,7 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 		}
 		else if (NetFieldExportHandle != 0)
 		{
-			UE_CLOG(!FApp::IsUnattended(), LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: NetFieldExportGroup == nullptr. Owner: %s, NetFieldExportHandle: %u"), *Owner->GetName(), NetFieldExportHandle);
+			UE_CLOGF(!FApp::IsUnattended(), LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: NetFieldExportGroup == nullptr. Owner: %ls, NetFieldExportHandle: %u", *Owner->GetName(), NetFieldExportHandle);
 			Reader.SetError();
 			ensure(false);
 			return false;
@@ -3991,7 +3991,7 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 
 		if (!ensure(NetFieldExportHandle < (uint32)NetFieldExportGroup->NetFieldExports.Num()))
 		{
-			UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: NetFieldExportHandle> NetFieldExportGroup->NetFieldExports.Num(). Owner: %s, NetFieldExportHandle: %u"), *Owner->GetName(), NetFieldExportHandle);
+			UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: NetFieldExportHandle> NetFieldExportGroup->NetFieldExports.Num(). Owner: %ls, NetFieldExportHandle: %u", *Owner->GetName(), NetFieldExportHandle);
 			return false;
 		}
 
@@ -3999,18 +3999,18 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 
 		if (!ensure(Checksum != 0))
 		{
-			UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: Checksum == 0. Owner: %s, Name: %s, NetFieldExportHandle: %i"), *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle);
+			UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: Checksum == 0. Owner: %ls, Name: %ls, NetFieldExportHandle: %i", *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle);
 			return false;
 		}
 
 		uint32 NumBits = 0;
 		Reader.SerializeIntPacked(NumBits);
 
-		UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("ReceiveProperties_BackwardsCompatible_r: NumBits=%d"), NumBits);
+		UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "ReceiveProperties_BackwardsCompatible_r: NumBits=%d", NumBits);
 
 		if (Reader.IsError())
 		{
-			UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: Error reading num bits. Owner: %s, Name: %s, NetFieldExportHandle: %i, Checksum: %u"), *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
+			UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: Error reading num bits. Owner: %ls, Name: %ls, NetFieldExportHandle: %i, Checksum: %u", *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
 			return false;
 		}
 
@@ -4018,7 +4018,7 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 
 		if (Reader.IsError())
 		{
-			UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: Error reading payload. Owner: %s, Name: %s, NetFieldExportHandle: %i, Checksum: %u"), *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
+			UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: Error reading payload. Owner: %ls, Name: %ls, NetFieldExportHandle: %i, Checksum: %u", *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
 			return false;
 		}
 
@@ -4032,7 +4032,7 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 
 		if (CmdIndex == -1)
 		{
-			UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: Property not found. Owner: %s, Name: %s, NetFieldExportHandle: %i, Checksum: %u"), *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
+			UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: Property not found. Owner: %ls, Name: %ls, NetFieldExportHandle: %i, Checksum: %u", *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
 
 			// Mark this property as incompatible so we don't keep spamming this warning
 			NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].bIncompatible = true;
@@ -4046,17 +4046,17 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 			uint32 ArrayNum = 0;
 			TempReader.SerializeIntPacked(ArrayNum);
 
-			UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("ReceiveProperties_BackwardsCompatible_r: ArrayNum=%d"), ArrayNum);
+			UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "ReceiveProperties_BackwardsCompatible_r: ArrayNum=%d", ArrayNum);
 
 			if (TempReader.IsError())
 			{
-				UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: Error reading ArrayNum. Owner: %s, Name: %s, NetFieldExportHandle: %i, Checksum: %u"), *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
+				UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: Error reading ArrayNum. Owner: %ls, Name: %ls, NetFieldExportHandle: %i, Checksum: %u", *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
 				return false;
 			}
 
 			if (ArrayNum > MAX_uint16)
 			{
-				UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: ArrayNum out of valid range [%u]. Owner: %s, Name: %s, NetFieldExportHandle: %i, Checksum: %u"), ArrayNum, *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
+				UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: ArrayNum out of valid range [%u]. Owner: %ls, Name: %ls, NetFieldExportHandle: %i, Checksum: %u", ArrayNum, *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
 				return false;
 			}
 
@@ -4092,11 +4092,11 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 				uint32 Index = 0;
 				TempReader.SerializeIntPacked(Index);
 
-				UE_LOG(LogRepPropertiesBackCompat, VeryVerbose, TEXT("ReceiveProperties_BackwardsCompatible_r: ArrayIndex=%d"), Index);
+				UE_LOGF(LogRepPropertiesBackCompat, VeryVerbose, "ReceiveProperties_BackwardsCompatible_r: ArrayIndex=%d", Index);
 
 				if (TempReader.IsError())
 				{
-					UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: Error reading array index. Index: %i, Owner: %s, Name: %s, NetFieldExportHandle: %i, Checksum: %u"), Index, *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
+					UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: Error reading array index. Index: %i, Owner: %ls, Name: %ls, NetFieldExportHandle: %i, Checksum: %u", Index, *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
 					return false;
 				}
 
@@ -4114,7 +4114,7 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 
 						if (Terminator != 0)
 						{
-							UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: Invalid array terminator. Owner: %s, Name: %s, NetFieldExportHandle: %i, Terminator: %d"), *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Terminator);
+							UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: Invalid array terminator. Owner: %ls, Name: %ls, NetFieldExportHandle: %i, Terminator: %d", *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Terminator);
 							return false;
 						}
 					}
@@ -4128,7 +4128,7 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 
 				if (!ensure(Index < ArrayNum))
 				{
-					UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: Array index out of bounds. Index: %i, ArrayNum: %i, Owner: %s, Name: %s, NetFieldExportHandle: %i, Checksum: %u"), Index, ArrayNum, *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
+					UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: Array index out of bounds. Index: %i, ArrayNum: %i, Owner: %ls, Name: %ls, NetFieldExportHandle: %i, Checksum: %u", Index, ArrayNum, *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
 					return false;
 				}
 
@@ -4144,7 +4144,7 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 
 				if (TempReader.IsError())
 				{
-					UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: Error reading array index element payload. Index: %i, Owner: %s, Name: %s, NetFieldExportHandle: %i, Checksum: %u"), Index, *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
+					UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: Error reading array index element payload. Index: %i, Owner: %ls, Name: %ls, NetFieldExportHandle: %i, Checksum: %u", Index, *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
 					return false;
 				}
 			}
@@ -4190,7 +4190,7 @@ bool FRepLayout::ReceiveProperties_BackwardsCompatible_r(
 
 			if (TempReader.IsError())
 			{
-				UE_LOG(LogRep, Warning, TEXT("ReceiveProperties_BackwardsCompatible_r: Error Reading Property. Owner: %s, Name: %s, NetFieldExportHandle: %i, Checksum: %u"), *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
+				UE_LOGF(LogRep, Warning, "ReceiveProperties_BackwardsCompatible_r: Error Reading Property. Owner: %ls, Name: %ls, NetFieldExportHandle: %i, Checksum: %u", *Owner->GetName(), *NetFieldExportGroup->NetFieldExports[NetFieldExportHandle].ExportName.ToString(), NetFieldExportHandle, Checksum);
 				return false;
 			}
 		}
@@ -4363,7 +4363,7 @@ void FRepLayout::UpdateUnmappedObjects_r(
 		if (AbsOffset >= MaxAbsOffset)
 		{
 			// Array must have shrunk, we can remove this item
-			UE_LOG(LogRep, VeryVerbose, TEXT("UpdateUnmappedObjects_r: REMOVED unmapped property: AbsOffset>= MaxAbsOffset. Offset: %i"), AbsOffset);
+			UE_LOGF(LogRep, VeryVerbose, "UpdateUnmappedObjects_r: REMOVED unmapped property: AbsOffset>= MaxAbsOffset. Offset: %i", AbsOffset);
 			It.RemoveCurrent();
 			continue;
 		}
@@ -4448,7 +4448,7 @@ void FRepLayout::UpdateUnmappedObjects_r(
 				}
 				else
 				{
-					UE_CLOG(LogSkippedRepNotifies, LogRep, Display, TEXT("UpdateUnmappedObjects_r: Skipping RepNotify because Property did not change. %s"), *Cmd.Property->GetName());
+					UE_CLOGF(LogSkippedRepNotifies, LogRep, Display, "UpdateUnmappedObjects_r: Skipping RepNotify because Property did not change. %ls", *Cmd.Property->GetName());
 				}
 			}
 		}
@@ -4608,7 +4608,7 @@ bool FRepLayout::ReceiveCustomDeltaProperty(
 
 		if (StaticArrayIndex >= (uint32)Property->ArrayDim)
 		{
-			UE_LOG(LogRep, Error, TEXT("Element index too large %s in %s"), *Property->GetName(), *Params.Object->GetFullName());
+			UE_LOGF(LogRep, Error, "Element index too large %ls in %ls", *Property->GetName(), *Params.Object->GetFullName());
 			return false;
 		}
 	}
@@ -4618,7 +4618,7 @@ bool FRepLayout::ReceiveCustomDeltaProperty(
 	// We should only be receiving custom delta properties (since RepLayout handles the rest)
 	if (!EnumHasAnyFlags(Parent.Flags, ERepParentFlags::IsCustomDelta))
 	{
-		UE_LOG(LogNet, Error, TEXT("Client received non custom delta property value %s in %s"), *Parent.CachedPropertyName.ToString(), *Params.Object->GetFullName());
+		UE_LOGF(LogNet, Error, "Client received non custom delta property value %ls in %ls", *Parent.CachedPropertyName.ToString(), *Params.Object->GetFullName());
 		return false;
 	}
 
@@ -4637,12 +4637,12 @@ bool FRepLayout::ReceiveCustomDeltaProperty(
 	{
 		if (UNLIKELY(Params.Reader->IsError()))
 		{
-			UE_LOG(LogNet, Error, TEXT("FRepLayout::ReceiveCustomDeltaProperty: NetDeltaSerialize - Reader.IsError() == true. Property: %s, Object: %s"), *Params.DebugName, *Params.Object->GetFullName());
+			UE_LOGF(LogNet, Error, "FRepLayout::ReceiveCustomDeltaProperty: NetDeltaSerialize - Reader.IsError() == true. Property: %ls, Object: %ls", *Params.DebugName, *Params.Object->GetFullName());
 			return false;
 		}
 		if (UNLIKELY(Params.Reader->GetBitsLeft() != 0))
 		{
-			UE_LOG(LogNet, Error, TEXT("FRepLayout::ReceiveCustomDeltaProperty: NetDeltaSerialize - Mismatch read. Property: %s, Object: %s"), *Params.DebugName, *Params.Object->GetFullName());
+			UE_LOGF(LogNet, Error, "FRepLayout::ReceiveCustomDeltaProperty: NetDeltaSerialize - Mismatch read. Property: %ls, Object: %ls", *Params.DebugName, *Params.Object->GetFullName());
 			return false;
 		}
 
@@ -4667,7 +4667,7 @@ void FRepLayout::CallRepNotifies(FReceivingRepState* RepState, UObject* Object) 
 	
 	if (IsEmpty())
 	{
-		UE_LOG(LogRep, Error, TEXT("FRepLayout::CallRepNotifies: Empty layout with RepNotifies: %s"), *GetPathNameSafe(Owner));
+		UE_LOGF(LogRep, Error, "FRepLayout::CallRepNotifies: Empty layout with RepNotifies: %ls", *GetPathNameSafe(Owner));
 		return;
 	}
 
@@ -4680,7 +4680,7 @@ void FRepLayout::CallRepNotifies(FReceivingRepState* RepState, UObject* Object) 
 	{
 		if (!Parents.IsValidIndex(RepProperty->RepIndex))
 		{
-			UE_LOG(LogRep, Warning, TEXT("FRepLayout::CallRepNotifies: Called with invalid property %s on object %s."),
+			UE_LOGF(LogRep, Warning, "FRepLayout::CallRepNotifies: Called with invalid property %ls on object %ls.",
 				*RepProperty->GetName(), *Object->GetName());
 				continue;
 		}
@@ -4689,7 +4689,7 @@ void FRepLayout::CallRepNotifies(FReceivingRepState* RepState, UObject* Object) 
 
 		if (RepNotifyFunc == nullptr)
 		{
-			UE_LOG(LogRep, Warning, TEXT("FRepLayout::CallRepNotifies: Can't find RepNotify function %s for property %s on object %s."),
+			UE_LOGF(LogRep, Warning, "FRepLayout::CallRepNotifies: Can't find RepNotify function %ls for property %ls on object %ls.",
 				*RepProperty->RepNotifyFunc.ToString(), *RepProperty->GetName(), *Object->GetName());
 			continue;
 		}
@@ -4822,12 +4822,12 @@ static void ValidateWithChecksum_DynamicArray_r(
 
 	if (ArrayNum != Array->Num())
 	{
-		UE_LOG(LogRep, Fatal, TEXT("ValidateWithChecksum_AnyArray_r: Array sizes different! %s %i / %i"), *Cmd.Property->GetFullName(), ArrayNum, Array->Num());
+		UE_LOGF(LogRep, Fatal, "ValidateWithChecksum_AnyArray_r: Array sizes different! %ls %i / %i", *Cmd.Property->GetFullName(), ArrayNum, Array->Num());
 	}
 
 	if (ElementSize != Cmd.ElementSize)
 	{
-		UE_LOG(LogRep, Fatal, TEXT("ValidateWithChecksum_AnyArray_r: Array element sizes different! %s %i / %i"), *Cmd.Property->GetFullName(), ElementSize, Cmd.ElementSize);
+		UE_LOGF(LogRep, Fatal, "ValidateWithChecksum_AnyArray_r: Array element sizes different! %ls %i / %i", *Cmd.Property->GetFullName(), ElementSize, Cmd.ElementSize);
 	}
 
 	const TConstRepDataBuffer<DataType> ArrayData(Array->GetData());
@@ -5072,7 +5072,7 @@ static bool DiffProperties_r(FDiffPropertiesSharedParams& Params, TDiffPropertie
 				bDifferent = true;
 				if (!bSyncProperties)
 				{
-					UE_LOG(LogRep, Warning, TEXT("FDiffPropertiesImpl: Array sizes different: %s %i / %i"), *Cmd.Property->GetFullName(), SourceArray->Num(), DestinationArray->Num());
+					UE_LOGF(LogRep, Warning, "FDiffPropertiesImpl: Array sizes different: %ls %i / %i", *Cmd.Property->GetFullName(), SourceArray->Num(), DestinationArray->Num());
 					continue;
 				}
 				else if (!EnumHasAnyFlags(Parent.Flags, Params.PropertyFlags))
@@ -5113,7 +5113,7 @@ static bool DiffProperties_r(FDiffPropertiesSharedParams& Params, TDiffPropertie
 				bDifferent = true;
 				if (!bSyncProperties)
 				{
-					UE_LOG(LogRep, Warning, TEXT("DiffProperties_r: Property different: %s"), *Cmd.Property->GetFullName());
+					UE_LOGF(LogRep, Warning, "DiffProperties_r: Property different: %ls", *Cmd.Property->GetFullName());
 					continue;
 				}
 				else if (!EnumHasAnyFlags(Parent.Flags, Params.PropertyFlags))
@@ -5130,7 +5130,7 @@ static bool DiffProperties_r(FDiffPropertiesSharedParams& Params, TDiffPropertie
 			}
 			else
 			{
-				UE_CLOG(LogSkippedRepNotifies > 0, LogRep, Display, TEXT("FDiffPropertiesImpl: Skipping RepNotify because values are the same: %s"), *Cmd.Property->GetFullName());
+				UE_CLOGF(LogSkippedRepNotifies > 0, LogRep, Display, "FDiffPropertiesImpl: Skipping RepNotify because values are the same: %ls", *Cmd.Property->GetFullName());
 			}
 		}
 	}
@@ -5488,7 +5488,7 @@ static uint32 AddPropertyCmd(
 		}
 		else
 		{
-			UE_LOG(LogRep, VeryVerbose, TEXT("AddPropertyCmd: Falling back to default type for property [%s]"), *Cmd.Property->GetFullName());
+			UE_LOGF(LogRep, VeryVerbose, "AddPropertyCmd: Falling back to default type for property [%ls]", *Cmd.Property->GetFullName());
 		}
 	}
 	else if (UnderlyingProperty->IsA(FBoolProperty::StaticClass()))
@@ -5546,7 +5546,7 @@ static uint32 AddPropertyCmd(
 	}
 	else
 	{
-		UE_LOG(LogRep, VeryVerbose, TEXT("AddPropertyCmd: Falling back to default type for property [%s]"), *Cmd.Property->GetFullName());
+		UE_LOGF(LogRep, VeryVerbose, "AddPropertyCmd: Falling back to default type for property [%ls]", *Cmd.Property->GetFullName());
 	}
 
 	// Cannot write a shared version of a property that depends on per-connection data (the PackageMap).
@@ -5708,7 +5708,7 @@ static int32 InitFromProperty_r(
 		if (CmdEnd - CmdStart <= 2)
 		{
 			SharedParams.Cmds[CmdStart].Flags |= ERepLayoutCmdFlags::IsEmptyArrayStruct;
-			UE_LOG(LogRep, Warning, TEXT("InitFromProperty_r: Array property has empty inner struct: Outer=%s, Array=%s, Inner=%s"),
+			UE_LOGF(LogRep, Warning, "InitFromProperty_r: Array property has empty inner struct: Outer=%ls, Array=%ls, Inner=%ls",
 				*ArrayProp->Owner.GetName(), *ArrayProp->GetName(), *ArrayProp->Inner->GetName());
 		}
 	}
@@ -5719,7 +5719,7 @@ static int32 InitFromProperty_r(
 		StackParams.Offset += GetOffsetForProperty<BuildType>(*StructProp);
 		if (EnumHasAnyFlags(Struct->StructFlags, STRUCT_NetSerializeNative))
 		{
-			UE_CLOG(EnumHasAnyFlags(Struct->StructFlags, STRUCT_NetDeltaSerializeNative), LogRep, Warning, TEXT("RepLayout InitFromProperty_r: Struct marked both NetSerialize and NetDeltaSerialize: %s"), *StructProp->GetName());
+			UE_CLOGF(EnumHasAnyFlags(Struct->StructFlags, STRUCT_NetDeltaSerializeNative), LogRep, Warning, "RepLayout InitFromProperty_r: Struct marked both NetSerialize and NetDeltaSerialize: %ls", *StructProp->GetName());
 
 			SharedParams.bHasNetSerializeProperties = true;
 			if (ERepBuildType::Class == BuildType && GbTrackNetSerializeObjectReferences && nullptr != SharedParams.NetSerializeLayouts && !EnumHasAnyFlags(Struct->StructFlags, STRUCT_IdenticalNative))
@@ -5818,8 +5818,8 @@ static int32 InitFromProperty_r(
 				// The easiest fix is to convert the StructProperty's Struct Type to using either a native identity check
 				// or a native equality operator, and manually comparing just the pointer values for the object.
 
-				UE_LOG(LogRep, Warning,
-					TEXT("InitFromProperty_r: Found NetSerialize Struct Property that contains a nested UObject reference that is not tracked for replication. StructProperty=%s, NestedProperty=%s"),
+				UE_LOGF(LogRep, Warning,
+					"InitFromProperty_r: Found NetSerialize Struct Property that contains a nested UObject reference that is not tracked for replication. StructProperty=%ls, NestedProperty=%ls",
 					*StackParams.RecursingNetSerializeStruct.ToString(), *StackParams.Property->GetPathName());
 			}
 		}
@@ -6428,7 +6428,7 @@ void FRepLayout::InitFromClass(
 
 				if (!bAddedFastArray)
 				{
-					UE_LOG(LogRep, Warning, TEXT("FRepLayout::InitFromClass: Unable to find Fast Array Item array in Fast Array Serializer: %s"), *RepParentCmd.CachedPropertyName.ToString());
+					UE_LOGF(LogRep, Warning, "FRepLayout::InitFromClass: Unable to find Fast Array Item array in Fast Array Serializer: %ls", *RepParentCmd.CachedPropertyName.ToString());
 				}
 			}
 
@@ -6448,7 +6448,7 @@ void FRepLayout::InitFromClass(
 		{
 			if (COND_None != RemoteRoleParent.Condition)
 			{
-				UE_LOG(LogRep, Warning, TEXT("FRepLayout::InitFromClass: Forcing replication of RemoteRole. Owner=%s"), *InObjectClass->GetPathName());
+				UE_LOGF(LogRep, Warning, "FRepLayout::InitFromClass: Forcing replication of RemoteRole. Owner=%ls", *InObjectClass->GetPathName());
 			}
 
 			Parents[(int32)AActor::ENetFields_Private::RemoteRole].Flags |= ERepParentFlags::IsConditional;
@@ -6742,7 +6742,7 @@ void FRepLayout::SerializeProperties_r(
 
 				if (StandardBuffer != SharedBuffer)
 				{
-					UE_LOG(LogRep, Error, TEXT("Shared serialization data mismatch!"));
+					UE_LOGF(LogRep, Error, "Shared serialization data mismatch!");
 				}
 			}
 			else
@@ -7125,7 +7125,7 @@ void FRepLayout::ReceivePropertiesForRPC(
 
 			if (bHasUnmapped)
 			{
-				UE_LOG(LogRepTraffic, Log, TEXT("Unable to resolve RPC parameter to do being unmapped. Object[%d] %s. Function %s."),
+				UE_LOGF(LogRepTraffic, Log, "Unable to resolve RPC parameter to do being unmapped. Object[%d] %ls. Function %ls.",
 					Channel->ChIndex, *Object->GetName(), *Function->GetName());
 			}
 		}
@@ -7151,7 +7151,7 @@ void FRepLayout::ReceivePropertiesForRPC(
 
 					if (bHasUnmapped)
 					{
-						UE_LOG(LogRepTraffic, Log, TEXT("Unable to resolve RPC parameter. Object[%d] %s. Function %s. Parameter %s."),
+						UE_LOGF(LogRepTraffic, Log, "Unable to resolve RPC parameter. Object[%d] %ls. Function %ls. Parameter %ls.",
 							Channel->ChIndex, *Object->GetName(), *Function->GetName(), *Parents[i].Property->GetName());
 					}
 				}
@@ -7272,7 +7272,7 @@ FRepStateStaticBuffer FRepLayout::CreateShadowBuffer(const FConstRepObjectDataBu
 	{
 		if (ShadowDataBufferSize == 0)
 		{
-			UE_LOG(LogRep, Error, TEXT("FRepLayout::InitShadowData: Invalid RepLayout: %s"), *GetPathNameSafe(Owner));
+			UE_LOGF(LogRep, Error, "FRepLayout::InitShadowData: Invalid RepLayout: %ls", *GetPathNameSafe(Owner));
 		}
 		else
 		{
@@ -7297,7 +7297,7 @@ TSharedPtr<FReplicationChangelistMgr> FRepLayout::CreateReplicationChangelistMgr
 	const uint8* ShadowStateSource = (const uint8*)InObject->GetArchetype();
 	if (ShadowStateSource == nullptr)
 	{
-		UE_LOG(LogRep, Error, TEXT("FRepLayout::CreateReplicationChangelistMgr: Invalid object archetype, initializing shadow state to current object state: %s"), *GetFullNameSafe(InObject));
+		UE_LOGF(LogRep, Error, "FRepLayout::CreateReplicationChangelistMgr: Invalid object archetype, initializing shadow state to current object state: %ls", *GetFullNameSafe(InObject));
 		ShadowStateSource = (const uint8*)InObject;
 	}
 
@@ -7423,7 +7423,7 @@ void FRepLayout::AddReferencedObjects(FReferenceCollector& Collector)
 			// but that should also clean up the FRepLayout.
 			if (Current == nullptr)
 			{
-				UE_LOG(LogRep, Error, TEXT("Replicated Property is no longer valid: %s"),  *(Parent.CachedPropertyName.ToString()));
+				UE_LOGF(LogRep, Error, "Replicated Property is no longer valid: %ls",  *(Parent.CachedPropertyName.ToString()));
 				Parent.Property = nullptr;
 			}
 		}
@@ -7603,7 +7603,7 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 	{
 		// This should have already been caught by InitFromClass.
 		// So, log with a lower verbosity.
-		UE_LOG(LogRep, Log, TEXT("FRepLayout::DeltaSerializeFastArrayProperty: Invalid fast array items command index! %s"), *Parent.CachedPropertyName.ToString())
+		UE_LOGF(LogRep, Log, "FRepLayout::DeltaSerializeFastArrayProperty: Invalid fast array items command index! %ls", *Parent.CachedPropertyName.ToString())
 		return ERepLayoutResult::Error;
 	}
 
@@ -7643,11 +7643,11 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 		{
 			if (!bIsWriting)
 			{
-				UE_LOG(LogRep, Error, TEXT("DeltaSerializeFastArrayProperty: Unable to find NetFieldExportGroup during replay playback. Class=%s, Property=%s"), *Owner->GetName(), *Parent.CachedPropertyName.ToString());
+				UE_LOGF(LogRep, Error, "DeltaSerializeFastArrayProperty: Unable to find NetFieldExportGroup during replay playback. Class=%ls, Property=%ls", *Owner->GetName(), *Parent.CachedPropertyName.ToString());
 				return ERepLayoutResult::Error;
 			}
 
-			UE_LOG(LogRepProperties, VeryVerbose, TEXT("DeltaSerializeFastArrayProperty: Create Netfield Export Group."))
+			UE_LOGF(LogRepProperties, VeryVerbose, "DeltaSerializeFastArrayProperty: Create Netfield Export Group.")
 			LocalNetFieldExportGroup = CreateNetfieldExportGroup();
 			PackageMap->AddNetFieldExportGroup(OwnerPathName, LocalNetFieldExportGroup);
 		}
@@ -7800,7 +7800,7 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 								//			some assumptions laid out in the algorithm above.
 								int32 AppendedShadowItems = 0;
 
-								UE_LOG(LogRepProperties, VeryVerbose, TEXT("DeltaSerializeFastArrayProperty: Fixup Shadow State. Owner=%s, Object=%s, Property=%s, bInitial=%d, ObjectArrayNum=%d, ShadowArrayNum=%d"),
+								UE_LOGF(LogRepProperties, VeryVerbose, "DeltaSerializeFastArrayProperty: Fixup Shadow State. Owner=%ls, Object=%ls, Property=%ls, bInitial=%d, ObjectArrayNum=%d, ShadowArrayNum=%d",
 									*Owner->GetName(), *Object->GetPathName(), *Parent.CachedPropertyName.ToString(), !!bIsInitial, ObjectArrayNum, ShadowArrayHelper.Num());
 
 								for (int32 Index = 0; Index < ObjectArrayNum && Index < ShadowArrayNum; ++Index)
@@ -7810,7 +7810,7 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 
 									FastArrayState.IDToIndexMap.Emplace(ObjectReplicationID, Index);
 
-									UE_LOG(LogRepProperties, VeryVerbose, TEXT("DeltaSerializeFastArrayProperty: Handling Item. ID=%d, Index=%d, ShadowID=%d"), ObjectReplicationID, Index, ShadowReplicationID);
+									UE_LOGF(LogRepProperties, VeryVerbose, "DeltaSerializeFastArrayProperty: Handling Item. ID=%d, Index=%d, ShadowID=%d", ObjectReplicationID, Index, ShadowReplicationID);
 
 									// If our IDs match, there's nothing to do.
 									if (ObjectReplicationID != ShadowReplicationID)
@@ -7822,7 +7822,7 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 											// Sanity check that the invalid element can only possibly later in our lines.
 											const int32 FixedShadowIndex = *FoundShadowIndex + AppendedShadowItems;
 
-											UE_LOG(LogRepProperties, VeryVerbose, TEXT("DeltaSerializeFastArrayProperty: Swapped Shadow Item. OldIndex=%d, NewIndex=%d"), Index, FixedShadowIndex);
+											UE_LOGF(LogRepProperties, VeryVerbose, "DeltaSerializeFastArrayProperty: Swapped Shadow Item. OldIndex=%d, NewIndex=%d", Index, FixedShadowIndex);
 
 											check(FixedShadowIndex > Index);
 
@@ -7841,7 +7841,7 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 
 											++AppendedShadowItems;
 											++ShadowArrayNum;
-											UE_LOG(LogRepProperties, VeryVerbose, TEXT("DeltaSerializeFastArrayProperty: Added Shadow Item. AppendedShadowItems=%d"), AppendedShadowItems);
+											UE_LOGF(LogRepProperties, VeryVerbose, "DeltaSerializeFastArrayProperty: Added Shadow Item. AppendedShadowItems=%d", AppendedShadowItems);
 										}
 									}
 								}
@@ -7856,7 +7856,7 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 							// Deleted elements will have been chopped off by the resize.
 							if (bIsInitial || (ShadowArrayNum < ObjectArrayNum))
 							{
-								UE_CLOG(bIsInitial, LogRepProperties, VeryVerbose, TEXT("DeltaSerializeFastArrayProperty: Adding initial properties. Owner=%s, Object=%s, Property=%s, bInitial=%d, ObjectArrayNum=%d, ShadowArrayNum=%d"),
+								UE_CLOGF(bIsInitial, LogRepProperties, VeryVerbose, "DeltaSerializeFastArrayProperty: Adding initial properties. Owner=%ls, Object=%ls, Property=%ls, bInitial=%d, ObjectArrayNum=%d, ShadowArrayNum=%d",
 									*Owner->GetName(), *Object->GetPathName(), *Parent.CachedPropertyName.ToString(), !!bIsInitial, ObjectArrayNum, ShadowArrayHelper.Num());
 
 								const int32 StartIndex = bIsInitial ? 0 : ShadowArrayNum;
@@ -7868,7 +7868,7 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 									ShadowReplicationID = ObjectReplicationID;
 									ShadowArrayItemIsNew[Index] = true;
 
-									UE_LOG(LogRep, VeryVerbose, TEXT("DeltaSerializeFastArrayProperty: Added Shadow Item. Index=%d, ID=%d"), Index, ShadowReplicationID);
+									UE_LOGF(LogRep, VeryVerbose, "DeltaSerializeFastArrayProperty: Added Shadow Item. Index=%d, ID=%d", Index, ShadowReplicationID);
 									FastArrayState.IDToIndexMap.Emplace(ObjectReplicationID, Index);
 								}
 							}
@@ -8113,7 +8113,7 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 
 			if (!ElementIndexPtr)
 			{
-				UE_LOG(LogNetFastTArray, Log, TEXT("   New. ID: %d. New Element!"), ID);
+				UE_LOGF(LogNetFastTArray, Log, "   New. ID: %d. New Element!", ID);
 
 				ElementIndex = FastArrayHelper.AddValue();
 				ArraySerializer.ItemMap.Add(ID, ElementIndex);
@@ -8124,7 +8124,7 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 				ElementIndex = *ElementIndexPtr;
 				ChangedElements.Add(ElementIndex);
 
-				UE_LOG(LogNetFastTArray, Log, TEXT("   Changed. ID: %d -> Idx: %d"), ID, ElementIndex);
+				UE_LOGF(LogNetFastTArray, Log, "   Changed. ID: %d -> Idx: %d", ID, ElementIndex);
 			}
 
 			ThisElement = FastArrayHelper.GetRawPtr(ElementIndex);
@@ -8151,7 +8151,7 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 
 				if (!bSuccess)
 				{
-					UE_LOG(LogNetFastTArray, Warning, TEXT("FRepLayout::DeltaSerializeFastArrayProperty: Failed to receive backwards compat properties!"));
+					UE_LOGF(LogNetFastTArray, Warning, "FRepLayout::DeltaSerializeFastArrayProperty: Failed to receive backwards compat properties!");
 					return ERepLayoutResult::Error;
 				}
 			}
@@ -8190,20 +8190,20 @@ ERepLayoutResult FRepLayout::DeltaSerializeFastArrayProperty(FFastArrayDeltaSeri
 				{
 					if (0 != SharedParams.ReadHandle)
 					{
-						UE_LOG(LogRep, Error, TEXT("ReceiveFastArrayItem: Invalid property terminator handle - Handle=%d"), SharedParams.ReadHandle);
+						UE_LOGF(LogRep, Error, "ReceiveFastArrayItem: Invalid property terminator handle - Handle=%d", SharedParams.ReadHandle);
 						return ERepLayoutResult::Error;
 					}
 				}
 				else
 				{
-					UE_LOG(LogNetFastTArray, Warning, TEXT("FRepLayout::DeltaSerializeFastArrayProperty: Failed to received properties"));
+					UE_LOGF(LogNetFastTArray, Warning, "FRepLayout::DeltaSerializeFastArrayProperty: Failed to received properties");
 					return ERepLayoutResult::Error;
 				}
 			}
 
 			if (Reader.IsError())
 			{
-				UE_LOG(LogNetFastTArray, Warning, TEXT("FRepLayout::DeltaSerializeFastArrayProperty: Reader.IsError() == true"));
+				UE_LOGF(LogNetFastTArray, Warning, "FRepLayout::DeltaSerializeFastArrayProperty: Reader.IsError() == true");
 				return ERepLayoutResult::Error;
 			}
 
@@ -8274,7 +8274,7 @@ void FRepLayout::UpdateUnmappedGuidsForFastArray(FFastArrayDeltaSerializeParams&
 	{
 		// This should have already been caught by InitFromClass.
 		// So, log with a lower verbosity.
-		UE_LOG(LogRep, Log, TEXT("FRepLayout::UpdateUnmappedGuidsForFastArray: Invalid fast array items command index! %s"), *Parent.CachedPropertyName.ToString())
+		UE_LOGF(LogRep, Log, "FRepLayout::UpdateUnmappedGuidsForFastArray: Invalid fast array items command index! %ls", *Parent.CachedPropertyName.ToString())
 		return;
 	}
 

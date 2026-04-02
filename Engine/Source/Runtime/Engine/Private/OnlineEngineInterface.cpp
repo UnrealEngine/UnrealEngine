@@ -35,7 +35,7 @@ UOnlineEngineInterface* UOnlineEngineInterface::Get()
 			const TCHAR* V1ClassName = TEXT("/Script/OnlineSubsystemUtils.OnlineEngineInterfaceImpl");
 			const TCHAR* V2ClassName = TEXT("/Script/OnlineSubsystemUtils.OnlineServicesEngineInterfaceImpl");
 			OnlineEngineInterfaceClassName = bUseOnlineServices ? V2ClassName : V1ClassName;
-			UE_LOG(LogOnlineEngine, Warning, TEXT("bUseOnlineServicesV2 is deprecated, please instead configure [/Script/Engine.OnlineEngineInterface]:ClassName=%s"), *OnlineEngineInterfaceClassName);
+			UE_LOGF(LogOnlineEngine, Warning, "bUseOnlineServicesV2 is deprecated, please instead configure [/Script/Engine.OnlineEngineInterface]:ClassName=%ls", *OnlineEngineInterfaceClassName);
 		}
 		
 		UClass* OnlineEngineInterfaceClass = nullptr;

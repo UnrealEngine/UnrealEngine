@@ -78,20 +78,20 @@ void FCookConfigAccessTracker::DumpStats() const
 			}
 		}
 	}
-	UE_LOG(LogConfigBuildDependencyTracker, Display,
-		TEXT("Config Accesses (%u referencing packages with a total of %u unique accesses). %u unique accesses that were not associated with a package."),
+	UE_LOGF(LogConfigBuildDependencyTracker, Display,
+		"Config Accesses (%u referencing packages with a total of %u unique accesses). %u unique accesses that were not associated with a package.",
 		ReferencingPackageCount, ReferenceCount, GlobalReferenceCount);
 
 	constexpr bool bDetailedDump = false;
 	if (bDetailedDump)
 	{
-		UE_LOG(LogConfigBuildDependencyTracker, Display, TEXT("========================================================================="));
+		UE_LOGF(LogConfigBuildDependencyTracker, Display, "=========================================================================");
 		for (const TPair<FName, TSet<FConfigAccessData>>& PackageAccessRecord : PackageRecords)
 		{
-			UE_LOG(LogConfigBuildDependencyTracker, Display, TEXT("%s:"), *PackageAccessRecord.Key.ToString());
+			UE_LOGF(LogConfigBuildDependencyTracker, Display, "%ls:", *PackageAccessRecord.Key.ToString());
 			for (const FConfigAccessData& AccessedData : PackageAccessRecord.Value)
 			{
-				UE_LOG(LogConfigBuildDependencyTracker, Display, TEXT("    %s"),
+				UE_LOGF(LogConfigBuildDependencyTracker, Display, "    %ls",
 					*ToString(AccessedData.FileName, AccessedData.SectionName, AccessedData.ValueName));
 			}
 		}
@@ -325,8 +325,8 @@ void FCookConfigAccessTracker::StaticOnConfigValueRead(UE::ConfigAccessTracking:
 
 		if (AccumulatedScopeData->OpName == PackageAccessTrackingOps::NAME_NoAccessExpected)
 		{
-			UE_LOG(LogConfigBuildDependencyTracker, Warning,
-				TEXT("Object %s is referencing config value %s inside of a NAME_NoAccessExpected scope. Programmer should narrow the scope or debug the reference."),
+			UE_LOGF(LogConfigBuildDependencyTracker, Warning,
+				"Object %ls is referencing config value %ls inside of a NAME_NoAccessExpected scope. Programmer should narrow the scope or debug the reference.",
 				*Referencer.ToString(), *ToString(FileName, SectionName, ValueName));
 		}
 	}
@@ -519,8 +519,8 @@ void FConfigAccessTrackingCollector::ServerReceiveMessage(UE::Cook::FMPCollector
 	FCbArrayView RecordsView = RecordsField.AsArrayView();
 	if (RecordsField.HasError())
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("Corrupt message received from CookWorker when replicating ConfigDependencies. FalsePositiveIncrementalSkips may occur in next cook."));
+		UE_LOGF(LogCook, Error,
+			"Corrupt message received from CookWorker when replicating ConfigDependencies. FalsePositiveIncrementalSkips may occur in next cook.");
 		return;
 	}
 	for (FCbFieldView RecordField : RecordsView)
@@ -542,8 +542,8 @@ void FConfigAccessTrackingCollector::ServerReceiveMessage(UE::Cook::FMPCollector
 		Record.RequestingPlatform = Context.IntToPlatform(RecordIt.AsUInt8());
 		if (RecordIt.HasError())
 		{
-			UE_LOG(LogCook, Error,
-				TEXT("Corrupt message received from CookWorker when replicating ConfigDependencies. FalsePositiveIncrementalSkips may occur in next cook."));
+			UE_LOGF(LogCook, Error,
+				"Corrupt message received from CookWorker when replicating ConfigDependencies. FalsePositiveIncrementalSkips may occur in next cook.");
 			return;
 		}
 		Tracker.AddRecord(NAME_None, Record);

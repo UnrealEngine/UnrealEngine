@@ -792,7 +792,7 @@ void FMaterialInstanceEditor::OnApply()
 {
 	if (bIsFunctionPreviewMaterial && MaterialEditorInstance)
 	{
-		UE_LOG(LogMaterialInstanceEditor, Log, TEXT("Applying instance %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogMaterialInstanceEditor, Log, "Applying instance %ls", *GetEditingObjects()[0]->GetName());
 		MaterialEditorInstance->bIsFunctionInstanceDirty = true;
 		MaterialEditorInstance->ApplySourceFunctionChanges();
 	}
@@ -1648,7 +1648,7 @@ void FMaterialInstanceEditor::SaveAsset_Execute()
 {
 	if (bIsFunctionPreviewMaterial && MaterialEditorInstance)
 	{
-		UE_LOG(LogMaterialInstanceEditor, Log, TEXT("Saving and applying instance %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogMaterialInstanceEditor, Log, "Saving and applying instance %ls", *GetEditingObjects()[0]->GetName());
 		MaterialEditorInstance->ApplySourceFunctionChanges();
 	}
 
@@ -1659,7 +1659,7 @@ void FMaterialInstanceEditor::SaveAssetAs_Execute()
 {
 	if (bIsFunctionPreviewMaterial && MaterialEditorInstance)
 	{
-		UE_LOG(LogMaterialInstanceEditor, Log, TEXT("Saving and applying instance %s"), *GetEditingObjects()[0]->GetName());
+		UE_LOGF(LogMaterialInstanceEditor, Log, "Saving and applying instance %ls", *GetEditingObjects()[0]->GetName());
 		MaterialEditorInstance->ApplySourceFunctionChanges();
 	}
 

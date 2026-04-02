@@ -77,7 +77,7 @@ namespace UE::Tasks
 
 			if (!IsAwaitable())
 			{
-				UE_LOG(LogTemp, Fatal, TEXT("Deadlock detected! A task can't be waited here, e.g. because it's being executed by the current thread"));
+				UE_LOGF(LogTemp, Fatal, "Deadlock detected! A task can't be waited here, e.g. because it's being executed by the current thread");
 				return false;
 			}
 

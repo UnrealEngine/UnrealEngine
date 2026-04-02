@@ -135,7 +135,7 @@ bool FURLRequestFilter::IsRequestAllowed(FStringView InURL) const
 
 	if (FoundScheme == nullptr)
 	{
-		UE_LOG(LogCore, Log, TEXT("Scheme for URL %.*s not allowed."), InURL.Len(), InURL.GetData());
+		UE_LOGF(LogCore, Log, "Scheme for URL %.*ls not allowed.", InURL.Len(), InURL.GetData());
 		return false;
 	}
 
@@ -160,7 +160,7 @@ bool FURLRequestFilter::IsRequestAllowed(FStringView InURL) const
 		}
 	});
 
-	UE_CLOG(!bFoundDomain, LogCore, Log, TEXT("Domain for URL %.*s not allowed."), InURL.Len(), InURL.GetData());
+	UE_CLOGF(!bFoundDomain, LogCore, Log, "Domain for URL %.*ls not allowed.", InURL.Len(), InURL.GetData());
 
 	return bFoundDomain;
 }

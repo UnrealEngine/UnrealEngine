@@ -162,11 +162,11 @@ void FDevVersionRegistration::RecordDevVersion(FGuid Key)
 void FDevVersionRegistration::DumpVersionsToLog()
 {
 #if !UE_BUILD_SHIPPING
-	UE_LOG(LogDevObjectVersion, Log, TEXT("Number of dev versions registered: %d"), GDevVersions.Num());
+	UE_LOGF(LogDevObjectVersion, Log, "Number of dev versions registered: %d", GDevVersions.Num());
 	for (FGuid& Guid : GDevVersions)
 	{
 		FCustomVersion Version = FCurrentCustomVersions::Get(Guid).GetValue();
-		UE_LOG(LogDevObjectVersion, Log, TEXT("  %s (%s): %d"), *Version.GetFriendlyName().ToString(), *Version.Key.ToString(EGuidFormats::DigitsWithHyphens), Version.Version);
+		UE_LOGF(LogDevObjectVersion, Log, "  %ls (%ls): %d", *Version.GetFriendlyName().ToString(), *Version.Key.ToString(EGuidFormats::DigitsWithHyphens), Version.Version);
 	}
 #endif
 }

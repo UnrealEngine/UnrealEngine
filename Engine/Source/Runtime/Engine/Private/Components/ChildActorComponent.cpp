@@ -615,7 +615,7 @@ void UChildActorComponent::SetChildActorClass(TSubclassOf<AActor> Class, AActor*
 		}
 		else if (ActorTemplate)
 		{
-			UE_LOG(LogChildActorComponent, Warning, TEXT("Call to SetChildActorClass on '%s' supplied ActorTemplate '%s', but it will not be used due to the component not being registered."), *GetPathName(), *ActorTemplate->GetPathName());
+			UE_LOGF(LogChildActorComponent, Warning, "Call to SetChildActorClass on '%ls' supplied ActorTemplate '%ls', but it will not be used due to the component not being registered.", *GetPathName(), *ActorTemplate->GetPathName());
 		}
 	}
 }
@@ -768,7 +768,7 @@ void UChildActorComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerF
 			// If we're in a replay scrub and this is a startup actor and the class exists, assume the reference will be restored later
 			if (World->IsPlayingReplay() && World->GetDemoNetDriver()->IsRestoringStartupActors() && MyOwner && MyOwner->IsNetStartupActor() && ChildActorClass)
 			{
-				UE_LOG(LogChildActorComponent, Display, TEXT("Not creating child actor due to replay! Comp:%s ChildActor:%s"), *GetPathName(), *GetPathNameSafe(ChildActor));
+				UE_LOGF(LogChildActorComponent, Display, "Not creating child actor due to replay! Comp:%ls ChildActor:%ls", *GetPathName(), *GetPathNameSafe(ChildActor));
 				return;
 			}
 
@@ -780,7 +780,7 @@ void UChildActorComponent::CreateChildActor(TFunction<void(AActor*)> CustomizerF
 				if (Actor->GetClass() == ChildActorClass)
 				{
 					bSpawn = false;
-					UE_LOG(LogChildActorComponent, Error, TEXT("Found cycle in child actor component '%s'.  Not spawning Actor of class '%s' to break."), *GetPathName(), *ChildActorClass->GetName());
+					UE_LOGF(LogChildActorComponent, Error, "Found cycle in child actor component '%ls'.  Not spawning Actor of class '%ls' to break.", *GetPathName(), *ChildActorClass->GetName());
 				}
 				Actor = Actor->GetParentActor();
 			}
@@ -930,7 +930,7 @@ void UChildActorComponent::DestroyChildActor()
 	// If we're in a replay scrub and this is a startup actor and the class exists, assume the reference will be restored later
 	if (LocalWorld && LocalWorld->IsPlayingReplay() && LocalWorld->GetDemoNetDriver()->IsRestoringStartupActors() && MyOwner && MyOwner->IsNetStartupActor() && ChildActorClass)
 	{
-		UE_LOG(LogChildActorComponent, Display, TEXT("Not creating destroying actor due to replay! Comp:%s ChildActor:%s"), *GetPathName(), *GetPathNameSafe(ChildActor));
+		UE_LOGF(LogChildActorComponent, Display, "Not creating destroying actor due to replay! Comp:%ls ChildActor:%ls", *GetPathName(), *GetPathNameSafe(ChildActor));
 		return;
 	}
 

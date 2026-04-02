@@ -298,7 +298,7 @@ bool FIoChunkEncoding::Decode(const FIoChunkDecodingParams& Params, FMemoryView 
 			FIoBlockHash Hash = HashBlock(BlockView);
 			if (Hash != BlockHash[BlockIndex])
 			{
-				UE_LOG(LogIoDispatcher, Warning, TEXT("Block hash mismatch, index '%d', hash '0x%X', expected hash '0x%X'"),
+				UE_LOGF(LogIoDispatcher, Warning, "Block hash mismatch, index '%d', hash '0x%X', expected hash '0x%X'",
 					BlockIndex, Hash, BlockHash[BlockIndex]);
 				return false;
 			}

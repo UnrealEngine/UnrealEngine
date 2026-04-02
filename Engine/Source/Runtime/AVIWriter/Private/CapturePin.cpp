@@ -342,7 +342,7 @@ TOptional<HRESULT> FCapturePin::ProcessFrames()
 		hr = GetDeliveryBuffer(&pSample,NULL,NULL,0);
 		if (FAILED(hr))
 		{
-			UE_LOG(LogMovieCapture, Warning, TEXT("Failed to get delivery buffer: %08x; Stopping."), hr);
+			UE_LOGF(LogMovieCapture, Warning, "Failed to get delivery buffer: %08x; Stopping.", hr);
 			return S_OK;
 		}
 
@@ -350,7 +350,7 @@ TOptional<HRESULT> FCapturePin::ProcessFrames()
 		if (FAILED(hr))
 		{
 			pSample->Release();
-			UE_LOG(LogMovieCapture, Warning, TEXT("Failed to fill sample buffer: %08x; Stopping."), hr);
+			UE_LOGF(LogMovieCapture, Warning, "Failed to fill sample buffer: %08x; Stopping.", hr);
 			return S_OK;
 		}
 
@@ -360,7 +360,7 @@ TOptional<HRESULT> FCapturePin::ProcessFrames()
 		// stop or an error if it's reporting an error.
 		if(hr != S_OK)
 		{
-			UE_LOG(LogMovieCapture, Warning, TEXT("Deliver() returned %08x; Stopping."), hr);
+			UE_LOGF(LogMovieCapture, Warning, "Deliver() returned %08x; Stopping.", hr);
 			return S_OK;
 		}
 

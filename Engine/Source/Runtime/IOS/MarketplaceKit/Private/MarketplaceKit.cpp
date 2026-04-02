@@ -105,7 +105,7 @@ void FMarketplaceKitModule::GetCurrentTypeAsync(TFunction<void(EMarketplaceType 
 			const EMarketplaceType ConvertedType = ConvertMarketplaceType(Type);
 			const FString ConvertedName(Name);
 
-			UE_LOG(LogMarketplaceKit, Log, TEXT("AppDistributorWrapper getCurrentWithCompletionHandler %s %s"), LexToString(ConvertedType), *ConvertedName);
+			UE_LOGF(LogMarketplaceKit, Log, "AppDistributorWrapper getCurrentWithCompletionHandler %ls %ls", LexToString(ConvertedType), *ConvertedName);
 
 			CachedType = ConvertedType;
 			CachedName = ConvertedName;
@@ -232,7 +232,7 @@ void FMarketplaceKitModule::CacheValue()
 		CachedName = Name;
 		bCachedTypeValid = true;
 
-		UE_LOG(LogMarketplaceKit, Log, TEXT("AppDistributorWrapper getCurrentWithCompletionHandler %s %s"), LexToString(CachedType), *CachedName);
+		UE_LOGF(LogMarketplaceKit, Log, "AppDistributorWrapper getCurrentWithCompletionHandler %ls %ls", LexToString(CachedType), *CachedName);
 
 		dispatch_semaphore_signal(Semaphore);
 	}];

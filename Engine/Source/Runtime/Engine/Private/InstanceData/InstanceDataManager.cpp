@@ -16,7 +16,7 @@
 #define LOG_INST_DATA(_Format_, ...) \
 { \
 	FString Tmp = FString::Printf(_Format_, ##__VA_ARGS__);\
-	UE_LOG(LogInstanceProxy, Log, TEXT("%p, %s"), PrimitiveComponent.IsValid() ? PrimitiveComponent.Get() : nullptr, *Tmp);\
+	UE_LOGF(LogInstanceProxy, Log, "%p, %ls", PrimitiveComponent.IsValid() ? PrimitiveComponent.Get() : nullptr, *Tmp);\
 }
 
 #else
@@ -664,7 +664,7 @@ bool FInstanceDataManager::FlushChanges(FInstanceDataManagerSourceDataDesc&& Com
 		static bool bLoggedOnce = false;
 		if (!bLoggedOnce)
 		{
-			UE_LOG(LogTemp, Log, TEXT("Discarded PrecomputedOptimizationData"));
+			UE_LOGF(LogTemp, Log, "Discarded PrecomputedOptimizationData");
 			bLoggedOnce = true;
 		}
 #endif
@@ -991,7 +991,7 @@ void FInstanceDataManager::BeginCacheForCookedPlatformData(const ITargetPlatform
 		PrecomputedOptimizationData = MakeShared<FPrecomputedInstanceSpatialHashData>(PrecomputeOptimizationData(MoveTemp(ComponentData)));
 		uint32 EndtTime = FPlatformTime::Cycles();
 
-		UE_LOG(LogTemp, Log, TEXT("Build Instance Spatial Hashes (%.2fms), Instances: %d, Hashes: %d, Remap Size: %d"), FPlatformTime::ToMilliseconds( EndtTime - StartTime ), ComponentData.NumInstances, PrecomputedOptimizationData->Hashes.Num(), PrecomputedOptimizationData->ProxyIndexToComponentIndexRemap.Num());
+		UE_LOGF(LogTemp, Log, "Build Instance Spatial Hashes (%.2fms), Instances: %d, Hashes: %d, Remap Size: %d", FPlatformTime::ToMilliseconds( EndtTime - StartTime ), ComponentData.NumInstances, PrecomputedOptimizationData->Hashes.Num(), PrecomputedOptimizationData->ProxyIndexToComponentIndexRemap.Num());
 	}	
 }
 

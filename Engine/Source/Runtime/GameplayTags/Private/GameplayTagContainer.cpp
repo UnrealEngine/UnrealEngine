@@ -181,7 +181,7 @@ private:
 			return Query.QueryTokenStream[CurStreamIdx++];
 		}
 		
-		UE_LOG(LogGameplayTags, Warning, TEXT("Error parsing FGameplayTagQuery!"));
+		UE_LOGF(LogGameplayTags, Warning, "Error parsing FGameplayTagQuery!");
 		bReadError = true; 
 		return 0;
 	}
@@ -912,7 +912,7 @@ bool FGameplayTagContainer::Serialize(FStructuredArchive::FSlot Slot)
 		TArray<FName> Tags_DEPRECATED;
 		Slot << Tags_DEPRECATED;
 		// Too old to deal with
-		UE_LOG(LogGameplayTags, Error, TEXT("Failed to load old GameplayTag container, too old to migrate correctly"));
+		UE_LOGF(LogGameplayTags, Error, "Failed to load old GameplayTag container, too old to migrate correctly");
 	}
 	else
 	{
@@ -1151,7 +1151,7 @@ FText FGameplayTagContainer::ToMatchingText(EGameplayContainerMatchType MatchTyp
 			break;
 
 		default:
-			UE_LOG(LogGameplayTags, Warning, TEXT("Invalid value for TagsToMatch (EGameplayContainerMatchType) %d.  Should only be Any or All."), static_cast<int32>(MatchType));
+			UE_LOGF(LogGameplayTags, Warning, "Invalid value for TagsToMatch (EGameplayContainerMatchType) %d.  Should only be Any or All.", static_cast<int32>(MatchType));
 			break;
 	}
 
@@ -1382,7 +1382,7 @@ bool FGameplayTag::NetSerialize_ForReplayUsingFastReplication(FArchive& Ar, UPac
 			// Warn (once) if the tag isn't found
 			if (!Tag.IsValid() && !NetFieldExportGroup->NetFieldExports[NetIndex].bIncompatible)
 			{ 
-				UE_LOG(LogGameplayTags, Warning, TEXT( "Gameplay tag not found (marking incompatible): %s"), *TagName.ToString());
+				UE_LOGF(LogGameplayTags, Warning, "Gameplay tag not found (marking incompatible): %ls", *TagName.ToString());
 				NetFieldExportGroup->NetFieldExports[NetIndex].bIncompatible = true;
 			}
 
@@ -1448,7 +1448,7 @@ namespace UE::GameplayTags::GameplayTagDynamicSerialization
 				if (!NetFieldExport.bExported)
 				{
 					NetFieldExport = FNetFieldExport(TagTokenIndex, 0, GameplayTag.GetTagName());
-					UE_LOG(LogGameplayTags, Verbose, TEXT("Replay> Exported Tag %s as NetFieldIndex %u"), *NetFieldExport.ExportName.ToString(), TagTokenIndex);
+					UE_LOGF(LogGameplayTags, Verbose, "Replay> Exported Tag %ls as NetFieldIndex %u", *NetFieldExport.ExportName.ToString(), TagTokenIndex);
 				}
 
 				// Track the export so that it gets added to the replay index
@@ -1481,7 +1481,7 @@ namespace UE::GameplayTags::GameplayTagDynamicSerialization
 					// Warn (once) if the tag isn't found
 					if (!GameplayTag.IsValid() && !NetFieldExportGroup->NetFieldExports[TagTokenIndex].bIncompatible)
 					{ 
-						UE_LOG(LogGameplayTags, Warning, TEXT( "Gameplay tag not found (marking incompatible): %s"), *TagName.ToString());
+						UE_LOGF(LogGameplayTags, Warning, "Gameplay tag not found (marking incompatible): %ls", *TagName.ToString());
 						NetFieldExportGroup->NetFieldExports[TagTokenIndex].bIncompatible = true;
 					}
 					return true;
@@ -1535,7 +1535,7 @@ namespace UE::GameplayTags::GameplayTagDynamicSerialization
 			}
 			else
 			{
-				UE_LOG(LogGameplayTags, Error, TEXT("FGameplayTag::NetSerialize::Could not find required FGameplayTagTokenStore"));
+				UE_LOGF(LogGameplayTags, Error, "FGameplayTag::NetSerialize::Could not find required FGameplayTagTokenStore");
 				ensure(false);
 			}
 		}
@@ -1559,7 +1559,7 @@ namespace UE::GameplayTags::GameplayTagDynamicSerialization
 			}
 			else
 			{
-				UE_LOG(LogGameplayTags, Error, TEXT("FGameplayTag::NetSerialize::Could not find required FGameplayTagTokenStore"));	
+				UE_LOGF(LogGameplayTags, Error, "FGameplayTag::NetSerialize::Could not find required FGameplayTagTokenStore");	
 				ensure(false);
 				Ar.SetError();
 			}
@@ -2405,7 +2405,7 @@ bool FGameplayTagQueryExpression::ConvertToJsonObject(TSharedRef<FJsonObject>& O
 		}
 		else
 		{
-			UE_LOG(LogGameplayTags, Error, TEXT("Failed to convert GameplayTag (%s) to json"), *GameplayTag.ToString());
+			UE_LOGF(LogGameplayTags, Error, "Failed to convert GameplayTag (%ls) to json", *GameplayTag.ToString());
 			return false;
 		}
 	}
@@ -2418,7 +2418,7 @@ bool FGameplayTagQueryExpression::ConvertToJsonObject(TSharedRef<FJsonObject>& O
 		}
 		else
 		{
-			UE_LOG(LogGameplayTags, Error, TEXT("Failed to convert tag query expression to json"));
+			UE_LOGF(LogGameplayTags, Error, "Failed to convert tag query expression to json");
 			return false;
 		}
 	}
@@ -2440,7 +2440,7 @@ bool FGameplayTagQueryExpression::MakeFromJsonObject(const TSharedRef<FJsonObjec
 	}
 	else
 	{
-		UE_LOG(LogGameplayTags, Error, TEXT("Failed to get ExprType from json object. Unable to make GameplayTagQueryExpression"));
+		UE_LOGF(LogGameplayTags, Error, "Failed to get ExprType from json object. Unable to make GameplayTagQueryExpression");
 		return false;
 	}
 
@@ -2457,7 +2457,7 @@ bool FGameplayTagQueryExpression::MakeFromJsonObject(const TSharedRef<FJsonObjec
 				}
 				else
 				{
-					UE_LOG(LogGameplayTags, Error, TEXT("Failed to make GameplayTag from Json"));
+					UE_LOGF(LogGameplayTags, Error, "Failed to make GameplayTag from Json");
 					return false;
 				}
 			}
@@ -2476,7 +2476,7 @@ bool FGameplayTagQueryExpression::MakeFromJsonObject(const TSharedRef<FJsonObjec
 				}
 				else
 				{
-					UE_LOG(LogGameplayTags, Error, TEXT("Failed to make GameplayTagQueryExpression from Json"));
+					UE_LOGF(LogGameplayTags, Error, "Failed to make GameplayTagQueryExpression from Json");
 					return false;
 				}
 			}
@@ -2538,7 +2538,7 @@ static void TagPackingTest()
 		}
 	}
 
-	UE_LOG(LogGameplayTags, Warning, TEXT("TagPackingTest completed!"));
+	UE_LOGF(LogGameplayTags, Warning, "TagPackingTest completed!");
 
 }
 

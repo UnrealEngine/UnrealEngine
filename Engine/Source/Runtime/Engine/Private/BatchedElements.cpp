@@ -298,7 +298,7 @@ void FBatchedElements::AddTriangleExtensive(int32 V0,int32 V1,int32 V2,FBatchedE
 		if( FMath::Abs(V0 - V1) >= MaxMeshVerticesAllowed ||
 			FMath::Abs(V0 - V2) >= MaxMeshVerticesAllowed )
 		{
-			UE_LOG(LogBatchedElements, Warning, TEXT("Omitting FBatchedElements::AddTriangle due to sparce vertices V0=%i,V1=%i,V2=%i"),V0,V1,V2);
+			UE_LOGF(LogBatchedElements, Warning, "Omitting FBatchedElements::AddTriangle due to sparce vertices V0=%i,V1=%i,V2=%i",V0,V1,V2);
 		}
 		else
 		{
@@ -839,7 +839,7 @@ void FBatchedElements::DrawPointElements(FRHICommandList& RHICmdList, const FMat
 		if (NumTris > (UINT32_MAX / 3) ||
 			NumVertices > UINT32_MAX / sizeof(FSimpleElementVertex))
 		{
-			UE_LOG(LogBatchedElements, Error, TEXT("Too many points. Will overflow uint32 buffer size. NumPoints: %d"), Points.Num());
+			UE_LOGF(LogBatchedElements, Error, "Too many points. Will overflow uint32 buffer size. NumPoints: %d", Points.Num());
 			return;
 		}
 
@@ -932,7 +932,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 				// Prevent integer overflow to buffer overflow.
 				if (LineVertices.Num() > UINT32_MAX / sizeof(FSimpleElementVertex))
 				{
-					UE_LOG(LogBatchedElements, Error, TEXT("Too many line vertices. Will overflow uint32 buffer size. LineVertices: %d"), LineVertices.Num());
+					UE_LOGF(LogBatchedElements, Error, "Too many line vertices. Will overflow uint32 buffer size. LineVertices: %d", LineVertices.Num());
 					return false;
 				}
 
@@ -1342,7 +1342,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 				// Prevent integer overflow to buffer overflow.
 				if (ValidSpriteCount > UINT32_MAX / sizeof(FSimpleElementVertex) * 6)
 				{
-					UE_LOG(LogBatchedElements, Error, TEXT("Too many sprites. Will overflow uint32 buffer size. ValidSpriteCount: %d"), ValidSpriteCount);
+					UE_LOGF(LogBatchedElements, Error, "Too many sprites. Will overflow uint32 buffer size. ValidSpriteCount: %d", ValidSpriteCount);
 					return false;
 				}
 
@@ -1421,7 +1421,7 @@ bool FBatchedElements::Draw(FRHICommandList& RHICmdList, const FMeshPassProcesso
 			// Prevent integer overflow to buffer overflow.
 			if (MeshVertices.Num() > UINT32_MAX / sizeof(FSimpleElementVertex))
 			{
-				UE_LOG(LogBatchedElements, Error, TEXT("Too many mesh vertices. Will overflow uint32 buffer size. MeshVertices.Num(): %d"), MeshVertices.Num());
+				UE_LOGF(LogBatchedElements, Error, "Too many mesh vertices. Will overflow uint32 buffer size. MeshVertices.Num(): %d", MeshVertices.Num());
 				return false;
 			}
 

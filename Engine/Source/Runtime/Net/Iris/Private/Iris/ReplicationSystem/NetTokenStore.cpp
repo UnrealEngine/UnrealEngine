@@ -81,7 +81,7 @@ FNetTokenDataStore::FNetTokenStoreKey FNetTokenDataStore::GetTokenKey(FNetToken 
 	}
 	else
 	{
-		UE_LOG(LogNetToken, Error, TEXT("FNetTokenDataStore::GetTokenKey Invalid tokentype %s StoreTypeId: %u"), *Token.ToString(), GetTypeId());
+		UE_LOGF(LogNetToken, Error, "FNetTokenDataStore::GetTokenKey Invalid tokentype %ls StoreTypeId: %u", *Token.ToString(), GetTypeId());
 		return FNetTokenStoreKey();
 	}
 }
@@ -150,7 +150,7 @@ FNetToken FNetTokenStore::InternalReadNetToken(UE::Net::FNetSerializationContext
 			if (!ReadToken.IsValid())
 			{
 				Context.SetError(GNetError_InvalidValue);
-				UE_LOG(LogNetToken, Error, TEXT("Expected a valid token but got an invalid one. TokenTypeId: %u TokenIndex: %u."), TokenTypeId, TokenIndex);
+				UE_LOGF(LogNetToken, Error, "Expected a valid token but got an invalid one. TokenTypeId: %u TokenIndex: %u.", TokenTypeId, TokenIndex);
 				ensure(false);
 			}
 		}
@@ -327,13 +327,13 @@ bool FNetTokenStore::RegisterDataStore(TUniquePtr<FNetTokenDataStore> DataStore,
 	DataStore->TypeId = TypeId;
 	if (!ensureAlwaysMsgf(DataStore->TypeId != FNetToken::InvalidTokenTypeId, TEXT("No TypeID information found in [/Script/IrisCore.NetTokenTypeIdConfig] Engine.ini for %s"), *TokenStoreName.ToString()))
 	{
-		UE_LOG(LogNetToken, Error, TEXT("No TypeID information found in [/Script/IrisCore.NetTokenTypeIdConfig] Engine.ini for %s"), *TokenStoreName.ToString());
+		UE_LOGF(LogNetToken, Error, "No TypeID information found in [/Script/IrisCore.NetTokenTypeIdConfig] Engine.ini for %ls", *TokenStoreName.ToString());
 		return false;
 	}
 
 	if (!ensure(TypeId != FNetToken::InvalidTokenTypeId && TypeId < FNetToken::MaxTypeIdCount))
 	{
-		UE_LOG(LogNetToken, Error, TEXT("Invalid TypeID information found for %s"), *TokenStoreName.ToString());
+		UE_LOGF(LogNetToken, Error, "Invalid TypeID information found for %ls", *TokenStoreName.ToString());
 		return false;
 	}
 
@@ -342,7 +342,7 @@ bool FNetTokenStore::RegisterDataStore(TUniquePtr<FNetTokenDataStore> DataStore,
 	FName ExistingName = bLargeEnough ? TokenDataStores[DataStore->TypeId].Key : NAME_None;
 	if (!ensureAlwaysMsgf(!bSomethingAlreadyExists, TEXT("An existing TokenDataStore (Name %s) has been created with that TypeId when Trying to add New TokenDataStore with name: %s"),*ExistingName.ToString(),*TokenStoreName.ToString()))
 	{
-		UE_LOG(LogNetToken, Error, TEXT("An existing TokenDataStore (Name %s) has been created with that TypeId when Trying to add New TokenDataStore with name: %s"),*ExistingName.ToString(),*TokenStoreName.ToString());
+		UE_LOGF(LogNetToken, Error, "An existing TokenDataStore (Name %ls) has been created with that TypeId when Trying to add New TokenDataStore with name: %ls",*ExistingName.ToString(),*TokenStoreName.ToString());
 		return false;
 	}
 
@@ -402,7 +402,7 @@ void FNetTokenStore::WriteTokenData(FArchive& Ar, const FNetToken NetToken, UPac
 		// We cannot write token data for bad tokens
 		if ((TokenTypeId >= FNetToken::MaxTypeIdCount) || (NetToken.GetIndex() >= (uint32)LocalNetTokenStoreState->TokenInfoArray[TokenTypeId].Num()))
 		{
-			UE_LOG(LogNetToken, Error, TEXT("Trying to write data for unknown NetToken %s"), *NetToken.ToString());
+			UE_LOGF(LogNetToken, Error, "Trying to write data for unknown NetToken %ls", *NetToken.ToString());
 			return;
 		}
 
@@ -433,7 +433,7 @@ bool FNetTokenStore::ValidateAndStoreNetTokenData(FNetTokenDataStore& DataStore,
 	// If this is an authtoken and we are not the authority, update the stored key so that we can use the authoriative key instead of the local key
 	if (NetToken.IsAssignedByAuthority() && !IsAuthority())
 	{
-		UE_LOG(LogNetToken, Verbose, TEXT("FNetTokenStore::ReadTokenData - Replaced local key %s with %s"), *DataStore.StoredTokens[StoreKey.GetKeyIndex()].ToString(), *NetToken.ToString());	
+		UE_LOGF(LogNetToken, Verbose, "FNetTokenStore::ReadTokenData - Replaced local key %ls with %ls", *DataStore.StoredTokens[StoreKey.GetKeyIndex()].ToString(), *NetToken.ToString());	
 
 		// This way the next time we lookup this key during assignment use the imported authoritative key which we do not have to export
 		DataStore.StoredTokens[StoreKey.GetKeyIndex()] = NetToken;
@@ -458,7 +458,7 @@ void FNetTokenStore::ReadTokenData(FNetSerializationContext& Context, const FNet
 		if (TokenTypeId >= (uint32)TokenDataStores.Num())
 		{
 			Context.SetError(GNetError_InvalidValue);
-			UE_LOG(LogNetToken, Error, TEXT("Failed to read ReadTokenData for %s."), *NetToken.ToString());
+			UE_LOGF(LogNetToken, Error, "Failed to read ReadTokenData for %ls.", *NetToken.ToString());
 			ensure(false);
 			return;
 		}
@@ -469,7 +469,7 @@ void FNetTokenStore::ReadTokenData(FNetSerializationContext& Context, const FNet
 		if (!ValidateAndStoreNetTokenData(*DataStore, RemoteNetTokenStoreState, NetToken, StoreKey))
 		{
 			Context.SetError(GNetError_InvalidValue);
-			UE_LOG(LogNetToken, Error, TEXT("Failed to read ReadTokenData for %s."), *NetToken.ToString());
+			UE_LOGF(LogNetToken, Error, "Failed to read ReadTokenData for %ls.", *NetToken.ToString());
 			ensure(false);
 			return;
 		}
@@ -489,7 +489,7 @@ void FNetTokenStore::ReadTokenData(FArchive& Ar, const FNetToken NetToken, FNetT
 		if (Ar.IsError() || TokenTypeId >= (uint32)TokenDataStores.Num() )
 		{
 			Ar.SetError();
-			UE_LOG(LogNetToken, Error, TEXT("Failed to read ReadTokenData for %s."), *NetToken.ToString());
+			UE_LOGF(LogNetToken, Error, "Failed to read ReadTokenData for %ls.", *NetToken.ToString());
 			return;
 		}
 
@@ -499,7 +499,7 @@ void FNetTokenStore::ReadTokenData(FArchive& Ar, const FNetToken NetToken, FNetT
 		if (!ValidateAndStoreNetTokenData(*DataStore, RemoteNetTokenStoreState, NetToken, StoreKey))
 		{
 			Ar.SetError();
-			UE_LOG(LogNetToken, Error, TEXT("Failed to read ReadTokenData for %s."), *NetToken.ToString());
+			UE_LOGF(LogNetToken, Error, "Failed to read ReadTokenData for %ls.", *NetToken.ToString());
 			ensure(false);
 			return;
 		}
@@ -624,7 +624,7 @@ bool UNetTokenTypeIdConfig::ReservedTypeIdsAppearValid() const
 {
 	if (ReservedTypeIds.Num() == 0)
 	{
-		UE_LOG(LogNetToken, Error, TEXT("No TypeID information found in [/Script/IrisCore.NetTokenTypeIdConfig] Engine.ini"));
+		UE_LOGF(LogNetToken, Error, "No TypeID information found in [/Script/IrisCore.NetTokenTypeIdConfig] Engine.ini");
 		return false;
 	}
 	TMap<uint32,FString> Found;
@@ -632,12 +632,12 @@ bool UNetTokenTypeIdConfig::ReservedTypeIdsAppearValid() const
 	{
 		if (!ensureAlwaysMsgf(TypeIdPair.TypeID < UE::Net::FNetToken::MaxTypeIdCount, TEXT("TypeID %d found for %s that is larger than FNetToken::MaxIdCount %d"), TypeIdPair.TypeID, *TypeIdPair.StoreTypeName, UE::Net::FNetToken::MaxTypeIdCount))
 		{
-			UE_LOG(LogNetToken, Error, TEXT("TypeID %d found for %s that is larger than FNetToken::MaxIdCount %d"), TypeIdPair.TypeID, *TypeIdPair.StoreTypeName, UE::Net::FNetToken::MaxTypeIdCount);
+			UE_LOGF(LogNetToken, Error, "TypeID %d found for %ls that is larger than FNetToken::MaxIdCount %d", TypeIdPair.TypeID, *TypeIdPair.StoreTypeName, UE::Net::FNetToken::MaxTypeIdCount);
 			return false;
 		}
 		if (!ensureAlwaysMsgf(!Found.Contains(TypeIdPair.TypeID), TEXT("Duplicate TypeIDs found: %s and %s with TypeId: %u"), *Found[TypeIdPair.TypeID], *TypeIdPair.StoreTypeName, TypeIdPair.TypeID))
 		{
-			UE_LOG(LogNetToken, Error, TEXT("Duplicate TypeID information found in [/Script/IrisCore.NetTokenTypeIdConfig] Engine.ini for%s and %s with TypeId: %u"), *Found[TypeIdPair.TypeID], *TypeIdPair.StoreTypeName, TypeIdPair.TypeID);
+			UE_LOGF(LogNetToken, Error, "Duplicate TypeID information found in [/Script/IrisCore.NetTokenTypeIdConfig] Engine.ini for%ls and %ls with TypeId: %u", *Found[TypeIdPair.TypeID], *TypeIdPair.StoreTypeName, TypeIdPair.TypeID);
 			return false;
 		}
 		Found.Add(TypeIdPair.TypeID, TypeIdPair.StoreTypeName);

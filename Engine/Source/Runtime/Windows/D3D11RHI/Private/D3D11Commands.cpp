@@ -851,7 +851,7 @@ void FD3D11DynamicRHI::SetRenderTargets(
 					RTTDesc.SampleDesc.Count != DTTDesc.SampleDesc.Count || 
 					RTTDesc.SampleDesc.Quality != DTTDesc.SampleDesc.Quality)
 				{
-					UE_LOG(LogD3D11RHI, Fatal,TEXT("RTV(%i,%i c=%i,q=%i) and DSV(%i,%i c=%i,q=%i) have mismatching dimensions and/or MSAA levels!"),
+					UE_LOGF(LogD3D11RHI, Fatal,"RTV(%i,%i c=%i,q=%i) and DSV(%i,%i c=%i,q=%i) have mismatching dimensions and/or MSAA levels!",
 						RTTDesc.Width,RTTDesc.Height,RTTDesc.SampleDesc.Count,RTTDesc.SampleDesc.Quality,
 						DTTDesc.Width,DTTDesc.Height,DTTDesc.SampleDesc.Count,DTTDesc.SampleDesc.Quality);
 				}
@@ -957,7 +957,7 @@ static D3D11_PRIMITIVE_TOPOLOGY GetD3D11PrimitiveType(EPrimitiveType PrimitiveTy
 	case PT_LineList: return D3D11_PRIMITIVE_TOPOLOGY_LINELIST;
 	case PT_PointList: return D3D11_PRIMITIVE_TOPOLOGY_POINTLIST;
 
-	default: UE_LOG(LogD3D11RHI, Fatal,TEXT("Unknown primitive type: %u"),PrimitiveType);
+	default: UE_LOGF(LogD3D11RHI, Fatal,"Unknown primitive type: %u",PrimitiveType);
 	};
 
 	return D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
@@ -1273,13 +1273,13 @@ void FD3D11DynamicRHI::EnableDepthBoundsTest(bool bEnable,float MinDepth,float M
 #if PLATFORM_DESKTOP
 	if(MinDepth > MaxDepth)
 	{
-		UE_LOG(LogD3D11RHI, Error,TEXT("RHIEnableDepthBoundsTest(%i,%f, %f) MinDepth > MaxDepth, cannot set DBT."),bEnable,MinDepth,MaxDepth);
+		UE_LOGF(LogD3D11RHI, Error,"RHIEnableDepthBoundsTest(%i,%f, %f) MinDepth > MaxDepth, cannot set DBT.",bEnable,MinDepth,MaxDepth);
 		return;
 	}
 
 	if( MinDepth < 0.f || MaxDepth > 1.f)
 	{
-		UE_LOG(LogD3D11RHI, Verbose,TEXT("RHIEnableDepthBoundsTest(%i,%f, %f) depths out of range, will clamp."),bEnable,MinDepth,MaxDepth);
+		UE_LOGF(LogD3D11RHI, Verbose,"RHIEnableDepthBoundsTest(%i,%f, %f) depths out of range, will clamp.",bEnable,MinDepth,MaxDepth);
 	}
 
 	MinDepth = FMath::Clamp(MinDepth, 0.0f, 1.0f);
@@ -1299,16 +1299,16 @@ void FD3D11DynamicRHI::EnableDepthBoundsTest(bool bEnable,float MinDepth,float M
 				{
 					if (FApp::IsUnattended())
 					{
-						UE_LOG(LogD3D11RHI, Display, TEXT("NvAPI is not available under RenderDoc"));
+						UE_LOGF(LogD3D11RHI, Display, "NvAPI is not available under RenderDoc");
 					}
 					else
 					{
-						UE_LOG(LogD3D11RHI, Warning, TEXT("NvAPI is not available under RenderDoc"));
+						UE_LOGF(LogD3D11RHI, Warning, "NvAPI is not available under RenderDoc");
 					}
 				}
 				else
 				{
-					UE_LOG(LogD3D11RHI, Error, TEXT("NvAPI_D3D11_SetDepthBoundsTest(%i,%f, %f) returned error code %i. **********PLEASE UPDATE YOUR VIDEO DRIVERS*********"), bEnable, MinDepth, MaxDepth, (unsigned int)Result);
+					UE_LOGF(LogD3D11RHI, Error, "NvAPI_D3D11_SetDepthBoundsTest(%i,%f, %f) returned error code %i. **********PLEASE UPDATE YOUR VIDEO DRIVERS*********", bEnable, MinDepth, MaxDepth, (unsigned int)Result);
 				}
 			}
 		}
@@ -1328,16 +1328,16 @@ void FD3D11DynamicRHI::EnableDepthBoundsTest(bool bEnable,float MinDepth,float M
 				{
 					if (FApp::IsUnattended())
 					{
-						UE_LOG(LogD3D11RHI, Display, TEXT("AGS is not available under RenderDoc"));
+						UE_LOGF(LogD3D11RHI, Display, "AGS is not available under RenderDoc");
 					}
 					else
 					{
-						UE_LOG(LogD3D11RHI, Warning, TEXT("AGS is not available under RenderDoc"));
+						UE_LOGF(LogD3D11RHI, Warning, "AGS is not available under RenderDoc");
 					}
 				}
 				else
 				{
-					UE_LOG(LogD3D11RHI, Error, TEXT("agsDriverExtensionsDX11_SetDepthBounds(%i,%f, %f) returned error code %i. **********PLEASE UPDATE YOUR VIDEO DRIVERS*********"), bEnable, MinDepth, MaxDepth, (unsigned int)Result);
+					UE_LOGF(LogD3D11RHI, Error, "agsDriverExtensionsDX11_SetDepthBounds(%i,%f, %f) returned error code %i. **********PLEASE UPDATE YOUR VIDEO DRIVERS*********", bEnable, MinDepth, MaxDepth, (unsigned int)Result);
 				}
 			}
 		}
@@ -1357,7 +1357,7 @@ IRHICommandContext* FD3D11DynamicRHI::RHIGetDefaultContext()
 
 IRHIComputeContext* FD3D11DynamicRHI::RHIGetCommandContext(ERHIPipeline Pipeline)
 {
-	UE_LOG(LogRHI, Fatal, TEXT("FD3D11DynamicRHI::RHIGetCommandContext should never be called. D3D11 RHI does not implement parallel command list execution."));
+	UE_LOGF(LogRHI, Fatal, "FD3D11DynamicRHI::RHIGetCommandContext should never be called. D3D11 RHI does not implement parallel command list execution.");
 	return nullptr;
 }
 
@@ -1704,7 +1704,7 @@ void FD3D11Sync::PollSyncsUntil(FGraphEvent* Target)
 		}
 	}
 
-	UE_CLOG(Target, LogD3D11RHI, Fatal, TEXT("FD3D11Sync::PollSyncsUntil - Attempt to poll for a specific fence (0x%p), but it was not found in the queue."), Target);
+	UE_CLOGF(Target, LogD3D11RHI, Fatal, "FD3D11Sync::PollSyncsUntil - Attempt to poll for a specific fence (0x%p), but it was not found in the queue.", Target);
 }
 
 FD3D11GPUFence::FD3D11GPUFence(FName InName)

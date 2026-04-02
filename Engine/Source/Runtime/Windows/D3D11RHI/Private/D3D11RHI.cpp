@@ -168,7 +168,7 @@ void FD3D11DynamicRHI::InternalSetShaderResourceView(FD3D11ViewableResource* Res
 	//avoid state cache crash
 	if (!((Resource && SRV) || (!Resource && !SRV)))
 	{
-		//UE_LOG(LogRHI, Warning, TEXT("Bailing on InternalSetShaderResourceView on resource: %i, %s"), ResourceIndex, *SRVName.ToString());
+		//UE_LOGF(LogRHI, Warning, "Bailing on InternalSetShaderResourceView on resource: %i, %ls", ResourceIndex, *SRVName.ToString());
 		return;
 	}
 

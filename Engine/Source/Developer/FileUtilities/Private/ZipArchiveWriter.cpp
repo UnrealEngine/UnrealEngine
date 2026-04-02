@@ -136,7 +136,7 @@ FZipArchiveWriter::FZipArchiveWriter(IFileHandle* InFile, EZipArchiveOptions InZ
 
 FZipArchiveWriter::~FZipArchiveWriter()
 {
-	UE_LOG(LogZipArchive, Display, TEXT("Closing zip file with %d entries."), Files.Num());
+	UE_LOGF(LogZipArchive, Display, "Closing zip file with %d entries.", Files.Num());
 
 	// Write the file central directory
 	uint64 DirStartOffset = Tell();
@@ -320,7 +320,7 @@ void FZipArchiveWriter::Flush()
 	{
 		if (File && !File->Write(Buffer.GetData(), Buffer.Num()))
 		{
-			UE_LOG(LogZipArchive, Error, TEXT("Failed to write to zip file. Zip file writing aborted."));
+			UE_LOGF(LogZipArchive, Error, "Failed to write to zip file. Zip file writing aborted.");
 			delete File;
 			File = nullptr;
 		}

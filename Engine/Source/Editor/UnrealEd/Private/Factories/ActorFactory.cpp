@@ -257,16 +257,16 @@ UClass* UActorFactory::GetDefaultActorClass( const FAssetData& AssetData )
 {
 	if (!NewActorClassName.IsEmpty())
 	{
-		UE_LOG(LogActorFactory, Log, TEXT("Loading ActorFactory Class %s"), *NewActorClassName);
+		UE_LOGF(LogActorFactory, Log, "Loading ActorFactory Class %ls", *NewActorClassName);
 		UClass* NewActorClassCandidate = Cast<UClass>(StaticLoadObject(UClass::StaticClass(), nullptr, *NewActorClassName, nullptr, LOAD_NoWarn, nullptr));
 		NewActorClassName.Empty();
 		if (NewActorClassCandidate == nullptr)
 		{
-			UE_LOG(LogActorFactory, Warning, TEXT("ActorFactory Class LOAD FAILED - falling back to %s"), *GetNameSafe(*NewActorClass));
+			UE_LOGF(LogActorFactory, Warning, "ActorFactory Class LOAD FAILED - falling back to %ls", *GetNameSafe(*NewActorClass));
 		}
 		else if (!NewActorClassCandidate->IsChildOf(AActor::StaticClass()))
 		{
-			UE_LOG(LogActorFactory, Warning, TEXT("ActorFactory Class loaded class %s doesn't derive from Actor - falling back to %s"), *NewActorClassCandidate->GetName(), *GetNameSafe(*NewActorClass));
+			UE_LOGF(LogActorFactory, Warning, "ActorFactory Class loaded class %ls doesn't derive from Actor - falling back to %ls", *NewActorClassCandidate->GetName(), *GetNameSafe(*NewActorClass));
 		}
 		else
 		{
@@ -458,7 +458,7 @@ ULevel* UActorFactory::ValidateSpawnActorLevel(ULevel* InLevel, const FActorSpaw
 
 bool UActorFactory::PreSpawnActor( UObject* Asset, FTransform& InOutLocation)
 {
-	UE_LOG(LogActorFactory, Log, TEXT("Actor Factory attempting to spawn %s"), *Asset->GetFullName());
+	UE_LOGF(LogActorFactory, Log, "Actor Factory attempting to spawn %ls", *Asset->GetFullName());
 
 	// Subclasses may implement this to set up a spawn or to adjust the spawn location or rotation.
 	return true;
@@ -498,7 +498,7 @@ AActor* UActorFactory::SpawnActor(UObject* InAsset, ULevel* InLevel, const FTran
 
 void UActorFactory::PostSpawnActor( UObject* Asset, AActor* NewActor)
 {
-	UE_LOG(LogActorFactory, Log, TEXT("Actor Factory spawned %s as actor: %s"), *Asset->GetFullName(), *NewActor->GetFullName());
+	UE_LOGF(LogActorFactory, Log, "Actor Factory spawned %ls as actor: %ls", *Asset->GetFullName(), *NewActor->GetFullName());
 }
 
 FString UActorFactory::GetDefaultActorLabel(UObject* Asset) const
@@ -1594,7 +1594,7 @@ bool UActorFactoryBlueprint::PreSpawnActor( UObject* Asset, FTransform& InOutLoc
 		return false;
 	}
 
-	UE_LOG(LogActorFactory, Log, TEXT("Actor Factory attempting to spawn %s"), *Blueprint->GeneratedClass->GetFullName());
+	UE_LOGF(LogActorFactory, Log, "Actor Factory attempting to spawn %ls", *Blueprint->GeneratedClass->GetFullName());
 
 	return true;
 }

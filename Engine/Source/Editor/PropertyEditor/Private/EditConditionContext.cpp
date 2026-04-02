@@ -132,7 +132,7 @@ const T* FindTypedField(const TSharedPtr<FPropertyNode>& PropertyNode, const FSt
 	{
 		if (ShouldLog())
 		{
-			UE_LOG(LogEditCondition, Error, TEXT("EditCondition parsing failed: Field name \"%s\" was not found in class \"%s\"."), *FieldName, *Property->GetOwnerStruct()->GetName());
+			UE_LOGF(LogEditCondition, Error, "EditCondition parsing failed: Field name \"%ls\" was not found in class \"%ls\".", *FieldName, *Property->GetOwnerStruct()->GetName());
 		}
 		return nullptr;
 	}

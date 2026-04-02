@@ -46,7 +46,7 @@ void FManifestUpdateHelper::WriteError(FText NewError)
 		FirstErrorMessage = NewError;
 	}
 
-	UE_LOG(LogInit, Warning, TEXT("Error during platform manifest modification: %s"), *NewError.ToString());
+	UE_LOGF(LogInit, Warning, "Error during platform manifest modification: %ls", *NewError.ToString());
 }
 
 bool FManifestUpdateHelper::HasKey(const FString& MatchPrefix)

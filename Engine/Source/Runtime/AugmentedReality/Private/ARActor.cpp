@@ -76,7 +76,7 @@ void AARActor::RequestSpawnARActor(FGuid NativeID, UClass* InComponentClass)
 		}
 		else
 		{
-			UE_LOG(LogAR, Log, TEXT("Failed to find world when trying to spawn ARActor!"));
+			UE_LOGF(LogAR, Log, "Failed to find world when trying to spawn ARActor!");
 		}
 	}
 }

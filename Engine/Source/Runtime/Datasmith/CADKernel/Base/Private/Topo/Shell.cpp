@@ -456,7 +456,7 @@ int32 FShell::Orient()
 	{
 		if (SubshellSwappedFaceCount > (SubshellFaceCount / 2))
 		{
-			UE_LOG(LogCADKernelBase, Verbose, TEXT("the open shell %s (Id %d) is badly oriented. Its orientation is swapped"), GetName(), GetId());
+			UE_LOGF(LogCADKernelBase, Verbose, "the open shell %ls (Id %d) is badly oriented. Its orientation is swapped", GetName(), GetId());
 			SwapSubshellOrientation();
 			ShellSwappedFaceCount += (SubshellFaceCount - SubshellSwappedFaceCount);
 		}
@@ -497,7 +497,7 @@ int32 FShell::Orient()
 		if (bHasWrongOrientation)
 		{
 #ifdef CADERNEL_DEV
-			UE_LOG(LogCADKernelBase, Verbose, TEXT("The closed shell %s (Id %d) is badly oriented. Its orientation is swapped"), *GetName(), GetId());
+			UE_LOGF(LogCADKernelBase, Verbose, "The closed shell %ls (Id %d) is badly oriented. Its orientation is swapped", *GetName(), GetId());
 #endif
 			SwapSubshellOrientation();
 			ShellSwappedFaceCount += (SubshellFaceCount - SubshellSwappedFaceCount);

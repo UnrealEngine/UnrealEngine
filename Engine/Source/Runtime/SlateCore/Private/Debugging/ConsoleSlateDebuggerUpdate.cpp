@@ -184,7 +184,7 @@ void FConsoleSlateDebuggerUpdate::HandleSetWidgetUpdateFlagsFilter(const TArray<
 	const TCHAR* UsageMessage = TEXT("Usage: SetWidgetUpdateFlagsFilter [None] [Tick] [ActiveTimer] [Repaint] [VolatilePaint] [Any]");
 	if (Params.Num() == 0)
 	{
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), UsageMessage);
+		UE_LOGF(LogSlateDebugger, Log, "%ls", UsageMessage);
 
 		TStringBuilder<128> Message;
 		Message << TEXT("Current Widget Update Flags set: ");
@@ -218,7 +218,7 @@ void FConsoleSlateDebuggerUpdate::HandleSetWidgetUpdateFlagsFilter(const TArray<
 			AddPipeChar();
 			Message << TEXT("VolatilePaint");
 		}
-		UE_LOG(LogSlateDebugger, Log, TEXT("%s"), Message.GetData());
+		UE_LOGF(LogSlateDebugger, Log, "%ls", Message.GetData());
 	}
 	else
 	{
@@ -259,13 +259,13 @@ void FConsoleSlateDebuggerUpdate::HandleSetWidgetUpdateFlagsFilter(const TArray<
 			else
 			{
 				bHasValidFlags = false;
-				UE_LOG(LogSlateDebugger, Warning, TEXT("Param '%s' is invalid."), *Param);
+				UE_LOGF(LogSlateDebugger, Warning, "Param '%ls' is invalid.", *Param);
 			}
 		}
 
 		if (!bHasValidFlags)
 		{
-			UE_LOG(LogSlateDebugger, Log, TEXT("%s"), UsageMessage);
+			UE_LOGF(LogSlateDebugger, Log, "%ls", UsageMessage);
 		}
 		else
 		{

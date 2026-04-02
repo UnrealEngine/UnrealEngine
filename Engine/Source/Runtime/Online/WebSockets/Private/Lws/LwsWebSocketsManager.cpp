@@ -101,7 +101,7 @@ void FLwsWebSocketsManager::UpdateConfigs()
 #if !UE_WEBSOCKETS_PLATFORM_SUPPORT_EVENT_LOOP
 	if (!bPollService)
 	{
-		UE_LOG(LogWebSockets, Warning, TEXT("FLwsWebSocketsManager::UpdateConfigs: Service polling disabled by config while it's not supported on platform. Forcing service polling to avoid blocking service call"));
+		UE_LOGF(LogWebSockets, Warning, "FLwsWebSocketsManager::UpdateConfigs: Service polling disabled by config while it's not supported on platform. Forcing service polling to avoid blocking service call");
 		bPollService = true;
 	}
 #endif
@@ -113,7 +113,7 @@ void FLwsWebSocketsManager::UpdateConfigs()
 		const bool bSupportsMultithreading = FPlatformProcess::SupportsMultithreading() || FForkProcessHelper::IsForkedMultithreadInstance();
 		if (!bSupportsMultithreading)
 		{
-			UE_LOG(LogWebSockets, Warning, TEXT("FLwsWebSocketsManager::UpdateConfigs: Service polling disabled by config in single threaded environment. Forcing service polling to avoid blocking service call"));
+			UE_LOGF(LogWebSockets, Warning, "FLwsWebSocketsManager::UpdateConfigs: Service polling disabled by config in single threaded environment. Forcing service polling to avoid blocking service call");
 			bPollService = true;
 		}
 	}
@@ -122,7 +122,7 @@ void FLwsWebSocketsManager::UpdateConfigs()
 	{
 		if (bPollService)
 		{
-			UE_LOG(LogWebSockets, Log, TEXT("FLwsWebSocketsManager::UpdateConfigs: Service polling enabled by config"));
+			UE_LOGF(LogWebSockets, Log, "FLwsWebSocketsManager::UpdateConfigs: Service polling enabled by config");
 
 			if (LwsContext)
 			{
@@ -133,14 +133,14 @@ void FLwsWebSocketsManager::UpdateConfigs()
 		}
 		else
 		{
-			UE_LOG(LogWebSockets, Log, TEXT("FLwsWebSocketsManager::UpdateConfigs: Service polling disabled by config"));
+			UE_LOGF(LogWebSockets, Log, "FLwsWebSocketsManager::UpdateConfigs: Service polling disabled by config");
 		}
 	}
 }
 
 void FLwsWebSocketsManager::InitWebSockets(TArrayView<const FString> Protocols)
 {
-	UE_LOG(LogWebSockets, Log, TEXT("FLwsWebSocketsManager::InitWebSockets"));
+	UE_LOGF(LogWebSockets, Log, "FLwsWebSocketsManager::InitWebSockets");
 	
 	// Pull initial config values. UpdateConfigs may be called again later 
 	UpdateConfigs();
@@ -221,7 +221,7 @@ void FLwsWebSocketsManager::InitWebSockets(TArrayView<const FString> Protocols)
 
 	if (!ContextInfo.provided_client_ssl_ctx)
 	{
-		UE_LOG(LogWebSockets, Verbose, TEXT("Failed to create our SSL context, this will result in libwebsockets managing its own SSL context, which calls SSLs global cleanup functions, impacting other uses of SSL"));
+		UE_LOGF(LogWebSockets, Verbose, "Failed to create our SSL context, this will result in libwebsockets managing its own SSL context, which calls SSLs global cleanup functions, impacting other uses of SSL");
 	}
 	
 	// Extensions
@@ -231,7 +231,7 @@ void FLwsWebSocketsManager::InitWebSockets(TArrayView<const FString> Protocols)
 	LwsContext = lws_create_context(&ContextInfo);
 	if (LwsContext == nullptr)
 	{
-		UE_LOG(LogWebSockets, Error, TEXT("Failed to initialize libwebsockets"));
+		UE_LOGF(LogWebSockets, Error, "Failed to initialize libwebsockets");
 		return;
 	}
 	
@@ -247,7 +247,7 @@ void FLwsWebSocketsManager::InitWebSockets(TArrayView<const FString> Protocols)
 	Thread = FForkProcessHelper::CreateForkableThread(this, TEXT("LibwebsocketsThread"), 128 * 1024, ThreadPriority, FPlatformAffinity::GetNoAffinityMask());
 	if (!Thread)
 	{
-		UE_LOG(LogWebSockets, Error, TEXT("FLwsWebSocketsManager failed to initialize thread!"));
+		UE_LOGF(LogWebSockets, Error, "FLwsWebSocketsManager failed to initialize thread!");
 		lws_context_destroy(LwsContext);
 		LwsContext = nullptr;
 		return;
@@ -414,11 +414,11 @@ static void LwsLog(int Level, const char* LogLine)
 		}
 		if (bIsWarning)
 		{
-			UE_LOG(LogWebSockets, Warning, TEXT("Lws(%s): %s"), LwsLogLevelToString(Level), *ConvertedLogLine);
+			UE_LOGF(LogWebSockets, Warning, "Lws(%ls): %ls", LwsLogLevelToString(Level), *ConvertedLogLine);
 		}
 		else
 		{
-			UE_LOG(LogWebSockets, Verbose, TEXT("Lws(%s): %s"), LwsLogLevelToString(Level), *ConvertedLogLine);
+			UE_LOGF(LogWebSockets, Verbose, "Lws(%ls): %ls", LwsLogLevelToString(Level), *ConvertedLogLine);
 		}
 	}
 }

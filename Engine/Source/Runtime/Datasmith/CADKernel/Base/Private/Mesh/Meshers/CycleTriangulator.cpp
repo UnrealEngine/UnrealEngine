@@ -1594,7 +1594,7 @@ bool FCycleTriangulator::CanCycleBeMeshed()
 	{
 		if (CycleIntersectionTool.DoesIntersect(*Segment))
 		{
-			UE_LOG(LogCADKernelBase, Warning, TEXT("A cycle of the surface %d is in self intersecting. The mesh of this sector is canceled.\n"), Grid.GetFace().GetId());
+			UE_LOGF(LogCADKernelBase, Warning, "A cycle of the surface %d is in self intersecting. The mesh of this sector is canceled.\n", Grid.GetFace().GetId());
 
 #ifdef DEBUG_CAN_CYCLE_BE_FIXED_AND_MESHED
 			if (bDisplay)

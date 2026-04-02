@@ -94,12 +94,12 @@ bool Audio::FAudioCaptureRtAudioStream::GetCaptureDeviceInfo(FCaptureDeviceInfo&
 	catch (const std::exception& e)
 	{
 		FString Message(e.what());
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 		return false;
 	}
 	catch (...)
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 		return false;
 	}
 
@@ -200,12 +200,12 @@ bool Audio::FAudioCaptureRtAudioStream::OpenAudioCaptureStream(const FAudioCaptu
 	catch (const std::exception& e)
 	{
 		FString Message(e.what());
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 		return false;
 	}
 	catch (...)
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 		return false;
 	}
 
@@ -230,11 +230,11 @@ bool Audio::FAudioCaptureRtAudioStream::CloseStream()
 	catch (const std::exception& e)
 	{
 		FString Message(e.what());
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 	}
 	catch (...)
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 	}
 
 	return false;
@@ -255,11 +255,11 @@ bool Audio::FAudioCaptureRtAudioStream::StartStream()
 	catch (const std::exception& e)
 	{
 		FString Message(e.what());
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 	}
 	catch (...)
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 	}
 
 	return false;
@@ -283,11 +283,11 @@ bool Audio::FAudioCaptureRtAudioStream::StopStream()
 	catch (const std::exception& e)
 	{
 		FString Message(e.what());
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 	}
 	catch (...)
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 	}
 
 	return false;
@@ -311,11 +311,11 @@ bool Audio::FAudioCaptureRtAudioStream::AbortStream()
 	catch (const std::exception& e)
 	{
 		FString Message(e.what());
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 	}
 	catch (...)
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 	}
 
 	return false;
@@ -336,11 +336,11 @@ bool Audio::FAudioCaptureRtAudioStream::GetStreamTime(double& OutStreamTime)
 	catch (const std::exception& e)
 	{
 		FString Message(e.what());
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 	}
 	catch (...)
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 	}
 
 	return false;
@@ -360,11 +360,11 @@ bool Audio::FAudioCaptureRtAudioStream::IsStreamOpen() const
 	catch (const std::exception& e)
 	{
 		FString Message(e.what());
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 	}
 	catch (...)
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 	}
 
 	return false;
@@ -384,11 +384,11 @@ bool Audio::FAudioCaptureRtAudioStream::IsCapturing() const
 	catch (const std::exception& e)
 	{
 		FString Message(e.what());
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 	}
 	catch (...)
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 	}
 
 	return false;
@@ -429,11 +429,11 @@ bool Audio::FAudioCaptureRtAudioStream::GetInputDevicesAvailable(TArray<FCapture
 	catch (const std::exception& e)
 	{
 		FString Message(e.what());
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 	}
 	catch (...)
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 	}
 
 	return false;
@@ -453,11 +453,11 @@ uint32 Audio::FAudioCaptureRtAudioStream::GetDefaultInputDevice()
 	catch (const std::exception& e)
 	{
 		FString Message(e.what());
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s: %s."), Action, *Message);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls: %ls.", Action, *Message);
 	}
 	catch (...)
 	{
-		UE_LOG(LogAudioCaptureCore, Error, TEXT("Failed to %s."), Action);
+		UE_LOGF(LogAudioCaptureCore, Error, "Failed to %ls.", Action);
 	}
 
 	return InvalidDeviceID;

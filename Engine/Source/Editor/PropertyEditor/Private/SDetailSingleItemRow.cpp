@@ -1071,10 +1071,10 @@ void SDetailSingleItemRow::OnCopyGroup()
 
 		if (!PropertiesNotCopied.IsEmpty())
 		{
-			UE_LOG(
+			UE_LOGF(
 				LogPropertyNode,
 				Warning,
-				TEXT("One or more of the properties in group \"%s\" was not copied:\n%s"),
+				"One or more of the properties in group \"%ls\" was not copied:\n%ls",
 				*GetRowNameText(),
 				*FString::Join(PropertiesNotCopied, TEXT("\n")));
 		}
@@ -1131,10 +1131,10 @@ void SDetailSingleItemRow::OnPasteGroup()
 		
 			if (!PropertiesNotPasted.IsEmpty())
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogPropertyNode,
 					Warning,
-					TEXT("One or more of the properties in group \"%s\" was not pasted:\n%s"),
+					"One or more of the properties in group \"%ls\" was not pasted:\n%ls",
 					*GetRowNameText(),
 					*FString::Join(PropertiesNotPasted, TEXT("\n")));
 			}
@@ -1843,12 +1843,12 @@ void SDetailSingleItemRow::OnToggleAllowList() const
 		if (IsAllowListChecked())
 		{
 			FPropertyEditorPermissionList::Get().RemoveFromAllowList(ExactStruct, Owner->GetNodeName(), OwnerName);
-			UE_LOG(LogPropertyEditorPermissionList, Log, TEXT("Removing %s from AllowList"), *GetRowNameText());
+			UE_LOGF(LogPropertyEditorPermissionList, Log, "Removing %ls from AllowList", *GetRowNameText());
 		}
 		else
 		{
 			FPropertyEditorPermissionList::Get().AddToAllowList(ExactStruct, Owner->GetNodeName(), OwnerName);
-			UE_LOG(LogPropertyEditorPermissionList, Log, TEXT("Adding %s to AllowList"), *GetRowNameText());
+			UE_LOGF(LogPropertyEditorPermissionList, Log, "Adding %ls to AllowList", *GetRowNameText());
 		}
 	}
 }
@@ -1873,12 +1873,12 @@ void SDetailSingleItemRow::OnToggleDenyList() const
 		if (IsDenyListChecked())
 		{
 			FPropertyEditorPermissionList::Get().RemoveFromDenyList(ExactStruct, Owner->GetNodeName(), OwnerName);
-			UE_LOG(LogPropertyEditorPermissionList, Log, TEXT("Removing %s from DenyList"), *GetRowNameText());
+			UE_LOGF(LogPropertyEditorPermissionList, Log, "Removing %ls from DenyList", *GetRowNameText());
 		}
 		else
 		{
 			FPropertyEditorPermissionList::Get().AddToDenyList(ExactStruct, Owner->GetNodeName(), OwnerName);
-			UE_LOG(LogPropertyEditorPermissionList, Log, TEXT("Adding %s to DenyList"), *GetRowNameText());
+			UE_LOGF(LogPropertyEditorPermissionList, Log, "Adding %ls to DenyList", *GetRowNameText());
 		}
 	}
 }

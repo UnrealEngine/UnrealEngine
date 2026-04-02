@@ -193,7 +193,7 @@ bool ISocketSubsystem::GetLocalAdapterAddresses(TArray<TSharedPtr<FInternetAddr>
 {
 	FString HostName;
 
-	UE_LOG(LogSockets, Warning, TEXT("Falling back to generic GetLocalAdapterAddresses implementation. Consider implementing a Platform specific version."));
+	UE_LOGF(LogSockets, Warning, "Falling back to generic GetLocalAdapterAddresses implementation. Consider implementing a Platform specific version.");
 
 	// Attempt to get a hostname so that we can look it up in order to get an idea of adapters that we might have 
 	// (or the addresses that are tied to us). This is a fallback implementation for platforms that do not have this implemented.
@@ -289,7 +289,7 @@ bool ISocketSubsystem::GetMultihomeAddress(TSharedRef<FInternetAddr>& Addr)
 		TSharedPtr<FInternetAddr> MultiHomeQuery = GetAddressFromString(Home);
 		if (Home == NULL || !MultiHomeQuery.IsValid())
 		{
-			UE_LOG(LogSockets, Log, TEXT("Invalid multihome IP address %s"), Home);
+			UE_LOGF(LogSockets, Log, "Invalid multihome IP address %ls", Home);
 			return false;
 		}
 		else
@@ -437,7 +437,7 @@ const TCHAR* ISocketSubsystem::GetSocketError(ESocketErrors Code)
 TUniquePtr<FRecvMulti> ISocketSubsystem::CreateRecvMulti(int32 MaxNumPackets, int32 MaxPacketSize,
 															ERecvMultiFlags Flags/*=ERecvMultiFlags::None*/)
 {
-	UE_LOG(LogSockets, Warning, TEXT("RecvMulti is not supported by current socket subsystem."));
+	UE_LOGF(LogSockets, Warning, "RecvMulti is not supported by current socket subsystem.");
 
 	return nullptr;
 }
@@ -450,7 +450,7 @@ bool ISocketSubsystem::IsSocketRecvMultiSupported() const
 double ISocketSubsystem::TranslatePacketTimestamp(const FPacketTimestamp& Timestamp,
 													ETimestampTranslation Translation/*=ETimestampTranslation::LocalTimestamp*/)
 {
-	UE_LOG(LogSockets, Warning, TEXT("TranslatePacketTimestamp is not supported by current socket subsystem."));
+	UE_LOGF(LogSockets, Warning, "TranslatePacketTimestamp is not supported by current socket subsystem.");
 
 	return 0.0;
 }
@@ -467,12 +467,12 @@ bool ISocketSubsystem::IsRecvFromWithPktInfoSupported() const
 
 static void DebugPrintGaiResults(ISocketSubsystem* SocketSub, const FAddressInfoResult& GAIResult)
 {
-	UE_LOG(LogSockets, Log, TEXT("Got %d GAI Results for hostname %s. Error Code: %s [%d]"), GAIResult.Results.Num(), *GAIResult.QueryHostName,
+	UE_LOGF(LogSockets, Log, "Got %d GAI Results for hostname %ls. Error Code: %ls [%d]", GAIResult.Results.Num(), *GAIResult.QueryHostName,
 		SocketSub->GetSocketError(GAIResult.ReturnCode), GAIResult.ReturnCode);
 
 	for (int i = 0; i < GAIResult.Results.Num(); ++i)
 	{
-		UE_LOG(LogSockets, Log, TEXT("Result #%d Address: %s Type: %s"), i, *GAIResult.Results[i].Address->ToString(false),
+		UE_LOGF(LogSockets, Log, "Result #%d Address: %ls Type: %ls", i, *GAIResult.Results[i].Address->ToString(false),
 			*GAIResult.Results[i].Address->GetProtocolType().ToString());
 	}
 }
@@ -481,7 +481,7 @@ static void RunGAIQuery(const FString& HostStr)
 {
 	if (HostStr.IsEmpty())
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SOCKETSUB GAI requires an input string to test with."));
+		UE_LOGF(LogSockets, Warning, "SOCKETSUB GAI requires an input string to test with.");
 		return;
 	}
 
@@ -495,19 +495,19 @@ static void RunGAIQuery(const FString& HostStr)
 		}
 		else
 		{
-			UE_LOG(LogSockets, Warning, TEXT("Did not get results!"));
+			UE_LOGF(LogSockets, Warning, "Did not get results!");
 		}
 		return;
 	}
 
-	UE_LOG(LogSockets, Warning, TEXT("Failed to get socket subsystem!"));
+	UE_LOGF(LogSockets, Warning, "Failed to get socket subsystem!");
 }
 
 static void RunAsyncGAIQuery(const FString& HostStr)
 {
 	if (HostStr.IsEmpty())
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SOCKETSUB ASYNCGAI requires an input string to test with."));
+		UE_LOGF(LogSockets, Warning, "SOCKETSUB ASYNCGAI requires an input string to test with.");
 		return;
 	}
 
@@ -517,21 +517,21 @@ static void RunAsyncGAIQuery(const FString& HostStr)
 		double AsyncRequestStartTime = FPlatformTime::Seconds();
 		FAsyncGetAddressInfoCallback CallbackFunc = [SocketSub, AsyncRequestStartTime](FAddressInfoResult Results)
 		{
-			UE_LOG(LogSockets, Log, TEXT("Async GAI Request returned after %f seconds, started at %f"), FPlatformTime::Seconds() - AsyncRequestStartTime, AsyncRequestStartTime);
+			UE_LOGF(LogSockets, Log, "Async GAI Request returned after %f seconds, started at %f", FPlatformTime::Seconds() - AsyncRequestStartTime, AsyncRequestStartTime);
 			DebugPrintGaiResults(SocketSub, Results);
 		};
 		SocketSub->GetAddressInfoAsync(CallbackFunc, *HostStr, nullptr, EAddressInfoFlags::Default, NAME_None);
 		return;
 	}
 
-	UE_LOG(LogSockets, Warning, TEXT("Failed to get socket subsystem!"));
+	UE_LOGF(LogSockets, Warning, "Failed to get socket subsystem!");
 }
 
 static void RunAddressSerialize(const FString& InputStr)
 {
 	if (InputStr.IsEmpty())
 	{
-		UE_LOG(LogSockets, Warning, TEXT("SOCKETSUB Serialize requires an ip address to test with."));
+		UE_LOGF(LogSockets, Warning, "SOCKETSUB Serialize requires an ip address to test with.");
 		return;
 	}
 
@@ -541,16 +541,16 @@ static void RunAddressSerialize(const FString& InputStr)
 		TSharedPtr<FInternetAddr> NewAddr = SocketSub->GetAddressFromString(InputStr);
 		if (NewAddr.IsValid())
 		{
-			UE_LOG(LogSockets, Log, TEXT("Result Address: %s Type: %s"), *NewAddr->ToString(false), *NewAddr->GetProtocolType().ToString());
+			UE_LOGF(LogSockets, Log, "Result Address: %ls Type: %ls", *NewAddr->ToString(false), *NewAddr->GetProtocolType().ToString());
 		}
 		else
 		{
-			UE_LOG(LogSockets, Warning, TEXT("Did not get results!"));
+			UE_LOGF(LogSockets, Warning, "Did not get results!");
 		}
 		return;
 	}
 
-	UE_LOG(LogSockets, Warning, TEXT("Failed to get socket subsystem!"));
+	UE_LOGF(LogSockets, Warning, "Failed to get socket subsystem!");
 }
 
 static bool SocketSubsystemCommandHandler(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice& Ar)
@@ -577,10 +577,10 @@ static bool SocketSubsystemCommandHandler(UWorld* InWorld, const TCHAR* Cmd, FOu
 			if (FParse::Command(&Cmd, TEXT("GETBINDADDRESSES")))
 			{
 				TArray<TSharedRef<FInternetAddr>> BindAddresses = SocketSub->GetLocalBindAddresses();
-				UE_LOG(LogSockets, Log, TEXT("Got Binding Addresses:"));
+				UE_LOGF(LogSockets, Log, "Got Binding Addresses:");
 				for (const auto& BindAddress : BindAddresses)
 				{
-					UE_LOG(LogSockets, Log, TEXT("# Bind Address: %s"), *BindAddress->ToString(false));
+					UE_LOGF(LogSockets, Log, "# Bind Address: %ls", *BindAddress->ToString(false));
 				}
 			}
 			else if (FParse::Command(&Cmd, TEXT("GETADAPTERS")))
@@ -588,27 +588,27 @@ static bool SocketSubsystemCommandHandler(UWorld* InWorld, const TCHAR* Cmd, FOu
 				TArray<TSharedPtr<FInternetAddr>> AdapterAddresses;
 				if (SocketSub->GetLocalAdapterAddresses(AdapterAddresses))
 				{
-					UE_LOG(LogSockets, Log, TEXT("Got Local Adapter Addresses:"));
+					UE_LOGF(LogSockets, Log, "Got Local Adapter Addresses:");
 					for (const auto& AdapterAddress : AdapterAddresses)
 					{
-						UE_LOG(LogSockets, Log, TEXT("# Adapter Address: %s"), *AdapterAddress->ToString(false));
+						UE_LOGF(LogSockets, Log, "# Adapter Address: %ls", *AdapterAddress->ToString(false));
 					}
 				}
 				else
 				{
-					UE_LOG(LogSockets, Warning, TEXT("Could not get the local adapter addresses!"));
+					UE_LOGF(LogSockets, Warning, "Could not get the local adapter addresses!");
 				}
 			}
 			else if (FParse::Command(&Cmd, TEXT("GETLOCALHOST")))
 			{
 				bool bCanBindAll = false;
 				TSharedRef<FInternetAddr> LocalHostAddr = SocketSub->GetLocalHostAddr(Ar, bCanBindAll);
-				UE_LOG(LogSockets, Log, TEXT("LocalHostAddr is %s (this function auto adds multihome) Bind all: %d"), *LocalHostAddr->ToString(false), bCanBindAll);
+				UE_LOGF(LogSockets, Log, "LocalHostAddr is %ls (this function auto adds multihome) Bind all: %d", *LocalHostAddr->ToString(false), bCanBindAll);
 			}
 			else if (FParse::Command(&Cmd, TEXT("GETBINDADDR")))
 			{
 				TSharedRef<FInternetAddr> BindAddr = SocketSub->GetLocalBindAddr(Ar);
-				UE_LOG(LogSockets, Log, TEXT("The Local binding addr is %s"), *BindAddr->ToString(false));
+				UE_LOGF(LogSockets, Log, "The Local binding addr is %ls", *BindAddr->ToString(false));
 			}
 		}
 

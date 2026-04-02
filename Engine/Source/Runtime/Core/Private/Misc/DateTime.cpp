@@ -39,7 +39,7 @@ FDateTime::FDateTime(int32 Year, int32 Month, int32 Day, int32 Hour, int32 Minut
 {
 	if (!Validate(Year, Month, Day, Hour, Minute, Second, Millisecond))
 	{
-		UE_LOG(LogCore, Fatal, TEXT("Invalid Date values. Y:%d, M:%d, D:%d, H:%d, M:%d, S:%d, Ms:%d"),
+		UE_LOGF(LogCore, Fatal, "Invalid Date values. Y:%d, M:%d, D:%d, H:%d, M:%d, S:%d, Ms:%d",
 			Year, Month, Day, Hour, Minute, Second, Millisecond);
 	}
 

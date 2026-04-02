@@ -405,7 +405,7 @@ void FMathStructCustomization::ExtractNumericMetadata(TSharedRef<IPropertyHandle
 
 	if (ClampMin >= ClampMax && (ClampMinString.Len() || ClampMaxString.Len()))
 	{
-		//UE_LOG(LogPropertyNode, Warning, TEXT("Clamp Min (%s) >= Clamp Max (%s) for Ranged Numeric"), *ClampMinString, *ClampMaxString);
+		//UE_LOGF(LogPropertyNode, Warning, "Clamp Min (%ls) >= Clamp Max (%ls) for Ranged Numeric", *ClampMinString, *ClampMaxString);
 	}
 
 	const NumericType ActualUIMin = FMath::Max(UIMin, ClampMin);
@@ -418,7 +418,7 @@ void FMathStructCustomization::ExtractNumericMetadata(TSharedRef<IPropertyHandle
 
 	if (ActualUIMin >= ActualUIMax && (MetaUIMinString.Len() || MetaUIMaxString.Len()))
 	{
-		//UE_LOG(LogPropertyNode, Warning, TEXT("UI Min (%s) >= UI Max (%s) for Ranged Numeric"), *UIMinString, *UIMaxString);
+		//UE_LOGF(LogPropertyNode, Warning, "UI Min (%ls) >= UI Max (%ls) for Ranged Numeric", *UIMinString, *UIMaxString);
 	}
 	
 	MetadataOut.bSupportDynamicSliderMaxValue = SupportDynamicSliderMaxValueString.Len() > 0 && SupportDynamicSliderMaxValueString.ToBool();

@@ -423,7 +423,7 @@ bool FZenClient::Connect(FStringView Host, int32 Port)
 
 	if (Socket.IsValid() == false)
 	{
-		UE_LOG(LogZenClient, Error, TEXT("connect to server FAILED, reason 'failed to create socket'"));
+		UE_LOGF(LogZenClient, Error, "connect to server FAILED, reason 'failed to create socket'");
 
 		return false;
 	}
@@ -431,7 +431,7 @@ bool FZenClient::Connect(FStringView Host, int32 Port)
 	int32 NewReadBufferSize = 0;
 	if (Socket->SetReceiveBufferSize(ReadBuffer.Num(), NewReadBufferSize))
 	{
-		UE_LOG(LogZenClient, Log, TEXT("read buffer size set to %dB"), NewReadBufferSize);
+		UE_LOGF(LogZenClient, Log, "read buffer size set to %dB", NewReadBufferSize);
 
 		ReadBuffer.SetNum(NewReadBufferSize);
 	}
@@ -441,7 +441,7 @@ bool FZenClient::Connect(FStringView Host, int32 Port)
 
 	if (Socket->Connect(*Addr) == false)
 	{
-		UE_LOG(LogZenClient, Error, TEXT("connect to server FAILED"));
+		UE_LOGF(LogZenClient, Error, "connect to server FAILED");
 
 		return false;
 	}
@@ -454,7 +454,7 @@ bool FZenClient::Connect(FStringView Host, int32 Port)
 
 	if (SendData(*Socket, FMemoryView(UpgradeRequest.GetData(), UpgradeRequest.Len())) == false)
 	{
-		UE_LOG(LogZenClient, Error, TEXT("connect to server FAILED, reason 'failed to send handshake request'"));
+		UE_LOGF(LogZenClient, Error, "connect to server FAILED, reason 'failed to send handshake request'");
 		
 		return false;
 	}
@@ -462,7 +462,7 @@ bool FZenClient::Connect(FStringView Host, int32 Port)
 	TAnsiStringBuilder<1024> UpgradeResponse;
 	if (ReceieveHttpUpgradeResponse(*Socket, UpgradeResponse) == false)
 	{
-		UE_LOG(LogZenClient, Error, TEXT("connect to server FAILED, reason 'failed to receive handshake request'"));
+		UE_LOGF(LogZenClient, Error, "connect to server FAILED, reason 'failed to receive handshake request'");
 
 		return false;
 	}
@@ -470,7 +470,7 @@ bool FZenClient::Connect(FStringView Host, int32 Port)
 	FString Reason;
 	if (ValidateHandshake(UpgradeResponse.ToView(), Reason) == false)
 	{
-		UE_LOG(LogZenClient, Error, TEXT("connect to server FAILED, reason '%s'"), *Reason);
+		UE_LOGF(LogZenClient, Error, "connect to server FAILED, reason '%ls'", *Reason);
 
 		return false;
 	}
@@ -646,7 +646,7 @@ void FZenClient::DispatchMessage(FZenWebSocketMessage&& Message)
 		break;
 	}
 	default:
-		UE_LOG(LogZenClient, Warning, TEXT("dispatch message FAILED, reason 'invalid message type (%d)'"), int(Message.MessageType()));
+		UE_LOGF(LogZenClient, Warning, "dispatch message FAILED, reason 'invalid message type (%d)'", int(Message.MessageType()));
 		break;
 	}
 }
@@ -655,7 +655,7 @@ void FZenClient::CloseConnection(FStringView Reason)
 {
 	if (bConnected.Exchange(false) == true)
 	{
-		UE_CLOG(Reason.IsEmpty() == false, LogZenClient, Warning, TEXT("closing connection, reason '%s'"), *FString(Reason));
+		UE_CLOGF(Reason.IsEmpty() == false, LogZenClient, Warning, "closing connection, reason '%ls'", *FString(Reason));
 
 		check(PendingRequests.Num() == 0);
 

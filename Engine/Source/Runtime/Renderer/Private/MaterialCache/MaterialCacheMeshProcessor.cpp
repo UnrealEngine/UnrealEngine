@@ -126,7 +126,7 @@ bool CreateMaterialCacheComputeLayerShadingCommand(
 
 	if (!MaterialProxy)
 	{
-		UE_LOG(LogRenderer, Error, TEXT("Failed to get material cache fallback proxy"));
+		UE_LOGF(LogRenderer, Error, "Failed to get material cache fallback proxy");
 		return false;
 	}
 
@@ -192,7 +192,7 @@ bool LoadMaterialCacheNaniteShadingPipeline(
 
 	if (!MaterialProxy)
 	{
-		UE_LOG(LogRenderer, Error, TEXT("Failed to get material cache fallback proxy"));
+		UE_LOGF(LogRenderer, Error, "Failed to get material cache fallback proxy");
 		return false;
 	}
 

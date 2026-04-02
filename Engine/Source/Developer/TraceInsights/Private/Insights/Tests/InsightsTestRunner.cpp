@@ -41,7 +41,7 @@ void FInsightsTestRunner::ScheduleCommand(const FString& InCmd)
 	FString ActualCmd = InCmd.Replace(TEXT("\""), TEXT(""));
 	if (!ActualCmd.StartsWith(TEXT("Automation RunTests")))
 	{
-		UE_LOG(InsightsTestRunner, Warning, TEXT("[InsightsTestRunner] Command %s does not start with Automation RunTests. Command will be ignored."), *InCmd);
+		UE_LOGF(InsightsTestRunner, Warning, "[InsightsTestRunner] Command %ls does not start with Automation RunTests. Command will be ignored.", *InCmd);
 		return;
 	}
 

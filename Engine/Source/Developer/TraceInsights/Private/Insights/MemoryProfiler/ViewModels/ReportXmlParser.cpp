@@ -30,7 +30,7 @@ void FReportXmlParser::LoadReportGraphsXML(FReportConfig& ReportConfig, FString 
 
 void FReportXmlParser::LoadReportGraphsXML_Internal(FReportConfig& ReportConfig, FString Path)
 {
-	UE_LOG(TraceInsights, Log, TEXT("[Report] Loading Report Graphs from \"%s\"..."), *Path);
+	UE_LOGF(TraceInsights, Log, "[Report] Loading Report Graphs from \"%ls\"...", *Path);
 
 	FXmlFile XmlFile;
 	if (XmlFile.LoadFile(Path))
@@ -242,7 +242,7 @@ void FReportXmlParser::LoadReportTypesXML(FReportConfig& ReportConfig, FString P
 
 void FReportXmlParser::LoadReportTypesXML_Internal(FReportConfig& ReportConfig, FString Path)
 {
-	UE_LOG(TraceInsights, Log, TEXT("[Report] Loading Report Types from \"%s\"..."), *Path);
+	UE_LOGF(TraceInsights, Log, "[Report] Loading Report Types from \"%ls\"...", *Path);
 
 	FXmlFile XmlFile;
 	if (XmlFile.LoadFile(Path))

@@ -130,26 +130,26 @@ namespace InternalEditorMeshLibrary
 	{
 		if (StaticMesh == nullptr)
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("The StaticMesh is null."));
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "The StaticMesh is null.");
 			return false;
 		}
 
 		if (LODIndex >= StaticMesh->GetNumLODs() || LODIndex < 0)
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("The StaticMesh doesn't have LOD %d."), LODIndex);
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "The StaticMesh doesn't have LOD %d.", LODIndex);
 			return false;
 		}
 
 		if (!StaticMesh->IsMeshDescriptionValid(LODIndex))
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("No mesh description for LOD %d."), LODIndex);
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "No mesh description for LOD %d.", LODIndex);
 			return false;
 		}
 
 		int32 NumUVChannels = StaticMesh->GetNumUVChannels(LODIndex);
 		if (UVChannelIndex < 0 || UVChannelIndex >= NumUVChannels)
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("The given UV channel index %d is out of bounds."), UVChannelIndex);
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "The given UV channel index %d is out of bounds.", UVChannelIndex);
 			return false;
 		}
 
@@ -290,7 +290,7 @@ namespace InternalEditorMeshLibrary
 
 				if (!bShowedDifferentLevelMessage && MeshActor->GetLevel() != CurrentLevel)
 				{
-					UE_LOG(LogStaticMeshEditorSubsystem, Log, TEXT("Not all actors are from the same level. The Actor will be created in the first level found."));
+					UE_LOGF(LogStaticMeshEditorSubsystem, Log, "Not all actors are from the same level. The Actor will be created in the first level found.");
 					bShowedDifferentLevelMessage = true;
 				}
 
@@ -364,20 +364,20 @@ int32 UStaticMeshEditorSubsystem::SetLodsWithNotification(UStaticMesh* StaticMes
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLODs: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLODs: The StaticMesh is null.");
 		return -1;
 	}
 
 	// If LOD 0 does not exist, warn and return
 	if (StaticMesh->GetNumSourceModels() == 0)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLODs: This StaticMesh does not have LOD 0."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLODs: This StaticMesh does not have LOD 0.");
 		return -1;
 	}
 
 	if (ReductionOptions.ReductionSettings.Num() == 0)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLODs: Nothing done as no LOD settings were provided."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLODs: Nothing done as no LOD settings were provided.");
 		return -1;
 	}
 
@@ -451,14 +451,14 @@ void UStaticMeshEditorSubsystem::GetLodReductionSettings(const UStaticMesh* Stat
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetLodReductionSettings: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetLodReductionSettings: The StaticMesh is null.");
 		return;
 	}
 
 	// If LOD 0 does not exist, warn and return
 	if (LodIndex < 0 || StaticMesh->GetNumSourceModels() <= LodIndex)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetLodReductionSettings: Invalid LOD index."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetLodReductionSettings: Invalid LOD index.");
 		return;
 	}
 
@@ -479,14 +479,14 @@ void UStaticMeshEditorSubsystem::SetLodReductionSettings(UStaticMesh* StaticMesh
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLodReductionSettings: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodReductionSettings: The StaticMesh is null.");
 		return;
 	}
 
 	// If LOD 0 does not exist, warn and return
 	if (LodIndex < 0 || StaticMesh->GetNumSourceModels() <= LodIndex)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLodReductionSettings: Invalid LOD index."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodReductionSettings: Invalid LOD index.");
 		return;
 	}
 
@@ -527,14 +527,14 @@ void UStaticMeshEditorSubsystem::GetLodBuildSettings(const UStaticMesh* StaticMe
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetLodBuildSettings: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetLodBuildSettings: The StaticMesh is null.");
 		return;
 	}
 
 	// If LOD 0 does not exist, warn and return
 	if (LodIndex < 0 || StaticMesh->GetNumSourceModels() <= LodIndex)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetLodBuildSettings: Invalid LOD index."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetLodBuildSettings: Invalid LOD index.");
 		return;
 	}
 
@@ -555,14 +555,14 @@ void UStaticMeshEditorSubsystem::SetLodBuildSettings(UStaticMesh* StaticMesh, co
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLodBuildSettings: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodBuildSettings: The StaticMesh is null.");
 		return;
 	}
 
 	// If LOD 0 does not exist, warn and return
 	if (LodIndex < 0 || StaticMesh->GetNumSourceModels() <= LodIndex)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLodBuildSettings: Invalid LOD index."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodBuildSettings: Invalid LOD index.");
 		return;
 	}
 
@@ -596,7 +596,7 @@ FName UStaticMeshEditorSubsystem::GetLODGroup(const UStaticMesh* StaticMesh)
 {
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("StaticMesh GetLODGroup: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "StaticMesh GetLODGroup: The StaticMesh is null.");
 		return NAME_None;
 	}
 
@@ -607,7 +607,7 @@ bool UStaticMeshEditorSubsystem::SetLODGroup(UStaticMesh* StaticMesh, FName LODG
 {
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("StaticMesh SetLODGroup: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "StaticMesh SetLODGroup: The StaticMesh is null.");
 		return false;
 	}
 
@@ -633,7 +633,7 @@ bool UStaticMeshEditorSubsystem::SetLODGroup(UStaticMesh* StaticMesh, FName LODG
 
 		return true;
 	}
-	UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLODGroup: %s is not a valid LODGroup"), *LODGroup.ToString());
+	UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLODGroup: %ls is not a valid LODGroup", *LODGroup.ToString());
 	return false;
 		
 }
@@ -644,20 +644,20 @@ int32 UStaticMeshEditorSubsystem::ImportLOD(UStaticMesh* BaseStaticMesh, const i
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("StaticMesh ImportLOD: Cannot import or re-import when editor PIE is active."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "StaticMesh ImportLOD: Cannot import or re-import when editor PIE is active.");
 		return INDEX_NONE;
 	}
 
 	if (BaseStaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("StaticMesh ImportLOD: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "StaticMesh ImportLOD: The StaticMesh is null.");
 		return INDEX_NONE;
 	}
 
 	// Make sure the LODIndex we want to add the LOD is valid
 	if (BaseStaticMesh->GetNumSourceModels() < LODIndex)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("StaticMesh ImportLOD: Invalid LODIndex, the LOD index cannot be greater the the number of LOD, static mesh cannot have hole in the LOD array."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "StaticMesh ImportLOD: Invalid LODIndex, the LOD index cannot be greater the the number of LOD, static mesh cannot have hole in the LOD array.");
 		return INDEX_NONE;
 	}
 
@@ -676,14 +676,14 @@ int32 UStaticMeshEditorSubsystem::ImportLOD(UStaticMesh* BaseStaticMesh, const i
 
 	if (!FPaths::FileExists(ResolveFilename))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("StaticMesh ImportLOD: Invalid source filename."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "StaticMesh ImportLOD: Invalid source filename.");
 		return INDEX_NONE;
 	}
 
 	constexpr bool bAsyncFalse = false;
 	if (!FbxMeshUtils::ImportStaticMeshLOD(BaseStaticMesh, ResolveFilename, LODIndex, bAsyncFalse))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("StaticMesh ImportLOD: Cannot import mesh LOD."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "StaticMesh ImportLOD: Cannot import mesh LOD.");
 		return INDEX_NONE;
 	}
 
@@ -698,13 +698,13 @@ bool UStaticMeshEditorSubsystem::ReimportAllCustomLODs(UStaticMesh* StaticMesh)
 
 	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("StaticMesh ReimportAllCustomLODs: Cannot import or re-import when editor PIE is active."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "StaticMesh ReimportAllCustomLODs: Cannot import or re-import when editor PIE is active.");
 		return false;
 	}
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("StaticMesh ReimportAllCustomLODs: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "StaticMesh ReimportAllCustomLODs: The StaticMesh is null.");
 		return false;
 	}
 
@@ -728,7 +728,7 @@ bool UStaticMeshEditorSubsystem::ReimportAllCustomLODs(UStaticMesh* StaticMesh)
 
 		if (ImportLOD(StaticMesh, LODIndex, SourceModel.SourceImportFilename) != LODIndex)
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("StaticMesh ReimportAllCustomLODs: Cannot re-import LOD %d."), LODIndex);
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "StaticMesh ReimportAllCustomLODs: Cannot re-import LOD %d.", LODIndex);
 			bResult = false;
 		}
 	}
@@ -747,19 +747,19 @@ int32 UStaticMeshEditorSubsystem::SetLodFromStaticMesh(UStaticMesh* DestinationS
 
 	if (DestinationStaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLodFromStaticMesh: The DestinationStaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodFromStaticMesh: The DestinationStaticMesh is null.");
 		return -1;
 	}
 
 	if (SourceStaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLodFromStaticMesh: The SourceStaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodFromStaticMesh: The SourceStaticMesh is null.");
 		return -1;
 	}
 
 	if (!SourceStaticMesh->IsSourceModelValid(SourceLodIndex))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLodFromStaticMesh: SourceLodIndex is invalid."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodFromStaticMesh: SourceLodIndex is invalid.");
 		return -1;
 	}
 
@@ -804,7 +804,7 @@ int32 UStaticMeshEditorSubsystem::SetLodFromStaticMesh(UStaticMesh* DestinationS
 	{
 		if (!SourceStaticMesh->IsSourceModelValid(BaseSourceLodIndex))
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLodFromStaticMesh: The SourceStaticMesh is in a invalid state."));
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodFromStaticMesh: The SourceStaticMesh is in a invalid state.");
 			return -1;
 		}
 
@@ -825,7 +825,7 @@ int32 UStaticMeshEditorSubsystem::SetLodFromStaticMesh(UStaticMesh* DestinationS
 		InOrderedArguments.Add(DestinationLodIndex);
 		InOrderedArguments.Add(DestinationStaticMesh->GetName());
 
-		UE_LOG(LogStaticMeshEditorSubsystem, Warning, TEXT("%s"), *FString::Format(TEXT("SetLodFromStaticMesh: The reduction settings from the SourceStaticMesh {0} LOD {1} were approximated."
+		UE_LOGF(LogStaticMeshEditorSubsystem, Warning, "%ls", *FString::Format(TEXT("SetLodFromStaticMesh: The reduction settings from the SourceStaticMesh {0} LOD {1} were approximated."
 			" The LOD {2} from {3} might not be identical."), InOrderedArguments));
 	}
 
@@ -922,7 +922,7 @@ int32 UStaticMeshEditorSubsystem::GetLodCount(const UStaticMesh* StaticMesh)
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetLODCount: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetLODCount: The StaticMesh is null.");
 		return -1;
 	}
 
@@ -941,7 +941,7 @@ bool UStaticMeshEditorSubsystem::RemoveLods(UStaticMesh* StaticMesh)
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("RemoveLODs: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "RemoveLODs: The StaticMesh is null.");
 		return false;
 	}
 
@@ -954,7 +954,7 @@ bool UStaticMeshEditorSubsystem::RemoveLods(UStaticMesh* StaticMesh)
 	// No main LOD, skip
 	if (StaticMesh->GetNumSourceModels() == 0)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("RemoveLODs: This StaticMesh does not have LOD 0."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "RemoveLODs: This StaticMesh does not have LOD 0.");
 		return false;
 	}
 
@@ -996,7 +996,7 @@ TArray<float> UStaticMeshEditorSubsystem::GetLodScreenSizes(const UStaticMesh* S
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetLodScreenSizes: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetLodScreenSizes: The StaticMesh is null.");
 		return ScreenSizes;
 	}
 
@@ -1009,7 +1009,7 @@ TArray<float> UStaticMeshEditorSubsystem::GetLodScreenSizes(const UStaticMesh* S
 		}
 		else
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Warning, TEXT("GetLodScreenSizes: The RenderData is invalid for LOD %d."), i);
+			UE_LOGF(LogStaticMeshEditorSubsystem, Warning, "GetLodScreenSizes: The RenderData is invalid for LOD %d.", i);
 		}
 	}
 
@@ -1028,20 +1028,20 @@ bool UStaticMeshEditorSubsystem::SetLodScreenSizes(UStaticMesh* StaticMesh, cons
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLodScreenSizes: Input StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodScreenSizes: Input StaticMesh is null.");
 		return false;
 	}
 
 	FStaticMeshRenderData* RenderData = StaticMesh->GetRenderData();
 	if (RenderData == nullptr || (StaticMesh->GetNumLODs() == 0))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLodScreenSizes: Input StaticMesh is invalid (missing RenderData or meshes)."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodScreenSizes: Input StaticMesh is invalid (missing RenderData or meshes).");
 		return false;
 	}
 
 	if (ScreenSizes.Num() == 0)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLodScreenSizes: Input ScreenSizes array is empty."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLodScreenSizes: Input ScreenSizes array is empty.");
 		return false;
 	}
 
@@ -1049,7 +1049,7 @@ bool UStaticMeshEditorSubsystem::SetLodScreenSizes(UStaticMesh* StaticMesh, cons
 	// values are monotonically decreasing, similar to what the user interface does when editing the values manually.
 	if (ScreenSizes.Num() < StaticMesh->GetNumLODs())
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Warning, TEXT("SetLodScreenSizes: Only %d of %d ScreenSizes provided, remainder will be set to arbitrary defaults."),
+		UE_LOGF(LogStaticMeshEditorSubsystem, Warning, "SetLodScreenSizes: Only %d of %d ScreenSizes provided, remainder will be set to arbitrary defaults.",
 			ScreenSizes.Num(), StaticMesh->GetNumLODs());
 	}
 
@@ -1090,7 +1090,7 @@ bool UStaticMeshEditorSubsystem::SetLodScreenSizes(UStaticMesh* StaticMesh, cons
 
 	if (bSanitizationRequired)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Warning, TEXT("SetLodScreenSizes: Some input values were sanitized to be monotonic."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Warning, "SetLodScreenSizes: Some input values were sanitized to be monotonic.");
 	}
 
 	return true;
@@ -1100,7 +1100,7 @@ bool UStaticMeshEditorSubsystem::ImportNaniteHiResMesh(UStaticMesh* StaticMesh, 
 {
 	if (!StaticMesh)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("ImportNaniteHiResMesh: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "ImportNaniteHiResMesh: The StaticMesh is null.");
 		return false;
 	}
 	FStaticMeshSourceModel& HiResModel = StaticMesh->GetHiResSourceModel();
@@ -1139,7 +1139,7 @@ bool UStaticMeshEditorSubsystem::ImportNaniteHiResMesh(UStaticMesh* StaticMesh, 
 		
 		if (!FbxMeshUtils::ImportStaticMeshHiResSourceModel(StaticMesh, ResolveFilename, bAsyncFalse))
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("ImportNaniteHiResMesh: Cannot import hi res mesh."));
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "ImportNaniteHiResMesh: Cannot import hi res mesh.");
 			bResult = false;
 		}
 	}
@@ -1147,13 +1147,13 @@ bool UStaticMeshEditorSubsystem::ImportNaniteHiResMesh(UStaticMesh* StaticMesh, 
 	{
 		if (!FbxMeshUtils::ImportStaticMeshHiResSourceModelDialog(StaticMesh))
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("ImportNaniteHiResMesh: Cannot import hi res mesh with dialog."));
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "ImportNaniteHiResMesh: Cannot import hi res mesh with dialog.");
 			bResult = false;
 		}
 	}
 	else
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("ImportNaniteHiResMesh: Cannot import hi res mesh, the provided file is invalid."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "ImportNaniteHiResMesh: Cannot import hi res mesh, the provided file is invalid.");
 		bResult = false;
 	}
 	
@@ -1175,7 +1175,7 @@ FString UStaticMeshEditorSubsystem::GetNaniteSourceFilename(const UStaticMesh* S
 	FString ResolveFilename;
 	if (!StaticMesh)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetNaniteSourceFilename: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetNaniteSourceFilename: The StaticMesh is null.");
 		return ResolveFilename;
 	}
 	const FStaticMeshSourceModel& HiResModel = StaticMesh->GetHiResSourceModel();
@@ -1196,7 +1196,7 @@ bool UStaticMeshEditorSubsystem::UpdateNaniteSourceFilename(UStaticMesh* StaticM
 	FString ResolveFilename = NewSourceFilename;
 	if (!StaticMesh)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("UpdateNaniteSourceFilename: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "UpdateNaniteSourceFilename: The StaticMesh is null.");
 		return bResult;
 	}
 	if (!FPaths::FileExists(ResolveFilename))
@@ -1221,7 +1221,7 @@ bool UStaticMeshEditorSubsystem::UpdateNaniteSourceFilename(UStaticMesh* StaticM
 		}
 		else
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("UpdateNaniteSourceFilename: The new source filename is invalid (it can be empty or must point to an existing filename)."));
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "UpdateNaniteSourceFilename: The new source filename is invalid (it can be empty or must point to an existing filename).");
 		}
 	}
 	return bResult;
@@ -1279,7 +1279,7 @@ int32 UStaticMeshEditorSubsystem::AddSimpleCollisionsWithNotification(UStaticMes
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("AddSimpleCollisions: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "AddSimpleCollisions: The StaticMesh is null.");
 		return INDEX_NONE;
 	}
 
@@ -1401,7 +1401,7 @@ int32 UStaticMeshEditorSubsystem::GetSimpleCollisionCount(const UStaticMesh* Sta
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetSimpleCollisionCount: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetSimpleCollisionCount: The StaticMesh is null.");
 		return -1;
 	}
 
@@ -1429,7 +1429,7 @@ TEnumAsByte<ECollisionTraceFlag> UStaticMeshEditorSubsystem::GetCollisionComplex
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetCollisionComplexity: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetCollisionComplexity: The StaticMesh is null.");
 		return ECollisionTraceFlag::CTF_UseDefault;
 	}
 
@@ -1452,7 +1452,7 @@ int32 UStaticMeshEditorSubsystem::GetConvexCollisionCount(const UStaticMesh* Sta
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetConvexCollisionCount: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetConvexCollisionCount: The StaticMesh is null.");
 		return -1;
 	}
 
@@ -1486,13 +1486,13 @@ bool UStaticMeshEditorSubsystem::BulkSetConvexDecompositionCollisionsWithNotific
 
 	if (StaticMeshes.Num() == 0)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetConvexDecompositionCollisions: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetConvexDecompositionCollisions: The StaticMesh is null.");
 		return false;
 	}
 
 	if (HullCount < 0 || HullPrecision < 0)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetConvexDecompositionCollisions: Parameters HullCount and HullPrecision must be positive."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetConvexDecompositionCollisions: Parameters HullCount and HullPrecision must be positive.");
 		return false;
 	}
 
@@ -1604,13 +1604,13 @@ bool UStaticMeshEditorSubsystem::RemoveCollisionsWithNotification(UStaticMesh* S
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("RemoveCollisions: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "RemoveCollisions: The StaticMesh is null.");
 		return false;
 	}
 
 	if (StaticMesh->GetBodySetup() == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Log, TEXT("RemoveCollisions: No collision set up. Nothing to do."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Log, "RemoveCollisions: No collision set up. Nothing to do.");
 		return true;
 	}
 
@@ -1658,19 +1658,19 @@ bool UStaticMeshEditorSubsystem::CanModifyStaticMeshSection(const UStaticMesh* S
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("%s: The StaticMesh is null."), *LogFunctionName);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "%ls: The StaticMesh is null.", *LogFunctionName);
 		return false;
 	}
 
 	if (LODIndex >= StaticMesh->GetNumLODs())
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("%s: Invalid LOD index %d (of %d)."), *LogFunctionName, LODIndex, StaticMesh->GetNumLODs());
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "%ls: Invalid LOD index %d (of %d).", *LogFunctionName, LODIndex, StaticMesh->GetNumLODs());
 		return false;
 	}
 
 	if (SectionIndex >= StaticMesh->GetNumSections(LODIndex))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("%s: Invalid section index %d (of %d)."), *LogFunctionName, SectionIndex, StaticMesh->GetNumSections(LODIndex));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "%ls: Invalid section index %d (of %d).", *LogFunctionName, SectionIndex, StaticMesh->GetNumSections(LODIndex));
 		return false;
 	}
 
@@ -1839,25 +1839,25 @@ void UStaticMeshEditorSubsystem::SetLODMaterialSlot(UStaticMesh* StaticMesh, int
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLODMaterialSlot: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLODMaterialSlot: The StaticMesh is null.");
 		return;
 	}
 
 	if (LODIndex >= StaticMesh->GetNumLODs())
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLODMaterialSlot: Invalid LOD index %d (of %d)."), LODIndex, StaticMesh->GetNumLODs());
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLODMaterialSlot: Invalid LOD index %d (of %d).", LODIndex, StaticMesh->GetNumLODs());
 		return;
 	}
 
 	if (SectionIndex >= StaticMesh->GetNumSections(LODIndex))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLODMaterialSlot: Invalid section index %d (of %d)."), SectionIndex, StaticMesh->GetNumSections(LODIndex));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLODMaterialSlot: Invalid section index %d (of %d).", SectionIndex, StaticMesh->GetNumSections(LODIndex));
 		return;
 	}
 
 	if (MaterialSlotIndex >= StaticMesh->GetStaticMaterials().Num())
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetLODMaterialSlot: Invalid slot index %d (of %d)."), MaterialSlotIndex, StaticMesh->GetStaticMaterials().Num());
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetLODMaterialSlot: Invalid slot index %d (of %d).", MaterialSlotIndex, StaticMesh->GetStaticMaterials().Num());
 		return;
 	}
 
@@ -1885,19 +1885,19 @@ int32 UStaticMeshEditorSubsystem::GetLODMaterialSlot(const UStaticMesh* StaticMe
 
 	if ( StaticMesh == nullptr )
 	{
-		UE_LOG( LogStaticMeshEditorSubsystem, Error, TEXT( "GetLODMaterialSlot: The StaticMesh is null." ) );
+		UE_LOGF( LogStaticMeshEditorSubsystem, Error, "GetLODMaterialSlot: The StaticMesh is null." );
 		return INDEX_NONE;
 	}
 
 	if ( LODIndex >= StaticMesh->GetNumLODs() )
 	{
-		UE_LOG( LogStaticMeshEditorSubsystem, Error, TEXT( "GetLODMaterialSlot: Invalid LOD index %d (of %d)." ), LODIndex, StaticMesh->GetNumLODs() );
+		UE_LOGF( LogStaticMeshEditorSubsystem, Error, "GetLODMaterialSlot: Invalid LOD index %d (of %d).", LODIndex, StaticMesh->GetNumLODs() );
 		return INDEX_NONE;
 	}
 
 	if ( SectionIndex >= StaticMesh->GetNumSections( LODIndex ) )
 	{
-		UE_LOG( LogStaticMeshEditorSubsystem, Error, TEXT( "GetLODMaterialSlot: Invalid section index %d (of %d)." ), SectionIndex, StaticMesh->GetNumSections( LODIndex ) );
+		UE_LOGF( LogStaticMeshEditorSubsystem, Error, "GetLODMaterialSlot: Invalid section index %d (of %d).", SectionIndex, StaticMesh->GetNumSections( LODIndex ) );
 		return INDEX_NONE;
 	}
 
@@ -1915,7 +1915,7 @@ bool UStaticMeshEditorSubsystem::HasVertexColors(const UStaticMesh* StaticMesh)
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("HasVertexColors: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "HasVertexColors: The StaticMesh is null.");
 		return false;
 	}
 
@@ -1952,7 +1952,7 @@ bool UStaticMeshEditorSubsystem::HasInstanceVertexColors(const UStaticMeshCompon
 
 	if (StaticMeshComponent == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("HasInstanceVertexColors: The StaticMeshComponent is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "HasInstanceVertexColors: The StaticMeshComponent is null.");
 		return false;
 	}
 
@@ -1978,7 +1978,7 @@ bool UStaticMeshEditorSubsystem::SetGenerateLightmapUVs(UStaticMesh* StaticMesh,
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetGenerateLightmapUVs: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetGenerateLightmapUVs: The StaticMesh is null.");
 		return false;
 	}
 
@@ -2025,7 +2025,7 @@ int32 UStaticMeshEditorSubsystem::GetNumberVerts(const UStaticMesh* StaticMesh, 
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetNumberVerts: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetNumberVerts: The StaticMesh is null.");
 		return 0;
 	}
 
@@ -2043,7 +2043,7 @@ int32 UStaticMeshEditorSubsystem::GetNumberMaterials(const UStaticMesh* StaticMe
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetNumberMaterials: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetNumberMaterials: The StaticMesh is null.");
 		return 0;
 	}
 
@@ -2061,7 +2061,7 @@ void UStaticMeshEditorSubsystem::SetAllowCPUAccess(UStaticMesh* StaticMesh, bool
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("SetAllowCPUAccess: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "SetAllowCPUAccess: The StaticMesh is null.");
 		return;
 	}
 
@@ -2081,13 +2081,13 @@ int32 UStaticMeshEditorSubsystem::GetNumUVChannels(const UStaticMesh* StaticMesh
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetNumUVChannels: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetNumUVChannels: The StaticMesh is null.");
 		return 0;
 	}
 
 	if (LODIndex >= StaticMesh->GetNumLODs() || LODIndex < 0)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("GetNumUVChannels: The StaticMesh doesn't have LOD %d."), LODIndex);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "GetNumUVChannels: The StaticMesh doesn't have LOD %d.", LODIndex);
 		return 0;
 	}
 
@@ -2105,19 +2105,19 @@ bool UStaticMeshEditorSubsystem::AddUVChannel(UStaticMesh* StaticMesh, int32 LOD
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("AddUVChannel: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "AddUVChannel: The StaticMesh is null.");
 		return false;
 	}
 
 	if (LODIndex >= StaticMesh->GetNumLODs() || LODIndex < 0)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("AddUVChannel: The StaticMesh doesn't have LOD %d."), LODIndex);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "AddUVChannel: The StaticMesh doesn't have LOD %d.", LODIndex);
 		return false;
 	}
 
 	if (StaticMesh->GetNumUVChannels(LODIndex) >= MAX_MESH_TEXTURE_COORDS_MD)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("AddUVChannel: Cannot add UV channel. Maximum number of UV channels reached (%d)."), MAX_MESH_TEXTURE_COORDS_MD);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "AddUVChannel: Cannot add UV channel. Maximum number of UV channels reached (%d).", MAX_MESH_TEXTURE_COORDS_MD);
 		return false;
 	}
 
@@ -2135,26 +2135,26 @@ bool UStaticMeshEditorSubsystem::InsertUVChannel(UStaticMesh* StaticMesh, int32 
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("InsertUVChannel: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "InsertUVChannel: The StaticMesh is null.");
 		return false;
 	}
 
 	if (LODIndex >= StaticMesh->GetNumLODs() || LODIndex < 0)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("InsertUVChannel: The StaticMesh doesn't have LOD %d."), LODIndex);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "InsertUVChannel: The StaticMesh doesn't have LOD %d.", LODIndex);
 		return false;
 	}
 
 	int32 NumUVChannels = StaticMesh->GetNumUVChannels(LODIndex);
 	if (UVChannelIndex < 0 || UVChannelIndex > NumUVChannels)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("InsertUVChannel: Cannot insert UV channel. Given UV channel index %d is out of bounds."), UVChannelIndex);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "InsertUVChannel: Cannot insert UV channel. Given UV channel index %d is out of bounds.", UVChannelIndex);
 		return false;
 	}
 
 	if (NumUVChannels >= MAX_MESH_TEXTURE_COORDS_MD)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("InsertUVChannel: Cannot add UV channel. Maximum number of UV channels reached (%d)."), MAX_MESH_TEXTURE_COORDS_MD);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "InsertUVChannel: Cannot add UV channel. Maximum number of UV channels reached (%d).", MAX_MESH_TEXTURE_COORDS_MD);
 		return false;
 	}
 
@@ -2172,26 +2172,26 @@ bool UStaticMeshEditorSubsystem::RemoveUVChannel(UStaticMesh* StaticMesh, int32 
 
 	if (StaticMesh == nullptr)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("RemoveUVChannel: The StaticMesh is null."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "RemoveUVChannel: The StaticMesh is null.");
 		return false;
 	}
 
 	if (LODIndex >= StaticMesh->GetNumLODs() || LODIndex < 0)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("RemoveUVChannel: The StaticMesh doesn't have LOD %d."), LODIndex);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "RemoveUVChannel: The StaticMesh doesn't have LOD %d.", LODIndex);
 		return false;
 	}
 
 	int32 NumUVChannels = StaticMesh->GetNumUVChannels(LODIndex);
 	if (NumUVChannels == 1)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("RemoveUVChannel: Cannot remove UV channel. There must be at least one channel."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "RemoveUVChannel: Cannot remove UV channel. There must be at least one channel.");
 		return false;
 	}
 
 	if (UVChannelIndex < 0 || UVChannelIndex >= NumUVChannels)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("RemoveUVChannel: Cannot remove UV channel. Given UV channel index %d is out of bounds."), UVChannelIndex);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "RemoveUVChannel: Cannot remove UV channel. Given UV channel index %d is out of bounds.", UVChannelIndex);
 		return false;
 	}
 
@@ -2289,7 +2289,7 @@ void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMaterials(const TArray<UMe
 		GEditor->RedrawLevelEditingViewports();
 	}
 
-	UE_LOG(LogStaticMeshEditorSubsystem, Log, TEXT("ReplaceMeshComponentsMaterials. %d material(s) changed occurred."), ChangeCounter);
+	UE_LOGF(LogStaticMeshEditorSubsystem, Log, "ReplaceMeshComponentsMaterials. %d material(s) changed occurred.", ChangeCounter);
 }
 
 void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMaterialsOnActors(const TArray<AActor*>& Actors, UMaterialInterface* MaterialToBeReplaced, UMaterialInterface* NewMaterial)
@@ -2321,7 +2321,7 @@ void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMaterialsOnActors(const TA
 		GEditor->RedrawLevelEditingViewports();
 	}
 
-	UE_LOG(LogStaticMeshEditorSubsystem, Log, TEXT("ReplaceMeshComponentsMaterialsOnActors. %d material(s) changed occurred."), ChangeCounter);
+	UE_LOGF(LogStaticMeshEditorSubsystem, Log, "ReplaceMeshComponentsMaterialsOnActors. %d material(s) changed occurred.", ChangeCounter);
 }
 
 
@@ -2344,7 +2344,7 @@ void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMeshes(const TArray<UStati
 		GEditor->RedrawLevelEditingViewports();
 	}
 
-	UE_LOG(LogStaticMeshEditorSubsystem, Log, TEXT("ReplaceMeshComponentsMeshes. %d mesh(es) changed occurred."), ChangeCounter);
+	UE_LOGF(LogStaticMeshEditorSubsystem, Log, "ReplaceMeshComponentsMeshes. %d mesh(es) changed occurred.", ChangeCounter);
 }
 
 void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMeshesOnActors(const TArray<AActor*>& Actors, UStaticMesh* MeshToBeReplaced, UStaticMesh* NewMesh)
@@ -2376,7 +2376,7 @@ void UStaticMeshEditorSubsystem::ReplaceMeshComponentsMeshesOnActors(const TArra
 		GEditor->RedrawLevelEditingViewports();
 	}
 
-	UE_LOG(LogStaticMeshEditorSubsystem, Log, TEXT("ReplaceMeshComponentsMeshesOnActors. %d mesh(es) changed occurred."), ChangeCounter);
+	UE_LOGF(LogStaticMeshEditorSubsystem, Log, "ReplaceMeshComponentsMeshesOnActors. %d mesh(es) changed occurred.", ChangeCounter);
 }
 
 AActor* UStaticMeshEditorSubsystem::JoinStaticMeshActors(const TArray<AStaticMeshActor*>& ActorsToMerge, const FJoinStaticMeshActorsOptions& JoinOptions)
@@ -2394,13 +2394,13 @@ AActor* UStaticMeshEditorSubsystem::JoinStaticMeshActors(const TArray<AStaticMes
 	FString FailureReason;
 	if (!InternalEditorMeshLibrary::FindValidActorAndComponents(ActorsToMerge, AllActors, AllComponents, PivotLocation, FailureReason))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("JoinStaticMeshActors failed. %s"), *FailureReason);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "JoinStaticMeshActors failed. %ls", *FailureReason);
 		return nullptr;
 	}
 
 	if (AllActors.Num() < 2)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("JoinStaticMeshActors failed. A merge operation requires at least 2 valid Actors."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "JoinStaticMeshActors failed. A merge operation requires at least 2 valid Actors.");
 		return nullptr;
 	}
 
@@ -2410,7 +2410,7 @@ AActor* UStaticMeshEditorSubsystem::JoinStaticMeshActors(const TArray<AStaticMes
 	AActor* NewActor = AllActors[0]->GetWorld()->SpawnActor<AActor>(PivotLocation, FRotator::ZeroRotator, Params);
 	if (!NewActor)
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("JoinStaticMeshActors failed. Internal error while creating the join actor."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "JoinStaticMeshActors failed. Internal error while creating the join actor.");
 		return nullptr;
 	}
 
@@ -2455,7 +2455,7 @@ AActor* UStaticMeshEditorSubsystem::JoinStaticMeshActors(const TArray<AStaticMes
 	GEditor->SelectActor(NewActor, true, false);
 	GEditor->NoteSelectionChange();
 
-	UE_LOG(LogStaticMeshEditorSubsystem, Log, TEXT("JoinStaticMeshActors joined %d actors toghether in actor '%s'."), AllComponents.Num(), *NewActor->GetActorLabel());
+	UE_LOGF(LogStaticMeshEditorSubsystem, Log, "JoinStaticMeshActors joined %d actors toghether in actor '%ls'.", AllComponents.Num(), *NewActor->GetActorLabel());
 	return NewActor;
 }
 
@@ -2481,7 +2481,7 @@ bool UStaticMeshEditorSubsystem::MergeStaticMeshActors(const TArray<AStaticMeshA
 	FString PackageName = EditorScriptingHelpers::ConvertAnyPathToLongPackagePath(MergeOptions.BasePackageName, FailureReason);
 	if (PackageName.IsEmpty())
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("MergeStaticMeshActors. Failed to convert the BasePackageName. %s"), *FailureReason);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "MergeStaticMeshActors. Failed to convert the BasePackageName. %ls", *FailureReason);
 		return false;
 	}
 
@@ -2490,7 +2490,7 @@ bool UStaticMeshEditorSubsystem::MergeStaticMeshActors(const TArray<AStaticMeshA
 	FVector PivotLocation;
 	if (!InternalEditorMeshLibrary::FindValidActorAndComponents(ActorsToMerge, AllActors, AllComponents, PivotLocation, FailureReason))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("MergeStaticMeshActors failed. %s"), *FailureReason);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "MergeStaticMeshActors failed. %ls", *FailureReason);
 		return false;
 	}
 
@@ -2508,7 +2508,7 @@ bool UStaticMeshEditorSubsystem::MergeStaticMeshActors(const TArray<AStaticMeshA
 	UStaticMesh* MergedMesh = nullptr;
 	if (!CreatedAssets.FindItemByClass(&MergedMesh))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("MergeStaticMeshActors failed. No mesh was created."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "MergeStaticMeshActors failed. No mesh was created.");
 		return false;
 	}
 
@@ -2533,7 +2533,7 @@ bool UStaticMeshEditorSubsystem::MergeStaticMeshActors(const TArray<AStaticMeshA
 		OutMergedActor = AllActors[0]->GetWorld()->SpawnActor<AStaticMeshActor>(MergedActorLocation, FRotator::ZeroRotator, Params);
 		if (!OutMergedActor)
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("MergeStaticMeshActors failed. Internal error while creating the merged actor."));
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "MergeStaticMeshActors failed. Internal error while creating the merged actor.");
 			return false;
 		}
 
@@ -2585,7 +2585,7 @@ bool UStaticMeshEditorSubsystem::CreateProxyMeshActor(const TArray<class AStatic
 	FString PackageName = EditorScriptingHelpers::ConvertAnyPathToLongPackagePath(MergeOptions.BasePackageName, FailureReason);
 	if (PackageName.IsEmpty())
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("CreateProxyMeshActor. Failed to convert the BasePackageName. %s"), *FailureReason);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "CreateProxyMeshActor. Failed to convert the BasePackageName. %ls", *FailureReason);
 		return false;
 	}
 
@@ -2595,7 +2595,7 @@ bool UStaticMeshEditorSubsystem::CreateProxyMeshActor(const TArray<class AStatic
 	FVector PivotLocation;
 	if (!InternalEditorMeshLibrary::FindValidActorAndComponents(ActorsToMerge, StaticMeshActors, AllComponents_UNUSED, PivotLocation, FailureReason))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("CreateProxyMeshActor failed. %s"), *FailureReason);
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "CreateProxyMeshActor failed. %ls", *FailureReason);
 		return false;
 	}
 	TArray<AActor*> AllActors(StaticMeshActors);
@@ -2619,7 +2619,7 @@ bool UStaticMeshEditorSubsystem::CreateProxyMeshActor(const TArray<class AStatic
 	UStaticMesh* MergedMesh = nullptr;
 	if (!CreatedAssets.FindItemByClass(&MergedMesh))
 	{
-		UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("CreateProxyMeshActor failed. No mesh created."));
+		UE_LOGF(LogStaticMeshEditorSubsystem, Error, "CreateProxyMeshActor failed. No mesh created.");
 		return false;
 	}
 
@@ -2648,7 +2648,7 @@ bool UStaticMeshEditorSubsystem::CreateProxyMeshActor(const TArray<class AStatic
 		OutMergedActor = ActorWorld->SpawnActor<AStaticMeshActor>(FVector::ZeroVector, FRotator::ZeroRotator, Params);
 		if (!OutMergedActor)
 		{
-			UE_LOG(LogStaticMeshEditorSubsystem, Error, TEXT("CreateProxyMeshActor failed. Internal error while creating the merged actor."));
+			UE_LOGF(LogStaticMeshEditorSubsystem, Error, "CreateProxyMeshActor failed. Internal error while creating the merged actor.");
 			return false;
 		}
 

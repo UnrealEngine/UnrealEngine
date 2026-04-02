@@ -1,23 +1,19 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ToolModes/PackageChunksMode.h"
-
-#include "Algo/Find.h"
-#include "Algo/Count.h"
-#include "BuildPatchTool.h"
 #include "Interfaces/IBuildPatchServicesModule.h"
+#include "BuildPatchTool.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
-#include "ToolModes/ToolModesHelp.h"
+#include "Algo/Find.h"
 
 using namespace BuildPatchTool;
 
 class FPackageChunksToolMode : public IToolMode
 {
 public:
-	FPackageChunksToolMode(IBuildPatchServicesModule& InBpsInterface, const TCHAR* InCommandLine)
+	FPackageChunksToolMode(IBuildPatchServicesModule& InBpsInterface)
 		: BpsInterface(InBpsInterface)
-		, CommandLine(InCommandLine)
 	{}
 
 	virtual ~FPackageChunksToolMode()
@@ -34,24 +30,50 @@ public:
 		// Print help if requested.
 		if (bHelp)
 		{
-			PrintHelp<FPackageChunksToolModeHelp>();
+			UE_LOGF(LogBuildPatchTool, Display, "PACKAGE CHUNKS MODE");
+			UE_LOGF(LogBuildPatchTool, Display, "This tool mode supports packaging data required for an installation into larger files which can be used as local sources for build patch installers.");
+			UE_LOGF(LogBuildPatchTool, Display, "");
+			UE_LOGF(LogBuildPatchTool, Display, "Required arguments:");
+			UE_LOGF(LogBuildPatchTool, Display, "  -mode=PackageChunks  Must be specified to launch the tool in package chunks mode.");
+			UE_LOGF(LogBuildPatchTool, Display, "  -FeatureLevel=Latest Specifies the client feature level to output data for. See BuildPatchServices::EFeatureLevel for possible values.");
+			UE_LOGF(LogBuildPatchTool, Display, "  -ManifestFile=\"\"     Specifies in quotes the file path to the manifest to enumerate chunks from.");
+			UE_LOGF(LogBuildPatchTool, Display, "  -OutputFile=\"\"       Specifies in quotes the file path the output package. Extension of .chunkdb will be added if not present.");
+			UE_LOGF(LogBuildPatchTool, Display, "");
+			UE_LOGF(LogBuildPatchTool, Display, "Optional arguments:");
+			UE_LOGF(LogBuildPatchTool, Display, "  -PrevManifestFile=\"\" Specifies in quotes the file path to a manifest for a previous build, this will be used to filter out chunks, such that the");
+			UE_LOGF(LogBuildPatchTool, Display, "                       produced chunkdb files will only contain chunks required to patch from this build to the one described by ManifestFile.");
+			UE_LOGF(LogBuildPatchTool, Display, "  -CloudDir=\"\"         Specifies in quotes the cloud directory where chunks to be packaged can be found.");
+			UE_LOGF(LogBuildPatchTool, Display, "  -MaxOutputFileSize=  When specified, the size of each output file (in bytes) will be limited to a maximum of the provided value.");
+			UE_LOGF(LogBuildPatchTool, Display, "  -ResultDataFile=\"\"   Specifies in quotes the file path where the results will be exported as a JSON object.");
+			UE_LOGF(LogBuildPatchTool, Display, "  -TagSets=\",t1,t2\"     Specifies in quotes a comma seperated tagset for filtering of data saved. Multiple sets can also be provided to split the chunkdb files by tagsets.");
+			UE_LOGF(LogBuildPatchTool, Display, "                        Untagged files will be referenced with an empty tag, which you can specify using an extra comma.");
+			UE_LOGF(LogBuildPatchTool, Display, "  -PrevTagSet=\",tA,tB\"  Specifies in quotes a comma seperated tagset for filtering of input data usable from PrevManifestFile. This will increase the amount of chunks");
+			UE_LOGF(LogBuildPatchTool, Display, "                        saved out by reducing the number of files from the input manifest that are assumed usable. Only one PrevTagSet should be provided.");
+			UE_LOGF(LogBuildPatchTool, Display, "                        Untagged files will be referenced with an empty tag, which you can specify using an extra comma.");
+			UE_LOGF(LogBuildPatchTool, Display, "");
+			UE_LOGF(LogBuildPatchTool, Display, "NB: If CloudDir is not specified, the manifest file location will be used as the cloud directory.");
+			UE_LOGF(LogBuildPatchTool, Display, "NB: If an optimised delta was available, the file extension .delta.chunkdb will be used.");
+			UE_LOGF(LogBuildPatchTool, Display, "NB: MaxOutputFileSize is recommended to be as large as possible. The minimum individual chunkdb filesize is equal to one chunk plus chunkdb");
+			UE_LOGF(LogBuildPatchTool, Display, "    header, and thus will not result in efficient behavior.");
+			UE_LOGF(LogBuildPatchTool, Display, "NB: If MaxOutputFileSize is not specified, the one output file will be produced containing all required data.");
+			UE_LOGF(LogBuildPatchTool, Display, "NB: If MaxOutputFileSize is specified, the output files will be generated as Name.part01.chunkdb, Name.part02.chunkdb etc. The part number will");
+			UE_LOGF(LogBuildPatchTool, Display, "    have the number of digits required for highest numbered part.");
+			UE_LOGF(LogBuildPatchTool, Display, "NB: If MaxOutputFileSize is specified, then each part can be equal to or less than the specified size, depending on the size of the last chunk");
+			UE_LOGF(LogBuildPatchTool, Display, "    that fits.");
+			UE_LOGF(LogBuildPatchTool, Display, "NB: When providing multiple -TagSets= arguments, all data from the first -TagSets= arg will be saved first, followed by any extra data needed for the second -TagSets= arg, and so on in separated chunkdb files.");
+			UE_LOGF(LogBuildPatchTool, Display, "    Note that this means the chunkdb files produced for the second -TagSets= arg and later will not contain some required data for that tagset if the data already got saved out as part of a previous tagset.");
+			UE_LOGF(LogBuildPatchTool, Display, "    The chunkdb files are thus additive with no dupes.");
+			UE_LOGF(LogBuildPatchTool, Display, "    If it is desired that each tagset's chunkdb files contain the duplicate data, then PackageChunks should be executed once per -TagSets= arg rather than once will all -TagSets= args.");
+			UE_LOGF(LogBuildPatchTool, Display, "    An empty tag must be included in one of the -TagSets= args to include untagged file data in that tagset, e.g. -TagSets=\" , t1\".");
+			UE_LOGF(LogBuildPatchTool, Display, "    Adding no -TagSets= args will include all data.");
 			return EReturnCode::OK;
-		}
-
-		LogConfig();
-
-		// Register secrets.
-		for (const TPair<FGuid, TArray<uint8>>& IdKeyPair : EncryptionSecrets)
-		{
-			BpsInterface.RegisterEncryptionSecret(IdKeyPair.Key, IdKeyPair.Value);
 		}
 
 		// Setup and run.
 		BuildPatchServices::FPackageChunksConfiguration Configuration;
-		LexFromString(Configuration.FeatureLevel, *FeatureLevel);
-		if (Configuration.FeatureLevel == BuildPatchServices::EFeatureLevel::Invalid)
+		if (!BuildPatchServices::FeatureLevelFromString(*FeatureLevel, Configuration.FeatureLevel))
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Provided FeatureLevel is not recognised. Invalid arg: -FeatureLevel=%s"), *FeatureLevel);
+			UE_LOGF(LogBuildPatchTool, Error, "Provided FeatureLevel is not recognised. Invalid arg: -FeatureLevel=%ls", *FeatureLevel);
 			return EReturnCode::ArgumentProcessingError;
 		}
 		Configuration.ManifestFilePath = ManifestFile;
@@ -62,9 +84,6 @@ public:
 		Configuration.CloudDir = CloudDir;
 		Configuration.MaxOutputFileSize = MaxOutputFileSize;
 		Configuration.ResultDataFilePath = ResultDataFile;
-		Configuration.bIgnoreManifestFileInvalidTags = bIgnoreManifestFileInvalidTags;
-		Configuration.bIgnorePrevManifestFileInvalidTags = bIgnorePrevManifestFileInvalidTags;
-		Configuration.DeltaFilenameTrailer = DeltaFilenameTrailer;
 
 		// Run the enumeration routine.
 		bool bSuccess = BpsInterface.PackageChunkData(Configuration);
@@ -76,11 +95,10 @@ private:
 	bool ProcessCommandline()
 	{
 #define HAS_SWITCH(SwitchVar) (Algo::FindByPredicate(Switches, [](const FString& Elem){ return Elem.StartsWith(TEXT(#SwitchVar "="));}) != nullptr)
-#define HAS_DUP_SWITCH(SwitchVar) (Algo::CountIf(Switches, [](const FString& Elem){ return Elem.StartsWith(TEXT(#SwitchVar "="));}) > 1)
 #define PARSE_SWITCH(SwitchVar) ParseSwitch(TEXT(#SwitchVar "="), SwitchVar, Switches)
 #define PARSE_SWITCHES(SwitchesVar) ParseSwitches(TEXT(#SwitchesVar "="), SwitchesVar, Switches)
 		TArray<FString> Tokens, Switches;
-		FCommandLine::Parse(CommandLine, Tokens, Switches);
+		FCommandLine::Parse(FCommandLine::Get(), Tokens, Switches);
 
 		bHelp = ParseOption(TEXT("help"), Switches);
 		if (bHelp)
@@ -93,7 +111,7 @@ private:
 		FeatureLevel.TrimStartAndEndInline();
 		if (FeatureLevel.IsEmpty())
 		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("FeatureLevel was not provided, defaulting to LatestJson. Please provide the FeatureLevel commandline argument which matches the existing client support."));
+			UE_LOGF(LogBuildPatchTool, Log, "FeatureLevel was not provided, defaulting to LatestJson. Please provide the FeatureLevel commandline argument which matches the existing client support.");
 			FeatureLevel = TEXT("LatestJson");
 		}
 
@@ -101,22 +119,9 @@ private:
 		if (!(PARSE_SWITCH(ManifestFile)
 		   && PARSE_SWITCH(OutputFile)))
 		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestFile and OutputFile are required parameters"));
+			UE_LOGF(LogBuildPatchTool, Error, "ManifestFile and OutputFile are required parameters");
 			return false;
 		}
-
-		if (ManifestFile.IsEmpty())
-		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestFile argument can't be empty"));
-			return false;
-		}
-
-		if (OutputFile.IsEmpty())
-		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("OutputFile argument can't be empty"));
-			return false;
-		}
-
 		NormalizeUriFile(ManifestFile);
 		NormalizeUriFile(OutputFile);
 
@@ -125,22 +130,8 @@ private:
 		PARSE_SWITCH(ResultDataFile);
 		NormalizeUriFile(PrevManifestFile);
 		NormalizeUriFile(ResultDataFile);
-		TArray<FString> TagSets;
 		PARSE_SWITCHES(TagSets);
 		PARSE_SWITCH(PrevTagSet);
-		PARSE_SWITCH(DeltaFilenameTrailer);
-
-		if (HAS_DUP_SWITCH(PrevTagSet))
-		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("Only one PrevTagSet should be provided"));
-			return false;
-		}
-
-		if (ManifestFile == PrevManifestFile)
-		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("ManifestFile and PreManifestFile should not point to the same file"));
-			return false;
-		}
 
 		if (!PARSE_SWITCH(CloudDir))
 		{
@@ -154,14 +145,7 @@ private:
 			if (!PARSE_SWITCH(MaxOutputFileSize))
 			{
 				// Failing to parse a provided MaxOutputFileSize is an error.
-				UE_LOG(LogBuildPatchTool, Error, TEXT("MaxOutputFileSize must be a valid uint64"));
-				return false;
-			}
-
-			if (MaxOutputFileSize < 10000000)
-			{
-				// MaxOutputFileSize must be at least 10MB, otherwise fail.
-				UE_LOG(LogBuildPatchTool, Error, TEXT("MaxOutputFileSize must be at least 10000000 (10MB)"));
+				UE_LOGF(LogBuildPatchTool, Error, "MaxOutputFileSize must be a valid uint64");
 				return false;
 			}
 		}
@@ -192,72 +176,28 @@ private:
 			}
 		}
 
-		bIgnoreManifestFileInvalidTags = ParseOption(TEXT("IgnoreManifestFileInvalidTags"), Switches);
-		bIgnorePrevManifestFileInvalidTags = ParseOption(TEXT("IgnorePrevManifestFileInvalidTags"), Switches);
-
-		// Parse all the secret key and ID pairs.
-		FString ParseErrorMessage;
-		if (!ParsePairs(TEXT("EncryptionSecretId="), TEXT("EncryptionSecretKey="), Switches, EncryptionSecrets, ParseErrorMessage) && !ParseErrorMessage.IsEmpty())
-		{
-			UE_LOG(LogBuildPatchTool, Error, TEXT("%s"), *ParseErrorMessage);
-			return false;
-		}
-
 		return true;
 #undef PARSE_SWITCHES
 #undef PARSE_SWITCH
-#undef HAS_DUP_SWITCH
 #undef HAS_SWITCH
 	}
 
-	void LogConfig() const
-	{
-		UE_LOG(LogBuildPatchTool, Log, TEXT("-----Configuration for PackageChunksMode------"));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ManifestFile: %s"), *ManifestFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   PrevManifestFile: %s"), *PrevManifestFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   OutputFile: %s"), *OutputFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   ResultDataFile: %s"), *ResultDataFile);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   CloudDir: %s"), *CloudDir);
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   MaxOutputFileSize: %llu"), MaxOutputFileSize);
-		for (const TSet<FString>& TagSet : TagSetArray)
-		{
-			FString TagSetString = FString::Join(TagSet.Array(), TEXT(","));
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   With Tag set: %s"), *TagSetString);
-		}
-		FString PrevTagSetString = FString::Join(PrevTagSet.Array(), TEXT(","));
-		UE_LOG(LogBuildPatchTool, Log, TEXT("   Previous Tag set: %s"), *PrevTagSetString);
-		if (bIgnoreManifestFileInvalidTags)
-		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   IgnoreManifestFileInvalidTags: Enabled"));
-		}
-		if (bIgnorePrevManifestFileInvalidTags)
-		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   IgnorePrevManifestFileInvalidTags: Enabled"));
-		}
-		for (const TPair<FGuid, TArray<uint8>>& EncryptionSecret : EncryptionSecrets)
-		{
-			UE_LOG(LogBuildPatchTool, Log, TEXT("   AvailableSecretId: %s"), *EncryptionSecret.Key.ToString());
-		}
-	}
-
 private:
-	static TCHAR const* const MODE_NAME;
 	IBuildPatchServicesModule& BpsInterface;
-	const TCHAR* CommandLine;
 	bool bHelp;
 	FString FeatureLevel;
 	FString ManifestFile;
 	FString PrevManifestFile;
 	FString OutputFile;
 	FString ResultDataFile;
-	FString DeltaFilenameTrailer;
 	FString CloudDir;
 	uint64 MaxOutputFileSize;
+	TArray<FString> TagSets;
 	TArray<TSet<FString>> TagSetArray;
 	TSet<FString> PrevTagSet;
-	bool bIgnoreManifestFileInvalidTags;
-	bool bIgnorePrevManifestFileInvalidTags;
-	TMap<FGuid, TArray<uint8>> EncryptionSecrets;
 };
 
-IMPLEMENT_BPT_MODE(PackageChunks, FPackageChunksToolMode);
+BuildPatchTool::IToolModeRef BuildPatchTool::FPackageChunksToolModeFactory::Create(IBuildPatchServicesModule& BpsInterface)
+{
+	return MakeShareable(new FPackageChunksToolMode(BpsInterface));
+}

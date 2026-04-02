@@ -307,8 +307,8 @@ bool ACombinedTransformGizmoActor::ReplaceSubGizmoComponent(ETransformGizmoSubEl
 		ReplaceComponent(FreeTranslateHandle);
 		break;
 	default:
-		UE_LOG(LogGeometry, Warning, TEXT("UCombinedTransformGizmo::SetSubGizmoComponent currently only supports a "
-			"single sub gizmo element at a time."));
+		UE_LOGF(LogGeometry, Warning, "UCombinedTransformGizmo::SetSubGizmoComponent currently only supports a "
+			"single sub gizmo element at a time.");
 		return false;
 	}
 	return true;

@@ -40,12 +40,12 @@ void UNetObjectPrioritizerDefinitions::LoadDefinitions()
 	for (FNetObjectPrioritizerDefinition& Definition : NetObjectPrioritizerDefinitions)
 	{
 		Definition.Class = StaticLoadClass(UNetObjectPrioritizer::StaticClass(), nullptr, *Definition.ClassName.ToString(), nullptr, LOAD_Quiet);
-		UE_CLOG(Definition.Class == nullptr, LogIris, Error, TEXT("NetObjectPrioritizer class could not be loaded: %s"), *Definition.ClassName.GetPlainNameString());
+		UE_CLOGF(Definition.Class == nullptr, LogIris, Error, "NetObjectPrioritizer class could not be loaded: %ls", *Definition.ClassName.GetPlainNameString());
 
 		if (!Definition.ConfigClassName.IsNone())
 		{
 			Definition.ConfigClass = StaticLoadClass(UNetObjectPrioritizerConfig::StaticClass(), nullptr, *Definition.ConfigClassName.ToString(), nullptr, LOAD_Quiet);
-			UE_CLOG(Definition.ConfigClass == nullptr, LogIris, Error, TEXT("NetObjectPrioritizerConfig class could not be loaded: %s"), *Definition.ConfigClassName.GetPlainNameString());
+			UE_CLOGF(Definition.ConfigClass == nullptr, LogIris, Error, "NetObjectPrioritizerConfig class could not be loaded: %ls", *Definition.ConfigClassName.GetPlainNameString());
 		}
 	}
 }

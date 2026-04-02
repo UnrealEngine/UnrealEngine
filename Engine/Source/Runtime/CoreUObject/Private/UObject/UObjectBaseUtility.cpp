@@ -554,7 +554,7 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 	{
 		for (const FString& SectionName : Pair.Value)
 		{
-			UE_LOG(LogConfig, Verbose, TEXT("Found modified section: %s"), *SectionName);
+			UE_LOGF(LogConfig, Verbose, "Found modified section: %ls", *SectionName);
 			
 			// @todo: This entire overarching process is very similar in its goals as that of UOnlineHotfixManager::HotfixIniFile.
 			// Could consider a combined refactor of the hotfix manager, the base config cache system, etc. to expose an easier way to support this pattern
@@ -580,7 +580,7 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 				}
 				else
 				{
-					UE_LOG(LogCore, Warning, TEXT("[%s]: Couldn't find PerObjectConfig class %s for %s, config changes won't be reloaded."), *Pair.Key.ToString(), *ClassName, *ObjectName);
+					UE_LOGF(LogCore, Warning, "[%ls]: Couldn't find PerObjectConfig class %ls for %ls, config changes won't be reloaded.", *Pair.Key.ToString(), *ClassName, *ObjectName);
 				}
 			}
 			// Standard INI section case
@@ -619,7 +619,7 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 
 	auto ReloadObjectImpl = [&NumObjectsReloaded](UObject* ReloadObject)
 	{
-		UE_LOG(LogConfig, Verbose, TEXT("Reloading %s"), *ReloadObject->GetPathName());
+		UE_LOGF(LogConfig, Verbose, "Reloading %ls", *ReloadObject->GetPathName());
 		// Intentionally using LoadConfig instead of ReloadConfig, since we do not want to call modify/preeditchange/posteditchange on the objects changed when GIsEditor
 		ReloadObject->LoadConfig(nullptr, nullptr, UE::LCPF_ReloadingConfigData | UE::LCPF_ReadParentSections, nullptr);
 //		ReloadObject->ReloadConfig();
@@ -674,7 +674,7 @@ void UObjectBaseUtility::ReloadObjectsFromModifiedConfigSections(const FConfigMo
 		ReloadObjectImpl(ReloadObject);
 	}
 	
-	UE_LOG(LogCore, Log, TEXT("Updating config from took %f seconds and reloaded %d objects"),
+	UE_LOGF(LogCore, Log, "Updating config from took %f seconds and reloaded %d objects",
 		FPlatformTime::Seconds() - StartTime, NumObjectsReloaded);
 }
 
@@ -741,7 +741,7 @@ void FScopeCycleCounterUObject::ReportHitch()
 	{
 		StackString = FString("[Not grabbing UObject name from other threads]");
 	}
-	UE_LOG(LogCore, Error, TEXT("Leaving UObject scope on hitch (+%8.2fms) [%s] %s"), Delta, *ThreadString, *StackString);
+	UE_LOGF(LogCore, Error, "Leaving UObject scope on hitch (+%8.2fms) [%ls] %ls", Delta, *ThreadString, *StackString);
 }
 #endif
 

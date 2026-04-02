@@ -330,14 +330,14 @@ namespace UEPushModelPrivate
 			{
 				// This case is fine, because it means we already cleared out the old object slot.
 				// Allow the reassignment.
-				UE_LOG(LogPushModel, Log, TEXT("ValidateObjectIdReassignment:  CurrentId is invalid."));
+				UE_LOGF(LogPushModel, Log, "ValidateObjectIdReassignment:  CurrentId is invalid.");
 				return true;
 			}
 			if (!PerObjectStates.IsValidIndex(NewId))
 			{
 				// This should absolutely not be possible, because we should have just added the object
 				// to the NewId slot. At this point, we're going to crash somewhere either way.
-				UE_LOG(LogPushModel, Fatal, TEXT("ValidateObjectIdReassignment: NewId is invalid."));
+				UE_LOGF(LogPushModel, Fatal, "ValidateObjectIdReassignment: NewId is invalid.");
 				return false;
 			}
 
@@ -348,7 +348,7 @@ namespace UEPushModelPrivate
 			{
 				// This is probably ok. Somehow, our object had a stale ID, but that slot is already taken up by some other object.
 				// Allow the reassignment so we don't try to reference the object in our current slot.
-				UE_LOG(LogPushModel, Log, TEXT("ValidateObjectIdReassignment: IDs point to different objects. CurrentObject = %s, NewObject = %s"),
+				UE_LOGF(LogPushModel, Log, "ValidateObjectIdReassignment: IDs point to different objects. CurrentObject = %ls, NewObject = %ls",
 					*GetPathNameSafe(CurrentObjectState.GetObjectKey().ResolveObjectPtr()), *GetPathNameSafe(NewObjectState.GetObjectKey().ResolveObjectPtr()));
 
 				return true;
@@ -359,7 +359,7 @@ namespace UEPushModelPrivate
 			// Bad things have already happened.
 
 			// Want to log this even if ensures are disabled.
-			UE_LOG(LogPushModel, Warning, TEXT("ValidObjectIdReassignment: IDs point to the same object. Object=%s"),
+			UE_LOGF(LogPushModel, Warning, "ValidObjectIdReassignment: IDs point to the same object. Object=%ls",
 				*GetPathNameSafe(CurrentObjectState.GetObjectKey().ResolveObjectPtr()));
 
 			ensureMsgf(false, TEXT("ValidObjectIdReassignment: IDs point to the same object. Object=%s"),
@@ -394,7 +394,7 @@ namespace UEPushModelPrivate
 
 		void PrintAssignedHandles() const
 		{
-			UE_LOG(LogPushModel, Display, TEXT("Starting print of %u objects currently assigned a PushModel handle"), ObjectKeyToInternalId.Num());
+			UE_LOGF(LogPushModel, Display, "Starting print of %u objects currently assigned a PushModel handle", ObjectKeyToInternalId.Num());
 			for (auto It=ObjectKeyToInternalId.CreateConstIterator(); It; ++It)
 			{
 				const FObjectKey& Key = It.Key();
@@ -402,7 +402,7 @@ namespace UEPushModelPrivate
 
 				UObject* ObjPtr = Key.ResolveObjectPtrEvenIfUnreachable();
 				
-				UE_LOG(LogPushModel, Display, TEXT("Object: %s (%s) | PushObjectId: 0x%x"), *GetNameSafe(ObjPtr), IsValid(ObjPtr)?TEXT("Valid"):TEXT("Invalid"), Value);
+				UE_LOGF(LogPushModel, Display, "Object: %ls (%ls) | PushObjectId: 0x%x", *GetNameSafe(ObjPtr), IsValid(ObjPtr)?TEXT("Valid"):TEXT("Invalid"), Value);
 			}
 		}
 
@@ -559,7 +559,7 @@ namespace UEPushModelPrivate
 
 	void SetHandleCreationAllowed(bool bAllow)
 	{
-		UE_LOG(LogPushModel, Log, TEXT("PushModel HandleCreation is now %s"), bAllow ? TEXT("enabled") : TEXT("disabled"));
+		UE_LOGF(LogPushModel, Log, "PushModel HandleCreation is now %ls", bAllow ? TEXT("enabled") : TEXT("disabled"));
 		bAllowHandleCreation = bAllow;
 
 		if (!bAllow && PushObjectManager.HasHandlesAssigned())

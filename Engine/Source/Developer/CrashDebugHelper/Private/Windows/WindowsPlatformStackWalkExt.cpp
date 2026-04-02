@@ -133,7 +133,7 @@ void FWindowsPlatformStackWalkExt::GetExeFileVersionAndModuleList( FCrashModuleI
 	ULONG UnloadedModuleCount = 0;
 	Symbol->GetNumberModules( &LoadedModuleCount, &UnloadedModuleCount );
 
-	UE_LOG( LogCrashDebugHelper, Log, TEXT( "Modules loaded: %i, unloaded: %i" ), LoadedModuleCount, UnloadedModuleCount );
+	UE_LOGF( LogCrashDebugHelper, Log, "Modules loaded: %i, unloaded: %i", LoadedModuleCount, UnloadedModuleCount );
 
 	// Find the relative names of all the modules so we know which files to sync
 	int ExecutableIndex = -1;
@@ -176,7 +176,7 @@ void FWindowsPlatformStackWalkExt::GetExeFileVersionAndModuleList( FCrashModuleI
 	}
 	else
 	{
-		UE_LOG( LogCrashDebugHelper, Warning, TEXT( "Unable to locate the executable" ) );
+		UE_LOGF( LogCrashDebugHelper, Warning, "Unable to locate the executable" );
 	}
 }
 
@@ -251,15 +251,15 @@ void FWindowsPlatformStackWalkExt::SetSymbolPathsFromModules()
 #endif
 		if ( !FPaths::FileExists( FPaths::Combine(*BinariesDir, TEXT("symsrv.dll")) ) )
 		{
-			UE_LOG( LogCrashDebugHelper, Warning, TEXT( "Error: symsrv.dll was not detected in: %s. Microsoft symbols will not be downloaded!" ), *BinariesDir );
+			UE_LOGF( LogCrashDebugHelper, Warning, "Error: symsrv.dll was not detected in: %ls. Microsoft symbols will not be downloaded!", *BinariesDir );
 		}
 		if ( !FPaths::FileExists( FPaths::Combine(*BinariesDir, TEXT("symsrv.yes")) ) )
 		{
-			UE_LOG( LogCrashDebugHelper, Warning, TEXT( "symsrv.yes was not detected in: %s. This will cause a popup to confirm the license." ), *BinariesDir );
+			UE_LOGF( LogCrashDebugHelper, Warning, "symsrv.yes was not detected in: %ls. This will cause a popup to confirm the license.", *BinariesDir );
 		}
 		if ( !FPaths::FileExists( FPaths::Combine(*BinariesDir, TEXT("dbghelp.dll")) ) )
 		{
-			UE_LOG( LogCrashDebugHelper, Warning, TEXT( "Error: dbghelp.dll was not detected in: %s. Microsoft symbols will not be downloaded!" ), *BinariesDir );
+			UE_LOGF( LogCrashDebugHelper, Warning, "Error: dbghelp.dll was not detected in: %ls. Microsoft symbols will not be downloaded!", *BinariesDir );
 		}
 
 		Symbol->AppendImagePathWide( TEXT( "SRV*..\\..\\Intermediate\\SymbolCache*http://msdl.microsoft.com/download/symbols" ) );
@@ -272,20 +272,20 @@ void FWindowsPlatformStackWalkExt::SetSymbolPathsFromModules()
 	TArray<FString> SymbolPaths;
 	FString( SymbolPath ).ParseIntoArray(SymbolPaths, TEXT(";"), true );
 
-	UE_LOG( LogCrashDebugHelper, Log, TEXT( "Symbol paths" ) );
+	UE_LOGF( LogCrashDebugHelper, Log, "Symbol paths" );
 	for( const auto& It : SymbolPaths )
 	{
-		UE_LOG( LogCrashDebugHelper, Log, TEXT( "    %s" ), *It );
+		UE_LOGF( LogCrashDebugHelper, Log, "    %ls", *It );
 	}
 
 	Symbol->GetImagePathWide( SymbolPath, UE_ARRAY_COUNT( SymbolPath ), NULL );
 	TArray<FString> ImagePaths;
 	FString( SymbolPath ).ParseIntoArray( ImagePaths, TEXT( ";" ), true );
 	
-	UE_LOG( LogCrashDebugHelper, Log, TEXT( "Image paths" ) );
+	UE_LOGF( LogCrashDebugHelper, Log, "Image paths" );
 	for( const auto& It : ImagePaths )
 	{
-		UE_LOG( LogCrashDebugHelper, Log, TEXT( "    %s" ), *It );
+		UE_LOGF( LogCrashDebugHelper, Log, "    %ls", *It );
 	}
 }
 
@@ -470,11 +470,11 @@ void FWindowsPlatformStackWalkExt::GetCallstacks()
 	// Some magic number checks
 	if( ContextUsed == 716 )
 	{
-		UE_LOG( LogCrashDebugHelper, Log, TEXT( "Context size matches x86 sizeof( CONTEXT )" ) );
+		UE_LOGF( LogCrashDebugHelper, Log, "Context size matches x86 sizeof( CONTEXT )" );
 	}
 	else if( ContextUsed == 1232 )
 	{
-		UE_LOG( LogCrashDebugHelper, Log, TEXT( "Context size matches x64 sizeof( CONTEXT )" ) );
+		UE_LOGF( LogCrashDebugHelper, Log, "Context size matches x64 sizeof( CONTEXT )" );
 	}
 
 	// Get the entire stack trace
@@ -486,9 +486,9 @@ void FWindowsPlatformStackWalkExt::GetCallstacks()
 	bool bFoundSourceFile = false;
 	void* ContextData = FMemStack::Get().PushBytes( MaxFramesSize, 0 );
 	FMemory::Memzero( ContextData, MaxFramesSize );
-	UE_LOG(LogCrashDebugHelper, Log, TEXT("Running GetContextStackTrace()"));
+	UE_LOGF(LogCrashDebugHelper, Log, "Running GetContextStackTrace()");
 	HRESULT HR = Control->GetContextStackTrace( Context, ContextUsed, StackFrames, MaxFrames, ContextData, MaxFramesSize, ContextUsed, &Count );
-	UE_LOG(LogCrashDebugHelper, Log, TEXT("GetContextStackTrace() got %d frames"), Count);
+	UE_LOGF(LogCrashDebugHelper, Log, "GetContextStackTrace() got %d frames", Count);
 
 	int32 AssertOrEnsureIndex = -1;
 
@@ -543,7 +543,7 @@ void FWindowsPlatformStackWalkExt::GetCallstacks()
 			FGenericPlatformStackWalk::SymbolInfoToHumanReadableStringEx( SymbolInfo, GenericFormattedCallstackLine );
 			Exception.CallStackString.Add( GenericFormattedCallstackLine );
 
-			UE_LOG( LogCrashDebugHelper, Log, TEXT( "%3u: %s" ), StackIndex, *GenericFormattedCallstackLine );
+			UE_LOGF( LogCrashDebugHelper, Log, "%3u: %ls", StackIndex, *GenericFormattedCallstackLine );
 		}
 	}
 }
@@ -554,23 +554,23 @@ bool FWindowsPlatformStackWalkExt::OpenDumpFile( const FString& InCrashDumpFilen
 	const bool bFound = IFileManager::Get().FileSize( *InCrashDumpFilename ) != INDEX_NONE;
 	if( !bFound )
 	{
-		UE_LOG( LogCrashDebugHelper, Warning, TEXT( "Failed to find minidump file: %s" ), *InCrashDumpFilename );
+		UE_LOGF( LogCrashDebugHelper, Warning, "Failed to find minidump file: %ls", *InCrashDumpFilename );
 		return false;
 	}
 
 	HRESULT hr = Client->OpenDumpFileWide(*InCrashDumpFilename, NULL);
 	if(FAILED(hr) )
 	{
-		UE_LOG( LogCrashDebugHelper, Warning, TEXT( "Failed to open minidump file: %s" ), *InCrashDumpFilename );
+		UE_LOGF( LogCrashDebugHelper, Warning, "Failed to open minidump file: %ls", *InCrashDumpFilename );
 		return false;
 	}
 
 	if( Control->WaitForEvent( 0, INFINITE ) != S_OK )
 	{
-		UE_LOG( LogCrashDebugHelper, Warning, TEXT( "Failed while waiting for minidump to load: %s" ), *InCrashDumpFilename );
+		UE_LOGF( LogCrashDebugHelper, Warning, "Failed while waiting for minidump to load: %ls", *InCrashDumpFilename );
 		return false;
 	}
 
-	UE_LOG( LogCrashDebugHelper, Log, TEXT( "Successfully opened minidump: %s" ), *InCrashDumpFilename );
+	UE_LOGF( LogCrashDebugHelper, Log, "Successfully opened minidump: %ls", *InCrashDumpFilename );
 	return true;
 }

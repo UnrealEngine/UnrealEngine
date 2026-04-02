@@ -49,10 +49,10 @@ protected:
 		pthread_attr_setdetachstate(&otherAttr, PTHREAD_CREATE_DETACHED);
 		const size_t StackSize = 256 * 1024;
 		bool bStackSizeSuccess = (pthread_attr_setstacksize(&otherAttr, StackSize) == 0);
-		UE_CLOG(!bStackSizeSuccess, LogAndroid, Error, TEXT("Failed to set signal thread stack size."));
+		UE_CLOGF(!bStackSizeSuccess, LogAndroid, Error, "Failed to set signal thread stack size.");
 
 		bool bThreadCreated = pthread_create(&SignalHandlerThread, &otherAttr, ThreadFunc, nullptr) == 0;
-		UE_CLOG(!bThreadCreated, LogAndroid, Fatal, TEXT("Failed to create signal handler"));
+		UE_CLOGF(!bThreadCreated, LogAndroid, Fatal, "Failed to create signal handler");
 
 		while (FPlatformAtomics::AtomicRead(&SignalThreadStatus) != (int32)ESignalThreadStatus::Ready)
 		{

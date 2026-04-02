@@ -30,15 +30,15 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 	// Display help
 	if (Switches.Contains("help"))
 	{
-		UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("DumpLightFunctionMaterialInfo"));
-		UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("This commandlet will dump to information about light function materials."));
-		UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("A typical way to invoke it is: <YourProject> -run=DumpLightFunctionMaterialInfo -targetplatform=Windows -unattended -sm6 -allowcommandletrendering -nomaterialshaderddc."));
+		UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "DumpLightFunctionMaterialInfo");
+		UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "This commandlet will dump to information about light function materials.");
+		UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "A typical way to invoke it is: <YourProject> -run=DumpLightFunctionMaterialInfo -targetplatform=Windows -unattended -sm6 -allowcommandletrendering -nomaterialshaderddc.");
 		return 0;
 	}
 
 
 
-	UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("Searching for materials within the project..."));
+	UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "Searching for materials within the project...");
 
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 	IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
@@ -49,7 +49,7 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 
 
 
-	UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("Found %d materials"), MaterialAssets.Num());
+	UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "Found %d materials", MaterialAssets.Num());
 
 	ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
 	const TArray<ITargetPlatform*>& Platforms = TPM->GetActiveTargetPlatforms();
@@ -64,7 +64,7 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 	if (Platforms.Num() > 0)
 	{
 		ITargetPlatform* Platform = Platforms[0];
-		UE_LOG(LogDumpLightFunctionMaterialInfo, Display, TEXT("Compiling shaders for %s..."), *Platform->PlatformName());
+		UE_LOGF(LogDumpLightFunctionMaterialInfo, Display, "Compiling shaders for %ls...", *Platform->PlatformName());
 		for (const FAssetData& AssetData : MaterialAssets)
 		{
 			if (UMaterialInterface* MaterialInterface = Cast<UMaterialInterface>(AssetData.GetAsset()))
@@ -72,7 +72,7 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 				UMaterial* Material = MaterialInterface->GetMaterial();
 				if (Material && Material->MaterialDomain == MD_LightFunction)
 				{
-					UE_LOG(LogDumpLightFunctionMaterialInfo, Display, TEXT("BeginCache for %s"), *MaterialInterface->GetFullName());
+					UE_LOGF(LogDumpLightFunctionMaterialInfo, Display, "BeginCache for %ls", *MaterialInterface->GetFullName());
 					MaterialInterface->BeginCacheForCookedPlatformData(Platform);
 					// need to call this once for all objects before any calls to ProcessAsyncResults as otherwise we'll potentially upload
 					// incremental/incomplete shadermaps to DDC (as this function actually triggers compilation, some compiles for a particular
@@ -91,7 +91,7 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 
 
 
-		UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("Found %d light function materials to compile."), MaterialsToCompile.Num());
+		UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "Found %d light function materials to compile.", MaterialsToCompile.Num());
 
 		static constexpr bool bLimitExecutationTime = false;
 		int32 PreviousOutstandingJobs = 0;
@@ -100,7 +100,7 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(SubmitJobs);
 
-			UE_LOG(LogDumpLightFunctionMaterialInfo, Display, TEXT("Submit Jobs"));
+			UE_LOGF(LogDumpLightFunctionMaterialInfo, Display, "Submit Jobs");
 
 			while (MaterialsToCompile.Num())
 			{
@@ -110,8 +110,8 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 					if (MaterialInterface->IsCachedCookedPlatformDataLoaded(Platform))
 					{
 						It.RemoveCurrent();
-						UE_LOG(LogDumpLightFunctionMaterialInfo, Display, TEXT("Finished cache for %s."), *MaterialInterface->GetFullName());
-						UE_LOG(LogDumpLightFunctionMaterialInfo, Display, TEXT("Materials remaining: %d"), MaterialsToCompile.Num());
+						UE_LOGF(LogDumpLightFunctionMaterialInfo, Display, "Finished cache for %ls.", *MaterialInterface->GetFullName());
+						UE_LOGF(LogDumpLightFunctionMaterialInfo, Display, "Materials remaining: %d", MaterialsToCompile.Num());
 					}
 
 					GShaderCompilingManager->ProcessAsyncResults(bLimitExecutationTime, false /* bBlockOnGlobalShaderCompilation */);
@@ -121,7 +121,7 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 						const int32 CurrentOutstandingJobs = GShaderCompilingManager->GetNumOutstandingJobs();
 						if (CurrentOutstandingJobs != PreviousOutstandingJobs)
 						{
-							UE_LOG(LogDumpLightFunctionMaterialInfo, Display, TEXT("Outstanding Jobs: %d"), CurrentOutstandingJobs);
+							UE_LOGF(LogDumpLightFunctionMaterialInfo, Display, "Outstanding Jobs: %d", CurrentOutstandingJobs);
 							PreviousOutstandingJobs = CurrentOutstandingJobs;
 						}
 
@@ -145,7 +145,7 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ProcessShaderCompileResults);
 
-			UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("ProcessAsyncResults"));
+			UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "ProcessAsyncResults");
 
 			while (GShaderCompilingManager->IsCompiling())
 			{
@@ -156,7 +156,7 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 					const int32 CurrentOutstandingJobs = GShaderCompilingManager->GetNumOutstandingJobs();
 					if (CurrentOutstandingJobs != PreviousOutstandingJobs)
 					{
-						UE_LOG(LogDumpLightFunctionMaterialInfo, Display, TEXT("Outstanding Jobs: %d"), CurrentOutstandingJobs);
+						UE_LOGF(LogDumpLightFunctionMaterialInfo, Display, "Outstanding Jobs: %d", CurrentOutstandingJobs);
 						PreviousOutstandingJobs = CurrentOutstandingJobs;
 					}
 
@@ -208,7 +208,7 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(ClearCachedCookedPlatformData);
 
-			UE_LOG(LogDumpLightFunctionMaterialInfo, Display, TEXT("Clear Cached Cooked Platform Data"));
+			UE_LOGF(LogDumpLightFunctionMaterialInfo, Display, "Clear Cached Cooked Platform Data");
 
 			for (const FAssetData& AssetData : MaterialAssets)
 			{
@@ -221,23 +221,23 @@ int32 UDumpLightFunctionMaterialInfoCommandlet::Main(const FString& Params)
 	} // Platforms
 	
 
-	UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("**********************************"));
-	UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("* Material compatible with atlas *"));
-	UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("**********************************"));
+	UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "**********************************");
+	UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "* Material compatible with atlas *");
+	UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "**********************************");
 	for (UMaterialInterface* MaterialInterface : LightFunctionMaterialsCompatible)
 	{
-		UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("  - %s"), *MaterialInterface->GetPathName());
+		UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "  - %ls", *MaterialInterface->GetPathName());
 	}
-	UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("**************************************"));
-	UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("* Material not compatible with atlas *"));
-	UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("**************************************"));
+	UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "**************************************");
+	UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "* Material not compatible with atlas *");
+	UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "**************************************");
 	for (UMaterialInterface* MaterialInterface : LightFunctionMaterialsNotCompatible)
 	{
-		UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("  - %s"), *MaterialInterface->GetPathName());
+		UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "  - %ls", *MaterialInterface->GetPathName());
 	}
 
-	UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("Material compatible with atlas:.....%d."), LightFunctionMaterialsCompatible.Num());
-	UE_LOG(LogDumpLightFunctionMaterialInfo, Log, TEXT("Material not compatible with atlas:.%d."), LightFunctionMaterialsNotCompatible.Num());
+	UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "Material compatible with atlas:.....%d.", LightFunctionMaterialsCompatible.Num());
+	UE_LOGF(LogDumpLightFunctionMaterialInfo, Log, "Material not compatible with atlas:.%d.", LightFunctionMaterialsNotCompatible.Num());
 	return 0;
 }
 

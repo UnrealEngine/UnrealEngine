@@ -255,12 +255,12 @@ void UMovieSceneCapture::Initialize(TSharedPtr<FSceneViewport> InSceneViewport, 
 				{
 					if (!IFileManager::Get().MakeDirectory(*Settings.OutputDirectory.Path))
 					{
-						UE_LOG(LogMovieSceneCapture, Error, TEXT("Invalid output directory: %s."), *Settings.OutputDirectory.Path);
+						UE_LOGF(LogMovieSceneCapture, Error, "Invalid output directory: %ls.", *Settings.OutputDirectory.Path);
 					}
 				}
 				else if (IFileManager::Get().IsReadOnly(*Settings.OutputDirectory.Path))
 				{
-					UE_LOG(LogMovieSceneCapture, Error, TEXT("Read only output directory: %s."), *Settings.OutputDirectory.Path);
+					UE_LOGF(LogMovieSceneCapture, Error, "Read only output directory: %ls.", *Settings.OutputDirectory.Path);
 				}
 			}
 		}
@@ -345,7 +345,7 @@ void UMovieSceneCapture::Initialize(TSharedPtr<FSceneViewport> InSceneViewport, 
 
 			if (!OverrideClass)
 			{
-				UE_LOG(LogMovieSceneCapture, Error, TEXT("Unrecognized image capture type (-MovieFormat or -ImageCaptureProtocol): %s."), *ImageProtocolOverrideString);
+				UE_LOGF(LogMovieSceneCapture, Error, "Unrecognized image capture type (-MovieFormat or -ImageCaptureProtocol): %ls.", *ImageProtocolOverrideString);
 			}
 			else
 			{
@@ -378,7 +378,7 @@ void UMovieSceneCapture::Initialize(TSharedPtr<FSceneViewport> InSceneViewport, 
 
 			if (!OverrideClass)
 			{
-				UE_LOG(LogMovieSceneCapture, Error, TEXT("Unrecognized audio capture type (-AudioCaptureProtocol): %s."), *AudioProtocolOverrideString);
+				UE_LOGF(LogMovieSceneCapture, Error, "Unrecognized audio capture type (-AudioCaptureProtocol): %ls.", *AudioProtocolOverrideString);
 			}
 			else
 			{
@@ -391,7 +391,7 @@ void UMovieSceneCapture::Initialize(TSharedPtr<FSceneViewport> InSceneViewport, 
 		{
 			if (!TryParseString(Settings.CustomFrameRate, *FrameRateOverrideString))
 			{
-				UE_LOG(LogMovieSceneCapture, Error, TEXT("Unrecognized capture frame rate: %s. Defaulting to sequence frame rate."), *FrameRateOverrideString);
+				UE_LOGF(LogMovieSceneCapture, Error, "Unrecognized capture frame rate: %ls. Defaulting to sequence frame rate.", *FrameRateOverrideString);
 			}
 			else
 			{
@@ -552,7 +552,7 @@ void UMovieSceneCapture::CaptureThisFrame(float DeltaSeconds)
 		{
 			AudioCaptureProtocol->CaptureFrame(ThisFrameMetrics);
 		}
-		UE_LOG(LogMovieSceneCapture, Verbose, TEXT("Captured frame: %d"), CachedMetrics.Frame);
+		UE_LOGF(LogMovieSceneCapture, Verbose, "Captured frame: %d", CachedMetrics.Frame);
 		++CachedMetrics.Frame;
 	}
 }
@@ -843,7 +843,7 @@ void FFixedTimeStepCaptureStrategy::OnStop()
 	// that rather sensitive code, we're going to just override the time that calculation is based off of, so it never comes up with a negative number.
 	if(FApp::GetCurrentTime() > FPlatformTime::Seconds())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("FApp::CurrentTime() is ahead of platform time due to Fixed Timestep. Fixing. AppCurrentTime: %f PlatformCurrentTime: %f"), FApp::GetCurrentTime(), FPlatformTime::Seconds());
+		UE_LOGF(LogTemp, Warning, "FApp::CurrentTime() is ahead of platform time due to Fixed Timestep. Fixing. AppCurrentTime: %f PlatformCurrentTime: %f", FApp::GetCurrentTime(), FPlatformTime::Seconds());
 		double CurrentRealTime = FPlatformTime::Seconds();
 		FApp::SetCurrentTime(CurrentRealTime);
 	}

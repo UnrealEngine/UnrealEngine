@@ -222,7 +222,7 @@ void FDumpFPSChartToEndpoint::DumpChart(double InWallClockTimeFromStartOfChartin
 
 	if (TotalTime > WallClockTimeFromStartOfCharting)
 	{
-		UE_LOG(LogChartCreation, Log, TEXT("Weirdness: wall clock time (%f) is smaller than total frame time (%f)"), WallClockTimeFromStartOfCharting, TotalTime);
+		UE_LOGF(LogChartCreation, Log, "Weirdness: wall clock time (%f) is smaller than total frame time (%f)", WallClockTimeFromStartOfCharting, TotalTime);
 	}
 
 	AvgGPUFrameTime = float((Chart.TotalFrameTime_GPU / NumFrames)*1000.0);
@@ -426,7 +426,7 @@ struct FDumpFPSChartToLogEndpoint : public FDumpFPSChartToEndpoint
 
 	virtual void PrintToEndpoint(const FString& Text) override
 	{
-		UE_LOG(LogChartCreation, Log, TEXT("%s"), *Text);
+		UE_LOGF(LogChartCreation, Log, "%ls", *Text);
 	}
 };
 
@@ -952,7 +952,7 @@ void FPerformanceTrackingChart::DumpChartsToLogFile(double WallClockElapsed, con
 		delete OutputFile;
 
 		const FString AbsolutePath = IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*LogFileName);
-		UE_LOG(LogProfilingDebugging, Warning, TEXT("FPS Chart (logfile) saved to %s"), *AbsolutePath);
+		UE_LOGF(LogProfilingDebugging, Warning, "FPS Chart (logfile) saved to %ls", *AbsolutePath);
 
 #if	PLATFORM_DESKTOP
 		if (GFPSChartOpenFolderOnDump.GetValueOnGameThread())
@@ -1288,7 +1288,7 @@ IPerformanceDataConsumer::FFrameData FPerformanceTrackingSystem::AnalyzeFrame(fl
 		}
 		else
 		{
-			UE_LOG(LogChartCreation, Warning, TEXT("Idle time for this frame (%f) is larger than delta between FPSChart ticks (%f)"), ThisFrameIdleTime, DeltaSeconds);
+			UE_LOGF(LogChartCreation, Warning, "Idle time for this frame (%f) is larger than delta between FPSChart ticks (%f)", ThisFrameIdleTime, DeltaSeconds);
 		}
 	}
 	FrameData.DeltaSeconds = DeltaSeconds;
@@ -1446,14 +1446,14 @@ void FPerformanceTrackingSystem::StartCharting()
 		GTargetFrameRatesForSummary.Add(FCString::Atoi(*FramerateString));
 	}
 
-	UE_LOG(LogChartCreation, Log, TEXT("Started creating FPS charts at %f seconds"), FPSChartStartTime);
+	UE_LOGF(LogChartCreation, Log, "Started creating FPS charts at %f seconds", FPSChartStartTime);
 }
 
 void FPerformanceTrackingSystem::StopCharting()
 {
 	FPSChartStopTime = FPlatformTime::Seconds();
 
-	UE_LOG(LogChartCreation, Log, TEXT("Stopped creating FPS charts at %f seconds"), FPSChartStopTime);
+	UE_LOGF(LogChartCreation, Log, "Stopped creating FPS charts at %f seconds", FPSChartStopTime);
 }
 
 //////////////////////////////////////////////////////////////////////
@@ -1510,7 +1510,7 @@ void UEngine::AddPerformanceDataConsumer(TSharedPtr<IPerformanceDataConsumer> Co
 
 	Consumer->StartCharting();
 
-	UE_LOG(LogChartCreation, Verbose, TEXT("AddPerformanceDataConsumer DataConsumers Count:%d"), ActivePerformanceDataConsumers.Num());
+	UE_LOGF(LogChartCreation, Verbose, "AddPerformanceDataConsumer DataConsumers Count:%d", ActivePerformanceDataConsumers.Num());
 }
 
 void UEngine::RemovePerformanceDataConsumer(TSharedPtr<IPerformanceDataConsumer> Consumer)
@@ -1524,7 +1524,7 @@ void UEngine::RemovePerformanceDataConsumer(TSharedPtr<IPerformanceDataConsumer>
 		GPerformanceTrackingSystem.StopCharting();
 	}
 
-	UE_LOG(LogChartCreation, Verbose, TEXT("RemovePerformanceDataConsumer DataConsumers Count:%d"), ActivePerformanceDataConsumers.Num());
+	UE_LOGF(LogChartCreation, Verbose, "RemovePerformanceDataConsumer DataConsumers Count:%d", ActivePerformanceDataConsumers.Num());
 }
 
 
@@ -1883,6 +1883,6 @@ void FPerformanceTrackingChart::DumpChartsToHTML(double WallClockElapsed, const 
 	// Save the resulting file back to disk.
 	FFileHelper::SaveStringToFile(FPSChart, *HTMLFilename);
 
-	UE_LOG(LogProfilingDebugging, Warning, TEXT( "FPS Chart (HTML) saved to %s" ), *IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*HTMLFilename));
+	UE_LOGF(LogProfilingDebugging, Warning, "FPS Chart (HTML) saved to %ls", *IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*HTMLFilename));
 }
 #endif // ALLOW_DEBUG_FILES

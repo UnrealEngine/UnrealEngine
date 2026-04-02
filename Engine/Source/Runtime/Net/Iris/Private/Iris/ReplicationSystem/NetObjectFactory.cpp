@@ -146,7 +146,7 @@ TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetObjectFactory::ReadHeader(UE::
 	if (ActualReadBits != ExpectedReadBits)
 	{
 		Reader->DoOverflow();
-		UE_LOG(LogIris, Error, TEXT("Found deserialization error in %s for %s. Header: %s. Source wrote %u bits but we read %u bits (delta: %d)"), *GetName(), *Handle.ToString(), Header.IsValid() ? *Header->ToString() : TEXT("invalid"), ExpectedReadBits, ActualReadBits, (ActualReadBits-ExpectedReadBits));
+		UE_LOGF(LogIris, Error, "Found deserialization error in %ls for %ls. Header: %ls. Source wrote %u bits but we read %u bits (delta: %d)", *GetName(), *Handle.ToString(), Header.IsValid() ? *Header->ToString() : TEXT("invalid"), ExpectedReadBits, ActualReadBits, (ActualReadBits-ExpectedReadBits));
 		ensureMsgf(ActualReadBits == ExpectedReadBits, TEXT("Found deserialization error in %s for %s"), *GetName(), *Handle.ToString());
 		return nullptr;
 	}

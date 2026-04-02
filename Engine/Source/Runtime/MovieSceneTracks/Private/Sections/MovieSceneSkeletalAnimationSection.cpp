@@ -325,7 +325,7 @@ void UMovieSceneSkeletalAnimationSection::PostLoad()
 			}
 #endif // WITH_EDITOR
 
-			UE_LOG(LogMovieScene, Warning, TEXT("%s Animation has set ForceRootLock to be used in Sequencer. If this animation is used in anywhere else using root motion, that will cause conflict."), *AnimSeq->GetName());
+			UE_LOGF(LogMovieScene, Warning, "%ls Animation has set ForceRootLock to be used in Sequencer. If this animation is used in anywhere else using root motion, that will cause conflict.", *AnimSeq->GetName());
 		}
 	}
 

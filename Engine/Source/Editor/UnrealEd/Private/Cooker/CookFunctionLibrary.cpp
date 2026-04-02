@@ -67,7 +67,7 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 	using namespace UE::Cook;
 	if (Object == nullptr)
 	{
-		UE_LOG(LogCook, Warning, TEXT("CookAsset expected an object to cook, but received nullptr"));
+		UE_LOGF(LogCook, Warning, "CookAsset expected an object to cook, but received nullptr");
 		return;
 	}
 
@@ -85,8 +85,8 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 
 	if(Package == GetTransientPackage())
 	{
-		UE_LOG(LogCook, Warning, 
-			TEXT("CookAsset cannot cook the transient package: %s"), *Object->GetPathName());
+		UE_LOGF(LogCook, Warning, 
+			"CookAsset cannot cook the transient package: %ls", *Object->GetPathName());
 		return;
 	}
 
@@ -96,15 +96,15 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		TargetPlatform = PMM->GetRunningTargetPlatform();
 		if (!TargetPlatform)
 		{
-			UE_LOG(LogCook, Warning, 
-				TEXT("Could not find any platform to cook for when requested to cook %s"), 
+			UE_LOGF(LogCook, Warning, 
+				"Could not find any platform to cook for when requested to cook %ls", 
 				*ForPlatform);
 			return;
 		}
 		else
 		{
-			UE_LOG(LogCook, Warning, 
-				TEXT("Could not find requested platform %s, fell back to %s!"), 
+			UE_LOGF(LogCook, Warning, 
+				"Could not find requested platform %ls, fell back to %ls!", 
 				*ForPlatform, *TargetPlatform->IniPlatformName());
 		}
 	}
@@ -117,8 +117,8 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 		UCommandlet::ParseCommandLine(*CookCommandlineArgs, Tokens, Switches);
 		if(Tokens.Num() > 0)
 		{
-			UE_LOG(LogCook, Warning, 
-				TEXT("CookAsset does not expect tokens - they have been discarded: %s"), 
+			UE_LOGF(LogCook, Warning, 
+				"CookAsset does not expect tokens - they have been discarded: %ls", 
 				*FString::Join(Tokens, TEXT(" ")));
 		}
 		if(Switches.Num() > 0)
@@ -126,8 +126,8 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 			bUnversioned = (Switches.RemoveSingle(TEXT("UNVERSIONED")) == 1); 
 			if(Switches.Num() > 0)
 			{
-				UE_LOG(LogCook, Warning, 
-					TEXT("CookAsset found switches it does not yet support - they have been discarded: %s"), 
+				UE_LOGF(LogCook, Warning, 
+					"CookAsset found switches it does not yet support - they have been discarded: %ls", 
 					*FString::Join(Switches, TEXT(" ")));
 			}
 		}
@@ -229,7 +229,7 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 	FSavePackageResultStruct Result = GEditor->Save(Package, Package->FindAssetInPackage(), *OutputName, SaveArgs);
 	if (!Result.IsSuccessful())
 	{
-		UE_LOG(LogCook, Warning, TEXT("Saving failed - asset not cooked!"));
+		UE_LOGF(LogCook, Warning, "Saving failed - asset not cooked!");
 	}
 	else
 	{
@@ -267,7 +267,7 @@ void UCookFunctionLibrary::CookAsset(UObject* Object, const FString& ForPlatform
 			{
 				ErrorMessage << TEXT("\n\t") << MessagePair.Value;
 			}
-			UE_LOG(LogCook, Warning, TEXT("%s"), *ErrorMessage);
+			UE_LOGF(LogCook, Warning, "%ls", *ErrorMessage);
 		}
 
 		// persist cook dependencies along side the loose files we wrote above..

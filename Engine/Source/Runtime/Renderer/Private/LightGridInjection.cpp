@@ -1707,7 +1707,7 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 
 			if (!bWarned)
 			{
-				UE_LOG(LogRenderer, Warning, TEXT("Exceeded indexable light count, glitches will be visible (%u / %llu)"), ForwardLightData.Num(), NumIndexableLights);
+				UE_LOGF(LogRenderer, Warning, "Exceeded indexable light count, glitches will be visible (%u / %llu)", ForwardLightData.Num(), NumIndexableLights);
 				bWarned = true;
 			}
 		}
@@ -2247,8 +2247,8 @@ void FLightGridFeedbackStatus::InitRHI(FRHICommandListBase& RHICmdList)
 
 				if (bWarn)
 				{
-					UE_LOG(LogRenderer, Warning, TEXT(	"Building light grid exceeded number of available entries (%u / %u). "
-														"Increase r.Forward.MaxCulledLightsPerCell to prevent potential visual artifacts."), AllocatedEntries, MaxEntries);
+					UE_LOGF(LogRenderer, Warning, "Building light grid exceeded number of available entries (%u / %u). "
+														"Increase r.Forward.MaxCulledLightsPerCell to prevent potential visual artifacts.", AllocatedEntries, MaxEntries);
 				}
 
 				MaxEntriesHighWaterMark = FMath::Max(MaxEntriesHighWaterMark, MaxEntries);
@@ -2260,7 +2260,7 @@ void FLightGridFeedbackStatus::InitRHI(FRHICommandListBase& RHICmdList)
 
 				if (bWarn)
 				{
-					UE_LOG(LogRenderer, Warning, TEXT("Building light grid exceeded number of available links, glitches will be visible (%u / %u)."), AllocatedLinks, MaxLinks);
+					UE_LOGF(LogRenderer, Warning, "Building light grid exceeded number of available links, glitches will be visible (%u / %u).", AllocatedLinks, MaxLinks);
 					bWarn = false;
 				}
 			}

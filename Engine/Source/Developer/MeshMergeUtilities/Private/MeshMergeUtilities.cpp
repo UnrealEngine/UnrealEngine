@@ -793,7 +793,7 @@ void FMeshMergeUtilities::PopulatePropertyEntry(const FMaterialProxySettings& Ma
 		}
 
 		default:
-			UE_LOG(LogMeshMerging, Error, TEXT("Unsupported TextureSizingType value. You should resolve the material texture size first with ResolveTextureSize()"));
+			UE_LOGF(LogMeshMerging, Error, "Unsupported TextureSizingType value. You should resolve the material texture size first with ResolveTextureSize()");
 
 	}
 	/** Check whether or not a constant value should be used for this property */
@@ -1179,7 +1179,7 @@ static TArray<FVector2D> GetCustomTextureCoordinates(const FMeshDescription& InM
 		bool bSuccess = FStaticMeshOperations::GenerateUV(InMeshDescription, GenerateUVOptions, CustomTextureCoordinates);
 		if (!bSuccess)
 		{
-			UE_LOG(LogMeshMerging, Warning, TEXT("GenerateUV: Failed to pack UVs for static mesh \"%s\" (num triangles = %d, texture resolution = %d)."), *InStaticMesh->GetName(), InMeshDescription.Triangles().Num(), InMeshProxySettings.MaterialSettings.TextureSize.GetMax());
+			UE_LOGF(LogMeshMerging, Warning, "GenerateUV: Failed to pack UVs for static mesh \"%ls\" (num triangles = %d, texture resolution = %d).", *InStaticMesh->GetName(), InMeshDescription.Triangles().Num(), InMeshProxySettings.MaterialSettings.TextureSize.GetMax());
 			CustomTextureCoordinates.Empty();
 		}
 	}
@@ -1503,7 +1503,7 @@ void FMeshMergeUtilities::CreateProxyMesh(const TArray<AActor*>& InActors, const
 	// No actors given as input
 	if (InActors.Num() == 0)
 	{
-		UE_LOG(LogMeshMerging, Log, TEXT("No actors specified to generate a proxy mesh for"));
+		UE_LOGF(LogMeshMerging, Log, "No actors specified to generate a proxy mesh for");
 		return;
 	}
 
@@ -1530,14 +1530,14 @@ void FMeshMergeUtilities::CreateProxyMesh(const TArray<UStaticMeshComponent*>& I
 	// Error/warning checking for input
 	if (ReductionModule.GetMeshMergingInterface() == nullptr)
 	{
-		UE_LOG(LogMeshMerging, Error, TEXT("No mesh reduction module available. You must enable a plugin that provides that functionality (ex: ProxyLODPlugin)"));
+		UE_LOGF(LogMeshMerging, Error, "No mesh reduction module available. You must enable a plugin that provides that functionality (ex: ProxyLODPlugin)");
 		return;
 	}
 
 	// Check that the delegate has a func-ptr bound to it
 	if (!InProxyCreatedDelegate.IsBound())
 	{
-		UE_LOG(LogMeshMerging, Warning, TEXT("Invalid (unbound) delegate for returning generated proxy mesh"));
+		UE_LOGF(LogMeshMerging, Warning, "Invalid (unbound) delegate for returning generated proxy mesh");
 		return;
 	}
 
@@ -1549,7 +1549,7 @@ void FMeshMergeUtilities::CreateProxyMesh(const TArray<UStaticMeshComponent*>& I
 	// No actors given as input
 	if (ComponentsToMerge.Num() == 0)
 	{
-		UE_LOG(LogMeshMerging, Log, TEXT("No static mesh specified to generate a proxy mesh for"));
+		UE_LOGF(LogMeshMerging, Log, "No static mesh specified to generate a proxy mesh for");
 		
 		TArray<UObject*> OutAssetsToSync;
 		InProxyCreatedDelegate.ExecuteIfBound(InGuid, OutAssetsToSync);
@@ -1561,7 +1561,7 @@ void FMeshMergeUtilities::CreateProxyMesh(const TArray<UStaticMeshComponent*>& I
 	// In case outer is null ProxyBasePackageName has to be long package name
 	if (InOuter == nullptr && FPackageName::IsShortPackageName(InProxyBasePackageName))
 	{
-		UE_LOG(LogMeshMerging, Warning, TEXT("Invalid long package name: '%s'."), *InProxyBasePackageName);
+		UE_LOGF(LogMeshMerging, Warning, "Invalid long package name: '%ls'.", *InProxyBasePackageName);
 		return;
 	}
 
@@ -2519,7 +2519,7 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 			if (TempChannel == INDEX_NONE)
 			{
 				// Output warning message
-				UE_LOG(LogMeshMerging, Warning, TEXT("Failed to find an available channel for Lightmap UVs. Lightmap UVs will not be generated."));
+				UE_LOGF(LogMeshMerging, Warning, "Failed to find an available channel for Lightmap UVs. Lightmap UVs will not be generated.");
 			}
 			return TempChannel;
 		}
@@ -2576,11 +2576,8 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 				Package->Modify();
 
 				// Let user know name of merged static mesh has changed
-				UE_LOG(LogMeshMerging, Warning,
-					TEXT("Cannot create %s %s.%s\n")
-					TEXT("An object with the same fully qualified name but a different class already exists.\n")
-					TEXT("\tExisting Object: %s\n")
-					TEXT("The merged mesh will be named %s.%s"),
+				UE_LOGF(LogMeshMerging, Warning,
+					"Cannot create %ls %ls.%ls\n" "An object with the same fully qualified name but a different class already exists.\n" "\tExisting Object: %ls\n" "The merged mesh will be named %ls.%ls",
 					*UStaticMesh::StaticClass()->GetName(), *ExistingObject->GetOutermost()->GetPathName(),	*ExistingObject->GetName(),
 					*ExistingObject->GetFullName(), *Package->GetPathName(), *AssetName);
 			}
@@ -2681,7 +2678,7 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 				}
 				else
 				{
-					UE_LOG(LogMeshMerging, Error, TEXT("Merged mesh is referencing a non-asset material (\"%s\"). This material can't be referenced outside it's package as it is not public. Clearing out material entry in the final mesh."), *Material->GetPathName());
+					UE_LOGF(LogMeshMerging, Error, "Merged mesh is referencing a non-asset material (\"%ls\"). This material can't be referenced outside it's package as it is not public. Clearing out material entry in the final mesh.", *Material->GetPathName());
 					Material = nullptr; // do not save non-asset materials
 				}
 			}
@@ -2784,7 +2781,7 @@ void FMeshMergeUtilities::MergeComponentsToStaticMesh(const TArray<UPrimitiveCom
 	}
 	else
 	{
-		UE_LOG(LogMeshMerging, Display, TEXT("MergeComponentsToStaticMesh: Skipped creation of a static mesh asset as no input meshes were provided"));
+		UE_LOGF(LogMeshMerging, Display, "MergeComponentsToStaticMesh: Skipped creation of a static mesh asset as no input meshes were provided");
 	}
 }
 
@@ -3107,7 +3104,7 @@ void FMeshMergeUtilities::CreateMergedMaterial(FMeshMergeDataTracker& InDataTrac
 		}
 		else
 		{
-			UE_LOG(LogMeshMerging, Warning, TEXT("GenerateUV: Failed to pack UVs for static mesh"));
+			UE_LOGF(LogMeshMerging, Warning, "GenerateUV: Failed to pack UVs for static mesh");
 		}
 	}
 

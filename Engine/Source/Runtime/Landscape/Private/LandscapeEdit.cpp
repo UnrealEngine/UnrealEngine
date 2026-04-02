@@ -510,7 +510,7 @@ bool ULandscapeComponent::ValidateCombinationMaterial(UMaterialInstanceConstant*
 
 	if (TerrainLayerWeightParameters.Num() != ComponentWeightmapAllocations.Num())
 	{
-		UE_LOG(LogLandscape, Display, TEXT("Material instance %s in landscape component %s doesn't match the expected shader combination: different number of allocations (expected: %i, found: %i)"),
+		UE_LOGF(LogLandscape, Display, "Material instance %ls in landscape component %ls doesn't match the expected shader combination: different number of allocations (expected: %i, found: %i)",
 			*InCombinationMaterial->GetName(), *GetPathName(), ComponentWeightmapAllocations.Num(), TerrainLayerWeightParameters.Num());
 
 		return false;
@@ -520,7 +520,7 @@ bool ULandscapeComponent::ValidateCombinationMaterial(UMaterialInstanceConstant*
 	{
 		if (Allocation.LayerInfo == nullptr)
 		{
-			UE_LOG(LogLandscape, Display, TEXT("Material instance %s in landscape component %s doesn't match the expected shader combination: invalid layer info"),
+			UE_LOGF(LogLandscape, Display, "Material instance %ls in landscape component %ls doesn't match the expected shader combination: invalid layer info",
 				*InCombinationMaterial->GetName(), *GetPathName());
 
 			return false;
@@ -533,7 +533,7 @@ bool ULandscapeComponent::ValidateCombinationMaterial(UMaterialInstanceConstant*
 					&& (TerrainLayerWeightParameter.WeightmapIndex == Allocation.WeightmapTextureIndex));
 			})))
 		{
-			UE_LOG(LogLandscape, Display, TEXT("Material instance %s in landscape component %s doesn't match the expected shader combination: missing layer %s"),
+			UE_LOGF(LogLandscape, Display, "Material instance %ls in landscape component %ls doesn't match the expected shader combination: missing layer %ls",
 				*InCombinationMaterial->GetName(), *GetPathName(), *Allocation.LayerInfo->GetLayerName().ToString());
 
 			return false;
@@ -622,7 +622,7 @@ UMaterialInstanceConstant* ULandscapeComponent::GetCombinationMaterial(FMaterial
 			ULandscapeMaterialInstanceConstant* LandscapeCombinationMaterialInstance = NewObject<ULandscapeMaterialInstanceConstant>(GetOuter());
 			LandscapeCombinationMaterialInstance->bMobile = bMobile;
 			CombinationMaterialInstance = LandscapeCombinationMaterialInstance;
-			UE_LOG(LogLandscape, Verbose, TEXT("Looking for key %s, making new combination %s"), *LayerKey, *CombinationMaterialInstance->GetName());
+			UE_LOGF(LogLandscape, Verbose, "Looking for key %ls, making new combination %ls", *LayerKey, *CombinationMaterialInstance->GetName());
 			Proxy->MaterialInstanceConstantMap.Add(*LayerKey, CombinationMaterialInstance);
 			CombinationMaterialInstance->SetParentEditorOnly(MaterialToUse, false);
 
@@ -1146,7 +1146,7 @@ TArray<UTexture*> ULandscapeComponent::RepairInvalidTextures()
 		Texture->ConditionalPostLoad();
 		if (!IsValidLandscapeTextureSourceData(*Texture))
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Invalid data found in texture %s from landscape component %s : clearing data."), *Texture->GetName(), *GetPathName());
+			UE_LOGF(LogLandscape, Error, "Invalid data found in texture %ls from landscape component %ls : clearing data.", *Texture->GetName(), *GetPathName());
 			const bool bClear = true;
 			CreateEmptyTextureMips(CastChecked<UTexture2D>(Texture), ELandscapeTextureUsage::Unknown, ELandscapeTextureType::Unknown, bClear);
 			Texture->PostEditChange();
@@ -3291,7 +3291,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 			}
 
 
-			UE_LOG(LogLandscape, VeryVerbose, TEXT("%s needs %d alphamaps"), *LandscapeComponent->GetName(), EditingAlphaLayerData.Num());
+			UE_LOGF(LogLandscape, VeryVerbose, "%ls needs %d alphamaps", *LandscapeComponent->GetName(), EditingAlphaLayerData.Num());
 
 			TArray<FWeightmapLayerAllocationInfo>& ComponentWeightmapLayerAllocations = LandscapeComponent->GetWeightmapLayerAllocations();
 
@@ -3390,7 +3390,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 			// Pointers to the texture data where we'll store each layer. Stride is 4 (FColor)
 			TArray<uint8*> WeightmapTextureDataPointers;
 
-			UE_LOG(LogLandscape, VeryVerbose, TEXT("%s needs %d weightmap channels"), *LandscapeComponent->GetName(), WeightValues.Num());
+			UE_LOGF(LogLandscape, VeryVerbose, "%ls needs %d weightmap channels", *LandscapeComponent->GetName(), WeightValues.Num());
 
 			// Find texture channels to store each layer.
 			int32 LayerIndex = 0;
@@ -3429,7 +3429,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 					ULandscapeWeightmapUsage* WeightmapUsage = WeightmapUsageMap.FindChecked(Allocation.Texture);
 					ComponentWeightmapTexturesUsage.Add(WeightmapUsage);
 
-					UE_LOG(LogLandscape, VeryVerbose, TEXT("  ==> Storing %d channels starting at %s[%d]"), RemainingLayers, *Allocation.Texture->GetName(), Allocation.ChannelsInUse);
+					UE_LOGF(LogLandscape, VeryVerbose, "  ==> Storing %d channels starting at %ls[%d]", RemainingLayers, *Allocation.Texture->GetName(), Allocation.ChannelsInUse);
 
 					for (int32 i = 0; i < RemainingLayers; i++)
 					{
@@ -3469,7 +3469,7 @@ void ALandscapeProxy::Import(const FGuid& InGuid, int32 InMinX, int32 InMinY, in
 					ULandscapeWeightmapUsage* WeightmapUsage = WeightmapUsageMap.Add(WeightmapTexture, CreateWeightmapUsage());
 					ComponentWeightmapTexturesUsage.Add(WeightmapUsage);
 
-					UE_LOG(LogLandscape, VeryVerbose, TEXT("  ==> Storing %d channels in new texture %s"), ThisAllocationLayers, *WeightmapTexture->GetName());
+					UE_LOGF(LogLandscape, VeryVerbose, "  ==> Storing %d channels in new texture %ls", ThisAllocationLayers, *WeightmapTexture->GetName());
 
 					WeightmapTextureDataPointers.Add((uint8*)&MipData->R);
 					ComponentWeightmapLayerAllocations[LayerIndex + 0].WeightmapTextureIndex = static_cast<uint8>(ComponentWeightmapTextures.Num());
@@ -4024,12 +4024,12 @@ TSharedRef<UE::Landscape::Nanite::FAsyncBuildData> ALandscapeProxy::MakeAsyncNan
 
 		if (AsyncBuildData->InputComponents.Num() == 0)
 		{
-			UE_LOG(LogLandscape, Verbose, TEXT("%s : no Nanite mesh to export"), *GetActorNameOrLabel());
+			UE_LOGF(LogLandscape, Verbose, "%ls : no Nanite mesh to export", *GetActorNameOrLabel());
 		}
 
 		if (AsyncBuildData->InputMaterials.Num() > NANITE_MAX_CLUSTER_MATERIALS)
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("%s : Nanite landscape mesh would have more than %i materials, which is currently not supported. Please reduce the number of components in this landscape actor to enable Nanite."), *GetActorNameOrLabel(), NANITE_MAX_CLUSTER_MATERIALS)
+			UE_LOGF(LogLandscape, Warning, "%ls : Nanite landscape mesh would have more than %i materials, which is currently not supported. Please reduce the number of components in this landscape actor to enable Nanite.", *GetActorNameOrLabel(), NANITE_MAX_CLUSTER_MATERIALS)
 		}
 
 		for (ULandscapeComponent* LandscapeComponent : InComponentsToExport)
@@ -4093,7 +4093,7 @@ bool ALandscapeProxy::ExportToRawMeshDataCopy(const FRawMeshExportParams& InExpo
 	ON_SCOPE_EXIT
 	{
 		double StartupDuration = FPlatformTime::Seconds() - StartTime;
-		UE_LOG(LogLandscape, Verbose, TEXT("ExportToRawMeshDataCopy took %0.4f seconds for %i vertices, %i polygons"), StartupDuration, Mesh.Vertices().GetArraySize(), Mesh.Polygons().GetArraySize());
+		UE_LOGF(LogLandscape, Verbose, "ExportToRawMeshDataCopy took %0.4f seconds for %i vertices, %i polygons", StartupDuration, Mesh.Vertices().GetArraySize(), Mesh.Polygons().GetArraySize());
 	};
 
 	check(InExportParams.ExportLOD == AsyncData.LOD);
@@ -5981,7 +5981,7 @@ void ALandscapeProxy::PostEditChangeProperty(FPropertyChangedEvent& PropertyChan
 				{
 					// Arbitrarily favor the X axis as the uniform scale value (but retain the sign of Y) : 
 					ModifiedScale.Y = FMath::Abs(OriginalScale.X) * FMath::Sign(OriginalScale.Y);
-					UE_LOG(LogLandscape, Warning, TEXT("Non-uniform XY scale for landscape (%f, %f) : scale will be forced to (%f, %f)"), OriginalScale.X, OriginalScale.Y, ModifiedScale.X, ModifiedScale.Y);
+					UE_LOGF(LogLandscape, Warning, "Non-uniform XY scale for landscape (%f, %f) : scale will be forced to (%f, %f)", OriginalScale.X, OriginalScale.Y, ModifiedScale.X, ModifiedScale.Y);
 				}
 			}
 
@@ -6522,7 +6522,7 @@ bool ULandscapeInfo::CanDeleteLandscape(FText& OutReason) const
 							// this is a bit of a messed up state that we can encounter after an initial save
 							// where the proxy is loaded but not registered with the world
 							// TODO [chris.tchou] : figure out how to fix this for real so we don't get into this state
-							UE_LOG(LogLandscape, Display, TEXT("The Landscape Proxy '%p' is loaded and valid, but not registered. This may cause incorrect display in the outliner view. You can reload the level to correct this."),
+							UE_LOGF(LogLandscape, Display, "The Landscape Proxy '%p' is loaded and valid, but not registered. This may cause incorrect display in the outliner view. You can reload the level to correct this.",
 								LandscapeProxy);
 
 							// since this proxy was not counted in the registered proxy loop above, count it here
@@ -7063,8 +7063,8 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 
 	if (!bInForceReallocate)
 	{
-		// UE_LOG(LogLandscape, Log, TEXT("----------------------"));
-		// UE_LOG(LogLandscape, Log, TEXT("Component %s needs %d layers (%d new)"), *GetName(), WeightmapLayerAllocations.Num(), NeededNewChannels);
+		// UE_LOGF(LogLandscape, Log, "----------------------");
+		// UE_LOGF(LogLandscape, Log, "Component %ls needs %d layers (%d new)", *GetName(), WeightmapLayerAllocations.Num(), NeededNewChannels);
 
 		// See if our existing textures have sufficient space
 		int32 ExistingTexAvailableChannels = 0;
@@ -7083,7 +7083,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 
 		if (ExistingTexAvailableChannels >= NeededNewChannels)
 		{
-			// UE_LOG(LogLandscape, Log, TEXT("Existing texture has available channels"));
+			// UE_LOGF(LogLandscape, Log, "Existing texture has available channels");
 
 			// Allocate using our existing textures' spare channels.
 			int32 CurrentAlloc = 0;
@@ -7134,7 +7134,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 		}
 	}
 
-	// UE_LOG(LogLandscape, Log, TEXT("Reallocating."));
+	// UE_LOGF(LogLandscape, Log, "Reallocating.");
 
 	// We are totally reallocating the weightmap
 	int32 TotalNeededChannels = ComponentWeightmapLayerAllocations.Num();
@@ -7144,7 +7144,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 	
 	while (TotalNeededChannels > 0)
 	{
-		// UE_LOG(LogLandscape, Log, TEXT("Still need %d channels"), TotalNeededChannels);
+		// UE_LOGF(LogLandscape, Log, "Still need %d channels", TotalNeededChannels);
 
 		UTexture2D* CurrentWeightmapTexture = nullptr;
 		ULandscapeWeightmapUsage* CurrentWeightmapUsage = nullptr;
@@ -7155,7 +7155,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 		// For now, this will be left as is.
 		if (TotalNeededChannels < 4)
 		{
-			// UE_LOG(LogLandscape, Log, TEXT("Looking for nearest"));
+			// UE_LOGF(LogLandscape, Log, "Looking for nearest");
 
 			// see if we can find a suitable existing weightmap texture with sufficient channels
 			int32 BestDistanceSquared = MAX_int32;
@@ -7237,7 +7237,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 			// Store it in the usage map
 			CurrentWeightmapUsage = TargetProxy->WeightmapUsageMap.Add(CurrentWeightmapTexture, TargetProxy->CreateWeightmapUsage());
 			CurrentWeightmapUsage->LayerGuid = InEditLayerGuid;
-			// UE_LOG(LogLandscape, Log, TEXT("Making a new texture %s"), *CurrentWeightmapTexture->GetName());
+			// UE_LOGF(LogLandscape, Log, "Making a new texture %ls", *CurrentWeightmapTexture->GetName());
 		}
 		else
 		{
@@ -7250,7 +7250,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 
 		for (int32 ChanIdx = 0; ChanIdx < 4 && TotalNeededChannels > 0; ChanIdx++)
 		{
-			// UE_LOG(LogLandscape, Log, TEXT("Finding allocation for layer %d"), CurrentLayer);
+			// UE_LOGF(LogLandscape, Log, "Finding allocation for layer %d", CurrentLayer);
 			if (CurrentWeightmapUsage->ChannelUsage[ChanIdx] == nullptr)
 			{
 				// Use this allocation
@@ -7262,7 +7262,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 					if (DataInterface)
 					{
 						DataInterface->ZeroTextureChannel(CurrentWeightmapTexture, ChanIdx);
-						// UE_LOG(LogLandscape, Log, TEXT("Zeroing out channel %s.%d"), *CurrentWeightmapTexture->GetName(), ChanIdx);
+						// UE_LOGF(LogLandscape, Log, "Zeroing out channel %ls.%d", *CurrentWeightmapTexture->GetName(), ChanIdx);
 					}
 				}
 				else
@@ -7274,7 +7274,7 @@ TArray<UTexture*> ULandscapeComponent::ReallocateWeightmaps(FLandscapeEditDataIn
 					{
 						DataInterface->CopyTextureChannel(CurrentWeightmapTexture, ChanIdx, OldWeightmapTexture, AllocInfo.WeightmapTextureChannel);
 						DataInterface->ZeroTextureChannel(OldWeightmapTexture, AllocInfo.WeightmapTextureChannel);
-						// UE_LOG(LogLandscape, Log, TEXT("Copying old channel (%s).%d to new channel (%s).%d"), *OldWeightmapTexture->GetName(), AllocInfo.WeightmapTextureChannel, *CurrentWeightmapTexture->GetName(), ChanIdx);
+						// UE_LOGF(LogLandscape, Log, "Copying old channel (%ls).%d to new channel (%ls).%d", *OldWeightmapTexture->GetName(), AllocInfo.WeightmapTextureChannel, *CurrentWeightmapTexture->GetName(), ChanIdx);
 					}
 
 					// Remove the old allocation
@@ -7617,7 +7617,7 @@ bool ALandscapeStreamingProxy::IsValidLandscapeActor(ALandscape* Landscape)
 
 				if (!bCompatibleSize)
 				{
-					UE_LOG(LogLandscape, Warning, TEXT("Landscape streaming proxy %s's setup (Num Quads = %i, Num Subsections = %i, Num Quads per Subsection = %i) is not compatible with landscape actor %s (Num Quads = %i, Num Subsections = %i, Num Quads per Subsection = %i)"), 
+					UE_LOGF(LogLandscape, Warning, "Landscape streaming proxy %ls's setup (Num Quads = %i, Num Subsections = %i, Num Quads per Subsection = %i) is not compatible with landscape actor %ls (Num Quads = %i, Num Subsections = %i, Num Quads per Subsection = %i)", 
 						*GetName(), ComponentSizeQuads, NumSubsections, SubsectionSizeQuads, *Landscape->GetName(), Landscape->ComponentSizeQuads, Landscape->NumSubsections, Landscape->SubsectionSizeQuads);
 				}
 				return bCompatibleSize;
@@ -8172,7 +8172,7 @@ bool ALandscapeProxy::LandscapeImportHeightmapFromRenderTarget(UTextureRenderTar
 	HeightmapAccessor.SetData(MinX, MinY, SampleRect.Width() - 1, SampleRect.Height() - 1, HeightData.GetData());
 
 	double SecondsTaken = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycle);
-	UE_LOG(LogLandscapeBP, Display, TEXT("Took %f seconds to import heightmap from render target."), SecondsTaken);
+	UE_LOGF(LogLandscapeBP, Display, "Took %f seconds to import heightmap from render target.", SecondsTaken);
 
 	return true;
 }
@@ -8315,7 +8315,7 @@ bool ALandscapeProxy::LandscapeExportHeightmapToRenderTarget(UTextureRenderTarge
 	FlushRenderingCommands();
 
 	double SecondsTaken = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartCycle);
-	UE_LOG(LogLandscapeBP, Display, TEXT("Took %f seconds to export heightmap to render target."), SecondsTaken);
+	UE_LOGF(LogLandscapeBP, Display, "Took %f seconds to export heightmap to render target.", SecondsTaken);
 #endif
 	return true;
 }
@@ -8423,7 +8423,7 @@ bool ALandscapeProxy::LandscapeImportWeightmapFromRenderTarget(UTextureRenderTar
 				AlphamapAccessor.SetData(MinX, MinY, MaxX, MaxY, LayerData.GetData(), ELandscapeLayerPaintingRestriction::None);
 
 				uint64 CycleEnd = FPlatformTime::Cycles64();
-				UE_LOG(LogLandscape, Verbose, TEXT("Took %f seconds to import heightmap from render target"), FPlatformTime::ToSeconds64(CycleEnd));
+				UE_LOGF(LogLandscape, Verbose, "Took %f seconds to import heightmap from render target", FPlatformTime::ToSeconds64(CycleEnd));
 
 				return true;
 			}

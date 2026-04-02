@@ -16,8 +16,8 @@ struct FPlatformOpenGLDevice;
 /** OpenGL Logging. */
 OPENGLDRV_API DECLARE_LOG_CATEGORY_EXTERN(LogOpenGL, Log, VeryVerbose);
 
-#define UGL_REQUIRED_VOID			{ UE_LOG(LogOpenGL,Fatal,TEXT("%s is not supported."), ANSI_TO_TCHAR(__FUNCTION__)); }
-#define UGL_REQUIRED(ReturnValue)	{ UE_LOG(LogOpenGL,Fatal,TEXT("%s is not supported."), ANSI_TO_TCHAR(__FUNCTION__)); return (ReturnValue); }
+#define UGL_REQUIRED_VOID			{ UE_LOGF(LogOpenGL,Fatal,"%ls is not supported.", ANSI_TO_TCHAR(__FUNCTION__)); }
+#define UGL_REQUIRED(ReturnValue)	{ UE_LOGF(LogOpenGL,Fatal,"%ls is not supported.", ANSI_TO_TCHAR(__FUNCTION__)); return (ReturnValue); }
 #define UGL_OPTIONAL_VOID			{ }
 #define UGL_OPTIONAL(ReturnValue)	{ return (ReturnValue); }
 
@@ -314,7 +314,7 @@ public:
 		GLenum CompleteResult = glCheckFramebufferStatus(GL_FRAMEBUFFER);
 		if (CompleteResult != GL_FRAMEBUFFER_COMPLETE)
 		{
-				UE_LOG(LogOpenGL, Fatal,TEXT("Framebuffer not complete. Status = 0x%x"), CompleteResult);
+				UE_LOGF(LogOpenGL, Fatal,"Framebuffer not complete. Status = 0x%x", CompleteResult);
 		}
 #endif 
 	}

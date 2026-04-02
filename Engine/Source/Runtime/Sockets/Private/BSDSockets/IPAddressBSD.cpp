@@ -197,7 +197,7 @@ void FInternetAddrBSD::SetIp(const TCHAR* InAddr, bool& bIsValid)
 	}
 	else
 	{
-		UE_LOG(LogSockets, Verbose, TEXT("SocketSubsystem pointer is null, cannot resolve the stringed address"));
+		UE_LOGF(LogSockets, Verbose, "SocketSubsystem pointer is null, cannot resolve the stringed address");
 	}
 }
 
@@ -361,7 +361,7 @@ void FInternetAddrBSD::SetAnyAddress()
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Could not determine the default protocol to use in SetAnyAddress!"));
+		UE_LOGF(LogSockets, Warning, "Could not determine the default protocol to use in SetAnyAddress!");
 	}
 }
 
@@ -395,7 +395,7 @@ void FInternetAddrBSD::SetBroadcastAddress()
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Could not determine the default protocol to use in SetBroadcastAddress!"));
+		UE_LOGF(LogSockets, Warning, "Could not determine the default protocol to use in SetBroadcastAddress!");
 	}
 }
 
@@ -437,7 +437,7 @@ void FInternetAddrBSD::SetLoopbackAddress()
 	}
 	else
 	{
-		UE_LOG(LogSockets, Warning, TEXT("Could not determine the default protocol to use in SetLoopbackAddress!"));
+		UE_LOGF(LogSockets, Warning, "Could not determine the default protocol to use in SetLoopbackAddress!");
 	}
 }
 
@@ -490,7 +490,7 @@ FString FInternetAddrBSD::ToString(bool bAppendPort) const
 			}
 		}
 #else
-		UE_LOG(LogSockets, Error, TEXT("Platform has no getnameinfo(), but did not override FInternetAddrBSD::ToString()"));
+		UE_LOGF(LogSockets, Error, "Platform has no getnameinfo(), but did not override FInternetAddrBSD::ToString()");
 #endif
 		return ReturnVal;
 	});

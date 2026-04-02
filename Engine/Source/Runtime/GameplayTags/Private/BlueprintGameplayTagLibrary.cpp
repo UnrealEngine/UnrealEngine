@@ -141,8 +141,8 @@ void UBlueprintGameplayTagLibrary::GetAllActorsOfClassMatchingTagQuery(UObject* 
 				{
 					if (!bHasLoggedMissingInterface)
 					{
-						UE_LOG(LogGameplayTags, Warning,
-							TEXT("At least one actor (%s) of class %s does not implement IGameplTagAssetInterface.  Unable to find owned tags, so cannot determine if actor matches gameplay tag query.  Presuming it does not."),
+						UE_LOGF(LogGameplayTags, Warning,
+							"At least one actor (%ls) of class %ls does not implement IGameplTagAssetInterface.  Unable to find owned tags, so cannot determine if actor matches gameplay tag query.  Presuming it does not.",
 							*Actor->GetName(), *ActorClass->GetName());
 						bHasLoggedMissingInterface = true;
 					}

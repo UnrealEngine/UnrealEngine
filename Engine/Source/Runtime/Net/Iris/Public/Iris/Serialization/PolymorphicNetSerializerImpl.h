@@ -377,7 +377,7 @@ void TPolymorphicStructNetSerializerImpl<ExternalSourceType, ExternalSourceItemT
 		if (ScriptStruct)
 		{
 			Context.SetError(NetError_PolymorphicStructNetSerializer_InvalidStructType);
-			UE_LOG(LogIris, Warning, TEXT("TPolymorphicStructNetSerializerImpl::Quantize Trying to quantize unregistered ScriptStruct type %s."), ToCStr(ScriptStruct->GetName()));
+			UE_LOGF(LogIris, Warning, "TPolymorphicStructNetSerializerImpl::Quantize Trying to quantize unregistered ScriptStruct type %ls.", ToCStr(ScriptStruct->GetName()));
 		}
 	}
 
@@ -814,7 +814,7 @@ void TPolymorphicArrayStructNetSerializerImpl<ExternalSourceType, ExternalSource
 			if (ScriptStruct)
 			{
 				Context.SetError(NetError_PolymorphicStructNetSerializer_InvalidStructType);
-				UE_LOG(LogIris, Warning,  TEXT("TPolymorphicArrayStructNetSerializerImpl::Quantize Trying to quantize unregistered ScriptStruct type %s."), ToCStr(ScriptStruct->GetName()));
+				UE_LOGF(LogIris, Warning,  "TPolymorphicArrayStructNetSerializerImpl::Quantize Trying to quantize unregistered ScriptStruct type %ls.", ToCStr(ScriptStruct->GetName()));
 			}
 		}
 	}

@@ -273,7 +273,7 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 	// all benchmarks failed
 	if (bAllHostsFailed)
 	{
-		UE_LOG(LogHttpHostBuilder, Display, TEXT("No valid host found as all benchmark attempts had errors"));
+		UE_LOGF(LogHttpHostBuilder, Display, "No valid host found as all benchmark attempts had errors");
 
 		OutHost.Reset();
 		OutHost.Append(InHostCandidates[0]);
@@ -294,12 +294,12 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 		if (!bValidHostFound)
 		{
 			// warn that benchmarking is taking a lot of time
-			UE_LOG(LogHttpHostBuilder, Display, TEXT("HTTP Benchmarking is slow, continuing to wait to determine ideal host..."));
+			UE_LOGF(LogHttpHostBuilder, Display, "HTTP Benchmarking is slow, continuing to wait to determine ideal host...");
 
 			bValidHostFound = HostBenchmarkDone.WaitFor(FMonotonicTimeSpan::FromSeconds(TimeoutSeconds));
 			if (!bValidHostFound)
 			{
-				UE_LOG(LogHttpHostBuilder, Display, TEXT("No valid host found while benchmarking after timeout was reached"));
+				UE_LOGF(LogHttpHostBuilder, Display, "No valid host found while benchmarking after timeout was reached");
 
 				OutHost.Reset();
 				OutHost.Append(InHostCandidates[0]);
@@ -327,7 +327,7 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 				OutHost.Append(InHostCandidates[0]);
 				OutLatency = 0.0;
 
-				UE_LOG(LogHttpHostBuilder, Display, TEXT("Failed to determine fastest host option because we had no valid options"));
+				UE_LOGF(LogHttpHostBuilder, Display, "Failed to determine fastest host option because we had no valid options");
 			}
 		}
 	}
@@ -335,7 +335,7 @@ bool FHttpHostBuilder::BenchmarkHostList(TConstArrayView<FString> InHostCandidat
 	const double EndTime = FPlatformTime::Seconds();
 	const double BenchmarkingDuration = EndTime - StartTime;
 
-	UE_LOG(LogHttpHostBuilder, Display, TEXT("Resolved to using host '%hs' based on HTTP benchmark with a estimated latency of '%.0fms'. Spent %.0fms doing benchmarking."), *OutHost, OutLatency * 1000, BenchmarkingDuration * 1000);
+	UE_LOGF(LogHttpHostBuilder, Display, "Resolved to using host '%s' based on HTTP benchmark with a estimated latency of '%.0fms'. Spent %.0fms doing benchmarking.", *OutHost, OutLatency * 1000, BenchmarkingDuration * 1000);
 	return true;
 }
 

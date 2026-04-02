@@ -97,7 +97,7 @@ bool FReadOnlyCVARCache::MobileAllowFramebufferFetchIniValue(EShaderPlatform Pla
 
 void FReadOnlyCVARCache::Initialize()
 {
-	UE_LOG(LogInit, Log, TEXT("Initializing FReadOnlyCVARCache"));
+	UE_LOGF(LogInit, Log, "Initializing FReadOnlyCVARCache");
 
 	const auto CVarSupportStationarySkylight = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportStationarySkylight"));
 	const auto CVarSupportLowQualityLightmaps = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.SupportLowQualityLightmaps"));

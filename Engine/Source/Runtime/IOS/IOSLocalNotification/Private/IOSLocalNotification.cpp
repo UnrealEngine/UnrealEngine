@@ -184,7 +184,7 @@ int32 FIOSLocalNotificationService::ScheduleLocalNotificationAtTimeOverrideId(co
 		UNUserNotificationCenter *Center = [UNUserNotificationCenter currentNotificationCenter];
 		[Center addNotificationRequest : Request withCompletionHandler : ^ (NSError * _Nullable error) {
 			if (error != nil) {
-				UE_LOG(LogIOSLocalNotification, Warning, TEXT("Error scheduling notification: %d"), CurrentNotificationId);
+				UE_LOGF(LogIOSLocalNotification, Warning, "Error scheduling notification: %d", CurrentNotificationId);
 			}
 		}];
 		[Content release];
@@ -217,7 +217,7 @@ int32 FIOSLocalNotificationService::ScheduleLocalNotificationBadgeAtTime(const F
 		UNUserNotificationCenter *Center = [UNUserNotificationCenter currentNotificationCenter];
 		[Center addNotificationRequest:Request withCompletionHandler:^(NSError * _Nullable error) {
 			if (error != nil) {
-				UE_LOG(LogIOSLocalNotification, Warning, TEXT("Error scheduling notification: %d"), CurrentNotificationId);
+				UE_LOGF(LogIOSLocalNotification, Warning, "Error scheduling notification: %d", CurrentNotificationId);
 			}
 		}];
 		[Content release];

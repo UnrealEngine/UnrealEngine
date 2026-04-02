@@ -338,7 +338,7 @@ void ResolveChunksToInstall(
 
 		if (ResolvedChunks == nullptr)
 		{
-			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Failed to resolve I/O store chunk for package ID '%s'"), *LexToString(PackageId));
+			UE_LOGF(LogIoStoreOnDemand, Warning, "Failed to resolve I/O store chunk for package ID '%ls'", *LexToString(PackageId));
 			continue;
 		}
 
@@ -521,12 +521,12 @@ void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallReque
 					}
 #endif // !UE_BUILD_SHIPPING
 
-					UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Cancelling install request, ContentHandle=(%s)"),
+					UE_LOGF(LogIoStoreOnDemand, Verbose, "Cancelling install request, ContentHandle=(%ls)",
 						*LexToString(Install.Args.ContentHandle));
 
 					int32 NumCancelled = 0;
 					TryCancelHttpRequestsForInstallRequest(Install, NumCancelled);
-					UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Cancelled %d HTTP request(s) due to install request cancellation"), NumCancelled);
+					UE_LOGF(LogIoStoreOnDemand, Verbose, "Cancelled %d HTTP request(s) due to install request cancellation", NumCancelled);
 				}
 				else
 				{
@@ -542,7 +542,7 @@ void FOnDemandContentInstaller::CancelInstallRequest(FSharedInternalInstallReque
 					}
 #endif // !UE_BUILD_SHIPPING
 
-					UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Cancelling install request, ContentHandle=(%s)"),
+					UE_LOGF(LogIoStoreOnDemand, Verbose, "Cancelling install request, ContentHandle=(%ls)",
 						*LexToString(Install.Args.ContentHandle));
 
 					TUniqueLock Lock(Mutex);
@@ -585,7 +585,7 @@ void FOnDemandContentInstaller::UpdateInstallRequestPriority(FSharedInternalInst
 			FRequest&			Request	= *reinterpret_cast<FRequest*>(InstallRequest->InstallerRequest);
 			FRequest::FInstall& Install	= Request.AsInstall();
 
-			UE_LOG(LogIoStoreOnDemand, VeryVerbose, TEXT("Updating install request priority, SeqNo=%u, Priority=%d, NewPriority=%d, ContentHandle=(%s)"),
+			UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Updating install request priority, SeqNo=%u, Priority=%d, NewPriority=%d, ContentHandle=(%ls)",
 				Request.SeqNo, Request.Priority, NewPriority, *LexToString(Install.Args.ContentHandle));
 
 			if (Install.bHttpRequestsIssued)
@@ -849,7 +849,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 	FRequest::FInstall& InstallRequest	= Request.AsInstall();
 	Request.Priority					= InstallRequest.Args.Priority;
 
-	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Processing install request, SeqNo=%u, Priority=%d, ContentHandle=(%s)"),
+	UE_LOGF(LogIoStoreOnDemand, Verbose, "Processing install request, SeqNo=%u, Priority=%d, ContentHandle=(%ls)",
 		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
 
 	if (InstallRequest.Args.ContentHandle.IsValid() == false)
@@ -923,7 +923,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		if (FCString::Strstr(*ContentHandle->DebugName, *UE::IoStore::CVars::IoStoreDebugRequest) != nullptr ||
 			FCString::Strstr(*InstallRequest.Args.DebugName, *UE::IoStore::CVars::IoStoreDebugRequest) != nullptr)
 		{
-			UE_LOG(LogIoStoreOnDemand, Log, TEXT("Place breakpoint here to debug FOnDemandContentInstaller::ProcessInstallRequest for asset %s"), *ContentHandle->DebugName);
+			UE_LOGF(LogIoStoreOnDemand, Log, "Place breakpoint here to debug FOnDemandContentInstaller::ProcessInstallRequest for asset %ls", *ContentHandle->DebugName);
 		}
 	}
 #endif
@@ -957,7 +957,7 @@ void FOnDemandContentInstaller::ProcessInstallRequest(FRequest& Request)
 		{
 			if (IoDispatcher.DoesChunkExist(ChunkId) == false)
 			{
-				UE_CLOG(MissingChunkIds.Num() == 0, LogIoStoreOnDemand, Warning, TEXT("Failed to resolve the following chunk(s) for content handle '%s':"),
+				UE_CLOGF(MissingChunkIds.Num() == 0, LogIoStoreOnDemand, Warning, "Failed to resolve the following chunk(s) for content handle '%ls':",
 					*LexToString(InstallRequest.Args.ContentHandle));
 				
 				Sb.Reset();
@@ -1053,7 +1053,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 	FRequest::FInstall& InstallRequest = Request.AsInstall();
 	check(InstallRequest.HttpRequestHandles.IsEmpty());
 
-	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Executing install request, SeqNo=%u, Priority=%d, ContentHandle=(%s)"),
+	UE_LOGF(LogIoStoreOnDemand, Verbose, "Executing install request, SeqNo=%u, Priority=%d, ContentHandle=(%ls)",
 		Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle));
 
 	if (Request.IsCancelled())
@@ -1183,7 +1183,7 @@ void FOnDemandContentInstaller::ExecuteInstallRequest(FRequest& Request)
 			HttpOptions.SetRange(FIoHttpRange(0, ChunkInfo.Entry.GetDiskSize()));
 			HttpOptions.SetMetadata(FIoHttpMetadata(ChunkId));
 
-			UE_LOG(LogIoStoreOnDemand, VeryVerbose, TEXT("Created request for chunk: ChunkHash=%s, RequestId=%u"),
+			UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Created request for chunk: ChunkHash=%ls, RequestId=%u",
 				*TStringBuilder<64>(InPlace, ChunkHash), PendingChunkRequest->RequestId);
 
 			TRACE_COUNTER_INCREMENT(OnDemandContentInstaller_HttpRequestsIssued);
@@ -1223,7 +1223,7 @@ void FOnDemandContentInstaller::ExecutePurgeRequest(FRequest& Request)
 	const uint64* BytesToPurge				= PurgeRequest.Args.BytesToPurge.GetPtrOrNull();
 	const EOnDemandInstallCasType CasType	= PurgeRequest.Args.CasType;
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing purge request, CasType=%s, BytesToPurge=%llu, Defrag='%s'"),
+	UE_LOGF(LogIoStoreOnDemand, Log, "Executing purge request, CasType=%ls, BytesToPurge=%llu, Defrag='%ls'",
 		LexToString(CasType), BytesToPurge != nullptr ? *BytesToPurge : -1, bDefrag ? TEXT("True") : TEXT("False"));
 
 	if (Request.IsCancelled() == false)
@@ -1243,7 +1243,7 @@ void FOnDemandContentInstaller::ExecuteDefragRequest(FRequest& Request)
 	const uint64* BytesToFree				= DefragRequest.Args.BytesToFree.GetPtrOrNull();
 	const EOnDemandInstallCasType CasType	= DefragRequest.Args.CasType;
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing defrag request, CasType=%s, BytesToFree=%llu"),
+	UE_LOGF(LogIoStoreOnDemand, Log, "Executing defrag request, CasType=%ls, BytesToFree=%llu",
 		LexToString(CasType), BytesToFree != nullptr ? *BytesToFree : -1);
 
 	if (Request.IsCancelled() == false)
@@ -1259,7 +1259,7 @@ void FOnDemandContentInstaller::ExecuteVerifyRequest(FRequest& Request)
 	check(Request.IsVerify());
 	check(RunningRequests.Num() == 1 && RunningRequests.Contains(&Request));
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Executing verify cache request"));
+	UE_LOGF(LogIoStoreOnDemand, Log, "Executing verify cache request");
 
 	if (Request.IsCancelled() == false)
 	{
@@ -1278,7 +1278,7 @@ void FOnDemandContentInstaller::ExectuteFlushLastAccessRequest(FRequest& Request
 
 	const FRequest::FFlushLastAccess& FlushLastAccessReqest = Request.AsFlushLastAccess();
 
-	UE_LOG(LogIoStoreOnDemand, VeryVerbose, TEXT("Executing flush last access request"));
+	UE_LOGF(LogIoStoreOnDemand, VeryVerbose, "Executing flush last access request");
 
 	if (Request.IsCancelled())
 	{
@@ -1311,7 +1311,7 @@ void FOnDemandContentInstaller::ExectuteFlushLastAccessRequest(FRequest& Request
 	
 	if (Algo::AnyOf(bLastAccessDirty))
 	{
-		UE_LOG(LogIoStoreOnDemand, Log, TEXT("Flushing last access to journal"));
+		UE_LOGF(LogIoStoreOnDemand, Log, "Flushing last access to journal");
 		Request.Result = IoStore.InstallCache->FlushLastAccess(bLastAccessDirty);
 	}
 
@@ -1558,7 +1558,7 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 		{
 			int32 NumCancelled = 0;
 			TryCancelHttpRequestsForInstallRequest(InstallRequest, NumCancelled);
-			UE_CLOG(NumCancelled == 0, LogIoStoreOnDemand, Warning, TEXT("Cancelled %d HTTP request(s) due to install error"), NumCancelled);
+			UE_CLOGF(NumCancelled == 0, LogIoStoreOnDemand, Warning, "Cancelled %d HTTP request(s) due to install error", NumCancelled);
 		}
 	}
 }
@@ -1607,7 +1607,7 @@ void FOnDemandContentInstaller::TryCancelHttpRequestsForInstallRequest(FRequest:
 				ChunkDownload->HttpHandle.Cancel();
 				ChunkDownload->bChunkCanceled = true;
 				++NumCancelled;
-				UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Cancelled chunk download: hash - %s, Id - %u"), *TStringBuilder<64>(InPlace, PendingChunkHash), ChunkDownload->RequestId);
+				UE_LOGF(LogIoStoreOnDemand, Verbose, "Cancelled chunk download: hash - %ls, Id - %u", *TStringBuilder<64>(InPlace, PendingChunkHash), ChunkDownload->RequestId);
 
 				// ProcessDownloadedChunk will remove the chunk request
 			}
@@ -1731,9 +1731,9 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 
 #if !UE_BUILD_SHIPPING
 	FString DebugInfoString = FString::Join(DebugInfo, TEXT(","));
-	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("ContentHandle=(%s), ResolvedChunks(%s)"), *LexToString(InstallRequest.Args.ContentHandle), *DebugInfoString);
+	UE_LOGF(LogIoStoreOnDemand, Verbose, "ContentHandle=(%ls), ResolvedChunks(%ls)", *LexToString(InstallRequest.Args.ContentHandle), *DebugInfoString);
 #endif
-	UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Install request completed, Result='%s', SeqNo=%u, Priority=%d, ContentHandle=(%s), ContentSize=%.2lf MiB, InstallSize=%.2lf MiB, CacheHitRatio=%d%%, Duration=%dms"),
+	UE_LOGF(LogIoStoreOnDemand, Verbose, "Install request completed, Result='%ls', SeqNo=%u, Priority=%d, ContentHandle=(%ls), ContentSize=%.2lf MiB, InstallSize=%.2lf MiB, CacheHitRatio=%d%%, Duration=%dms",
 		*Request.GetErrorString(), Request.SeqNo, Request.Priority, *LexToString(InstallRequest.Args.ContentHandle), double(InstallRequest.Progress.TotalContentSize) / 1024.0 / 1024.0,
 		double(InstallRequest.Progress.TotalInstallSize) / 1024.0 / 1024.0, int32(CacheHitRatio * 100), Private::SecondsToMillicseconds(DurationInSeconds));
 
@@ -1814,7 +1814,7 @@ void FOnDemandContentInstaller::CompletePurgeRequest(FRequest& Request)
 
 	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
 	
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Purge request completed, Result='%s', Duration=%d ms"),
+	UE_LOGF(LogIoStoreOnDemand, Log, "Purge request completed, Result='%ls', Duration=%d ms",
 		*Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
 	
 	FOnDemandPurgeResult PurgeResult;
@@ -1857,7 +1857,7 @@ void FOnDemandContentInstaller::CompleteDefragRequest(FRequest& Request)
 
 	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Defrag request completed, Result='%s', Duration=%d ms"),
+	UE_LOGF(LogIoStoreOnDemand, Log, "Defrag request completed, Result='%ls', Duration=%d ms",
 		*Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
 
 	FOnDemandDefragResult DefragResult;
@@ -1898,7 +1898,7 @@ void FOnDemandContentInstaller::CompleteVerifyRequest(FRequest& Request)
 {
 	const double DurationInSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - Request.StartTimeCycles);
 
-	UE_LOG(LogIoStoreOnDemand, Log, TEXT("Verify request completed, Result='%s', Duration=%d ms"),
+	UE_LOGF(LogIoStoreOnDemand, Log, "Verify request completed, Result='%ls', Duration=%d ms",
 		*Request.GetErrorString(), Private::SecondsToMillicseconds(DurationInSeconds));
 
 	FOnDemandVerifyCacheResult VerifyResult;
@@ -1990,7 +1990,7 @@ void FOnDemandContentInstaller::Shutdown()
 				{
 					int32 NumCancelled = 0;
 					TryCancelHttpRequestsForInstallRequest(Install, NumCancelled);
-					UE_LOG(LogIoStoreOnDemand, Verbose, TEXT("Cancelled %d HTTP request(s) due to install request cancellation"), NumCancelled);
+					UE_LOGF(LogIoStoreOnDemand, Verbose, "Cancelled %d HTTP request(s) due to install request cancellation", NumCancelled);
 				}
 			}
 		}
@@ -2002,7 +2002,7 @@ void FOnDemandContentInstaller::Shutdown()
 		double WaitTimeSeconds = FPlatformTime::ToSeconds64(FPlatformTime::Cycles64() - StartTimeCycles);
 		if (WaitTimeSeconds > WaitTimeoutSeconds)
 		{
-			UE_LOG(LogIoStoreOnDemand, Warning, TEXT("Content installer shutdown cancelled after %.2lf"), WaitTimeSeconds);
+			UE_LOGF(LogIoStoreOnDemand, Warning, "Content installer shutdown cancelled after %.2lf", WaitTimeSeconds);
 			break;
 		}
 
@@ -2011,7 +2011,7 @@ void FOnDemandContentInstaller::Shutdown()
 			TUniqueLock Lock(Mutex);
 			if (RunningRequests.IsEmpty())
 			{
-				UE_LOG(LogIoStoreOnDemand, Display, TEXT("Content installer shutdown flushed requests after %.2lf"), WaitTimeSeconds);
+				UE_LOGF(LogIoStoreOnDemand, Display, "Content installer shutdown flushed requests after %.2lf", WaitTimeSeconds);
 				break;
 			}
 		}
@@ -2019,7 +2019,7 @@ void FOnDemandContentInstaller::Shutdown()
 
 	{
 		TUniqueLock Lock(Mutex);
-		UE_CLOG(RunningRequests.IsEmpty() == false, LogIoStoreOnDemand, Error, TEXT("Content installer has still inflight request(s) while shutting down"));
+		UE_CLOGF(RunningRequests.IsEmpty() == false, LogIoStoreOnDemand, Error, "Content installer has still inflight request(s) while shutting down");
 		RunningRequests.Reset();
 	}
 

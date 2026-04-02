@@ -552,7 +552,7 @@ void BuildRayTracingData(FResources& Resources, TArray< FCluster >& Clusters)
 #if 0
 	{
 		int32 NumRayTracingNodes = Resources.RayTracingNodes.Num();
-		UE_LOG(LogStaticMesh, Log, TEXT("NumRayTracingNodes %d taking %d bytes"), NumRayTracingNodes, NumRayTracingNodes * NANITE_RAY_TRACING_NODE_DATA_SIZE_IN_BYTES);
+		UE_LOGF(LogStaticMesh, Log, "NumRayTracingNodes %d taking %d bytes", NumRayTracingNodes, NumRayTracingNodes * NANITE_RAY_TRACING_NODE_DATA_SIZE_IN_BYTES);
 	}
 #endif
 }

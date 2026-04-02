@@ -38,7 +38,7 @@ void AARSharedWorldPlayerController::Tick(float DeltaSeconds)
 		bIsReadyToReceive = true;
 		ServerMarkReadyForReceiving();
 
-		UE_LOG(LogAR, Verbose, TEXT("Notifying server ready to receive via ServerMarkReadyForReceiving()"));
+		UE_LOGF(LogAR, Verbose, "Notifying server ready to receive via ServerMarkReadyForReceiving()");
 	}
 }
 
@@ -50,7 +50,7 @@ bool AARSharedWorldPlayerController::ServerMarkReadyForReceiving_Validate()
 void AARSharedWorldPlayerController::ServerMarkReadyForReceiving_Implementation()
 {
 	bIsReadyToReceive = true;
-	UE_LOG(LogAR, Verbose, TEXT("Client is ready to receive"));
+	UE_LOGF(LogAR, Verbose, "Client is ready to receive");
 }
 
 bool AARSharedWorldPlayerController::ClientInitSharedWorld_Validate(int32 PreviewImageSize, int32 ARWorldDataSize)
@@ -60,7 +60,7 @@ bool AARSharedWorldPlayerController::ClientInitSharedWorld_Validate(int32 Previe
 
 void AARSharedWorldPlayerController::ClientInitSharedWorld_Implementation(int32 PreviewImageSize, int32 ARWorldDataSize)
 {
-	UE_LOG(LogAR, Verbose, TEXT("Client received ClientInitSharedWorld(%d, %d)"), PreviewImageSize, ARWorldDataSize);
+	UE_LOGF(LogAR, Verbose, "Client received ClientInitSharedWorld(%d, %d)", PreviewImageSize, ARWorldDataSize);
 
 	GetGameState()->InitSharedWorld(PreviewImageSize, ARWorldDataSize);
 }
@@ -73,7 +73,7 @@ bool AARSharedWorldPlayerController::ClientUpdatePreviewImageData_Validate(int32
 
 void AARSharedWorldPlayerController::ClientUpdatePreviewImageData_Implementation(int32 Offset, const TArray<uint8>& Buffer)
 {
-	UE_LOG(LogAR, Verbose, TEXT("Client received ClientUpdatePreviewImageData(%d, %d)"), Offset, Buffer.Num());
+	UE_LOGF(LogAR, Verbose, "Client received ClientUpdatePreviewImageData(%d, %d)", Offset, Buffer.Num());
 
 	GetGameState()->UpdatePreviewImageData(Offset, Buffer.GetData(), Buffer.Num());
 }
@@ -86,7 +86,7 @@ bool AARSharedWorldPlayerController::ClientUpdateARWorldData_Validate(int32 Offs
 
 void AARSharedWorldPlayerController::ClientUpdateARWorldData_Implementation(int32 Offset, const TArray<uint8>& Buffer)
 {
-	UE_LOG(LogAR, Verbose, TEXT("Client received ClientUpdateARWorldData(%d, %d)"), Offset, Buffer.Num());
+	UE_LOGF(LogAR, Verbose, "Client received ClientUpdateARWorldData(%d, %d)", Offset, Buffer.Num());
 
 	GetGameState()->UpdateARWorldData(Offset, Buffer.GetData(), Buffer.Num());
 }

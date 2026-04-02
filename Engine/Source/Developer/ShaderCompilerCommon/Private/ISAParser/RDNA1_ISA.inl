@@ -2598,61 +2598,61 @@ inline bool HasTrailingLiteral(RDNA1::EVOP2Ops Op)
 void PrintSMEM(const FInstSMEM& Inst)
 {
 	ESMEMOps Op = (ESMEMOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintSOP1(const FInstSOP1& Inst)
 {
 	ESOP1Ops Op = (ESOP1Ops)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintSOP2(const FInstSOP2& Inst)
 {
 	ESOP2Ops Op = (ESOP2Ops)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintSOPP(const FInstSOPP& Inst)
 {
 	ESOPPOps Op = (ESOPPOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintSOPC(const FInstSOPC& Inst)
 {
 	ESOPCOps Op = (ESOPCOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintSOPK(const FInstSOPK& Inst)
 {
 	ESOPKOps Op = (ESOPKOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintMIMG(const FInstMIMG& Inst)
 {
 	EMIMGOps Op = (EMIMGOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintVINTERP(const FInstVINTERP& Inst)
 {
 	EVINTERPOps Op = (EVINTERPOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintVOP1(const FInstVOP1& Inst)
 {
 	EVOP1Ops Op = (EVOP1Ops)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintVOP2(const FInstVOP2& Inst)
 {
 	EVOP2Ops Op = (EVOP2Ops)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintVOP3A(const FInstVOP3A& Inst)
@@ -2664,84 +2664,84 @@ void PrintVOP3A(const FInstVOP3A& Inst)
 	{
 		// VOP1 encoded as VOP3A
 		EVOP1Ops Op = (EVOP1Ops)(Inst.OP - VOP1Offset);
-		UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+		UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 	}
 	else if (Inst.OP >= VOP2Offset && (Inst.OP - VOP2Offset) <= 60 /* v_pk_fmac_f16 */)
 	{
 		// VOP2 encoded as VOP3A
 		EVOP2Ops Op = (EVOP2Ops)(Inst.OP - VOP2Offset);
-		UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+		UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 	}
 	else if (Inst.OP <= 255 /* v_cmpx_tru_f16 */)
 	{
 		// VOPC encoded as VOP3A
 		EVOPCOps Op = (EVOPCOps)Inst.OP;
-		UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+		UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 	}
 	else
 	{
 		EVOP3ABOps Op = (EVOP3ABOps)Inst.OP;
-		UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+		UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 	}
 }
 
 void PrintVOP3B(const FInstVOP3B& Inst)
 {
 	EVOP3ABOps Op = (EVOP3ABOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintVOP3P(const FInstVOP3P& Inst)
 {
 	EVOP3POps Op = (EVOP3POps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintVOPC(const FInstVOPC& Inst)
 {
 	EVOPCOps Op = (EVOPCOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintLDSGDS(const FInstLDSGDS& Inst)
 {
 	ELDSGDSOps Op = (ELDSGDSOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintMUBUF(const FInstMUBUF& Inst)
 {
 	EMUBUFOps Op = (EMUBUFOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintMTBUF(const FInstMTBUF& Inst)
 {
 	EMTBUFOps Op = (EMTBUFOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintEXPORT(const FInstEXPORT& Inst)
 {
-	UE_LOG(LogTemp, Warning, TEXT("exp"));
+	UE_LOGF(LogTemp, Warning, "exp");
 }
 
 void PrintFLAT(const FInstFSG& Inst)
 {
 	EFLATOps Op = (EFLATOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintSCRATCH(const FInstFSG& Inst)
 {
 	ESCRATCHOps Op = (ESCRATCHOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintGLOBAL(const FInstFSG& Inst)
 {
 	EGLOBALOps Op = (EGLOBALOps)Inst.OP;
-	UE_LOG(LogTemp, Warning, TEXT("%hs"), ToString(Op));
+	UE_LOGF(LogTemp, Warning, "%s", ToString(Op));
 }
 
 void PrintFSG(const FInstFSG& Inst)

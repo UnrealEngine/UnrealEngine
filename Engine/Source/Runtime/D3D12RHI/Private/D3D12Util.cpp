@@ -495,7 +495,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 	{
 		if (Dred.BreadcrumbHead)
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("DRED: Last tracked GPU operations:"));
+			UE_LOGF(LogD3D12RHI, Error, "DRED: Last tracked GPU operations:");
 
 			FGPUBreadcrumbCrashData CrashData(TEXT("DRED"));
 
@@ -511,7 +511,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 				if (LastCompletedOp != Node->BreadcrumbCount && LastCompletedOp != 0)
 				{
 					bHasValidBreadcrumbData = true;
-					UE_LOG(LogD3D12RHI, Error, TEXT("DRED: Commandlist \"%s\" on CommandQueue \"%s\", %d completed of %d"), Node->pCommandListDebugNameW, Node->pCommandQueueDebugNameW, LastCompletedOp, Node->BreadcrumbCount);
+					UE_LOGF(LogD3D12RHI, Error, "DRED: Commandlist \"%ls\" on CommandQueue \"%ls\", %d completed of %d", Node->pCommandListDebugNameW, Node->pCommandQueueDebugNameW, LastCompletedOp, Node->BreadcrumbCount);
 					TracedCommandLists++;
 
 					int32 FirstOp = FMath::Max(LastCompletedOp - 100, 0);
@@ -540,7 +540,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 						}
 
 						const TCHAR* OpName = (BreadcrumbOp < UE_ARRAY_COUNT(BreadcrumbOpNames)) ? BreadcrumbOpNames[BreadcrumbOp] : TEXT("Unknown Op");
-						UE_LOG(LogD3D12RHI, Error, TEXT("\tOp: %d, %s%s%s"), Op, OpName, *ContextStr, (Op + 1 == LastCompletedOp) ? TEXT(" - LAST COMPLETED") : TEXT(""));
+						UE_LOGF(LogD3D12RHI, Error, "\tOp: %d, %ls%ls%ls", Op, OpName, *ContextStr, (Op + 1 == LastCompletedOp) ? TEXT(" - LAST COMPLETED") : TEXT(""));
 					}
 
 					// Collect and export breadcrumb data separately as part of the crash payload.
@@ -560,12 +560,12 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 
 			if (TracedCommandLists == 0)
 			{
-				UE_LOG(LogD3D12RHI, Error, TEXT("DRED: No command list found with active outstanding operations (all finished or not started yet)."));
+				UE_LOGF(LogD3D12RHI, Error, "DRED: No command list found with active outstanding operations (all finished or not started yet).");
 			}
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("DRED: No breadcrumb head found."));
+			UE_LOGF(LogD3D12RHI, Error, "DRED: No breadcrumb head found.");
 		}
 
 		FPlatformCrashContext::SetEngineData(TEXT("RHI.DREDHasBreadcrumbData"), bHasValidBreadcrumbData ? TEXT("true") : TEXT("false"));
@@ -576,12 +576,12 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 		{
 			bHasValidPageFaultData = true;
 			OutPageFaultGPUAddress = DredPageFaultOutput.PageFaultVA;
-			UE_LOG(LogD3D12RHI, Error, TEXT("DRED: PageFault at VA GPUAddress \"0x%llX\""), (long long)DredPageFaultOutput.PageFaultVA);
+			UE_LOGF(LogD3D12RHI, Error, "DRED: PageFault at VA GPUAddress \"0x%llX\"", (long long)DredPageFaultOutput.PageFaultVA);
 			
 			const D3D12_DRED_ALLOCATION_NODE* Node = DredPageFaultOutput.pHeadExistingAllocationNode;
 			if (Node)
 			{
-				UE_LOG(LogD3D12RHI, Error, TEXT("DRED: Active objects with VA ranges that match the faulting VA:"));
+				UE_LOGF(LogD3D12RHI, Error, "DRED: Active objects with VA ranges that match the faulting VA:");
 				while (Node)
 				{
 					// When tracking all allocations then empty named dummy resources (heap & buffer)
@@ -590,7 +590,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 					{
 						int32 alloc_type_index = Node->AllocationType - D3D12_DRED_ALLOCATION_TYPE_COMMAND_QUEUE;
 						const TCHAR* AllocTypeName = (alloc_type_index < UE_ARRAY_COUNT(AllocTypesNames)) ? AllocTypesNames[alloc_type_index] : TEXT("Unknown Alloc");
-						UE_LOG(LogD3D12RHI, Error, TEXT("\tName: %s (Type: %s)"), Node->ObjectNameW, AllocTypeName);
+						UE_LOGF(LogD3D12RHI, Error, "\tName: %ls (Type: %ls)", Node->ObjectNameW, AllocTypeName);
 					}
 					Node = Node->pNext;
 				}
@@ -599,7 +599,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 			Node = DredPageFaultOutput.pHeadRecentFreedAllocationNode;
 			if (Node)
 			{
-				UE_LOG(LogD3D12RHI, Error, TEXT("DRED: Recent freed objects with VA ranges that match the faulting VA:"));
+				UE_LOGF(LogD3D12RHI, Error, "DRED: Recent freed objects with VA ranges that match the faulting VA:");
 				while (Node)
 				{
 					// See comments above
@@ -607,7 +607,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 					{
 						int32 alloc_type_index = Node->AllocationType - D3D12_DRED_ALLOCATION_TYPE_COMMAND_QUEUE;
 						const TCHAR* AllocTypeName = (alloc_type_index < UE_ARRAY_COUNT(AllocTypesNames)) ? AllocTypesNames[alloc_type_index] : TEXT("Unknown Alloc");
-						UE_LOG(LogD3D12RHI, Error, TEXT("\tName: %s (Type: %s)"), Node->ObjectNameW, AllocTypeName);
+						UE_LOGF(LogD3D12RHI, Error, "\tName: %ls (Type: %ls)", Node->ObjectNameW, AllocTypeName);
 					}
 
 					Node = Node->pNext;
@@ -616,7 +616,7 @@ static bool LogDREDData(ID3D12Device* Device, bool bTrackingAllAllocations, D3D1
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("DRED: No PageFault data."));
+			UE_LOGF(LogD3D12RHI, Error, "DRED: No PageFault data.");
 		}
 
 		FPlatformCrashContext::SetEngineData(TEXT("RHI.DREDHasPageFaultData"), bHasValidPageFaultData ? TEXT("true") : TEXT("false"));
@@ -662,18 +662,18 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 
 	FD3D12ManualFence& FrameFence = InAdapter->GetFrameFence();
 
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: PageFault at VA GPUAddress \"0x%llX\" (GPU %d)"), (long long)InPageFaultAddress, InDevice->GetGPUIndex());
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: PageFault at VA GPUAddress \"0x%llX\" (GPU %d)", (long long)InPageFaultAddress, InDevice->GetGPUIndex());
 	uint64 CachedFenceValue = FrameFence.GetCompletedFenceValue(false);
 	uint64 ActualFenceValue = FrameFence.GetCompletedFenceValue(true);
 	uint64 NextFenceValue = FrameFence.GetNextFenceToSignal();
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: Last completed frame ID: %d (cached: %d) - Current frame ID: %d"), ActualFenceValue, CachedFenceValue, NextFenceValue);
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: Logging all resource enabled: %s"), InAdapter->IsTrackingAllAllocations() ? TEXT("Yes") : TEXT("No"));
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: Last completed frame ID: %d (cached: %d) - Current frame ID: %d", ActualFenceValue, CachedFenceValue, NextFenceValue);
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: Logging all resource enabled: %ls", InAdapter->IsTrackingAllAllocations() ? TEXT("Yes") : TEXT("No"));
 
 	// Try and find all current allocations near that range
 	static const int64 CheckRangeRadius = 16 * 1024 * 1024;
 	TArray<FD3D12Adapter::FAllocatedResourceResult> OverlappingResources;
 	InAdapter->FindResourcesNearGPUAddress(InPageFaultAddress, CheckRangeRadius, OverlappingResources);
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: Found %d active tracked resources in %3.2f MB range of page fault address"), OverlappingResources.Num(), CheckRangeRadius / (1024.0f * 1024));
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: Found %d active tracked resources in %3.2f MB range of page fault address", OverlappingResources.Num(), CheckRangeRadius / (1024.0f * 1024));
 	if (OverlappingResources.Num() > 0)
 	{
 		uint32 PrintCount = FMath::Min(OverlappingResources.Num(), 100);
@@ -685,7 +685,7 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 			const FD3D12Resource* Resource = OverlappingResource.Allocation->GetResource();
 			FString ResourceDescString = MakeResourceDescDebugString(Resource->GetDesc());
 
-			UE_LOG(LogD3D12RHI, Error, TEXT("\tGPU Address: [0x%llX .. 0x%llX] - Size: %lld bytes, %3.2f MB - Distance to page fault: %lld bytes, %3.2f MB - Transient: %d - Name: %s - Desc: %s"),
+			UE_LOGF(LogD3D12RHI, Error, "\tGPU Address: [0x%llX .. 0x%llX] - Size: %lld bytes, %3.2f MB - Distance to page fault: %lld bytes, %3.2f MB - Transient: %d - Name: %ls - Desc: %ls",
 				(uint64)ResourceAddress,
 				(uint64)ResourceAddress + OverlappingResource.Allocation->GetSize(),
 				OverlappingResource.Allocation->GetSize(),
@@ -701,18 +701,18 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 	// Try and find all current heaps containing the page fault address
 	TArray<FD3D12Heap*> OverlappingHeaps;
 	InAdapter->FindHeapsContainingGPUAddress(InPageFaultAddress, OverlappingHeaps);
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: Found %d active heaps containing page fault address"), OverlappingHeaps.Num());
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: Found %d active heaps containing page fault address", OverlappingHeaps.Num());
 	for (int32 Index = 0; Index < OverlappingHeaps.Num(); ++Index)
 	{
 		FD3D12Heap* Heap = OverlappingHeaps[Index];
-		UE_LOG(LogD3D12RHI, Error, TEXT("\tGPU Address: \"0x%llX\" - Size: %3.2f MB - Name: %s"),
+		UE_LOGF(LogD3D12RHI, Error, "\tGPU Address: \"0x%llX\" - Size: %3.2f MB - Name: %ls",
 			(long long)Heap->GetGPUVirtualAddress(), Heap->GetHeapDesc().SizeInBytes / (1024.0f * 1024), *(Heap->GetName().ToString()));
 	}
 
 	// Try and find all released allocations within the faulting address
 	TArray<FD3D12Adapter::FReleasedAllocationData> ReleasedResources;
 	InAdapter->FindReleasedAllocationData(InPageFaultAddress, ReleasedResources);
-	UE_LOG(LogD3D12RHI, Error, TEXT("PageFault: Found %d released resources containing the page fault address during last 100 frames"), ReleasedResources.Num());
+	UE_LOGF(LogD3D12RHI, Error, "PageFault: Found %d released resources containing the page fault address during last 100 frames", ReleasedResources.Num());
 	if (ReleasedResources.Num() > 0)
 	{
 		uint32 PrintCount = FMath::Min(ReleasedResources.Num(), 100);
@@ -722,7 +722,7 @@ void LogPageFaultData(FD3D12Adapter* InAdapter, FD3D12Device* InDevice, D3D12_GP
 
 			FString ResourceDescString = MakeResourceDescDebugString(AllocationData.ResourceDesc);
 
-			UE_LOG(LogD3D12RHI, Error, TEXT("\tGPU Address: [0x%llX .. 0x%llX] - Size: %lld bytes, %3.2f MB - FrameID: %4d - DefragFree: %d - Transient: %d - Heap: %d - Name: %s - Desc: %s"),
+			UE_LOGF(LogD3D12RHI, Error, "\tGPU Address: [0x%llX .. 0x%llX] - Size: %lld bytes, %3.2f MB - FrameID: %4d - DefragFree: %d - Transient: %d - Heap: %d - Name: %ls - Desc: %ls",
 				(uint64)AllocationData.GPUVirtualAddress,
 				(uint64)AllocationData.GPUVirtualAddress + AllocationData.AllocationSize,
 				AllocationData.AllocationSize,
@@ -743,11 +743,11 @@ void LogMemoryStats(FD3D12Adapter* InAdapter)
 {	
 	const FRHIMemoryStats& MemoryStats = InAdapter->GetMemoryStats();
 
-	UE_LOG(LogD3D12RHI, Error, TEXT("Video Memory Stats from frame ID %d:"), InAdapter->GetMemoryStatsUpdateFrame());
-	UE_LOG(LogD3D12RHI, Error, TEXT("\tLocal Budget:\t%7.2f MB"), MemoryStats.BudgetLocal / (1024.0f * 1024));
-	UE_LOG(LogD3D12RHI, Error, TEXT("\tLocal Used:\t%7.2f MB"), MemoryStats.UsedLocal / (1024.0f * 1024));
-	UE_LOG(LogD3D12RHI, Error, TEXT("\tSystem Budget:\t%7.2f MB"), MemoryStats.BudgetSystem / (1024.0f * 1024));
-	UE_LOG(LogD3D12RHI, Error, TEXT("\tSystem Used:\t%7.2f MB"), MemoryStats.UsedSystem / (1024.0f * 1024));
+	UE_LOGF(LogD3D12RHI, Error, "Video Memory Stats from frame ID %d:", InAdapter->GetMemoryStatsUpdateFrame());
+	UE_LOGF(LogD3D12RHI, Error, "\tLocal Budget:\t%7.2f MB", MemoryStats.BudgetLocal / (1024.0f * 1024));
+	UE_LOGF(LogD3D12RHI, Error, "\tLocal Used:\t%7.2f MB", MemoryStats.UsedLocal / (1024.0f * 1024));
+	UE_LOGF(LogD3D12RHI, Error, "\tSystem Budget:\t%7.2f MB", MemoryStats.BudgetSystem / (1024.0f * 1024));
+	UE_LOGF(LogD3D12RHI, Error, "\tSystem Used:\t%7.2f MB", MemoryStats.UsedSystem / (1024.0f * 1024));
 }
 
 #endif  // PLATFORM_WINDOWS
@@ -811,7 +811,7 @@ void FD3D12DynamicRHI::TerminateOnOutOfMemory(ID3D12Device* InDevice, HRESULT D3
 	FPlatformMemory::DumpStats(*GLog);
 	FPlatformMemory::bIsOOM = true;
 
-	UE_LOG(LogD3D12RHI, Fatal, TEXT("Out of video memory trying to allocate a rendering resource"));
+	UE_LOGF(LogD3D12RHI, Fatal, "Out of video memory trying to allocate a rendering resource");
 	if (!bGPUCrashOOM)
 	{
 		// Exit silently without reporting a crash because an OOM is not necessarily our fault		
@@ -819,7 +819,7 @@ void FD3D12DynamicRHI::TerminateOnOutOfMemory(ID3D12Device* InDevice, HRESULT D3
 	}
 
 #else // PLATFORM_WINDOWS
-	UE_LOG(LogInit, Fatal, TEXT("Out of video memory trying to allocate a rendering resource"));
+	UE_LOGF(LogInit, Fatal, "Out of video memory trying to allocate a rendering resource");
 #endif // !PLATFORM_WINDOWS
 }
 
@@ -896,7 +896,7 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 			}
 		}
 
-		UE_LOG(LogD3D12RHI, Error, TEXT("GPU crash detected:%s\r\n"), *RemovedReasons);
+		UE_LOGF(LogD3D12RHI, Error, "GPU crash detected:%ls\r\n", *RemovedReasons);
 	}
 
 
@@ -913,7 +913,7 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 
 		if (!ShaderDiagnostics.IsEmpty())
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("Shader diagnostic messages and asserts:%s\r\n"), *ShaderDiagnostics);
+			UE_LOGF(LogD3D12RHI, Error, "Shader diagnostic messages and asserts:%ls\r\n", *ShaderDiagnostics);
 		}
 	}
 
@@ -955,7 +955,7 @@ void FD3D12DynamicRHI::OutputGPUCrashReport(FTextBuilder& ErrorMessage)
 		{
 			if (!LogDREDData<FDred_1_1>(Device->GetDevice(), bIsTrackingAllAllocations, PageFaultAddress))
 			{
-				UE_LOG(LogD3D12RHI, Error, TEXT("DRED: could not find DRED data (might not be enabled or available). Run with -dred or -gpucrashdebugging to enable dred if available."));
+				UE_LOGF(LogD3D12RHI, Error, "DRED: could not find DRED data (might not be enabled or available). Run with -dred or -gpucrashdebugging to enable dred if available.");
 			}						
 		}
 
@@ -1031,7 +1031,7 @@ void FD3D12DynamicRHI::TerminateOnGPUCrash(TOptional<HRESULT> D3DResult)
 	else
 #endif // !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	{
-		UE_LOG(LogD3D12RHI, D3D12RHI_GPU_CRASH_LOG_VERBOSITY, TEXT("%s"), *ErrorMessage.ToText().ToString());
+		UE_LOGF(LogD3D12RHI, D3D12RHI_GPU_CRASH_LOG_VERBOSITY, "%ls", *ErrorMessage.ToText().ToString());
 	}
 
 	// hard break here when the debugger is attached
@@ -1058,11 +1058,11 @@ void FD3D12DynamicRHI::HandleFailedD3D12Result(HRESULT D3DResult, ID3D12Device* 
 	{
 		if (bFatal)
 		{
-			UE_LOG(LogD3D12RHI, Fatal, TEXT("%s"), Message);
+			UE_LOGF(LogD3D12RHI, Fatal, "%ls", Message);
 		}
 		else
 		{
-			UE_LOG(LogD3D12RHI, Error, TEXT("%s"), Message);
+			UE_LOGF(LogD3D12RHI, Error, "%ls", Message);
 		}
 	};
 
@@ -1712,7 +1712,7 @@ void LogExecuteCommandLists(uint32 NumCommandLists, ID3D12CommandList* const* pp
 	for (uint32 i = 0; i < NumCommandLists; i++)
 	{
 		ID3D12CommandList* const pCurrentCommandList = ppCommandLists[i];
-		UE_LOG(LogD3D12RHI, Log, TEXT("*** [tid:%08x] EXECUTE (CmdList: %016llX) %u/%u ***"), FPlatformTLS::GetCurrentThreadId(), pCurrentCommandList, i + 1, NumCommandLists);
+		UE_LOGF(LogD3D12RHI, Log, "*** [tid:%08x] EXECUTE (CmdList: %016llX) %u/%u ***", FPlatformTLS::GetCurrentThreadId(), pCurrentCommandList, i + 1, NumCommandLists);
 	}
 }
 
@@ -1762,7 +1762,7 @@ bool AssertResourceState(ID3D12CommandList* pCommandList, FD3D12Resource* pResou
 	static const bool bWithD3DDebug = GRHIGlobals.IsDebugLayerEnabled;
 	if (!bWithD3DDebug)
 	{
-		UE_LOG(LogD3D12RHI, Fatal, TEXT("*** AssertResourceState requires the debug layer ***"));
+		UE_LOGF(LogD3D12RHI, Fatal, "*** AssertResourceState requires the debug layer ***");
 		return false;
 	}
 

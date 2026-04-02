@@ -59,8 +59,8 @@ FCookWorkerClient::~FCookWorkerClient()
 	if (ConnectStatus == EConnectStatus::Connected ||
 		(EConnectStatus::FlushAndAbortFirst <= ConnectStatus && ConnectStatus <= EConnectStatus::FlushAndAbortLast))
 	{
-		UE_LOG(LogCook, Warning,
-			TEXT("CookWorker was destroyed before it finished Disconnect. The CookDirector may be missing some information."));
+		UE_LOGF(LogCook, Warning,
+			"CookWorker was destroyed before it finished Disconnect. The CookDirector may be missing some information.");
 	}
 	Sockets::CloseSocket(ServerSocket);
 
@@ -436,8 +436,8 @@ void FCookWorkerClient::CreateServerSocket(const FDirectorConnectionInfo& Connec
 	ISocketSubsystem* SocketSubsystem = ISocketSubsystem::Get();
 	if (!SocketSubsystem)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("CookWorker initialization failure: platform does not support network sockets, cannot connect to CookDirector."));
+		UE_LOGF(LogCook, Error,
+			"CookWorker initialization failure: platform does not support network sockets, cannot connect to CookDirector.");
 		SendToState(EConnectStatus::LostConnection);
 		return;
 	}
@@ -445,19 +445,19 @@ void FCookWorkerClient::CreateServerSocket(const FDirectorConnectionInfo& Connec
 	DirectorAddr = Sockets::GetAddressFromStringWithPort(DirectorURI);
 	if (!DirectorAddr)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("CookWorker initialization failure: could not convert -CookDirectorHost=%s into an address, cannot connect to CookDirector."),
+		UE_LOGF(LogCook, Error,
+			"CookWorker initialization failure: could not convert -CookDirectorHost=%ls into an address, cannot connect to CookDirector.",
 			*DirectorURI);
 		SendToState(EConnectStatus::LostConnection);
 		return;
 	}
 
-	UE_LOG(LogCook, Display, TEXT("Connecting to CookDirector at %s..."), *DirectorURI);
+	UE_LOGF(LogCook, Display, "Connecting to CookDirector at %ls...", *DirectorURI);
 
 	ServerSocket = Sockets::ConnectToHost(*DirectorAddr, TEXT("FCookWorkerClient-WorkerConnect"));
 	if (!ServerSocket)
 	{
-		UE_LOG(LogCook, Error, TEXT("CookWorker initialization failure: Could not connect to CookDirector."));
+		UE_LOGF(LogCook, Error, "CookWorker initialization failure: Could not connect to CookDirector.");
 		SendToState(EConnectStatus::LostConnection);
 		return;
 	}
@@ -468,8 +468,8 @@ void FCookWorkerClient::CreateServerSocket(const FDirectorConnectionInfo& Connec
 		FTimespan::FromSeconds(ConditionalTimeoutSeconds));
 	if (!bServerSocketReady)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("CookWorker initialization failure: Timed out after %.0f seconds trying to connect to CookDirector."),
+		UE_LOGF(LogCook, Error,
+			"CookWorker initialization failure: Timed out after %.0f seconds trying to connect to CookDirector.",
 			ConditionalTimeoutSeconds);
 		SendToState(EConnectStatus::LostConnection);
 		return;
@@ -486,7 +486,7 @@ void FCookWorkerClient::CreateServerSocket(const FDirectorConnectionInfo& Connec
 	}
 	else if (Status != EConnectionStatus::Okay)
 	{
-		UE_LOG(LogCook, Error, TEXT("CookWorker initialization failure: could not send ConnectMessage."));
+		UE_LOGF(LogCook, Error, "CookWorker initialization failure: could not send ConnectMessage.");
 		SendToState(EConnectStatus::LostConnection);
 		return;
 	}
@@ -506,8 +506,8 @@ void FCookWorkerClient::PollWriteConnectMessage()
 		if (FPlatformTime::Seconds() - ConnectStartTimeSeconds > CookWorkerClient::WaitForConnectReplyTimeout &&
 			!IsCookIgnoreTimeouts())
 		{
-			UE_LOG(LogCook, Error,
-				TEXT("CookWorker initialization failure: timed out waiting for %fs to send ConnectMessage."),
+			UE_LOGF(LogCook, Error,
+				"CookWorker initialization failure: timed out waiting for %fs to send ConnectMessage.",
 				CookWorkerClient::WaitForConnectReplyTimeout);
 			SendToState(EConnectStatus::LostConnection);
 		}
@@ -515,7 +515,7 @@ void FCookWorkerClient::PollWriteConnectMessage()
 	}
 	else if (Status != EConnectionStatus::Okay)
 	{
-		UE_LOG(LogCook, Error, TEXT("CookWorker initialization failure: could not send ConnectMessage."));
+		UE_LOGF(LogCook, Error, "CookWorker initialization failure: could not send ConnectMessage.");
 		SendToState(EConnectStatus::LostConnection);
 		return;
 	}
@@ -531,7 +531,7 @@ void FCookWorkerClient::PollReceiveConfigMessage()
 	UpdateSocketSendDiagnostics(SocketStatus);
 	if (SocketStatus != EConnectionStatus::Okay && SocketStatus != EConnectionStatus::Incomplete)
 	{
-		UE_LOG(LogCook, Error, TEXT("CookWorker initialization failure: failed to read from socket."));
+		UE_LOGF(LogCook, Error, "CookWorker initialization failure: failed to read from socket.");
 		SendToState(EConnectStatus::LostConnection);
 		return;
 	}
@@ -540,8 +540,8 @@ void FCookWorkerClient::PollReceiveConfigMessage()
 		if (FPlatformTime::Seconds() - ConnectStartTimeSeconds > CookWorkerClient::WaitForConnectReplyTimeout &&
 			!IsCookIgnoreTimeouts())
 		{
-			UE_LOG(LogCook, Error,
-				TEXT("CookWorker initialization failure: timed out waiting for %fs to receive InitialConfigMessage."),
+			UE_LOGF(LogCook, Error,
+				"CookWorker initialization failure: timed out waiting for %fs to receive InitialConfigMessage.",
 				CookWorkerClient::WaitForConnectReplyTimeout);
 			SendToState(EConnectStatus::LostConnection);
 		}
@@ -550,8 +550,8 @@ void FCookWorkerClient::PollReceiveConfigMessage()
 	
 	if (Messages[0].MessageType != FInitialConfigMessage::MessageType)
 	{
-		UE_LOG(LogCook, Warning,
-			TEXT("CookWorker initialization failure: Director sent a different message before sending an InitialConfigMessage. MessageType: %s."),
+		UE_LOGF(LogCook, Warning,
+			"CookWorker initialization failure: Director sent a different message before sending an InitialConfigMessage. MessageType: %ls.",
 			*Messages[0].MessageType.ToString());
 		SendToState(EConnectStatus::LostConnection);
 		return;
@@ -560,8 +560,8 @@ void FCookWorkerClient::PollReceiveConfigMessage()
 	InitialConfigMessage = MakeUnique<FInitialConfigMessage>();
 	if (!InitialConfigMessage->TryRead(Messages[0].Object))
 	{
-		UE_LOG(LogCook, Warning,
-			TEXT("CookWorker initialization failure: Director sent an invalid InitialConfigMessage."));
+		UE_LOGF(LogCook, Warning,
+			"CookWorker initialization failure: Director sent an invalid InitialConfigMessage.");
 		SendToState(EConnectStatus::LostConnection);
 		return;
 	}
@@ -602,8 +602,8 @@ void FCookWorkerClient::PollReceiveConfigMessage()
 	{
 		TStringBuilder<512> StringBuilder;
 		GetPlatformDetails(StringBuilder);
-		UE_LOG(LogCook, Error,
-			TEXT("CookWorker initialization failure: Director sent a mismatch in session platform quantity.\n%s"), *StringBuilder);
+		UE_LOGF(LogCook, Error,
+			"CookWorker initialization failure: Director sent a mismatch in session platform quantity.\n%ls", *StringBuilder);
 		SendToState(EConnectStatus::LostConnection);
 		return;
 	}
@@ -622,15 +622,15 @@ void FCookWorkerClient::PollReceiveConfigMessage()
 	{
 		TStringBuilder<512> StringBuilder;
 		GetPlatformDetails(StringBuilder);
-		UE_LOG(LogCook, Error,
-			TEXT("CookWorker initialization failure: Director sent a mismatch in session platform contents.\n%s"), *StringBuilder);
+		UE_LOGF(LogCook, Error,
+			"CookWorker initialization failure: Director sent a mismatch in session platform contents.\n%ls", *StringBuilder);
 		SendToState(EConnectStatus::LostConnection);
 		return;
 	}
 
 	HandleReceiveMessages(InitialConfigMessage->ConsumeCollectorMessages());
 
-	UE_LOG(LogCook, Display, TEXT("Initialization from CookDirector complete."));
+	UE_LOGF(LogCook, Display, "Initialization from CookDirector complete.");
 	SendToState(EConnectStatus::Connected);
 	Messages.RemoveAt(0);
 	HandleReceiveMessages(MoveTemp(Messages));
@@ -638,7 +638,7 @@ void FCookWorkerClient::PollReceiveConfigMessage()
 
 void FCookWorkerClient::LogConnected()
 {
-	UE_LOG(LogCook, Display, TEXT("Connection to CookDirector successful."));
+	UE_LOGF(LogCook, Display, "Connection to CookDirector successful.");
 }
 
 void FCookWorkerClient::PumpSendBuffer()
@@ -647,8 +647,8 @@ void FCookWorkerClient::PumpSendBuffer()
 	UpdateSocketSendDiagnostics(Status);
 	if (Status == UE::CompactBinaryTCP::EConnectionStatus::Failed)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("CookWorkerClient failed to write message to Director. We will abort the CookAsCookWorker commandlet."));
+		UE_LOGF(LogCook, Error,
+			"CookWorkerClient failed to write message to Director. We will abort the CookAsCookWorker commandlet.");
 		SendToState(EConnectStatus::LostConnection);
 	}
 }
@@ -729,8 +729,8 @@ void FCookWorkerClient::PumpReceiveMessages()
 		UpdateSocketSendDiagnostics(SocketStatus);
 		if (SocketStatus != EConnectionStatus::Okay && SocketStatus != EConnectionStatus::Incomplete)
 		{
-			UE_LOG(LogCook, Error,
-				TEXT("CookWorkerClient failed to read from Director. We will abort the CookAsCookWorker commandlet."));
+			UE_LOGF(LogCook, Error,
+				"CookWorkerClient failed to read from Director. We will abort the CookAsCookWorker commandlet.");
 			SendToState(EConnectStatus::LostConnection);
 			return;
 		}
@@ -750,13 +750,13 @@ void FCookWorkerClient::HandleReceiveMessages(TArray<UE::CompactBinaryTCP::FMars
 		{
 			if (Message.MessageType == FAbortWorkerMessage::MessageType)
 			{
-				UE_LOG(LogCook, Display,
-					TEXT("CookWorkerClient received AbortWorker message from Director. Terminating flush and shutting down."));
+				UE_LOGF(LogCook, Display,
+					"CookWorkerClient received AbortWorker message from Director. Terminating flush and shutting down.");
 				SendToState(EConnectStatus::LostConnection);
 				break;
 			}
-			UE_LOG(LogCook, Error,
-				TEXT("CookWorkerClient received message %s from Director after receiving Abort message. Message will be ignored."),
+			UE_LOGF(LogCook, Error,
+				"CookWorkerClient received message %ls from Director after receiving Abort message. Message will be ignored.",
 			*Message.MessageType.ToString());
 		}
 		else
@@ -767,22 +767,22 @@ void FCookWorkerClient::HandleReceiveMessages(TArray<UE::CompactBinaryTCP::FMars
 				AbortMessage.TryRead(Message.Object);
 				if (AbortMessage.Type == FAbortWorkerMessage::EType::CookComplete)
 				{
-					UE_LOG(LogCook, Display,
-						TEXT("CookWorkerClient received CookComplete message from Director. Flushing messages and shutting down."));
+					UE_LOGF(LogCook, Display,
+						"CookWorkerClient received CookComplete message from Director. Flushing messages and shutting down.");
 					SendToState(EConnectStatus::FlushAndAbortFirst);
 				}
 				else
 				{
-					UE_LOG(LogCook, Display,
-						TEXT("CookWorkerClient received AbortWorker message from Director. Shutting down."));
+					UE_LOGF(LogCook, Display,
+						"CookWorkerClient received AbortWorker message from Director. Shutting down.");
 					SendToState(EConnectStatus::LostConnection);
 					break;
 				}
 			}
 			else if (Message.MessageType == FInitialConfigMessage::MessageType)
 			{
-				UE_LOG(LogCook, Warning,
-					TEXT("CookWorkerClient received unexpected repeat of InitialConfigMessage. Ignoring it."));
+				UE_LOGF(LogCook, Warning,
+					"CookWorkerClient received unexpected repeat of InitialConfigMessage. Ignoring it.");
 			}
 			else if (Message.MessageType == FAssignPackagesMessage::MessageType)
 			{
@@ -843,8 +843,8 @@ void FCookWorkerClient::HandleReceiveMessages(TArray<UE::CompactBinaryTCP::FMars
 				}
 				else
 				{
-					UE_LOG(LogCook, Error,
-						TEXT("CookWorkerClient received message of unknown type %s from CookDirector. Ignoring it."),
+					UE_LOGF(LogCook, Error,
+						"CookWorkerClient received message of unknown type %ls from CookDirector. Ignoring it.",
 						*Message.MessageType.ToString());
 				}
 			}
@@ -879,8 +879,8 @@ void FCookWorkerClient::PumpDisconnect(FTickStackData& StackData)
 				if (FPlatformTime::Seconds() - ConnectStartTimeSeconds > WaitForDisconnectTimeout
 					&& !IsCookIgnoreTimeouts())
 				{
-					UE_LOG(LogCook, Warning,
-						TEXT("Timedout after %.0fs waiting to send disconnect message to CookDirector."),
+					UE_LOGF(LogCook, Warning,
+						"Timedout after %.0fs waiting to send disconnect message to CookDirector.",
 						WaitForDisconnectTimeout);
 					SendToState(EConnectStatus::LostConnection);
 					check(ConnectStatus == EConnectStatus::LostConnection);
@@ -944,8 +944,8 @@ void FCookWorkerClient::SendToState(EConnectStatus TargetStatus)
 
 void FCookWorkerClient::LogInvalidMessage(const TCHAR* MessageTypeName)
 {
-	UE_LOG(LogCook, Error,
-		TEXT("CookWorkerClient received invalidly formatted message for type %s from CookDirector. Ignoring it."),
+	UE_LOGF(LogCook, Error,
+		"CookWorkerClient received invalidly formatted message for type %ls from CookDirector. Ignoring it.",
 		MessageTypeName);
 }
 
@@ -970,8 +970,8 @@ void FCookWorkerClient::UpdateSocketSendDiagnostics(UE::CompactBinaryTCP::EConne
 		double CurrentTime = FPlatformTime::Seconds();
 		if (CurrentTime - LastTimeOfWarningOfSocketStatusSeconds >= WarningTimePeriod)
 		{
-			UE_LOG(LogCook, Display,
-				TEXT("CookWorkerClient has been unable to send messages to the CookDirector for the past %.1f seconds. Continuing cooking locally and attempting to send..."),
+			UE_LOGF(LogCook, Display,
+				"CookWorkerClient has been unable to send messages to the CookDirector for the past %.1f seconds. Continuing cooking locally and attempting to send...",
 				(float)(CurrentTime - LastTimeOfCompleteSocketStatusSeconds));
 			LastTimeOfWarningOfSocketStatusSeconds = CurrentTime;
 		}
@@ -1043,8 +1043,8 @@ void FCookWorkerClient::AssignPackages(FAssignPackagesMessage& Message)
 					{
 						if (PackageData.IsInStateProperty(EPackageStateProperty::Saving))
 						{
-							UE_LOG(LogCook, Display,
-								TEXT("Package %s is in the save state, but the CookDirector updated the requested platforms to include the new platform %s. Restarting the package's save."),
+							UE_LOGF(LogCook, Display,
+								"Package %ls is in the save state, but the CookDirector updated the requested platforms to include the new platform %ls. Restarting the package's save.",
 								*PackageData.GetPackageName().ToString(), *TargetPlatform->PlatformName());
 							PackageData.SendToState(EPackageState::Load, ESendFlags::QueueAddAndRemove, EStateChangeReason::DirectorRequest);
 						}
@@ -1096,8 +1096,8 @@ void FCookWorkerClient::Register(IMPCollector* Collector)
 	TRefCountPtr<IMPCollector>& Existing = Collectors.FindOrAdd(Collector->GetMessageType());
 	if (Existing)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("Duplicate IMPCollectors registered. Guid: %s, Existing: %s, Registering: %s. Keeping the Existing."),
+		UE_LOGF(LogCook, Error,
+			"Duplicate IMPCollectors registered. Guid: %ls, Existing: %ls, Registering: %ls. Keeping the Existing.",
 			*Collector->GetMessageType().ToString(), Existing->GetDebugName(), Collector->GetDebugName());
 		return;
 	}
@@ -1110,8 +1110,8 @@ void FCookWorkerClient::Unregister(IMPCollector* Collector)
 	Collectors.RemoveAndCopyValue(Collector->GetMessageType(), Existing);
 	if (Existing && Existing.GetReference() != Collector)
 	{
-		UE_LOG(LogCook, Error,
-			TEXT("Duplicate IMPCollector during Unregister. Guid: %s, Existing: %s, Unregistering: %s. Ignoring the Unregister."),
+		UE_LOGF(LogCook, Error,
+			"Duplicate IMPCollector during Unregister. Guid: %ls, Existing: %ls, Unregistering: %ls. Ignoring the Unregister.",
 			*Collector->GetMessageType().ToString(), Existing->GetDebugName(), Collector->GetDebugName());
 		Collectors.Add(Collector->GetMessageType(), MoveTemp(Existing));
 	}
@@ -1222,7 +1222,7 @@ void FCookWorkerClient::HandleRetractionMessage(FMPCollectorClientMessageContext
 		}
 		if (bShouldStall)
 		{
-			UE_LOG(LogCook, Display, TEXT("Retracting generated package %s; it will remain in memory on this worker until the generator finishes saving."),
+			UE_LOGF(LogCook, Display, "Retracting generated package %ls; it will remain in memory on this worker until the generator finishes saving.",
 				*WriteToString<256>(PackageData->GetPackageName()));
 			PackageData->Stall(EPackageState::SaveStalledRetracted, ESendFlags::QueueAddAndRemove);
 		}
@@ -1234,7 +1234,7 @@ void FCookWorkerClient::HandleRetractionMessage(FMPCollectorClientMessageContext
 		}
 	}
 
-	UE_LOG(LogCook, Display, TEXT("Retraction message received from director. %d packages retracted."),
+	UE_LOGF(LogCook, Display, "Retraction message received from director. %d packages retracted.",
 		PackageNames.Num());
 
 	// Queue the message for sending rather than sending it immediately. We need it to be processed on the director
@@ -1257,7 +1257,7 @@ void FCookWorkerClient::HandleHeartbeatMessage(FMPCollectorClientMessageContext&
 		return;
 	}
 
-	UE_LOG(LogCook, Display, TEXT("%.*s %d"),
+	UE_LOGF(LogCook, Display, "%.*ls %d",
 		HeartbeatCategoryText.Len(), HeartbeatCategoryText.GetData(), Message.HeartbeatNumber);
 	SendMessage(FHeartbeatMessage(Message.HeartbeatNumber));
 }

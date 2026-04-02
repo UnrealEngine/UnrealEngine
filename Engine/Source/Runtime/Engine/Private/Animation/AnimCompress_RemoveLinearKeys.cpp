@@ -1096,7 +1096,7 @@ bool UAnimCompress_RemoveLinearKeys::DoReduction(const FCompressibleAnimData& Co
 
 #if TIME_LINEAR_KEY_REMOVAL
 		double ElapsedTime = FPlatformTime::Seconds() - TimeStart;
-		UE_LOG(LogAnimationCompression, Log, TEXT("ProcessAnimationTracks time is (%f) seconds"),ElapsedTime);
+		UE_LOGF(LogAnimationCompression, Log, "ProcessAnimationTracks time is (%f) seconds",ElapsedTime);
 #endif
 
 		if (bNeedToConvertBackToAdditive)

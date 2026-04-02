@@ -525,7 +525,7 @@ TIoStatusOr<FIoContainerHeader>	FFileIoStore::Mount(const TCHAR* TocPath, int32 
 		MountedContainers.Insert(MoveTemp(Container), MountIndex);
 	}
 
-	UE_LOG(LogIoStore, Display, TEXT("Mounted container '%s', Id='%s', Order=%d, Slot=%d, Options=(%s), Flags=(%s), HasSoftRefs=%s"),
+	UE_LOGF(LogIoStore, Display, "Mounted container '%ls', Id='%ls', Order=%d, Slot=%d, Options=(%ls), Flags=(%ls), HasSoftRefs=%ls",
 		TocPath, *LexToString(Hdr.ContainerId), MountOrder, MountIndex, LexToString(Options), *LexToString(ContainerFlags),
 		Hdr.SoftPackageReferences.bContainsSoftPackageReferences ? TEXT("True") : TEXT("False"));
 
@@ -560,7 +560,7 @@ bool FFileIoStore::Unmount(const TCHAR* TocPath)
 
 	if (ContainerToRemove.IsValid() == false)
 	{
-		UE_LOG(LogIoStore, Warning, TEXT("Failed to unmount container '%s', reason 'Not Found'"), TocPath);
+		UE_LOGF(LogIoStore, Warning, "Failed to unmount container '%ls', reason 'Not Found'", TocPath);
 		return false;
 	}
 
@@ -568,11 +568,11 @@ bool FFileIoStore::Unmount(const TCHAR* TocPath)
 	{
 		for (FContainerPartition& Part : ContainerToRemove->Partitions)
 		{
-			UE_LOG(LogIoStore, Log, TEXT("Cancelling inflight read requests for file '%s'"), *Part.Filename);
+			UE_LOGF(LogIoStore, Log, "Cancelling inflight read requests for file '%ls'", *Part.Filename);
 			UE::FPlatformIoDispatcher::Get().CancelAllRequests((Part.FileHandle));
 		}
 
-		UE_LOG(LogIoStore, Log, TEXT("Waiting for read request(s) to finish before unmounting '%s.utoc'"), TocPath);
+		UE_LOGF(LogIoStore, Log, "Waiting for read request(s) to finish before unmounting '%ls.utoc'", TocPath);
 		const double MaxWaitTimeSeconds	= Config::FileIoStoreUnmountTimeOutSeconds;
 		const double StartTime			= FMath::Clamp(FPlatformTime::Seconds(), 5.0f, 30.0f);
 		while (ContainerToRemove->ActiveReadCount.load(std::memory_order_seq_cst) > 0)
@@ -580,7 +580,7 @@ bool FFileIoStore::Unmount(const TCHAR* TocPath)
 			FPlatformProcess::Sleep(0);
 			if (FPlatformTime::Seconds() - StartTime > MaxWaitTimeSeconds)
 			{
-				UE_LOG(LogIoStore, Warning, TEXT("Stopped waiting for read request(s) after %.2lf seconds"), MaxWaitTimeSeconds);
+				UE_LOGF(LogIoStore, Warning, "Stopped waiting for read request(s) after %.2lf seconds", MaxWaitTimeSeconds);
 				break;
 			}
 		}
@@ -591,7 +591,7 @@ bool FFileIoStore::Unmount(const TCHAR* TocPath)
 		UE::FPlatformIoDispatcher::Get().CloseFile((Part.FileHandle));
 	}
 
-	UE_LOG(LogIoStore, Log, TEXT("Unmounted container '%s'"), TocPath);
+	UE_LOGF(LogIoStore, Log, "Unmounted container '%ls'", TocPath);
 	return true;
 }
 
@@ -600,10 +600,10 @@ void FFileIoStore::ReopenAllFileHandles()
 	FWriteScopeLock _(RwLock);
 	for (FUniqueContainer& Container : MountedContainers)
 	{
-		UE_CLOG(Container->ActiveReadCount.load(std::memory_order_seq_cst) > 0, LogIoStore, Warning, TEXT("Calling ReopenAllFileHandles with read requests in flight"));
+		UE_CLOGF(Container->ActiveReadCount.load(std::memory_order_seq_cst) > 0, LogIoStore, Warning, "Calling ReopenAllFileHandles with read requests in flight");
 		for (FContainerPartition& Part : Container->Partitions)
 		{
-			UE_LOG(LogIoStore, Log, TEXT("Reopening container file '%s'"), *Part.Filename);
+			UE_LOGF(LogIoStore, Log, "Reopening container file '%ls'", *Part.Filename);
 			UE::FPlatformIoDispatcher::Get().CloseFile((Part.FileHandle));
 
 			EIoFilePropertyFlags FileFlags = EIoFilePropertyFlags::None;
@@ -922,7 +922,7 @@ void FFileIoDispatcherBackend::ResolveIoRequests(FIoRequestList Requests, FIoReq
 
 		if (ResolvedRequest.PlatformRequest.IsValid() == false)
 		{
-			UE_LOG(LogIoStore, Warning, TEXT("Failed to create platform read request, ChunkId='%s' Filenname='%s'"),
+			UE_LOGF(LogIoStore, Warning, "Failed to create platform read request, ChunkId='%ls' Filenname='%ls'",
 				*LexToString(ResolvedRequest.DispatcherRequest.ChunkId), *Container.BaseFilePath);
 			ResolvedRequest.DispatcherRequest.SetFailed();	
 			{
@@ -1041,7 +1041,7 @@ TIoStatusOr<FIoMappedRegion> FFileIoDispatcherBackend::OpenMapped(const FIoChunk
 		}
 		else
 		{
-			UE_LOG(LogIoStore, Error, TEXT("Failed to memory map chunk, ChunkId='%s', Filename='%s', Reason='%s'"),
+			UE_LOGF(LogIoStore, Error, "Failed to memory map chunk, ChunkId='%ls', Filename='%ls', Reason='%ls'",
 				*LexToString(ChunkId), *Partition.Filename, *Result.GetError().GetMessage());
 		}
 	}
@@ -1062,7 +1062,7 @@ TIoStatusOr<FIoMappedRegion> FFileIoDispatcherBackend::OpenMapped(const FIoChunk
 	}
 	else
 	{
-		UE_LOG(LogIoStore, Error, TEXT("Failed to memory map region, ChunkId='%s', Filename='%s', Region=(%llu, %lld)"),
+		UE_LOGF(LogIoStore, Error, "Failed to memory map region, ChunkId='%ls', Filename='%ls', Region=(%llu, %lld)",
 			*LexToString(ChunkId), *Partition.Filename, BlockOffsetInPartition + Options.GetOffset(), ResolvedSize);
 	}
 
@@ -1089,7 +1089,7 @@ void FFileIoDispatcherBackend::HandleSignatureError(FIoRequestImpl& DispatcherRe
 			PartIdx++;
 		}
 
-		UE_LOG(LogIoStore, Warning, TEXT("Signature error detected, ChunkId='%s', Filename='%s', Offset=%lu"),
+		UE_LOGF(LogIoStore, Warning, "Signature error detected, ChunkId='%ls', Filename='%ls', Offset=%lu",
 				*LexToString(DispatcherRequest.ChunkId), *Container.Partitions[PartIdx].Filename, Block.GetOffset());
 
 		SignatureError.ContainerName	= Container.BaseFilePath; 

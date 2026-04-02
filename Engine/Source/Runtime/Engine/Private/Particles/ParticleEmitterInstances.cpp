@@ -727,7 +727,7 @@ bool FParticleEmitterInstance::Resize(int32 NewMaxActiveParticles, bool bSetMaxA
 		{
 			if ((NewMaxActiveParticles < 0) || (NewMaxActiveParticles > GEngine->MaxParticleResizeWarn))
 			{
-				UE_LOG(LogParticles, Warning, TEXT("Emitter::Resize> Invalid NewMaxActive (%d) for Emitter in PSys %s"),
+				UE_LOGF(LogParticles, Warning, "Emitter::Resize> Invalid NewMaxActive (%d) for Emitter in PSys %ls",
 					NewMaxActiveParticles, 
 								Component.GetTemplate() ? *(Component.GetTemplate()->GetPathName()) 
 													: *(Component.GetName()));
@@ -1187,7 +1187,7 @@ void FParticleEmitterInstance::SetCurrentLODIndex(int32 InLODIndex, bool bInFull
 		// never be called when the component has not had it's instances initialized/activated.
 #if defined(_PSYSCOMP_DEBUG_INVALID_EMITTER_INSTANCE_TEMPLATES_)
 		// need better debugging here
-		UE_LOG(LogParticles, Warning, TEXT("Template of emitter instance %d (%s) a ParticleSystemComponent (%s) was NULL: %s" ), 
+		UE_LOGF(LogParticles, Warning, "Template of emitter instance %d (%ls) a ParticleSystemComponent (%ls) was NULL: %ls", 
 			i, *GetName(), *Template->GetName(), *this->GetFullName());
 #endif	//#if defined(_PSYSCOMP_DEBUG_INVALID_EMITTER_INSTANCE_TEMPLATES_)
 	}
@@ -1200,8 +1200,8 @@ void FParticleEmitterInstance::Rewind()
 {
 	if (Component.HasWorld())
 	{
-		UE_LOG(LogParticles,Verbose,
-			TEXT("FParticleEmitterInstance::Rewind @ %fs %s"), Component.GetWorldTimeSeconds(),
+		UE_LOGF(LogParticles,Verbose,
+			"FParticleEmitterInstance::Rewind @ %fs %ls", Component.GetWorldTimeSeconds(),
 			(SpriteTemplate != NULL && SpriteTemplate->GetOuter() != NULL) ? *SpriteTemplate->GetOuter()->GetName() : TEXT("NULL"));
 	}
 
@@ -1500,13 +1500,13 @@ uint32 FParticleEmitterInstance::RequiredBytes()
 			{
 				if ((InterpolationMethod != PSUVIM_None) && (bHasSubUV == false))
 				{
-					UE_LOG(LogParticles, Warning, TEXT("Emitter w/ mismatched SubUV settings: %s"),
+					UE_LOGF(LogParticles, Warning, "Emitter w/ mismatched SubUV settings: %ls",
 							Component.GetTemplate() ? *(Component.GetTemplate()->GetPathName()) : *(Component.GetPathName()));
 				}
 
 				if ((InterpolationMethod == PSUVIM_None) && (bHasSubUV == true))
 				{
-					UE_LOG(LogParticles, Warning, TEXT("Emitter w/ mismatched SubUV settings: %s"),
+					UE_LOGF(LogParticles, Warning, "Emitter w/ mismatched SubUV settings: %ls",
 						Component.GetTemplate() ? *(Component.GetTemplate()->GetPathName()) : *(Component.GetPathName()));
 				}
 			}
@@ -1946,7 +1946,7 @@ void FParticleEmitterInstance::CheckSpawnCount(int32 InNewCount, int32 InMaxCoun
 			FColor ErrorColor(255,255,0);
 			if (GEngine->OnScreenDebugMessageExists((uint64)(0x8000000 | (PTRINT)this)) == false)
 			{
-				UE_LOG(LogParticles, Log, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogParticles, Log, "%ls", *ErrorMessage);
 			}
 			GEngine->AddOnScreenDebugMessage((uint64)(0x8000000 | (PTRINT)this), 5.0f, ErrorColor,ErrorMessage);
 		}
@@ -2193,7 +2193,7 @@ void FParticleEmitterInstance::SpawnParticles( int32 Count, float StartTime, flo
 				static bool bErrorReported = false;
 				if (!bErrorReported)
 				{
-					UE_LOG(LogParticles, Error, TEXT("Detected null particles. Template : %s, Component %s"), *GetNameSafe(Component.IsValidLowLevel() ? Component.GetTemplate() : nullptr), *Component.GetFullName());
+					UE_LOGF(LogParticles, Error, "Detected null particles. Template : %ls, Component %ls", *GetNameSafe(Component.IsValidLowLevel() ? Component.GetTemplate() : nullptr), *Component.GetFullName());
 					bErrorReported = true;
 				}
 				ActiveParticles = 0;
@@ -2205,7 +2205,7 @@ void FParticleEmitterInstance::SpawnParticles( int32 Count, float StartTime, flo
 			uint16 NextFreeIndex = ParticleIndices[ActiveParticles];
 			if (!ensure(NextFreeIndex < MaxActiveParticles))
 			{
-				UE_LOG(LogParticles, Error, TEXT("Detected corrupted particle indices. Template : %s, Component %s"), *GetNameSafe(Component.IsValidLowLevel() ? Component.GetTemplate() : nullptr), *Component.GetFullName());
+				UE_LOGF(LogParticles, Error, "Detected corrupted particle indices. Template : %ls, Component %ls", *GetNameSafe(Component.IsValidLowLevel() ? Component.GetTemplate() : nullptr), *Component.GetFullName());
 				FixupParticleIndices();
 				NextFreeIndex = ParticleIndices[ActiveParticles];
 			}
@@ -2481,7 +2481,7 @@ void FParticleEmitterInstance::KillParticles()
 
 		if (bFoundCorruptIndices)
 		{
-			UE_LOG(LogParticles, Error, TEXT("Detected corrupted particle indices. Template : %s, Component %s"), *GetNameSafe(Component.IsValidLowLevel() ? Component.GetTemplate() : nullptr), *Component.GetFullName());			
+			UE_LOGF(LogParticles, Error, "Detected corrupted particle indices. Template : %ls, Component %ls", *GetNameSafe(Component.IsValidLowLevel() ? Component.GetTemplate() : nullptr), *Component.GetFullName());			
 			FixupParticleIndices();
 		}
 	}
@@ -3454,7 +3454,7 @@ void FParticleMeshEmitterInstance::UpdateBoundingBox(float DeltaTime)
 			}
 			else
 			{
-				//UE_LOG(LogParticles, Log, TEXT("MeshEmitter with no mesh set?? - %s"), Component.GetTemplate() ? *(Component.GetTemplate()->GetPathName()) : TEXT("??????"));
+				//UE_LOGF(LogParticles, Log, "MeshEmitter with no mesh set?? - %ls", Component.GetTemplate() ? *(Component.GetTemplate()->GetPathName()) : TEXT("??????"));
 				MeshBound = FBoxSphereBounds(FVector(0, 0, 0), FVector(0, 0, 0), 0);
 			}
 		}

@@ -392,7 +392,7 @@ TOptional<EWindowsRHI> ParseDefaultWindowsRHI()
 		}
 		else if (DefaultGraphicsRHI != TEXT("DefaultGraphicsRHI_Default"))
 		{
-			UE_LOG(LogRHI, Error, TEXT("Unrecognized setting '%s' for DefaultGraphicsRHI"), *DefaultGraphicsRHI);
+			UE_LOGF(LogRHI, Error, "Unrecognized setting '%ls' for DefaultGraphicsRHI", *DefaultGraphicsRHI);
 		}
 	}
 
@@ -431,7 +431,7 @@ static bool IsGPUInHardwareListForRHI(const FWindowsGPUInfo& BestGPUInfo, const 
 
 		if (RHIName.Compare(MatchingRHIName, ESearchCase::IgnoreCase) == 0 && GPUBrand.Compare(DeviceName, ESearchCase::IgnoreCase) == 0)
 		{
-			UE_LOG(LogRHI, Log, TEXT("%s: Found RHIName %s with DeviceName %s"), ConfigKey, *RHIName, *DeviceName);
+			UE_LOGF(LogRHI, Log, "%ls: Found RHIName %ls with DeviceName %ls", ConfigKey, *RHIName, *DeviceName);
 			return true;
 		}
 
@@ -449,7 +449,7 @@ static bool IsGPUInHardwareListForRHI(const FWindowsGPUInfo& BestGPUInfo, const 
 			{
 				if (RHIName.Compare(MatchingRHIName, ESearchCase::IgnoreCase) == 0)
 				{
-					UE_LOG(LogRHI, Log, TEXT("%s: Found RHIName %s with DeviceName %s, VendorId %s, and DeviceId %s"), ConfigKey, *RHIName, *DeviceName, *VendorId, *DeviceId);
+					UE_LOGF(LogRHI, Log, "%ls: Found RHIName %ls with DeviceName %ls, VendorId %ls, and DeviceId %ls", ConfigKey, *RHIName, *DeviceName, *VendorId, *DeviceId);
 					return true;
 				}
 			}
@@ -477,7 +477,7 @@ static bool ShouldAvoidD3D11_SM5()
 		bAvoidD3D11SM5 = IsGPUInHardwareListForRHI(BestGPUInfo, TEXT("DeviceAvoidRHIList"), TEXT("D3D11_SM5"));
 		if (bAvoidD3D11SM5)
 		{
-			UE_LOG(LogRHI, Log, TEXT("Avoiding feature level D3D11 %s"), GetLogName(ERHIFeatureLevel::SM5));
+			UE_LOGF(LogRHI, Log, "Avoiding feature level D3D11 %ls", GetLogName(ERHIFeatureLevel::SM5));
 		}
 
 		AvoidD3D11SM5 = bAvoidD3D11SM5;
@@ -506,7 +506,7 @@ static bool ShouldAvoidD3D11_ES31()
 		bAvoidD3D11ES31 = IsGPUInHardwareListForRHI(BestGPUInfo, TEXT("DeviceAvoidRHIList"), TEXT("D3D11_ES31"));
 		if (bAvoidD3D11ES31)
 		{
-			UE_LOG(LogRHI, Log, TEXT("Avoiding feature level D3D11 %s"), GetLogName(ERHIFeatureLevel::ES3_1));
+			UE_LOGF(LogRHI, Log, "Avoiding feature level D3D11 %ls", GetLogName(ERHIFeatureLevel::ES3_1));
 		}
 
 		AvoidD3D11ES31 = bAvoidD3D11ES31;
@@ -648,7 +648,7 @@ static bool IsForcedToD3D11_ES31()
 		bRequireD3D11ES31 = IsGPUInHardwareListForRHI(BestGPUInfo, TEXT("DeviceForceRHIList"), TEXT("D3D11_ES31"));
 		if (bRequireD3D11ES31)
 		{
-			UE_LOG(LogRHI, Log, TEXT("Forced feature level to D3D11 %s"), GetLogName(ERHIFeatureLevel::ES3_1));
+			UE_LOGF(LogRHI, Log, "Forced feature level to D3D11 %ls", GetLogName(ERHIFeatureLevel::ES3_1));
 		}
 
 		ForceD3D11_ES31 = bRequireD3D11ES31;
@@ -673,7 +673,7 @@ static bool ShouldDefaultToPerformanceMode(bool& bOutForceD3D11)
 
 	if (IsGPUInHardwareListForRHI(BestGPUInfo, TEXT("DeviceDefaultRHIList"), TEXT("D3D11_ES31")))
 	{
-		UE_LOG(LogRHI, Log, TEXT("Default feature level to %s"), GetLogName(ERHIFeatureLevel::ES3_1));
+		UE_LOGF(LogRHI, Log, "Default feature level to %ls", GetLogName(ERHIFeatureLevel::ES3_1));
 
 		ForceES31 = true;
 		bForceD3D11 = true;
@@ -687,7 +687,7 @@ static bool ShouldDefaultToPerformanceMode(bool& bOutForceD3D11)
 	bool bIsLaptop = FPlatformMisc::IsRunningOnBattery();
 	if (GConfig->GetBoolOrDefault(TEXT("PerformanceMode"), TEXT("bDefaultOnLaptops"), false, GEngineIni) && bIsLaptop)
 	{
-		UE_LOG(LogRHI, Log, TEXT("Running on laptop: default feature level to %s"), GetLogName(ERHIFeatureLevel::ES3_1));
+		UE_LOGF(LogRHI, Log, "Running on laptop: default feature level to %ls", GetLogName(ERHIFeatureLevel::ES3_1));
 		ForceES31 = true;
 		return true;
 	}
@@ -696,7 +696,7 @@ static bool ShouldDefaultToPerformanceMode(bool& bOutForceD3D11)
 	int MinCoreCount = 0;
 	if (GConfig->GetInt(TEXT("PerformanceMode"), TEXT("MinCoreCount"), MinCoreCount, GEngineIni) && FPlatformMisc::NumberOfCoresIncludingHyperthreads() < MinCoreCount)
 	{
-		UE_LOG(LogRHI, Log, TEXT("MinCoreCount found (%d) and user core count (%d): default feature level to %s"), MinCoreCount, FPlatformMisc::NumberOfCoresIncludingHyperthreads(), GetLogName(ERHIFeatureLevel::ES3_1));
+		UE_LOGF(LogRHI, Log, "MinCoreCount found (%d) and user core count (%d): default feature level to %ls", MinCoreCount, FPlatformMisc::NumberOfCoresIncludingHyperthreads(), GetLogName(ERHIFeatureLevel::ES3_1));
 		ForceES31 = true;
 		return true;
 	}
@@ -713,7 +713,7 @@ static bool ShouldDefaultToPerformanceMode(bool& bOutForceD3D11)
 			{
 				if (FPlatformMemory::GetMemorySizeBucket() >= EPlatformMemorySizeBucket(EnumIndex))
 				{
-					UE_LOG(LogRHI, Log, TEXT("MinMemorySizeBucket found (%s) and user memory (%d): default feature level to %s"), *MinMemorySizeBucketString, int32(FPlatformMemory::GetMemorySizeBucket()), GetLogName(ERHIFeatureLevel::ES3_1));
+					UE_LOGF(LogRHI, Log, "MinMemorySizeBucket found (%ls) and user memory (%d): default feature level to %ls", *MinMemorySizeBucketString, int32(FPlatformMemory::GetMemorySizeBucket()), GetLogName(ERHIFeatureLevel::ES3_1));
 
 					ForceES31 = true;
 					return true;
@@ -726,7 +726,7 @@ static bool ShouldDefaultToPerformanceMode(bool& bOutForceD3D11)
 				const int MIN_GPU_MEMORY = 512 * 1024 * 1024;
 				if (FPlatformMemory::GetMemorySizeBucket() >= EPlatformMemorySizeBucket(EnumIndex) && BestGPUInfo.DedicatedVideoMemory < MIN_GPU_MEMORY)
 				{
-					UE_LOG(LogRHI, Log, TEXT("MinMemorySizeBucket found (%s) and user memory (%d): default feature level to %s"), *MinMemorySizeBucketString, int32(FPlatformMemory::GetMemorySizeBucket()), GetLogName(ERHIFeatureLevel::ES3_1));
+					UE_LOGF(LogRHI, Log, "MinMemorySizeBucket found (%ls) and user memory (%d): default feature level to %ls", *MinMemorySizeBucketString, int32(FPlatformMemory::GetMemorySizeBucket()), GetLogName(ERHIFeatureLevel::ES3_1));
 
 					ForceES31 = true;
 					return true;
@@ -1065,7 +1065,7 @@ static TOptional<EWindowsRHI> ChooseForcedRHI(TOptional<ERHIFeatureLevel::Type> 
 	if (Sum > 1)
 	{
 		FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("RHIOptionsError", "-d3d12/dx12, -d3d11/dx11, -vulkan, -opengl, and -platformrhi are mutually exclusive options, but more than one was specified on the command-line."));
-		UE_LOG(LogRHI, Fatal, TEXT("-d3d12, -d3d11, -vulkan, -opengl, and -platformrhi are mutually exclusive options, but more than one was specified on the command-line."));
+		UE_LOGF(LogRHI, Fatal, "-d3d12, -d3d11, -vulkan, -opengl, and -platformrhi are mutually exclusive options, but more than one was specified on the command-line.");
 	}
 
 	// FeatureLevelES31 is also a command line override, so it will determine the underlying RHI unless one is specified
@@ -1081,7 +1081,7 @@ static TOptional<EWindowsRHI> ChooseForcedRHI(TOptional<ERHIFeatureLevel::Type> 
 		}
 		else if ((ForcedRHI = Config.GetFirstRHIWithFeatureLevelSupport(ForcedFeatureLevel.GetValue())))
 		{
-			UE_LOG(LogRHI, Log, TEXT("Forcing RHI to %s since Feature Level %s was forced"), GetLogName(ForcedRHI.GetValue()), GetLogName(ForcedFeatureLevel.GetValue()));
+			UE_LOGF(LogRHI, Log, "Forcing RHI to %ls since Feature Level %ls was forced", GetLogName(ForcedRHI.GetValue()), GetLogName(ForcedFeatureLevel.GetValue()));
 		}
 	}
 
@@ -1131,14 +1131,14 @@ static ERHIFeatureLevel::Type ChooseFeatureLevel(EWindowsRHI ChosenRHI, const TO
 		// Allow the forced feature level if we're in a position to compile its shaders
 		if (!FPlatformProperties::RequiresCookedData())
 		{
-			UE_LOG(LogRHI, Log, TEXT("Using Forced Feature Level in Editor: %s"), GetLogName(ForcedFeatureLevel.GetValue()));
+			UE_LOGF(LogRHI, Log, "Using Forced Feature Level in Editor: %ls", GetLogName(ForcedFeatureLevel.GetValue()));
 			return ForcedFeatureLevel.GetValue();
 		}
 
 		// Make sure the feature level is supported by the runtime, otherwise fall back to the default
 		if (Config.IsFeatureLevelTargeted(ChosenRHI, ForcedFeatureLevel.GetValue()))
 		{
-			UE_LOG(LogRHI, Log, TEXT("Using Forced Feature Level the Game is configured for: %s"), GetLogName(ForcedFeatureLevel.GetValue()));
+			UE_LOGF(LogRHI, Log, "Using Forced Feature Level the Game is configured for: %ls", GetLogName(ForcedFeatureLevel.GetValue()));
 			return ForcedFeatureLevel.GetValue();
 		}
 	}
@@ -1157,23 +1157,23 @@ static ERHIFeatureLevel::Type ChooseFeatureLevel(EWindowsRHI ChosenRHI, const TO
 			if (FPlatformProperties::RequiresCookedData())
 			{
 				FMessageDialog::Open(EAppMsgType::Ok, FText::Format(LOCTEXT("MissingTargetedShaderFormats", "Unable to launch with RHI '{0}' since the project is not configured to support it."), GetTextName(ChosenRHI)));
-				UE_LOG(LogRHI, Fatal, TEXT("Unable to launch with RHI '%s' since the project is not configured to support it."), GetLogName(ChosenRHI));
+				UE_LOGF(LogRHI, Fatal, "Unable to launch with RHI '%ls' since the project is not configured to support it.", GetLogName(ChosenRHI));
 			}
 			else
 			{
-				UE_LOG(LogRHI, Warning, TEXT("User requested RHI '%s' but that is not supported by this project's data. Defaulting to Feature Level '%s'."), GetLogName(ChosenRHI), GetLogName(FeatureLevel.GetValue()));
+				UE_LOGF(LogRHI, Warning, "User requested RHI '%ls' but that is not supported by this project's data. Defaulting to Feature Level '%ls'.", GetLogName(ChosenRHI), GetLogName(FeatureLevel.GetValue()));
 			}
 		}
 		else
 		{
-			UE_LOG(LogRHI, Log, TEXT("Using Highest Feature Level of %s: %s"), GetLogName(ChosenRHI), GetLogName(FeatureLevel.GetValue()));
+			UE_LOGF(LogRHI, Log, "Using Highest Feature Level of %ls: %ls", GetLogName(ChosenRHI), GetLogName(FeatureLevel.GetValue()));
 		}
 	}
 
 	// If the user wanted to force a feature level and we couldn't set it, log out why and what we're actually running with
 	if (ForcedFeatureLevel)
 	{
-		UE_LOG(LogRHI, Warning, TEXT("User requested Feature Level '%s' but that is not supported by this project. Falling back to Feature Level '%s'."), GetLogName(ForcedFeatureLevel.GetValue()), GetLogName(FeatureLevel.GetValue()));
+		UE_LOGF(LogRHI, Warning, "User requested Feature Level '%ls' but that is not supported by this project. Falling back to Feature Level '%ls'.", GetLogName(ForcedFeatureLevel.GetValue()), GetLogName(FeatureLevel.GetValue()));
 	}
 
 	return FeatureLevel.GetValue();
@@ -1185,7 +1185,7 @@ static bool HandleUnsupportedFeatureLevel(EWindowsRHI& WindowsRHI, ERHIFeatureLe
 	{
 		if (WindowsRHI == EWindowsRHI::D3D12 && FeatureLevel == ERHIFeatureLevel::SM6)
 		{
-			UE_LOG(LogRHI, Log, TEXT("RHI %s with Feature Level %s is not supported on your system."), GetLogName(WindowsRHI), GetLogName(FeatureLevel));
+			UE_LOGF(LogRHI, Log, "RHI %ls with Feature Level %ls is not supported on your system.", GetLogName(WindowsRHI), GetLogName(FeatureLevel));
 
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("RequiredDX12SM6", "DirectX 12 with Feature Level SM6 is not supported on your system. Try running without the -sm6 command line argument."));
 			FPlatformMisc::RequestExit(true, TEXT("HandleUnsupportedFeatureLevel"));
@@ -1214,7 +1214,7 @@ static bool HandleUnsupportedRHI(EWindowsRHI& WindowsRHI, ERHIFeatureLevel::Type
 	{
 		if (ForcedRHI == EWindowsRHI::D3D12)
 		{
-			UE_LOG(LogRHI, Log, TEXT("RHI %s with Feature Level %s is not supported on your system."), GetLogName(WindowsRHI), GetLogName(FeatureLevel));
+			UE_LOGF(LogRHI, Log, "RHI %ls with Feature Level %ls is not supported on your system.", GetLogName(WindowsRHI), GetLogName(FeatureLevel));
 
 			FMessageDialog::Open(EAppMsgType::Ok, LOCTEXT("RequiredDX12", "DirectX 12 is not supported on your system. Try running without the -dx12 or -d3d12 command line argument."));
 			FPlatformMisc::RequestExit(true, TEXT("HandleUnsupportedRHI.ForcedRHI"));
@@ -1232,7 +1232,7 @@ static bool HandleUnsupportedRHI(EWindowsRHI& WindowsRHI, ERHIFeatureLevel::Type
 		}
 	}
 
-	UE_LOG(LogRHI, Log, TEXT("RHI %s is not supported on your system."), GetLogName(WindowsRHI));
+	UE_LOGF(LogRHI, Log, "RHI %ls is not supported on your system.", GetLogName(WindowsRHI));
 
 	if (WindowsRHI == EWindowsRHI::D3D12)
 	{
@@ -1277,7 +1277,7 @@ static void LogTDRSummary()
 	}
 
 	TDRSummary += FString::Printf(TEXT(" - Level: %s, Delay: %d, DdiDelay: %d"), LexToString(TDRInfo.Level), TDRInfo.Delay, TDRInfo.DdiDelay);
-	UE_LOG(LogRHI, Display, TEXT("Timeout Detection and Recovery (TDR) summary: %s"), *TDRSummary)
+	UE_LOGF(LogRHI, Display, "Timeout Detection and Recovery (TDR) summary: %ls", *TDRSummary)
 }
 
 static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& DesiredFeatureLevel, const TCHAR*& LoadedRHIModuleName)
@@ -1310,23 +1310,23 @@ static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& DesiredFe
 	{
 		ChosenRHI = ForcedRHI.GetValue();
 
-		UE_LOG(LogRHI, Log, TEXT("Using Forced RHI: %s"), GetLogName(ChosenRHI));
+		UE_LOGF(LogRHI, Log, "Using Forced RHI: %ls", GetLogName(ChosenRHI));
 	}
 	else if (PreferredRHI)
 	{
 		if (Config.RHIConfigs[static_cast<uint32>(PreferredRHI.GetValue())].ShaderPlatforms.IsEmpty())
 		{
-			UE_LOG(LogRHI, Log, TEXT("Preferred RHI has no ShaderPlatforms available: %s"), GetLogName(PreferredRHI.GetValue()));
+			UE_LOGF(LogRHI, Log, "Preferred RHI has no ShaderPlatforms available: %ls", GetLogName(PreferredRHI.GetValue()));
 		}
 		else
 		{
 			ChosenRHI = PreferredRHI.GetValue();
-			UE_LOG(LogRHI, Log, TEXT("Using Preferred RHI: %s"), GetLogName(ChosenRHI));
+			UE_LOGF(LogRHI, Log, "Using Preferred RHI: %ls", GetLogName(ChosenRHI));
 		}
 	}
 	else
 	{
-		UE_LOG(LogRHI, Log, TEXT("Using Default RHI: %s"), GetLogName(ChosenRHI));
+		UE_LOGF(LogRHI, Log, "Using Default RHI: %ls", GetLogName(ChosenRHI));
 	}
 
 	bool bOutForceD3D11 = false;
@@ -1334,7 +1334,7 @@ static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& DesiredFe
 	if (bOutForceD3D11)
 	{
 		ChosenRHI = EWindowsRHI::D3D11;
-		UE_LOG(LogRHI, Log, TEXT("Using Device RHI: %s"), GetLogName(ChosenRHI));
+		UE_LOGF(LogRHI, Log, "Using Device RHI: %ls", GetLogName(ChosenRHI));
 	}
 
 	// Load the dynamic RHI module.
@@ -1347,15 +1347,15 @@ static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& DesiredFe
 
 		const TCHAR* ModuleName = ModuleNameFromWindowsRHI(ChosenRHI);
 
-		UE_LOG(LogRHI, Log, TEXT("Loading RHI module %s"), ModuleName);
+		UE_LOGF(LogRHI, Log, "Loading RHI module %ls", ModuleName);
 
 		IDynamicRHIModule* DynamicRHIModule = FModuleManager::LoadModulePtr<IDynamicRHIModule>(ModuleName);
 
-		UE_LOG(LogRHI, Log, TEXT("Checking if RHI %s with Feature Level %s is supported by your system."), GetLogName(ChosenRHI), GetLogName(DesiredFeatureLevel));
+		UE_LOGF(LogRHI, Log, "Checking if RHI %ls with Feature Level %ls is supported by your system.", GetLogName(ChosenRHI), GetLogName(DesiredFeatureLevel));
 
 		if (DynamicRHIModule && DynamicRHIModule->IsSupported(DesiredFeatureLevel))
 		{
-			UE_LOG(LogRHI, Log, TEXT("RHI %s with Feature Level %s is supported and will be used."), GetLogName(ChosenRHI), GetLogName(DesiredFeatureLevel));
+			UE_LOGF(LogRHI, Log, "RHI %ls with Feature Level %ls is supported and will be used.", GetLogName(ChosenRHI), GetLogName(DesiredFeatureLevel));
 
 			LoadedRHIModuleName = ModuleName;
 			return DynamicRHIModule;
@@ -1373,13 +1373,13 @@ static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& DesiredFe
 
 		if (bTryWithNewConfig)
 		{
-			UE_LOG(LogRHI, Log, TEXT("RHI %s with Feature Level %s is not supported on your system, attempting to fall back to RHI %s with Feature Level %s"),
+			UE_LOGF(LogRHI, Log, "RHI %ls with Feature Level %ls is not supported on your system, attempting to fall back to RHI %ls with Feature Level %ls",
 				GetLogName(PreviousRHI), GetLogName(PreviousFeatureLevel),
 				GetLogName(ChosenRHI), GetLogName(DesiredFeatureLevel));
 		}
 	} while (bTryWithNewConfig);
 
-	UE_LOG(LogRHI, Log, TEXT("RHI %s with Feature Level %s is not supported on your system. No RHI was supported, failing initialization."), GetLogName(ChosenRHI), GetLogName(DesiredFeatureLevel));
+	UE_LOGF(LogRHI, Log, "RHI %ls with Feature Level %ls is not supported on your system. No RHI was supported, failing initialization.", GetLogName(ChosenRHI), GetLogName(DesiredFeatureLevel));
 
 	return nullptr;
 }

@@ -326,7 +326,7 @@ bool UMovieSceneEntitySystemLinker::StartEvaluation()
 		return true;
 	}
 		
-	UE_LOG(LogMovieSceneECS, Warning, TEXT("Can't start a new evaluation: the active runner is not in a re-entrancy window."));
+	UE_LOGF(LogMovieSceneECS, Warning, "Can't start a new evaluation: the active runner is not in a re-entrancy window.");
 	return false;
 }
 
@@ -544,7 +544,7 @@ UMovieSceneEntitySystem* UMovieSceneEntitySystemLinker::LinkSystemImpl(TSubclass
 		NewSystem = *Recycled;
 		check(NewSystem);
 		EntitySystemsRecyclingPool.Remove(InClassType);
-		UE_LOG(LogMovieSceneECS, Verbose, TEXT("Recycling system: "));
+		UE_LOGF(LogMovieSceneECS, Verbose, "Recycling system: ");
 	}
 	else
 	{

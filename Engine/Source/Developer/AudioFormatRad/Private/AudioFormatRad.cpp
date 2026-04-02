@@ -84,7 +84,7 @@ public:
 		#ifdef RADA_BUILD_VERSION
 		if (RadAGetBuildVersion() != RADA_BUILD_VERSION)
 		{
-			UE_LOG(LogAudioFormatRad, Error, TEXT("Header/library mismatch with Rad Audio! Header: %u, Library: %u - verify sync is correct"), RADA_BUILD_VERSION, RadAGetBuildVersion());
+			UE_LOGF(LogAudioFormatRad, Error, "Header/library mismatch with Rad Audio! Header: %u, Library: %u - verify sync is correct", RADA_BUILD_VERSION, RadAGetBuildVersion());
 			return false;
 		}
 		#endif
@@ -110,14 +110,14 @@ public:
 
 		if (RadCompressError)
 		{
-			UE_LOG(LogAudioFormatRad, Warning, TEXT("Failed to encode RAD Audio: %hs"),  RadAErrorString(RadCompressError));
+			UE_LOGF(LogAudioFormatRad, Warning, "Failed to encode RAD Audio: %s",  RadAErrorString(RadCompressError));
 			if (RadCompressError == RADA_COMPRESS_ERROR_RATE)
 			{
-				UE_LOG(LogAudioFormatRad, Warning, TEXT("Sample rate provided: %u - please reimport at a valid sample rate."), InQualityInfo.SampleRate);
+				UE_LOGF(LogAudioFormatRad, Warning, "Sample rate provided: %u - please reimport at a valid sample rate.", InQualityInfo.SampleRate);
 			}
 			else if (RadCompressError == RADA_COMPRESS_ERROR_CHANS)
 			{
-				UE_LOG(LogAudioFormatRad, Warning, TEXT("Channels provided: %u, max channels allowed: %d"), InQualityInfo.NumChannels, RADA_MAX_CHANS);
+				UE_LOGF(LogAudioFormatRad, Warning, "Channels provided: %u, max channels allowed: %d", InQualityInfo.NumChannels, RADA_MAX_CHANS);
 			}
 			return false;
 		}
@@ -137,7 +137,7 @@ public:
 		#ifdef RADA_BUILD_VERSION
 		if (RadAGetBuildVersion() != RADA_BUILD_VERSION)
 		{
-			UE_LOG(LogAudioFormatRad, Error, TEXT("Header/library mismatch with Rad Audio! Header: %u, Library: %u - verify sync is correct"), RADA_BUILD_VERSION, RadAGetBuildVersion());
+			UE_LOGF(LogAudioFormatRad, Error, "Header/library mismatch with Rad Audio! Header: %u, Library: %u - verify sync is correct", RADA_BUILD_VERSION, RadAGetBuildVersion());
 			return false;
 		}
 		#endif
@@ -179,7 +179,7 @@ public:
 		const RadAFileHeader* FileHeader = RadAGetFileHeader(SrcBuffer.GetData(), SrcBuffer.Num());
 		if (FileHeader == 0)
 		{
-			UE_LOG(LogAudioFormatRad, Error, TEXT("Invalid buffer passed to GetMinimumSizeForInitialChunk (size=%d)"), SrcBuffer.Num());
+			UE_LOGF(LogAudioFormatRad, Error, "Invalid buffer passed to GetMinimumSizeForInitialChunk (size=%d)", SrcBuffer.Num());
 			return 0;
 		}
 
@@ -214,7 +214,7 @@ public:
 		const RadAFileHeader* FileHeader = RadAGetFileHeader(Source, SourceLen);
 		if (FileHeader == 0)
 		{
-			UE_LOG(LogAudioFormatRad, Error, TEXT("Buffer provided to SplitDataForStreaming is not a RADA file!"));
+			UE_LOGF(LogAudioFormatRad, Error, "Buffer provided to SplitDataForStreaming is not a RADA file!");
 			return false;
 		}
 
@@ -223,7 +223,7 @@ public:
 		if (RadAGetMemoryNeededToOpen(Source, SourceLen, &ContainerMemoryRequried) != 0)
 		{
 			// Should never happen as we were able to get the header above - if it did the data is corrupt.
-			UE_LOG(LogAudioFormatRad, Error, TEXT("Couldn't figure memory required to open Rada decoder - invalid file."));
+			UE_LOGF(LogAudioFormatRad, Error, "Couldn't figure memory required to open Rada decoder - invalid file.");
 			return false;
 		}
 
@@ -232,7 +232,7 @@ public:
 		RadAContainer* Container = (RadAContainer*)ContainerBytes.GetData();
 		if (RadAOpenDecoder(Source, SourceLen, Container, ContainerMemoryRequried) == 0)
 		{
-			UE_LOG(LogAudioFormatRad, Error, TEXT("Couldn't open Rada decoder - invalid file."));
+			UE_LOGF(LogAudioFormatRad, Error, "Couldn't open Rada decoder - invalid file.");
 			return false;
 		}
 
@@ -254,7 +254,7 @@ public:
 
 			if (Result != RadAExamineBlockResult::Valid)
 			{
-				UE_LOG(LogAudioFormatRad, Error, TEXT("Couldn't parse rada block in file, offset %d"), (uint32_t)(SourceEnd - Current));
+				UE_LOGF(LogAudioFormatRad, Error, "Couldn't parse rada block in file, offset %d", (uint32_t)(SourceEnd - Current));
 				return false;
 			}
 			// Since we passed the Examine check we know the block fits in our memory and isn't corrupted.
@@ -335,7 +335,7 @@ public:
 
 		if (DecodeResult != RadASeekTableReturn::Done)
 		{
-			UE_LOG(LogAudioFormatRad, Error, TEXT("Failed to decode seek table for streaming: result = %d"), DecodeResult);
+			UE_LOGF(LogAudioFormatRad, Error, "Failed to decode seek table for streaming: result = %d", DecodeResult);
 			return false;
 		}
 
@@ -379,7 +379,7 @@ public:
 		uint32_t LibraryBuildVersion = RadAGetBuildVersion();
 		if (LibraryBuildVersion != RADA_BUILD_VERSION)
 		{
-			UE_LOG(LogAudioFormatRad, Error, TEXT("Header/library mismatch with Rad Audio! Header: %u, Library: %u - verify sync is correct"), RADA_BUILD_VERSION, LibraryBuildVersion);
+			UE_LOGF(LogAudioFormatRad, Error, "Header/library mismatch with Rad Audio! Header: %u, Library: %u - verify sync is correct", RADA_BUILD_VERSION, LibraryBuildVersion);
 		}
 		#endif
 

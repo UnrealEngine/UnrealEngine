@@ -52,17 +52,17 @@ static void OnDumpPhysicalMaterialMaskData(const TArray< FString >& Arguments)
 			}
 			else
 			{
-				UE_LOG(LogPhysicalMaterialMask, Warning, TEXT("Could not load PhysicalMaterialMask asset for argument: %s"), *Arguments[0]);
+				UE_LOGF(LogPhysicalMaterialMask, Warning, "Could not load PhysicalMaterialMask asset for argument: %ls", *Arguments[0]);
 			}
 		}
 		else
 		{
-			UE_LOG(LogPhysicalMaterialMask, Warning, TEXT("Could not find PhysicalMaterialMask asset for argument: %s"), *Arguments[0]);
+			UE_LOGF(LogPhysicalMaterialMask, Warning, "Could not find PhysicalMaterialMask asset for argument: %ls", *Arguments[0]);
 		}
 	}
 	else
 	{
-		UE_LOG(LogPhysicalMaterialMask, Warning, TEXT("Command requires a PhysicalMaterialMask asset reference to be specified."));
+		UE_LOGF(LogPhysicalMaterialMask, Warning, "Command requires a PhysicalMaterialMask asset reference to be specified.");
 	}
 }
 
@@ -176,7 +176,7 @@ void UPhysicalMaterialMask::DumpMaskData()
 
 	if (MaskData.Num() == 0)
 	{
-		UE_LOG(LogPhysicalMaterialMask, Display, TEXT("PhysicalMaterialMask data is empty."));
+		UE_LOGF(LogPhysicalMaterialMask, Display, "PhysicalMaterialMask data is empty.");
 	}
 
 	auto GetColorString = [](uint32 ColorIdx) -> FString
@@ -205,18 +205,18 @@ void UPhysicalMaterialMask::DumpMaskData()
 
 	for (int32 Y = 0, ArrayIdx = 0; Y < SizeY; Y++)
 	{
-		UE_LOG(LogPhysicalMaterialMask, Display, TEXT("Mask ROW %d:"), Y);
+		UE_LOGF(LogPhysicalMaterialMask, Display, "Mask ROW %d:", Y);
 
 		for (int32 X = 0; X < SizeX; ArrayIdx++)
 		{
 			// Unpack 8 color ids from one uint32.
 			uint32 MaskEntry = MaskData[ArrayIdx];
-			UE_LOG(LogPhysicalMaterialMask, Display, TEXT("  Mask PackedEntry[%d][%d] = 0x%x"), Y, X / 8, MaskEntry);
+			UE_LOGF(LogPhysicalMaterialMask, Display, "  Mask PackedEntry[%d][%d] = 0x%x", Y, X / 8, MaskEntry);
 
 			for (int32 Idx = 0; Idx < 8 && X < SizeX; X++, Idx++)
 			{
 				uint32 ColorIdx = (MaskEntry >> (Idx * 4)) & 0xf;
-				UE_LOG(LogPhysicalMaterialMask, Display, TEXT("    Mask[%d][%d] = %s (%d)"), Y, X, *GetColorString(ColorIdx), ColorIdx);
+				UE_LOGF(LogPhysicalMaterialMask, Display, "    Mask[%d][%d] = %ls (%d)", Y, X, *GetColorString(ColorIdx), ColorIdx);
 			}
 		}
 	}

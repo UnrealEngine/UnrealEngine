@@ -90,7 +90,7 @@ int32 UGenerateGatherManifestCommandlet::Main( const FString& Params )
 	const bool bRunningInPreview = Switches.Contains(TEXT("Preview"));
 	if (bRunningInPreview)
 	{
-		UE_LOG(LogGenerateManifestCommandlet, Log, TEXT("Commandlet is running in preview mode. Preview versions of manifests will be saved and loaded."));
+		UE_LOGF(LogGenerateManifestCommandlet, Log, "Commandlet is running in preview mode. Preview versions of manifests will be saved and loaded.");
 	}
 
 	// Set config file.

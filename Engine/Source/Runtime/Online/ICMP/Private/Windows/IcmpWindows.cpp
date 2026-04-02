@@ -53,7 +53,7 @@ namespace IcmpWindows
 		PCWSTR Ret = InetNtop(AF_INET, Address, Buffer, 16);
 		if (Ret == nullptr)
 		{
-			UE_LOG(LogIcmp, Warning, TEXT("Error converting Ip Address: 0x%08x"), static_cast<int32>(GetLastError()));
+			UE_LOGF(LogIcmp, Warning, "Error converting Ip Address: 0x%08x", static_cast<int32>(GetLastError()));
 		}
 		return Buffer;
 	}

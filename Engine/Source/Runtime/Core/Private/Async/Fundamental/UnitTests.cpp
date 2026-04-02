@@ -67,7 +67,7 @@ namespace Tasks2Tests
 
 		if(last)
 		{
-			UE_LOG(LogTemp, Display, TEXT("--------------------------EMPTY Perf Test--------------------------------"));
+			UE_LOGF(LogTemp, Display, "--------------------------EMPTY Perf Test--------------------------------");
 		}
 
 		{
@@ -104,7 +104,7 @@ namespace Tasks2Tests
 			EndAvg = (Alpha * End) + (1.0 - Alpha) * EndAvg;
 			if(last)
 			{
-				UE_LOG(LogTemp, Display, TEXT("EmptyBusyWaitGlobal Basic Performance:          Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching"), NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
+				UE_LOGF(LogTemp, Display, "EmptyBusyWaitGlobal Basic Performance:          Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching", NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
 			}
 		}
 
@@ -150,7 +150,7 @@ namespace Tasks2Tests
 			EndAvg = (Alpha * End) + (1.0 - Alpha) * EndAvg;
 			if(last)
 			{
-				UE_LOG(LogTemp, Display, TEXT("EmptyBusyWaitLocal Basic Performance:           Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching"), NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
+				UE_LOGF(LogTemp, Display, "EmptyBusyWaitLocal Basic Performance:           Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching", NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
 			}
 		}
 
@@ -191,13 +191,13 @@ namespace Tasks2Tests
 			EndAvg = (Alpha * End) + (1.0 - Alpha) * EndAvg;
 			if(last)
 			{
-				UE_LOG(LogTemp, Display, TEXT("EmptyBusyWaitLocal Awaitable Performance:       Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching"), NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
+				UE_LOGF(LogTemp, Display, "EmptyBusyWaitLocal Awaitable Performance:       Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching", NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
 			}
 		}
 
 		if(last)
 		{
-			UE_LOG(LogTemp, Display, TEXT("--------------------------END EMPTY Perf Test-----------------------------"));
+			UE_LOGF(LogTemp, Display, "--------------------------END EMPTY Perf Test-----------------------------");
 		}
 	}
 
@@ -207,7 +207,7 @@ namespace Tasks2Tests
 		const double Alpha = 0.01;
 		if(last)
 		{
-			UE_LOG(LogTemp, Display, TEXT("--------------------------SIMPLE Perf Test--------------------------------"));
+			UE_LOGF(LogTemp, Display, "--------------------------SIMPLE Perf Test--------------------------------");
 		}
 
 		struct Test
@@ -276,7 +276,7 @@ namespace Tasks2Tests
 
 			if(last)
 			{
-				UE_LOG(LogTemp, Display, TEXT("FibworkBusyWait Basic Performance:              Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching"), NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
+				UE_LOGF(LogTemp, Display, "FibworkBusyWait Basic Performance:              Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching", NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
 			}
 		}
 
@@ -321,13 +321,13 @@ namespace Tasks2Tests
 
 			if(last)
 			{
-				UE_LOG(LogTemp, Display, TEXT("FibworkBusyWait Awaitable Performance:          Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching"), NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
+				UE_LOGF(LogTemp, Display, "FibworkBusyWait Awaitable Performance:          Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching", NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
 			}
 		}
 
 		if(last)
 		{
-			UE_LOG(LogTemp, Display, TEXT("--------------------------END SIMPLE Perf Test--------------------------------"));
+			UE_LOGF(LogTemp, Display, "--------------------------END SIMPLE Perf Test--------------------------------");
 		}
 		SGarbage++;
 	}
@@ -406,7 +406,7 @@ namespace Tasks2Tests
 
 		if(last)
 		{
-			UE_LOG(LogTemp, Display, TEXT("--------------------------STEALING Perf Test--------------------------------"));
+			UE_LOGF(LogTemp, Display, "--------------------------STEALING Perf Test--------------------------------");
 		}
 		volatile int64& Garbage = SGarbage;
 		volatile int64& TestVal = STestVal;
@@ -456,7 +456,7 @@ namespace Tasks2Tests
 
 			if(last)
 			{
-				UE_LOG(LogTemp, Display, TEXT("FibworkBusyWaitStealing Basic Performance:      Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching"), NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
+				UE_LOGF(LogTemp, Display, "FibworkBusyWaitStealing Basic Performance:      Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching", NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
 			}
 		}
 
@@ -502,13 +502,13 @@ namespace Tasks2Tests
 
 			if(last)
 			{
-				UE_LOG(LogTemp, Display, TEXT("FibworkBusyWaitStealing Awaitable Performance:  Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching"), NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
+				UE_LOGF(LogTemp, Display, "FibworkBusyWaitStealing Awaitable Performance:  Spawning %d tasks took %f (%f avg) secs total, %f (%f avg) secs spawning and %f (%f avg) secs dispatching", NumTasks, Total, TotalAvg, Spawned, SpawnedAvg, End, EndAvg);
 			}
 		}
 
 		if(last)
 		{
-			UE_LOG(LogTemp, Display, TEXT("--------------------------END STEALING Perf Test--------------------------------"));
+			UE_LOGF(LogTemp, Display, "--------------------------END STEALING Perf Test--------------------------------");
 		}
 		SGarbage++;
 	}

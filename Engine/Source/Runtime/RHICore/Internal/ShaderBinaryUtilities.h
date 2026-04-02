@@ -123,7 +123,7 @@ namespace UE::ShaderBinaryUtilities
 	{
 		if (ByteSize < sizeof(DXBC::FHeader))
 		{
-			UE_LOG(LogRHICore, Error, TEXT("Shader byte size too small"));
+			UE_LOGF(LogRHICore, Error, "Shader byte size too small");
 			return;
 		}
 
@@ -152,13 +152,13 @@ namespace UE::ShaderBinaryUtilities
 
 					if (DXILDebugInfo.NameLength != HashLength)
 					{
-						UE_LOG(LogRHICore, Display, TEXT("DXIL name length not the expected hash"));
+						UE_LOGF(LogRHICore, Display, "DXIL name length not the expected hash");
 						continue;
 					}
 
 					if (ChunkCtx.PendingBytes() < HashLength)
 					{
-						UE_LOG(LogRHICore, Display, TEXT("ILDN block corrupt"));
+						UE_LOGF(LogRHICore, Display, "ILDN block corrupt");
 						continue;
 					}
 
@@ -194,7 +194,7 @@ namespace UE::ShaderBinaryUtilities
 						uint32 StringTableSize  = ChunkCtx.Consume<uint32>();
 						if (StringTableSize <= PSVInfo.EntryNameOffset)
 						{
-							UE_LOG(LogRHICore, Error, TEXT("Pipeline state validation string table too small"));
+							UE_LOGF(LogRHICore, Error, "Pipeline state validation string table too small");
 							continue;
 						}
 

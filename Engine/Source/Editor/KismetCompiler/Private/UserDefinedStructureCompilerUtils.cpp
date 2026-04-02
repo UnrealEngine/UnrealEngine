@@ -183,7 +183,7 @@ struct FUserDefinedStructureCompilerInner
 				}
 				else
 				{
-					UE_LOG(LogK2Compiler, Error, TEXT("ReplaceStructWithTempDuplicate unknown owner"));
+					UE_LOGF(LogK2Compiler, Error, "ReplaceStructWithTempDuplicate unknown owner");
 				}
 			}
 		}

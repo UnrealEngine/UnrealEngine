@@ -659,7 +659,7 @@ const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FString& String, 
 		int32 NumCharsRead = 0;
 		if (!FParse::QuotedString(Buffer, String, &NumCharsRead))
 		{
-			UE_LOG(LogProperty, Warning, TEXT("ReadToken: Bad quoted string: %s"), Buffer );
+			UE_LOGF(LogProperty, Warning, "ReadToken: Bad quoted string: %ls", Buffer );
 			return nullptr;
 		}
 		Buffer += NumCharsRead;
@@ -685,7 +685,7 @@ const TCHAR* FPropertyHelpers::ReadToken( const TCHAR* Buffer, FStringBuilderBas
 		int32 NumCharsRead = 0;
 		if (!FParse::QuotedString(Buffer, Out, &NumCharsRead))
 		{
-			UE_LOG(LogProperty, Warning, TEXT("ReadToken: Bad quoted string: %s"), Buffer );
+			UE_LOGF(LogProperty, Warning, "ReadToken: Bad quoted string: %ls", Buffer );
 			return nullptr;
 		}
 		Buffer += NumCharsRead;
@@ -970,7 +970,7 @@ bool FProperty::ValidateImportFlags( uint32 PortFlags, FOutputDevice* ErrorHandl
 		}
 		else
 		{
-			UE_LOG(LogProperty, Warning, TEXT("%s"), *ErrorMsg);
+			UE_LOGF(LogProperty, Warning, "%ls", *ErrorMsg);
 		}
 
 		return false;
@@ -1079,7 +1079,7 @@ bool FProperty::ShouldSerializeValue(FArchive& Ar) const
 		bool bAllowed = (bLoadingWithEditorData || Ar.IsSavingOptionalObject()) && HasMetaData("AllowedInOptional");
 		if (bAllowed)
 		{
-			UE_LOG(LogInit, Display, TEXT("allowing serialize of EO property, even when filtering EO data in an Optional object - %s"), *GetFullName());
+			UE_LOGF(LogInit, Display, "allowing serialize of EO property, even when filtering EO data in an Optional object - %ls", *GetFullName());
 		}
 #else
 		bool bAllowed = false;
@@ -1204,7 +1204,7 @@ namespace UE::CoreUObject::Private
 {
 	[[noreturn]] void OnInvalidPropertySize(uint32 InvalidPropertySize, const FProperty* Prop)
 	{
-		UE_LOG(LogProperty, Fatal, TEXT("Invalid property size %u when linking property %s of size %d"), InvalidPropertySize, *Prop->GetFullName(), Prop->GetSize());
+		UE_LOGF(LogProperty, Fatal, "Invalid property size %u when linking property %ls of size %d", InvalidPropertySize, *Prop->GetFullName(), Prop->GetSize());
 		for (;;);
 	}
 }

@@ -152,7 +152,7 @@ UEdGraphPin* UDataflowEdNode::CreateEdPin(const UE::Dataflow::FPin& Pin)
 
 void UDataflowEdNode::UpdatePinsFromDataflowNode()
 {
-	UE_LOG(DATAFLOWNODE_LOG, Verbose, TEXT("UDataflowEdNode::UpdatePinsFromDataflowNode()"));
+	UE_LOGF(DATAFLOWNODE_LOG, Verbose, "UDataflowEdNode::UpdatePinsFromDataflowNode()");
 	// called on node creation from UI. 
 
 #if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -262,7 +262,7 @@ void UDataflowEdNode::UpdatePinsFromDataflowNode()
 
 void UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()
 {
-	UE_LOG(DATAFLOWNODE_LOG, Verbose, TEXT("UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()"));
+	UE_LOGF(DATAFLOWNODE_LOG, Verbose, "UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()");
 	// called on node creation from UI. 
 
 #if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -359,7 +359,7 @@ void UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()
 
 void UDataflowEdNode::AllocateDefaultPins()
 {
-	UE_LOG(DATAFLOWNODE_LOG, Verbose, TEXT("UDataflowEdNode::AllocateDefaultPins()"));
+	UE_LOGF(DATAFLOWNODE_LOG, Verbose, "UDataflowEdNode::AllocateDefaultPins()");
 	// called on node creation from UI. 
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)

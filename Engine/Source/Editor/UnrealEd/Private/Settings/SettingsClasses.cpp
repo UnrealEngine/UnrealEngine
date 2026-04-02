@@ -128,7 +128,7 @@ void UClassViewerSettings::FixupShortNames()
 			}
 			else
 			{
-				UE_LOG(LogSettingsClasses, Warning, TEXT("Unable to convert short class name \"%s\" to path names for %s.AllowedClasses. Please update it manually"), *ClassName, *GetPathName());
+				UE_LOGF(LogSettingsClasses, Warning, "Unable to convert short class name \"%ls\" to path names for %ls.AllowedClasses. Please update it manually", *ClassName, *GetPathName());
 			}
 		}
 	}
@@ -207,7 +207,7 @@ void UEditorExperimentalSettings::PostInitProperties()
 	// To be backwards compatible, if a user project overrides it to False, pass on the value to bEnableAsyncSkinnedAssetCompilation.
 	if (!bEnableAsyncSkeletalMeshCompilation)
 	{
-		UE_LOG(LogSettingsClasses, Warning, TEXT("bEnableAsyncSkeletalMeshCompilation is deprecated and replaced with bEnableAsyncSkinnedAssetCompilation. Please update the config. Setting bEnableAsyncSkinnedAssetCompilation to False."));
+		UE_LOGF(LogSettingsClasses, Warning, "bEnableAsyncSkeletalMeshCompilation is deprecated and replaced with bEnableAsyncSkinnedAssetCompilation. Please update the config. Setting bEnableAsyncSkinnedAssetCompilation to False.");
 		bEnableAsyncSkinnedAssetCompilation = false;
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -388,13 +388,13 @@ bool FAutoReimportDirectoryConfig::ParseSourceDirectoryAndMountPoint(FString& So
 		// We have both a source directory and a mount point. Verify that the source dir exists, and that the mount point is valid.
 		if (!IFileManager::Get().DirectoryExists(*SourceDirectory))
 		{
-			UE_CLOG(InContext.bEnableLogging, LogAutoReimportManager, Warning, TEXT("Unable to watch directory %s as it doesn't exist."), *SourceDirectory);
+			UE_CLOGF(InContext.bEnableLogging, LogAutoReimportManager, Warning, "Unable to watch directory %ls as it doesn't exist.", *SourceDirectory);
 			return false;
 		}
 
 		if (FPackageName::GetPackageMountPoint(MountPoint).IsNone())
 		{
-			UE_CLOG(InContext.bEnableLogging, LogAutoReimportManager, Warning, TEXT("Unable to setup directory %s to map to %s, as it's not a valid mounted path. Continuing without mounted path (auto reimports will still work, but auto add won't)."), *SourceDirectory, *MountPoint);
+			UE_CLOGF(InContext.bEnableLogging, LogAutoReimportManager, Warning, "Unable to setup directory %ls to map to %ls, as it's not a valid mounted path. Continuing without mounted path (auto reimports will still work, but auto add won't).", *SourceDirectory, *MountPoint);
 			MountPoint = FString();
 			return false; // Return false when unable to determine mount point.
 		}
@@ -404,7 +404,7 @@ bool FAutoReimportDirectoryConfig::ParseSourceDirectoryAndMountPoint(FString& So
 		// We have just a mount point - validate it, and find its source directory
 		if (FPackageName::GetPackageMountPoint(MountPoint).IsNone())
 		{
-			UE_CLOG(InContext.bEnableLogging, LogAutoReimportManager, Warning, TEXT("Unable to setup directory monitor for %s, as it's not a valid mounted path."), *MountPoint);
+			UE_CLOGF(InContext.bEnableLogging, LogAutoReimportManager, Warning, "Unable to setup directory monitor for %ls, as it's not a valid mounted path.", *MountPoint);
 			return false;
 		}
 
@@ -415,7 +415,7 @@ bool FAutoReimportDirectoryConfig::ParseSourceDirectoryAndMountPoint(FString& So
 		// We have just a source directory - verify whether it's a mounted path, and set up the mount point if so
 		if (!IFileManager::Get().DirectoryExists(*SourceDirectory))
 		{
-			UE_CLOG(InContext.bEnableLogging, LogAutoReimportManager, Warning, TEXT("Unable to watch directory %s as it doesn't exist."), *SourceDirectory);
+			UE_CLOGF(InContext.bEnableLogging, LogAutoReimportManager, Warning, "Unable to watch directory %ls as it doesn't exist.", *SourceDirectory);
 			return false;
 		}
 
@@ -431,7 +431,7 @@ bool FAutoReimportDirectoryConfig::ParseSourceDirectoryAndMountPoint(FString& So
 		}
 		else
 		{
-			UE_CLOG(InContext.bEnableLogging, LogAutoReimportManager, Warning, TEXT("Unable to watch directory %s as not associated with mounted path."), *SourceDirectory);
+			UE_CLOGF(InContext.bEnableLogging, LogAutoReimportManager, Warning, "Unable to watch directory %ls as not associated with mounted path.", *SourceDirectory);
 			return false;
 		}
 	}

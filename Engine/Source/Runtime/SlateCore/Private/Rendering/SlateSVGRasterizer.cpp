@@ -50,12 +50,12 @@ TArray<uint8> FSlateSVGRasterizer::RasterizeSVGFromFile(const FString& Filename,
 			nsvgDelete(Image);
 		}
 #else
-		UE_LOG(LogSlate, Warning, TEXT("Unable to rasterize '%s'. Nanosvg library not available in server build."), *Filename);
+		UE_LOGF(LogSlate, Warning, "Unable to rasterize '%ls'. Nanosvg library not available in server build.", *Filename);
 #endif
 	}
 	else
 	{
-		UE_LOG(LogSlate, Warning, TEXT("Unable to rasterize '%s'. File could not be found"), *Filename);
+		UE_LOGF(LogSlate, Warning, "Unable to rasterize '%ls'. File could not be found", *Filename);
 	}
 
 	return PixelData;

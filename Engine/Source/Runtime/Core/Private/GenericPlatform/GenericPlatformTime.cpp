@@ -193,12 +193,12 @@ struct FCPUTimeDump
 
 		if( Delay == 0 )
 		{
-			UE_LOG(LogGenericPlatformTime, Log, TEXT("Disabling printing the CPU usage"));
+			UE_LOGF(LogGenericPlatformTime, Log, "Disabling printing the CPU usage");
 		}
 		else
 		{
 			Delay = FMath::Clamp( Delay, 10, 300 );
-			UE_LOG(LogGenericPlatformTime, Log, TEXT("Delay set to %i second(s), started printing the CPU usage"), Delay);
+			UE_LOGF(LogGenericPlatformTime, Log, "Delay set to %i second(s), started printing the CPU usage", Delay);
 
 			GetCPUTimeDelegateHandle   = FTSTicker::GetCoreTicker().AddTicker( GetCPUTimeDelegate );
 			CPUTimeDumpDelegateHandle  = FTSTicker::GetCoreTicker().AddTicker( CPUTimeDumpDelegate, (float)Delay );
@@ -228,7 +228,7 @@ protected:
 			TotalCPUTime += CPUTimes[Nx];
 		}
 
-		UE_LOG(LogGenericPlatformTime, Log, TEXT("CPU Time for last %3i frames: %5.1f%% (%5.1f%%)"), CPUTimes.Num(), TotalCPUTime.CPUTimePct/(float)NumCPUTimes, TotalCPUTime.CPUTimePctRelative/(float)NumCPUTimes );
+		UE_LOGF(LogGenericPlatformTime, Log, "CPU Time for last %3i frames: %5.1f%% (%5.1f%%)", CPUTimes.Num(), TotalCPUTime.CPUTimePct/(float)NumCPUTimes, TotalCPUTime.CPUTimePctRelative/(float)NumCPUTimes );
 		CPUTimes.Reset();
 
 		return true;

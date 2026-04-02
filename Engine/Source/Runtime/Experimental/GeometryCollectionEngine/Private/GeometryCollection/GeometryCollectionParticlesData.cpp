@@ -79,7 +79,7 @@ void FGeometryCollectionParticlesData::Sync(Chaos::FPhysicsSolver* Solver, const
 	FData& Data = BufferedData.GetGameDataForWrite();
 	Data.RequiredDataFlags = FDataFlags();
 
-	UE_LOG(LogGeometryCollectionParticlesData, Verbose, TEXT("Synced particles data at frame %lu: \n%s."), SyncFrame, *ToString(0));
+	UE_LOGF(LogGeometryCollectionParticlesData, Verbose, "Synced particles data at frame %lu: \n%ls.", SyncFrame, *ToString(0));
 }
 
 

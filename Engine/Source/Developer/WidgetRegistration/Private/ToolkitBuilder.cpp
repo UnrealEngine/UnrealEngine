@@ -140,7 +140,7 @@ void FToolkitBuilder::GetCommandsForEditablePalette(TSharedRef<FEditablePalette>
 			}
 			else
 			{
-				UE_LOG(LogTemp, Display, TEXT("%s: Could not find Favorited Tool %s"), *ToolbarCustomizationName.ToString(), *CommandName);
+				UE_LOGF(LogTemp, Display, "%ls: Could not find Favorited Tool %ls", *ToolbarCustomizationName.ToString(), *CommandName);
 			}
 		}
 	}

@@ -431,13 +431,13 @@ void FDiagnostics::AnalyzeHiddenDependencies(UCookOnTheFlyServer& COTFS, FPackag
 				}
 			}
 
-			UE_LOG(LogHiddenDependencies, Display, TEXT("Skipped adding %s -> (%s) %s%s"),
+			UE_LOGF(LogHiddenDependencies, Display, "Skipped adding %ls -> (%ls) %ls%ls",
 				*WriteToString<256>(PackageData.GetPackageName()), LexToString(Instigator),
 				*WriteToString<256>(Unsolicited->GetPackageName()), *WhyReferenced);
 		}
 		else
 		{
-			UE_LOG(LogHiddenDependencies, Display, TEXT("HiddenDependency %s -> (%s) %s"),
+			UE_LOGF(LogHiddenDependencies, Display, "HiddenDependency %ls -> (%ls) %ls",
 				*WriteToString<256>(PackageData.GetPackageName()), LexToString(Instigator),
 				*WriteToString<256>(Unsolicited->GetPackageName()));
 		}
@@ -622,24 +622,24 @@ void FIncrementallyModifiedDiagnostics::WriteToLog() const
 		TArray<FString> Lines;
 		CreateModifiedCookedPackageContent(PackagesPerClass, Lines);
 
-		UE_LOG(LogCook, Display, TEXT("Start ModifiedCookedPackages.txt"));
+		UE_LOGF(LogCook, Display, "Start ModifiedCookedPackages.txt");
 		for (const FString& Line : Lines)
 		{
-			UE_LOG(LogCook, Display, TEXT("%s"), *Line);
+			UE_LOGF(LogCook, Display, "%ls", *Line);
 		}
-		UE_LOG(LogCook, Display, TEXT("End ModifiedCookedPackages.txt"));
+		UE_LOGF(LogCook, Display, "End ModifiedCookedPackages.txt");
 	}
 
 	{
 		TArray<FString> Lines;
 		CreateModifiedEditorPackageContent(PackagesPerClass, Lines);
 
-		UE_LOG(LogCook, Display, TEXT("Start ModifiedEditorPackages.txt"));
+		UE_LOGF(LogCook, Display, "Start ModifiedEditorPackages.txt");
 		for (const FString& Line : Lines)
 		{
-			UE_LOG(LogCook, Display, TEXT("%s"), *Line);
+			UE_LOGF(LogCook, Display, "%ls", *Line);
 		}
-		UE_LOG(LogCook, Display, TEXT("End ModifiedEditorPackages.txt"));
+		UE_LOGF(LogCook, Display, "End ModifiedEditorPackages.txt");
 	}
 }
 

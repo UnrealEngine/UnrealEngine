@@ -88,7 +88,7 @@ static bool IsRunningAsJob()
 		if (!IsProcessInJob(GetCurrentProcess(), NULL, &bIsRunningInJob))
 		{
 			DWORD ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("IsProcessInJob(GetCurrentProcess(), NULL, &bIsRunningInJob) failed with GetLastError() = %d"),
+			UE_LOGF(LogHAL, Warning, "IsProcessInJob(GetCurrentProcess(), NULL, &bIsRunningInJob) failed with GetLastError() = %d",
 				ErrNo
 			);
 			return false;
@@ -112,11 +112,11 @@ void FWindowsPlatformMemory::Init()
 
 	if (IsRunningAsJob())
 	{
-		UE_LOG(LogMemory, Log, TEXT("Process is running as part of a Windows Job with separate resource limits"));
+		UE_LOGF(LogMemory, Log, "Process is running as part of a Windows Job with separate resource limits");
 	}
 
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
-	UE_LOG(LogMemory, Log, TEXT("Memory total: Physical=%.1fGB (%dGB approx) Virtual=%.1fGB"), 
+	UE_LOGF(LogMemory, Log, "Memory total: Physical=%.1fGB (%dGB approx) Virtual=%.1fGB", 
 		(double)MemoryConstants.TotalPhysical/1024.0/1024.0/1024.0,
 		MemoryConstants.TotalPhysicalGB, 
 		(double)MemoryConstants.TotalVirtual/1024.0/1024.0/1024.0 );
@@ -275,7 +275,7 @@ static uint64 QueryContainerCommittedMemory()
 	if (!QueryInformationJobObject(NULL, JobObjectLimitViolationInformation, &LimitInformation, sizeof(LimitInformation), &LengthWritten))
 	{
 		DWORD ErrNo = GetLastError();
-		UE_LOG(LogMemory, Error, TEXT("QueryInformationJobObject(NULL, JobObjectLimitViolationInformation, &LimitInformation, sizeof(LimitInformation), &LengthWritten) failed with GetLastError() = %d"),
+		UE_LOGF(LogMemory, Error, "QueryInformationJobObject(NULL, JobObjectLimitViolationInformation, &LimitInformation, sizeof(LimitInformation), &LengthWritten) failed with GetLastError() = %d",
 			ErrNo
 		);
 		return 0;
@@ -453,7 +453,7 @@ const FPlatformMemoryConstants& FWindowsPlatformMemory::GetConstants()
 			if (!QueryInformationJobObject(NULL, JobObjectExtendedLimitInformation, &JobInfo, sizeof(JobInfo), &LengthWritten))
 			{
 				DWORD ErrNo = GetLastError();
-				UE_LOG(LogMemory, Error, TEXT("QueryInformationJobObject(NULL, JobObjectExtendedLimitInformation, &JobInfo, sizeof(JobInfo), &LengthWritten) failed with GetLastError() = %d"),
+				UE_LOGF(LogMemory, Error, "QueryInformationJobObject(NULL, JobObjectExtendedLimitInformation, &JobInfo, sizeof(JobInfo), &LengthWritten) failed with GetLastError() = %d",
 					ErrNo
 				);
 			}
@@ -461,7 +461,7 @@ const FPlatformMemoryConstants& FWindowsPlatformMemory::GetConstants()
 			{
 				if ((JobInfo.BasicLimitInformation.LimitFlags & (JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_PROCESS_MEMORY)) == 0)
 				{
-					UE_LOG(LogMemory, Display, TEXT("Running as part of a job but no memory limit has been set."));
+					UE_LOGF(LogMemory, Display, "Running as part of a job but no memory limit has been set.");
 				}
 				else
 				{
@@ -469,14 +469,14 @@ const FPlatformMemoryConstants& FWindowsPlatformMemory::GetConstants()
 					if ((JobInfo.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_JOB_MEMORY) == JOB_OBJECT_LIMIT_JOB_MEMORY)
 					{
 						MemoryLimit = JobInfo.JobMemoryLimit;
-						UE_LOG(LogMemory, Display, TEXT("Detected a job memory limit of %.1fGB for this job."),
+						UE_LOGF(LogMemory, Display, "Detected a job memory limit of %.1fGB for this job.",
 							(double)MemoryLimit / (1024 * 1024 * 1024)
 						);
 					}
 					if ((JobInfo.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_PROCESS_MEMORY) == JOB_OBJECT_LIMIT_PROCESS_MEMORY)
 					{
 						MemoryLimit = JobInfo.ProcessMemoryLimit;
-						UE_LOG(LogMemory, Display, TEXT("Detected a per-process memory limit of %.1fGB for this job."),
+						UE_LOGF(LogMemory, Display, "Detected a per-process memory limit of %.1fGB for this job.",
 							(double)MemoryLimit / (1024 * 1024 * 1024)
 						);
 					}
@@ -662,7 +662,7 @@ FPlatformMemory::FSharedMemoryRegion* FWindowsPlatformMemory::MapNamedSharedMemo
 		if (Mapping == NULL)
 		{
 			DWORD ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("CreateFileMapping(file=INVALID_HANDLE_VALUE, security=NULL, protect=0x%x, MaxSizeHigh=%d, MaxSizeLow=%d, name='%s') failed with GetLastError() = %d"), 
+			UE_LOGF(LogHAL, Warning, "CreateFileMapping(file=INVALID_HANDLE_VALUE, security=NULL, protect=0x%x, MaxSizeHigh=%d, MaxSizeLow=%d, name='%ls') failed with GetLastError() = %d", 
 				CreateMappingAccess, MaxSizeHigh, MaxSizeLow, *Name,
 				ErrNo
 				);
@@ -675,7 +675,7 @@ FPlatformMemory::FSharedMemoryRegion* FWindowsPlatformMemory::MapNamedSharedMemo
 		if (Mapping == NULL)
 		{
 			DWORD ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("OpenFileMapping(access=0x%x, inherit=false, name='%s') failed with GetLastError() = %d"), 
+			UE_LOGF(LogHAL, Warning, "OpenFileMapping(access=0x%x, inherit=false, name='%ls') failed with GetLastError() = %d", 
 				OpenMappingAccess, *Name,
 				ErrNo
 				);
@@ -716,7 +716,7 @@ bool FWindowsPlatformMemory::UnmapNamedSharedMemoryRegion(FSharedMemoryRegion * 
 			bAllSucceeded = false;
 
 			int ErrNo = GetLastError();
-			UE_LOG(LogHAL, Warning, TEXT("UnmapViewOfFile(address=%p) failed with GetLastError() = %d"), 
+			UE_LOGF(LogHAL, Warning, "UnmapViewOfFile(address=%p) failed with GetLastError() = %d", 
 				WindowsRegion->GetAddress(),
 				ErrNo
 				);

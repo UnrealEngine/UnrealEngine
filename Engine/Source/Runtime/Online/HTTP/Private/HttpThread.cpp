@@ -104,7 +104,7 @@ FHttpThreadBase::FHttpThreadBase()
 	, CurrentThreadPriority(EThreadPriority::TPri_Num)
 	, MaxConcurrentRequests(CVarHttpMaxConcurrentRequests.GetValueOnAnyThread())
 {
-	UE_LOG(LogInit, Log, TEXT("Creating http thread with maximum %d concurrent requests"), MaxConcurrentRequests);
+	UE_LOGF(LogInit, Log, "Creating http thread with maximum %d concurrent requests", MaxConcurrentRequests);
 }
 
 FHttpThreadBase::~FHttpThreadBase()
@@ -148,7 +148,7 @@ void FHttpThreadBase::UpdateThreadPriorityIfNeeded()
 		EThreadPriority DesiredThreadPriority = (EThreadPriority)GHttpThreadPriorities[ThreadPriorityIndex];
 		if (DesiredThreadPriority != CurrentThreadPriority)
 		{
-			UE_LOG(LogHttp, Display, TEXT("Updating HTTP thread priority to %s"), GHttpThreadPriortyNames[ThreadPriorityIndex]);
+			UE_LOGF(LogHttp, Display, "Updating HTTP thread priority to %ls", GHttpThreadPriortyNames[ThreadPriorityIndex]);
 			FPlatformProcess::SetThreadPriority(DesiredThreadPriority);
 			CurrentThreadPriority = DesiredThreadPriority;
 		}
@@ -275,7 +275,7 @@ void FHttpThreadBase::ConsumeCanceledRequestsAndNewRequests(TArray<FHttpRequestC
 		else
 		{
 			// Don't make this a warning as these events can happen frequently when HTTP request timeouts are expected to happen
-			UE_LOG(LogHttp, Log, TEXT("Unable to find request (%p) in HttpThread"), Request);
+			UE_LOGF(LogHttp, Log, "Unable to find request (%p) in HttpThread", Request);
 		}
 	}
 }
@@ -327,7 +327,7 @@ void FHttpThreadBase::StartRequestsWaitingInQueue(TArray<FHttpRequestCommon*>& R
 			RateLimitedThreadedRequests.RemoveAt(0);
 
 			const double DurationInQueue = FPlatformTime::Seconds() - ReadyThreadedRequest->GetTimeStartedWaitingInQueue();
-			UE_CLOG(!FApp::IsUnattended() && DurationInQueue > CVarHttpDurationInQueueToWarnInSeconds.GetValueOnAnyThread(), LogHttp, Warning, TEXT("Request (%p) %s %s waited in queue for %.2fs before starting"), ReadyThreadedRequest, *ReadyThreadedRequest->GetVerb(), *ReadyThreadedRequest->GetURL(), DurationInQueue);
+			UE_CLOGF(!FApp::IsUnattended() && DurationInQueue > CVarHttpDurationInQueueToWarnInSeconds.GetValueOnAnyThread(), LogHttp, Warning, "Request (%p) %ls %ls waited in queue for %.2fs before starting", ReadyThreadedRequest, *ReadyThreadedRequest->GetVerb(), *ReadyThreadedRequest->GetURL(), DurationInQueue);
 			constexpr float StartImmediately = 0.01f;
 			if (DurationInQueue > StartImmediately)
 			{
@@ -339,7 +339,7 @@ void FHttpThreadBase::StartRequestsWaitingInQueue(TArray<FHttpRequestCommon*>& R
 				RunningThreadedRequestsCounter++;
 				RunningThreadedRequests.Add(ReadyThreadedRequest);
 				ReadyThreadedRequest->TickThreadedRequest(0.0f);
-				UE_LOG(LogHttp, Verbose, TEXT("Started http request in thread (%p). Waited in queue for (%.2fs) Running threaded requests (%d) Rate limited threaded requests (%d)"), 
+				UE_LOGF(LogHttp, Verbose, "Started http request in thread (%p). Waited in queue for (%.2fs) Running threaded requests (%d) Rate limited threaded requests (%d)", 
 					ReadyThreadedRequest, DurationInQueue, RunningThreadedRequests.Num(), RateLimitedThreadedRequests.Num());
 			}
 			else
@@ -391,7 +391,7 @@ void FHttpThreadBase::MoveCompletingRequestsToCompletedRequests(TArray<FHttpRequ
 			RequestsToComplete.AddUnique(Request);
 			RunningThreadedRequests.RemoveAtSwap(Index);
 			--Index;
-			UE_LOG(LogHttp, Verbose, TEXT("Threaded request (%p) completed. Running threaded requests (%d)"), Request, RunningThreadedRequests.Num());
+			UE_LOGF(LogHttp, Verbose, "Threaded request (%p) completed. Running threaded requests (%d)", Request, RunningThreadedRequests.Num());
 		}
 	}
 }
@@ -454,7 +454,7 @@ FLegacyHttpThread::FLegacyHttpThread()
 	HttpThreadIdleFrameTimeInSeconds = FHttpModule::Get().GetHttpThreadIdleFrameTimeInSeconds();
 	HttpThreadIdleMinimumSleepTimeInSeconds = FHttpModule::Get().GetHttpThreadIdleMinimumSleepTimeInSeconds();
 
-	UE_LOG(LogHttp, Log, TEXT("HTTP thread active frame time %.1f ms. Minimum active sleep time is %.1f ms. HTTP thread idle frame time %.1f ms. Minimum idle sleep time is %.1f ms."), HttpThreadActiveFrameTimeInSeconds * 1000.0, HttpThreadActiveMinimumSleepTimeInSeconds * 1000.0, HttpThreadIdleFrameTimeInSeconds * 1000.0, HttpThreadIdleMinimumSleepTimeInSeconds * 1000.0);
+	UE_LOGF(LogHttp, Log, "HTTP thread active frame time %.1f ms. Minimum active sleep time is %.1f ms. HTTP thread idle frame time %.1f ms. Minimum idle sleep time is %.1f ms.", HttpThreadActiveFrameTimeInSeconds * 1000.0, HttpThreadActiveMinimumSleepTimeInSeconds * 1000.0, HttpThreadIdleFrameTimeInSeconds * 1000.0, HttpThreadIdleMinimumSleepTimeInSeconds * 1000.0);
 }
 
 FLegacyHttpThread::~FLegacyHttpThread()

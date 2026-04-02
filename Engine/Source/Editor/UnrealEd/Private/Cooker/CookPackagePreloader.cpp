@@ -352,7 +352,7 @@ bool FPackagePreloader::TryPreload()
 	}
 	if (FilePtr->TotalSize() < 0)
 	{
-		UE_LOG(LogCook, Warning, TEXT("Failed to find file when preloading %s."),
+		UE_LOGF(LogCook, Warning, "Failed to find file when preloading %ls.",
 			*PackageData.GetFileName().ToString());
 		SetIsPreloadAttempted(true);
 		PreloadableFile.Reset(PackageData);
@@ -365,7 +365,7 @@ bool FPackagePreloader::TryPreload()
 	if (!IPackageResourceManager::TryRegisterPreloadableArchive(FPackagePath::FromLocalPath(FileNameString),
 		FilePtr, PreloadableFileOpenResult))
 	{
-		UE_LOG(LogCook, Warning, TEXT("Failed to register %s for preload."),
+		UE_LOGF(LogCook, Warning, "Failed to register %ls for preload.",
 			*PackageData.GetFileName().ToString());
 		SetIsPreloadAttempted(true);
 		PreloadableFile.Reset(PackageData);
@@ -399,8 +399,8 @@ void FPackagePreloader::ClearPreload()
 		PackageData.GetFileName().ToString(FileNameString);
 		if (IPackageResourceManager::UnRegisterPreloadableArchive(FPackagePath::FromLocalPath(FileNameString)))
 		{
-			UE_LOG(LogCook, Display,
-				TEXT("PreloadableFile was created for %s but never used. This is wasteful and bad for cook performance."),
+			UE_LOGF(LogCook, Display,
+				"PreloadableFile was created for %ls but never used. This is wasteful and bad for cook performance.",
 				*PackageData.GetPackageName().ToString());
 		}
 		FilePtr->ReleaseCache(); // ReleaseCache to conserve memory if the Linker still has a pointer to it

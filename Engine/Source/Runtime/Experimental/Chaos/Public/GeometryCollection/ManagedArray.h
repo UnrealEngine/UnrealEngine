@@ -1076,9 +1076,9 @@ protected:
 //
 #define UNSUPPORTED_UNIQUE_ARRAY_COPIES(TYPE, NAME) \
 template<> inline void InitHelper(TArray<TYPE>& Array, const TManagedArrayBase<TYPE>& NewTypedArray, int32 Size) { \
-	UE_LOG(LogChaos,Warning, TEXT("Cannot make a copy of unique array of type (%s) within the managed array collection. Regenerate unique pointer attributes if needed."), NAME); }\
+	UE_LOGF(LogChaos,Warning, "Cannot make a copy of unique array of type (%ls) within the managed array collection. Regenerate unique pointer attributes if needed.", NAME); }\
 template<> inline void CopyRangeHelper(TArray<TYPE>& Target, const TManagedArrayBase<TYPE>& Source, int32 Start, int32 Stop, int32 Offset) {\
-	UE_LOG(LogChaos, Warning, TEXT("Cannot make a range copy of unique array of type (%s) within the managed array collection. Regenerate unique pointer attributes if needed."), NAME); \
+	UE_LOGF(LogChaos, Warning, "Cannot make a range copy of unique array of type (%ls) within the managed array collection. Regenerate unique pointer attributes if needed.", NAME); \
 }
 
 typedef TUniquePtr<Chaos::TGeometryParticle<Chaos::FReal, 3>> LOCAL_MA_UniqueTGeometryParticle;
@@ -1147,7 +1147,7 @@ public:
 
 	virtual void Reindex(const TArray<int32> & Offsets, const int32 & FinalSize, const TArray<int32> & SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<int32>[%p]::Reindex()"),this);
+		UE_LOGF(LogChaos, VeryVerbose, "TManagedArray<int32>[%p]::Reindex()",this);
 
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
@@ -1277,7 +1277,7 @@ public:
 	
 	virtual void Reindex(const TArray<int32> & Offsets, const int32 & FinalSize, const TArray<int32> & SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<TArray<int32>>[%p]::Reindex()"), this);
+		UE_LOGF(LogChaos, VeryVerbose, "TManagedArray<TArray<int32>>[%p]::Reindex()", this);
 		
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 
@@ -1345,7 +1345,7 @@ public:
 
 	virtual void Reindex(const TArray<int32> & Offsets, const int32 & FinalSize, const TArray<int32> & SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOGF(LogChaos, VeryVerbose, "TManagedArray<FIntVector>[%p]::Reindex()", this);
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
 		{
@@ -1421,7 +1421,7 @@ public:
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOGF(LogChaos, VeryVerbose, "TManagedArray<FIntVector>[%p]::Reindex()", this);
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
 		{
@@ -1497,7 +1497,7 @@ public:
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOGF(LogChaos, VeryVerbose, "TManagedArray<FIntVector>[%p]::Reindex()", this);
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
 		{
@@ -1570,7 +1570,7 @@ public:
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOGF(LogChaos, VeryVerbose, "TManagedArray<FIntVector>[%p]::Reindex()", this);
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
 		{
@@ -1646,7 +1646,7 @@ public:
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOGF(LogChaos, VeryVerbose, "TManagedArray<FIntVector>[%p]::Reindex()", this);
 		int32 ArraySize = Num(), MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; Index++)
 		{
@@ -1711,7 +1711,7 @@ public:
 
 	virtual void Reindex(const TArray<int32>& Offsets, const int32& FinalSize, const TArray<int32>& SortedDeletionList, const TSet<int32>& DeletionSet) override
 	{
-		UE_LOG(LogChaos, VeryVerbose, TEXT("TManagedArray<FIntVector>[%p]::Reindex()"), this);
+		UE_LOGF(LogChaos, VeryVerbose, "TManagedArray<FIntVector>[%p]::Reindex()", this);
 		const int32 ArraySize = Num();
 		const int32 MaskSize = Offsets.Num();
 		for (int32 Index = 0; Index < ArraySize; ++Index)

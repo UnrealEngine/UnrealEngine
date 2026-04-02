@@ -1037,7 +1037,7 @@ void FTaskSyncManager::ReloadRegisteredData()
 		if (SyncPoint.EventType == ESyncPointEventType::Invalid || SyncPoint.ActivationRules == ESyncPointActivationRules::Invalid || !SyncPoint.IsValid())
 		{
 			// Only error outside the editor as this can happen while modifying the project settings
-			UE_CLOG(!GIsEditor, LogTaskSync, Error, TEXT("Cannot register invalid sync point %s from project settings!"), *SyncPoint.RegisteredName.ToString());
+			UE_CLOGF(!GIsEditor, LogTaskSync, Error, "Cannot register invalid sync point %ls from project settings!", *SyncPoint.RegisteredName.ToString());
 
 			continue;
 		}
@@ -1083,12 +1083,12 @@ bool FTaskSyncManager::RegisterNewSyncPoint(const FSyncPointDescription& NewDesc
 		}
 		else
 		{
-			UE_LOG(LogTaskSync, Error, TEXT("Cannot register sync point %s from source %s as it already exists!"), *NewDescription.RegisteredName.ToString(), *NewDescription.SourceName.ToString());
+			UE_LOGF(LogTaskSync, Error, "Cannot register sync point %ls from source %ls as it already exists!", *NewDescription.RegisteredName.ToString(), *NewDescription.SourceName.ToString());
 		}
 	}
 	else
 	{
-		UE_LOG(LogTaskSync, Error, TEXT("Cannot register invalid sync point description %s from source %s!"), *NewDescription.RegisteredName.ToString(), *NewDescription.SourceName.ToString());
+		UE_LOGF(LogTaskSync, Error, "Cannot register invalid sync point description %ls from source %ls!", *NewDescription.RegisteredName.ToString(), *NewDescription.SourceName.ToString());
 	}
 
 	return false;
@@ -1104,7 +1104,7 @@ bool FTaskSyncManager::UnregisterSyncPoint(FName RegisteredName, FName SourceNam
 
 		if (!FoundId)
 		{
-			UE_LOG(LogTaskSync, Error, TEXT("Cannot unregister sync point %s from source %s as it does not exist!"), *RegisteredName.ToString(), *SourceName.ToString());
+			UE_LOGF(LogTaskSync, Error, "Cannot unregister sync point %ls from source %ls as it does not exist!", *RegisteredName.ToString(), *SourceName.ToString());
 			return false;
 		}
 		else
@@ -1123,7 +1123,7 @@ bool FTaskSyncManager::UnregisterSyncPoint(FName RegisteredName, FName SourceNam
 				}
 				else
 				{
-					UE_LOG(LogTaskSync, Error, TEXT("Cannot unregister sync point %s from source %s as it was added by source %s!"), *RegisteredName.ToString(), *SourceName.ToString(), *FoundData->RegisteredPoint.SourceName.ToString());
+					UE_LOGF(LogTaskSync, Error, "Cannot unregister sync point %ls from source %ls as it was added by source %ls!", *RegisteredName.ToString(), *SourceName.ToString(), *FoundData->RegisteredPoint.SourceName.ToString());
 
 					return false;
 				}
@@ -1132,13 +1132,13 @@ bool FTaskSyncManager::UnregisterSyncPoint(FName RegisteredName, FName SourceNam
 			}
 			else
 			{
-				UE_LOG(LogTaskSync, Error, TEXT("Cannot unregister sync point %s from source %s as it does not exist!"), *RegisteredName.ToString(), *SourceName.ToString());
+				UE_LOGF(LogTaskSync, Error, "Cannot unregister sync point %ls from source %ls as it does not exist!", *RegisteredName.ToString(), *SourceName.ToString());
 			}
 		}
 	}
 	else
 	{
-		UE_LOG(LogTaskSync, Error, TEXT("Cannot unregister invalid sync point %s from source %s!"), *RegisteredName.ToString(), *SourceName.ToString());
+		UE_LOGF(LogTaskSync, Error, "Cannot unregister invalid sync point %ls from source %ls!", *RegisteredName.ToString(), *SourceName.ToString());
 	}
 
 	return false;

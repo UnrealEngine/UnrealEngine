@@ -15,7 +15,7 @@ FWindowsCpuUtilizationMonitor::FWindowsCpuUtilizationMonitor()
 	PDH_STATUS PdhStatus = ::PdhOpenQuery(nullptr, 0, &QueryHandle);
 	if (PdhStatus != ERROR_SUCCESS)
 	{
-		UE_LOG(LogCpuUtilizationMonitor, Warning, TEXT("PdhOpenQuery failed. Error code: %d"), PdhStatus);
+		UE_LOGF(LogCpuUtilizationMonitor, Warning, "PdhOpenQuery failed. Error code: %d", PdhStatus);
 		return;
 	}
 
@@ -25,7 +25,7 @@ FWindowsCpuUtilizationMonitor::FWindowsCpuUtilizationMonitor()
 		PdhStatus = ::PdhAddEnglishCounter(QueryHandle, *CounterName, 0, &CounterHandles[CoreIdx]);
 		if (PdhStatus != ERROR_SUCCESS)
 		{
-			UE_LOG(LogCpuUtilizationMonitor, Warning, TEXT("PdhAddEnglishCounter failed. Error code: %d"), PdhStatus);
+			UE_LOGF(LogCpuUtilizationMonitor, Warning, "PdhAddEnglishCounter failed. Error code: %d", PdhStatus);
 			return;
 		}
 	}
@@ -34,7 +34,7 @@ FWindowsCpuUtilizationMonitor::FWindowsCpuUtilizationMonitor()
 	PdhStatus = ::PdhCollectQueryData(QueryHandle);
 	if (PdhStatus != ERROR_SUCCESS)
 	{
-		UE_LOG(LogCpuUtilizationMonitor, Warning, TEXT("PdhCollectQueryData failed. Error code: %d"), PdhStatus);
+		UE_LOGF(LogCpuUtilizationMonitor, Warning, "PdhCollectQueryData failed. Error code: %d", PdhStatus);
 		return;
 	}
 
@@ -48,7 +48,7 @@ FWindowsCpuUtilizationMonitor::~FWindowsCpuUtilizationMonitor()
 		PDH_STATUS PdhStatus = ::PdhCloseQuery(QueryHandle);
 		if (PdhStatus != ERROR_SUCCESS)
 		{
-			UE_LOG(LogCpuUtilizationMonitor, Warning, TEXT("PdhCloseQuery failed. Error code: %d"), PdhStatus);
+			UE_LOGF(LogCpuUtilizationMonitor, Warning, "PdhCloseQuery failed. Error code: %d", PdhStatus);
 		}
 	}
 }
@@ -81,7 +81,7 @@ bool FWindowsCpuUtilizationMonitor::QueryUpdatedUtilization()
 	PDH_STATUS PdhStatus = ::PdhCollectQueryData(QueryHandle);
 	if (PdhStatus != ERROR_SUCCESS)
 	{
-		UE_LOG(LogCpuUtilizationMonitor, Warning, TEXT("PdhCollectQueryData failed. Error code: %d"), PdhStatus);
+		UE_LOGF(LogCpuUtilizationMonitor, Warning, "PdhCollectQueryData failed. Error code: %d", PdhStatus);
 		return false;
 	}
 
@@ -93,7 +93,7 @@ bool FWindowsCpuUtilizationMonitor::QueryUpdatedUtilization()
 		PdhStatus = ::PdhGetFormattedCounterValue(CounterHandles[HandleIdx], PDH_FMT_DOUBLE, 0, &CounterValue);
 		if (PdhStatus != ERROR_SUCCESS)
 		{
-			UE_LOG(LogCpuUtilizationMonitor, Warning, TEXT("PdhGetFormattedCounterValue failed. Error code: %d"), PdhStatus);
+			UE_LOGF(LogCpuUtilizationMonitor, Warning, "PdhGetFormattedCounterValue failed. Error code: %d", PdhStatus);
 			return false;
 		}
 

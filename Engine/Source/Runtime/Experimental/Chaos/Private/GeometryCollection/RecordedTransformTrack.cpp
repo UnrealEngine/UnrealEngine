@@ -106,15 +106,15 @@ FRecordedTransformTrack FRecordedTransformTrack::ProcessRawRecordedData(const FR
 		Opts.SetUseGrouping(true);
 		Opts.SetMinimumFractionalDigits(2);
 		Opts.SetMaximumFractionalDigits(2);
-		UE_LOG(LogGeometryCollectionCache, Log, TEXT("Geometry Collection - Processed Raw Capture"));
-		UE_LOG(LogGeometryCollectionCache, Log, TEXT("    Begin       : %d Particles"), NumTotalParticles);
-		UE_LOG(LogGeometryCollectionCache, Log, TEXT("    End         : %d Particles"), NumTotalParticles - NumRemovedParticles);
-		UE_LOG(LogGeometryCollectionCache, Log, TEXT("    Removed     : %d Particles"), NumRemovedParticles);
-		UE_LOG(LogGeometryCollectionCache, Log, TEXT("    Size Before : %s KB"), *FText::AsNumber(ArchiveBeforeSize / 1024, &Opts).ToString());
-		UE_LOG(LogGeometryCollectionCache, Log, TEXT("    Size After  : %s KB"), *FText::AsNumber(ArchiveAfterSize / 1024, &Opts).ToString());
-		UE_LOG(LogGeometryCollectionCache, Log, TEXT("    Saved       : %s KB"), *FText::AsNumber((ArchiveBeforeSize - ArchiveAfterSize) / 1024, &Opts).ToString());
-		UE_LOG(LogGeometryCollectionCache, Log, TEXT("    On average %.3f removed per tick."), (float)NumRemovedParticles / (float)NumRecords);
-		UE_LOG(LogGeometryCollectionCache, Log, TEXT("-------------------------------------------"));
+		UE_LOGF(LogGeometryCollectionCache, Log, "Geometry Collection - Processed Raw Capture");
+		UE_LOGF(LogGeometryCollectionCache, Log, "    Begin       : %d Particles", NumTotalParticles);
+		UE_LOGF(LogGeometryCollectionCache, Log, "    End         : %d Particles", NumTotalParticles - NumRemovedParticles);
+		UE_LOGF(LogGeometryCollectionCache, Log, "    Removed     : %d Particles", NumRemovedParticles);
+		UE_LOGF(LogGeometryCollectionCache, Log, "    Size Before : %ls KB", *FText::AsNumber(ArchiveBeforeSize / 1024, &Opts).ToString());
+		UE_LOGF(LogGeometryCollectionCache, Log, "    Size After  : %ls KB", *FText::AsNumber(ArchiveAfterSize / 1024, &Opts).ToString());
+		UE_LOGF(LogGeometryCollectionCache, Log, "    Saved       : %ls KB", *FText::AsNumber((ArchiveBeforeSize - ArchiveAfterSize) / 1024, &Opts).ToString());
+		UE_LOGF(LogGeometryCollectionCache, Log, "    On average %.3f removed per tick.", (float)NumRemovedParticles / (float)NumRecords);
+		UE_LOGF(LogGeometryCollectionCache, Log, "-------------------------------------------");
 	}
 
 	return RecordedData;

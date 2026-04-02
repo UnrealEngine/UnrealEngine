@@ -42,7 +42,7 @@ void FSimModuleTree::Reparent(int AtIndex, int ParentIndex)
 	check(AtIndex < SimulationModuleTree.Num());
 	check(ParentIndex < SimulationModuleTree.Num());
 
-	UE_LOG(LogSimulationModule, Log, TEXT("Reparent %s To %s")
+	UE_LOGF(LogSimulationModule, Log, "Reparent %ls To %ls"
 		, *SimulationModuleTree[AtIndex].SimModule->GetDebugName()
 		, *SimulationModuleTree[ParentIndex].SimModule->GetDebugName());
 

@@ -107,21 +107,21 @@ namespace InternalActorUtilitiesSubsystemLibrary
 
 		if (!ObjToUse)
 		{
-			UE_LOG(LogUtils, Error, TEXT("%s. ObjToUse is not valid."), MessageName);
+			UE_LOGF(LogUtils, Error, "%ls. ObjToUse is not valid.", MessageName);
 			return nullptr;
 		}
 
 		UWorld* World = UnrealEditorSubsystem->GetEditorWorld();
 		if (!World)
 		{
-			UE_LOG(LogUtils, Error, TEXT("%s. Can't spawn the actor because there is no world."), MessageName);
+			UE_LOGF(LogUtils, Error, "%ls. Can't spawn the actor because there is no world.", MessageName);
 			return nullptr;
 		}
 
 		ULevel* DesiredLevel = World->GetCurrentLevel();
 		if (!DesiredLevel)
 		{
-			UE_LOG(LogUtils, Error, TEXT("%s. Can't spawn the actor because there is no Level."), MessageName);
+			UE_LOGF(LogUtils, Error, "%ls. Can't spawn the actor because there is no Level.", MessageName);
 			return nullptr;
 		}
 
@@ -141,7 +141,7 @@ namespace InternalActorUtilitiesSubsystemLibrary
 
 		if (Actors.Num() == 0 || Actors[0] == nullptr)
 		{
-			UE_LOG(LogUtils, Warning, TEXT("%s. No actor was spawned."), MessageName);
+			UE_LOGF(LogUtils, Warning, "%ls. No actor was spawned.", MessageName);
 			return nullptr;
 		}
 
@@ -443,7 +443,7 @@ void UEditorActorSubsystem::SetSelectedLevelActors(const TArray<class AActor*>& 
 
 	if (GEdSelectionLock)
 	{
-		UE_LOG(LogUtils, Warning, TEXT("SetSelectedLevelActors. The editor selection is currently locked."));
+		UE_LOGF(LogUtils, Warning, "SetSelectedLevelActors. The editor selection is currently locked.");
 		return;
 	}
 
@@ -459,7 +459,7 @@ void UEditorActorSubsystem::SetSelectedLevelActors(const TArray<class AActor*>& 
 			{
 				if (!GEditor->CanSelectActor(Actor, true))
 				{
-					UE_LOG(LogUtils, Warning, TEXT("SetSelectedLevelActors. Can't select actor '%s'."), *Actor->GetName());
+					UE_LOGF(LogUtils, Warning, "SetSelectedLevelActors. Can't select actor '%ls'.", *Actor->GetName());
 					continue;
 				}
 				GEditor->SelectActor(Actor, true, false);
@@ -511,7 +511,7 @@ AActor* UEditorActorSubsystem::SpawnActorFromObject(UObject* ObjToUse, FVector L
 
 	if (!ObjToUse)
 	{
-		UE_LOG(LogUtils, Error, TEXT("SpawnActorFromObject. ObjToUse is not valid."));
+		UE_LOGF(LogUtils, Error, "SpawnActorFromObject. ObjToUse is not valid.");
 		return nullptr;
 	}
 
@@ -558,12 +558,12 @@ bool UEditorActorSubsystem::DestroyActors(const TArray<AActor*>& ActorsToDestroy
 	{
 		if (!ActorToDestroy)
 		{
-			UE_LOG(LogUtils, Error, TEXT("DestroyActors. An actor to destroy is invalid."));
+			UE_LOGF(LogUtils, Error, "DestroyActors. An actor to destroy is invalid.");
 			return false;
 		}
 		if (!InternalActorUtilitiesSubsystemLibrary::IsEditorLevelActor(ActorToDestroy))
 		{  
-			UE_LOG(LogUtils, Error, TEXT("DestroyActors. An actor to destroy is not part of the world editor."));
+			UE_LOGF(LogUtils, Error, "DestroyActors. An actor to destroy is not part of the world editor.");
 			return false;
 		}
 	}
@@ -578,7 +578,7 @@ bool UEditorActorSubsystem::DestroyActors(const TArray<AActor*>& ActorsToDestroy
 	UWorld* World = UnrealEditorSubsystem->GetEditorWorld();
 	if (!World)
 	{
-		UE_LOG(LogUtils, Error, TEXT("DestroyActors. Can't destroy actors because there is no world."));
+		UE_LOGF(LogUtils, Error, "DestroyActors. Can't destroy actors because there is no world.");
 		return false;
 	}
 
@@ -638,7 +638,7 @@ TArray<class AActor*> UEditorActorSubsystem::ConvertActors(const TArray<class AA
 
 	if (ActorClass.Get() == nullptr)
 	{
-		UE_LOG(LogUtils, Error, TEXT("ConvertActorWith. The ActorClass is not valid."));
+		UE_LOGF(LogUtils, Error, "ConvertActorWith. The ActorClass is not valid.");
 		return Result;
 	}
 
@@ -656,7 +656,7 @@ TArray<class AActor*> UEditorActorSubsystem::ConvertActors(const TArray<class AA
 		PackagePath = EditorScriptingHelpers::ConvertAnyPathToLongPackagePath(PackagePath, FailureReason);
 		if (PackagePath.IsEmpty())
 		{
-			UE_LOG(LogUtils, Error, TEXT("ConvertActorWith. %s"), *FailureReason);
+			UE_LOGF(LogUtils, Error, "ConvertActorWith. %ls", *FailureReason);
 			return Result;
 		}
 	}
@@ -673,25 +673,25 @@ TArray<class AActor*> UEditorActorSubsystem::ConvertActors(const TArray<class AA
 		UWorld* ActorWorld = Actor->GetWorld();
 		if (ActorWorld == nullptr)
 		{
-			UE_LOG(LogUtils, Warning, TEXT("ConvertActorWith. %s is not in a world. The actor will be skipped."), *Actor->GetActorLabel());
+			UE_LOGF(LogUtils, Warning, "ConvertActorWith. %ls is not in a world. The actor will be skipped.", *Actor->GetActorLabel());
 			continue;
 		}
 		if (ActorWorld->WorldType != EWorldType::Editor)
 		{
-			UE_LOG(LogUtils, Warning, TEXT("ConvertActorWith. %s is not in an editor world. The actor will be skipped."), *Actor->GetActorLabel());
+			UE_LOGF(LogUtils, Warning, "ConvertActorWith. %ls is not in an editor world. The actor will be skipped.", *Actor->GetActorLabel());
 			continue;
 		}
 
 		ULevel* CurrentLevel = Actor->GetLevel();
 		if (CurrentLevel == nullptr)
 		{
-			UE_LOG(LogUtils, Warning, TEXT("ConvertActorWith. %s must be in a valid level. The actor will be skipped."), *Actor->GetActorLabel());
+			UE_LOGF(LogUtils, Warning, "ConvertActorWith. %ls must be in a valid level. The actor will be skipped.", *Actor->GetActorLabel());
 			continue;
 		}
 
 		if (Cast<ABrush>(Actor) && PackagePath.Len() == 0)
 		{
-			UE_LOG(LogUtils, Warning, TEXT("ConvertActorWith. %s is a Brush and not package path was provided. The actor will be skipped."), *Actor->GetActorLabel());
+			UE_LOGF(LogUtils, Warning, "ConvertActorWith. %ls is a Brush and not package path was provided. The actor will be skipped.", *Actor->GetActorLabel());
 			continue;
 		}
 
@@ -709,7 +709,7 @@ TArray<class AActor*> UEditorActorSubsystem::ConvertActors(const TArray<class AA
 		}
 	}
 
-	UE_LOG(LogUtils, Log, TEXT("ConvertActorWith. %d conversions occurred."), Result.Num());
+	UE_LOGF(LogUtils, Log, "ConvertActorWith. %d conversions occurred.", Result.Num());
 	return Result;
 }
 
@@ -1360,7 +1360,7 @@ void UEditorActorSubsystem::ConvertLightActors(UClass* InConvertToClass)
 			// We have converted another light.
 			++NumLightsConverted;
 
-			UE_LOG(LogUtils, Log, TEXT("Converted: %s to %s"), *ActorToConvert->GetName(), *NewActor->GetName() );
+			UE_LOGF(LogUtils, Log, "Converted: %ls to %ls", *ActorToConvert->GetName(), *NewActor->GetName() );
 
 			// Destroy the old actor.
 			LayersSubsystem->DisassociateActorFromLayers(ActorToConvert);
@@ -1368,7 +1368,7 @@ void UEditorActorSubsystem::ConvertLightActors(UClass* InConvertToClass)
 
 			if (!IsValidChecked(NewActor) || NewActor->IsUnreachable())
 			{
-				UE_LOG(LogUtils, Log, TEXT("Newly converted actor ('%s') is pending kill"), *NewActor->GetName());
+				UE_LOGF(LogUtils, Log, "Newly converted actor ('%ls') is pending kill", *NewActor->GetName());
 			}
 			GEditor->SelectActor(NewActor, true, true);
 		}
@@ -1523,7 +1523,7 @@ void UEditorActorSubsystem::DoConvertActors(
 
 			if (!IsValidChecked(ActorToConvert))
 			{
-				UE_LOG(LogUtils, Error, TEXT("Actor '%s' is invalid and cannot be converted"), *ActorToConvert->GetFullName());
+				UE_LOGF(LogUtils, Error, "Actor '%ls' is invalid and cannot be converted", *ActorToConvert->GetFullName());
 				continue;
 			}
 
@@ -1556,17 +1556,17 @@ void UEditorActorSubsystem::DoConvertActors(
 				// possible. If it does it will mark the original for delete and select the new actor
 				if (ClassToReplace->IsChildOf(ALight::StaticClass()))
 				{
-					UE_LOG(LogUtils, Log, TEXT("Converting light from %s to %s"), *ActorToConvert->GetFullName(), *InConvertToClass->GetName());
+					UE_LOGF(LogUtils, Log, "Converting light from %ls to %ls", *ActorToConvert->GetFullName(), *InConvertToClass->GetName());
 					ConvertLightActors(InConvertToClass);
 				}
 				else if (ClassToReplace->IsChildOf(ABrush::StaticClass()) && InConvertToClass->IsChildOf(AVolume::StaticClass()))
 				{
-					UE_LOG(LogUtils, Log, TEXT("Converting brush from %s to %s"), *ActorToConvert->GetFullName(), *InConvertToClass->GetName());
+					UE_LOGF(LogUtils, Log, "Converting brush from %ls to %ls", *ActorToConvert->GetFullName(), *InConvertToClass->GetName());
 					ConvertSelectedBrushesToVolumes(InConvertToClass);
 				}
 				else
 				{
-					UE_LOG(LogUtils, Log, TEXT("Converting actor from %s to %s"), *ActorToConvert->GetFullName(), *InConvertToClass->GetName());
+					UE_LOGF(LogUtils, Log, "Converting actor from %ls to %ls", *ActorToConvert->GetFullName(), *InConvertToClass->GetName());
 					ConvertActorsFromClass(ClassToReplace, InConvertToClass);
 				}
 
@@ -1686,7 +1686,7 @@ void UEditorActorSubsystem::DoConvertActors(
 
 				ConvertedActors.Add(NewActor);
 
-				UE_LOG(LogUtils, Log, TEXT("Converted: %s to %s"), *ActorLabel, *NewActor->GetActorLabel() );
+				UE_LOGF(LogUtils, Log, "Converted: %ls to %ls", *ActorLabel, *NewActor->GetActorLabel() );
 
 				FFormatNamedArguments Args;
 				Args.Add(TEXT("OldActorName"), FText::FromString(ActorLabel));
@@ -2147,7 +2147,7 @@ private:
 	{
 		if (InActor->GetLevel() != SourceLevel)
 		{
-			UE_LOG(LogUtils, Fatal, TEXT("Actor was converted into a different level."));
+			UE_LOGF(LogUtils, Fatal, "Actor was converted into a different level.");
 		}
 
 		// Set actor properties.
@@ -2188,7 +2188,7 @@ private:
 			return;
 		}
 
-		UE_LOG(LogAnimation, Log, TEXT("Converting animation data for AnimAsset : (%s), bLooping(%d), bPlaying(%d), Rate(%0.2f), CurrentPos(%0.2f)"), 
+		UE_LOGF(LogAnimation, Log, "Converting animation data for AnimAsset : (%ls), bLooping(%d), bPlaying(%d), Rate(%0.2f), CurrentPos(%0.2f)", 
 			*AnimAsset->GetName(), bLooping, bPlaying, Rate, CurrentPos);
 
 		InSkeletalComp->AnimationData.AnimToPlay = AnimAsset;
@@ -2365,7 +2365,7 @@ void UEditorActorSubsystem::ReplaceSelectedActors(UActorFactory* InFactory, cons
 	}
 	else
 	{
-		UE_LOG(LogUtils, Error, TEXT("UEditorEngine::ReplaceSelectedActors() called with NULL parameters!"));
+		UE_LOGF(LogUtils, Error, "UEditorEngine::ReplaceSelectedActors() called with NULL parameters!");
 		return;
 	}
 

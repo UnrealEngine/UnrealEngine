@@ -237,7 +237,7 @@ bool FHttpModule::HandleHTTPCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 		}
 		else
 		{
-			UE_LOG(LogHttp, Warning, TEXT("Command expects params <upload url> <upload filename> [http verb]"))
+			UE_LOGF(LogHttp, Warning, "Command expects params <upload url> <upload filename> [http verb]")
 		}
 	}
 #endif
@@ -275,7 +275,7 @@ bool FHttpModule::HandleHTTPCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 		DIR* Dir = opendir("/proc/self/fd");
 		if (!Dir)
 		{
-			UE_LOG(LogHttp, Warning, TEXT("Failed to open directory /proc/self/fd"));
+			UE_LOGF(LogHttp, Warning, "Failed to open directory /proc/self/fd");
 		}
 		else
 		{
@@ -316,7 +316,7 @@ bool FHttpModule::HandleHTTPCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 		{
 			NumLeakedSockets += 1;
 			int Socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
-			UE_LOG(LogHttp, Log, TEXT("Leaking socket, Socket=%i, NumLeakedSockets=%i"), Socket, NumLeakedSockets);
+			UE_LOGF(LogHttp, Log, "Leaking socket, Socket=%i, NumLeakedSockets=%i", Socket, NumLeakedSockets);
 			if (Socket > 1024)
 			{
 				break;
@@ -328,11 +328,11 @@ bool FHttpModule::HandleHTTPCommand(const TCHAR* Cmd, FOutputDevice& Ar)
 		int Socket = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
 		if (Socket == 0)
 		{
-			UE_LOG(LogHttp, Warning, TEXT("Failed to open new socket!"));
+			UE_LOGF(LogHttp, Warning, "Failed to open new socket!");
 		}
 		else
 		{
-			UE_LOG(LogHttp, Warning, TEXT("Latest socket fd is %i"), Socket);
+			UE_LOGF(LogHttp, Warning, "Latest socket fd is %i", Socket);
 			close(Socket);
 		}
 	}

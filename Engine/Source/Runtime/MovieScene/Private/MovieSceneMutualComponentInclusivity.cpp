@@ -327,7 +327,7 @@ void FMutualInclusivityGraph::ReconstructCommandBuffer() const
 		};
 
 		FDirectedGraphStringParameters Parameters{ TEXT("Mutual Includes") };
-		UE_LOG(LogMovieScene, Warning, TEXT("Printing Graph: \n %s"), *Graph.ToString(Parameters, EmitLabel));
+		UE_LOGF(LogMovieScene, Warning, "Printing Graph: \n %ls", *Graph.ToString(Parameters, EmitLabel));
 	}
 
 	// Step 3: Compute ordering constraints based on depth within the graph

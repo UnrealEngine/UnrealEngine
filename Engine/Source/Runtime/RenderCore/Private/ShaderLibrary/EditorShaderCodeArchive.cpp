@@ -127,7 +127,7 @@ int32 FEditorShaderCodeArchive::AddShaderCode(const FShaderMapResourceCode* Code
 
 	if (AssociatedAssets.Num() == 0 && LibraryName != TEXT("Global"))
 	{
-		UE_LOG(LogShaderLibrary, Warning, TEXT("Shadermap %s does not have assets associated with it, library layout may be inconsistent between builds"), *Code->ResourceHash.ToString());
+		UE_LOGF(LogShaderLibrary, Warning, "Shadermap %ls does not have assets associated with it, library layout may be inconsistent between builds", *Code->ResourceHash.ToString());
 	}
 
 	const int32 NumShaders = Code->ShaderCodeResources.Num();
@@ -453,18 +453,14 @@ bool FEditorShaderCodeArchive::AppendFromArchive(
 
 		if (SourceShaderEntry.Offset == INDEX_NONE)
 		{
-			UE_LOG(LogShaderLibrary, Error, TEXT("ShaderMapLibrary transfer received from a remote machine has incomplete record for Shader %s. ")
-				TEXT("The remote machine thought this machine already had the shader and did not send the ShaderCode for the Shader, but the shader is not found. ")
-				TEXT("The ShaderMaps using the shader will be corrupt."),
+			UE_LOGF(LogShaderLibrary, Error, "ShaderMapLibrary transfer received from a remote machine has incomplete record for Shader %ls. " "The remote machine thought this machine already had the shader and did not send the ShaderCode for the Shader, but the shader is not found. " "The ShaderMaps using the shader will be corrupt.",
 				*SourceShaderHash.ToString());
 			bOk = false;
 			TargetShaderEntry.Size = 0;
 		}
 		else if (SourceShaderEntry.Offset + SourceShaderEntry.Size > static_cast<uint64>(SourceFlatShaderCode.Num()))
 		{
-			UE_LOG(LogShaderLibrary, Error, TEXT("ShaderMapLibrary transfer received from a remote machine has corrupt record for Shader %s. ")
-				TEXT("The (Offset, Size) specified by the ShaderEntry does not fit in the TransferCode (an array of bytes that should contain the shader code for all transferred shaders. ")
-				TEXT("The ShaderMaps using the shader will be corrupt."),
+			UE_LOGF(LogShaderLibrary, Error, "ShaderMapLibrary transfer received from a remote machine has corrupt record for Shader %ls. " "The (Offset, Size) specified by the ShaderEntry does not fit in the TransferCode (an array of bytes that should contain the shader code for all transferred shaders. " "The ShaderMaps using the shader will be corrupt.",
 				*SourceShaderHash.ToString());
 			bOk = false;
 			TargetShaderEntry.Size = 0;
@@ -847,7 +843,7 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 		TUniquePtr<FArchive> ShaderAssetInfoReader(CreateShaderFileReader(*AssetInfoFileName));
 		if (PrevCookedShaders.LoadAssetInfo(ShaderAssetInfoReader.Get(), CookSource))
 		{
-			UE_LOG(LogShaderLibrary, Display, TEXT("Loaded asset info %s for the shader library %s: %d entries"),
+			UE_LOGF(LogShaderLibrary, Display, "Loaded asset info %ls for the shader library %ls: %d entries",
 				*AssetInfoFileName,
 				*CodeArchiveFileName,
 				PrevCookedShaders.GetShaderMapAssetAssociations().ViewShaderMaps().Num()
@@ -862,11 +858,11 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 			{
 				// In incremental cooks, we require the AssetInfo so we know which shadermaps to keep, lack of it
 				// should report a cook error.
-				UE_LOG(LogShaderLibrary, Error, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogShaderLibrary, Error, "%ls", *ErrorMessage);
 			}
 			else
 			{
-				UE_LOG(LogShaderLibrary, Warning, TEXT("%s"), *ErrorMessage);
+				UE_LOGF(LogShaderLibrary, Warning, "%ls", *ErrorMessage);
 			}
 		}
 
@@ -877,7 +873,7 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 		{
 			*ShaderTypeInfoReader << PrevCookedShaders.ShaderTypes;
 			check(PrevCookedShaders.ShaderTypes.Num() == PrevCookedShaders.ShaderEntries.Num());
-			UE_LOG(LogShaderLibrary, Display, TEXT("Loaded shader type info %s for the shader library %s: %d entries"),
+			UE_LOGF(LogShaderLibrary, Display, "Loaded shader type info %ls for the shader library %ls: %d entries",
 				*TypeInfoFileName,
 				*CodeArchiveFileName,
 				PrevCookedShaders.ShaderTypes.Num()
@@ -885,7 +881,7 @@ FEditorShaderCodeArchive::EShaderCodeReadStatus FEditorShaderCodeArchive::AddSha
 		}
 		else
 		{
-			UE_LOG(LogShaderLibrary, Warning, TEXT("Could not load shader type info %s for the shader library %s"),
+			UE_LOGF(LogShaderLibrary, Warning, "Could not load shader type info %ls for the shader library %ls",
 				*TypeInfoFileName,
 				*CodeArchiveFileName
 			);
@@ -916,19 +912,19 @@ bool FEditorShaderCodeArchive::LoadExistingShaderCodeLibrary(FString const& Meta
 	{
 	case EShaderCodeReadStatus::FileNotFound:
 	{
-		UE_LOG(LogShaderLibrary, Error, TEXT("Failed to load shader code library from %s; file not found"),
+		UE_LOGF(LogShaderLibrary, Error, "Failed to load shader code library from %ls; file not found",
 			*GetCodeArchiveFilename(BaseDir, LibraryName, FormatAndPlatformName, ESaveToDiskTarget::Staging));
 		return false;
 	}
 	case EShaderCodeReadStatus::MalformedArchive:
 	{
-		UE_LOG(LogShaderLibrary, Error, TEXT("Failed to deserialized code from library %s"),
+		UE_LOGF(LogShaderLibrary, Error, "Failed to deserialized code from library %ls",
 			*GetCodeArchiveFilename(BaseDir, LibraryName, FormatAndPlatformName, ESaveToDiskTarget::Staging));
 		return false;
 	}
 	case EShaderCodeReadStatus::VersionMismatch:
 	{
-		UE_LOG(LogShaderLibrary, Error, TEXT("Failed to deserialize shader code from %s because the archive format is incompatible with the current version %u"),
+		UE_LOGF(LogShaderLibrary, Error, "Failed to deserialize shader code from %ls because the archive format is incompatible with the current version %u",
 			*GetCodeArchiveFilename(BaseDir, LibraryName, FormatAndPlatformName, ESaveToDiskTarget::Staging), GShaderCodeArchiveVersion);
 		return false;
 	}
@@ -1062,7 +1058,7 @@ bool FEditorShaderCodeArchive::SaveToDisk(const FString& OutputDir, const FStrin
 			uint32 Result = IFileManager::Get().Copy(*DestinationPath, *SourcePath, true, true);
 			if (Result != COPY_OK)
 			{
-				UE_LOG(LogShaderLibrary, Error, TEXT("FEditorShaderCodeArchive copying %s to %s failed. Failed to finalize Shared Shader Library %s with format %s"),
+				UE_LOGF(LogShaderLibrary, Error, "FEditorShaderCodeArchive copying %ls to %ls failed. Failed to finalize Shared Shader Library %ls with format %ls",
 					*SourcePath, *DestinationPath, *LibraryName, *FormatAndPlatformName.ToString());
 				return false;
 			}
@@ -1259,22 +1255,22 @@ bool FEditorShaderCodeArchive::CreatePatchLibrary(FName InFormatAndPlatformName,
 			FString Empty;
 			OutLibrary.FinishPopulate(OutDir, ECookShaderLibrarySource::PatchBase);
 			bOK = OutLibrary.SaveToDisk(OutDir, Empty, ESaveToDiskTarget::Staging, ESaveToDiskSortOrder::PackageLoad);
-			UE_CLOG(!bOK, LogShaderLibrary, Error, TEXT("Failed to save %s shader patch library %s, %s, %s"), bNativeFormat ? TEXT("native") : TEXT(""), *InFormatAndPlatformName.ToString(), *LibraryName, *OutDir);
+			UE_CLOGF(!bOK, LogShaderLibrary, Error, "Failed to save %ls shader patch library %ls, %ls, %ls", bNativeFormat ? TEXT("native") : TEXT(""), *InFormatAndPlatformName.ToString(), *LibraryName, *OutDir);
 
 			if (bOK && bNativeFormat && OutLibrary.SupportsShaderArchives())
 			{
 				bOK = OutLibrary.PackageNativeShaderLibrary(OutDir);
-				UE_CLOG(!bOK, LogShaderLibrary, Error, TEXT("Failed to package native shader patch library %s, %s, %s"), *InFormatAndPlatformName.ToString(), *LibraryName, *OutDir);
+				UE_CLOGF(!bOK, LogShaderLibrary, Error, "Failed to package native shader patch library %ls, %ls, %ls", *InFormatAndPlatformName.ToString(), *LibraryName, *OutDir);
 			}
 		}
 		else
 		{
-			UE_LOG(LogShaderLibrary, Verbose, TEXT("No shaders to patch for library %s, %s, %s"), *InFormatAndPlatformName.ToString(), *LibraryName, *OutDir);
+			UE_LOGF(LogShaderLibrary, Verbose, "No shaders to patch for library %ls, %ls, %ls", *InFormatAndPlatformName.ToString(), *LibraryName, *OutDir);
 		}
 	}
 	else
 	{
-		UE_LOG(LogShaderLibrary, Error, TEXT("Failed to open the shader library to patch against %s, %s, %s"), *InFormatAndPlatformName.ToString(), *LibraryName, *NewMetaDataDir);
+		UE_LOGF(LogShaderLibrary, Error, "Failed to open the shader library to patch against %ls, %ls, %ls", *InFormatAndPlatformName.ToString(), *LibraryName, *NewMetaDataDir);
 	}
 
 	for (FEditorShaderCodeArchive* Lib : OldLibraries)
@@ -1288,19 +1284,19 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 {
 	bool bUseExtendedDebugInfo = UE::ShaderLibrary::Private::GProduceExtendedStats != 0;
 
-	UE_LOG(LogShaderLibrary, Display, TEXT(""));
-	UE_LOG(LogShaderLibrary, Display, TEXT("Shader Library '%s' (%s) Stats:"), *LibraryName, *FormatAndPlatformName.ToString());
-	UE_LOG(LogShaderLibrary, Display, TEXT("================="));
+	UE_LOGF(LogShaderLibrary, Display, "");
+	UE_LOGF(LogShaderLibrary, Display, "Shader Library '%ls' (%ls) Stats:", *LibraryName, *FormatAndPlatformName.ToString());
+	UE_LOGF(LogShaderLibrary, Display, "=================");
 
 	FSerializedShaderArchive::FDebugStats Stats;
 	FSerializedShaderArchive::FExtendedDebugStats ExtendedStats;
 	SerializedShaders.CollectStatsAndDebugInfo(Stats, bUseExtendedDebugInfo ? &ExtendedStats : nullptr);
 
-	UE_LOG(LogShaderLibrary, Display, TEXT("Assets: %d, Unique Shadermaps: %d (%.2f%%)"),
+	UE_LOGF(LogShaderLibrary, Display, "Assets: %d, Unique Shadermaps: %d (%.2f%%)",
 		Stats.NumAssets, Stats.NumShaderMaps, (Stats.NumAssets > 0) ? 100.0 * static_cast<double>(Stats.NumShaderMaps) / static_cast<double>(Stats.NumAssets) : 0.0);
-	UE_LOG(LogShaderLibrary, Display, TEXT("Total Shaders: %d, Unique Shaders: %d (%.2f%%)"),
+	UE_LOGF(LogShaderLibrary, Display, "Total Shaders: %d, Unique Shaders: %d (%.2f%%)",
 		Stats.NumShaders, Stats.NumUniqueShaders, (Stats.NumShaders > 0) ? 100.0 * static_cast<double>(Stats.NumUniqueShaders) / static_cast<double>(Stats.NumShaders) : 0.0);
-	UE_LOG(LogShaderLibrary, Display, TEXT("Total Shader Size: %.2fmb, Unique Shaders Size: %.2fmb (%.2f%%)"),
+	UE_LOGF(LogShaderLibrary, Display, "Total Shader Size: %.2fmb, Unique Shaders Size: %.2fmb (%.2f%%)",
 		FUnitConversion::Convert(static_cast<double>(Stats.ShadersSize), EUnit::Bytes, EUnit::Megabytes),
 		FUnitConversion::Convert(static_cast<double>(Stats.ShadersUniqueSize), EUnit::Bytes, EUnit::Megabytes),
 		(Stats.ShadersSize > 0) ? 100.0 * static_cast<double>(Stats.ShadersUniqueSize) / static_cast<double>(Stats.ShadersSize) : 0.0
@@ -1308,22 +1304,22 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 
 	if (bUseExtendedDebugInfo)
 	{
-		UE_LOG(LogShaderLibrary, Display, TEXT("=== Extended info:"));
-		UE_LOG(LogShaderLibrary, Display, TEXT("Minimum number of shaders in shadermap: %d"), ExtendedStats.MinNumberOfShadersPerSM);
-		UE_LOG(LogShaderLibrary, Display, TEXT("Median number of shaders in shadermap: %d"), ExtendedStats.MedianNumberOfShadersPerSM);
-		UE_LOG(LogShaderLibrary, Display, TEXT("Maximum number of shaders in shadermap: %d"), ExtendedStats.MaxNumberofShadersPerSM);
+		UE_LOGF(LogShaderLibrary, Display, "=== Extended info:");
+		UE_LOGF(LogShaderLibrary, Display, "Minimum number of shaders in shadermap: %d", ExtendedStats.MinNumberOfShadersPerSM);
+		UE_LOGF(LogShaderLibrary, Display, "Median number of shaders in shadermap: %d", ExtendedStats.MedianNumberOfShadersPerSM);
+		UE_LOGF(LogShaderLibrary, Display, "Maximum number of shaders in shadermap: %d", ExtendedStats.MaxNumberofShadersPerSM);
 		if (ExtendedStats.TopShaderUsages.Num() > 0)
 		{
 			FString UsageString;
-			UE_LOG(LogShaderLibrary, Display, TEXT("Number of shadermaps referencing top %d most shared shaders:"), ExtendedStats.TopShaderUsages.Num());
+			UE_LOGF(LogShaderLibrary, Display, "Number of shadermaps referencing top %d most shared shaders:", ExtendedStats.TopShaderUsages.Num());
 			for (int IdxUsage = 0; IdxUsage < ExtendedStats.TopShaderUsages.Num() - 1; ++IdxUsage)
 			{
 				UsageString += FString::Printf(TEXT("%d, "), ExtendedStats.TopShaderUsages[IdxUsage]);
 			}
-			UE_LOG(LogShaderLibrary, Display, TEXT("    %s%d"), *UsageString, ExtendedStats.TopShaderUsages[ExtendedStats.TopShaderUsages.Num() - 1]);
+			UE_LOGF(LogShaderLibrary, Display, "    %ls%d", *UsageString, ExtendedStats.TopShaderUsages[ExtendedStats.TopShaderUsages.Num() - 1]);
 
 			// print per-frequency stats
-			UE_LOG(LogShaderLibrary, Display, TEXT("Unique shaders itemization (sorted by compressed size):"));
+			UE_LOGF(LogShaderLibrary, Display, "Unique shaders itemization (sorted by compressed size):");
 			// sort by compressed size
 			TArray<int32> SortedIndices;
 			for (int32 IdxFreq = 0; IdxFreq < SF_NumFrequencies; ++IdxFreq)
@@ -1335,7 +1331,7 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 			{
 				if (ExtendedStats.NumShadersPerFrequency[Freq] > 0)
 				{
-					UE_LOG(LogShaderLibrary, Display, TEXT("%s: %d shaders (%.2f%%), compressed size: %.2f MB (%.2f KB avg per shader), uncompressed size: %.2f MB (%.2f KB avg per shader)"),
+					UE_LOGF(LogShaderLibrary, Display, "%ls: %d shaders (%.2f%%), compressed size: %.2f MB (%.2f KB avg per shader), uncompressed size: %.2f MB (%.2f KB avg per shader)",
 						GetShaderFrequencyString(static_cast<EShaderFrequency>(Freq)),
 						ExtendedStats.NumShadersPerFrequency[Freq],
 						100.0 * ExtendedStats.NumShadersPerFrequency[Freq] / double(Stats.NumUniqueShaders),
@@ -1348,7 +1344,7 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 		}
 		else
 		{
-			UE_LOG(LogShaderLibrary, Display, TEXT("No shader usage info is provided"));
+			UE_LOGF(LogShaderLibrary, Display, "No shader usage info is provided");
 		}
 
 		const FString DebugLibFolder = FSerializedShaderArchive::MakeDebugDirectory(LibraryName, FormatAndPlatformName, *UE::ShaderLibrary::Private::GetShaderCodeIntermediatePath());
@@ -1358,7 +1354,7 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 			{
 				FTCHARToUTF8 Converter(*ExtendedStats.TextualRepresentation);
 				DumpAr->Serialize(const_cast<UTF8CHAR*>(reinterpret_cast<const UTF8CHAR*>(Converter.Get())), Converter.Length());
-				UE_LOG(LogShaderLibrary, Display, TEXT("Textual dump saved to '%s'"), *DumpFilename);
+				UE_LOGF(LogShaderLibrary, Display, "Textual dump saved to '%ls'", *DumpFilename);
 			}
 		}
 #if 0 // creating a graphviz graph - maybe one day we'll return to this
@@ -1387,7 +1383,7 @@ void FEditorShaderCodeArchive::DumpStatsAndDebugInfo()
 #endif//
 	}
 
-	UE_LOG(LogShaderLibrary, Display, TEXT("================="));
+	UE_LOGF(LogShaderLibrary, Display, "=================");
 }
 
 void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShaderTypeHash, FShaderMapAssetAssociations::FAssetFilterFunctionRef AssetReferenceCallback) const

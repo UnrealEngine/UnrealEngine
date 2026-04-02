@@ -276,7 +276,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 SWidget::~SWidget()
 {
 #if WITH_SLATE_DEBUGGING
-	UE_CLOG(Debug_DestroyedTag != 0xDC, LogSlate, Fatal, TEXT("The widget is already destroyed."));
+	UE_CLOGF(Debug_DestroyedTag != 0xDC, LogSlate, Fatal, "The widget is already destroyed.");
 	Debug_DestroyedTag = 0xA3;
 #endif
 

@@ -4,627 +4,537 @@
 
 #include "Containers/Map.h"
 #include "Containers/StringConv.h"
-#include "Containers/Utf8String.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "HAL/PlatformProcess.h"
-#include "Logging/LogMacros.h"
 #include "Misc/Paths.h"
+#include "Logging/LogMacros.h"
 
 // TraceServices
 #include "Common/ProviderLock.h"
-#include "TraceServices/Model/AnalysisSession.h"
+#include "TraceServices/Model/AllocationsProvider.h"
 #include "TraceServices/Model/Bookmarks.h"
 #include "TraceServices/Model/Callstack.h"
 #include "TraceServices/Model/Definitions.h"
+#include "TraceServices/Model/MetadataProvider.h"
 #include "TraceServices/Model/Strings.h"
 
-// TraceInsightsCore
-#include "InsightsCore/Common/Stopwatch.h"
 
-// TraceInsights
-#include "Insights/Common/Utf8FileWriter.h"
-#include "Insights/MemoryProfiler/ViewModels/MemAllocTable.h"
-
-#include <limits>
-
-DEFINE_LOG_CATEGORY_STATIC(LogMemoryExporter, Log, All);
+DEFINE_LOG_CATEGORY_STATIC(LogMemoryLeakSnapshot, Log, All);
 
 namespace UE::Insights::MemoryProfiler
 {
+	///////////////////////////////////////////////////////////////////////////////////////////////////
+	// FMemoryExporter
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// FMemoryExporter
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-const FName FMemoryExporter::AllocCallstackColumnId("AllocCallstack");
-const FName FMemoryExporter::FreeCallstackColumnId("FreeCallstack");
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FMemoryExporter::FMemoryExporter(const TraceServices::IAnalysisSession& InSession)
-	: Session(InSession)
-{
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FMemoryExporter::~FMemoryExporter()
-{
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FMemoryExporter::InitAvailableColumns()
-{
-	if (!AvailableColumns.IsEmpty())
+	FMemoryExporter::FMemoryExporter(const TraceServices::IAnalysisSession& InSession)
+		: Session(InSession)
 	{
-		return;
 	}
 
-	AvailableColumns.Add(FMemAllocTableColumns::StartEventIndexColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::EndEventIndexColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::EventDistanceColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::StartTimeColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::EndTimeColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::DurationColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::AddressColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::MemoryPageColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::SizeColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::TagColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::AssetColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::ClassNameColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::PackageColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::AllocThreadColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::FreeThreadColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::AllocFunctionColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::FreeFunctionColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::AllocSourceFileColumnId);
-	AvailableColumns.Add(FMemAllocTableColumns::FreeSourceFileColumnId);
-	AvailableColumns.Add(FMemoryExporter::AllocCallstackColumnId);
-	AvailableColumns.Add(FMemoryExporter::FreeCallstackColumnId);
-}
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FMemoryExporter::InitDefaultColumns()
-{
-	InitAvailableColumns();
-
-	if (DefaultColumns.IsEmpty())
+	FMemoryExporter::~FMemoryExporter()
 	{
-		DefaultColumns = AvailableColumns;
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FMemoryExporter::MakeColumnList(const FString& InColumnsString, TArray<FName>& OutColumnList)
-{
-	InitAvailableColumns();
-
-	TArray<FString> Columns;
-	InColumnsString.ParseIntoArray(Columns, TEXT(","), true);
-
-	// Provide some hints of malformed list of columns (the white space case)
-	if (InColumnsString.StartsWith(TEXT(",")) || InColumnsString.EndsWith(TEXT(",")))
-	{
-		UE_LOG(LogMemoryExporter, Warning, TEXT("Column list has leading/trailing comma: '%s'"), *InColumnsString);
-		UE_LOG(LogMemoryExporter, Warning,
-			TEXT("Check you didn't separate the list of columns with white spaces or remove extra commas."));
 	}
 
-	for (const FString& ColumnWildcard : Columns)
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	const FName FMemoryExporter::ExportMemoryLeakSnapshot_AllocCallstack("AllocCallstack");
+	const FName FMemoryExporter::ExportMemoryLeakSnapshot_FreeCallstack("FreeCallstack");
+	
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void FMemoryExporter::ExportMemorySnapshot_InitColumns()
 	{
-		FName ColumnName(*ColumnWildcard);
-		if (AvailableColumns.Contains(ColumnName))
+		InitializeAvailableColumns();
+		if (SnapshotDefaultColumns.IsEmpty())
 		{
-			OutColumnList.Add(ColumnName);
+			SnapshotDefaultColumns = AvailableColumns;
+		}
+	}
+
+	void FMemoryExporter::InitializeAvailableColumns()
+	{
+		if (!AvailableColumns.IsEmpty())
+		{
+			return;
+		}
+
+		AvailableColumns.Add(FMemAllocTableColumns::StartEventIndexColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::EndEventIndexColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::EventDistanceColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::StartTimeColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::EndTimeColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::DurationColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::AddressColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::MemoryPageColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::SizeColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::TagColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::AssetColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::ClassNameColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::PackageColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::AllocThreadColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::FreeThreadColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::AllocFunctionColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::FreeFunctionColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::AllocSourceFileColumnId);
+		AvailableColumns.Add(FMemAllocTableColumns::FreeSourceFileColumnId);
+		AvailableColumns.Add(ExportMemoryLeakSnapshot_AllocCallstack);
+		AvailableColumns.Add(ExportMemoryLeakSnapshot_FreeCallstack);
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// Copying the way TimingExporter generate the columns. 
+	// We need this function now to support handling specific columns
+	void FMemoryExporter::MakeExportMemoryLeakSnapshotColumnList(const FString& InColumnsString, TArray<FName>& OutColumnList)
+	{
+		InitializeAvailableColumns();
+
+		TArray<FString> Columns;
+		InColumnsString.ParseIntoArray(Columns, TEXT(","), true);
+
+		// Provide some hints of malformed list of columns (the white space case)
+		if (InColumnsString.StartsWith(TEXT(",")) || InColumnsString.EndsWith(TEXT(",")))
+		{
+			UE_LOGF(LogMemoryLeakSnapshot, Warning, "Column list has leading/trailing comma: '%ls'", *InColumnsString);
+			UE_LOGF(LogMemoryLeakSnapshot, Warning, 
+				"Check you didn't separate the list of columns with white spaces or remove extra commas.");
+		}
+
+		for (const FString& ColumnWildcard : Columns)
+		{
+			FName ColumnName(*ColumnWildcard);
+			if (AvailableColumns.Contains(ColumnName))
+			{
+				OutColumnList.Add(ColumnName);
+			}
+			else
+			{
+				for (const FName& Column : AvailableColumns)
+				{
+					if (Column.GetPlainNameString().MatchesWildcard(ColumnWildcard))
+					{
+						OutColumnList.Add(Column);
+					}
+				}
+			}
+		}
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	int32 FMemoryExporter::ExportMemoryLeakSnapshotAsText(FExportMemoryLeakSnapshotParams& Params)
+	{
+		UE_LOGF(LogMemoryLeakSnapshot, Log, "Memory Leak Exporter Started");
+		UE_LOGF(LogMemoryLeakSnapshot, Log, "Output CSV file will be saved at: %ls", *Params.OutputPathName);
+		UE_LOGF(LogMemoryLeakSnapshot, Log, "Memory Leak Analysis Times: A=%.2f, B=%.2f, C=%.2f", Params.TimeA, Params.TimeB, Params.TimeC);
+
+		UE_LOGF(LogMemoryLeakSnapshot, Log, "Querying allocations...");
+		TArray<const TraceServices::IAllocationsProvider::FAllocation*> Allocations;
+		if (!QueryAllocations(Params, Allocations))
+		{
+			UE_LOGF(LogMemoryLeakSnapshot, Error, "Failed to query allocations");
+			return -1;
+		}
+		UE_LOGF(LogMemoryLeakSnapshot, Log, "Found %d allocations", Allocations.Num());
+
+		// Determine what columns to export
+		TArray<FName> ExportColumns;
+		if (Params.Columns.IsEmpty())
+		{
+			ExportMemorySnapshot_InitColumns();
+			ExportColumns = SnapshotDefaultColumns;
+			UE_LOGF(LogMemoryLeakSnapshot, Log, "Using all %d columns available by default", ExportColumns.Num());
 		}
 		else
 		{
-			for (const FName& Column : AvailableColumns)
-			{
-				if (Column.GetPlainNameString().MatchesWildcard(ColumnWildcard))
-				{
-					OutColumnList.Add(Column);
-				}
-			}
+			MakeExportMemoryLeakSnapshotColumnList(Params.Columns, ExportColumns);
+			UE_LOGF(LogMemoryLeakSnapshot, Log, "Using the %d columns passed in -Columns: %ls",
+				ExportColumns.Num(), *Params.Columns);
 		}
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-int32 FMemoryExporter::ExportMemoryAllocsAsText(FExportMemoryAllocsParams& Params)
-{
-	UE_LOG(LogMemoryExporter, Log, TEXT("Memory Exporter Started"));
-	UE_LOG(LogMemoryExporter, Log, TEXT("Rule: %s"), LexToString(Params.Rule));
-	UE_LOG(LogMemoryExporter, Log, TEXT("Output CSV file will be saved at: %s"), *Params.OutputPathName);
-	UE_LOG(LogMemoryExporter, Log, TEXT("Time Markers: A=%.2f, B=%.2f, C=%.2f, D=%.2f"),
-		Params.TimeA, Params.TimeB, Params.TimeC, Params.TimeD);
-
-	UE_LOG(LogMemoryExporter, Log, TEXT("Querying allocations..."));
-	TArray<const TraceServices::IAllocationsProvider::FAllocation*> Allocations;
-	if (!QueryAllocations(Params, Allocations))
-	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("Failed to query allocations"));
-		return -1;
-	}
-	UE_LOG(LogMemoryExporter, Log, TEXT("Found %d allocations"), Allocations.Num());
-
-	// Determine what columns to export
-	TArray<FName> ExportColumns;
-	if (Params.Columns.IsEmpty())
-	{
-		InitDefaultColumns();
-		ExportColumns = DefaultColumns;
-		UE_LOG(LogMemoryExporter, Log, TEXT("Using all %d columns available by default"), ExportColumns.Num());
-	}
-	else
-	{
-		MakeColumnList(Params.Columns, ExportColumns);
-		UE_LOG(LogMemoryExporter, Log, TEXT("Using the %d columns passed in -Columns: %s"),
-			ExportColumns.Num(), *Params.Columns);
-	}
-
-	// Adding limits just in case user needs for investigation
-	if (Params.MaxResults > 0 && Allocations.Num() > Params.MaxResults)
-	{
-		Allocations.SetNum(Params.MaxResults);
-		UE_LOG(LogMemoryExporter, Log, TEXT("Export limited by the user to %d allocations"), Params.MaxResults);
-	}
-
-	// Write the CSV/TSV file
-	if (!ExportAllocations(Params.OutputPathName, Allocations, ExportColumns))
-	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("Failed to write CSV"));
-		return -1;
-	}
-
-	return Allocations.Num();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool FMemoryExporter::QueryAllocations(const FExportMemoryAllocsParams& Params, TArray<const TraceServices::IAllocationsProvider::FAllocation*>& OutAllocations)
-{
-	// Initialize required reading scope for sessions and providers
-
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
-	const TraceServices::IAllocationsProvider* AllocationsProvider = TraceServices::ReadAllocationsProvider(Session);
-	if (!AllocationsProvider)
-	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("Nullptr: AllocationsProvider not available"));
-		return false;
-	}
-	TraceServices::FProviderReadScopeLock ProviderReadLock(*AllocationsProvider);
-	if (!AllocationsProvider->IsInitialized())
-	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("AllocationsProvider exists but not initialized"));
-		return false;
-	}
-
-	// Setup the query
-	TraceServices::IAllocationsProvider::FQueryParams QueryParams;
-	QueryParams.Rule = Params.Rule;
-	QueryParams.TimeA = Params.TimeA;
-	QueryParams.TimeB = Params.TimeB;
-	QueryParams.TimeC = Params.TimeC;
-	QueryParams.TimeD = Params.TimeD;;
-
-	// Start the query and poll results. The API is asynchronous and we have to collect results in batches from it's queue.
-	TraceServices::IAllocationsProvider::FQueryHandle QueryHandle = AllocationsProvider->StartQuery(QueryParams);
-
-	TraceServices::IAllocationsProvider::FQueryStatus Status;
-	int BatchCount = 0;
-	do
-	{
-		Status = AllocationsProvider->PollQuery(QueryHandle);
-		if (Status.Status == TraceServices::IAllocationsProvider::EQueryStatus::Available)
+		
+		// Adding limits just in case user needs for investigation
+		if (Params.MaxResults > 0 && Allocations.Num() > Params.MaxResults)
 		{
-			TraceServices::IAllocationsProvider::FQueryResult Result = Status.NextResult();
-			if (Result)
-			{
-				const int NumAllocations = Result->Num();
-				UE_LOG(LogMemoryExporter, Log, TEXT("Batch %d: %d allocations"), BatchCount, NumAllocations);
-				for (int i = 0; i < NumAllocations; ++i)
-				{
-					OutAllocations.Add(Result->Get(i));
-				}
-			}
+			Allocations.SetNum(Params.MaxResults);
+			UE_LOGF(LogMemoryLeakSnapshot, Log, "Export limited by the user to %d allocations", Params.MaxResults);
 		}
 
-		++BatchCount;
-
-		// Handle time out with an arbitrarily big number for BatchCount
-		if (BatchCount > 10000)
+		// Write the CSV export
+		if (!WriteSnapshotCSV(Params.OutputPathName, Allocations, ExportColumns))
 		{
-			UE_LOG(LogMemoryExporter, Error, TEXT("Query timeout after %d batches iterated"), BatchCount);
-			AllocationsProvider->CancelQuery(QueryHandle);
+			UE_LOGF(LogMemoryLeakSnapshot, Error, "Failed to write CSV");
+			return -1;
+		}
+
+
+		return Allocations.Num();
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	bool FMemoryExporter::QueryAllocations(const FExportMemoryLeakSnapshotParams& Params, TArray<const TraceServices::IAllocationsProvider::FAllocation*>& OutAllocations)
+	{
+		// Initialize required reading scope for sessions and providers
+
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+		const TraceServices::IAllocationsProvider* AllocationsProvider = TraceServices::ReadAllocationsProvider(Session);
+		if (!AllocationsProvider)
+		{
+			UE_LOGF(LogMemoryLeakSnapshot, Error, "Nullptr: AllocationsProvider not available");
+			return false;
+		}
+		TraceServices::FProviderReadScopeLock ProviderReadLock(*AllocationsProvider);
+		if (!AllocationsProvider->IsInitialized())
+		{
+			UE_LOGF(LogMemoryLeakSnapshot, Error, "AllocationsProvider exists but not initialized");
 			return false;
 		}
 
-		// To save some cpu
-		FPlatformProcess::Sleep(0.001f);
-	} while (Status.Status != TraceServices::IAllocationsProvider::EQueryStatus::Done);
+		// Setup the query for memory leaks (AaBCf: It's one of the options from the Investigation tab in the UI)
+		TraceServices::IAllocationsProvider::FQueryParams QueryParams;
+		QueryParams.Rule = TraceServices::IAllocationsProvider::EQueryRule::AaBCf;
+		QueryParams.TimeA = Params.TimeA;
+		QueryParams.TimeB = Params.TimeB;
+		QueryParams.TimeC = Params.TimeC;
+		QueryParams.TimeD = 0.0;
 
-	return true;
-}
+		// Start the query and poll results. The API is asynchronous and we have to collect results in batches from it's queue.
+		TraceServices::IAllocationsProvider::FQueryHandle QueryHandle = AllocationsProvider->StartQuery(QueryParams);
+		
+		TraceServices::IAllocationsProvider::FQueryStatus Status;
+		int BatchCount = 0;
+		do
+		{
+			Status = AllocationsProvider->PollQuery(QueryHandle);
+			if (Status.Status == TraceServices::IAllocationsProvider::EQueryStatus::Available)
+			{
+				TraceServices::IAllocationsProvider::FQueryResult Result = Status.NextResult();
+				if (Result)
+				{
+					const int NumAllocations = Result->Num();
+					UE_LOGF(LogMemoryLeakSnapshot, Log, "Batch %d: %d allocations", BatchCount, NumAllocations);
+					for (int i = 0; i < NumAllocations; ++i)
+					{
+						OutAllocations.Add(Result->Get(i));
+					}
+				}
+			}
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// This function appends in buffer in real time, because query may retrieve millions of allocations
-// TODO: Evaluate using a Function table to avoid so many if/else if per row
+			++BatchCount;
 
-void FMemoryExporter::WriteColumnValue(
-	FUtf8FileWriter& Writer,
-	const FName& ColumnId,
-	const TraceServices::IAllocationsProvider::FAllocation* Alloc,
-	const FMemoryExporter::FWriteColumnValueParams& Params)
-{
-	constexpr uint32 InfiniteEventIndex = std::numeric_limits<uint32>::max();
+			// Handle time out with an arbitrarily big number for BatchCount
+			if (BatchCount > 10000)
+			{
+				UE_LOGF(LogMemoryLeakSnapshot, Error, "Query timeout after %d batches iterated", BatchCount);
+				AllocationsProvider->CancelQuery(QueryHandle);
+				return false;
+			}
 
-	if (ColumnId == FMemAllocTableColumns::StartEventIndexColumnId)
-	{
-		Writer.AppendValue(Alloc->GetStartEventIndex());
+			// To save some cpu
+			FPlatformProcess::Sleep(0.001f);
+		} while (Status.Status != TraceServices::IAllocationsProvider::EQueryStatus::Done);
+
+
+		return true;
 	}
-	else if (ColumnId == FMemAllocTableColumns::EndEventIndexColumnId)
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+	// This function appends in buffer in real time, because query may retrieve millions of allocations
+	// TODO: Evaluate using a Function table to avoid so many if/else if per row
+	void FMemoryExporter::WriteColumnValue(FUtf16Writer& Writer, const FName& ColumnId, 
+		const TraceServices::IAllocationsProvider::FAllocation* Alloc, 
+		const TraceServices::IAllocationsProvider* AllocationsProvider, 
+		const TraceServices::FCallstack* AllocCallstack, 
+		const TraceServices::FCallstack* FreeCallstack, 
+		const FString& AssetName, const FString& ClassName, const FString& PackageName, uint64 PageSize)
 	{
-		if (Alloc->GetEndEventIndex() == InfiniteEventIndex)
+		const uint32 MaxEventIndex = TNumericLimits<uint32>::Max();
+		if (ColumnId == FMemAllocTableColumns::StartEventIndexColumnId)
 		{
-			Writer.AppendValue(UTF8TEXTVIEW("inf"));
+			Writer.Append(LexToString(Alloc->GetStartEventIndex()));
 		}
-		else
+		else if (ColumnId == FMemAllocTableColumns::EndEventIndexColumnId)
 		{
-			Writer.AppendValue(Alloc->GetEndEventIndex());
+			Writer.Append(LexToString(Alloc->GetEndEventIndex()));
 		}
-	}
-	else if (ColumnId == FMemAllocTableColumns::EventDistanceColumnId)
-	{
-		if (Alloc->GetEndEventIndex() == InfiniteEventIndex)
-		{
-			Writer.AppendValue(UTF8TEXTVIEW("inf"));
-		}
-		else
+		else if (ColumnId == FMemAllocTableColumns::EventDistanceColumnId)
 		{
 			const uint32 StartEventIndex = Alloc->GetStartEventIndex();
 			const uint32 EndEventIndex = Alloc->GetEndEventIndex();
-			const uint32 EventDistance = EndEventIndex - StartEventIndex;
-			Writer.AppendValue(EventDistance);
+			const uint32 EventDistance = (EndEventIndex == MaxEventIndex) ? MaxEventIndex :
+				(EndEventIndex - StartEventIndex);
+			Writer.Append(LexToString(EventDistance));
 		}
-	}
-	else if (ColumnId == FMemAllocTableColumns::StartTimeColumnId)
-	{
-		Writer.AppendValueAsTimestamp(Alloc->GetStartTime());
-	}
-	else if (ColumnId == FMemAllocTableColumns::EndTimeColumnId)
-	{
-		Writer.AppendValueAsTimestamp(Alloc->GetEndTime());
-	}
-	else if (ColumnId == FMemAllocTableColumns::DurationColumnId)
-	{
-		Writer.AppendValueAsDuration(Alloc->GetEndTime() - Alloc->GetStartTime());
-	}
-	else if (ColumnId == FMemAllocTableColumns::AddressColumnId)
-	{
-		Writer.AppendValueAsHex64(Alloc->GetAddress());
-	}
-	else if (ColumnId == FMemAllocTableColumns::MemoryPageColumnId)
-	{
-		Writer.AppendValueAsHex64(Alloc->GetAddress() & ~(Params.PageSize - 1)); // see FMemAllocTable::GetAddressPage
-	}
-	else if (ColumnId == FMemAllocTableColumns::SizeColumnId)
-	{
-		Writer.AppendValue(Alloc->GetSize());
-	}
-	else if (ColumnId == FMemAllocTableColumns::TagColumnId)
-	{
-		const TCHAR* LLMTagPath = Params.AllocationsProvider->GetTagFullPath(Alloc->GetTag());
-		if (LLMTagPath)
+		else if (ColumnId == FMemAllocTableColumns::StartTimeColumnId)
 		{
-			Writer.AppendValue(LLMTagPath);
+			Writer.Append(LexToString(Alloc->GetStartTime()));
 		}
-	}
-	else if (ColumnId == FMemAllocTableColumns::AssetColumnId)
-	{
-		Writer.AppendValue(Params.AssetName);
-	}
-	else if (ColumnId == FMemAllocTableColumns::ClassNameColumnId)
-	{
-		Writer.AppendValue(Params.ClassName);
-	}
-	else if (ColumnId == FMemAllocTableColumns::PackageColumnId)
-	{
-		Writer.AppendValue(Params.PackageName);
-	}
-	else if (ColumnId == FMemAllocTableColumns::AllocThreadColumnId)
-	{
-		Writer.AppendValue(Alloc->GetAllocThreadId());
-	}
-	else if (ColumnId == FMemAllocTableColumns::FreeThreadColumnId)
-	{
-		Writer.AppendValue(Alloc->GetFreeThreadId());
-	}
-	else if (ColumnId == FMemAllocTableColumns::AllocFunctionColumnId)
-	{
-		Writer.AppendValue(GetTopFunction(Params.AllocCallstack));
-	}
-	else if (ColumnId == FMemAllocTableColumns::FreeFunctionColumnId)
-	{
-		Writer.AppendValue(GetTopFunction(Params.FreeCallstack));
-	}
-	else if (ColumnId == FMemAllocTableColumns::AllocSourceFileColumnId)
-	{
-		Writer.AppendValue(GetTopSourceFile(Params.AllocCallstack));
-	}
-	else if (ColumnId == FMemAllocTableColumns::FreeSourceFileColumnId)
-	{
-		Writer.AppendValue(GetTopSourceFile(Params.FreeCallstack));
-	}
-	else if (ColumnId == FMemoryExporter::AllocCallstackColumnId)
-	{
-		if (Writer.IsCSV())
+		else if (ColumnId == FMemAllocTableColumns::EndTimeColumnId)
 		{
-#if 0
-			// Slower, but it would also escape the " char, if present.
-			Writer.AppendValue(FormatCallstack(Params.AllocCallstack));
-#else
-			// Faster, but we assume the callstack string does not contains the " char
-			// (so we can Append it directly without escaping " char).
-			Writer.AppendDoubleQuotationMark();
-			AppendCallstack(Writer, Params.AllocCallstack);
-			Writer.AppendDoubleQuotationMark();
-#endif
-		}
-		else
-		{
-			AppendCallstack(Writer, Params.AllocCallstack);
-		}
-	}
-	else if (ColumnId == FMemoryExporter::FreeCallstackColumnId)
-	{
-		if (Writer.IsCSV())
-		{
-#if 0
-			// Slower, but it would also escape the " char, if present.
-			Writer.AppendValue(FormatCallstack(Params.FreeCallstack));
-#else
-			// Faster, but we assume the callstack string does not contains the " char
-			// (so we can Append it directly without escaping " char).
-			Writer.AppendDoubleQuotationMark();
-			AppendCallstack(Writer, Params.FreeCallstack);
-			Writer.AppendDoubleQuotationMark();
-#endif
-		}
-		else
-		{
-			AppendCallstack(Writer, Params.FreeCallstack);
-		}
-	}
-	else
-	{
-		//Writer.Append(TEXT(""));
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FMemoryExporter::ExtractMetadata(
-	const TraceServices::IAllocationsProvider::FAllocation* Alloc,
-	FMemoryExporter::FWriteColumnValueParams& InOutParams)
-{
-	InOutParams.AssetName = nullptr;
-	InOutParams.ClassName = nullptr;
-	InOutParams.PackageName = nullptr;
-
-	const uint32 MetadataId = Alloc->GetMetadataId();
-	if (MetadataId == TraceServices::IMetadataProvider::InvalidMetadataId)
-	{
-		return;
-	}
-
-	check(InOutParams.MetadataProvider);
-	check(InOutParams.DefinitionProvider);
-	check(InOutParams.MetadataSchema);
-
-	TraceServices::FProviderReadScopeLock MetadataProviderReadLock(*InOutParams.MetadataProvider);
-	TraceServices::FProviderReadScopeLock DefinitionProviderReadLock(*InOutParams.DefinitionProvider);
-
-	InOutParams.MetadataProvider->EnumerateMetadata(Alloc->GetAllocThreadId(), MetadataId,
-		[&InOutParams]
-		(uint32 StackDepth, uint16 Type, const void* Data, uint32 Size) -> bool
-		{
-			if (Type == InOutParams.AssetMetadataType)
+			const uint32 EndEventIndex = Alloc->GetEndEventIndex();
+			if (EndEventIndex == MaxEventIndex)
 			{
-				const auto Reader = InOutParams.MetadataSchema->Reader();
-
-				// Asset Name
-				const auto AssetNameRef = Reader.GetValueAs<UE::Trace::FEventRef32>((uint8*)Data, 0);
-				const auto AssetNameDef = InOutParams.DefinitionProvider->Get<TraceServices::FStringDefinition>(*AssetNameRef);
-				if (AssetNameDef)
-				{
-					InOutParams.AssetName = AssetNameDef->Display;
-				}
-
-				// Class Name
-				const auto ClassNameRef = Reader.GetValueAs<UE::Trace::FEventRef32>((uint8*)Data, 1);
-				const auto ClassNameDef = InOutParams.DefinitionProvider->Get<TraceServices::FStringDefinition>(*ClassNameRef);
-				if (ClassNameDef)
-				{
-					InOutParams.ClassName = ClassNameDef->Display;
-				}
-
-				// Package Name
-				const auto PackageNameRef = Reader.GetValueAs<UE::Trace::FEventRef32>((uint8*)Data, 2);
-				const auto PackageNameDef = InOutParams.DefinitionProvider->Get<TraceServices::FStringDefinition>(*PackageNameRef);
-				if (PackageNameDef)
-				{
-					InOutParams.PackageName = PackageNameDef->Display;
-				}
-
-				return false;
+				Writer.AppendString(TEXT("inf"));
 			}
-			return true;
-		});
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool FMemoryExporter::ExportAllocations(
-	const FString& FilePath,
-	const TArray<const TraceServices::IAllocationsProvider::FAllocation*>& Allocations,
-	const TArray<FName>& ExportColumns)
-{
-	const TraceServices::IAllocationsProvider* AllocationsProvider = TraceServices::ReadAllocationsProvider(Session);
-	if (!AllocationsProvider)
-	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("AllocationsProvider not available"));
-		return false;
-	}
-
-	const TraceServices::ICallstacksProvider* CallstacksProvider = TraceServices::ReadCallstacksProvider(Session);
-	const TraceServices::IMetadataProvider* MetadataProvider = TraceServices::ReadMetadataProvider(Session);
-	const TraceServices::IDefinitionProvider* DefinitionProvider = TraceServices::ReadDefinitionProvider(Session);
-
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
-	TraceServices::FProviderReadScopeLock AllocProviderLock(*AllocationsProvider);
-
-	// User requires data for Asset/Class/Package extraction. Setting up the Metadata schema here
-	uint16 AssetMetadataType = TraceServices::IMetadataProvider::InvalidMetadataType;
-	const TraceServices::FMetadataSchema* MetadataSchema = nullptr;
-	if (MetadataProvider)
-	{
-		TraceServices::FProviderReadScopeLock MetadataProviderLock(*MetadataProvider);
-		AssetMetadataType = MetadataProvider->GetRegisteredMetadataType(TEXT("Asset"));
-		if (AssetMetadataType != TraceServices::IMetadataProvider::InvalidMetadataType)
+			else
+			{
+				Writer.Append(LexToString(Alloc->GetEndTime()));
+			}
+		}
+		else if (ColumnId == FMemAllocTableColumns::DurationColumnId)
 		{
-			MetadataSchema = MetadataProvider->GetRegisteredMetadataSchema(AssetMetadataType);
+			const uint32 EndEventIndex = Alloc->GetEndEventIndex();
+			if (EndEventIndex == MaxEventIndex)
+			{
+				Writer.AppendString(TEXT("inf"));
+			}
+			else
+			{
+				Writer.Append(LexToString(Alloc->GetEndTime() - Alloc->GetStartTime()));
+			}
+		}
+		else if (ColumnId == FMemAllocTableColumns::AddressColumnId)
+		{
+			Writer.Append(LexToString(Alloc->GetAddress()));
+		}
+		else if (ColumnId == FMemAllocTableColumns::MemoryPageColumnId)
+		{
+			Writer.Append(LexToString(Alloc->GetAddress() / PageSize));
+		}
+		else if (ColumnId == FMemAllocTableColumns::SizeColumnId)
+		{
+			Writer.Append(LexToString(Alloc->GetSize()));
+		}
+		else if (ColumnId == FMemAllocTableColumns::TagColumnId)
+		{
+			const TCHAR* LLMTagPath = AllocationsProvider->GetTagFullPath(Alloc->GetTag());
+			Writer.AppendString(LLMTagPath ? LLMTagPath : TEXT(""));
+		}
+		else if (ColumnId == FMemAllocTableColumns::AssetColumnId)
+		{
+			Writer.AppendString(*AssetName);
+		}
+		else if (ColumnId == FMemAllocTableColumns::ClassNameColumnId)
+		{
+			Writer.AppendString(*ClassName);
+		}
+		else if (ColumnId == FMemAllocTableColumns::PackageColumnId)
+		{
+			Writer.AppendString(*PackageName);
+		}
+		else if (ColumnId == FMemAllocTableColumns::AllocThreadColumnId)
+		{
+			Writer.Append(LexToString(Alloc->GetAllocThreadId()));
+		}
+		else if (ColumnId == FMemAllocTableColumns::FreeThreadColumnId)
+		{
+			Writer.Append(LexToString(Alloc->GetFreeThreadId()));
+		}
+		else if (ColumnId == FMemAllocTableColumns::AllocFunctionColumnId)
+		{
+			Writer.AppendString(*GetTopFunction(AllocCallstack));
+		}
+		else if (ColumnId == FMemAllocTableColumns::FreeFunctionColumnId)
+		{
+			Writer.AppendString(*GetTopFunction(FreeCallstack));
+		}
+		else if (ColumnId == FMemAllocTableColumns::AllocSourceFileColumnId)
+		{
+			Writer.AppendString(*GetTopSourceFile(AllocCallstack));
+		}
+		else if (ColumnId == FMemAllocTableColumns::FreeSourceFileColumnId)
+		{
+			Writer.AppendString(*GetTopSourceFile(FreeCallstack));
+		}
+		else if (ColumnId == ExportMemoryLeakSnapshot_AllocCallstack)
+		{
+			Writer.AppendString(*FormatCallstackForCSV(AllocCallstack));
+		}
+		else if (ColumnId == ExportMemoryLeakSnapshot_FreeCallstack)
+		{
+			Writer.AppendString(*FormatCallstackForCSV(FreeCallstack));
 		}
 		else
 		{
-			// If Asset metadata type not found, disable metadata provider
-			MetadataProvider = nullptr;
+			Writer.AppendString(TEXT(""));
 		}
 	}
-	const bool bCanAccessMetadata = MetadataProvider && MetadataSchema && DefinitionProvider;
 
-	FStopwatch Stopwatch;
-	Stopwatch.Start();
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	TUniquePtr<IFileHandle> ExportFileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*FilePath));
-	if (!ExportFileHandle)
+
+	void FMemoryExporter::ExtractMetadata(const TraceServices::IAllocationsProvider::FAllocation* Allocation,
+		uint16 AssetMetadataType,
+		const TraceServices::IMetadataProvider* MetadataProvider,
+		const TraceServices::FMetadataSchema* MetadataSchema,
+		const TraceServices::IDefinitionProvider* DefinitionProvider,
+		FString& OutAssetName, FString& OutClassName, FString& OutPackageName)
 	{
-		UE_LOG(LogMemoryExporter, Error, TEXT("Failed to open file for writing: %s"), *FilePath);
-		return false;
+		const uint32 MetadataId = Allocation->GetMetadataId();
+		if (MetadataId != TraceServices::IMetadataProvider::InvalidMetadataId &&
+			MetadataProvider && DefinitionProvider && MetadataSchema)
+		{
+			TraceServices::FProviderReadScopeLock MetadataProviderReadLock(*MetadataProvider);
+			TraceServices::FProviderReadScopeLock DefinitionProviderReadLock(*DefinitionProvider);
+
+			MetadataProvider->EnumerateMetadata(Allocation->GetAllocThreadId(), MetadataId,
+				[AssetMetadataType, MetadataSchema, &OutAssetName, &OutClassName, &OutPackageName, DefinitionProvider]
+			(uint32 StackDepth, uint16 Type, const void* Data, uint32 Size) -> bool
+				{
+					if (Type == AssetMetadataType)
+					{
+						const auto Reader = MetadataSchema->Reader();
+
+						// Asset Name
+						const auto AssetNameRef = Reader.GetValueAs<UE::Trace::FEventRef32>((uint8*)Data, 0);
+						const auto AssetNameDef = DefinitionProvider->Get<TraceServices::FStringDefinition>(*AssetNameRef);
+						if (AssetNameDef)
+						{
+							OutAssetName = FString(AssetNameDef->Display);
+						}
+
+						// Class Name
+						const auto ClassNameRef = Reader.GetValueAs<UE::Trace::FEventRef32>((uint8*)Data, 1);
+						const auto ClassNameDef = DefinitionProvider->Get<TraceServices::FStringDefinition>(*ClassNameRef);
+						if (ClassNameDef)
+						{
+							OutClassName = FString(ClassNameDef->Display);
+						}
+
+						// Package Name
+						const auto PackageNameRef = Reader.GetValueAs<UE::Trace::FEventRef32>((uint8*)Data, 2);
+						const auto PackageNameDef = DefinitionProvider->Get<TraceServices::FStringDefinition>(*PackageNameRef);
+						if (PackageNameDef)
+						{
+							OutPackageName = FString(PackageNameDef->Display);
+						}
+
+						return false;
+					}
+					return true;
+				});
+		}
 	}
-	bool bIsCSV = FilePath.EndsWith(TEXT(".csv"));
-	FUtf8FileWriter Writer(ExportFileHandle.Get(), bIsCSV);
 
-	constexpr uint64 PageSize = 65536;
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	FWriteColumnValueParams Params
+	bool FMemoryExporter::WriteSnapshotCSV(const FString& FilePath, 
+		const TArray<const TraceServices::IAllocationsProvider::FAllocation*>& Allocations,
+		const TArray<FName>& ExportColumns)
 	{
-		PageSize,
-		AllocationsProvider,
-		MetadataProvider,
-		MetadataSchema,
-		DefinitionProvider,
-		AssetMetadataType,
-	};
-
-	// Write header
-	for (int32 ColumnIndex = 0; ColumnIndex < ExportColumns.Num(); ++ColumnIndex)
-	{
-		if (ColumnIndex > 0)
+		// Deal with sessions and providers first
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+		const TraceServices::IAllocationsProvider* AllocationsProvider = TraceServices::ReadAllocationsProvider(Session);
+		const TraceServices::ICallstacksProvider* CallstacksProvider = TraceServices::ReadCallstacksProvider(Session);
+		const TraceServices::IMetadataProvider* MetadataProvider = TraceServices::ReadMetadataProvider(Session);
+		const TraceServices::IDefinitionProvider* DefinitionProvider = TraceServices::ReadDefinitionProvider(Session);
+		if (!AllocationsProvider)
 		{
-			Writer.AppendSeparator();
+			UE_LOGF(LogMemoryLeakSnapshot, Error, "AllocationsProvider not available");
+			return false;
 		}
-		Writer.Append(ExportColumns[ColumnIndex].ToString());
-	}
-	Writer.AppendLineEnd();
+		TraceServices::FProviderReadScopeLock AllocProviderLock(*AllocationsProvider);
 
-	const uint32 NumAllocations = Allocations.Num();
-	uint32 NumWrittenAllocations = 0;
-	uint32 StepNumWrittenAllocations = 0;
-	int32 StepProgress = 0;
-	FStopwatch StepProgressStopwatch;
-	StepProgressStopwatch.Start();
 
-	// Write values
-	for (const TraceServices::IAllocationsProvider::FAllocation* Alloc : Allocations)
-	{
-		// Resolve callstacks
-		if (CallstacksProvider)
+		// User requires data for Asset/Class/Package extraction. Setting up the Metadata schema here
+		uint16 AssetMetadataType = TraceServices::IMetadataProvider::InvalidMetadataType;
+		const TraceServices::FMetadataSchema* MetadataSchema = nullptr;
+		if (MetadataProvider)
 		{
-			Params.AllocCallstack = CallstacksProvider->GetCallstack(Alloc->GetAllocCallstackId());
-			Params.FreeCallstack  = CallstacksProvider->GetCallstack(Alloc->GetFreeCallstackId());
+			TraceServices::FProviderReadScopeLock MetadataProviderLock(*MetadataProvider);
+			AssetMetadataType = MetadataProvider->GetRegisteredMetadataType(TEXT("Asset"));
+			if (AssetMetadataType != TraceServices::IMetadataProvider::InvalidMetadataType)
+			{
+				MetadataSchema = MetadataProvider->GetRegisteredMetadataSchema(AssetMetadataType);
+			}
+			else
+			{
+				// If Asset metadata type not found, disable metadata provider
+				MetadataProvider = nullptr;
+			}
 		}
 
-		// Resolve metadata
-		if (bCanAccessMetadata)
-		{
-			ExtractMetadata(Alloc, Params);
-		}
 
-		for (int32 ColumnIndex = 0; ColumnIndex < ExportColumns.Num(); ++ColumnIndex)
+		// Building the CSV data
+		TUniquePtr<IFileHandle> FileHandle(FPlatformFileManager::Get().GetPlatformFile().OpenWrite(*FilePath));
+		if (!FileHandle)
 		{
-			if (ColumnIndex > 0)
+			UE_LOGF(LogMemoryLeakSnapshot, Error, "Failed to open file for writing: %ls", *FilePath);
+			return false;
+		}
+		bool bIsCSV = FilePath.EndsWith(TEXT(".csv"));
+		FUtf16Writer Writer(FileHandle.Get(), bIsCSV);
+
+		// Write header - Generic support for N ExportColumns
+		for (int32 i = 0; i < ExportColumns.Num(); i++)
+		{
+			Writer.Append(ExportColumns[i].ToString());
+			if (i < ExportColumns.Num() - 1)
 			{
 				Writer.AppendSeparator();
 			}
-			WriteColumnValue(Writer, ExportColumns[ColumnIndex], Alloc, Params);
 		}
 		Writer.AppendLineEnd();
 
-		++NumWrittenAllocations;
-		double Progress = ((double)NumWrittenAllocations / (double)NumAllocations) * 100.0f;
-		int32 RoundedProgress = FMath::FloorToInt32(Progress);
-		if (RoundedProgress != StepProgress)
+		// Write values
+		const uint32 MaxEventIndex = TNumericLimits<uint32>::Max();
+		const uint64 PageSize = 65536;
+		for (const TraceServices::IAllocationsProvider::FAllocation* Alloc : Allocations)
 		{
-			StepProgressStopwatch.Stop();
-			const double Duration = StepProgressStopwatch.GetAccumulatedTime();
-			const double AllocsPerSecond = (double)(NumWrittenAllocations - StepNumWrittenAllocations) / Duration;
-			UE_LOG(LogMemoryExporter, Log, TEXT("Export progress: %i%% (%u / %u) -> %.0f allocs/s"), RoundedProgress, NumWrittenAllocations, NumAllocations, AllocsPerSecond);
-			StepNumWrittenAllocations = NumWrittenAllocations;
-			StepProgress = RoundedProgress;
-			StepProgressStopwatch.Restart();
+			// Resolve callstacks
+			const TraceServices::FCallstack* AllocCallstack = nullptr;
+			const TraceServices::FCallstack* FreeCallstack = nullptr;
+			if (CallstacksProvider)
+			{
+				AllocCallstack = CallstacksProvider->GetCallstack(Alloc->GetAllocCallstackId());
+				FreeCallstack = CallstacksProvider->GetCallstack(Alloc->GetFreeCallstackId());
+			}
+
+			// Resolve Metadata
+			FString AssetName;
+			FString ClassName;
+			FString PackageName;
+			ExtractMetadata(Alloc, AssetMetadataType, MetadataProvider, MetadataSchema, DefinitionProvider,
+				AssetName, ClassName, PackageName);
+
+			// Writing Values - Generic
+			for (int32 i = 0; i < ExportColumns.Num(); ++i)
+			{
+				WriteColumnValue(Writer, ExportColumns[i], Alloc, AllocationsProvider, AllocCallstack, FreeCallstack,
+					AssetName, ClassName, PackageName, PageSize);
+				if (i < ExportColumns.Num() - 1)
+				{
+					Writer.AppendSeparator();
+				}
+			}
+			Writer.AppendLineEnd();
 		}
-	}
-	check(NumWrittenAllocations == NumAllocations);
 
-	Writer.Flush();
-	ExportFileHandle->Flush();
-	ExportFileHandle.Reset();
-
-	Stopwatch.Stop();
-	const double TotalTime = Stopwatch.GetAccumulatedTime();
-	const double TotalAllocsPerSecond = (double)NumWrittenAllocations / TotalTime;
-	UE_LOG(LogMemoryExporter, Log, TEXT("Exported %d allocations to file in %.3fs (\"%s\") -> %.0f allocs/s"), NumWrittenAllocations, TotalTime, *FilePath, TotalAllocsPerSecond);
-
-	return true;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FUtf8String FMemoryExporter::GetTopFunction(const TraceServices::FCallstack* Callstack)
-{
-	if (!Callstack || Callstack->IsEmpty())
-	{
-		return UTF8TEXT("No Callstack Recorded");
+		Writer.Flush();
+		UE_LOGF(LogMemoryLeakSnapshot, Log, "Written %d rows to %ls", Allocations.Num(), *FilePath);
+		return true;
 	}
 
-	if (Callstack->Num() > 0)
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	FString FMemoryExporter::GetTopFunction(const TraceServices::FCallstack* Callstack)
 	{
+		if (!Callstack || Callstack->IsEmpty())
+		{
+			return TEXT("No Callstack Recorded");
+		}
+
 		const TraceServices::FStackFrame* Frame = Callstack->Frame(0);
 		if (Frame && Frame->Symbol)
 		{
-			TUtf8StringBuilder<512> Builder;
-
-			// "Module!Function" format
+			TStringBuilder<512> Builder;
 			if (Frame->Symbol->Module)
 			{
 				Builder.Append(Frame->Symbol->Module);
-				Builder.Append(UTF8TEXTVIEW("!"));
+				Builder.Append(TEXT("!"));
 			}
 			if (Frame->Symbol->Name)
 			{
@@ -632,178 +542,179 @@ FUtf8String FMemoryExporter::GetTopFunction(const TraceServices::FCallstack* Cal
 			}
 			else
 			{
-				// Address (as hex number) if no symbol name
-				Builder.Appendf(UTF8TEXT("0x%llX"), Frame->Addr);
+				Builder.Append(TEXT("0x"));
+				Builder.Append(LexToString(Frame->Addr));
 			}
-
 			return Builder.ToString();
 		}
+
+		return TEXT("No Callstack Recorded");
 	}
 
-	return UTF8TEXT("Empty Callstack");
-}
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FUtf8String FMemoryExporter::GetTopSourceFile(const TraceServices::FCallstack* Callstack)
-{
-	if (!Callstack || Callstack->IsEmpty())
+	FString FMemoryExporter::GetTopSourceFile(const TraceServices::FCallstack* Callstack)
 	{
-		return UTF8TEXT("No Callstack Recorded");
-	}
+		if (!Callstack || Callstack->IsEmpty())
+		{
+			return TEXT("No Callstack Recorded");
+		}
 
-	if (Callstack->Num() > 0)
-	{
 		const TraceServices::FStackFrame* Frame = Callstack->Frame(0);
 		if (Frame && Frame->Symbol && Frame->Symbol->File)
 		{
-			return FUtf8String(Frame->Symbol->File);
+			return FString(Frame->Symbol->File);
+		}
+
+		return TEXT("No Callstack Recorded");
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	FString FMemoryExporter::FormatCallstackForCSV(const TraceServices::FCallstack* Callstack)
+	{
+		if (!Callstack || Callstack->IsEmpty())
+		{
+			return TEXT("No Callstack Recorded");
+		}
+
+		TStringBuilder<4096> Builder;
+		const uint32 NumFrames = Callstack->Num();
+		check(NumFrames < 256);
+
+		for (uint8 i = 0; i < NumFrames; ++i)
+		{
+			const TraceServices::FStackFrame* Frame = Callstack->Frame(i);
+			if (Frame && Frame->Symbol)
+			{
+				if (i > 0)
+				{
+					Builder.Append(TEXT("/"));
+				}
+
+				// Module!Function format
+				if (Frame->Symbol->Module)
+				{
+					Builder.Append(Frame->Symbol->Module);
+					Builder.Append(TEXT("!"));
+				}
+				if (Frame->Symbol->Name)
+				{
+					Builder.Append(Frame->Symbol->Name);
+				}
+				else
+				{
+					// Address if no symbol name
+					Builder.Append(TEXT("0x"));
+					Builder.Append(LexToString(Frame->Addr));
+				}
+			}
+		}
+
+		if (Builder.Len() == 0)
+		{
+			return TEXT("No Callstack Recorded");
+		}
+
+		return Builder.ToString();
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	bool FMemoryExporter::FindBookmarkByName(const FString& BookmarkName, double& OutTime) const
+	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
+		const TraceServices::IBookmarkProvider& BookmarkProvider = TraceServices::ReadBookmarkProvider(Session);
+		const uint64 TotalBookmarks = BookmarkProvider.GetBookmarkCount();
+		if (TotalBookmarks == 0)
+		{
+			UE_LOGF(LogMemoryLeakSnapshot, Warning, "No bookmarks found in trace");
+			return false;
+		}
+		
+		bool BookmarkExists = false;
+		BookmarkProvider.EnumerateBookmarks(
+			0.0,
+			TNumericLimits<double>::Max(),
+			[&BookmarkName, &OutTime, &BookmarkExists](const TraceServices::FBookmark& Bookmark)
+			{
+				if (Bookmark.Text && FCString::Strcmp(Bookmark.Text, *BookmarkName) == 0)
+				{
+					OutTime = Bookmark.Time;
+					BookmarkExists = true;
+				}
+			});
+
+		if (BookmarkExists)
+		{
+			UE_LOGF(LogMemoryLeakSnapshot, Log, "Found bookmark '%ls' at time %.3f", *BookmarkName, OutTime);
+		}
+		else
+		{
+			UE_LOGF(LogMemoryLeakSnapshot, Warning, "Bookmark '%ls' not found", *BookmarkName);
+		}
+
+		return BookmarkExists;
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void FMemoryExporter::FUtf16Writer::WriteBOM()
+	{
+		UTF16CHAR BOM = UNICODE_BOM;
+		FileHandle->Write((uint8*)&BOM, sizeof(UTF16CHAR));
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void FMemoryExporter::FUtf16Writer::WriteStringBuilder(int32 CacheLen)
+	{
+		if (StringBuilder.Len() > CacheLen)
+		{
+			FTCHARToUTF16 UTF16String(StringBuilder.ToString(), StringBuilder.Len());
+			FileHandle->Write((const uint8*)UTF16String.Get(), UTF16String.Length() * sizeof(UTF16CHAR));
+			StringBuilder.Reset();
 		}
 	}
 
-	return UTF8TEXT("Empty Callstack");
-}
+	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FUtf8String FMemoryExporter::FormatCallstack(const TraceServices::FCallstack* Callstack)
-{
-	if (!Callstack || Callstack->IsEmpty())
+	void FMemoryExporter::FUtf16Writer::AppendString(const TCHAR* Str)
 	{
-		return UTF8TEXT("No Callstack Recorded");
-	}
-
-	TUtf8StringBuilder<4096> Builder;
-	const uint32 NumFrames = Callstack->Num();
-	check(NumFrames < 256);
-
-	for (uint8 i = 0; i < NumFrames; ++i)
-	{
-		const TraceServices::FStackFrame* Frame = Callstack->Frame(i);
-		if (Frame && Frame->Symbol)
+		if (Str == nullptr || Str[0] == TCHAR('\0'))
 		{
-			if (i > 0)
+			// nothing to append
+		}
+		else if (FCString::Strchr(Str, TCHAR(Separator)) != nullptr)
+		{
+			if (FCString::Strchr(Str, TEXT('\"')) != nullptr)
 			{
-				Builder.Append(UTF8TEXTVIEW("/"));
-			}
-
-			// "Module!Function" format
-			if (Frame->Symbol->Module)
-			{
-				Builder.Append(Frame->Symbol->Module);
-				Builder.Append(UTF8TEXTVIEW("!"));
-			}
-			if (Frame->Symbol->Name)
-			{
-				Builder.Append(Frame->Symbol->Name);
+				FString String = Str;
+				String.ReplaceInline(TEXT("\""), TEXT("\"\""));
+				String = FString::Printf(TEXT("\"%s\""), *String);
+				FTCHARToUTF16 UTF16String(*String);
+				StringBuilder.Append(UTF16String.Get(), UTF16String.Length());
 			}
 			else
 			{
-				// Address (as hex number) if no symbol name
-				Builder.Appendf(UTF8TEXT("0x%llX"), Frame->Addr);
+				FString String = FString::Printf(TEXT("\"%s\""), Str);
+				FTCHARToUTF16 UTF16String(*String);
+				StringBuilder.Append(UTF16String.Get(), UTF16String.Length());
 			}
+		}
+		else
+		{
+			FTCHARToUTF16 UTF16String(Str);
+			StringBuilder.Append(UTF16String.Get(), UTF16String.Length());
 		}
 	}
 
-	if (Builder.Len() == 0)
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	void FMemoryExporter::FUtf16Writer::Append(const FString& InString)
 	{
-		return UTF8TEXT("Empty Callstack");
+		FTCHARToUTF16 UTF16String(*InString, InString.Len());
+		StringBuilder.Append(UTF16String.Get(), UTF16String.Length());
 	}
 
-	return Builder.ToString();
 }
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FMemoryExporter::AppendCallstack(FUtf8FileWriter& Writer, const TraceServices::FCallstack* Callstack)
-{
-	if (!Callstack || Callstack->IsEmpty())
-	{
-		Writer.Append(UTF8TEXTVIEW("No Callstack Recorded"));
-		return;
-	}
-
-	const uint32 NumFrames = Callstack->Num();
-	check(NumFrames < 256);
-	bool bIsEmpty = true;
-
-	for (uint8 i = 0; i < NumFrames; ++i)
-	{
-		const TraceServices::FStackFrame* Frame = Callstack->Frame(i);
-		if (Frame && Frame->Symbol)
-		{
-			if (i > 0)
-			{
-				Writer.Append(UTF8TEXTVIEW("/"));
-			}
-
-			// "Module!Function" format
-			if (Frame->Symbol->Module)
-			{
-				Writer.Append(Frame->Symbol->Module);
-				Writer.Append(UTF8TEXTVIEW("!"));
-			}
-			if (Frame->Symbol->Name)
-			{
-				Writer.Append(Frame->Symbol->Name);
-			}
-			else
-			{
-				// Address (as hex number) if no symbol name
-				Writer.Appendf(UTF8TEXT("0x%llX"), Frame->Addr);
-			}
-			bIsEmpty = false;
-		}
-	}
-
-	if (bIsEmpty)
-	{
-		Writer.Append(UTF8TEXTVIEW("Empty Callstack"));
-	}
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-bool FMemoryExporter::FindBookmarkByName(const FString& BookmarkName, double& OutTime) const
-{
-	const TraceServices::IBookmarkProvider& BookmarkProvider = TraceServices::ReadBookmarkProvider(Session);
-
-	TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
-
-	const uint64 TotalBookmarks = BookmarkProvider.GetBookmarkCount();
-	if (TotalBookmarks == 0)
-	{
-		UE_LOG(LogMemoryExporter, Warning, TEXT("No bookmarks found in trace"));
-		return false;
-	}
-
-	bool BookmarkExists = false;
-	BookmarkProvider.EnumerateBookmarks(
-		0.0,
-		std::numeric_limits<double>::max(),
-		[&BookmarkName, &OutTime, &BookmarkExists]
-		(const TraceServices::FBookmark& Bookmark)
-		{
-			if (Bookmark.Text && FCString::Strcmp(Bookmark.Text, *BookmarkName) == 0)
-			{
-				OutTime = Bookmark.Time;
-				BookmarkExists = true;
-			}
-		});
-
-	if (BookmarkExists)
-	{
-		UE_LOG(LogMemoryExporter, Log, TEXT("Found bookmark '%s' at time %.3f"), *BookmarkName, OutTime);
-	}
-	else
-	{
-		UE_LOG(LogMemoryExporter, Warning, TEXT("Bookmark '%s' not found"), *BookmarkName);
-	}
-
-	return BookmarkExists;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-} // namespace UE::Insights::MemoryProfiler

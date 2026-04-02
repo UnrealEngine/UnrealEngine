@@ -184,14 +184,14 @@ private:
 		FTextureSource& TextureSource = InLayerInfo->GetSplineFalloffModulationTexture()->Source;
 		if (!TextureSource.IsValid() || !TextureSource.GetMipImage(Image, /*MipIndex = */0))
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Invalid source data for spline falloff modulation texture (%s) of layer %s. Alpha modulation will be disabled."),
+			UE_LOGF(LogLandscape, Error, "Invalid source data for spline falloff modulation texture (%ls) of layer %ls. Alpha modulation will be disabled.",
 				*InLayerInfo->GetSplineFalloffModulationTexture()->GetPathName(), *InLayerInfo->GetLayerName().ToString());
 			return false;
 		}
 
 		if ((TextureSource.GetSizeX() * TextureSource.GetSizeY()) <= 0)
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Invalid source data for spline falloff modulation texture (%s) of layer %s: incorrect texture size (%i x %i). Alpha modulation will be disabled."),
+			UE_LOGF(LogLandscape, Error, "Invalid source data for spline falloff modulation texture (%ls) of layer %ls: incorrect texture size (%i x %i). Alpha modulation will be disabled.",
 				*InLayerInfo->GetSplineFalloffModulationTexture()->GetPathName(), *InLayerInfo->GetLayerName().ToString(), TextureSource.GetSizeX(), TextureSource.GetSizeY());
 			return false;
 		}
@@ -200,7 +200,7 @@ private:
 		const FTextureSourceFormatInfo& FormatInfo = GTextureSourceFormats[Format];
 		if ((int32)InLayerInfo->GetSplineFalloffModulationColorMask() >= FormatInfo.NumComponents)
 		{
-			UE_LOG(LogLandscape, Error, TEXT("Invalid color mask (%s) for spline falloff modulation texture (%s) of layer %s: the texture only has %i channel(s) available. Alpha modulation will be disabled."),
+			UE_LOGF(LogLandscape, Error, "Invalid color mask (%ls) for spline falloff modulation texture (%ls) of layer %ls: the texture only has %i channel(s) available. Alpha modulation will be disabled.",
 				*UEnum::GetValueAsString(InLayerInfo->GetSplineFalloffModulationColorMask()), *InLayerInfo->GetSplineFalloffModulationTexture()->GetPathName(), *InLayerInfo->GetLayerName().ToString(), FormatInfo.NumComponents);
 			return false;
 		}
@@ -212,7 +212,7 @@ private:
 		}
 		else
 		{
-			UE_LOG(LogLandscape, Warning, TEXT("Invalid tiling for spline falloff modulation texture of layer %s. Alpha modulation will be disabled."),
+			UE_LOGF(LogLandscape, Warning, "Invalid tiling for spline falloff modulation texture of layer %ls. Alpha modulation will be disabled.",
 				*InLayerInfo->GetLayerName().ToString());
 			return false;
 		}

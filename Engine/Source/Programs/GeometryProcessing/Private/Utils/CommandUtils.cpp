@@ -15,12 +15,12 @@ namespace UE::CommandUtils
 		ELoadOBJStatus Status = LoadOBJ(TCHAR_TO_ANSI(*Path), InputMesh, Settings);
 		if (Status != ELoadOBJStatus::Success)
 		{
-			UE_LOG(LogGeometryProcessing, Error, TEXT("Failed to load OBJ from path: %s"), *Path);
+			UE_LOGF(LogGeometryProcessing, Error, "Failed to load OBJ from path: %ls", *Path);
 			Fail();
 		}
 		if (bMustHaveFaces && InputMesh.TriangleCount() == 0)
 		{
-			UE_LOG(LogGeometryProcessing, Error, TEXT("OBJ at path %s had no triangles; cannot process."), *Path);
+			UE_LOGF(LogGeometryProcessing, Error, "OBJ at path %ls had no triangles; cannot process.", *Path);
 			Fail();
 		}
 		return InputMesh;
@@ -32,7 +32,7 @@ namespace UE::CommandUtils
 		bool bSuccess = UE::MeshFileUtils::WriteOBJ(TCHAR_TO_ANSI(*Path), Mesh, Settings);
 		if (!bSuccess)
 		{
-			UE_LOG(LogGeometryProcessing, Error, TEXT("Failed to write mesh output parameter %s to path %s"), OutputPathArg, *Path);
+			UE_LOGF(LogGeometryProcessing, Error, "Failed to write mesh output parameter %ls to path %ls", OutputPathArg, *Path);
 		}
 		return bSuccess;
 	}
@@ -58,10 +58,10 @@ namespace UE::CommandUtils
 			TFunction<bool(void)>* AlgFunc = Algorithms.Find(AlgName);
 			if (!AlgFunc)
 			{
-				UE_LOG(LogGeometryProcessing, Error, TEXT("Unknown algorithm (%s); -alg must be one of the following:"), *AlgName);
+				UE_LOGF(LogGeometryProcessing, Error, "Unknown algorithm (%ls); -alg must be one of the following:", *AlgName);
 				for (const auto& It : Algorithms)
 				{
-					UE_LOG(LogGeometryProcessing, Error, TEXT("  -alg %s"), *It.Key);
+					UE_LOGF(LogGeometryProcessing, Error, "  -alg %ls", *It.Key);
 				}
 			}
 			else
@@ -71,10 +71,10 @@ namespace UE::CommandUtils
 		}
 		else
 		{
-			UE_LOG(LogGeometryProcessing, Error, TEXT("Must specify one of the following arguments to choose which algorithm to run:"), *AlgName);
+			UE_LOGF(LogGeometryProcessing, Error, "Must specify one of the following arguments to choose which algorithm to run:", *AlgName);
 			for (const auto& It : Algorithms)
 			{
-				UE_LOG(LogGeometryProcessing, Error, TEXT("  -alg %s"), *It.Key);
+				UE_LOGF(LogGeometryProcessing, Error, "  -alg %ls", *It.Key);
 			}
 		}
 		return false;

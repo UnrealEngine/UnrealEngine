@@ -490,13 +490,13 @@ static void GPUStatsLogCallback(uint8_t Level, const char* Message)
 	{
 		case libGPUCountersLogLevel::Error:
 		{
-			UE_LOG(LogAndroidStats, Error, TEXT("%hs"), Message);
+			UE_LOGF(LogAndroidStats, Error, "%s", Message);
 			break;
 		}
 		case libGPUCountersLogLevel::Log:
 		default:
 		{
-			UE_LOG(LogAndroidStats, Log, TEXT("%hs"), Message);
+			UE_LOGF(LogAndroidStats, Log, "%s", Message);
 			break;
 		}
 	}
@@ -504,7 +504,7 @@ static void GPUStatsLogCallback(uint8_t Level, const char* Message)
 
 static void InitGPUStats()
 {
-	UE_LOG(LogAndroidStats, Log, TEXT("HWCPipe: GAndroidHWCPipeStatsEnabled=%d (set on commandline)"), GAndroidHWCPipeStatsEnabled);
+	UE_LOGF(LogAndroidStats, Log, "HWCPipe: GAndroidHWCPipeStatsEnabled=%d (set on commandline)", GAndroidHWCPipeStatsEnabled);
 	if (!GAndroidHWCPipeStatsEnabled)
 	{
 		return;

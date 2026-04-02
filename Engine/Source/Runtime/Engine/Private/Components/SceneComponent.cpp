@@ -1550,7 +1550,7 @@ void USceneComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 							{
 								// We've gotten in to a bad state where the Child's AttachParent doesn't jive with the AttachChildren array
 								// so instead of crashing, output an error and gracefully handle
-								UE_LOG(LogSceneComponent, Error, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is attached to '%s'"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName(), *Child->GetAttachParent()->GetFullName());
+								UE_LOGF(LogSceneComponent, Error, "Component '%ls' has '%ls' in its AttachChildren array, however, '%ls' believes it is attached to '%ls'", *GetFullName(), *Child->GetFullName(), *Child->GetFullName(), *Child->GetAttachParent()->GetFullName());
 							}
 							AttachChildren.Pop(EAllowShrinking::No);
 						}
@@ -1562,7 +1562,7 @@ void USceneComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 						// We skip outputting the error if something is pending kill because this is likely a undo/redo situation that is not concerning.
 						if (IsValidChecked(this) && IsValid(Child))
 						{
-							UE_LOG(LogSceneComponent, Error, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is not attached to anything"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName());
+							UE_LOGF(LogSceneComponent, Error, "Component '%ls' has '%ls' in its AttachChildren array, however, '%ls' believes it is not attached to anything", *GetFullName(), *Child->GetFullName(), *Child->GetFullName());
 						}
 						AttachChildren.Pop(EAllowShrinking::No);
 					}
@@ -1632,7 +1632,7 @@ void USceneComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 							{
 								// We've gotten in to a bad state where the Child's AttachParent doesn't jive with the AttachChildren array
 								// so instead of crashing, output an error and gracefully handle
-								UE_LOG(LogSceneComponent, Error, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is attached to '%s'"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName(), *Child->GetAttachParent()->GetFullName());
+								UE_LOGF(LogSceneComponent, Error, "Component '%ls' has '%ls' in its AttachChildren array, however, '%ls' believes it is attached to '%ls'", *GetFullName(), *Child->GetFullName(), *Child->GetFullName(), *Child->GetAttachParent()->GetFullName());
 							}
 							AttachChildren.Pop(EAllowShrinking::No);
 						}
@@ -1644,7 +1644,7 @@ void USceneComponent::OnComponentDestroyed(bool bDestroyingHierarchy)
 						// We skip outputting the error if something is pending kill because this is likely a undo/redo situation that is not concerning.
 						if (IsValidChecked(this) && IsValid(Child))
 						{
-							UE_LOG(LogSceneComponent, Error, TEXT("Component '%s' has '%s' in its AttachChildren array, however, '%s' believes it is not attached to anything"), *GetFullName(), *Child->GetFullName(), *Child->GetFullName());
+							UE_LOGF(LogSceneComponent, Error, "Component '%ls' has '%ls' in its AttachChildren array, however, '%ls' believes it is not attached to anything", *GetFullName(), *Child->GetFullName(), *Child->GetFullName());
 						}
 						AttachChildren.Pop(EAllowShrinking::No);
 					}
@@ -1742,7 +1742,7 @@ void USceneComponent::SetRelativeLocationAndRotation(FVector NewLocation, const 
 		const bool bIsNormalized = NewRotation.IsNormalized();
 		if (!bIsNormalized)
 		{
-			UE_LOG(LogSceneComponent, Warning, TEXT("USceneComponent::SetRelativeLocationAndRotation has unnormalized NewRotation (%s). %s"), *NewRotation.ToString(), *GetNameSafe(GetOwner()));
+			UE_LOGF(LogSceneComponent, Warning, "USceneComponent::SetRelativeLocationAndRotation has unnormalized NewRotation (%ls). %ls", *NewRotation.ToString(), *GetNameSafe(GetOwner()));
 		}
 	}
 #else
@@ -1868,7 +1868,7 @@ void USceneComponent::SetRelativeScale3D(FVector NewScale3D)
 	{
 		if (NewScale3D.ContainsNaN())
 		{
-			UE_LOG(LogBlueprint, Warning, TEXT("SetRelativeScale3D : Invalid Scale (%s) set for '%s'. Resetting to 1.f."), *NewScale3D.ToString(), *GetFullName());
+			UE_LOGF(LogBlueprint, Warning, "SetRelativeScale3D : Invalid Scale (%ls) set for '%ls'. Resetting to 1.f.", *NewScale3D.ToString(), *GetFullName());
 			NewScale3D = FVector(1.f);
 		}
 
@@ -2163,14 +2163,14 @@ USceneComponent* USceneComponent::GetChildComponent(int32 ChildIndex) const
 {
 	if (ChildIndex < 0)
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("SceneComponent::GetChild called with a negative ChildIndex: %d"), ChildIndex);
+		UE_LOGF(LogBlueprint, Log, "SceneComponent::GetChild called with a negative ChildIndex: %d", ChildIndex);
 		return nullptr;
 	}
 
 	const TArray<TObjectPtr<USceneComponent>>& AttachedChildren = GetAttachChildren();
 	if (ChildIndex >= AttachedChildren.Num())
 	{
-		UE_LOG(LogBlueprint, Log, TEXT("SceneComponent::GetChild called with an out of range ChildIndex: %d; Number of children is %d."), ChildIndex, AttachedChildren.Num());
+		UE_LOGF(LogBlueprint, Log, "SceneComponent::GetChild called with an out of range ChildIndex: %d; Number of children is %d.", ChildIndex, AttachedChildren.Num());
 		return nullptr;
 	}
 
@@ -2373,7 +2373,7 @@ bool USceneComponent::AttachToComponent(USceneComponent* Parent, const FAttachme
 
 		if(!Parent->CanAttachAsChild(this, SocketName))
 		{
-			UE_LOG(LogSceneComponent, Warning, TEXT("AttachTo: '%s' will not allow '%s' to be attached as a child."), *Parent->GetPathName(), *GetPathName());
+			UE_LOGF(LogSceneComponent, Warning, "AttachTo: '%ls' will not allow '%ls' to be attached as a child.", *Parent->GetPathName(), *GetPathName());
 			return false;
 		}
 
@@ -2425,7 +2425,7 @@ bool USceneComponent::AttachToComponent(USceneComponent* Parent, const FAttachme
 		if (bSameAttachParentAndSocket && !IsRegistered() && AttachmentRules.LocationRule == EAttachmentRule::KeepRelative && AttachmentRules.RotationRule == EAttachmentRule::KeepRelative && AttachmentRules.ScaleRule == EAttachmentRule::KeepRelative && LastAttachIndex == INDEX_NONE)
 		{
 			// No sense detaching from what we are about to attach to during registration, as long as relative position is being maintained.
-			//UE_LOG(LogSceneComponent, Verbose, TEXT("[%s] skipping DetachFromParent() for same pending parent [%s] during registration."),
+			//UE_LOGF(LogSceneComponent, Verbose, "[%ls] skipping DetachFromParent() for same pending parent [%ls] during registration.",
 			//	   *GetPathName(GetOwner() ? GetOwner()->GetOuter() : nullptr),
 			//	   *GetAttachParent()->GetPathName(GetAttachParent()->GetOwner() ? GetAttachParent()->GetOwner()->GetOuter() : nullptr));
 		}
@@ -3966,7 +3966,7 @@ void USceneComponent::Serialize(FArchive& Ar)
 			{
 				if (Child->GetOwner() != GetOwner())
 				{
-					UE_LOG(LogSceneComponent, Warning, TEXT("Saving a Child %s which is not within the same hierarchy as %s (would become a RemoteReference - not sending it)"), *Child->GetName(), *GetName());
+					UE_LOGF(LogSceneComponent, Warning, "Saving a Child %ls which is not within the same hierarchy as %ls (would become a RemoteReference - not sending it)", *Child->GetName(), *GetName());
 
 					RestoreChildren.Add(Child);
 					AttachChildren.RemoveAtSwap(Index);

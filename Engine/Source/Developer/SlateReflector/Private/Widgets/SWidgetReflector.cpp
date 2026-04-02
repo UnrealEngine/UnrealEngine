@@ -2517,7 +2517,7 @@ void DumpFontAtlasesCommand(const TArray<FString>& Args)
 	// We append the timestamp on to the directory names to differentiate between various runs of the command.
 	SaveDirectoryName = FString::Format(TEXT("{0}_{1}"), {SaveDirectoryName, FDateTime::Now().ToString()});
 	SaveDirectoryName = FPaths::ConvertRelativePathToFull(SaveDirectoryName);
-	UE_LOG(LogSlate, Display, TEXT("Dumping all current font atlases to directory '%s'. All textures will be saved with a user provided file prefix of '%s'"), *SaveDirectoryName, *SaveFilePrefix);
+	UE_LOGF(LogSlate, Display, "Dumping all current font atlases to directory '%ls'. All textures will be saved with a user provided file prefix of '%ls'", *SaveDirectoryName, *SaveFilePrefix);
 	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
 	TSharedRef<FSlateFontCache>  FontCache = FSlateApplication::Get().GetRenderer()->GetFontCache();
 	int32 NumFontAtlases = FontCache->GetNumAtlasPages();
@@ -2527,7 +2527,7 @@ void DumpFontAtlasesCommand(const TArray<FString>& Args)
 		ISlateFontTexture* FontTexture = FontCache->GetFontTexture(Index);
 		if (!FontTexture)
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Font texture page %d is not a valid font texture. This page will not be saved."), Index);
+			UE_LOGF(LogSlate, Warning, "Font texture page %d is not a valid font texture. This page will not be saved.", Index);
 			continue;
 		}
 
@@ -2535,14 +2535,14 @@ void DumpFontAtlasesCommand(const TArray<FString>& Args)
 		FontTexture->GetAtlasDataCopy(FontTextureData);
 		if (FontTextureData.IsEmpty())
 		{
-			UE_LOG(LogSlate, Log, TEXT("Texture page %d has no texture data. The texture will not be saved."), Index);
+			UE_LOGF(LogSlate, Log, "Texture page %d has no texture data. The texture will not be saved.", Index);
 			continue;
 		}
 		// We need this to get access to the height and width of the texture 
 		FSlateShaderResource* ShaderResource = FontTexture->GetSlateTexture();
 		if (!ShaderResource)
 		{
-			UE_LOG(LogSlate, Log, TEXT("Unable to retrieve the shader resource for texture page %d. Skipping saving this texture."), Index);
+			UE_LOGF(LogSlate, Log, "Unable to retrieve the shader resource for texture page %d. Skipping saving this texture.", Index);
 			continue;
 		}
 		ESlateFontAtlasContentType ContentType = FontTexture->GetContentType();
@@ -2572,15 +2572,15 @@ void DumpFontAtlasesCommand(const TArray<FString>& Args)
 		{
 			FString SaveFileName = FString::Format(TEXT("{0}FontAtlasPage_{1}.png"), { SaveFilePrefix, FString::FromInt(Index)});
 			FString AbsoluteSaveFileName = SaveDirectoryName / SaveFileName;
-			UE_LOG(LogSlate, Display, TEXT("Saving font texture '%s'"), *AbsoluteSaveFileName);
+			UE_LOGF(LogSlate, Display, "Saving font texture '%ls'", *AbsoluteSaveFileName);
 			if (!FFileHelper::SaveArrayToFile(SaveImageBuffer, *AbsoluteSaveFileName))
 			{
-				UE_LOG(LogSlate, Warning, TEXT("Failed to save font texture '%s'"), *AbsoluteSaveFileName);
+				UE_LOGF(LogSlate, Warning, "Failed to save font texture '%ls'", *AbsoluteSaveFileName);
 			}
 		}
 		else
 		{
-			UE_LOG(LogSlate, Warning, TEXT("Failed to convert texture page %d to a buffer to be saved."), Index);
+			UE_LOGF(LogSlate, Warning, "Failed to convert texture page %d to a buffer to be saved.", Index);
 		}
 	}
 }
