@@ -16,7 +16,7 @@
 		},
 		{
 			"Name": "AnimationAssistantToolset",
-			"Enabled": false
+			"Enabled": true
 		},
 		{
 			"Name": "ConversationToolset",
