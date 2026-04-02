@@ -101,7 +101,7 @@ FName UEditorSubsystemBlueprintLibrary::GetPreviewPlatformName()
 	if (GEditor)
 	{
 		FPreviewPlatformInfo PreviewPlatform = GEditor->PreviewPlatform;
-		if (PreviewPlatform.bPreviewFeatureLevelActive)
+		if (PreviewPlatform.bPreviewShaderPlatformActive)
 		{
 			PreviewPlatformName = GetPreviewPlatformDropdownName(PreviewPlatform.PreviewShaderPlatformName, PreviewPlatform.DeviceProfileName);
 		}

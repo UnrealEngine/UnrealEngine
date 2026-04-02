@@ -217,7 +217,7 @@ struct FPreviewPlatformInfo
 	,	ShaderPlatform(EShaderPlatform::SP_NumPlatforms)
 	,	PreviewPlatformName(NAME_None)
 	,	PreviewShaderFormatName(NAME_None)
-	,	bPreviewFeatureLevelActive(false)
+	,	bPreviewShaderPlatformActive(false)
 	,	PreviewShaderPlatformName(NAME_None)
 	,	PreviewShaderPlatformFriendlyName()
 	,	ConstrainedAspectRatio(0.0f)
@@ -229,7 +229,7 @@ struct FPreviewPlatformInfo
 		FName InPreviewPlatformName = NAME_None, 
 		FName InPreviewShaderFormatName = NAME_None, 
 		FName InDeviceProfileName = NAME_None, 
-		bool InbPreviewFeatureLevelActive = false, 
+		bool InbPreviewShaderPlatformActive = false, 
 		FName InShaderPlatformName = NAME_None, 
 		FText InPreviewShaderPlatformFriendlyName = FText(), 
 		float InConstrainedAspectRatio = 0.0f,
@@ -240,7 +240,7 @@ struct FPreviewPlatformInfo
 	,	PreviewPlatformName(InPreviewPlatformName)
 	,	PreviewShaderFormatName(InPreviewShaderFormatName)
 	,	DeviceProfileName(InDeviceProfileName)
-	,	bPreviewFeatureLevelActive(InbPreviewFeatureLevelActive)
+	,	bPreviewShaderPlatformActive(InbPreviewShaderPlatformActive)
 	,	PreviewShaderPlatformName(InShaderPlatformName)
 	,	PreviewShaderPlatformFriendlyName(InPreviewShaderPlatformFriendlyName)
 	,	ConstrainedAspectRatio(InConstrainedAspectRatio)
@@ -264,13 +264,13 @@ struct FPreviewPlatformInfo
 	/** The device profile to preview. */
 	FName DeviceProfileName;
 
-	/** Is feature level preview currently active */
-	bool bPreviewFeatureLevelActive;
-	
+	/** Is shader platform preview currently active */
+	bool bPreviewShaderPlatformActive;
+
 	/** Preview Shader Platform Name */
 	FName PreviewShaderPlatformName;
 
-	/** Checks if two FPreviewPlatformInfos are for the same preview platform. Note, this does NOT compare the bPreviewFeatureLevelActive flag */
+	/** Checks if two FPreviewPlatformInfos are for the same preview platform. Note, this does NOT compare the bPreviewShaderPlatformActive flag */
 	bool Matches(const FPreviewPlatformInfo& Other) const
 	{
 		return PreviewFeatureLevel == Other.PreviewFeatureLevel && ShaderPlatform == Other.ShaderPlatform && PreviewPlatformName == Other.PreviewPlatformName && PreviewShaderFormatName == Other.PreviewShaderFormatName && DeviceProfileName == Other.DeviceProfileName && PreviewShaderPlatformName == Other.PreviewShaderPlatformName;
@@ -279,7 +279,7 @@ struct FPreviewPlatformInfo
 	/** Return platform name like "Android", or NAME_None if none is set or the preview feature level is not active */
 	FName GetEffectivePreviewPlatformName() const
 	{
-		return bPreviewFeatureLevelActive ? PreviewPlatformName : NAME_None;
+		return bPreviewShaderPlatformActive ? PreviewPlatformName : NAME_None;
 	}
 
 	/** Return the Constrained Aspect Ratio of the preview platform */

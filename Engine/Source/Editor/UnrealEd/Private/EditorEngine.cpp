@@ -458,7 +458,7 @@ static void CheckForMissingAdvancedRenderingRequirements()
 
 ERHIFeatureLevel::Type FPreviewPlatformInfo::GetEffectivePreviewFeatureLevel() const
 {
-	return bPreviewFeatureLevelActive ? PreviewFeatureLevel : GMaxRHIFeatureLevel;
+	return bPreviewShaderPlatformActive ? PreviewFeatureLevel : GMaxRHIFeatureLevel;
 }
 
 EShaderPlatform FPreviewPlatformInfo::GetShaderPlatform() const
@@ -6546,7 +6546,7 @@ void UEditorEngine::OnEffectivePreviewShaderPlatformChange()
 		if (StereoRenderTargetManager)
 		{
 			StereoRenderTargetManager->ReconfigureForShaderPlatform(
-				PreviewPlatform.bPreviewFeatureLevelActive ? PreviewPlatform.ShaderPlatform : GMaxRHIShaderPlatform);
+				PreviewPlatform.bPreviewShaderPlatformActive ? PreviewPlatform.ShaderPlatform : GMaxRHIShaderPlatform);
 		}
 	}
 }
@@ -6558,7 +6558,7 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 	Settings->PreviewFeatureLevel = 0;
 	Settings->PreviewPlatformName = NAME_None;
 	Settings->PreviewShaderFormatName = NAME_None;
-	Settings->bPreviewFeatureLevelActive = false;
+	Settings->bPreviewShaderPlatformActive = false;
 	Settings->bPreviewFeatureLevelWasDefault = true;
 	Settings->PreviewDeviceProfileName = NAME_None;
 	Settings->PreviewShaderPlatformName = NAME_None;
@@ -6569,7 +6569,7 @@ static void SaveShaderPlatformAsDisabled(FPreviewPlatformInfo& PreviewPlatform)
 	Settings->PreviewFeatureLevel = (int32)PreviewPlatform.PreviewFeatureLevel;
 	Settings->PreviewPlatformName = PreviewPlatform.PreviewPlatformName;
 	Settings->PreviewShaderFormatName = PreviewPlatform.PreviewShaderFormatName;
-	Settings->bPreviewFeatureLevelActive = PreviewPlatform.bPreviewFeatureLevelActive;
+	Settings->bPreviewShaderPlatformActive = PreviewPlatform.bPreviewShaderPlatformActive;
 	Settings->bPreviewFeatureLevelWasDefault = (PreviewPlatform.PreviewFeatureLevel == GMaxRHIFeatureLevel);
 	Settings->PreviewDeviceProfileName = PreviewPlatform.DeviceProfileName;
 	Settings->PreviewShaderPlatformName = PreviewPlatform.PreviewShaderPlatformName;
@@ -6682,8 +6682,8 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 
 		const bool bChangedPreviewShaderPlatform = NewPreviewPlatform.ShaderPlatform != PreviewPlatform.ShaderPlatform;
 		const bool bChangedEffectiveShaderPlatform = bChangedPreviewShaderPlatform
-			? (PreviewPlatform.bPreviewFeatureLevelActive || NewPreviewPlatform.bPreviewFeatureLevelActive)
-			: (NewPreviewPlatform.bPreviewFeatureLevelActive != PreviewPlatform.bPreviewFeatureLevelActive);
+			? (PreviewPlatform.bPreviewShaderPlatformActive || NewPreviewPlatform.bPreviewShaderPlatformActive)
+			: (NewPreviewPlatform.bPreviewShaderPlatformActive != PreviewPlatform.bPreviewShaderPlatformActive);
 		const ERHIFeatureLevel::Type EffectiveFeatureLevel = NewPreviewPlatform.GetEffectivePreviewFeatureLevel();
 
 		if (NewPreviewPlatform.PreviewShaderFormatName != NAME_None)
@@ -6723,14 +6723,14 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 		auto UpdateDeviceProfile = [&](bool bRestore)
 		{
 			// Always restore if no preview profile will be set, or if explicitly requested (compile path)
-			bRestore = bRestore || !PreviewPlatform.bPreviewFeatureLevelActive || PreviewPlatform.DeviceProfileName == NAME_None;
+			bRestore = bRestore || !PreviewPlatform.bPreviewShaderPlatformActive || PreviewPlatform.DeviceProfileName == NAME_None;
 
 			if (bRestore)
 			{
 				UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
 			}
 
-			if (PreviewPlatform.bPreviewFeatureLevelActive && PreviewPlatform.DeviceProfileName != NAME_None)
+			if (PreviewPlatform.bPreviewShaderPlatformActive && PreviewPlatform.DeviceProfileName != NAME_None)
 			{
 				if (UDeviceProfile* DP = UDeviceProfileManager::Get().FindProfile(PreviewPlatform.DeviceProfileName.ToString(), false))
 				{
@@ -6763,7 +6763,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 
 			// Restore editor's shader platform in case a previous SM6 preview left it stale
 			GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel] = GMaxRHIShaderPlatform;
-			if (PreviewPlatform.bPreviewFeatureLevelActive)
+			if (PreviewPlatform.bPreviewShaderPlatformActive)
 			{
 				GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel] = ShaderPlatform;
 			}
@@ -6823,7 +6823,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 void UEditorEngine::TogglePreviewPlatform()
 {
 	FPreviewPlatformInfo NewInfo = PreviewPlatform;
-	NewInfo.bPreviewFeatureLevelActive ^= 1;
+	NewInfo.bPreviewShaderPlatformActive ^= 1;
 
 	// When the preview shares the editor's feature level, toggling changes GShaderPlatformForFeatureLevel which requires the compile path.
 	const bool bNeedsCompile = (NewInfo.PreviewFeatureLevel == GMaxRHIFeatureLevel);
@@ -6842,12 +6842,12 @@ bool UEditorEngine::IsPreviewPlatformEnabled() const
 
 bool UEditorEngine::IsPreviewPlatformActive() const
 {
- 	return PreviewPlatform.bPreviewFeatureLevelActive;
+ 	return PreviewPlatform.bPreviewShaderPlatformActive;
 }
 
 EShaderPlatform UEditorEngine::GetActiveShaderPlatform() const
 {
-	if (PreviewPlatform.bPreviewFeatureLevelActive)
+	if (PreviewPlatform.bPreviewShaderPlatformActive)
 	{
 		return GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel];
 	}
@@ -6859,7 +6859,7 @@ EShaderPlatform UEditorEngine::GetActiveShaderPlatform() const
 
 FText UEditorEngine::GetActiveShaderPlatformFriendlyName() const
 {
-	if (PreviewPlatform.bPreviewFeatureLevelActive)
+	if (PreviewPlatform.bPreviewShaderPlatformActive)
 	{
 		return PreviewPlatform.GetFriendlyName();
 	}
@@ -6871,7 +6871,7 @@ FText UEditorEngine::GetActiveShaderPlatformFriendlyName() const
 
 ERHIFeatureLevel::Type UEditorEngine::GetActiveFeatureLevelPreviewType() const
 {
-	return PreviewPlatform.bPreviewFeatureLevelActive ? PreviewPlatform.PreviewFeatureLevel : GMaxRHIFeatureLevel;
+	return PreviewPlatform.bPreviewShaderPlatformActive ? PreviewPlatform.PreviewFeatureLevel : GMaxRHIFeatureLevel;
 }
 
 // Deprecated in 5.7
@@ -6914,7 +6914,7 @@ void UEditorEngine::LoadEditorShaderPlatformPreview()
 			Settings->PreviewPlatformName, 
 			Settings->PreviewShaderFormatName, 
 			Settings->PreviewDeviceProfileName, 
-			Settings->bPreviewFeatureLevelActive, 
+			Settings->bPreviewShaderPlatformActive, 
 			PreviewShaderPlatformName, 
 			Settings->PreviewShaderPlatformFriendlyName,
 			Settings->PreviewConstrainedAspectRatio,
@@ -6929,7 +6929,7 @@ void UEditorEngine::SaveEditorShaderPlatformPreview()
 	Settings->PreviewFeatureLevel = (int32)PreviewPlatform.PreviewFeatureLevel;
 	Settings->PreviewPlatformName = PreviewPlatform.PreviewPlatformName;
 	Settings->PreviewShaderFormatName = PreviewPlatform.PreviewShaderFormatName;
-	Settings->bPreviewFeatureLevelActive = PreviewPlatform.bPreviewFeatureLevelActive;
+	Settings->bPreviewShaderPlatformActive = PreviewPlatform.bPreviewShaderPlatformActive;
 	Settings->bPreviewFeatureLevelWasDefault = (PreviewPlatform.PreviewFeatureLevel == GMaxRHIFeatureLevel);
 	Settings->PreviewDeviceProfileName = PreviewPlatform.DeviceProfileName;
 	Settings->PreviewShaderPlatformName = PreviewPlatform.PreviewShaderPlatformName;

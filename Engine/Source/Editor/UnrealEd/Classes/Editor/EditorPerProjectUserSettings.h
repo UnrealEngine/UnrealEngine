@@ -216,9 +216,13 @@ public:
 	UPROPERTY(config)
 	FVector4f PreviewSafeZones;
 
-	/** Is feature level preview currently active */
+	/** Is shader platform preview currently active */
 	UPROPERTY(config)
-	bool bPreviewFeatureLevelActive;
+	bool bPreviewShaderPlatformActive;
+
+	/** Deprecated: renamed to bPreviewShaderPlatformActive */
+	UPROPERTY(config, meta=(DeprecatedProperty, DeprecationMessage="bPreviewFeatureLevelActive has been renamed to bPreviewShaderPlatformActive."))
+	bool bPreviewFeatureLevelActive = false;
 
 	UPROPERTY(config)
 	bool bPreviewFeatureLevelWasDefault;

@@ -100,8 +100,8 @@ namespace PreviewModeFunctionality
 		FText FriendlyNamePreviewOff = FDataDrivenShaderPlatformInfo::GetFriendlyName(GMaxRHIShaderPlatform);
 		FText FriendlyNamePreviewOn = GEditor->PreviewPlatform.GetFriendlyName();
 		{
-			const FText& RenderingAsPlatformName = GEditor->PreviewPlatform.bPreviewFeatureLevelActive ? FriendlyNamePreviewOn : FriendlyNamePreviewOff;
-			const FText& SwitchToPlatformName = GEditor->PreviewPlatform.bPreviewFeatureLevelActive ? FriendlyNamePreviewOff : FriendlyNamePreviewOn;
+			const FText& RenderingAsPlatformName = GEditor->PreviewPlatform.bPreviewShaderPlatformActive ? FriendlyNamePreviewOn : FriendlyNamePreviewOff;
+			const FText& SwitchToPlatformName = GEditor->PreviewPlatform.bPreviewShaderPlatformActive ? FriendlyNamePreviewOff : FriendlyNamePreviewOn;
 			if (PreviewShaderPlatform == GMaxRHIShaderPlatform)
 			{
 				return FText::Format(LOCTEXT("PreviewModeViewingAs", "Viewing {0}."), RenderingAsPlatformName);

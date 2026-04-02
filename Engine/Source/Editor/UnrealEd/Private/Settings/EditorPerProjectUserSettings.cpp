@@ -40,7 +40,7 @@ UEditorPerProjectUserSettings::UEditorPerProjectUserSettings(const FObjectInitia
 	PreviewFeatureLevel = GMaxRHIFeatureLevel;
 	PreviewPlatformName = NAME_None;
 	PreviewShaderFormatName = NAME_None;
-	bPreviewFeatureLevelActive = false;
+	bPreviewShaderPlatformActive = false;
 	bPreviewFeatureLevelWasDefault = true;
 	PreviewDeviceProfileName = NAME_None;
 	bShowSelectionSubcomponents = true;
@@ -60,7 +60,7 @@ void UEditorPerProjectUserSettings::PostInitProperties()
 		PreviewShaderPlatformName = NAME_None;
 		PreviewShaderFormatName = NAME_None;
         PreviewPlatformName = NAME_None;
-		bPreviewFeatureLevelActive = false;
+		bPreviewShaderPlatformActive = false;
 		bPreviewFeatureLevelWasDefault = true;
 		PreviewDeviceProfileName = NAME_None;
 	}
