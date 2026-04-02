@@ -85,9 +85,6 @@ namespace UE::ChooserEditor
 		virtual void NotifyPreChange( FProperty* PropertyAboutToChange ) override;
 		virtual void NotifyPostChange( const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 
-
-		void QueueRefreshAll();
-	
 		int32 GetNumRows() const;
 
 		bool AreRowsDisabled(TConstArrayView<int32> RowIndices) const;
@@ -188,6 +185,7 @@ namespace UE::ChooserEditor
 		void UpdateTableRows();
 		void UpdateTableColumns();
 
+		void QueueRowTransaction(UChooserRowDetails* RowDetails);
 		void OnObjectsTransacted(UObject* Object, const FTransactionObjectEvent& Event);
 
 		/** FEditorUndoClient Interface */
@@ -200,7 +198,6 @@ namespace UE::ChooserEditor
 		
 		bool HandleTicker(float DeltaTime);
 
-		bool bQueueRefreshAll = false;
 		FTSTicker::FDelegateHandle TickDelegateHandle;
 		
 		// the root asset for the chooser editor
@@ -209,7 +206,7 @@ namespace UE::ChooserEditor
 		// the current (possibly nested) chooser table being edited
 		UChooserTable* CurrentChooser = nullptr;
 
-
+		TArray<TWeakObjectPtr<UChooserRowDetails>> QueuedRowTransactions;
 	};
 	
 }

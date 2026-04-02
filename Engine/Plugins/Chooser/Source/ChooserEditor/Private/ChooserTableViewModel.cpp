@@ -125,57 +125,66 @@ void FChooserTableViewModel::OnObjectsTransacted(UObject* Object, const FTransac
 		// if this is for the chooser we're editing
 		if (GetChooser() == RowDetails->Chooser)
 		{
-			if (RowDetails->Chooser->ResultsStructs.IsValidIndex(RowDetails->Row))
-			{
-				// copy all the values over
-				TValueOrError<FStructView, EPropertyBagResult> Result = RowDetails->Properties.GetValueStruct("Result", FInstancedStruct::StaticStruct());
-				if (Result.IsValid())
-				{
-					RowDetails->Chooser->ResultsStructs[RowDetails->Row] = Result.GetValue().Get<FInstancedStruct>();
-				}
-
-				int32 ColumnIndex = 0;
-				for (FInstancedStruct& ColumnData : RowDetails->Chooser->ColumnsStructs)
-				{
-					FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-					Column.SetFromDetails(RowDetails->Properties, ColumnIndex, RowDetails->Row);
-					ColumnIndex++;
-				}
+			QueueRowTransaction(RowDetails);
 			
-				TValueOrError<bool, EPropertyBagResult> DisabledResult = RowDetails->Properties.GetValueBool("Disabled");
-				if (DisabledResult.IsValid())
-				{
-					RowDetails->Chooser->DisabledRows[RowDetails->Row] = DisabledResult.GetValue();
-				}
-			}
-			else if (RowDetails->Row == ColumnWidget_SpecialIndex_Fallback)
-			{
-				TValueOrError<FStructView, EPropertyBagResult> Result = RowDetails->Properties.GetValueStruct("Result", FInstancedStruct::StaticStruct());
-				if (Result.IsValid())
-				{
-					RowDetails->Chooser->FallbackResult = Result.GetValue().Get<FInstancedStruct>();
-				}
-				
-				int32 ColumnIndex = 0;
-				for (FInstancedStruct& ColumnData : RowDetails->Chooser->ColumnsStructs)
-				{
-					FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
-					Column.SetFromDetails(RowDetails->Properties, ColumnIndex, RowDetails->Row);
-					ColumnIndex++;
-				}
-			}
-			RowDetails->Chooser->MarkPackageDirty();
-			QueueRefreshAll();
 		}
 	}
 }
 	
 bool FChooserTableViewModel::HandleTicker(float DeltaTime)
 {
-	if (bQueueRefreshAll)
+	if (!QueuedRowTransactions.IsEmpty())
 	{
+		for (TWeakObjectPtr<UChooserRowDetails> RowDetails : QueuedRowTransactions)
+		{
+			if (RowDetails.IsValid())
+			{
+				if (RowDetails->Chooser->ResultsStructs.IsValidIndex(RowDetails->Row))
+				{
+					// copy all the values over
+					TValueOrError<FStructView, EPropertyBagResult> Result = RowDetails->Properties.GetValueStruct("Result", FInstancedStruct::StaticStruct());
+					if (Result.IsValid())
+					{
+						RowDetails->Chooser->ResultsStructs[RowDetails->Row] = Result.GetValue().Get<FInstancedStruct>();
+					}
+
+					int32 ColumnIndex = 0;
+					for (FInstancedStruct& ColumnData : RowDetails->Chooser->ColumnsStructs)
+					{
+						FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+						Column.SetFromDetails(RowDetails->Properties, ColumnIndex, RowDetails->Row);
+						ColumnIndex++;
+					}
+			
+					TValueOrError<bool, EPropertyBagResult> DisabledResult = RowDetails->Properties.GetValueBool("Disabled");
+					if (DisabledResult.IsValid())
+					{
+						RowDetails->Chooser->DisabledRows[RowDetails->Row] = DisabledResult.GetValue();
+					}
+				}
+				else if (RowDetails->Row == ColumnWidget_SpecialIndex_Fallback)
+				{
+					TValueOrError<FStructView, EPropertyBagResult> Result = RowDetails->Properties.GetValueStruct("Result", FInstancedStruct::StaticStruct());
+					if (Result.IsValid())
+					{
+						RowDetails->Chooser->FallbackResult = Result.GetValue().Get<FInstancedStruct>();
+					}
+				
+					int32 ColumnIndex = 0;
+					for (FInstancedStruct& ColumnData : RowDetails->Chooser->ColumnsStructs)
+					{
+						FChooserColumnBase& Column = ColumnData.GetMutable<FChooserColumnBase>();
+						Column.SetFromDetails(RowDetails->Properties, ColumnIndex, RowDetails->Row);
+						ColumnIndex++;
+					}
+				}
+			}
+		}
+		
+		GetChooser()->MarkPackageDirty();
 		RefreshAll();
-		bQueueRefreshAll = false;
+		
+		QueuedRowTransactions.Empty();
 	}
 	return true;
 }
@@ -235,11 +244,6 @@ void FChooserTableViewModel::RefreshAll()
 	}
 
 	RefreshAssetRegistry();
-}
-
-void FChooserTableViewModel::QueueRefreshAll()
-{
-	bQueueRefreshAll = true;
 }
 
 bool FChooserTableViewModel::MatchesContext(const FTransactionContext& InContext, const TArray<TPair<UObject*, FTransactionObjectEvent>>& TransactionObjectContexts) const
@@ -352,6 +356,11 @@ int32 FChooserTableViewModel::MoveColumn(int32 SourceIndex, int32 TargetIndex)
 void FChooserTableViewModel::UpdateTableColumns()
 {
 	RefreshTableColumnsDelegate.ExecuteIfBound();
+}
+
+void FChooserTableViewModel::QueueRowTransaction(UChooserRowDetails* RowDetails)
+{
+	QueuedRowTransactions.Add(RowDetails);
 }
 
 void FChooserTableViewModel::AddColumn(const UScriptStruct* ColumnType)

@@ -121,7 +121,7 @@ void FEnumColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndex
 }
 
 #if WITH_EDITOR
-	void FEnumColumn::AddToDetails (FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex)
+	void FEnumColumn::AddToDetails(FInstancedPropertyBag& PropertyBag, int32 ColumnIndex, int32 RowIndex)
 	{
 		FText DisplayName;
 		InputValue.Get<FChooserParameterBase>().GetDisplayName(DisplayName);
@@ -152,10 +152,14 @@ void FEnumColumn::Filter(FChooserEvaluationContext& Context, const FChooserIndex
 		if (FStructView* StructView = Result.TryGetValue())
 		{
 			const UScriptStruct* StructDefinition = StructView->GetScriptStruct();
-			if (const FEnumProperty* ValueProperty = CastField<FEnumProperty>(StructDefinition->FindPropertyByName("Value")))
+			if (const FEnumProperty* ValueEnumProperty = CastField<FEnumProperty>(StructDefinition->FindPropertyByName("Value")))
 			{
-				ValueProperty->GetValue_InContainer(StructView->GetMemory(), &RowValues[RowIndex].Value);
+				ValueEnumProperty->GetValue_InContainer(StructView->GetMemory(), &RowValues[RowIndex].Value);
 			}
+			else if (const FByteProperty* ValueByteProperty = CastField<FByteProperty>(StructDefinition->FindPropertyByName("Value")))
+            {
+            	ValueByteProperty->GetValue_InContainer(StructView->GetMemory(), &RowValues[RowIndex].Value);
+            }
 			
 			if (const FEnumProperty* ComparisonProperty = CastField<FEnumProperty>(StructDefinition->FindPropertyByName("Comparison")))
 			{
