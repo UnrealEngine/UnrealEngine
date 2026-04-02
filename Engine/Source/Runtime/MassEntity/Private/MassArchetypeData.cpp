@@ -1576,9 +1576,12 @@ void FMassArchetypeData::BatchMoveEntitiesToAnotherArchetype(const FMassArchetyp
 
 	}
 
-	// Sorting the subchunks info so that subchunks of a given chunk are processed "from the back". Otherwise removing 
+	UE_TRACE_MASS_ARCHETYPE_CREATED(NewArchetype)
+	UE_TRACE_MASS_ENTITIES_MOVED(TConstArrayView<FMassEntityHandle>(OutEntitiesBeingMoved).Mid(InitialOutEntitiesCount), NewArchetype)
+
+	// Sorting the subchunks info so that subchunks of a given chunk are processed "from the back". Otherwise removing
 	// a subchunk from the front of the chunk would inevitably invalidate following subchunks' information.
-	// Note that we do this after already having added the entities to the new archetype to preserve the order of entities 
+	// Note that we do this after already having added the entities to the new archetype to preserve the order of entities
 	// as given by the input data.
 	Subchunks.Sort([](const FMassArchetypeEntityCollection::FArchetypeEntityRange& A, const FMassArchetypeEntityCollection::FArchetypeEntityRange& B)
 	{

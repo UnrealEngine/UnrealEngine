@@ -85,6 +85,12 @@ public:
 #define UE_TRACE_MASS_ENTITY_MOVED(Entity, NewArchetype) \
 	FMassTrace::EntityMoved(Entity, NewArchetype);
 
+#define UE_TRACE_MASS_ENTITIES_MOVED(EntityHandles, NewArchetype) \
+	for (const FMassEntityHandle& Entity : EntityHandles) \
+	{ \
+		FMassTrace::EntityMoved(Entity, NewArchetype); \
+	}
+
 #define UE_TRACE_MASS_ENTITY_DESTROYED(Entity) \
 	FMassTrace::EntityDestroyed(Entity);
 
@@ -118,6 +124,7 @@ public:
 #define UE_TRACE_MASS_ENTITY_CREATED(Entity, Archetype)
 #define UE_TRACE_MASS_ENTITIES_CREATED(EntityHandles, Archetype)
 #define UE_TRACE_MASS_ENTITY_MOVED(Entity, NewArchetype)
+#define UE_TRACE_MASS_ENTITIES_MOVED(EntityHandles, NewArchetype)
 #define UE_TRACE_MASS_ENTITY_DESTROYED(Entity)
 #define UE_TRACE_MASS_ENTITIES_DESTROYED(EntityHandles)
 #define UE_TRACE_MASS_PHASE_BEGIN(PhaseID)
