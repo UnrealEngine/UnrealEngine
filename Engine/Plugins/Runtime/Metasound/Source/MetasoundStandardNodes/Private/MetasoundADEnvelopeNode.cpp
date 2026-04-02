@@ -362,12 +362,6 @@ namespace Metasound
 			EnvState.DecayCurveFactor = FMath::Max(KINDA_SMALL_NUMBER, *DecayCurveFactor);
 			EnvState.bLooping = *bLooping;
 			EnvState.bHardReset = *bHardReset;
-
-			// if there is no attack phase, we jump to 1.f on the first frame
-			if(EnvState.AttackSampleCount == 0)
-			{
-				EnvState.CurrentEnvelopeValue = 1.f;
-			}
 		}
 
 		void Reset(const IOperator::FResetParams& InParams)
