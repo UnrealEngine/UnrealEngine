@@ -49,6 +49,7 @@ void AppendMenu(FMenuBuilder& InMenuBuilder)
 	InMenuBuilder.BeginSection(TEXT("Explorer"), LOCTEXT("Explorer", "Explorer"));
 	
 	FFileStateCommands& Commands = FFileStateCommands::Get();
+	InMenuBuilder.AddMenuEntry(Commands.BrowseToAsset);
 	InMenuBuilder.AddMenuEntry(Commands.ShowRootInExplorer);
 	InMenuBuilder.AddMenuEntry(Commands.ShowFileInExplorer, NAME_None, Detail::GetExploreFolderText());
 	

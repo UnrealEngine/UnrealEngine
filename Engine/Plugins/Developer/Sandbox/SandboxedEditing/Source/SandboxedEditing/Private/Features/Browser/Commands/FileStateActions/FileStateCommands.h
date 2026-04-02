@@ -17,9 +17,10 @@ public:
 	virtual void RegisterCommands() override;
 	//~ End TCommands Interface
 	
+	/** Opens the content browser to this file*/
+	TSharedPtr<FUICommandInfo> BrowseToAsset;
 	/** Shows sandbox root directory in the system file explorer. */
 	TSharedPtr<FUICommandInfo> ShowRootInExplorer;
-	
 	/** Shows the file's sandboxed counterpart in the system file explorer. */
 	TSharedPtr<FUICommandInfo> ShowFileInExplorer;
 	

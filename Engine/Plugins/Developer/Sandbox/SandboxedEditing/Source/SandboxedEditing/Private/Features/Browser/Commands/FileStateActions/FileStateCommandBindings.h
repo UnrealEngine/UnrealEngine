@@ -43,6 +43,9 @@ private:
 	/** Binds the commands needed for the menu. */
 	void BindCommands();
 	
+	void HandleBrowseToAsset() const;
+	bool CanBrowseToAsset() const;
+	
 	void HandleShowRootInExplorer() const;
 	
 	void HandleShowFileInExplorer() const;

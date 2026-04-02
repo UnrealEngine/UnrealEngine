@@ -19,6 +19,7 @@ FFileStateCommands::FFileStateCommands()
 
 void FFileStateCommands::RegisterCommands()
 {
+	UI_COMMAND(BrowseToAsset, "Browse to asset", "Shows this asset in the content browser.", EUserInterfaceActionType::Button, FInputChord())
 	UI_COMMAND(ShowRootInExplorer, "Show sandbox folder", "Shows sandbox root directory in the system file manager.", EUserInterfaceActionType::Button, FInputChord())
 	UI_COMMAND(ShowFileInExplorer, "Show in file manager", "Shows the file's sandboxed counterpart in the system file manager.", EUserInterfaceActionType::Button, FInputChord())
 	

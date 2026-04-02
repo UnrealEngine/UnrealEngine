@@ -2,13 +2,18 @@
 
 #include "FileStateCommandBindings.h"
 
+#include "ContentBrowserModule.h"
 #include "FileStateCommands.h"
+#include "IContentBrowserSingleton.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Features/Browser/Commands/BrowserCommands.h"
 #include "Features/Browser/ViewModels/FileState/FileStateItem.h"
 #include "Features/Browser/Views/Menu/FileStateMenuUtils.h"
 #include "Features/Browser/Widgets/Shared/FileState/SFileStateListView.h"
 #include "Framework/Models/SandboxSystemModel.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Misc/PackageName.h"
 
 namespace UE::SandboxedEditing
 {
@@ -45,6 +50,11 @@ void FFileStateCommandBindings::BindCommands()
 	FFileStateCommands Commands = FFileStateCommands::Get();
 	
 	CommandList->MapAction(
+		Commands.BrowseToAsset, 
+		FExecuteAction::CreateRaw(this, &FFileStateCommandBindings::HandleBrowseToAsset), 
+		FCanExecuteAction::CreateRaw(this, &FFileStateCommandBindings::CanBrowseToAsset)
+		);
+	CommandList->MapAction(
 		Commands.ShowRootInExplorer, FExecuteAction::CreateRaw(this, &FFileStateCommandBindings::HandleShowRootInExplorer)
 		);
 	CommandList->MapAction(
@@ -52,6 +62,44 @@ void FFileStateCommandBindings::BindCommands()
 		FExecuteAction::CreateRaw(this, &FFileStateCommandBindings::HandleShowFileInExplorer),
 		FCanExecuteAction::CreateRaw(this, &FFileStateCommandBindings::CanShowFileInExplorer)
 		);
+}
+
+namespace CommandDetails
+{
+static TArray<FAssetData> GetAssetDataFromPaths(const TArray<FString>& InAbsolutePaths)                                                                                                                                                                                                                          
+{                                                                                                                                                                                                                                                                                                                
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(AssetRegistryConstants::ModuleName).Get();                                                                                                                                                                           
+	
+	TArray<FAssetData> Result;                                                                                                                                                                                                                                                                                   
+	Result.Reserve(InAbsolutePaths.Num());                                                                                                                                                                                                                                                                       
+	
+	for (const FString& AbsolutePath : InAbsolutePaths)
+	{
+		FString PackageName;
+		if (FPackageName::TryConvertFilenameToLongPackageName(AbsolutePath, PackageName))
+		{
+			AssetRegistry.GetAssetsByPackageName(FName(*PackageName), Result);
+		}
+  }
+
+  return Result;
+}
+}
+
+void FFileStateCommandBindings::HandleBrowseToAsset() const
+{
+	const TArray<FAssetData> Assets = CommandDetails::GetAssetDataFromPaths(SelectedFilePathsAttr.Get());
+	if (!Assets.IsEmpty())
+	{
+		const FContentBrowserModule& ContentBrowserModule = FModuleManager::Get().LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+		ContentBrowserModule.Get().SyncBrowserToAssets(Assets);
+	}
+}
+
+bool FFileStateCommandBindings::CanBrowseToAsset() const
+{
+	const TArray<FAssetData> Assets = CommandDetails::GetAssetDataFromPaths(SelectedFilePathsAttr.Get());
+	return !Assets.IsEmpty();
 }
 
 void FFileStateCommandBindings::HandleShowRootInExplorer() const
