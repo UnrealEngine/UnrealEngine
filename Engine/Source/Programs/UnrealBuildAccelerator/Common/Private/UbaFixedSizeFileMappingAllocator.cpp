@@ -20,12 +20,12 @@ namespace uba
 	FixedSizeFileMappingAllocator::~FixedSizeFileMappingAllocator()
 	{
 		if (m_mappingHandle.IsValid())
-			CloseFileMapping(m_logger, m_mappingHandle, TC("FixedSizeFileMappingAllocator"));
+			FileMapping_Close(m_logger, m_mappingHandle, TC("FixedSizeFileMappingAllocator"));
 	}
 
 	bool FixedSizeFileMappingAllocator::Init(u64 blockSize, u64 capacity)
 	{
-		m_mappingHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, capacity, nullptr, TC("FixedSizeFileMappingAllocator"));
+		m_mappingHandle = FileMapping_Create(m_logger, PAGE_READWRITE|SEC_RESERVE, capacity, nullptr, TC("FixedSizeFileMappingAllocator"));
 		if (!m_mappingHandle.IsValid())
 			return m_logger.Error(TC("%s - Failed to create memory map with capacity %llu (%s)"), m_name, capacity, LastErrorToText().data);
 
@@ -54,7 +54,7 @@ namespace uba
 		lock.Leave();
 
 		u64 offset = index*m_blockSize;
-		u8* data = MapViewOfFile(m_logger, m_mappingHandle, FILE_MAP_READ|FILE_MAP_WRITE, offset, m_blockSize, false);
+		u8* data = FileMapping_Map(m_logger, m_mappingHandle, FILE_MAP_READ|FILE_MAP_WRITE, offset, m_blockSize, false);
 		if (!data)
 		{
 			if (m_capacity < m_mappingCount*m_blockSize)
@@ -66,7 +66,7 @@ namespace uba
 
 		if (needCommit)
 		{
-			if (!MapViewCommit(m_logger, data, m_blockSize, true))
+			if (!FileMapping_Commit(m_logger, data, m_blockSize, true))
 			{
 				m_logger.Error(TC("%s - Failed to allocate memory for %s (%s)"), m_name, hint, LastErrorToText().data);
 				return { {}, 0, 0 };
@@ -80,7 +80,7 @@ namespace uba
 	void FixedSizeFileMappingAllocator::Free(FileMappingAllocation allocation)
 	{
 		UBA_ASSERT(allocation.handle == m_mappingHandle);
-		if (!UnmapViewOfFile(m_logger, allocation.memory, m_blockSize, m_name, true))
+		if (!FileMapping_Unmap(m_logger, allocation.memory, m_blockSize, m_name, true))
 			m_logger.Error(TC("%s - Failed to unmap view of file (%s)"), m_name, LastErrorToText().data);
 		u64 index = allocation.offset / m_blockSize;
 		SCOPED_FUTEX(m_mappingLock, lock);

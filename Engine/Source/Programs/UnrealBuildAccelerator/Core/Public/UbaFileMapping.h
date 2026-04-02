@@ -28,18 +28,18 @@ namespace uba
 
 	enum MemoryMapType { MemoryMapType_ReadOnly, MemoryMapType_ReadWrite, MemoryMapType_CopyOnWrite };
 
-	FileMappingHandle CreateMemoryMappingW(Logger& logger, u32 flProtect, u64 maxSize, const tchar* name, const tchar* hint);
-	FileMappingHandle CreateFileMappingW(Logger& logger, FileHandle file, u32 flProtect, u64 maxSize, const tchar* hint);
-	u8* MapViewOfFile(Logger& logger, FileMappingHandle fileMappingObject, u32 dwDesiredAccess, u64 offset, u64 dwNumberOfBytesToMap, bool allowDiscard = false);
-	bool MapViewCommit(Logger& logger, void* address, u64 size, bool allowDiscard = false);
-	bool UnmapViewOfFile(Logger& logger, const void* lpBaseAddress, u64 bytesToUnmap, const tchar* hint, bool allowDiscard = false);
-	bool CloseFileMapping(Logger& logger, FileMappingHandle h, const tchar* hint);
-	void* ReserveMemory(void* baseAddress, u64 capacity);
-	void* MapMemory(FileMappingHandle handle, MemoryMapType mapType, void* targetAddress, u64 targetOffset, u64 targetCapacity, u64 handleOffset, u64 size);
-	void MapMemoryCopy(void* dest, const void* source, u64 size);
+	FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize, const tchar* name, const tchar* hint);
+	FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u32 flProtect, u64 maxSize, const tchar* hint);
+	u8* FileMapping_Map(Logger& logger, FileMappingHandle fileMappingObject, u32 dwDesiredAccess, u64 offset, u64 dwNumberOfBytesToMap, bool allowDiscard = false);
+	bool FileMapping_Commit(Logger& logger, void* address, u64 size, bool allowDiscard = false);
+	bool FileMapping_Unmap(Logger& logger, const void* lpBaseAddress, u64 bytesToUnmap, const tchar* hint, bool allowDiscard = false);
+	bool FileMapping_Close(Logger& logger, FileMappingHandle h, const tchar* hint);
+	void* FileMapping_ReservePlaceholder(void* baseAddress, u64 capacity);
+	void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType, void* targetAddress, u64 targetOffset, u64 targetCapacity, u64 handleOffset, u64 size);
+	void FileMapping_CopyMem(void* dest, const void* source, u64 size);
 
-	FileMappingHandle DuplicateMappingFromHost(FileMappingHandle handle, const char* hint);
-	u8* GetMemoryFromMapping(FileMappingHandle handle, u64 size, u64 offset, bool writable, const char* hint);
+	FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const char* hint);
+	u8* FileMapping_MapFromHost(FileMappingHandle handle, u64 size, u64 offset, bool writable, const char* hint);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 }

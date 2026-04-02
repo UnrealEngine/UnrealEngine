@@ -37,7 +37,7 @@ namespace uba
 	#else
 		StringBuffer<245> channelMutex;
 		channelMutex.Append(TCV("Uba")).Append(channelName).Append(TCV("Channel"));
-		m_memHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, 256, channelName, TC("TraceChannel"));
+		m_memHandle = FileMapping_Create(m_logger, PAGE_READWRITE, 256, channelName, TC("TraceChannel"));
 		if (!m_memHandle.IsValid())
 		{
 			m_logger.Error(TC("Failed to create file mapping %s for trace channel (%s)"), channelName, LastErrorToText().data);
@@ -45,9 +45,9 @@ namespace uba
 		}
 		bool isCreator = GetLastError() != ERROR_ALREADY_EXISTS;
 
-		auto mhg = MakeGuard([&]() { CloseFileMapping(m_logger, m_memHandle, TC("TraceChannel")); m_memHandle = {}; });
+		auto mhg = MakeGuard([&]() { FileMapping_Close(m_logger, m_memHandle, TC("TraceChannel")); m_memHandle = {}; });
 
-		m_mem = MapViewOfFile(m_logger, m_memHandle, FILE_MAP_WRITE, 0, 256);
+		m_mem = FileMapping_Map(m_logger, m_memHandle, FILE_MAP_WRITE, 0, 256);
 		if (!m_mem)
 		{
 			m_logger.Error(TC("Failed to map file mapping for uba trace channel"));
@@ -57,7 +57,7 @@ namespace uba
 		if (isCreator)
 			*(tchar*)m_mem = 0;
 
-		auto mg = MakeGuard([&]() { UnmapViewOfFile(m_logger, m_mem, 256, channelMutex.data); m_mem = nullptr; });
+		auto mg = MakeGuard([&]() { FileMapping_Unmap(m_logger, m_mem, 256, channelMutex.data); m_mem = nullptr; });
 
 		channelMutex.Append(channelName).Append(TCV("Mutex"));
 		m_mutex = CreateMutexW(false, channelMutex.data);
@@ -75,9 +75,9 @@ namespace uba
 		#if UBA_USE_TRACE_CHANNEL_FILE
 		#else
 		if (m_mem)
-			UnmapViewOfFile(m_logger, m_mem, 256, TC("TraceChannel"));
+			FileMapping_Unmap(m_logger, m_mem, 256, TC("TraceChannel"));
 		if (m_memHandle.IsValid())
-			CloseFileMapping(m_logger, m_memHandle, TC("TraceChannel"));
+			FileMapping_Close(m_logger, m_memHandle, TC("TraceChannel"));
 		if (m_mutex != InvalidMutexHandle)
 			CloseMutex(m_mutex);
 		m_mem = nullptr;

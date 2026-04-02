@@ -530,7 +530,7 @@ namespace uba
 		{
 			if (!destinationFile.CreateMemoryWrite(false, attributes, fileSize, m_tempPath.data))
 				return false;
-			MapMemoryCopy(destinationFile.GetData(), fileMem, fileSize);
+			FileMapping_CopyMem(destinationFile.GetData(), fileMem, fileSize);
 		}
 		else
 		{
@@ -770,7 +770,7 @@ namespace uba
 			//FileHandle tempFileHandle;
 			//if (!OpenFileSequentialRead(m_logger, tempFileName.data, tempFileHandle))
 			//	return false;
-			FileMappingHandle mappingHandle = CreateFileMappingW(m_logger, tempFileHandle, PAGE_READONLY, contentSize, tempFileName.data);
+			FileMappingHandle mappingHandle = FileMapping_CreateFromFile(m_logger, tempFileHandle, PAGE_READONLY, contentSize, tempFileName.data);
 			if (!mappingHandle.IsValid())
 				return false;
 			//uba::CloseFile(tempFileName.data, tempFileHandle); // it seems like this can't be closed because then the mapping might go away
@@ -1338,9 +1338,9 @@ namespace uba
 		m_systemPath.Append(TCV("/nonexistingpath"));
 		#endif
 
-		m_fileMappingTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE, FileMappingTableMaxSize, nullptr, TC("FileMappings"));
+		m_fileMappingTableHandle = FileMapping_Create(m_logger, PAGE_READWRITE, FileMappingTableMaxSize, nullptr, TC("FileMappings"));
 		UBA_ASSERT(m_fileMappingTableHandle.IsValid());
-		m_fileMappingTableMem = MapViewOfFile(m_logger, m_fileMappingTableHandle, FILE_MAP_WRITE, 0, FileMappingTableMaxSize, m_allowDiscardVirtualMemory);
+		m_fileMappingTableMem = FileMapping_Map(m_logger, m_fileMappingTableHandle, FILE_MAP_WRITE, 0, FileMappingTableMaxSize, m_allowDiscardVirtualMemory);
 		LockMemory(m_logger, m_fileMappingTableMem, FileMappingTableMaxSize, TC("FileMappings"));
 		UBA_ASSERT(m_fileMappingTableMem);
 		m_fileMappingTableLookup.reserve(70000);
@@ -1491,7 +1491,7 @@ namespace uba
 		{
 			VirtualSourceFile& file = kv.second;
 			if (file.mappingHandle.IsValid())
-				CloseFileMapping(m_logger, file.mappingHandle, TC("VirtualFile"));
+				FileMapping_Close(m_logger, file.mappingHandle, TC("VirtualFile"));
 			if (file.memoryHandle.IsValid())
 				m_sharedMemory.CloseHandle(m_logger, file.memoryHandle, TC("VirtualFile"));
 		}
@@ -1500,8 +1500,8 @@ namespace uba
 			if (i.second.canBeFreed)
 				m_sharedMemory.CloseHandle(m_logger, i.second.memoryHandle, TC("FileMappingKeptFromOutput"));
 
-		UnmapViewOfFile(m_logger, m_fileMappingTableMem, FileMappingTableMaxSize, TC("FileMappingTable"), m_allowDiscardVirtualMemory);
-		CloseFileMapping(m_logger, m_fileMappingTableHandle, TC("FileMappingTable"));
+		FileMapping_Unmap(m_logger, m_fileMappingTableMem, FileMappingTableMaxSize, TC("FileMappingTable"), m_allowDiscardVirtualMemory);
+		FileMapping_Close(m_logger, m_fileMappingTableHandle, TC("FileMappingTable"));
 
 		//#if !UBA_DEBUG
 		//u32 count;
@@ -3269,7 +3269,7 @@ namespace uba
 			u64 fileSize = 0;
 			if (!GetFileSizeEx(fileSize, fileHandle))
 				return m_logger.Error(TC("[RegisterVirtualFileInternal] GetFileSizeEx for %s failed (%s)"), sourceFile, LastErrorToText().data);
-			virtualFile.mappingHandle = CreateFileMappingW(m_logger, fileHandle, PAGE_READONLY, fileSize, sourceFile);
+			virtualFile.mappingHandle = FileMapping_CreateFromFile(m_logger, fileHandle, PAGE_READONLY, fileSize, sourceFile);
 			virtualFile.size = fileSize;
 			insres.first->second = virtualFile;
 		}
@@ -3304,7 +3304,7 @@ namespace uba
 		u8* mem2 = m_sharedMemory.MapView(mapping, filePath.data, SharedMemoryMapType_ReadWrite);
 		if (!mem2)
 			return false;
-		MapMemoryCopy(mem2, memory, memorySize);
+		FileMapping_CopyMem(mem2, memory, memorySize);
 		m_sharedMemory.UnmapView(mapping, mem2);
 
 		virtualFile.memoryHandle = mapping;
@@ -3371,7 +3371,7 @@ namespace uba
 
 	bool Session::GetOutputFileDataInternal(void* outData, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping)
 	{
-		return GetFileMemory([&](const void* fileMem, u64 fileSize) { MapMemoryCopy(outData, fileMem, fileSize); return true; }, fileNameKey, filePath, deleteInternalMapping);
+		return GetFileMemory([&](const void* fileMem, u64 fileSize) { FileMapping_CopyMem(outData, fileMem, fileSize); return true; }, fileNameKey, filePath, deleteInternalMapping);
 	}
 
 	bool Session::WriteOutputFileInternal(const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping)
@@ -3524,7 +3524,7 @@ namespace uba
 			if (!mem2)
 				return false;
 
-			MapMemoryCopy(mem2, memoryBlock.memory, memoryBlock.writtenSize);
+			FileMapping_CopyMem(mem2, memoryBlock.memory, memoryBlock.writtenSize);
 			m_sharedMemory.UnmapView(symHandle, mem2);
 
 			lastWriteTime = GetSystemTimeAsFileTime();

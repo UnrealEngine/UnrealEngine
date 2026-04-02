@@ -107,18 +107,18 @@ namespace uba
 		#if !PLATFORM_WINDOWS
 		mappingName = nullptr;
 		#endif
-		m_memoryHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, m_memoryCapacity, mappingName, TC("Trace"));
+		m_memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE|SEC_RESERVE, m_memoryCapacity, mappingName, TC("Trace"));
 		if (!m_memoryHandle.IsValid())
 			return false;
 		if (GetLastError() != ERROR_ALREADY_EXISTS)
 		{
-			m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_WRITE, 0, m_memoryCapacity);
+			m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_WRITE, 0, m_memoryCapacity);
 		}
 
 		if (!m_memoryBegin)
 		{
 			m_logger.Warning(TC("Failed to map view of trace mapping '%s' (%s)"), namedTrace, LastErrorToText().data);
-			CloseFileMapping(m_logger, m_memoryHandle, TC("Trace"));
+			FileMapping_Close(m_logger, m_memoryHandle, TC("Trace"));
 			m_memoryHandle = {};
 			return false;
 		}
@@ -308,12 +308,12 @@ namespace uba
 	{
 		if (m_memoryBegin)
 		{
-			UnmapViewOfFile(m_logger, m_memoryBegin, m_memoryCapacity, TC("Trace"));
+			FileMapping_Unmap(m_logger, m_memoryBegin, m_memoryCapacity, TC("Trace"));
 			m_memoryBegin = nullptr;
 		}
 		if (m_memoryHandle.IsValid())
 		{
-			CloseFileMapping(m_logger, m_memoryHandle, TC("Trace"));
+			FileMapping_Close(m_logger, m_memoryHandle, TC("Trace"));
 			m_memoryHandle = {};
 		}
 	}
@@ -329,7 +329,7 @@ namespace uba
 
 		void* address = m_memoryBegin + m_memoryCommitted;
 		u64 toCommit = committedMemoryNeeded - m_memoryCommitted;
-		if (MapViewCommit(m_logger, address, toCommit))
+		if (FileMapping_Commit(m_logger, address, toCommit))
 		{
 			LockMemory(m_logger, address, toCommit, TC("Trace"));
 			m_memoryCommitted = committedMemoryNeeded;

@@ -206,11 +206,11 @@ namespace uba
 			return true;
 		}
 
-		m_mappingHandle = uba::CreateFileMappingW(m_logger, m_fileHandle, PAGE_READWRITE, size, realFileName);
+		m_mappingHandle = FileMapping_CreateFromFile(m_logger, m_fileHandle, PAGE_READWRITE, size, realFileName);
 		if (!m_mappingHandle.IsValid())
 			return m_logger.Error(TC("Failed to create memory map %s with size %llu (%s)"), realFileName, size, LastErrorToText().data);
 
-		m_data = MapViewOfFile(m_logger, m_mappingHandle, FILE_MAP_WRITE, 0, size);
+		m_data = FileMapping_Map(m_logger, m_mappingHandle, FILE_MAP_WRITE, 0, size);
 		if (!m_data)
 			return m_logger.Error(TC("Failed to map view of file %s with size %llu, for write (%s)"), realFileName, size, LastErrorToText().data);
 
@@ -442,9 +442,9 @@ namespace uba
 		m_size = info.size;
 #if PLATFORM_WINDOWS
 		if (m_size)
-			m_mappingHandle = uba::CreateFileMappingW(m_logger, m_fileHandle, PAGE_READONLY, m_size, m_fileName);
+			m_mappingHandle = FileMapping_CreateFromFile(m_logger, m_fileHandle, PAGE_READONLY, m_size, m_fileName);
 		else
-			m_mappingHandle = uba::CreateFileMappingW(m_logger, InvalidFileHandle, PAGE_READONLY, 1, m_fileName);
+			m_mappingHandle = FileMapping_CreateFromFile(m_logger, InvalidFileHandle, PAGE_READONLY, 1, m_fileName);
 
 		if (!m_mappingHandle.IsValid())
 			return m_logger.Error(TC("Failed to create mapping handle for %s with size %llu (%s)"), m_fileName, m_size, LastErrorToText().data);
@@ -454,7 +454,7 @@ namespace uba
 		if (offset == m_size)
 			return true;
 #endif
-		m_data = MapViewOfFile(m_logger, m_mappingHandle, FILE_MAP_READ, offset, m_size);
+		m_data = FileMapping_Map(m_logger, m_mappingHandle, FILE_MAP_READ, offset, m_size);
 		if (!m_data)
 			return m_logger.Error(TC("%s - MapViewOfFile failed (%s)"), m_fileName, LastErrorToText().data);
 
@@ -470,14 +470,14 @@ namespace uba
 	{
 		if (m_data)
 		{
-			if (m_size && !UnmapViewOfFile(m_logger, m_data, m_size, m_fileName))
+			if (m_size && !FileMapping_Unmap(m_logger, m_data, m_size, m_fileName))
 				return m_logger.Error(TC("Failed to unmap memory for %s (%s)"), m_fileName, LastErrorToText().data);
 			m_data = nullptr;
 		}
 
 		if (m_mappingHandle.IsValid())
 		{
-			if (!CloseFileMapping(m_logger, m_mappingHandle, m_fileName))
+			if (!FileMapping_Close(m_logger, m_mappingHandle, m_fileName))
 				return m_logger.Error(TC("Failed to close file mapping for %s (%s)"), m_fileName, LastErrorToText().data);
 			m_mappingHandle = {};
 		}

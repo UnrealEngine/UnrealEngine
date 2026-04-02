@@ -2622,7 +2622,7 @@ namespace uba
 					if (mappedView.memory)
 					{
 						TimerScope cts(stats.memoryCopy);
-						MapMemoryCopy(writePos, mappedView.memory, compressedFileSize);
+						FileMapping_CopyMem(writePos, mappedView.memory, compressedFileSize);
 					}
 					else
 					{
@@ -2668,7 +2668,7 @@ namespace uba
 					return false;
 				u8* writePos = destinationFile.GetData();
 				TimerScope cts(stats.memoryCopy);
-				MapMemoryCopy(writePos, mappedView.memory, mappedView.size);
+				FileMapping_CopyMem(writePos, mappedView.memory, mappedView.size);
 				return done(destinationFile, mappedView.size);
 			}
 
@@ -2900,14 +2900,14 @@ namespace uba
 
 		if (fileSize > BufferSlotSize) // Note that when filesize is larger than BufferSlotSize the hash becomes a hash of hashes
 		{
-			FileMappingHandle fileMapping = uba::CreateFileMappingW(m_logger, fileHandle, PAGE_READONLY, fileSize, fileName);
+			FileMappingHandle fileMapping = FileMapping_CreateFromFile(m_logger, fileHandle, PAGE_READONLY, fileSize, fileName);
 			if (!fileMapping.IsValid())
 			{
 				m_logger.Error(TC("Failed to create file mapping for %s (%s)"), fileName, LastErrorToText().data);
 				return CasKeyZero;
 			}
-			auto fmg = MakeGuard([&]() { CloseFileMapping(m_logger, fileMapping, fileName); });
-			u8* fileData = MapViewOfFile(m_logger, fileMapping, FILE_MAP_READ, 0, fileSize);
+			auto fmg = MakeGuard([&]() { FileMapping_Close(m_logger, fileMapping, fileName); });
+			u8* fileData = FileMapping_Map(m_logger, fileMapping, FILE_MAP_READ, 0, fileSize);
 			if (!fileData)
 			{
 				m_logger.Error(TC("Failed to map view of file mapping for %s (%s)"), fileName, LastErrorToText().data);
@@ -2915,9 +2915,9 @@ namespace uba
 			}
 			auto udg = MakeGuard([&]() { 
 					if (m_asyncUnmapViewOfFile)
-						m_workManager.AddWork([this, fileData, fileSize, fn = TString(fileName)](const WorkContext&) { UnmapViewOfFile(m_logger, fileData, fileSize, fn.c_str()); }, 1, TC("UnmapFile"));
+						m_workManager.AddWork([this, fileData, fileSize, fn = TString(fileName)](const WorkContext&) { FileMapping_Unmap(m_logger, fileData, fileSize, fn.c_str()); }, 1, TC("UnmapFile"));
 					else
-						UnmapViewOfFile(m_logger, fileData, fileSize, fileName);
+						FileMapping_Unmap(m_logger, fileData, fileSize, fileName);
 				});
 
 			return uba::CalculateCasKey(fileData, fileSize, storeCompressed, &m_workManager, fileName);

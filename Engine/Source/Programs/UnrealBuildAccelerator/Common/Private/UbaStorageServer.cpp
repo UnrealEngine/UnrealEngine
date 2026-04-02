@@ -177,9 +177,9 @@ namespace uba
 			++server.m_activeUnmap;
 			server.GetServer().AddWork([&server, mb = memoryBegin, mps = mappedView.size, fmp = fileMappingHandle, rfh = readFileHandle, reason](const WorkContext& context)
 				{
-					if (!UnmapViewOfFile(server.m_logger, mb, mps, reason))
+					if (!FileMapping_Unmap(server.m_logger, mb, mps, reason))
 						server.m_logger.Error(TC("%s - Failed to unmap memory at 0x%llx with size %llu (%s)"), reason, mb, mps, LastErrorToText().data);
-					if (!CloseFileMapping(server.m_logger, fmp, reason))
+					if (!FileMapping_Close(server.m_logger, fmp, reason))
 						server.m_logger.Error(TC("%s - Failed to close file mapping %llu (%s)"), reason, fmp.ToU64(), LastErrorToText().data);
 					if (!CloseFile(nullptr, rfh))
 						server.m_logger.Error(TC("%s - Failed to close file (%s)"), reason, LastErrorToText().data);
@@ -728,10 +728,10 @@ namespace uba
 						{
 							todoRemoveMe(12);
 							if (mappedView.memory)
-								if (!UnmapViewOfFile(m_logger, mappedView.memory, fileSize, TC("FetchBegin")))
+								if (!FileMapping_Unmap(m_logger, mappedView.memory, fileSize, TC("FetchBegin")))
 									m_logger.Error(TC("Failed to unmap memory %s at 0x%llx with size %llu (%s)"), hint.data, mappedView.memory, fileSize, LastErrorToText().data);
 							if (fileMappingHandle.IsValid())
-								if (!CloseFileMapping(m_logger, fileMappingHandle, hint.data))
+								if (!FileMapping_Close(m_logger, fileMappingHandle, hint.data))
 									m_logger.Error(TC("Failed to close file mapping for %s with handle %llu (%s)"), hint.data, fileMappingHandle.ToU64(), LastErrorToText().data);
 						}
 						else
@@ -768,11 +768,11 @@ namespace uba
 					if (fileSize > BufferSlotSize)
 					{
 						ownsMapping = true;
-						fileMappingHandle = CreateFileMappingW(m_logger, readFileHandle, PAGE_READONLY, fileSize, casFile.data);
+						fileMappingHandle = FileMapping_CreateFromFile(m_logger, readFileHandle, PAGE_READONLY, fileSize, casFile.data);
 						if (!fileMappingHandle.IsValid())
 							return m_logger.Error(TC("Failed to create file mapping of %s (%s)"), casFile.data, LastErrorToText().data);
 						u64 offset = memoryPos - memoryBegin;
-						mappedView.memory = MapViewOfFile(m_logger, fileMappingHandle, FILE_MAP_READ, 0, fileSize);
+						mappedView.memory = FileMapping_Map(m_logger, fileMappingHandle, FILE_MAP_READ, 0, fileSize);
 						if (!mappedView.memory)
 							return m_logger.Error(TC("Failed to map memory of %s with size %llu (%s)"), casFile.data, fileSize, LastErrorToText().data);
 						memoryBegin = mappedView.memory;

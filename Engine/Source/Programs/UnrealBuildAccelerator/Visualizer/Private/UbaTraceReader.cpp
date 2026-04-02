@@ -111,15 +111,15 @@ namespace uba
 		if (!uba::GetFileSizeEx(fileSize, readHandle))
 			return false;
 
-		m_memoryHandle = uba::CreateFileMappingW(m_logger, readHandle, PAGE_READONLY, 0, fileName);
+		m_memoryHandle = FileMapping_CreateFromFile(m_logger, readHandle, PAGE_READONLY, 0, fileName);
 		if (!m_memoryHandle.IsValid())
 			return false;
-		auto closeFileMapping = MakeGuard([&]() { CloseFileMapping(m_logger, m_memoryHandle, fileName); m_memoryHandle = {}; });
+		auto closeFileMapping = MakeGuard([&]() { FileMapping_Close(m_logger, m_memoryHandle, fileName); m_memoryHandle = {}; });
 
-		m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_READ, 0, fileSize);
+		m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_READ, 0, fileSize);
 		if (!m_memoryBegin)
 			return false;
-		auto closeView = MakeGuard([&]() { UnmapViewOfFile(m_logger, m_memoryBegin, fileSize, TC("TraceReader")); m_memoryBegin = nullptr; m_memoryPos = nullptr; m_memoryEnd = nullptr; });
+		auto closeView = MakeGuard([&]() { FileMapping_Unmap(m_logger, m_memoryBegin, fileSize, TC("TraceReader")); m_memoryBegin = nullptr; m_memoryPos = nullptr; m_memoryEnd = nullptr; });
 
 		m_memoryPos = m_memoryBegin;
 		m_memoryEnd = m_memoryBegin + fileSize;
@@ -196,10 +196,10 @@ namespace uba
 		Reset(out);
 
 		u32 traceMemSize = 128 * 1024 * 1024;
-		m_memoryHandle = CreateMemoryMappingW(m_logger, PAGE_READWRITE, traceMemSize, 0, TC("NetworkClient"));
+		m_memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE, traceMemSize, 0, TC("NetworkClient"));
 		if (!m_memoryHandle.IsValid())
 			return false;
-		m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize);
+		m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize);
 		m_memoryPos = m_memoryBegin;
 		m_memoryEnd = m_memoryBegin;
 
@@ -296,7 +296,7 @@ namespace uba
 					m_logger.Error(TC("OpenFileMappingW - Failed to open file mapping %s (%s)"), namedTrace, LastErrorToText().data);
 				return false;
 			}
-			m_memoryBegin = MapViewOfFile(m_logger, m_memoryHandle, FILE_MAP_READ, 0, traceCapacity);
+			m_memoryBegin = FileMapping_Map(m_logger, m_memoryHandle, FILE_MAP_READ, 0, traceCapacity);
 			if (!m_memoryBegin)
 			{
 				if (!silentFail)
@@ -340,9 +340,9 @@ namespace uba
 		// Move memory to local mapping in case we want to replay
 		u64 traceMemSize = m_memoryEnd - m_memoryBegin;
 		u8* memoryBegin = nullptr;
-		FileMappingHandle memoryHandle = CreateMemoryMappingW(m_logger, PAGE_READWRITE, traceMemSize, nullptr, TC("UpdateReadNamed"));
+		FileMappingHandle memoryHandle = FileMapping_Create(m_logger, PAGE_READWRITE, traceMemSize, nullptr, TC("UpdateReadNamed"));
 		if (memoryHandle.IsValid())
-			if ((memoryBegin = MapViewOfFile(m_logger, memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize)) != nullptr)
+			if ((memoryBegin = FileMapping_Map(m_logger, memoryHandle, FILE_MAP_ALL_ACCESS, 0, traceMemSize)) != nullptr)
 				memcpy(memoryBegin, m_memoryBegin, traceMemSize);
 
 		u64 pos = m_memoryPos - m_memoryBegin;
@@ -1582,10 +1582,10 @@ namespace uba
 		m_hostProcess = 0;
 
 		if (m_memoryBegin)
-			UnmapViewOfFile(m_logger, m_memoryBegin, unmapSize, TC("TraceReader"));
+			FileMapping_Unmap(m_logger, m_memoryBegin, unmapSize, TC("TraceReader"));
 		m_memoryBegin = nullptr;
 		if (m_memoryHandle.IsValid())
-			CloseFileMapping(m_logger, m_memoryHandle, TC("TraceReader"));
+			FileMapping_Close(m_logger, m_memoryHandle, TC("TraceReader"));
 		m_memoryHandle = {};
 		m_namedTrace.clear();
 	}

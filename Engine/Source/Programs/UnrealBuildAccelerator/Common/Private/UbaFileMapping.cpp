@@ -39,7 +39,7 @@ namespace uba
 
 namespace uba
 {
-	void MapMemoryCopy(void* dest, const void* source, u64 size)
+	void FileMapping_CopyMem(void* dest, const void* source, u64 size)
 	{
 		auto& stats = KernelStats::GetCurrent();
 		ExtendedTimerScope ts(stats.memoryCopy);

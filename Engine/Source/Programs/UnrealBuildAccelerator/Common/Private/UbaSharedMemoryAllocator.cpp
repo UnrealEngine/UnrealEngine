@@ -70,22 +70,22 @@ namespace uba
 			if (tempFileSparse)
 				if (!MakeSparse(m_logger, tempFile, m_tempFile, m_capacity))
 					return false;
-			m_fileMapping = CreateFileMappingW(m_logger, m_tempFile, PAGE_READWRITE, m_capacity, TC("SharedMemoryAllocator"));
+			m_fileMapping = FileMapping_CreateFromFile(m_logger, m_tempFile, PAGE_READWRITE, m_capacity, TC("SharedMemoryAllocator"));
 		}
 		else
 		#endif
 		{
-			m_fileMapping = CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, m_capacity, nullptr, TC("SharedMemoryAllocator"));
+			m_fileMapping = FileMapping_Create(m_logger, PAGE_READWRITE|SEC_RESERVE, m_capacity, nullptr, TC("SharedMemoryAllocator"));
 		}
 		if (!m_fileMapping.IsValid())
 			return false;
 
-		m_memory = MapViewOfFile(m_logger, m_fileMapping, FILE_MAP_READ|FILE_MAP_WRITE, 0, m_capacity);
+		m_memory = FileMapping_Map(m_logger, m_fileMapping, FILE_MAP_READ|FILE_MAP_WRITE, 0, m_capacity);
 		UBA_ASSERTF(m_memory, TC("MapViewOfFile failed trying to map %llu bytes (%s)"), m_capacity, LastErrorToText().data);
 
 		if (!m_memory)
 		{
-			CloseFileMapping(m_logger, m_fileMapping, TC("SharedMemoryAllocator"));
+			FileMapping_Close(m_logger, m_fileMapping, TC("SharedMemoryAllocator"));
 			return false;
 		}
 
@@ -96,11 +96,11 @@ namespace uba
 	void SharedMemoryAllocator::Deinit(bool keepFileMapping)
 	{
 		if (m_memory)
-			UnmapViewOfFile(m_logger, m_memory, m_capacity, TC("SharedMemoryAllocator"));
+			FileMapping_Unmap(m_logger, m_memory, m_capacity, TC("SharedMemoryAllocator"));
 		m_memory = nullptr;
 
 		if (m_fileMapping.IsValid() && !keepFileMapping)
-			CloseFileMapping(m_logger, m_fileMapping, TC("SharedMemoryAllocator"));
+			FileMapping_Close(m_logger, m_fileMapping, TC("SharedMemoryAllocator"));
 		m_fileMapping = {};
 
 		if (m_tempFile != InvalidFileHandle && !keepFileMapping)
@@ -294,7 +294,7 @@ namespace uba
 		UBA_ASSERT(h.slices.size() == 1);
 		auto& slice = h.slices.back();
 		if (m_tempFile == InvalidFileHandle)
-			MapViewCommit(m_logger, m_memory + slice.offset + offset, size);
+			FileMapping_Commit(m_logger, m_memory + slice.offset + offset, size);
 
 		SCOPED_FUTEX(m_lock, lock);
 		m_committed += size;
@@ -404,7 +404,7 @@ namespace uba
 			// TODO: Right now we leak this mapping. Not good..
 			// .. but only used in very special situations
 			FileMappingHandle file = FileMappingHandle::FromU64(handle.internalHandle & ~0x8000'0000'0000'0000);
-			u8* mem = MapViewOfFile(m_logger, file, FILE_MAP_READ, offset, size);
+			u8* mem = FileMapping_Map(m_logger, file, FILE_MAP_READ, offset, size);
 			UBA_ASSERT(mem);
 			view.ReferenceExternalMemory(mem, size);
 			return true;
@@ -492,7 +492,7 @@ namespace uba
 		auto& kernelStats = KernelStats::GetCurrent();
 
 		TimerScope ts(kernelStats.virtualAlloc2);
-		u8* memory = (u8*)uba::ReserveMemory(nullptr, committed);
+		u8* memory = (u8*)FileMapping_ReservePlaceholder(nullptr, committed);
 		ts.Leave();
 
 		u64 pos = 0;
@@ -501,7 +501,7 @@ namespace uba
 			kernelStats.mapViewOfFile3.bytes += slice.size;
 			TimerScope ts2(kernelStats.mapViewOfFile3);
 
-			void* viewA = MapMemory(m_fileMapping, (MemoryMapType)mapType, memory, pos, committed, slice.offset, slice.size);
+			void* viewA = FileMapping_MapPlaceholder(m_fileMapping, (MemoryMapType)mapType, memory, pos, committed, slice.offset, slice.size);
 			UBA_ASSERTF(viewA == memory+pos, TC("MapViewOfFile3 failed in MapView 0x%p %llu for % s (%s)"), memory, pos, h.GetHint(), LastErrorToText().data); (void)viewA;
 			pos += slice.size;
 		}
@@ -585,7 +585,7 @@ namespace uba
 	void SharedMemoryAllocator::UnmapExternalMapping(SharedMemoryHandle handle, u8* memory, u64 size)
 	{
 		UBA_ASSERT((handle.internalHandle & 0x8000'0000'0000'0000) != 0);
-		bool res = UnmapViewOfFile(m_logger, memory, size, TC("ExternalMapping"));
+		bool res = FileMapping_Unmap(m_logger, memory, size, TC("ExternalMapping"));
 		UBA_ASSERT(res); (void)res;
 	}
 
@@ -698,7 +698,7 @@ namespace uba
 			UBA_SHIPPING_ASSERTF(m_reserved + toCommit <= m_capacity, TC("Not enough space in capacity for commit (Capacity: %llu, Reserved: %llu Requested: %llu"), m_capacity, m_reserved, toCommit);
 			if (m_tempFile == InvalidFileHandle)
 			{
-				bool res = MapViewCommit(m_logger, m_memory + m_reserved, toCommit);
+				bool res = FileMapping_Commit(m_logger, m_memory + m_reserved, toCommit);
 				UBA_SHIPPING_ASSERTF(res, TC("VirtualAlloc failed commit %llu bytes at address 0x%llx + %llu (%s)"), toCommit, u64(m_memory), m_reserved, LastErrorToText().data);
 			}
 			u64 offset = m_reserved;

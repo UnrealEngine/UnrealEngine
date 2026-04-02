@@ -652,7 +652,7 @@ namespace uba
 				if (fileMappingMem)
 				{
 					TimerScope ts(m_stats.memoryCopy);
-					MapMemoryCopy(fileMappingMem + destOffset, source, sourceSize);
+					FileMapping_CopyMem(fileMappingMem + destOffset, source, sourceSize);
 					destOffset += sourceSize;
 				}
 				else if (destinationMem)
@@ -1271,21 +1271,21 @@ namespace uba
 		{
 			if (!readMem)
 			{
-				FileMappingHandle fileMapping = uba::CreateFileMappingW(m_logger, readHandle, PAGE_READONLY, fileSize, from);
+				FileMappingHandle fileMapping = FileMapping_CreateFromFile(m_logger, readHandle, PAGE_READONLY, fileSize, from);
 				if (!fileMapping.IsValid())
 					return m_logger.Error(TC("Failed to create file mapping for %s (%s)"), from, LastErrorToText().data);
 
-				auto fmg = MakeGuard([&]() { CloseFileMapping(m_logger, fileMapping, from); });
-				u8* uncompressedData = MapViewOfFile(m_logger, fileMapping, FILE_MAP_READ, 0, fileSize);
+				auto fmg = MakeGuard([&]() { FileMapping_Close(m_logger, fileMapping, from); });
+				u8* uncompressedData = FileMapping_Map(m_logger, fileMapping, FILE_MAP_READ, 0, fileSize);
 				if (!uncompressedData)
 					return m_logger.Error(TC("Failed to map view of file mapping for %s (%s)"), from, LastErrorToText().data);
 
 				auto udg = MakeGuard([&]()
 					{
 						if (m_asyncUnmapViewOfFile)
-							m_workManager.AddWork([uncompressedData, fileSize, f = TString(from), loggerPtr = &m_logger](const WorkContext&) { UnmapViewOfFile(*loggerPtr, uncompressedData, fileSize, f.c_str()); }, 1, TC("UnmapFile"));
+							m_workManager.AddWork([uncompressedData, fileSize, f = TString(from), loggerPtr = &m_logger](const WorkContext&) { FileMapping_Unmap(*loggerPtr, uncompressedData, fileSize, f.c_str()); }, 1, TC("UnmapFile"));
 						else
-							UnmapViewOfFile(m_logger, uncompressedData, fileSize, from);
+							FileMapping_Unmap(m_logger, uncompressedData, fileSize, from);
 					});
 
 				if (!CompressFromMem(destination, workCount, uncompressedData, fileSize, maxUncompressedBlock, totalWritten))
@@ -1599,14 +1599,14 @@ namespace uba
 			u64 compressedSize;
 			if (!uba::GetFileSizeEx(compressedSize, fileHandle))
 				return m_logger.Error(TC("GetFileSize failed for %s (%s)"), fileName, LastErrorToText().data);
-			FileMappingHandle fileMapping = uba::CreateFileMappingW(m_logger, fileHandle, PAGE_READONLY, compressedSize, fileName);
+			FileMappingHandle fileMapping = FileMapping_CreateFromFile(m_logger, fileHandle, PAGE_READONLY, compressedSize, fileName);
 			if (!fileMapping.IsValid())
 				return m_logger.Error(TC("Failed to create file mapping for %s (%s)"), fileName, LastErrorToText().data);
-			auto fmg = MakeGuard([&]() { CloseFileMapping(m_logger, fileMapping, fileName); });
-			u8* fileData = MapViewOfFile(m_logger, fileMapping, FILE_MAP_READ, 0, compressedSize);
+			auto fmg = MakeGuard([&]() { FileMapping_Close(m_logger, fileMapping, fileName); });
+			u8* fileData = FileMapping_Map(m_logger, fileMapping, FILE_MAP_READ, 0, compressedSize);
 			if (!fileData)
 				return m_logger.Error(TC("Failed to map view of file mapping for %s (%s)"), fileName, LastErrorToText().data);
-			auto udg = MakeGuard([&]() { UnmapViewOfFile(m_logger, fileData, compressedSize, fileName); });
+			auto udg = MakeGuard([&]() { FileMapping_Unmap(m_logger, fileData, compressedSize, fileName); });
 			
 			u8* readPos = fileData + 8 + fileStartOffset;
 			if (!DecompressMemoryToMemory(readPos, compressedSize, dest, decompressedSize, fileName, writeHint))

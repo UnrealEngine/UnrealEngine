@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "UbaFileMapping.h"
+#include "UbaHash.h"
 #include "UbaLogger.h"
 #include "UbaNetwork.h"
 

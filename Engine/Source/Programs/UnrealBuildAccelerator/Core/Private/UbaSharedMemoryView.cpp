@@ -117,7 +117,7 @@ namespace uba
 		UBA_ASSERT(!m_memory);
 		m_capacity = AlignUp(capacity, PageSize);
 		TimerScope ts(KernelStats::GetCurrent().virtualAlloc2);
-		m_memory = (u8*)ReserveMemory(baseAddress, m_capacity);
+		m_memory = (u8*)FileMapping_ReservePlaceholder(baseAddress, m_capacity);
 		return m_memory != nullptr;
 	}
 
@@ -171,7 +171,7 @@ namespace uba
 		auto& kernelStats = KernelStats::GetCurrent();
 
 		TimerScope ts(kernelStats.mapViewOfFile3);
-		void* viewA = MapMemory(handle, (MemoryMapType)mapType, m_memory, m_mappedSize, m_capacity, offset, size);
+		void* viewA = FileMapping_MapPlaceholder(handle, (MemoryMapType)mapType, m_memory, m_mappedSize, m_capacity, offset, size);
 		UBA_ASSERTF(viewA == m_memory + m_mappedSize, TC("MapViewOfFile3 failed extending memory with %llu bytes at offset %llu - %s (%s)"), size, offset, LastErrorToText().data, hint);
 		if (!viewA)
 			return false;

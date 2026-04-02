@@ -645,7 +645,7 @@ namespace uba
 					}
 					else
 					{
-						MapMemoryCopy(writePos, readBuffer, responseSize);
+						FileMapping_CopyMem(writePos, readBuffer, responseSize);
 						writePos += responseSize;
 					}
 
@@ -795,7 +795,7 @@ namespace uba
 							}
 							else
 							{
-								MapMemoryCopy(writePos, decompressBuffer, uncompressedSize);
+								FileMapping_CopyMem(writePos, decompressBuffer, uncompressedSize);
 								writePos += uncompressedSize;
 							}
 

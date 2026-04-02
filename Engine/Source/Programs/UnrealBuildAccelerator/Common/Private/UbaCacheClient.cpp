@@ -1094,7 +1094,7 @@ namespace uba
 			{
 				if (!destFile.CreateMemoryWrite(false, DefaultAttributes(), localBlock.writtenSize))
 					return logger.Error(TC("Failed to create file for cache output %s for %s"), path.data, info.GetDescription());
-				MapMemoryCopy(destFile.GetData(), localBlock.memory, localBlock.writtenSize);
+				FileMapping_CopyMem(destFile.GetData(), localBlock.memory, localBlock.writtenSize);
 			}
 			else
 			{

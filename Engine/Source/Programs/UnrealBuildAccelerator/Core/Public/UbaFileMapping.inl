@@ -153,7 +153,7 @@ bool GarbageCollectFileMappings(Logger& logger)
 }
 #endif
 
-FileMappingHandle CreateMemoryMappingW(Logger& logger, u32 flProtect, u64 maxSize, const tchar* name, const tchar* hint)
+FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize, const tchar* name, const tchar* hint)
 {
 #if PLATFORM_WINDOWS
 	ExtendedTimerScope ts(KernelStats::GetCurrent().createFileMapping);
@@ -239,7 +239,7 @@ FileMappingHandle CreateMemoryMappingW(Logger& logger, u32 flProtect, u64 maxSiz
 #endif
 }
 
-FileMappingHandle CreateFileMappingW(Logger& logger, FileHandle file, u32 protect, u64 maxSize, const tchar* hint)
+FileMappingHandle FileMapping_CreateFromFile(Logger& logger, FileHandle file, u32 protect, u64 maxSize, const tchar* hint)
 {
 #if PLATFORM_WINDOWS
 	ExtendedTimerScope ts(KernelStats::GetCurrent().createFileMapping);
@@ -278,7 +278,7 @@ FileMappingHandle CreateFileMappingW(Logger& logger, FileHandle file, u32 protec
 #endif
 }
 
-u8* MapViewOfFile(Logger& logger, FileMappingHandle fileMappingObject, u32 desiredAccess, u64 offset, u64 bytesToMap, bool allowDiscard)
+u8* FileMapping_Map(Logger& logger, FileMappingHandle fileMappingObject, u32 desiredAccess, u64 offset, u64 bytesToMap, bool allowDiscard)
 {
 #if PLATFORM_WINDOWS
 	ExtendedTimerScope ts(KernelStats::GetCurrent().mapViewOfFile);
@@ -319,7 +319,7 @@ u8* MapViewOfFile(Logger& logger, FileMappingHandle fileMappingObject, u32 desir
 	return res;
 }
 
-bool MapViewCommit(Logger& logger, void* address, u64 size, bool allowDiscard)
+bool FileMapping_Commit(Logger& logger, void* address, u64 size, bool allowDiscard)
 {
 #if PLATFORM_WINDOWS
 	ExtendedTimerScope ts(KernelStats::GetCurrent().virtualAlloc);
@@ -333,7 +333,7 @@ bool MapViewCommit(Logger& logger, void* address, u64 size, bool allowDiscard)
 #endif
 }
 
-bool UnmapViewOfFile(Logger& logger, const void* address, u64 bytesToUnmap, const tchar* hint, bool allowDiscard)
+bool FileMapping_Unmap(Logger& logger, const void* address, u64 bytesToUnmap, const tchar* hint, bool allowDiscard)
 {
 	if (!address)
 		return true;
@@ -364,7 +364,7 @@ bool UnmapViewOfFile(Logger& logger, const void* address, u64 bytesToUnmap, cons
 #endif
 }
 
-bool CloseFileMapping(Logger& logger, FileMappingHandle h, const tchar* hint)
+bool FileMapping_Close(Logger& logger, FileMappingHandle h, const tchar* hint)
 {
 	if (!h.IsValid())
 		return true;
@@ -406,7 +406,7 @@ bool CloseFileMapping(Logger& logger, FileMappingHandle h, const tchar* hint)
 #endif
 }
 
-void* ReserveMemory(void* baseAddress, u64 capacity)
+void* FileMapping_ReservePlaceholder(void* baseAddress, u64 capacity)
 {
 #if PLATFORM_WINDOWS
 	void* memory = VirtualAlloc2(GetCurrentProcess(), baseAddress, capacity, MEM_RESERVE | MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, nullptr, 0);
@@ -419,7 +419,7 @@ void* ReserveMemory(void* baseAddress, u64 capacity)
 	return memory;
 }
 
-void* MapMemory(FileMappingHandle handle, MemoryMapType mapType, void* targetAddress, u64 targetOffset, u64 targetCapacity, u64 handleOffset, u64 size)
+void* FileMapping_MapPlaceholder(FileMappingHandle handle, MemoryMapType mapType, void* targetAddress, u64 targetOffset, u64 targetCapacity, u64 handleOffset, u64 size)
 {
 #if PLATFORM_WINDOWS
 	u32 protect = PAGE_READWRITE;
@@ -455,7 +455,7 @@ void* MapMemory(FileMappingHandle handle, MemoryMapType mapType, void* targetAdd
 	return viewA;
 }
 
-FileMappingHandle DuplicateMappingFromHost(FileMappingHandle handle, const char* hint)
+FileMappingHandle FileMapping_DuplicateFromHost(FileMappingHandle handle, const char* hint)
 {
 #if PLATFORM_WINDOWS
 	HANDLE realHandle;
@@ -470,7 +470,7 @@ FileMappingHandle DuplicateMappingFromHost(FileMappingHandle handle, const char*
 #endif
 }
 
-u8* GetMemoryFromMapping(FileMappingHandle handle, u64 size, u64 offset, bool writable, const char* hint)
+u8* FileMapping_MapFromHost(FileMappingHandle handle, u64 size, u64 offset, bool writable, const char* hint)
 {
 #if PLATFORM_WINDOWS
 	DWORD dwDesiredAccess = FILE_MAP_READ;

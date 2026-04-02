@@ -2,6 +2,7 @@
 
 #include "UbaDirectoryTableHolder.h"
 #include "UbaDirectoryIterator.h"
+#include "UbaEnvironment.h"
 #include "UbaFileMapping.h"
 #include "UbaProtocol.h"
 
@@ -93,9 +94,9 @@ namespace uba
 	,	m_directoryTableMemory(TC("SessionDirectoryTable"))
 	,	m_directoryTable(m_directoryTableMemory)
 	{
-		m_directoryTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, DirTableMaxSize, nullptr, TC("DirMappings"));
+		m_directoryTableHandle = FileMapping_Create(m_logger, PAGE_READWRITE|SEC_RESERVE, DirTableMaxSize, nullptr, TC("DirMappings"));
 		UBA_ASSERT(m_directoryTableHandle.IsValid());
-		m_directoryTableMem = MapViewOfFile(m_logger, m_directoryTableHandle, FILE_MAP_WRITE, 0, DirTableMaxSize);
+		m_directoryTableMem = FileMapping_Map(m_logger, m_directoryTableHandle, FILE_MAP_WRITE, 0, DirTableMaxSize);
 		UBA_ASSERT(m_directoryTableMem);
 
 		m_directoryTable.m_memory = m_directoryTableMem;
@@ -104,8 +105,8 @@ namespace uba
 
 	DirectoryTableHolder::~DirectoryTableHolder()
 	{
-		UnmapViewOfFile(m_logger, m_directoryTableMem, DirTableMaxSize, TC("DirectoryTable"), false); // Can't discard since only parts might be mapped
-		CloseFileMapping(m_logger, m_directoryTableHandle, TC("DirectoryTable"));
+		FileMapping_Unmap(m_logger, m_directoryTableMem, DirTableMaxSize, TC("DirectoryTable"), false); // Can't discard since only parts might be mapped
+		FileMapping_Close(m_logger, m_directoryTableHandle, TC("DirectoryTable"));
 	}
 
 	void DirectoryTableHolder::SetTreatTempDirAsEmpty()
@@ -204,9 +205,9 @@ namespace uba
 	{
 		UBA_ASSERT(!overlay.handle.IsValid());
 		SCOPED_WRITE_LOCK(overlay.lock, lock);
-		overlay.handle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, OverlayTableMaxSize, nullptr, TC("Overlay"));
+		overlay.handle = FileMapping_Create(m_logger, PAGE_READWRITE|SEC_RESERVE, OverlayTableMaxSize, nullptr, TC("Overlay"));
 		UBA_ASSERT(overlay.handle.IsValid());
-		overlay.memory = MapViewOfFile(m_logger, overlay.handle, FILE_MAP_WRITE, 0, OverlayTableMaxSize);
+		overlay.memory = FileMapping_Map(m_logger, overlay.handle, FILE_MAP_WRITE, 0, OverlayTableMaxSize);
 		UBA_ASSERT(overlay.memory);
 	}
 
@@ -235,7 +236,7 @@ namespace uba
 
 		u64 toCommit = newSize - overlay.committed;
 		u8* address = overlay.memory + overlay.committed;
-		if (!MapViewCommit(m_logger, address, toCommit, false))
+		if (!FileMapping_Commit(m_logger, address, toCommit, false))
 			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
 		overlay.committed += u32(toCommit);
 		return true;
@@ -246,9 +247,9 @@ namespace uba
 		if (!overlay.handle.IsValid())
 			return;
 		SCOPED_WRITE_LOCK(overlay.lock, lock);
-		UnmapViewOfFile(m_logger, overlay.memory, OverlayTableMaxSize, TC("Overlay"), false); // Can't discard since only parts might be mapped
+		FileMapping_Unmap(m_logger, overlay.memory, OverlayTableMaxSize, TC("Overlay"), false); // Can't discard since only parts might be mapped
 		overlay.memory = nullptr;
-		CloseFileMapping(m_logger, overlay.handle, TC("Overlay"));
+		FileMapping_Close(m_logger, overlay.handle, TC("Overlay"));
 		overlay.handle = {};
 		overlay.committed = 0;
 		overlay.size = 0;
@@ -990,7 +991,7 @@ namespace uba
 
 		u64 toCommit = newSize - m_directoryTableMemCommitted;
 		u8* address = m_directoryTableMem + m_directoryTableMemCommitted;
-		if (!MapViewCommit(m_logger, address, toCommit, false))
+		if (!FileMapping_Commit(m_logger, address, toCommit, false))
 			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
 		m_directoryTableMemCommitted += toCommit;
 		LockMemory(m_logger, address, toCommit, TC("DirectoryTable"));

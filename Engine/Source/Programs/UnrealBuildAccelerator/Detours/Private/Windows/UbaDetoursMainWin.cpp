@@ -57,8 +57,8 @@ namespace uba
 		if (!DuplicateHandle(g_hostProcess, payload.writeEvent, GetCurrentProcess(), &g_readEvent, SYNCHRONIZE, false, 0))
 			return -3;
 
-		FileMappingHandle communicationHandle = DuplicateMappingFromHost(FileMappingHandle::FromU64(payload.communicationHandle), "Communication");
-		u8* mem = GetMemoryFromMapping(communicationHandle, CommunicationMemSize, payload.communicationOffset, true, "Communication");
+		FileMappingHandle communicationHandle = FileMapping_DuplicateFromHost(FileMappingHandle::FromU64(payload.communicationHandle), "Communication");
+		u8* mem = FileMapping_MapFromHost(communicationHandle, CommunicationMemSize, payload.communicationOffset, true, "Communication");
 		if (!mem)
 		{
 			return -5;

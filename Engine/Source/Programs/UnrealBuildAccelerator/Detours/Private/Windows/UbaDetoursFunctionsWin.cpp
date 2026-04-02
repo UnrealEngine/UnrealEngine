@@ -1151,16 +1151,16 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	}
 	#endif
 
-	g_sharedMemoryAllocator = DuplicateMappingFromHost(sharedMemoryAllocatorHandle, "SharedMem");
+	g_sharedMemoryAllocator = FileMapping_DuplicateFromHost(sharedMemoryAllocatorHandle, "SharedMem");
 
 	TimerScope ts1(g_stats.fileTable);
-	u8* mappedFileTableMem = GetMemoryFromMapping(DuplicateMappingFromHost(mappedFileTableHandle, "FileTable"), FileMappingTableMaxSize, 0, false, "FileTable");
+	u8* mappedFileTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(mappedFileTableHandle, "FileTable"), FileMappingTableMaxSize, 0, false, "FileTable");
 	g_mappedFileTable.Init(mappedFileTableMem, mappedFileTableCount, mappedFileTableSize);
 	ts1.Leave();
 
 	TimerScope ts2(g_stats.dirTable);
-	u8* directoryTableMem = GetMemoryFromMapping(DuplicateMappingFromHost(directoryTableHandle, "DirTable"), DirTableMaxSize, 0, false, "DirTable");
-	u8* overlayTableMem = GetMemoryFromMapping(DuplicateMappingFromHost(overlayFilesHandle, "OverlayTable"), OverlayTableMaxSize, 0, false, "OverlayTable");
+	u8* directoryTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(directoryTableHandle, "DirTable"), DirTableMaxSize, 0, false, "DirTable");
+	u8* overlayTableMem = FileMapping_MapFromHost(FileMapping_DuplicateFromHost(overlayFilesHandle, "OverlayTable"), OverlayTableMaxSize, 0, false, "OverlayTable");
 	g_directoryTable.Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
 	g_directoryTable.InitOverlay(overlayTableMem, directoryTableSize.overlay);
 	ts2.Leave();
