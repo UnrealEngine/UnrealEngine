@@ -875,7 +875,14 @@ void UChaosWheeledVehicleSimulation::ProcessMechanicalSimulation(float DeltaTime
 		PEngine.Simulate(DeltaTime);
 
 		PTransmission.SetEngineRPM(PEngine.GetEngineRPM()); // needs engine RPM to decide when to change gear (automatic gearbox)
-		PTransmission.SetAllowedToChangeGear(!VehicleState.bVehicleInAir && !IsWheelSpinning());
+		if (Chaos::FPhysicsSolverBase::IsNetworkPhysicsPredictionEnabled())
+		{
+			PTransmission.SetAllowedToChangeGear(true);
+		}
+		else
+		{
+			PTransmission.SetAllowedToChangeGear(!VehicleState.bVehicleInAir && !IsWheelSpinning());
+		}
 		float GearRatio = PTransmission.GetGearRatio(PTransmission.GetCurrentGear());
 
 		PTransmission.Simulate(DeltaTime);
@@ -2846,18 +2853,24 @@ float UChaosWheeledVehicleMovementComponent::GetSuspensionOffset(int WheelIndex)
 			{
 				if (WheelStatus[WheelIndex].bInContact)
 				{
-					FVector LocalPos = GetWheelRestingPosition(WheelSetup);
-
-					FVector ReferencePos = (Wheel->SweepShape == ESweepShape::Spherecast)? WheelStatus[WheelIndex].HitLocation : WheelStatus[WheelIndex].ContactPoint;
-					FVector LocalHitPoint = VehicleWorldTransform.InverseTransformPosition(ReferencePos);
-					float Radius = PVehicleOutput->Wheels[WheelIndex].WheelRadius;
+					float NewOffset;
+					if (PVehicleOutput)
+					{
+						// If we have output from the async simulation, use that SuspensionOffset rather than recalculating from interpolated contact points.
+						NewOffset = PVehicleOutput->Wheels[WheelIndex].SuspensionOffset;
+					}
+					else
+					{
+						FVector LocalPos = GetWheelRestingPosition(WheelSetup);
+						FVector ReferencePos = (Wheel->SweepShape == ESweepShape::Spherecast) ? WheelStatus[WheelIndex].HitLocation : WheelStatus[WheelIndex].ContactPoint;
+						FVector LocalHitPoint = VehicleWorldTransform.InverseTransformPosition(ReferencePos);
+						NewOffset = CalcOffset(Wheel->SweepShape, LocalHitPoint, LocalPos, Wheel->WheelRadius);
+					}
 
 					if (CachedState[WheelIndex].bIsValid)
 					{
 						Offset = CachedState[WheelIndex].WheelOffset;
 
-						float NewOffset = CalcOffset(Wheel->SweepShape, LocalHitPoint, LocalPos, Radius);
-							
 						// interpolate between old and new positions or will just jump to new position if Wheel->SuspensionSmoothing == 0
 						float InterpolationMultiplier = 1.0f - (Wheel->SuspensionSmoothing / 11.0f);
 						float Delta = NewOffset - CachedState[WheelIndex].WheelOffset;
@@ -2865,7 +2878,7 @@ float UChaosWheeledVehicleMovementComponent::GetSuspensionOffset(int WheelIndex)
 					}
 					else
 					{
-						Offset = CalcOffset(Wheel->SweepShape, LocalHitPoint, LocalPos, Radius);
+						Offset = NewOffset;
 					}
 					Offset = FMath::Clamp(Offset, -Wheel->SuspensionMaxDrop, Wheel->SuspensionMaxRaise);
 				}

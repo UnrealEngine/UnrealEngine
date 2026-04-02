@@ -57,8 +57,16 @@ void FChaosVehicleManagerAsyncCallback::ProcessInputs_Internal(int32 PhysicsStep
 
 		APlayerController* PlayerController = VehicleInput->Vehicle->GetPlayerController();
 		if(PlayerController && PlayerController->IsLocalController() && !bIsResimming)
-		{ 
+		{
 			VehicleSim->VehicleInputs = VehicleInput->PhysicsInputs.NetworkInputs.VehicleInputs;
+
+			// Apply the GT's gear decision to the PT transmission so it's authoritative
+			// for the current frame and gets captured correctly by BuildData
+			if (VehicleSim->PVehicle && VehicleSim->PVehicle->HasTransmission())
+			{
+				Chaos::FSimpleTransmissionSim& Transmission = VehicleSim->PVehicle->GetTransmission();
+				Transmission.SetGear(VehicleInput->PhysicsInputs.NetworkInputs.TransmissionTargetGear, true);
+			}
 		}
 		else
 		{
@@ -181,6 +189,11 @@ bool FNetworkVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap* Map, b
 	Ar << VehicleInputs.RollInput;
 	Ar << VehicleInputs.YawInput;
 	Ar << VehicleInputs.HandbrakeInput;
+
+	Ar << VehicleInputs.ParkingEnabled;
+	Ar << VehicleInputs.GearUpInput;
+	Ar << VehicleInputs.GearDownInput;
+	Ar << VehicleInputs.TransmissionType;
 
 	Ar << TransmissionChangeTime;
 	Ar << TransmissionCurrentGear;

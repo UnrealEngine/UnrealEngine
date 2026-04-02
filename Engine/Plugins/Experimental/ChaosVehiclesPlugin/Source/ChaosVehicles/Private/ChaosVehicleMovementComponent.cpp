@@ -1048,19 +1048,27 @@ void UChaosVehicleMovementComponent::SetChangeDownInput(bool bNewGearDown)
 
 void UChaosVehicleMovementComponent::SetTargetGear(int32 GearNum, bool bImmediate)
 {
-	if (PVehicleOutput && GearNum != PVehicleOutput->TargetGear)
+	if (GearNum != TargetGear)
 	{
-		FBodyInstance* TargetInstance = UpdatedPrimitive->GetBodyInstance();
-
-		if (TargetInstance)
+		if (bUsingNetworkPhysicsPrediction)
 		{
-			FPhysicsCommand::ExecuteWrite(TargetInstance->GetPhysicsActor(), [&](const FPhysicsActorHandle& Chassis)
-				{
-					if (VehicleSimulationPT && VehicleSimulationPT->PVehicle && VehicleSimulationPT->PVehicle->HasTransmission())
+			// With network physics prediction, the gear is set via the input data path
+			// (Update -> ProcessInputs_Internal) to stay consistent with the input history.
+			// Direct ExecuteWrite would conflict with ApplyData during resimulation.
+		}
+		else
+		{
+			// Without network physics prediction, set the gear directly on the PT.
+			if (FBodyInstance* TargetInstance = GetBodyInstance())
+			{
+				FPhysicsCommand::ExecuteWrite(TargetInstance->GetPhysicsActor(), [&](const FPhysicsActorHandle& Chassis)
 					{
-						VehicleSimulationPT->PVehicle->GetTransmission().SetGear(GearNum, bImmediate);
-					}
-				});
+						if (VehicleSimulationPT && VehicleSimulationPT->PVehicle && VehicleSimulationPT->PVehicle->HasTransmission())
+						{
+							VehicleSimulationPT->PVehicle->GetTransmission().SetGear(GearNum, bImmediate);
+						}
+					});
+			}
 		}
 
 		TargetGear = GearNum;
@@ -1147,11 +1155,6 @@ void UChaosVehicleMovementComponent::CalcThrottleBrakeInput(float& ThrottleOut, 
 				ThrottleOut = RawBrakeInput;
 				BrakeOut = 0.0f;
 			}
-		}
-		// straight reversing
-		else if (RawBrakeInput > 0.f && GetTargetGear() < 0)
-		{
-			ThrottleOut = RawBrakeInput;
 		}
 		else
 		{
@@ -1283,17 +1286,17 @@ void UChaosVehicleMovementComponent::UpdateState(float DeltaTime)
 	{
 		if (bReverseAsBrake)
 		{
-			//for reverse as state we want to automatically shift between reverse and first gear
-			// Note: Removed this condition to support wheel spinning when rolling backwards with accelerator pressed, rather than braking
-			//if (FMath::Abs(GetForwardSpeed()) < WrongDirectionThreshold)	//we only shift between reverse and first if the car is slow enough.
+			// Automatically shift between reverse and first gear based on input.
+			// Throttle takes priority when both inputs are pressed to avoid gear oscillation.
+			if (RawThrottleInput > KINDA_SMALL_NUMBER && GetTargetGear() <= 0)
 			{
-				if (RawBrakeInput > KINDA_SMALL_NUMBER && GetCurrentGear() >= 0 && GetTargetGear() >= 0)
+				SetTargetGear(1, true);
+			}
+			else if (RawBrakeInput > KINDA_SMALL_NUMBER && RawThrottleInput <= KINDA_SMALL_NUMBER && GetTargetGear() >= 0)
+			{
+				if (FMath::Abs(GetForwardSpeed()) < WrongDirectionThreshold)
 				{
 					SetTargetGear(-1, true);
-				}
-				else if (RawThrottleInput > KINDA_SMALL_NUMBER && GetCurrentGear() <= 0 && GetTargetGear() <= 0)
-				{
-					SetTargetGear(1, true);
 				}
 			}
 		}
@@ -1883,6 +1886,11 @@ void UChaosVehicleMovementComponent::Update(float DeltaTime)
 				AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.GearDownInput = bRawGearDownInput;
 				AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.TransmissionType = TransmissionType;
 				AsyncInput->PhysicsInputs.NetworkInputs.VehicleInputs.ParkingEnabled = bParkEnabled;
+
+				// Pass the GT's gear decision through the input data path so it flows into
+				// the network physics input history via BuildData/ApplyData consistently
+				AsyncInput->PhysicsInputs.NetworkInputs.TransmissionTargetGear = TargetGear;
+				AsyncInput->PhysicsInputs.NetworkInputs.TransmissionCurrentGear = TargetGear;
 
 				// debug feature to limit the vehicles top speed
 				if ((GVehicleDebugParams.SetMaxMPH > 0.f) && (FMath::Abs(ThrottleInput) > 0.0f) && FMath::Abs(GetForwardSpeedMPH()) >= GVehicleDebugParams.SetMaxMPH)
