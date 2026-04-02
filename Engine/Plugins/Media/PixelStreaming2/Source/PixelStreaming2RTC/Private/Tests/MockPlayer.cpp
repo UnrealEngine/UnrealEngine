@@ -12,7 +12,7 @@
 
 #include "epic_rtc/core/platform.h"
 
-#if WITH_DEV_AUTOMATION_TESTS
+#if WITH_TESTS
 
 namespace UE::PixelStreaming2
 {
@@ -440,4 +440,4 @@ namespace UE::PixelStreaming2
 	}
 } // namespace UE::PixelStreaming2
 
-#endif // WITH_DEV_AUTOMATION_TESTS
+#endif // WITH_TESTS
