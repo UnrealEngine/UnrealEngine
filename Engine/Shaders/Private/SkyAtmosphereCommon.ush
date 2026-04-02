@@ -230,6 +230,19 @@ float3x3 GetSkyViewLutReferential(in float4x4 ViewSkyViewLutReferential)
 	return SkyViewLutReferential;
 }
 
+float3 EncodeTransmittance(float3 Transmittance)
+{
+	// We encode transmittance to avoid banding issue when storing it in RGB8.
+	// Encoding is simple square root which is a good fit to get more precision in the low value part,
+	// typically at horizon where it is important to get more precision for sunset transmittance on the sun disk.
+	return sqrt(Transmittance);
+}
+
+float3 DecodeTransmittance(float3 Transmittance)
+{
+	return Transmittance * Transmittance;
+}
+
 float3 GetAtmosphereTransmittance(
 	float3 PlanetCenterToWorldPos, float3 WorldDir, float BottomRadius, float TopRadius,
 	Texture2D<float4> TransmittanceLutTexture, SamplerState TransmittanceLutTextureSampler)
@@ -250,7 +263,7 @@ float3 GetAtmosphereTransmittance(
 	float2 TransmittanceLutUv;
 	getTransmittanceLutUvs(PHeight, LightZenithCosAngle, BottomRadius, TopRadius, TransmittanceLutUv);
 	const float3 TransmittanceToLight = Texture2DSampleLevel(TransmittanceLutTexture, TransmittanceLutTextureSampler, TransmittanceLutUv, 0.0f).rgb;
-	return TransmittanceToLight;
+	return DecodeTransmittance(TransmittanceToLight);
 }
 
 float3 GetLightDiskLuminance(

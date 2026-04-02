@@ -395,6 +395,7 @@ float3 GetTransmittance(in float LightZenithCosAngle, in float PHeight)
 	float3 TransmittanceToLight = 1.0f;
 #else
 	float3 TransmittanceToLight = TransmittanceLutTexture.SampleLevel(TransmittanceLutTextureSampler, UV, 0).rgb;
+	TransmittanceToLight = DecodeTransmittance(TransmittanceToLight);
 #endif
 	return TransmittanceToLight;
 }
@@ -1195,6 +1196,8 @@ void RenderTransmittanceLutCS(uint3 ThreadId : SV_DispatchThreadID)
 		AerialPespectiveViewDistanceScale);
 
 	float3 transmittance = exp(-ss.OpticalDepth);
+
+	transmittance = EncodeTransmittance(transmittance);
 
 #if SHADING_PATH_MOBILE
 	TransmittanceLutUAV[int2(PixPos)] = float4(transmittance, 0.0f);
