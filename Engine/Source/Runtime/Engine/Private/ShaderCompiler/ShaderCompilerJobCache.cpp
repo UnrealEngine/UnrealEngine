@@ -1385,7 +1385,7 @@ void FShaderJobCache::SubmitJob(FShaderCommonCompileJob* Job)
 		FShaderCacheLoadContext LoadContext = FindOrAdd(InputHash, Job, bCheckDDC);
 
 		// see if there are already cached results for this job that were returned synchronously by FindOrAdd
-		if (LoadContext.HasData())
+		if (LoadContext.HasData() && !Job->bBypassCache)
 		{
 			Unlink(*Job);		// from PendingSubmitJobTaskJobs
 
@@ -1622,9 +1622,9 @@ void FShaderJobCache::AddToCacheAndProcessPending(FShaderCommonCompileJob* Finis
 
 		JobData.DuplicateJobsWaitList = nullptr;
 
-		if (FinishedJob->bSucceeded)
+		if (FinishedJob->bSucceeded && !FinishedJob->bBypassCache)
 		{
-			const bool bAddToDDC = !FinishedJob->bBypassCache && (GShaderCompilerPerShaderDDCGlobal || !(FinishedJob->bIsDefaultMaterial || FinishedJob->bIsGlobalShader));
+			const bool bAddToDDC = GShaderCompilerPerShaderDDCGlobal || !(FinishedJob->bIsDefaultMaterial || FinishedJob->bIsGlobalShader);
 			// we only cache jobs that succeded
 			AddJobOutput(JobData, FinishedJob, InputHash, SaveContext, FinishedDuplicateJobs.Num(), bAddToDDC);
 		}
