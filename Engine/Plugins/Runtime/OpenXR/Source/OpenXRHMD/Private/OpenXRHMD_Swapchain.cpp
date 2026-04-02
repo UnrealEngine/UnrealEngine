@@ -185,7 +185,8 @@ uint8 FOpenXRSwapchain::GetNearestSupportedSwapchainFormat(XrSession InSession, 
 	UE_LOG(LogHMD, Warning, TEXT("Swapchain format not supported (%d), falling back to runtime preferred format (%d)."), PlatformFormat, FallbackPlatformFormat);
 	return FallbackFormat;
 }
-XrSwapchain FOpenXRSwapchain::CreateSwapchain(XrSession InSession, uint32 PlatformFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, void* Next /*= nullptr*/)
+
+XrSwapchain FOpenXRSwapchain::CreateSwapchain(XrSession InSession, uint32 PlatformFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, void* Next /*= nullptr*/)
 {
 	XrSwapchainUsageFlags Usage = 0;
 	if (!(CreateFlags & TexCreate_SRGB))
@@ -227,7 +228,7 @@ XrSwapchain FOpenXRSwapchain::CreateSwapchain(XrSession InSession, uint32 Platfo
 	info.sampleCount = NumSamples;
 	info.width = SizeX;
 	info.height = SizeY;
-	info.faceCount = (Dimension == ETextureDimension::TextureCube) ? 6 : 1;
+	info.faceCount = 1;
 	info.arraySize = ArraySize;
 	info.mipCount = NumMips;
 	if (!XR_ENSURE(xrCreateSwapchain(InSession, &info, &Swapchain)))
@@ -301,7 +302,7 @@ void FOpenXRSwapchain::GetFragmentDensityMaps(TArray<FTextureRHIRef>& OutTexture
 
 
 #ifdef XR_USE_GRAPHICS_API_D3D11
-FXRSwapChainPtr CreateSwapchain_D3D11(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags)
+FXRSwapChainPtr CreateSwapchain_D3D11(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags)
 {
 	TFunction<uint32(uint8)> ToPlatformFormat = [](uint8 InFormat)
 	{
@@ -315,7 +316,7 @@ FXRSwapChainPtr CreateSwapchain_D3D11(XrSession InSession, uint8 Format, uint8& 
 	}
 
 	OutActualFormat = Format;
-	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, ToPlatformFormat(Format), SizeX, SizeY, ArraySize, NumMips, NumSamples, Dimension, CreateFlags);
+	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, ToPlatformFormat(Format), SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags);
 	if (!Swapchain)
 	{
 		return nullptr;
@@ -325,31 +326,19 @@ FXRSwapChainPtr CreateSwapchain_D3D11(XrSession InSession, uint8 Format, uint8& 
 
 	TArray<FTextureRHIRef> TextureChain;
 	TArray<XrSwapchainImageD3D11KHR> Images = EnumerateImages<XrSwapchainImageD3D11KHR>(Swapchain, XR_TYPE_SWAPCHAIN_IMAGE_D3D11_KHR);
-	ETextureCreateFlags SanitizedCreateFlags = SanitizeTextureCreateFlags(CreateFlags);
 	for (const auto& Image : Images)
 	{
-		switch (Dimension)
-		{
-		case ETextureDimension::Texture2D:
-			TextureChain.Add(D3D11RHI->RHICreateTexture2DFromResource(GPixelFormats[Format].UnrealFormat, SanitizedCreateFlags, ClearValueBinding, Image.texture));
-			break;
-		case ETextureDimension::Texture2DArray:
-			TextureChain.Add(D3D11RHI->RHICreateTexture2DArrayFromResource(GPixelFormats[Format].UnrealFormat, SanitizedCreateFlags, ClearValueBinding, Image.texture));
-			break;
-		case ETextureDimension::TextureCube:
-			TextureChain.Add(D3D11RHI->RHICreateTextureCubeFromResource(GPixelFormats[Format].UnrealFormat, SanitizedCreateFlags, ClearValueBinding, Image.texture));
-			break;
-		default:
-			UE_LOG(LogHMD, Error, TEXT("Unsupported texture dimension"));
-			return nullptr;
-		}
+		TextureChain.Add(static_cast<FTextureRHIRef>((ArraySize > 1) ?
+			D3D11RHI->RHICreateTexture2DArrayFromResource(GPixelFormats[Format].UnrealFormat, SanitizeTextureCreateFlags(CreateFlags), ClearValueBinding, Image.texture) :
+			D3D11RHI->RHICreateTexture2DFromResource(GPixelFormats[Format].UnrealFormat, SanitizeTextureCreateFlags(CreateFlags), ClearValueBinding, Image.texture)
+			));
 	}
 	return CreateXRSwapChain<FOpenXRSwapchain>(MoveTemp(TextureChain), (FTextureRHIRef&)TextureChain[0], Swapchain);
 }
 #endif
 
 #ifdef XR_USE_GRAPHICS_API_D3D12
-FXRSwapChainPtr CreateSwapchain_D3D12(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags)
+FXRSwapChainPtr CreateSwapchain_D3D12(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags)
 {
 	TFunction<uint32(uint8)> ToPlatformFormat = [](uint8 InFormat)
 	{
@@ -363,7 +352,7 @@ FXRSwapChainPtr CreateSwapchain_D3D12(XrSession InSession, uint8 Format, uint8& 
 	}
 
 	OutActualFormat = Format;
-	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, ToPlatformFormat(Format), SizeX, SizeY, ArraySize, NumMips, NumSamples, Dimension, CreateFlags);
+	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, ToPlatformFormat(Format), SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags);
 	if (!Swapchain)
 	{
 		return nullptr;
@@ -372,31 +361,19 @@ FXRSwapChainPtr CreateSwapchain_D3D12(XrSession InSession, uint8 Format, uint8& 
 	ID3D12DynamicRHI* DynamicRHI = GetID3D12DynamicRHI();
 	TArray<FTextureRHIRef> TextureChain;
 	TArray<XrSwapchainImageD3D12KHR> Images = EnumerateImages<XrSwapchainImageD3D12KHR>(Swapchain, XR_TYPE_SWAPCHAIN_IMAGE_D3D12_KHR);
-	ETextureCreateFlags SanitizedCreateFlags = SanitizeTextureCreateFlags(CreateFlags);
 	for (const auto& Image : Images)
 	{
-		switch (Dimension)
-		{
-		case ETextureDimension::Texture2D:
-			TextureChain.Add(DynamicRHI->RHICreateTexture2DFromResource(GPixelFormats[Format].UnrealFormat, SanitizedCreateFlags, ClearValueBinding, Image.texture));
-			break;
-		case ETextureDimension::Texture2DArray:
-			TextureChain.Add(DynamicRHI->RHICreateTexture2DArrayFromResource(GPixelFormats[Format].UnrealFormat, SanitizedCreateFlags, ClearValueBinding, Image.texture));
-			break;
-		case ETextureDimension::TextureCube:
-			TextureChain.Add(DynamicRHI->RHICreateTextureCubeFromResource(GPixelFormats[Format].UnrealFormat, SanitizedCreateFlags, ClearValueBinding, Image.texture));
-			break;
-		default:
-			UE_LOG(LogHMD, Error, TEXT("Unsupported texture dimension"));
-			return nullptr;
-		}
+		TextureChain.Add(static_cast<FTextureRHIRef>((ArraySize > 1) ?
+			DynamicRHI->RHICreateTexture2DArrayFromResource(GPixelFormats[Format].UnrealFormat, SanitizeTextureCreateFlags(CreateFlags), ClearValueBinding, Image.texture) :
+			DynamicRHI->RHICreateTexture2DFromResource(GPixelFormats[Format].UnrealFormat, SanitizeTextureCreateFlags(CreateFlags), ClearValueBinding, Image.texture)
+			));
 	}
 	return CreateXRSwapChain<FOpenXRSwapchain>(MoveTemp(TextureChain), (FTextureRHIRef&)TextureChain[0], Swapchain);
 }
 #endif
 
 #ifdef XR_USE_GRAPHICS_API_OPENGL
-FXRSwapChainPtr CreateSwapchain_OpenGL(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags)
+FXRSwapChainPtr CreateSwapchain_OpenGL(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags)
 {
 	Format = FOpenXRSwapchain::GetNearestSupportedSwapchainFormat(InSession, Format);
 	if (!Format)
@@ -405,7 +382,7 @@ FXRSwapChainPtr CreateSwapchain_OpenGL(XrSession InSession, uint8 Format, uint8&
 	}
 
 	OutActualFormat = Format;
-	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, GPixelFormats[Format].PlatformFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, Dimension, CreateFlags);
+	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, GPixelFormats[Format].PlatformFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags);
 	if (!Swapchain)
 	{
 		return nullptr;
@@ -414,31 +391,19 @@ FXRSwapChainPtr CreateSwapchain_OpenGL(XrSession InSession, uint8 Format, uint8&
 	TArray<FTextureRHIRef> TextureChain;
 	IOpenGLDynamicRHI* DynamicRHI = GetIOpenGLDynamicRHI();
 	TArray<XrSwapchainImageOpenGLKHR> Images = EnumerateImages<XrSwapchainImageOpenGLKHR>(Swapchain, XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_KHR);
-	ETextureCreateFlags SanitizedCreateFlags = SanitizeTextureCreateFlags(CreateFlags);
 	for (const auto& Image : Images)
 	{
-		switch (Dimension)
-		{
-		case ETextureDimension::Texture2D:
-			TextureChain.Add(DynamicRHI->RHICreateTexture2DFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, NumMips, NumSamples, 1, ClearValueBinding, Image.image, SanitizedCreateFlags));
-			break;
-		case ETextureDimension::Texture2DArray:
-			TextureChain.Add(DynamicRHI->RHICreateTexture2DArrayFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, 1, ClearValueBinding, Image.image, SanitizedCreateFlags));
-			break;
-		case ETextureDimension::TextureCube:
-			TextureChain.Add(DynamicRHI->RHICreateTextureCubeFromResource(GPixelFormats[Format].UnrealFormat, SizeX, false, NumMips, 1, NumSamples, 1, ClearValueBinding, Image.image, SanitizedCreateFlags));
-			break;
-		default:
-			UE_LOG(LogHMD, Error, TEXT("Unsupported texture dimension"));
-			return nullptr;
-		}
+		FTextureRHIRef NewTexture = (ArraySize > 1) ?
+			DynamicRHI->RHICreateTexture2DArrayFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, 1, ClearValueBinding, Image.image, SanitizeTextureCreateFlags(CreateFlags)) :
+			DynamicRHI->RHICreateTexture2DFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, NumMips, NumSamples, 1, ClearValueBinding, Image.image, SanitizeTextureCreateFlags(CreateFlags));
+		TextureChain.Add(NewTexture.GetReference());
 	}
 	return CreateXRSwapChain<FOpenXRSwapchain>(MoveTemp(TextureChain), (FTextureRHIRef&)TextureChain[0], Swapchain);
 }
 #endif
 
 #ifdef XR_USE_GRAPHICS_API_OPENGL_ES
-FXRSwapChainPtr CreateSwapchain_OpenGLES(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags)
+FXRSwapChainPtr CreateSwapchain_OpenGLES(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags)
 {
 	Format = FOpenXRSwapchain::GetNearestSupportedSwapchainFormat(InSession, Format);
 	if (!Format)
@@ -457,7 +422,7 @@ FXRSwapChainPtr CreateSwapchain_OpenGLES(XrSession InSession, uint8 Format, uint
 
 		Next = &FoveationCreateInfo;
 	}
-	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, GPixelFormats[Format].PlatformFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, Dimension, CreateFlags, Next);
+	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, GPixelFormats[Format].PlatformFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags, Next);
 	if (!Swapchain)
 	{
 		return nullptr;
@@ -466,31 +431,19 @@ FXRSwapChainPtr CreateSwapchain_OpenGLES(XrSession InSession, uint8 Format, uint
 	TArray<FTextureRHIRef> TextureChain;
 	IOpenGLDynamicRHI* DynamicRHI = GetIOpenGLDynamicRHI();
 	TArray<XrSwapchainImageOpenGLESKHR> Images = EnumerateImages<XrSwapchainImageOpenGLESKHR>(Swapchain, XR_TYPE_SWAPCHAIN_IMAGE_OPENGL_ES_KHR);
-	ETextureCreateFlags SanitizedCreateFlags = SanitizeTextureCreateFlags(CreateFlags);
 	for (const auto& Image : Images)
 	{
-		switch (Dimension)
-		{
-		case ETextureDimension::Texture2D:
-			TextureChain.Add(DynamicRHI->RHICreateTexture2DFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, NumMips, NumSamples, 1, ClearValueBinding, Image.image, SanitizedCreateFlags));
-			break;
-		case ETextureDimension::Texture2DArray:
-			TextureChain.Add(DynamicRHI->RHICreateTexture2DArrayFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, 1, ClearValueBinding, Image.image, SanitizedCreateFlags));
-			break;
-		case ETextureDimension::TextureCube:
-			TextureChain.Add(DynamicRHI->RHICreateTextureCubeFromResource(GPixelFormats[Format].UnrealFormat, SizeX, false, NumMips, 1, NumSamples, 1, ClearValueBinding, Image.image, SanitizedCreateFlags));
-			break;
-		default:
-			UE_LOG(LogHMD, Error, TEXT("Unsupported texture dimension"));
-			return nullptr;
-		}
+		FTextureRHIRef NewTexture = (ArraySize > 1) ?
+			DynamicRHI->RHICreateTexture2DArrayFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, 1, ClearValueBinding, Image.image, SanitizeTextureCreateFlags(CreateFlags)) :
+			DynamicRHI->RHICreateTexture2DFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, NumMips, NumSamples, 1, ClearValueBinding, Image.image, SanitizeTextureCreateFlags(CreateFlags));
+		TextureChain.Add(NewTexture.GetReference());
 	}
 	return CreateXRSwapChain<FOpenXRSwapchain>(MoveTemp(TextureChain), (FTextureRHIRef&)TextureChain[0], Swapchain);
 }
 #endif
 
 #ifdef XR_USE_GRAPHICS_API_VULKAN
-FXRSwapChainPtr CreateSwapchain_Vulkan(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureDimension Dimension, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags)
+FXRSwapChainPtr CreateSwapchain_Vulkan(XrSession InSession, uint8 Format, uint8& OutActualFormat, uint32 SizeX, uint32 SizeY, uint32 ArraySize, uint32 NumMips, uint32 NumSamples, ETextureCreateFlags CreateFlags, const FClearValueBinding& ClearValueBinding, ETextureCreateFlags AuxiliaryCreateFlags)
 {
 	TFunction<uint32(uint8)> ToPlatformFormat = [](uint8 InFormat)
 	{
@@ -537,7 +490,8 @@ FXRSwapChainPtr CreateSwapchain_Vulkan(XrSession InSession, uint8 Format, uint8&
 			Next = &VulkanMetaCreateInfo;
 		}
 	}
-	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, ViewFormatList[0], SizeX, SizeY, ArraySize, NumMips, NumSamples, Dimension, CreateFlags, Next);
+
+	XrSwapchain Swapchain = FOpenXRSwapchain::CreateSwapchain(InSession, ViewFormatList[0], SizeX, SizeY, ArraySize, NumMips, NumSamples, CreateFlags, Next);
 	if (!Swapchain)
 	{
 		return nullptr;
@@ -547,23 +501,12 @@ FXRSwapChainPtr CreateSwapchain_Vulkan(XrSession InSession, uint8 Format, uint8&
 
 	TArray<FTextureRHIRef> TextureChain;
 	TArray<XrSwapchainImageVulkanKHR> Images = EnumerateImages<XrSwapchainImageVulkanKHR>(Swapchain, XR_TYPE_SWAPCHAIN_IMAGE_VULKAN_KHR);
-	ETextureCreateFlags SanitizedCreateFlags = SanitizeTextureCreateFlags(CreateFlags);
 	for (const auto& Image : Images)
 	{
-		switch (Dimension)
-		{
-		case ETextureDimension::Texture2D:
-			TextureChain.Add(VulkanRHI->RHICreateTexture2DFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, NumMips, NumSamples, Image.image, SanitizedCreateFlags, ClearValueBinding));
-			break;
-		case ETextureDimension::Texture2DArray:
-			TextureChain.Add(VulkanRHI->RHICreateTexture2DArrayFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, Image.image, SanitizedCreateFlags, ClearValueBinding));
-			break;
-		case ETextureDimension::TextureCube:
-			TextureChain.Add(VulkanRHI->RHICreateTextureCubeFromResource(GPixelFormats[Format].UnrealFormat, SizeX, false, 1 , NumMips, Image.image, SanitizedCreateFlags, ClearValueBinding));
-			break;
-		default:
-			return nullptr;
-		}
+		TextureChain.Add(static_cast<FTextureRHIRef>((ArraySize > 1) ?
+			VulkanRHI->RHICreateTexture2DArrayFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, ArraySize, NumMips, NumSamples, Image.image, SanitizeTextureCreateFlags(CreateFlags), ClearValueBinding) :
+			VulkanRHI->RHICreateTexture2DFromResource(GPixelFormats[Format].UnrealFormat, SizeX, SizeY, NumMips, NumSamples, Image.image, SanitizeTextureCreateFlags(CreateFlags), ClearValueBinding)
+			));
 	}
 	return CreateXRSwapChain<FOpenXRSwapchain>(MoveTemp(TextureChain), (FTextureRHIRef&)TextureChain[0], Swapchain);
 }

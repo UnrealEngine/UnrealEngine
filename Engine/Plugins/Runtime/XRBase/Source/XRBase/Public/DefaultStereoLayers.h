@@ -50,7 +50,6 @@ public:
 #endif
 
 		XRBASE_API FStereoLayerToRenderTransfer(const FLayerDesc& Desc);
-
 		FStereoLayerToRenderTransfer(const FStereoLayerToRenderTransfer&) = default;
 	};
 	

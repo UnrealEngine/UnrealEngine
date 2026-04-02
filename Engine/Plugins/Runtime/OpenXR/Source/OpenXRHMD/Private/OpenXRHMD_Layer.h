@@ -16,7 +16,6 @@ struct FOpenXRLayer
 		FTextureRHIRef			Texture = nullptr;
 		FXRSwapChainPtr			Swapchain = nullptr;
 		FVector2D				SwapchainSize{};
-		ETextureDimension		SwapchainDimension = ETextureDimension::Texture2D;
 		bool					bStaticSwapchain = false;
 		bool					bUpdateTexture = false;
 
@@ -51,5 +50,4 @@ private:
 	void CreateOpenXREquirectLayer(bool bIsStereo, bool bNoAlpha, FTransform PositionTransform, float WorldToMeters, XrSpace Space, TArray<FXrCompositionLayerUnion>& Headers) const;
 	void CreateOpenXREquirect2Layer(bool bIsStereo, bool bNoAlpha, FTransform PositionTransform, float WorldToMeters, XrSpace Space, TArray<FXrCompositionLayerUnion>& Headers) const;
 	void SetupEquirect2(FVector2D Scale, FVector2D Bias, FVector2D Position, FVector2D Size, FTransform PositionTransform, float WorldToMeters, XrCompositionLayerEquirect2KHR& Equirect2) const;
-	void CreateOpenXRCubemapLayer(bool bIsStereo, bool bNoAlpha, FTransform PositionTransform, float WorldToMeters, XrSpace Space, TArray<FXrCompositionLayerUnion>& Headers) const;
 };

@@ -14,13 +14,11 @@ struct FOpenXRSwapchainProperties
 {
 	const FStringView DebugName;
 	uint8 Format;
-	ETextureDimension Dimension;
 	uint32 SizeX;
 	uint32 SizeY;
 	uint32 ArraySize;
 	uint32 NumMips;
 	uint32 NumSamples;
-	
 	ETextureCreateFlags CreateFlags;
 	const FClearValueBinding& ClearValueBinding;
 	ETextureCreateFlags AuxiliaryCreateFlags = ETextureCreateFlags::None;

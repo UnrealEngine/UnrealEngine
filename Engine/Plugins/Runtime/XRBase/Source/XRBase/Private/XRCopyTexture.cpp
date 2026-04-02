@@ -181,53 +181,13 @@ void FXRCopyTextureOptions::SetDisplayMappingOptions(IStereoRenderTargetManager*
 	bNeedsDisplayMapping &= IsFeatureLevelSupported(ShaderPlatform, ERHIFeatureLevel::ES3_1);
 }
 
-static const FMatrix44f FaceToSampleMatrix[6] =
-{
-	FMatrix44f(
-			FVector3f( 1, 0, 0),
-			FVector3f( 0, 0,-1),
-			FVector3f( 0,-1, 0),
-			FVector3f( 0, 0, 0)),
-	FMatrix44f(
-			FVector3f(-1, 0, 0),
-			FVector3f( 0, 0,-1),
-			FVector3f( 0, 1, 0),
-			FVector3f( 0, 0, 0)),
-	FMatrix44f(
-			FVector3f( 0,-1, 0),
-			FVector3f(-1, 0, 0),
-			FVector3f( 0, 0, 1),
-			FVector3f( 0, 0, 0)),
-	FMatrix44f(
-			FVector3f( 0,-1, 0),
-			FVector3f( 1, 0, 0),
-			FVector3f( 0, 0,-1),
-			FVector3f( 0, 0, 0)),
-	FMatrix44f(
-			FVector3f( 0,-1, 0),
-			FVector3f( 0, 0,-1),
-			FVector3f(-1, 0, 0),
-			FVector3f( 0, 0, 0)),
-	FMatrix44f(
-			FVector3f( 0, 1, 0),
-			FVector3f( 0, 0,-1),
-			FVector3f( 1, 0, 0),
-			FVector3f( 0, 0, 0)),
-};
-
 BEGIN_SHADER_PARAMETER_STRUCT(FXRCopyTexturePass, )
 	RDG_TEXTURE_ACCESS(SrcTexture, ERHIAccess::SRVGraphics)
 	RENDER_TARGET_BINDING_SLOTS()
 END_SHADER_PARAMETER_STRUCT()
 
-void XRCopyTexture_InRenderPass(
-	FRHICommandListImmediate& RHICmdList,
-	FRHITexture* SrcTexture,
-	FIntRect SrcRect,
-	FRHITexture* DstTexture,
-	FIntRect DstRect,
-	const FXRCopyTextureOptions& Options,
-	uint32 ArraySlice, uint32 MipLevel)
+void XRCopyTexture_InRenderPass(FRHICommandListImmediate& RHICmdList, FRHITexture* SrcTexture, FIntRect SrcRect, FRHITexture* DstTexture,
+	FIntRect DstRect, const FXRCopyTextureOptions& Options, uint32 ArraySlice, uint32 MipLevel)
 {
 	const FIntRect MipDstRect(DstRect.Min.X >> MipLevel, DstRect.Min.Y >> MipLevel,
 		(DstRect.Max.X + (1U<<MipLevel) - 1U) >> MipLevel, (DstRect.Max.Y + (1U<<MipLevel) - 1U) >> MipLevel);
@@ -321,18 +281,10 @@ void XRCopyTexture_InRenderPass(
 	TShaderRef<FDisplayMappingPS> DisplayMappingPS;
 	TShaderRef<FScreenPS> ScreenPS;
 	TShaderRef<FScreenPSArraySlice> ScreenPSArraySlice;
-	TShaderRef<FOculusOpenXRCubemapPS> CubemapPS;
 
-	bool bIsArraySource = SrcTexture->GetDesc().Dimension == ETextureDimension::Texture2DArray;
-	bool bIsCubeSource = SrcTexture->GetDesc().Dimension == ETextureDimension::TextureCube;
+	bool bIsArraySource = SrcTexture->GetDesc().IsTextureArray();
 
-	if (bIsCubeSource)
-	{
-		TShaderMapRef<FOculusOpenXRCubemapPS> ScreenPSRef(ShaderMap);
-		CubemapPS = ScreenPSRef;
-		PixelShader = ScreenPSRef;
-	}
-	else if (Options.bNeedsDisplayMapping)
+	if (Options.bNeedsDisplayMapping)
 	{
 		FDisplayMappingPS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FDisplayMappingPS::FArraySource>(bIsArraySource);
@@ -380,11 +332,6 @@ void XRCopyTexture_InRenderPass(
 	{
 		SetShaderParametersLegacyPS(RHICmdList, DisplayMappingPS, Options.DstDisplayFormat, Options.DstColorGamut, Options.SrcColorGamut, SrcTexture, PixelSampler, ArraySlice);
 	}
-	else if (CubemapPS.IsValid())
-	{
-		check(ArraySlice < UE_ARRAY_COUNT(FaceToSampleMatrix));
-		SetShaderParametersLegacyPS(RHICmdList, CubemapPS, PixelSampler, SrcTexture, FaceToSampleMatrix[ArraySlice]);
-	}
 
 	IRendererModule& RendererModule = FModuleManager::GetModuleChecked<IRendererModule>(FName("Renderer"));
 	RendererModule.DrawRectangle(
@@ -400,18 +347,11 @@ void XRCopyTexture_InRenderPass(
 }
 
 
-void AddXRCopyTexturePass(
-	FRDGBuilder& GraphBuilder,
-	FRDGEventName&& Name,
-	FRDGTextureRef SrcTexture,
-	FIntRect SrcRect,
-	FRDGTextureRef DstTexture,
-	FIntRect DstRect,
-	const FXRCopyTextureOptions& Options)
+void AddXRCopyTexturePass(FRDGBuilder& GraphBuilder, FRDGEventName&& Name, FRDGTextureRef SrcTexture, FIntRect SrcRect,
+									FRDGTextureRef DstTexture, FIntRect DstRect, const FXRCopyTextureOptions& Options)
 {
-	bool bIsCubeCopy = DstTexture->Desc.Dimension == ETextureDimension::TextureCube && SrcTexture->Desc.Dimension == ETextureDimension::TextureCube;
 	bool bIsArrayCopy = DstTexture->Desc.Dimension == ETextureDimension::Texture2DArray && SrcTexture->Desc.Dimension == ETextureDimension::Texture2DArray;
-	int TotalSlices = bIsCubeCopy ? 6 : bIsArrayCopy ? FMath::Min(DstTexture->Desc.ArraySize, SrcTexture->Desc.ArraySize) : 1;
+	int TotalSlices = bIsArrayCopy ? FMath::Min(DstTexture->Desc.ArraySize, SrcTexture->Desc.ArraySize) : 1;
 
 	bool bSrcHasMips = SrcTexture->Desc.NumMips > 1;
 	int TotalMips = (Options.bOutputMipChain && bSrcHasMips) ? DstTexture->Desc.NumMips : 1;

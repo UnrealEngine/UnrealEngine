@@ -1465,14 +1465,12 @@ FD3D11Texture* FD3D11DynamicRHI::CreateTextureFromResource(bool bTextureArray, b
 		? (bCubeTexture ? ETextureDimension::TextureCubeArray : ETextureDimension::Texture2DArray)
 		: (bCubeTexture ? ETextureDimension::TextureCube      : ETextureDimension::Texture2D     );
 
-	const uint32 RHIArraySize = bCubeTexture ? TextureDesc.ArraySize / 6 : TextureDesc.ArraySize;
-
 	const FRHITextureCreateDesc RHITextureDesc =
 		FRHITextureCreateDesc::Create(TEXT("FD3D11DynamicRHI::CreateTextureFromResource"), Dimension)
 		.SetExtent(TextureDesc.Width, TextureDesc.Height)
 		.SetFormat((EPixelFormat)Format)
 		.SetClearValue(ClearValueBinding)
-		.SetArraySize(RHIArraySize)
+		.SetArraySize(TextureDesc.ArraySize)
 		.SetFlags(TexCreateFlags)
 		.SetNumMips(TextureDesc.MipLevels)
 		.SetNumSamples(TextureDesc.SampleDesc.Count)

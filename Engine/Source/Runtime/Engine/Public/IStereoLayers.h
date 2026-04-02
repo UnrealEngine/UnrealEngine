@@ -16,6 +16,7 @@
 
 class IStereoLayers
 {
+
 	// The pointer to the shape of a stereo layer is wrapped in this simple class that clones and destroys the shape.
 	// This is to avoid having to implement non-default copy and assignment operations for the entire FLayerDesc struct.
 	struct FShapeWrapper
@@ -89,6 +90,7 @@ public:
 	 */
 	struct FLayerDesc
 	{
+
 		FLayerDesc()
 			: Shape(new FQuadLayer())
 		{
@@ -126,9 +128,7 @@ public:
 		ELayerType			PositionType = ELayerType::FaceLocked;
 		// which shape of layer it is. FQuadLayer is the only shape supported by all VR platforms.
 		// queries the shape of the layer at run time
-		template <typename T> 
-		[[nodiscard]] bool HasShape() const { return ensure(Shape.IsValid()) && Shape.Wrapped->GetShapeName() == T::ShapeName; }
-		
+		template <typename T> bool HasShape() const { check(Shape.IsValid()); return Shape.Wrapped->GetShapeName() == T::ShapeName; }
 		// returns Shape cast to the supplied type. It's up to the caller to have ensured the cast is valid before calling this method.
 		template <typename T> T& GetShape() { check(HasShape<T>()); return *static_cast<T*>(Shape.Wrapped.Get()); }
 		template <typename T> const T& GetShape() const { check(HasShape<T>()); return *static_cast<const T*>(Shape.Wrapped.Get()); }
