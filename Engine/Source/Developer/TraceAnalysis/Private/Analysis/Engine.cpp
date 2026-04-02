@@ -736,6 +736,13 @@ uint8 IAnalyzer::FEventFieldInfo::GetSize() const
 	return uint8(Inner->Size);
 }
 
+////////////////////////////////////////////////////////////////////////////////
+uint32 IAnalyzer::FEventFieldInfo::GetRefUid() const
+{
+	const auto* Inner = (const FDispatch::FField*)this;
+	return Inner->RefUid;
+}
+
 
 
 // {{{1 array-reader -----------------------------------------------------------
@@ -2063,6 +2070,7 @@ public:
 	void				LeaveScopeB(uint64 BaseRelativeTimestamp);
 	void				OnVersion(uint32 TransportVersion, uint32 ProtocolVersion) { AnalyzerHub.OnVersion(TransportVersion, ProtocolVersion); }
 #if UE_TRACE_ANALYSIS_DEBUG
+	bool				ShouldWriteDebugLog();
 	void				DebugLogEvent(const FTypeRegistry::FTypeInfo* TypeInfo, uint32 FixedSize, uint32 AuxSize, uint32 Serial);
 	void				DebugLogNewEvent(uint32 Uid, const FTypeRegistry::FTypeInfo* TypeInfo, uint32 EventSize);
 	void				DebugLogEnterScopeEvent(uint32 Uid, uint32 EventSize);
@@ -2272,6 +2280,14 @@ void FAnalysisBridge::DispatchLeaveScope()
 
 #if UE_TRACE_ANALYSIS_DEBUG
 ////////////////////////////////////////////////////////////////////////////////
+bool FAnalysisBridge::ShouldWriteDebugLog()
+{
+	// Example for limiting debug logs to first 100K events...
+	//return (State.TotalEventCount < 100000);
+	return true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 void FAnalysisBridge::DebugLogEvent(const FTypeRegistry::FTypeInfo* TypeInfo, uint32 FixedSize, uint32 AuxSize, uint32 Serial)
 {
 	++State.TotalEventCount;
@@ -2279,23 +2295,27 @@ void FAnalysisBridge::DebugLogEvent(const FTypeRegistry::FTypeInfo* TypeInfo, ui
 	State.TotalEventSize += EventSize;
 
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_BeginStringBuilder();
-	UE_TRACE_ANALYSIS_DEBUG_Appendf("[EVENT %llu]", State.TotalEventCount);
-
-	if (GetActiveThreadId() != ~0u)
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
 	{
-		UE_TRACE_ANALYSIS_DEBUG_Appendf(" Tid=%u", GetActiveThreadId());
-	}
+		UE_TRACE_ANALYSIS_DEBUG_BeginStringBuilder();
+		UE_TRACE_ANALYSIS_DEBUG_Appendf("[EVENT %llu]", State.TotalEventCount);
 
-	UE_TRACE_ANALYSIS_DEBUG_Appendf(" Uid=%u", uint32(TypeInfo->Uid));
+		if (GetActiveThreadId() != ~0u)
+		{
+			UE_TRACE_ANALYSIS_DEBUG_Appendf(" Tid=%u", GetActiveThreadId());
+		}
 
-	const IAnalyzer::FEventTypeInfo& EventTypeInfo = *(IAnalyzer::FEventTypeInfo*)TypeInfo;
-	UE_TRACE_ANALYSIS_DEBUG_Appendf(" (%s.%s)", EventTypeInfo.GetLoggerName(), EventTypeInfo.GetName());
+		UE_TRACE_ANALYSIS_DEBUG_Appendf(" Uid=%u", uint32(TypeInfo->Uid));
 
-	UE_TRACE_ANALYSIS_DEBUG_Appendf(" Size=%u", EventSize);
-	if (AuxSize != 0)
-	{
-		UE_TRACE_ANALYSIS_DEBUG_Appendf(" (%u + %u)", FixedSize, AuxSize);
+		const IAnalyzer::FEventTypeInfo& EventTypeInfo = *(IAnalyzer::FEventTypeInfo*)TypeInfo;
+		UE_TRACE_ANALYSIS_DEBUG_Appendf(" (%s.%s)", EventTypeInfo.GetLoggerName(), EventTypeInfo.GetName());
+
+		UE_TRACE_ANALYSIS_DEBUG_Appendf(" Size=%u", EventSize);
+		if (AuxSize != 0)
+		{
+			UE_TRACE_ANALYSIS_DEBUG_Appendf(" (%u + %u)", FixedSize, AuxSize);
+		}
 	}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 
@@ -2304,7 +2324,10 @@ void FAnalysisBridge::DebugLogEvent(const FTypeRegistry::FTypeInfo* TypeInfo, ui
 		++State.SyncEventCount;
 		State.SyncEventSize += EventSize;
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-		UE_TRACE_ANALYSIS_DEBUG_Appendf(" Sync=%u", Serial);
+		if (bDebugLog)
+		{
+			UE_TRACE_ANALYSIS_DEBUG_Appendf(" Sync=%u", Serial);
+		}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 	}
 	else if (TypeInfo->IsImportant())
@@ -2312,7 +2335,10 @@ void FAnalysisBridge::DebugLogEvent(const FTypeRegistry::FTypeInfo* TypeInfo, ui
 		++State.ImportantNoSyncEventCount;
 		State.ImportantNoSyncEventSize += EventSize;
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-		UE_TRACE_ANALYSIS_DEBUG_Append(" Important");
+		if (bDebugLog)
+		{
+			UE_TRACE_ANALYSIS_DEBUG_Append(" Important");
+		}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 	}
 	else
@@ -2322,7 +2348,10 @@ void FAnalysisBridge::DebugLogEvent(const FTypeRegistry::FTypeInfo* TypeInfo, ui
 	}
 
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_EndStringBuilder();
+	}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 }
 
@@ -2334,8 +2363,12 @@ void FAnalysisBridge::DebugLogNewEvent(uint32 Uid, const FTypeRegistry::FTypeInf
 	State.TotalEventSize += EventSize;
 	State.NewEventSize += EventSize;
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	const uint32 Tid = ETransportTid::Importants; // GetActiveThreadId()
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (NewEvent) Size=%u", State.TotalEventCount, Tid, Uid, EventSize);
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		const uint32 Tid = ETransportTid::Importants; // GetActiveThreadId()
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (NewEvent) Size=%u", State.TotalEventCount, Tid, Uid, EventSize);
+	}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 }
 
@@ -2347,8 +2380,12 @@ void FAnalysisBridge::DebugLogEnterScopeEvent(uint32 Uid, uint32 EventSize)
 	State.TotalEventSize += EventSize;
 	State.EnterScopeEventSize += EventSize;
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope) Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid, EventSize);
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope) Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid, EventSize);
+	}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 }
 
@@ -2360,11 +2397,15 @@ void FAnalysisBridge::DebugLogEnterScopeEvent(uint32 Uid, uint64 RelativeTimesta
 	State.TotalEventSize += EventSize;
 	State.EnterScopeTEventSize += EventSize;
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	check(ThreadInfo);
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_T) Timestamp=(+%llu)=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		RelativeTimestamp, State.Timing.BaseTimestamp + ThreadInfo->PrevTimestamp + RelativeTimestamp,
-		EventSize);
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		check(ThreadInfo);
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_T) Timestamp=(+%llu)=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			RelativeTimestamp, State.Timing.BaseTimestamp + ThreadInfo->PrevTimestamp + RelativeTimestamp,
+			EventSize);
+	}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 }
 
@@ -2376,10 +2417,14 @@ void FAnalysisBridge::DebugLogEnterScopeAEvent(uint32 Uid, uint64 AbsoluteTimest
 	State.TotalEventSize += EventSize;
 	State.EnterScopeTEventSize += EventSize;
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_TA) Timestamp=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		AbsoluteTimestamp,
-		EventSize);
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_TA) Timestamp=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			AbsoluteTimestamp,
+			EventSize);
+	}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 }
 
@@ -2391,10 +2436,14 @@ void FAnalysisBridge::DebugLogEnterScopeBEvent(uint32 Uid, uint64 BaseAbsoluteTi
 	State.TotalEventSize += EventSize;
 	State.EnterScopeTEventSize += EventSize;
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_TB) Timestamp=(+%llu)=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		BaseAbsoluteTimestamp, State.Timing.BaseTimestamp + BaseAbsoluteTimestamp,
-		EventSize);
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (EnterScope_TB) Timestamp=(+%llu)=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			BaseAbsoluteTimestamp, State.Timing.BaseTimestamp + BaseAbsoluteTimestamp,
+			EventSize);
+	}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 }
 
@@ -2406,8 +2455,12 @@ void FAnalysisBridge::DebugLogLeaveScopeEvent(uint32 Uid, uint32 EventSize)
 	State.TotalEventSize += EventSize;
 	State.LeaveScopeEventSize += EventSize;
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope) Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid, EventSize);
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope) Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid, EventSize);
+	}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 }
 
@@ -2419,11 +2472,15 @@ void FAnalysisBridge::DebugLogLeaveScopeEvent(uint32 Uid, uint64 RelativeTimesta
 	State.TotalEventSize += EventSize;
 	State.LeaveScopeTEventSize += EventSize;
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	check(ThreadInfo);
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_T) Timestamp=(+%llu)=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		RelativeTimestamp, State.Timing.BaseTimestamp + ThreadInfo->PrevTimestamp + RelativeTimestamp,
-		EventSize);
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		check(ThreadInfo);
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_T) Timestamp=(+%llu)=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			RelativeTimestamp, State.Timing.BaseTimestamp + ThreadInfo->PrevTimestamp + RelativeTimestamp,
+			EventSize);
+	}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 }
 
@@ -2435,10 +2492,14 @@ void FAnalysisBridge::DebugLogLeaveScopeAEvent(uint32 Uid, uint64 AbsoluteTimest
 	State.TotalEventSize += EventSize;
 	State.LeaveScopeTEventSize += EventSize;
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_TA) Timestamp=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		AbsoluteTimestamp,
-		EventSize);
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_TA) Timestamp=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			AbsoluteTimestamp,
+			EventSize);
+	}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 }
 
@@ -2450,10 +2511,14 @@ void FAnalysisBridge::DebugLogLeaveScopeBEvent(uint32 Uid, uint64 BaseAbsoluteTi
 	State.TotalEventSize += EventSize;
 	State.LeaveScopeTEventSize += EventSize;
 #if UE_TRACE_ANALYSIS_DEBUG_LEVEL >= 2
-	UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_TB) Timestamp=(+%llu)=%llu Size=%u",
-		State.TotalEventCount, GetActiveThreadId(), Uid,
-		BaseAbsoluteTimestamp, State.Timing.BaseTimestamp + BaseAbsoluteTimestamp,
-		EventSize);
+	const bool bDebugLog = ShouldWriteDebugLog();
+	if (bDebugLog)
+	{
+		UE_TRACE_ANALYSIS_DEBUG_LOG("[EVENT %llu] Tid=%u Uid=%u (LeaveScope_TB) Timestamp=(+%llu)=%llu Size=%u",
+			State.TotalEventCount, GetActiveThreadId(), Uid,
+			BaseAbsoluteTimestamp, State.Timing.BaseTimestamp + BaseAbsoluteTimestamp,
+			EventSize);
+	}
 #endif // UE_TRACE_ANALYSIS_DEBUG_LEVEL
 }
 #endif // UE_TRACE_ANALYSIS_DEBUG

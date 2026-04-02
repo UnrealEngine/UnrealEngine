@@ -80,6 +80,9 @@ public:
 
 		/** Gets the size in bytes for the type of this field. */
 		UE_API uint8 GetTypeSize() const;
+
+		/** Gets the Reference Uid for this field. */
+		UE_API uint32 GetRefUid() const;
 	};
 
 	struct FEventFieldHandle

@@ -28,7 +28,8 @@ private:
 	struct FEventInfo
 	{
 		const FEventTypeInfo* TypeInfo = nullptr;
-		uint32 WriterEventId = 0;
+		uint32 WriterEventId = ~0u;
+		bool bIsFilteredOut = false;
 	};
 
 	struct FNameFilterPattern
@@ -39,7 +40,6 @@ private:
 
 	struct FNameFilter
 	{
-		void Init(FAnsiString Filter);
 		bool IsEmpty() const { return Patterns.IsEmpty(); }
 
 		TArray<FNameFilterPattern> Patterns;
@@ -165,6 +165,9 @@ public:
 	uint32 GetNumWarnings() const { return NumWarnings; }
 
 private:
+	void InitNameFilter(FAnsiString InFilter, FNameFilter& OutNameFilter);
+	bool FilterByEventName(const ANSICHAR* LoggerName, const ANSICHAR* EventName);
+
 	virtual void OnAnalysisBegin(const FOnAnalysisContext& Context) override;
 	virtual void OnAnalysisEnd() override;
 	virtual void OnVersion(uint32 InTransportVersion, uint32 InProtocolVersion) /* override */;
@@ -213,8 +216,10 @@ private:
 	FNameFilter IncludeFilter;
 	FNameFilter ExcludeFilter;
 
-	static constexpr uint32 InvalidEventId = (uint32)-1;
+	static constexpr uint32 InvalidEventId = ~0u;
 	static constexpr uint32 MaxKnownEventId = 0xFFFF;
+
+	static constexpr uint32 InvalidWriterEventId = ~0u;
 
 	uint32 TraceNewTraceEventId = InvalidEventId;
 	bool bIsTraceNewTraceEventDetected = false;
