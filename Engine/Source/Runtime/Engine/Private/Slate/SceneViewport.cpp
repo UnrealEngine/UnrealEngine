@@ -906,7 +906,10 @@ FReply FSceneViewport::OnTouchStarted( const FGeometry& MyGeometry, const FPoint
 
 		const FVector2D TouchPosition = CachedCursorPos;
 
-		if(ViewportClient->InputTouch( this, TouchEvent.GetInputDeviceId(), TouchEvent.GetPointerIndex(), ETouchType::Began, TouchPosition, TouchEvent.GetTouchForce(), TouchEvent.GetTouchpadIndex(), TouchEvent.GetEventTimestamp()) )
+		const bool bEventConsumed = ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(),
+			static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex()), ETouchType::Began, TouchPosition, TouchEvent.GetTouchForce(),
+			TouchEvent.GetEventTimestamp());
+		if (bEventConsumed)
 		{
 			const bool bTemporaryCapture = ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown;
 			if (bTemporaryCapture)
@@ -938,8 +941,10 @@ FReply FSceneViewport::OnTouchMoved( const FGeometry& MyGeometry, const FPointer
 		// Switch to the viewport clients world before processing input
 		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
 
-
-		if( !ViewportClient->InputTouch( this, TouchEvent.GetInputDeviceId(), TouchEvent.GetPointerIndex(), ETouchType::Moved, CachedCursorPos, TouchEvent.GetTouchForce(), TouchEvent.GetTouchpadIndex(), TouchEvent.GetEventTimestamp()) )
+		const bool bEventConsumed = ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(),
+			static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex()), ETouchType::Moved, CachedCursorPos, TouchEvent.GetTouchForce(),
+			TouchEvent.GetEventTimestamp());
+		if (!bEventConsumed)
 		{
 			CurrentReplyState = FReply::Unhandled(); 
 		}
@@ -974,7 +979,10 @@ FReply FSceneViewport::OnTouchEnded( const FGeometry& MyGeometry, const FPointer
 		// Switch to the viewport clients world before processing input
 		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
 
-		if( !ViewportClient->InputTouch( this, TouchEvent.GetInputDeviceId(), TouchEvent.GetPointerIndex(), ETouchType::Ended, CurCursorPos, 0.0f, TouchEvent.GetTouchpadIndex(), TouchEvent.GetEventTimestamp()) )
+		const bool bEventConsumed = ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(),
+			static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex()), ETouchType::Ended, CurCursorPos, /* Force */ 0.0f,
+			TouchEvent.GetEventTimestamp());
+		if (!bEventConsumed)
 		{
 			CurrentReplyState = FReply::Unhandled(); 
 		}
@@ -1003,7 +1011,10 @@ FReply FSceneViewport::OnTouchForceChanged(const FGeometry& MyGeometry, const FP
 
 		const FVector2D TouchPosition = MyGeometry.AbsoluteToLocal(TouchEvent.GetScreenSpacePosition()) * MyGeometry.Scale;
 
-		if (!ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(), TouchEvent.GetPointerIndex(), ETouchType::ForceChanged, TouchPosition, TouchEvent.GetTouchForce(), TouchEvent.GetTouchpadIndex(), TouchEvent.GetEventTimestamp()))
+		const bool bEventConsumed = ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(),
+			static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex()), ETouchType::ForceChanged, TouchPosition, TouchEvent.GetTouchForce(), 
+			TouchEvent.GetEventTimestamp());
+		if (!bEventConsumed)
 		{
 			CurrentReplyState = FReply::Unhandled();
 		}
@@ -1027,7 +1038,10 @@ FReply FSceneViewport::OnTouchFirstMove(const FGeometry& MyGeometry, const FPoin
 
 		const FVector2D TouchPosition = MyGeometry.AbsoluteToLocal(TouchEvent.GetScreenSpacePosition()) * MyGeometry.Scale;
 
-		if (!ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(), TouchEvent.GetPointerIndex(), ETouchType::FirstMove, TouchPosition, TouchEvent.GetTouchForce(), TouchEvent.GetTouchpadIndex(), TouchEvent.GetEventTimestamp()))
+		const bool bEventConsumed = ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(),
+			static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex()), ETouchType::FirstMove, TouchPosition, TouchEvent.GetTouchForce(),
+			TouchEvent.GetEventTimestamp());
+		if (!bEventConsumed)
 		{
 			CurrentReplyState = FReply::Unhandled();
 		}

@@ -605,17 +605,23 @@ public:
 	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& Params);
 
 	/** Handles a touch input event.  Returns true. */
-	UE_DEPRECATED(5.6, "Use the version which takes a FInputDeviceId and Timestamp instead.")
-	ENGINE_API bool InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex);
-	
+	UE_DEPRECATED(5.8, "Use the overload that omits TouchpadIndex instead")
+	ENGINE_API bool InputTouch(
+		const FInputDeviceId DeviceId,
+		const uint32 Handle,
+		const ETouchType::Type Type,
+		const FVector2D& TouchLocation,
+		const float Force,
+		const uint32 TouchpadIndex,
+		const uint64 Timestamp);
+
 	/** Handles a touch input event.  Returns true. */
 	ENGINE_API bool InputTouch(
 		const FInputDeviceId DeviceId,
-		uint32 Handle,
-		ETouchType::Type Type,
+		const ETouchIndex::Type TouchId,
+		const ETouchType::Type Type,
 		const FVector2D& TouchLocation,
-		float Force,
-		uint32 TouchpadIndex,
+		const float Force,
 		const uint64 Timestamp);
 
 	/** Handles a motion input event.  Returns true. */

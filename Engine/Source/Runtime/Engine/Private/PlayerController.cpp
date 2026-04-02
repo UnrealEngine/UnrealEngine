@@ -2484,40 +2484,32 @@ bool APlayerController::InputKey(const FInputKeyEventArgs& Params)
 	return bResult;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool APlayerController::InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex)
-{
-	// Use the primary input device id for this player controller. The deprecated code path doesnt have any other way to grab it
-	// and this is a sensible default
-	const FInputDeviceId DeviceId = IPlatformInputDeviceMapper::Get().GetPrimaryInputDeviceForUser(GetPlatformUserId());
-
-	// A timestamp of 0 is invalid because we don't have any way to accurately get one here from deprecated callsites.
-	constexpr uint64 Timestamp = 0u;
-	
-	return InputTouch(DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool APlayerController::InputTouch(
 	const FInputDeviceId DeviceId,
-	uint32 Handle,
-	ETouchType::Type Type,
+	const uint32 Handle,
+	const ETouchType::Type Type,
 	const FVector2D& TouchLocation,
-	float Force,		
-	uint32 TouchpadIndex,
+	const float Force,
+	const uint32 TouchpadIndex,
 	const uint64 Timestamp)
+{
+	return InputTouch(DeviceId, static_cast<ETouchIndex::Type>(Handle), Type, TouchLocation, Force, Timestamp);
+}
+
+bool APlayerController::InputTouch(const FInputDeviceId DeviceId, const ETouchIndex::Type TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation,
+                                   const float Force, const uint64 Timestamp)
 {
 	bool bResult = false;
 	if (PlayerInput)
 	{
-		bResult = PlayerInput->InputTouch(DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
+		bResult = PlayerInput->InputTouch(DeviceId, TouchId, Type, TouchLocation, Force, Timestamp);
 
 		if (bEnableTouchEvents || bEnableTouchOverEvents)
 		{
 			FHitResult HitResult;
 			const bool bHit = GetHitResultAtScreenPosition(TouchLocation, CurrentClickTraceChannel, true, HitResult);
 
-			ProcessTouchHitResult(DeviceId, Handle, Type, TouchLocation, HitResult, bHit);
+			ProcessTouchHitResult(DeviceId, TouchId, Type, TouchLocation, HitResult, bHit);
 		}
 	}
 

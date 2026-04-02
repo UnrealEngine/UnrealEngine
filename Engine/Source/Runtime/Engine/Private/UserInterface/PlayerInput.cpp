@@ -478,27 +478,22 @@ bool UPlayerInput::InputKey(const FInputKeyEventArgs& Params)
 	}
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-bool UPlayerInput::InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex)
-{
-	// No way to get the input device from deprecated code here
-	const FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
-
-	// A timestamp of 0 is invalid because we don't have any way to accurately get one here from deprecated callsites.
-	constexpr uint64 Timestamp = 0u;
-	
-	return InputTouch(DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 bool UPlayerInput::InputTouch(
 		const FInputDeviceId DeviceId,
-		uint32 Handle,
-		ETouchType::Type Type,
+		const uint32 Handle,
+		const ETouchType::Type Type,
 		const FVector2D& TouchLocation,
-		float Force,
-		uint32 TouchpadIndex,
+		const float Force,
+		const uint32 TouchpadIndex,
 		const uint64 Timestamp)
+{
+	checkf(TouchpadIndex == 0, TEXT("We currently assume one touchpad in UPlayerInput::InputTouch. If this triggers, add support for multiple pads"));
+
+	return InputTouch(DeviceId, static_cast<ETouchIndex::Type>(Handle), Type, TouchLocation, Force, Timestamp);
+}
+
+bool UPlayerInput::InputTouch(const FInputDeviceId DeviceId, const ETouchIndex::Type Handle, const ETouchType::Type Type, const FVector2D& TouchLocation,
+	const float Force, const uint64 Timestamp)
 {
 	// if touch disabled from the command line, consume the input and do nothing
 	static bool bTouchDisabled = FParse::Param(FCommandLine::Get(), TEXT("DisableTouch"));
@@ -508,8 +503,6 @@ bool UPlayerInput::InputTouch(
 	}
 
 	// get the current state of each finger
-	checkf(TouchpadIndex == 0, TEXT("We currently assume one touchpad in UPlayerInput::InputTouch. If this triggers, add support for multiple pads"));
-
 	// if the handle is out of bounds, we can't handle it
 	if (Handle >= EKeys::NUM_TOUCH_KEYS)
 	{

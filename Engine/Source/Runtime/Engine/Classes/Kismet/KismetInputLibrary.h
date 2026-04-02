@@ -307,6 +307,7 @@ class UKismetInputLibrary : public UBlueprintFunctionLibrary
 	static ENGINE_API int32 PointerEvent_GetPointerIndex(const FPointerEvent& Input);
 
 	/** Returns the index of the touch pad that generated this event (for platforms with multiple touch pads per user) */
+	UE_DEPRECATED(5.8, "TouchpadIndex is was never fully implemented and has been retired.")
 	UFUNCTION(BlueprintPure, meta=( DisplayName = "Get Touchpad Index" ), Category="Input|PointerEvent")
 	static ENGINE_API int32 PointerEvent_GetTouchpadIndex(const FPointerEvent& Input);
 

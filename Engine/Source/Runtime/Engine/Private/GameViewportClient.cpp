@@ -901,15 +901,8 @@ bool UGameViewportClient::InputChar(FViewport* InViewport, int32 ControllerId, T
 	return bResult;
 }
 
-bool UGameViewportClient::InputTouch(
-	FViewport* InViewport,
-	const FInputDeviceId DeviceId,
-	uint32 Handle,
-	ETouchType::Type Type,
-	const FVector2D& TouchLocation,
-	float Force,
-	uint32 TouchpadIndex,
-	const uint64 Timestamp)
+bool UGameViewportClient::InputTouch(FViewport* const InViewport, const FInputDeviceId DeviceId, const ETouchIndex::Type TouchId, const ETouchType::Type Type,
+	const FVector2D& TouchLocation, const float Force, const uint64 Timestamp)
 {
 	if (IgnoreInput())
 	{
@@ -917,13 +910,13 @@ bool UGameViewportClient::InputTouch(
 	}
 
 	// route to subsystems that care
-	bool bResult = (ViewportConsole ? ViewportConsole->InputTouch(DeviceId, Handle, Type, TouchLocation, Force, Timestamp, TouchpadIndex) : false);
+	bool bResult = (ViewportConsole ? ViewportConsole->InputTouch(DeviceId, TouchId, Type, TouchLocation, Force, Timestamp) : false);
 	if (!bResult)
 	{
 		ULocalPlayer* const TargetPlayer = GEngine->GetLocalPlayerFromInputDevice(this, DeviceId);
 		if (TargetPlayer && TargetPlayer->PlayerController)
 		{
-			bResult = TargetPlayer->PlayerController->InputTouch(DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
+			bResult = TargetPlayer->PlayerController->InputTouch(DeviceId, TouchId, Type, TouchLocation, Force, Timestamp);
 		}
 	}
 

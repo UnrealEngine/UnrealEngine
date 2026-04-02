@@ -1789,19 +1789,37 @@ public:
 	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& Params);
 
 	/** Handles a touch screen action */
-	UE_DEPRECATED(5.6, "Use the version which takes in a DeviceId and Timestamp instead.")
-	ENGINE_API virtual bool InputTouch(uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, FDateTime DeviceTimestamp, uint32 TouchpadIndex) final;
-
-	/** Handles a touch screen action */
+	UE_DEPRECATED(5.8, "Use the overload that omits TouchpadIndex instead")
 	ENGINE_API virtual bool InputTouch(
 		const FInputDeviceId DeviceId,
-		uint32 Handle,
-		ETouchType::Type Type,
+		const uint32 Handle,
+		const ETouchType::Type Type,
 		const FVector2D& TouchLocation,
-		float Force,		
-		uint32 TouchpadIndex,
+		const float Force,
+		const uint32 TouchpadIndex,
+		const uint64 Timestamp) final;
+
+	/**
+	 * Allow the player-controller to process a touch event received by the viewport-client.
+	 * If the player-controller uses the event, it should return true.  If true is returned, the viewport-client will not offer it to the next
+	 * candidate.
+	 * 
+	 * @param	DeviceId - The input device that was touched.
+	 * @param	TouchId - Identifier unique to this ongoing touch (i.e. finger).
+	 * @param	Type - What kind of touch event this is (see ETouchType).
+	 * @param	TouchLocation - Viewport-relative position of the touch.
+	 * @param	Force - How hard the touch is.
+	 * @param	Timestamp - The timestamp of when this input event was originally polled in the form of CPU cycles.
+	 * @return	True to consume the event, false to pass it on.
+	 */
+	ENGINE_API virtual bool InputTouch(
+		const FInputDeviceId DeviceId,
+		const ETouchIndex::Type TouchId,
+		const ETouchType::Type Type,
+		const FVector2D& TouchLocation,
+		const float Force,
 		const uint64 Timestamp);
-	
+
 	/** Handles motion control */
 	UE_DEPRECATED(5.6, "Use the version which takes in a DeviceId and Timestamp instead.")
 	ENGINE_API virtual bool InputMotion(const FVector& Tilt, const FVector& RotationRate, const FVector& Gravity, const FVector& Acceleration) final;

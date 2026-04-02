@@ -76,7 +76,8 @@ bool UCommonGameViewportClient::InputAxis(const FInputKeyEventArgs& Args)
 	return Super::InputAxis(Args);
 }
 
-bool UCommonGameViewportClient::InputTouch(FViewport* InViewport, const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, float Force, uint32 TouchpadIndex, const uint64 Timestamp)
+bool UCommonGameViewportClient::InputTouch(FViewport* const InViewport, const FInputDeviceId DeviceId, const ETouchIndex::Type TouchId, const ETouchType::Type Type,
+	const FVector2D& TouchLocation, const float Force, const uint64 Timestamp)
 {
 #if ALLOW_CONSOLE
 	if (ViewportConsole != nullptr && (ViewportConsole->ConsoleState != NAME_Typing) && (ViewportConsole->ConsoleState != NAME_Open))
@@ -90,10 +91,10 @@ bool UCommonGameViewportClient::InputTouch(FViewport* InViewport, const FInputDe
 		int32 ControllerId = IPlatformInputDeviceMapper::Get().GetUserIndexForPlatformUser(UserId);
 		 
 		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (!OnRerouteTouchInput().ExecuteIfBound(DeviceId, Handle, Type, TouchLocation, Result) &&
-			!OnRerouteTouch().ExecuteIfBound(ControllerId, Handle, Type, TouchLocation, Result))
+		if (!OnRerouteTouchInput().ExecuteIfBound(DeviceId, TouchId, Type, TouchLocation, Result) &&
+			!OnRerouteTouch().ExecuteIfBound(ControllerId, TouchId, Type, TouchLocation, Result))
 		{
-			HandleRerouteTouch(DeviceId, Handle, Type, TouchLocation, Result);
+			HandleRerouteTouch(DeviceId, TouchId, Type, TouchLocation, Result);
 		}
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
@@ -103,7 +104,7 @@ bool UCommonGameViewportClient::InputTouch(FViewport* InViewport, const FInputDe
 		}
 	}
 
-	return Super::InputTouch(InViewport, DeviceId, Handle, Type, TouchLocation, Force, TouchpadIndex, Timestamp);
+	return Super::InputTouch(InViewport, DeviceId, TouchId, Type, TouchLocation, Force, Timestamp);
 }
 
 void UCommonGameViewportClient::MouseMove(FViewport* InViewport, int32 X, int32 Y)

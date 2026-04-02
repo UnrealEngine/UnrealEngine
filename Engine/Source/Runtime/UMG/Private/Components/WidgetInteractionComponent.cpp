@@ -515,8 +515,7 @@ void UWidgetInteractionComponent::PressPointerKey(FKey Key)
 			false,
 			false,
 			FModifierKeysState(),
-			0,
-			VirtualUser->GetUserIndex());		
+			TOptional(VirtualUser->GetUserIndex()));
 	}
 	else
 	{
@@ -588,8 +587,7 @@ void UWidgetInteractionComponent::ReleasePointerKey(FKey Key)
 			false,
 			false,
 			FModifierKeysState(),
-			0,
-			VirtualUser->GetUserIndex());
+			TOptional(VirtualUser->GetUserIndex()));
 	}
 	else
 	{

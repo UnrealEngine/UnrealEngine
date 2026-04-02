@@ -304,7 +304,9 @@ int32 UKismetInputLibrary::PointerEvent_GetPointerIndex(const FPointerEvent& Inp
 
 int32 UKismetInputLibrary::PointerEvent_GetTouchpadIndex(const FPointerEvent& Input)
 {
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return Input.GetTouchpadIndex();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UKismetInputLibrary::PointerEvent_IsTouchEvent(const FPointerEvent& Input)

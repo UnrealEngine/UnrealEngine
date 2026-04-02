@@ -853,19 +853,20 @@ public:
 		, bIsTouchFirstMove(false)
 	{ }
 
+	UE_DEPRECATED(5.8, "TouchpadIndex is was never fully implemented and has been retired.")
 	FPointerEvent(
-		uint32 InUserIndex,
-		uint32 InPointerIndex,
+		const uint32 InUserIndex,
+		const uint32 InPointerIndex,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
 		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
-		float InForce,
-		bool bPressLeftMouseButton,
-		bool bInIsForceChanged = false,
-		bool bInIsFirstMove = false,
-		const FModifierKeysState& InModifierKeys = FModifierKeysState(),
-		uint32 InTouchpadIndex=0
-		)
-	: FInputEvent(InModifierKeys, InUserIndex, false)
+		const float InForce,
+		const bool bPressLeftMouseButton,
+		const bool bInIsForceChanged,
+		const bool bInIsFirstMove,
+		const FModifierKeysState& InModifierKeys,
+		const uint32 InTouchpadIndex
+	)
+		: FInputEvent(InModifierKeys, InUserIndex, false)
 		, ScreenSpacePosition(InScreenSpacePosition)
 		, LastScreenSpacePosition(InLastScreenSpacePosition)
 		, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
@@ -881,18 +882,82 @@ public:
 		, bIsTouchForceChanged(bInIsForceChanged)
 		, bIsTouchFirstMove(bInIsFirstMove)
 	{ }
-	
+
 	FPointerEvent(
-		FInputDeviceId InDeviceId,
-		uint32 InPointerIndex,
+		const uint32 InUserIndex,
+		const uint32 InPointerIndex,
 		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
 		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
-		float InForce,
-		bool bPressLeftMouseButton,
-		bool bInIsForceChanged = false,
-		bool bInIsFirstMove = false,
+		const float InForce,
+		const bool bPressLeftMouseButton,
+		const bool bInIsForceChanged = false,
+		const bool bInIsFirstMove = false,
+		const FModifierKeysState& InModifierKeys = FModifierKeysState()
+	)
+		: FInputEvent(InModifierKeys, InUserIndex, false)
+		, ScreenSpacePosition(InScreenSpacePosition)
+		, LastScreenSpacePosition(InLastScreenSpacePosition)
+		, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
+		, PressedButtons(bPressLeftMouseButton ? FTouchKeySet::StandardSet : FTouchKeySet::EmptySet)
+		, EffectingButton(EKeys::LeftMouseButton)
+		, PointerIndex(InPointerIndex)
+		, TouchpadIndex(0)
+		, Force(InForce)
+		, bIsTouchEvent(true)
+		, GestureType(EGestureEvent::None)
+		, WheelOrGestureDelta(0.0f, 0.0f)
+		, bIsDirectionInvertedFromDevice(false)
+		, bIsTouchForceChanged(bInIsForceChanged)
+		, bIsTouchFirstMove(bInIsFirstMove)
+	{
+	}
+
+	FPointerEvent(
+		const FInputDeviceId InDeviceId,
+		const uint32 InPointerIndex,
+		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
+		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const float InForce,
+		const bool bPressLeftMouseButton,
+		const bool bInIsForceChanged = false,
+		const bool bInIsFirstMove = false,
 		const FModifierKeysState& InModifierKeys = FModifierKeysState(),
-		uint32 InTouchpadIndex=0,
+		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
+	)
+	: FInputEvent(InModifierKeys, InDeviceId, false)
+		, ScreenSpacePosition(InScreenSpacePosition)
+		, LastScreenSpacePosition(InLastScreenSpacePosition)
+		, CursorDelta(FVector2f(InScreenSpacePosition) - FVector2f(InLastScreenSpacePosition))
+		, PressedButtons(bPressLeftMouseButton ? FTouchKeySet::StandardSet : FTouchKeySet::EmptySet)
+		, EffectingButton(EKeys::LeftMouseButton)
+		, PointerIndex(InPointerIndex)
+		, TouchpadIndex(0)
+		, Force(InForce)
+		, bIsTouchEvent(true)
+		, GestureType(EGestureEvent::None)
+		, WheelOrGestureDelta(0.0f, 0.0f)
+		, bIsDirectionInvertedFromDevice(false)
+		, bIsTouchForceChanged(bInIsForceChanged)
+		, bIsTouchFirstMove(bInIsFirstMove)
+	{
+		if (InOptionalSlateUserIndex.IsSet())
+		{
+			UserIndex = InOptionalSlateUserIndex.GetValue();
+		}
+	}
+
+	UE_DEPRECATED(5.8, "TouchpadIndex is was never fully implemented and has been retired.")
+	FPointerEvent(
+		const FInputDeviceId InDeviceId,
+		const uint32 InPointerIndex,
+		const UE::Slate::FDeprecateVector2DParameter& InScreenSpacePosition,
+		const UE::Slate::FDeprecateVector2DParameter& InLastScreenSpacePosition,
+		const float InForce,
+		const bool bPressLeftMouseButton,
+		const bool bInIsForceChanged,
+		const bool bInIsFirstMove,
+		const FModifierKeysState& InModifierKeys,
+		const uint32 InTouchpadIndex,
 		const TOptional<int32> InOptionalSlateUserIndex = TOptional<int32>()
 	)
 	: FInputEvent(InModifierKeys, InDeviceId, false)
@@ -979,7 +1044,7 @@ public:
 	/** Returns the unique identifier of the pointer (e.g., finger index) */
 	uint32 GetPointerIndex() const { return PointerIndex; }
 
-	/** Returns the index of the touch pad that generated this event (for platforms with multiple touch pads per user) */
+	UE_DEPRECATED(5.8, "TouchpadIndex is was never fully implemented and has been retired.")
 	uint32 GetTouchpadIndex() const { return TouchpadIndex; }
 
 	/** Returns the force of a touch (1.0f is mapped to an general touch force, < 1 is "light", > 1 is "heavy", and 10 is the max force possible) */
