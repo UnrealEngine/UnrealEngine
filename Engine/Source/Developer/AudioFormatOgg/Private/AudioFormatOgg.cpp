@@ -528,24 +528,14 @@ public:
  * Module for ogg audio compression
  */
 
-static IAudioFormat* Singleton = NULL;
-
 class FAudioPlatformOggModule : public IAudioFormatModule
 {
 public:
-	virtual ~FAudioPlatformOggModule()
-	{
-		delete Singleton;
-		Singleton = NULL;
-	}
 	virtual IAudioFormat* GetAudioFormat()
 	{
-		if (!Singleton)
-		{
-			LoadVorbisLibraries();
-			Singleton = new FAudioFormatOgg();
-		}
-		return Singleton;
+		LoadVorbisLibraries();
+		static FAudioFormatOgg Instance;
+		return &Instance;
 	}
 };
 

@@ -789,10 +789,8 @@ bool FVorbisAudioInfo::HasError() const
 
 void LoadVorbisLibraries()
 {
-	static bool bIsInitialized = false;
-	if (!bIsInitialized)
+	static const bool bDone = []() -> bool
 	{
-		bIsInitialized = true;
 #if WITH_OGGVORBIS_DLL && WITH_OGGVORBIS
 		//@todo if ogg is every ported to another platform, then use the platform abstraction to load these DLLs
 		// Load the Ogg dlls
@@ -846,7 +844,9 @@ void LoadVorbisLibraries()
 #elif WITH_OGGVORBIS
 		bDllLoaded = true;
 #endif	//WITH_OGGVORBIS_DLL
-	}
+		return true;
+	}();
+	(void)bDone;
 }
 
 #endif		// WITH_OGGVORBIS
