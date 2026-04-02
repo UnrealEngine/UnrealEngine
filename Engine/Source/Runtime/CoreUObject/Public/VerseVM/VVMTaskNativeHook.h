@@ -17,7 +17,7 @@ struct VTask;
 struct FAccessContext;
 struct VEmergentType;
 
-struct VTaskNativeHook : VCell
+struct AUTORTFM_DISABLE VTaskNativeHook : VCell
 {
 	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
@@ -49,11 +49,11 @@ protected:
 	using InvokerType = void (*)(FAllocationContext, VTaskNativeHook*, VTask*);
 	using DestructorType = void (*)(VTaskNativeHook*);
 
-	VTaskNativeHook(FAllocationContext Context, InvokerType InInvoker, InvokerType InTransactionalInvoker, DestructorType InDestructor)
+	VTaskNativeHook(FAllocationContext Context)
 		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
-		, Invoker(InInvoker)
-		, TransactionalInvoker(InTransactionalInvoker)
-		, Destructor(InDestructor)
+		, Invoker([](FAllocationContext, VTaskNativeHook*, VTask*) { VERSE_UNREACHABLE(); })
+		, TransactionalInvoker([](FAllocationContext, VTaskNativeHook*, VTask*) { VERSE_UNREACHABLE(); })
+		, Destructor([](VTaskNativeHook*) {})
 	{
 	}
 
@@ -62,43 +62,51 @@ protected:
 		Destructor(this);
 	}
 
-private:
 	InvokerType Invoker;
 	InvokerType TransactionalInvoker;
 	DestructorType Destructor;
 };
 
-template <typename FunctorTypeDecayed>
+template <typename FunctorTypeDecayed, bool bTransactional>
 struct TTaskNativeHook : VTaskNativeHook
 {
 	template <typename FunctorType>
-	TTaskNativeHook(FAllocationContext Context, FunctorType&& InFunc)
-		: VTaskNativeHook(Context, Invoker, TransactionalInvoker, Destructor)
+	AUTORTFM_DISABLE TTaskNativeHook(FAllocationContext Context, FunctorType&& InFunc)
+		: VTaskNativeHook(Context)
 		, Func(EInPlace::InPlace, Forward<FunctorType>(InFunc))
 	{
+		if constexpr (bTransactional)
+		{
+			AutoRTFM::RecordOpenWrite(&Invoker);
+			AutoRTFM::RecordOpenWrite(&TransactionalInvoker);
+			AutoRTFM::RecordOpenWrite(&Destructor);
+		}
+		Invoker = InvokerImpl;
+		TransactionalInvoker = TransactionalInvokerImpl;
+		Destructor = DestructorImpl;
 	}
 
-	static void Invoker(FAllocationContext Context, VTaskNativeHook* InThis, VTask* Task)
+	static void InvokerImpl(FAllocationContext Context, VTaskNativeHook* InThis, VTask* Task)
 	{
 		TTaskNativeHook* This = static_cast<TTaskNativeHook*>(InThis);
 		This->Func.GetValue()(Context, Task);
 		This->Func.Reset();
 	}
 
-	static void TransactionalInvoker(FAllocationContext Context, VTaskNativeHook* This, VTask* Task)
+	AUTORTFM_DISABLE static void TransactionalInvokerImpl(FAllocationContext Context, VTaskNativeHook* This, VTask* Task)
 	{
-		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] { Invoker(Context, This, Task); });
+		AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&] { InvokerImpl(Context, This, Task); });
 		V_DIE_UNLESS(Status == AutoRTFM::ETransactionStatus::Executing);
 	}
 
-	static void Destructor(VTaskNativeHook* This)
+	static void DestructorImpl(VTaskNativeHook* This)
 	{
 		// Destroy only what's not already contained in the base class
 		static_cast<TTaskNativeHook*>(This)->Func.~TOptional();
 	}
 
 	template <typename FunctorType>
-	static TTaskNativeHook& New(FAllocationContext Context, FunctorType&& InFunc)
+	AUTORTFM_DISABLE static TTaskNativeHook& New(FAllocationContext Context, FunctorType&& InFunc)
 	{
 		std::byte* Allocation = std::is_trivially_destructible_v<FunctorTypeDecayed>
 								  ? Context.AllocateFastCell(sizeof(TTaskNativeHook))
@@ -119,7 +127,7 @@ VTaskNativeHook& VTaskNativeHook::New(FAllocationContext Context, FunctorType&& 
 	static_assert(!AutoRTFM::IsDisabled(FunctorTypeAutoRTFMMode), "FunctorType must not be AutoRTFM-disabled");
 #endif
 
-	return TTaskNativeHook<FunctorTypeDecayed>::New(Context, Forward<FunctorType>(Func));
+	return TTaskNativeHook<FunctorTypeDecayed, /*bTransactional*/ true>::New(Context, Forward<FunctorType>(Func));
 }
 
 template <typename FunctorType, typename FunctorTypeDecayed>
@@ -134,7 +142,7 @@ VTaskNativeHook& VTaskNativeHook::NewOpen(FAllocationContext Context, FunctorTyp
 			Func(Context, Task);
 		}
 	};
-	return TTaskNativeHook<FOpenFunctor>::New(Context, FOpenFunctor(Forward<FunctorType>(Func)));
+	return TTaskNativeHook<FOpenFunctor, /*bTransactional*/ false>::New(Context, FOpenFunctor(Forward<FunctorType>(Func)));
 }
 
 } // namespace Verse
