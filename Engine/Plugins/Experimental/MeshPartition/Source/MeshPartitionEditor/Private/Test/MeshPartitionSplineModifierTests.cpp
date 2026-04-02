@@ -626,6 +626,129 @@ TEST_CLASS_WITH_FLAGS(SplineModifierTests, "MeshPartition.Modifier.Splines", EAu
 				});
 	}
 
+	TEST_METHOD(Verify_Bounds_Expand_By_Uniform_Spline_Scale)
+	{
+		const float UniformScaleY = 3.0f;
+		for (int32 PointIndex = 0; PointIndex < SplineComponent->GetNumberOfSplinePoints(); ++PointIndex)
+		{
+			SplineComponent->SetScaleAtSplinePoint(PointIndex, FVector(1.0f, UniformScaleY, 1.0f));
+		}
+		SplineComponent->UpdateSpline();
+
+		VerifyBoundsContainScaledFalloff(UniformScaleY);
+	}
+
+	TEST_METHOD(Verify_Bounds_Expand_By_Max_Spline_Scale)
+	{
+		// Set varying scale values — bounds should use the maximum.
+		SplineComponent->SetScaleAtSplinePoint(0, FVector(1.0f, 1.0f, 1.0f));
+		SplineComponent->SetScaleAtSplinePoint(1, FVector(1.0f, 5.0f, 1.0f));
+		SplineComponent->SetScaleAtSplinePoint(2, FVector(1.0f, 2.0f, 1.0f));
+		SplineComponent->UpdateSpline();
+
+		VerifyBoundsContainScaledFalloff(5.0f);
+	}
+
+	TEST_METHOD(Verify_Bounds_Account_For_Hermite_Tangent_Overshoot)
+	{
+		// Create a spline with a sharp step in scale: 1, 1, 10, 10, 1.
+		// The transition from 10 back to 1 at point 3->4 gives point 3 a large negative
+		// auto-tangent (from the asymmetry of its neighbors 10 and 1), which causes the
+		// Hermite interpolation to overshoot above 10 in the segment between points 2 and 3.
+		SplineComponent->ClearSplinePoints();
+		SplineComponent->AddSplinePoint(FVector(0.0f, 0.0f, 0.0f), ESplineCoordinateSpace::World, false);
+		SplineComponent->AddSplinePoint(FVector(100.0f, 0.0f, 0.0f), ESplineCoordinateSpace::World, false);
+		SplineComponent->AddSplinePoint(FVector(200.0f, 0.0f, 0.0f), ESplineCoordinateSpace::World, false);
+		SplineComponent->AddSplinePoint(FVector(300.0f, 0.0f, 0.0f), ESplineCoordinateSpace::World, false);
+		SplineComponent->AddSplinePoint(FVector(400.0f, 0.0f, 0.0f), ESplineCoordinateSpace::World, false);
+		SplineComponent->UpdateSpline();
+
+		SplineComponent->SetScaleAtSplinePoint(0, FVector(1.0f, 1.0f, 1.0f));
+		SplineComponent->SetScaleAtSplinePoint(1, FVector(1.0f, 1.0f, 1.0f));
+		SplineComponent->SetScaleAtSplinePoint(2, FVector(1.0f, 10.0f, 1.0f));
+		SplineComponent->SetScaleAtSplinePoint(3, FVector(1.0f, 10.0f, 1.0f));
+		SplineComponent->SetScaleAtSplinePoint(4, FVector(1.0f, 1.0f, 1.0f));
+		SplineComponent->UpdateSpline();
+
+		SplineModifier->SetUseSplineScaleForFalloff(true);
+		SplineModifier->SetExpandBoundsBySplineScale(true);
+		SplineModifier->UpdateSplineData();
+
+		const FSplineCurves SplineCurves = SplineComponent->GetSplineCurves();
+
+		// Get the max absolute scale value at the curve control points
+
+		float MaxControlPointScaleY = 0.0f;
+		for (const FInterpCurvePoint<FVector>& ScalePoint : SplineCurves.Scale.Points)
+		{
+			MaxControlPointScaleY = FMath::Max(MaxControlPointScaleY, FMath::Abs(ScalePoint.OutVal.Y));
+		}
+
+		// Sample the scale curve to verify that overshoot actually occurs — the interpolated
+		// scale should exceed the maximum control point value somewhere along the spline.
+
+		float MaxSampledScaleY = 0.0f;
+		const int32 NumSamples = 9;
+		for (int32 SampleIndex = 0; SampleIndex <= NumSamples; ++SampleIndex)
+		{
+			const float T = SplineCurves.Scale.Points[0].InVal +
+				(SplineCurves.Scale.Points.Last().InVal - SplineCurves.Scale.Points[0].InVal) * SampleIndex / NumSamples;
+			const float SampledScaleY = SplineCurves.Scale.Eval(T).Y;
+			MaxSampledScaleY = FMath::Max(MaxSampledScaleY, FMath::Abs(SampledScaleY));
+		}
+
+		// Verify the test setup actually produces overshoot — if not, the test is not meaningful.
+		ASSERT_THAT(IsTrue(MaxSampledScaleY > MaxControlPointScaleY,
+			*FString::Printf(TEXT("Test setup should produce interpolation overshoot: MaxSampledScaleY (%.2f) should be > MaxControlPointScaleY (%.2f)"),
+				MaxSampledScaleY, MaxControlPointScaleY)));
+
+		// Now verify the bounds account for it.
+		const TArray<FBox> Bounds = SplineModifier->ComputeBounds();
+		ASSERT_THAT(IsTrue(Bounds.Num() > 0, TEXT("ComputeBounds returned no bounds")));
+
+		const float FalloffDistance = SplineModifier->GetFalloffDistance();
+		const FVector Extent = Bounds[0].GetExtent();
+
+		ASSERT_THAT(IsTrue(Extent.Y > FalloffDistance * MaxControlPointScaleY,
+			*FString::Printf(TEXT("Bounds Y extent (%.2f) should be > FalloffDistance * MaxControlPointScaleY (%.2f) due to tangent overshoot"),
+				Extent.Y, FalloffDistance * MaxControlPointScaleY)));
+	}
+
+	TEST_METHOD(Verify_Bounds_Use_FalloffBoundsMultiplier_When_ExpandBySplineScale_Disabled)
+	{
+		// When bExpandBoundsBySplineScale is false, the bounds should use FalloffBoundsMultiplier
+		// instead of computing from spline scale.
+		const float MultiplierValue = 4.0f;
+
+		// Set a large spline scale that would produce bigger bounds if bExpandBoundsBySplineScale were true.
+		SplineComponent->SetScaleAtSplinePoint(0, FVector(1.0f, 8.0f, 1.0f));
+		SplineComponent->SetScaleAtSplinePoint(1, FVector(1.0f, 8.0f, 1.0f));
+		SplineComponent->SetScaleAtSplinePoint(2, FVector(1.0f, 8.0f, 1.0f));
+		SplineComponent->UpdateSpline();
+
+		SplineModifier->SetUseSplineScaleForFalloff(true);
+		SplineModifier->SetExpandBoundsBySplineScale(false);
+		SplineModifier->SetFalloffBoundsMultiplier(MultiplierValue);
+		SplineModifier->UpdateSplineData();
+
+		const TArray<FBox> Bounds = SplineModifier->ComputeBounds();
+		ASSERT_THAT(IsTrue(Bounds.Num() > 0, TEXT("ComputeBounds returned no bounds")));
+
+		const FVector Extent = Bounds[0].GetExtent();
+		const float FalloffDistance = SplineModifier->GetFalloffDistance();
+
+		// Bounds should reflect FalloffBoundsMultiplier (4.0), not the spline scale (8.0).
+		const float ExpectedExtent = FalloffDistance * MultiplierValue;
+		const float OverExpectedExtent = FalloffDistance * 8.0f;
+
+		ASSERT_THAT(IsTrue(Extent.Y >= ExpectedExtent,
+			*FString::Printf(TEXT("Bounds Y extent (%.2f) should be >= FalloffDistance * FalloffBoundsMultiplier = %.2f"),
+				Extent.Y, ExpectedExtent)));
+		ASSERT_THAT(IsTrue(Extent.Y < OverExpectedExtent,
+			*FString::Printf(TEXT("Bounds Y extent (%.2f) should be < FalloffDistance * SplineScale = %.2f (should not use spline scale)"),
+				Extent.Y, OverExpectedExtent)));
+	}
+
 	AFTER_EACH()
 	{
 		ScopedEditorWorld.Reset();
@@ -1124,6 +1247,31 @@ TEST_CLASS_WITH_FLAGS(SplineModifierTests, "MeshPartition.Modifier.Splines", EAu
 					const FString TestName = *TransformTestName + TEXT("_Updated");
 					CompareToReferenceAsset(TestName);
 				});
+	}
+
+	/**
+	 * Verifies that ComputeBounds produces a box whose Y extent is at least
+	 * FalloffDistance * ExpectedMinMultiplier when bUseSplineScaleForFalloff and
+	 * bExpandBoundsBySplineScale are both enabled.
+	 */
+	void VerifyBoundsContainScaledFalloff(float ExpectedMinMultiplier)
+	{
+		SplineModifier->SetUseSplineScaleForFalloff(true);
+		SplineModifier->SetExpandBoundsBySplineScale(true);
+		SplineModifier->UpdateSplineData();
+
+		const TArray<FBox> Bounds = SplineModifier->ComputeBounds();
+		ASSERT_THAT(IsTrue(Bounds.Num() > 0, TEXT("ComputeBounds returned no bounds")));
+
+		const FVector Extent = Bounds[0].GetExtent();
+		const float FalloffDistance = SplineModifier->GetFalloffDistance();
+		const float ExpectedMinExtent = FalloffDistance * ExpectedMinMultiplier;
+
+		// The bounds extent in Y should be at least the scaled falloff distance.
+		// (The spline runs along X, so falloff expands primarily in Y.)
+		ASSERT_THAT(IsTrue(Extent.Y >= ExpectedMinExtent,
+			*FString::Printf(TEXT("Bounds Y extent (%.2f) should be >= FalloffDistance * %.2f = %.2f"),
+				Extent.Y, ExpectedMinMultiplier, ExpectedMinExtent)));
 	}
 
 	void CompareToReferenceAsset(const FString& TestName)

@@ -150,6 +150,14 @@ public:
 
 	UE_API void SetMeshClosedInterior(bool InbMeshClosedInterior);
 
+	UE_API void SetUseSplineScaleForFalloff(bool bInUseSplineScaleForFalloff);
+
+	bool GetExpandBoundsBySplineScale() const
+	{
+		return bExpandBoundsBySplineScale;
+	}
+	UE_API void SetExpandBoundsBySplineScale(bool bInExpandBoundsBySplineScale);
+
 private:
 
 	friend class FSplineSoftObjectPointerDetails;
@@ -172,7 +180,7 @@ private:
 	* Determines how far in projected world distance the spline affects the mesh to either side of it. A higher value results in a slower slope.
 	*/
 	UPROPERTY(EditAnywhere, Category = "Coverage", meta = (UIMin = 5, UIMax = 1500, ClampMin = 0.1))
-	float FalloffDistance = 500.f;
+	float FalloffDistance = 50.f;
 
 	/**
 	* When true, the scale Y values along the spline are multiplied by FalloffDistance to get the final falloff distance to use.
@@ -228,10 +236,18 @@ private:
 	float MaxProjectionHeightExtent = 500;
 
 	/**
+	* When true, the bounds expansion automatically accounts for the maximum spline scale value,
+	*  replacing FalloffBoundsMultiplier. When false, FalloffBoundsMultiplier is used instead.
+	*/
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "EdgeFalloff", meta = (EditCondition = "bUseSplineScaleForFalloff"))
+	bool bExpandBoundsBySplineScale = true;
+
+	/**
 	* When calculating bounds, the falloff value is multiplied by this value. This can be set above 1 if the spline has scale
 	*  above 1 along its length, and bUseSplineScaleForFalloff is true.
+	*  Ignored when bExpandBoundsBySplineScale is true.
 	*/
-	UPROPERTY(EditAnywhere, Category = "EdgeFalloff", meta = (UIMin = 0.1, UIMax = 10, ClampMin = 0.1))
+	UPROPERTY(EditAnywhere, AdvancedDisplay, Category = "EdgeFalloff", meta = (UIMin = 0.1, UIMax = 10, ClampMin = 0.1, EditCondition = "!bExpandBoundsBySplineScale"))
 	float FalloffBoundsMultiplier = 1;
 
 
@@ -239,7 +255,7 @@ private:
 	bool bDrawProjectionPlane = false;
 
 	UPROPERTY(EditAnywhere, Category = "Modifier|ModifierSettings", meta = (DisplayName = "Local Bounds"))
-	bool bDrawLocalBounds = false;
+	bool bDrawLocalBounds = true;
 
 	UPROPERTY(EditAnywhere, Category = "Modifier|ModifierSettings", meta = (DisplayName = "Spline Frames"))
 	bool bDrawSplineFrames = false;

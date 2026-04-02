@@ -804,6 +804,8 @@ void USplineModifier::GatherDependencies(MeshPartition::IDependencyInterface& De
 
 	Dependencies += FalloffDistance;
 	Dependencies += bUseSplineScaleForFalloff;
+	Dependencies += bExpandBoundsBySplineScale;
+	Dependencies += FalloffBoundsMultiplier;
 	Dependencies += bUseEdgeFalloffCurve;
 	if (EdgeFalloffCurve && bUseEdgeFalloffCurve)
 	{
@@ -854,14 +856,49 @@ FBox USplineModifier::ComputeLocalBounds() const
 			SplineTransform.TransformPosition(SplineBounds.GetCorner(i))));
 	}
 
+	float BoundsMultiplier = FalloffBoundsMultiplier;
+	if (bUseSplineScaleForFalloff && bExpandBoundsBySplineScale)
+	{
+		// Find a safe upper bound for Scale.Y along the spline. The Hermite curve is equivalent to a
+		// Bezier curve, which is bounded by its convex hull, so checking the Bezier control points for
+		// each segment guarantees we capture any overshoot from tangents.
+		const FSplineCurves& SplineCurves = SplineComponent->GetSplineCurves();
+		const TArray<FInterpCurvePoint<FVector>>& ScalePoints = SplineCurves.Scale.Points;
+		float MaxAbsScaleY = 0.0f;
+		for (int32 ScalePointIndex = 0; ScalePointIndex < ScalePoints.Num(); ++ScalePointIndex)
+		{
+			const FInterpCurvePoint<FVector>& CurrentPoint = ScalePoints[ScalePointIndex];
+			const float P0Y = CurrentPoint.OutVal.Y;
+			MaxAbsScaleY = FMath::Max(MaxAbsScaleY, FMath::Abs(P0Y));
+
+			// For Constant/Linear interp the curve can't overshoot the endpoint values,
+			// so the Bezier control point check is only needed for curve interp modes.
+			const bool bHasTangents = (CurrentPoint.InterpMode != CIM_Constant && CurrentPoint.InterpMode != CIM_Linear);
+			if (bHasTangents && ScalePointIndex + 1 < ScalePoints.Num())
+			{
+				const FInterpCurvePoint<FVector>& NextPoint = ScalePoints[ScalePointIndex + 1];
+				const float P1Y = NextPoint.OutVal.Y;
+				const float Diff = NextPoint.InVal - CurrentPoint.InVal;
+
+				// Hermite-to-Bezier: B1 = P0 + T0*Diff/3, B2 = P1 - T1*Diff/3
+				const float B1Y = P0Y + CurrentPoint.LeaveTangent.Y * Diff / 3.0f;
+				const float B2Y = P1Y - NextPoint.ArriveTangent.Y * Diff / 3.0f;
+
+				MaxAbsScaleY = FMath::Max(MaxAbsScaleY, FMath::Max(FMath::Abs(B1Y), FMath::Abs(B2Y)));
+			}
+		}
+		BoundsMultiplier = MaxAbsScaleY;
+	}
+
+	// If BoundsMultiplier is zero due to all scale points being zero this will return the bounds around the spline points
 	FBox ToReturn(LocalBounds);
 	if (bUseNearestSplineFrameForDisplacement && !ShouldFillInterior())
 	{
-		ToReturn = ToReturn.ExpandBy(FMath::Max(FalloffDistance * FalloffBoundsMultiplier, MaxProjectionHeightExtent));
+		ToReturn = ToReturn.ExpandBy(FMath::Max(FalloffDistance * BoundsMultiplier, MaxProjectionHeightExtent));
 	}
 	else
 	{
-		ToReturn = ToReturn.ExpandBy(FVector(FalloffDistance * FalloffBoundsMultiplier, FalloffDistance * FalloffBoundsMultiplier, MaxZDistance));
+		ToReturn = ToReturn.ExpandBy(FVector(FalloffDistance * BoundsMultiplier, FalloffDistance * BoundsMultiplier, MaxZDistance));
 	}
 
 	return ToReturn;
@@ -1113,6 +1150,16 @@ void USplineModifier::SetMaxProjectionHeightExtent(float InMaxProjectionHeightEx
 void USplineModifier::SetMeshClosedInterior(bool InbMeshClosedInterior)
 {
 	bMeshClosedInterior = InbMeshClosedInterior;
+}
+
+void USplineModifier::SetUseSplineScaleForFalloff(bool bInUseSplineScaleForFalloff)
+{
+	bUseSplineScaleForFalloff = bInUseSplineScaleForFalloff;
+}
+
+void USplineModifier::SetExpandBoundsBySplineScale(bool bInExpandBoundsBySplineScale)
+{
+	bExpandBoundsBySplineScale = bInExpandBoundsBySplineScale;
 }
 
 } // namespace UE::MeshPartition
