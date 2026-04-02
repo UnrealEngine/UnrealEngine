@@ -131,6 +131,11 @@ public:
 		return Descriptor.bEnableSceneGraphAnimation;
 	}
 
+	virtual bool IsRootPlugin() const override
+	{
+		return Descriptor.bNoCode && Descriptor.bNoGameFeatureContent;
+	}
+
 	virtual EPluginType GetType() const override
 	{
 		return Type;

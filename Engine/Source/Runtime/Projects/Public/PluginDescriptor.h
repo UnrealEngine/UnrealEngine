@@ -159,6 +159,9 @@ struct FPluginDescriptor
 	/** If true, this plugin from a platform extension extending another plugin */
 	bool bIsPluginExtension;
 
+	/** If true, the GameFeaturePlugin this is on should have no content other than the GameFeatureData asset. */
+	bool bNoGameFeatureContent = false;
+
 	/** Pre-build steps for each host platform */
 	FCustomBuildSteps PreBuildSteps;
 

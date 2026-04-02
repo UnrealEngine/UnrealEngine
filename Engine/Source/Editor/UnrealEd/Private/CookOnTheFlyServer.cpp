@@ -9081,15 +9081,13 @@ void UCookOnTheFlyServer::WriteCookMetadata(const ITargetPlatform* InTargetPlatf
 			// bogus data, it won't get saved.
 			Entry.DependencyIndexStart = (uint32)PluginChildArray.Num();
 
-			const FPluginDescriptor& Descriptor = EnabledPlugin->GetDescriptor();
-
-			// Root plugins are sealed && no code
-			if (Descriptor.bIsSealed && Descriptor.bNoCode)
+			if (EnabledPlugin->IsRootPlugin())
 			{
 				Entry.Type = UE::Cook::ECookMetadataPluginType::Root;
 				RootPlugins.Add(SelfIndex);
 			}
 
+			const FPluginDescriptor& Descriptor = EnabledPlugin->GetDescriptor();
 			// Pull in any custom fields the project wants to pass on.
 			auto CheckForCustomFields = [&Descriptor, &PlatformNameString, &EnabledPlugin, &Entry, &CustomFieldNameIndex](bool bIsBool, bool bIsPerPlatform, const TArray<FString>& FieldNames)
 			{

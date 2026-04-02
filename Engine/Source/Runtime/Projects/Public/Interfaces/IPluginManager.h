@@ -240,6 +240,12 @@ public:
 	virtual bool IsSceneGraphAnimationEnabled() const = 0;
 
 	/**
+	 * Returns true if this is a root plugin. A root plugin is meant as a collection of other plugins.
+	 * Root plugins should only have plugin dependencies and be used to designate some group of plugins.
+	 */
+	virtual bool IsRootPlugin() const = 0;
+
+	/**
 	 * Returns the plugin's location
 	 *
 	 * @return Where the plugin was loaded from

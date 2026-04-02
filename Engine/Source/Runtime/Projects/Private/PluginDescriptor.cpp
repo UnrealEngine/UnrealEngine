@@ -367,6 +367,7 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	TryGetBoolField(Object, TEXT("CanContainContent"), Result.bCanContainContent);
 	TryGetBoolField(Object, TEXT("CanContainVerse"), Result.bCanContainVerse);
 	TryGetBoolField(Object, TEXT("NoCode"), Result.bNoCode);
+	TryGetBoolField(Object, TEXT("NoGameFeatureContent"), Result.bNoGameFeatureContent);
 	TryGetBoolField(Object, TEXT("IsBetaVersion"), Result.bIsBetaVersion);
 	TryGetBoolField(Object, TEXT("IsExperimentalVersion"), Result.bIsExperimentalVersion);
 	TryGetBoolField(Object, TEXT("Installed"), Result.bInstalled);
@@ -592,6 +593,10 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	if (bNoCode)
 	{
 		JsonObject.SetBoolField(TEXT("NoCode"), bNoCode);
+	}
+	if (bNoGameFeatureContent)
+	{
+		JsonObject.SetBoolField(TEXT("NoGameFeatureContent"), bNoGameFeatureContent);
 	}
 	JsonObject.SetBoolField(TEXT("IsBetaVersion"), bIsBetaVersion);
 	JsonObject.SetBoolField(TEXT("IsExperimentalVersion"), bIsExperimentalVersion);
