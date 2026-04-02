@@ -88,7 +88,7 @@ void FAssetProcessorManager::UnregisterAssetProcessor()
 {
 	static_assert(TIsDerivedFrom<FAssetProcessor, IAssetProcessor>::Value, "Asset Processors must derive from IAssetProcessor");
 	FAssetProcessor AssetProcessor;
-	UnregisterAssetProcessor(AssetProcessor.SupportDerivedClasses(), AssetProcessor.GetSupportedClass());
+	UnregisterAssetProcessor(AssetProcessor.GetSupportedClass());
 }
 
 }

@@ -78,8 +78,15 @@ void FThumbnailBaseAssetProcessor::GenerateCaptionRequest(const TSharedRef<const
 				Thumbnail->CompressImageData();
 				Thumbnail->AccessImageData().Empty();
 
+				FThumbnailCompressionInterface* Compressor = Thumbnail->GetCompressor();
+				if (!Compressor)
+				{
+					OnRequestComplete(false, FCaptionRequest(), FString(TEXT("Thumbnail compressor is null")));
+					return;
+				}
+
 				FAssetMedia Media;
-				Media.MimeType = Thumbnail->GetCompressor()->GetMimeType();
+				Media.MimeType = Compressor->GetMimeType();
 				Media.Data = MoveTemp(Thumbnail->AccessCompressedImageData());
 				CaptionRequest.AssetMedia.Add(MoveTemp(Media));
 

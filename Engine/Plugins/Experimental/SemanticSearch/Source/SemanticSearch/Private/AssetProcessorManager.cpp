@@ -43,6 +43,28 @@ namespace UE::SemanticSearch
 			}
 		}
 
+		// Walk parent classes if no exact match
+		if (!AssetProcessor)
+		{
+			UClass* AssetClass = FindObject<UClass>(InAssetData.AssetClassPath);
+			if (AssetClass)
+			{
+				FWriteScopeLock WriteLock(AssetTypeToProcessorLock);
+				for (UClass* Super = AssetClass->GetSuperClass(); Super; Super = Super->GetSuperClass())
+				{
+					if (TSharedPtr<IAssetProcessor>* PtrToProcessor = AssetTypeToProcessor.Find(Super->GetClassPathName()))
+					{
+						if ((*PtrToProcessor)->SupportDerivedClasses())
+						{
+							AssetProcessor = *PtrToProcessor;
+							AssetTypeToProcessor.Add(InAssetData.AssetClassPath, AssetProcessor);
+							break;
+						}
+					}
+				}
+			}
+		}
+
 		if (!AssetProcessor)
 		{
 			return false;
