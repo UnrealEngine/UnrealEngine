@@ -2332,6 +2332,42 @@ bool UMetaHumanPerformanceExportUtils::RecordAnimationSequence(const TArray<UObj
 		// Add the root bone track back to avoid timecode attributes to be ignored
 		AnimationController.AddBoneCurve(RootBoneName, bShouldTransact);
 
+		// Body anim
+		TMap<FString, TArray<FTransform>> BoneTransform;
+		for (int32 FrameIndex = ExportFrameRange.GetLowerBoundValue().Value; FrameIndex < ExportFrameRange.GetUpperBoundValue().Value; ++FrameIndex)
+		{
+			const FFrameAnimationData& FrameAnimData = InPerformance->AnimationData[FrameIndex - InPerformance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value];
+
+			for (const TPair<FString, FTransform>& BoneTransformPair : FrameAnimData.BodyAnimationData) // JGC Need other export options here like retargeted anim to the given MH and exporting out RawBodyAnimationSMPLXData instead
+			{
+				if (!BoneTransform.Contains(BoneTransformPair.Key))
+				{
+					BoneTransform.Add(BoneTransformPair.Key);
+				}
+
+				BoneTransform[BoneTransformPair.Key].Add(BoneTransformPair.Value);
+			}
+		}
+
+		for (const TPair<FString, TArray<FTransform>>& BoneTransformPair : BoneTransform)
+		{
+			RecordAnimationTask.EnterProgressFrame();
+
+			TArray<FVector3f> Position;
+			TArray<FQuat4f> Rotation;
+			TArray<FVector3f> Scale;
+
+			for (const FTransform& Transform : BoneTransformPair.Value)
+			{
+				Position.Add(FVector3f(Transform.GetLocation()));
+				Rotation.Add(FQuat4f(Transform.Rotator().Quaternion()));
+				Scale.Add(FVector3f::OneVector);
+			}
+
+			AnimationController.AddBoneCurve(FName(BoneTransformPair.Key), bShouldTransact);
+			AnimationController.SetBoneTrackKeys(FName(BoneTransformPair.Key), Position, Rotation, Scale, bShouldTransact); // JGC This needs to be key'd on time/frame not as a continuous array!
+		}
+
 		// Add metadata tags to enable animation to be played on Fortnite characters
 		if (InExportSettings->bFortniteCompatibility)
 		{

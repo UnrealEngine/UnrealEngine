@@ -30,6 +30,9 @@ class UE_API AMetaHumanBodyDriverActorInterface : public AActor
 public:
 
 	virtual void Update(const FFrameAnimationData& InAnimationData) { }
+
+	UPROPERTY()
+	TObjectPtr<class USkeletalMesh> BodyDriverSkeletalMesh;
 };
 
 class IMetaHumanBodyTrackerInterface : public IModularFeature

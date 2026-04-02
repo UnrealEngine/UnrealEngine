@@ -65,6 +65,8 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "RetargetComponent.h"
+#include "Retargeter/IKRetargeter.h"
 
 #include "ImageSequenceTimecodeUtils.h"
 #include "MetaHumanPerformanceExportUtils.h"
@@ -267,7 +269,12 @@ FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameFace() const
 	return TEXT("Face");
 }
 
-FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameBody() const
+FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameEffectiveBody() const
+{
+	return TEXT("Driver"); // This is the effective name of the body possessable, ie the invisible driving skel mesh that is the source for the retargeting that ends up on the real body skel mesh
+}
+
+FString FMetaHumanPerformanceEditorToolkit::GetPossessableNameRealBody() const
 {
 	return TEXT("Body");
 }
@@ -378,6 +385,39 @@ void FMetaHumanPerformanceEditorToolkit::UpdateVisualizationObject(UObject* InVi
 			PreviewActor->AddInstanceComponent(VisualizationObjectComponent);
 			VisualizationObjectComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
 			VisualizationObjectComponent->RegisterComponent();
+
+			AActor* BlueprintActor = BlueprintComponent->GetChildActor();
+			check(BlueprintActor);
+
+			USkeletalMeshComponent* Driver = NewObject<USkeletalMeshComponent>(BlueprintActor, *GetPossessableNameEffectiveBody());
+			BlueprintActor->AddInstanceComponent(Driver);
+			Driver->AttachToComponent(BlueprintActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+			Driver->SetRelativeLocation(FVector(-50, 0, 0));
+			Driver->RegisterComponent();
+
+			Driver->SetSkeletalMesh(BodyDriverActor->BodyDriverSkeletalMesh);
+
+			UIKRetargeter* Retargeter = LoadObject<UIKRetargeter>(BlueprintActor, TEXT("/MetaHumanCharacter/Animation/Retargeting/RTG_MH_IKRig.RTG_MH_IKRig"));
+
+			URetargetComponent* RetargetComponent = NewObject<URetargetComponent>(BlueprintActor, "Retarget");
+			BlueprintActor->AddInstanceComponent(RetargetComponent);
+			RetargetComponent->RegisterComponent();
+
+			RetargetComponent->SetForceOtherMeshesToFollowControlledMesh(true);
+			RetargetComponent->SetRetargetAsset(Retargeter);
+
+			TArray<USceneComponent*> BPComps;
+			BlueprintActor->GetRootComponent()->GetChildrenComponents(true, BPComps);
+
+			RetargetComponent->SetSourcePerformerMesh(Driver);
+
+			for (USceneComponent* BPComp : BPComps)
+			{
+				if (BPComp->GetName() == GetPossessableNameRealBody())
+				{
+					RetargetComponent->SetControlledMesh(Cast<USkeletalMeshComponent>(BPComp));
+				}
+			}
 		}
 	}
 	else
@@ -430,6 +470,9 @@ void FMetaHumanPerformanceEditorToolkit::HandleUndoOrRedoTransaction(const FTran
 
 		GetMetaHumanPerformerViewportClient()->UpdateABVisibility();
 	}
+
+	// Position seems to be lost after undo/redo! This call resets it
+	HandleHeadMovementModeChanged(Performance->HeadMovementMode);
 
 	// Hack to force a refresh - without this the sequencer possessables are not bound to objects
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
@@ -515,7 +558,7 @@ void FMetaHumanPerformanceEditorToolkit::RebindSequencerPossessableObjects()
 	}
 
 	// Update body component object binding
-	const FString PossessableNameBody = GetPossessableNameBody();
+	const FString PossessableNameBody = GetPossessableNameRealBody();
 	FMovieScenePossessable* BodyComponentPossessable = MovieScene->FindPossessable([PossessableNameBody](const FMovieScenePossessable& Possessable)
 	{
 		return Possessable.GetName() == PossessableNameBody;
@@ -627,8 +670,8 @@ void FMetaHumanPerformanceEditorToolkit::PostInitAssetEditor()
 
 	HandleSourceDataChanged(Performance->FootageCaptureData, Performance->GetAudioForProcessing(), true);
 	HandleFrameRangeChanged(Performance->StartFrameToProcess, Performance->EndFrameToProcess);
-	HandleVisualizeObjectChanged(Performance->VisualizationObject);
 	HandleBodyTrackerModeChanged(Performance->BodyTrackerMode);
+	HandleVisualizeObjectChanged(Performance->VisualizationObject);
 	HandleSequencerGlobalTimeChanged();
 
 	ExtendToolBar();
@@ -1113,7 +1156,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(UObject* I
 			// Set the actor label to be the name of the identity as sequencer uses this label to name the actor track
 			PreviewActor->SetActorLabel(Performance->Identity->GetName());
 		}
-		else
+		else if (Performance->BodyTrackerMode != EMetaHumanBodyTrackerMode::None)
 		{
 			FTransform NoseBoneTransform;
 			USkeleton* MetaHumanSkeleton = LoadObject<USkeleton>(nullptr, TEXT("/MetaHuman/IdentityTemplate/Face_Archetype_Skeleton.Face_Archetype_Skeleton"));
@@ -1169,18 +1212,31 @@ void FMetaHumanPerformanceEditorToolkit::HandleVisualizeObjectChanged(UObject* I
 				FaceComponentPossessable->SetName(GetPossessableNameFace());
 			}
 
-			// Find the Body skeletal mesh component
-			FMovieScenePossessable* BodyComponentPossessable = MovieScene->FindPossessable([this](const FMovieScenePossessable& Possessable)
+			// Find the REAL body skeletal mesh component possessable and delete it. The body skel mesh is controlled via the EFFECTIVE body skeletal mesh below
+			FMovieScenePossessable* RealBodyComponentPossessable = MovieScene->FindPossessable([this](const FMovieScenePossessable& Possessable)
 			{
-				return Possessable.GetName() == GetPossessableNameBody();
+				return Possessable.GetName() == GetPossessableNameRealBody();
 			});
 
-			if (BodyComponentPossessable)
+			if (RealBodyComponentPossessable)
 			{
-				PerformerBodyBindingId = BodyComponentPossessable->GetGuid();
+				const FGuid Possessable = RealBodyComponentPossessable->GetGuid();
+				MovieScene->RemovePossessable(Possessable);
+				Sequence->UnbindPossessableObjects(Possessable);
+			}
+
+			// Find the EFFECTIVE body skeletal mesh component. This is a hidden mesh that control rig drives which is retargeted onto the real body skel mesh
+			FMovieScenePossessable* EffectiveBodyComponentPossessable = MovieScene->FindPossessable([this](const FMovieScenePossessable& Possessable)
+			{
+				return Possessable.GetName() == GetPossessableNameEffectiveBody();
+			});
+
+			if (EffectiveBodyComponentPossessable)
+			{
+				PerformerBodyBindingId = EffectiveBodyComponentPossessable->GetGuid();
 
 				// Set the name of the possessable that will be reflected in the Sequencer tree view
-				BodyComponentPossessable->SetName(GetPossessableNameBody());
+				EffectiveBodyComponentPossessable->SetName(GetPossessableNameRealBody());
 			}
 
 			// An offset to apply to the visualization mesh to attempt to make it appear at the
@@ -1329,24 +1385,35 @@ void FMetaHumanPerformanceEditorToolkit::HandleHeadMovementModeChanged(EPerforma
 	UMovieScene* MovieScene = Sequence->GetMovieScene();
 	check(MovieScene);
 
-	const FTransform ReferenceFrameTransform = Performance->CalculateReferenceFramePose();
-
-	if (VisualizationObjectComponent)
+	if (Performance->BodyTrackerMode == EMetaHumanBodyTrackerMode::None)
 	{
-		if (InHeadMovementMode == EPerformanceHeadMovementMode::Disabled || ReferenceFrameTransform.Equals(FTransform::Identity))
+		const FTransform ReferenceFrameTransform = Performance->CalculateReferenceFramePose();
+
+		if (VisualizationObjectComponent)
 		{
-			// Default transform is used at height of nose tip bone
-			FName NoseBoneName = "FACIAL_C_12IPV_NoseTip2";
-			FVector SkelMeshPosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(GetFaceSkeletalMeshComponent(), NoseBoneName);
-			FTransform DefaultRootTransform;
-			DefaultRootTransform.SetTranslation(FVector(50, 0, -SkelMeshPosition.Z));
-			DefaultRootTransform.SetRotation(FQuat(FRotator(0, 90, 0)));
-			VisualizationObjectComponent->SetWorldTransform(DefaultRootTransform);
+			if (InHeadMovementMode == EPerformanceHeadMovementMode::Disabled || ReferenceFrameTransform.Equals(FTransform::Identity))
+			{
+				// Default transform is used at height of nose tip bone
+				FName NoseBoneName = "FACIAL_C_12IPV_NoseTip2";
+				FVector SkelMeshPosition = UMetaHumanPerformance::GetSkelMeshReferenceBoneLocation(GetFaceSkeletalMeshComponent(), NoseBoneName);
+				FTransform DefaultRootTransform;
+				DefaultRootTransform.SetTranslation(FVector(50, 0, -SkelMeshPosition.Z));
+				DefaultRootTransform.SetRotation(FQuat(FRotator(0, 90, 0)));
+				VisualizationObjectComponent->SetWorldTransform(DefaultRootTransform);
+			}
+			else
+			{
+				// Set transform using reference frame
+				VisualizationObjectComponent->SetWorldTransform(ReferenceFrameTransform);
+			}
 		}
-		else
+	}
+	else
+	{
+		if (VisualizationObjectComponent)
 		{
-			// Set transform using reference frame
-			VisualizationObjectComponent->SetWorldTransform(ReferenceFrameTransform);
+			VisualizationObjectComponent->SetRelativeRotation(FRotator(0, 90, 0));
+			VisualizationObjectComponent->SetRelativeLocation(FVector(0, 0, 0));
 		}
 	}
 
@@ -2371,12 +2438,13 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 
 			PreviewActor->AddInstanceComponent(BodyDriverActorComponent);
 			BodyDriverActorComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+			BodyDriverActorComponent->SetRelativeLocation(FVector(0, 100, 0));
 			BodyDriverActorComponent->SetRelativeRotation(FRotator(0, 90, 0));
 			BodyDriverActorComponent->RegisterComponent();
 
 			BodyDriverActor = Cast<AMetaHumanBodyDriverActorInterface>(BodyDriverActorComponent->GetChildActor());
 
-			PreviewActor->SetActorRelativeLocation(FVector(285.0, 0.0, -80.0));
+			PreviewActor->SetActorRelativeLocation(FVector(300.0, 0.0, -80.0));
 		}
 	}
 
@@ -2422,7 +2490,7 @@ USkeletalMeshComponent* FMetaHumanPerformanceEditorToolkit::GetBodySkeletalMeshC
 
 		for (USceneComponent* Component : Components)
 		{
-			if (Component->IsA(USkeletalMeshComponent::StaticClass()) && Component->GetName() == GetPossessableNameBody())
+			if (Component->IsA(USkeletalMeshComponent::StaticClass()) && Component->GetName() == GetPossessableNameEffectiveBody())
 			{
 				BodySkeletalMeshComponent = Cast<USkeletalMeshComponent>(Component);
 			}

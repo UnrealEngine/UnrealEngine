@@ -67,6 +67,8 @@ public class MetaHumanPerformance : ModuleRules
 			"CameraCalibrationCore",
 			"LensComponent",
 			"ContentBrowserData",
+			"IKRig",
+			"PerformanceCaptureCore",
 			"MetaHumanCore",
 			"MetaHumanCoreEditor",
 			"MetaHumanImageViewer",

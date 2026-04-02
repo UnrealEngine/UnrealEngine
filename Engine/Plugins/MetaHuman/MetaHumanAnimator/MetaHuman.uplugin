@@ -227,6 +227,14 @@
 			"Enabled": true
 		},
 		{
+			"Name": "IKRig",
+			"Enabled": true
+		},
+		{
+			"Name": "PerformanceCaptureCore",
+			"Enabled": true
+		},
+		{
 			"Name": "MetaHumanCoreTech",
 			"Enabled": true
 		},

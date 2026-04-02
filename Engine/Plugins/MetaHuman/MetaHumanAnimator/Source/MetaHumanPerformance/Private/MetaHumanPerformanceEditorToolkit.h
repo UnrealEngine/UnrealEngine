@@ -110,7 +110,8 @@ private:
 	void UpdatePostProcessAnimBP();
 
 	FString GetPossessableNameFace() const;
-	FString GetPossessableNameBody() const;
+	FString GetPossessableNameEffectiveBody() const;
+	FString GetPossessableNameRealBody() const;
 	FString GetPossessableNameActor() const;
 
 	void UpdateVisualizationObject(UObject* InVisualizeObject);
