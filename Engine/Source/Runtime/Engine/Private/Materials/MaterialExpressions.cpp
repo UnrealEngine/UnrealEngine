@@ -13895,6 +13895,18 @@ void UMaterialFunction::GetAllCustomOutputExpressions(TArray<class UMaterialExpr
 
 #endif //WITH_EDITORONLY_DATA
 
+void UMaterialFunction::PostDuplicate(bool bDuplicateForPIE)
+{
+	Super::PostDuplicate(bDuplicateForPIE);
+
+	// Only clear when duplicating to a real package,
+	// not when the material editor creates its transient editing copy
+	if (!GetOutermost()->HasAnyFlags(RF_Transient))
+	{
+		bExposeToLibrary = false;
+	}
+}
+
 void UMaterialFunction::PostLoad()
 {
 	LLM_SCOPE(ELLMTag::Materials);

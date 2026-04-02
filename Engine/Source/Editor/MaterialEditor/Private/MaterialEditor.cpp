@@ -2876,6 +2876,10 @@ bool FMaterialEditor::UpdateOriginalMaterial()
 		bMaterialDirty = false;
 		bStatsFromPreviewMaterial = false;
 
+		// Since MaterialFunction->ParentFunction gets initialized as a duplicate here and bExposeToLibrary 
+		// is protected against duplicate for non-transient objects, we need to manually copy it
+		MaterialFunction->ParentFunction->bExposeToLibrary = MaterialFunction->bExposeToLibrary;
+
 		UMaterialEditingLibrary::UpdateMaterialFunction(MaterialFunction->ParentFunction, Material);
 	}
 	// Handle propagation of the material being edited
