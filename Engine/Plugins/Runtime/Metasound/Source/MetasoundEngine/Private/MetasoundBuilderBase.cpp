@@ -164,9 +164,12 @@ void UMetaSoundBuilderBase::AddGraphPage(FName PageName, bool bDuplicateLastGrap
 	{
 		if (const FMetaSoundPageSettings* PageSettings = Settings->FindPageSettings(PageName))
 		{
-			Builder.AddGraphPage(PageSettings->UniqueId, bDuplicateLastGraph, bSetAsBuildGraph);
-			OutResult = EMetaSoundBuilderResult::Succeeded;
-			return;
+			if (Builder.FindGraphPageIndex(PageSettings->UniqueId) == INDEX_NONE)
+			{
+				Builder.AddGraphPage(PageSettings->UniqueId, bDuplicateLastGraph, bSetAsBuildGraph);
+				OutResult = EMetaSoundBuilderResult::Succeeded;
+				return;
+			}
 		}
 	}
 

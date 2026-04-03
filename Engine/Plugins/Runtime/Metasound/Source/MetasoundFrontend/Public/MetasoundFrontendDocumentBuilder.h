@@ -396,8 +396,12 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API TArray<const FMetasoundFrontendVertex*> FindNodeOutputs(const FGuid& InNodeID, FName TypeName = FName(), const FGuid* InPageID = nullptr) const;
 	UE_API const FMetasoundFrontendVertex* FindNodeOutputConnectedToNodeInput(const FGuid& InInputNodeID, const FGuid& InInputVertexID, const FMetasoundFrontendNode** ConnectedOutputNode = nullptr, const FGuid* InPageID = nullptr) const;
 
-	// Return the index of the given page in the document's PagedGraphs array 
-	UE_API int32 FindPageIndex(const FGuid& InPageID) const;
+	// Return the index of the given page in the document's PagedGraphs array. Returns
+	// INDEX_NONE in document where the given graph with the provided PageID is not found.
+	UE_API int32 FindGraphPageIndex(const FGuid& InPageID) const;
+
+	UE_DEPRECATED(5.8, "Use 'FindGraphPageIndex' instead")
+	int32 FindPageIndex(const FGuid& InPageID) const { return FindGraphPageIndex(InPageID); }
 
 	UE_API const FMetasoundFrontendDocument& GetConstDocumentChecked() const;
 

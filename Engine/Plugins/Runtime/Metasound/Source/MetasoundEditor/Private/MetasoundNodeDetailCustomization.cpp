@@ -1107,7 +1107,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					TSharedPtr<IPropertyHandle> PagedGraphsHandle = RootGraphHandle->GetChildHandle(FName(TEXT("PagedGraphs")));
 
 					const FGuid& PageID = DocBuilder.GetBuildPageID();
-					const int32 PageIndex = DocBuilder.FindPageIndex(PageID);
+					const int32 PageIndex = DocBuilder.FindGraphPageIndex(PageID);
 					TSharedRef<IPropertyHandle> GraphHandle = PagedGraphsHandle->AsArray()->GetElement(PageIndex);
 					TSharedPtr<IPropertyHandle> NodesHandle = GraphHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMetasoundFrontendGraph, Nodes));
 

@@ -3605,7 +3605,7 @@ const FMetasoundFrontendVertex* FMetaSoundFrontendDocumentBuilder::FindNodeOutpu
 	return nullptr;
 }
 
-int32 FMetaSoundFrontendDocumentBuilder::FindPageIndex(const FGuid& InPageID) const
+int32 FMetaSoundFrontendDocumentBuilder::FindGraphPageIndex(const FGuid& InPageID) const
 {
 	const FMetasoundFrontendDocument& Document = GetDocumentChecked();
 	const TArray<FMetasoundFrontendGraph>& GraphPages = Document.RootGraph.GetConstGraphPages();

@@ -12,6 +12,7 @@
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendLiteral.h"
 #include "MetasoundFrontendSearchEngine.h"
+#include "MetasoundSettings.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -100,6 +101,11 @@ namespace Metasound::Engine
 #if WITH_EDITORONLY_DATA
 			TStringBuilder<0> InputNodeCode; // Input Template nodes
 #endif // WITH_EDITORONLY_DATA
+
+			TStringBuilder<0> VariableCode;
+			TStringBuilder<0> VariableSetNodeCode;
+			TStringBuilder<0> VariableGetNodeCode;
+			TStringBuilder<0> VariableGetDelayedNodeCode;
 
 			TStringBuilder<0> OutputCode;
 			TStringBuilder<0> OutputEdgesCode;
@@ -256,6 +262,119 @@ namespace Metasound::Engine
 					default:
 					break;
 				}
+			}
+
+			void ReflectVariables()
+			{
+				if (Layer.Graph.Variables.IsEmpty())
+				{
+					return;
+				}
+
+				VariableCode = TEXT("\n// Variables\n");
+				VariableCode += TEXT(".Add<FDC::FVariable>(\n{\n");
+
+				for (const FMetasoundFrontendVariable& Variable : Layer.Graph.Variables)
+				{
+					// Configurations/MetaSound Builder Subsystem currently do not support pages,
+					// so attempt to harvest literal with Default PageID.
+					VariableCode += TEXT("\t{ ");
+					{
+						VariableCode.Appendf(TEXT(".Name = \"%s\", "), *Variable.Name.ToString());
+						VariableCode.Appendf(TEXT(".DataType = \"%s\", "), *Variable.TypeName.ToString());
+						VariableCode.Appendf(TEXT(".DefaultValue = ")); FormatDefaultCode(Variable.Literal, VariableCode);
+					}
+					VariableCode += TEXT("},\n");
+				}
+
+				VariableCode += TEXT("})");
+
+				// Build a map from variable node IDs to variable names for use in variable node reflection
+				bool bHasSetNodes = false;
+				bool bHasGetNodes = false;
+				bool bHasGetDelayedNodes = false;
+
+				VariableSetNodeCode = TEXT("\n// Variable Set Nodes\n");
+				VariableSetNodeCode += TEXT(".Add<FDC::FVariableSetNode>(\n{\n");
+
+				VariableGetNodeCode = TEXT("\n// Variable Get Nodes\n");
+				VariableGetNodeCode += TEXT(".Add<FDC::FVariableGetNode>(\n{\n");
+
+				VariableGetDelayedNodeCode = TEXT("\n// Variable Get Delayed Nodes\n");
+				VariableGetDelayedNodeCode += TEXT(".Add<FDC::FVariableGetDelayedNode>(\n{\n");
+
+				auto CacheNodeInfo = [this](const FString& BaseName, const FMetasoundFrontendNode& Node)
+				{
+					int32 Index = 0;
+					FString FullName = BaseName;
+					while (NodeInstanceNames.Contains(FullName))
+					{
+						FullName = FString::Printf(TEXT("%s_%i"), *BaseName, ++Index);
+					}
+					NodeInstanceNames.Add(FullName);
+					NodeIDToInfo.Add(Node.GetID(), FConfigNodeInfo { .InstanceName = FullName, .Node = &Node });
+					return FullName;
+				};
+
+				for (const FMetasoundFrontendVariable& Variable : Layer.Graph.Variables)
+				{
+					auto ReflectVariableNode = [&](const FGuid& InNodeID, FStringBuilderBase& OutCode, bool& bOutHasNodes, const TCHAR* StructName)
+					{
+						auto IsNodeWithID = [&InNodeID](const FMetasoundFrontendNode& Node) { return Node.GetID() == InNodeID; };
+						if (const FMetasoundFrontendNode* Node = Layer.Graph.Nodes.FindByPredicate(IsNodeWithID))
+						{
+							FVector2D Location = FVector2D::Zero();
+							if (!Node->Style.Display.Locations.IsEmpty())
+							{
+								Location = Node->Style.Display.Locations.Array().Last().Value;
+							}
+
+							const FString NodeName = CacheNodeInfo(FString::Printf(TEXT("%s_%s"), StructName, *Variable.Name.ToString()), *Node);
+							bOutHasNodes = true;
+							OutCode.Appendf(
+								TEXT("\t{ .Name = \"%s\", .VariableName = \"%s\", .Location = FVector2D(%sf, %sf) },\n"),
+								*NodeName,
+								*Variable.Name.ToString(),
+								*FString::SanitizeFloat(Location.X),
+								*FString::SanitizeFloat(Location.Y)
+							);
+						}
+					};
+
+					// Mutator (Set) node
+					if (Variable.MutatorNodeID.IsValid())
+					{
+						ReflectVariableNode(Variable.MutatorNodeID, VariableSetNodeCode, bHasSetNodes, TEXT("Set"));
+					}
+
+					// Accessor (Get) nodes
+					for (const FGuid& AccessorID : Variable.AccessorNodeIDs)
+					{
+						ReflectVariableNode(AccessorID, VariableGetNodeCode, bHasGetNodes, TEXT("Get"));
+					}
+
+					// Deferred Accessor (Get Delayed) nodes
+					for (const FGuid& DeferredID : Variable.DeferredAccessorNodeIDs)
+					{
+						ReflectVariableNode(DeferredID, VariableGetDelayedNodeCode, bHasGetDelayedNodes, TEXT("GetDelayed"));
+					}
+				}
+
+				auto FinishCode = [](bool bHadContent, FStringBuilderBase& CodeBuilder)
+				{
+					if (bHadContent)
+					{
+						CodeBuilder += TEXT("})");
+					}
+					else
+					{
+						CodeBuilder = { };
+					}
+				};
+
+				FinishCode(bHasSetNodes, VariableSetNodeCode);
+				FinishCode(bHasGetNodes, VariableGetNodeCode);
+				FinishCode(bHasGetDelayedNodes, VariableGetDelayedNodeCode);
 			}
 
 			// Edges from inputs are not distinct in reflected code as inputs are characterized
@@ -636,6 +755,15 @@ namespace Metasound::Engine
 							}
 							break;
 
+							case EMetasoundFrontendClassType::Variable:
+							case EMetasoundFrontendClassType::VariableAccessor:
+							case EMetasoundFrontendClassType::VariableDeferredAccessor:
+							case EMetasoundFrontendClassType::VariableMutator:
+							{
+								// Variable nodes are reflected via ReflectVariables, not here.
+							}
+							break;
+
 							default:
 							{
 								break;
@@ -707,6 +835,15 @@ namespace Metasound::Engine
 
 			FString Execute()
 			{
+				FString SetBuildPageCode;
+				{
+					const FName PageName = UMetaSoundSettings::GetPageName(Layer.Graph.PageID);
+					if (PageName != Frontend::DefaultPageName)
+					{
+						SetBuildPageCode = FString::Printf(TEXT("\n// Page Setup\n.SetBuildPage(\"%s\")\n"), *PageName.ToString());
+					}
+				}
+
 				CacheDependencies();
 
 #if WITH_EDITORONLY_DATA
@@ -721,6 +858,7 @@ namespace Metasound::Engine
 
 				ReflectInputs();
 				ReflectOutputs();
+				ReflectVariables();
 				ReflectEdges();
 
 				ReflectNodeInputDefaults();
@@ -745,9 +883,19 @@ namespace Metasound::Engine
 				LayerCode.Append(TEXT("FDC Configurator(FDC::FArgs { .Builder = &OutBuilder });\n"));
 				LayerCode.Append(TEXT("return Configurator\n"));
 
+				if (!SetBuildPageCode.IsEmpty())
+				{
+					LayerCode.Append(SetBuildPageCode);
+				}
+
 				AddSection(InterfaceCode);
 				AddSection(InputCode);
 				AddSection(OutputCode);
+
+				AddSection(VariableCode);
+				AddSection(VariableSetNodeCode);
+				AddSection(VariableGetNodeCode);
+				AddSection(VariableGetDelayedNodeCode);
 
 				AddSection(InputNodeCode);
 				AddSection(NodeCode);
@@ -761,6 +909,13 @@ namespace Metasound::Engine
 			}
 		};
 	} // namespace ConfigCodeReflectorPrivate
+
+#if WITH_EDITORONLY_DATA
+	FDocumentConfigurator::FDocumentConfigurator(UMetaSoundBuilderBase& InBuilder)
+	{
+		Builder.Reset(&InBuilder);
+	}
+#endif // WITH_EDITORONLY_DATA
 
 	FDocumentConfigurator::FDocumentConfigurator(const FDocumentConfigurator::FArgs& Args)
 #if WITH_EDITORONLY_DATA
@@ -814,14 +969,11 @@ namespace Metasound::Engine
 		if (StepResult == EMetaSoundBuilderResult::Succeeded)
 		{
 			Builder->SetNodeLocation(OutputHandle.NodeID, Input.Location + Offset, StepResult);
-			if (StepResult == EMetaSoundBuilderResult::Failed)
-			{
-				Result = StepResult;
-			}
 		}
-		else
+
+		if (Result == EMetaSoundBuilderResult::Succeeded)
 		{
-			Result = EMetaSoundBuilderResult::Failed;
+			Result = StepResult;
 		}
 
 		return *this;
@@ -830,6 +982,8 @@ namespace Metasound::Engine
 #if WITH_EDITORONLY_DATA
 	FDocumentConfigurator& FDocumentConfigurator::Add(FDocumentConfigurator::FInputNode InputNode)
 	{
+		using namespace Frontend;
+
 		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
 
 		FMetaSoundNodeHandle NodeHandle;
@@ -842,14 +996,12 @@ namespace Metasound::Engine
 		}
 		else
 		{
-			using namespace Frontend;
-
 			if (const INodeTemplate* Template = INodeTemplateRegistry::Get().FindTemplate(FInputNodeTemplate::ClassName); ensure(Template))
 			{
 				if (const FMetasoundFrontendClassInput* Input = Builder->GetConstBuilder().FindGraphInput(InputNode.InputName))
 				{
 					FNodeTemplateGenerateInterfaceParams Params { .InputsToConnect = { Input->TypeName }, .OutputsToConnect = { Input->TypeName } };
-					if (const FMetasoundFrontendNode* TemplateNode = Builder->GetBuilder().AddNodeByTemplate(*Template, MoveTemp(Params)))
+					if (const FMetasoundFrontendNode* TemplateNode = Builder->GetBuilder().AddNodeByTemplate(*Template, MoveTemp(Params), FGuid::NewGuid()))
 					{
 						Builder->ConnectGraphInputToNode(InputNode.InputName, FMetaSoundNodeHandle(TemplateNode->GetID()), "Value", StepResult);
 						if (StepResult == EMetaSoundBuilderResult::Succeeded)
@@ -893,6 +1045,103 @@ namespace Metasound::Engine
 		return *this;
 	}
 
+	FDocumentConfigurator& FDocumentConfigurator::Add(FDocumentConfigurator::FVariable Variable)
+	{
+		const FMetasoundFrontendVariable* NewVariable = Builder->GetBuilder().AddGraphVariable(Variable.Name, Variable.DataType, &Variable.DefaultValue);
+
+		if (!NewVariable)
+		{
+			Result = EMetaSoundBuilderResult::Failed;
+		}
+
+		return *this;
+	}
+
+	FDocumentConfigurator& FDocumentConfigurator::Add(FDocumentConfigurator::FVariableSetNode Node)
+	{
+		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
+
+		if (NodeNameToHandle.Contains(Node.Name))
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Node with name '%s' already exists. Failed to add variable set node to MetaSound graph"), *Node.Name.ToString());
+		}
+		else
+		{
+			if (const FMetasoundFrontendNode* MutatorNode = Builder->GetBuilder().AddGraphVariableMutatorNode(Node.VariableName, FGuid::NewGuid()))
+			{
+				FMetaSoundNodeHandle NodeHandle;
+				NodeHandle.NodeID = MutatorNode->GetID();
+				NodeNameToHandle.Add(Node.Name, NodeHandle);
+				Builder->SetNodeLocation(NodeHandle, Node.Location + Offset, StepResult);
+			}
+			else
+			{
+				StepResult = EMetaSoundBuilderResult::Failed;
+			}
+		}
+
+		if (Result == EMetaSoundBuilderResult::Succeeded)
+		{
+			Result = StepResult;
+		}
+
+		return *this;
+	}
+
+	FDocumentConfigurator& FDocumentConfigurator::Add(FDocumentConfigurator::FVariableGetNode Node)
+	{
+		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
+
+		if (NodeNameToHandle.Contains(Node.Name))
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Node with name '%s' already exists. Failed to add variable get node to MetaSound graph"), *Node.Name.ToString());
+		}
+		else
+		{
+			if (const FMetasoundFrontendNode* AccessorNode = Builder->GetBuilder().AddGraphVariableAccessorNode(Node.VariableName, FGuid::NewGuid()))
+			{
+				FMetaSoundNodeHandle NodeHandle;
+				NodeHandle.NodeID = AccessorNode->GetID();
+				NodeNameToHandle.Add(Node.Name, NodeHandle);
+				Builder->SetNodeLocation(NodeHandle, Node.Location + Offset, StepResult);
+			}
+		}
+
+		if (Result == EMetaSoundBuilderResult::Succeeded)
+		{
+			Result = StepResult;
+		}
+
+		return *this;
+	}
+
+	FDocumentConfigurator& FDocumentConfigurator::Add(FDocumentConfigurator::FVariableGetDelayedNode Node)
+	{
+		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
+
+		if (NodeNameToHandle.Contains(Node.Name))
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("Node with name '%s' already exists. Failed to add variable get delayed node to MetaSound graph"), *Node.Name.ToString());
+		}
+		else
+		{
+			if (const FMetasoundFrontendNode* AccessorNode = Builder->GetBuilder().AddGraphVariableDeferredAccessorNode(Node.VariableName, FGuid::NewGuid()))
+			{
+				FMetaSoundNodeHandle NodeHandle;
+				NodeHandle.NodeID = AccessorNode->GetID();
+				NodeNameToHandle.Add(Node.Name, NodeHandle);
+				Builder->SetNodeLocation(NodeHandle, Node.Location + Offset, StepResult);
+			}
+		}
+
+		if (Result == EMetaSoundBuilderResult::Succeeded)
+		{
+			Result = StepResult;
+		}
+
+		return *this;
+	}
+
 	FDocumentConfigurator& FDocumentConfigurator::Add(FDocumentConfigurator::FNode Node)
 	{
 		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
@@ -905,7 +1154,11 @@ namespace Metasound::Engine
 		}
 		else if (Node.ClassName.IsValid())
 		{
-			NodeHandle = Builder->AddNodeByClassName(Node.ClassName, StepResult);
+			if (const FMetasoundFrontendNode* NewNode = Builder->GetBuilder().AddNodeByClassName(Node.ClassName, 1, FGuid::NewGuid()))
+			{
+				NodeHandle.NodeID = NewNode->GetID();
+				StepResult = EMetaSoundBuilderResult::Succeeded;
+			}
 		}
 		else if (Node.AssetPath.IsValid())
 		{
@@ -932,13 +1185,19 @@ namespace Metasound::Engine
 
 	FDocumentConfigurator& FDocumentConfigurator::Add(FDocumentConfigurator::FEdge Edge)
 	{
+		using namespace Frontend;
+
 		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
 
 		if (const FMetaSoundNodeHandle* OutputNodeHandle = NodeNameToHandle.Find(Edge.OutputNode))
 		{
 			if (const FMetaSoundNodeHandle* InputNodeHandle = NodeNameToHandle.Find(Edge.InputNode))
 			{
-				Builder->ConnectNodes(*OutputNodeHandle, Edge.Output, *InputNodeHandle, Edge.Input, StepResult);
+				TSet<FNamedEdge> Edges;
+				Edges.Add(FNamedEdge { OutputNodeHandle->NodeID, Edge.Output, InputNodeHandle->NodeID, Edge.Input });
+				StepResult = Builder->GetBuilder().AddNamedEdges(Edges, nullptr, true)
+					? EMetaSoundBuilderResult::Succeeded
+					: EMetaSoundBuilderResult::Failed;
 			}
 			else
 			{
@@ -964,12 +1223,18 @@ namespace Metasound::Engine
 	{
 		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
 
-		if (const FMetaSoundNodeHandle* OutputNodeHandle = NodeNameToHandle.Find(Edge.Node))
+		if (const FMetaSoundNodeHandle* DestNodeHandle = NodeNameToHandle.Find(Edge.Node))
 		{
-			Builder->ConnectGraphInputToNode(Edge.GraphInput, *OutputNodeHandle, Edge.NodeInput, StepResult);
-			if (Result == EMetaSoundBuilderResult::Succeeded)
+			const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
+			if (const FMetasoundFrontendNode* GraphInputNode = ConstBuilder.FindGraphInputNode(Edge.GraphInput))
 			{
-				Result = StepResult;
+				using namespace Frontend;
+				const FMetasoundFrontendVertex& OutputVertex = GraphInputNode->Interface.Outputs.Last();
+				TSet<FNamedEdge> Edges;
+				Edges.Add(FNamedEdge { GraphInputNode->GetID(), OutputVertex.Name, DestNodeHandle->NodeID, Edge.NodeInput });
+				StepResult = Builder->GetBuilder().AddNamedEdges(Edges, nullptr, true)
+					? EMetaSoundBuilderResult::Succeeded
+					: EMetaSoundBuilderResult::Failed;
 			}
 		}
 		else
@@ -988,19 +1253,26 @@ namespace Metasound::Engine
 
 	FDocumentConfigurator& FDocumentConfigurator::Add(FDocumentConfigurator::FEdgeToOutput Edge)
 	{
+		using namespace Frontend;
+
 		EMetaSoundBuilderResult StepResult = EMetaSoundBuilderResult::Failed;
 
-		if (const FMetaSoundNodeHandle* OutputNodeHandle = NodeNameToHandle.Find(Edge.Node))
+		if (const FMetaSoundNodeHandle* SourceNodeHandle = NodeNameToHandle.Find(Edge.Node))
 		{
-			Builder->ConnectNodeToGraphOutput(*OutputNodeHandle, Edge.NodeOutput, Edge.GraphOutput, StepResult);
-			if (Result == EMetaSoundBuilderResult::Succeeded)
+			const FMetaSoundFrontendDocumentBuilder& ConstBuilder = Builder->GetConstBuilder();
+			if (const FMetasoundFrontendNode* GraphOutputNode = ConstBuilder.FindGraphOutputNode(Edge.GraphOutput))
 			{
-				Result = StepResult;
+				const FMetasoundFrontendVertex& InputVertex = GraphOutputNode->Interface.Inputs.Last();
+				TSet<FNamedEdge> Edges;
+				Edges.Add(FNamedEdge { SourceNodeHandle->NodeID, Edge.NodeOutput, GraphOutputNode->GetID(), InputVertex.Name });
+				StepResult = Builder->GetBuilder().AddNamedEdges(Edges, nullptr, true)
+					? EMetaSoundBuilderResult::Succeeded
+					: EMetaSoundBuilderResult::Failed;
 			}
 		}
 		else
 		{
-			UE_LOG(LogMetaSound, Error, TEXT("Failed to find node with name '%s': Graph output to node intput connection failed"), *Edge.Node.ToString());
+			UE_LOG(LogMetaSound, Error, TEXT("Failed to find node with name '%s': Graph output to node input connection failed"), *Edge.Node.ToString());
 			StepResult = EMetaSoundBuilderResult::Failed;
 		}
 
@@ -1052,6 +1324,21 @@ namespace Metasound::Engine
 		FrontendBuilder.ClearDocument(ModifyDelegates);
 
 		FrontendBuilder.SetIsGraphEditable(false);
+
+		return *this;
+	}
+
+	FDocumentConfigurator& FDocumentConfigurator::SetBuildPage(FName PageName)
+	{
+		if (const FGuid* PageID = UMetaSoundSettings::GetPageID(PageName))
+		{
+			Builder->GetBuilder().SetBuildPageID(*PageID);
+		}
+		else
+		{
+			UE_LOG(LogMetaSound, Error, TEXT("FDocumentConfigurator::SetBuildPage: Page '%s' not found in MetaSound settings"), *PageName.ToString());
+			Result = EMetaSoundBuilderResult::Failed;
+		}
 
 		return *this;
 	}

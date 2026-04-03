@@ -668,9 +668,10 @@ namespace Metasound::Editor
 		using namespace Frontend;
 
 		FMetasoundFrontendGraphLayer Layer;
-		Layer.Graph.PageID = FGuid::NewGuid();
+		Layer.Graph.PageID = Builder.GetBuildPageID();
 
 		TSet<FGuid> NodeIDs;
+		TSet<FGuid> AddedVariableIDs;
 		TMap<FGuid, FMetasoundFrontendClass> DependenciesToAdd;
 		for (UObject* Object : Selection)
 		{
@@ -735,17 +736,49 @@ namespace Metasound::Editor
 					}
 				}
 			}
+			else if (const UMetasoundEditorGraphVariableNode* VariableNode = Cast<UMetasoundEditorGraphVariableNode>(Object))
+			{
+				const FGuid VariableNodeID = VariableNode->GetNodeID();
+				if (const FMetasoundFrontendNode* FrontendNode = Builder.FindNode(VariableNodeID))
+				{
+					if (const FMetasoundFrontendClass* Dependency = Builder.FindDependency(FrontendNode->ClassID))
+					{
+						Layer.Graph.Nodes.Add(*FrontendNode);
+						NodeIDs.Add(FrontendNode->GetID());
+						DependenciesToAdd.Add(Dependency->ID, *Dependency);
+
+						// Add the associated variable definition (once per variable)
+						if (const FMetasoundFrontendVariable* Variable = Builder.FindGraphVariableByNodeID(VariableNodeID))
+						{
+							if (!AddedVariableIDs.Contains(Variable->ID))
+							{
+								AddedVariableIDs.Add(Variable->ID);
+								Layer.Graph.Variables.Add(*Variable);
+
+								// Also add the hidden variable node and its dependency if not already present
+								if (Variable->VariableNodeID.IsValid() && !NodeIDs.Contains(Variable->VariableNodeID))
+								{
+									if (const FMetasoundFrontendNode* VarNode = Builder.FindNode(Variable->VariableNodeID))
+									{
+										Layer.Graph.Nodes.Add(*VarNode);
+										NodeIDs.Add(VarNode->GetID());
+										if (const FMetasoundFrontendClass* VarDep = Builder.FindDependency(VarNode->ClassID))
+										{
+											DependenciesToAdd.Add(VarDep->ID, *VarDep);
+										}
+									}
+								}
+							}
+						}
+					}
+				}
+			}
 		}
 
 		for (const UObject* Object : Selection)
 		{
 			if (const UMetasoundEditorGraphNode* EditorNode = Cast<const UMetasoundEditorGraphNode>(Object))
 			{
-				if (EditorNode->IsA<UMetasoundEditorGraphVariableNode>())
-				{
-					continue;
-				}
-
 				const FMetasoundFrontendNode& FrontendNode = EditorNode->GetFrontendNodeChecked();
 				for (const FMetasoundFrontendVertex& Vertex : FrontendNode.Interface.Inputs)
 				{

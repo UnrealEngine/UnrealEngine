@@ -30,6 +30,12 @@ namespace Metasound::Engine
 			bool bResetDoc = true;
 		};
 
+#if WITH_EDITORONLY_DATA
+		// Constructor exposed to enable testing configurator that wraps a
+		// transient builder. Not for use with runtime or editor behavior.
+		UE_INTERNAL UE_API FDocumentConfigurator(UMetaSoundBuilderBase& InBuilder);
+#endif // WITH_EDITORONLY_DATA
+
 		UE_API FDocumentConfigurator(const FArgs& Args);
 		UE_API ~FDocumentConfigurator();
 
@@ -78,6 +84,42 @@ namespace Metasound::Engine
 		};
 		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
 		UE_API FDocumentConfigurator& Add(FOutput Output);
+
+		struct FVariable
+		{
+			FName Name = "FloatVariable";
+			FName DataType = GetMetasoundDataTypeName<float>();
+			FMetasoundFrontendLiteral DefaultValue = Frontend::MakeFrontendLiteral(0.f);
+		};
+		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
+		UE_API FDocumentConfigurator& Add(FVariable Variable);
+
+		struct FVariableSetNode
+		{
+			FName Name;
+			FName VariableName;
+			FVector2D Location = FVector2D::Zero();
+		};
+		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
+		UE_API FDocumentConfigurator& Add(FVariableSetNode Node);
+
+		struct FVariableGetNode
+		{
+			FName Name;
+			FName VariableName;
+			FVector2D Location = FVector2D::Zero();
+		};
+		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
+		UE_API FDocumentConfigurator& Add(FVariableGetNode Node);
+
+		struct FVariableGetDelayedNode
+		{
+			FName Name;
+			FName VariableName;
+			FVector2D Location = FVector2D::Zero();
+		};
+		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
+		UE_API FDocumentConfigurator& Add(FVariableGetDelayedNode Node);
 
 		struct FNode
 		{
@@ -139,6 +181,9 @@ namespace Metasound::Engine
 
 		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
 		UE_API FDocumentConfigurator& ResetDocument();
+
+		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
+		UE_API FDocumentConfigurator& SetBuildPage(FName PageName);
 
 		struct FInputLocation
 		{
