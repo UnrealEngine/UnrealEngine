@@ -973,6 +973,12 @@ void FTextRenderSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCol
 			}
 		);
 	}
+	else if (RayTracingGeometry.IsEvicted())
+	{
+		Collector.AddReferencedGeometry(RayTracingGeometry.GetGeometryHandle());
+		return;
+	}
+
 	check(CachedRayTracingMaterials.Num() == RayTracingInstance.GetMaterials().Num());
 	checkf(RayTracingInstance.Geometry->GetInitializer().Segments.Num() == CachedRayTracingMaterials.Num(), TEXT("Segments/Materials mismatch. Number of segments: %d. Number of Materials: %d."),
 		RayTracingInstance.Geometry->GetInitializer().Segments.Num(),
