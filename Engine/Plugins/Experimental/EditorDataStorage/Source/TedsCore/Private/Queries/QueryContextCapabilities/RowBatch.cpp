@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#pragma once
-
 #include "Queries/QueryContextCapabilities/RowBatch.h"
 
 #include "Mass/EntityHandle.h"
