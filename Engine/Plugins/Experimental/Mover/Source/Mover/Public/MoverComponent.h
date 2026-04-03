@@ -44,6 +44,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMover_OnPostMovement, const FMov
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMover_OnPostSimTick, const FMoverTimeStep&, TimeStep);
 
 // Fired after a rollback. First param is the time step we've rolled back to. Second param is when we rolled back from, and represents a later frame that is no longer valid.
+// Note: ExpungedTimeStep is called PreRollbackTimeStep in C++ code
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FMover_OnPostSimRollback, const FMoverTimeStep&, CurrentTimeStep, const FMoverTimeStep&, ExpungedTimeStep);
 
 // Fired after changing movement modes. First param is the name of the previous movement mode. Second is the name of the new movement mode. 
@@ -54,6 +55,14 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams(FMover_OnTeleportSucceeded, const 
 
 // Fired when a teleport has failed
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams(FMover_OnTeleportFailed, const FVector&, FromLocation, const FQuat&, FromRotation, const FVector&, ToLocation, const FQuat&, ToRotation, ETeleportFailureReason, TeleportFailureReason);
+
+// Fired when a gameplay tag is added to the simulation (e.g. Mover_IsCrouching becomes set). Context carries bIsCausedByRollback and bIsDuringResimulation.
+// bIsExternalTag is true if the tag was applied via AddGameplayTag rather than from within the simulation.
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMover_OnGameplayTagAdded, const FGameplayTag&, Tag, const FMoverEventContext&, EventContext, bool, bIsExternalTag);
+
+// Fired when a gameplay tag is removed from the simulation. Context carries bIsCausedByRollback and bIsDuringResimulation.
+// bIsExternalTag is true if the tag was removed via RemoveGameplayTag rather than from within the simulation.
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FMover_OnGameplayTagRemoved, const FGameplayTag&, Tag, const FMoverEventContext&, EventContext, bool, bIsExternalTag);
 
 // Fired after a transition has been triggered.
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FMover_OnTransitionTriggered, const UBaseMovementModeTransition*, ModeTransition);
@@ -115,6 +124,14 @@ public:
 	// Broadcast when a teleport has failed
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnTeleportFailed OnTeleportFailed;
+
+	// Broadcast when a gameplay tag becomes active, whether driven by the simulation internally or applied externally via AddGameplayTag. Fired on the game thread.
+	UPROPERTY(BlueprintAssignable, Category = Mover)
+	FMover_OnGameplayTagAdded OnGameplayTagAdded;
+
+	// Broadcast when a gameplay tag is no longer active, whether driven by the simulation internally or removed externally via RemoveGameplayTag. Fired on the game thread.
+	UPROPERTY(BlueprintAssignable, Category = Mover)
+	FMover_OnGameplayTagRemoved OnGameplayTagRemoved;
 
 	// Broadcast when a Transition has been triggered.
 	UPROPERTY(BlueprintAssignable, Category = Mover)
@@ -657,12 +674,18 @@ public:	// Queries
 	template <typename ModifierT = FMovementModifierBase UE_REQUIRES(std::is_base_of_v<FMovementModifierBase, ModifierT>)>
 	const ModifierT* FindMovementModifierByType() const { return static_cast<const ModifierT*>(FindMovementModifierByType(ModifierT::StaticStruct())); }
 	
+	// Get the gameplay tags currently active, combining simulation-reported tags and externally-added tags.
+	// In the async backend (ChaosMover), or when mover.UseSnapshotGameplayTagsForSyncBackend is set,
+	// returns the cached AllGameplayTags snapshot. Otherwise performs a live walk of the current sync state.
+	UFUNCTION(BlueprintPure, Category = Mover)
+	MOVER_API FGameplayTagContainer GetGameplayTags() const;
+
 	/**
  	 * Check Mover systems for a gameplay tag.
  	 *
  	 * @param TagToFind			Tag to check on the Mover systems
  	 * @param bExactMatch		If true, the tag has to be exactly present, if false then TagToFind will include it's parent tags while matching
- 	 * 
+ 	 *
  	 * @return True if the TagToFind was found
  	 */
 	UFUNCTION(BlueprintPure, Category = Mover, meta = (Keywords = "HasTag"))
@@ -794,9 +817,21 @@ protected:
 	FTransform BaseVisualComponentTransform = FTransform::Identity;
 
 	// TODO: Look at possibility of replacing this with a FGameplayTagCountContainer that could possibly represent both internal and external tags
+	/** Gameplay tags currently active on the simulation. */
+	FGameplayTagContainer InternalGameplayTags;
+
 	/** A list of gameplay tags associated with this Mover Component added from sources outside of Mover */
 	FGameplayTagContainer ExternalGameplayTags;
-	
+
+	/** Combined cache of InternalGameplayTags and ExternalGameplayTags. Used by GetGameplayTags() and HasGameplayTag() in the async backend path, and in the sync backend path when mover.UseSnapshotGameplayTagsForSyncBackend is set. */
+	FGameplayTagContainer AllGameplayTags;
+
+	/** Rebuilds AllGameplayTags from InternalGameplayTags and ExternalGameplayTags. Must be called after either source changes. */
+	void RebuildAllGameplayTags();
+
+	/** Collects all gameplay tags currently active on the given sync state (movement mode, modifiers, layered moves) into OutTags. */
+	void CollectGameplayTagsFromSyncState(const FMoverSyncState& SyncState, FGameplayTagContainer& OutTags) const;
+
 	FMoverInputCmdContext CachedLastProducedInputCmd;
 	
 	FMoverInputCmdContext CachedLastUsedInputCmd;
@@ -848,7 +883,23 @@ protected:
 	
 	/** Helper function for making Queueing and making Layered Moves */
 	bool MakeAndQueueLayeredMove(const TSubclassOf<ULayeredMoveLogic>& MoveLogicClass, const FLayeredMoveActivationParams* ActivationParams);
-	
+
+	/**
+	 * Fires OnGameplayTagAdded/OnGameplayTagRemoved for every tag that is in NewTags but not PreviousTags (added),
+	 * or in PreviousTags but not NewTags (removed). Tags already covered by an entry in EventsToSkip are suppressed
+	 * to avoid double-firing alongside explicit simulation events. Tags also present in ExternalGameplayTags are
+	 * suppressed with a log, as concurrent simulation and external ownership of the same tag is unexpected.
+	 */
+	void DispatchGameplayTagTransitionEvents(const FGameplayTagContainer& PreviousTags, const FGameplayTagContainer& NewTags, const TArray<TSharedPtr<FMoverSimulationEventData>>& EventsToSkip, const FMoverTimeStep& TimeStep);
+
+	/**
+	 * Called after applying a new tag snapshot from simulation output. In principle, every queued simulation tag event
+	 * should account for every change between PreviousTags and NewTags. If that invariant is violated (i.e. a tag
+	 * changed state without a corresponding event), this is a bug - we recover by emitting the missing events and
+	 * logging a warning for each discrepancy. Delegates to DispatchGameplayTagTransitionEvents for the actual dispatch.
+	 */
+	void DispatchUnexpectedTagDriftEvents(const FGameplayTagContainer& PreviousTags, const FGameplayTagContainer& NewTags, const TArray<TSharedPtr<FMoverSimulationEventData>>& Events, const FMoverTimeStep& TimeStep);
+
 private:
 	/** Collection of settings objects that are shared between movement modes. This list is automatically managed based on the @MovementModes contents. */
 	UPROPERTY(EditDefaultsOnly, EditFixedSize, Instanced, Category = Mover, meta = (NoResetToDefault, ObjectMustImplement = "/Script/Mover.MovementSettingsInterface"))

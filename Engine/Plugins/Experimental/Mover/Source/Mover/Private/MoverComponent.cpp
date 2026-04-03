@@ -2,6 +2,7 @@
 
 
 #include "MoverComponent.h"
+#include "MoverGameplayTagLog.h"
 #include "MoverSimulationTypes.h"
 #include "MovementModeStateMachine.h"
 #include "MoverSimulation.h"
@@ -39,6 +40,17 @@
 
 #define LOCTEXT_NAMESPACE "Mover"
 
+namespace MoverCVars
+{
+	bool EnableGameplayTagLog = false;
+	FAutoConsoleVariableRef CVarEnableGameplayTagLog(
+		TEXT("mover.debug.EnableGameplayTagLog"),
+		EnableGameplayTagLog,
+		TEXT("Enable Mover gameplay tag event logging across the worker thread (WT:*) and game thread (GT:*)."),
+		ECVF_Default
+	);
+}
+
 namespace MoverComponentCVars
 {
 	static int32 WarnOnPostSimDifference = 0;
@@ -46,6 +58,16 @@ namespace MoverComponentCVars
 		TEXT("mover.debug.WarnOnPostSimDifference"),
 		WarnOnPostSimDifference,
 		TEXT("If != 0, then any differences between the sim sync state and the component locations just after movement simulation will emit warnings.\n")
+	);
+
+	// When enabled, GetGameplayTags() and HasGameplayTag() use the AllGameplayTags snapshot in the synchronous (non-async) backend,
+	// matching the behavior of the async (ChaosMover) backend. The snapshot is rebuilt each FinalizeFrame and whenever external tags
+	// are added or removed. When disabled (default), both functions perform a live walk of the active sync state instead.
+	static int32 UseSnapshotGameplayTagsForSyncBackend = 0;
+	FAutoConsoleVariableRef CVarUseSnapshotGameplayTagsForSyncBackend(
+		TEXT("mover.UseSnapshotGameplayTagsForSyncBackend"),
+		UseSnapshotGameplayTagsForSyncBackend,
+		TEXT("If != 0, GetGameplayTags() and HasGameplayTag() use the cached AllGameplayTags snapshot in the synchronous backend rather than performing a live walk.\n")
 	);
 
 } // end MoverComponentCVars
@@ -392,6 +414,20 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 		UpdateCachedFrameState(SyncState, AuxState);
 	}
 
+	// In the NP and standalone backends, tag state is not accumulated via simulation events during SimulationTick.
+	// Instead, tags are derived by walking the committed sync state once per finalized frame, and transition
+	// events (add/remove) are then fired based on the delta from the previous frame.
+	// (ChaosMover has its own FinalizeFrame with a different signature that calls SetSimulationOutput
+	// directly and never reaches this code path.)
+	{
+		FGameplayTagContainer CollectedTags;
+		CollectGameplayTagsFromSyncState(*SyncState, CollectedTags);
+		const FGameplayTagContainer PreviousGameplayTags = InternalGameplayTags;
+		InternalGameplayTags = CollectedTags;
+		RebuildAllGameplayTags();
+		DispatchGameplayTagTransitionEvents(PreviousGameplayTags, InternalGameplayTags, {}, CachedLastSimTickTimeStep);
+	}
+
 	if (PrimaryVisualComponent)
 	{
 		if (!PrimaryVisualComponent->GetRelativeTransform().Equals(BaseVisualComponentTransform))
@@ -399,7 +435,7 @@ void UMoverComponent::FinalizeFrame(const FMoverSyncState* SyncState, const FMov
 			PrimaryVisualComponent->SetRelativeTransform(BaseVisualComponentTransform);
 		}
 	}
-	
+
 	if (OnPostFinalize.IsBound())
 	{
 		OnPostFinalize.Broadcast(MoverSyncStateDoubleBuffer.GetReadable(), CachedLastAuxState);
@@ -842,6 +878,11 @@ const FMovementModifierBase* UMoverComponent::FindMovementModifierByType(const U
 
 bool UMoverComponent::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const
 {
+	if ((BackendLiaisonComp && BackendLiaisonComp->IsAsync()) || MoverComponentCVars::UseSnapshotGameplayTagsForSyncBackend != 0)
+	{
+		return bExactMatch ? AllGameplayTags.HasTagExact(TagToFind) : AllGameplayTags.HasTag(TagToFind);
+	}
+
 	return HasGameplayTagInState(MoverSyncStateDoubleBuffer.GetReadable(), TagToFind, bExactMatch);
 }
 
@@ -899,22 +940,68 @@ bool UMoverComponent::HasGameplayTagInState(const FMoverSyncState& SyncState, FG
 
 void UMoverComponent::AddGameplayTag(FGameplayTag TagToAdd)
 {
-	ExternalGameplayTags.AddTag(TagToAdd);
+	if (!ExternalGameplayTags.HasTagExact(TagToAdd))
+	{
+		ExternalGameplayTags.AddTag(TagToAdd);
+		RebuildAllGameplayTags();
+
+		if (InternalGameplayTags.HasTagExact(TagToAdd))
+		{
+			UE_LOGF(LogMover, Verbose, "External gameplay tag '%ls' added but tag is already active via the simulation - event suppressed to avoid a duplicate added event.", *TagToAdd.ToString());
+		}
+		else
+		{
+			FMoverEventContext EventContext;
+			if (BackendLiaisonComp)
+			{
+				EventContext.EventTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+				EventContext.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+			}
+
+			OnGameplayTagAdded.Broadcast(TagToAdd, EventContext, /* bIsExternalTag = */ true);
+		}
+	}
 }
 
 void UMoverComponent::AddGameplayTags(const FGameplayTagContainer& TagsToAdd)
 {
-	ExternalGameplayTags.AppendTags(TagsToAdd);
+	for (const FGameplayTag& Tag : TagsToAdd)
+	{
+		AddGameplayTag(Tag);
+	}
 }
 
 void UMoverComponent::RemoveGameplayTag(FGameplayTag TagToRemove)
 {
-	ExternalGameplayTags.RemoveTag(TagToRemove);
+	if (ExternalGameplayTags.HasTagExact(TagToRemove))
+	{
+		ExternalGameplayTags.RemoveTag(TagToRemove);
+		RebuildAllGameplayTags();
+
+		if (InternalGameplayTags.HasTagExact(TagToRemove))
+		{
+			UE_LOGF(LogMover, Verbose, "External gameplay tag '%ls' removed but tag is still active via the simulation - event suppressed to avoid a duplicate removed event.", *TagToRemove.ToString());
+		}
+		else
+		{
+			FMoverEventContext EventContext;
+			if (BackendLiaisonComp)
+			{
+				EventContext.EventTimeMs = BackendLiaisonComp->GetCurrentSimTimeMs();
+				EventContext.ServerFrame = BackendLiaisonComp->GetCurrentSimFrame();
+			}
+
+			OnGameplayTagRemoved.Broadcast(TagToRemove, EventContext, /* bIsExternalTag = */ true);
+		}
+	}
 }
 
 void UMoverComponent::RemoveGameplayTags(const FGameplayTagContainer& TagsToRemove)
 {
-	ExternalGameplayTags.RemoveTags(TagsToRemove);
+	for (const FGameplayTag& Tag : TagsToRemove)
+	{
+		RemoveGameplayTag(Tag);
+	}
 }
 
 void UMoverComponent::PreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd)
@@ -986,7 +1073,7 @@ void UMoverComponent::SetFrameStateFromContext(const FMoverSyncState* SyncState,
 		if (IsUsingDeferredGroupMovement())
 		{
 			// Signal to the USceneComponent that we are moving that this should be in a grouped update
-			// and not apply changes on the physics thread immediately
+			// and not apply changes on the worker thread immediately
 			FScopedMovementUpdate MovementUpdate(
 				UpdatedComponent,
 				EScopedUpdate::DeferredGroupUpdates,
@@ -1148,12 +1235,28 @@ void UMoverComponent::OnSimulationPreRollback(const FMoverSyncState* InvalidSync
 	ModeFSM->OnSimulationPreRollback(InvalidSyncState, SyncState, InvalidAuxState, AuxState, NewBaseTimeStep);
 }
 
-
 void UMoverComponent::OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep)
 {
+	if (!ensure(SyncState))
+	{
+		return;
+	}
+
+	// Mover Gameplay Tag Logging
+	const FString DebugActorName = FString::Printf(TEXT("%s[%s]"), *GetNameSafe(GetOwner()), GetOwner() && GetOwner()->GetWorld() ? *GetOwner()->GetWorld()->GetOutermost()->GetName() : TEXT("null"));
+	const FString DebugActorRole = GetOwner() ? UEnum::GetValueAsString(TEXT("Engine.ENetRole"), GetOwner()->GetLocalRole()) : FString(TEXT("null"));
+	MOVER_TAG_LOG(LogMover, "[GT:RollbackNotify] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | FromFrame=%d FromTimeMs=%.3f",
+		*DebugActorName, *DebugActorRole, NewBaseTimeStep.ServerFrame, (int32)NewBaseTimeStep.bIsResimulating, (int32)true,
+		CachedLastSimTickTimeStep.ServerFrame, CachedLastSimTickTimeStep.BaseSimTimeMs);
+
 	SimBlackboard->Invalidate(EInvalidationReason::Rollback);
 
 	RollbackBlackboard->BeginRollback(NewBaseTimeStep);
+
+	if (BackendLiaisonComp)
+	{
+		BackendLiaisonComp->OnSimulationRollback(*SyncState, NewBaseTimeStep, CachedLastSimTickTimeStep);
+	}
 
 	ModeFSM->OnSimulationRollback(SyncState, AuxState, NewBaseTimeStep);
 
@@ -1161,13 +1264,11 @@ void UMoverComponent::OnSimulationRollback(const FMoverSyncState* SyncState, con
 	bHasJustRolledBack = true;
 }
 
-
 void UMoverComponent::ProcessFirstSimTickAfterRollback(const FMoverTimeStep& TimeStep)
 {
 	OnPostSimulationRollback.Broadcast(TimeStep, CachedLastSimTickTimeStep);
 	bHasJustRolledBack = false;
 }
-
 
 #if WITH_EDITOR
 
@@ -2800,6 +2901,12 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 	LastMoverDefaultSyncState = BufferedSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	MoverSyncStateDoubleBuffer.Flip();
 
+	// Replace the tag snapshot wholesale before dispatching events, so GetGameplayTags() is always consistent.
+	// Preserve the previous snapshot to detect drift, i.e. tags that changed due to a correction and have no corresponding event.
+	const FGameplayTagContainer PreviousGameplayTags = InternalGameplayTags;
+	InternalGameplayTags = OutputData.InternalGameplayTags;
+	RebuildAllGameplayTags();
+
 	DispatchSimulationEvents(OutputData);
 
 	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state.
@@ -2809,6 +2916,8 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 
 void UMoverComponent::DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData)
 {
+	DispatchUnexpectedTagDriftEvents(PreviousGameplayTags, InternalGameplayTags, OutputData.Events, TimeStep);
+
 	for (const TSharedPtr<FMoverSimulationEventData>& EventData : OutputData.Events)
 	{
 		if (const FMoverSimulationEventData* Data = EventData.Get())
@@ -2816,6 +2925,128 @@ void UMoverComponent::DispatchSimulationEvents(const UE::Mover::FSimulationOutpu
 			DispatchSimulationEvent(*Data);
 		}
 	}
+}
+
+void UMoverComponent::DispatchGameplayTagTransitionEvents(const FGameplayTagContainer& PreviousTags, const FGameplayTagContainer& NewTags, const TArray<TSharedPtr<FMoverSimulationEventData>>& EventsToSkip, const FMoverTimeStep& TimeStep)
+{
+	const FMoverEventContext EventContext(TimeStep);
+
+	for (const FGameplayTag& Tag : PreviousTags)
+	{
+		if (!NewTags.HasTagExact(Tag))
+		{
+			const bool bAlreadyCovered = EventsToSkip.ContainsByPredicate([&Tag](const TSharedPtr<FMoverSimulationEventData>& E)
+			{
+				const FMoverGameplayTagChangeEventData* TagEvent = E.IsValid() ? E->CastTo<FMoverGameplayTagChangeEventData>() : nullptr;
+				return TagEvent && !TagEvent->bWasAdded && TagEvent->Tag == Tag;
+			});
+
+			if (!bAlreadyCovered)
+			{
+				if (ExternalGameplayTags.HasTagExact(Tag))
+				{
+					UE_LOGF(LogMover, Verbose, "Gameplay tag '%ls' removed event suppressed on frame %d - tag is also held externally.", *Tag.ToString(), TimeStep.ServerFrame);
+				}
+				else
+				{
+					OnGameplayTagRemoved.Broadcast(Tag, EventContext, /* bIsExternalTag = */ false);
+				}
+			}
+		}
+	}
+
+	for (const FGameplayTag& Tag : NewTags)
+	{
+		if (!PreviousTags.HasTagExact(Tag))
+		{
+			const bool bAlreadyCovered = EventsToSkip.ContainsByPredicate([&Tag](const TSharedPtr<FMoverSimulationEventData>& E)
+			{
+				const FMoverGameplayTagChangeEventData* TagEvent = E.IsValid() ? E->CastTo<FMoverGameplayTagChangeEventData>() : nullptr;
+				return TagEvent && TagEvent->bWasAdded && TagEvent->Tag == Tag;
+			});
+
+			if (!bAlreadyCovered)
+			{
+				if (ExternalGameplayTags.HasTagExact(Tag))
+				{
+					UE_LOGF(LogMover, Verbose, "Gameplay tag '%ls' added event suppressed on frame %d - tag is also held externally.", *Tag.ToString(), TimeStep.ServerFrame);
+				}
+				else
+				{
+					OnGameplayTagAdded.Broadcast(Tag, EventContext, /* bIsExternalTag = */ false);
+				}
+			}
+		}
+	}
+}
+
+void UMoverComponent::DispatchUnexpectedTagDriftEvents(const FGameplayTagContainer& PreviousTags, const FGameplayTagContainer& NewTags, const TArray<TSharedPtr<FMoverSimulationEventData>>& Events, const FMoverTimeStep& TimeStep)
+{
+	const AActor* DebugOwner = GetOwner();
+	const UWorld* DebugWorld = DebugOwner ? DebugOwner->GetWorld() : nullptr;
+	const FString DebugActorName = FString::Printf(TEXT("%s[%s]"), *GetNameSafe(DebugOwner), DebugWorld ? *DebugWorld->GetOutermost()->GetName() : TEXT("null"));
+	const FString DebugActorRole = DebugOwner ? UEnum::GetValueAsString(TEXT("Engine.ENetRole"), DebugOwner->GetLocalRole()) : FString(TEXT("null"));
+
+	// Every change between PreviousTags and NewTags should ideally be accounted for by a corresponding
+	// FMoverGameplayTagChangeEventData in the simulation output events. These two sources of truth -
+	// the PT snapshot and the PT event log - are both produced by the same simulation tick and should
+	// always agree. Any divergence is flagged as PT/GT drift via an ensure and a warning log.
+	//
+	// Exception: during resimulation the GT's tag history may be discontinuous. Events that were
+	// in flight before the rollback are pruned, and the PT may not re-emit them if its own
+	// LastKnownGameplayTags was already at the post-transition state when the rollback fired
+	// (e.g. a prediction that reached IsOnGround is rolled back to a frame where the authority
+	// also has IsOnGround, so the PT sees no diff and produces no events). The GT then observes
+	// a tag change with no covering event, which is an expected consequence of the rollback
+	// correction rather than a real PT/GT mismatch.
+	//
+	// In all cases we recover by emitting the missing events via DispatchGameplayTagTransitionEvents.
+	if (!TimeStep.bIsResimulating)
+	{
+		for (const FGameplayTag& Tag : PreviousTags)
+		{
+			if (!NewTags.HasTagExact(Tag))
+			{
+				const bool bAlreadyCovered = Events.ContainsByPredicate([&Tag](const TSharedPtr<FMoverSimulationEventData>& E)
+				{
+					const FMoverGameplayTagChangeEventData* TagEvent = E.IsValid() ? E->CastTo<FMoverGameplayTagChangeEventData>() : nullptr;
+					return TagEvent && !TagEvent->bWasAdded && TagEvent->Tag == Tag;
+				});
+
+				if (!bAlreadyCovered)
+				{
+					ensureMsgf(false, TEXT("Gameplay tag '%s' was removed on frame %d without a corresponding simulation event - possible PT/GT drift [Actor=%s Role=%s]"), *Tag.ToString(), TimeStep.ServerFrame, *DebugActorName, *DebugActorRole);
+					UE_LOGF(LogMover, Warning, "Gameplay tag '%ls' was removed on frame %d without a corresponding simulation event - possible PT/GT drift [Actor=%ls Role=%ls]", *Tag.ToString(), TimeStep.ServerFrame, *DebugActorName, *DebugActorRole);
+
+					// Mover Gameplay Tag Logging
+					LogGameplayTagDriftDetect(DebugActorName, *DebugActorRole, TimeStep, Tag, /* bWasAdded= */ false, Events, PreviousTags, NewTags);
+				}
+			}
+		}
+
+		for (const FGameplayTag& Tag : NewTags)
+		{
+			if (!PreviousTags.HasTagExact(Tag))
+			{
+				const bool bAlreadyCovered = Events.ContainsByPredicate([&Tag](const TSharedPtr<FMoverSimulationEventData>& E)
+				{
+					const FMoverGameplayTagChangeEventData* TagEvent = E.IsValid() ? E->CastTo<FMoverGameplayTagChangeEventData>() : nullptr;
+					return TagEvent && TagEvent->bWasAdded && TagEvent->Tag == Tag;
+				});
+
+				if (!bAlreadyCovered)
+				{
+					ensureMsgf(false, TEXT("Gameplay tag '%s' was added on frame %d without a corresponding simulation event - possible PT/GT drift [Actor=%s Role=%s]"), *Tag.ToString(), TimeStep.ServerFrame, *DebugActorName, *DebugActorRole);
+					UE_LOGF(LogMover, Warning, "Gameplay tag '%ls' was added on frame %d without a corresponding simulation event - possible PT/GT drift [Actor=%ls Role=%ls]", *Tag.ToString(), TimeStep.ServerFrame, *DebugActorName, *DebugActorRole);
+
+					// Mover Gameplay Tag Logging
+					LogGameplayTagDriftDetect(DebugActorName, *DebugActorRole, TimeStep, Tag, /* bWasAdded= */ true, Events, PreviousTags, NewTags);
+				}
+			}
+		}
+	}
+
+	DispatchGameplayTagTransitionEvents(PreviousTags, NewTags, Events, TimeStep);
 }
 
 void UMoverComponent::DispatchSimulationEvent(const FMoverSimulationEventData& EventData)
@@ -2873,6 +3104,74 @@ void UMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& Ev
 	else if (const FTeleportFailedEventData* TeleportFailedEventData = EventData.CastTo<FTeleportFailedEventData>())
 	{
 		OnTeleportFailed.Broadcast(TeleportFailedEventData->FromLocation, TeleportFailedEventData->FromRotation, TeleportFailedEventData->ToLocation, TeleportFailedEventData->ToRotation, TeleportFailedEventData->TeleportFailureReason);
+	}
+	else if (const FMoverGameplayTagChangeEventData* TagStateChangeData = EventData.CastTo<FMoverGameplayTagChangeEventData>())
+	{
+		if (TagStateChangeData->bWasAdded)
+		{
+			if (ExternalGameplayTags.HasTagExact(TagStateChangeData->Tag))
+			{
+				UE_LOGF(LogMover, Verbose, "Simulation gameplay tag '%ls' added but tag is already active externally - event suppressed to avoid a duplicate added event.", *TagStateChangeData->Tag.ToString());
+			}
+			else
+			{
+				OnGameplayTagAdded.Broadcast(TagStateChangeData->Tag, TagStateChangeData->Context, TagStateChangeData->bIsExternalTag);
+			}
+		}
+		else
+		{
+			if (ExternalGameplayTags.HasTagExact(TagStateChangeData->Tag))
+			{
+				UE_LOGF(LogMover, Verbose, "Simulation gameplay tag '%ls' removed but tag is still active externally - event suppressed to avoid a duplicate removed event.", *TagStateChangeData->Tag.ToString());
+			}
+			else
+			{
+				OnGameplayTagRemoved.Broadcast(TagStateChangeData->Tag, TagStateChangeData->Context, TagStateChangeData->bIsExternalTag);
+			}
+		}
+	}
+}
+
+FGameplayTagContainer UMoverComponent::GetGameplayTags() const
+{
+	if ((BackendLiaisonComp && BackendLiaisonComp->IsAsync()) || MoverComponentCVars::UseSnapshotGameplayTagsForSyncBackend != 0)
+	{
+		return AllGameplayTags;
+	}
+
+	FGameplayTagContainer LiveTags;
+	CollectGameplayTagsFromSyncState(MoverSyncStateDoubleBuffer.GetReadable(), LiveTags);
+	LiveTags.AppendTags(ExternalGameplayTags);
+	return LiveTags;
+}
+
+void UMoverComponent::RebuildAllGameplayTags()
+{
+	AllGameplayTags = InternalGameplayTags;
+	AllGameplayTags.AppendTags(ExternalGameplayTags);
+}
+
+void UMoverComponent::CollectGameplayTagsFromSyncState(const FMoverSyncState& SyncState, FGameplayTagContainer& OutTags) const
+{
+	if (const UBaseMovementMode* ActiveMovementMode = FindMovementModeByName(SyncState.MovementMode))
+	{
+		ActiveMovementMode->GetGameplayTags(OutTags);
+	}
+
+	for (auto ModifierIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierIt; ++ModifierIt)
+	{
+		if (const TSharedPtr<FMovementModifierBase> Modifier = *ModifierIt)
+		{
+			Modifier->GetGameplayTags(OutTags);
+		}
+	}
+
+	for (const TSharedPtr<FLayeredMoveBase>& LayeredMove : SyncState.LayeredMoves.GetActiveMoves())
+	{
+		if (LayeredMove.IsValid())
+		{
+			LayeredMove->GetGameplayTags(OutTags);
+		}
 	}
 }
 

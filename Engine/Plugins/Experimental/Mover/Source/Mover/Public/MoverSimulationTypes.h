@@ -634,6 +634,12 @@ private:
 
 public:
 	FMoverEventContext Context;
+
+	// If true, this event will always re-emit during resimulation and is never added to the
+	// ProcessedEvents dedup list. Set this on event types that represent state changes which
+	// must be faithfully replayed on resim (e.g. gameplay tag adds/removes). Leave false for
+	// punctual one-shot events that the Game Thread has already received and must not see again.
+	bool bReEmitOnResim = false;
 };
 
 USTRUCT()
@@ -759,6 +765,45 @@ struct FTeleportFailedEventData : public FMoverSimulationEventData
 	ETeleportFailureReason TeleportFailureReason;
 };
 
+USTRUCT()
+struct FMoverGameplayTagChangeEventData : public FMoverSimulationEventData
+{
+	GENERATED_BODY()
+
+	FMoverGameplayTagChangeEventData(const FMoverTimeStep& InEventTime, const FGameplayTag& InTag, bool bInWasAdded, FEventProcessedCallbackPtr InEventProcessedCallback = nullptr)
+		: FMoverSimulationEventData(InEventTime, InEventProcessedCallback)
+		, Tag(InTag)
+		, bWasAdded(bInWasAdded)
+	{
+		bReEmitOnResim = true;
+	}
+	FMoverGameplayTagChangeEventData()
+	{
+		bReEmitOnResim = true;
+	}
+
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return FMoverGameplayTagChangeEventData::StaticStruct();
+	}
+
+	virtual bool IsEqual(const FMoverSimulationEventData& Other, int32 ServerFrameDiffTolerance = 0) const override
+	{
+		if (Super::IsEqual(Other, ServerFrameDiffTolerance))
+		{
+			const FMoverGameplayTagChangeEventData& TypedOther = static_cast<const FMoverGameplayTagChangeEventData&>(Other);
+			return Tag == TypedOther.Tag && bWasAdded == TypedOther.bWasAdded;
+		}
+		return false;
+	}
+
+	FGameplayTag Tag;
+	bool bWasAdded = false;
+
+	// Was this event triggered by an externally-added tag (via AddGameplayTag/RemoveGameplayTag), rather than from within the simulation?
+	bool bIsExternalTag = false;
+};
+
 namespace UE::Mover
 {
 	struct FSimulationOutputData
@@ -774,6 +819,8 @@ namespace UE::Mover
 		FMoverInputCmdContext LastUsedInputCmd;
 		FMoverDataCollection AdditionalOutputData;
 		TArray<TSharedPtr<FMoverSimulationEventData>> Events;
+		/** Snapshot of all gameplay tags active on the simulation at the end of this tick, as collected from the simulation. */
+		FGameplayTagContainer InternalGameplayTags;
 		bool bIsValid = false;
 	};
 
@@ -797,10 +844,30 @@ namespace UE::Mover
 
 		MOVER_API void Clear();
 
+		/** Remove all queued events whose ServerFrame is >= FromServerFrame. Call this on the first resim frame after a rollback to discard stale predicted events. */
+		MOVER_API void PruneEventsFromFrame(int32 FromServerFrame);
+
+#if !NO_LOGGING
+		// Mover Gameplay Tag Logging
+		FString DebugOwnerName;
+		FString DebugOwnerRole;
+#endif
+
 	private:
 		FData Data[2];
 		TArray<TSharedPtr<FMoverSimulationEventData>> Events;
 		uint8 CurrentIndex = 1;
+
+		// Tracks accumulated post-event InternalGameplayTags across multiple calls to
+		// CreateInterpolatedResult for the same interpolation window. Incremented by
+		// Add() whenever new PT data arrives; compared in CreateInterpolatedResult to
+		// detect whether the Prev..Curr window has changed since the last call.
+		int32 NextInterpolatedGeneration = 0;
+		int32 LastInterpolatedGeneration = INDEX_NONE;
+		FGameplayTagContainer LastInterpolatedTags;
+
+		// Mover Gameplay Tag Logging
+		void LogTagInterpolate(uint8 PrevIndex, double AtBaseTimeMs, bool bIsInterpolated) const;
 	};
 
 } // namespace UE::Mover

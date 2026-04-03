@@ -181,9 +181,9 @@ public:
  * WARNING - This class will be removed. Please use UChaosMoverBackend instead
  *
  * Base class for liaison components to act as a middleman between an actor's Mover component and the Chaos physics network prediction system to move
- * the Mover's updated component on the physics thread (PT).
- * 
- * This is accomplished by registering a FPhysicsMoverManagerAsyncCallback and exposing the game thread (GT) and PT methods for the TSimCallback to
+ * the Mover's updated component on a worker thread (WT).
+ *
+ * This is accomplished by registering a FPhysicsMoverManagerAsyncCallback and exposing the game thread (GT) and WT methods for the TSimCallback to
  * virtual methods on this liaison.
  */
 UCLASS(MinimalAPI, Abstract, Within = MoverComponent)
@@ -228,13 +228,13 @@ public:
 	UE_API virtual void ConsumeOutput_External(const FPhysicsMoverAsyncOutput& Output, double OutputTimeInSeconds);
 	UE_API virtual void PostPhysicsUpdate_External();
 
-	// "Internal" = Called on the Physics Thread (PT)
+	// "Internal" = Called on a Worker Thread (WT)
 	UE_API void ProcessInputs_Internal(int32 PhysicsStep, float DeltaTime, const FPhysicsMoverAsyncInput& Input) const;
 	UE_API void PreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& Output) const;
 	UE_API virtual void OnContactModification_Internal(const FPhysicsMoverAsyncInput& Input, Chaos::FCollisionContactModifier& Modifier) const;
 	
 protected:
-	/** Catchall to verify that the state of this object is valid (called from both the PT and the GT) */
+	/** Catchall to verify that the state of this object is valid (called from both WT and the GT) */
 	UE_API virtual bool HasValidState() const;
 	
 	UE_API virtual void PerformProduceInput_External(float DeltaTime, OUT FPhysicsMoverAsyncInput& Input);
@@ -245,7 +245,7 @@ protected:
 	 */
 	UE_API virtual bool CanProcessInputs_Internal(const FPhysicsMoverAsyncInput& Input) const;
 
-	/** Actually do the ProcessInputs work on the PT. CanProcessInputs_Internal is guaranteed to have returned true if this is called. */
+	/** Actually do the ProcessInputs work on a WT. CanProcessInputs_Internal is guaranteed to have returned true if this is called. */
 	UE_API virtual void PerformProcessInputs_Internal(int32 PhysicsStep, float DeltaTime, const FPhysicsMoverAsyncInput& Input) const;
 
 	/** 
@@ -255,7 +255,7 @@ protected:
 	 */
 	UE_API virtual bool CanSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input) const;
 	
-	/** Actually do the PreSimulate work on the PT. CanSimulate_Internal is guaranteed to have returned true if this is called. */
+	/** Actually do the PreSimulate work on the WT. CanSimulate_Internal is guaranteed to have returned true if this is called. */
 	UE_API virtual void PerformPreSimulate_Internal(const FPhysicsMoverSimulationTickParams& TickParams, const FPhysicsMoverAsyncInput& Input, OUT FPhysicsMoverAsyncOutput& Output) const;
 	
 	/** Override in child classes to return the chaos particle for the component the Mover wants to move. */
@@ -279,7 +279,7 @@ protected:
 	UE_API int32 GetNetworkPhysicsTickOffset_Internal() const;
 	UE_API int32 GetNetworkPhysicsTickOffset_External() const;
 
-	// Time step on the physics thread when using async physics
+	// Time step on the worker thread when using async physics
 	UE_API FMoverTimeStep GetCurrentAsyncMoverTimeStep_Internal() const;
 
 	// Time step on the game thread when using async physics. Uses physics results time
@@ -309,7 +309,7 @@ protected:
 	UPROPERTY(Transient)
 	TObjectPtr<UNetworkPhysicsComponent> NetworkPhysicsComponent;
 
-	// This stores the previous two outputs from the physics thread
+	// This stores the previous two outputs from the simulation (worker) thread
 	// which can be interpolated to get the new output at a time
 	// that matches the interpolated physics particle.
 	FSimulationOutputRecord SimOutputRecord;

@@ -57,6 +57,13 @@ public:
 	virtual bool ReadPrevPresentationSyncState(OUT FMoverSyncState& OutSyncState) { return false; }
 	virtual bool WritePrevPresentationSyncState(const FMoverSyncState& SyncStateToWrite) { return false; }
 
+	/** Called on the game thread when a rollback occurs, after simulation state has been restored.
+	 *  NewBaseTimeStep is the frame we are about to re-simulate from.
+	 *  PreRollbackTimeStep is the last forward-simulated frame before the rollback -- together they define
+	 *  the window of time that was invalidated (mirrors the FMover_OnPostSimRollback delegate).
+	 *  NewSyncState is the sync state at NewBaseTimeStep, i.e., the state the simulation has been restored to. */
+	virtual void OnSimulationRollback(const FMoverSyncState& NewSyncState, const FMoverTimeStep& NewBaseTimeStep, const FMoverTimeStep& PreRollbackTimeStep) {}
+
 #if WITH_EDITOR
 	virtual EDataValidationResult ValidateData(FDataValidationContext& Context, const UMoverComponent& ValidationMoverComp) const { return EDataValidationResult::Valid; }
 #endif // WITH_EDITOR

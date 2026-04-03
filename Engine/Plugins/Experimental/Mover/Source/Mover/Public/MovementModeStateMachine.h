@@ -71,10 +71,10 @@ public:
 	UE_API void CancelFeaturesWithTag(FGameplayTag TagToCancel, bool bRequireExactMatch=false);
 	UE_API bool HasFeaturesWithTag(FGameplayTag TagToMatch, bool bRequireExactMatch = false) const;
 
-	// This function is meant to be used only in async mode on the physics thread, not on the game thread
+	// This function is meant to be used only in async mode on a worker thread, not on the game thread
 	void QueueInstantMovementEffect_Internal(const FScheduledInstantMovementEffect& ScheduledInstantMovementEffect);
 
-	// This function is meant to be used only in async mode on the physics thread, not on the game thread
+	// This function is meant to be used only in async mode on a worker thread, not on the game thread
 	void QueueLayeredMove_Internal(const FScheduledLayeredMove& ScheduledLayeredMove);
 
 protected:
