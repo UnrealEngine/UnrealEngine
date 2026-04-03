@@ -82,7 +82,10 @@ struct FCategorySubMenuItem
 	{
 		for (const FCategoryChildren& Child : Children)
 		{
-			OutSubMenuItems.Add(Child.SubMenuItem);
+			if (Child.SubMenuItem.IsValid())
+			{
+				OutSubMenuItems.Add(Child.SubMenuItem);
+			}
 		}
 	}
 
