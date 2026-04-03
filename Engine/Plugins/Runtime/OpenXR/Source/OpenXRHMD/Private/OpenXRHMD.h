@@ -558,6 +558,7 @@ private:
 	bool					bUseWaitCountToAvoidExtraXrBeginFrameCalls;
 	bool					bEquirectLayersSupported;
 	bool					bCylinderLayersSupported;
+	bool					bCubemapLayersSupported;
 	float					WorldToMetersScale = 100.0f;
 	float					RuntimePixelDensityMax = FHeadMountedDisplayBase::PixelDensityMax;
 	EShaderPlatform			ConfiguredShaderPlatform = EShaderPlatform::SP_NumPlatforms;

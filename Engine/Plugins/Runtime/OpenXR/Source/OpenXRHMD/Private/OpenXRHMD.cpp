@@ -12,6 +12,7 @@
 #include "Engine/GameEngine.h"
 #include "Epic_openxr.h"
 #include "FBFoveationImageGenerator.h"
+#include "Framework/Application/SlateApplication.h"
 #include "GameFramework/WorldSettings.h"
 #include "IHandTracker.h"
 #include "IOpenXRExtensionPlugin.h"
@@ -31,7 +32,6 @@
 #include "RenderUtils.h"
 #include "SceneView.h"
 #include "Shader.h"
-#include "Framework/Application/SlateApplication.h"
 #include "Slate/SceneViewport.h"
 #include "Slate/SlateViewportProvider.h"
 #include "StereoRenderUtils.h"
@@ -1682,22 +1682,24 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 	InstanceProperties.runtimeName[XR_MAX_RUNTIME_NAME_SIZE - 1] = 0; // Ensure the name is null terminated.
 
 	bDepthExtensionSupported = IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_DEPTH_EXTENSION_NAME) && CheckPlatformDepthExtensionSupport(InstanceProperties);
-	bHiddenAreaMaskSupported = IsExtensionEnabled(XR_KHR_VISIBILITY_MASK_EXTENSION_NAME) &&
-		!FCStringAnsi::Strstr(InstanceProperties.runtimeName, "Oculus");
+	bHiddenAreaMaskSupported = IsExtensionEnabled(XR_KHR_VISIBILITY_MASK_EXTENSION_NAME) && !FCStringAnsi::Strstr(InstanceProperties.runtimeName, "Oculus");
 	bViewConfigurationFovSupported = IsExtensionEnabled(XR_EPIC_VIEW_CONFIGURATION_FOV_EXTENSION_NAME);
 	bCompositionLayerColorScaleBiasSupported = IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_COLOR_SCALE_BIAS_EXTENSION_NAME);
 	bSupportsHandTracking = IsExtensionEnabled(XR_EXT_HAND_TRACKING_EXTENSION_NAME);
 	bSpaceAccelerationSupported = IsExtensionEnabled(XR_EPIC_SPACE_ACCELERATION_NAME);
 	bIsAcquireOnAnyThreadSupported = CheckPlatformAcquireOnAnyThreadSupport(InstanceProperties);
 	bUseWaitCountToAvoidExtraXrBeginFrameCalls = CVarOpenXRUseWaitCountToAvoidExtraXrBeginFrameCalls.GetValueOnAnyThread();
+	
 	ReconfigureForShaderPlatform(GMaxRHIShaderPlatform);
 
-	bFoveationExtensionSupported = IsExtensionEnabled(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME) &&
+	bFoveationExtensionSupported = 
+		IsExtensionEnabled(XR_FB_SWAPCHAIN_UPDATE_STATE_EXTENSION_NAME) &&
 		IsExtensionEnabled(XR_FB_FOVEATION_EXTENSION_NAME) &&
 		IsExtensionEnabled(XR_FB_FOVEATION_CONFIGURATION_EXTENSION_NAME);
 
 	bEquirectLayersSupported = IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_EQUIRECT_EXTENSION_NAME) || IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME);
 	bCylinderLayersSupported = IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_CYLINDER_EXTENSION_NAME);
+	bCubemapLayersSupported = IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_CUBE_EXTENSION_NAME);
 
 #ifdef XR_USE_GRAPHICS_API_VULKAN
 	bFoveationExtensionSupported &= IsExtensionEnabled(XR_FB_FOVEATION_VULKAN_EXTENSION_NAME) && GRHISupportsAttachmentVariableRateShading && GRHIVariableRateShadingImageDataType == VRSImage_Fractional;
@@ -1712,11 +1714,11 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 	}
 	else
 	{
-		for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
+	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
+	{
+		if (Module->IsStandaloneStereoOnlyDevice())
 		{
-			if (Module->IsStandaloneStereoOnlyDevice())
-			{
-				bIsStandaloneStereoOnlyDevice = true;
+			bIsStandaloneStereoOnlyDevice = true;
 				UE_LOGF(LogHMD, Log, "IsStandaloneStereoOnlyDevice %i because of Plugin %ls", bIsStandaloneStereoOnlyDevice, *Module->GetDisplayName())
 				break;
 			}
@@ -2636,6 +2638,7 @@ bool FOpenXRHMD::AllocateSwapchainTextures_RenderThread(const FOpenXRSwapchainPr
 			InSwapchainProperties.ArraySize,
 			InSwapchainProperties.NumMips,
 			InSwapchainProperties.NumSamples,
+			InSwapchainProperties.Dimension,
 			InSwapchainProperties.CreateFlags,
 			InSwapchainProperties.ClearValueBinding,
 			InSwapchainProperties.AuxiliaryCreateFlags);
@@ -2849,8 +2852,6 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, u
 		Format = IsStandaloneStereoOnlyDevice() ? PF_R8G8B8A8 : PF_B8G8R8A8;
 	}
 
-	FClearValueBinding ClearColor = FClearValueBinding::Transparent;
-
 	FXRSwapChainPtr& Swapchain = PipelinedLayerStateRendering.ColorSwapchain;
 	uint8 ActualFormat = Format;
 	ensureMsgf(NumSamples == 1, TEXT("OpenXR supports MSAA swapchains, but engine logic expects the swapchain target to be 1x."));
@@ -2858,13 +2859,14 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, u
 	const FOpenXRSwapchainProperties ColorSwapchainProperties = {
 		TEXT("ColorSwapchain"),
 		Format,
+		bIsMobileMultiViewEnabled ? ETextureDimension::Texture2DArray : ETextureDimension::Texture2D,
 		SizeX,
 		SizeY,
 		static_cast<uint32>(bIsMobileMultiViewEnabled ? 2 : 1),
 		NumMips,
 		NumSamples,
 		UnifiedCreateFlags,
-		ClearColor,
+		FClearValueBinding::Transparent,
 		AuxiliaryCreateFlags
 	};
 	bool bAllocatedColorTextures = AllocateSwapchainTextures_RenderThread(ColorSwapchainProperties, Swapchain, ActualFormat);
@@ -2907,6 +2909,7 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, u
 		const FOpenXRSwapchainProperties EmulationSwapchainProperties = {
 			TEXT("EmulationSwapchain"),
 			IStereoRenderTargetManager::GetStereoLayerPixelFormat(),
+			bIsMobileMultiViewEnabled ? ETextureDimension::Texture2DArray : ETextureDimension::Texture2D,
 			SizeX,
 			SizeY,
 			static_cast<uint32>(bIsMobileMultiViewEnabled ? 2 : 1),
@@ -2943,6 +2946,7 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, u
 		const FOpenXRSwapchainProperties MotionVectorSwapchainProperties = {
 			TEXT("MotionVectorSwapchain"),
 			PF_FloatRGBA,
+			bIsMobileMultiViewEnabled ? ETextureDimension::Texture2DArray : ETextureDimension::Texture2D,
 			static_cast<uint32>(MotionVectorSwapchainSize.X),
 			static_cast<uint32>(MotionVectorSwapchainSize.Y),
 			static_cast<uint32>(bIsMobileMultiViewEnabled ? 2 : 1),
@@ -2957,6 +2961,7 @@ bool FOpenXRHMD::AllocateRenderTargetTextures(FRHICommandListBase& RHICmdList, u
 		const FOpenXRSwapchainProperties MotionVectorDepthSwapchainProperties = {
 			TEXT("MotionVectorDepthSwapchain"),
 			PF_DepthStencil,
+			bIsMobileMultiViewEnabled ? ETextureDimension::Texture2DArray : ETextureDimension::Texture2D,
 			static_cast<uint32>(MotionVectorSwapchainSize.X),
 			static_cast<uint32>(MotionVectorSwapchainSize.Y),
 			static_cast<uint32>(bIsMobileMultiViewEnabled ? 2 : 1),
@@ -3020,6 +3025,7 @@ void FOpenXRHMD::AllocateDepthTextureInternal(uint32 SizeX, uint32 SizeY, uint32
 	const FOpenXRSwapchainProperties DepthSwapchainProperties = {
 		TEXT("DepthSwapchain"),
 		PF_DepthStencil,
+		bIsMobileMultiViewEnabled ? ETextureDimension::Texture2DArray : ETextureDimension::Texture2D,
 		SizeX,
 		SizeY,
 		InArraySize,
@@ -3179,21 +3185,29 @@ void FOpenXRLayer::FPerEyeTextureData::ConfigureSwapchain(XrSession Session, FOp
 		if (!Swapchain.IsValid() ||
 			Texture->GetSizeXY() != FIntPoint(SwapchainSize.X, SwapchainSize.Y) ||
 			bInStaticSwapchain != bStaticSwapchain ||
+			Texture->GetDesc().Dimension != SwapchainDimension ||
 			(bStaticSwapchain && bNewTexture))
 		{
 			ETextureCreateFlags DynamicFlag = bInStaticSwapchain ? TexCreate_None : TexCreate_Dynamic;
+			const bool bIsCubemap = Texture->GetDesc().Dimension == ETextureDimension::TextureCube || Texture->GetDesc().Dimension == ETextureDimension::TextureCubeArray;
+			DynamicFlag |= bIsCubemap ? TexCreate_TargetArraySlicesIndependently : TexCreate_None;
 			uint8 UnusedActualFormat = 0;
-			Swapchain = RenderBridge->CreateSwapchain(Session,
+			
+			Swapchain = RenderBridge->CreateSwapchain(
+				Session,
 				IStereoRenderTargetManager::GetStereoLayerPixelFormat(),
 				UnusedActualFormat,
 				Texture->GetSizeX(),
 				Texture->GetSizeY(),
-				1,
+				Texture->GetDesc().Dimension == ETextureDimension::Texture3D ? 1 : Texture->GetSizeZ(),
 				Texture->GetNumMips(),
 				Texture->GetNumSamples(),
+				Texture->GetDesc().Dimension,
 				Texture->GetFlags() | DynamicFlag | TexCreate_SRGB | TexCreate_RenderTargetable,
 				Texture->GetClearBinding());
+			
 			SwapchainSize = FVector2D(Texture->GetSizeXY());
+			SwapchainDimension = Texture->GetDesc().Dimension;
 			bStaticSwapchain = bInStaticSwapchain;
 			bUpdateTexture = true;
 		}
@@ -3250,15 +3264,34 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 							LayersToRender.Last().Name = Desc.Name;
 #endif
 						}
+						else
+						{
+							UE_LOG(LogHMD, Warning, TEXT("Layer type not supported!"));
+						}
 					} // OpenXR compliant layer support (16 layers).
 					else
 					{
-						// OpenXR currently supports only Quad layers unless the cylinder and equirect extensions are enabled.
 						if (Desc.HasShape<FQuadLayer>() || 
 							(Desc.HasShape<FCylinderLayer>() && bCylinderLayersSupported) ||
-							(Desc.HasShape<FEquirectLayer>() && bEquirectLayersSupported))
+							(Desc.HasShape<FEquirectLayer>() && bEquirectLayersSupported) ||
+							(Desc.HasShape<FCubemapLayer>() && bCubemapLayersSupported))
 						{
 							SwapchainUpdates.Emplace(Desc);
+						}
+						else
+						{
+							if (Desc.HasShape<FCylinderLayer>() && !bCylinderLayersSupported)
+							{
+								UE_LOG(LogHMD, Warning, TEXT("Cylinder layers not supported!"));
+							}
+							else if (Desc.HasShape<FEquirectLayer>() && !bEquirectLayersSupported)
+							{
+								UE_LOG(LogHMD, Warning, TEXT("Equirect layers not supported!"));
+							}
+							else if (Desc.HasShape<FCubemapLayer>() && !bCubemapLayersSupported)
+							{
+								UE_LOG(LogHMD, Warning, TEXT("Cubemap layers not supported!"));
+							}
 						}
 					}
 				}
@@ -3268,21 +3301,24 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 		const bool bUseLegacyFaceLockedLayersSorting = CVarOpenXRSortFaceLockedLayersAboveOtherLayers.GetValueOnAnyThread();
 
 		// Sort from lowest priority to highest priority. Layers with higher priority will render on top of layers with lower priority.
-		auto LayerCompare = [bUseLegacyFaceLockedLayersSorting](const auto& DescA, const auto& DescB) -> bool
-		{
-			if (bUseLegacyFaceLockedLayersSorting && (DescA.PositionType == IStereoLayers::FaceLocked) != (DescB.PositionType == IStereoLayers::FaceLocked))
+		auto LayerCompare =
+			[bUseLegacyFaceLockedLayersSorting]
+			(const auto& DescA, const auto& DescB) -> bool
 			{
-				return DescB.PositionType == IStereoLayers::FaceLocked;
-			}
-			else if (DescA.Priority != DescB.Priority)
-			{
-				return DescA.Priority < DescB.Priority;
-			}
-			else
-			{
-				return DescA.Id < DescB.Id;
-			}
-		};
+				if (bUseLegacyFaceLockedLayersSorting && (DescA.PositionType == IStereoLayers::FaceLocked) != (DescB.PositionType ==
+					IStereoLayers::FaceLocked))
+				{
+					return DescB.PositionType == IStereoLayers::FaceLocked;
+				}
+				else if (DescA.Priority != DescB.Priority)
+				{
+					return DescA.Priority < DescB.Priority;
+				}
+				else
+				{
+					return DescA.Id < DescB.Id;
+				}
+			};
 
 		LayersToRender.Sort(LayerCompare);
 
@@ -3297,8 +3333,11 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 		});
 
 		ENQUEUE_RENDER_COMMAND(OpenXRHMD_SetupFrameLayers)(
-			[this, SwapchainUpdates = MoveTemp(SwapchainUpdates),
-			LayersToRender = MoveTemp(LayersToRender), XVisibleLayerIds=this->VisibleLayerIds](FRHICommandListImmediate& RHICmdList) mutable
+			[this,
+				SwapchainUpdates = MoveTemp(SwapchainUpdates),
+				LayersToRender = MoveTemp(LayersToRender),
+				XVisibleLayerIds = VisibleLayerIds]
+			(FRHICommandListImmediate& RHICmdList) mutable
 			{
 				TArray<FOpenXRLayer> NativeLayersBackup = MoveTemp(NativeLayers);
 				NativeLayers.Reset(SwapchainUpdates.Num());
@@ -3395,21 +3434,19 @@ void FOpenXRHMD::MarkTextureForUpdate(uint32 LayerId)
 
 void FOpenXRHMD::ConfigureLayerSwapchains(const FLayerToUpdateSwapchain& Update, FOpenXRLayer& Layer)
 {
-	auto GetTexture = [](FTextureResource* Resource, ETextureDimension Dimension) -> FTextureRHIRef
-	{
-		if (Resource)
+	auto GetTexture =
+		[](FTextureResource* Resource, ETextureDimension Dimension) -> FTextureRHIRef
 		{
-			FTextureRHIRef Tex = Resource->GetTextureRHI();
-			if (Tex && Tex->GetDesc().Dimension == Dimension)
+			FTextureRHIRef Tex = Resource ? Resource->GetTextureRHI() : nullptr;
+			if (Tex && Tex->GetDesc().Dimension != Dimension)
 			{
-				return Tex;
+				UE_LOG(LogHMD, Error, TEXT("Texture dimensions do not match"));
+				return nullptr;
 			}
-			return nullptr;
-		}
-		return nullptr;
-	};
+			return Tex;
+		};
 
-	ETextureDimension TargetDimension = ETextureDimension::Texture2D;
+	ETextureDimension TargetDimension = Layer.Desc.HasShape<FCubemapLayer>() ? ETextureDimension::TextureCube : ETextureDimension::Texture2D;
 	FTextureRHIRef Texture = GetTexture(Update.TextureResource, TargetDimension);
 	FTextureRHIRef LeftTexture = GetTexture(Update.LeftTextureResource, TargetDimension);
 	bool bStaticSwapchain = !(Layer.Desc.Flags & LAYER_FLAG_TEX_CONTINUOUS_UPDATE);
@@ -3480,7 +3517,7 @@ void FOpenXRHMD::UpdateLayerSwapchainTexture(FOpenXRLayer& Layer, FRDGBuilder& G
 	{
 		if (Layer.RightEye.bUpdateTexture && bIsRunning)
 		{
-			FRHITexture* SrcTexture = Layer.RightEye.Texture->GetTexture2D();
+			FRHITexture* SrcTexture = Layer.RightEye.Texture;
 			FIntRect DstRect(FIntPoint(0, 0), Layer.RightEye.SwapchainSize.IntPoint());
 			FRDGTextureRef SrcTextureRDG = RegisterExternalTexture(GraphBuilder, SrcTexture, TEXT("OpenXR_Layer_Texture"));
 			CopySwapchainTexture_RenderThread(GraphBuilder, SrcTextureRDG, FIntRect(), Layer.RightEye.Swapchain, DstRect, false, SrcTextureCopyModifier, FeatureLevel, ShaderPlatform);
@@ -3492,7 +3529,7 @@ void FOpenXRHMD::UpdateLayerSwapchainTexture(FOpenXRLayer& Layer, FRDGBuilder& G
 	{
 		if (Layer.LeftEye.bUpdateTexture && bIsRunning)
 		{
-			FRHITexture* SrcTexture = Layer.LeftEye.Texture->GetTexture2D();
+			FRHITexture* SrcTexture = Layer.LeftEye.Texture;
 			FIntRect DstRect(FIntPoint(0, 0), Layer.LeftEye.SwapchainSize.IntPoint());
 			FRDGTextureRef SrcTextureRDG = RegisterExternalTexture(GraphBuilder, SrcTexture, TEXT("OpenXR_Layer_LeftTexture"));
 			CopySwapchainTexture_RenderThread(GraphBuilder, SrcTextureRDG, FIntRect(), Layer.LeftEye.Swapchain, DstRect, false, SrcTextureCopyModifier, FeatureLevel, ShaderPlatform);
@@ -4638,13 +4675,22 @@ FIntRect FOpenXRHMD::GetFullFlatEyeRect_RenderThread(const FRHITextureDesc& EyeT
 void FOpenXRHMD::CopySwapchainTexture_RenderThread(FRDGBuilder& GraphBuilder, FRDGTextureRef SrcTexture, FIntRect SrcRect, const FXRSwapChainPtr& DstSwapChain,
 	FIntRect DstRect, bool bClearBlack, EXRCopyTextureBlendModifier SrcTextureCopyModifier, FStaticFeatureLevel FeatureLevel, FStaticShaderPlatform ShaderPlatform) const
 {
-	AddPass(GraphBuilder, RDG_EVENT_NAME("OpenXRHMD_AcquireLayerSwapchain"), [this, DstSwapChain](FRHICommandListImmediate& RHICmdList)
+	const bool bAcquireOnRender = bIsAcquireOnAnyThreadSupported;
+	if (bAcquireOnRender)
 	{
-		RHICmdList.EnqueueLambda([this, DstSwapChain](FRHICommandListImmediate& InRHICmdList)
+		DstSwapChain->IncrementSwapChainIndex_RHIThread();
+	}
+
+	AddPass(GraphBuilder, RDG_EVENT_NAME("OpenXRHMD_AcquireLayerSwapchain"), [this, bAcquireOnRender, DstSwapChain](FRHICommandListImmediate& RHICmdList)
 		{
-			RenderBridge->RunOnRHISubmissionThread([DstSwapChain]()
+		RHICmdList.EnqueueLambda([this, bAcquireOnRender, DstSwapChain](FRHICommandListImmediate& InRHICmdList)
+		{
+			RenderBridge->RunOnRHISubmissionThread([bAcquireOnRender, DstSwapChain]()
 			{
-				DstSwapChain->IncrementSwapChainIndex_RHIThread();
+				if (!bAcquireOnRender)
+				{
+					DstSwapChain->IncrementSwapChainIndex_RHIThread();
+				}
 				DstSwapChain->WaitCurrentImage_RHIThread(OPENXR_SWAPCHAIN_WAIT_TIMEOUT);
 			});
 		});
