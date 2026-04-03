@@ -56,6 +56,11 @@ void UToolsetRegistry::RegisterToolsetClass(TSubclassOf<UToolsetDefinition> InTo
 
 void UToolsetRegistry::UnregisterToolsetClass(TSubclassOf<UToolsetDefinition> InToolsetClass)
 {
+	if (!UObjectInitialized())
+	{
+		return;
+	}
+
 	if (!InToolsetClass)
 	{
 		UE_LOG(LogToolsetRegistry, Warning, TEXT("Attempting to unregister null toolset class"));
