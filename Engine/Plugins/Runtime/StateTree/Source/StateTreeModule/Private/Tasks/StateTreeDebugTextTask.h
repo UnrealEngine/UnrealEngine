@@ -15,6 +15,9 @@ struct FStateTreeDebugTextTaskInstanceData
 {
 	GENERATED_BODY()
 
+	UPROPERTY(EditAnywhere, Category = "Parameter")
+	bool bEnabled = true;
+
 	/** Optional actor where to draw the text at. */
 	UPROPERTY(EditAnywhere, Category = "Input", meta=(Optional))
 	TObjectPtr<AActor> ReferenceActor = nullptr;
@@ -40,6 +43,7 @@ struct FStateTreeDebugTextTask : public FStateTreeTaskCommonBase
 	UE_API virtual EStateTreeRunStatus EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 	UE_API virtual void ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const override;
 #if WITH_EDITOR
+	UE_API virtual void PostLoad(FStateTreeDataView InstanceDataView) override;
 	UE_API virtual FText GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const override;
 	virtual FName GetIconName() const override
 	{
@@ -63,8 +67,13 @@ struct FStateTreeDebugTextTask : public FStateTreeTaskCommonBase
 	UPROPERTY(EditAnywhere, Category = "Parameter")
 	FVector Offset = FVector::ZeroVector;
 
-	UPROPERTY(EditAnywhere, Category = "Parameter")
-	bool bEnabled = true;
+#if WITH_EDITORONLY_DATA
+	UPROPERTY()
+	bool bEnabled_DEPRECATED = true;
+
+	UPROPERTY()
+	int32 DeprecatedVersion = 0;
+#endif
 };
 
 #undef UE_API

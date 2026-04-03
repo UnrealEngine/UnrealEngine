@@ -12,7 +12,7 @@
 FStateTreeDebugTextTask::FStateTreeDebugTextTask()
 {
 	bShouldCallTick = false;
-	// We do not want to change the ReferenceActor if it's bound.
+	// We do not want to change the ReferenceActor and bEnabled if anything is bound.
 	bShouldCopyBoundPropertiesOnTick = false;
 	bShouldCopyBoundPropertiesOnExitState = false;
 
@@ -24,12 +24,12 @@ FStateTreeDebugTextTask::FStateTreeDebugTextTask()
 
 EStateTreeRunStatus FStateTreeDebugTextTask::EnterState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
-	if (!bEnabled)
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+
+	if (!InstanceData.bEnabled)
 	{
 		return EStateTreeRunStatus::Running;
 	}
-
-	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 	
 	const UWorld* World = Context.GetWorld();
 	if (World == nullptr && InstanceData.ReferenceActor != nullptr)
@@ -59,12 +59,12 @@ EStateTreeRunStatus FStateTreeDebugTextTask::EnterState(FStateTreeExecutionConte
 
 void FStateTreeDebugTextTask::ExitState(FStateTreeExecutionContext& Context, const FStateTreeTransitionResult& Transition) const
 {
-	if (!bEnabled)
+	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
+
+	if (!InstanceData.bEnabled)
 	{
 		return;
 	}
-
-	const FInstanceDataType& InstanceData = Context.GetInstanceData(*this);
 	
 	const UWorld* World = Context.GetWorld();
 	if (World == nullptr && InstanceData.ReferenceActor != nullptr)
@@ -84,6 +84,25 @@ void FStateTreeDebugTextTask::ExitState(FStateTreeExecutionContext& Context, con
 }
 
 #if WITH_EDITOR
+void FStateTreeDebugTextTask::PostLoad(FStateTreeDataView InstanceDataView)
+{
+	static constexpr int32 EnabledMovedToInstanceData_Version = 1;
+	static constexpr int32 CurrentVersion = EnabledMovedToInstanceData_Version;
+
+	if (DeprecatedVersion < EnabledMovedToInstanceData_Version)
+	{
+		if (FInstanceDataType* InstanceData = InstanceDataView.GetMutablePtr<FInstanceDataType>())
+		{
+			InstanceData->bEnabled = bEnabled_DEPRECATED;
+			DeprecatedVersion = CurrentVersion;
+		}
+		else
+		{
+			UE_LOG(LogStateTree, Error, TEXT("FStateTreeDebugTextTask::PostLoad: Invalid or unexpected instance data type."));
+		}
+	}
+}
+
 FText FStateTreeDebugTextTask::GetDescription(const FGuid& ID, FStateTreeDataView InstanceDataView, const IStateTreeBindingLookup& BindingLookup, EStateTreeNodeFormatting Formatting) const
 {
 	// Note that FStateTreeDebugTextTaskInstanceData::BindableText is not added to the formatted string
