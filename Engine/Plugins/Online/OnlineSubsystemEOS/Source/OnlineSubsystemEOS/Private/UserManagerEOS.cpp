@@ -31,6 +31,17 @@
 #include "eos_presence.h"
 #include "eos_ui.h"
 
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<bool> CVarEOSConnectLogoutCascadesToEAS(
+	TEXT("EOS.ConnectLogoutCascadesToEAS"),
+	true,
+	TEXT("When true (default), an EOS Connect logout will also force an EAS logout.\n")
+	TEXT("Set to false to decouple the two. Useful for applications like UEFN where the\n")
+	TEXT("game thread may block long enough for the Connect token to expire, but the\n")
+	TEXT("longer-lived EAS session should remain valid."),
+	ECVF_Default);
+
 static inline EInviteStatus::Type ToEInviteStatus(EOS_EFriendsStatus InStatus)
 {
 	switch (InStatus)
@@ -500,22 +511,32 @@ void FUserManagerEOS::ConnectLoginStatusChanged(const EOS_Connect_LoginStatusCha
 			EOS_ELoginStatus AuthLoginStatus = EOS_Auth_GetLoginStatus(EOSSubsystem->AuthHandle, UserNetId->GetEpicAccountId());
 			if (AuthLoginStatus == EOS_ELoginStatus::EOS_LS_LoggedIn && !LocalUser.bIsLoggingOut)
 			{
-				UE_LOG_ONLINE(Log, TEXT("[%hs] LocalUserNum: %d Logged out of Game Services, but still logged in EAS - Logging out of EAS"), __FUNCTION__, LocalUserNum);
+				if (CVarEOSConnectLogoutCascadesToEAS.GetValueOnAnyThread())
+				{
+					UE_LOG_ONLINE(Log, TEXT("[%hs] LocalUserNum: %d Logged out of Game Services, but still logged in EAS - Logging out of EAS"), __FUNCTION__, LocalUserNum);
 
-				FAuthLogoutCallback* CallbackObj = new FAuthLogoutCallback(AsWeak());
-				CallbackObj->CallbackLambda = [LocalUserNum, this](const EOS_Auth_LogoutCallbackInfo* Data)
-					{
-						const bool bWasAuthLogoutSuccessful = Data->ResultCode == EOS_EResult::EOS_Success;
+					FAuthLogoutCallback* CallbackObj = new FAuthLogoutCallback(AsWeak());
+					CallbackObj->CallbackLambda = [LocalUserNum, this](const EOS_Auth_LogoutCallbackInfo* Data)
+						{
+							const bool bWasAuthLogoutSuccessful = Data->ResultCode == EOS_EResult::EOS_Success;
 
-						UE_CLOG_ONLINE(!bWasAuthLogoutSuccessful, Warning, TEXT("EOS_Auth_Logout Result=[%s]"), *LexToString(Data->ResultCode));
-					};
+							UE_CLOG_ONLINE(!bWasAuthLogoutSuccessful, Warning, TEXT("EOS_Auth_Logout Result=[%s]"), *LexToString(Data->ResultCode));
+						};
 
-				EOS_Auth_LogoutOptions LogoutOptions = { };
-				LogoutOptions.ApiVersion = 1;
-				UE_EOS_CHECK_API_MISMATCH(EOS_AUTH_LOGOUT_API_LATEST, 1);
-				LogoutOptions.LocalUserId = UserNetId->GetEpicAccountId();
+					EOS_Auth_LogoutOptions LogoutOptions = { };
+					LogoutOptions.ApiVersion = 1;
+					UE_EOS_CHECK_API_MISMATCH(EOS_AUTH_LOGOUT_API_LATEST, 1);
+					LogoutOptions.LocalUserId = UserNetId->GetEpicAccountId();
 
-				EOS_Auth_Logout(EOSSubsystem->AuthHandle, &LogoutOptions, CallbackObj, CallbackObj->GetCallbackPtr());
+					EOS_Auth_Logout(EOSSubsystem->AuthHandle, &LogoutOptions, CallbackObj, CallbackObj->GetCallbackPtr());
+				}
+				else
+				{
+					// EAS is still valid — suppress the entire Connect logout cascade so the application stays logged in.
+					// The Connect session is dead but EAS can continue independently.
+					UE_LOG_ONLINE(Log, TEXT("[%hs] LocalUserNum: %d Logged out of Game Services, but still logged in EAS - full logout suppressed by EOS.ConnectLogoutCascadesToEAS=false"), __FUNCTION__, LocalUserNum);
+					return;
+				}
 			}
 		}
 		TriggerOnLoginStatusChangedDelegates(LocalUserNum, ELoginStatus::LoggedIn, ELoginStatus::NotLoggedIn, *UserNetId);
