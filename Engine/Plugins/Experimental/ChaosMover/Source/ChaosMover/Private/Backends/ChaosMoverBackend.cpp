@@ -3,6 +3,7 @@
 #include "ChaosMover/Backends/ChaosMoverBackend.h"
 
 #include "Backends/ChaosMoverSubsystem.h"
+#include "MoverGameplayTagLog.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverLog.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
@@ -334,6 +335,18 @@ void UChaosMoverBackendComponent::InitSimulation()
 	Params.World = GetWorld();
 	
 	SimOutputRecord.Clear();
+
+#if !NO_LOGGING
+	// Mover Gameplay Tag Logging
+	{
+		const AActor* DebugOwner = MoverComp.GetOwner();
+		const UWorld* DebugWorld = DebugOwner ? DebugOwner->GetWorld() : nullptr;
+		SimOutputRecord.DebugOwnerName = FString::Printf(TEXT("%s[%s]"), *GetNameSafe(DebugOwner), DebugWorld ? *DebugWorld->GetOutermost()->GetName() : TEXT("null"));
+	}
+	SimOutputRecord.DebugOwnerRole = MoverComp.GetOwner() ? StaticEnum<ENetRole>()->GetNameStringByValue((int64)MoverComp.GetOwner()->GetLocalRole()) : TEXT("null");
+	Simulation->DebugOwnerName = SimOutputRecord.DebugOwnerName;
+	Simulation->DebugOwnerRole = SimOutputRecord.DebugOwnerRole;
+#endif
 
 	UE::ChaosMover::FSimulationOutputData OutputData;
 	FMoverAuxStateContext UnusedAuxState;
@@ -762,7 +775,31 @@ void UChaosMoverBackendComponent::ConsumeOutputData(const FMoverTimeStep& TimeSt
 	if (OutputData.IsValid())
 	{
 		SimOutputRecord.Add(TimeStep, OutputData);
+
+		if (!TimeStep.bIsResimulating)
+		{
+			PreRollbackTimeStep = TimeStep;
+		}
+
+		// Mover Gameplay Tag Logging
+		MOVER_TAG_LOG(LogChaosMover, "[GT:Consume] Actor=%s Role=%s Frame=%d TimeMs=%.3f IsResim=%d IsFirstResim=%d | EventsInRecord=%d",
+			*Simulation->DebugOwnerName, *Simulation->DebugOwnerRole, TimeStep.ServerFrame, TimeStep.BaseSimTimeMs, (int32)TimeStep.bIsResimulating, (int32)TimeStep.bIsFirstResimFrame, 0);
 	}
+}
+
+void UChaosMoverBackendComponent::OnSimulationRollback(const FMoverSyncState& NewSyncState, const FMoverTimeStep& NewBaseTimeStep, const FMoverTimeStep& InPreRollbackTimeStep)
+{
+	Chaos::EnsureIsInGameThreadContext();
+
+	// Discard predicted events from the frames being re-simulated.
+	// Gameplay Tag Specific: the corrective rollback events produced by DiffAndEmitGameplayTagEvents
+	// arrive in the first resim frame's ConsumeOutputData call and will be added then, so they are
+	// unaffected by this pruning.
+	SimOutputRecord.PruneEventsFromFrame(NewBaseTimeStep.ServerFrame);
+
+	// Mover Gameplay Tag Logging
+	MOVER_TAG_LOG(LogChaosMover, "[GT:SimRecordPrune] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | pruned events with ServerFrame>=%d",
+		*Simulation->DebugOwnerName, *Simulation->DebugOwnerRole, NewBaseTimeStep.ServerFrame, (int32)NewBaseTimeStep.bIsResimulating, (int32)true, NewBaseTimeStep.ServerFrame);
 }
 
 void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInMs)
@@ -786,6 +823,10 @@ void UChaosMoverBackendComponent::FinalizeFrame(double ResultsTimeInMs)
 	UE::ChaosMover::FSimulationOutputData InterpolatedOutput;
 	// ResultsTimeInMs is the time at the end of the step while CreateInterpolatedResult expects the time at the beginning of the step so we correct by subtracting one async dt
 	const double AtBaseTimeMs = ResultsTimeInMs - Solver->GetAsyncDeltaTime() * 1000.0;
+
+	// Mover Gameplay Tag Logging
+	MOVER_TAG_LOG(LogChaosMover, "[GT:Finalize] Actor=%s Role=%s AtTimeMs=%.3f", *SimOutputRecord.DebugOwnerName, *Simulation->DebugOwnerRole, AtBaseTimeMs);
+
 	SimOutputRecord.CreateInterpolatedResult(AtBaseTimeMs, /*OUT*/ TimeStep, /*OUT*/ InterpolatedOutput);
 
 	// Physics interactions in the last frame may have caused a change in position or velocity that's different from what a simple lerp would predict,

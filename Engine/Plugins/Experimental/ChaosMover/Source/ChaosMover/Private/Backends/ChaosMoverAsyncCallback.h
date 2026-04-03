@@ -31,11 +31,14 @@ namespace UE::ChaosMover
 		TArray<FSimulationOutputData> OutputData;
 		TArray<TWeakObjectPtr<UChaosMoverBackendComponent>> Backends;
 		TArray<FMoverTimeStep> TimeStep;
+		// Sync state at the rollback destination frame (NewBaseTimeStep), populated only when bIsFirstResimFrame is true.
+		TArray<FMoverSyncState> RollbackNewSyncState;
 		void Reset()
 		{
 			OutputData.Empty();
 			Backends.Empty();
 			TimeStep.Empty();
+			RollbackNewSyncState.Empty();
 		}
 	};
 

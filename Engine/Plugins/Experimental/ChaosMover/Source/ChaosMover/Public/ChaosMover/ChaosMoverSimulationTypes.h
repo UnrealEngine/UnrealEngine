@@ -464,8 +464,12 @@ struct FStanceModifiedEventData : public FMoverSimulationEventData
 		, OldStance(InOldStance)
 		, NewStance(InNewStance)
 	{
+		bReEmitOnResim = true;
 	}
-	FStanceModifiedEventData() {}
+	FStanceModifiedEventData()
+	{
+		bReEmitOnResim = true;
+	}
 
 	virtual UScriptStruct* GetScriptStruct() const override
 	{

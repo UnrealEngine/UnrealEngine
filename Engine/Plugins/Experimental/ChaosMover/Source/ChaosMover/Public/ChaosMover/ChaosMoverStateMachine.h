@@ -51,6 +51,11 @@ namespace UE::ChaosMover
 			return CurrentModeName;
 		}
 
+		const FGameplayTagContainer& GetLastKnownGameplayTags() const
+		{
+			return LastKnownGameplayTags;
+		}
+
 		CHAOSMOVER_API const TWeakObjectPtr<UBaseMovementMode> GetCurrentMode() const;
 		CHAOSMOVER_API const TWeakObjectPtr<UBaseMovementMode> FindMovementMode(FName ModeName) const;
 		CHAOSMOVER_API TWeakObjectPtr<UBaseMovementMode> FindMovementMode_Mutable(FName ModeName);
@@ -116,8 +121,17 @@ namespace UE::ChaosMover
 
 		TWeakObjectPtr<UChaosMoverSimulation> Simulation;
 
+		/** Last set of simulation tags that were diffed and emitted. Used to detect tag changes between substeps and on rollback. */
+		FGameplayTagContainer LastKnownGameplayTags;
+
 	private:
 		void ConstructDefaultModes();
+
+		/** Collect all gameplay tags contributed by the active mode, modifiers, and layered moves in SyncState. */
+		void CollectGameplayTags(const FMoverSyncState& SyncState, FGameplayTagContainer& OutTags) const;
+
+		/** Diff OldTags vs NewTags and emit FMoverGameplayTagChangeEventData for each change (bWasAdded=true for additions, false for removals). */
+		void DiffAndEmitGameplayTagEvents(const FGameplayTagContainer& OldTags, const FGameplayTagContainer& NewTags, const FMoverTimeStep& TimeStep, bool bIsCausedByRollback);
 		void AdvanceToNextMode(const FMoverTimeStep& TimeStep);
 		void FlushQueuedMovesToGroup(const FMoverTimeStep& TimeStep, FLayeredMoveGroup& Group);
 		void FlushQueuedModifiersToGroup(FMovementModifierGroup& ModifierGroup);

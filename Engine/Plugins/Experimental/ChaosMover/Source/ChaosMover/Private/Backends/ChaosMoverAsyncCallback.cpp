@@ -90,7 +90,8 @@ namespace UE::ChaosMover
 		
 		const int32 NumInputs = AsyncInput->InputData.Num();
 		AsyncOutput.OutputData.SetNum(NumInputs);
-		AsyncOutput.TimeStep.SetNumUninitialized(NumInputs);		
+		AsyncOutput.TimeStep.SetNum(NumInputs);
+		AsyncOutput.RollbackNewSyncState.SetNum(NumInputs);
 
 		const int32 NumBackends = AsyncInput->Backends.Num();
 		ensure(NumInputs == NumBackends);
@@ -108,6 +109,11 @@ namespace UE::ChaosMover
 				SimContext.Simulation = Backend->GetSimulation();
 				SimContext.Blackboard = SimContext.Simulation->GetRollbackBlackboardSimWrapper();
 				SimContext.SimulationOwner = nullptr;	// Not required for ChaosMover modes
+
+				if (TimeStep.bIsFirstResimFrame)
+				{
+					AsyncOutput.RollbackNewSyncState[BackendIndex] = Backend->GetSimulation()->GetCurrentSyncState();
+				}
 
 				Backend->GetSimulation()->SimulationTick(SimContext, TimeStep, AsyncInput->InputData[BackendIndex], AsyncOutput.OutputData[BackendIndex]);
 			}

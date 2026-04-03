@@ -133,6 +133,14 @@ void UChaosMoverSubsystem::OnPostPhysicsTick(FChaosScene* Scene)
 		auto LambdaParallelUpdate = [&AsyncOutput](int32 Idx) {
 			if (UChaosMoverBackendComponent* Backend = AsyncOutput->Backends[Idx].Get())
 			{
+				// In the async path, UMoverComponent::OnSimulationRollback is never called on the GT.
+				// The subsystem is the first to know about a rollback via bIsFirstResimFrame, so
+				// notify the backend here before consuming output for this resim sequence.
+				if (AsyncOutput->TimeStep[Idx].bIsFirstResimFrame)
+				{
+					Backend->OnSimulationRollback(AsyncOutput->RollbackNewSyncState[Idx], AsyncOutput->TimeStep[Idx], Backend->GetPreRollbackTimeStep());
+				}
+
 				Backend->ConsumeOutputData(AsyncOutput->TimeStep[Idx], AsyncOutput->OutputData[Idx]);
 			}
 		};

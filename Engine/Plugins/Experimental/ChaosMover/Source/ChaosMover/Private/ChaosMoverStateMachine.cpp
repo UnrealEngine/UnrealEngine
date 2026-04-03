@@ -3,6 +3,7 @@
 
 #include "ChaosMover/ChaosMoverStateMachine.h"
 
+#include "MoverGameplayTagLog.h"
 #include "Backends/ChaosMoverSubsystem.h"
 #include "ChaosMover/ChaosMoverConsoleVariables.h"
 #include "ChaosMover/ChaosMoverLog.h"
@@ -13,6 +14,7 @@
 #include "MovementModeTransition.h"
 #include "MoverComponent.h"
 #include "MoverDeveloperSettings.h"
+#include "MoverSimulationTypes.h"
 #include "MoverLog.h"
 #include "Templates/SubclassOf.h"
 #include "Framework/Threading.h"
@@ -386,6 +388,71 @@ namespace UE::ChaosMover
 		}
 	}
 
+	void FMoverStateMachine::CollectGameplayTags(const FMoverSyncState& SyncState, FGameplayTagContainer& OutTags) const
+	{
+		if (const TWeakObjectPtr<UBaseMovementMode>* ModeWeakPtr = Modes.Find(SyncState.MovementMode))
+		{
+			if (TStrongObjectPtr<UBaseMovementMode> Mode = ModeWeakPtr->Pin())
+			{
+				Mode->GetGameplayTags(OutTags);
+			}
+		}
+
+		for (auto ModifierIt = SyncState.MovementModifiers.GetActiveModifiersIterator(); ModifierIt; ++ModifierIt)
+		{
+			(*ModifierIt)->GetGameplayTags(OutTags);
+		}
+
+		for (const TSharedPtr<FLayeredMoveBase>& Move : SyncState.LayeredMoves.GetActiveMoves())
+		{
+			Move->GetGameplayTags(OutTags);
+		}
+	}
+
+	void FMoverStateMachine::DiffAndEmitGameplayTagEvents(const FGameplayTagContainer& OldTags, const FGameplayTagContainer& NewTags, const FMoverTimeStep& TimeStep, bool bIsCausedByRollback)
+	{
+		TStrongObjectPtr<UChaosMoverSimulation> SimStrongObjPtr = Simulation.Pin();
+		if (!SimStrongObjPtr)
+		{
+			return;
+		}
+
+		for (const FGameplayTag& Tag : NewTags)
+		{
+			if (!OldTags.HasTagExact(Tag))
+			{
+				TSharedPtr<FMoverGameplayTagChangeEventData> Event = MakeShared<FMoverGameplayTagChangeEventData>(TimeStep, Tag, /*bWasAdded=*/true);
+				Event->Context.bIsCausedByRollback = bIsCausedByRollback;
+
+				// Mover Gameplay Tag Logging
+				MOVER_TAG_LOG(LogChaosMover, "[WT:TagDiff] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d Tag=%s Change=Added",
+					*SimStrongObjPtr->DebugOwnerName, *SimStrongObjPtr->DebugOwnerRole, TimeStep.ServerFrame, (int32)TimeStep.bIsResimulating, (int32)bIsCausedByRollback, *Tag.ToString());
+
+				SimStrongObjPtr->AddEvent(Event);
+			}
+		}
+
+		for (const FGameplayTag& Tag : OldTags)
+		{
+			if (!NewTags.HasTagExact(Tag))
+			{
+				TSharedPtr<FMoverGameplayTagChangeEventData> Event = MakeShared<FMoverGameplayTagChangeEventData>(TimeStep, Tag, /*bWasAdded=*/false);
+				Event->Context.bIsCausedByRollback = bIsCausedByRollback;
+
+				// Mover Gameplay Tag Logging
+				MOVER_TAG_LOG(LogChaosMover, "[WT:TagDiff] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d Tag=%s Change=Removed",
+					*SimStrongObjPtr->DebugOwnerName, *SimStrongObjPtr->DebugOwnerRole, TimeStep.ServerFrame, (int32)TimeStep.bIsResimulating, (int32)bIsCausedByRollback, *Tag.ToString());
+
+				SimStrongObjPtr->AddEvent(Event);
+			}
+		}
+
+		// Mover Gameplay Tag Logging
+		MOVER_TAG_LOG(LogChaosMover, "[WT:TagDiffState] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d OldTags=[%s] NewTags=[%s]",
+			*SimStrongObjPtr->DebugOwnerName, *SimStrongObjPtr->DebugOwnerRole, TimeStep.ServerFrame, (int32)TimeStep.bIsResimulating, (int32)bIsCausedByRollback,
+			*OldTags.ToStringSimple(), *NewTags.ToStringSimple());
+	}
+
 	void FMoverStateMachine::OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(MoverStateMachine_OnSimulationTick);
@@ -690,6 +757,14 @@ namespace UE::ChaosMover
 				Modifier->OnPostMovement_Async(ModifierParams);
 			}
 
+			// Collect all tags from active mode, modifiers, and layered moves, then emit events for any changes
+			{
+				FGameplayTagContainer NewSimTags;
+				CollectGameplayTags(OutputState.SyncState, NewSimTags);
+				DiffAndEmitGameplayTagEvents(LastKnownGameplayTags, NewSimTags, SubTimeStep, /*bIsCausedByRollback*/ false);
+				LastKnownGameplayTags = MoveTemp(NewSimTags);
+			}
+
 			const float RemainingMs = FMath::Clamp(OutputState.MovementEndState.RemainingMs, 0.0f, SubTimeStep.StepMs);
 			const float SubstepUsedMs = (SubTimeStep.StepMs - RemainingMs);
 			SubTimeStep.BaseSimTimeMs += SubstepUsedMs;
@@ -736,6 +811,22 @@ namespace UE::ChaosMover
 			}
 		}
 #endif // !UE_BUILD_SHIPPING
+	}
+
+	static void LogPTRollbackTagDiff(
+		const TWeakObjectPtr<UChaosMoverSimulation>& Simulation,
+		const FMoverTimeStep& NewTimeStep,
+		const FGameplayTagContainer& OldTags,
+		const FGameplayTagContainer& NewSimTags)
+	{
+		if (MoverCVars::EnableGameplayTagLog)
+		{
+			if (TStrongObjectPtr<UChaosMoverSimulation> DbgSim = Simulation.Pin())
+			{
+				MOVER_TAG_LOG(LogChaosMover, "[WT:RollbackTagDiff] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | OldTags=[%s] AuthTags=[%s]",
+					*DbgSim->DebugOwnerName, *DbgSim->DebugOwnerRole, NewTimeStep.ServerFrame, (int32)NewTimeStep.bIsResimulating, (int32)true, *OldTags.ToStringSimple(), *NewSimTags.ToStringSimple());
+			}
+		}
 	}
 
 	void FMoverStateMachine::OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& InvalidSyncState, const FMoverSyncState& NewSyncState)
@@ -802,6 +893,18 @@ namespace UE::ChaosMover
 				UE_LOG(LogChaosMover, Log, TEXT("Modifier(%s) was ended after a rollback."), *ModifierFromCacheIt->Get()->ToSimpleString());
 				ModifierFromCacheIt->Get()->OnEnd_Async(ModifierParams);
 			}
+		}
+
+		// Collect tags from the rolled-back state and emit corrective tag events
+		{
+			FGameplayTagContainer NewSimTags;
+			CollectGameplayTags(NewSyncState, NewSimTags);
+
+			// Mover Gameplay Tag Logging
+			LogPTRollbackTagDiff(Simulation, NewTimeStep, LastKnownGameplayTags, NewSimTags);
+
+			DiffAndEmitGameplayTagEvents(LastKnownGameplayTags, NewSimTags, NewTimeStep, /*bIsCausedByRollback*/ true);
+			LastKnownGameplayTags = MoveTemp(NewSimTags);
 		}
 	}
 

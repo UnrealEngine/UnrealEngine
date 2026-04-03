@@ -83,7 +83,7 @@ private:
 	 * If false, no joint will be used, and the affected component will be moved kinematically (i.e. independent of other physics effects and treated as though it has
 	 * infinite mass in the physics sim) and never deviate from the path.
 	 *
-	 * Note that the movement is calculated on the physics thread either way, so it will correctly interact with other bodies in the sim.
+	 * Note that the movement is calculated on the worker thread either way, so it will correctly interact with other bodies in the sim.
 	 *
 	 * Ex: Platform moving along a path in a straight line. If this is enabled, the platform could wobble, dip, shake, stall, etc. in response to physics forces/impulses
 	 *		(depending on the joint and physics properties of the platform). If this is disabled, the platform will rigidly move along the path and ignore all physics.

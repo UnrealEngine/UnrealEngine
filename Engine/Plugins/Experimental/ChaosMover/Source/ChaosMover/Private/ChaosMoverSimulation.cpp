@@ -37,6 +37,7 @@
 #include "PhysicsProxy/CharacterGroundConstraintProxy.h"
 #include "UObject/UObjectGlobals.h"
 #include "Chaos/GeometryParticles.h"
+#include "MoverGameplayTagLog.h"
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
 #include "ChaosVisualDebugger/ChaosVisualDebuggerTrace.h"
@@ -611,12 +612,21 @@ void UChaosMoverSimulation::OnSimulationRollback(const FMoverTimeStep& NewTimeSt
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnSimulationRollback);
 
+	// Mover Gameplay Tag Logging
+	MOVER_TAG_LOG(LogChaosMover, "[WT:RollbackTrigger] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | rolling back to this frame",
+		*DebugOwnerName, *DebugOwnerRole, NewTimeStep.ServerFrame, (int32)NewTimeStep.bIsResimulating, (int32)true);
+
 	// Rollback blackboard on the first frame of resimulation
 	Blackboard->Invalidate(EInvalidationReason::Rollback);
 	RollbackBlackboard->BeginRollback(NewTimeStep);
 
 	// Remove any events that have been stored for this simulation tick
 	Events.Empty();
+
+	// Mover Gameplay Tag Logging
+	MOVER_TAG_LOG(LogChaosMover, "[WT:EventBufClear] Actor=%s Role=%s Frame=%d IsResim=%d IsRollback=%d | in-flight Events cleared",
+		*DebugOwnerName, *DebugOwnerRole, NewTimeStep.ServerFrame, (int32)NewTimeStep.bIsResimulating, (int32)true);
+
 
 	// Make sure the movement basis matches the one in the sync state
 	if (FChaosMovementBasis* MovementBasis = CurrentSyncState.SyncStateCollection.FindMutableDataByType<FChaosMovementBasis>())
@@ -676,6 +686,7 @@ void UChaosMoverSimulation::OnSimulationTick(const FMoverSimContext& SimContext,
 	// Copy the sync state locally and to the output data
 	OutputData.SyncState = TickEndData.SyncState;
 	OutputData.LastUsedInputCmd = InputData.InputCmd;
+	OutputData.InternalGameplayTags = StateMachine.GetLastKnownGameplayTags();
 }
 
 void UChaosMoverSimulation::PostSimulationTickCharacter(const IChaosCharacterMovementModeInterface& CharacterMode, const FMoverTimeStep& TimeStep, UE::ChaosMover::FSimulationOutputData& OutputData)
@@ -1124,11 +1135,11 @@ void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::Cha
 
 				if (TimeStep.bIsResimulating)
 				{
-					// Remove events that have already been processed in the main update
+					// Suppress re-emission of events the GT already received during the forward sim.
+					// Events with bReEmitOnResim=true are never in ProcessedEvents and always pass through.
 
 					Events.RemoveAll([this](const TSharedPtr<FMoverSimulationEventData> Event) {
-						// Stance events are handled by batch accumulation on the game thread - skip dedup
-						if (Event->CastTo<FStanceModifiedEventData>())
+						if (Event->bReEmitOnResim)
 						{
 							return false;
 						}
@@ -1149,10 +1160,14 @@ void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::Cha
 				}
 				else
 				{
-					// Add new events to the processed list
+					// Record only events that should not re-emit on resim. Events with bReEmitOnResim=true
+					// are intentionally excluded so they always pass the dedup check and re-emit on resim.
 					for (TSharedPtr<FMoverSimulationEventData>& Event : Events)
 					{
-						ProcessedEvents.Add(Event);
+						if (!Event->bReEmitOnResim)
+						{
+							ProcessedEvents.Add(Event);
+						}
 					}
 				}
 			}
@@ -1168,7 +1183,7 @@ void UChaosMoverSimulation::TraceMoverData(const FMoverTimeStep& TimeStep, const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_TraceMoverData);
 
-	// Send the latest physics thread data to CVD
+	// Send the latest worker thread data to CVD
 #if WITH_CHAOS_VISUAL_DEBUGGER
 	if (FChaosVisualDebuggerTrace::IsTracing())
 	{
@@ -1441,7 +1456,7 @@ DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueInstantMovementEffect)
 		FInstantMovementEffect* EffectAsBasePtr = reinterpret_cast<FInstantMovementEffect*>(EffectPtr);
 		FInstantMovementEffect* ClonedMove = EffectAsBasePtr->Clone();
 
-		P_THIS->QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect>(ClonedMove), /*bShouldRollBack =*/ true); // Physics Thread emitted effects can be rolled back because we expect resim to rerun all Physics Thread logic
+		P_THIS->QueueInstantMovementEffect(TSharedPtr<FInstantMovementEffect>(ClonedMove), /*bShouldRollBack =*/ true); // Worker Thread emitted effects can be rolled back because we expect resim to rerun all Worker Thread logic
 	}
 
 	P_NATIVE_END;
@@ -1490,7 +1505,7 @@ DEFINE_FUNCTION(UChaosMoverSimulation::execK2_QueueLayeredMove)
 		FLayeredMoveBase* MoveAsBasePtr = reinterpret_cast<FLayeredMoveBase*>(MovePtr);
 		FLayeredMoveBase* ClonedMove = MoveAsBasePtr->Clone();
 
-		P_THIS->QueueLayeredMove(TSharedPtr<FLayeredMoveBase>(ClonedMove), /*bShouldRollBack =*/ true); // Physics Thread moves can be rolled back because we expect resim to rerun all Physics Thread logic
+		P_THIS->QueueLayeredMove(TSharedPtr<FLayeredMoveBase>(ClonedMove), /*bShouldRollBack =*/ true); // Worker Thread moves can be rolled back because we expect resim to rerun all Worker Thread logic
 	}
 
 	P_NATIVE_END;

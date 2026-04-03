@@ -21,7 +21,7 @@ namespace UE::ChaosMover
 
 		bool bForceSingleThreadedPT = true;
 		FAutoConsoleVariableRef CVarChaosMoverForceSingleThreadedPT(TEXT("ChaosMover.ForceSingleThreadedPT"),
-			bForceSingleThreadedPT, TEXT("Force updates on the physics thread to be single threaded."));
+			bForceSingleThreadedPT, TEXT("Force updates on the worker thread to be single threaded."));
 
 		bool bDrawGroundQueries = false;
 		FAutoConsoleVariableRef CVarChaosMoverDrawGroundQueries(TEXT("ChaosMover.DebugDraw.GroundQueries"),

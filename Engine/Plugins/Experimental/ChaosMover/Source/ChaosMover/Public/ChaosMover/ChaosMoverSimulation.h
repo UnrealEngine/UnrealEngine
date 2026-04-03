@@ -36,6 +36,12 @@ class UChaosMoverSimulation : public UMoverSimulation
 	GENERATED_BODY()
 
 public:
+#if !NO_LOGGING
+	// Mover Gameplay Tag Logging
+	FString DebugOwnerName;
+	FString DebugOwnerRole;
+#endif
+
 	CHAOSMOVER_API UChaosMoverSimulation();
 
 	// Returns the local simulation input MoverDataCollection, to read local non networked data passed to the simulation by the gameplay thread
@@ -181,6 +187,8 @@ public:
 	// Trace mover data to Chaos Visual Debugger
 	CHAOSMOVER_API void TraceMoverData(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationOutputData& OutputData);
 
+	const FMoverSyncState& GetCurrentSyncState() const { return CurrentSyncState; }
+
 protected:
 	// Object State.
 	// In kinematic mode, the updated primitive component needs both its SimulatePhysics and UpdateKinematicFromSimulation options checked
@@ -241,7 +249,9 @@ private:
 	// Events from this simulation update
 	TArray<TSharedPtr<FMoverSimulationEventData>> Events;
 
-	// Events that have been sent to GT but are still within the resimulation window
+	// Dedup record of events sent to the GT during the forward sim, used to suppress duplicate
+	// re-emission during resimulation. Only contains events with bReEmitOnResim=false; events
+	// that opt into re-emission are never added here and always pass through resim unchanged.
 	TArray<TSharedPtr<FMoverSimulationEventData>> ProcessedEvents;
 
 	bool bInputCmdOverridden = false;
