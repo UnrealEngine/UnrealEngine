@@ -280,6 +280,7 @@ struct EAssetCategoryPaths
 	static UE_API FAssetCategoryPath Audio;
 	static UE_API FAssetCategoryPath Blueprint;
 	static UE_API FAssetCategoryPath Cinematics;
+	static UE_API FAssetCategoryPath Data;
 	static UE_API FAssetCategoryPath Foliage;
 	static UE_API FAssetCategoryPath FX;
 	static UE_API FAssetCategoryPath Gameplay;
@@ -644,7 +645,6 @@ public:
 	// 3. If you add a new function, please create a struct for the Args.  We'll be able to upgrade things easier.
 	//    Please continue to use EAssetCommandResult and FAssetSupportResponse, for those kinds of commands.
 
-protected:
 	UE_API virtual bool CanRegisterStatically() const;
 
 protected:

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/AssetCategoryPath.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/Object.h"
 #include "Templates/SubclassOf.h"
@@ -168,6 +169,9 @@ public:
 
 	/** Branch of sub-menus containing factory under each provided category. */
 	UNREALED_API virtual const TArray<FText>& GetMenuCategorySubMenus() const;
+
+	/** Get the asset category path using the AssetDefinition format, used mainly for the ContentBrowser add menu. */
+	UNREALED_API virtual TArray<FAssetCategoryPath> GetAssetMenuPathsForCategory(FName InCategory) const;
 
 	/** Returns the tooltip text description of this factory */
 	UNREALED_API virtual FText GetToolTip() const;
@@ -410,6 +414,13 @@ protected:
 	{
 		return FactoryCreateBinary(InClass, InParent, InName, Flags, Context, Type, Buffer, BufferEnd, Warn);
 	}
+
+	/** 
+	 * Utility function that grabs the asset definition categories for a specific class and category
+	 * Used mainly for factories not having the actual class for its supported class. 
+	 */
+	UNREALED_API TArray<FAssetCategoryPath> GetAssetMenuPaths(const UClass* InClass, FName InCategory) const;
+
 public:
 
 	/** The class manufactured by this factory. */

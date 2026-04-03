@@ -40,7 +40,6 @@
 #include "AssetTypeActions/AssetTypeActions_AnimBoneCompressionSettings.h"
 #include "AssetTypeActions/AssetTypeActions_AnimCurveCompressionSettings.h"
 #include "AssetTypeActions/AssetTypeActions_VariableFrameStrippingSettings.h"
-#include "AssetTypeActions/AssetTypeActions_PhysicalMaterialMask.h"
 #include "AssetTypeActions/AssetTypeActions_DeletedObjectPlaceholder.h"
 #include "WorldPartition/WorldPartition.h"
 #include "SDiscoveringAssetsDialog.h"
@@ -1422,7 +1421,6 @@ UAssetToolsImpl::UAssetToolsImpl(const FObjectInitializer& ObjectInitializer)
 	RegisterAssetTypeActions(MakeShareable(new FAssetTypeActions_AnimBoneCompressionSettings));
 	RegisterAssetTypeActions(MakeShareable(new FAssetTypeActions_AnimCurveCompressionSettings));
 	RegisterAssetTypeActions(MakeShareable(new FAssetTypeActions_VariableFrameStrippingSettings));
-	RegisterAssetTypeActions(MakeShareable(new FAssetTypeActions_PhysicalMaterialMask));
 	RegisterAssetTypeActions(MakeShareable(new FAssetTypeActions_DeletedObjectPlaceholder));
 
 	// Note: Please don't add any more actions here!  They belong in an editor-only module that is more tightly
@@ -1490,8 +1488,35 @@ void UAssetToolsImpl::SyncAssetTypesToAssetDefinitions()
 				const TSoftClassPtr<UObject> AssetClass = AssetDefinition->GetAssetClass();
 				const bool ActionDefinitionAlreadyProxied = 
 					Algo::AnyOf(AssetTypeActionsList, [AssetClass](const TSharedRef<IAssetTypeActions>& Actions){ return Actions->GetSupportedClass() == AssetClass; });
-			
-				if (!ActionDefinitionAlreadyProxied)
+
+				// If an asset definition is already registered check that the new one doesn't take precedence over the old one
+				if (ActionDefinitionAlreadyProxied)
+				{
+					if (const int* Index = AssetTypeActionsLookup.Find(AssetClass.Get()))
+					{
+						TWeakPtr<IAssetTypeActions> TypeActions = AssetTypeActionsList[*Index];
+						if (const TSharedPtr<IAssetTypeActions>& ActionPtr = TypeActions.Pin())
+						{
+							if (ActionPtr->IsAssetDefinitionInDisguise())
+							{
+								const TSharedPtr<FAssetDefinitionProxy>& ProxyAction = StaticCastSharedPtr<FAssetDefinitionProxy>(ActionPtr);
+								if (const UAssetDefinition* ProxyAssetDefinition = ProxyAction->GetAssetDefinition())
+								{
+									// If the old one can't be registered statically, but the new one can, we should remove the old in favor of the new one
+									if (!ProxyAssetDefinition->CanRegisterStatically() && AssetDefinition->CanRegisterStatically())
+									{
+										// Unregister the old one in favor of the one that can be registered statically
+										UnregisterAssetTypeActions(ProxyAction.ToSharedRef());
+										TSharedRef<FAssetDefinitionProxy> Proxy = MakeShared<FAssetDefinitionProxy>(AssetDefinition);
+										// Cache the asset definition proxy.
+										RegisterAssetTypeActions(Proxy);
+									}
+								}
+							}
+						}
+					}	
+				}
+				else
 				{
 					TSharedRef<FAssetDefinitionProxy> Proxy = MakeShared<FAssetDefinitionProxy>(AssetDefinition);
 					// Cache the asset definition proxy.

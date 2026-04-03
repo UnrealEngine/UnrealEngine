@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Factories/Factory.h"
+
+#include "AssetDefinitionRegistry.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
@@ -49,6 +51,32 @@ void UFactory::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collec
 	Collector.AddReferencedObject(This->ContextClass.GetGCPtr(), This);
 
 	Super::AddReferencedObjects(This, Collector);
+}
+
+TArray<FAssetCategoryPath> UFactory::GetAssetMenuPaths(const UClass* InClass, FName InCategory) const
+{
+	const UClass* LocalSupportedClass = InClass;
+
+	if (UAssetDefinitionRegistry::Get() && LocalSupportedClass)
+	{
+		const UAssetDefinitionRegistry* AssetDefinitionRegistry = UAssetDefinitionRegistry::Get();
+		const UAssetDefinition* AssetDefinition = AssetDefinitionRegistry->GetAssetDefinitionForClass(LocalSupportedClass);
+		if (AssetDefinition)
+		{
+			TArray<FAssetCategoryPath> AssetCategoryPaths;
+			for (const FAssetCategoryPath& AssetCategoryPath : AssetDefinition->GetAssetCategories())
+			{
+				if (AssetCategoryPath.GetCategory() == InCategory)
+				{
+					AssetCategoryPaths.Add(AssetCategoryPath);
+				}
+			}
+			return AssetCategoryPaths;
+		}
+	}
+
+	const static TArray<FAssetCategoryPath> DefaultSubCategories;
+	return DefaultSubCategories;
 }
 
 
@@ -301,6 +329,11 @@ const TArray<FText>& UFactory::GetMenuCategorySubMenus() const
 
 	const static TArray<FText> DefaultSubCategories;
 	return DefaultSubCategories;
+}
+
+TArray<FAssetCategoryPath> UFactory::GetAssetMenuPathsForCategory(FName InCategory) const
+{
+	return GetAssetMenuPaths(GetSupportedClass(), InCategory);
 }
 
 FText UFactory::GetToolTip() const

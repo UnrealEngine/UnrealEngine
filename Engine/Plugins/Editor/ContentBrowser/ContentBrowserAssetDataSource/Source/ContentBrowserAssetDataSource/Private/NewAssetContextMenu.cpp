@@ -17,6 +17,7 @@
 #include "Widgets/SToolTip.h"
 #include "IDocumentation.h"
 #include "ContentBrowserUtils.h"
+#include "Internationalization/TextPackageNamespaceUtil.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/SAssetMenuIcon.h"
 
@@ -42,14 +43,50 @@ struct FWizardItem
 	FSimpleDelegate OnClicked;
 };
 
+struct FCategoryChildren
+{
+	FCategoryChildren(FName InSubCategoryName, TSharedPtr<FCategorySubMenuItem> InSubMenuItem)
+		: SubCategoryName(InSubCategoryName)
+		, SubMenuItem(InSubMenuItem)
+	{}
+
+	FName SubCategoryName;
+	TSharedPtr<FCategorySubMenuItem> SubMenuItem;
+};
+
+struct FFactoryInfo
+{
+	explicit FFactoryInfo(const FFactoryItem& InFactory)
+		: Factory(InFactory)
+		, SubSectionName(FText::GetEmpty())
+	{}
+
+	explicit FFactoryInfo(const FFactoryItem& InFactory, const FText& InSubSectionName)
+		: Factory(InFactory)
+		, SubSectionName(InSubSectionName)
+	{}
+
+	FFactoryItem Factory;
+	FText SubSectionName;
+};
+
 struct FCategorySubMenuItem
 {
 	FText Name;
-	TArray<FFactoryItem> Factories;
+	TArray<FFactoryInfo> Factories;
 	TArray<FWizardItem> Wizards;
-	TMap<FString, TSharedPtr<FCategorySubMenuItem>> Children;
+	ECategoryMenuType CategoryMenuType = ECategoryMenuType::Menu;
+	TArray<FCategoryChildren> Children;
 
-	void SortSubMenus(FCategorySubMenuItem* SubMenu = nullptr)
+	void GenerateChildrenSubMenuItemArray(TArray<TSharedPtr<FCategorySubMenuItem>>& OutSubMenuItems)
+	{
+		for (const FCategoryChildren& Child : Children)
+		{
+			OutSubMenuItems.Add(Child.SubMenuItem);
+		}
+	}
+
+	void SortSubMenus(const FText& InMainCategory,FCategorySubMenuItem* SubMenu = nullptr)
 	{
 		if (!SubMenu)
 		{
@@ -57,17 +94,32 @@ struct FCategorySubMenuItem
 		}
 
 		// Sort the factories by display name
-		SubMenu->Factories.Sort([](const FFactoryItem& A, const FFactoryItem& B) -> bool
+		SubMenu->Factories.Sort([InMainCategory](const FFactoryInfo& A, const FFactoryInfo& B) -> bool
 		{
-			return A.DisplayName.CompareToCaseIgnored(B.DisplayName) < 0;
+			if (A.SubSectionName.CompareTo(B.SubSectionName) == 0)
+			{
+				return A.Factory.DisplayName.CompareToCaseIgnored(B.Factory.DisplayName) < 0;
+			}
+
+			if (B.SubSectionName.CompareToCaseIgnored(InMainCategory) == 0)
+			{
+				return false;
+			}
+
+			if (A.SubSectionName.CompareToCaseIgnored(InMainCategory) == 0)
+			{
+				return true;
+			}
+
+			return A.SubSectionName.CompareTo(B.SubSectionName) < 0;
 		});
 
-		for (TPair<FString, TSharedPtr<FCategorySubMenuItem>>& Pair : SubMenu->Children)
+		for (FCategoryChildren& Child : SubMenu->Children)
 		{
-			if (Pair.Value.IsValid())
+			if (Child.SubMenuItem.IsValid())
 			{
-				FCategorySubMenuItem* MenuData = Pair.Value.Get();
-				SortSubMenus(MenuData);
+				FCategorySubMenuItem* MenuData = Child.SubMenuItem.Get();
+				SortSubMenus(InMainCategory, MenuData);
 			}
 		}
 	}
@@ -376,30 +428,119 @@ void FNewAssetContextMenu::CreateNewAssetMenuCategory(UToolMenu* Menu, FName Sec
 		return;
 	}
 
+	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
+	TArray<FAdvancedAssetCategory> CategoryNames;
+	AssetToolsModule.Get().GetAllAdvancedAssetCategories(CategoryNames);
+	FAdvancedAssetCategory* Category = CategoryNames.FindByPredicate([AssetTypeCategory](const FAdvancedAssetCategory& InAdvancedCategory)
+		{
+			return InAdvancedCategory.CategoryType == AssetTypeCategory;
+		});
+	// Misc will be used as the default category if the category can't be found
+	FName CategoryName = Category ? FName(Category->CategoryName.BuildSourceString()) : FName(TEXT("Misc"));
+
 	TSharedPtr<FCategorySubMenuItem> ParentMenuData = MakeShared<FCategorySubMenuItem>();
 	for (FFactoryItem& Item : FactoriesInThisCategory)
 	{
 		FCategorySubMenuItem* SubMenu = ParentMenuData.Get();
-		const TArray<FText>& CategoryNames = Item.Factory.GetMenuCategorySubMenus();
-		for (FText CategoryName : CategoryNames)
+		// If we need to populate the basic section we can skip everything else as there is not a category for it to iterate.
+		if (AssetTypeCategory == EAssetTypeCategories::Basic)
 		{
-			const FString SourceString = CategoryName.BuildSourceString();
-			if (TSharedPtr<FCategorySubMenuItem> SubMenuData = SubMenu->Children.FindRef(SourceString))
+			SubMenu->Factories.Add(FFactoryInfo(Item));
+			continue;
+		}
+
+		TArray<FAssetCategoryPath> CategoryPaths = Item.Factory.GetAssetMenuPathsForCategory(CategoryName);
+
+		// Always add a default category path based on the major one so that SubCategory is set
+		if (CategoryPaths.IsEmpty())
+		{
+			// Try to add the sub categories from the sub menus array
+			const TArray<FText> SubCategories = Item.Factory.GetMenuCategorySubMenus();
+			if (!SubCategories.IsEmpty())
 			{
-				check(SubMenuData.IsValid());
-				SubMenu = SubMenuData.Get();
+				for (const FText& SubCategory : SubCategories)
+				{
+					CategoryPaths.Add(FAssetCategoryPath(FText::FromName(CategoryName), SubCategory));
+				}
 			}
 			else
 			{
-				TSharedPtr<FCategorySubMenuItem> NewSubMenu = MakeShared<FCategorySubMenuItem>();
-				NewSubMenu->Name = CategoryName;
-				SubMenu->Children.Add(SourceString, NewSubMenu);
-				SubMenu = NewSubMenu.Get();
+				CategoryPaths.Add(FAssetCategoryPath(FText::FromName(CategoryName)));
 			}
 		}
-		SubMenu->Factories.Add(Item);
+
+		// Final Section name to use in the menu for the entry
+		TArray<FText> SubCategoriesSection;
+
+		for (const FAssetCategoryPath& CategoryPath : CategoryPaths)
+		{
+			TArray<FCategoryPath> OutSubCategories;
+			CategoryPath.GetSubCategoriesInfo(OutSubCategories);
+			// For new full category path reset the category section and SubMenu
+			SubCategoriesSection.Empty();
+			SubMenu = ParentMenuData.Get();
+
+			// All basic section will have the basic category
+			if (OutSubCategories.IsEmpty())
+			{
+				OutSubCategories.Add(FCategoryPath(LOCTEXT("BasicSectionName", "Basic"), ECategoryMenuType::Section));
+			}
+
+			for (FCategoryPath SubCategory : OutSubCategories)
+			{
+				// If this is a sub-sub... menu remove the old section entries, this is currently only possible with the old AssetTypeAction.
+				if (SubMenu != ParentMenuData.Get() && SubMenu->CategoryMenuType == ECategoryMenuType::Menu)
+				{
+					SubCategoriesSection.Empty();
+				}
+
+				const FString SourceString = SubCategory.GetSubMenuName().BuildSourceString();
+				const FName SourceName = FName(SourceString);
+				const FText SubCategorySectionName = SubCategory.GetSubMenuName();
+				if (!SubCategorySectionName.IsEmpty())
+				{
+					SubCategoriesSection.Add(SubCategorySectionName);
+				}
+
+				FCategoryChildren* SubMenuData = SubMenu->Children.FindByPredicate(
+					[SourceName, CategoryType = SubCategory.GetCategoryMenuType()] 
+						(const FCategoryChildren& InCategoryChild)
+					{
+						// Get the entry that match the name and type
+						return InCategoryChild.SubCategoryName == SourceName && 
+								InCategoryChild.SubMenuItem.IsValid() && 
+								InCategoryChild.SubMenuItem->CategoryMenuType == CategoryType;
+					});
+
+				if (SubMenuData)
+				{
+					SubMenu = SubMenuData->SubMenuItem.Get();
+				}
+				else
+				{
+					TSharedPtr<FCategorySubMenuItem> NewSubMenu = MakeShared<FCategorySubMenuItem>();
+					NewSubMenu->Name = SubCategory.GetSubMenuName();
+					NewSubMenu->CategoryMenuType = SubCategory.GetCategoryMenuType();
+					SubMenu->Children.Add(FCategoryChildren(SourceName, NewSubMenu));
+					SubMenu = NewSubMenu.Get();
+				}
+			}
+			
+			// Assign the factory after a category path is read so that if the asset is inside 2 different section/menu in the same category it will be assigned correctly
+			if (SubCategoriesSection.IsEmpty())
+			{
+				SubMenu->Factories.Add(FFactoryInfo(Item, FText::FromName(CategoryName)));
+			}
+			else
+			{
+				for (const FText& SubCategorySection : SubCategoriesSection)
+				{
+					SubMenu->Factories.Add(FFactoryInfo(Item, SubCategorySection));
+				}
+			}
+		}
 	}
-	ParentMenuData->SortSubMenus();
+	ParentMenuData->SortSubMenus(FText::FromName(CategoryName));
 
 	// Find wizards
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
@@ -410,19 +551,28 @@ void FNewAssetContextMenu::CreateNewAssetMenuCategory(UToolMenu* Menu, FName Sec
 			FCategorySubMenuItem* SubMenu = ParentMenuData.Get();
 
 			const FString SourceString = Wizard.CategoryPath.CategoryName.BuildSourceString();
-			if (TSharedPtr<FCategorySubMenuItem> SubMenuData = SubMenu->Children.FindRef(SourceString))
+			const FName SourceName = FName(SourceString);
+			FCategoryChildren* SubMenuData = SubMenu->Children.FindByPredicate([SourceName] (const FCategoryChildren& InCategoryChild)
+				{
+					// Get the entry that match the name and type
+					return InCategoryChild.SubCategoryName == SourceName &&
+							InCategoryChild.SubMenuItem.IsValid() && 
+							// Wizard do not currently support the menu type or sub section name so consider them all in the menu category which was the default before
+							InCategoryChild.SubMenuItem->CategoryMenuType == ECategoryMenuType::Menu;
+				});
+
+			if (SubMenuData && SubMenuData->SubMenuItem.IsValid())
 			{
-				check(SubMenuData.IsValid());
-				SubMenu = SubMenuData.Get();
+				SubMenu = SubMenuData->SubMenuItem.Get();
 			}
 			else
 			{
 				TSharedPtr<FCategorySubMenuItem> NewSubMenu = MakeShared<FCategorySubMenuItem>();
 				NewSubMenu->Name = Wizard.CategoryPath.CategoryName;
-				SubMenu->Children.Add(SourceString, NewSubMenu);
+				SubMenu->Children.Add(FCategoryChildren(SourceName, NewSubMenu));
 				SubMenu = NewSubMenu.Get();
 			}
-			
+
 			FWizardItem& WizardItem = SubMenu->Wizards.AddDefaulted_GetRef();
 			WizardItem.DisplayName = Wizard.DisplayName;
 			WizardItem.Description = Wizard.Description;
@@ -457,9 +607,21 @@ void FNewAssetContextMenu::CreateNewAssetMenus(UToolMenu* Menu, FName SectionNam
 	{
 		Section.AddSeparator(NAME_None);
 	}
-	
-	for (const FFactoryItem& FactoryItem : SubMenuData->Factories)
+
+	for (const FFactoryInfo& FactoryInfo : SubMenuData->Factories)
 	{
+		FToolMenuSection* SectionToUse = &Section;
+
+		if (!FactoryInfo.SubSectionName.IsEmpty())
+		{
+			const FName EntrySectionName = FName(FactoryInfo.SubSectionName.BuildSourceString());
+			SectionToUse = &Menu->FindOrAddSection(EntrySectionName, FactoryInfo.SubSectionName);
+			// Add the label anyway since it may have been created without it before
+			SectionToUse->Label = FactoryInfo.SubSectionName;
+		}
+
+		const FFactoryItem& FactoryItem = FactoryInfo.Factory;
+
 		TWeakObjectPtr<UClass> WeakFactoryClass = FactoryItem.Factory.GetClass();
 
 		FName AssetTypeName;
@@ -474,7 +636,7 @@ void FNewAssetContextMenu::CreateNewAssetMenus(UToolMenu* Menu, FName SectionNam
 			static constexpr uint32 IconContainerSize = 24;
 			static constexpr uint32 IconSize = 16;
 
-			FToolMenuEntry& Entry = Section.AddEntry(
+			FToolMenuEntry& Entry = SectionToUse->AddEntry(
 				FToolMenuEntry::InitMenuEntry(
 				NAME_None,
 				FUIAction(
@@ -491,7 +653,7 @@ void FNewAssetContextMenu::CreateNewAssetMenus(UToolMenu* Menu, FName SectionNam
 		}
 		else
 		{
-			Section.AddEntry(
+			SectionToUse->AddEntry(
 				FToolMenuEntry::InitMenuEntry(
 				NAME_None,
 				FUIAction(
@@ -509,41 +671,82 @@ void FNewAssetContextMenu::CreateNewAssetMenus(UToolMenu* Menu, FName SectionNam
 		return;
 	}
 
-	Section.AddSeparator(NAME_None);
-
 	TArray<TSharedPtr<FCategorySubMenuItem>> SortedMenus;
-	SubMenuData->Children.GenerateValueArray(SortedMenus);
-	SortedMenus.Sort([](const TSharedPtr<FCategorySubMenuItem>& A, const TSharedPtr<FCategorySubMenuItem>& B) -> bool
+	SubMenuData->GenerateChildrenSubMenuItemArray(SortedMenus);
+	FText BasicSection = LOCTEXT("BasicSection", "Basic");
+	SortedMenus.Sort([BasicSection](const TSharedPtr<FCategorySubMenuItem>& A, const TSharedPtr<FCategorySubMenuItem>& B) -> bool
 	{
+		// Basic section should always be on top
+		if (B->Name.CompareToCaseIgnored(BasicSection) == 0)
+		{
+			return false;
+		}
+
+		// Basic section should always be on top
+		if (A->Name.CompareToCaseIgnored(BasicSection) == 0)
+		{
+			return true;
+		}
+
+		// SubMenus should go after sections
+		if (A->CategoryMenuType != B->CategoryMenuType)
+		{
+			return A->CategoryMenuType == ECategoryMenuType::Section;
+		}
+
 		return A->Name.CompareToCaseIgnored(B->Name) < 0;
 	});
 
+	bool bWasSeparatorAdded = false;
 	for (TSharedPtr<FCategorySubMenuItem>& ChildMenuData : SortedMenus)
 	{
 		check(ChildMenuData.IsValid());
 
-		FToolMenuEntry& Entry = Section.AddSubMenu(
-			NAME_None,
-			ChildMenuData->Name,
-			FText::GetEmpty(),
-			FNewToolMenuDelegate::CreateStatic(
-				&FNewAssetContextMenu::CreateNewAssetMenus,
-				FName("Section"),
+		if (ChildMenuData->CategoryMenuType == ECategoryMenuType::Section)
+		{
+			const FName SeparatorName = FName(ChildMenuData->Name.BuildSourceString());
+			CreateNewAssetMenus(
+				Menu,
+				SeparatorName,
 				ChildMenuData,
 				InPath,
 				InOnNewAssetRequested,
 				InCanExecuteAction
-			),
-			FUIAction(
-				FExecuteAction(),
-				InCanExecuteAction
-			),
-			EUserInterfaceActionType::Button
-		);
-
-		if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+				);
+		}
+		else
 		{
-			Entry.SubMenuData.Style.StyleName = "ContentBrowser.AddNewMenu";
+			FToolMenuSection& NewSubMenuSection = Menu->FindOrAddSection(FName(TEXT("SubMenuSection")), FText::GetEmpty(), FToolMenuInsert(NAME_None, EToolMenuInsertType::Last));
+			FName SubMenuName = FName(ChildMenuData->Name.BuildSourceString());
+			if (!bWasSeparatorAdded)
+			{
+				bWasSeparatorAdded = true;
+				NewSubMenuSection.AddSeparator(NAME_None);
+			}
+
+			FToolMenuEntry& Entry = NewSubMenuSection.AddSubMenu(
+				SubMenuName,
+				ChildMenuData->Name,
+				FText::GetEmpty(),
+				FNewToolMenuDelegate::CreateStatic(
+					&FNewAssetContextMenu::CreateNewAssetMenus,
+					SubMenuName,
+					ChildMenuData,
+					InPath,
+					InOnNewAssetRequested,
+					InCanExecuteAction
+				),
+				FUIAction(
+					FExecuteAction(),
+					InCanExecuteAction
+				),
+				EUserInterfaceActionType::Button
+			);
+
+			if (UE::Editor::ContentBrowser::IsNewStyleEnabled())
+			{
+				Entry.SubMenuData.Style.StyleName = "ContentBrowser.AddNewMenu";
+			}
 		}
 	}
 }
