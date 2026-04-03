@@ -240,6 +240,15 @@ namespace UE::TmvMediaEditor::TranscodeTask
 
 			UPackage* MediaSourcePackage = CreatePackage(*FullMediaSourcePath);
 
+			if (!MediaSourcePackage)
+			{
+				UE_LOG(LogTmvMediaEditor, Error, TEXT("Unable to create media source \"%s\" ... "), *FullMediaSourcePath);
+				return;
+			}
+			
+			// We may have to save this package, so it has to be fully loaded.
+			MediaSourcePackage->FullyLoad();
+
 			// See if we have an existing media source.
 			UMediaSource* MediaSource = Cast<UMediaSource>(FindObject<UObject>(MediaSourcePackage, *MediaSourceName));
 
