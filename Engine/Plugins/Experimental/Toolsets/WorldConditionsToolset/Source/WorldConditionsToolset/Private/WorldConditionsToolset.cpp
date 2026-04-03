@@ -12,22 +12,11 @@
 /*virtual*/ void FWorldConditionsToolsetModule::StartupModule()
 {
 	WorldConditionQueryConverter = MakeShared<UE::WorldConditionsToolset::FWorldConditionQueryConverter>();
-
-	if (GEditor != nullptr)
-	{
-		Register();
-	}
-	else
-	{
-		PostEngineInitHandle = FCoreDelegates::GetOnPostEngineInit().AddRaw(
-			this, &FWorldConditionsToolsetModule::Register);
-	}
+	Register();
 }
 
 /*virtual*/ void FWorldConditionsToolsetModule::ShutdownModule()
 {
-	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
-
 	if (UObjectInitialized())
 	{
 		UToolsetRegistry::UnregisterToolsetClass(UWorldConditionTools::StaticClass());

@@ -19,12 +19,14 @@
 		{
 			"Name": "SlateInspectorToolset",
 			"Type": "Editor",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "PostEngineInit",
+			"TargetAllowList": ["Editor"]
 		},
 		{
 			"Name": "SlateInspectorToolsetTests",
 			"Type": "Editor",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"TargetAllowList": ["Editor"]
 		}
 	],
 	"Plugins": [

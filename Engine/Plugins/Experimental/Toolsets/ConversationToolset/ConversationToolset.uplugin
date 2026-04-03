@@ -21,7 +21,7 @@
 		{
 			"Name": "ConversationToolset",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
+			"LoadingPhase": "PostEngineInit",
 			"TargetAllowList": ["Editor"]
 		}
 	],

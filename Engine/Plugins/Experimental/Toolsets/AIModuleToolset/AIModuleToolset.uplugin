@@ -21,7 +21,7 @@
 		{
 			"Name": "AIModuleToolset",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
+			"LoadingPhase": "PostEngineInit",
 			"TargetAllowList": ["Editor"]
 		}
 	],

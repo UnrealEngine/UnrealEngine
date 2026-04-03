@@ -4,7 +4,6 @@
 
 #include "Modules/ModuleInterface.h"
 #include "Logging/LogMacros.h"
-#include "Delegates/IDelegateInstance.h"
 #include "Templates/SharedPointer.h"
 
 namespace UE::ToolsetRegistry { class FToolsetJsonConverter; }
@@ -21,5 +20,4 @@ private:
 	void Register();
 
 	TSharedPtr<UE::ToolsetRegistry::FToolsetJsonConverter> WorldConditionQueryConverter;
-	FDelegateHandle PostEngineInitHandle;
 };

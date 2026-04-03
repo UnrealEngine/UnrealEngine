@@ -17,8 +17,9 @@
 	"Modules": [
 		{
 			"Name": "AnimationAssistantToolset",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit",
+			"TargetAllowList": ["Editor"]
 		}
 	],
 	"Plugins": [

@@ -19,7 +19,7 @@
 		{
 			"Name": "UMGToolSet",
 			"Type": "EditorNoCommandlet",
-			"LoadingPhase": "Default",
+			"LoadingPhase": "PostEngineInit",
 			"TargetAllowList": ["Editor"]
 		}
 	],

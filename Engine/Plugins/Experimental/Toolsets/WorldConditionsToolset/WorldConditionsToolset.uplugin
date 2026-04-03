@@ -21,7 +21,7 @@
 		{
 			"Name": "WorldConditionsToolset",
 			"Type": "Editor",
-			"LoadingPhase": "Default",
+			"LoadingPhase": "PostEngineInit",
 			"TargetAllowList": ["Editor"]
 		}
 	],
