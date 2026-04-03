@@ -143,7 +143,7 @@ FCluster::FCluster(
 						AdjCount++;
 				} );
 
-			ExternalEdges.Add( (int8)AdjCount );
+			ExternalEdges.Add( (uint8)FMath::Min<int32>(AdjCount, MAX_uint8) );
 			NumExternalEdges += AdjCount != 0 ? 1 : 0;
 		}
 
@@ -220,7 +220,7 @@ FCluster::FCluster(
 							AdjCount++;
 					} );
 	
-				ExternalEdges.Add( (int8)AdjCount );
+				ExternalEdges.Add( (uint8)FMath::Min<int32>(AdjCount, MAX_uint8) );
 				NumExternalEdges += AdjCount != 0 ? 1 : 0;
 			}
 	
@@ -538,7 +538,7 @@ FCluster::FCluster( const FClusterDAG& DAG, TArrayView< const FClusterRef > Chil
 		// The only way to catch it would be to rebuild full adjacency after every pass which isn't practical.
 		AdjCount = FMath::Max( AdjCount, 0 );
 
-		ExternalEdges[ EdgeIndex ] = (int8)AdjCount;
+		ExternalEdges[ EdgeIndex ] = (uint8)FMath::Min<int32>(AdjCount, MAX_uint8);
 		NumExternalEdges += AdjCount != 0 ? 1 : 0;
 	}
 
@@ -655,7 +655,7 @@ float FCluster::Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float Ta
 
 	FMeshSimplifier Simplifier( Verts.Array.GetData(), Verts.Num(), Indexes.GetData(), Indexes.Num(), MaterialIndexes.GetData(), NumAttributes );
 
-	TMap< TTuple< FVector3f, FVector3f >, int8 > LockedEdges;
+	TMap< TTuple< FVector3f, FVector3f >, uint8 > LockedEdges;
 
 	for( int32 EdgeIndex = 0; EdgeIndex < ExternalEdges.Num(); EdgeIndex++ )
 	{
@@ -718,7 +718,7 @@ float FCluster::Simplify( const FClusterDAG& DAG, uint32 TargetNumTris, float Ta
 			Verts.GetPosition( Indexes[ EdgeIndex ] ),
 			Verts.GetPosition( Indexes[ Cycle3( EdgeIndex ) ] )
 		);
-		int8* AdjCount = LockedEdges.Find( Edge );
+		uint8* AdjCount = LockedEdges.Find( Edge );
 		if( AdjCount )
 		{
 			ExternalEdges[ EdgeIndex ] = *AdjCount;

@@ -252,7 +252,7 @@ public:
 	TArray< FIntVector3 >	ExtraVoxels;
 #endif
 
-	TArray< int8 >		ExternalEdges;
+	TArray< uint8 >		ExternalEdges;
 	uint32				NumExternalEdges = 0;
 
 	TArray< uint32 >	ExtendedData;
