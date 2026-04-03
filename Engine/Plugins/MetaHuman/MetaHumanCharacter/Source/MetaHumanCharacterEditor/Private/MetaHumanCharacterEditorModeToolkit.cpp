@@ -400,9 +400,9 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorFaceMoveToolView, FaceMoveTool);
 	}
-	else if (UMetaHumanCharacterEditorHeadAndBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendTool>(Tool))
+	else if (UMetaHumanCharacterEditorHeadAndBodyBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendTool>(Tool))
 	{
-		return SNew(SMetaHumanCharacterEditorHeadAndBodyBlendToolView, BodyBlendTool);
+		return SNew(SMetaHumanCharacterEditorBlendToolView, BlendTool);
 	}
 	else if (UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool))
 	{
@@ -752,7 +752,7 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateActiveToolViewStatus()
 			WardrobeToolView->SetAssetViewsStatus(StatusArray);
 		}
 	}
-	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorHeadAndBodyBlendToolView::StaticWidgetClass().GetWidgetType())
+	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorBlendToolView::StaticWidgetClass().GetWidgetType())
 	{
 		const TSharedPtr<SMetaHumanCharacterEditorBlendToolView> BlendToolView = StaticCastSharedPtr<SMetaHumanCharacterEditorBlendToolView>(ActiveToolView);
 		if (BlendToolView.IsValid() && ToolViewNameToStatusMap.Contains(BlendToolView->GetToolViewNameID()))
@@ -891,7 +891,7 @@ void FMetaHumanCharacterEditorModeToolkit::HandleToolShutdown()
 			ToolViewNameToStatusArrayMap.Add(WardrobeToolView->GetToolViewNameID(), WardrobeToolView->GetAssetViewsStatusArray());
 		}
 	}
-	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorHeadAndBodyBlendToolView::StaticWidgetClass().GetWidgetType())
+	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorBlendToolView::StaticWidgetClass().GetWidgetType())
 	{
 		const TSharedPtr<SMetaHumanCharacterEditorBlendToolView> BlendToolView = StaticCastSharedPtr<SMetaHumanCharacterEditorBlendToolView>(ActiveToolView);
 		if (BlendToolView.IsValid())

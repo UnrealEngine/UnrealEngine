@@ -139,7 +139,7 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.2f)
+			.FillWidth(.3f)
 			.Padding(10.f, 0.f)
 			[
 				SNew(STextBlock)
@@ -149,22 +149,25 @@ void SMetaHumanCharacterEditorParametricConstraintView::Construct(const FArgumen
 			]
 			
 			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
+			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.8f)
-			.Padding(3.f, 0.f)
+			.Padding(42.f, 2.f, 4.f, 2.f)
 			[
-				SNew(SMetaHumanCharacterEditorParametricSpinBox<float>)
-				.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
-				.MinValue(InArgs._MinValue)
-				.MaxValue(InArgs._MaxValue)
-				.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
-				.Value(this, &SMetaHumanCharacterEditorParametricConstraintView::GetParametricValue)
-				.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorParametricConstraintView::OnBeginConstraintEditing)
-				.OnValueChanged(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
-				.OnEndSliderMovement(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
-				.OnGetDisplayValue(this, &SMetaHumanCharacterEditorParametricConstraintView::GetDisplayText)
-				.IsEnabled(InArgs._IsEnabled)
+				SNew(SBox)
+				.WidthOverride(120.f)
+				[
+					SNew(SMetaHumanCharacterEditorParametricSpinBox<float>)
+					.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+					.MinValue(InArgs._MinValue)
+					.MaxValue(InArgs._MaxValue)
+					.SpinBoxStyle(&FCoreStyle::Get().GetWidgetStyle<FSpinBoxStyle>("SpinBox"))
+					.Value(this, &SMetaHumanCharacterEditorParametricConstraintView::GetParametricValue)
+					.OnBeginSliderMovement(this, &SMetaHumanCharacterEditorParametricConstraintView::OnBeginConstraintEditing)
+					.OnValueChanged(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
+					.OnEndSliderMovement(this, &SMetaHumanCharacterEditorParametricConstraintView::OnConstraintTargetChanged)
+					.OnGetDisplayValue(this, &SMetaHumanCharacterEditorParametricConstraintView::GetDisplayText)
+					.IsEnabled(InArgs._IsEnabled)
+				]
 			]
 		
 			+ SHorizontalBox::Slot()

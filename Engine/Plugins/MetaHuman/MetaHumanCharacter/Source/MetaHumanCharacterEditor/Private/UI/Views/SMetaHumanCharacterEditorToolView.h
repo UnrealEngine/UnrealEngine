@@ -6,6 +6,7 @@
 #include "Templates/UniquePtr.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorComboBox.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SCompoundWidget.h"
@@ -106,17 +107,20 @@ protected:
 				]
 
 				+ SHorizontalBox::Slot()
-				.HAlign(HAlign_Fill)
+				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)
-				.FillWidth(.7f)
-				.Padding(4.f, 2.f, 40.f, 2.f)
+				.Padding(42.f, 2.f, 4.f, 2.f)
 				[
-					SNew(SMetaHumanCharacterEditorComboBox<TEnum>)
-					.CurrentValue_Lambda([this, Property, PropertyContainerPtr]()
-					{
-						return GetEnumPropertyValue<TEnum>(Property, PropertyContainerPtr);
-					})
-					.OnSelectionChanged(this, &SMetaHumanCharacterEditorToolView::OnEnumPropertyValueChanged, Property, PropertyContainerPtr)
+					SNew(SBox)
+					.WidthOverride(120.f)
+					[
+						SNew(SMetaHumanCharacterEditorComboBox<TEnum>)
+						.CurrentValue_Lambda([this, Property, PropertyContainerPtr]()
+						{
+							return GetEnumPropertyValue<TEnum>(Property, PropertyContainerPtr);
+						})
+						.OnSelectionChanged(this, &SMetaHumanCharacterEditorToolView::OnEnumPropertyValueChanged, Property, PropertyContainerPtr)
+					]
 				]
 			]
 

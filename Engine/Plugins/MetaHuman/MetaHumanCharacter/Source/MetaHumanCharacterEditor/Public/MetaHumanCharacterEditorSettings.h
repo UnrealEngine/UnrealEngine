@@ -65,6 +65,9 @@ public:
 
 	/** Gets a reference to the OnPresetsDirectoriesChanged delegate */
 	FSimpleDelegate& GetOnPresetsDirectoriesChanged() { return OnPresetsDirectoriesChanged; }
+	
+	/** Gets a reference to the OnThumbnailTypeChanged delegate */
+	FSimpleMulticastDelegate& GetOnThumbnailTypeChanged() { return OnThumbnailTypeChanged; }
 
 	static FString MakeUniqueKey(const FString& InDesiredKey, TFunctionRef<bool(const FString&)> KeyExists);
 
@@ -80,6 +83,9 @@ private:
 
 	/** The delegate executed when the presets directory paths have been changed */
 	FSimpleDelegate OnPresetsDirectoriesChanged;
+
+	/** The delegate executed when the ThumbnailType has changed */
+	FSimpleMulticastDelegate OnThumbnailTypeChanged;
 
 	/** Stores the value of bUseVirtualTextures */
 	bool bPreEditChangeUseVirtualTextures = false;
@@ -127,6 +133,9 @@ public:
 	// Where MetaHuman Character presets are going to be searched
 	UPROPERTY(Config, EditAnywhere, Category = "Presets", DisplayName = "Presets Directories", meta = (ContentDir))
 	TArray<FDirectoryPath> PresetsDirectories;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Presets")
+	EMetaHumanCharacterThumbnailCameraPosition PresetsThumbnailType = EMetaHumanCharacterThumbnailCameraPosition::Body;
 
 	// What happens when adding a MetaHuman from Bridge
 	UPROPERTY(Config, EditAnywhere, Category = "Migration")

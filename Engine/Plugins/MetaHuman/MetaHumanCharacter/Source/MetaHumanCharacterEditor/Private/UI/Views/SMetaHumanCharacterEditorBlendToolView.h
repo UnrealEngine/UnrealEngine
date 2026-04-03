@@ -17,6 +17,9 @@ class UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties;
 class SMetaHumanCharacterEditorBlendToolView
 	: public SMetaHumanCharacterEditorToolView
 {
+
+	SLATE_DECLARE_WIDGET(SMetaHumanCharacterEditorBlendToolView, SMetaHumanCharacterEditorToolView)
+
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorBlendToolView)
 	{}
@@ -25,12 +28,18 @@ public:
 
 	/** Constructs the widget */
 	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool);
+
+	//~ Begin SMetaHumanCharacterEditorToolView interface
+	virtual const FName& GetToolViewNameID() const override;
+	virtual UInteractiveToolPropertySet* GetToolProperties() const override;
+	virtual void MakeToolView() override;
+	//~ End of SMetaHumanCharacterEditorToolView interface
 	
 	/** Gets the status parameters of the asset views panel. */
-	virtual FMetaHumanCharacterAssetViewsPanelStatus GetAssetViewsPanelStatus() const;
+	FMetaHumanCharacterAssetViewsPanelStatus GetAssetViewsPanelStatus() const;
 	
 	/** Sets the status of the asset views panel according to the given parameters. */
-	virtual void SetAssetViewsPanelStatus(const FMetaHumanCharacterAssetViewsPanelStatus& Status);
+	void SetAssetViewsPanelStatus(const FMetaHumanCharacterAssetViewsPanelStatus& Status);
 
 	/** Gets an array with the status parameters of all the asset views in the panel. */
 	TArray<FMetaHumanCharacterAssetViewStatus> GetAssetViewsStatusArray() const;
@@ -47,43 +56,9 @@ public:
 	/** Called when an item is double clicked in the presets of the blend tool panel. */
 	void OnBlendToolItemActivated(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
 
-protected:
-	//~ Begin SMetaHumanCharacterEditorToolView interface
-	virtual UInteractiveToolPropertySet* GetToolProperties() const override;
-	//~ End of SMetaHumanCharacterEditorToolView interface
-
+private:
 	/** Creates the section widget for showing the Presets properties. */
-	virtual TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection() = 0;
-
-	/** Called to override the item thumbnail brush. */
-	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const = 0;
-
-	/** Reference to the Blend Tool panel, used for handling preset blending. */
-	TSharedPtr<SMetaHumanCharacterEditorBlendToolPanel> BlendToolPanel;
-};
-
-class SMetaHumanCharacterEditorHeadAndBodyBlendToolView
-	: public SMetaHumanCharacterEditorBlendToolView
-{
-	SLATE_DECLARE_WIDGET(SMetaHumanCharacterEditorHeadAndBodyBlendToolView, SMetaHumanCharacterEditorBlendToolView)
-
-public:
-	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorHeadAndBodyBlendToolView)
-	{}
-
-	SLATE_END_ARGS()
-
-	/** Constructs the widget */
-	void Construct(const FArguments& InArgs, UMetaHumanCharacterEditorMeshBlendTool* InTool);
-
-	//~ Begin SMetaHumanCharacterEditorToolView interface
-	virtual const FName& GetToolViewNameID() const override;
-	virtual void MakeToolView() override;
-	//~ End of SMetaHumanCharacterEditorToolView interface
-
-protected:
-	/** Creates the section widget for showing the head blend properties. */
-	virtual TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection() override;
+	TSharedRef<SWidget> CreateBlendToolViewBlendPanelSection();
 
 	/** Creates the parameters section (manipulator size). */
 	TSharedRef<SWidget> CreateParametersViewSection();
@@ -94,18 +69,14 @@ protected:
 	/** Creates the section widget for showing the body blend settings. */
 	TSharedRef<SWidget> CreateBodyParametersViewSection();
 
-	/** Called to override the item thumbnail brush. */
-	virtual void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const override;
-
 	/** Called to filter assets added to the asset view, e.g. to exclude fixed body types. */
-	virtual bool OnFilterAddAssetDataToAssetView(const FAssetData& AssetData) const;
+	bool OnFilterAddAssetDataToAssetView(const FAssetData& AssetData) const;
 
-	/** Returns the body blend tool properties */
-	UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* GetBodyBlendToolProperties() const;
+	/** Called to override the item thumbnail brush. */
+	void OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const;
 
-private:
-	/** Gets the visibility for the fixed body warning. */
-	EVisibility GetBodyBlendSubToolVisibility() const;
+	/** Gets the visibility for this tool. */
+	EVisibility GetBlendSubToolVisibility() const;
 
 	/** Gets the visibility for the fixed body warning. */
 	EVisibility GetFixedBodyWarningVisibility() const;
@@ -116,6 +87,9 @@ private:
 	/** Revert the neck region of the head based on the body */
 	FReply OnResetNeckButtonClicked() const;
 
+	/** Reference to the Blend Tool panel, used for handling preset blending. */
+	TSharedPtr<SMetaHumanCharacterEditorBlendToolPanel> BlendToolPanel;
+	
 	/** Name identifier for the slot where virtual assets from the body blend tool are stored. */
-	static FName BodyBlendAssetsSlotName;
+	static FName AssetsSlotName;
 };

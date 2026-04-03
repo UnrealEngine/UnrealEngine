@@ -303,16 +303,20 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadModelToolView::CreateTeethSubTo
 				]
 
 				+ SHorizontalBox::Slot()
-				.FillWidth(.7f)
+				.HAlign(HAlign_Left)	
 				.VAlign(VAlign_Center)
-				.Padding(20.f, 2.f, 40.f, 2.f)
+				.Padding(54.f, 2.f, 4.f, 2.f)
 				[
-					SAssignNew(TeethEditablePropertyBox, SVerticalBox)
-
-					+ SVerticalBox::Slot()
-					.AutoHeight()
+					SNew(SBox)
+					.WidthOverride(120.f)
 					[
-						CreatePropertyNumericEntry(TeethProperty, TeethProperties)
+						SAssignNew(TeethEditablePropertyBox, SVerticalBox)
+
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						[
+							CreatePropertyNumericEntry(TeethProperty, TeethProperties)
+						]
 					]
 				]
 			]

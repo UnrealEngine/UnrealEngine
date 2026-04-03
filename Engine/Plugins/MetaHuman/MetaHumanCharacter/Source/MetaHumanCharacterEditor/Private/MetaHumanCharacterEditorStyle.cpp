@@ -51,6 +51,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.ThumbnailAreaBackground"), new FSlateRoundedBoxBrush(FStyleColors::Recessed, 4.0f));
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadedLayer"), new IMAGE_BRUSH("UI/Icons/LoadedLayer", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.AssetViewSlot"), new IMAGE_BRUSH_SVG("UI/Icons/AssetView_Slot", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ThumbnailType"), new IMAGE_BRUSH_SVG("UI/Icons/ThumbnailType", Icon16));
 
 	// Tile View
 	Set("MetaHumanCharacterEditorTools.TableViewRow", FTableRowStyle()

@@ -3,12 +3,15 @@
 #pragma once
 
 #include "EditorUndoClient.h"
+#include "Engine/TimerHandle.h"
 #include "DragAndDrop/AssetDragDropOp.h"
 #include "MetaHumanCharacter.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/STileView.h"
-#include "Engine/TimerHandle.h"
+#include "ToolMenuDelegates.h"
 
+enum class ECheckBoxState : uint8;
+enum class EMetaHumanCharacterThumbnailCameraPosition : uint8;
 struct FAssetData;
 class FAssetThumbnailPool;
 struct FContentBrowserItem;
@@ -55,6 +58,7 @@ struct FMetaHumanCharacterAssetViewItem
 	FMetaHumanPaletteItemKey PaletteItemKey;
 	TSharedPtr<FAssetThumbnail> Thumbnail;
 	TSharedPtr<FDeferredCleanupSlateBrush> ThumbnailImageOverride;
+	EMetaHumanCharacterThumbnailCameraPosition ThumbnailType = EMetaHumanCharacterThumbnailCameraPosition::Body;
 	bool bIsValid = true;
 };
 
@@ -160,6 +164,9 @@ private:
 	/** Gets the name area background brush. */
 	const FSlateBrush* GetNameAreaBackgroundImage() const;
 
+	/** Gets the thumbnail image brush. */
+	const FSlateBrush* GetThumbnailImageOverrideBrush() const;
+
 	/** Gets the color for the name area text. */
 	FSlateColor GetNameAreaTextColor() const;
 
@@ -178,6 +185,12 @@ private:
 	/** True is the item asset is active. */
 	bool IsItemActive() const;
 
+	/** Gets the thumbnail type check state. */
+	ECheckBoxState GetThumbnailTypeCheckState() const;
+	
+	/** Called when the thumbnail type check state is changed. */
+	void OnThumbnailTypeCheckStateChanged(ECheckBoxState NewState);
+
 	/** Gets the visibility of the thumbnail chip border image. */
 	EVisibility GetAssetColorVisibility() const;
 
@@ -195,6 +208,9 @@ private:
 
 	/** Gets the visibility of the states overlay border. */
 	EVisibility GetStatesOverlayBorderVisibility() const;
+
+	/** Gets the visibility of the thumbnail type check box. */
+	EVisibility GetThumbnailTypeCheckBoxVisibility() const;
 
 	/** The delegate to execute to get wether the item is selected in the view. */
 	FIsSelected IsSelected;
@@ -551,6 +567,9 @@ public:
 		/** True if multiselection is allowed in the different views of the same slot. */
 		SLATE_ARGUMENT(bool, AllowSlotMultiSelection)
 
+		/** Called to add custom menu options. */
+		SLATE_EVENT(FNewToolMenuSectionDelegate, OnGetCustomMenuOptions)
+
 		/** Called to get slot names overrides. */
 		SLATE_EVENT(FMetaHumanCharacterEditorOnOverrideName, OnOverrideSlotName)
 
@@ -609,6 +628,9 @@ public:
 
 	/** Constructs the widget. */
 	void Construct(const FArguments& InArgs);
+
+	/** Gets the array of all asset view items of this panel. */
+	TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> GetAllItems() const;
 
 	/** Gets the array of selected asset view items of this panel. */
 	TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> GetSelectedItems() const;
@@ -683,6 +705,9 @@ private:
 
 	/** Refreshes the panel asset views widgets. */
 	void Refresh();
+
+	/** The delegate to execute to add custom menu options. */
+	FNewToolMenuSectionDelegate OnGetCustomMenuOptionsDelegate;
 
 	/** The delegate to execute to get slot names overrides. */
 	FMetaHumanCharacterEditorOnOverrideName OnOverrideSlotNameDelegate;

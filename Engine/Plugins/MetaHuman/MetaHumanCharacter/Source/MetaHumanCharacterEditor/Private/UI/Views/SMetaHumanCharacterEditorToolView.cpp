@@ -30,6 +30,8 @@
 namespace UE::MetaHuman::Private
 {
 	static const FName ToolViewNameID = FName(TEXT("ToolView"));
+	static constexpr float CustomPropertyWidgetWidth = 120.f;
+	static constexpr float DefaultPropertyWidgetWidth = 200.f;
 }
 
 SLATE_IMPLEMENT_WIDGET(SMetaHumanCharacterEditorToolView)
@@ -201,6 +203,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 		return SNullWidget::NullWidget;
 	}
 
+	using namespace UE::MetaHuman::Private;
+
 	return
 		SNew(SVerticalBox)
 		.ToolTipText_Lambda([Property]
@@ -228,12 +232,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 
 			// SpinBox slider section
 			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
+			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.7f)
-			.Padding(4.f, 2.f, 40.f, 2.f)
+			.Padding(42.f, 2.f, 4.f, 2.f)
 			[
-				CreatePropertyNumericEntry(Property, PropertyContainerPtr, LabelText.ToString(), FractionalDigits)
+				SNew(SBox)
+				.WidthOverride(CustomPropertyWidgetWidth)
+				[
+					CreatePropertyNumericEntry(Property, PropertyContainerPtr, LabelText.ToString(), FractionalDigits)
+				]
 			]
 		]
 		
@@ -273,6 +280,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 
 	check(InMinValue < InMaxValue);
 
+	using namespace UE::MetaHuman::Private;
+
 	return
 		SNew(SVerticalBox)
 
@@ -296,12 +305,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertySpinBoxWidg
 
 			// SpinBox slider section
 			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
+			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.7f)
-			.Padding(4.f, 2.f, 40.f, 2.f)
+			.Padding(42.f, 2.f, 4.f, 2.f)
 			[
-				CreatePropertyNumericEntryNormalized(InProperty, InPropertyContainerPtr, InMinValue, InMaxValue, InLabelOverride)
+				SNew(SBox)
+				.WidthOverride(CustomPropertyWidgetWidth)
+				[
+					CreatePropertyNumericEntryNormalized(InProperty, InPropertyContainerPtr, InMinValue, InMaxValue, InLabelOverride)
+				]
 			]
 		]
 
@@ -335,7 +347,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWid
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.35f)
+			.FillWidth(.3f)
 			.Padding(10.f, 0.f)
 			[
 				SNew(STextBlock)
@@ -347,8 +359,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyCheckBoxWid
 			+ SHorizontalBox::Slot()
 			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.65f)
-			.Padding(2.f)
+			.Padding(42.f, 2.f, 4.f, 2.f)
 			[
 				SNew(SCheckBox)
 				.IsChecked(this, &SMetaHumanCharacterEditorToolView::IsPropertyCheckBoxChecked, Property, PropertyContainerPtr)
@@ -370,6 +381,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPicker
 	{
 		return SNullWidget::NullWidget;
 	}
+
+	using namespace UE::MetaHuman::Private;
 
 	return
 		SNew(SVerticalBox)
@@ -393,18 +406,21 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyColorPicker
 
 			// Color Picker block section
 			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
+			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.7f)
-			.Padding(4.f, 2.f, 40.f, 2.f)
+			.Padding(42.f, 2.f, 4.f, 2.f)
 			[
-				SNew(SColorBlock)
-				.Color(this, &SMetaHumanCharacterEditorToolView::GetColorPropertyValue, Property, PropertyContainerPtr)
-				.OnMouseButtonDown(this, &SMetaHumanCharacterEditorToolView::OnColorBlockMouseButtonDown, Property, PropertyContainerPtr, LabelText.ToString())
-				.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
-				.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
-				.ShowBackgroundForAlpha(true)
-				.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
+				SNew(SBox)
+				.WidthOverride(CustomPropertyWidgetWidth)
+				[
+					SNew(SColorBlock)
+					.Color(this, &SMetaHumanCharacterEditorToolView::GetColorPropertyValue, Property, PropertyContainerPtr)
+					.OnMouseButtonDown(this, &SMetaHumanCharacterEditorToolView::OnColorBlockMouseButtonDown, Property, PropertyContainerPtr, LabelText.ToString())
+					.AlphaDisplayMode(EColorBlockAlphaDisplayMode::Ignore)
+					.AlphaBackgroundBrush(FAppStyle::Get().GetBrush("ColorPicker.RoundedAlphaBackground"))
+					.ShowBackgroundForAlpha(true)
+					.CornerRadius(FVector4(2.f, 2.f, 2.f, 2.f))
+				]
 			]
 		]
 
@@ -435,6 +451,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyPalettePick
 	const FText ULabel = InULabelOverride.IsEmpty() ? LOCTEXT("ULabelOverride", "U") : InULabelOverride;
 	const FText VLabel = InVLabelOverride.IsEmpty() ? LOCTEXT("VLabelOverride", "V") : InVLabelOverride;
 
+	using namespace UE::MetaHuman::Private;
+
 	return
 		SNew(SVerticalBox)
 
@@ -457,28 +475,31 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyPalettePick
 
 			// Color Picker block section
 			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
+			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.7f)
-			.Padding(4.f, 2.f, 40.f, 2.f)
+			.Padding(42.f, 2.f, 4.f, 2.f)
 			[
-				SNew(SMetaHumanCharacterEditorColorPalettePicker)
-				.PaletteDefaultColor(DefaultColor)
-				.SelectedColor(this, &SMetaHumanCharacterEditorToolView::GetColorPropertyValue, ColorProperty, PropertyContainerPtr)
-				.ColorPickerTexture(CustomPickerTexture)
-				.PaletteLabel(LabelText)
-				.PaletteColumns(NumPaletteColumns)
-				.PaletteRows(NumPaletteRows)
-				.ULabelOverride(ULabel)
-				.VLabelOverride(VLabel)
-				.UseSRGBInColorBlock(false)
-				.OnPaletteColorSelectionChanged_Lambda([this, ColorProperty, ColorIndexProperty, PropertyContainerPtr](FLinearColor Color, int32 TileIndex)
-														{
-															const bool bIsInteractive = false;
-															OnColorPropertyValueChanged(Color, bIsInteractive, ColorProperty, PropertyContainerPtr);
-															OnIntPropertyValueChanged(TileIndex, bIsInteractive, ColorIndexProperty, PropertyContainerPtr);
-														})
-				.OnComputeVariantColor_Static(&FMetaHumanCharacterSkinMaterials::ShiftFoundationColor)
+				SNew(SBox)
+				.WidthOverride(CustomPropertyWidgetWidth)
+				[
+					SNew(SMetaHumanCharacterEditorColorPalettePicker)
+					.PaletteDefaultColor(DefaultColor)
+					.SelectedColor(this, &SMetaHumanCharacterEditorToolView::GetColorPropertyValue, ColorProperty, PropertyContainerPtr)
+					.ColorPickerTexture(CustomPickerTexture)
+					.PaletteLabel(LabelText)
+					.PaletteColumns(NumPaletteColumns)
+					.PaletteRows(NumPaletteRows)
+					.ULabelOverride(ULabel)
+					.VLabelOverride(VLabel)
+					.UseSRGBInColorBlock(false)
+					.OnPaletteColorSelectionChanged_Lambda([this, ColorProperty, ColorIndexProperty, PropertyContainerPtr](FLinearColor Color, int32 TileIndex)
+															{
+																const bool bIsInteractive = false;
+																OnColorPropertyValueChanged(Color, bIsInteractive, ColorProperty, PropertyContainerPtr);
+																OnIntPropertyValueChanged(TileIndex, bIsInteractive, ColorIndexProperty, PropertyContainerPtr);
+															})
+					.OnComputeVariantColor_Static(&FMetaHumanCharacterSkinMaterials::ShiftFoundationColor)
+				]
 			]
 		]
 
@@ -503,6 +524,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyUVColorPick
 		return SNullWidget::NullWidget;
 	}
 
+	using namespace UE::MetaHuman::Private;
+
 	return 
 		SNew(SVerticalBox)
 		+ SVerticalBox::Slot()
@@ -523,32 +546,35 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyUVColorPick
 			]
 
 			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
+			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(0.7f)
-			.Padding(4.f, 2.f, 40.f, 2.f)
+			.Padding(42.f, 2.f, 4.f, 2.f)
 			[
-				SNew(SUVColorPicker)
-				.UV_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr]
-				{
-					return FVector2f
-					(
-						GetFloatPropertyValue(InPropertyU, InPropertyContainerPtr).GetValue(),
-						GetFloatPropertyValue(InPropertyV, InPropertyContainerPtr).GetValue()
-					);
-				})
-				.OnUVChanged_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr](const FVector2f& InUV, bool bIsDragging)
-				{
-					OnPreEditChangeProperty(InPropertyU);
-					OnPreEditChangeProperty(InPropertyV);
-					OnFloatPropertyValueChanged(InUV.X, bIsDragging, InPropertyU, InPropertyContainerPtr);
-					OnFloatPropertyValueChanged(InUV.Y, bIsDragging, InPropertyV, InPropertyContainerPtr);
-				})
-				.ColorPickerLabel(InColorPickerLabel)
-				.ULabelOverride(InULabelOverride)
-				.VLabelOverride(InVLabelOverride)
-				.ColorPickerTexture(InColorPickerTexture)
-			]		
+				SNew(SBox)
+				.WidthOverride(CustomPropertyWidgetWidth)
+				[
+					SNew(SUVColorPicker)
+					.UV_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr]
+					{
+						return FVector2f
+						(
+							GetFloatPropertyValue(InPropertyU, InPropertyContainerPtr).GetValue(),
+							GetFloatPropertyValue(InPropertyV, InPropertyContainerPtr).GetValue()
+						);
+					})
+					.OnUVChanged_Lambda([this, InPropertyU, InPropertyV, InPropertyContainerPtr](const FVector2f& InUV, bool bIsDragging)
+					{
+						OnPreEditChangeProperty(InPropertyU);
+						OnPreEditChangeProperty(InPropertyV);
+						OnFloatPropertyValueChanged(InUV.X, bIsDragging, InPropertyU, InPropertyContainerPtr);
+						OnFloatPropertyValueChanged(InUV.Y, bIsDragging, InPropertyV, InPropertyContainerPtr);
+					})
+					.ColorPickerLabel(InColorPickerLabel)
+					.ULabelOverride(InULabelOverride)
+					.VLabelOverride(InVLabelOverride)
+					.ColorPickerTexture(InColorPickerTexture)
+				]		
+			]
 		]
 		
 		+ SVerticalBox::Slot()
@@ -577,6 +603,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyDefaultWidg
 		return SNullWidget::NullWidget;
 	}
 
+	using namespace UE::MetaHuman::Private;
+
 	return 
 		SNew(SVerticalBox)
 
@@ -599,12 +627,15 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorToolView::CreatePropertyDefaultWidg
 
 			// Single Property view section
 			+ SHorizontalBox::Slot()
-			.HAlign(HAlign_Fill)
+			.HAlign(HAlign_Left)
 			.VAlign(VAlign_Center)
-			.FillWidth(.7f)
-			.Padding(4.f, 2.f, 40.f, 2.f)
+			.Padding(42.f, 2.f, 4.f, 2.f)
 			[
-				PropertyView.ToSharedRef()
+				SNew(SBox)
+				.WidthOverride(DefaultPropertyWidgetWidth)
+				[
+					PropertyView.ToSharedRef()
+				]
 			]
 		]
 		+ SVerticalBox::Slot()
