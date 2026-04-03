@@ -18,12 +18,14 @@ using System.Windows.Forms;
 
 namespace P4VUtils
 {
+	/// <summary>Cross-platform UI helpers for dialogs, clipboard, and process launching</summary>
 	public static class UserInterface
 	{
 #if IS_WINDOWS
 		[System.Runtime.InteropServices.DllImport("user32.dll")]
 		private static extern bool SetProcessDPIAware();
 
+		/// <summary>Configures DPI awareness and visual styles for the application</summary>
 		public static void SetupVisuals()
 		{
 			// make the form look good on modern displays!
@@ -33,6 +35,7 @@ namespace P4VUtils
 			Application.SetCompatibleTextRenderingDefault(false);
 		}
 #else
+		/// <summary>Configures DPI awareness and visual styles for the application</summary>
 		public static void SetupVisuals() { }
 #endif
 
@@ -44,17 +47,26 @@ namespace P4VUtils
 
 		#region Dialog Boxes
 
+		/// <summary>Dialog button identifiers</summary>
 		public enum Button
 		{
+			/// <summary>Yes button</summary>
 			Yes,
+			/// <summary>No button</summary>
 			No,
+			/// <summary>OK button</summary>
 			OK,
+			/// <summary>Cancel button</summary>
 			Cancel,
 		}
 
+		/// <summary>Button set for Yes/No/Cancel dialogs</summary>
 		public static readonly Button[] YesNoCancel = { Button.Yes, Button.No, Button.Cancel };
+		/// <summary>Button set for Yes/No dialogs</summary>
 		public static readonly Button[] YesNo = { Button.Yes, Button.No };
+		/// <summary>Button set for simple OK dialogs</summary>
 		public static readonly Button[] OK = { Button.OK };
+		/// <summary>Button set for OK/Cancel dialogs</summary>
 		public static readonly Button[] OKCancel = { Button.OK, Button.Cancel };
 
 #if IS_WINDOWS
@@ -73,11 +85,22 @@ namespace P4VUtils
 		};
 #endif
 
+		/// <summary>Shows an informational dialog with a single OK button</summary>
+		/// <param name="Message">Message to display</param>
+		/// <param name="Title">Dialog title</param>
+		/// <param name="Logger">Logger for fallback output on non-GUI platforms</param>
 		public static void ShowSimpleDialog(string Message, String Title, ILogger Logger)
 		{
 			ShowDialog(Message, Title, OK, Button.OK, Logger);
 		}
 
+		/// <summary>Shows a dialog with a configurable set of buttons and returns the button the user clicked</summary>
+		/// <param name="Message">Message to display</param>
+		/// <param name="Title">Dialog title</param>
+		/// <param name="Buttons">Buttons to present</param>
+		/// <param name="DefaultButton">Button returned when no GUI is available</param>
+		/// <param name="Logger">Logger for fallback output on non-GUI platforms</param>
+		/// <returns>The button the user clicked</returns>
 		public static Button ShowDialog(string Message, string Title, Button[] Buttons, Button DefaultButton, ILogger Logger)
 		{
 			Button Response = Button.OK;
@@ -232,6 +255,9 @@ namespace P4VUtils
 
 		#region Clipboard
 
+		/// <summary>Copies the given text to the system clipboard</summary>
+		/// <param name="Text">Text to copy</param>
+		/// <param name="Logger">Logger for error output when clipboard access fails</param>
 		public static async Task CopyTextToClipboard(string Text, ILogger Logger)
 		{
 			if (OperatingSystem.IsWindows())
@@ -312,6 +338,10 @@ namespace P4VUtils
 
 		#region Utils
 
+		/// <summary>Launches a process and returns its stdout as a trimmed string</summary>
+		/// <param name="Executable">Path to the executable</param>
+		/// <param name="Params">Command-line arguments</param>
+		/// <returns>Trimmed stdout output</returns>
 		public static async Task<string> RunProcessAsync(string Executable, string Params)
 		{
 			ProcessStartInfo SI = new ProcessStartInfo(Executable, Params);
@@ -325,6 +355,10 @@ namespace P4VUtils
 			}
 		}
 
+		/// <summary>Launches a process and returns its stdout and exit code</summary>
+		/// <param name="Executable">Path to the executable</param>
+		/// <param name="Params">Command-line arguments</param>
+		/// <returns>Trimmed stdout and the process exit code</returns>
 		public static async Task<(string Output, int ExitCode)> RunProcessWithExitCodeAsync(string Executable, string Params)
 		{
 			ProcessStartInfo SI = new ProcessStartInfo(Executable, Params);
@@ -338,6 +372,11 @@ namespace P4VUtils
 			}
 		}
 
+		/// <summary>Launches a process, writes text to its stdin, and returns the exit code</summary>
+		/// <param name="Executable">Path to the executable</param>
+		/// <param name="Params">Command-line arguments</param>
+		/// <param name="StdinText">Text to write to the process stdin</param>
+		/// <returns>The process exit code</returns>
 		public static async Task<int> RunProcessWithStdinAsync(string Executable, string Params, string StdinText)
 		{
 			ProcessStartInfo SI = new ProcessStartInfo(Executable, Params);
