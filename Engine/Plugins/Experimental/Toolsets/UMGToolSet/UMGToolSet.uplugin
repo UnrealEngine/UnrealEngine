@@ -10,6 +10,7 @@
 	"DocsURL": "",
 	"MarketplaceURL": "",
 	"SupportURL": "",
+	"EditorOnly": true,
 	"EnabledByDefault": false,
 	"CanContainContent": false,
 	"IsBetaVersion": false,
