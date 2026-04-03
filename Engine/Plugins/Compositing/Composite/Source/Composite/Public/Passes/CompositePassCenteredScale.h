@@ -28,20 +28,6 @@ enum class ECompositePassScaleMode : uint8
 	Manual,
 };
 
-/** Overscan uncrop derivation mode. */
-UENUM(BlueprintType)
-enum class ECompositePassOverscanUncropMode : uint8
-{
-	/** Disabled */
-	None,
-
-	/** Automatically derive the overscan crop factor from the parent composite actor camera reference. */
-	Automatic,
-
-	/** Manually define the overscan crop factor.*/
-	Manual,
-};
-
 /** Convenience pass to re-scale footage (with black bars) inside its container texture. */
 UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Centered Scale"))
 class UCompositePassCenteredScale : public UCompositePassBase
@@ -88,13 +74,9 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "ScaleMode == ECompositePassScaleMode::Manual", EditConditionHides))
 	FVector2f ManualScale;
 
-	/** Uncrop calculation mode used to uncrop a viewport cropped in by overscan. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
-	ECompositePassOverscanUncropMode OverscanUncropMode;
-
-	/** Manual overscan to uncrop, with values from 0.0 to 1.0 matching the source camera overscan. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "OverscanUncropMode == ECompositePassOverscanUncropMode::Manual", EditConditionHides, ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float Overscan;
+	/** Automatically remove overscan by reading the camera's overscan value. */
+	UPROPERTY(BlueprintReadWrite, Category = "Composite")
+	bool bRemoveOverscan;
 
 private:
 	/** Cached scale UV computed in GetIsActive() and reused in GetProxy(). Reset after consumption. */

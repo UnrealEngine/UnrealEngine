@@ -100,8 +100,7 @@ UCompositePassCenteredScale::UCompositePassCenteredScale(const FObjectInitialize
 	, bScaleSingleAxis(true)
 	, UnpadPixels(FIntPoint::ZeroValue)
 	, ManualScale(1.0f, 1.0f)
-	, OverscanUncropMode(ECompositePassOverscanUncropMode::Automatic)
-	, Overscan(0.0f)
+	, bRemoveOverscan(true)
 {
 }
 
@@ -126,7 +125,7 @@ bool UCompositePassCenteredScale::GetIsActive() const
 	CachedScaleUV = CalculateScale();
 
 	return GetIsEnabled()
-		&& (ScaleMode != ECompositePassScaleMode::None || OverscanUncropMode != ECompositePassOverscanUncropMode::None)
+		&& (ScaleMode != ECompositePassScaleMode::None || bRemoveOverscan)
 		&& !CachedScaleUV.GetValue().Equals(FVector2f::One(), UE_SMALL_NUMBER);
 }
 
@@ -232,23 +231,9 @@ FVector2f UCompositePassCenteredScale::CalculateScale() const
 		break;
 	};
 
-	switch (OverscanUncropMode)
+	if (bRemoveOverscan && CameraComponent && CameraComponent->bCropOverscan)
 	{
-	case ECompositePassOverscanUncropMode::None:
-		break;
-	case ECompositePassOverscanUncropMode::Automatic:
-		if (CameraComponent)
-		{
-			ScaleUV *= 1.0f + CameraComponent->Overscan;
-		}
-		break;
-	case ECompositePassOverscanUncropMode::Manual:
-		ScaleUV *= 1.0f + Overscan;
-		break;
-
-	default:
-		checkNoEntry();
-		break;
+		ScaleUV *= 1.0f + CameraComponent->Overscan;
 	}
 
 	return ScaleUV;

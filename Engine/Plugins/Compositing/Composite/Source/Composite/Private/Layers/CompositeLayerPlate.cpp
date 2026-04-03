@@ -18,6 +18,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Passes/CompositePassDistortion.h"
 #include "Passes/CompositePassTranslucency.h"
+#include "Passes/CompositePassCenteredScale.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
 #include "Profile/MediaProfilePlaybackManager.h"
@@ -151,6 +152,11 @@ UCompositeLayerPlate::UCompositeLayerPlate(const FObjectInitializer& ObjectIniti
 	// Default undistort pass for plate media going into the scene
 	ScenePasses.Add(CreateDefaultSubobject<UCompositePassDistortion>(TEXT("CompositeUndistortScenePass")));
 
+	// Internal pass to automatically remove overscan
+	OverscanPass = CreateDefaultSubobject<UCompositePassCenteredScale>(TEXT("CompositeOverscanPass"));
+	OverscanPass->ScaleMode = ECompositePassScaleMode::None;
+	OverscanPass->bRemoveOverscan = true;
+
 #if WITH_EDITOR
 	// If we are not the class default object...
 	if (!HasAnyFlags(RF_ClassDefaultObject))
@@ -182,7 +188,8 @@ void UCompositeLayerPlate::Tick(float DeltaTime)
 	TryRegisterCompositePrimitives(GetPrimitives());
 
 	// Constantly check if passes have changed to manage render targets & texture bindings on composite meshes.
-	const int32 NumValidMediaPasses = GetValidPassesNum(MediaPasses);
+	const int32 NumValidMediaPasses = GetValidPassesNum(MediaPasses)
+		+ ((bRemoveOverscan && IsValid(OverscanPass) && OverscanPass->GetIsActive()) ? 1 : 0);
 	const int32 NumValidScenePasses = GetValidPassesNum(ScenePasses);
 	bool bPassesHaveChanged = false;
 
@@ -590,14 +597,35 @@ FCompositeCorePassProxy* UCompositeLayerPlate::GetProxy(const UE::CompositeCore:
 		TextureId = InContext.FindOrCreateExternalTexture(Texture, Metadata);
 		
 		const ResourceId OriginalTextureId = TextureId;
+		
+		const bool bImplicitOverscanRemoval = bRemoveOverscan && IsValid(OverscanPass) && OverscanPass->GetIsActive();
 
-		// Add media texture pre-processing passes
-		TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, MediaPasses, TextureId, OriginalTextureId,
-			[this]() -> TObjectPtr<UTextureRenderTarget2D>
-			{
-				return GetOrCreateRenderTarget(MediaRenderTarget);
-			}
-		);
+		if (bImplicitOverscanRemoval)
+		{
+			// Build combined media pass array: overscan (implicit) + user passes.
+			// Passes iterate backwards (highest index first), so overscan at the end executes first.
+			TArray<TObjectPtr<UCompositePassBase>> AllMediaPasses;
+			AllMediaPasses.Reserve(MediaPasses.Num() + 1);
+			AllMediaPasses.Append(MediaPasses);
+			AllMediaPasses.Add(OverscanPass);
+
+			TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, AllMediaPasses, TextureId, OriginalTextureId,
+				[this]() -> TObjectPtr<UTextureRenderTarget2D>
+				{
+					return GetOrCreateRenderTarget(MediaRenderTarget);
+				}
+			);
+		}
+		else
+		{
+			// Add media texture pre-processing passes
+			TextureId = AddPreprocessingPasses(InContext, InFrameAllocator, MediaPasses, TextureId, OriginalTextureId,
+				[this]() -> TObjectPtr<UTextureRenderTarget2D>
+				{
+					return GetOrCreateRenderTarget(MediaRenderTarget);
+				}
+			);
+		}
 
 		// Add scene-only passes. We ignore returned resource since we don't refer to it in post-processing.
 		AddPreprocessingPasses(InContext, InFrameAllocator, ScenePasses, TextureId, OriginalTextureId,

@@ -14,6 +14,7 @@ class UPrimitiveComponent;
 class UTexture;
 class FObjectPreSaveContext;
 class UTextureRenderTarget2D;
+class UCompositePassCenteredScale;
 
 /** Plate sampling & rendering mode. */
 UENUM(BlueprintType)
@@ -195,6 +196,14 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
 	bool bBlendInDisplaySpace = false;
 
+	/**
+	 * Automatically remove overscan from the media texture by reading the camera's overscan value.
+	 * This inserts an implicit media pass that scales the footage to counteract the overscan expansion.
+	 * Has no effect when the camera overscan is zero.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", AdvancedDisplay)
+	bool bRemoveOverscan = true;
+
 private:
 	/** Condtionally register composite mesh primitives: active holdout and add to the scene view extension custom render pass. */
 	void TryRegisterCompositePrimitives(const TArray<UPrimitiveComponent*>& InPrimitives, const UWorld* SourceWorld = nullptr) const;
@@ -280,6 +289,10 @@ private:
 	/** Processed media texture with additional passes only for scene composite meshes.*/
 	UPROPERTY(Transient, NonTransactional)
 	mutable TObjectPtr<UTextureRenderTarget2D> SceneRenderTarget;
+
+	/** Internal pass to automatically remove overscan from the media texture. Not serialized. */
+	UPROPERTY(Transient, NonTransactional)
+	TObjectPtr<UCompositePassCenteredScale> OverscanPass;
 
 	/** Cached number of valid media passes. */
 	int32 CachedValidMediaPasses = 0;
