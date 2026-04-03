@@ -1502,7 +1502,12 @@ public:
 	/** Destructor, removes the console object **/
 	virtual ~FAutoConsoleObject()
 	{
-		IConsoleManager::Get().UnregisterConsoleObject(Target);
+#if UE_MERGED_MODULES
+		const bool bKeepCVarObject = false; // do not keep the console object in memory, as it may cause crashes if we reload the object later
+#else
+		const bool bKeepCVarObject = true; // do not delete console objects by default as some existing code assumes they're kept
+#endif
+		IConsoleManager::Get().UnregisterConsoleObject(Target, bKeepCVarObject);
 	}
 
 	static CORE_API TArray<const FAutoConsoleObject*>& AccessGeneralShaderChangeCvars();
