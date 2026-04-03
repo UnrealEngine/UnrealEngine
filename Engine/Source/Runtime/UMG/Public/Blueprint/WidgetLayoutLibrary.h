@@ -243,6 +243,6 @@ public:
 	 *
 	 * @param Widget	The calling widget (auto-filled via DefaultToSelf).
 	 */
-	UFUNCTION(BlueprintPure, Category = "Design Time", meta = (DevelopmentOnly, DefaultToSelf = "Widget"))
+	UFUNCTION(BlueprintPure, Category = "Design Time", meta = (DefaultToSelf = "Widget"))
 	static UMG_API FWidgetDesignTimeInfo GetDesignTimeInfo(const UWidget* Widget);
 };
