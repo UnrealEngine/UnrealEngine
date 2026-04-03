@@ -439,7 +439,7 @@ static FAutoConsoleCommand CmdRunCommandlet(
 		{
 			if ( Args.Num() == 0 )
 			{
-				UE_LOG(LogInit, Error, TEXT("Need to specify a commandlet name to run!"));
+				UE_LOGF(LogInit, Error, "Need to specify a commandlet name to run!");
 				return;
 			}
 
@@ -456,7 +456,7 @@ static FAutoConsoleCommand CmdRunCommandlet(
 			}
 			if (!CommandletClass)
 			{
-				UE_LOG(LogInit, Error, TEXT("Commandlet class '%s' not found!"), *CommandletName);
+				UE_LOGF(LogInit, Error, "Commandlet class '%ls' not found!", *CommandletName);
 				return;
 			}
 			TStrongObjectPtr<UCommandlet> Commandlet( NewObject<UCommandlet>(GetTransientPackage(), CommandletClass) );
@@ -515,7 +515,7 @@ struct FPakValidator
 
 	void HandlePakMountError()
 	{
-		UE_LOG(LogInit, Warning, TEXT("Corrupt or missing files detected: %s"), *FString::Join(PakMountErrors, TEXT(", ")));
+		UE_LOGF(LogInit, Warning, "Corrupt or missing files detected: %ls", *FString::Join(PakMountErrors, TEXT(", ")));
 		const FText DialogTitle = LOCTEXT("Error.CorruptInstall.Title", "Corrupt/missing files detected");
 
 		if (ILauncherCheckModule::Get().WasRanFromLauncher())
@@ -726,17 +726,17 @@ bool LaunchSetGameName(const TCHAR *InCmdLine, FString& OutGameProjectFilePathUn
 			bPrinted = true;
 			if (FApp::HasProjectName())
 			{
-				UE_LOG(LogInit, Display, TEXT("Running engine for game: %s"), FApp::GetProjectName());
+				UE_LOGF(LogInit, Display, "Running engine for game: %ls", FApp::GetProjectName());
 			}
 			else
 			{
 				if (FPlatformProperties::RequiresCookedData())
 				{
-					UE_LOG(LogInit, Fatal, TEXT("Non-agnostic games on cooked platforms require a uproject file be specified."));
+					UE_LOGF(LogInit, Fatal, "Non-agnostic games on cooked platforms require a uproject file be specified.");
 				}
 				else
 				{
-					UE_LOG(LogInit, Display, TEXT("Running engine without a game"));
+					UE_LOGF(LogInit, Display, "Running engine without a game");
 				}
 			}
 		}
@@ -752,7 +752,7 @@ bool LaunchSetGameName(const TCHAR *InCmdLine, FString& OutGameProjectFilePathUn
 				// Non-agnostic exes that require cooked data cannot load projects, so make sure that the LocalGameName is the GameName
 				if (LocalGameName != FApp::GetProjectName())
 				{
-					UE_LOG(LogInit, Fatal, TEXT("Non-agnostic games cannot load projects on cooked platforms - expected [%s], found [%s]"), FApp::GetProjectName(), *LocalGameName);
+					UE_LOGF(LogInit, Fatal, "Non-agnostic games cannot load projects on cooked platforms - expected [%ls], found [%ls]", FApp::GetProjectName(), *LocalGameName);
 				}
 			}
 			// Only set the game name if this is NOT a program...
@@ -767,7 +767,7 @@ bool LaunchSetGameName(const TCHAR *InCmdLine, FString& OutGameProjectFilePathUn
 		// In a non-game agnostic exe, the game name should already be assigned by now.
 		if (!FApp::HasProjectName())
 		{
-			UE_LOG(LogInit, Fatal,TEXT("Could not set game name!"));
+			UE_LOGF(LogInit, Fatal,"Could not set game name!");
 		}
 	}
 
@@ -810,7 +810,7 @@ void LaunchFixGameNameCase()
 					FText::FromString(FApp::GetProjectName()));
 				if (!GIsBuildMachine)
 				{
-					UE_LOG(LogInit, Warning, TEXT("%s"), *Message.ToString());
+					UE_LOGF(LogInit, Warning, "%ls", *Message.ToString());
 					FMessageDialog::Open(EAppMsgType::Ok, Message);
 				}
 				FApp::SetProjectName(TEXT("")); // this disables part of the crash reporter to avoid writing log files to a bogus directory
@@ -818,7 +818,7 @@ void LaunchFixGameNameCase()
 				{
 					exit(1);
 				}
-				UE_LOG(LogInit, Fatal, TEXT("%s"), *Message.ToString());
+				UE_LOGF(LogInit, Fatal, "%ls", *Message.ToString());
 			}
 		}
 	}
@@ -1124,7 +1124,7 @@ void LaunchCheckForCmdLineFile(TArray<FString>& PrevExpansions, bool& bChanged)
 		FString FileCmds;
 		if (FFileHelper::LoadFileToString(FileCmds, *InFilePath))
 		{
-			UE_LOG(LogInit, Log, TEXT("Inserting commandline from file: %s, %s"), *InFilePath, *FileCmds);
+			UE_LOGF(LogInit, Log, "Inserting commandline from file: %ls, %ls", *InFilePath, *FileCmds);
 
 			FileCmds = FileCmds.TrimStartAndEnd();
 			if (FileCmds.Len() == 0)
@@ -1161,7 +1161,7 @@ void LaunchCheckForCmdLineFile(TArray<FString>& PrevExpansions, bool& bChanged)
 	{
 		if (!CmdLineFile.EndsWith(TEXT(".txt")))
 		{
-			UE_LOG(LogInit, Warning, TEXT("Can only load commandline files ending with .txt, can't load: %s"), *CmdLineFile);
+			UE_LOGF(LogInit, Warning, "Can only load commandline files ending with .txt, can't load: %ls", *CmdLineFile);
 			RemoveExpansion();
 			continue;
 		}
@@ -1196,7 +1196,7 @@ void LaunchCheckForCmdLineFile(TArray<FString>& PrevExpansions, bool& bChanged)
 
 		if (!bFoundFile)
 		{
-			UE_LOG(LogInit, Warning, TEXT("Failed to load commandline file '%s'."), *CmdLineFile);
+			UE_LOGF(LogInit, Warning, "Failed to load commandline file '%ls'.", *CmdLineFile);
 			RemoveExpansion();
 			continue;
 		}
@@ -1242,14 +1242,14 @@ void LaunchUpdateMostRecentProjectFile()
 				// We attempted to auto-load a project but the last run did not make it to UEditorEngine::InitEditor.
 				// This indicates that there was a problem loading the project.
 				// Do not auto-load the project, instead load normally until the next time the editor starts successfully.
-				UE_LOG(LogInit, Display, TEXT("There was a problem auto-loading %s. Auto-load will be disabled until the editor successfully starts up with a project."), *RecentProjectFileContents);
+				UE_LOGF(LogInit, Display, "There was a problem auto-loading %ls. Auto-load will be disabled until the editor successfully starts up with a project.", *RecentProjectFileContents);
 			}
 			else if ( FPlatformFileManager::Get().GetPlatformFile().FileExists(*RecentProjectFileContents) )
 			{
 				// The previously loaded project file was found. Change the game name here and update the project file path
 				FApp::SetProjectName(*FPaths::GetBaseFilename(RecentProjectFileContents));
 				FPaths::SetProjectFilePath(RecentProjectFileContents);
-				UE_LOG(LogInit, Display, TEXT("Loading recent project file: %s"), *RecentProjectFileContents);
+				UE_LOGF(LogInit, Display, "Loading recent project file: %ls", *RecentProjectFileContents);
 
 				// Write a file indicating that we are trying to auto-load a project.
 				// This file prevents auto-loading of projects for as long as it exists. It is a detection system for failed auto-loads.
@@ -1291,7 +1291,7 @@ private:
 
 	void OnFileOpenedForRead(const TCHAR* PakFileName, const TCHAR* FileName)
 	{
-		//UE_LOG(LogInit, Warning, TEXT("OnFileOpenedForRead %u: %s - %s"), FPlatformTLS::GetCurrentThreadId(), PakFileName, FileName);
+		//UE_LOGF(LogInit, Warning, "OnFileOpenedForRead %u: %ls - %ls", FPlatformTLS::GetCurrentThreadId(), PakFileName, FileName);
 
 		FScopeLock ScopeLock(&HistoryLock);
 		History.Emplace(FFileInPakFileHistory{ PakFileName, FileName });
@@ -1328,21 +1328,21 @@ public:
 
 		auto WriteLine = [Writer](FString&& Line)
 		{
-			UE_LOG(LogInit, Display, TEXT("%s"), *Line);
+			UE_LOGF(LogInit, Display, "%ls", *Line);
 			FTCHARToUTF8 UTF8String(*(MoveTemp(Line) + LINE_TERMINATOR));
 			Writer->Serialize((UTF8CHAR*)UTF8String.Get(), UTF8String.Length());
 		};
 
-		UE_LOG(LogInit, Display, TEXT("Dumping History of files read from Paks to %s"), *SavePath);
-		UE_LOG(LogInit, Display, TEXT("Begin History of files read from Paks"));
-		UE_LOG(LogInit, Display, TEXT("------------------------------------------------------"));
+		UE_LOGF(LogInit, Display, "Dumping History of files read from Paks to %ls", *SavePath);
+		UE_LOGF(LogInit, Display, "Begin History of files read from Paks");
+		UE_LOGF(LogInit, Display, "------------------------------------------------------");
 		WriteLine(FString::Printf(TEXT("PakFile, File")));
 		for (const FFileInPakFileHistory& H : History)
 		{
 			WriteLine(FString::Printf(TEXT("%s, %s"), *H.PakFileName, *H.FileName));
 		}
-		UE_LOG(LogInit, Display, TEXT("------------------------------------------------------"));
-		UE_LOG(LogInit, Display, TEXT("End History of files read from Paks"));
+		UE_LOGF(LogInit, Display, "------------------------------------------------------");
+		UE_LOGF(LogInit, Display, "End History of files read from Paks");
 
 		delete Writer;
 		Writer = nullptr;
@@ -1446,7 +1446,7 @@ bool IsServerDelegateForOSS(FName WorldContextHandle)
 #if !WITH_DEV_AUTOMATION_TESTS
 			// Not having a world to make the right determination is a bad thing
 			// In the editor during PIE this will confuse the individual PIE windows and their associated online components
-			UE_CLOG(World == nullptr, LogInit, Error, TEXT("Failed to determine if OSS is server in PIE, OSS requests will fail"));
+			UE_CLOGF(World == nullptr, LogInit, Error, "Failed to determine if OSS is server in PIE, OSS requests will fail");
 #endif
 		}
 	}
@@ -1569,25 +1569,25 @@ namespace AppLifetimeEventCapture
 {
 	static void AppWillDeactivate()
 	{
-		UE_LOG( LogCore, Display, TEXT("AppLifetime: Application will deactivate") );
+		UE_LOGF( LogCore, Display, "AppLifetime: Application will deactivate" );
 		CSV_EVENT_GLOBAL(TEXT("App_WillDeactivate"));
 	}
 
 	static void AppHasReactivated()
 	{
-		UE_LOG( LogCore, Display, TEXT("AppLifetime: Application has reactivated") );
+		UE_LOGF( LogCore, Display, "AppLifetime: Application has reactivated" );
 		CSV_EVENT_GLOBAL(TEXT("App_HasReactivated"));
 	}
 
 	static void AppWillEnterBackground()
 	{
-		UE_LOG( LogCore, Display, TEXT("AppLifetime: Application will enter background") );
+		UE_LOGF( LogCore, Display, "AppLifetime: Application will enter background" );
 		CSV_EVENT_GLOBAL(TEXT("App_WillEnterBackground"));
 	}
 
 	static void AppHasEnteredForeground()
 	{
-		UE_LOG( LogCore, Display, TEXT("AppLifetime: Application has entered foreground") );
+		UE_LOGF( LogCore, Display, "AppLifetime: Application has entered foreground" );
 		CSV_EVENT_GLOBAL(TEXT("App_HasEnteredForeground"));
 	}
 
@@ -1821,7 +1821,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	FString Env = FPlatformMisc::GetEnvironmentVariable(TEXT("UE-CmdLineArgs")).TrimStart();
 	if (Env.Len())
 	{
-		UE_LOG(LogInit, Log, TEXT("Inserting commandline from UE-CmdLineArgs: %s"), *Env);
+		UE_LOGF(LogInit, Log, "Inserting commandline from UE-CmdLineArgs: %ls", *Env);
 
 		// Append the command line environment after inserting a space as we can't set it in the
 		// environment.
@@ -1902,7 +1902,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	if (FParse::Param(CmdLine, TEXT("UTF8Output")))
 	{
 		// UE_DEPRECATED(5.6, "This comment exists to describe when -UTF8Output was deprecated and allow finding it in a search for UE 5.6 deprecations.")
-		UE_LOG(LogInit, Display, TEXT("Output is UTF-8 by default. Use of -UTF8Output on the command is deprecated and can be removed."));
+		UE_LOGF(LogInit, Display, "Output is UTF-8 by default. Use of -UTF8Output on the command is deprecated and can be removed.");
 	}
 
 // If we are in Debug, Development, or Test/Shipping with ALLOW_PROFILEGPU... enabled, then automatically allow draw events.
@@ -1962,13 +1962,13 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 			{
 				// display it multiple ways, it's very important error message...
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("Project file not found: %s\n"), *ProjPath);
-				UE_LOG(LogInit, Display, TEXT("Project file not found: %s"), *ProjPath);
-				UE_LOG(LogInit, Display, TEXT("\tAttempting to find via project info helper."));
+				UE_LOGF(LogInit, Display, "Project file not found: %ls", *ProjPath);
+				UE_LOGF(LogInit, Display, "\tAttempting to find via project info helper.");
 				// Use the uprojectdirs
 				FString GameProjectFile = FUProjectDictionary::GetDefault().GetRelativeProjectPathForGame(FApp::GetProjectName(), FPlatformProcess::BaseDir());
 				if (GameProjectFile.IsEmpty() == false)
 				{
-					UE_LOG(LogInit, Display, TEXT("\tFound project file %s."), *GameProjectFile);
+					UE_LOGF(LogInit, Display, "\tFound project file %ls.", *GameProjectFile);
 					FPaths::SetProjectFilePath(GameProjectFile);
 
 					// Fixup command line if project file wasn't found in specified directory to properly parse next arguments.
@@ -2114,7 +2114,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 #if USE_IO_DISPATCHER
 	if (FIoStatus Status = FIoDispatcher::Initialize(); !Status.IsOk())
 	{
-		UE_LOG(LogInit, Error, TEXT("Failed to initialize I/O dispatcher: '%s'"), *Status.ToString());
+		UE_LOGF(LogInit, Error, "Failed to initialize I/O dispatcher: '%ls'", *Status.ToString());
 		return 1;
 	}
 #endif
@@ -2480,7 +2480,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		FMath::RandInit(Seed1);
 		FMath::SRandInit(Seed2);
 
-		UE_LOG(LogInit, Verbose, TEXT("RandInit(%d) SRandInit(%d)."), Seed1, Seed2);
+		UE_LOGF(LogInit, Verbose, "RandInit(%d) SRandInit(%d).", Seed1, Seed2);
 	}
 
 #if !IS_PROGRAM
@@ -2521,7 +2521,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		if (!IProjectManager::Get().LoadProjectFile(FPaths::GetProjectFilePath()))
 		{
 			// The project file was invalid or saved with a newer version of the engine. Exit.
-			UE_LOG(LogInit, Warning, TEXT("Could not find a valid project file, the engine will exit now."));
+			UE_LOGF(LogInit, Warning, "Could not find a valid project file, the engine will exit now.");
 			// We will crash at some point. Try to reach log initialization to record the buffered logs and then exit.
 			bErrorExitAfterSettingUpLogging = true;
 		}
@@ -2568,14 +2568,14 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		bool bCreateIntermediateSuccess = PlatformFile.CreateDirectoryTree(*ProjectIntermediateDir);
 		if (!bCreateIntermediateSuccess)
 		{
-			UE_LOG(LogInit, Fatal, TEXT("Failed to create Intermediate directory '%s'."), *ProjectIntermediateDir);
+			UE_LOGF(LogInit, Fatal, "Failed to create Intermediate directory '%ls'.", *ProjectIntermediateDir);
 		}
 
 		FString AutogenAbsolutePath = FPaths::ConvertRelativePathToFull(ProjectIntermediateDir / TEXT("ShaderAutogen"));
 		bool bCreateAutogenSuccess = PlatformFile.CreateDirectory(*AutogenAbsolutePath);
 		if (!bCreateAutogenSuccess)
 		{
-			UE_LOG(LogInit, Fatal, TEXT("Failed to create Intermediate/ShaderAutogen/ directory '%s'. Make sure Intermediate exists."), *AutogenAbsolutePath);
+			UE_LOGF(LogInit, Fatal, "Failed to create Intermediate/ShaderAutogen/ directory '%ls'. Make sure Intermediate exists.", *AutogenAbsolutePath);
 		}
 
 		AddShaderSourceDirectoryMapping(TEXT("/ShaderAutogen"), AutogenAbsolutePath);
@@ -2675,7 +2675,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 		SCOPED_BOOT_TIMING("LoadCoreModules");
 		if (!LoadCoreModules())
 		{
-			UE_LOG(LogInit, Error, TEXT("Failed to load Core modules."));
+			UE_LOGF(LogInit, Error, "Failed to load Core modules.");
 			// We will crash at some point. Try to reach log initialization to record the buffered logs and then exit.
 			bErrorExitAfterSettingUpLogging = true;
 		}
@@ -2704,7 +2704,7 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 
 	if(bWithConfigPatching)
 	{
-		UE_LOG(LogInit, Verbose, TEXT("Begin recording CVar changes for config patching."));
+		UE_LOGF(LogInit, Verbose, "Begin recording CVar changes for config patching.");
 
 		UE::ConfigUtilities::RecordApplyCVarSettingsFromIni();
 	}
@@ -3591,7 +3591,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 				{
 					FileList += PakMapFile.Key + TEXT("\n");
 				}
-				UE_LOG(LogInit, Display, TEXT("\n%s"), *FileList);
+				UE_LOGF(LogInit, Display, "\n%ls", *FileList);
 #endif
 
 				useDefaultSplash &= true;
@@ -3953,7 +3953,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 				{
 					GLogConsole->Show(true);
 				}
-				UE_LOG(LogInit, Error, TEXT("%s looked like a commandlet, but we could not find the class."), *Token);
+				UE_LOGF(LogInit, Error, "%ls looked like a commandlet, but we could not find the class.", *Token);
 				RequestEngineExit(FString::Printf(TEXT("Failed to find commandlet class %s"), *Token));
 				return 1;
 			}
@@ -3981,7 +3981,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 			// print output immediately
 			setvbuf(stdout, nullptr, _IONBF, 0);
 
-			UE_LOG(LogInit, Log,  TEXT("Executing %s"), *CommandletClass->GetFullName() );
+			UE_LOGF(LogInit, Log,  "Executing %ls", *CommandletClass->GetFullName() );
 
 			// Allow commandlets to individually override those settings.
 			UCommandlet* Default = CastChecked<UCommandlet>(CommandletClass->GetDefaultObject());
@@ -3999,7 +3999,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 #else
 			if (Default->IsEditor)
 			{
-				UE_LOG(LogInit, Error, TEXT("Cannot run editor commandlet %s with game executable."), *CommandletClass->GetFullName());
+				UE_LOGF(LogInit, Error, "Cannot run editor commandlet %ls with game executable.", *CommandletClass->GetFullName());
 				RequestEngineExit(TEXT("Tried to run commandlet in non-editor build"));
 				return 1;
 			}
@@ -4022,16 +4022,16 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 					UClass* EditorEngineClass = StaticLoadClass( UEditorEngine::StaticClass(), nullptr, *EditorEngineClassName);
 					if (EditorEngineClass == nullptr)
 					{
-						UE_LOG(LogInit, Fatal, TEXT("Failed to load Editor Engine class '%s'."), *EditorEngineClassName);
+						UE_LOGF(LogInit, Fatal, "Failed to load Editor Engine class '%ls'.", *EditorEngineClassName);
 					}
 
 					GEngine = GEditor = NewObject<UEditorEngine>(GetTransientPackage(), EditorEngineClass);
 
 					GEngine->ParseCommandline();
 
-					UE_LOG(LogInit, Log, TEXT("Initializing Editor Engine..."));
+					UE_LOGF(LogInit, Log, "Initializing Editor Engine...");
 					GEditor->InitEditor(this);
-					UE_LOG(LogInit, Log, TEXT("Initializing Editor Engine Completed"));
+					UE_LOGF(LogInit, Log, "Initializing Editor Engine Completed");
 				}
 				else
 #endif
@@ -4043,7 +4043,7 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 
 					if (EngineClass == nullptr)
 					{
-						UE_LOG(LogInit, Fatal, TEXT("Failed to load Engine class '%s'."), *GameEngineClassName);
+						UE_LOGF(LogInit, Fatal, "Failed to load Engine class '%ls'.", *GameEngineClassName);
 					}
 
 					// must do this here so that the engine object that we create on the next line receives the correct property values
@@ -4052,9 +4052,9 @@ int32 FEngineLoop::PreInitPostStartupScreen(const TCHAR* CmdLine)
 
 					GEngine->ParseCommandline();
 
-					UE_LOG(LogInit, Log, TEXT("Initializing Game Engine..."));
+					UE_LOGF(LogInit, Log, "Initializing Game Engine...");
 					GEngine->Init(this);
-					UE_LOG(LogInit, Log, TEXT("Initializing Game Engine Completed"));
+					UE_LOGF(LogInit, Log, "Initializing Game Engine Completed");
 				}
 			}
 
@@ -4137,9 +4137,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				if (AllErrors.Num() || AllWarnings.Num())
 				{
 					SET_WARN_COLOR(COLOR_WHITE);
-					UE_LOG(LogInit, Display, TEXT(""));
-					UE_LOG(LogInit, Display, TEXT("Warning/Error Summary (Unique only)"));
-					UE_LOG(LogInit, Display, TEXT("-----------------------------------"));
+					UE_LOGF(LogInit, Display, "");
+					UE_LOGF(LogInit, Display, "Warning/Error Summary (Unique only)");
+					UE_LOGF(LogInit, Display, "-----------------------------------");
 
 					const int32 MaxMessagesToShow = (GIsBuildMachine || FParse::Param(FCommandLine::Get(), TEXT("DUMPALLWARNINGS"))) ?
 						(AllErrors.Num() + AllWarnings.Num()) : 50;
@@ -4163,7 +4163,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								break;
 							}
 
-							UE_LOG(LogInit, Display, TEXT("%s"), *ErrorMessage);
+							UE_LOGF(LogInit, Display, "%ls", *ErrorMessage);
 						}
 					}
 
@@ -4184,7 +4184,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 								break;
 							}
 
-							UE_LOG(LogInit, Display, TEXT("%s"), *WarningMessage);
+							UE_LOGF(LogInit, Display, "%ls", *WarningMessage);
 						}
 					}
 				}
@@ -4192,29 +4192,29 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				// Allow the caller to request that we issue an ensure when there are any errors from the executed commandlet
 				ConditionallyEnsureOnCommandletErrors(AllErrors.Num());
 
-				UE_LOG(LogInit, Display, TEXT(""));
+				UE_LOGF(LogInit, Display, "");
 
 				if( ErrorLevel != 0 )
 				{
 					SET_WARN_COLOR(COLOR_RED);
-					UE_LOG(LogInit, Display, TEXT("Commandlet->Main return this error code: %d"), ErrorLevel );
-					UE_LOG(LogInit, Display, TEXT("With %d error(s), %d warning(s)"), AllErrors.Num(), AllWarnings.Num() );
+					UE_LOGF(LogInit, Display, "Commandlet->Main return this error code: %d", ErrorLevel );
+					UE_LOGF(LogInit, Display, "With %d error(s), %d warning(s)", AllErrors.Num(), AllWarnings.Num() );
 				}
 				else if( ( AllErrors.Num() == 0 ) )
 				{
 					SET_WARN_COLOR(AllWarnings.Num() ? COLOR_YELLOW : COLOR_GREEN);
-					UE_LOG(LogInit, Display, TEXT("Success - %d error(s), %d warning(s)"), AllErrors.Num(), AllWarnings.Num() );
+					UE_LOGF(LogInit, Display, "Success - %d error(s), %d warning(s)", AllErrors.Num(), AllWarnings.Num() );
 				}
 				else
 				{
 					SET_WARN_COLOR(COLOR_RED);
-					UE_LOG(LogInit, Display, TEXT("Failure - %d error(s), %d warning(s)"), AllErrors.Num(), AllWarnings.Num() );
+					UE_LOGF(LogInit, Display, "Failure - %d error(s), %d warning(s)", AllErrors.Num(), AllWarnings.Num() );
 				}
 				CLEAR_WARN_COLOR();
 			}
 			else
 			{
-				UE_LOG(LogInit, Display, TEXT("Finished."));
+				UE_LOGF(LogInit, Display, "Finished.");
 			}
 
 			// Return an non-zero code if errors were logged and UseCommandletResultAsExitCode is false
@@ -4275,7 +4275,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				UClass* TempCommandletClass = FindFirstObject<UClass>(*(Token + TEXT("Commandlet")), EFindFirstObjectOptions::None, ELogVerbosity::Warning, TEXT("Looking for commandlet class"));
 				if (TempCommandletClass)
 				{
-					UE_LOG(LogInit, Fatal, TEXT("You probably meant to call a commandlet. Please use the full name %s."), *(Token+TEXT("Commandlet")));
+					UE_LOGF(LogInit, Fatal, "You probably meant to call a commandlet. Please use the full name %ls.", *(Token+TEXT("Commandlet")));
 				}
 			}
 		}
@@ -4782,7 +4782,7 @@ int32 FEngineLoop::Init()
 		EngineClass = StaticLoadClass( UGameEngine::StaticClass(), nullptr, *GameEngineClassName);
 		if (EngineClass == nullptr)
 		{
-			UE_LOG(LogInit, Fatal, TEXT("Failed to load Game Engine class '%s'."), *GameEngineClassName);
+			UE_LOGF(LogInit, Fatal, "Failed to load Game Engine class '%ls'.", *GameEngineClassName);
 		}
 		GEngine = NewObject<UEngine>(GetTransientPackage(), EngineClass);
 	}
@@ -4795,7 +4795,7 @@ int32 FEngineLoop::Init()
 		EngineClass = StaticLoadClass(UUnrealEdEngine::StaticClass(), nullptr, *UnrealEdEngineClassName);
 		if (EngineClass == nullptr)
 		{
-			UE_LOG(LogInit, Fatal, TEXT("Failed to load UnrealEd Engine class '%s'."), *UnrealEdEngineClassName);
+			UE_LOGF(LogInit, Fatal, "Failed to load UnrealEd Engine class '%ls'.", *UnrealEdEngineClassName);
 		}
 		GEngine = GEditor = GUnrealEd = NewObject<UUnrealEdEngine>(GetTransientPackage(), EngineClass);
 #else
@@ -4979,7 +4979,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FGameThreadHitchHeartBeat::Get().InitSettings();
 
 	// Emit logging. Don't edit! Automation looks for this to detect failures during initialization.
-	UE_LOG(LogInit, Display, TEXT("Engine is initialized. Leaving FEngineLoop::Init()"));
+	UE_LOGF(LogInit, Display, "Engine is initialized. Leaving FEngineLoop::Init()");
 	return 0;
 }
 
@@ -5597,7 +5597,7 @@ void FEngineLoop::Tick()
 #if !UE_BUILD_SHIPPING
 	if (GScopedTestExit.IsValid() && GScopedTestExit->RequestExit())
 	{
-		UE_LOG(LogExit, Display, TEXT("**** TestExit: %s ****"), *GScopedTestExit->RequestExitPhrase());
+		UE_LOGF(LogExit, Display, "**** TestExit: %ls ****", *GScopedTestExit->RequestExitPhrase());
 		FPlatformMisc::RequestExit(true, TEXT("FEngineLoop::Tick.GScopedTestExit"));
 	}
 #endif
@@ -6006,7 +6006,7 @@ void FEngineLoop::Tick()
 			const bool bReplicatedPropertiesDifferent = CurrentDemoNetDriver->ComparePropertyState(PreSlateObjectStates);
 			if (bReplicatedPropertiesDifferent)
 			{
-				UE_LOG(LogInit, Log, TEXT("Replicated properties changed during Slate tick!"));
+				UE_LOGF(LogInit, Log, "Replicated properties changed during Slate tick!");
 			}
 		}
 
@@ -6352,10 +6352,10 @@ bool DoesCurrentTargetRequireUpgrade(const FString& EditorTargetFileName, FStrin
 	// Handle backwards compatibility before we added these properties to the receipt at 5.7.
 	if (Receipt.BuildSettingsVersion.IsEmpty() || Receipt.TargetBuildEnvironment.IsEmpty())
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogInit,
 			Log,
-			TEXT("Unable to discern build settings version & build environment used for target - target may require upgrade. Target file: %s"),
+			"Unable to discern build settings version & build environment used for target - target may require upgrade. Target file: %ls",
 			*EditorTargetFileName
 		);
 		return false;
@@ -6367,10 +6367,10 @@ bool DoesCurrentTargetRequireUpgrade(const FString& EditorTargetFileName, FStrin
 
 	if (!bIsUpToDate && bIsShared)
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogInit,
 			Warning,
-			TEXT("Current target requires upgrade to V7, as it is not a unique build environment. File: %s, BuildSettingsVersion: %s, TargetBuildEnvironment: %s"),
+			"Current target requires upgrade to V7, as it is not a unique build environment. File: %ls, BuildSettingsVersion: %ls, TargetBuildEnvironment: %ls",
 			*EditorTargetFileName,
 			*Receipt.BuildSettingsVersion,
 			*Receipt.TargetBuildEnvironment
@@ -6435,7 +6435,7 @@ bool LaunchCorrectEditorExecutable(const FString& EditorTargetFileName)
 	}
 
 	// Relaunch the correct executable
-	UE_LOG(LogInit, Display, TEXT("Running incorrect executable for target (%s). Launching %s instead..."), *CurrentExecutableName, *LaunchExecutableName);
+	UE_LOGF(LogInit, Display, "Running incorrect executable for target (%ls). Launching %ls instead...", *CurrentExecutableName, *LaunchExecutableName);
 	FPlatformProcess::CreateProc(*IFileManager::Get().ConvertToAbsolutePathForExternalAppForRead(*LaunchExecutableName), FCommandLine::GetOriginal(), true, false, false, nullptr, 0, nullptr, nullptr, nullptr);
 	return true;
 }
@@ -6687,7 +6687,7 @@ bool FEngineLoop::AppInit()
 				// Log the modules which need to be rebuilt
 				for (int Idx = 0; Idx < IncompatibleFiles.Num(); Idx++)
 				{
-					UE_LOG(LogInit, Warning, TEXT("Incompatible or missing module: %s"), *IncompatibleFiles[Idx]);
+					UE_LOGF(LogInit, Warning, "Incompatible or missing module: %ls", *IncompatibleFiles[Idx]);
 				}
 
 				// Build the error message for the dialog box
@@ -6777,7 +6777,7 @@ bool FEngineLoop::AppInit()
 			{
 				for (int Idx = 0; Idx < StillIncompatibleFiles.Num(); Idx++)
 				{
-					UE_LOG(LogInit, Warning, TEXT("Still incompatible or missing module: %s"), *StillIncompatibleFiles[Idx]);
+					UE_LOGF(LogInit, Warning, "Still incompatible or missing module: %ls", *StillIncompatibleFiles[Idx]);
 				}
 				if (!FApp::IsUnattended())
 				{
@@ -6932,7 +6932,7 @@ void FEngineLoop::AppPreExit( )
 {
 	SCOPED_BOOT_TIMING("AppPreExit");
 
-	UE_LOG(LogExit, Log, TEXT("Preparing to exit.") );
+	UE_LOGF(LogExit, Log, "Preparing to exit." );
 
 	{
 		SCOPED_NAMED_EVENT_TEXT("FCoreDelegates::OnPreExit", CoreDelegatesColor);
@@ -7012,7 +7012,7 @@ void FEngineLoop::AppExit()
 	FTaskGraphInterface::Shutdown();
 #endif // WITH_ENGINE
 
-	UE_LOG(LogExit, Log, TEXT("Exiting."));
+	UE_LOGF(LogExit, Log, "Exiting.");
 
 #if WITH_APPLICATION_CORE
 	FPlatformApplicationMisc::TearDown();

@@ -1080,7 +1080,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 		Builder.Join(FilteredPackages, TEXT(", "));
 		const FString Packages = *Builder;
 
-		UE_LOG(LogSourceControl, Warning, TEXT("This operation could not complete on the following map or external packages, please unload them before retrying : %s"), *Packages);
+		UE_LOGF(LogSourceControl, Warning, "This operation could not complete on the following map or external packages, please unload them before retrying : %ls", *Packages);
 		return false;
 	}
 
@@ -1254,7 +1254,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 			UPackageTools::ReloadPackages(LoadedNonWorldPackages, OutReloadErrorMsg, bInteractive ? EReloadPackagesInteractionMode::Interactive : EReloadPackagesInteractionMode::AssumePositive);
 			if (!OutReloadErrorMsg.IsEmpty())
 			{
-				UE_LOG(LogSourceControl, Warning, TEXT("%s"), *OutReloadErrorMsg.ToString());
+				UE_LOGF(LogSourceControl, Warning, "%ls", *OutReloadErrorMsg.ToString());
 			}
 		}
 
@@ -1265,7 +1265,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 			UPackageTools::ReloadPackages(LoadedWorldPackages, OutReloadErrorMsg, bInteractive ? EReloadPackagesInteractionMode::Interactive : EReloadPackagesInteractionMode::AssumePositive);
 			if (!OutReloadErrorMsg.IsEmpty())
 			{
-				UE_LOG(LogSourceControl, Warning, TEXT("%s"), *OutReloadErrorMsg.ToString());
+				UE_LOGF(LogSourceControl, Warning, "%ls", *OutReloadErrorMsg.ToString());
 			}
 		}
 
@@ -1292,7 +1292,7 @@ bool USourceControlHelpers::ApplyOperationAndReloadPackages(const TArray<FString
 
 		if (ObjectTools::DeleteObjectsUnchecked(ObjectsToDelete) != ObjectsToDelete.Num())
 		{
-			UE_LOG(LogSourceControl, Warning, TEXT("Failed to unload some assets."));
+			UE_LOGF(LogSourceControl, Warning, "Failed to unload some assets.");
 		}
 
 		TimeTakenUnload = FPlatformTime::Seconds() - TimeStartedUnload;
@@ -1422,7 +1422,7 @@ bool USourceControlHelpers::ListRevertablePackages(TArray<FString>& OutRevertabl
 				FString FailureReason;
 				if (!FPackageName::TryConvertFilenameToLongPackageName(Filename, PackageName, &FailureReason))
 				{
-					UE_LOG(LogSourceControl, Warning, TEXT("%s"), *FailureReason);
+					UE_LOGF(LogSourceControl, Warning, "%ls", *FailureReason);
 					return false;
 				}
 
