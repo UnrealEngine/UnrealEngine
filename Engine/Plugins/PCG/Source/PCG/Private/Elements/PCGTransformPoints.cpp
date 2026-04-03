@@ -29,6 +29,7 @@ void UPCGTransformPointsSettings::CreateKernels(FPCGGPUCompilationContext& InOut
                                                 TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
 {
 	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+	CreateParams.bRequiresOverridableParams = true;
 	PCGKernelHelpers::CreateKernel<UPCGTransformPointsKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
 }
 #endif // WITH_EDITOR

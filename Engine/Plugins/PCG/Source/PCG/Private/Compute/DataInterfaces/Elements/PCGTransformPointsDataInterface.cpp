@@ -5,6 +5,7 @@
 #include "PCGContext.h"
 #include "Compute/PCGComputeGraph.h"
 #include "Compute/PCGDataBinding.h"
+#include "Compute/PCGKernelParamsCache.h"
 #include "Elements/PCGTransformPoints.h"
 #include "Compute/Elements/PCGTransformPointsKernel.h"
 
@@ -24,50 +25,10 @@
 
 void UPCGTransformPointsDataInterface::GetSupportedInputs(TArray<FShaderFunctionDefinition>& OutFunctions) const
 {
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("TransformPoints_GetOffsetMin"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Float, 3));
+	// Overridable params are registered by the base class.
+	Super::GetSupportedInputs(OutFunctions);
 
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("TransformPoints_GetOffsetMax"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Float, 3));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("TransformPoints_GetAbsoluteOffset"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint, 1));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("TransformPoints_GetRotationMin"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Float, 3));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("TransformPoints_GetRotationMax"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Float, 3));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("TransformPoints_GetAbsoluteRotation"))
-	.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint, 1));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("TransformPoints_GetScaleMin"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Float, 3));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("TransformPoints_GetScaleMax"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Float, 3));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("TransformPoints_GetAbsoluteScale"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint, 1));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("TransformPoints_GetUniformScale"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint, 1));
-
-	OutFunctions.AddDefaulted_GetRef()
-		.SetName(TEXT("TransformPoints_GetRecomputeSeed"))
-		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint, 1));
-
+	// Non-overridable params.
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("TransformPoints_GetApplyToAttribute"))
 		.AddReturnType(FShaderValueType::Get(EShaderFundamentalType::Uint, 1));
@@ -100,37 +61,19 @@ void UPCGTransformPointsDataInterface::GetShaderParameters(TCHAR const* UID, FSh
 
 void UPCGTransformPointsDataInterface::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
+	// Overridable params are handled by the base class.
+	Super::GetHLSL(OutHLSL, InDataInterfaceName);
+
 	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
 		{ TEXT("DataInterfaceName"), InDataInterfaceName },
 	};
 
+	// Non-overridable params only.
 	OutHLSL += FString::Format(TEXT(
-		"float3 {DataInterfaceName}_OffsetMin;\n"
-		"float3 {DataInterfaceName}_OffsetMax;\n"
-		"uint {DataInterfaceName}_bAbsoluteOffset;\n"
-		"float3 {DataInterfaceName}_RotationMin;\n"
-		"float3 {DataInterfaceName}_RotationMax;\n"
-		"uint {DataInterfaceName}_bAbsoluteRotation;\n"
-		"float3 {DataInterfaceName}_ScaleMin;\n"
-		"float3 {DataInterfaceName}_ScaleMax;\n"
-		"uint {DataInterfaceName}_bAbsoluteScale;\n"
-		"uint {DataInterfaceName}_bUniformScale;\n"
-		"uint {DataInterfaceName}_bRecomputeSeed;\n"
 		"uint {DataInterfaceName}_bApplyToAttribute;\n"
 		"int {DataInterfaceName}_AttributeId;\n"
 		"\n"
-		"float3 TransformPoints_GetOffsetMin_{DataInterfaceName}() { return {DataInterfaceName}_OffsetMin; }\n"
-		"float3 TransformPoints_GetOffsetMax_{DataInterfaceName}() { return {DataInterfaceName}_OffsetMax; }\n"
-		"uint TransformPoints_GetAbsoluteOffset_{DataInterfaceName}() { return {DataInterfaceName}_bAbsoluteOffset; }\n"
-		"float3 TransformPoints_GetRotationMin_{DataInterfaceName}() { return {DataInterfaceName}_RotationMin; }\n"
-		"float3 TransformPoints_GetRotationMax_{DataInterfaceName}() { return {DataInterfaceName}_RotationMax; }\n"
-		"uint TransformPoints_GetAbsoluteRotation_{DataInterfaceName}() { return {DataInterfaceName}_bAbsoluteRotation; }\n"
-		"float3 TransformPoints_GetScaleMin_{DataInterfaceName}() { return {DataInterfaceName}_ScaleMin; }\n"
-		"float3 TransformPoints_GetScaleMax_{DataInterfaceName}() { return {DataInterfaceName}_ScaleMax; }\n"
-		"uint TransformPoints_GetAbsoluteScale_{DataInterfaceName}() { return {DataInterfaceName}_bAbsoluteScale; }\n"
-		"uint TransformPoints_GetUniformScale_{DataInterfaceName}() { return {DataInterfaceName}_bUniformScale; }\n"
-		"uint TransformPoints_GetRecomputeSeed_{DataInterfaceName}() { return {DataInterfaceName}_bRecomputeSeed; }\n"
 		"uint TransformPoints_GetApplyToAttribute_{DataInterfaceName}() { return {DataInterfaceName}_bApplyToAttribute; }\n"
 		"int TransformPoints_GetAttributeId_{DataInterfaceName}() { return {DataInterfaceName}_AttributeId; }\n"
 		), TemplateArgs);
@@ -141,23 +84,47 @@ UComputeDataProvider* UPCGTransformPointsDataInterface::CreateDataProvider() con
 	return NewObject<UPCGTransformPointsDataProvider>();
 }
 
+bool UPCGTransformPointsDataProvider::PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding)
+{
+	check(InBinding);
+
+	if (!Super::PerformPreExecuteReadbacks_GameThread(InBinding))
+	{
+		return false;
+	}
+
+	KernelParams = InBinding->GetCachedKernelParams(GetProducerKernel());
+
+	return true;
+}
+
 FComputeDataProviderRenderProxy* UPCGTransformPointsDataProvider::GetRenderProxy()
 {
 	const UPCGTransformPointsSettings* Settings = CastChecked<UPCGTransformPointsSettings>(GetProducerKernel()->GetSettings());
 
 	FPCGTransformPointsDataProviderProxy::FData ProxyData;
 
-	ProxyData.OffsetMin = Settings->OffsetMin;
-	ProxyData.OffsetMax = Settings->OffsetMax;
-	ProxyData.bAbsoluteOffset = Settings->bAbsoluteOffset;
-	ProxyData.RotationMin = Settings->RotationMin.Euler();
-	ProxyData.RotationMax = Settings->RotationMax.Euler();
-	ProxyData.bAbsoluteRotation = Settings->bAbsoluteRotation;
-	ProxyData.ScaleMin = Settings->ScaleMin;
-	ProxyData.ScaleMax = Settings->ScaleMax;
-	ProxyData.bAbsoluteScale = Settings->bAbsoluteScale;
-	ProxyData.bUniformScale = Settings->bUniformScale;
-	ProxyData.bRecomputeSeed = Settings->bRecomputeSeed;
+	// GPU-overridable params read from KernelParams (supports overrides via connected pins).
+	if (ensure(KernelParams))
+	{
+		ProxyData.OffsetMin = KernelParams->GetValueVector(GET_MEMBER_NAME_CHECKED(UPCGTransformPointsSettings, OffsetMin));
+		ProxyData.OffsetMax = KernelParams->GetValueVector(GET_MEMBER_NAME_CHECKED(UPCGTransformPointsSettings, OffsetMax));
+		ProxyData.bAbsoluteOffset = KernelParams->GetValueBool(GET_MEMBER_NAME_CHECKED(UPCGTransformPointsSettings, bAbsoluteOffset));
+		// Store as raw FRotator components (Pitch, Yaw, Roll) to match the attribute buffer layout
+		// used by the overridable system. The shader expects this ordering (not Euler).
+		const FRotator RotMin = KernelParams->GetValueRotator(GET_MEMBER_NAME_CHECKED(UPCGTransformPointsSettings, RotationMin));
+		const FRotator RotMax = KernelParams->GetValueRotator(GET_MEMBER_NAME_CHECKED(UPCGTransformPointsSettings, RotationMax));
+		ProxyData.RotationMin = FVector(RotMin.Pitch, RotMin.Yaw, RotMin.Roll);
+		ProxyData.RotationMax = FVector(RotMax.Pitch, RotMax.Yaw, RotMax.Roll);
+		ProxyData.bAbsoluteRotation = KernelParams->GetValueBool(GET_MEMBER_NAME_CHECKED(UPCGTransformPointsSettings, bAbsoluteRotation));
+		ProxyData.ScaleMin = KernelParams->GetValueVector(GET_MEMBER_NAME_CHECKED(UPCGTransformPointsSettings, ScaleMin));
+		ProxyData.ScaleMax = KernelParams->GetValueVector(GET_MEMBER_NAME_CHECKED(UPCGTransformPointsSettings, ScaleMax));
+		ProxyData.bAbsoluteScale = KernelParams->GetValueBool(GET_MEMBER_NAME_CHECKED(UPCGTransformPointsSettings, bAbsoluteScale));
+		ProxyData.bUniformScale = KernelParams->GetValueBool(GET_MEMBER_NAME_CHECKED(UPCGTransformPointsSettings, bUniformScale));
+		ProxyData.bRecomputeSeed = KernelParams->GetValueBool(GET_MEMBER_NAME_CHECKED(UPCGTransformPointsSettings, bRecomputeSeed));
+	}
+
+	// Non-overridable params read directly from Settings.
 	ProxyData.bApplyToAttribute = Settings->bApplyToAttribute;
 	ProxyData.AttributeId = AttributeId;
 
@@ -168,6 +135,7 @@ void UPCGTransformPointsDataProvider::Reset()
 {
 	Super::Reset();
 
+	KernelParams = nullptr;
 	AttributeId = INDEX_NONE;
 }
 
@@ -223,7 +191,7 @@ bool UPCGTransformPointsDataProvider::PrepareForExecute_GameThread(UPCGDataBindi
 		if (AttributeId == INDEX_NONE && !InputDataDesc->GetDataDescriptions().IsEmpty() && bAnyPointsPresent)
 		{
 			PCG_KERNEL_VALIDATION_ERR(Context, Settings, FText::Format(
-				LOCTEXT("TransformPointsAttributeNotFound", "Transfrom points attribute '{0}' not found."),
+				LOCTEXT("TransformPointsAttributeNotFound", "Transform points attribute '{0}' not found."),
 				FText::FromName(Settings->AttributeName)));
 		}
 	}

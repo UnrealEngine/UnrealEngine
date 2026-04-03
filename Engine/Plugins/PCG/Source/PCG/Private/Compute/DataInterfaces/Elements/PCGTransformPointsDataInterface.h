@@ -8,9 +8,11 @@
 
 class FPCGTransformPointsDataInterfaceParameters;
 
+struct FPCGKernelParams;
+
 /** Data Interface to marshal transform points settings to the GPU. */
 UCLASS(ClassGroup = (Procedural))
-class UPCGTransformPointsDataInterface : public UPCGComputeDataInterface
+class UPCGTransformPointsDataInterface : public UPCGKernelParamsDataInterface
 {
 	GENERATED_BODY()
 
@@ -25,12 +27,13 @@ public:
 };
 
 UCLASS()
-class UPCGTransformPointsDataProvider : public UPCGComputeDataProvider
+class UPCGTransformPointsDataProvider : public UPCGKernelParamsDataProvider
 {
 	GENERATED_BODY()
 
 public:
 	//~ Begin UComputeDataProvider Interface
+	bool PerformPreExecuteReadbacks_GameThread(UPCGDataBinding* InBinding) override;
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	virtual void Reset() override;
 	virtual bool PrepareForExecute_GameThread(UPCGDataBinding* InBinding) override;
@@ -39,6 +42,9 @@ public:
 	/** Output attribute Id. */
 	UPROPERTY()
 	int32 AttributeId = INDEX_NONE;
+
+	/** The kernel params are owned by the KernelParamsCache, so we are not responsible for its lifetime. */
+	const FPCGKernelParams* KernelParams = nullptr;
 };
 
 class FPCGTransformPointsDataProviderProxy : public FComputeDataProviderRenderProxy

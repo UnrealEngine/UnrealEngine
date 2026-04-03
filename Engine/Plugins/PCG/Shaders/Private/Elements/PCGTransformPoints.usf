@@ -33,20 +33,20 @@ void PCGTransformPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Group
 	}
 
 	// Transform points code
-	const float3 OffsetMin = TransformPoints_GetOffsetMin();
-	const float3 OffsetMax = TransformPoints_GetOffsetMax();
-	const bool bAbsoluteOffset = TransformPoints_GetAbsoluteOffset() != 0;
-	const float3 RotationMin = TransformPoints_GetRotationMin();
-	const float3 RotationMax = TransformPoints_GetRotationMax();
-	const bool bAbsoluteRotation = TransformPoints_GetAbsoluteRotation() != 0;
-	const float3 ScaleMin = TransformPoints_GetScaleMin();
-	const float3 ScaleMax = TransformPoints_GetScaleMax();
-	const bool bAbsoluteScale = TransformPoints_GetAbsoluteScale() != 0;
-	const bool bUniformScale = TransformPoints_GetUniformScale() != 0;
-	const bool bRecomputeSeed = TransformPoints_GetRecomputeSeed() != 0;
+	const float3 OffsetMin = OffsetMin_GetOverridableValue();
+	const float3 OffsetMax = OffsetMax_GetOverridableValue();
+	const bool bAbsoluteOffset = bAbsoluteOffset_GetOverridableValue() != 0;
+	const float3 RotationMin = RotationMin_GetOverridableValue();
+	const float3 RotationMax = RotationMax_GetOverridableValue();
+	const bool bAbsoluteRotation = bAbsoluteRotation_GetOverridableValue() != 0;
+	const float3 ScaleMin = ScaleMin_GetOverridableValue();
+	const float3 ScaleMax = ScaleMax_GetOverridableValue();
+	const bool bAbsoluteScale = bAbsoluteScale_GetOverridableValue() != 0;
+	const bool bUniformScale = bUniformScale_GetOverridableValue() != 0;
+	const bool bRecomputeSeed = bRecomputeSeed_GetOverridableValue() != 0;
 	const int AttributeId = TransformPoints_GetAttributeId();
 	const bool bApplyToAttribute = (TransformPoints_GetApplyToAttribute() != 0) && (AttributeId != -1);
-	
+
 	float3 InPosition;
 	FQuat InRotation;
 	float3 InScale;
@@ -92,14 +92,14 @@ void PCGTransformPointsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Group
 
 	// Rotation
 	FQuat OutRotation = bAbsoluteRotation ? FQuat(0, 0, 0, 1) : InRotation;
-	float3 RandomRotation = float3(0, 0, 0);
+	// RotationMin/Max are in raw FRotator order: (Pitch, Yaw, Roll).
+	// Random numbers drawn in same order as CPU: Pitch, Yaw, Roll.
+	const float RandomPitch = lerp(RotationMin.x, RotationMax.x, FRand(Seed));
+	const float RandomYaw   = lerp(RotationMin.y, RotationMax.y, FRand(Seed));
+	const float RandomRoll  = lerp(RotationMin.z, RotationMax.z, FRand(Seed));
 
-	// Note: Random numbers drawn in same order as CPU.
-	RandomRotation.y = lerp(RotationMin.y, RotationMax.y, FRand(Seed));
-	RandomRotation.z = lerp(RotationMin.z, RotationMax.z, FRand(Seed));
-	RandomRotation.x = lerp(RotationMin.x, RotationMax.x, FRand(Seed));
-
-	OutRotation = Quat_Multiply(OutRotation, Quat_FromRotator(RandomRotation));
+	// Quat_FromRotator expects Euler order: (Roll, Pitch, Yaw).
+	OutRotation = Quat_Multiply(OutRotation, Quat_FromRotator(float3(RandomRoll, RandomPitch, RandomYaw)));
 
 	// Scale
 	float3 OutScale = bAbsoluteScale ? float3(1, 1, 1) : InScale;
