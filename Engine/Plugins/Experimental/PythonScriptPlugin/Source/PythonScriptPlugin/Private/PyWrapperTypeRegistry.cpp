@@ -787,34 +787,51 @@ FPyWrapperTypeReinstancer& FPyWrapperTypeReinstancer::Get()
 
 void FPyWrapperTypeReinstancer::AddPendingClass(UPythonGeneratedClass* OldClass, UPythonGeneratedClass* NewClass)
 {
-	ClassesToReinstance.Emplace(MakeTuple(OldClass, NewClass));
+	ClassesToReinstance.Emplace(OldClass, NewClass);
 }
 
 void FPyWrapperTypeReinstancer::AddPendingStruct(UPythonGeneratedStruct* OldStruct, UPythonGeneratedStruct* NewStruct)
 {
-	StructsToReinstance.Emplace(MakeTuple(OldStruct, NewStruct));
+	StructsToReinstance.Emplace(OldStruct, NewStruct);
 }
 
 void FPyWrapperTypeReinstancer::ProcessPending()
 {
 	if (ClassesToReinstance.Num() > 0 || StructsToReinstance.Num() > 0)
 	{
-		TUniquePtr<FReload> Reload(new FReload(EActiveReloadType::Reinstancing, TEXT(""), *GLog));
+		TUniquePtr<FReload> Reload = MakeUnique<FReload>(EActiveReloadType::Reinstancing, TEXT(""), *GLog);
 
-		for (const auto& ClassToReinstancePair : ClassesToReinstance)
+		for (const TTuple<TObjectPtr<UPythonGeneratedClass>, TObjectPtr<UPythonGeneratedClass>>& ClassToReinstancePair : ClassesToReinstance)
 		{
 			if (ClassToReinstancePair.Key && ClassToReinstancePair.Value)
 			{
-				if (!ClassToReinstancePair.Value->HasAnyClassFlags(CLASS_NewerVersionExists))
+				// Resolve any CLASS_NewerVersionExists chains, so that any older classes all get reinstanced onto the most recent class
+				UPythonGeneratedClass* NewClass = ClassToReinstancePair.Value;
+				while (NewClass && NewClass->HasAnyClassFlags(CLASS_NewerVersionExists))
+				{
+					// We expect to find the replacement for NewClass in ClassesToReinstance, since 
+					// that's the only way it should have been marked as CLASS_NewerVersionExists
+					NewClass = ClassesToReinstance.FindRef(NewClass);
+					ensureAlways(NewClass);
+				}
+
+				if (NewClass)
 				{
 					// Assume the classes have changed
-					Reload->NotifyChange(ClassToReinstancePair.Value, ClassToReinstancePair.Key);
+					Reload->NotifyChange(NewClass, ClassToReinstancePair.Key);
+				}
+				else
+				{
+					// We failed to resolve the new class; old class won't be purged via Reinstance(),
+					// but its property links must still be cleared so that DestroyNonNativeProperties
+					// on its CDO doesn't walk FFields that may be freed by the base class FinishDestroy
+					ClassToReinstancePair.Key->DestroyChildPropertiesAndResetPropertyLinks();
 				}
 			}
 		}
 
 		// This doesn't do anything ATM
-		for (const auto& StructToReinstancePair : StructsToReinstance)
+		for (const TTuple<TObjectPtr<UPythonGeneratedStruct>, TObjectPtr<UPythonGeneratedStruct>>& StructToReinstancePair : StructsToReinstance)
 		{
 			if (StructToReinstancePair.Key && StructToReinstancePair.Value)
 			{
@@ -845,17 +862,8 @@ void FPyWrapperTypeReinstancer::Shutdown()
 
 void FPyWrapperTypeReinstancer::AddReferencedObjects(FReferenceCollector& InCollector)
 {
-	for (auto& ClassToReinstancePair : ClassesToReinstance)
-	{
-		InCollector.AddReferencedObject(ClassToReinstancePair.Key);
-		InCollector.AddReferencedObject(ClassToReinstancePair.Value);
-	}
-
-	for (auto& StructToReinstancePair : StructsToReinstance)
-	{
-		InCollector.AddReferencedObject(StructToReinstancePair.Key);
-		InCollector.AddReferencedObject(StructToReinstancePair.Value);
-	}
+	InCollector.AddReferencedObjects(ClassesToReinstance);
+	InCollector.AddReferencedObjects(StructsToReinstance);
 }
 
 FString FPyWrapperTypeReinstancer::GetReferencerName() const

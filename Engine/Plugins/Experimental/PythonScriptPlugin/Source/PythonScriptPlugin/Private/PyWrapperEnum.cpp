@@ -950,6 +950,7 @@ void UPythonGeneratedEnum::ReleasePythonResources()
 	{
 		FPyScopedGIL GIL;
 		UnregisterGeneratedType();
+		FPyWrapperEnumMetaData::SetMetaData(PyType.Get(), nullptr);
 		PyType.Reset();
 	}
 	else

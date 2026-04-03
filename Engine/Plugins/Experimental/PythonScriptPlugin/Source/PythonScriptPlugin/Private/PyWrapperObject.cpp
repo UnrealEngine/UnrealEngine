@@ -1185,7 +1185,10 @@ void FPyWrapperObjectMetaData::AddInstanceReferencedObjects(FPyWrapperBase* Inst
 		PyTypeObject* NewPyType = FPyWrapperTypeRegistry::Get().GetWrappedClassType(Self->ObjectInstance->GetClass());
 		if (PyType_IsSubtype(NewPyType, &PyWrapperObjectType) && NewPyType->tp_basicsize == Py_TYPE(Self)->tp_basicsize)
 		{
-			Py_SET_TYPE(Self, NewPyType); // todo: is this safe?
+			PyTypeObject* OldPyType = Py_TYPE(Self);
+			Py_INCREF(NewPyType);   // balance the future Py_DECREF in subtype_dealloc
+			Py_SET_TYPE(Self, NewPyType);
+			Py_DECREF(OldPyType);   // balance the Py_INCREF from tp_alloc
 		}
 		else
 		{
@@ -2063,6 +2066,7 @@ void UPythonGeneratedClass::ReleasePythonResources()
 	{
 		FPyScopedGIL GIL;
 		UnregisterGeneratedType();
+		FPyWrapperObjectMetaData::SetMetaData(PyType.Get(), nullptr);
 		PyType.Reset();
 		PyPostInitFunction.Reset();
 		for (const TSharedPtr<PyGenUtil::FFunctionDef>& FunctionDef : FunctionDefs)

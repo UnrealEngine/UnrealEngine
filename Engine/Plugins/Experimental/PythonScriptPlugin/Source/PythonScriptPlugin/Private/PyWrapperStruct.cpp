@@ -1724,6 +1724,7 @@ void UPythonGeneratedStruct::ReleasePythonResources()
 	{
 		FPyScopedGIL GIL;
 		UnregisterGeneratedType();
+		FPyWrapperStructMetaData::SetMetaData(PyType.Get(), nullptr);
 		PyType.Reset();
 		PyPostInitFunction.Reset();
 	}
