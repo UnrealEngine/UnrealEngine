@@ -588,6 +588,11 @@ void FMediaProfileEditor::OpenTab(FName InTabId)
 void FMediaProfileEditor::BindCommands()
 {
 	ToolkitCommands->MapAction(
+		FMediaProfileCommands::Get().ClearCurrentMediaProfile,
+		FExecuteAction::CreateSP(this, &FMediaProfileEditor::ClearCurrentMediaProfile),
+		FCanExecuteAction::CreateSP(this, &FMediaProfileEditor::CanClearCurrentMediaProfile));
+	
+	ToolkitCommands->MapAction(
 		FMediaProfileCommands::Get().SaveLayout, 
 		FExecuteAction::CreateSP(this, &FMediaProfileEditor::SaveLayout),
 		FCanExecuteAction::CreateSP(this, &FMediaProfileEditor::CanSaveLayout));
@@ -622,6 +627,30 @@ void FMediaProfileEditor::ExtendToolbar()
 		GetToolkitCommands(),
 		FToolBarExtensionDelegate::CreateLambda([this](FToolBarBuilder& ToolbarBuilder)
 		{
+			ToolbarBuilder.AddToolBarButton(
+				FUIAction(FExecuteAction::CreateSP(this, &FMediaProfileEditor::MakeCurrentMediaProfile)),
+				NAME_None,
+				TAttribute<FText>::CreateSP(this, &FMediaProfileEditor::GetIsCurrentMediaProfileLabel),
+				FText::GetEmpty(),
+				FSlateIcon(FMediaFrameworkUtilitiesEditorStyle::GetStyleSetName(), "ClassIcon.MediaProfile"));
+				
+			ToolbarBuilder.AddComboButton(
+				FUIAction(),
+				FOnGetContent::CreateSP(this, &FMediaProfileEditor::CreateCurrentProfileMenu),
+				TAttribute<FText>::CreateSP(this, &FMediaProfileEditor::GetIsCurrentMediaProfileLabel),
+				FText::GetEmpty(),
+				FSlateIcon(),
+				true);
+		})
+	);
+	
+	ToolbarExtender->AddToolBarExtension(
+		"Asset",
+		EExtensionHook::After,
+		GetToolkitCommands(),
+		FToolBarExtensionDelegate::CreateLambda([this](FToolBarBuilder& ToolbarBuilder)
+		{
+			ToolbarBuilder.AddSeparator();
 			ToolbarBuilder.AddWidget(
 				SNew(SComboButton)
 				.OnGetMenuContent(this, &FMediaProfileEditor::CreateLayoutMenu)
@@ -817,6 +846,41 @@ void FMediaProfileEditor::RestartActiveMediaCaptures(UMediaOutput* InMediaOutput
 		{
 			PlaybackManager->RestartMediaTextureOutput(OutputInfo.MediaOutput, OutputInfo.MediaTexture, OutputInfo.CaptureOptions, OutputInfo.Transform, bAutoRestart);
 		});
+}
+
+FText FMediaProfileEditor::GetIsCurrentMediaProfileLabel() const
+{
+	return IMediaProfileManager::Get().GetCurrentMediaProfile() == MediaProfileBeingEdited
+		? LOCTEXT("CurrentProfileLabel", "Current")
+		: LOCTEXT("MakeCurrentProfileLabel", "Make Current");
+}
+
+TSharedRef<SWidget> FMediaProfileEditor::CreateCurrentProfileMenu()
+{
+	FMenuBuilder MenuBuilder(true, ToolkitCommands);
+
+	MenuBuilder.BeginSection("CurrentMediaProfile", LOCTEXT("CurrentMediaProfileSectionLabel", "Current Media Profile"));
+	{
+		MenuBuilder.AddMenuEntry(FMediaProfileCommands::Get().ClearCurrentMediaProfile);
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
+}
+
+void FMediaProfileEditor::MakeCurrentMediaProfile()
+{
+	IMediaProfileManager::Get().SetCurrentMediaProfile(MediaProfileBeingEdited);
+}
+
+void FMediaProfileEditor::ClearCurrentMediaProfile()
+{
+	IMediaProfileManager::Get().SetCurrentMediaProfile(nullptr);
+}
+
+bool FMediaProfileEditor::CanClearCurrentMediaProfile() const
+{
+	return IMediaProfileManager::Get().GetCurrentMediaProfile() == MediaProfileBeingEdited;
 }
 
 TSharedRef<SWidget> FMediaProfileEditor::CreateLayoutMenu()

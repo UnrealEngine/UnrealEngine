@@ -28,6 +28,9 @@ public:
 	/** Edit the current Media Profile. */
 	TSharedPtr<FUICommandInfo> Edit;
 	
+	/** Clears out the current media profile  */
+	TSharedPtr<FUICommandInfo> ClearCurrentMediaProfile;
+	
 	/** Saves the current media profile editor layout */
 	TSharedPtr<FUICommandInfo> SaveLayout;
 	

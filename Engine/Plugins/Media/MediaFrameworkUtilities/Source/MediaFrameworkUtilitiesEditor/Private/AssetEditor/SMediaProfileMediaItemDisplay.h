@@ -431,6 +431,14 @@ protected:
 		FToolMenuSection& TransformSection = ToolMenu->AddSection(TEXT("TransformSection"), LOCTEXT("TransformSectionLabel", "Transform"));
 		TransformSection.AddEntry(CreateRotationSubmenu());
 		TransformSection.AddEntry(CreateFlipSubmenu());
+		TransformSection.AddMenuEntry(
+			"ResetTransform",
+			LOCTEXT("ResetTransformLabel", "Reset Transform"),
+			LOCTEXT("ResetTransformToolTip", "Resets all transforms on the media item"),
+			 FSlateIcon(FAppStyle::GetAppStyleSetName(), "GenericCommands.Undo"),
+			 FUIAction(
+			 	FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::ResetTransform),
+			 	FCanExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanResetTransform)));
 		
 		FToolMenuSection& ChannelsSection = ToolMenu->AddSection(TEXT("ChannelsSection"), LOCTEXT("ChannelsSectionLabel", "Channels"));
 		ChannelsSection.AddEntry(CreateChannelsSubmenu(true));
@@ -473,7 +481,8 @@ protected:
 				CreateRotationMenuEntry(EMediaImageRotation::CW180);
 			}),
 			/*bInOpenSubMenuOnClick=*/false,
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RotateMode")
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RotateMode"),
+			/*bInShouldCloseWindowAfterMenuSelection=*/false
 		);
 
 		return Entry;
@@ -539,7 +548,8 @@ protected:
 				);
 			}),
 			/*bInOpenSubMenuOnClick=*/false,
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FlipVertical")
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FlipVertical"),
+			/*bInShouldCloseWindowAfterMenuSelection=*/false
 		);
 
 		return Entry;
@@ -1043,6 +1053,30 @@ protected:
 		return Scale;
 	}
 	
+	/** Resets any active transform on the media item */
+	virtual void ResetTransform()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			MediaItemSettings->Rotation = EMediaImageRotation::None;
+			MediaItemSettings->bFlipHorizontal = false;
+			MediaItemSettings->bFlipVertical = false;
+		}
+	}
+
+	/** Gets whether the media item has a transformation that can be reset */
+	virtual bool CanResetTransform() const
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->Rotation != EMediaImageRotation::None ||
+				MediaItemSettings->bFlipHorizontal ||
+				MediaItemSettings->bFlipVertical;
+		}
+		
+		return false;
+	}
+
 	/** Gets the current color channel being displayed in the viewport */
 	virtual EColorChannelMask GetChannelMask() const
 	{
@@ -1320,6 +1354,8 @@ protected:
 	virtual void ToggleFlipHorizontal() override;
 	virtual void ToggleFlipVertical() override;
 	virtual FVector2f GetScale() const override;
+	virtual void ResetTransform() override;
+	virtual bool CanResetTransform() const override;
 
 	virtual void SetChannelMask(EColorChannelMask InChannelMask) override;
 	virtual void SetInvertAlphaChannelMask(bool bInInvertAlphaChannelMask) override;

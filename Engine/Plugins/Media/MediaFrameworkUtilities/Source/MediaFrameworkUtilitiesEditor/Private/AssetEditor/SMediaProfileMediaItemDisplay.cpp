@@ -1371,6 +1371,48 @@ FVector2f SMediaProfileMediaOutputDisplay::GetScale() const
 	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetScale();
 }
 
+void SMediaProfileMediaOutputDisplay::ResetTransform()
+{
+	if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+	{
+		if (CaptureType == ECaptureType::MediaTexture &&
+			CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+		{
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation = EMediaCaptureRotation::None;
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal = false;
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical = false;
+			
+			if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+			{
+				PinnedMediaProfileEditor->RestartActiveMediaCaptures(GetMediaItem());
+			}
+			
+			return;
+		}
+	}
+	
+	SMediaProfileMediaItemDisplayBase<UMediaOutput>::ResetTransform();
+}
+
+bool SMediaProfileMediaOutputDisplay::CanResetTransform() const
+{
+	if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+	{
+		if (CaptureType == ECaptureType::MediaTexture &&
+			CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+		{
+			return
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation != EMediaCaptureRotation::None ||
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal ||
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical;
+		}
+	}
+	
+	return false;
+}
+
 void SMediaProfileMediaOutputDisplay::SetChannelMask(EColorChannelMask InChannelMask)
 {
 	SMediaProfileMediaItemDisplayBase::SetChannelMask(InChannelMask);

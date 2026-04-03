@@ -99,6 +99,21 @@ private:
 	/** Cleans up and saves the media profile editor user settings config */
 	void CleanUpAndSaveUserSettings();
 	
+	/** Gets the label used to indicate if the media profile being edited is set as the current editor media profile */
+	FText GetIsCurrentMediaProfileLabel() const;
+
+	/** Creates the dropdown menu for the "Current" profile toolbar button */
+	TSharedRef<SWidget> CreateCurrentProfileMenu();
+
+	/** Makes the media profile being edited the currently active media profile */
+	void MakeCurrentMediaProfile();
+	
+	/** Clears the media profile being edited from being the currently active media profile */
+	void ClearCurrentMediaProfile();
+
+	/** Gets whether the media profile being edited can be cleared from being the currently active media profile */
+	bool CanClearCurrentMediaProfile() const;
+
 	TSharedRef<SWidget> CreateLayoutMenu();
 
 	/** Gets the text to display in the layouts menu for the currently active layout */
