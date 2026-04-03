@@ -31,6 +31,8 @@ class UAnimGraphNode_SaveCachedPose : public UAnimGraphNode_Base
 	virtual TSharedPtr<class INameValidatorInterface> MakeNameValidator() const override;
 	virtual bool IsCompatibleWithGraph(const UEdGraph* TargetGraph) const override;
 	virtual bool IsNodeRootSet() const override { return true; }
+	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual void PostPasteNode() override;
 	// End of UEdGraphNode interface
 
 	// UK2Node interface.
@@ -44,6 +46,9 @@ class UAnimGraphNode_SaveCachedPose : public UAnimGraphNode_Base
 	// End of UAnimGraphNode_Base interface
 
 private:
+	
+	bool MakeUniqueCacheName();
+	
 	/** Constructing FText strings can be costly, so we cache the node's title */
 	FNodeTextCache CachedNodeTitle;
 };
