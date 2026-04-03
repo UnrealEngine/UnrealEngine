@@ -50,6 +50,7 @@ public:
 	ENGINE_API virtual void RequestUpdateCachedRenderState(RayTracing::FGeometryGroupHandle InRayTracingGeometryGroupHandle) override;
 
 	ENGINE_API void AddReferencedGeometry(const FRayTracingGeometry* Geometry);
+	ENGINE_API void AddReferencedGeometries(const TSet<RayTracing::FGeometryHandle>& Geometries);
 	ENGINE_API void AddReferencedGeometryGroups(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroups);
 	ENGINE_API void AddReferencedGeometryGroupsForDynamicUpdate(const TSet<RayTracing::FGeometryGroupHandle>& GeometryGroups);
 

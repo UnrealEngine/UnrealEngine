@@ -122,11 +122,9 @@ public:
 			IndexBuffer.InitResource(RHICmdList);
 
 #if RHI_RAYTRACING
-
 			if (bSupportRayTracing)
 			{
-				FRayTracingGeometry& RayTracingGeometry = StaticRayTracingGeometry;
-				CreateRayTracingGeometry_RenderingThread(RayTracingGeometry, RHICmdList);
+				CreateStaticRayTracingGeometry(RHICmdList);
 				bNeedsToUpdateRayTracingCache = true;
 
 				if (bDynamicRayTracingGeometry)
@@ -134,7 +132,7 @@ public:
 					CreateDynamicRayTracingGeometries(RHICmdList);
 				}
 			}
-#endif
+#endif // RHI_RAYTRACING
 		});
 	}
 
@@ -284,7 +282,16 @@ public:
 #if RHI_RAYTRACING
 			if (StaticRayTracingGeometry.IsInitialized())
 			{
-				StaticRayTracingGeometry.SetRequiresBuild(true);
+				if (StaticRayTracingGeometry.IsEvicted())
+				{
+					StaticRayTracingGeometry.CreateRayTracingGeometry(RHICmdList, ERTAccelerationStructureBuildPriority::Normal);
+				}
+				else if(!StaticRayTracingGeometry.HasPendingBuildRequest())
+				{
+					StaticRayTracingGeometry.SetRequiresBuild(true);
+					StaticRayTracingGeometry.RequestBuildIfNeeded(RHICmdList, ERTAccelerationStructureBuildPriority::Normal);
+				}
+
 				bNeedsToUpdateRayTracingCache = true;
 			}
 #endif
@@ -491,14 +498,10 @@ public:
 				return;
 			}
 
-			// TODO: Move this call to SetDynamicData_RenderThread(...) once race condition with FRayTracingGeometryManager::Tick() is addressed.
 			if (StaticRayTracingGeometry.IsEvicted())
 			{
-				StaticRayTracingGeometry.CreateRayTracingGeometry(Collector.GetRHICommandList(), ERTAccelerationStructureBuildPriority::Normal);
-			}
-			else
-			{
-				StaticRayTracingGeometry.RequestBuildIfNeeded(Collector.GetRHICommandList(), ERTAccelerationStructureBuildPriority::Normal);
+				Collector.AddReferencedGeometry(StaticRayTracingGeometry.GetGeometryHandle());
+				return;
 			}
 		}
 
@@ -604,7 +607,7 @@ public:
 	virtual bool IsRayTracingRelevant() const override { return true; }
 	virtual bool IsRayTracingStaticRelevant() const override { return false; }
 
-	void CreateRayTracingGeometry_RenderingThread(FRayTracingGeometry& RayTracingGeometry, FRHICommandListBase& RHICmdList)
+	void CreateStaticRayTracingGeometry(FRHICommandListBase& RHICmdList)
 	{
 		FRayTracingGeometryInitializer Initializer;
 		static const FName DebugName("FCableSceneProxy");
@@ -622,8 +625,8 @@ public:
 		Segment.MaxVertices = VertexBuffers.PositionVertexBuffer.GetNumVertices();
 		Initializer.Segments.Add(Segment);
 
-		RayTracingGeometry.SetInitializer(Initializer);
-		RayTracingGeometry.InitResource(RHICmdList);
+		StaticRayTracingGeometry.SetInitializer(Initializer);
+		StaticRayTracingGeometry.InitResource(RHICmdList);
 	}
 #endif
 

@@ -1988,7 +1988,29 @@ void FRayTracingGeometryManager::AddReferencedGeometry(const FRayTracingGeometry
 	}
 	else
 	{
-		ensureMsgf(ReferencedGeometries.IsEmpty(), TEXT("Should only track ReferencedGeometries when using using reference based residency"));
+		ensureMsgf(ReferencedGeometries.IsEmpty(), TEXT("Should only track ReferencedGeometries when using reference based residency"));
+	}
+}
+
+void FRayTracingGeometryManager::AddReferencedGeometries(const TSet<RayTracing::FGeometryHandle>& Geometries)
+{
+	check(IsInRenderingThread() || IsInParallelRenderingThread());
+
+	if (IsRayTracingUsingReferenceBasedResidency())
+	{
+#if DO_CHECK
+		// try to use handle here in development builds to detect handles as early as possible
+		for (RayTracing::FGeometryHandle Handle : Geometries)
+		{
+			GetRegisteredGeometry(Handle);
+		}
+#endif
+
+		ReferencedGeometries.Append(Geometries);
+	}
+	else
+	{
+		ensureMsgf(Geometries.IsEmpty(), TEXT("Should only track ReferencedGeometries when using reference based residency"));
 	}
 }
 
@@ -2010,7 +2032,7 @@ void FRayTracingGeometryManager::AddReferencedGeometryGroups(const TSet<RayTraci
 	}
 	else
 	{
-		ensureMsgf(GeometryGroups.IsEmpty(), TEXT("Should only track ReferencedGeometryGroups when using using reference based residency"));
+		ensureMsgf(GeometryGroups.IsEmpty(), TEXT("Should only track ReferencedGeometryGroups when using reference based residency"));
 	}
 }
 
@@ -2032,7 +2054,7 @@ void FRayTracingGeometryManager::AddReferencedGeometryGroupsForDynamicUpdate(con
 	}
 	else
 	{
-		ensureMsgf(GeometryGroups.IsEmpty(), TEXT("Should only track ReferencedGeometryGroupsForDynamic when using using reference based residency"));
+		ensureMsgf(GeometryGroups.IsEmpty(), TEXT("Should only track ReferencedGeometryGroupsForDynamic when using reference based residency"));
 	}
 }
 

@@ -366,9 +366,9 @@ FMeshBatchAndRelevance::FMeshBatchAndRelevance(const FMeshBatch& InMesh, const F
 FRayTracingInstanceCollector::FRayTracingInstanceCollector(
 	ERHIFeatureLevel::Type InFeatureLevel,
 	FSceneRenderingBulkObjectAllocator& InBulkAllocator,
-	bool bInTrackReferencedGeometryGroups)
+	bool bInTrackReferencedGeometry)
 	: FMeshElementCollector(InFeatureLevel, InBulkAllocator, FMeshElementCollector::ECommitFlags::DeferAll)
-	, bTrackReferencedGeometryGroups(bInTrackReferencedGeometryGroups)
+	, bTrackReferencedGeometry(bInTrackReferencedGeometry)
 {
 }
 
@@ -409,9 +409,17 @@ void FRayTracingInstanceCollector::AddRayTracingInstance(int32 ViewIndex, FRayTr
 	RayTracingInstances.AddElement(MoveTemp(Tmp));
 }
 
+void FRayTracingInstanceCollector::AddReferencedGeometry(RayTracing::FGeometryHandle Geometry)
+{
+	if (bTrackReferencedGeometry)
+	{
+		ReferencedGeometries.Add(Geometry);
+	}
+}
+
 void FRayTracingInstanceCollector::AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup)
 {
-	if (bTrackReferencedGeometryGroups)
+	if (bTrackReferencedGeometry)
 	{
 		ReferencedGeometryGroups.Add(GeometryGroup);
 	}
@@ -419,7 +427,7 @@ void FRayTracingInstanceCollector::AddReferencedGeometryGroup(RayTracing::FGeome
 
 void FRayTracingInstanceCollector::AddReferencedGeometryGroupForDynamicUpdate(RayTracing::FGeometryGroupHandle GeometryGroup)
 {
-	if (bTrackReferencedGeometryGroups)
+	if (bTrackReferencedGeometry)
 	{
 		ReferencedGeometryGroupsForDynamicUpdate.Add(GeometryGroup);
 	}

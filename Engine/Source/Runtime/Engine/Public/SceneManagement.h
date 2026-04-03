@@ -1523,8 +1523,8 @@ public:
 
 	ENGINE_API void AddRayTracingInstance(int32 ViewIndex, FRayTracingInstance Instance);
 
+	ENGINE_API void AddReferencedGeometry(RayTracing::FGeometryHandle Geometry);
 	ENGINE_API void AddReferencedGeometryGroup(RayTracing::FGeometryGroupHandle GeometryGroup);
-
 	ENGINE_API void AddReferencedGeometryGroupForDynamicUpdate(RayTracing::FGeometryGroupHandle GeometryGroup);
 
 	UE_DEPRECATED(5.7, "Please specify ViewIndex.")
@@ -1548,7 +1548,7 @@ private:
 	ENGINE_API FRayTracingInstanceCollector(
 		ERHIFeatureLevel::Type InFeatureLevel,
 		FSceneRenderingBulkObjectAllocator& InBulkAllocator,
-		bool bInTrackReferencedGeometryGroups);
+		bool bInTrackReferencedGeometry);
 
 	ENGINE_API void AddViewMeshArrays(
 		const FSceneView* InView,
@@ -1573,10 +1573,12 @@ private:
 	TArray<TSet<FRDGPooledBuffer*>, TInlineAllocator<2, SceneRenderingAllocator> > RDGPooledBuffers;
 	TChunkedArray<FRayTracingInstanceAndViewIndex, 16384, SceneRenderingAllocator> RayTracingInstances;
 	TChunkedArray<FRayTracingDynamicGeometryUpdateRequest, 16384, SceneRenderingAllocator> RayTracingGeometriesToUpdate;
+
+	TSet<RayTracing::FGeometryHandle> ReferencedGeometries;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroups;
 	TSet<RayTracing::FGeometryGroupHandle> ReferencedGeometryGroupsForDynamicUpdate;
 
-	const bool bTrackReferencedGeometryGroups;
+	const bool bTrackReferencedGeometry;
 
 	uint32 VisibilityMap;
 

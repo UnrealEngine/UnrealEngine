@@ -425,7 +425,7 @@ namespace RayTracing
 		TConstArrayView<const FSceneOptions*> ViewSceneOptions;
 		FSceneRenderingBulkObjectAllocator& BulkAllocator;
 
-		const bool bTrackReferencedGeometryGroups;
+		const bool bTrackReferencedGeometry;
 		bool bAnyViewRequiresTranslucentGeometry;
 
 		FRHICommandList* RHICmdList;
@@ -777,11 +777,11 @@ namespace RayTracing
 		, Views(InViews)
 		, ViewSceneOptions(InViewSceneOptions)
 		, BulkAllocator(InBulkAllocator)
-		, bTrackReferencedGeometryGroups(IsRayTracingUsingReferenceBasedResidency())
+		, bTrackReferencedGeometry(IsRayTracingUsingReferenceBasedResidency())
 		, RHICmdList(new FRHICommandList(FRHIGPUMask::All()))
 		, DynamicVertexBuffer(*RHICmdList)
 		, DynamicIndexBuffer(*RHICmdList)
-		, RayTracingInstanceCollector(Scene.GetFeatureLevel(), InBulkAllocator, bTrackReferencedGeometryGroups)
+		, RayTracingInstanceCollector(Scene.GetFeatureLevel(), InBulkAllocator, bTrackReferencedGeometry)
 	{
 		RHICmdList->SwitchPipeline(ERHIPipeline::Graphics);
 
@@ -908,17 +908,20 @@ namespace RayTracing
 
 		RayTracingInstanceCollector.RayTracingGeometriesToUpdate.Empty();
 
-		if (bTrackReferencedGeometryGroups)
+		if (bTrackReferencedGeometry)
 		{
 			// TODO: Could run in parallel thread if properly synchronized with static ray tracing instances tasks
+			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometries(RayTracingInstanceCollector.ReferencedGeometries);
 			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroups(RayTracingInstanceCollector.ReferencedGeometryGroups);
 			((FRayTracingGeometryManager*)GRayTracingGeometryManager)->AddReferencedGeometryGroupsForDynamicUpdate(RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate);
 
+			RayTracingInstanceCollector.ReferencedGeometries.Empty();
 			RayTracingInstanceCollector.ReferencedGeometryGroups.Empty();
 			RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.Empty();
 		}
 		else
 		{
+			check(RayTracingInstanceCollector.ReferencedGeometries.IsEmpty());
 			check(RayTracingInstanceCollector.ReferencedGeometryGroups.IsEmpty());
 			check(RayTracingInstanceCollector.ReferencedGeometryGroupsForDynamicUpdate.IsEmpty());
 		}
