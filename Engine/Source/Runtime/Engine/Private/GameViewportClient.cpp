@@ -2247,6 +2247,15 @@ bool UGameViewportClient::ProcessScreenShots(FViewport* InViewport)
 			ensureMsgf(FScreenshotRequest::GetViewRect().IsEmpty(), TEXT("Specifying a screenshot view rect is not supported for slate widget screenshots (bShowUI=true). Using the full window size."));
 
 			TSharedRef<SWidget> WindowRef = WindowPtr.ToSharedRef();
+			if (FScreenshotRequest::ShouldRestrictToGameViewport())
+			{
+				TSharedPtr<SViewport> GameViewportWidgetPtr = GetGameViewportWidget();
+				if (GameViewportWidgetPtr.IsValid())
+				{
+					WindowRef = GameViewportWidgetPtr.ToSharedRef();
+				}
+			}
+
 			if (bHdrEnabled)
 			{
 				bScreenshotSuccessful = FSlateApplication::Get().TakeHDRScreenshot(WindowRef, BitmapHDR, Size);

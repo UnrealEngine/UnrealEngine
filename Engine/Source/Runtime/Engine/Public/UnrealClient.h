@@ -198,8 +198,9 @@ struct FScreenshotRequest
 	 * to the ViewPort's OnScreenshotCaptured delegate.
 	 *
 	 * @param bInShowUI				Whether or not to show Slate UI
+	 * @param bInRestrictToGameViewport If true then the capture will be restricted to the game viewport, so will not incldue the entire editor in PIE for example
 	 */
-	static ENGINE_API void RequestScreenshot(bool bInShowUI);
+	static ENGINE_API void RequestScreenshot(bool bInShowUI, const bool bInRestrictToGameViewport = false);
 
 	/**
 	 * Requests a new screenshot with a specific filename
@@ -209,8 +210,9 @@ struct FScreenshotRequest
 	 * @param bAddFilenameSuffix	Whether an auto-generated unique suffix should be added to the supplied filename
 	 * @param bHdrScreenshot		If true, the screenshot is saved as .exr rather than .png
 	 * @param InViewRect			If non-empty, within the viewport extent, and bInShowUI=false, only this view rect will be included in the screenshot
+	 * @param bInRestrictToGameViewport If true then the capture will be restricted to the game viewport, so will not incldue the entire editor in PIE for example
 	 */
-	static ENGINE_API void RequestScreenshot(const FString& InFilename, bool bInShowUI, bool bAddFilenameSuffix, bool bHdrScreenshot = false, const FIntRect& InViewRect = FIntRect());
+	static ENGINE_API void RequestScreenshot(const FString& InFilename, bool bInShowUI, bool bAddFilenameSuffix, bool bHdrScreenshot = false, const FIntRect& InViewRect = FIntRect(), const bool bInRestrictToGameViewport = false);
 
 	/**
 	 * Resets a screenshot request
@@ -231,6 +233,11 @@ struct FScreenshotRequest
 	 * @return True if UI should be shown in the screenshot
 	 */
 	static bool ShouldShowUI() { return bShowUI; }
+
+	/**
+	 * @return True if capture should be restricted to the game viewport
+	 */
+	static bool ShouldRestrictToGameViewport() { return bRestrictToGameViewport; }
 
 	/**
 	 * @return The view rect for the next screenshot
@@ -275,6 +282,7 @@ private:
 	static ENGINE_API FString NextScreenshotName;
 	static ENGINE_API FString Filename;
 	static ENGINE_API bool bShowUI;
+	static ENGINE_API bool bRestrictToGameViewport;
 	static ENGINE_API TArray<FColor> HighresScreenshotMaskColorArray;
 	static ENGINE_API FIntPoint HighresScreenshotMaskExtents;
 	static ENGINE_API FIntRect ViewRect;

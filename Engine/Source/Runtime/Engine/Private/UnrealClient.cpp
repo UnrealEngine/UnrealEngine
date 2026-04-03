@@ -208,13 +208,13 @@ const FTextureRHIRef& FRenderTarget::GetShaderResourceTexture() const
 	return GetRenderTargetTexture();
 }
 
-void FScreenshotRequest::RequestScreenshot(bool bInShowUI)
+void FScreenshotRequest::RequestScreenshot(bool bInShowUI, const bool bInRestrictToGameViewport)
 {
 	// empty string means we'll later pick the name
-	RequestScreenshot(TEXT(""), bInShowUI, /*bAddUniqueSuffix*/ true, /*bHdrScreenshot*/ false, FIntRect());
+	RequestScreenshot(TEXT(""), bInShowUI, /*bAddUniqueSuffix*/ true, /*bHdrScreenshot*/ false, FIntRect(), bInRestrictToGameViewport);
 }
 
-void FScreenshotRequest::RequestScreenshot(const FString& InFilename, bool bInShowUI, bool bAddUniqueSuffix, bool bHdrScreenshot, const FIntRect& InViewRect)
+void FScreenshotRequest::RequestScreenshot(const FString& InFilename, bool bInShowUI, bool bAddUniqueSuffix, bool bHdrScreenshot, const FIntRect& InViewRect, const bool bInRestrictToGameViewport)
 {
 	FString GeneratedFilename = InFilename;
 	CreateViewportScreenShotFilename(GeneratedFilename);
@@ -248,6 +248,7 @@ void FScreenshotRequest::RequestScreenshot(const FString& InFilename, bool bInSh
 	if (!Filename.IsEmpty())
 	{
 		bShowUI = bInShowUI;
+		bRestrictToGameViewport = bInRestrictToGameViewport;
 		ViewRect = InViewRect;
 		bIsScreenshotRequested = true;
 	}
@@ -267,6 +268,7 @@ void FScreenshotRequest::Reset()
 	bIsScreenshotRequested = false;
 	Filename.Empty();
 	bShowUI = false;
+	bRestrictToGameViewport = false;
 	ViewRect = FIntRect();
 }
 
@@ -343,6 +345,7 @@ bool FScreenshotRequest::bIsScreenshotRequested = false;
 FString FScreenshotRequest::Filename;
 FString FScreenshotRequest::NextScreenshotName;
 bool FScreenshotRequest::bShowUI = false;
+bool FScreenshotRequest::bRestrictToGameViewport = false;
 TArray<FColor> FScreenshotRequest::HighresScreenshotMaskColorArray;
 FIntPoint FScreenshotRequest::HighresScreenshotMaskExtents;
 FIntRect FScreenshotRequest::ViewRect = FIntRect();
