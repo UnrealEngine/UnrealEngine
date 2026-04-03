@@ -456,7 +456,9 @@ TSharedRef<SWidget> STransitionNode::Construct_GenerateNodeBody(const EExtendabl
 
 				return true;
 			});
-
+			DetailsViewArgs.ViewIdentifier = FName(StateOwningTransition->Name.ToString() + "_Transition_" + TransitionID.ToString() + "_STransitionNode");
+			DetailsViewArgs.ExpansionPersistenceMethod = FDetailsViewArgs::EExpansionPersistenceMethod::TransientPerViewIdentifier;
+			
 			TSharedRef<IDetailsView> StateDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 			StateDetailsView->SetExtensionHandler(MakeShared<FStateTreeBindingExtension>());
 			StateDetailsView->SetChildrenCustomizationHandler(MakeShared<FStateTreeBindingsChildrenCustomization>());

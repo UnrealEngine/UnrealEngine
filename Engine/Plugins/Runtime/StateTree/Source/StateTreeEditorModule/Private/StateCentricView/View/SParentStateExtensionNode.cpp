@@ -284,6 +284,8 @@ TSharedRef<SWidget> SParentStateExtensionNode::Construct_GenerateNodeBody(const 
 
 				return false;
 			});
+			DetailsViewArgs.ViewIdentifier = FName(ViewState->Name.ToString() + "_SParentStateExtensionNode");
+			DetailsViewArgs.ExpansionPersistenceMethod = FDetailsViewArgs::EExpansionPersistenceMethod::TransientPerViewIdentifier;
 
 			TSharedRef<IDetailsView> StateDetailsView = PropertyEditorModule.CreateDetailView(DetailsViewArgs);
 			StateDetailsView->SetExtensionHandler(MakeShared<FStateTreeBindingExtension>());
