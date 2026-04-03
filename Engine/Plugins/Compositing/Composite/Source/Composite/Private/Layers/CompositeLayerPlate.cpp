@@ -17,7 +17,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Passes/CompositePassDistortion.h"
-#include "Passes/CompositePassAlphaTransform.h"
+#include "Passes/CompositePassTranslucency.h"
 #include "Profile/IMediaProfileManager.h"
 #include "Profile/MediaProfile.h"
 #include "Profile/MediaProfilePlaybackManager.h"
@@ -626,7 +626,7 @@ FCompositeCorePassProxy* UCompositeLayerPlate::GetProxy(const UE::CompositeCore:
 				FPassInputDecl AlphaPassInputDecl;
 				AlphaPassInputDecl.Set<FPassExternalResourceDesc>({ TextureId });
 
-				FAlphaTransformPassProxy* AlphaPassProxy = InFrameAllocator.Create<FAlphaTransformPassProxy>(FPassInputDeclArray{ AlphaPassInputDecl });
+				FTranslucencyPassProxy* AlphaPassProxy = InFrameAllocator.Create<FTranslucencyPassProxy>(FPassInputDeclArray{ AlphaPassInputDecl });
 				AlphaPassProxy->PremultOp = ECompositeAlphaPremultiplication::Unpremultiply;
 				AlphaPassProxy->OverrideOutputAlpha = ECompositeAlphaOverride::One;
 

@@ -5,7 +5,7 @@
 #include "CompositePassBase.h"
 #include "Passes/CompositeCorePassProxy.h"
 
-#include "CompositePassAlphaTransform.generated.h"
+#include "CompositePassTranslucency.generated.h"
 
 #define UE_API COMPOSITE_API
 
@@ -26,18 +26,18 @@ enum class ECompositeAlphaOverride : uint8
 	One,
 };
 
-/** Alpha transform pass. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Alpha Transform"))
-class UCompositePassAlphaTransform : public UCompositePassBase
+/** Translucency pass to modify alpha. */
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Translucency"))
+class UCompositePassTranslucency : public UCompositePassBase
 {
 	GENERATED_BODY()
 
 public:
 	/** Constructor */
-	UE_API UCompositePassAlphaTransform(const FObjectInitializer& ObjectInitializer);
-	
+	UE_API UCompositePassTranslucency(const FObjectInitializer& ObjectInitializer);
+
 	/** Destructor */
-	UE_API ~UCompositePassAlphaTransform();
+	UE_API ~UCompositePassTranslucency();
 
 	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const override;
 
@@ -62,10 +62,10 @@ namespace UE
 		{
 			using namespace CompositeCore;
 
-			class FAlphaTransformPassProxy : public FCompositeCorePassProxy
+			class FTranslucencyPassProxy : public FCompositeCorePassProxy
 			{
 			public:
-				IMPLEMENT_COMPOSITE_PASS(FAlphaTransformPassProxy);
+				IMPLEMENT_COMPOSITE_PASS(FTranslucencyPassProxy);
 
 				using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
@@ -80,4 +80,3 @@ namespace UE
 }
 
 #undef UE_API
-

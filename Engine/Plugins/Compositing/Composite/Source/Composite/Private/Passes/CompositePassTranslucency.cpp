@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "Passes/CompositePassAlphaTransform.h"
+#include "Passes/CompositePassTranslucency.h"
 
 #include "Engine/Texture.h"
 #include "PixelShaderUtils.h"
@@ -9,12 +9,12 @@
 #include "SceneView.h"
 #include "ScreenPass.h"
 
-DECLARE_GPU_STAT_NAMED(FCompositeAlphaTransform, TEXT("Composite.AlphaTransform"));
+DECLARE_GPU_STAT_NAMED(FCompositeTranslucency, TEXT("Composite.Translucency"));
 
-class FCompositePassAlphaTransformShader : public FGlobalShader
+class FCompositePassTranslucencyShader : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FCompositePassAlphaTransformShader);
-	SHADER_USE_PARAMETER_STRUCT(FCompositePassAlphaTransformShader, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FCompositePassTranslucencyShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositePassTranslucencyShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
@@ -25,7 +25,7 @@ class FCompositePassAlphaTransformShader : public FGlobalShader
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
-IMPLEMENT_GLOBAL_SHADER(FCompositePassAlphaTransformShader, "/Plugin/Composite/Private/CompositeAlphaTransform.usf", "MainPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FCompositePassTranslucencyShader, "/Plugin/Composite/Private/CompositeTranslucency.usf", "MainPS", SF_Pixel);
 
 
 namespace UE
@@ -34,9 +34,9 @@ namespace UE
 	{
 		namespace Private
 		{
-			FPassTexture FAlphaTransformPassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
+			FPassTexture FTranslucencyPassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
 			{
-				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeAlphaTransform, "Composite.AlphaTransform");
+				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeTranslucency, "Composite.Translucency");
 
 				check(ValidateInputs(Inputs));
 
@@ -46,12 +46,12 @@ namespace UE
 
 				if (!Output.IsValid())
 				{
-					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, InputTexture.Texture->Desc, TEXT("AlphaTransformCompositePass"));
+					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, InputTexture.Texture->Desc, TEXT("TranslucencyCompositePass"));
 				}
 
 				FRHISamplerState* InputSampler = Metadata.GetSamplerState();
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-				FCompositePassAlphaTransformShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassAlphaTransformShader::FParameters>();
+				FCompositePassTranslucencyShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassTranslucencyShader::FParameters>();
 				Parameters->Input = GetScreenPassTextureInput(InputTexture, InputSampler);
 				Parameters->SvPositionToInputTextureUV = (
 					FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
@@ -61,11 +61,11 @@ namespace UE
 				Parameters->OverrideOutputAlpha = static_cast<uint32>(OverrideOutputAlpha);
 				Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-				TShaderMapRef<FCompositePassAlphaTransformShader> PixelShader(GlobalShaderMap);
+				TShaderMapRef<FCompositePassTranslucencyShader> PixelShader(GlobalShaderMap);
 				FPixelShaderUtils::AddFullscreenPass(
 					GraphBuilder,
 					GlobalShaderMap,
-					RDG_EVENT_NAME("Composite.AlphaTransform (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
+					RDG_EVENT_NAME("Composite.Translucency (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
 					PixelShader,
 					Parameters,
 					Output.ViewRect
@@ -77,7 +77,7 @@ namespace UE
 	}
 }
 
-UCompositePassAlphaTransform::UCompositePassAlphaTransform(const FObjectInitializer& ObjectInitializer)
+UCompositePassTranslucency::UCompositePassTranslucency(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, PremultOp{ ECompositeAlphaPremultiplication::None }
 	, Fade{ 1.0f }
@@ -85,13 +85,13 @@ UCompositePassAlphaTransform::UCompositePassAlphaTransform(const FObjectInitiali
 {
 }
 
-UCompositePassAlphaTransform::~UCompositePassAlphaTransform() = default;
+UCompositePassTranslucency::~UCompositePassTranslucency() = default;
 
-FCompositeCorePassProxy* UCompositePassAlphaTransform::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
+FCompositeCorePassProxy* UCompositePassTranslucency::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::Composite::Private;
 
-	FAlphaTransformPassProxy* Proxy = InFrameAllocator.Create<FAlphaTransformPassProxy>(FPassInputDeclArray{ InputDecl });
+	FTranslucencyPassProxy* Proxy = InFrameAllocator.Create<FTranslucencyPassProxy>(FPassInputDeclArray{ InputDecl });
 	Proxy->PremultOp = PremultOp;
 	Proxy->Fade = Fade;
 	Proxy->OverrideOutputAlpha = OverrideOutputAlpha;
