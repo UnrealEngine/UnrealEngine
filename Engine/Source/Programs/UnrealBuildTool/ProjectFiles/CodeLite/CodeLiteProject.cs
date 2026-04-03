@@ -458,7 +458,7 @@ namespace UnrealBuildTool
 					//
 					if (ProjectTargetType == TargetType.Game)
 					{
-						string CookGameCommandLine = "dotnet AutomationTool.exe BuildCookRun ";
+						string CookGameCommandLine = "dotnet AutomationTool.dll BuildCookRun ";
 
 						// Projects filename
 						if (OnlyGameProject != null)

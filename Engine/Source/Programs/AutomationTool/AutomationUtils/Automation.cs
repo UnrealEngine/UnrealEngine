@@ -367,14 +367,14 @@ namespace AutomationTool
 		}
 
 		/// <summary>
-		/// Display AutomationTool.exe help.
+		/// Display AutomationTool help.
 		/// </summary>
 		private static void DisplayHelp(Dictionary<string, string> ParamDict)
 		{
 			HelpUtils.PrintHelp("Automation Help:",
 @"Executes scripted commands
 
-AutomationTool.exe [-verbose] [-Help|-List|-CompileOnly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 ...] Command1 [-Arg0 -Arg1 ...] Command2 [-Arg0 ...] CommandN ... [EnvVar0=MyValue0 ... EnvVarN=MyValueN]",
+AutomationTool [-verbose] [-Help|-List|-CompileOnly] [-p4] Command0 [-Arg0 -Arg1 -Arg2 ...] Command1 [-Arg0 -Arg1 ...] Command2 [-Arg0 ...] CommandN ... [EnvVar0=MyValue0 ... EnvVarN=MyValueN]",
 				ParamDict.ToList());
 			CommandUtils.LogHelp(typeof(Automation));
 		}
