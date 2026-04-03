@@ -71,8 +71,8 @@ static TAutoConsoleVariable<int32> CVarMeshCardRepresentationSkeletalMesh(
 	TEXT("r.MeshCardRepresentation.SkeletalMesh"),
 	1,
 	TEXT("Whether to allow generating mesh cards for skeletal meshes."),
-	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable) { FGlobalComponentRecreateRenderStateContext Context; }),
-	ECVF_RenderThreadSafe);
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable) { FSkinnedMeshComponentRecreateRenderStateContext Context(nullptr); }),
+	ECVF_Scalability | ECVF_RenderThreadSafe);
 
 const FQuat SphylBasis(FVector(1.0f / FMath::Sqrt(2.0f), 0.0f, 1.0f / FMath::Sqrt(2.0f)), UE_PI);
 
