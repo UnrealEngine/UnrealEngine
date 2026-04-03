@@ -26,14 +26,19 @@
 #include "Customizations/CompositeActorCustomization.h"
 #include "Customizations/CompositeViewProjectionComponentCustomization.h"
 #include "Customizations/CompositeLayerBaseCustomization.h"
+#include "Customizations/CompositeLayerPassesCustomization.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
 #include "Customizations/CompositeLayerSceneCaptureCustomization.h"
+#include "Customizations/CompositeLayerPlanarReflectionCustomization.h"
 #include "Customizations/CompositeLayerShadowReflectionCustomization.h"
 #include "Customizations/CompositeLayerSingleLightShadowCustomization.h"
 #include "Customizations/CompositeDepthMeshComponentCustomization.h"
 #include "Customizations/CompositePassColorKeyerCustomization.h"
 #include "Layers/CompositeLayerBase.h"
+#include "Layers/CompositeLayerMainRender.h"
 #include "Layers/CompositeLayerPlate.h"
+#include "Layers/CompositeLayerProcessing.h"
+#include "Layers/CompositeLayerPlanarReflection.h"
 #include "Layers/CompositeLayerSceneCapture.h"
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Layers/CompositeLayerSingleLightShadow.h"
@@ -230,6 +235,21 @@ void FCompositeEditorModule::RegisterCustomizations()
 		);
 
 	PropertyModule.RegisterCustomClassLayout(
+		UCompositeLayerPlanarReflection::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeLayerPlanarReflectionCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositeLayerMainRender::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&TCompositeLayerPassesCustomization<UCompositeLayerMainRender>::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
+		UCompositeLayerProcessing::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&TCompositeLayerPassesCustomization<UCompositeLayerProcessing>::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
 		ACompositeActor::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeActorCustomization::MakeInstance)
 	);
@@ -262,6 +282,9 @@ void FCompositeEditorModule::UnregisterCustomizations()
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerShadowReflection::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerSceneCapture::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerSingleLightShadow::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerPlanarReflection::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerMainRender::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerProcessing::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeViewProjectionComponent::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeDepthMeshComponent::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositePassColorKeyer::StaticClass()->GetFName());

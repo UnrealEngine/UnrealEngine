@@ -108,6 +108,8 @@ private:
 	/** Convenience toggle to render the planar reflection as a fast/minimal Custom Render Pass, inlined in the main render & without support for lighting. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = IsCustomRenderPass, BlueprintSetter = SetCustomRenderPass, Category = "Composite", AdvancedDisplay, meta = (AllowPrivateAccess = true))
 	bool bCustomRenderPass;
+
+	friend class FCompositeLayerPlanarReflectionCustomization;
 };
 
 #undef UE_API

@@ -2,7 +2,11 @@
 
 #include "SCompositeActorPickerTable.h"
 
+#include "ActorTreeItem.h"
+#include "CompositeCoreSettings.h"
+#include "CompositeMeshActor.h"
 #include "Components/PrimitiveComponent.h"
+#include "SceneOutlinerFilters.h"
 #include "CompositeEditorCommands.h"
 #include "Editor.h"
 #include "EditorActorFolders.h"
@@ -153,9 +157,15 @@ private:
 		
 		MenuBuilder.BeginSection("SceneOutliner", LOCTEXT("SceneOutlinerSectionLabel", "Browse"));
 		{
+			TSharedPtr<FSceneOutlinerFilters> Filters = SceneOutlinerFilters.Get(nullptr);
+			if (!Filters)
+			{
+				Filters = SCompositeActorPickerTable::MakeDefaultSceneOutlinerFilters();
+			}
+
 			TSharedRef<SWidget> SceneOutliner =
 				SNew(SCompositeActorPickerSceneOutliner, ActorListRef)
-				.SceneOutlinerFilters(SceneOutlinerFilters.Get(nullptr))
+				.SceneOutlinerFilters(Filters)
 				.OnActorListChanged(OnActorListChanged);
 			
 			MenuBuilder.AddWidget(SceneOutliner, FText::GetEmpty(), true);
@@ -387,6 +397,39 @@ void FCompositeActorPickerListRef::NotifyPostEditChangeList(EPropertyChangeType:
 FText FCompositeActorPickerListRef::GetToolTipText(bool bShortTooltip) const
 {
 	return ActorListProperty ? ActorListProperty->GetToolTipText(bShortTooltip) : FText::GetEmpty();
+}
+
+TSharedPtr<FSceneOutlinerFilters> SCompositeActorPickerTable::MakeDefaultSceneOutlinerFilters(bool bExcludeCompositeMeshActors)
+{
+	TSharedPtr<FSceneOutlinerFilters> Filters = MakeShared<FSceneOutlinerFilters>();
+
+	Filters->AddFilterPredicate<FActorTreeItem>(FActorTreeItem::FFilterPredicate::CreateLambda([bExcludeCompositeMeshActors](const AActor* InActor)
+	{
+		if (!InActor)
+		{
+			return false;
+		}
+
+		if (bExcludeCompositeMeshActors && InActor->IsA<ACompositeMeshActor>())
+		{
+			return false;
+		}
+
+		const UCompositeCorePluginSettings* Settings = GetDefault<UCompositeCorePluginSettings>();
+		TInlineComponentArray<UPrimitiveComponent*> PrimComponents(InActor);
+
+		for (const UPrimitiveComponent* PrimitiveComponent : PrimComponents)
+		{
+			if (Settings->IsAllowedPrimitiveClass(PrimitiveComponent))
+			{
+				return true;
+			}
+		}
+
+		return false;
+	}));
+
+	return Filters;
 }
 
 void SCompositeActorPickerTable::Construct(const FArguments& InArgs, const FCompositeActorPickerListRef& InActorListRef)

@@ -68,8 +68,11 @@ private:
 
 public:
 	DECLARE_DELEGATE_OneParam(FOnExtendAddMenu, FMenuBuilder&);
-	
+
 public:
+	/** Returns default scene outliner filters that check IsAllowedPrimitiveClass and optionally exclude ACompositeMeshActor. */
+	static TSharedPtr<FSceneOutlinerFilters> MakeDefaultSceneOutlinerFilters(bool bExcludeCompositeMeshActors = true);
+
 	SLATE_BEGIN_ARGS(SCompositeActorPickerTable) : _ShowApplyMaterialSection(false) { }
 		SLATE_ATTRIBUTE(TSharedPtr<FSceneOutlinerFilters>, SceneOutlinerFilters)
 		SLATE_EVENT(FOnExtendAddMenu, OnExtendAddMenu)

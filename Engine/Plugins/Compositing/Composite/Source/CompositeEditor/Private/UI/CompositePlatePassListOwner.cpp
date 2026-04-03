@@ -278,7 +278,7 @@ void FCompositePlatePassListOwner::RemovePasses(int32 InGroupIndex, const TArray
 
 	PassList.Shrink();
 			
-	FPropertyChangedEvent PropertyChangedEvent(PassListProperty, EPropertyChangeType::ArrayAdd);
+	FPropertyChangedEvent PropertyChangedEvent(PassListProperty, EPropertyChangeType::ArrayRemove);
 	PinnedPlate->PostEditChangeProperty(PropertyChangedEvent);
 }
 

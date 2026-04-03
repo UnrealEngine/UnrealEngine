@@ -2,9 +2,7 @@
 
 #include "CompositeLayerPlateCustomization.h"
 
-#include "ActorTreeItem.h"
 #include "CompositeActor.h"
-#include "CompositeCoreSettings.h"
 #include "CompositeEditorStyle.h"
 #include "CompositeMeshActor.h"
 #include "DetailCategoryBuilder.h"
@@ -18,11 +16,9 @@
 #include "MediaSource.h"
 #include "MediaTexture.h"
 #include "PropertyCustomizationHelpers.h"
-#include "SceneOutlinerFilters.h"
 #include "ScopedTransaction.h"
 #include "UnrealEdGlobals.h"
 #include "Camera/CameraComponent.h"
-#include "Components/PrimitiveComponent.h"
 #include "Editor/UnrealEdEngine.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Layers/CompositeLayerPlate.h"
@@ -112,26 +108,8 @@ void FCompositeLayerPlateCustomization::CustomizeDetails(IDetailLayoutBuilder& D
 			SAssignNew(CompositeMeshPicker, SCompositeActorPickerTable, ActorListRef)
 			.SceneOutlinerFilters_Lambda([]()
 			{
-				TSharedPtr<FSceneOutlinerFilters> Filters = MakeShared<FSceneOutlinerFilters>();
-
-				Filters->AddFilterPredicate<FActorTreeItem>(FActorTreeItem::FFilterPredicate::CreateLambda([](const AActor* InActor)
-				{
-					const UCompositeCorePluginSettings* Settings = GetDefault<UCompositeCorePluginSettings>();
-
-					TInlineComponentArray<UPrimitiveComponent*> PrimComponents(InActor);
-					
-					for (const UPrimitiveComponent* PrimitiveComponent : PrimComponents)
-					{
-						if (Settings->IsAllowedPrimitiveClass(PrimitiveComponent))
-						{
-							return true;
-						}
-					}
-
-					return false;
-				}));
-
-				return Filters;
+				constexpr bool bExcludeCompositeMeshActors = false;
+				return SCompositeActorPickerTable::MakeDefaultSceneOutlinerFilters(bExcludeCompositeMeshActors);
 			})
 			.OnExtendAddMenu(this, &FCompositeLayerPlateCustomization::OnExtendCompositeMeshAddMenu)
 			.OnLayoutSizeChanged(this, &FCompositeLayerPlateCustomization::OnLayoutSizeChanged)

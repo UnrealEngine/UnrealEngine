@@ -9,7 +9,7 @@
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
 #include "Layers/CompositeLayerSceneCapture.h"
-#include "UI/CompositeSceneCapturePassListOwner.h"
+#include "UI/CompositeLayerPassListOwner.h"
 #include "UI/SCompositeActorPickerTable.h"
 #include "UI/SCompositePassTreePanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -70,7 +70,7 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeDetails(IDetailLayoutBui
 		PassesGroup.AddWidgetRow()
 		.WholeRowContent()
 		[
-			SAssignNew(PassPanel, SCompositePassTreePanel, MakeShared<FCompositeSceneCapturePassListOwner>(SceneCapture))
+			SAssignNew(PassPanel, SCompositePassTreePanel, MakeShared<TCompositeLayerPassListOwner<UCompositeLayerSceneCapture>>(SceneCapture))
 			.OnLayoutSizeChanged(this, &FCompositeLayerSceneCaptureCustomization::OnLayoutSizeChanged)
 		];
 		
@@ -81,6 +81,11 @@ void FCompositeLayerSceneCaptureCustomization::CustomizeDetails(IDetailLayoutBui
 		.WholeRowContent()
 		[
 			SNew(SCompositeActorPickerTable, ActorListRef)
+			.SceneOutlinerFilters_Lambda([]()
+			{
+				constexpr bool bExcludeCompositeMeshActors = false;
+				return SCompositeActorPickerTable::MakeDefaultSceneOutlinerFilters(bExcludeCompositeMeshActors);
+			})
 			.OnLayoutSizeChanged(this, &FCompositeLayerSceneCaptureCustomization::OnLayoutSizeChanged)
 		];
 	}

@@ -3,14 +3,11 @@
 #include "CompositeLayerShadowReflectionCustomization.h"
 
 #include "CompositeRenderTargetResolutionCustomization.h"
-#include "ActorTreeItem.h"
-#include "CompositeMeshActor.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailGroup.h"
 #include "IPropertyUtilities.h"
-#include "SceneOutlinerFilters.h"
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "UI/SCompositeActorPickerTable.h"
 #include "Widgets/Text/STextBlock.h"
@@ -65,17 +62,6 @@ void FCompositeLayerShadowReflectionCustomization::CustomizeDetails(IDetailLayou
 		.WholeRowContent()
 		[
 			SNew(SCompositeActorPickerTable, ActorListRef)
-			.SceneOutlinerFilters_Lambda([]()
-			{
-				TSharedPtr<FSceneOutlinerFilters> Filters = MakeShared<FSceneOutlinerFilters>();
-
-				Filters->AddFilterPredicate<FActorTreeItem>(FActorTreeItem::FFilterPredicate::CreateLambda([](const AActor* InActor)
-				{
-					return !InActor->IsA<ACompositeMeshActor>();
-				}));
-				
-				return Filters;
-			})
 			.OnLayoutSizeChanged(this, &FCompositeLayerShadowReflectionCustomization::OnLayoutSizeChanged)
 		];
 	}
