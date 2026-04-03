@@ -206,7 +206,7 @@ namespace uba
 		UBA_ASSERT(!overlay.handle.IsValid());
 		SCOPED_WRITE_LOCK(overlay.lock, lock);
 		overlay.handle = FileMapping_Create(m_logger, PAGE_READWRITE|SEC_RESERVE, OverlayTableMaxSize, nullptr, TC("Overlay"));
-		UBA_ASSERTF(overlay.handle.IsValid(), TC("Failed to create overlay handle (size %llu)"), OverlayTableMaxSize);
+		UBA_ASSERTF(overlay.handle.IsValid(), TC("Failed to create overlay handle (size %u)"), OverlayTableMaxSize);
 		overlay.memory = FileMapping_Map(m_logger, overlay.handle, FILE_MAP_WRITE, 0, OverlayTableMaxSize);
 		UBA_ASSERT(overlay.memory);
 	}
