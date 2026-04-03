@@ -378,6 +378,7 @@ enum class EBackgroundNSURLCDNInfoResponse : uint32 // Beware these constants de
 - (void)SetPriority:(float)Priority ForDownload:(NSUInteger)DownloadId;
 - (void)SetCurrentDownloadedBytes:(uint64)DownloadedBytes ForTask:(NSURLSessionDownloadTask*)Task;
 - (uint64)GetCurrentDownloadedBytes:(NSUInteger)DownloadId;
+- (void)GetActiveDownloadIDs:(TSet<uint64>&)OutActiveIDs;
 - (void)RecreateDownload:(NSUInteger)DownloadId ShouldResetRetryCount:(bool)ResetRetryCount;
 - (void)RecreateDownloads;
 #if !UE_BUILD_SHIPPING
@@ -1230,6 +1231,29 @@ static constexpr NSInteger TypicalSizeForDownloadResponseHeader = 400; // bytes
 	return 0;
 }
 
+- (void)GetActiveDownloadIDs:(TSet<uint64>&)OutActiveIDs
+{
+	@synchronized(_AllDownloads)
+	{
+		[_AllDownloads enumerateKeysAndObjectsUsingBlock:^(NSNumber* Key, NSURLSessionDownloadTask* Task, BOOL* IterStop)
+		{
+			// NSURLSessionTaskStateRunning means "started, not suspended/cancelled" — it does NOT mean
+			// the task has an active TCP connection. With MaximumConnectionsPerHost, NSURLSession internally
+			// queues tasks beyond the connection limit and still reports them as Running.
+			// Use two signals to determine if a task has a real connection:
+			//   - countOfBytesReceived > 0: body data is flowing
+			//   - countOfBytesExpectedToReceive > 0 and != unknown: response headers received (connection
+			//     established, server responded) even if no body data yet
+			const bool bHasReceivedData = Task.countOfBytesReceived > 0;
+			const bool bHasReceivedHeaders = Task.countOfBytesExpectedToReceive > 0 && Task.countOfBytesExpectedToReceive != NSURLSessionTransferSizeUnknown;
+			if (Task.state == NSURLSessionTaskStateRunning && (bHasReceivedData || bHasReceivedHeaders))
+			{
+				OutActiveIDs.Add(Key.unsignedLongLongValue);
+			}
+		}];
+	}
+}
+
 - (void)RecreateDownload:(NSUInteger)DownloadId ShouldResetRetryCount:(bool)ResetRetryCount
 {
 	UE_DNLD_LOG(@"RecreateDownload for DownloadId %lu", DownloadId);
@@ -1944,6 +1968,15 @@ uint64 FBackgroundURLSessionHandler::GetCurrentDownloadedBytes(const uint64 Down
 	@autoreleasepool
 	{
 		return [[FBackgroundNSURLSession Shared] GetCurrentDownloadedBytes:DownloadId];
+	}
+}
+
+void FBackgroundURLSessionHandler::GetActiveDownloadIDs(TSet<uint64>& OutActiveIDs)
+{
+	@autoreleasepool
+	{
+		OutActiveIDs.Reset();
+		[[FBackgroundNSURLSession Shared] GetActiveDownloadIDs:OutActiveIDs];
 	}
 }
 

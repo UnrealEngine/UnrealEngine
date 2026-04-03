@@ -25,6 +25,8 @@ public:
 	virtual void Initialize(bool bClearPreExistingRequestsAtStartup) override;
 	virtual void AddRequest(const FBackgroundHttpRequestPtr Request) override;
 	virtual void RemoveRequest(const FBackgroundHttpRequestPtr Request) override;
+	virtual void RequeueRequest(const FBackgroundHttpRequestPtr Request) override;
+	virtual void GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const override;
 	virtual void SetCellularPreference(int32 Value) override;
 	virtual void SetLimitedDataPreference(int32 Value) override;
 	virtual bool IsGenericImplementation() const override { return false; }

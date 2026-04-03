@@ -39,6 +39,15 @@ public:
 	virtual void RemoveRequest(const FBackgroundHttpRequestPtr Request) = 0;
 
 	/**
+	 * Re-queues an active request by canceling the current platform download and creating a fresh one.
+	 * Unlike CancelRequest+ProcessRequest, this is safe on all platforms as it avoids deferred removal races.
+	 * The URL list is rotated so the retry hits a different CDN.
+	 *
+	 * @param Request - the request object to re-queue
+	 */
+	virtual void RequeueRequest(const FBackgroundHttpRequestPtr Request) {}
+
+	/**
 	* Function to remove all temporary files used by the system to store completed downloads.
 	* This should be called when there are no active background downloads that we care
 	* about to regain disk space from background downloads that may no longer be relevant (IE: downloads that were never moved after completion)
@@ -87,7 +96,14 @@ public:
 	 * Setting limited data network preference
 	 */
 	virtual void SetLimitedDataPreference(int32 Value) = 0;
-	
+
+	/**
+	 * Returns the set of RequestIDs that are actively being downloaded by the platform.
+	 * Requests queued by the platform (waiting for a concurrency slot) are excluded.
+	 * Default implementation returns empty set (treats no requests as confirmed active).
+	 */
+	virtual void GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const {}
+
 protected:
 	/**
 	* Designed to be called internally by AddRequest to associate our incoming request with any 

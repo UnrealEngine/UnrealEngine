@@ -22,6 +22,8 @@ namespace UE::Online::Download::Android
 			virtual void PauseRequest() override;
 			virtual void ResumeRequest() override;
 
+			void RotateURLList();
+
 		private:
 			int GetPriorityAsAndroidPriority() const;
 			
@@ -41,7 +43,9 @@ namespace UE::Online::Download::Android
 		
 		virtual void AddRequest(const FBackgroundHttpRequestPtr Request) override;
 		virtual void RemoveRequest(const FBackgroundHttpRequestPtr Request) override;
-		
+		virtual void RequeueRequest(const FBackgroundHttpRequestPtr Request) override;
+		virtual void GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const override;
+
 		virtual void DeleteAllTemporaryFiles() override;
 		virtual bool IsGenericImplementation() const override { return false; }
 		

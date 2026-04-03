@@ -77,6 +77,9 @@ public:
 
 	static uint64 GetCurrentDownloadedBytes(const uint64 DownloadId);
 
+	// Returns download IDs of tasks currently in NSURLSessionTaskStateRunning state
+	static void GetActiveDownloadIDs(TSet<uint64>& OutActiveIDs);
+
 	static bool IsDownloadFinished(const uint64 DownloadId, int32& OutResultHTTPCode, FString& OutTemporaryFilePath);
 
 	// To be used by app delegate, call it from handleEventsForBackgroundURLSession.

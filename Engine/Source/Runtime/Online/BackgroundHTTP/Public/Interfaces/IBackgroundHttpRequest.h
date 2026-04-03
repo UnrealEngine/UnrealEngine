@@ -126,13 +126,6 @@ public:
 	virtual const TArray<FString>& GetURLList() const = 0;
 
 	/**
-	* Rotates the URL list by moving the first URL to the end.
-	* Useful for retrying a request against a different CDN after a slow or failed attempt.
-	* Should only be called when the request is not being processed.
-	*/
-	virtual void RotateURLList() {}
-
-	/**
 	* Sets expected result size for the request, might be used by the implementation
 	* to check file size before invoking completion notification. 
 	* Must be called before ProcessRequest.
@@ -226,6 +219,12 @@ public:
 	 * Called to cancel a request that is still being processed
 	 */
 	virtual void CancelRequest() = 0;
+
+	/**
+	 * Re-queues a request by canceling the current platform download and creating a fresh one.
+	 * Rotates the URL list so the retry hits a different CDN. Safe to call on active requests.
+	 */
+	virtual void RequeueRequest() {}
 
     /**
     * Called to pause a request that is still being processed

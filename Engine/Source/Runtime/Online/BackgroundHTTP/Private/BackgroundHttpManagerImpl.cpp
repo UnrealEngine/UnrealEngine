@@ -356,6 +356,16 @@ void FBackgroundHttpManagerImpl::CleanUpDataAfterCompletingRequest(const FBackgr
 	}
 }
 
+void FBackgroundHttpManagerImpl::SetCellularPreference(int32 Value)
+{
+
+}
+
+void FBackgroundHttpManagerImpl::SetLimitedDataPreference(int32 Value)
+{
+	
+}
+
 bool FBackgroundHttpManagerImpl::AssociateWithAnyExistingRequest(const FBackgroundHttpRequestPtr Request)
 {
 	bool bDidAssociateWithExistingRequest = false;

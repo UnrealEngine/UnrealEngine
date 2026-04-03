@@ -224,6 +224,14 @@ public class FetchManagerNew implements FetchManagerInterface
 		AsyncDownloader.Retry(DestinationLocation);
 	}
 
+	public synchronized String[] GetRunningDestinationLocations()
+	{
+		if (AsyncDownloader == null) {
+			return new String[0];
+		}
+		return AsyncDownloader.GetRunningDestinationLocations();
+	}
+
 	@Override
 	public synchronized void RequestGroupProgressUpdate(int GroupID, DownloadProgressListener ListenerToUpdate)
 	{

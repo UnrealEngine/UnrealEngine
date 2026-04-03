@@ -47,6 +47,7 @@ namespace UE::Jni::Download
 		inline static TMember<FDownloadManager, void (Java::Lang::FString* DestinationLocation)> Pause;
 		inline static TMember<FDownloadManager, void (Java::Lang::FString* DestinationLocation)> Resume;
 		inline static TMember<FDownloadManager, void (Java::Lang::FString* DestinationLocation)> Cancel;
+		inline static TMember<FDownloadManager, Java::Lang::FString* ()> GetActiveDestinations;
 		
 		static void JNICALL OnProgress(JNIEnv* env, Java::Lang::TClass<FDownloadManager>* clazz, Java::Lang::FString* DestinationLocation, jlong TotalBytesWritten, jlong BytesWrittenSinceLastCall)
 		{
@@ -77,7 +78,8 @@ namespace UE::Jni::Download
 			UE_JNI_MEMBER(Enqueue),
 			UE_JNI_MEMBER(Pause),
 			UE_JNI_MEMBER(Resume),
-			UE_JNI_MEMBER(Cancel)
+			UE_JNI_MEMBER(Cancel),
+			UE_JNI_MEMBER(GetActiveDestinations)
 		};
 		
 		static constexpr FNativeMethod NativeMethods[]
@@ -321,6 +323,16 @@ namespace UE::Online::Download::Android
 		FileHashHelper->SaveData();
 	}
 	
+	void FDownloadManager::FRequest::RotateURLList()
+	{
+		if (URLList.Num() > 1)
+		{
+			FString First = MoveTemp(URLList[0]);
+			URLList.RemoveAt(0, EAllowShrinking::No);
+			URLList.Add(MoveTemp(First));
+		}
+	}
+
 	void FDownloadManager::EnqueueRequest(FRequest& _Request)
 	{
 		TSharedPtr<FRequest> Request = SharedThis(&_Request);
@@ -391,6 +403,51 @@ namespace UE::Online::Download::Android
 		}
 	}
 	
+	void FDownloadManager::RequeueRequest(const FBackgroundHttpRequestPtr GenericRequest)
+	{
+		ensureAlwaysMsgf(IsInGameThread(), TEXT("RequeueRequest called from unexpected thread!"));
+
+		FRequest& Request = static_cast<FRequest&>(*GenericRequest);
+
+		UE_LOG(LogBackgroundHttpManager, Display, TEXT("RequeueRequest - RequestID:%s"), *Request.RequestID);
+
+		// Cancel existing Java-side download
+		CancelRequest(Request);
+
+		// Rotate URL list so the retry hits a different CDN
+		Request.RotateURLList();
+
+		// Re-enqueue with fresh Java-side download
+		EnqueueRequest(Request);
+	}
+
+	void FDownloadManager::GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const
+	{
+		OutActiveIDs.Reset();
+
+#if USE_ANDROID_JNI
+		using namespace UE;
+		FScopedJavaObject<Jni::Java::Lang::FString*> ActiveDestinations = Jni::Download::FDownloadManager::GetActiveDestinations(Jni::Class<Jni::Download::FDownloadManager>);
+		if (ActiveDestinations)
+		{
+			FString DestinationList = Jni::Env.Marshal(*ActiveDestinations);
+			if (!DestinationList.IsEmpty())
+			{
+				TArray<FString> Destinations;
+				DestinationList.ParseIntoArray(Destinations, TEXT("\n"));
+
+				for (const FString& Destination : Destinations)
+				{
+					if (TSharedPtr<FRequest> Request = Requests.FindRef(Destination))
+					{
+						OutActiveIDs.Add(Request->GetRequestID());
+					}
+				}
+			}
+		}
+#endif
+	}
+
 	void FDownloadManager::OnProgress(const FString& DestinationLocation, int64 TotalBytesWritten, int64 BytesWrittenSinceLastCall) const
 	{
 		UE_LOG(LogBackgroundHttpManager, VeryVerbose, TEXT("Download Progress... DestinationLocation:%s BytesWrittenSinceLastCall:%lld TotalBytesWritten:%lld"), *DestinationLocation, BytesWrittenSinceLastCall, TotalBytesWritten);

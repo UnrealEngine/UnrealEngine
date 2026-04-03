@@ -208,6 +208,22 @@ public class AsyncDownloader {
 		return Math.min(1f, (float)DownloadedBytes / (float)TotalBytes);
 	}
 
+	public synchronized String[] GetRunningDestinationLocations() {
+		ArrayList<String> result = new ArrayList<>();
+		for (Map.Entry<String, DownloadEntry> entry : Entries.entrySet()) {
+			DownloadEntry e = entry.getValue();
+			// EState.RUNNING is set at enqueue time, before OkHttp's Dispatcher assigns a connection.
+			// With MaxActiveDownloads, entries beyond the limit are queued internally by OkHttp but still
+			// marked RUNNING. Use two signals to confirm a real connection:
+			//   - bResponseReceived: HTTP response headers received (connection established)
+			//   - DownloadedSoFar > 0: body data is flowing
+			if (e.State == EState.RUNNING && (e.bResponseReceived || e.DownloadedSoFar > 0)) {
+				result.add(entry.getKey());
+			}
+		}
+		return result.toArray(new String[0]);
+	}
+
 	// ---------------------------------------------------------------------------------------------------------------------
 	// private data + methods
 	// ---------------------------------------------------------------------------------------------------------------------
@@ -280,6 +296,7 @@ public class AsyncDownloader {
 
 			Request Request = rb.build();
 			Entry.State = EState.RUNNING;
+			Entry.bResponseReceived = false;
 			Entry.DownloadedSoFar = CurrentLen;
 			Entry.Listener.OnStart(Entry.Request.Id);
 
@@ -294,6 +311,7 @@ public class AsyncDownloader {
 
 				@Override public void onResponse(@NonNull Call Call, @NonNull Response Response) {
 					//Log.debug("onResponse: begin downloading | Id=" + Entry.Request.Id);
+					Entry.bResponseReceived = true;
 					try (Response response = Response) {
 						int Code = response.code();
 						if (!response.isSuccessful()) {
@@ -460,6 +478,7 @@ public class AsyncDownloader {
 		volatile int Attempts = 0;				// total attempts across all URLs
 		volatile int UrlIndex = 0;				// which URL we’ll try next
 		volatile long DownloadedSoFar = 0L;		// tracked for progress (file length + session)
+		volatile boolean bResponseReceived = false; // true once HTTP response headers are received (real connection)
 		volatile boolean UserPaused = false;	// true if pause(Id) was requested
 		volatile boolean Cancelled = false;
 

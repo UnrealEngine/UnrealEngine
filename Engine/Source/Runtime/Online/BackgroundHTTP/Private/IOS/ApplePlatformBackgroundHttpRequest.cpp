@@ -97,6 +97,22 @@ void FApplePlatformBackgroundHttpRequest::UpdateProgress()
 	}
 }
 
+void FApplePlatformBackgroundHttpRequest::ResetProgressTracking()
+{
+	LastReportedDownloadedBytes = 0;
+	MetricsWaitCounter = -1;
+}
+
+void FApplePlatformBackgroundHttpRequest::RotateURLList()
+{
+	if (URLList.Num() > 1)
+	{
+		FString First = MoveTemp(URLList[0]);
+		URLList.RemoveAt(0, EAllowShrinking::No);
+		URLList.Add(MoveTemp(First));
+	}
+}
+
 float FApplePlatformBackgroundHttpRequest::BackgroundRequestPriorityToNSURLSessionPriority(const EBackgroundHTTPPriority Priority)
 {
 	switch (Priority)

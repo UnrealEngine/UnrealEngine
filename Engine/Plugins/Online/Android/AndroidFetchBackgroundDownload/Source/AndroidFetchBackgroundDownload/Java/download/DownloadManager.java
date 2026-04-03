@@ -1239,4 +1239,15 @@ public class DownloadManager
 			}
 		});
 	}
+
+	@Keep
+	public static String GetActiveDestinations()
+	{
+		if (Task != null && Task.FetchManager != null)
+		{
+			String[] Destinations = Task.FetchManager.GetRunningDestinationLocations();
+			return String.join("\n", Destinations);
+		}
+		return "";
+	}
 }

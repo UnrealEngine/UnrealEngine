@@ -30,6 +30,12 @@ void FBackgroundHttpRequestImpl::CancelRequest()
 	FBackgroundHttpModule::Get().GetBackgroundHttpManager()->RemoveRequest(SharedThis(this));
 }
 
+void FBackgroundHttpRequestImpl::RequeueRequest()
+{
+	UE_LOGF(LogBackgroundHttpRequest, Display, "RequeueRequest - RequestID:%ls", *GetRequestID());
+	FBackgroundHttpModule::Get().GetBackgroundHttpManager()->RequeueRequest(SharedThis(this));
+}
+
 void FBackgroundHttpRequestImpl::PauseRequest()
 {
     //for now a pause is just wrapping a cancel in the general case
@@ -144,19 +150,6 @@ void FBackgroundHttpRequestImpl::SetURLAsList(const TArray<FString>& URLs, int N
 const TArray<FString>& FBackgroundHttpRequestImpl::GetURLList() const
 {
 	return URLList;
-}
-
-void FBackgroundHttpRequestImpl::RotateURLList()
-{
-	// Only safe to call when the request is not being processed (i.e., after CancelRequest and before ProcessRequest).
-	// Callers must ensure this precondition.
-	if (URLList.Num() > 1)
-	{
-		UE_LOG(LogBackgroundHttpRequest, Verbose, TEXT("Rotating URL list for request %s (moving %s to end)"), *GetRequestID(), *URLList[0]);
-		FString First = MoveTemp(URLList[0]);
-		URLList.RemoveAt(0, EAllowShrinking::No);
-		URLList.Add(MoveTemp(First));
-	}
 }
 
 void FBackgroundHttpRequestImpl::SetExpectedResultSize(const uint64 ExpectedSize)

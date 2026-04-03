@@ -28,11 +28,11 @@ public:
 	// IBackgroundHttpRequest
 	BACKGROUNDHTTP_API virtual bool ProcessRequest() override;
 	BACKGROUNDHTTP_API virtual void CancelRequest() override;
+	BACKGROUNDHTTP_API virtual void RequeueRequest() override;
     BACKGROUNDHTTP_API virtual void PauseRequest() override;
     BACKGROUNDHTTP_API virtual void ResumeRequest() override;
     BACKGROUNDHTTP_API virtual void SetURLAsList(const TArray<FString>& URLs, int NumRetriesToAttempt) override;
 	BACKGROUNDHTTP_API virtual const TArray<FString>& GetURLList() const override;
-	BACKGROUNDHTTP_API virtual void RotateURLList() override;
 	BACKGROUNDHTTP_API virtual void SetExpectedResultSize(const uint64 ExpectedSize) override;
 	BACKGROUNDHTTP_API virtual uint64 GetExpectedResultSize() const override;
 	BACKGROUNDHTTP_API virtual void SetCompleteNotification(FBackgroundHttpNotificationObjectPtr DownloadCompleteNotificationObjectIn) override;

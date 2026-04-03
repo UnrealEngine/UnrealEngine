@@ -80,6 +80,66 @@ void FApplePlatformBackgroundHttpManager::RemoveRequest(const FBackgroundHttpReq
 	PendingRemoveRequests.Add(GenericRequest);
 }
 
+void FApplePlatformBackgroundHttpManager::RequeueRequest(const FBackgroundHttpRequestPtr GenericRequest)
+{
+	ensureAlwaysMsgf(IsInGameThread(), TEXT("RequeueRequest called from unexpected thread!"));
+
+	FAppleBackgroundHttpRequestPtr Request = StaticCastSharedPtr<FApplePlatformBackgroundHttpRequest>(GenericRequest);
+	if (!ensureAlwaysMsgf(Request.IsValid(), TEXT("Re-queuing a non-Apple background request! This is not supported.")))
+	{
+		return;
+	}
+
+	// Cancel the old NSURLSession download immediately (NOT deferred).
+	// This avoids the race where deferred removal would cancel the new download instead.
+	const uint64 OldDownloadId = Request->GetInternalDownloadId();
+	if (OldDownloadId != FBackgroundURLSessionHandler::InvalidDownloadId)
+	{
+		FBackgroundURLSessionHandler::CancelDownload(OldDownloadId);
+	}
+
+	// Rotate URL list so the retry hits a different CDN
+	Request->RotateURLList();
+
+	// Create a fresh download with rotated URLs — new DownloadId, fresh TaskData, fresh retry counts
+	const uint64 NewDownloadId = FBackgroundURLSessionHandler::CreateOrFindDownload(
+		Request->GetURLList(),
+		Request->GetNSURLSessionPriority(),
+		GetFileHashHelper(),
+		Request->GetExpectedResultSize(),
+		Request->GetRequestID());
+	Request->SetInternalDownloadId(NewDownloadId);
+
+	if (NewDownloadId == FBackgroundURLSessionHandler::InvalidDownloadId)
+	{
+		UE_LOG(LogBackgroundHttpManager, Error, TEXT("RequeueRequest failed to create new download for RequestID:%s"), *Request->GetRequestID());
+		return;
+	}
+
+	// Reset progress tracking for the new download
+	Request->ResetProgressTracking();
+
+	UE_LOG(LogBackgroundHttpManager, Display, TEXT("RequeueRequest succeeded - RequestID:%s OldDownloadId:%llu NewDownloadId:%llu"), *Request->GetRequestID(), OldDownloadId, NewDownloadId);
+}
+
+void FApplePlatformBackgroundHttpManager::GetActiveDownloadRequestIDs(TSet<FString>& OutActiveIDs) const
+{
+	OutActiveIDs.Reset();
+
+	TSet<uint64> ActiveDownloadIDs;
+	FBackgroundURLSessionHandler::GetActiveDownloadIDs(ActiveDownloadIDs);
+
+	FRWScopeLock ScopeLock(ActiveRequestLock, SLT_ReadOnly);
+	for (const FBackgroundHttpRequestPtr& GenericRequest : ActiveRequests)
+	{
+		FAppleBackgroundHttpRequestPtr Request = StaticCastSharedPtr<FApplePlatformBackgroundHttpRequest>(GenericRequest);
+		if (Request.IsValid() && ActiveDownloadIDs.Contains(Request->GetInternalDownloadId()))
+		{
+			OutActiveIDs.Add(Request->GetRequestID());
+		}
+	}
+}
+
 void FApplePlatformBackgroundHttpManager::SetCellularPreference(int32 Value)
 {
 	FBackgroundURLSessionHandler::AllowCellular(Value > 0);

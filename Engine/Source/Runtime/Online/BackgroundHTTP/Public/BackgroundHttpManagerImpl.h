@@ -44,8 +44,9 @@ public:
 	BACKGROUNDHTTP_API virtual FString GetTempFileLocationForURL(const FString& URL, const FString& RequestID) override;
 	
 	BACKGROUNDHTTP_API virtual void CleanUpDataAfterCompletingRequest(const FBackgroundHttpRequestPtr Request) override;
-	virtual void SetCellularPreference(int32 Value) override {}
-	virtual void SetLimitedDataPreference(int32 Value) override {}
+
+	BACKGROUNDHTTP_API virtual void SetCellularPreference(int32 Value) override;
+	BACKGROUNDHTTP_API virtual void SetLimitedDataPreference(int32 Value) override;
 	
 	//FTSTickerObjectBase implementation
 	BACKGROUNDHTTP_API virtual bool Tick(float DeltaTime) override;
@@ -88,7 +89,7 @@ protected:
 
 	/** List of Background Http requests that are actively being processed **/
 	TArray<FBackgroundHttpRequestPtr> ActiveRequests;
-	FRWLock ActiveRequestLock;
+	mutable FRWLock ActiveRequestLock;
 
 	/** Count of how many requests we have active **/
 	volatile int NumCurrentlyActiveRequests;
