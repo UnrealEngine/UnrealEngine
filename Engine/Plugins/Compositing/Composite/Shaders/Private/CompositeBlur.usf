@@ -13,7 +13,7 @@ FScreenTransform SvPositionToInputTextureUV;
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 float2 Dir;
 float Radius;
-uint bUnpremult;
+uint bInvertedAlpha;
 
 #if ALPHA_ONLY
     #define BLUR_TYPE float
@@ -34,9 +34,13 @@ float2 ClampInputUV(float2 UV)
     return clamp(UV, Input_UVViewportBilinearMin, Input_UVViewportBilinearMax);
 }
 
+/** Samples the input texture, normalizing inverted alpha (e.g. UE scene color) to standard opacity for processing. */
 float4 SampleInputTexture(float2 UV)
 {
-    return Input_Texture.SampleLevel(Input_Sampler, ClampInputUV(UV), 0.0);
+    float4 Color = Input_Texture.SampleLevel(Input_Sampler, ClampInputUV(UV), 0.0);
+    Color.a = InvertAlpha(Color.a, bInvertedAlpha);
+    
+    return Color;
 }
 
 BLUR_TYPE GaussianBlur(float2 UV)
@@ -98,17 +102,10 @@ void MainPS(
 
     BLUR_TYPE Blurred = GaussianBlur(InputUV);
 
+/** Restore original alpha convention on output (symmetric with SampleInputTexture). */
 #if ALPHA_ONLY
-    float4 Original = SampleInputTexture(InputUV);
-    if (bUnpremult)
-    {
-        OutColor = float4(Original.rgb * SafeRcp(Original.a) * Blurred, Blurred);
-    }
-    else
-    {
-        OutColor = float4(Original.rgb, Blurred);
-    }
+    OutColor = float4(SampleInputTexture(InputUV).rgb, InvertAlpha(Blurred, bInvertedAlpha));
 #else
-    OutColor = Blurred;
+    OutColor = float4(Blurred.rgb, InvertAlpha(Blurred.a, bInvertedAlpha));
 #endif
 }

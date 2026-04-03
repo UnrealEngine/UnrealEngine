@@ -30,6 +30,10 @@ public:
 	/** Color conversion settings. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite")
 	FOpenColorIOColorConversionSettings ColorConversionSettings;
+
+	/** Color is divided by its alpha channel before the color transform, and multiplied again after. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Composite")
+	bool bUnpremult;
 };
 
 #undef UE_API

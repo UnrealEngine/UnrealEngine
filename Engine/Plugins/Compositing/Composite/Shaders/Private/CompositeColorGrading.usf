@@ -44,6 +44,7 @@ float4 Highlights_Gain;
 float4 Highlights_Offset;
 
 uint bUnpremult;
+uint bInvertedAlpha;
 float ShadowsMax;
 float HighlightsMin;
 float HighlightsMax;
@@ -109,11 +110,14 @@ void MainPS(
     float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
     float4 LinearColor = Input_Texture.Sample(Input_Sampler, InputUV);
 	
+	/** Normalize inverted alpha (e.g. UE scene color) to standard opacity for processing. */
+	LinearColor.a = InvertAlpha(LinearColor.a, bInvertedAlpha);
+
 	if(bUnpremult)
 	{
 		LinearColor = Unpremultiply(LinearColor);
 	}
-    
+
     BRANCH
 	if( abs(WhiteTemp - DefaultTemperature) > Epsilon || abs(WhiteTint - DefaultTint) > Epsilon )
 	{
@@ -130,6 +134,9 @@ void MainPS(
 	{
 		LinearColor = Premultiply(LinearColor);
 	}
+
+	/** Restore original alpha convention on output. */
+	LinearColor.a = InvertAlpha(LinearColor.a, bInvertedAlpha);
 
 	OutColor = LinearColor;
 }

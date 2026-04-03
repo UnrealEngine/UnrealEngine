@@ -23,7 +23,7 @@ class FCompositePassBlurShader : public FGlobalShader
 		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(FVector2f, Dir)
 		SHADER_PARAMETER(float, Radius)
-		SHADER_PARAMETER(uint32, bUnpremult)
+		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -72,7 +72,7 @@ namespace UE
 						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(InputTexture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 					Parameters->Dir = FVector2f(0, 1);
 					Parameters->Radius = Radius;
-					Parameters->bUnpremult = static_cast<uint32>(bUnpremult);
+					Parameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
 					Parameters->RenderTargets[0] = IntermediateOutput.GetRenderTargetBinding();
 
 					TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap, PermutationVector);
@@ -94,7 +94,7 @@ namespace UE
 						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(IntermediateOutput), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 					Parameters->Dir = FVector2f(1, 0);
 					Parameters->Radius = Radius;
-					Parameters->bUnpremult = static_cast<uint32>(bUnpremult);
+					Parameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
 					Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
 					TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap, PermutationVector);
@@ -113,7 +113,6 @@ namespace UE
 
 			int32 Radius = 1;
 			bool bAlphaOnly = false;
-			bool bUnpremult = true;
 		};
 	}
 }
@@ -123,7 +122,6 @@ UCompositePassBlur::UCompositePassBlur(const FObjectInitializer& ObjectInitializ
 	, Method(ECompositePassBlurMethod::Gaussian)
 	, Radius(1)
 	, bAlphaOnly(false)
-	, bUnpremult(true)
 {
 }
 
@@ -141,7 +139,6 @@ FCompositeCorePassProxy* UCompositePassBlur::GetProxy(const UE::CompositeCore::F
 	FCompositePassBlurProxy* Proxy = InFrameAllocator.Create<FCompositePassBlurProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->Radius = Radius;
 	Proxy->bAlphaOnly = bAlphaOnly;
-	Proxy->bUnpremult = bUnpremult;
 
 	return Proxy;
 }

@@ -32,6 +32,7 @@ class FCompositeColorGradingShader : public FGlobalShader
 		SHADER_PARAMETER_STRUCT(FColorGradingPerRangeParameters, Midtones)
 		SHADER_PARAMETER_STRUCT(FColorGradingPerRangeParameters, Highlights)
 		SHADER_PARAMETER(uint32, bUnpremult)
+		SHADER_PARAMETER(uint32, bInvertedAlpha)
 		SHADER_PARAMETER(float, ShadowsMax)
 		SHADER_PARAMETER(float, HighlightsMin)
 		SHADER_PARAMETER(float, HighlightsMax)
@@ -89,6 +90,7 @@ namespace UE::Composite::Private
 		Parameters->Midtones = FCompositeColorGradingShader::ToParameters(ColorGradingSettings.Midtones);
 		Parameters->Highlights = FCompositeColorGradingShader::ToParameters(ColorGradingSettings.Highlights);
 		Parameters->bUnpremult = bUnpremult;
+		Parameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
 		Parameters->ShadowsMax = ColorGradingSettings.ShadowsMax;
 		Parameters->HighlightsMin = ColorGradingSettings.HighlightsMin;
 		Parameters->HighlightsMax = ColorGradingSettings.HighlightsMax;

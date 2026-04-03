@@ -38,22 +38,34 @@ public:
 			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("OcioCompositePass"));
 		}
 
+		EOpenColorIOTransformAlpha TransformAlpha = EOpenColorIOTransformAlpha::None;
+		if (bUnpremult)
+		{
+			TransformAlpha = Metadata.bInvertedAlpha
+				? EOpenColorIOTransformAlpha::InvertUnpremultiply
+				: EOpenColorIOTransformAlpha::Unpremultiply;
+		}
+
 		FOpenColorIORendering::AddPass_RenderThread(
 			GraphBuilder,
 			InView,
 			Input,
 			Output,
-			PassResources
+			PassResources,
+			TransformAlpha
 		);
 
 		return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 	}
 
 	FOpenColorIORenderPassResources PassResources;
+	bool bUnpremult = true;
 };
 
 UCompositePassOpenColorIO::UCompositePassOpenColorIO(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
+	, ColorConversionSettings{}
+	, bUnpremult{true}
 {
 }
 
@@ -61,8 +73,11 @@ UCompositePassOpenColorIO::~UCompositePassOpenColorIO() = default;
 
 FCompositeCorePassProxy* UCompositePassOpenColorIO::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
-	return InFrameAllocator.Create<FOpenColorIOCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl },
+	FOpenColorIOCompositePassProxy* Proxy = InFrameAllocator.Create<FOpenColorIOCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl },
 		FOpenColorIORendering::GetRenderPassResources(ColorConversionSettings, GMaxRHIFeatureLevel)
 	);
+	Proxy->bUnpremult = bUnpremult;
+
+	return Proxy;
 }
 
