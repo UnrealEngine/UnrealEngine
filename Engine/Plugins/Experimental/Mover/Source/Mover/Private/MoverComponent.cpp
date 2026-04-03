@@ -2786,6 +2786,13 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 {
 	CachedLastSimTickTimeStep = TimeStep;
 
+	// Keep CachedNewestSimTickTimeStep up to date for backends (e.g. ChaosMover) that drive
+	// the mover via SetSimulationOutput rather than SimulationTick.
+	if (TimeStep.ServerFrame > CachedNewestSimTickTimeStep.ServerFrame || TimeStep.BaseSimTimeMs > CachedNewestSimTickTimeStep.BaseSimTimeMs)
+	{
+		CachedNewestSimTickTimeStep = TimeStep;
+	}
+
 	CachedLastUsedInputCmd = OutputData.LastUsedInputCmd;
 
 	FMoverSyncState& BufferedSyncState = MoverSyncStateDoubleBuffer.GetWritable();
@@ -2793,6 +2800,15 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 	LastMoverDefaultSyncState = BufferedSyncState.SyncStateCollection.FindDataByType<FMoverDefaultSyncState>();
 	MoverSyncStateDoubleBuffer.Flip();
 
+	DispatchSimulationEvents(OutputData);
+
+	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state.
+	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.
+	SetAdditionalSimulationOutput(OutputData.AdditionalOutputData);
+}
+
+void UMoverComponent::DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData)
+{
 	for (const TSharedPtr<FMoverSimulationEventData>& EventData : OutputData.Events)
 	{
 		if (const FMoverSimulationEventData* Data = EventData.Get())
@@ -2800,10 +2816,6 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 			DispatchSimulationEvent(*Data);
 		}
 	}
-
-	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state.
-	// AdditionalOutputData is generic because ground info might not be useful for platforms, say, but platforms may want to store something else.
-	SetAdditionalSimulationOutput(OutputData.AdditionalOutputData);
 }
 
 void UMoverComponent::DispatchSimulationEvent(const FMoverSimulationEventData& EventData)

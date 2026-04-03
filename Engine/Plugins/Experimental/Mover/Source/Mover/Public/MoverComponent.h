@@ -892,6 +892,7 @@ public:
 	MOVER_API void DispatchSimulationEvent(const FMoverSimulationEventData& EventData);
 
 protected:
+	MOVER_API virtual void DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData);
 	MOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData);
 	MOVER_API virtual void SetAdditionalSimulationOutput(const FMoverDataCollection& Data);
 	MOVER_API virtual void CheckForExternalMovement(const FMoverTickStartData& SimStartingData);
