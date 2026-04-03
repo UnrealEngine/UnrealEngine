@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ChaosFlesh/Asset/FleshAssetFactory.h"
+#include "Dataflow/AssetDefinition_DataflowAsset.h"
 
 #include "ChaosFlesh/FleshComponent.h"
 #include "Editor.h"
@@ -23,25 +24,13 @@ UFleshAssetFactory::UFleshAssetFactory(const FObjectInitializer& ObjectInitializ
 
 UObject* UFleshAssetFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
-	FTransform LastTransform = FTransform::Identity;
-	TArray< FleshTuple > FleshList;
-
-	TArray<FAssetData> SelectedAssets;
-	GEditor->GetContentBrowserSelections(SelectedAssets);
-
-	for (const FAssetData& AssetData : SelectedAssets)
+	UFleshAsset* NewFlesh = NewObject<UFleshAsset>(InParent, Class, Name, Flags | RF_Transactional | RF_Public | RF_Standalone);
+	if (NewFlesh)
 	{
-		if (AssetData.GetAsset()->IsA<UFleshAsset>())
-		{
-			UFleshComponent *DummyValue(NULL);
-			FleshList.Add(FleshTuple(static_cast<const UFleshAsset *>(AssetData.GetAsset()), DummyValue, FTransform()));
-		}
-
+		UE::DataflowAssetDefinitionHelpers::SetDataflowFromTemplatePicker(NewFlesh);
+		NewFlesh->Modify();
 	}
 
-	UFleshAsset* NewFlesh = NewObject<UFleshAsset>(InParent, Class, Name, Flags | RF_Transactional | RF_Public | RF_Standalone);
-
-	NewFlesh->Modify();
 	return NewFlesh;
 }
 
