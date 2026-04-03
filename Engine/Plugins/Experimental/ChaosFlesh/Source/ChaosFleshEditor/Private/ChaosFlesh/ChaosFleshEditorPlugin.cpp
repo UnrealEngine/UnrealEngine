@@ -13,6 +13,7 @@
 #include "ChaosFlesh/FleshActor.h"
 #include "ChaosFlesh/FleshAsset.h"
 #include "ChaosFlesh/FleshComponent.h"
+#include "Dataflow/DataflowTemplateRegistry.h"
 #include "Editor/FleshEditorStyle.h"
 
 #include "ChaosFleshRendering/FleshTetrahedronRenderableType.h"
@@ -89,6 +90,10 @@ void IChaosFleshEditorPlugin::StartupModule()
 	// Register render types
 	UE::Flesh::Private::RegisterFleshTetrahedronRenderableTypes();
 	UE::Flesh::Private::RegisterFleshVectorFieldRenderableTypes();
+
+	FDataflowTemplateRegistry::Get().RegisterTemplateFolder(UFleshAsset::StaticClass(),
+		{ TEXT("/ChaosFlesh/Templates"), FSlateIcon("ChaosFleshEditorStyle", "ClassThumbnail.FleshAsset") });
+	
 }
 
 void IChaosFleshEditorPlugin::ShutdownModule()

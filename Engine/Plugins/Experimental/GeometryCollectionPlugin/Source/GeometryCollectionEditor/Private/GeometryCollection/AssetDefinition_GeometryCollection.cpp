@@ -220,6 +220,8 @@ namespace MenuExtension_GeometryCollection
 					}
 				}));
 
+			UE::DataflowAssetDefinitionHelpers::RegisterSetDataflowAssetMenu(UGeometryCollection::StaticClass());
+
 			UE::DataflowAssetDefinitionHelpers::RegisterEmbedDataflowAssetMenu(UGeometryCollection::StaticClass());
 
 			UE::DataflowAssetDefinitionHelpers::RegisterReEvaluateDataflowAssetMenu(UGeometryCollection::StaticClass());
