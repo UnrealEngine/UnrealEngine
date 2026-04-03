@@ -50,70 +50,106 @@ const int EGLMinStencilBits	  = 8; // This is required for UMG clipping
 const int EGLMinSampleBuffers = 0;
 const int EGLMinSampleSamples = 0;
 
-struct EGLConfigParms
+
+FPlatformOpenGLSurfaceContext::FPlatformOpenGLSurfaceContext(void* InWindowHandle) : FPlatformOpenGLSurfaceContext()
 {
-	/** Whether this is a valid configuration or not */
-	int validConfig = 0;
-	/** The number of bits requested for the red component */
-	int redSize = 8;
-	/** The number of bits requested for the green component */
-	int greenSize = 8;
-	/** The number of bits requested for the blue component */
-	int blueSize = 8;
-	/** The number of bits requested for the alpha component */
-	int alphaSize = 0;
-	/** The number of bits requested for the depth component */
-	int depthSize = 24;
-	/** The number of bits requested for the stencil component */
-	int stencilSize = 0;
-	/** The number of multisample buffers requested */
-	int sampleBuffers = 0;
-	/** The number of samples requested */
-	int sampleSamples = 0;
+	// the context should be locked at the beginning of the update process, this overload is used for GT initiated events.
+	check(IsInGameThread());
 
-	EGLConfigParms()
-	{
-		// If not default, set the preference
-		int DepthBufferPreference = (int)FAndroidWindow::GetDepthBufferPreference();
-		if (DepthBufferPreference > 0)
+	AndroidWindow = (FAndroidWindow*)InWindowHandle;
+	if (FAndroidMisc::UseNewWindowBehavior())
+	{		
+		if (AndroidWindow) // AndroidWindow can be null in the cases where offscreen rendering is expected.
 		{
-			depthSize = DepthBufferPreference;
-		}
-
-		if (FAndroidMisc::GetMobilePropagateAlphaSetting() > 0)
-		{
-			alphaSize = 8;
+			FAndroidWindow::FNativeAccessor WindowContainer = AndroidWindow->GetANativeAccessor(false);
+			// Note: the window handle is only locked within this scope.
+			Window = WindowContainer.GetANativeWindow();
+			// We continue to use the native handle as it will only be changed via the android event thread and enqueued to the RHIT
+			// Only the android event thread and rhit will use the handle from this point.
 		}
 	}
-};
-
+}
 
 struct AndroidESPImpl
 {
-	FPlatformOpenGLContext	RenderingContext;
+	bool Initalized = false;
 
-	EGLDisplay     eglDisplay         = EGL_NO_DISPLAY;
-	EGLint         eglNumConfigs      = 0;
-	EGLint         eglFormat          = -1;
-	EGLConfig      eglConfigParam     = nullptr;
-	EGLSurface     eglSurface         = EGL_NO_SURFACE;
-	EGLSurface     auxSurface         = EGL_NO_SURFACE;
-	EGLint         eglWidth           = 8; // required for Gear VR apps with internal win surf mgmt
-	EGLint         eglHeight          = 8; // required for Gear VR apps with internal win surf mgmt
-	EGLint         NativeVisualID     = 0;
-	EGLConfigParms Parms;
-	float          eglRatio           = 0;
-	int            DepthSize          = 0;
-	ANativeWindow* Window             = nullptr;
-	GLuint         ResolveFrameBuffer = 0;
-	GLuint         DummyFrameBuffer   = 0;
-	FPlatformRect  CachedWindowRect     {};
-	bool           Initalized         = false;
-	bool           bIsDebug           = false;
-	bool           bIsWndSurface      = false; // True when the surface is attached to a HW window.
+	// A single GL context is used for all surfaces.
+	FPlatformOpenGLContext RenderingContext;
+	FAndroidEGLDisplayInfo EGLDisplay;
 
-	AndroidESPImpl() = default;
+	// SurfacesMutex protects GLSurfaces, but not the contained instances.
+	UE::FMutex SurfacesMutex;
+	TArray<TUniquePtr<FPlatformOpenGLSurfaceContext>> GLSurfaces;
+
+	FPlatformOpenGLSurfaceContext* GetSurfaceFromAndroidWindow(const FAndroidWindow* FindMe)
+	{
+		UE::TUniqueLock ScopeLock(SurfacesMutex);
+		check(!GLSurfaces.IsEmpty());
+		TUniquePtr<FPlatformOpenGLSurfaceContext>* Found = GLSurfaces.FindByPredicate([FindMe](const TUniquePtr<FPlatformOpenGLSurfaceContext>& Item) -> bool
+			{
+				return Item->GetAndroidWindow() == FindMe;
+			});
+		return Found ? Found->Get() : nullptr;
+	}
+
+	FPlatformOpenGLSurfaceContext* GetGLSurfaceFromWindowContainer(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
+	{
+		VERIFY_GL_SCOPE();
+		FPlatformOpenGLSurfaceContext* Surface = nullptr;
+		if (!FAndroidMisc::UseNewWindowBehavior())
+		{
+			Surface = GetSurfaceFromAndroidWindow(nullptr);
+		}
+		else if (WindowContainer.IsSet())
+		{
+			Surface = GetSurfaceFromAndroidWindow(WindowContainer->Get());
+		}
+
+		if (!Surface)
+		{
+			UE_LOG(LogRHI, Warning, TEXT("GetGLSurfaceFromWindowContainer: surface context not found for the given window"));
+		}
+		return Surface;
+	}
 };
+
+FPlatformOpenGLSurfaceContext* AndroidEGL::FindSurfaceContextFromWindow(FAndroidWindow* InWindowHandle)
+{
+	UE::TUniqueLock ScopeLock(PImplData->SurfacesMutex);
+
+	FAndroidWindow* FindMeAndroidWindow = (FAndroidWindow*)InWindowHandle;
+	for (TUniquePtr<FPlatformOpenGLSurfaceContext>& Surface : PImplData->GLSurfaces)
+	{
+		if (Surface->GetAndroidWindow() == InWindowHandle)
+		{
+			return Surface.Get();
+		}
+	}
+	return nullptr;
+}
+
+FPlatformOpenGLSurfaceContext* AndroidEGL::CreateSurfaceContextFromWindow(FAndroidWindow* InWindowHandle)
+{
+	check(FindSurfaceContextFromWindow(InWindowHandle) == nullptr);
+	{
+		UE::TUniqueLock ScopeLock(PImplData->SurfacesMutex);
+		PImplData->GLSurfaces.Add(MakeUnique<FPlatformOpenGLSurfaceContext>(InWindowHandle));
+	}
+	return FindSurfaceContextFromWindow(InWindowHandle);
+}
+
+void AndroidEGL::DestroySurfaceContext(FPlatformOpenGLSurfaceContext* SurfaceContext)
+{
+	UE::TUniqueLock ScopeLock(PImplData->SurfacesMutex);
+	DestroyBackBuffer(SurfaceContext);
+	DestroyRenderSurface(SurfaceContext);
+
+	PImplData->GLSurfaces.RemoveAll([SurfaceContext](const TUniquePtr<FPlatformOpenGLSurfaceContext>& FindSurface)
+		{
+			return FindSurface.Get() == SurfaceContext;
+		});
+}
 
 const EGLint Attributes[] = {
 	EGL_RED_SIZE,       EGLMinRedBits,
@@ -140,86 +176,120 @@ AndroidEGL::AndroidEGL()
 		ANativeWindow_setBuffersTransform_API = reinterpret_cast<PFN_ANativeWindow_setBuffersTransform>(dlsym(LibNativeWindow, "ANativeWindow_setBuffersTransform"));
 	}
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("ANativeWindow_setBuffersTransform is %s on this device"), ANativeWindow_setBuffersTransform_API == nullptr ? TEXT("not supported") : TEXT("supported"));
+
+	// Create a special case null surface context.
+	// this is used for all windows when !FAndroidMisc::UseNewWindowBehavior()
+	// or off screen rendering (e.g. when FAndroidMisc::UseNewWindowBehavior() but no window exists).
+	AndroidEGL::CreateSurfaceContextFromWindow(nullptr);
 }
 
 void AndroidEGL::ResetDisplay()
 {
 	VERIFY_EGL_SCOPE();
-	if(PImplData->eglDisplay != EGL_NO_DISPLAY)
+	if(PImplData->EGLDisplay.eglDisplay != EGL_NO_DISPLAY)
 	{
-		FPlatformMisc::LowLevelOutputDebugStringf( TEXT("AndroidEGL::ResetDisplay()" ));
-		eglMakeCurrent(PImplData->eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+		FPlatformMisc::LowLevelOutputDebugStringf( TEXT("AndroidEGL::ResetDisplay(%p) " ), PImplData->EGLDisplay.eglDisplay);
+
+#if USE_ANDROID_STANDALONE
+		if (FAndroidMisc::UseNewWindowBehavior())
+		{
+			// This prevents flickering when attaching/detaching extra views in multi-viewport scenarios
+			VERIFY_GL_SCOPE();
+			glBindFramebuffer(GL_FRAMEBUFFER, 0);
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+		}
+#endif
+
+		if (eglMakeCurrent(PImplData->EGLDisplay.eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT) == EGL_FALSE)
+		{
+			UE_LOG(LogRHI, Warning, TEXT("eglMakeCurrent failed in ResetDisplay: 0x%x"), eglGetError());
+		}
 	}
 }
 
-void AndroidEGL::DestroyRenderSurface()
+void AndroidEGL::DestroyRenderSurface(FPlatformOpenGLSurfaceContext* Surface)
 {
 	VERIFY_EGL_SCOPE();
-	FPlatformMisc::LowLevelOutputDebugStringf( TEXT("AndroidEGL::DestroyRenderSurface()" ));
-	if( PImplData->eglSurface != EGL_NO_SURFACE )
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::DestroyRenderSurface(%p)"), Surface);
+	if (Surface->eglSurface != EGL_NO_SURFACE)
 	{
-		eglDestroySurface(PImplData->eglDisplay, PImplData->eglSurface);
-		PImplData->eglSurface = EGL_NO_SURFACE;
+		eglDestroySurface(PImplData->EGLDisplay.eglDisplay, Surface->eglSurface);
+		Surface->eglSurface = EGL_NO_SURFACE;
 	}
-
-	PImplData->RenderingContext.eglSurface = EGL_NO_SURFACE;
 }
 
 void AndroidEGL::TerminateEGL()
 {
 	VERIFY_EGL_SCOPE();
 
-	eglTerminate(PImplData->eglDisplay);
-	PImplData->eglDisplay = EGL_NO_DISPLAY;
+	if (PImplData->EGLDisplay.auxSurface != EGL_NO_SURFACE)
+	{
+		eglDestroySurface(PImplData->EGLDisplay.eglDisplay, PImplData->EGLDisplay.auxSurface);
+		PImplData->EGLDisplay.auxSurface = EGL_NO_SURFACE;
+	}
+
+	if (PImplData->EGLDisplay.eglDisplay != EGL_NO_DISPLAY)
+	{
+		eglTerminate(PImplData->EGLDisplay.eglDisplay);
+		PImplData->EGLDisplay.eglDisplay = EGL_NO_DISPLAY;
+	}
+
 	PImplData->Initalized = false;
 }
 
 /* Can be called from any thread */
-EGLBoolean AndroidEGL::SetCurrentContext(EGLContext InContext, EGLSurface InSurface)
+EGLBoolean AndroidEGL::SetCurrentContext(EGLContext InContext, FPlatformOpenGLSurfaceContext* InSurfaceInfo)
 {
 	VERIFY_EGL_SCOPE();
 	//context can be null.so can surface from PlatformNULLContextSetup
-	EGLBoolean Result = EGL_FALSE;
+	EGLBoolean Result = EGL_TRUE;
 	EGLContext CurrentContext = GetCurrentContext();
+	EGLSurface CurrentSurface = GetCurrentSurface(EGL_DRAW);
+	check(GetCurrentSurface(EGL_DRAW) == GetCurrentSurface(EGL_READ));
 
+	EGLSurface WantedSurface = InSurfaceInfo ? InSurfaceInfo->eglSurface : EGL_NO_SURFACE;
 	// activate the context
-	if (CurrentContext != InContext)
+	if (CurrentContext != InContext || CurrentSurface != WantedSurface)
 	{
 		if (CurrentContext !=EGL_NO_CONTEXT)
 		{
 			glFlush();
 		}
 
-		if (InContext == EGL_NO_CONTEXT && InSurface == EGL_NO_SURFACE)
+		if (InContext == EGL_NO_CONTEXT && InSurfaceInfo == nullptr)
 		{
-			ResetDisplay();
+			// disconnect context from current thread
+			Result = eglMakeCurrent(PImplData->EGLDisplay.eglDisplay, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
+			checkf(Result == EGL_TRUE, TEXT("ERROR: SetCurrentContext eglMakeCurrent EGL_NO_CONTEXT failed : 0x%x"), eglGetError());
 		}
 		else
 		{
 			//if we have a valid context, and no surface then create a tiny pbuffer and use that temporarily
-			EGLSurface Surface = InSurface;
-			if (!bSupportsKHRSurfacelessContext && InContext != EGL_NO_CONTEXT && InSurface == EGL_NO_SURFACE)
+			EGLSurface Surface = WantedSurface;
+			if (!bSupportsKHRSurfacelessContext && InContext != EGL_NO_CONTEXT && Surface == EGL_NO_SURFACE)
 			{
-				checkf(PImplData->auxSurface == EGL_NO_SURFACE, TEXT("ERROR: PImplData->auxSurface already in use. PBuffer surface leak!"));
-				EGLint PBufferAttribs[] =
+				// Reuse existing auxSurface if available, only create if needed
+				if (PImplData->EGLDisplay.auxSurface == EGL_NO_SURFACE)
 				{
-					EGL_WIDTH, 1,
-					EGL_HEIGHT, 1,
-					EGL_TEXTURE_TARGET, EGL_NO_TEXTURE,
-					EGL_TEXTURE_FORMAT, EGL_NO_TEXTURE,
-					EGL_NONE
-				};
+					EGLint PBufferAttribs[] =
+					{
+						EGL_WIDTH, 1,
+						EGL_HEIGHT, 1,
+						EGL_TEXTURE_TARGET, EGL_NO_TEXTURE,
+						EGL_TEXTURE_FORMAT, EGL_NO_TEXTURE,
+						EGL_NONE
+					};
 
-				PImplData->auxSurface = eglCreatePbufferSurface(PImplData->eglDisplay, PImplData->eglConfigParam, PBufferAttribs);
+					PImplData->EGLDisplay.auxSurface = eglCreatePbufferSurface(PImplData->EGLDisplay.eglDisplay, PImplData->EGLDisplay.eglConfigParam, PBufferAttribs);
 
-				if (PImplData->auxSurface == EGL_NO_SURFACE)
-				{
-					checkf(PImplData->auxSurface != EGL_NO_SURFACE, TEXT("eglCreatePbufferSurface error : 0x%x"), eglGetError());
+					checkf(PImplData->EGLDisplay.auxSurface != EGL_NO_SURFACE, TEXT("eglCreatePbufferSurface error : 0x%x"), eglGetError());
 				}
-				Surface = PImplData->auxSurface;
+				Surface = PImplData->EGLDisplay.auxSurface;
 			}
 
-			Result = eglMakeCurrent(PImplData->eglDisplay, Surface, Surface, InContext);
+		//	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::SetCurrentContext() %p, %p, %p, %p"), PImplData->EGLDisplay.eglDisplay, Surface, Surface, InContext);
+			Result = eglMakeCurrent(PImplData->EGLDisplay.eglDisplay, Surface, Surface, InContext);
 			checkf(Result == EGL_TRUE, TEXT("ERROR: SetCurrentContext eglMakeCurrent failed : 0x%x"), eglGetError());
 		}
 	}
@@ -231,42 +301,44 @@ void AndroidEGL::ResetInternal()
 	Terminate();
 }
 
-void AndroidEGL::CreateEGLRenderSurface(ANativeWindow* InWindow, bool bCreateWndSurface)
+void AndroidEGL::CreateEGLRenderSurface(FPlatformOpenGLSurfaceContext* Surface, bool bCreateWndSurface)
 {
 	VERIFY_EGL_SCOPE();
+	check(Surface);
 
 	// due to possible early initialization, don't redo this
-	if (PImplData->eglSurface != EGL_NO_SURFACE)
+	if (Surface->eglSurface != EGL_NO_SURFACE)
 	{
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::CreateEGLRenderSurface() Already initialized: %p"), PImplData->eglSurface);
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::CreateEGLRenderSurface() Already initialized: window=%p, %p"), Surface->Window, Surface->eglSurface);
 		return;
 	}
 
-	PImplData->bIsWndSurface = bCreateWndSurface;
+	Surface->bIsWndSurface = bCreateWndSurface;
 
 	if (bCreateWndSurface)
 	{
-		check(InWindow);
+		check(Surface->Window);
 		//need ANativeWindow
-		PImplData->eglSurface = eglCreateWindowSurface(PImplData->eglDisplay, PImplData->eglConfigParam,InWindow, NULL);
+		Surface->eglSurface = eglCreateWindowSurface(PImplData->EGLDisplay.eglDisplay, PImplData->EGLDisplay.eglConfigParam, Surface->Window, NULL);
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::CreateEGLRenderSurface() eglCreateWindowSurface: window=%p, %p"), Surface->Window, Surface->eglSurface);
 
 		if (FAndroidPlatformRHIFramePacer::CVarAllowFrameTimestamps.GetValueOnAnyThread())
 		{
-			STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("AndroidEGL::CreateEGLRenderSurface(InWindow = %p) using a.allowFrameTimestamps enable EGL_TIMESTAMPS_ANDROID on %p"), InWindow, PImplData->eglSurface);
-			eglSurfaceAttrib(PImplData->eglDisplay, PImplData->eglSurface, EGL_TIMESTAMPS_ANDROID, EGL_TRUE);
+			STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("AndroidEGL::CreateEGLRenderSurface(native window = %p) using a.allowFrameTimestamps enable EGL_TIMESTAMPS_ANDROID on %p"), Surface->Window, Surface->eglSurface);
+			eglSurfaceAttrib(PImplData->EGLDisplay.eglDisplay, Surface->eglSurface, EGL_TIMESTAMPS_ANDROID, EGL_TRUE);
 		}
 		else
 		{
 			// HAD to add the false condition so that android attributes reflect current state of CVar.
-			STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("AndroidEGL::CreateEGLRenderSurface(InWindow = %p) using a.allowFrameTimestamps disable EGL_TIMESTAMPS_ANDROID on %p"), InWindow, PImplData->eglSurface);
-			eglSurfaceAttrib(PImplData->eglDisplay, PImplData->eglSurface, EGL_TIMESTAMPS_ANDROID, EGL_FALSE);
+			STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("AndroidEGL::CreateEGLRenderSurface(native Window = %p) using a.allowFrameTimestamps disable EGL_TIMESTAMPS_ANDROID on %p"), Surface->Window, Surface->eglSurface);
+			eglSurfaceAttrib(PImplData->EGLDisplay.eglDisplay, Surface->eglSurface, EGL_TIMESTAMPS_ANDROID, EGL_FALSE);
 		}
 
-		STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("AndroidEGL::CreateEGLRenderSurface() %p" ), PImplData->eglSurface);
+		STANDALONE_DEBUG_LOGf(LogAndroid, TEXT("AndroidEGL::CreateEGLRenderSurface() window=%p %p" ), Surface->Window, Surface->eglSurface);
 
-		if (PImplData->eglSurface == EGL_NO_SURFACE)
+		if (Surface->eglSurface == EGL_NO_SURFACE)
 		{
-			checkf(PImplData->eglSurface != EGL_NO_SURFACE, TEXT("eglCreateWindowSurface error : 0x%x"), eglGetError());
+			checkf(Surface->eglSurface != EGL_NO_SURFACE, TEXT("eglCreateWindowSurface error : 0x%x"), eglGetError());
 			ResetInternal();
 		}
 
@@ -286,12 +358,12 @@ void AndroidEGL::CreateEGLRenderSurface(ANativeWindow* InWindow, bool bCreateWnd
 		initEGL(eglAttemptedParams);
 
 		// try again
-		eglSurface = eglCreateWindowSurface(PImplData->eglDisplay, eglConfig, surface, null);
+		eglSurface = eglCreateWindowSurface(PImplData->EGLDisplay.eglDisplay, eglConfig, surface, null);
 		}
 
 		*/
 		EGLBoolean result = EGL_FALSE;
-		if (!( result =  ( eglQuerySurface(PImplData->eglDisplay, PImplData->eglSurface, EGL_WIDTH, &PImplData->eglWidth) && eglQuerySurface(PImplData->eglDisplay, PImplData->eglSurface, EGL_HEIGHT, &PImplData->eglHeight) ) ) )
+		if (!( result =  ( eglQuerySurface(PImplData->EGLDisplay.eglDisplay, Surface->eglSurface, EGL_WIDTH, &Surface->eglWidth) && eglQuerySurface(PImplData->EGLDisplay.eglDisplay, Surface->eglSurface, EGL_HEIGHT, &Surface->eglHeight) ) ) )
 		{
 			ResetInternal();
 		}
@@ -310,17 +382,17 @@ void AndroidEGL::CreateEGLRenderSurface(ANativeWindow* InWindow, bool bCreateWnd
 			EGL_NONE
 		};
 
-		checkf(PImplData->eglWidth != 0, TEXT("eglWidth is ZERO; could be a problem!"));
-		checkf(PImplData->eglHeight != 0, TEXT("eglHeight is ZERO; could be a problem!"));
-		pbufferAttribs[1] = PImplData->eglWidth;
-		pbufferAttribs[3] = PImplData->eglHeight;
+		checkf(Surface->eglWidth != 0, TEXT("eglWidth is ZERO; could be a problem!"));
+		checkf(Surface->eglHeight != 0, TEXT("eglHeight is ZERO; could be a problem!"));
+		pbufferAttribs[1] = Surface->eglWidth;
+		pbufferAttribs[3] = Surface->eglHeight;
 
 		FPlatformMisc::LowLevelOutputDebugStringf( TEXT("AndroidEGL::CreateEGLRenderSurface(%d), eglSurface = eglCreatePbufferSurface(), %dx%d" ),
 			int(bCreateWndSurface), pbufferAttribs[1], pbufferAttribs[3]);
-		PImplData->eglSurface = eglCreatePbufferSurface(PImplData->eglDisplay, PImplData->eglConfigParam, pbufferAttribs);
-		if(PImplData->eglSurface== EGL_NO_SURFACE )
+		Surface->eglSurface = eglCreatePbufferSurface(PImplData->EGLDisplay.eglDisplay, PImplData->EGLDisplay.eglConfigParam, pbufferAttribs);
+		if(Surface->eglSurface== EGL_NO_SURFACE )
 		{
-			checkf(PImplData->eglSurface != EGL_NO_SURFACE, TEXT("eglCreatePbufferSurface error : 0x%x"), eglGetError());
+			checkf(Surface->eglSurface != EGL_NO_SURFACE, TEXT("eglCreatePbufferSurface error : 0x%x"), eglGetError());
 			ResetInternal();
 		}
 	}
@@ -337,15 +409,15 @@ void AndroidEGL::InitEGL(APIVariant API)
 	}
 //	bAlreadyInitialized = true;
 
-	check(PImplData->eglDisplay == EGL_NO_DISPLAY)
-	PImplData->eglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-	checkf(PImplData->eglDisplay, TEXT(" eglGetDisplay error : 0x%x "), eglGetError());
+	check(PImplData->EGLDisplay.eglDisplay == EGL_NO_DISPLAY)
+	PImplData->EGLDisplay.eglDisplay = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+	checkf(PImplData->EGLDisplay.eglDisplay, TEXT(" eglGetDisplay error : 0x%x "), eglGetError());
 	
-	EGLBoolean  result = 	eglInitialize(PImplData->eglDisplay, 0 , 0);
+	EGLBoolean  result = 	eglInitialize(PImplData->EGLDisplay.eglDisplay, 0 , 0);
 	checkf( result == EGL_TRUE, TEXT("elgInitialize error: 0x%x "), eglGetError());
 
 	// Get the EGL Extension list to determine what is supported
-	FString Extensions = ANSI_TO_TCHAR( eglQueryString( PImplData->eglDisplay, EGL_EXTENSIONS));
+	FString Extensions = ANSI_TO_TCHAR( eglQueryString( PImplData->EGLDisplay.eglDisplay, EGL_EXTENSIONS));
 
 	UE_LOG(LogAndroid, Log, TEXT("EGL Extensions: \n%s"), *Extensions);
 
@@ -372,12 +444,12 @@ void AndroidEGL::InitEGL(APIVariant API)
 #if ENABLE_CONFIG_FILTER
 
 	EGLConfig* EGLConfigList = NULL;
-	result = eglChooseConfig(PImplData->eglDisplay, Attributes, NULL, 0, &PImplData->eglNumConfigs);
+	result = eglChooseConfig(PImplData->EGLDisplay.eglDisplay, Attributes, NULL, 0, &PImplData->EGLDisplay.eglNumConfigs);
 	if (result)
 	{
-		int NumConfigs = PImplData->eglNumConfigs;
+		int NumConfigs = PImplData->EGLDisplay.eglNumConfigs;
 		EGLConfigList = new EGLConfig[NumConfigs];
-		result = eglChooseConfig(PImplData->eglDisplay, Attributes, EGLConfigList, NumConfigs, &PImplData->eglNumConfigs);
+		result = eglChooseConfig(PImplData->EGLDisplay.eglDisplay, Attributes, EGLConfigList, NumConfigs, &PImplData->EGLDisplay.eglNumConfigs);
 	}
 	if (!result)
 	{
@@ -386,28 +458,28 @@ void AndroidEGL::InitEGL(APIVariant API)
 
 	checkf(result == EGL_TRUE , TEXT(" eglChooseConfig error: 0x%x"), eglGetError());
 
-	checkf(PImplData->eglNumConfigs != 0  ,TEXT(" eglChooseConfig num EGLConfigLists is 0 . error: 0x%x"), eglGetError());
+	checkf(PImplData->EGLDisplay.eglNumConfigs != 0  ,TEXT(" eglChooseConfig num EGLConfigLists is 0 . error: 0x%x"), eglGetError());
 
 	int ResultValue = 0 ;
 	bool haveConfig = false;
 	int64 score = LONG_MAX;
-	for (uint32_t i = 0; i < PImplData->eglNumConfigs; i++)
+	for (uint32_t i = 0; i < PImplData->EGLDisplay.eglNumConfigs; i++)
 	{
 		int64 currScore = 0;
 		int r, g, b, a, d, s, sb, sc, nvi;
-		eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[i], EGL_RED_SIZE, &ResultValue); r = ResultValue;
-		eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[i], EGL_GREEN_SIZE, &ResultValue); g = ResultValue;
-		eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[i], EGL_BLUE_SIZE, &ResultValue); b = ResultValue;
-		eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[i], EGL_ALPHA_SIZE, &ResultValue); a = ResultValue;
-		eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[i], EGL_DEPTH_SIZE, &ResultValue); d = ResultValue;
-		eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[i], EGL_STENCIL_SIZE, &ResultValue); s = ResultValue;
-		eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[i], EGL_SAMPLE_BUFFERS, &ResultValue); sb = ResultValue;
-		eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[i], EGL_SAMPLES, &ResultValue); sc = ResultValue;
+		eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[i], EGL_RED_SIZE, &ResultValue); r = ResultValue;
+		eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[i], EGL_GREEN_SIZE, &ResultValue); g = ResultValue;
+		eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[i], EGL_BLUE_SIZE, &ResultValue); b = ResultValue;
+		eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[i], EGL_ALPHA_SIZE, &ResultValue); a = ResultValue;
+		eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[i], EGL_DEPTH_SIZE, &ResultValue); d = ResultValue;
+		eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[i], EGL_STENCIL_SIZE, &ResultValue); s = ResultValue;
+		eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[i], EGL_SAMPLE_BUFFERS, &ResultValue); sb = ResultValue;
+		eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[i], EGL_SAMPLES, &ResultValue); sc = ResultValue;
 
 		// Optional, Tegra-specific non-linear depth buffer, which allows for much better
 		// effective depth range in relatively limited bit-depths (e.g. 16-bit)
 		int bNonLinearDepth = 0;
-		if (eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[i], EGL_DEPTH_ENCODING_NV, &ResultValue))
+		if (eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[i], EGL_DEPTH_ENCODING_NV, &ResultValue))
 		{
 			bNonLinearDepth = (ResultValue == EGL_DEPTH_ENCODING_NONLINEAR_NV) ? 1 : 0;
 		}
@@ -419,16 +491,16 @@ void AndroidEGL::InitEGL(APIVariant API)
 
 		// Favor EGLConfigLists by RGB, then Depth, then Non-linear Depth, then Stencil, then Alpha
 		currScore = 0;
-		currScore |= ((int64)FPlatformMath::Min(FPlatformMath::Abs(sb - PImplData->Parms.sampleBuffers), 15)) << 29;
-		currScore |= ((int64)FPlatformMath::Min(FPlatformMath::Abs(sc - PImplData->Parms.sampleSamples), 31)) << 24;
+		currScore |= ((int64)FPlatformMath::Min(FPlatformMath::Abs(sb - PImplData->EGLDisplay.Parms.sampleBuffers), 15)) << 29;
+		currScore |= ((int64)FPlatformMath::Min(FPlatformMath::Abs(sc - PImplData->EGLDisplay.Parms.sampleSamples), 31)) << 24;
 		currScore |= FPlatformMath::Min(
-						FPlatformMath::Abs(r - PImplData->Parms.redSize) +
-						FPlatformMath::Abs(g - PImplData->Parms.greenSize) +
-						FPlatformMath::Abs(b - PImplData->Parms.blueSize), 127) << 17;
-		currScore |= FPlatformMath::Min(FPlatformMath::Abs(d - PImplData->Parms.depthSize), 63) << 11;
+						FPlatformMath::Abs(r - PImplData->EGLDisplay.Parms.redSize) +
+						FPlatformMath::Abs(g - PImplData->EGLDisplay.Parms.greenSize) +
+						FPlatformMath::Abs(b - PImplData->EGLDisplay.Parms.blueSize), 127) << 17;
+		currScore |= FPlatformMath::Min(FPlatformMath::Abs(d - PImplData->EGLDisplay.Parms.depthSize), 63) << 11;
 		currScore |= FPlatformMath::Min(FPlatformMath::Abs(1 - bNonLinearDepth), 1) << 10;
-		currScore |= FPlatformMath::Min(FPlatformMath::Abs(s - PImplData->Parms.stencilSize), 31) << 6;
-		currScore |= FPlatformMath::Min(FPlatformMath::Abs(a - PImplData->Parms.alphaSize), 31) << 0;
+		currScore |= FPlatformMath::Min(FPlatformMath::Abs(s - PImplData->EGLDisplay.Parms.stencilSize), 31) << 6;
+		currScore |= FPlatformMath::Min(FPlatformMath::Abs(a - PImplData->EGLDisplay.Parms.alphaSize), 31) << 0;
 
 #if ENABLE_EGL_DEBUG
 		LogConfigInfo(EGLConfigList[i]);
@@ -436,11 +508,12 @@ void AndroidEGL::InitEGL(APIVariant API)
 
 		if (currScore < score || !haveConfig)
 		{
-			PImplData->eglConfigParam	= EGLConfigList[i];
-			PImplData->DepthSize = d;		// store depth/stencil sizes
+			PImplData->EGLDisplay.eglConfigParam	= EGLConfigList[i];
+			PImplData->EGLDisplay.DepthSize = d;		// store depth/stencil sizes
 			haveConfig	= true;
 			score		= currScore;
-			eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[i], EGL_NATIVE_VISUAL_ID, &ResultValue);PImplData->NativeVisualID = ResultValue;
+			eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[i], EGL_NATIVE_VISUAL_ID, &ResultValue);
+			PImplData->EGLDisplay.NativeVisualID = ResultValue;
 		}
 	}
 	check(haveConfig);
@@ -448,18 +521,18 @@ void AndroidEGL::InitEGL(APIVariant API)
 #else
 
 	EGLConfig EGLConfigList[1];
-	if(!( result = eglChooseConfig(PImplData->eglDisplay, Attributes, EGLConfigList, 1,  &PImplData->eglNumConfigs)))
+	if(!( result = eglChooseConfig(PImplData->EGLDisplay.eglDisplay, Attributes, EGLConfigList, 1,  &PImplData->EGLDisplay.eglNumConfigs)))
 	{
 		ResetInternal();
 	}
 
 	checkf(result == EGL_TRUE , TEXT(" eglChooseConfig error: 0x%x"), eglGetError());
 
-	checkf(PImplData->eglNumConfigs != 0  ,TEXT(" eglChooseConfig num EGLConfigLists is 0 . error: 0x%x"), eglGetError());
-	PImplData->eglConfigParam	= EGLConfigList[0];
+	checkf(PImplData->EGLDisplay.eglNumConfigs != 0  ,TEXT(" eglChooseConfig num EGLConfigLists is 0 . error: 0x%x"), eglGetError());
+	PImplData->EGLDisplay.eglConfigParam = EGLConfigList[0];
 	int ResultValue = 0 ;
-	eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[0], EGL_DEPTH_SIZE, &ResultValue); PImplData->DepthSize = ResultValue;
-	eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigList[0], EGL_NATIVE_VISUAL_ID, &ResultValue);PImplData->NativeVisualID = ResultValue;
+	eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[0], EGL_DEPTH_SIZE, &ResultValue); PImplData->EGLDisplay.DepthSize = ResultValue;
+	eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, EGLConfigList[0], EGL_NATIVE_VISUAL_ID, &ResultValue); PImplData->EGLDisplay.NativeVisualID = ResultValue;
 #endif
 }
 
@@ -472,52 +545,58 @@ void AndroidEGL::SetRenderContextWindowSurface(const TOptional<FAndroidWindow::F
 
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::SetRenderContextWindowSurface  recreating context! tid: %d"),  FPlatformTLS::GetCurrentThreadId());
 
-	UnBindRender();
+	FPlatformOpenGLSurfaceContext* Surface = PImplData->GetGLSurfaceFromWindowContainer(WindowContainer);
+	if (!Surface)
+	{
+		UE_LOG(LogRHI, Warning, TEXT("AndroidEGL::SetRenderContextWindowSurface: no surface context available, aborting"));
+		return;
+	}
 
-	SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
+	UnBindRender(Surface);
+
+	SetCurrentContext(EGL_NO_CONTEXT, nullptr);
 	bool bCreateSurface = !AndroidThunkCpp_IsXRImmersiveHMDApplication();
 
 	if (!FAndroidMisc::UseNewWindowBehavior())
 	{
 		// SetRenderContextWindowSurface is called only when the window lock is successful.
-		PImplData->Window = (ANativeWindow*)FAndroidWindow::GetHardwareWindow_EventThread();
-		check(PImplData->Window);
+		Surface->Window = (ANativeWindow*)FAndroidWindow::GetHardwareWindow_EventThread();
 	}
+	else
+	{
+		check(WindowContainer.IsSet());
+		Surface->Window = WindowContainer->GetANativeWindow();
+	}
+	check(Surface->Window);
 
-	InitRenderSurface(false, bCreateSurface, WindowContainer);
-	SetCurrentRenderingContext();
+	InitRenderSurface(false, bCreateSurface, Surface);
+	SetCurrentRenderingContext(Surface);
 
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::SetRenderContextWindowSurface  DONE! tid: %d"),  FPlatformTLS::GetCurrentThreadId());
 }
 
-void AndroidEGL::ResizeRenderContextSurface(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
+void AndroidEGL::ResizeRenderContextSurface(FPlatformOpenGLSurfaceContext* Surface)
 {
 	VERIFY_GL_SCOPE();
 
-	check(!FAndroidMisc::UseNewWindowBehavior() || !WindowContainer.IsSet() || WindowContainer.GetValue().GetANativeWindow() == PImplData->Window);
 	// Resize render originates from the gamethread, we cant use Window_Event here.
-	if (PImplData->Window)
+	if (Surface->eglWidth != (Surface->CachedWindowRect.Right - Surface->CachedWindowRect.Left) ||
+		Surface->eglHeight != (Surface->CachedWindowRect.Bottom - Surface->CachedWindowRect.Top))
 	{
-		if (PImplData->eglWidth != (PImplData->CachedWindowRect.Right - PImplData->CachedWindowRect.Left) || 
-			PImplData->eglHeight != (PImplData->CachedWindowRect.Bottom - PImplData->CachedWindowRect.Top))
+		UE_LOG(LogAndroid, Log, TEXT("AndroidEGL::ResizeRenderContextSurface, Surface->Window=%p, Surface->eglWidth=%d, Surface->eglHeight=%d!, CachedWidth=%d, CachedHeight=%d, tid: %d"), 
+			Surface->Window,
+			Surface->eglWidth,
+			Surface->eglHeight,
+			(Surface->CachedWindowRect.Right - Surface->CachedWindowRect.Left),
+			(Surface->CachedWindowRect.Bottom - Surface->CachedWindowRect.Top),
+			FPlatformTLS::GetCurrentThreadId()
+		);
+
+		UnBindRender(Surface);
+
 		{
-			UE_LOG(LogAndroid, Log, TEXT("AndroidEGL::ResizeRenderContextSurface, PImplData->Window=%p, PImplData->eglWidth=%d, PImplData->eglHeight=%d!, CachedWidth=%d, CachedHeight=%d, tid: %d"), 
-				PImplData->Window,
-				PImplData->eglWidth,
-				PImplData->eglHeight,
-				(PImplData->CachedWindowRect.Right - PImplData->CachedWindowRect.Left),
-				(PImplData->CachedWindowRect.Bottom - PImplData->CachedWindowRect.Top),
-				FPlatformTLS::GetCurrentThreadId()
-			);
-
-			UnBindRender();
-
-			SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
-			{
-				bool bCreateSurface = !AndroidThunkCpp_IsXRImmersiveHMDApplication();
-				InitRenderSurface(false, bCreateSurface, WindowContainer);
-			}
-			SetCurrentRenderingContext();
+			bool bCreateSurface = !AndroidThunkCpp_IsXRImmersiveHMDApplication();
+			InitRenderSurface(false, bCreateSurface, Surface);
 		}
 	}
 }
@@ -532,63 +611,71 @@ AndroidEGL* AndroidEGL::GetInstance()
 	return Singleton;
 }
 
-void AndroidEGL::DestroyBackBuffer()
+void AndroidEGL::DestroyBackBuffer(FPlatformOpenGLSurfaceContext* Surface)
 {
-	if (PImplData->ResolveFrameBuffer)
+	if (ensure(Surface->ViewportFramebuffer))
 	{
 		VERIFY_GL_SCOPE();
-		glDeleteFramebuffers(1, &PImplData->ResolveFrameBuffer);
-		PImplData->ResolveFrameBuffer = 0 ;
-	}
+		glDeleteFramebuffers(1, &Surface->ViewportFramebuffer);
 
-	if (PImplData->DummyFrameBuffer)
-	{
-		VERIFY_GL_SCOPE();
-		glDeleteFramebuffers(1, &PImplData->DummyFrameBuffer);
-		PImplData->DummyFrameBuffer = 0;
+		Surface->ViewportFramebuffer = 0 ;
 	}
 }
 
-void AndroidEGL::InitBackBuffer()
+// this is expected to happen once, during RHIInit
+void AndroidEGL::InitBackBuffer(struct FPlatformOpenGLSurfaceContext* Surface)
 {
-	PImplData->RenderingContext.ViewportFramebuffer = GetResolveFrameBuffer();
+	if (Surface == nullptr)
+	{
+		if (!FAndroidMisc::UseNewWindowBehavior())
+		{
+			Surface = FindSurfaceContextFromWindow(nullptr);
+		}
+		else
+		{
+			return; //to satisfy lint warning
+		}
+	} 
+
+	check(Surface);
+	check(Surface->ViewportFramebuffer == 0);
+	VERIFY_GL_SCOPE();
+	glGenFramebuffers(1, &Surface->ViewportFramebuffer);
 }
 
 extern void AndroidThunkCpp_SetDesiredViewSize(int32 Width, int32 Height);
 
-void AndroidEGL::InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface, const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
+void AndroidEGL::InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface, FPlatformOpenGLSurfaceContext* Surface)
 {
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface %d, %d"), int(bUseSmallSurface), int(bCreateWndSurface));
+	if (Surface == nullptr)
+	{
+		// todo: validate, only needed 
+		Surface = FindSurfaceContextFromWindow(nullptr);
+	}
 
 	if (FAndroidMisc::UseNewWindowBehavior())
 	{
 		bUseSmallSurface = true;
 		bCreateWndSurface = false;
-		PImplData->Window = nullptr;
 
-		if (WindowContainer.IsSet())
 		{
-			const FAndroidWindow::FNativeAccessor& Accessor = WindowContainer.GetValue();
-			if(Accessor.GetANativeWindow())
+			if(Surface->Window)
 			{
 				bUseSmallSurface = false;
 				bCreateWndSurface = true;
-				PImplData->Window = (ANativeWindow*) Accessor.GetANativeWindow();
-				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface window %p was supplied %d, %d"), PImplData->Window, int(bUseSmallSurface), int(bCreateWndSurface));
+				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface window %p was supplied %d, %d"), Surface->Window, int(bUseSmallSurface), int(bCreateWndSurface));
 			}
 			else
 			{
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface null native window was supplied %d, %d"), int(bUseSmallSurface), int(bCreateWndSurface));
 			}
 		}
-		else
-		{
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface No window was supplied %d, %d"), int(bUseSmallSurface), int(bCreateWndSurface));
-		}
 	}
 	else
 	{
-		check(PImplData->Window);
+		// the previous window behaviour should not see a null native window..
+		check(Surface->Window);
 	}
 
 	int32 Width = 8, Height = 8;
@@ -596,11 +683,11 @@ void AndroidEGL::InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface
 	{
 		FPlatformRect WindowSize = FAndroidWindow::GetScreenRect();
 
-		if (PImplData->CachedWindowRect.Right > 0 && PImplData->CachedWindowRect.Bottom > 0)
+		if (Surface->CachedWindowRect.Right > 0 && Surface->CachedWindowRect.Bottom > 0)
 		{
 			// If we resumed from a lost window reuse the window size, the game thread will update the window dimensions.
-			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface, Using CachedWindowRect, left: %d, top: %d, right: %d, bottom: %d "), PImplData->CachedWindowRect.Left, PImplData->CachedWindowRect.Top, PImplData->CachedWindowRect.Right, PImplData->CachedWindowRect.Bottom);
-			WindowSize = PImplData->CachedWindowRect;
+			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface, Using CachedWindowRect, left: %d, top: %d, right: %d, bottom: %d "), Surface->CachedWindowRect.Left, Surface->CachedWindowRect.Top, Surface->CachedWindowRect.Right, Surface->CachedWindowRect.Bottom);
+			WindowSize = Surface->CachedWindowRect;
 		}
 #if USE_ANDROID_STANDALONE
 		if (WindowSize.Left != 0 || WindowSize.Top != 0)
@@ -609,26 +696,32 @@ void AndroidEGL::InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface
 		}
 		Width = WindowSize.Right - WindowSize.Left;
 		Height = WindowSize.Bottom - WindowSize.Top;
+
+		if (Surface->Window)
+		{
+			Width = ANativeWindow_getWidth(Surface->Window);
+			Height = ANativeWindow_getHeight(Surface->Window);
+		}
 #else
 
 		Width = WindowSize.Right;
 		Height = WindowSize.Bottom;
+		
+		AndroidThunkCpp_SetDesiredViewSize(Width, Height);
 #endif
 
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface, Using width: %d, height %d "), Width, Height);
-		AndroidThunkCpp_SetDesiredViewSize(Width, Height);
 	}
 
-	if(PImplData->Window)
+	if(Surface->Window)
 	{
-		FIntVector2 OriginalWindowSize(ANativeWindow_getWidth(PImplData->Window), ANativeWindow_getHeight(PImplData->Window));
+		FIntVector2 OriginalWindowSize(ANativeWindow_getWidth(Surface->Window), ANativeWindow_getHeight(Surface->Window));
 
-		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface, setting wnd: %p, width: %d->%d, height %d->%d "), PImplData->Window, OriginalWindowSize.X, Width, OriginalWindowSize.Y, Height);
-		ANativeWindow_setBuffersGeometry(PImplData->Window, Width, Height, PImplData->NativeVisualID);
+		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::InitRenderSurface, setting wnd: %p, width: %d->%d, height %d->%d "), Surface->Window, OriginalWindowSize.X, Width, OriginalWindowSize.Y, Height);
+		ANativeWindow_setBuffersGeometry(Surface->Window, Width, Height, PImplData->EGLDisplay.NativeVisualID);
 	}
-	CreateEGLRenderSurface(PImplData->Window, bCreateWndSurface);
 
-	PImplData->RenderingContext.eglSurface = PImplData->eglSurface;
+	CreateEGLRenderSurface(Surface, bCreateWndSurface);
 }
 
 // EGL_CONTEXT_OPENGL_ROBUST_ACCESS_EXT is enabled if configrules asks for it or the command line specifies it.
@@ -648,18 +741,18 @@ void AndroidEGL::Init(APIVariant API, uint32 MajorVersion, uint32 MinorVersion)
 	
 	if (PImplData->Initalized)
 	{
-		ensure(bDebug == PImplData->bIsDebug); // if this fires you would need to tear down the previous context and recreate to honour the debug change.
+		ensure(bDebug == PImplData->RenderingContext.bIsDebug); // if this fires you would need to tear down the previous context and recreate to honour the debug change.
 		return;
 	}
 
 	InitEGL(API);
-	PImplData->bIsDebug = bDebug;
+	PImplData->RenderingContext.bIsDebug = bDebug;
 	if (bSupportsKHRCreateContext)
 	{
 		const uint32 MaxElements = 16;
 		uint32 Flags = 0;
 
-		Flags |= PImplData->bIsDebug ? EGL_CONTEXT_OPENGL_DEBUG_BIT_KHR : 0;
+		Flags |= PImplData->RenderingContext.bIsDebug ? EGL_CONTEXT_OPENGL_DEBUG_BIT_KHR : 0;
 
 		ContextAttributes = new int[MaxElements];
 		uint32 Element = 0;
@@ -725,11 +818,6 @@ void AndroidEGL::Init(APIVariant API, uint32 MajorVersion, uint32 MinorVersion)
 		}
 	}
 
-	if (!FAndroidMisc::UseNewWindowBehavior())
-	{
-		// Getting the hardware window is valid during preinit as we have GAndroidWindowLock held.
-		PImplData->Window = (ANativeWindow*)FAndroidWindow::GetHardwareWindow_EventThread();
-	}
 	PImplData->Initalized   = true;
 }
 
@@ -739,25 +827,19 @@ AndroidEGL::~AndroidEGL()
 	delete []ContextAttributes;
 }
 
-void AndroidEGL::GetDimensions(uint32& OutWidth, uint32& OutHeight)
-{
-	OutWidth = PImplData->eglWidth;
-	OutHeight = PImplData->eglHeight;
-}
-
 void AndroidEGL::DestroyContext(EGLContext InContext)
 {
 	VERIFY_EGL_SCOPE();
 	if(InContext != EGL_NO_CONTEXT) //soft fail
 	{
-		eglDestroyContext(PImplData->eglDisplay, InContext);
+		eglDestroyContext(PImplData->EGLDisplay.eglDisplay, InContext);
 	}
 }
 
 EGLContext AndroidEGL::CreateContext(EGLContext InParentContext)
 {
 	VERIFY_EGL_SCOPE();
-	return eglCreateContext(PImplData->eglDisplay, PImplData->eglConfigParam, InParentContext, ContextAttributes);
+	return eglCreateContext(PImplData->EGLDisplay.eglDisplay, PImplData->EGLDisplay.eglConfigParam, InParentContext, ContextAttributes);
 }
 
 int32 AndroidEGL::GetError()
@@ -770,47 +852,51 @@ bool AndroidEGL::IsInitialized()
 	return PImplData->Initalized;
 }
 
-GLuint AndroidEGL::GetResolveFrameBuffer()
-{
-	return PImplData->ResolveFrameBuffer;
-}
-
 EGLContext AndroidEGL::GetCurrentContext()
 {
 	VERIFY_EGL_SCOPE();
 	return eglGetCurrentContext();
 }
 
+EGLSurface AndroidEGL::GetCurrentSurface(EGLint readdraw)
+{
+	VERIFY_EGL_SCOPE();
+	return eglGetCurrentSurface(readdraw);
+}
+
 EGLDisplay AndroidEGL::GetDisplay() const
 {
-	return PImplData->eglDisplay;
+	return PImplData->EGLDisplay.eglDisplay;
 }
 
 EGLSurface AndroidEGL::GetSurface() const
 {
-	return PImplData->eglSurface;
+	FPlatformOpenGLSurfaceContext* Surface = PImplData->GetSurfaceFromAndroidWindow(nullptr);
+	return Surface->eglSurface;
 }
 
 EGLConfig AndroidEGL::GetConfig() const
 {
-	return PImplData->eglConfigParam;
+	return PImplData->EGLDisplay.eglConfigParam;
 }
 
 bool AndroidEGL::IsUsingWindowedSurface() const
 {
-	return PImplData->bIsWndSurface;
+	FPlatformOpenGLSurfaceContext* Surface = PImplData->GetSurfaceFromAndroidWindow(nullptr);
+	return Surface->bIsWndSurface;
 }
 
 void AndroidEGL::GetSwapIntervalRange(EGLint& OutMinSwapInterval, EGLint& OutMaxSwapInterval) const
 {
-	eglGetConfigAttrib(PImplData->eglDisplay, PImplData->eglConfigParam, EGL_MIN_SWAP_INTERVAL, &OutMinSwapInterval);
-	eglGetConfigAttrib(PImplData->eglDisplay, PImplData->eglConfigParam, EGL_MAX_SWAP_INTERVAL, &OutMaxSwapInterval);
+	eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, PImplData->EGLDisplay.eglConfigParam, EGL_MIN_SWAP_INTERVAL, &OutMinSwapInterval);
+	eglGetConfigAttrib(PImplData->EGLDisplay.eglDisplay, PImplData->EGLDisplay.eglConfigParam, EGL_MAX_SWAP_INTERVAL, &OutMaxSwapInterval);
 }
 
 
 ANativeWindow* AndroidEGL::GetNativeWindow() const
 {
-	return PImplData->Window;
+	FPlatformOpenGLSurfaceContext* Surface = PImplData->GetSurfaceFromAndroidWindow(nullptr);
+	return Surface->Window;
 }
 
 bool AndroidEGL::InitContexts()
@@ -821,33 +907,13 @@ bool AndroidEGL::InitContexts()
 
 void AndroidEGL::AcquireCurrentRenderingContext()
 {
-	SetCurrentRenderingContext();
-
-	if (!PImplData->DummyFrameBuffer)
-	{
-		// Dummy FBO we bind right after SwapBuffers to tell driver that backbuffer is no longer in use by the App
-		glGenFramebuffers(1, &PImplData->DummyFrameBuffer);
-		PImplData->RenderingContext.DummyFrameBuffer = PImplData->DummyFrameBuffer;
-	}
-
-	if (IsOfflineSurfaceRequired())
-	{
-		// Needs to be generated on rendering context
-		if (!PImplData->ResolveFrameBuffer)
-		{
-			glGenFramebuffers(1, &PImplData->ResolveFrameBuffer);
-		}
-	}
-	else
-	{
-		PImplData->ResolveFrameBuffer = 0;
-	}
-
+	// we can acquire a context without a windowed surface.
+	SetCurrentRenderingContext(nullptr);
 }
 
-void AndroidEGL::SetCurrentRenderingContext()
+void AndroidEGL::SetCurrentRenderingContext(FPlatformOpenGLSurfaceContext* InSurface)
 {
-	SetCurrentContext(PImplData->RenderingContext.eglContext, PImplData->RenderingContext.eglSurface);
+	SetCurrentContext(PImplData->RenderingContext.eglContext, InSurface);
 }
 
 void AndroidEGL::ReleaseContextOwnership()
@@ -855,7 +921,7 @@ void AndroidEGL::ReleaseContextOwnership()
 	if (PlatformOpenGLThreadHasRenderingContext())
 	{
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::  ReleaseContextOwnership,  thread releasing rendering context tid: %d"), FPlatformTLS::GetCurrentThreadId());
-		SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
+		SetCurrentContext(EGL_NO_CONTEXT, nullptr);
 	}
 	else
 	{
@@ -872,7 +938,16 @@ void AndroidEGL::Terminate()
 	DestroyContext(PImplData->RenderingContext.eglContext);
 	PImplData->RenderingContext.Reset();
 
-	DestroyRenderSurface();
+	{
+		UE::TUniqueLock ScopeLock(PImplData->SurfacesMutex);
+		for (TUniquePtr<FPlatformOpenGLSurfaceContext>& Surface : PImplData->GLSurfaces)
+		{
+			DestroyBackBuffer(Surface.Get());
+			DestroyRenderSurface(Surface.Get());
+		}
+		PImplData->GLSurfaces.Empty();
+	}
+
 	TerminateEGL();
 }
 
@@ -891,12 +966,28 @@ bool AndroidEGL::GetSupportsNoErrorContext()
 	return bSupportsKHRNoErrorContext;
 }
 
-void AndroidEGL::UnBindRender()
+void AndroidEGL::UnBindRender(FPlatformOpenGLSurfaceContext* Surface)
 {
-	FPlatformMisc::LowLevelOutputDebugString(TEXT("AndroidEGL::UnBindRender()"));
+	check(Surface);
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::UnBindRender(%p)"), Surface->Window);
 	ResetDisplay();
-	DestroyRenderSurface();
+	DestroyRenderSurface(Surface);
 }
+
+// Called by new window behaviour when the android event thread wants to destroy a window.
+// The event thread waits for this to complete.
+void AndroidEGL::OnLostNativeWindow(FPlatformOpenGLSurfaceContext* Surface)
+{
+	check(FAndroidMisc::UseNewWindowBehavior());
+	// remove a surface from the context, free the surface and rebind the context with a null windows. (this creates a pbuffer surface and binds the context to it.)
+	UnBindRender(Surface);
+	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("AndroidEGL::OnLostNativeWindow(native window = null (was %p) )"), Surface->Window);
+	Surface->Window = nullptr;
+	// recreate the surface and make current
+	InitRenderSurface(true, false, Surface);
+	SetCurrentRenderingContext(Surface);
+}
+
 
 void FAndroidAppEntry::ReInitWindow(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
 {
@@ -928,15 +1019,28 @@ void AndroidEGL::RefreshWindowSize(const TOptional<FAndroidWindow::FNativeAccess
 	check(IsInGameThread());
 	check(!FAndroidMisc::ShouldUseVulkan());
 	FPlatformRect WindowRect = FAndroidWindow::GetScreenRect();
-	UE_LOG(LogAndroid, Log, TEXT("AndroidEGL::RefreshWindowSize updating window size = %d, %d, cached size : %d, %d tid : %d"), WindowRect.Right, WindowRect.Bottom, PImplData->CachedWindowRect.Right, PImplData->CachedWindowRect.Bottom, FPlatformTLS::GetCurrentThreadId());
-	PImplData->CachedWindowRect = WindowRect;
+
+	// Extract the FAndroidWindow* before lambda capture (FNativeAccessor is non-copyable)
+	const FAndroidWindow* AndroidWindowPtr = nullptr;
+	if (FAndroidMisc::UseNewWindowBehavior() && WindowContainer.IsSet())
+	{
+		AndroidWindowPtr = WindowContainer->Get();
+	}
 
 	ENQUEUE_RENDER_COMMAND(EGLResizeRenderContextSurface)(
-		[&WindowContainer](FRHICommandListImmediate& RHICmdList) mutable
+		[this, WindowRect, AndroidWindowPtr](FRHICommandListImmediate& RHICmdList) mutable
 	{
-		RHICmdList.EnqueueLambda([&WindowContainer](FRHICommandListImmediate&) mutable
-		{
-			AndroidEGL::GetInstance()->ResizeRenderContextSurface(WindowContainer);
+			RHICmdList.EnqueueLambda([this, WindowRect, AndroidWindowPtr](FRHICommandListImmediate&) mutable
+				{
+					FPlatformOpenGLSurfaceContext* Surface = PImplData->GetSurfaceFromAndroidWindow(AndroidWindowPtr);
+					if (!Surface)
+					{
+						UE_LOG(LogAndroid, Warning, TEXT("AndroidEGL::RefreshWindowSize surface context not found, skipping resize"));
+						return;
+					}
+					UE_LOG(LogAndroid, Log, TEXT("AndroidEGL::RefreshWindowSize updating window size = %d, %d, cached size : %d, %d tid : %d"), WindowRect.Right, WindowRect.Bottom, Surface->CachedWindowRect.Right, Surface->CachedWindowRect.Bottom, FPlatformTLS::GetCurrentThreadId());
+					Surface->CachedWindowRect = WindowRect;
+					AndroidEGL::GetInstance()->ResizeRenderContextSurface(Surface);
 		});
 	});
 
@@ -956,35 +1060,36 @@ void AndroidEGL::LogConfigInfo(EGLConfig  EGLConfigInfo)
 {
 	VERIFY_EGL_SCOPE();
 	EGLint ResultValue = 0 ;
-	eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigInfo, EGL_RED_SIZE, &ResultValue); FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo : EGL_RED_SIZE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigInfo, EGL_GREEN_SIZE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_GREEN_SIZE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigInfo, EGL_BLUE_SIZE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_BLUE_SIZE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigInfo, EGL_ALPHA_SIZE, &ResultValue); FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_ALPHA_SIZE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigInfo, EGL_DEPTH_SIZE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_DEPTH_SIZE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigInfo, EGL_STENCIL_SIZE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_STENCIL_SIZE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay, EGLConfigInfo, EGL_SAMPLE_BUFFERS, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_SAMPLE_BUFFERS :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_BIND_TO_TEXTURE_RGB, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_BIND_TO_TEXTURE_RGB :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_SAMPLES, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_SAMPLES :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_COLOR_BUFFER_TYPE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_COLOR_BUFFER_TYPE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_CONFIG_CAVEAT, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_CONFIG_CAVEAT :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_CONFIG_ID, &ResultValue); FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_CONFIG_ID :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_CONFORMANT, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_CONFORMANT :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_LEVEL, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_LEVEL :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_LUMINANCE_SIZE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_LUMINANCE_SIZE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_MAX_PBUFFER_WIDTH, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_MAX_PBUFFER_WIDTH :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_MAX_PBUFFER_HEIGHT, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_MAX_PBUFFER_HEIGHT :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_MAX_PBUFFER_PIXELS, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_MAX_PBUFFER_PIXELS :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_MAX_SWAP_INTERVAL, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_MAX_SWAP_INTERVAL :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_MIN_SWAP_INTERVAL, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_MIN_SWAP_INTERVAL :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_NATIVE_RENDERABLE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_NATIVE_RENDERABLE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_NATIVE_VISUAL_TYPE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_NATIVE_VISUAL_TYPE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_NATIVE_VISUAL_ID, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_NATIVE_VISUAL_ID :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_RENDERABLE_TYPE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_RENDERABLE_TYPE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_SURFACE_TYPE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_SURFACE_TYPE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_TRANSPARENT_TYPE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_TRANSPARENT_TYPE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_TRANSPARENT_RED_VALUE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_TRANSPARENT_RED_VALUE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_TRANSPARENT_GREEN_VALUE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_TRANSPARENT_GREEN_VALUE :	%u" ), ResultValue );
-	eglGetConfigAttrib(PImplData->eglDisplay,EGLConfigInfo, EGL_TRANSPARENT_BLUE_VALUE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_TRANSPARENT_BLUE_VALUE :	%u" ), ResultValue );
+	EGLDisplay eglDisplay = PImplData->EGLDisplay.eglDisplay;
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_RED_SIZE, &ResultValue); FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo : EGL_RED_SIZE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_GREEN_SIZE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_GREEN_SIZE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_BLUE_SIZE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_BLUE_SIZE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_ALPHA_SIZE, &ResultValue); FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_ALPHA_SIZE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_DEPTH_SIZE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_DEPTH_SIZE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_STENCIL_SIZE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_STENCIL_SIZE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_SAMPLE_BUFFERS, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_SAMPLE_BUFFERS :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_BIND_TO_TEXTURE_RGB, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_BIND_TO_TEXTURE_RGB :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_SAMPLES, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_SAMPLES :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_COLOR_BUFFER_TYPE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_COLOR_BUFFER_TYPE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_CONFIG_CAVEAT, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_CONFIG_CAVEAT :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_CONFIG_ID, &ResultValue); FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_CONFIG_ID :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_CONFORMANT, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_CONFORMANT :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_LEVEL, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_LEVEL :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_LUMINANCE_SIZE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_LUMINANCE_SIZE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_MAX_PBUFFER_WIDTH, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_MAX_PBUFFER_WIDTH :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_MAX_PBUFFER_HEIGHT, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_MAX_PBUFFER_HEIGHT :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_MAX_PBUFFER_PIXELS, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_MAX_PBUFFER_PIXELS :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_MAX_SWAP_INTERVAL, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_MAX_SWAP_INTERVAL :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_MIN_SWAP_INTERVAL, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_MIN_SWAP_INTERVAL :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_NATIVE_RENDERABLE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_NATIVE_RENDERABLE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_NATIVE_VISUAL_TYPE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_NATIVE_VISUAL_TYPE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_NATIVE_VISUAL_ID, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_NATIVE_VISUAL_ID :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_RENDERABLE_TYPE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_RENDERABLE_TYPE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_SURFACE_TYPE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_SURFACE_TYPE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_TRANSPARENT_TYPE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_TRANSPARENT_TYPE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_TRANSPARENT_RED_VALUE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_TRANSPARENT_RED_VALUE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_TRANSPARENT_GREEN_VALUE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_TRANSPARENT_GREEN_VALUE :	%u" ), ResultValue );
+	eglGetConfigAttrib(eglDisplay, EGLConfigInfo, EGL_TRANSPARENT_BLUE_VALUE, &ResultValue);  FPlatformMisc::LowLevelOutputDebugStringf( TEXT("EGLConfigInfo :EGL_TRANSPARENT_BLUE_VALUE :	%u" ), ResultValue );
 }
 
 void AndroidEGL::UpdateBuffersTransform()
@@ -1101,7 +1206,7 @@ void SetSharedContextGameCommand(TSharedPtr<FEvent, ESPMode::ThreadSafe> GTBlock
 {
 	check(IsInGameThread());
 	AndroidEGL* EGL = AndroidEGL::GetInstance();
-	EGL->SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
+	EGL->SetCurrentContext(EGL_NO_CONTEXT, nullptr);
 
 	GTBlockedTrigger->Trigger();
 }

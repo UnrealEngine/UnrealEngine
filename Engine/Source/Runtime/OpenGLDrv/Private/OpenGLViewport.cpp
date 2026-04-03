@@ -11,6 +11,9 @@
 #include "RHI.h"
 #include "OpenGLDrv.h"
 #include "OpenGLDrvPrivate.h"
+#if PLATFORM_ANDROID
+#include "Android/AndroidPlatformMisc.h"
+#endif
 
 static int32 GOpenGLPerFrameErrorCheck = 1;
 static FAutoConsoleVariableRef CVarPerFrameGLErrorCheck(
@@ -179,6 +182,7 @@ FOpenGLViewport::FOpenGLViewport(FOpenGLDynamicRHI* InOpenGLRHI,void* InWindowHa
 	, bIsFullscreen(false)
 	, PixelFormat(PreferredPixelFormat)
 	, bIsValid(true)
+	, WindowHandle(InWindowHandle)
 {
 	check(OpenGLRHI);
 #if !PLATFORM_ANDROID
@@ -187,12 +191,34 @@ FOpenGLViewport::FOpenGLViewport(FOpenGLDynamicRHI* InOpenGLRHI,void* InWindowHa
 	check(IsInGameThread());
 
 	// flush out old errors.
-	PlatformGlGetError();	
+	PlatformGlGetError();
 
-	OpenGLRHI->Viewports.Add(this);
+	OpenGLContext = PlatformCreateOpenGLContext(OpenGLRHI->PlatformDevice, WindowHandle);
 
-	OpenGLContext = PlatformCreateOpenGLContext(OpenGLRHI->PlatformDevice, InWindowHandle);
+#if PLATFORM_ANDROID
+	if (!FAndroidMisc::UseNewWindowBehavior())
+	{
+		WindowHandle = nullptr; // The original window behaviour received a null handle.
+		OpenGLSurfaceContext = AndroidEGL::GetInstance()->FindSurfaceContextFromWindow(nullptr); // there's only one window in this mode.
+#if DO_CHECK
+		FOpenGLDynamicRHI::FGLViewportContainer Viewports = FOpenGLDynamicRHI::Get().GetViewportContainer();
+		// multiple viewports are not supported..
+		check(Viewports.Get().IsEmpty());
+#endif
+	}
+	else
+#endif
+	{
+		check(WindowHandle);
+		OpenGLSurfaceContext = PlatformCreateOpenGLSurfaceContext(OpenGLContext, WindowHandle);
+	}
+
 	Resize(InSizeX, InSizeY, bInIsFullscreen);
+
+	{
+		FOpenGLDynamicRHI::FGLViewportContainer Viewports = FOpenGLDynamicRHI::Get().GetViewportContainer();
+		Viewports.Get().Add(this);
+	}
 
 	ENQUEUE_RENDER_COMMAND(CreateFrameSyncEvent)([this](FRHICommandListImmediate& RHICmdList)
 	{
@@ -207,6 +233,11 @@ FOpenGLViewport::~FOpenGLViewport()
 {
 	VERIFY_GL_SCOPE();
 
+	{
+		FOpenGLDynamicRHI::FGLViewportContainer Viewports = FOpenGLDynamicRHI::Get().GetViewportContainer();
+		Viewports.Get().Remove(this);
+	}
+
 	if (bIsFullscreen)
 	{
 		PlatformRestoreDesktopDisplayMode();
@@ -217,10 +248,10 @@ FOpenGLViewport::~FOpenGLViewport()
 	check(!IsValidRef(BackBuffer));
 
 	FrameSyncEvent = nullptr;
+	PlatformDestroyOpenGLSurfaceContext(OpenGLRHI->PlatformDevice, OpenGLContext, OpenGLSurfaceContext);
 	PlatformDestroyOpenGLContext(OpenGLRHI->PlatformDevice, OpenGLContext);
 
 	OpenGLContext = NULL;
-	OpenGLRHI->Viewports.Remove(this);
 }
 
 void FOpenGLViewport::WaitForFrameEventCompletion()
@@ -257,7 +288,7 @@ void FOpenGLViewport::Resize(uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen)
 
 		BackBuffer.SafeRelease();	// when the rest of the engine releases it, its framebuffers will be released too (those the engine knows about)
 
-		BackBuffer = PlatformCreateBuiltinBackBuffer(OpenGLRHI, InSizeX, InSizeY);
+		BackBuffer = PlatformCreateBuiltinBackBuffer(OpenGLRHI, OpenGLSurfaceContext, InSizeX, InSizeY);
 		if (!BackBuffer)
 		{
 			const FRHITextureCreateDesc Desc =
@@ -272,7 +303,7 @@ void FOpenGLViewport::Resize(uint32 InSizeX,uint32 InSizeY,bool bInIsFullscreen)
 
 		RHICmdList.EnqueueLambda([this, InSizeX, InSizeY, bInIsFullscreen, bWasFullscreen](FRHICommandListImmediate&)
 		{
-			PlatformResizeGLContext(OpenGLRHI->PlatformDevice, OpenGLContext, InSizeX, InSizeY, bInIsFullscreen, bWasFullscreen, BackBuffer->Target, BackBuffer->GetResource());
+			PlatformResizeGLContext(OpenGLRHI->PlatformDevice, OpenGLContext, OpenGLSurfaceContext, InSizeX, InSizeY, bInIsFullscreen, bWasFullscreen, BackBuffer->Target, BackBuffer->GetResource());
 		});
 	});	
 }

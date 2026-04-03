@@ -14,6 +14,7 @@
 #include "OpenGLBase.h"
 
 struct FPlatformOpenGLContext;
+struct FPlatformOpenGLSurfaceContext;
 struct FPlatformOpenGLDevice;
 
 #define USE_OPENGL_NAME_CACHE 1

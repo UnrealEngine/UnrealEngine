@@ -1366,17 +1366,23 @@ public:
 	struct FPlatformOpenGLContext* GetGLContext() const { return OpenGLContext; }
 	FOpenGLDynamicRHI* GetOpenGLRHI() const { return OpenGLRHI; }
 
+	struct FPlatformOpenGLSurfaceContext* GetGLSurfaceContext() const { return OpenGLSurfaceContext; }
+
 	virtual void SetCustomPresent(FRHICustomPresent* InCustomPresent) override
 	{
 		CustomPresent = InCustomPresent;
 	}
 	FRHICustomPresent* GetCustomPresent() const { return CustomPresent.GetReference(); }
+
+	void* GetWindowHandle() { return WindowHandle; }
+
 private:
 
 	friend class FOpenGLDynamicRHI;
 
 	FOpenGLDynamicRHI* OpenGLRHI;
 	struct FPlatformOpenGLContext* OpenGLContext;
+	FPlatformOpenGLSurfaceContext* OpenGLSurfaceContext;
 	uint32 SizeX;
 	uint32 SizeY;
 	bool bIsFullscreen;
@@ -1385,6 +1391,7 @@ private:
 	TRefCountPtr<FOpenGLTexture> BackBuffer;
 	TUniquePtr<FOpenGLEventQuery> FrameSyncEvent;
 	FCustomPresentRHIRef CustomPresent;
+	void* WindowHandle;
 };
 
 class FOpenGLGPUFence final : public FRHIGPUFence

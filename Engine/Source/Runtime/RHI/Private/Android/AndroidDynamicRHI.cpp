@@ -117,6 +117,18 @@ namespace UE
 			OnRHIReleaseWindowCallbackType = MoveTemp(InRHIOnReleaseWindowCallback);
 		}
 
+		static FRHIOnWindowCreatedCallbackType OnRHIWindowCreatedCallback;
+
+		FRHIOnWindowCreatedCallbackType& GetRHIOnWindowCreatedCallback()
+		{
+			return OnRHIWindowCreatedCallback;
+		}
+
+		void SetRHIOnWindowCreatedCallback(FRHIOnWindowCreatedCallbackType&& InOnWindowCreatedCallback)
+		{
+			OnRHIWindowCreatedCallback = MoveTemp(InOnWindowCreatedCallback);
+		}
+
 	} // namespace FAndroidPlatformDynamicRHI
 } // namespace UE
 

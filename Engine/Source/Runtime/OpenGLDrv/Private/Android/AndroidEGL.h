@@ -15,6 +15,7 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl31.h>
 #include "Android/AndroidWindow.h"
+#include <atomic>
 
 struct AndroidESPImpl;
 struct ANativeWindow;
@@ -29,16 +30,61 @@ struct ANativeWindow;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogEGL, Log, All);
 
+
+struct EGLConfigParms
+{
+	/** Whether this is a valid configuration or not */
+	int validConfig = 0;
+	/** The number of bits requested for the red component */
+	int redSize = 8;
+	/** The number of bits requested for the green component */
+	int greenSize = 8;
+	/** The number of bits requested for the blue component */
+	int blueSize = 8;
+	/** The number of bits requested for the alpha component */
+	int alphaSize = 0;
+	/** The number of bits requested for the depth component */
+	int depthSize = 24;
+	/** The number of bits requested for the stencil component */
+	int stencilSize = 0;
+	/** The number of multisample buffers requested */
+	int sampleBuffers = 0;
+	/** The number of samples requested */
+	int sampleSamples = 0;
+
+	EGLConfigParms()
+	{
+		// If not default, set the preference
+		int DepthBufferPreference = (int)FAndroidWindow::GetDepthBufferPreference();
+		if (DepthBufferPreference > 0)
+		{
+			depthSize = DepthBufferPreference;
+		}
+
+		if (FAndroidMisc::GetMobilePropagateAlphaSetting() > 0)
+		{
+			alphaSize = 8;
+		}
+	}
+};
+
+struct FAndroidEGLDisplayInfo
+{
+	EGLDisplay  eglDisplay = EGL_NO_DISPLAY;
+	EGLConfig	eglConfigParam = nullptr;
+
+	EGLConfigParms Parms;
+	EGLint         eglNumConfigs = 0;
+
+	EGLint		NativeVisualID = 0;
+	int			DepthSize = 0;
+
+	// this is an offscreen temp surface used when no HW window is supplied.
+	EGLSurface  auxSurface = EGL_NO_SURFACE;
+};
+
 struct FPlatformOpenGLContext
 {
-	EGLContext	eglContext;
-	GLuint		ViewportFramebuffer;
-	EGLSurface	eglSurface;
-	GLuint		DefaultVertexArrayObject;
-	GLuint		BackBufferResource;
-	GLenum		BackBufferTarget;
-	GLuint		DummyFrameBuffer;
-
 	FPlatformOpenGLContext()
 	{
 		Reset();
@@ -47,15 +93,71 @@ struct FPlatformOpenGLContext
 	void Reset()
 	{
 		eglContext = EGL_NO_CONTEXT;
-		eglSurface = EGL_NO_SURFACE;
-		ViewportFramebuffer = 0;
 		DefaultVertexArrayObject = 0;
-		BackBufferResource = 0;
-		BackBufferTarget = 0;
-		DummyFrameBuffer = 0;
+		bIsDebug = false;
 	}
+
+	GLuint					DefaultVertexArrayObject;
+	bool					bIsDebug;
+	EGLContext				eglContext;
 };
 
+struct FPlatformOpenGLSurfaceContext
+{
+public:
+	FPlatformOpenGLSurfaceContext(void* InWindowHandle);
+	FPlatformOpenGLSurfaceContext(TOptional<FAndroidWindow::FNativeAccessor> WindowContainerIn);
+
+	GLuint		ViewportFramebuffer;
+
+	GLuint		BackBufferResource;
+	GLenum		BackBufferTarget;
+	FPlatformRect  CachedWindowRect{};
+
+	bool TargetDirty = false;
+
+	// EGLProperties
+	EGLint         eglFormat = -1;
+	EGLSurface     eglSurface = EGL_NO_SURFACE;
+	EGLint         eglWidth = 8; // required for Gear VR apps with internal win surf mgmt
+	EGLint         eglHeight = 8; // required for Gear VR apps with internal win surf mgmt
+	float          eglRatio = 0;
+	ANativeWindow* Window = nullptr;
+	bool           bIsWndSurface = false; // True when the surface is attached to a HW window.
+
+	EGLSurface GetSurface() const { return eglSurface; }
+
+private:
+	// android window properties:
+	FAndroidWindow* AndroidWindow = nullptr;
+
+public:
+	FAndroidWindow* GetAndroidWindow() { return AndroidWindow; }
+
+	bool IsUsingWindowedSurface() const { return bIsWndSurface; }
+
+	FPlatformOpenGLSurfaceContext()
+	{
+		Reset();
+	}
+
+	void Reset()
+	{
+		ViewportFramebuffer = 0;
+		BackBufferResource = 0;
+		BackBufferTarget = 0;
+		CachedWindowRect = FPlatformRect();
+		TargetDirty = false;
+		eglFormat = -1;
+		eglSurface = EGL_NO_SURFACE;
+		eglWidth = 8; // required for Gear VR apps with internal win surf mgmt
+		eglHeight = 8; // required for Gear VR apps with internal win surf mgmt
+		eglRatio = 0;
+		Window = nullptr;
+		AndroidWindow = nullptr;
+		bIsWndSurface = false; // True when the surface is attached to a HW window.
+	}
+};
 
 class AndroidEGL
 {
@@ -71,23 +173,23 @@ public:
 
 	bool IsInitialized();
 
-	void InitBackBuffer();
-	void DestroyBackBuffer();
+	void InitBackBuffer(struct FPlatformOpenGLSurfaceContext* Surface);
+	void DestroyBackBuffer(struct FPlatformOpenGLSurfaceContext* Surface);
 
 	void Init(APIVariant API, uint32 MajorVersion, uint32 MinorVersion);
 
-	void UnBindRender();
+	void UnBindRender(struct FPlatformOpenGLSurfaceContext* Surface);
+	void OnLostNativeWindow(FPlatformOpenGLSurfaceContext* Surface);
 
 	void Terminate();
 
 	// Initialize the surface of the context.
 	// when using the new window locking behavior, if WindowContainer is not set an off screen surface will be used.
 	// TODO: remove bCreateWndSurface (and possibly bUseSmallSurface), these can be inferred from WindowContainer.
-	void InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface, const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer);
+	void InitRenderSurface(bool bUseSmallSurface, bool bCreateWndSurface, FPlatformOpenGLSurfaceContext* Surface);
 	void UpdateBuffersTransform();
 	bool IsOfflineSurfaceRequired();
 
-	void GetDimensions(uint32& OutWidth, uint32& OutHeight);
 	bool IsUsingRobustContext() const { return bIsEXTRobustContextActive; }
 
 	EGLDisplay GetDisplay() const;
@@ -98,15 +200,20 @@ public:
 
 	EGLContext CreateContext(EGLContext InParentContext);
 	int32 GetError();
-	EGLBoolean SetCurrentContext(EGLContext InContext, EGLSurface InSurface);
+	EGLBoolean SetCurrentContext(EGLContext InContext, FPlatformOpenGLSurfaceContext* InSurfaceInfo);
 
 	void AcquireCurrentRenderingContext();
 	void ReleaseContextOwnership();
 
-	GLuint GetResolveFrameBuffer();
-	EGLContext GetCurrentContext();
+	// Methods to control rendering blocking during window recreation
+	void SetWaitingForWindowCreated(bool bWaiting) { bWaitingForWindowCreated.store(bWaiting); }
+	bool IsWaitingForWindowCreated() const { return bWaitingForWindowCreated.load(); }
 
-	void SetCurrentRenderingContext();
+	EGLContext GetCurrentContext();
+	EGLSurface GetCurrentSurface(EGLint readdraw);
+
+
+	void SetCurrentRenderingContext(FPlatformOpenGLSurfaceContext* InSurface);
 	bool ThreadHasRenderingContext();
 	FPlatformOpenGLContext* GetRenderingContext();
 
@@ -121,6 +228,10 @@ public:
 	// true if the current surface is associated with a window.
 	bool IsUsingWindowedSurface() const;
 
+	FPlatformOpenGLSurfaceContext* CreateSurfaceContextFromWindow(FAndroidWindow* InWindow);
+	FPlatformOpenGLSurfaceContext* FindSurfaceContextFromWindow(FAndroidWindow* InWindow);
+	void DestroySurfaceContext(FPlatformOpenGLSurfaceContext* SurfaceContext);
+
 protected:
 	AndroidEGL();
 	static AndroidEGL* Singleton;
@@ -129,8 +240,8 @@ private:
 	void InitEGL(APIVariant API);
 	void TerminateEGL();
 
-	void CreateEGLRenderSurface(ANativeWindow* InWindow, bool bCreateWndSurface);
-	void DestroyRenderSurface();
+	void CreateEGLRenderSurface(FPlatformOpenGLSurfaceContext* Surface, bool bCreateWndSurface);
+	void DestroyRenderSurface(FPlatformOpenGLSurfaceContext* Surface);
 
 	bool InitContexts();
 	void DestroyContext(EGLContext InContext);
@@ -143,13 +254,16 @@ private:
 	void LogConfigInfo(EGLConfig  EGLConfigInfo);
 
 	// Actual Update to the egl surface to match the GT's requested size.
-	void ResizeRenderContextSurface(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer);
+	void ResizeRenderContextSurface(FPlatformOpenGLSurfaceContext* Surface);
 
 	bool bSupportsKHRCreateContext      = false;
 	bool bSupportsKHRSurfacelessContext = false;
 	bool bSupportsKHRNoErrorContext     = false;
 	bool bSupportsEXTRobustContext      = false;
 	bool bIsEXTRobustContextActive      = false;
+
+	// Flag to block rendering while waiting for APP_EVENT_STATE_WINDOW_CREATED to be processed
+	std::atomic<bool> bWaitingForWindowCreated{false};
 
 	int* ContextAttributes = nullptr;
 };

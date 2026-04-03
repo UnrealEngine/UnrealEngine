@@ -23,12 +23,9 @@ FAndroidGPUInfo::FAndroidGPUInfo()
 		FAndroidAppEntry::PlatformInit();
 	}
 
-	// Do not create a window surface if the app is for XRImmersiveHMD (use small buffer)
-	bool bCreateSurface = !AndroidThunkCpp_IsXRImmersiveHMDApplication();
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("FAndroidGPUInfo"));
 
-	EGL->InitRenderSurface(false, bCreateSurface, TOptional<FAndroidWindow::FNativeAccessor>());
-	EGL->SetCurrentRenderingContext();
+	EGL->SetCurrentRenderingContext(nullptr); // a windowed surface is not required here.
 
 	// get extensions
 	// Process the extension caps directly here, as FOpenGL might not yet be setup

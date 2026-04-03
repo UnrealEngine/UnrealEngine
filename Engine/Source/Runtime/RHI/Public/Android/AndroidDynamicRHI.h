@@ -16,6 +16,9 @@ namespace UE
 		FRHIReleaseWindowCallbackType& GetRHIOnReleaseWindowCallback();
 		void SetRHIOnReleaseWindowCallback(FRHIReleaseWindowCallbackType&& InOnReleaseWindowCallback);
 
+		typedef TUniqueFunction<void()> FRHIOnWindowCreatedCallbackType;
+		FRHIOnWindowCreatedCallbackType& GetRHIOnWindowCreatedCallback();
+		void SetRHIOnWindowCreatedCallback(FRHIOnWindowCreatedCallbackType&& InOnWindowCreatedCallback);
 
 		// Helper class to convert FGraphicsPipelineStateInitializer::EPSOPrecacheCompileType to the uint64 required by android's external PSO service.
 		class FPSOServicePriInfo

@@ -240,8 +240,9 @@ bool FAndroidOpenGLFramePacer::SupportsFramePace(int32 QueryFramePace)
 }
 
 extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
+extern bool AndroidThunkCpp_IsStandaloneApplication();
 
-bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
+bool FAndroidOpenGLFramePacer::SwapBuffers(FPlatformOpenGLSurfaceContext* SurfaceContext, bool bLockToVsync)
 {
 	SCOPED_NAMED_EVENT(STAT_OpenGLSwapBuffersTime, FColor::Red)
 
@@ -257,10 +258,10 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 
 	AndroidEGL* AnEGL = AndroidEGL::GetInstance();
 	EGLDisplay eglDisplay = AnEGL->GetDisplay();
-	EGLSurface eglSurface = AnEGL->GetSurface();
+	EGLSurface eglSurface = SurfaceContext->eglSurface;
 	int32 SyncInterval = FAndroidPlatformRHIFramePacer::GetLegacySyncInterval();
 
-	if (AnEGL->IsUsingWindowedSurface() == false && !AndroidThunkCpp_IsXRImmersiveHMDApplication())
+	if (SurfaceContext->IsUsingWindowedSurface() == false && !AndroidThunkCpp_IsXRImmersiveHMDApplication() && !AndroidThunkCpp_IsStandaloneApplication())
 	{
 		// offscreen surface, no swap to perform, limit update rate.
 		FPlatformProcess::Sleep(0.1);
@@ -273,7 +274,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 	int32 CurrentFramePace = 0;
 	if (FAndroidPlatformRHIFramePacer::CVarUseSwappyForFramePacing.GetValueOnRenderThread() != 0 && (CurrentFramePace = FAndroidPlatformRHIFramePacer::GetFramePace()) != 0 && ensure(bSwappyInit))
 	{
-		ANativeWindow* CurrentNativeWindow = AnEGL->GetNativeWindow();
+		ANativeWindow* CurrentNativeWindow = SurfaceContext->Window;
 		if (CurrentNativeWindow != CachedNativeWindow)
 		{
 			CachedNativeWindow = CurrentNativeWindow;

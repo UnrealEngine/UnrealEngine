@@ -46,8 +46,6 @@ static TAutoConsoleVariable<int32> CVarDisableFBFNonCoherent(
 
 struct FPlatformOpenGLDevice
 {
-	bool TargetDirty;
-
 	void SetCurrentRenderingContext();
 
 	FPlatformOpenGLDevice();
@@ -174,8 +172,6 @@ void FPlatformOpenGLDevice::Init()
 
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("FPlatformOpenGLDevice:Init"));
 	bool bCreateSurface = !AndroidThunkCpp_IsXRImmersiveHMDApplication();
-	// With the new window system we may not have a window yet, the surface will be initially off screen.
-	AndroidEGL::GetInstance()->InitRenderSurface(false, bCreateSurface, TOptional<FAndroidWindow::FNativeAccessor>());
 
 	LoadEXT();
 	PlatformRenderingContextSetup(this);
@@ -193,7 +189,21 @@ void FPlatformOpenGLDevice::Init()
 	}
 	InitDefaultGLContextState();
 
-	AndroidEGL::GetInstance()->InitBackBuffer(); //can be done only after context is made current.
+ 	// Get the special case instance of FPlatformOpenGLSurfaceContext, it provides singleton behaviour for the old window method or offscreen surface for the new window method...
+	FPlatformOpenGLSurfaceContext* GLSurfaceContext = AndroidEGL::GetInstance()->FindSurfaceContextFromWindow(nullptr);
+	AndroidEGL::GetInstance()->InitBackBuffer(GLSurfaceContext);
+	if (!FAndroidMisc::UseNewWindowBehavior())
+	{
+		// during rhi init the HW window is locked by the GT and the hardware window is valid to use
+		check(GLSurfaceContext);
+		GLSurfaceContext->Window = (ANativeWindow*)FAndroidWindow::GetHardwareWindow_EventThread();
+		AndroidEGL::GetInstance()->InitRenderSurface(false, true, GLSurfaceContext);
+	}
+	else
+	{
+		// set the offscreen surface.
+		AndroidEGL::GetInstance()->InitRenderSurface(false, false, GLSurfaceContext);
+	}
 
 	OpenGLRemoteGLProgramCompileJNI.Init(FAndroidApplication::GetJavaEnv());
 
@@ -223,7 +233,7 @@ void FPlatformOpenGLDevice::Init()
 	if (FPlatformMisc::UseNewWindowBehavior())
 	{
 		UE::FAndroidPlatformDynamicRHI::SetRHIOnReleaseWindowCallback(
-			[](const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer) 
+			[](const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
 			{
 				check(IsInAndroidEventThread());
 				UE_LOG(LogRHI, Log, TEXT("OnReleaseWindowCallback event thread"));
@@ -234,11 +244,20 @@ void FPlatformOpenGLDevice::Init()
 						UE_LOG(LogRHI, Log, TEXT("OnReleaseWindowCallback: RT"));
 						RHICmdList.EnqueueLambda([&WindowContainer, OnComplete](FRHICommandListImmediate& ExecutingCmdList) mutable
 							{
+								// find the viewport using this window.
 								UE_LOG(LogRHI, Log, TEXT("GLES OnReleaseWindowCallback: RHI, set egl surface to offscreen (window %p)"), WindowContainer->GetANativeWindow());
-								AndroidEGL::GetInstance()->UnBindRender();
-								AndroidEGL::GetInstance()->InitRenderSurface(true, false, WindowContainer);
-								AndroidEGL::GetInstance()->SetCurrentRenderingContext();
-								UE_LOG(LogRHI, Log, TEXT("GLES OnReleaseWindowCallback: RHI, swap surface done."));
+								int ViewportsAffected = 0;
+								FOpenGLDynamicRHI::FGLViewportContainer Viewports = FOpenGLDynamicRHI::Get().GetViewportContainer();
+								for (FOpenGLViewport* Viewport : Viewports.Get())
+								{
+									if (Viewport->GetWindowHandle() == WindowContainer->Get())
+									{
+										ViewportsAffected++;
+										FPlatformOpenGLSurfaceContext* Surface = Viewport->GetGLSurfaceContext();
+										AndroidEGL::GetInstance()->OnLostNativeWindow(Surface);
+									}
+								}
+								UE_LOG(LogRHI, Log, TEXT("GLES OnReleaseWindowCallback: RHI, swap surface done. (%d viewports)"), ViewportsAffected);
 							});
 						RHICmdList.RHIThreadFence(true);
 						RHICmdList.ImmediateFlush(EImmediateFlushType::FlushRHIThread);
@@ -253,7 +272,13 @@ void FPlatformOpenGLDevice::Init()
 		UE::FAndroidPlatformDynamicRHI::SetRHIOnReInitWindowCallback(
 			[](const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
 			{
-				UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback event thread"));
+				check(IsInAndroidEventThread());
+
+				UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback event thread, blocking rendering until WINDOW_CREATED is processed"));
+
+				// Block rendering until APP_EVENT_STATE_WINDOW_CREATED is processed
+				AndroidEGL::GetInstance()->SetWaitingForWindowCreated(true);
+
 				FGraphEventRef OnComplete = FGraphEvent::CreateGraphEvent();
 
 				ENQUEUE_RENDER_COMMAND(OnAndroidFoundWindow)([&WindowContainer, OnComplete](FRHICommandListImmediate& RHICmdList) mutable
@@ -275,6 +300,17 @@ void FPlatformOpenGLDevice::Init()
 				UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback: waiting for RT"));
 				OnComplete->Wait();
 				UE_LOG(LogRHI, Log, TEXT("OnReInitWindowCallback: done"));
+			});
+
+		FPlatformDynamicRHI::SetRHIOnWindowCreatedCallback(
+			[]()
+			{
+				// Unblock rendering now that viewport has been resized to match the new surface
+				if (AndroidEGL* EGL = AndroidEGL::GetInstance())
+				{
+					EGL->SetWaitingForWindowCreated(false);
+					UE_LOG(LogRHI, Display, TEXT("OnWindowCreatedProcessed: rendering unblocked"));
+				}
 			});
 	}
 }
@@ -305,18 +341,38 @@ void* PlatformGetWindow(FPlatformOpenGLContext* Context, void** AddParam)
 bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDevice* Device, FOpenGLViewport& Viewport, uint32 BackbufferSizeX, uint32 BackbufferSizeY, bool bPresent,bool bLockToVsync )
 {
 	SCOPED_NAMED_EVENT(STAT_PlatformBlitToViewportTime, FColor::Red)
-	
+
+	if (FAndroidMisc::UseNewWindowBehavior())
+	{
+		if (AndroidEGL::GetInstance()->IsWaitingForWindowCreated())
+		{
+			UE_LOG(LogRHI, Log, TEXT("PlatformBlitToViewport: skipping frame, waiting for WINDOW_CREATED"));
+			return false;
+		}
+	}
+
 	FPlatformOpenGLContext* const Context = Viewport.GetGLContext();
+
+	FPlatformOpenGLSurfaceContext* Surface = Viewport.GetGLSurfaceContext();
+
+	// the context must be reapplied if the surface has changed
+	if (AndroidEGL::GetInstance()->SetCurrentContext(Context->eglContext, Surface) != EGL_TRUE)
+	{
+		UE_LOG(LogRHI, Error, TEXT("PlatformBlitToViewport: can't set current context"));
+		return false;
+	}
+
 
 	if (bPresent && AndroidEGL::GetInstance()->IsOfflineSurfaceRequired())
 	{
-		if (Device->TargetDirty)
+		check(Surface->ViewportFramebuffer);
+		if (Surface->TargetDirty)
 		{
 			VERIFY_GL_SCOPE();
-			glBindFramebuffer(GL_FRAMEBUFFER, Context->ViewportFramebuffer);
-			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, Context->BackBufferTarget, Context->BackBufferResource, 0);
+			glBindFramebuffer(GL_FRAMEBUFFER, Surface->ViewportFramebuffer);
+			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, Surface->BackBufferTarget, Surface->BackBufferResource, 0);
 
-			Device->TargetDirty = false;
+			Surface->TargetDirty = false;
 		}
 
 		{
@@ -324,7 +380,7 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDe
 			glDisable(GL_FRAMEBUFFER_SRGB);
 			glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
 			FOpenGL::DrawBuffer(GL_BACK);
-			glBindFramebuffer(GL_READ_FRAMEBUFFER, Context->ViewportFramebuffer);
+			glBindFramebuffer(GL_READ_FRAMEBUFFER, Surface->ViewportFramebuffer);
 			FOpenGL::ReadBuffer(GL_COLOR_ATTACHMENT0);
 
 			FOpenGL::BlitFramebuffer(
@@ -337,7 +393,7 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDe
 			glEnable(GL_FRAMEBUFFER_SRGB);
 
 			// Bind viewport FBO so driver knows we don't need backbuffer image anymore
-			glBindFramebuffer(GL_FRAMEBUFFER, Context->ViewportFramebuffer);
+			glBindFramebuffer(GL_FRAMEBUFFER, Surface->ViewportFramebuffer);
 		}
 	}
 
@@ -350,7 +406,7 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDe
 	if (bPresent)
 	{
 		AndroidEGL::GetInstance()->UpdateBuffersTransform();
-		FAndroidPlatformRHIFramePacer::SwapBuffers(bLockToVsync);
+		FAndroidPlatformRHIFramePacer::SwapBuffers(Surface, bLockToVsync);
 	}
 	static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("a.UseFrameTimeStampsForPacing"));
 	const bool bForceGPUFence = CVar ? CVar->GetInt() != 0 : false;
@@ -509,16 +565,6 @@ void FPlatformOpenGLDevice::LoadEXT()
 FPlatformOpenGLContext* PlatformCreateOpenGLContext(FPlatformOpenGLDevice* Device, void* InWindowHandle)
 {
 	AndroidEGL* AnEGL = AndroidEGL::GetInstance();
-	if (FAndroidMisc::UseNewWindowBehavior())
-	{
-		check(InWindowHandle);
-		FAndroidWindow* AndroidWindow = (FAndroidWindow *)InWindowHandle;
-
-		FAndroidWindow::FNativeAccessor Accessor = AndroidWindow->GetANativeAccessor(false);
-
-		AnEGL->InitRenderSurface(false, true, MoveTemp(Accessor));
-	}
-	// else - with the original window method we block on startup until the window + device are initialized and context fully created.
 	return AnEGL->GetRenderingContext();
 }
 
@@ -526,7 +572,41 @@ void PlatformDestroyOpenGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGL
 {
 }
 
-FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, uint32 SizeX, uint32 SizeY)
+FPlatformOpenGLSurfaceContext* PlatformCreateOpenGLSurfaceContext(FPlatformOpenGLContext* SourceContext, void* InWindowHandle)
+{
+	check(IsInGameThread());
+	// create the surface context for the window.
+	AndroidEGL* AnEGL = AndroidEGL::GetInstance();
+	FAndroidWindow* AndroidWindow = (FAndroidWindow*)InWindowHandle;
+
+	FPlatformOpenGLSurfaceContext* Surface = AnEGL->CreateSurfaceContextFromWindow(AndroidWindow);
+	ENQUEUE_RENDER_COMMAND(CreateOpenGLSurfaceContext)([Surface](FRHICommandListImmediate& RHICmdList)
+		{
+			RHICmdList.EnqueueLambda([Surface](FRHICommandListImmediate&)
+				{
+					AndroidEGL* AnEGL = AndroidEGL::GetInstance();
+					AnEGL->InitBackBuffer(Surface);
+					AnEGL->InitRenderSurface(false, true, Surface);
+				});
+
+		});
+
+	// waiting for RHI, surface creation/destruction is not expected to be frequent.
+	FlushRenderingCommands();
+
+	return Surface;
+}
+
+void PlatformDestroyOpenGLSurfaceContext(FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context, FPlatformOpenGLSurfaceContext* SurfaceContext)
+{
+	VERIFY_GL_SCOPE();
+
+	AndroidEGL* AnEGL = AndroidEGL::GetInstance();
+	AnEGL->DestroySurfaceContext(SurfaceContext);
+}
+
+
+FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, FPlatformOpenGLSurfaceContext* SurfaceContext, uint32 SizeX, uint32 SizeY)
 {
 	check(IsInRenderingThread());
 	// Create the built-in back buffer if we disable backbuffer sampling.
@@ -549,23 +629,29 @@ FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, ui
 	}
 }
 
-void PlatformResizeGLContext( FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context, uint32 SizeX, uint32 SizeY, bool bFullscreen, bool bWasFullscreen, GLenum BackBufferTarget, GLuint BackBufferResource)
+void PlatformResizeGLContext( FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context, FPlatformOpenGLSurfaceContext* SurfaceContext, uint32 SizeX, uint32 SizeY, bool bFullscreen, bool bWasFullscreen, GLenum BackBufferTarget, GLuint BackBufferResource)
 {
 	check(Context);
 	VERIFY_GL_SCOPE();
 
-	Context->BackBufferResource = BackBufferResource;
-	Context->BackBufferTarget = BackBufferTarget;
+	SurfaceContext->BackBufferResource = BackBufferResource;
+	SurfaceContext->BackBufferTarget = BackBufferTarget;
 
 	if (AndroidEGL::GetInstance()->IsOfflineSurfaceRequired())
 	{
-		Device->TargetDirty = true;
-		glBindFramebuffer(GL_FRAMEBUFFER, Context->ViewportFramebuffer);
-		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, BackBufferTarget, BackBufferResource, 0);
+		SurfaceContext->TargetDirty = true;
+		check(SurfaceContext->ViewportFramebuffer);
+		glBindFramebuffer(GL_FRAMEBUFFER, SurfaceContext->ViewportFramebuffer);
+		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, SurfaceContext->BackBufferTarget, SurfaceContext->BackBufferResource, 0);
 	}
 
-	glViewport(0, 0, SizeX, SizeY);
-	VERIFY_GL(glViewport);
+#if USE_ANDROID_STANDALONE
+	if (!FAndroidMisc::UseNewWindowBehavior())
+#endif
+	{
+		glViewport(0, 0, SizeX, SizeY);
+		VERIFY_GL(glViewport);
+	}
 }
 
 void PlatformGetSupportedResolution(uint32 &Width, uint32 &Height)

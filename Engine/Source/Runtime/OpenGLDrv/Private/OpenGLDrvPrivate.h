@@ -172,6 +172,17 @@ FPlatformOpenGLContext* PlatformCreateOpenGLContext(FPlatformOpenGLDevice* Devic
 void PlatformDestroyOpenGLContext(FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context);
 
 /**
+ * Create an FPlatformOpenGLSurfaceContext that contains properties required for an individual output surface
+ * attached to the FPlatformOpenGLContext.
+ */
+struct FPlatformOpenGLSurfaceContext* PlatformCreateOpenGLSurfaceContext(FPlatformOpenGLContext* SourceContext, void* InWindowHandle);
+
+/**
+ * destroy the FPlatformOpenGLSurfaceContext
+ */
+void PlatformDestroyOpenGLSurfaceContext(FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context, FPlatformOpenGLSurfaceContext* SurfaceContext);
+
+/**
  * Set up rendering OpenGL context on current thread. This is the only context that can be used for rendering,
  * and not only loading resources and framebuffer blitting (due to limitations of Windows OpenGL).
  */
@@ -186,7 +197,7 @@ void PlatformFlushIfNeeded();
 void PlatformNULLContextSetup();
 
 // Creates a platform-specific back buffer
-class FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, uint32 SizeX, uint32 SizeY);
+class FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, struct FPlatformOpenGLSurfaceContext* SurfaceContext, uint32 SizeX, uint32 SizeY);
 
 /**
  * Main function for transferring data to on-screen buffers.
@@ -198,7 +209,7 @@ bool PlatformBlitToViewport(IRHICommandContext& RHICmdContext, FPlatformOpenGLDe
 /**
  * Resize the GL context for platform.
  */
-void PlatformResizeGLContext( FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context, uint32 SizeX, uint32 SizeY, bool bFullscreen, bool bWasFullscreen, GLenum BackBufferTarget, GLuint BackBufferResource);
+void PlatformResizeGLContext( FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context, struct FPlatformOpenGLSurfaceContext* SurfaceContext, uint32 SizeX, uint32 SizeY, bool bFullscreen, bool bWasFullscreen, GLenum BackBufferTarget, GLuint BackBufferResource);
 
 
 /**

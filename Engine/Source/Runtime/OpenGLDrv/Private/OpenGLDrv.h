@@ -446,6 +446,32 @@ public:
 	
 	UE_API void ResolveTexture(FOpenGLTexture* Texture, uint32 MipIndex, uint32 ArrayIndex);
 
+	class FGLViewportContainer;
+ 	FGLViewportContainer GetViewportContainer();
+
+	class FGLViewportContainer
+	{
+		friend FGLViewportContainer FOpenGLDynamicRHI::GetViewportContainer();
+
+		static inline UE::FMutex ViewportMutex;
+		UE::TUniqueLock<UE::FMutex> ScopeLock;
+		TArray<FOpenGLViewport*>& Viewports;
+
+		FGLViewportContainer(TArray<FOpenGLViewport*>& ViewportsIn) : ScopeLock(ViewportMutex), Viewports(ViewportsIn)
+		{
+		}
+
+	public:
+		~FGLViewportContainer()
+		{
+		}
+
+		TArray<FOpenGLViewport*>& Get()
+		{
+			return Viewports;
+		}
+	};
+
 private:
 	UE_API FBoundShaderStateRHIRef RHICreateBoundShaderState_Internal(FRHIVertexDeclaration* VertexDeclaration, FRHIVertexShader* VertexShader, FRHIPixelShader* PixelShader, FRHIGeometryShader* GeometryShader, bool FromPSOFileCache);
 

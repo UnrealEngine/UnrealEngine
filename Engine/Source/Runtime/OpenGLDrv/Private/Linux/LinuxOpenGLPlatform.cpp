@@ -46,6 +46,9 @@ struct FPlatformOpenGLContext
 	GLuint	VertexArrayObject;	// one has to be generated and set for each context (OpenGL 3.2 Core requirements)
 };
 
+struct FPlatformOpenGLSurfaceContext
+{
+};
 
 class FScopeContext
 {
@@ -270,6 +273,15 @@ FPlatformOpenGLContext* PlatformCreateOpenGLContext(FPlatformOpenGLDevice* Devic
 	}
 
 	return Context;
+}
+
+struct FPlatformOpenGLSurfaceContext* PlatformCreateOpenGLSurfaceContext(FPlatformOpenGLContext* SourceContext, void* InWindowHandle)
+{
+	return nullptr;
+}
+
+void PlatformDestroyOpenGLSurfaceContext(FPlatformOpenGLDevice* Device, FPlatformOpenGLContext* Context, FPlatformOpenGLSurfaceContext* SurfaceContext)
+{
 }
 
 /**
@@ -536,6 +548,7 @@ void PlatformNULLContextSetup()
  */
 void PlatformResizeGLContext(FPlatformOpenGLDevice* Device,
 	FPlatformOpenGLContext* Context,
+	struct FPlatformOpenGLSurfaceContext* SurfaceContext,
 	uint32 SizeX, uint32 SizeY,
 	bool bFullscreen,
 	bool bWasFullscreen,
@@ -599,6 +612,8 @@ void PlatformGetSupportedResolution(uint32& Width, uint32& Height)
 			}
 
 		}
+
+		SDL_free(Modes);
 	}
 	check(InitializedMode);
 	Width = BestWidth;
@@ -816,7 +831,7 @@ bool PlatformOpenGLThreadHasRenderingContext()
 
 // =============================================================
 
-FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, uint32 SizeX, uint32 SizeY)
+FOpenGLTexture* PlatformCreateBuiltinBackBuffer(FOpenGLDynamicRHI* OpenGLRHI, FPlatformOpenGLSurfaceContext* SurfaceContext, uint32 SizeX, uint32 SizeY)
 {
 	return nullptr;
 }

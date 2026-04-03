@@ -96,17 +96,17 @@ bool FOpenGLDynamicRHI::RHIEGLSupportsNoErrorContext() const
 void FOpenGLDynamicRHI::RHIInitEGLInstanceGLES2()
 {
 	AndroidEGL::GetInstance()->Init(AndroidEGL::AV_OpenGLES, 2, 0);
-	AndroidEGL::GetInstance()->InitRenderSurface(false, false, TOptional<FAndroidWindow::FNativeAccessor>());
+	AndroidEGL::GetInstance()->InitRenderSurface(false, false, nullptr);
 }
 
 void FOpenGLDynamicRHI::RHIInitEGLBackBuffer()
 {
-	AndroidEGL::GetInstance()->InitBackBuffer();
+	AndroidEGL::GetInstance()->InitBackBuffer(nullptr);
 }
 
 void FOpenGLDynamicRHI::RHIEGLSetCurrentRenderingContext()
 {
-	AndroidEGL::GetInstance()->SetCurrentRenderingContext();
+	AndroidEGL::GetInstance()->SetCurrentRenderingContext(nullptr);
 }
 
 void FOpenGLDynamicRHI::RHIEGLTerminateContext()
@@ -220,6 +220,11 @@ bool FOpenGLDynamicRHI::RHIMatchPrecachePSOInitializers(const FGraphicsPipelineS
 	}
 
 	return true;
+}
+
+FOpenGLDynamicRHI::FGLViewportContainer FOpenGLDynamicRHI::GetViewportContainer()
+{
+	return FGLViewportContainer(Viewports);
 }
 
 void FOpenGLDynamicRHI::InitializeStateResources()

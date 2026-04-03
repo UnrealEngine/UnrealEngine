@@ -1041,6 +1041,11 @@ bool AndroidThunkCpp_IsOpenXRImmersiveHMDApplication()
 	return IsOpenXRImmersiveHMDApplication == 1;
 }
 
+bool AndroidThunkCpp_IsStandaloneApplication()
+{
+	return USE_ANDROID_STANDALONE != 0;
+}
+
 // call out to JNI to see if the application was packaged for Oculus Mobile
 bool AndroidThunkCpp_IsOculusMobileApplication()
 {

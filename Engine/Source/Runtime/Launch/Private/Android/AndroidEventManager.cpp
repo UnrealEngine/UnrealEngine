@@ -6,12 +6,13 @@
 #include "Android/AndroidApplication.h"
 #include "AudioDevice.h"
 #include "Misc/CallbackDevice.h"
-#include <android/native_window.h> 
-#include <android/native_window_jni.h> 
+#include <android/native_window.h>
+#include <android/native_window_jni.h>
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
 #include "RenderingThread.h"
 #include "UnrealEngine.h"
+#include "Android/AndroidDynamicRHI.h"
 
 DEFINE_LOG_CATEGORY(LogAndroidEvents);
 
@@ -345,6 +346,16 @@ void FAppEventManager::ExecWindowCreated()
 	TOptional<FAndroidWindow::FNativeAccessor> MainWindowAccessor = FAndroidWindowManager::Get().GetMainWindowAsNativeAccessor(false);
 	FAndroidAppEntry::ReInitWindow(MainWindowAccessor);
 	FAndroidApplication::OnWindowSizeChanged();
+
+	if (FAndroidMisc::UseNewWindowBehavior())
+	{
+		// Unblock rendering now that viewport has been resized to match the new surface
+		const auto& OnWindowCreatedCallback = FPlatformDynamicRHI::GetRHIOnWindowCreatedCallback();
+		if (OnWindowCreatedCallback)
+		{
+			OnWindowCreatedCallback();
+		}
+	}
 }
 
 void FAppEventManager::ExecWindowResized()
