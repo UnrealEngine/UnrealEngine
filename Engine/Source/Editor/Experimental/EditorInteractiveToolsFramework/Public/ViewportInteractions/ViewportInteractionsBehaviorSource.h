@@ -101,7 +101,7 @@ public:
 	/**
 	 * Will initialize the required behaviors and the Behavior Set
 	 */
-	UE_API void Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext);
+	UE_API void Initialize(UEditorInteractiveToolsContext* InInteractiveToolsContext);
 
 	/**
 	 * Register this Input Behavior Source to the InputRouter
@@ -116,7 +116,7 @@ public:
 	/**
 	 * Call Tick on those Viewport Interactions which require it (e.g. Camera Mover)
 	 */
-	UE_API void Tick(float InDeltaTime) const;
+	UE_API void Tick(float InDeltaTime);
 
 	/**
 	 * Renders the active tool on the specified View/World
@@ -349,7 +349,12 @@ private:
 	void OnGizmoCreatedDelegate(UTransformGizmo* InTransformGizmo);
 	void OnGizmoMovementBegin(UTransformProxy* InTransformProxy);
 	void OnGizmoMovementEnd(UTransformProxy* InTransformProxy);
-
+	
+	UToolsContextCursorAPI* GetCursorAPI();
+	
+	void CacheCursorPosition();
+	void RestoreCursorPosition();
+	
 	bool bIsShiftDown;
 	bool bIsCtrlDown;
 	bool bIsAltDown;
@@ -358,15 +363,19 @@ private:
 	bool bIsMiddleMouseButtonDown;
 	bool bIsRightMouseButtonDown;
 
-	EMouseCursor::Type CursorOverride = EMouseCursor::Default;
+	TOptional<EMouseCursor::Type> CursorOverride;
+	TOptional<EMouseCursor::Type> LastCursorOverride;
 
 	/**
 	 * Caches cursor position whenever we hide it, so we can place it back where it was as soon as we show it again
 	 */
-	FIntPoint HiddenCursorPosition;
+	TOptional<FIntPoint> HiddenCursorPosition;
 
 	UPROPERTY(Transient)
-	TWeakObjectPtr<const UEditorInteractiveToolsContext> EditorInteractiveToolsContextWeak;
+	TWeakObjectPtr<UEditorInteractiveToolsContext> EditorInteractiveToolsContextWeak;
+	
+	UPROPERTY(Transient)
+	TWeakObjectPtr<UToolsContextCursorAPI> WeakCursorAPI = nullptr;
 
 	FOnMouseLookingChanged OnMouseLookingChangedDelegate;
 

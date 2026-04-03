@@ -178,7 +178,7 @@ void UViewportInteractionsBehaviorSource::OnForceEndCapture()
 	SetIsMouseLooking(false);
 }
 
-void UViewportInteractionsBehaviorSource::Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext)
+void UViewportInteractionsBehaviorSource::Initialize(UEditorInteractiveToolsContext* InInteractiveToolsContext)
 {
 	if (!InInteractiveToolsContext)
 	{
@@ -300,7 +300,7 @@ void UViewportInteractionsBehaviorSource::DeregisterBehaviorSources()
 	}
 }
 
-void UViewportInteractionsBehaviorSource::Tick(float InDeltaTime) const
+void UViewportInteractionsBehaviorSource::Tick(float InDeltaTime)
 {
 	for (const TPair<FName, TObjectPtr<UViewportInteraction>>& Pair : ViewportInteractions)
 	{
@@ -308,6 +308,20 @@ void UViewportInteractionsBehaviorSource::Tick(float InDeltaTime) const
 		{
 			Interaction->Tick(InDeltaTime);
 		}
+	}
+	
+	if (CursorOverride != LastCursorOverride)
+	{
+		if (LastCursorOverride.Get(EMouseCursor::Default) == EMouseCursor::None)
+		{
+			RestoreCursorPosition();
+		}
+		else if (CursorOverride.Get(EMouseCursor::Default) == EMouseCursor::None)
+		{
+			CacheCursorPosition();
+		}
+		
+		LastCursorOverride = CursorOverride;
 	}
 }
 
@@ -508,62 +522,94 @@ void UViewportInteractionsBehaviorSource::Reset()
 
 void UViewportInteractionsBehaviorSource::SetMouseCursorOverride(EMouseCursor::Type InMouseCursor)
 {
-	CursorOverride = InMouseCursor;
-
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (!CursorOverride.IsSet() || CursorOverride.GetValue() != InMouseCursor)
 	{
-		if (UToolsContextCursorAPI* ToolsContextCursorAPI =  GetCursorAPI(EditorViewportClient))
+		if (UToolsContextCursorAPI* CursorAPI = GetCursorAPI())
 		{
-			ToolsContextCursorAPI->SetCursorOverride(CursorOverride);
-		}
-
-		// In case we hide the cursor, we show it back where it was when clearing the override
-		if (InMouseCursor == EMouseCursor::None)
-		{
-			EditorViewportClient->Viewport->GetMousePos(HiddenCursorPosition);
+			CursorAPI->SetCursorOverride(InMouseCursor);
+			CursorOverride = InMouseCursor;
 		}
 	}
 }
 
 void UViewportInteractionsBehaviorSource::ClearMouseCursorOverride()
 {
-	const bool bResetMousePos = CursorOverride == EMouseCursor::None;
-	CursorOverride = EMouseCursor::Default;
-
-	if (FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient())
+	if (UToolsContextCursorAPI* CursorAPI = GetCursorAPI())
 	{
-		if (UToolsContextCursorAPI* ToolsContextCursorAPI =  GetCursorAPI(EditorViewportClient))
-		{
-			ToolsContextCursorAPI->ClearCursorOverride();
-		}
+		CursorAPI->ClearCursorOverride();
+		CursorOverride.Reset();
+	}
+}
 
-		if (bResetMousePos)
+UToolsContextCursorAPI* UViewportInteractionsBehaviorSource::GetCursorAPI()
+{
+	if (UToolsContextCursorAPI* CachedValue = WeakCursorAPI.Get())
+	{
+		return CachedValue;
+	}
+	
+	if (const UEditorInteractiveToolsContext* Context = EditorInteractiveToolsContextWeak.Get())
+	{
+		if (const UContextObjectStore* const ContextObjectStore = Context->ContextObjectStore)
 		{
-			const int32 Mode = UE::Editor::ViewportInteractions::CVarMouseRestoration.GetValueOnAnyThread();
-			switch (Mode)
+			if (UToolsContextCursorAPI* FoundApi = ContextObjectStore->FindContext<UToolsContextCursorAPI>())
 			{
-			case 1: // Reset the mouse back to its original position (parity with legacy)
-				EditorViewportClient->Viewport->SetMouse(HiddenCursorPosition.X, HiddenCursorPosition.Y);
-				break;
-			case 2: // Reset the mouse to original position only when the mouse is no longer within the viewport
+				WeakCursorAPI = FoundApi;
+				return FoundApi;
+			}
+		}
+	}
+	
+	return nullptr;
+}
+
+void UViewportInteractionsBehaviorSource::CacheCursorPosition()
+{
+	if (const FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	{
+		HiddenCursorPosition = FIntPoint(
+			EditorViewportClient->Viewport->GetMouseX(),
+			EditorViewportClient->Viewport->GetMouseY()
+		);
+	}
+}
+
+void UViewportInteractionsBehaviorSource::RestoreCursorPosition()
+{
+	if (!HiddenCursorPosition.IsSet())
+	{
+		return;
+	}
+
+	if (FEditorViewportClient* EditorViewportClient = GetEditorViewportClient())
+	{
+		const FIntPoint CursorPosition = HiddenCursorPosition.GetValue();
+		
+		switch (UE::Editor::ViewportInteractions::CVarMouseRestoration.GetValueOnAnyThread())
+		{
+		case 1: // Reset the mouse back to its original position (parity with legacy)
+			EditorViewportClient->Viewport->SetMouse(CursorPosition.X, CursorPosition.Y);
+			break;
+		case 2: // Reset the mouse to original position only when the mouse is no longer within the viewport
 			{
 				FIntPoint CurrentMousePosition;
 				EditorViewportClient->Viewport->GetMousePos(CurrentMousePosition);
 		
-				FIntPoint Size = EditorViewportClient->Viewport->GetSizeXY();
+				const FIntPoint Size = EditorViewportClient->Viewport->GetSizeXY();
 		
 				if (CurrentMousePosition.X < 0 || CurrentMousePosition.X > Size.X
 					|| CurrentMousePosition.Y < 0 || CurrentMousePosition.Y > Size.Y)
 				{
-					EditorViewportClient->Viewport->SetMouse(HiddenCursorPosition.X, HiddenCursorPosition.Y);				
+					EditorViewportClient->Viewport->SetMouse(CursorPosition.X, CursorPosition.Y);				
 				}
 				break;
 			}
-			default:
-				break;
-			}
+		default:
+			break;
 		}
 	}
+	
+	HiddenCursorPosition.Reset();
 }
 
 bool UViewportInteractionsBehaviorSource::IsMouseLooking() const
@@ -587,7 +633,10 @@ void UViewportInteractionsBehaviorSource::SetIsMouseLooking(bool bInIsLooking)
 	{
 		if (bInIsLooking)
 		{
-			SetMouseCursorOverride(CursorOverride);
+			if (CursorOverride.IsSet())
+			{
+				SetMouseCursorOverride(CursorOverride.GetValue());
+			}
 		}
 		else
 		{
