@@ -836,9 +836,9 @@ FText FText::AsMemory(uint64 NumBytes, EMemoryUnitStandard UnitStandard)
 
 FText FText::AsMemory(uint64 NumBytes, EMemoryUnit Unit, const FNumberFormattingOptions* const Options, const FCulturePtr& TargetCulture)
 {
-	if (Unit == EMemoryUnit::Auto)
+	if (Unit == EMemoryUnit::Auto_IEC || Unit == EMemoryUnit::Auto_SI)
 	{
-		return FText::AsMemory(NumBytes, Options, TargetCulture);
+		return FText::AsMemory(NumBytes, Options, TargetCulture, Unit == EMemoryUnit::Auto_IEC ? EMemoryUnitStandard::IEC : EMemoryUnitStandard::SI);
 	}
 
 	checkf(FInternationalization::Get().IsInitialized() == true, TEXT("FInternationalization is not initialized. An FText formatting method was likely used in static object initialization - this is not supported."));
@@ -851,10 +851,15 @@ FText FText::AsMemory(uint64 NumBytes, EMemoryUnit Unit, const FNumberFormatting
 		return FText::Format(NSLOCTEXT("Internationalization", "ComputerMemoryFormatting", "{Number} {Unit}"), Args);
 	}
 
-	static const TCHAR* IECPrefixes = TEXT("KMGTPE");
-	static const TCHAR* SIPrefixes  = TEXT("kMGTPE");
+	static_assert((int32)EMemoryUnit::Unit_EiB - (int32)EMemoryUnit::Unit_KiB == 5, "IEC units must be contiguous in ascending order from Unit_KiB to Unit_EiB");
+	static_assert((int32)EMemoryUnit::Unit_EB - (int32)EMemoryUnit::Unit_KB == 5, "SI units must be contiguous in ascending order from Unit_KB to Unit_EB");
+	static_assert((int32)EMemoryUnit::Auto_SI > (int32)EMemoryUnit::Unit_EiB, "Auto_SI must be ordered after all IEC units for the bIEC range check to be correct");
+	static_assert((int32)EMemoryUnit::Unit_KB > (int32)EMemoryUnit::Auto_SI, "SI units must be ordered after Auto_SI for the offset calculation to be correct");
 
-	const bool bIEC = (Unit <= EMemoryUnit::Unit_EiB);
+	static const TCHAR* IECPrefixes = TEXT("KMGTPE");
+	static const TCHAR* SIPrefixes = TEXT("kMGTPE");
+
+	const bool bIEC = (Unit >= EMemoryUnit::Unit_KiB && Unit <= EMemoryUnit::Unit_EiB);
 	const int32 PrefixIndex = bIEC
 		? (int32)Unit - (int32)EMemoryUnit::Unit_KiB
 		: (int32)Unit - (int32)EMemoryUnit::Unit_KB;

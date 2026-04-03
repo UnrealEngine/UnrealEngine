@@ -389,34 +389,88 @@ public:
 					.SetMinimumFractionalDigits(0)
 					.SetMaximumFractionalDigits(3);
 
-				// Auto delegates to existing IEC behavior
-				TEST_UNIT(0, EMemoryUnit::Auto, "0 B");
-				TEST_UNIT(500, EMemoryUnit::Auto, "500 B");
-				TEST_UNIT(1048576, EMemoryUnit::Auto, "1 MiB");
+				// --- Auto_IEC (These will map to FText::AsMemory() not accepting EMemoryUnit) ---
+				// Bytes range: 0, 1, and just below the 1 KiB boundary
+				TEST_UNIT(0, EMemoryUnit::Auto_IEC, "0 B");
+				TEST_UNIT(1, EMemoryUnit::Auto_IEC, "1 B");
+				TEST_UNIT(1023, EMemoryUnit::Auto_IEC, "0.999 KiB");
+				
+				// Exact powers of 1024 (KiB through EiB)
+				TEST_UNIT(1024, EMemoryUnit::Auto_IEC, "1 KiB");
+				TEST_UNIT(1048576, EMemoryUnit::Auto_IEC, "1 MiB");
+				TEST_UNIT(1073741824, EMemoryUnit::Auto_IEC, "1 GiB");
+				TEST_UNIT(1099511627776, EMemoryUnit::Auto_IEC, "1 TiB");
+				TEST_UNIT(1125899906842624, EMemoryUnit::Auto_IEC, "1 PiB");
+				TEST_UNIT(1152921504606846976, EMemoryUnit::Auto_IEC, "1 EiB");
+				
+				// Just below the next boundary
+				TEST_UNIT(1048575, EMemoryUnit::Auto_IEC, "0.999 MiB");
+				TEST_UNIT(1073741823, EMemoryUnit::Auto_IEC, "0.999 GiB");
+				TEST_UNIT(1099511627775, EMemoryUnit::Auto_IEC, "0.999 TiB");
+				TEST_UNIT(1125899906842623, EMemoryUnit::Auto_IEC, "0.999 PiB");
+				TEST_UNIT(1152921504606846975, EMemoryUnit::Auto_IEC, "0.999 EiB");
 
-				// Explicit Bytes
+				// MAX uint64
+				TEST_UNIT(18446744073709551615ULL, EMemoryUnit::Auto_IEC, "15.999 EiB");
+
+				// --- Auto_SI (These will map to FText::AsMemory() not accepting EMemoryUnit) ---
+				// Bytes range: 0, 1, and just below the 1 kB boundary
+				TEST_UNIT(0, EMemoryUnit::Auto_SI, "0 B");
+				TEST_UNIT(1, EMemoryUnit::Auto_SI, "1 B");
+				TEST_UNIT(999, EMemoryUnit::Auto_SI, "999 B");
+
+				// Exact powers of 1000 (kB through EB)
+				TEST_UNIT(1000, EMemoryUnit::Auto_SI, "1 kB");
+				TEST_UNIT(1000000, EMemoryUnit::Auto_SI, "1 MB");
+				TEST_UNIT(1000000000, EMemoryUnit::Auto_SI, "1 GB");
+				TEST_UNIT(1000000000000, EMemoryUnit::Auto_SI, "1 TB");
+				TEST_UNIT(1000000000000000, EMemoryUnit::Auto_SI, "1 PB");
+				TEST_UNIT(1000000000000000000, EMemoryUnit::Auto_SI, "1 EB");
+
+				// Just below the next boundary
+				TEST_UNIT(999999, EMemoryUnit::Auto_SI, "999.999 kB");
+				TEST_UNIT(999999999, EMemoryUnit::Auto_SI, "999.999 MB");
+				TEST_UNIT(999999999999, EMemoryUnit::Auto_SI, "999.999 GB");
+				TEST_UNIT(999999999999999, EMemoryUnit::Auto_SI, "999.999 TB");
+				TEST_UNIT(999999999999999999, EMemoryUnit::Auto_SI, "999.999 PB");
+
+				// MAX uint64
+				TEST_UNIT(18446744073709551615ULL, EMemoryUnit::Auto_SI, "18.446 EB");
+
+				// --- Unit_Bytes ---
+				// Always formats as bytes regardless of magnitude
 				TEST_UNIT(0, EMemoryUnit::Unit_Bytes, "0 B");
 				TEST_UNIT(1, EMemoryUnit::Unit_Bytes, "1 B");
 				TEST_UNIT(999, EMemoryUnit::Unit_Bytes, "999 B");
+				TEST_UNIT(1024, EMemoryUnit::Unit_Bytes, "1,024 B");
 
-				// IEC units - exact powers of 1024
+				// --- Explicit IEC units ---
+				// Exact powers
 				TEST_UNIT(1024, EMemoryUnit::Unit_KiB, "1 KiB");
 				TEST_UNIT(1048576, EMemoryUnit::Unit_MiB, "1 MiB");
 				TEST_UNIT(1073741824, EMemoryUnit::Unit_GiB, "1 GiB");
 				TEST_UNIT(1099511627776, EMemoryUnit::Unit_TiB, "1 TiB");
 				TEST_UNIT(1125899906842624, EMemoryUnit::Unit_PiB, "1 PiB");
 				TEST_UNIT(1152921504606846976, EMemoryUnit::Unit_EiB, "1 EiB");
+				// Fractional values
+				TEST_UNIT(512, EMemoryUnit::Unit_KiB, "0.5 KiB");
+				TEST_UNIT(1536, EMemoryUnit::Unit_KiB, "1.5 KiB");
+				// MAX uint64 under explicit unit (float division: 18446744073709551615 / 1024^6 = ~16)
+				TEST_UNIT(18446744073709551615ULL, EMemoryUnit::Unit_EiB, "16 EiB");
 
-				// SI units - exact powers of 1000
+				// --- Explicit SI units ---
+				// Exact powers
 				TEST_UNIT(1000, EMemoryUnit::Unit_KB, "1 kB");
 				TEST_UNIT(1000000, EMemoryUnit::Unit_MB, "1 MB");
 				TEST_UNIT(1000000000, EMemoryUnit::Unit_GB, "1 GB");
 				TEST_UNIT(1000000000000, EMemoryUnit::Unit_TB, "1 TB");
 				TEST_UNIT(1000000000000000, EMemoryUnit::Unit_PB, "1 PB");
-				TEST_UNIT(1000000000000000000, EMemoryUnit::Unit_EB,  "1 EB");
-
-				// max uint64: float-based division yields 16 EiB (vs 15.999 from the integer-division path in the old overload)
-				TEST_UNIT(18446744073709551615ULL, EMemoryUnit::Unit_EiB, "16 EiB");
+				TEST_UNIT(1000000000000000000, EMemoryUnit::Unit_EB, "1 EB");
+				// Fractional values
+				TEST_UNIT(500, EMemoryUnit::Unit_KB, "0.5 kB");
+				TEST_UNIT(1500, EMemoryUnit::Unit_KB, "1.5 kB");
+				// MAX uint64 under explicit unit (float division: 18446744073709551615 / 1000^6 = ~18.447)
+				TEST_UNIT(18446744073709551615ULL, EMemoryUnit::Unit_EB, "18.447 EB");
 			}
 #undef TEST_UNIT
 
