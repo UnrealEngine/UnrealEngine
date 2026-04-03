@@ -715,7 +715,7 @@ void UMaterialInterface::PrecacheDefaultMaterialPSOs()
 
 void UMaterialInterface::PrecacheFallbackMaterialPSOs(UMaterialInterface* MaterialInterface)
 {
-	if (!GIsRHIInitialized)
+	if (!GIsRHIInitialized || (MaterialInterface == nullptr))
 	{
 		return;
 	}
