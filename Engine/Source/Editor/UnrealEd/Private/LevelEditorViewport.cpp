@@ -94,6 +94,7 @@
 #include "EditorInteractiveGizmoManager.h"
 #include "EditorWorldExtension.h"
 #include "VREditorMode.h"
+#include "ViewportClientNavigationHelper.h"
 #include "ViewportWorldInteraction.h"
 #include "Subsystems/BrushEditingSubsystem.h"
 #include "Engine/VolumeTexture.h"
@@ -2685,7 +2686,10 @@ void FLevelEditorViewportClient::PerspectiveCameraMoved()
 	// If any other viewports have this actor locked too, we need to update them
 	if( GetActiveActorLock().IsValid() )
 	{
-		UpdateLockedActorViewports(GetActiveActorLock().Get(), false);
+		// Skip hit proxy invalidation during mouse-look rotation since the user is not clicking on anything
+		constexpr bool bCheckRealtime = false;
+		const bool bInvalidateHitProxies = !(ViewportNavigationHelper && ViewportNavigationHelper->bIsMouseLooking);
+		UpdateLockedActorViewports(GetActiveActorLock().Get(), bCheckRealtime, bInvalidateHitProxies);
 	}
 
 	// Broadcast 'camera moved' delegate
@@ -4235,7 +4239,9 @@ void FLevelEditorViewportClient::MoveLockedActorToCamera()
 		FScopedLevelDirtied LevelDirtyCallback;
 		LevelDirtyCallback.Request();
 
-		RedrawAllViewportsIntoThisScene();
+		// Skip hit proxy invalidation during mouse-look rotation since the user is not clicking on anything
+		const bool bInvalidateHitProxies = !(ViewportNavigationHelper && ViewportNavigationHelper->bIsMouseLooking);
+		GEditor->RedrawLevelEditingViewports(bInvalidateHitProxies);
 	}
 }
 
@@ -4305,7 +4311,7 @@ UTypedElementSelectionSet* FLevelEditorViewportClient::GetMutableSelectionSet() 
 	return LevelEditor ? LevelEditor->GetMutableElementSelectionSet() : GEditor->GetSelectedActors()->GetElementSelectionSet();
 }
 
-void FLevelEditorViewportClient::MoveCameraToLockedActor()
+void FLevelEditorViewportClient::MoveCameraToLockedActor(const bool bInvalidateHitProxies)
 {
 	// Do a slightly shorter version of the code in UpdateViewForLockedActor where we don't care about
 	// post-process settings.
@@ -4348,7 +4354,8 @@ void FLevelEditorViewportClient::MoveCameraToLockedActor()
 			}
 		}
 
-		Invalidate();
+		constexpr bool bInvalidateChildViews = true;
+		Invalidate(bInvalidateChildViews, bInvalidateHitProxies);
 	}
 }
 
@@ -4501,24 +4508,24 @@ bool FLevelEditorViewportClient::IsAnyActorLocked() const
 	return GetActiveActorLock().IsValid();
 }
 
-void FLevelEditorViewportClient::UpdateLockedActorViewports(const AActor* InActor, const bool bCheckRealtime)
+void FLevelEditorViewportClient::UpdateLockedActorViewports(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies)
 {
 	// Loop through all the other viewports, checking to see if the camera needs updating based on the locked actor
 	for (FLevelEditorViewportClient* Client : GEditor->GetLevelViewportClients())
 	{
 		if( Client && Client != this )
 		{
-			Client->UpdateLockedActorViewport(InActor, bCheckRealtime);
+			Client->UpdateLockedActorViewport(InActor, bCheckRealtime, bInvalidateHitProxies);
 		}
 	}
 }
 
-void FLevelEditorViewportClient::UpdateLockedActorViewport(const AActor* InActor, const bool bCheckRealtime)
+void FLevelEditorViewportClient::UpdateLockedActorViewport(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies)
 {
 	// If this viewport has the actor locked and we need to update the camera, then do so
 	if( IsActorLocked(InActor) && ( !bCheckRealtime || IsRealtime() ) )
 	{
-		MoveCameraToLockedActor();
+		MoveCameraToLockedActor(bInvalidateHitProxies);
 	}
 }
 

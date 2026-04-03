@@ -325,8 +325,9 @@ public:
 
 	/**
 	 * Moves the viewport camera according to the locked actors location and rotation
+	 * @param bInvalidateHitProxies Whether to invalidate hit proxies when refreshing the viewport. Set to false during mouse-look to avoid unnecessary rebuilds.
 	 */
-	UNREALED_API void MoveCameraToLockedActor();
+	UNREALED_API void MoveCameraToLockedActor(const bool bInvalidateHitProxies = true);
 
 	/**
 	 * Check to see if this actor is locked by the viewport
@@ -765,9 +766,19 @@ private:
 
 	/**
 	 * Checks to see the viewports locked actor need updating
+	 * @param InActor The actor to check against each viewport's locked actor.
+	 * @param bCheckRealtime If true, only update viewports that have realtime enabled.
+	 * @param bInvalidateHitProxies Whether to invalidate hit proxies when refreshing the viewport. Set to false during mouse-look to avoid unnecessary rebuilds.
 	 */
-	UNREALED_API void UpdateLockedActorViewports(const AActor* InActor, const bool bCheckRealtime);
-	UNREALED_API void UpdateLockedActorViewport(const AActor* InActor, const bool bCheckRealtime);
+	UNREALED_API void UpdateLockedActorViewports(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies = true);
+
+	/**
+	 * Checks to see the viewports locked actor need updating
+	 * @param InActor The actor to check against this viewport's locked actor.
+	 * @param bCheckRealtime If true, only update this viewport if realtime is enabled.
+	 * @param bInvalidateHitProxies Whether to invalidate hit proxies when refreshing the viewport. Set to false during mouse-look to avoid unnecessary rebuilds.
+	 */
+	UNREALED_API void UpdateLockedActorViewport(const AActor* InActor, const bool bCheckRealtime, const bool bInvalidateHitProxies = true);
 
 	/**
 	 * Moves the locked actor according to the viewport cameras location and rotation

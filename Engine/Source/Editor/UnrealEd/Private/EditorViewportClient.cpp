@@ -2383,7 +2383,7 @@ void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 		if ((bTransformDifferent || bFOVDifferent) && !bDisableInput)
 		{
 			// Something has changed!
-			const bool bInvalidateChildViews=true;
+			constexpr bool bInvalidateChildViews=true;
 
 			// When flying the camera around the hit proxies don't need to be invalidated since we are flying around and not clicking on anything
 			const bool bInvalidateHitProxies = bIsITFInteractions
