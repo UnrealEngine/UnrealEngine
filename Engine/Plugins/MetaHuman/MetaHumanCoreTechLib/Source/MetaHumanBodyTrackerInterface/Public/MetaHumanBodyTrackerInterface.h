@@ -73,6 +73,9 @@ public:
 
 		FFrameRange ImageSequenceRange;
 
+		bool bSkipPreview = false;
+		class UMetaHumanPerformance* Performance = nullptr;
+
 		TSharedPtr<FBodyTrackerDataInterface> BodyTrackerData;
 	};
 

@@ -275,7 +275,7 @@ public:
 	bool bEasyToEditControlCurves = false;
 
 	/* Flag indicating if performance predictive solver preview should be skipped */
-	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Processing Parameters", meta = (EditCondition = "InputType == EDataInputType::DepthFootage || (InputType == EDataInputType::MonoFootage && BodyTrackerMode == EMetaHumanBodyTrackerMode::Offline)", EditConditionHides))
 	bool bSkipPreview = false;
 
 	/* Flag indicating if filtering should be skipped */
