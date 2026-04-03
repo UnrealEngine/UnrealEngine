@@ -2907,6 +2907,8 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 	InternalGameplayTags = OutputData.InternalGameplayTags;
 	RebuildAllGameplayTags();
 
+	DispatchUnexpectedTagDriftEvents(PreviousGameplayTags, InternalGameplayTags, OutputData.Events, TimeStep);
+
 	DispatchSimulationEvents(OutputData);
 
 	// This is for things like the ground info that we want to cache and interpolate but isn't part of the networked sync state.
@@ -2916,8 +2918,6 @@ void UMoverComponent::SetSimulationOutput(const FMoverTimeStep& TimeStep, const 
 
 void UMoverComponent::DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData)
 {
-	DispatchUnexpectedTagDriftEvents(PreviousGameplayTags, InternalGameplayTags, OutputData.Events, TimeStep);
-
 	for (const TSharedPtr<FMoverSimulationEventData>& EventData : OutputData.Events)
 	{
 		if (const FMoverSimulationEventData* Data = EventData.Get())
