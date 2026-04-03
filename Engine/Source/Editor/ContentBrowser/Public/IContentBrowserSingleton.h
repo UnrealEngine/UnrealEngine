@@ -189,6 +189,12 @@ struct FAssetPickerConfig
 	/** A pointer to an existing delegate that, when executed, will refresh the asset view. */
 	TArray<FRefreshAssetViewDelegate*> RefreshAssetViewDelegates;
 
+	/** A pointer to an existing delegate that, when executed, will save the asset view settings. */
+	TArray<FSaveAssetViewSettingsDelegate*> SaveAssetViewSettingsDelegates;
+
+	/** A pointer to an existing delegate that, when executed, will load/restore the asset view settings. */
+	TArray<FLoadAssetViewSettingsDelegate*> LoadAssetViewSettingsDelegates;
+
 	/** The asset registry filter to use to cull results */
 	FARFilter Filter;
 
@@ -245,6 +251,9 @@ struct FAssetPickerConfig
 
 	/** The delegate that fires when any number of assets are dragged */
 	FOnAssetsDragged OnAssetsDragged;
+
+	/** Fires when the user changes which columns are hidden in the column or list view. Useful for syncing column state. */
+	FOnColumnVisibilityChanged OnColumnVisibilityChanged;
 
 	/** The delegate that fires when an asset is right clicked and a context menu is requested */
 	FOnGetAssetContextMenu OnGetAssetContextMenu;

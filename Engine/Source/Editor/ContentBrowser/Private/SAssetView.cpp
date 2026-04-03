@@ -1429,6 +1429,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	HiddenColumnNames = DefaultHiddenColumnNames = InArgs._HiddenColumnNames;
 	ListHiddenColumnNames = DefaultListHiddenColumnNames = InArgs._ListHiddenColumnNames;
 	CustomColumns = InArgs._CustomColumns;
+	OnColumnVisibilityChanged = InArgs._OnColumnVisibilityChanged;
 	OnSearchOptionsChanged = InArgs._OnSearchOptionsChanged;
 	bShowPathViewFilters = InArgs._bShowPathViewFilters;
 	OnExtendAssetViewOptionsMenuContext = InArgs._OnExtendAssetViewOptionsMenuContext;
@@ -6718,6 +6719,8 @@ void SAssetView::OnHiddenColumnsChanged()
 
 		UAssetViewConfig::Get()->SaveEditorConfig();
 	}
+
+	OnColumnVisibilityChanged.ExecuteIfBound(*HiddenColumnsToUse);
 }
 
 bool SAssetView::ShouldColumnGenerateWidget(const FString ColumnName) const

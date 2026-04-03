@@ -28,4 +28,12 @@ public:
 	/** If true, when user starts PIE any UAF assets requiring compilation will automatically be compiled */
 	UPROPERTY(EditAnywhere, Category="UAF", Config)
 	bool bAutoCompileOutOfDateAssets = true;
+
+	/** Default columns to hide in the UAF Browser asset list. Applies to all browser instances (docked, sidebar, drawer). */
+	UPROPERTY(EditAnywhere, Category="UAF|Browser", Config)
+	TArray<FString> UAFBrowserHiddenColumns;
+
+	/** Broadcasts to synchronize column visibility across all browser instances. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnBrowserHiddenColumnsChanged, const TArray<FString>& /*HiddenColumnIds*/);
+	FOnBrowserHiddenColumnsChanged OnBrowserHiddenColumnsChanged;
 };

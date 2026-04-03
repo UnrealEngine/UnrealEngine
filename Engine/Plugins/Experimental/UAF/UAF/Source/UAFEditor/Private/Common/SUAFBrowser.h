@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ContentBrowserDelegates.h"
 #include "Framework/Docking/TabManager.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Layout/SSplitter.h"
@@ -41,6 +42,8 @@ public:
 	SLATE_END_ARGS()
 
 public:
+
+	virtual ~SUAFBrowser() override;
 
 	void Construct(const FArguments& InArgs, const TSharedPtr<UE::Workspace::IWorkspaceEditor>& InHostingApp, ETabState::Type InTabState);
 
@@ -86,6 +89,12 @@ private:
 	/** Callback for when assets are dragged */
 	void OnAssetsDragged(const TArray<FAssetData>& InAssetData);
 
+	/** Callback to sync settings changes across UAF Browser instances */
+	void OnExternalColumnVisibilityChanged(const TArray<FString>& HiddenColumnIds);
+
+	/** Callback to write column visibility changes to .ini & UAF settings */
+	void OnBrowserColumnVisibilityChanged(const TArray<FString>& HiddenColumnIds);
+
 private:
 
 	/** App Hosting this Browser, to query settings against */
@@ -105,6 +114,12 @@ private:
 	 * update if swapping betweeen assets of the same type
 	 */
 	TWeakPtr<IUAFAssetPreview> AssetPreviewWidgetWeak = nullptr;
+
+	/** Delegate write asset browser config .ini  whenever changes occur. */
+	FSaveAssetViewSettingsDelegate SaveAssetViewSettingsDelegate;
+
+	/** Delegate fired to refresh asset browser whenever config .ini changes occur. */
+	FLoadAssetViewSettingsDelegate LoadAssetViewSettingsDelegate;
 };
 
 } // namespace UE::UAF::Editor

@@ -63,6 +63,12 @@ DECLARE_DELEGATE_OneParam(FSyncToAssetsDelegate, const TArray< FAssetData >& /*A
 /** Called to force the asset view to refresh */
 DECLARE_DELEGATE_OneParam(FRefreshAssetViewDelegate, bool /*UpdateSources*/);
 
+/** Called to save the asset view settings (column widths, sort order, hidden columns, etc.) */
+DECLARE_DELEGATE(FSaveAssetViewSettingsDelegate);
+
+/** Called to load/restore the asset view settings */
+DECLARE_DELEGATE(FLoadAssetViewSettingsDelegate);
+
 /** Called to set a new filter for an existing asset picker */
 DECLARE_DELEGATE_OneParam(FSetARFilterDelegate, const FARFilter& /*NewFilter*/);
 
@@ -77,6 +83,9 @@ DECLARE_DELEGATE_TwoParams(FOnAssetsActivated, const TArray<FAssetData>& /*Activ
 
 /** Called when asset(s) are dragged in the asset view */
 DECLARE_DELEGATE_OneParam(FOnAssetsDragged, const TArray<FAssetData>& /*DraggedAssets*/);
+
+/** Called when the user changes which columns are hidden in the asset column/list view */
+DECLARE_DELEGATE_OneParam(FOnColumnVisibilityChanged, const TArray<FString>& /*HiddenColumnIds*/);
 
 /** Called when an asset is double clicked in the asset view */
 DECLARE_DELEGATE_OneParam(FOnAssetDoubleClicked, const FAssetData& /*AssetData*/);

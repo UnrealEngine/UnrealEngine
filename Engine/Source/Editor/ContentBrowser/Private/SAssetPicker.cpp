@@ -154,6 +154,22 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 		}
 	}
 
+	for (auto DelegateIt = InArgs._AssetPickerConfig.SaveAssetViewSettingsDelegates.CreateConstIterator(); DelegateIt; ++DelegateIt)
+	{
+		if ((*DelegateIt) != nullptr)
+		{
+			(**DelegateIt) = FSaveAssetViewSettingsDelegate::CreateSP(this, &SAssetPicker::SaveSettings);
+		}
+	}
+
+	for (auto DelegateIt = InArgs._AssetPickerConfig.LoadAssetViewSettingsDelegates.CreateConstIterator(); DelegateIt; ++DelegateIt)
+	{
+		if ((*DelegateIt) != nullptr)
+		{
+			(**DelegateIt) = FLoadAssetViewSettingsDelegate::CreateSP(this, &SAssetPicker::LoadSettings);
+		}
+	}
+
 	TSharedRef<SVerticalBox> VerticalBox = SNew(SVerticalBox);
 
 	ChildSlot
@@ -386,6 +402,7 @@ void SAssetPicker::Construct( const FArguments& InArgs )
 		.HiddenColumnNames(InArgs._AssetPickerConfig.HiddenColumnNames)
 		.ListHiddenColumnNames(InArgs._AssetPickerConfig.ListHiddenColumnNames)
 		.CustomColumns(InArgs._AssetPickerConfig.CustomColumns)
+		.OnColumnVisibilityChanged(InArgs._AssetPickerConfig.OnColumnVisibilityChanged)
 		.OnSearchOptionsChanged(this, &SAssetPicker::HandleSearchSettingsChanged)
 		.InitialThumbnailSize(InArgs._AssetPickerConfig.InitialThumbnailSize)
 		.AssetViewOptionsProfile(InArgs._AssetPickerConfig.AssetViewOptionsProfile)

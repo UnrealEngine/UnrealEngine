@@ -13,6 +13,8 @@
 #include "IContentBrowserSingleton.h"
 #include "IWorkspaceEditor.h"
 #include "IWorkspaceEditorModule.h"
+#include "Misc/ConfigCacheIni.h"
+#include "SAssetView.h"
 #include "Sound/SoundWave.h"
 #include "Settings/UAFEditorProjectSettings.h"
 #include "Settings/UAFEditorUserSettings.h"
@@ -31,10 +33,24 @@
 namespace UE::UAF::Editor
 {
 
+
+SUAFBrowser::~SUAFBrowser()
+{
+	if (UUAFEditorUserSettings* UAFSettings = GetMutableDefault<UUAFEditorUserSettings>())
+	{
+		UAFSettings->OnBrowserHiddenColumnsChanged.RemoveAll(this);
+	}
+}
+
 void SUAFBrowser::Construct(const FArguments& InArgs, const TSharedPtr<UE::Workspace::IWorkspaceEditor>& InHostingApp, ETabState::Type InTabState)
 {
 	WeakHostingApp = InHostingApp;
 	TabState = InTabState;
+
+	if (UUAFEditorUserSettings* UAFSettings = GetMutableDefault<UUAFEditorUserSettings>())
+	{
+		UAFSettings->OnBrowserHiddenColumnsChanged.AddSP(this, &SUAFBrowser::OnExternalColumnVisibilityChanged);
+	}
 
 	FMargin DrawerPadding = TabState == ETabState::SidebarTab || TabState == ETabState::StatusbarTab
 		? 4.0f
@@ -132,13 +148,27 @@ TSharedRef<SWidget> SUAFBrowser::Construct_GetAssetPreviewNotSupportedWidget()
 
 void SUAFBrowser::OnOverrideAssetPickerConfig(FAssetPickerConfig& Config)
 {
-	// @TODO: Meet with product design & choose defaults
+	static const FString ContentBrowserIniSection = TEXT("ContentBrowser");
+	static const FString UAFBrowserConfigName = TEXT("UAFBrowser");
+
 	Config.OnExtendAssetPickerTopBar.BindSP(this, &SUAFBrowser::OnExtendAssetPickerTopBar);
-	Config.InitialAssetViewType = EAssetViewType::Column;
 	Config.bAddFilterUI = true;
 	Config.bAllowDragging = true;
-	//Config.bShowPathInColumnView = true;
-	//Config.bSortByPathInColumnView = true;
+	Config.bShowPathInColumnView = true;
+	Config.SaveSettingsName = UAFBrowserConfigName;
+
+	// Apply user-configurable defaults from UUAFEditorUserSettings.
+	if (const UUAFEditorUserSettings* UAFSettings = GetDefault<UUAFEditorUserSettings>())
+	{
+		// If the user hasn't set any view type, default to column view
+		int32 ViewType_Discarded = INDEX_NONE;
+		if (!GConfig->GetInt(*ContentBrowserIniSection, *(UAFBrowserConfigName + TEXT(".CurrentViewType")), ViewType_Discarded, GEditorPerProjectIni))
+		{
+			Config.InitialAssetViewType = EAssetViewType::Column;
+		}
+
+		Config.HiddenColumnNames = UAFSettings->UAFBrowserHiddenColumns;
+	}
 
 	Config.OnGetAssetContextMenu.Unbind();
 	Config.OnAssetsActivated.Unbind();
@@ -155,6 +185,9 @@ void SUAFBrowser::OnOverrideAssetPickerConfig(FAssetPickerConfig& Config)
 
 	Config.OnAssetSelected.BindSP(this, &SUAFBrowser::OnAssetSelected);
 	Config.OnAssetsDragged.BindSP(this, &SUAFBrowser::OnAssetsDragged);
+	Config.OnColumnVisibilityChanged.BindSP(this, &SUAFBrowser::OnBrowserColumnVisibilityChanged);
+	Config.SaveAssetViewSettingsDelegates.Add(&SaveAssetViewSettingsDelegate);
+	Config.LoadAssetViewSettingsDelegates.Add(&LoadAssetViewSettingsDelegate);
 }
 
 void SUAFBrowser::OnExtendAssetPickerTopBar(TSharedRef<SHorizontalBox> InAssetPickerTopBar)
@@ -311,6 +344,26 @@ void SUAFBrowser::OnAssetsDragged(const TArray<FAssetData>& InAssetData)
 		GEditor->GetEditorSubsystem<UStatusBarSubsystem>()->ForceDismissDrawer();
 		HostingApp->GetTabManager()->TryDismissSidebarTab(FUAFBrowserTabSummoner::SidebarTabID);
 	}
+}
+
+void SUAFBrowser::OnBrowserColumnVisibilityChanged(const TArray<FString>& HiddenColumnIds)
+{
+	if (UUAFEditorUserSettings* UAFSettings = GetMutableDefault<UUAFEditorUserSettings>())
+	{
+		UAFSettings->UAFBrowserHiddenColumns = HiddenColumnIds;
+		UAFSettings->SaveConfig();
+
+		// Write to .ini
+		SaveAssetViewSettingsDelegate.ExecuteIfBound();
+
+		UAFSettings->OnBrowserHiddenColumnsChanged.Broadcast(HiddenColumnIds);
+	}
+}
+
+void SUAFBrowser::OnExternalColumnVisibilityChanged(const TArray<FString>& HiddenColumnIds)
+{
+	// Read from .ini
+	LoadAssetViewSettingsDelegate.ExecuteIfBound();
 }
 
 } // namespace UE::UAF::Editor

@@ -340,6 +340,9 @@ public:
 		/** Custom columns that can be use specific */
 		SLATE_EVENT( FOnSearchOptionChanged, OnSearchOptionsChanged)
 
+		/** Called when the user changes column visibility. */
+		SLATE_EVENT( FOnColumnVisibilityChanged, OnColumnVisibilityChanged )
+
 		/** The content browser that owns this view if any */
 		SLATE_ARGUMENT(TSharedPtr<SContentBrowser>, OwningContentBrowser)
 
@@ -1179,6 +1182,9 @@ private:
 
 	/** Called when a search option changes to notify that results should be rebuilt */
 	FOnSearchOptionChanged OnSearchOptionsChanged;
+
+	/** Called when the user changes column visibility */
+	FOnColumnVisibilityChanged OnColumnVisibilityChanged;
 
 	/** Called when opening view options menu */
 	FOnExtendAssetViewOptionsMenuContext OnExtendAssetViewOptionsMenuContext;
