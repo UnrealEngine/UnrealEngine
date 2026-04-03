@@ -49,7 +49,6 @@ public class TraceTrimmerTarget : TargetRules
 		GlobalDefinitions.Add("UE_TRACE_ANALYSIS_DEBUG_API=0");
 		GlobalDefinitions.Add("UE_TRACE_ANALYSIS_DEBUG=0");
 		GlobalDefinitions.Add("UE_TRACE_ANALYSIS_DEBUG_LOG_IMPL=1");
-		GlobalDefinitions.Add("UE_TRACE_ANALYSIS_DEBUG_LEVEL=2");
 
 		//GlobalDefinitions.Add("_CRT_SECURE_NO_WARNINGS");
 		//GlobalDefinitions.Add("_CRT_NONSTDC_NO_WARNINGS");

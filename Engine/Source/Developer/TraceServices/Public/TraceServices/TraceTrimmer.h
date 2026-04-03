@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Containers/AnsiString.h"
+#include "Templates/UniquePtr.h"
 
 // TraceAnalysis
 #include "Trace/Analysis.h"
@@ -11,6 +12,8 @@
 #include "Trace/OutDataStream.h"
 
 #include <limits>
+
+#define UE_API TRACESERVICES_API
 
 namespace TraceServices {
 
@@ -46,16 +49,38 @@ struct FTrimParameters
 	FAnsiString Exclude;
 };
 
+class ITrimAnalysisProcessor
+{
+public:
+	ITrimAnalysisProcessor() = default;
+	virtual ~ITrimAnalysisProcessor() = default;
+
+	/** Checks if this object instance is valid and currently processing */
+	virtual bool IsActive() const = 0;
+
+	/** End processing a trace stream. */
+	virtual void Stop() = 0;
+
+	/** Wait for the entire stream to have been processed and analyzed. */
+	virtual void Wait() = 0;
+
+	/** Pause or resume the processing.
+	 * @param bState Pause if true, resume if false. */
+	virtual void Pause(bool bState) = 0;
+};
+
 /**
  * Trims a trace stream using the provided parameters.
- * The function starts the trimming process and returns the FAnalysisProcessor. The caller is responsible for waiting the processor to complete.
+ * The function starts the trimming process and returns immediately a unique pointer
+ * to the trim analysis processor object.
+ * The caller is responsible for waiting the processor to complete.
  *
  * @param Parameters The trim process parameters
  * @param InputDataStream The input data stream
  * @param OutputDataStream The output data stream
- * @returns the analysis processor object
+ * @returns a unique pointer to the trim analysis processor object
  */
-TRACESERVICES_API UE::Trace::FAnalysisProcessor TrimAsync(FTrimParameters& Parameters, UE::Trace::IInDataStream& InputDataStream, UE::Trace::IOutDataStream& OutputDataStream);
+UE_API TUniquePtr<ITrimAnalysisProcessor> TrimAsync(FTrimParameters& Parameters, UE::Trace::IInDataStream& InputDataStream, UE::Trace::IOutDataStream& OutputDataStream);
 
 /**
  * Trims a trace stream using the provided parameters.
@@ -66,6 +91,8 @@ TRACESERVICES_API UE::Trace::FAnalysisProcessor TrimAsync(FTrimParameters& Param
  * @param OutputDataStream The output data stream
  * @returns 0 if the trim process is completed successfully, non-zero otherwise
  */
-TRACESERVICES_API int32 Trim(FTrimParameters& Parameters, UE::Trace::IInDataStream& InputDataStream, UE::Trace::IOutDataStream& OutputDataStream);
+UE_API int32 Trim(FTrimParameters& Parameters, UE::Trace::IInDataStream& InputDataStream, UE::Trace::IOutDataStream& OutputDataStream);
 
 } // namespace TraceServices
+
+#undef UE_API
