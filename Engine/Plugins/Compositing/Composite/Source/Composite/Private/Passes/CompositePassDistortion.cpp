@@ -15,10 +15,10 @@
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "SceneView.h"
 
-class FCompositeDistortionShader : public FGlobalShader
+class FCompositePassDistortionShader : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FCompositeDistortionShader);
-	SHADER_USE_PARAMETER_STRUCT(FCompositeDistortionShader, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FCompositePassDistortionShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositePassDistortionShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
@@ -31,7 +31,7 @@ class FCompositeDistortionShader : public FGlobalShader
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
-IMPLEMENT_GLOBAL_SHADER(FCompositeDistortionShader, "/Plugin/Composite/Private/CompositeDistortion.usf", "MainPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FCompositePassDistortionShader, "/Plugin/Composite/Private/CompositeDistortion.usf", "MainPS", SF_Pixel);
 
 DECLARE_GPU_STAT_NAMED(FCompositeDistortion, TEXT("Composite.Distortion"));
 
@@ -94,7 +94,7 @@ public:
 			FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 			FScreenPassTextureViewport Viewport = FScreenPassTextureViewport(Output);
 
-			FCompositeDistortionShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositeDistortionShader::FParameters>();
+			FCompositePassDistortionShader::FParameters* PassParameters = GraphBuilder.AllocParameters<FCompositePassDistortionShader::FParameters>();
 			// Always use bilinear: distortion resamples through a displacement LUT, mapping texels to fractional coordinates.
 			PassParameters->Input = GetScreenPassTextureInput(Input, TStaticSamplerState<SF_Bilinear>::GetRHI());
 			PassParameters->Output = GetScreenPassTextureViewportParameters(FScreenPassTextureViewport(Output));
@@ -126,7 +126,7 @@ public:
 
 			PassParameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-			TShaderMapRef<FCompositeDistortionShader> PixelShader(GlobalShaderMap);
+			TShaderMapRef<FCompositePassDistortionShader> PixelShader(GlobalShaderMap);
 			
 			FPixelShaderUtils::AddFullscreenPass(
 				GraphBuilder,

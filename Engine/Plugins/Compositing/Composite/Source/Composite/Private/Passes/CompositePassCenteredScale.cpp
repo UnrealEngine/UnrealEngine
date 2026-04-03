@@ -16,10 +16,10 @@
 
 DECLARE_GPU_STAT_NAMED(FCompositeCenteredScale, TEXT("Composite.CenteredScale"));
 
-class FCompositeCenteredScaleShader : public FGlobalShader
+class FCompositePassCenteredScaleShader : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FCompositeCenteredScaleShader);
-	SHADER_USE_PARAMETER_STRUCT(FCompositeCenteredScaleShader, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FCompositePassCenteredScaleShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositePassCenteredScaleShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
@@ -29,7 +29,7 @@ class FCompositeCenteredScaleShader : public FGlobalShader
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
-IMPLEMENT_GLOBAL_SHADER(FCompositeCenteredScaleShader, "/Plugin/Composite/Private/CompositeCenteredScale.usf", "MainPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FCompositePassCenteredScaleShader, "/Plugin/Composite/Private/CompositeCenteredScale.usf", "MainPS", SF_Pixel);
 
 
 namespace UE
@@ -60,7 +60,7 @@ namespace UE
 				}
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-				FCompositeCenteredScaleShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeCenteredScaleShader::FParameters>();
+				FCompositePassCenteredScaleShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassCenteredScaleShader::FParameters>();
 				FRHISamplerState* InputSampler = Metadata.GetSamplerState();
 				Parameters->Input = GetScreenPassTextureInput(Input, InputSampler);
 				Parameters->SvPositionToOutputViewportUV = FScreenTransform::ChangeTextureBasisFromTo(
@@ -74,7 +74,7 @@ namespace UE
 				Parameters->ScaleUV = ScaleUV;
 				Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-				TShaderMapRef<FCompositeCenteredScaleShader> PixelShader(GlobalShaderMap);
+				TShaderMapRef<FCompositePassCenteredScaleShader> PixelShader(GlobalShaderMap);
 				FPixelShaderUtils::AddFullscreenPass(
 					GraphBuilder,
 					GlobalShaderMap,

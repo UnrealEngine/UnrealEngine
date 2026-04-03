@@ -104,7 +104,7 @@ namespace UE
 				TShaderMapRef<FCompositePassDenoiseShader> ComputeShader(GlobalShaderMap);
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("CompositeCore.Denoise (%dx%d)", TextureSize.X, TextureSize.Y),
+					RDG_EVENT_NAME("Composite.Denoise (%dx%d)", TextureSize.X, TextureSize.Y),
 					ERDGPassFlags::Compute,
 					ComputeShader,
 					PassParameters,

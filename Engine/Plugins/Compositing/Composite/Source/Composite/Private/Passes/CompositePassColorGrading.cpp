@@ -19,10 +19,10 @@ BEGIN_SHADER_PARAMETER_STRUCT(FColorGradingPerRangeParameters, )
 	SHADER_PARAMETER(FVector4f, Offset)
 END_SHADER_PARAMETER_STRUCT()
 
-class FCompositeColorGradingShader : public FGlobalShader
+class FCompositePassColorGradingShader : public FGlobalShader
 {
-	DECLARE_GLOBAL_SHADER(FCompositeColorGradingShader);
-	SHADER_USE_PARAMETER_STRUCT(FCompositeColorGradingShader, FGlobalShader);
+	DECLARE_GLOBAL_SHADER(FCompositePassColorGradingShader);
+	SHADER_USE_PARAMETER_STRUCT(FCompositePassColorGradingShader, FGlobalShader);
 
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
@@ -55,7 +55,7 @@ class FCompositeColorGradingShader : public FGlobalShader
 		return Output;
 	}
 };
-IMPLEMENT_GLOBAL_SHADER(FCompositeColorGradingShader, "/Plugin/Composite/Private/CompositeColorGrading.usf", "MainPS", SF_Pixel);
+IMPLEMENT_GLOBAL_SHADER(FCompositePassColorGradingShader, "/Plugin/Composite/Private/CompositeColorGrading.usf", "MainPS", SF_Pixel);
 
 namespace UE::Composite::Private
 {
@@ -81,14 +81,14 @@ namespace UE::Composite::Private
 		}
 
 		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-		FCompositeColorGradingShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositeColorGradingShader::FParameters>();
+		FCompositePassColorGradingShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassColorGradingShader::FParameters>();
 		FRHISamplerState* InputSampler = Metadata.GetSamplerState();
 		Parameters->Input = GetScreenPassTextureInput(Input, InputSampler);
 		Parameters->WorkingColorSpace = GDefaultWorkingColorSpaceUniformBuffer.GetUniformBufferRef();
-		Parameters->Global = FCompositeColorGradingShader::ToParameters(ColorGradingSettings.Global);
-		Parameters->Shadows = FCompositeColorGradingShader::ToParameters(ColorGradingSettings.Shadows);
-		Parameters->Midtones = FCompositeColorGradingShader::ToParameters(ColorGradingSettings.Midtones);
-		Parameters->Highlights = FCompositeColorGradingShader::ToParameters(ColorGradingSettings.Highlights);
+		Parameters->Global = FCompositePassColorGradingShader::ToParameters(ColorGradingSettings.Global);
+		Parameters->Shadows = FCompositePassColorGradingShader::ToParameters(ColorGradingSettings.Shadows);
+		Parameters->Midtones = FCompositePassColorGradingShader::ToParameters(ColorGradingSettings.Midtones);
+		Parameters->Highlights = FCompositePassColorGradingShader::ToParameters(ColorGradingSettings.Highlights);
 		Parameters->bUnpremult = bUnpremult;
 		Parameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
 		Parameters->ShadowsMax = ColorGradingSettings.ShadowsMax;
@@ -102,7 +102,7 @@ namespace UE::Composite::Private
 			FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Input), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 		Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-		TShaderMapRef<FCompositeColorGradingShader> PixelShader(GlobalShaderMap);
+		TShaderMapRef<FCompositePassColorGradingShader> PixelShader(GlobalShaderMap);
 		FPixelShaderUtils::AddFullscreenPass(
 			GraphBuilder,
 			GlobalShaderMap,

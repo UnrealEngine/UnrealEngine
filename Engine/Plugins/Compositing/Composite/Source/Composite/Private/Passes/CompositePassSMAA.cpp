@@ -9,7 +9,7 @@
 #include "ScreenPass.h"
 #include "PostProcess/SubpixelMorphologicalAA.h"
 
-DECLARE_GPU_STAT_NAMED(FCompositeCoreSMAA, TEXT("CompositeCore.SMAA"));
+DECLARE_GPU_STAT_NAMED(FCompositeSMAA, TEXT("Composite.SMAA"));
 
 namespace UE
 {
@@ -26,7 +26,7 @@ namespace UE
 
 			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
 			{
-				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCoreSMAA, "CompositeCore.SMAA");
+				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeSMAA, "Composite.SMAA");
 
 				check(ValidateInputs(Inputs));
 
