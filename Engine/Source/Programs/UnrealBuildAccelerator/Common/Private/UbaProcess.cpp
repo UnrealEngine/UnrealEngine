@@ -2290,7 +2290,13 @@ namespace uba
 			auto attrGuard = MakeGuard([&]() { posix_spawnattr_destroy(&attr); });
 
 			// We set process group because we want to make sure that all processes get killed when ctrl-c is pressed
-			res = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP);
+			// We also reset the signal mask because UBA threads block SIGINT, and posix_spawn inherits the calling
+			// thread's signal mask - meaning spawned children would never receive SIGINT from ctrl-c
+			sigset_t emptymask;
+			sigemptyset(&emptymask);
+			res = posix_spawnattr_setsigmask(&attr, &emptymask);
+			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setsigmask (%s)"), strerror(errno));
+			res = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK);
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setflags (%s)"), strerror(errno));
 			res = posix_spawnattr_setpgroup(&attr, getpgrp());
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setpgroup (%s)"), strerror(errno));

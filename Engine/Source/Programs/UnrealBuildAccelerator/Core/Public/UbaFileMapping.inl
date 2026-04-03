@@ -195,6 +195,7 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 	int shmFd;
 	int lockFd;
 	char lockFilePath[128];
+	char uidName[64];
 
 	int retryCount = 4;
 	while (true)
@@ -219,7 +220,6 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 			continue;
 		}
 
-		char uidName[64];
 		GetMappingHandleName(uidName, uid);
 
 		int oflags = O_CREAT | O_RDWR | O_NOFOLLOW | O_EXCL;
@@ -227,17 +227,30 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 		if (shmFd != -1)
 			break;
 
+		int err = errno;
+		if (err == EEXIST)
+		{
+			// We hold the exclusive flock, so no other process owns this uid.
+			// The shm is an orphan from a previous run that lost its lock file
+			// (e.g. ftruncate failure). Unlink it and retry with a fresh shm.
+			shm_unlink(uidName);
+			shmFd = shm_open(uidName, oflags, S_IRUSR | S_IWUSR);
+			if (shmFd != -1)
+				break;
+			err = errno;
+		}
+
 		bool retry = retryCount-- > 0;
 
-		int err = errno;
 		auto logType = retry ? LogEntryType_Warning : LogEntryType_Error;
 		logger.Logf(logType, TC("Failed to create shm %s after getting lock-file %s (%s)"), uidName, lockFilePath, strerror(err));
+
+		remove(lockFilePath);
+		close(lockFd);
 
 		if (retry)
 			continue;
 
-		remove(lockFilePath);
-		close(lockFd);
 		SetLastError(err);
 		return {};
 	}
@@ -248,6 +261,7 @@ FileMappingHandle FileMapping_Create(Logger& logger, u32 flProtect, u64 maxSize,
 		{
 			SetLastError(errno);
 			close(shmFd);
+			shm_unlink(uidName);
 			remove(lockFilePath);
 			close(lockFd);
 			//UBA_ASSERTF(false, "Failed to truncate file mapping '%s' to size %llu (%s)", name, maxSize, strerror(errno));
