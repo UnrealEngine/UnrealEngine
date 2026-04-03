@@ -928,7 +928,7 @@ namespace JobDriver.Execution
 			FileReference[] automationToolPaths = new FileReference[]
 			{
 				FileReference.Combine(buildDir, $"{EnginePath}/Binaries/DotNET/AutomationTool.exe"),
-				FileReference.Combine(buildDir, $"{EnginePath}/Binaries/DotNET/AutomationTool/AutomationTool.exe")
+				FileReference.Combine(buildDir, $"{EnginePath}/Binaries/DotNET/AutomationTool/AutomationTool.dll")
 			};
 
 			if (automationToolPaths.Any(automationTool => FileReference.Exists(automationTool)))
