@@ -895,7 +895,11 @@ protected:
 	/** Marks all tiles overlapping with InclusionBounds dirty (via MarkDirtyTiles). */
 	NAVIGATIONSYSTEM_API bool MarkNavBoundsDirty();
 
+	/** Returns the number of tiles currently populated with navigation data. O(1) — reads the maintained counter directly. */
+	int32 GetNumActiveTiles() const { return NumActiveTiles; }
+
 	NAVIGATIONSYSTEM_API void RemoveLayers(const FIntPoint& Tile, TArray<FNavTileRef>& UpdatedTiles);
+	NAVIGATIONSYSTEM_API void RemoveAllTiles(TArray<FNavTileRef>& UpdatedTiles);
 	
 	NAVIGATIONSYSTEM_API void StoreCompressedTileCacheLayers(const FRecastTileGenerator& TileGenerator, int32 TileX, int32 TileY);
 

@@ -1161,6 +1161,8 @@ public:
 
 	/** Retrieves number of tiles in this navmesh */
 	NAVIGATIONSYSTEM_API int32 GetNavMeshTilesCount() const;
+	/** Returns the number of tiles that have active data (header and dataSize > 0). Unlike GetNavMeshTilesCount, this counts actual populated tiles rather than pool capacity. */
+	NAVIGATIONSYSTEM_API int32 GetNumActiveTiles() const;
 
 	/** Retrieves all tiles in this navmesh */
 	NAVIGATIONSYSTEM_API void GetAllNavMeshTiles(TArray<FNavTileRef>& OutRefs) const;

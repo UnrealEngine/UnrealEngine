@@ -1810,6 +1810,12 @@ int32 ARecastNavMesh::GetNavMeshTilesCount() const
 	return NumTiles;
 }
 
+int32 ARecastNavMesh::GetNumActiveTiles() const
+{
+	const FRecastNavMeshGenerator* Generator = static_cast<const FRecastNavMeshGenerator*>(GetGenerator());
+	return Generator ? Generator->GetNumActiveTiles() : 0;
+}
+
 void ARecastNavMesh::RemoveTileCacheLayers(int32 TileX, int32 TileY)
 {
 	if (RecastNavMeshImpl)
