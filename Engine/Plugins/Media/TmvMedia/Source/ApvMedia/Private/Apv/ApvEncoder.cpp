@@ -57,10 +57,10 @@ namespace UE::ApvMedia
 
 	int32 GetValidatedNumThreads(int32 InNumThreads)
 	{
-		int32 NumThreads = InNumThreads > 0 ? InNumThreads : FPlatformMisc::NumberOfCores();
+		int32 NumThreads = InNumThreads > 0 ? InNumThreads : FMath::Min(FPlatformMisc::NumberOfCores(), OAPV_MAX_THREADS);
 		if (NumThreads > OAPV_MAX_THREADS)
 		{
-			UE_LOG(LogApvMedia, Warning, TEXT("Requested number of threads (%d) exceeds maximum OpenAPV threads (%d)."), NumThreads, OAPV_MAX_THREADS);
+			UE_LOG(LogApvMedia, Warning, TEXT("Explicitly requested number of threads (%d) exceeds maximum OpenAPV threads (%d)."), NumThreads, OAPV_MAX_THREADS);
 		}
 		return FMath::Clamp(NumThreads, 1, OAPV_MAX_THREADS);
 	}
