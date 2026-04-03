@@ -77,7 +77,7 @@ struct FCmdLineParams
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if TRACE_TRIMMER_HAS_TRACE_WRITER_TESTS
-static int32 TryRunTests(int32 ArgC, TCHAR* ArgV[])
+static int32 TryRunTests(int32 ArgC, TCHAR const* const* ArgV)
 {
 	if (ArgC == 2 &&
 		(FCString::Stricmp(TEXT("-tests"), ArgV[1]) == 0 ||
@@ -109,7 +109,7 @@ static int32 TryRunTests(int32 ArgC, TCHAR* ArgV[])
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-static int32 ParseCommandLine(FCmdLineParams& Parameters, int32 ArgC, TCHAR* ArgV[])
+static int32 ParseCommandLine(FCmdLineParams& Parameters, int32 ArgC, TCHAR const* const* ArgV)
 {
 	if (ArgC < 2)
 	{
@@ -366,13 +366,8 @@ TUniquePtr<UE::Trace::IOutDataStream> CreateOutputStream(FCmdLineParams& Paramet
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-} // namespace UE::TraceTrimmer
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+int32 Main(int32 ArgC, TCHAR const* const* ArgV)
 {
-	using namespace UE::TraceTrimmer;
 	int32 Result;
 
 #if TRACE_TRIMMER_HAS_TRACE_WRITER_TESTS
@@ -404,6 +399,23 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 	}
 
 	return TraceServices::Trim(Parameters.TrimParams, *InputDataStream, *OutputDataStream);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+} // namespace UE::TraceTrimmer
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
+{
+	int32 Result = UE::TraceTrimmer::Main(ArgC, ArgV);
+
+	// This ensures FUObjectArray::RemoveUObjectDeleteListener() is not called
+	// from FSparseDelegateStorage::FObjectListener::~FObjectListener().
+	RequestEngineExit(TEXT("TraceTrimmer completed"));
+
+	return Result;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
