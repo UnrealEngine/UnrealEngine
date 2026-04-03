@@ -123,6 +123,25 @@ void UChaosCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeSte
 	// because the stance modifier and jump handling of the base is not async physics friendly
 }
 
+void UChaosCharacterMoverComponent::DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData)
+{
+	Super::DispatchSimulationEvents(OutputData);
+
+	// Flush the stance batch accumulated during this frame's event dispatch.
+	// If rollback/resim produced transient stance transitions (e.g. uncrouch then recrouch),
+	// only the net final stance is dispatched, suppressing spurious visual/animation callbacks.
+	if (PendingBatchFinalStance.IsSet())
+	{
+		const EStanceMode FinalStance = PendingBatchFinalStance.GetValue();
+		if (FinalStance != LastDispatchedStance)
+		{
+			OnStanceChanged.Broadcast(LastDispatchedStance, FinalStance);
+			LastDispatchedStance = FinalStance;
+		}
+		PendingBatchFinalStance.Reset();
+	}
+}
+
 void UChaosCharacterMoverComponent::ProcessSimulationEvent(const FMoverSimulationEventData& EventData)
 {
 	Super::ProcessSimulationEvent(EventData);
@@ -137,7 +156,10 @@ void UChaosCharacterMoverComponent::ProcessSimulationEvent(const FMoverSimulatio
 	}
 	if (const FStanceModifiedEventData* StanceModifiedEvent = EventData.CastTo<FStanceModifiedEventData>())
 	{
-		OnStanceModified(*StanceModifiedEvent);
+		// Accumulate - dispatch only the net final stance at end of batch (see DispatchSimulationEvents).
+		// This prevents rollback/resim transient transitions (e.g. forced uncrouch then recrouch) from
+		// causing spurious visual/animation responses on the game thread.
+		PendingBatchFinalStance = StanceModifiedEvent->NewStance;
 	}
 }
 
@@ -255,15 +277,10 @@ void UChaosCharacterMoverComponent::ProduceInputImpl(const int32 DeltaTimeMS, FM
 		ClearQueuedMode();
 	}
 
-	if (bCrouchInputPending)
+	// Always propagate the current held state so resim frames can reconstruct intent.
 	{
-		if ((bWantsToCrouch && CanCrouch()) || !bWantsToCrouch)
-		{
-			FChaosMoverCrouchInputs& CrouchInputs = Cmd->InputCollection.FindOrAddMutableDataByType<FChaosMoverCrouchInputs>();
-			CrouchInputs.bWantsToCrouch = bWantsToCrouch;
-		}
-
-		bCrouchInputPending = false;
+		FChaosMoverCrouchInputs& CrouchInputs = Cmd->InputCollection.FindOrAddMutableDataByType<FChaosMoverCrouchInputs>();
+		CrouchInputs.bWantsToCrouch = bWantsToCrouch;
 	}
 
 	if (bCancelMovementOverrides)
@@ -291,32 +308,6 @@ void UChaosCharacterMoverComponent::Launch(const FVector& VelocityOrImpulse, ECh
 	LaunchMode = Mode;
 }
 
-void UChaosCharacterMoverComponent::Crouch()
-{
-	Super::Crouch();
-	bCrouchInputPending = true;
-}
-
-void UChaosCharacterMoverComponent::UnCrouch()
-{
-	Super::UnCrouch();
-	bCrouchInputPending = true;
-}
-
-void UChaosCharacterMoverComponent::OnStanceModified(const FStanceModifiedEventData& EventData)
-{
-	// Update bWantsToCrouch without triggering networked crouch input
-	if (EventData.NewStance == EStanceMode::Invalid)
-	{
-		bWantsToCrouch = false;
-	}
-	else if (EventData.NewStance == EStanceMode::Crouch)
-	{
-		bWantsToCrouch = true;
-	}
-	
-	OnStanceChanged.Broadcast(EventData.OldStance, EventData.NewStance);
-}
 
 void UChaosCharacterMoverComponent::NotifyOnLanded(const FLandedEventData& LandedEvent)
 {

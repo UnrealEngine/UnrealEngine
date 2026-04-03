@@ -62,68 +62,63 @@ const Chaos::FCapsule* FChaosStanceModifier::GetCapsule(Chaos::FPBDRigidParticle
 
 void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& AsyncParams, EStanceMode NewStance)
 {
-	if (NewStance == ActiveStance)
-	{
-		// When resimulating, NewStance == ActiveStance is inherently always true because the server auth sync state will have the correct active state
-		// We will need to continue with Updating the capsule irrespective of this check
-		if (!AsyncParams.TimeStep->bIsResimulating)
-		{
-			UE_LOG(LogChaosMover, Verbose, TEXT("Skipping stance change - not required"));
-			return;
-		}
-	}
-
 	if (!AsyncParams.IsValid())
 	{
 		return;
 	}
 
-	UChaosMoverSimulation* Sim = Cast<UChaosMoverSimulation>(AsyncParams.Simulation);
-	if (!Sim)
+	UChaosMoverSimulation* Simulation = Cast<UChaosMoverSimulation>(AsyncParams.Simulation);
+	if (!Simulation)
 	{
 		return;
 	}
 
 	FName ModeName = CurrentModeName.IsNone() ? AsyncParams.SyncState->MovementMode : CurrentModeName;
-	IChaosCharacterMovementModeInterface* CharacterMode = Cast<IChaosCharacterMovementModeInterface>(Sim->FindMovementModeByName_Mutable(ModeName));
+	IChaosCharacterMovementModeInterface* CharacterMode = Cast<IChaosCharacterMovementModeInterface>(Simulation->FindMovementModeByName_Mutable(ModeName));
 	if (!CharacterMode)
 	{
 		UE_LOG(LogChaosMover, Warning, TEXT("ChaosStanceModifier only works with character modes"));
 		return;
 	}
 
-	const FChaosMoverSimulationDefaultInputs* SimInputs = Sim->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
+	const FChaosMoverSimulationDefaultInputs* SimInputs = Simulation->GetLocalSimInput().FindDataByType<FChaosMoverSimulationDefaultInputs>();
 	if (!SimInputs)
 	{
 		UE_LOG(LogChaosMover, Warning, TEXT("ChaosStanceModifier requires FCharacterDefaultInputs"));
 		return;
 	}
 
-	Chaos::FPhysicsSolver* Solver = nullptr;
-	if (SimInputs->World)
-	{
-		if (FPhysScene* Scene = SimInputs->World->GetPhysicsScene())
-		{
-			Solver = Scene->GetSolver();
-		}
-	}
-
+	FPhysScene* Scene = SimInputs->World ? SimInputs->World->GetPhysicsScene() : nullptr;
+	Chaos::FPhysicsSolver* Solver = Solver = Scene ? Scene->GetSolver() : nullptr;
 	if (!Solver)
 	{
 		UE_LOG(LogChaosMover, Warning, TEXT("ChaosStanceModifier requires FPhysicsSolver"));
 		return;
 	}
 
+	if (NewStance == ActiveStance)
+	{
+		// NewStance == ActiveStance can happen on the first resim frame after a rollback.
+		// This happens if we rollback to a frame where the modifier was active and already
+		// active on previous frames. In that case, ActiveStance was deserialized from the restored
+		// sync state and already reflects the rollback frame's stance before OnStart_Async runs. 
+		// We must still re-apply the capsule for physics correctness, so we fall through on that frame only.
+		// On any other frame (non-resim, or subsequent resim frames) this is a genuine no-op; skip it.
+		if (!AsyncParams.TimeStep->bIsResimulating || !AsyncParams.TimeStep->bIsFirstResimFrame)
+		{
+			UE_LOG(LogChaosMover, Verbose, TEXT("Skipping stance change - not required"));
+			return;
+		}
+	}
+
 	Chaos::FWritePhysicsObjectInterface_Internal WriteInterface = Chaos::FPhysicsObjectInternalInterface::GetWrite();
 	Chaos::FPBDRigidParticleHandle* ParticleHandle = WriteInterface.GetRigidParticle(SimInputs->PhysicsObject);
-
 	if (!ParticleHandle)
 	{
 		return;
 	}
 
 	const Chaos::FCapsule* Capsule = GetCapsule(ParticleHandle);
-
 	if (!Capsule)
 	{
 		UE_LOG(LogChaosMover, Warning, TEXT("No capsule shape found in ChaosStanceModifier"));
@@ -132,7 +127,6 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 
 	// Invalidate the particle as we are about to change the collision geometry so need to clear contacts etc.
 	Solver->GetEvolution()->InvalidateParticle(ParticleHandle);
-
 
 	// Scale the capsule
 	float NewHalfHeight, NewRadius, NewGroundClearance;
@@ -181,7 +175,7 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 	};
 
 	// Fire simulation event
-	Sim->AddEvent(MakeShared<FStanceModifiedEventData>(*AsyncParams.TimeStep, OldStance, ActiveStance, SetGeometryGTCallback));
+	Simulation->AddEvent(MakeShared<FStanceModifiedEventData>(*AsyncParams.TimeStep, OldStance, ActiveStance, SetGeometryGTCallback));
 }
 
 void FChaosStanceModifier::OnStart_Async(const FMovementModifierParams_Async& AsyncParams)

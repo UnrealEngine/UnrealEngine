@@ -106,7 +106,7 @@ void UChaosMoverSimulation::ApplyNetStateData(const FMoverSyncState& InNetSyncSt
 
 void UChaosMoverSimulation::BuildNetStateData(FMoverSyncState& OutNetSyncState) const
 {
-	OutNetSyncState = NetSyncState;
+	OutNetSyncState = CurrentSyncState;
 }
 
 void UChaosMoverSimulation::Init(const FInitParams& InitParams)
@@ -449,10 +449,6 @@ void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const FMoverTimeSte
 		OnSimulationRollback(TimeStep, PrevSyncState);
 		bSyncStateOverridden = false;
 	}
-	else
-	{
-		NetSyncState = CurrentSyncState;
-	}
 }
 
 void UChaosMoverSimulation::SimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
@@ -474,6 +470,7 @@ void UChaosMoverSimulation::SimulationTick(const FMoverSimContext& SimContext, c
 
 		RollbackBlackboard->EndSimulationFrame();
 	}
+
 }
 
 bool UChaosMoverSimulation::ShouldResim() const
@@ -1130,6 +1127,11 @@ void UChaosMoverSimulation::UpdateEvents(const FMoverTimeStep& TimeStep, UE::Cha
 					// Remove events that have already been processed in the main update
 
 					Events.RemoveAll([this](const TSharedPtr<FMoverSimulationEventData> Event) {
+						// Stance events are handled by batch accumulation on the game thread - skip dedup
+						if (Event->CastTo<FStanceModifiedEventData>())
+						{
+							return false;
+						}
 						const int32 AllowedDiff = UE::ChaosMover::CVars::FrameDifferenceLeniencyForEventTimeComparison;
 						for (TSharedPtr<FMoverSimulationEventData>& ProcessedEvent : ProcessedEvents)
 						{

@@ -36,9 +36,6 @@ public:
 	CHAOSMOVER_API virtual void DoQueueNextMode(FName DesiredModeName, bool bShouldReenter=false) override;
 	CHAOSMOVER_API virtual FName GetNextMovementModeName() const override;
 
-	CHAOSMOVER_API virtual void Crouch() override;
-	CHAOSMOVER_API virtual void UnCrouch() override;
-
 	// Broadcast when this actor lands on a valid surface.
 	UPROPERTY(BlueprintAssignable, Category = "Chaos Mover", DisplayName = "On Landed")
 	FChaosMover_OnLanded OnLandedDelegate;
@@ -76,11 +73,11 @@ public:
 
 protected:
 	CHAOSMOVER_API virtual void OnMoverPreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd) override;
+	CHAOSMOVER_API virtual void DispatchSimulationEvents(const UE::Mover::FSimulationOutputData& OutputData) override;
 	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData) override;
 	CHAOSMOVER_API virtual void SetAdditionalSimulationOutput(const FMoverDataCollection& Data) override;
 
 	CHAOSMOVER_API void ClearQueuedMode();
-	CHAOSMOVER_API virtual void OnStanceModified(const FStanceModifiedEventData& EventData);
 
 	CHAOSMOVER_API void NotifyOnLanded(const FLandedEventData& LandedEvent);
 	CHAOSMOVER_API virtual void OnLanded(const FLandedEventData& LandedEvent);
@@ -112,5 +109,10 @@ protected:
 	// Queued immediate mode transition, it will be transmitted to the PT next time ProduceInput is called
 	FName QueuedModeTransitionName = NAME_None;
 
-	bool bCrouchInputPending = false;
+	// Batch accumulation for stance dispatch: avoids spurious visual transitions caused by
+	// rollback/resim transient transitions (e.g. forced uncrouch then recrouch).
+	// ProcessSimulationEvent accumulates the final stance seen in a batch,
+	// and SetAdditionalSimulationOutput fires OnStanceChanged only if the net result changed.
+	EStanceMode LastDispatchedStance = EStanceMode::Invalid;
+	TOptional<EStanceMode> PendingBatchFinalStance;
 };
