@@ -326,7 +326,7 @@ void UE::Geometry::FHeightSmoothBrushOp::ApplyStamp(const FDynamicMesh3* Mesh,
 
 UClass* UE::Geometry::FHeightSmoothBrushOp::GetPropertiesClass(bool bPrimaryBrush)
 {
-	return bPrimaryBrush ? USmoothBrushOpProps::StaticClass() : USecondarySmoothBrushOpProps::StaticClass();
+	return bPrimaryBrush ? UHeightSmoothBrushOpProps::StaticClass() : USecondaryHeightSmoothBrushOpProps::StaticClass();
 }
 
 void UE::Geometry::FHeightFlattenBrushOp::BeginStroke(const FDynamicMesh3* Mesh, 
