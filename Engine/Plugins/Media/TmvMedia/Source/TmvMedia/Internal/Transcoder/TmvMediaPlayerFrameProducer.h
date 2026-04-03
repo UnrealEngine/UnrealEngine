@@ -41,7 +41,7 @@ public:
 
 protected:
 	/** Sub-Tick function that handles the "playing" state. */
-	void HandlePlaying(UTmvMediaTranscodeJob* InParentJob);
+	void HandlePlaying(UTmvMediaTranscodeJob* InParentJob, float InDeltaTime);
 
 	/** CLose the player and associated resources. */
 	void Close(const UTmvMediaTranscodeJob* InParentJob);
@@ -118,6 +118,9 @@ protected:
 	
 	/** The current time we are processing. */
 	FTimespan CurrentTime;
+	
+	/** Keep track of the previous tick's rendered sample time to detect when new frames are rendered. */
+	FTimespan PreviousRenderedSampleTime;
 
 	/** Maximum number of concurrently processing frames. */
 	int32 MaxProcessingFrames = 1;
@@ -134,6 +137,7 @@ protected:
 		Closed,
 		Opening,
 		Open,
+		Preparing,
 		Playing,
 		MediaCompleted,
 		NotSupported,
