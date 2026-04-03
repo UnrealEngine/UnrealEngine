@@ -54,6 +54,7 @@
 
 #include <type_traits>
 
+#include "HAL/Platform.h"
 #include "Templates/Projection.h"
 
 namespace UE::Core::Private
