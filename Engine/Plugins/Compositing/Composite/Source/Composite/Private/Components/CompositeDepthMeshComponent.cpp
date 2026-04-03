@@ -25,6 +25,7 @@ namespace UE
 		namespace Private
 		{
 			static FLazyName CompositeDepthTextureName(TEXT("CompositeDepthTexture"));
+			static FLazyName CompositeScaleFactorName(TEXT("ScaleFactor"));
 
 #if WITH_EDITOR
 			FString GetAssetPath(UCompositeDepthMeshComponent& InCompositeDepthMesh)
@@ -167,6 +168,7 @@ void UCompositeDepthMeshComponent::UpdateMaterial()
 		if (ensureMsgf(MID, TEXT("Expected a material instance dynamic")))
 		{
 			MID->SetTextureParameterValue(UE::Composite::Private::CompositeDepthTextureName, DepthTexture);
+			MID->SetScalarParameterValue(UE::Composite::Private::CompositeScaleFactorName, ScaleFactor);
 		}
 	}
 }

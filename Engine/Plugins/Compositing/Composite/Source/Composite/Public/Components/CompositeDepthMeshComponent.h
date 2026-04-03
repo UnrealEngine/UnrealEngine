@@ -38,11 +38,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Composite")
 	TObjectPtr<UTexture> DepthTexture;
 
+	/* Scale factor sent to material, to convert depth units into Unreal units. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Composite")
+	float ScaleFactor = 1.0f;
+
 protected:
 	UE_API virtual FBoxSphereBounds CalcBounds(const FTransform& LocalToWorld) const override;
 
 private:
-	/* Convert material to MID and update its depth texture parameter. */
+	/* Convert material to MID and update its parameters. */
 	void UpdateMaterial();
 
 #if WITH_EDITOR
