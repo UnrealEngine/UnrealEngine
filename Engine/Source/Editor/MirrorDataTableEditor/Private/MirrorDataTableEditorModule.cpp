@@ -13,7 +13,7 @@
 #include "ToolMenu.h"
 #include "ToolMenus.h"
 #include "Animation/AnimationSettings.h"
-#include "Animation/AnimCurveMetaData.h"
+#include "Animation/AnimCurveMetadata.h"
 #include "Animation/MirrorDataTable.h"
 #include "Framework/Commands/Commands.h"
 #include "Framework/Notifications/NotificationManager.h"
