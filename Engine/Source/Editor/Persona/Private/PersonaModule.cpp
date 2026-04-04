@@ -122,6 +122,9 @@ void FPersonaModule::StartupModule()
 
 	//Call this to make sure AnimGraph module is setup
 	FModuleManager::Get().LoadModuleChecked(TEXT("AnimGraph"));
+	
+	// Call this to make sure MDTEditor module is setup
+	FModuleManager::Get().LoadModuleChecked(TEXT("MirrorDataTableEditor"));
 
 	// Make sure the advanced preview scene module is loaded 
 	FModuleManager::Get().LoadModuleChecked("AdvancedPreviewScene");

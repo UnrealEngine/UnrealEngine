@@ -77,6 +77,7 @@ public class Persona : ModuleRules
 				"NaniteUtilities",
 				"ToolMenus",
                 "CurveEditor",
+                "MirrorDataTableEditor",
 				"SequencerWidgets",
 				"TimeManagement",
                 "Sequencer",

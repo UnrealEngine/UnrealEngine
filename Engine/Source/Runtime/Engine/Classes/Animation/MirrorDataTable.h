@@ -5,6 +5,7 @@
 #include "Engine/DataTable.h"
 #include "BoneContainer.h"
 #include "CustomBoneIndexArray.h"
+#include "Containers/StaticArray.h"
 #include "MirrorDataTable.generated.h"
 
 /** Type referenced by a row in the mirror data table */
@@ -37,6 +38,20 @@ namespace EMirrorFindReplaceMethod
     };
 }
 
+#if WITH_EDITORONLY_DATA
+
+/** Controls which bones are updated when refreshing the mirror data table from the skeleton. */
+UENUM()
+enum class EMirrorTableBoneRefreshScope : uint8
+{
+	/** Refreshes all bones found in the associated skeleton. */
+	FullSkeleton,
+
+	/** Only refresh the bones explicitly listed in the Specific Bone List. Useful for partial mirrors or managing a large skeleton. */
+	ExplicitBoneList,
+};
+
+#endif
 
 /**  Base Mirror Table containing all data required by the animation mirroring system. */
 USTRUCT()
@@ -44,19 +59,27 @@ struct FMirrorTableRow : public FTableRowBase
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Mirroring)
-	FName Name;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Mirroring, meta=(EditCondition="bEnabled"))
+	FName Name = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Mirroring, meta=(EditCondition="bEnabled"))
+	FName MirroredName = NAME_None;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Mirroring, meta=(EditCondition="bEnabled"))
+	TEnumAsByte<EMirrorRowType::Type> MirrorEntryType = EMirrorRowType::Bone;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Mirroring)
-	FName MirroredName;
+	bool bEnabled = true;
+	
+	FMirrorTableRow() = default;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Mirroring)
-	TEnumAsByte<EMirrorRowType::Type> MirrorEntryType;
-
-	FMirrorTableRow()
-		: Name(NAME_None)
-		, MirroredName(NAME_None)
-		, MirrorEntryType(EMirrorRowType::Bone) {}
+	FMirrorTableRow(const FName& InName, const FName& InMirroredName, const TEnumAsByte<EMirrorRowType::Type>& InMirrorEntryType, bool bInEnabled)
+		: Name(InName)
+		, MirroredName(InMirroredName)
+		, MirrorEntryType(InMirrorEntryType)
+		, bEnabled(bInEnabled)
+	{
+	}
 
 	ENGINE_API FMirrorTableRow(const FMirrorTableRow& Other);
 	ENGINE_API FMirrorTableRow& operator=(FMirrorTableRow const& Other);
@@ -162,12 +185,64 @@ public:
 		TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex>& OutCompactPoseMirrorBones,
 		TCustomBoneIndexArray<FQuat, FCompactPoseBoneIndex>& OutComponentSpaceRefRotations) const;
 
-#if WITH_EDITOR  
+#if WITH_EDITOR
+
+	/** Describes the sync relationship between the mirror data table and its associated skeleton. */
+	enum class ESyncStatus : uint8
+	{
+		Unknown,   // Never been synced
+		UpToDate,  // GUIDs match the current skeleton
+		Stale,     // GUIDs no longer match the current skeleton
+	};
+
+	/** Options for updating the table from find/replace expressions. */
+	struct FFindReplaceOptions
+	{
+		/** Controls which mutations are allowed during the find/replace refresh. */
+		enum class EFlags : uint8
+		{
+			None = 0,						// Do not perform row mutations.
+			UpdateExistingRows = 1 << 0,	// Only update rows that already exist in the mirror data table.
+			AddMissingRows = 1 << 1,		// Add rows for skeleton entries that do not yet exist in the mirror data table.
+			DisableStaleRows = 1 << 2,		// Disable existing skeleton-derived rows that were not found in current skeleton scan.
+			DeleteStaleRows = 1 << 3,		// Deletes existing skeleton-derived rows that were not found in current skeleton scan.
+		};
+		
+		/** Combination of operations to perform when applying find/replace expressions. Defaults to legacy behavior. */
+		EFlags Flags = EFlags::AddMissingRows;
+		
+		/** Whether to show a completion notification once the operation is finished. */
+		bool bShowNotification = false;
+		
+		/** Preset: Only add missing rows. */
+		ENGINE_API static FFindReplaceOptions AddMissingOnly();
+
+		/** Preset: Updates existing rows and disables stale rows. */
+		ENGINE_API static FFindReplaceOptions UpdateExisting();
+
+		/** Preset: Update existing rows, adds missing rows, and disables stale rows. */
+		ENGINE_API static FFindReplaceOptions Sync();
+		
+		/** Sets whether to show a completion notification. */
+		ENGINE_API FFindReplaceOptions& WithNotification(bool bInShowNotification = true);
+	};
+	
 	/**
 	 * Populates the table by running the MirrorFindReplaceExpressions on bone names in the Skeleton.  If the mirrored name is also found 
 	 * on the Skeleton it is added to the table.
 	 */
+	UE_DEPRECATED(5.8, "Please use UpdateFromFindReplaceExpressions() instead.")
 	ENGINE_API void FindReplaceMirroredNames();
+	
+	/** Updates the table from the current find/replace expressions and skeleton data. */
+	ENGINE_API void UpdateFromFindReplaceExpressions(const FFindReplaceOptions& Options);
+	
+	/** Returns the sync status of the table relative to its associated skeleton. */
+	ENGINE_API ESyncStatus GetSkeletonSyncStatus() const;
+
+	/** Marks the cached skeleton data as stale. The next call to GetSkeletonSyncStatus() will return Stale until the table is refreshed from the skeleton. */
+	ENGINE_API void InvalidateCachedSkeletonData();
+
 #endif // WITH_EDITOR
 
 	/**
@@ -201,12 +276,15 @@ public:
 
 public:
 
+	/** Used to compute the mirror pair of the data table entries. */
 	UPROPERTY(EditAnywhere, Category = CreateTable)
 	TArray<FMirrorFindReplaceExpression> MirrorFindReplaceExpressions;
 
+	/** Axis to mirror across (X/Y/Z). Use to flip transforms/poses. */
 	UPROPERTY(EditAnywhere, Category = Mirroring)
 	TEnumAsByte<EAxis::Type> MirrorAxis;
 
+	/** Used to determine if the root motion attribute should be mirrored when using this mirror data table. */
 	UPROPERTY(EditAnywhere, Category = Mirroring)
 	bool  bMirrorRootMotion = true;
 	
@@ -215,14 +293,11 @@ public:
 
 	// Index of the mirror bone for a given bone index in the reference skeleton, or INDEX_NONE if the bone is not mirrored
 	TCustomBoneIndexArray<FSkeletonPoseBoneIndex, FSkeletonPoseBoneIndex> BoneToMirrorBoneIndex;
-	
-	UE_DEPRECATED(5.3, "UID-based mirroring has been remove, please use CurveToMirrorCurveMap.")
-	TArray<SmartName::UID_Type> CurveMirrorSourceUIDArray;
-	
-	UE_DEPRECATED(5.3, "UID-based mirroring has been remove, please use CurveToMirrorCurveMap.")
-	TArray<SmartName::UID_Type> CurveMirrorTargetUIDArray;
 
-	// Map from animation curve to mirrored animation curve
+	// Set of all the disabled mirror entries/pairs
+	TSet<FName> DisabledEntries;
+	
+	// Map from animation curve to mirrored animation curve	
 	TMap<FName, FName> CurveToMirrorCurveMap;
 	
 	// Map from animation notify to mirrored animation notify
@@ -231,9 +306,64 @@ public:
 	// Map from sync marker to mirrored sync marker 
 	TMap<FName, FName> SyncToMirrorSyncMap;
 
+#if WITH_EDITORONLY_DATA
+	
+	/** Determines which bones are updated when refreshing the table from the associated skeleton. Set to 'Explicit Bone List' to target only specific bones. */
+	UPROPERTY(EditAnywhere, Category = Import)
+	EMirrorTableBoneRefreshScope BoneScope = EMirrorTableBoneRefreshScope::FullSkeleton;
+
+	/** The set of bones to refresh when Bone Scope is set to 'Explicit Bone List'. Managed via the bone picker in the Import panel. */
+	UPROPERTY()
+	TSet<FName> BoneScopeNameList;
+	
+#endif
+	
 protected: 
 
 	// Fill BoneToMirrorBoneIndex, CurveMirrorSourceUIDArray, CurveMirrorTargetUIDArray and NotifyToMirrorNotifyIndex based on the Skeleton and Table Contents
 	ENGINE_API void FillMirrorArrays();
+
+private:
+	
+	/** Contains entry data for a given row type (bone/notify/sync marker/curve/custom). */
+	struct FCategoryState
+	{
+		/** Existing that already exist in the table for this category. */
+		TSet<FName> ExistingEntryNames;
+		
+		/** Entries processed from the current skeleton scan for this category. */
+		TSet<FName> ProcessedEntryNames;
+		
+		/**
+		 * Maps logical entry names to row names in the table.
+		 * Row names must be unique across all categories, for example:
+		 *   left_1 -> left_1:Bone
+		 *   left_1 -> left_1:SyncMarker
+		 */
+		TMap<FName, FName> EntryNameToRowName;
+		
+		/** Entries with duplicate rows in the table for this category. */
+		TSet<FName> DuplicateEntryNames;
+	};
+	
+	/** Collects all the existing mirror entries and categorizes them by their mirror row type. */
+	void InitCategoryEntryStates(TStaticArray<FCategoryState, 5> & OutStates) const;
+	
+	/** Generates a unique row name for a mirror data table entry. */
+	FName MakeUniqueMirrorRowName(const FName EntryName, const EMirrorRowType::Type RowType) const;
+	
+#if WITH_EDITORONLY_DATA
+
+	UPROPERTY()
+	FGuid SkeletonHierarchyGuid;
+
+	UPROPERTY()
+	FGuid SkeletonVirtualBonesHierarchyGuid;
+
+#endif
+	
 };
 
+#if WITH_EDITOR
+ENUM_CLASS_FLAGS(UMirrorDataTable::FFindReplaceOptions::EFlags);
+#endif

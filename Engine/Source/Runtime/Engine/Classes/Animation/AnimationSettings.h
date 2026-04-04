@@ -99,6 +99,14 @@ class UAnimationSettings : public UDeveloperSettings
 	UPROPERTY(config, EditAnywhere, Category = Mirroring)
 	TArray<FMirrorFindReplaceExpression> MirrorFindReplaceExpressions;
 
+	/** When a mirror pair is not found map to self instead of none.  */
+	UPROPERTY(config, EditAnywhere, Category = Mirroring)
+	bool bOnMirrorPairFindReplaceFailedMapToSelf = true;
+
+	/** When enabled, automatically validates the mirror data table when it is opened in the editor. Only shows a notification if issues are found. */
+	UPROPERTY(config, EditAnywhere, Category = Mirroring)
+	bool bValidateMirrorDataTableOnOpen = true;
+	
 	/** Project specific default frame-rate used when (re)initializing any animation based data */
 	UPROPERTY(config, EditAnywhere, Category = AnimationData)
 	FFrameRate DefaultFrameRate;

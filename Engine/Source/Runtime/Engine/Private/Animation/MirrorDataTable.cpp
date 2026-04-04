@@ -9,6 +9,14 @@
 #include "Internationalization/Regex.h"
 #include "UObject/LinkerLoad.h"
 
+#if WITH_EDITOR
+#include "Misc/ScopedSlowTask.h"
+#include "DataTableEditorUtils.h"
+#include "Framework/Notifications/NotificationManager.h"
+#include "Widgets/Notifications/SNotificationList.h"
+#include "Modules/ModuleManager.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MirrorDataTable)
 
 #define LOCTEXT_NAMESPACE "MirrorDataTables"
@@ -29,17 +37,18 @@ FMirrorTableRow& FMirrorTableRow::operator=(FMirrorTableRow const& Other)
 	Name = Other.Name;
 	MirroredName = Other.MirroredName;
 	MirrorEntryType = Other.MirrorEntryType;
+	bEnabled = Other.bEnabled;
 	return *this;
 }
 
 bool FMirrorTableRow::operator==(FMirrorTableRow const& Other) const
 {
-	return (Name == Other.Name && MirroredName == Other.MirroredName && MirrorEntryType == Other.MirrorEntryType);
+	return (Name == Other.Name && MirroredName == Other.MirroredName && MirrorEntryType == Other.MirrorEntryType && bEnabled == Other.bEnabled);
 }
 
 bool FMirrorTableRow::operator!=(FMirrorTableRow const& Other) const
 {
-	return (Name != Other.Name || MirroredName != Other.MirroredName || MirrorEntryType != Other.MirrorEntryType);
+	return (Name != Other.Name || MirroredName != Other.MirroredName || MirrorEntryType != Other.MirrorEntryType || bEnabled != Other.bEnabled);
 }
 
 bool FMirrorTableRow::operator<(FMirrorTableRow const& Other) const
@@ -61,24 +70,46 @@ bool FMirrorTableRow::operator<(FMirrorTableRow const& Other) const
 UMirrorDataTable::UMirrorDataTable(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer), MirrorAxis(EAxis::X)
 {
-#if WITH_EDITORONLY_DATA
+	
+#if WITH_EDITOR
 	OnDataTableChanged().AddUObject(this, &UMirrorDataTable::FillMirrorArrays);
 #endif 
+	
 }
 
 void UMirrorDataTable::PostLoad()
 {
 	Super::PostLoad();
 
-	FillMirrorArrays(); 
+	FillMirrorArrays();
+
+#if WITH_EDITOR
+	// Only warn for assets that have been synced before but are now stale.
+	if (GetSkeletonSyncStatus() == ESyncStatus::Stale)
+	{
+		UE_LOGF(LogAnimation, Warning, "MirrorDataTable '%ls' is out of date with its skeleton. Consider reimporting from skeleton.", *GetName());
+	}
+#endif
 }
 
 #if WITH_EDITOR
 
 void UMirrorDataTable::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
+	const FName MemberName = PropertyChangedEvent.GetMemberPropertyName();
+
+	if (MemberName == GET_MEMBER_NAME_CHECKED(UMirrorDataTable, Skeleton))
+	{
+		InvalidateCachedSkeletonData();
+		FillMirrorArrays();
+	}
+	else if (MemberName != GET_MEMBER_NAME_CHECKED(UMirrorDataTable, bMirrorRootMotion))
+	{
+		// No need to update FillMirrorArrays() when bMirrorRootMotion changes as this is a variable used only at runtime when mirroring attributes.
+		FillMirrorArrays();
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-	FillMirrorArrays(); 
 }
 
 #endif // WITH_EDITOR
@@ -96,7 +127,7 @@ FName UMirrorDataTable::GetSettingsMirrorName(FName InName)
 
 FName UMirrorDataTable::GetMirrorName(FName InName, const TArray<FMirrorFindReplaceExpression>& MirrorFindReplaceExpressions)
 {
-	FName ReplacedName;
+	FName ReplacedName = NAME_None;
 	FString InNameString = InName.ToString();
 	for (const FMirrorFindReplaceExpression& regExStr : MirrorFindReplaceExpressions)
 	{
@@ -238,116 +269,404 @@ FName UMirrorDataTable::FindBestMirroredBone(
 
 #if WITH_EDITOR  
 
+UMirrorDataTable::FFindReplaceOptions UMirrorDataTable::FFindReplaceOptions::AddMissingOnly()
+{
+	return { EFlags::AddMissingRows, false };
+}
+
+UMirrorDataTable::FFindReplaceOptions UMirrorDataTable::FFindReplaceOptions::UpdateExisting()
+{
+	return { EFlags::UpdateExistingRows | EFlags::DisableStaleRows, false };
+}
+
+UMirrorDataTable::FFindReplaceOptions UMirrorDataTable::FFindReplaceOptions::Sync()
+{
+	return { EFlags::UpdateExistingRows | EFlags::AddMissingRows | EFlags::DisableStaleRows, false };
+}
+
+UMirrorDataTable::FFindReplaceOptions& UMirrorDataTable::FFindReplaceOptions::WithNotification(bool bInShowNotification)
+{
+	bShowNotification = bInShowNotification;
+	return *this;
+}
+
 void UMirrorDataTable::FindReplaceMirroredNames()
+{
+	UpdateFromFindReplaceExpressions(FFindReplaceOptions::AddMissingOnly());
+}
+
+void UMirrorDataTable::UpdateFromFindReplaceExpressions(const FFindReplaceOptions& Options)
 {
 	if (!Skeleton)
 	{
 		return; 
 	}
 
-	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
-
-	TSet<FName> NamesByCategory[4];
-	ForeachRow<FMirrorTableRow>(TEXT("UMirrorDataTable::FindReplaceMirroredNames"), [&NamesByCategory] (const FName& Key, const FMirrorTableRow& Value) mutable
-		{
-			NamesByCategory[Value.MirrorEntryType].Add(Value.Name);
-		}
-	);
-
-	bool bChangedTable = false;
-
-	auto AddMirrorRow = [this, &bChangedTable, &NamesByCategory](const FName& Name, const FName& MirroredName, EMirrorRowType::Type RowType)
+	// @todo: LogAnimation default filter is Warning so any Log messages will not show in the UE unless `log Animation Log` command is ran. Not useful for TDiAs.
+	UE_LOGF(LogAnimation, Log, "Starting operation to update MirrorDataTable (%ls) via Find Replace expressions", *GetName());
+	
+	// Determine what are we doing.
+	const bool bShouldUpdateExisting = EnumHasAnyFlags(Options.Flags, FFindReplaceOptions::EFlags::UpdateExistingRows);
+	const bool bShouldAddMissing = EnumHasAnyFlags(Options.Flags, FFindReplaceOptions::EFlags::AddMissingRows);
+	const bool bShouldDisableStale = EnumHasAnyFlags(Options.Flags, FFindReplaceOptions::EFlags::DisableStaleRows);
+	
+	// Keep track of progress.
+	constexpr int32 NumProgressSteps = 7; // Gather entries: 1, Update/Add each entry type: 2-5, Disable missing entries: 6, Update runtime maps: 7. 
+	FScopedSlowTask Progress(NumProgressSteps, LOCTEXT("FindReplaceMirroredNamesOperation", "Finding and/or replacing mirror pairs..."));
+	
+	// Show progress dialog.
+	constexpr bool bShowCancelButton = true;
+	Progress.MakeDialog(bShowCancelButton);
+	
+	// Build map of existing entries (organized by their row type).
+	TStaticArray<FCategoryState, 5> CategoryStates;
+	InitCategoryEntryStates(CategoryStates);
+	
+	bool bChangedTable = false;	// Has any change was done to the table?
+	bool bModified = false;		// Has this table already been modified?
+	
+	// Operation stats.
+	int NumAddedRows = 0;
+	int NumUpdatedRows = 0;
+	int NumStaleRows = 0;
+	int NumDuplicateRows = 0;
+		
+	// Call any time we attempt to modify the inner data table struct.
+	auto TryToModify = [this, &bModified, &bChangedTable]()
 	{
-		// directly add rows to avoid using FDataTableEditorUtils, which is not appropriate at this point
-		// equivalent to FDataTableEditorUtils::AddRow(DataTable, BoneName);
-		static const FString CategoryName[] = { TEXT(":Bone"), TEXT(":Notify"), TEXT(":Curve"), TEXT(":SyncMarker") };
-		if (!NamesByCategory[RowType].Contains(Name))
+		// Ensure we only modify once to avoid storing extra data in transaction buffer.
+		if (!bModified)
 		{
-			FName RowName = Name;
-			FMirrorTableRow* ExistingRow = FindRow<FMirrorTableRow>(RowName, TEXT("UMirrorDataTable::FindReplaceMirroredNames"), false);
-			uint32 RenameAttempts = 0; 
-			while (ExistingRow)
-			{
-				// Row names must be unique - in this case append a category name
-				FString RowString = Name.ToString() + CategoryName[RowType];
-				if (RenameAttempts > 0)
-				{
-					RowString.Appendf(TEXT("%d"), RenameAttempts);
-				}
-				RowName = *RowString;
-				ExistingRow = FindRow<FMirrorTableRow>(RowName, TEXT("UMirrorDataTable::FindReplaceMirroredNames"), false);
-				RenameAttempts++;
-			}
+			Modify();
+			bModified = true;
+		}
 			
-			if (RowStruct)
+		// Any time we try to modify it means we changed the internal data of the table.
+		bChangedTable = true;
+	};
+	
+	// Finds or adds a new mirror row (ensuring it has a unique name).
+	auto FindOrAddMirrorRow = [this, &TryToModify, &CategoryStates, &NumAddedRows](const FName& EntryName, const EMirrorRowType::Type RowType, const bool bAllowAdd) -> FMirrorTableRow*
+	{
+		FCategoryState& State = CategoryStates[RowType];
+			
+		// Get the actual row name in the data table.
+		if (const FName* ExistingRowName = State.EntryNameToRowName.Find(EntryName))
+		{
+			return FindRow<FMirrorTableRow>(*ExistingRowName, TEXT("UMirrorDataTable::FindOrAddMirrorRow"), false);
+		}
+		
+		// We couldn't find the row, but we aren't able to add a new one, exit.
+		if (!bAllowAdd || !RowStruct)
+		{
+			return nullptr;
+		}
+			
+		// Get unique row name across data table entries.
+		const FName NewRowName = MakeUniqueMirrorRowName(EntryName, RowType);
+			
+		// Add new row to data table.
+		{
+			TryToModify();
+			
+			// Allocate data to store information, using UScriptStruct to know its size
+			uint8* RowData = (uint8*)FMemory::Malloc(RowStruct->GetStructureSize());
+			RowStruct->InitializeStruct(RowData);
+			
+			// Directly add rows to avoid using FDataTableEditorUtils, which is not appropriate at this point
+			// equivalent to FDataTableEditorUtils::AddRow(DataTable, BoneName). This is so we can batch changes and only fire notifications at the end. 
+			AddRowInternal(NewRowName, RowData);
+			
+			++NumAddedRows;
+			
+			UE_LOGF(LogAnimation, Log, "MirrorDataTable '%ls': Added new row '%ls'", *GetName(), *NewRowName.ToString());
+		}
+			
+		// Keep the cached state accurate for the rest of this run.
+		State.ExistingEntryNames.Add(EntryName);
+		State.EntryNameToRowName.Add(EntryName, NewRowName);
+			
+		return FindRow<FMirrorTableRow>(NewRowName, TEXT("UMirrorDataTable::FindOrAddMirrorRow"), false);
+	};
+	
+	// Updates or add a mirror row (if entry is missing from the data table). Only calls Modify() at most once.
+	auto UpdateOrAddMirrorRow = [this,  &TryToModify, &CategoryStates, &FindOrAddMirrorRow, &NumUpdatedRows, bShouldUpdateExisting, bShouldAddMissing]
+	(const FName& EntryName, const FName& MirroredName, EMirrorRowType::Type RowType, bool bEnabled)
+	{
+		FCategoryState& State = CategoryStates[RowType];
+		
+		// Ambiguous table state. Skip auto-update one of multiple rows.
+		if (State.DuplicateEntryNames.Contains(EntryName))
+		{
+			UE_LOGF(LogAnimation, Warning, "MirrorDataTable '%ls': Ambiguous table state. Skipping auto-update of entry '%ls' due to it having duplicates.", *GetName(), *EntryName.ToString());
+			return;
+		}
+			
+		// Mark this entry as present in the current skeleton scan.
+		State.ProcessedEntryNames.Add(EntryName);
+			
+		const bool bHasExistingEntry = State.ExistingEntryNames.Contains(EntryName);
+			
+		FMirrorTableRow* MirrorRow = nullptr;
+			
+		if (bHasExistingEntry)
+		{
+			// Reliable lookup using actual row name
+			FName ExistingRowName = State.EntryNameToRowName.FindRef(EntryName);
+			MirrorRow = FindRow<FMirrorTableRow>(ExistingRowName, TEXT("UMirrorDataTable::UpdateOrAddMirrorRow"), false);
+			
+			
+			// Update values.
+			if (MirrorRow && bShouldUpdateExisting)
 			{
-				Modify();
-				// Allocate data to store information, using UScriptStruct to know its size
-				uint8* RowData = (uint8*)FMemory::Malloc(RowStruct->GetStructureSize());
-				RowStruct->InitializeStruct(RowData);
-				// Add to row map
-				AddRowInternal(RowName, RowData);
-				bChangedTable = true;
+				TryToModify();
+				
+				const FMirrorTableRow UpdatedRow = { EntryName, MirroredName, RowType, bEnabled };
+				const bool bHasAnythingChanged = UpdatedRow != *MirrorRow;
+				
+				*MirrorRow = UpdatedRow;
+
+				if (bHasAnythingChanged)
+				{
+					++NumUpdatedRows;
+				}
+				
+				UE_LOGF(LogAnimation, Log, "MirrorDataTable '%ls': Updated data for row '%ls'.", *GetName(),  *ExistingRowName.ToString());
 			}
-			FMirrorTableRow* MirrorRow = FindRow<FMirrorTableRow>(RowName, TEXT("UMirrorDataTable::FindReplaceMirroredNames"), false);
+		}
+		else
+		{
+			MirrorRow = FindOrAddMirrorRow(EntryName, RowType, bShouldAddMissing);
 			if (MirrorRow)
 			{
+				// TryToModify() is already called by FindOrAddMirrorRow().
+				
+				MirrorRow->Name = EntryName;
 				MirrorRow->MirroredName = MirroredName;
-				MirrorRow->Name = Name;
 				MirrorRow->MirrorEntryType = RowType;
+				MirrorRow->bEnabled = bEnabled;
 			}
 		}
 	};
-
-	for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetNum(); ++BoneIndex)
+	
+	const FReferenceSkeleton& RefSkeleton = Skeleton->GetReferenceSkeleton();
+	
+	// Helper to get mirrored entry name.
+	UAnimationSettings* AnimationSettings = UAnimationSettings::Get();
+	auto GetMirroredName = [&AnimationSettings, this](const FName& InName) -> FName
 	{
-		FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
-		FName MirroredName = FindReplace(BoneName);
-		if (!MirroredName.IsNone() && RefSkeleton.FindBoneIndex(MirroredName) != INDEX_NONE)
+		FName MirroredName = FindReplace(InName);
+			
+		if (MirroredName.IsNone())
 		{
-			AddMirrorRow(BoneName, MirroredName, EMirrorRowType::Bone);
+			if (AnimationSettings && AnimationSettings->bOnMirrorPairFindReplaceFailedMapToSelf)
+			{
+				MirroredName = InName;
+				UE_LOGF(LogAnimation, Warning, "MirrorDataTable '%ls': No mirror entry found for '%ls', falling back to self.", *GetName(), *InName.ToString());
+			}
+			else
+			{
+				UE_LOGF(LogAnimation, Warning, "MirrorDataTable '%ls': No mirror entry found for '%ls'.", *GetName(), *InName.ToString());
+			}
+		}
+		return MirroredName;
+	};
+	
+	// Add mirrored bone pairs.
+	Progress.EnterProgressFrame(1.0f, LOCTEXT("FindReplaceMirroredNamesOperation_AddingBones", "Adding bone mirror pair entries..."));
+	if (BoneScope == EMirrorTableBoneRefreshScope::ExplicitBoneList && BoneScopeNameList.Num() > 0)
+	{
+		for (const FName& BoneName : BoneScopeNameList)
+		{
+			if (RefSkeleton.FindBoneIndex(BoneName) == INDEX_NONE)
+			{
+				continue;
+			}
+			const FName MirroredName = GetMirroredName(BoneName);
+			const bool bEnabled = !MirroredName.IsNone() && RefSkeleton.FindBoneIndex(MirroredName) != INDEX_NONE;
+			UpdateOrAddMirrorRow(BoneName, MirroredName, EMirrorRowType::Bone, bEnabled);
 		}
 	}
-
-	for (const FName& Notify : Skeleton->AnimationNotifies)
+	else
 	{
-		FName MirroredName = FindReplace(Notify);
-		if (!MirroredName.IsNone() && Skeleton->AnimationNotifies.Contains(MirroredName))
+		for (int32 BoneIndex = 0; BoneIndex < RefSkeleton.GetNum(); ++BoneIndex)
 		{
-			AddMirrorRow(Notify, MirroredName, EMirrorRowType::AnimationNotify);
+			const FName BoneName = RefSkeleton.GetBoneName(BoneIndex);
+			const FName MirroredName = GetMirroredName(BoneName);
+			const bool bEnabled = !MirroredName.IsNone() && RefSkeleton.FindBoneIndex(MirroredName) != INDEX_NONE;
+			UpdateOrAddMirrorRow(BoneName, MirroredName, EMirrorRowType::Bone, bEnabled);
 		}
 	}
 	
+	// Add mirrored animation notify pairs.
+	Progress.EnterProgressFrame(1.0f, LOCTEXT("FindReplaceMirroredNamesOperation_AddingNotifies", "Adding animation notify mirror pair entries..."));
+	for (const FName& Notify : Skeleton->AnimationNotifies)
+	{
+		const FName MirroredName = GetMirroredName(Notify);
+		const bool bEnabled = !MirroredName.IsNone() && Skeleton->AnimationNotifies.Contains(MirroredName);
+		
+		UpdateOrAddMirrorRow(Notify, MirroredName, EMirrorRowType::AnimationNotify, bEnabled);
+	}
+	
+	// Add mirrored sync markers pairs.
+	Progress.EnterProgressFrame(1.0f, LOCTEXT("FindReplaceMirroredNamesOperation_AddingSyncMarkers", "Adding sync marker mirror pair entries..."));
 	for (const FName& SyncMarker : Skeleton->GetExistingMarkerNames())
 	{
-		FName MirroredName = FindReplace(SyncMarker);
-		if (!MirroredName.IsNone() && Skeleton->GetExistingMarkerNames().Contains(MirroredName))
-		{
-			AddMirrorRow(SyncMarker, MirroredName, EMirrorRowType::SyncMarker);
-		}
+		const FName MirroredName = GetMirroredName(SyncMarker);
+		const bool bEnabled = !MirroredName.IsNone() && Skeleton->GetExistingMarkerNames().Contains(MirroredName);
+		
+		UpdateOrAddMirrorRow(SyncMarker, MirroredName, EMirrorRowType::SyncMarker, bEnabled);
 	}
 
-	TArray<FName> CurveNames;
-	Skeleton->GetCurveMetaDataNames(CurveNames);
-
-	// For every source curve, try to find the curve with the same name in the target.
-	for (const FName& CurveName : CurveNames)
+	// Add mirrored curves pairs.
+	Progress.EnterProgressFrame(1.0f, LOCTEXT("FindReplaceMirroredNamesOperation_AddingCurves", "Adding curve mirror pair entries..."));
 	{
-		FName MirroredName = FindReplace(CurveName);
-		if (!MirroredName.IsNone() && CurveNames.Contains(MirroredName))
+		TArray<FName> CurveNames;
+		Skeleton->GetCurveMetaDataNames(CurveNames);
+		
+		for (const FName& CurveName : CurveNames)
 		{
-			AddMirrorRow(CurveName, MirroredName, EMirrorRowType::Curve);
+			const FName MirroredName = GetMirroredName(CurveName);
+			const bool bEnabled = !MirroredName.IsNone() && CurveNames.Contains(MirroredName);
+
+			UpdateOrAddMirrorRow(CurveName, MirroredName, EMirrorRowType::Curve, bEnabled);
 		}
 	}
-
+	
+	// @todo: Disable rows with no entry name or mirror entry name.
+	
+	// Disable stale skeleton entries.
+	Progress.EnterProgressFrame(1.0f, LOCTEXT("FindReplaceMirroredNamesOperation_DisabledEntriesMissingFromSkeleton", "Disabling skeleton based entries missing from the associated skeleton ..."));
+	if (bShouldDisableStale)
+	{
+		// Exclude "Custom" category since those entries do not come from the skeleton.
+		constexpr int CategoriesToCheck = (CategoryStates.Num() - 1);
+		
+		for (int CategoryIndex = 0; CategoryIndex < CategoriesToCheck; ++CategoryIndex)
+		{
+			FCategoryState& State = CategoryStates[CategoryIndex];
+			
+			// Entries that existed in the data table but were not encountered from the current skeleton scan.
+			TSet<FName> StaleEntryNames = State.ExistingEntryNames.Difference(State.ProcessedEntryNames);
+			
+			for (const FName& EntryName : StaleEntryNames)
+			{
+				// Ambiguous table state. Skip auto-update one of multiple rows.
+				if (State.DuplicateEntryNames.Contains(EntryName))
+				{
+					continue;
+				}
+				
+				// Reliable lookup using actual row name.
+				const FName* StaleRowName = State.EntryNameToRowName.Find(EntryName);
+				if (!StaleRowName)
+				{
+					continue;
+				}
+				
+				// Get stale row.
+				FMirrorTableRow* StaleMirrorRow = FindRow<FMirrorTableRow>(*StaleRowName, TEXT("UMirrorDataTable::ApplyFindReplaceExpressions"), false);
+				if (!StaleMirrorRow)
+				{
+					continue;
+				}
+				
+				// Mark as stale, if not already.
+				if (StaleMirrorRow->bEnabled)
+				{
+					TryToModify();
+					
+					StaleMirrorRow->bEnabled = false;
+					
+					++NumStaleRows;
+					
+					UE_LOGF(LogAnimation, Log, "MirrorDataTable '%ls': Disabled stale row '%ls'.", *GetName(), *StaleRowName->ToString());
+				}
+			}
+		}
+	}
+	
+	// Check if we have any duplicate entries at all.
+	for (int CategoryIndex = 0; CategoryIndex < CategoryStates.Num(); ++CategoryIndex)
+	{
+		NumDuplicateRows += CategoryStates[CategoryIndex].DuplicateEntryNames.Num();
+	}
+	
+	// Keep tracks that were up-to-date now.
+	const bool bIsFullyRefreshed = bShouldUpdateExisting && bShouldAddMissing && bShouldDisableStale;
+	const bool bAreAnyWarningsPresent = NumDuplicateRows > 0;
+	if (bIsFullyRefreshed && !bAreAnyWarningsPresent)
+	{
+		SkeletonHierarchyGuid = Skeleton->GetGuid();
+		SkeletonVirtualBonesHierarchyGuid = Skeleton->GetVirtualBoneGuid();
+	}
+	
+	// Let others react to data table changes.
+	Progress.EnterProgressFrame(1.0f, LOCTEXT("FindReplaceMirroredNamesOperation_UpdatingRuntimeData", "Updating runtime mirror maps..."));
 	if (bChangedTable)
 	{
 		OnDataTableChanged().Broadcast();
+		
+		// Note: There is no need to run FillMirrorArrays(), as this will be handled via broadcasting the OnDataTableChanged delegate.
+		
+		// Let editor know we've changed the data and refresh view.
+		FDataTableEditorUtils::BroadcastPostChange(this, FDataTableEditorUtils::EDataTableChangeInfo::RowList);
 	}
-	FillMirrorArrays(); 
+	
+	// Show completion notification from operation.
+	if (Options.bShowNotification)
+	{
+		const bool bFailure = bAreAnyWarningsPresent;
+		const FText FormatFailure = LOCTEXT("MirrorReimportSummary_Failure", "Update complete with warnings. See log for Details. Skipped auto-update for {3} duplicate entries. Added {0} entries, updated {1} entries, disabled {2} stale entries."); 
+		const FText FormatSuccess = LOCTEXT("MirrorReimportSummary_Success", "Update complete. See log for details. Added {0} entries, updated {1} entries, disabled {2} stale entries.");
+		const FText Message = FText::Format(
+			bFailure ? FormatFailure : FormatSuccess,
+			NumAddedRows,
+			NumUpdatedRows,
+			NumStaleRows,
+			NumDuplicateRows
+		);
+		
+		FNotificationInfo Info(Message);
+		Info.bFireAndForget = true;
+		Info.ExpireDuration = 7.0f;
+		Info.bUseSuccessFailIcons = true;
+		
+		if (TSharedPtr<SNotificationItem> Notification = FSlateNotificationManager::Get().AddNotification(Info))
+		{
+			Notification->SetCompletionState(bFailure ? SNotificationItem::CS_Fail: SNotificationItem::CS_Success);
+		}
+	}
+}
+
+UMirrorDataTable::ESyncStatus UMirrorDataTable::GetSkeletonSyncStatus() const
+{
+	if (!Skeleton)
+	{
+		return ESyncStatus::Unknown;
+	}
+
+	if (!SkeletonHierarchyGuid.IsValid())
+	{
+		return ESyncStatus::Unknown;
+	}
+
+	const bool bIsUpToDate = Skeleton->GetGuid() == SkeletonHierarchyGuid && Skeleton->GetVirtualBoneGuid() == SkeletonVirtualBonesHierarchyGuid;
+
+	return bIsUpToDate ? ESyncStatus::UpToDate : ESyncStatus::Stale;
+}
+
+void UMirrorDataTable::InvalidateCachedSkeletonData()
+{
+	// Non-zero sentinel: Will be valid but won't match any skeleton, so GetSkeletonSyncStatus() returns Stale (not Unknown).
+	static constexpr FGuid StaleGuid(MAX_uint32, MAX_uint32, MAX_uint32, MAX_uint32);
+	
+	SkeletonHierarchyGuid = StaleGuid;
+	SkeletonVirtualBonesHierarchyGuid = StaleGuid;
 }
 
 #endif // WITH_EDITOR
+
 void UMirrorDataTable::FillCompactPoseMirrorBones(const FBoneContainer& BoneContainer, const TCustomBoneIndexArray<FSkeletonPoseBoneIndex, FSkeletonPoseBoneIndex>& MirrorBoneIndexes, TCustomBoneIndexArray<FCompactPoseBoneIndex, FCompactPoseBoneIndex>& OutCompactPoseMirrorBones)
 {
 	const int32 NumReqBones = BoneContainer.GetCompactPoseNumBones();
@@ -385,7 +704,7 @@ void UMirrorDataTable::FillMirrorBoneIndexes(const USkeleton* InSkeleton, TCusto
 	TMap<FName, FName> NameToMirrorNameBoneMap; 
 	ForeachRow<FMirrorTableRow>(TEXT("UMirrorDataTable::FillMirrorBoneIndexes"), [&NameToMirrorNameBoneMap](const FName& Key, const FMirrorTableRow& Value) mutable
 		{
-			if (Value.MirrorEntryType == EMirrorRowType::Bone)
+			if (Value.MirrorEntryType == EMirrorRowType::Bone && Value.bEnabled)
 			{
 				NameToMirrorNameBoneMap.Add(Value.Name, Value.MirroredName);
 			}
@@ -442,12 +761,13 @@ void UMirrorDataTable::FillCompactPoseAndComponentRefRotations(
 	}
 }
 
-
 void UMirrorDataTable::FillMirrorArrays()
 {
+	DisabledEntries.Empty();
 	SyncToMirrorSyncMap.Empty();
 	AnimNotifyToMirrorAnimNotifyMap.Empty();
 	CurveToMirrorCurveMap.Empty();
+	
 	if (!Skeleton)
 	{
 		BoneToMirrorBoneIndex.Empty();
@@ -458,6 +778,12 @@ void UMirrorDataTable::FillMirrorArrays()
 	
 	ForeachRow<FMirrorTableRow>(TEXT("UMirrorDataTable::FillMirrorArrays"), [this](const FName& Key, const FMirrorTableRow& Value) mutable
 		{
+			if (!Value.bEnabled)
+			{
+				DisabledEntries.Add(Value.MirroredName);
+				return;
+			}
+			
 			switch (Value.MirrorEntryType)
 			{
 			case  EMirrorRowType::Curve:
@@ -485,6 +811,54 @@ void UMirrorDataTable::FillMirrorArrays()
 			}
 		}
 	);
+}
+
+void UMirrorDataTable::InitCategoryEntryStates(TStaticArray<FCategoryState, 5>& OutStates) const
+{
+	static FString CategoryNames[] = { "Bone", "AnimationNotify", "Curve", "SyncMarker", "Custom" };
+	
+	ForeachRow<FMirrorTableRow>(TEXT("UMirrorDataTable::BuildCategoryEntryState"), [&OutStates](const FName& RowName, const FMirrorTableRow& Value)
+		{
+			const int32 CategoryIndex = Value.MirrorEntryType;
+			check(CategoryIndex >= 0 && CategoryIndex < OutStates.Num())
+			
+			FCategoryState & State = OutStates[CategoryIndex];
+
+			// We can assume that bones, notifies, sync markers, and curves are uniquely named.
+			// However, if any matching row name (of the same type) was manually added this can lead to duplicates, in this we just skip updating them and inform user.
+			if (const FName* ExistingRowName = State.EntryNameToRowName.Find(Value.Name))
+			{
+				UE_LOGF(LogAnimation, Warning, "Duplicate mirror table entry `%ls` found in category `%ls`. Existing row `%ls`, duplicate row `%ls`.", *Value.Name.ToString(), *CategoryNames[CategoryIndex], *ExistingRowName->ToString(), *RowName.ToString())
+				State.DuplicateEntryNames.Add(Value.Name);
+				return;
+			}
+			
+			State.ExistingEntryNames.Add(Value.Name);
+			State.EntryNameToRowName.Add(Value.Name, RowName);
+		}
+	);
+}
+
+FName UMirrorDataTable::MakeUniqueMirrorRowName(const FName EntryName, const EMirrorRowType::Type RowType) const
+{
+	static const FString CategorySuffix[] = { TEXT(":Bone"), TEXT(":Notify"), TEXT(":Curve"), TEXT(":SyncMarker"), TEXT(":Custom") };
+	
+	FName CandidateRowName = EntryName;
+	uint32 RenamedAttempts = 0;
+	
+	while (FindRow<FMirrorTableRow>(CandidateRowName, TEXT("UMirrorDataTable::MakeUniqueMirrorRowName"), false))
+	{
+		FString RowString = EntryName.ToString() + CategorySuffix[RowType];
+		if (RenamedAttempts > 0)
+		{
+			RowString.Appendf(TEXT("%u"), RenamedAttempts);
+		}
+		
+		CandidateRowName = FName(*RowString);
+		++RenamedAttempts;
+	}
+	
+	return CandidateRowName;
 }
 
 #undef LOCTEXT_NAMESPACE
