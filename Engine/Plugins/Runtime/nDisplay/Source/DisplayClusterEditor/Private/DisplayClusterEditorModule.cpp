@@ -9,6 +9,14 @@
 
 #define LOCTEXT_NAMESPACE "DisplayClusterEditor"
 
+
+FDisplayClusterEditorModule::FDisplayClusterEditorModule()
+	: Container(TEXT("Project"))
+	, Category(TEXT("Plugins"))
+	, Section(TEXT("nDisplay"))
+{
+}
+
 void FDisplayClusterEditorModule::StartupModule()
 {
 	RegisterSettings();
@@ -28,9 +36,7 @@ void FDisplayClusterEditorModule::RegisterSettings()
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
 		SettingsModule->RegisterSettings(
-			UDisplayClusterEditorSettings::Container,
-			UDisplayClusterEditorSettings::Category,
-			UDisplayClusterEditorSettings::Section,
+			Container, Category, Section,
 			LOCTEXT("RuntimeSettingsName", "nDisplay"),
 			LOCTEXT("RuntimeSettingsDescription", "Configure nDisplay"),
 			GetMutableDefault<UDisplayClusterEditorSettings>()
@@ -42,7 +48,7 @@ void FDisplayClusterEditorModule::UnregisterSettings()
 {
 	if (ISettingsModule* SettingsModule = FModuleManager::GetModulePtr<ISettingsModule>("Settings"))
 	{
-		SettingsModule->UnregisterSettings(UDisplayClusterEditorSettings::Container, UDisplayClusterEditorSettings::Category, UDisplayClusterEditorSettings::Section);
+		SettingsModule->UnregisterSettings(Container, Category, Section);
 	}
 }
 

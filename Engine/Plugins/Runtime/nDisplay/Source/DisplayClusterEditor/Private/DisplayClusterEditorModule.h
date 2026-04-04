@@ -12,6 +12,9 @@ class FDisplayClusterEditorModule :
 	public IDisplayClusterEditor
 {
 public:
+	FDisplayClusterEditorModule();
+
+public:
 	//~ IModuleInterface interface
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
@@ -19,4 +22,9 @@ public:
 protected:
 	void RegisterSettings();
 	void UnregisterSettings();
+
+private:
+	const FName Container;
+	const FName Category;
+	const FName Section;
 };
