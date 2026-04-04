@@ -25,6 +25,7 @@ namespace uba
 	VARIABLE_MEM(DirectoryTable, g_directoryTable);
 	VARIABLE_MEM(MappedFileTable, g_mappedFileTable);
 	VARIABLE_MEM(ReaderWriterLock, g_consoleStringCs);
+	VARIABLE_MEM(Futex, g_trackInputsLock);
 
 	bool g_conEnabled[2];
 	u32 g_rulesIndex;
@@ -63,6 +64,8 @@ namespace uba
 		g_directoryTableMem.Create(g_memoryBlock);
 		g_mappedFileTableMem.Create(g_memoryBlock);
 		g_consoleStringCsMem.Create();
+
+		g_trackInputsLockMem.Create();
 	}
 
 #if UBA_DEBUG_LOG_ENABLED
@@ -212,8 +215,11 @@ namespace uba
 		if (!g_trackInputsMem)
 			return;
 
+		SCOPED_FUTEX(g_trackInputsLock, l);
+
 		if (g_trackInputsBufPos > TrackInputsMemCapacity - 2048)
 			SendInput();
+		UBA_ASSERTF(!file.StartsWith(TCV("\\")), TC("Error %s is not an absolute path. All tracked files must be absolute"), file.data);
 
 		BinaryWriter w(g_trackInputsMem, g_trackInputsBufPos, TrackInputsMemCapacity);
 		w.WriteString(file);

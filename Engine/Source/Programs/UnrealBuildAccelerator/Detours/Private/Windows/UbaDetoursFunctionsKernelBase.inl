@@ -219,6 +219,12 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 
 	StringBuffer<> lowerName(pathName);
 
+	if (IsTrackingInput() && pathName.EndsWith(TCV("__pycache__"))) // If we are populating cache we need to make sure not to use pycache
+	{
+		SetLastError(ERROR_ACCESS_DENIED);
+		return false;
+	}
+
 	if (pathName.StartsWith(g_systemTemp.data))
 	{
 		SuppressCreateFileDetourScope s;
@@ -1664,6 +1670,10 @@ BOOL Detoured_FindNextFileW(HANDLE hFindFile, LPWIN32_FIND_DATAW lpFindFileData)
 				SetLastError(ERROR_NO_MORE_FILES);
 				return false;
 			}
+
+			if (IsTrackingInput() && Equals(data.cFileName, L"__pycache__")) // If we are populating cache we need to make sure not to use pycache
+				continue;
+
 			if (listHandle.wildcard.empty() || PathMatchSpecW(data.cFileName, listHandle.wildcard.c_str()))
 			{
 				DEBUG_LOG_DETOURED(L"FindNextFileW", L"%llu (%ls) -> True", u64(hFindFile), data.cFileName);
@@ -2646,8 +2656,12 @@ HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags, b
 	if (!g_runningRemote && !IsTrackingInput() || t_disallowDetour)
 		return NULL;
 
+	StringView pathView(ToView(lpLibFileName));
+	if (pathView.StartsWith(TCV("\\\\?\\")))
+		pathView = pathView.Skip(4);
+
 	StringBuffer<> path;
-	path.Append(lpLibFileName).FixPathSeparators();
+	path.Append(pathView).FixPathSeparators();
 
 	bool detourDll = path.EndsWith(L".exe") || path.EndsWith(L".dll") || path.EndsWith(L".node");
 	if (detourDll && g_systemRoot.count && path.StartsWith(g_systemRoot.data))
@@ -3008,7 +3022,7 @@ BOOL Detoured_CreateProcessW(LPCWSTR lpApplicationName, LPWSTR lpCommandLine, LP
 		application.Clear().Append(TCV("C:\\Windows\\system32\\cmd.exe"));
 	}
 
-	bool is32Bit = application.EndsWith(TC("gperf.exe")); // Hard coded for 32-bit application gperf.exe... this could be extended but will only work for apps that does not procuce output files since we don't track non-detoured applications
+	bool is32Bit = application.EndsWith(TC("gperf.exe")); // Hard coded for 32-bit application gperf.exe... this could be extended but will only work for apps that does not produce output files since we don't track non-detoured applications
 	if (is32Bit)
 	{
 		const wchar_t* realApplication = application.data;
