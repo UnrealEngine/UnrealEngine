@@ -939,10 +939,21 @@ void PreInit(const DetoursPayload& payload)
 			FatalError(1349, L"Failed to reserve memory for cl.exe (%u)", GetLastError());
 	}
 
+	auto preloadDll = [](const tchar* dll)
+		{
+			if (!LoadLibraryExW(dll, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32))
+				FatalError(1351, L"Failed to preload %s (%u)", dll, GetLastError());
+		};
+
+	// Mimalloc loads bcrypt and can deadlock processes, so we might just as well load it ourselves
+	if (g_useMiMalloc)
+	{
+		preloadDll(TC("bcrypt.dll"));
+		preloadDll(TC("bcryptprimitives.dll"));
+	}
 	if (const tchar* const* preloads = g_rules->LibrariesToPreload())
 		for (auto it = preloads; *it; ++it)
-			if (!LoadLibraryExW(*it, NULL, LOAD_LIBRARY_SEARCH_SYSTEM32))
-				FatalError(1351, L"Failed to preload %s (%u)", *it, GetLastError());
+			preloadDll(*it);
 }
 
 struct PatchImportInfo

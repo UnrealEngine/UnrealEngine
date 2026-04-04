@@ -240,19 +240,6 @@ namespace uba
 	{
 		using Super = ApplicationRulesVcLink;
 
-		virtual const tchar* const* LibrariesToPreload() const override
-		{
-			// Special handling.. it seems loading bcrypt.dll can deadlock when using mimalloc so we make sure to load it here directly instead
-			// There is a setting to disable bcrypt dll loading inside mimalloc but with that change mimalloc does not work with older versions of windows
-			static constexpr const tchar* preloads[] = 
-			{
-				TC("bcrypt.dll"),
-				TC("bcryptprimitives.dll"),
-				nullptr,
-			};
-			return preloads;
-		}
-
 		virtual bool CloseFileMappingAfterUse(StringView fileName) const
 		{
 			return true;
@@ -472,19 +459,6 @@ namespace uba
 		virtual bool IsOutputFile(StringView fileName, StringView systemTemp) const override
 		{
 			return false; // fileName.EndsWith(TCV(".psym")); With psym as output file the BreakpadSymbolEncoder fails to output a .sym file
-		}
-
-		virtual const tchar* const* LibrariesToPreload() const override
-		{
-			// Special handling.. it seems loading bcrypt.dll can deadlock when using mimalloc so we make sure to load it here directly instead
-			// There is a setting to disable bcrypt dll loading inside mimalloc but with that change mimalloc does not work with older versions of windows
-			static constexpr const tchar* preloads[] = 
-			{
-				TC("bcrypt.dll"),
-				TC("bcryptprimitives.dll"),
-				nullptr,
-			};
-			return preloads;
 		}
 	};
 
