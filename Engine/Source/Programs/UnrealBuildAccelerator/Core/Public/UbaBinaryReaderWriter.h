@@ -41,6 +41,7 @@ namespace uba
 		inline void WriteUtf8String(const CharType* str, u64 len);
 
 		void WriteLongString(const StringView& str, u32 threshold = 10000);
+		bool WriteBytesCompressed(const void* data, u64 size);
 
 		inline void WriteFileTime(u64 fileTime) { WriteU64(fileTime); }
 		inline void WriteFileAttributes(u32 attributes) { Write7BitEncoded(attributes); }
@@ -93,6 +94,7 @@ namespace uba
 		inline u64 Read7BitEncoded();
 		template<typename CharType> inline CharType ReadUtf8Char();
 		TString ReadLongString();
+		void ReadBytesCompressed(void* outData, u64 outCapacity);
 
 		inline u64 ReadFileTime() { return ReadU64(); }
 		inline u32 ReadFileAttributes() { return u32(Read7BitEncoded()); }

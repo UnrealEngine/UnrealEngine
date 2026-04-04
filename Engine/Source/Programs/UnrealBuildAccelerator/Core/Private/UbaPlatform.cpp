@@ -788,4 +788,25 @@ namespace uba
 			return TString(temp.begin(), temp.end());
 		}
 	}
+
+	bool BinaryWriter::WriteBytesCompressed(const void* data, u64 size)
+	{
+		u64 needed = (u64)OodleLZ_GetCompressedBufferSizeNeeded(OodleLZ_Compressor_Kraken, size);
+		Vector<u8> mem;
+		mem.resize(needed);
+		u64 compressedSize = OodleLZ_Compress(OodleLZ_Compressor_Kraken, data, (OO_SINTa)size, mem.data(), OodleLZ_CompressionLevel_Normal);
+		UBA_ASSERT(compressedSize != OODLELZ_FAILED);
+		Write7BitEncoded(compressedSize);
+		WriteBytes(mem.data(), compressedSize);
+		return true;
+	}
+
+	void BinaryReader::ReadBytesCompressed(void* outData, u64 outSize)
+	{
+		Vector<u8> compressed;
+		compressed.resize(Read7BitEncoded());
+		ReadBytes(compressed.data(), compressed.size());
+		OO_SINTa decompLen = OodleLZ_Decompress(compressed.data(), (OO_SINTa)compressed.size(), outData, (OO_SINTa)outSize);
+		UBA_ASSERT(decompLen == (OO_SINTa)outSize);(void)decompLen;
+	}
 }
