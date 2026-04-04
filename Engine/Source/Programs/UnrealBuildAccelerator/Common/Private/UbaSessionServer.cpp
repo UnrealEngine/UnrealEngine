@@ -120,6 +120,7 @@ namespace uba
 		u64 m_peakMemory = 0;
 		Event m_done;
 		Vector<ProcessLogLine> m_logLines;
+		Futex m_receivedFilesLock;
 		Vector<ReceivedFile> m_receivedFiles;
 		Vector<u8> m_trackedInputs;
 		Vector<u8> m_trackedOutputs;
@@ -1578,6 +1579,8 @@ namespace uba
 		file.casRefcounted = true;
 
 		auto& process = *(RemoteProcess*)h.m_process;
+
+		SCOPED_FUTEX(m_receivedFilesLock, lock);
 		process.m_receivedFiles.push_back(file);
 		return true;
 	}
@@ -1903,12 +1906,9 @@ namespace uba
 		}
 		auto& process = *(RemoteProcess*)h.m_process;
 		auto& inputs = process.m_trackedInputs;
-		u64 size = inputs.size();
-		if (u64 addCapacity = reader.Read7BitEncoded())
-			inputs.reserve(size + addCapacity);
-		u64 toRead = reader.GetLeft();
-		inputs.resize(size + toRead);
-		reader.ReadBytes(inputs.data() + size, toRead);
+		u64 inputsSize = reader.Read7BitEncoded();
+		inputs.resize(inputsSize);
+		reader.ReadBytesCompressed(inputs.data(), inputsSize);
 		return true;
 	}
 

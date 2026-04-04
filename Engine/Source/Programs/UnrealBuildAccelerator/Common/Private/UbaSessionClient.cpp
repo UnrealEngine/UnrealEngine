@@ -736,36 +736,39 @@ namespace uba
 		}
 	}
 
-	bool SessionClient::SendFiles(ProcessImpl& process, Timer& sendFiles)
+	bool SessionClient::SendFiles(ProcessImpl& process)
 	{
+		Atomic<bool> success = true;
 		auto& rules = *process.m_startInfo.rules;
+		auto& writtenFiles = process.m_shared.writtenFiles;
+		TimerScope timer(process.m_processStats.sendFiles);
 
-		StorageStatsScope storageStatsScope(process.m_storageStats);
-		for (auto& pair : process.m_shared.writtenFiles)
-		{
-			WrittenFile& file = pair.second;
-
-			if (StringView(file.name).StartsWith(m_tempPath) && !rules.KeepTempOutputFile(StringView(file.name)))
+		m_client.ParallelFor(u32(writtenFiles.size()), writtenFiles, [&](const WorkContext&, auto& it)
 			{
-				m_sharedMemory.CloseHandle(m_logger, file.memoryHandle, file.backedName.c_str());
-				file.memoryHandle = {};
-				#if UBA_DEBUG
-				m_logger.Info(TC("Skipping sending back temp file %s"), file.name.c_str());
-				#endif
-				continue;
-			}
+				StorageStatsScope storageStatsScope(process.m_storageStats);
+				WrittenFile& file = it->second;
 
-			TimerScope timer(sendFiles);
-#ifdef _DEBUG
-			if (!pair.second.memoryHandle.IsValid())
-				m_logger.Warning(TC("%s is not using file mapping"), file.name.c_str());
-#endif
-			bool keepMappingInMemory = IsWindows && IsMaybeReadAfterWritten(process, file.name) && file.memoryWritten < m_keepOutputFileMemoryMapsThreshold;
-			bool compressed = rules.SendFileCompressedFromClient(file.name);
-			if (!SendFile(file, process.GetId(), keepMappingInMemory, compressed))
-				return false;
-		}
-		return true;
+				if (StringView(file.name).StartsWith(m_tempPath) && !rules.KeepTempOutputFile(StringView(file.name)))
+				{
+					m_sharedMemory.CloseHandle(m_logger, file.memoryHandle, file.backedName.c_str());
+					file.memoryHandle = {};
+					#if UBA_DEBUG
+					m_logger.Info(TC("Skipping sending back temp file %s"), file.name.c_str());
+					#endif
+					return;
+				}
+
+				#ifdef _DEBUG
+				if (!pair.second.memoryHandle.IsValid())
+					m_logger.Warning(TC("%s is not using file mapping"), file.name.c_str());
+				#endif
+
+				bool keepMappingInMemory = IsWindows && IsMaybeReadAfterWritten(process, file.name) && file.memoryWritten < m_keepOutputFileMemoryMapsThreshold;
+				bool compressed = rules.SendFileCompressedFromClient(file.name);
+				if (!SendFile(file, process.GetId(), keepMappingInMemory, compressed))
+					success = false;
+			}, TCV("SendFile"));
+		return success;
 	}
 
 	bool SessionClient::SendFile(WrittenFile& file, u32 processId, bool keepMappingInMemory, bool compressed)
@@ -1495,7 +1498,6 @@ namespace uba
 		AddEnvironmentVariableNoLock(TCV("TEMP"), m_tempPath);
 		AddEnvironmentVariableNoLock(TCV("TMP"), m_tempPath);
 		//AddEnvironmentVariableNoLock(TCV("WINEDEBUG"), TCV("+process"));
-		AddEnvironmentVariableNoLock(TCV("PYTHONPYCACHEPREFIX"), m_tempPath);
 		#else
 		AddEnvironmentVariableNoLock(TCV("TMPDIR"), m_tempPath);
 		#endif
@@ -1626,25 +1628,13 @@ namespace uba
 	bool SessionClient::SendProcessInputs(ProcessImpl& process)
 	{
 		auto inputs = process.GetTrackedInputs();
-		u32 left = u32(inputs.size());
-		u32 capacityToAdd = left;
-		u8* readPos = inputs.data();
-		while (left)
-		{
-			StackBinaryWriter<SendMaxSize> writer;
-			NetworkMessage msg(m_client, ServiceId, SessionMessageType_ProcessInputs, writer);
-			writer.Write7BitEncoded(process.m_id);
-			writer.Write7BitEncoded(capacityToAdd);
-			capacityToAdd = 0;
-			u32 toWrite = Min(left, u32(writer.GetCapacityLeft()));
-			writer.WriteBytes(readPos, toWrite);
-			StackBinaryReader<32> reader;
-			if (!msg.Send(reader))
-				return false;
-			readPos += toWrite;
-			left -= toWrite;
-		}
-		return true;
+		StackBinaryWriter<SendMaxSize> writer;
+		NetworkMessage msg(m_client, ServiceId, SessionMessageType_ProcessInputs, writer);
+		writer.Write7BitEncoded(process.m_id);
+		writer.Write7BitEncoded(inputs.size());
+		writer.WriteBytesCompressed(inputs.data(), inputs.size());
+		StackBinaryReader<32> reader;
+		return msg.Send(reader);
 	}
 
 	bool SessionClient::SendProcessFinished(ProcessImpl& process, u32 exitCode)
@@ -2238,7 +2228,7 @@ namespace uba
 							// Should we decrease weight before or after sending files?
 							//decreaseWeight.Execute();
 
-							if (!session.SendFiles(process, process.m_processStats.sendFiles))
+							if (!session.SendFiles(process))
 							{
 								const tchar* desc = TC("Failed to send output files to host");
 								session.m_logger.Error(desc);
@@ -2893,7 +2883,7 @@ namespace uba
 	bool SessionClient::FlushWrittenFiles(ProcessImpl& process)
 	{
 		SCOPED_FUTEX(process.m_shared.writtenFilesLock, lock);
-		bool success = SendFiles(process, process.m_processStats.sendFiles);
+		bool success = SendFiles(process);
 		{
 			SCOPED_FUTEX(m_outputFilesLock, lock2);
 			for (auto& kv : process.m_shared.writtenFiles)
