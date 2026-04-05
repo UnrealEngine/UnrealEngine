@@ -1580,7 +1580,7 @@ namespace uba
 
 		auto& process = *(RemoteProcess*)h.m_process;
 
-		SCOPED_FUTEX(m_receivedFilesLock, lock);
+		SCOPED_FUTEX(process.m_receivedFilesLock, lock);
 		process.m_receivedFiles.push_back(file);
 		return true;
 	}
