@@ -67,6 +67,10 @@ namespace uba
 		u32 knownInputsBytes = 0; // knownInputsBytes is the total size in bytes of knownInputs
 		u32 knownInputsCount = 0; // knownInputsCount is the number of strings in the memory block
 
+		const void* knownOutputs = nullptr; // knownOutputs is a memory block with null terminated tchar strings followed by an empty null terminated string to end.
+		u32 knownOutputsBytes = 0; // knownOutputsBytes is the total size in bytes of knownOutputs
+		u32 knownOutputsCount = 0; // knownOutputsCount is the number of strings in the memory block
+
 		const u32* dependencies = nullptr; // An array of u32 holding indicies to processes this process depends on. Index is a rolling number returned by EnqueueProcess
 		u32 dependencyCount = 0; // Number of elements in dependencies
 
@@ -171,8 +175,7 @@ namespace uba
 		void UpdateQueueCounter(int offset, bool canRunRemotely);
 		void UpdateActiveProcessCounter(bool isLocal, int offset);
 		void FinishProcess(const ProcessHandle& handle);
-		void UpdateRunStatus(ProcessEntry& entry, u32 entryIndex, RunStatus newStatus);
-
+		void CreateCacheInputsAndOutputs(Vector<u8>& outInputs, Vector<u8>& outOutputs, ProcessStartInfo2& info, Process& process);
 		void KillNewestLocalProcess(StringView reason);
 		void NativeProcessCreated(ProcessImpl& process);
 		void LocalProcessStart(ProcessStartInfo2& info);
