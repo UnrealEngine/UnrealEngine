@@ -40,6 +40,7 @@ namespace uba
 		bool memWatchdog = false; // Will watch memory and throttle/kill processes if needed
 		bool writeTrackedInputs = false; // Set to true to write out log files with tracked inputs
 		bool deferRemoteCapableProcesses = false; // Set to true to have local session first pick local-only processes
+		bool enableSpeculativeCacheTest = false; // Set to true to allow cache testing of a process before its dependencies have finished downloading. Requires CacheClient support for speculative CAS keys to be correct.
 		bool traceSchedulerQueues = false; // Show in visualizer how many processes that are queued up for state change
 		u32 maxRacingPercent = 0u; // If processor weights go below this percent, then we will start filling up with racing processes
 		u8 memTracingLevel = 0;
@@ -135,10 +136,12 @@ namespace uba
 		enum CacheStatus : u8
 		{
 			CacheStatus_Suspended,
-			CacheStatus_QueuedForTest,
-			CacheStatus_Testing,
-			CacheStatus_QueuedForDownload,
-			CacheStatus_Downloading,
+			CacheStatus_QueuedForTest,             // not yet in any queue; blocked on deps or awaiting initial scheduling
+			CacheStatus_QueuedForTestSpeculative,  // in m_readyToTestCache; deps still pending (speculative start)
+			CacheStatus_Testing,                   // test worker in flight
+			CacheStatus_QueuedForDownload,         // hit confirmed; in m_readyToDownloadCache
+			CacheStatus_Downloading,               // download worker in flight
+			CacheStatus_PendingCompletion,         // download done; deps still pending (will fire when last dep completes)
 			CacheStatus_Success,
 			CacheStatus_Failed,
 		};
@@ -157,7 +160,9 @@ namespace uba
 		u32 GetQueueCount(ProcessQueue& queue);
 		void ClearQueue(ProcessQueue& queue);
 		void SetupDependents(ProcessEntry& entry, u32 entryIndex, const EnqueueProcessInfo& info);
-		void UpdateDependentsNoLock(RunStatus newRunStatus, ProcessLink* firstDependent);
+		void UpdateDependentsNoLock(RunStatus newRunStatus, ProcessLink* firstDependent, bool hadCacheHit);
+		void UpdateSpeculativeDependentsOnCacheHit(ProcessLink* firstDependent);
+		bool DrainCompleteFromCache();
 		void SkipAllQueued();
 		bool ProcessReturned(Process& process, bool isLocal);
 		void HandleCacheMissed(u32 processIndex);
@@ -176,6 +181,7 @@ namespace uba
 		void UpdateActiveProcessCounter(bool isLocal, int offset);
 		void FinishProcess(const ProcessHandle& handle);
 		void CreateCacheInputsAndOutputs(Vector<u8>& outInputs, Vector<u8>& outOutputs, ProcessStartInfo2& info, Process& process);
+		void WriteTrackedInputs(const Vector<u8>& inputs, const Vector<u8>& outputs, Process& process);
 		void KillNewestLocalProcess(StringView reason);
 		void NativeProcessCreated(ProcessImpl& process);
 		void LocalProcessStart(ProcessStartInfo2& info);
@@ -190,6 +196,7 @@ namespace uba
 			ProcessStartInfo2* info;
 			ProcessLink* firstDependent;
 			u32 dependencyCount;
+			u32 speculativeDependencyCount;
 			CacheStatus cacheStatus;
 			RunStatus runStatus;
 			bool shouldSkip;
@@ -216,6 +223,7 @@ namespace uba
 		ProcessQueue m_readyToRunCrossArchitecture; // Can run remotely and also cross architecture
 		ProcessQueue m_readyToRunCrossPlatform; // Can run remotely and also cross platform
 		ProcessQueue m_readyToSkip;
+		ProcessQueue m_readyToCompleteFromCache; // Cache download done but deps were still pending; fired when last dep completes
 
 		Function<void(const ProcessHandle&)> m_processFinished;
 
@@ -230,6 +238,7 @@ namespace uba
 		bool m_allowDisableRemoteExecution = false;
 		bool m_writeTrackedInputs = false;
 		bool m_deferRemoteCapableProcesses = false;
+		bool m_enableSpeculativeCacheTest = false;
 		bool m_traceSchedulerQueues = false;
 		bool m_cancelled = false;
 		bool m_hadRemoteRequest = false;

@@ -106,6 +106,9 @@ namespace uba
 		bool FetchEntryFromCache(CacheResult& outResult, FetchContext& context, u32 bucketId);
 		bool FetchFilesFromCache(CacheResult& outResult, FetchContext& context, bool writePlaceholders);
 
+		u64 RegisterSpeculativeOutputs(FetchContext& context);
+		void UnregisterSpeculativeOutputs(u64 id);
+
 	private:
 		struct FetchScope;
 
@@ -158,6 +161,11 @@ namespace uba
 
 		struct PathHash { TString path; CasKey hash; };
 		Vector<PathHash> m_pathHashes;
+
+		Futex m_speculativeCasKeysLock;
+		UnorderedMap<StringKey, CasKey> m_speculativeCasKeys;
+		UnorderedMap<u64, Vector<StringKey>> m_speculativeOutputsById;
+		u64 m_nextSpeculativeOutputId = 1;
 
 		#if UBA_CACHE_USE_SEND_MAX_BUFFER_CACHE
 		BufferCache m_sendBufferSlots;

@@ -234,6 +234,45 @@ namespace uba
 		return true;
 	}
 
+	u64 CacheClient::RegisterSpeculativeOutputs(FetchContext& context)
+	{
+		UBA_ASSERT(context.bucket);
+		auto& bucket = *context.bucket;
+
+		SCOPED_FUTEX(m_speculativeCasKeysLock, lock);
+		u64 id = m_nextSpeculativeOutputId++;
+		auto& keys = m_speculativeOutputsById[id];
+
+		for (u32 offset : context.casKeyOffsets)
+		{
+			StringBuffer<MaxPath> path;
+			CasKey casKey;
+			if (!GetLocalPathAndCasKey(bucket, context.rootPaths, path, casKey, bucket.serverCasKeyTable, bucket.serverPathTable, offset))
+				continue;
+
+			StringBuffer<MaxPath> forKey;
+			forKey.Append(path);
+			if (CaseInsensitiveFs)
+				forKey.MakeLower();
+			StringKey fileNameKey = ToStringKey(forKey);
+
+			m_speculativeCasKeys.emplace(fileNameKey, casKey);
+			keys.push_back(fileNameKey);
+		}
+		return id;
+	}
+
+	void CacheClient::UnregisterSpeculativeOutputs(u64 id)
+	{
+		SCOPED_FUTEX(m_speculativeCasKeysLock, lock);
+		auto it = m_speculativeOutputsById.find(id);
+		if (it == m_speculativeOutputsById.end())
+			return;
+		for (const StringKey& key : it->second)
+			m_speculativeCasKeys.erase(key);
+		m_speculativeOutputsById.erase(it);
+	}
+
 	bool CacheClient::WriteToCache(u32 bucketId, const ProcessStartInfo& info, const u8* inputs, u64 inputsSize, const u8* outputs, u64 outputsSize, const u8* logLines, u64 logLinesSize, u32 processId)
 	{
 		RootPaths rootPaths;
@@ -731,8 +770,17 @@ namespace uba
 					}
 					else
 					{
-						if (!m_storage.StoreCasKey(localCasKey, fileNameKey, path.data, CasKeyZero, false))
-							m_logger.Info(TC("Failed to store input file %s when fetching from cache"), path.data);
+						{
+							SCOPED_FUTEX_READ(m_speculativeCasKeysLock, slock);
+							auto speculativeIt = m_speculativeCasKeys.find(fileNameKey);
+							if (speculativeIt != m_speculativeCasKeys.end())
+								localCasKey = speculativeIt->second;
+						}
+						if (localCasKey == CasKeyZero)
+						{
+							if (!m_storage.StoreCasKey(localCasKey, fileNameKey, path.data, CasKeyZero, false))
+								m_logger.Info(TC("Failed to store input file %s when fetching from cache"), path.data);
+						}
 					}
 					#if UBA_TRACE_FETCH_CACHE
 					storeTime += GetTime() - t;
