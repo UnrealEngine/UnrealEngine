@@ -438,6 +438,11 @@ private:
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, Units = "cm"))
 	float SphereRadiusThreshold = 0.;
 
+	// If positive, the minimum medial sphere overlap fraction to consider for collapse -- so e.g. at 1.0 we will only collapse an edge if its smaller medial sphere is contained in the larger.
+	// (A degenerate zero-radius sphere is considered to fully overlap any sphere it touches.)
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, ClampMax = 1))
+	float SphereOverlapThreshold = 0.;
+
 	// If true, only simplify edges of skeleton surfaces (edges that have triangles associated)
 	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
 	bool bOnlySimplifySurfaces = true;
