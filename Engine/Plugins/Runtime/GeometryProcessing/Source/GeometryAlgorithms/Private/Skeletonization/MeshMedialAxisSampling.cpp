@@ -753,6 +753,24 @@ namespace MeshMedialAxisSamplingLocals
 			{
 				return true;
 			}
+			if (Simplifier.SphereOverlapThreshold > 0)
+			{
+				double RadiusA = Skeleton.Spheres[Edge.A].W;
+				double RadiusB = Skeleton.Spheres[Edge.B].W;
+				double Dist = FVector3d::Dist(Skeleton.Spheres[Edge.A].Center, Skeleton.Spheres[Edge.B].Center);
+				double OverlapDepth = RadiusA + RadiusB - Dist;
+				if (OverlapDepth < 0)
+				{
+					return true; // Spheres don't touch at all
+				}
+				double MinRadius = FMath::Min(RadiusA, RadiusB);
+				// Normalize by diameter of smaller sphere, or snap to fully-contained if diameter is 0
+				double OverlapFraction = (MinRadius > 0) ? (OverlapDepth / (2.0 * MinRadius)) : 1.0;
+				if (OverlapFraction < Simplifier.SphereOverlapThreshold)
+				{
+					return true; // Spheres don't overlap enough
+				}
+			}
 			return false;
 		};
 

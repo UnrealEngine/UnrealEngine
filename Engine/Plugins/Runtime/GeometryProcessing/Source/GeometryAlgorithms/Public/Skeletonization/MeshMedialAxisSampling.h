@@ -427,6 +427,11 @@ namespace MedialAxis
 		// If positive, the maximum medial sphere radius to consider for collapse (will not collapse if both cluster's medial sphere radii on an edge are larger than this)
 		double SphereRadiusThreshold = -1;
 
+		// If positive, will only collapse edges with medial spheres whose overlap depth is at least this fraction of the smaller sphere's diameter --
+		//  so at 1.0 we will only simplify an edge if the smaller sphere is fully contained inside the larger
+		// (A degenerate zero-radius sphere is considered to fully overlap any sphere it touches.)
+		double SphereOverlapThreshold = -1;
+
 		// If true, only simplify edges that have triangles associated
 		bool bOnlySimplifySurfaces = false;
 
