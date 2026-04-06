@@ -175,6 +175,7 @@ class UWorldPartitionRuntimeHashSet final : public UWorldPartitionRuntimeHash
 public:
 	ENGINE_API virtual bool Draw2D(FWorldPartitionDraw2DContext& DrawContext) const override;
 	ENGINE_API virtual void Draw3D(const TArray<FWorldPartitionStreamingSource>& Sources) const override;
+	ENGINE_API virtual bool ContainsRuntimeHash(const FString& Name) const override;
 	ENGINE_API virtual const FGuid* GetStandaloneHLODActorSourceCellOverride(const FGuid& InActorGuid) const override;
 	ENGINE_API virtual const FGuid* GetCustomHLODActorSourceCellOverride(const FGuid& InActorGuid) const override;
 

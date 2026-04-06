@@ -495,3 +495,13 @@ void UWorldPartitionRuntimeHashSet::Draw3D(const TArray<FWorldPartitionStreaming
 		return true;
 	});
 }
+
+bool UWorldPartitionRuntimeHashSet::ContainsRuntimeHash(const FString& Name) const
+{
+	const FRuntimePartitionDesc* FoundRuntimePartitionDesc = RuntimePartitions.FindByPredicate([&Name](const FRuntimePartitionDesc& RuntimePartitionDesc)
+		{
+			return RuntimePartitionDesc.Name.ToString().Equals(Name, ESearchCase::IgnoreCase);
+		});
+
+	return FoundRuntimePartitionDesc != nullptr;
+}
