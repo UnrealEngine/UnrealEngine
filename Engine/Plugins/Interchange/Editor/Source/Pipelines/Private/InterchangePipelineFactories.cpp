@@ -61,18 +61,6 @@ UObject* UInterchangeBlueprintPipelineBaseFactory::FactoryCreateNew(UClass* Clas
 	return FactoryCreateNew(Class, InParent, Name, Flags, Context, Warn, NAME_None);
 }
 
-UFactory* FAssetTypeActions_InterchangeBlueprintPipelineBase::GetFactoryForBlueprintType(UBlueprint* InBlueprint) const
-{
-	UInterchangeBlueprintPipelineBaseFactory* InterchangeBlueprintPipelineBaseFactory = NewObject<UInterchangeBlueprintPipelineBaseFactory>();
-	InterchangeBlueprintPipelineBaseFactory->ParentClass = TSubclassOf<UInterchangePipelineBase>(*InBlueprint->GeneratedClass);
-	return InterchangeBlueprintPipelineBaseFactory;
-}
-
-UClass* FAssetTypeActions_InterchangeBlueprintPipelineBase::GetSupportedClass() const
-{
-	return UInterchangeBlueprintPipelineBase::StaticClass();
-}
-
 /**
  * UInterchangeEditorBlueprintPipelineBaseFactory implementation
  */
@@ -112,18 +100,6 @@ UObject* UInterchangeEditorBlueprintPipelineBaseFactory::FactoryCreateNew(UClass
 UObject* UInterchangeEditorBlueprintPipelineBaseFactory::FactoryCreateNew(UClass* Class, UObject* InParent, FName Name, EObjectFlags Flags, UObject* Context, FFeedbackContext* Warn)
 {
 	return FactoryCreateNew(Class, InParent, Name, Flags, Context, Warn, NAME_None);
-}
-
-UFactory* FAssetTypeActions_InterchangeEditorBlueprintPipelineBase::GetFactoryForBlueprintType(UBlueprint* InBlueprint) const
-{
-	UInterchangeEditorBlueprintPipelineBaseFactory* InterchangeEditorBlueprintPipelineBaseFactory = NewObject<UInterchangeEditorBlueprintPipelineBaseFactory>();
-	InterchangeEditorBlueprintPipelineBaseFactory->ParentClass = TSubclassOf<UInterchangeEditorPipelineBase>(*InBlueprint->GeneratedClass);
-	return InterchangeEditorBlueprintPipelineBaseFactory;
-}
-
-UClass* FAssetTypeActions_InterchangeEditorBlueprintPipelineBase::GetSupportedClass() const
-{
-	return UInterchangeEditorBlueprintPipelineBase::StaticClass();
 }
 
 /**
@@ -179,22 +155,6 @@ bool UInterchangePipelineBaseFactory::ConfigureProperties()
 	}
 
 	return bPressedOk;
-}
-
-UClass* FAssetTypeActions_InterchangePipelineBase::GetSupportedClass() const
-{
-	return UInterchangePipelineBase::StaticClass();
-}
-
-void FAssetTypeActions_InterchangePipelineBase::OpenAssetEditor(const TArray<UObject*>& InObjects, TSharedPtr<class IToolkitHost> EditWithinLevelEditor)
-{
-	for (UObject* Object : InObjects)
-	{
-		if (UInterchangePipelineBase* Asset = Cast<UInterchangePipelineBase>(Object))
-		{
-			FSimpleAssetEditor::CreateEditor(EToolkitMode::Standalone, EditWithinLevelEditor, Object);
-		}
-	}
 }
 
 /**
@@ -257,20 +217,4 @@ bool UInterchangePythonPipelineAssetFactory::ConfigureProperties()
 	}
 
 	return bPressedOk;
-}
-
-UClass* FAssetTypeActions_InterchangePythonPipelineBase::GetSupportedClass() const
-{
-	return UInterchangePythonPipelineAsset::StaticClass();
-}
-
-void FAssetTypeActions_InterchangePythonPipelineBase::OpenAssetEditor(const TArray<UObject*>& InObjects, TSharedPtr<class IToolkitHost> EditWithinLevelEditor)
-{
-	for (UObject* Object : InObjects)
-	{
-		if (UInterchangePythonPipelineAsset* Asset = Cast<UInterchangePythonPipelineAsset>(Object))
-		{
-			FSimpleAssetEditor::CreateEditor(EToolkitMode::Standalone, EditWithinLevelEditor, Object);
-		}
-	}
 }

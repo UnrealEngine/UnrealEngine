@@ -44,6 +44,8 @@ private:
 
 	EAssetTypeCategories::Type InterchangeAssetCategory;
 
+	TArray<FName> ClassesToUnregisterOnShutdown;
+
 	/** Pointer to the style set to use for the UI. */
 	TSharedPtr<ISlateStyle> InterchangeEditorPipelineStyle = nullptr;
 
@@ -112,18 +114,6 @@ void FInterchangeEditorPipelinesModule::AcquireResources()
 
 	InterchangeAssetCategory = AssetTools.RegisterAdvancedAssetCategory(FName(TEXT("Interchange")), NSLOCTEXT("InterchangeEditorPipelineModule", "InterchangeAssetCategoryCategoryName", "Interchange"));
 	
-	PipelineBase_TypeActions = MakeShared<FAssetTypeActions_InterchangePipelineBase>(InterchangeAssetCategory);
-	AssetTools.RegisterAssetTypeActions(PipelineBase_TypeActions.ToSharedRef());
-
-	BlueprintPipelineBase_TypeActions = MakeShared<FAssetTypeActions_InterchangeBlueprintPipelineBase>(InterchangeAssetCategory);
-	AssetTools.RegisterAssetTypeActions(BlueprintPipelineBase_TypeActions.ToSharedRef());
-
-	BlueprintEditorPipelineBase_TypeActions = MakeShared<FAssetTypeActions_InterchangeEditorBlueprintPipelineBase>(InterchangeAssetCategory);
-	AssetTools.RegisterAssetTypeActions(BlueprintEditorPipelineBase_TypeActions.ToSharedRef());
-
-	PythonPipelineBase_TypeActions = MakeShared<FAssetTypeActions_InterchangePythonPipelineBase>(InterchangeAssetCategory);
-	AssetTools.RegisterAssetTypeActions(PythonPipelineBase_TypeActions.ToSharedRef());
-
 	FCoreDelegates::OnPreExit.AddLambda([this]()
 		{
 			//We must release the resources before the application start to unload modules
@@ -152,16 +142,6 @@ void FInterchangeEditorPipelinesModule::ReleaseResources()
 	UnregisterPropertySectionMappings();
 
 	InterchangeEditorPipelineStyle = nullptr;
-
-	FAssetToolsModule* AssetToolsModule = FModuleManager::GetModulePtr<FAssetToolsModule>("AssetTools");
-	if (AssetToolsModule)
-	{
-		IAssetTools& AssetTools = AssetToolsModule->Get();
-		AssetTools.UnregisterAssetTypeActions(BlueprintPipelineBase_TypeActions.ToSharedRef());
-		AssetTools.UnregisterAssetTypeActions(BlueprintEditorPipelineBase_TypeActions.ToSharedRef());
-		AssetTools.UnregisterAssetTypeActions(PipelineBase_TypeActions.ToSharedRef());
-		AssetTools.UnregisterAssetTypeActions(PythonPipelineBase_TypeActions.ToSharedRef());
-	}
 }
 
 TSharedRef<FPropertySection> FInterchangeEditorPipelinesModule::RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName)
