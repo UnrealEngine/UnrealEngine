@@ -21,7 +21,6 @@ namespace UE::Editor::DataStorage::Queries
 
 #define ArgTypeName(Type, Name) Type Name
 #define ArgName(Type, Name) Name
-#define ForwardArg(Type, Name) Forward< Type >( Name )
 #define MockFuncVar Concat(MockFunction_, __LINE__)
 
 #define CapabilityStart(Capability, Flags)\
@@ -137,7 +136,6 @@ namespace UE::Editor::DataStorage::Queries
 #undef Concat
 #undef ArgTypeName
 #undef ArgName
-#undef ForwardArg
 #undef MockFunction
 #undef MockFuncVar
 	};
@@ -257,7 +255,7 @@ namespace UE::Editor::DataStorage::Queries
 	// Combine all mock implementations together into a final implementation.
 	//
 
-using QueryContextMock = TQueryContextImpl<FMockContextEnvironment
+using QueryContextMock = TQueryContextImpl<false, FMockContextEnvironment
 
 #define Function0(Capability, Return, Function)
 #define Function1(Capability, Return, Function, Arg1)

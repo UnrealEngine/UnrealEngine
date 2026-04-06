@@ -292,7 +292,7 @@ namespace UE::Editor::DataStorage
 		FilterNodes.Empty();
 		CompositeFilterNode = CombinedQueryFilterRowNode;
 		// Combines all active external filters using AND
-		for (const TPair<FName, TQueryFunction<bool>>& ExternalQueryFunction : ExternalQueryFunctions)
+		for (const TPair<FName, TConstQueryFunction<bool>>& ExternalQueryFunction : ExternalQueryFunctions)
 		{
 			const TSharedPtr<FRowFilterNode> FilterNode = MakeShared<FRowFilterNode>(Storage, CompositeFilterNode, ExternalQueryFunction.Value);
 			FilterNodes.Add(FilterNode);
@@ -303,7 +303,7 @@ namespace UE::Editor::DataStorage
 		// Combines all active class filters using OR
 		if (!ClassFilters.IsEmpty())
 		{
-			for (const TPair<FName, TQueryFunction<bool>>& ClassFilter : ClassFilters)
+			for (const TPair<FName, TConstQueryFunction<bool>>& ClassFilter : ClassFilters)
 			{
 				ClassFilterNodes.Add(MakeShared<FRowFilterNode>(Storage, InFilterableRowNode, ClassFilter.Value));
 			}
@@ -346,7 +346,7 @@ namespace UE::Editor::DataStorage
 		bMarkDirty = true;
 	}
 
-	void STedsFilterBar::AddExternalQueryFunction(const FName& QueryName, const DataStorage::Queries::TQueryFunction<bool>& InQueryFunction)
+	void STedsFilterBar::AddExternalQueryFunction(const FName& QueryName, const DataStorage::Queries::TConstQueryFunction<bool>& InQueryFunction)
 	{
 		// Store the external query functions as functions instead of RowNodes since the row node to filter on has not been initialized yet
 		ExternalQueryFunctions.Emplace(QueryName, InQueryFunction);
@@ -359,7 +359,7 @@ namespace UE::Editor::DataStorage
 		bMarkDirty = true;
 	}
 
-	void STedsFilterBar::AddClassQueryFunction(const FName& ClassName, const Queries::TQueryFunction<bool>& InClassQueryFunction)
+	void STedsFilterBar::AddClassQueryFunction(const FName& ClassName, const Queries::TConstQueryFunction<bool>& InClassQueryFunction)
 	{
 		ClassFilters.Emplace(ClassName, InClassQueryFunction);
 		bMarkDirty = true;

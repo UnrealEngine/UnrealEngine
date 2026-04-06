@@ -6,6 +6,7 @@
 #include "Elements/Framework/TypedElementQueryFunctions.h"
 #include "TypedElementDatabaseEnvironment.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
+#include "Queries/QueryContextCapabilities/TableCapabilities.h"
 #include "Queries/QueryContextCapabilities/RowBatch.h"
 #include "Queries/QueryContextCapabilities/SingleRow.h"
 
@@ -30,7 +31,33 @@ namespace UE::Editor::DataStorage::Queries
 		RowHandle CurrentRow = InvalidRowHandle;
 	};
 
-	using QueryContext_ProcessorApi = TQueryContextImpl<FProcessorContextEnvironment,
+	struct FConstProcessorContextEnvironment final : IContextEnvironment
+	{
+		FConstProcessorContextEnvironment(const FEnvironment& Environment, const FMassExecutionContext& MassContext);
+
+		virtual FEnvironment* GetEnvironment() override;
+		virtual const FEnvironment* GetEnvironment() const override;
+
+		virtual FRowHandleArrayView GetBatchRows() const override;
+		virtual void GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) const override;
+		virtual void GetMutableColumns(TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
+		virtual void SetCurrentRow(RowHandle Row) override;
+
+		const FEnvironment& Environment;
+		const FMassExecutionContext& MassContext;
+		RowHandle CurrentRow = InvalidRowHandle;
+	};
+
+	using QueryContext_ProcessorApi = TQueryContextImpl<false, FProcessorContextEnvironment,
+		FCurrentTableInfoContextCapability,
+		FTableInfoContextCapability,
+		FSingleRowInfoContextCapability,
+		FRowBatchInfoContextCapability,
+		FDynamicColumnInfoContextCapability>;
+	
+	using QueryContext_ConstProcessorApi = TQueryContextImpl<true, FConstProcessorContextEnvironment,
+		FCurrentTableInfoContextCapability,
+		FTableInfoContextCapability,
 		FSingleRowInfoContextCapability,
 		FRowBatchInfoContextCapability,
 		FDynamicColumnInfoContextCapability>;

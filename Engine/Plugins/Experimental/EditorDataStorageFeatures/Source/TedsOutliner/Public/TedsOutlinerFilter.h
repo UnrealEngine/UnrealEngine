@@ -55,7 +55,7 @@ namespace UE::Editor::Outliner
 		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
 		 */
 		TEDSOUTLINER_API FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-			const TSharedPtr<FFilterCategory>& InCategory, const TQueryFunction<bool>& InFilterQuery, const bool bInteractiveFilter = true);
+			const TSharedPtr<FFilterCategory>& InCategory, const TConstQueryFunction<bool>& InFilterQuery, const bool bInteractiveFilter = true);
 
 		/**
 		 * Constructor for a TEDS Outliner Filter
@@ -64,7 +64,7 @@ namespace UE::Editor::Outliner
 		 * @param InFilterQuery QueryFunction to filter for, Batching should be used for improved performance if possible
 		 * @param bInteractiveFilter Whether this filter is visible in the Add Filter Menu and toggleable or is hidden and enabled by default
 		 */
-		TEDSOUTLINER_API FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const TQueryFunction<bool>& InFilterQuery,
+		TEDSOUTLINER_API FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const TConstQueryFunction<bool>& InFilterQuery,
 			const bool bInteractiveFilter = true);
 		
 		/**
@@ -81,7 +81,7 @@ namespace UE::Editor::Outliner
 		 */
 		template< typename FilterFunction UE_REQUIRES(
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, QueryHandle> &&
-			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TQueryFunction<bool>>) >
+			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
 		FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
 			const TSharedPtr<FFilterCategory>& InCategory, FilterFunction&& InFilterQuery, const bool bInteractiveFilter = true)
 			: FTedsOutlinerFilter(
@@ -90,7 +90,7 @@ namespace UE::Editor::Outliner
 				InFilterToolTip, 
 				InFilterIconName, 
 				InCategory,
-				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)),
+				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)),
 				bInteractiveFilter)
 		{}
 
@@ -105,7 +105,7 @@ namespace UE::Editor::Outliner
 		 */
 		template< typename FilterFunction UE_REQUIRES(
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, QueryHandle> &&
-			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TQueryFunction<bool>>) >
+			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
 		FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, FilterFunction&& InFilterQuery,
 			const bool bInteractiveFilter = true)
 			: FTedsOutlinerFilter(
@@ -114,7 +114,7 @@ namespace UE::Editor::Outliner
 				FText::FromString(InFilterName.ToString()), 
 				FName(), 
 				nullptr,
-				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)),
+				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)),
 				bInteractiveFilter)
 		{}
 

@@ -18,7 +18,7 @@ namespace UE::Editor::DataStorage::Queries::Private
 	using UnreferencedType = std::remove_reference_t<std::remove_pointer_t<T>>;
 	template<typename T>
 	using FoundationalType = std::remove_cv_t<UnreferencedType<T>>;
-	template<typename T> concept ContextType = std::is_base_of_v<FQueryContext, T>;
+	template<typename T> concept ContextType = std::is_base_of_v<FQueryContext, T> || std::is_base_of_v<FConstQueryContext, T>;
 
 	enum class EArgumentFlags
 	{
@@ -99,7 +99,7 @@ namespace UE::Editor::DataStorage::Queries::Private
 	template<typename T> requires ContextType<FoundationalType<T>>
 	struct TArgument<T>
 	{
-		static_assert(!std::is_reference_v<T> && !std::is_pointer_v<T>, "The contexts can only be passed in by value.");
+		static_assert(!std::is_reference_v<T> && !std::is_pointer_v<T>, "The context can only be passed in by value.");
 		
 		using BaseType = FoundationalType<T>;
 		using ContextCapabilities = BaseType::Capabilities;
@@ -107,7 +107,7 @@ namespace UE::Editor::DataStorage::Queries::Private
 		constexpr static EArgumentFlags Flags =
 			(ContextCapabilities::bIsSingle ? EArgumentFlags::SingleArgument : EArgumentFlags(0)) |
 			(ContextCapabilities::bIsBatch ? EArgumentFlags::BatchArgument : EArgumentFlags(0)) |
-			(std::is_const_v<UnreferencedType<T>> ? EArgumentFlags::IsConst : EArgumentFlags::IsMutable) |
+			(std::is_base_of_v<FConstQueryContext, BaseType> ? EArgumentFlags::IsConst : EArgumentFlags::IsMutable) |
 			EArgumentFlags::Type_Context; 
 		using ArgumentType = BaseType; // Take by value because the context is a forwarder that only stores a single pointer.
 		using ColumnType = void;
@@ -195,6 +195,9 @@ namespace UE::Editor::DataStorage::Queries::Private
 		template<EArgumentFlags Flags>
 		constexpr static int32 CountFlags();
 
+		template<int32 Index, EArgumentFlags Flags>
+		constexpr static bool HasFlags();
+
 		template<EArgumentFlags Flags>
 		static TConstArrayView<const UScriptStruct*> ListColumns();
 	
@@ -215,6 +218,8 @@ namespace UE::Editor::DataStorage::Queries::Private
 		constexpr static int32 ContextIndex = FirstIndexOfType<EArgumentFlags::Type_Context>();
 		using ContextType = typename TIndexToArgInfo<ContextIndex, Args...>::BaseType;
 		static void SetContext(ArgumentList& Arguments, IContextContract& Contract);
+		static void SetContext(ArgumentList& Arguments, const IContextContract& Contract);
+		constexpr static bool IsContextConst();
 		constexpr static int32 CountContexts();
 
 		constexpr static int32 FlowIndex = FirstIndexOfType<EArgumentFlags::Type_FlowControl>();
@@ -234,6 +239,8 @@ namespace UE::Editor::DataStorage::Queries::Private
 		static void SetResultUnguarded(ArgumentList& Arguments, TResult<T>& Result);
 		template<int32 Index>
 		static void SetContextUnguarded(ArgumentList& Arguments, IContextContract& Contract);
+		template<int32 Index>
+		static void SetContextUnguarded(ArgumentList& Arguments, const IContextContract& Contract);
 		template<int32 Index>
 		static void SetFlowControlUnguarded(ArgumentList& Arguments, EFlowControl& FlowControl);
 		template<typename ArgumentType>

@@ -66,4 +66,60 @@ namespace UE::Editor::DataStorage::Queries
 	{
 		CurrentRow = Row;
 	}
+
+
+	//
+	// FConstProcessorContextEnvironment
+	//
+
+	FConstProcessorContextEnvironment::FConstProcessorContextEnvironment(
+		const FEnvironment& Environment, const FMassExecutionContext& MassContext)
+		: Environment(Environment)
+		, MassContext(MassContext)
+	{
+	}
+
+	FEnvironment* FConstProcessorContextEnvironment::GetEnvironment()
+	{
+		checkf(false, TEXT("Calling a mutable version of the environment is not supported by a const environment."));
+		return nullptr;
+	}
+
+	const FEnvironment* FConstProcessorContextEnvironment::GetEnvironment() const
+	{
+		return &Environment;
+	}
+
+	FRowHandleArrayView FConstProcessorContextEnvironment::GetBatchRows() const
+	{
+		TConstArrayView<RowHandle> Rows = MassEntitiesToRowsConversion(MassContext.GetEntities());
+		return FRowHandleArrayView(Rows, FRowHandleArrayView::EFlags::IsUnique);
+	}
+
+	void FConstProcessorContextEnvironment::GetConstColumns(
+		TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) const
+	{
+		checkfSlow(ColumnsData.Num() >= ColumnTypes.Num(), TEXT("The list size of requested const column types (%i) doesn't match the "
+			"available space for the results (%i)"), ColumnTypes.Num(), ColumnsData.Num());
+
+		const void** ColumnsDataIt = ColumnsData.GetData();
+		for (const UScriptStruct* ColumnType : ColumnTypes)
+		{
+			checkfSlow(UE::Mass::IsA<FMassFragment>(ColumnType),
+				TEXT("Unable to retrieve const column data for a column type without data: %s"), *ColumnType->GetFullName());
+			*ColumnsDataIt++ = MassContext.GetFragmentView(ColumnType).GetData();
+		}
+	}
+
+	void FConstProcessorContextEnvironment::GetMutableColumns(
+		TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes)
+	{
+		checkf(false, TEXT("Retrieving mutable columns is not supported from a const environment."));
+		FMemory::Memzero(ColumnsData.GetData(), ColumnsData.NumBytes());
+	}
+
+	void FConstProcessorContextEnvironment::SetCurrentRow(RowHandle Row)
+	{
+		CurrentRow = Row;
+	}
 } // namespace UE::Editor::DataStorage::Queries

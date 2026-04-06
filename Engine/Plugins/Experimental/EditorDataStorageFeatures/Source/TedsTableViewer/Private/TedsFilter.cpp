@@ -25,15 +25,15 @@ namespace UE::Editor::DataStorage
 				if (bIsClassFilter)
 				{
 					// Class filters are separated since we want to OR them with each other
-					TedsFilterBarPin->AddClassQueryFunction(FilterName, FilterQuery.Get<TQueryFunction<bool>>());
+					TedsFilterBarPin->AddClassQueryFunction(FilterName, FilterQuery.Get<TConstQueryFunction<bool>>());
 				}
 				else if (FilterQuery.IsType<QueryHandle>())
 				{
 					TedsFilterBarPin->AddExternalQuery(FilterName, FilterQuery.Get<QueryHandle>());
 				}
-				else /* if (FilterQuery.IsType<TQueryFunction<bool>>()) */
+				else /* if (FilterQuery.IsType<TConstQueryFunction<bool>>()) */
 				{
-					TedsFilterBarPin->AddExternalQueryFunction(FilterName, FilterQuery.Get<TQueryFunction<bool>>());
+					TedsFilterBarPin->AddExternalQueryFunction(FilterName, FilterQuery.Get<TConstQueryFunction<bool>>());
 				}
 			}
 			else

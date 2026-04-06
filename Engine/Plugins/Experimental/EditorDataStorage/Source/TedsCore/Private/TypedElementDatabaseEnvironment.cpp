@@ -9,11 +9,11 @@ namespace UE::Editor::DataStorage
 {
 	FEnvironment::FEnvironment(UEditorDataStorage& InDataStorage,
 		FMassEntityManager& InMassEntityManager, FMassProcessingPhaseManager& InMassPhaseManager)
-		: DataStorage(InDataStorage)
-		, DirectDeferredCommands(*this)
+		: DirectDeferredCommands(*this)
+		, TableManager(InMassEntityManager, DynamicColumnGenerator)
 		, MappingTable(InDataStorage)
 		, Queries(DynamicColumnGenerator)
-		, MementoSystem(InDataStorage)
+		, MementoSystem(InDataStorage, TableManager)
 		, ScopeSystem(InDataStorage)
 		, ValueTagManager(InMassEntityManager, DynamicColumnGenerator)
 		, ActiveCommandQueue(CommandQueues)
@@ -109,11 +109,6 @@ namespace UE::Editor::DataStorage
 		return HierarchyInterface;
 	}
 
-	FMassArchetypeHandle FEnvironment::LookupMassArchetype(TableHandle Table) const
-	{
-		return DataStorage.LookupArchetype(Table);
-	}
-
 	FMassProcessingPhaseManager& FEnvironment::GetMassPhaseManager()
 	{
 		return MassPhaseManager;
@@ -132,6 +127,16 @@ namespace UE::Editor::DataStorage
 	TSharedPtr<const FMassCommandBuffer> FEnvironment::GetSharedMassCommandBuffer() const
 	{
 		return SharedMassCommandBuffer;
+	}
+
+	FTableManager& FEnvironment::GetTableManager()
+	{
+		return TableManager;
+	}
+
+	const FTableManager& FEnvironment::GetTableManager() const
+	{
+		return TableManager;
 	}
 
 	const UScriptStruct* FEnvironment::FindDynamicColumn(const UScriptStruct& Template, const FName& Identifier) const

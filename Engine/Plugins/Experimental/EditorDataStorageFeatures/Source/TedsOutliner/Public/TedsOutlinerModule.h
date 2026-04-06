@@ -81,7 +81,7 @@ public:
 	
 	void BuildWorldFilter();
 	
-	void QueryFunction(TQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns);
+	void QueryFunction(TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns);
 
 	void SetUserChosenWorld(const TWeakObjectPtr<UWorld>& InWorld);
 

@@ -80,7 +80,7 @@ namespace UE::Editor::DataStorage::Queries
 				(ArgumentInfo::bIsSingle || ArgumentInfo::bIsBatch);
 			static constexpr bool bIsSingleRowProcessor = ArgumentInfo::bIsSingle;
 
-			template<typename RequestedReturnType>
+			template<typename RequestedReturnType, bool bIsConst>
 			static constexpr void StaticValidation()
 			{
 				static_assert(bIsValidQueryFunction, "The provided function is not compatible with a query callback. "
@@ -88,6 +88,12 @@ namespace UE::Editor::DataStorage::Queries
 
 				static_assert(ArgumentInfo::CountContexts() <= 1, "Only zero or one context can be added as an argument.");
 				static_assert(ArgumentInfo::CountFlowControls() <= 1, "Only zero or one flow control arguments can be added.");
+				
+				if constexpr (bIsConst)
+				{
+					static_assert(ArgumentInfo::IsContextConst(), "Const functions require a const query context (TConstQueryContext).");
+					static_assert(ArgumentInfo::CountMutableColumns() == 0, "Const functions can not bind to mutable columns.");
+				}
 
 				if constexpr (std::is_same_v<RequestedReturnType, void>)
 				{
@@ -130,18 +136,41 @@ namespace UE::Editor::DataStorage::Queries
 			template<typename RequestedReturnType>
 			static constexpr void SetupResult(TQueryFunction<RequestedReturnType>& Result)
 			{
+				if constexpr (!std::is_same_v<void, ContextType>)
+				{
+					Result.CapabilityMask = IContextContract::GetSupportedCapabilityMask<typename ContextType::Capabilities>();
+				}
+				else
+				{
+					Result.CapabilityMask = 0;
+				}
 				Result.ConstColumnTypes = ArgumentInfo::ListConstColumns();
 				Result.MutableColumnTypes = ArgumentInfo::ListMutableColumns();
 				Result.bIsSingleRowProcessor = bIsSingleRowProcessor;
 			}
+
+			template<typename RequestedReturnType>
+			static constexpr void SetupResult(TConstQueryFunction<RequestedReturnType>& Result)
+			{
+				if constexpr (!std::is_same_v<void, ContextType>)
+				{
+					Result.CapabilityMask = IContextContract::GetSupportedCapabilityMask<typename ContextType::Capabilities>();
+				}
+				else
+				{
+					Result.CapabilityMask = 0;
+				}
+				Result.ConstColumnTypes = ArgumentInfo::ListConstColumns();
+				Result.bIsSingleRowProcessor = bIsSingleRowProcessor;
+			}
 		};
 
-		template<typename FunctionInfo, typename ArgumentInfo, typename ReturnType, typename FunctionType>
+		template<bool bIsConst, typename FunctionInfo, typename ArgumentInfo, typename ReturnType, typename FunctionType>
 		EFlowControl CallBody(
 			TResult<ReturnType>& QueryResult,
-			typename TQueryFunctionBase<ReturnType>::ContractType Contract,
-			typename TQueryFunctionBase<ReturnType>::FunctionResponseType Response,
-			typename TQueryFunctionBase<ReturnType>::FunctionSpecializationCallback Specialization,
+			typename TQueryFunctionBase<ReturnType, bIsConst>::ContractType Contract,
+			typename TQueryFunctionBase<ReturnType, bIsConst>::FunctionResponseType Response,
+			typename TQueryFunctionBase<ReturnType, bIsConst>::FunctionSpecializationCallback Specialization,
 			FunctionType&& Callback)
 		{
 			using ArgumentList = typename ArgumentInfo::ArgumentList;
@@ -150,9 +179,14 @@ namespace UE::Editor::DataStorage::Queries
 			const void** ConstColumnsData = static_cast<const void**>(FMemory_Alloca(sizeof(void*) * ConstColumnTypes.Num()));
 			TArrayView<const void*> ConstColumns(ConstColumnsData, ConstColumnTypes.Num());
 
-			TConstArrayView<const UScriptStruct*> MutableColumnTypes = ArgumentInfo::ListMutableColumns();
-			void** MutableColumnsData = static_cast<void**>(FMemory_Alloca(sizeof(void*) * MutableColumnTypes.Num()));
-			TArrayView<void*> MutableColumns(MutableColumnsData, MutableColumnTypes.Num());
+			TConstArrayView<const UScriptStruct*> MutableColumnTypes;
+			TArrayView<void*> MutableColumns;
+			if constexpr (!bIsConst)
+			{
+				MutableColumnTypes = ArgumentInfo::ListMutableColumns();
+				void** MutableColumnsData = static_cast<void**>(FMemory_Alloca(sizeof(void*) * MutableColumnTypes.Num()));
+				MutableColumns = TArrayView<void*>(MutableColumnsData, MutableColumnTypes.Num());
+			}
 
 			EFlowControl Flow = EFlowControl::Continue;
 
@@ -164,14 +198,26 @@ namespace UE::Editor::DataStorage::Queries
 			FRowHandleArrayView Rows = Response.GetBatchRows();
 			if (!Rows.IsEmpty())
 			{
-				Response.GetConstColumns(ConstColumns, ConstColumnTypes);
-				Response.GetMutableColumns(MutableColumns, MutableColumnTypes);
-				bool bSpecializationResult = Specialization(Response, ConstColumns, MutableColumns);
+				bool bSpecializationResult;
+				if constexpr (bIsConst)
+				{
+					Response.GetConstColumns(ConstColumns, ConstColumnTypes);
+					bSpecializationResult = Specialization(Response, ConstColumns);
+				}
+				else
+				{
+					Response.GetConstColumns(ConstColumns, ConstColumnTypes);
+					Response.GetMutableColumns(MutableColumns, MutableColumnTypes);
+					bSpecializationResult = Specialization(Response, ConstColumns, MutableColumns);
+				}
 
 				if (bSpecializationResult)
 				{
 					ArgumentInfo::SetConstColumns(Arguments, ConstColumns);
-					ArgumentInfo::SetMutableColumns(Arguments, MutableColumns);
+					if constexpr (!bIsConst)
+					{
+						ArgumentInfo::SetMutableColumns(Arguments, MutableColumns);
+					}
 
 					if constexpr (FunctionInfo::bIsSingleRowProcessor)
 					{
@@ -186,7 +232,7 @@ namespace UE::Editor::DataStorage::Queries
 							}
 							else
 							{
-								QueryResult.Add(Arguments.ApplyBefore(Callback));
+								QueryResult.Add(*It, Arguments.ApplyBefore(Callback));
 							}
 							ArgumentInfo::IncrementColumns(Arguments);
 						}
@@ -208,11 +254,45 @@ namespace UE::Editor::DataStorage::Queries
 	// TQueryFunctionBase
 	//
 
-	template<typename ReturnType>
+	template<typename ReturnType, bool bIsConst>
 	template<EFunctionCallConfig Config>
-	EFlowControl TQueryFunctionBase<ReturnType>::CallInternal(TResult<ReturnType>& Result, ContractType Contract, FunctionResponseType Response) const
+	EFlowControl TQueryFunctionBase<ReturnType, bIsConst>::CallInternal(TResult<ReturnType>& Result, ContractType Contract, FunctionResponseType Response) const
 	{
-		auto Specialization = [](FunctionResponseType Response, TArrayView<const void*> ConstColumns, TArrayView<void*> MutableColumns)
+		if constexpr (EnumHasAnyFlags(Config, EFunctionCallConfig::VerifyCapabilityCompatibility))
+		{
+			if (!Contract.CheckCompatibility(CapabilityMask))
+			{
+				if constexpr (EnumHasAnyFlags(Config, EFunctionCallConfig::ReportCapabilityCompatibility))
+				{
+					Contract.ReportCompatibility(CapabilityMask);
+				}
+				return EFlowControl::Break;
+			}
+		}
+
+		if constexpr (bIsConst)
+		{
+			auto Specialization = [](FunctionResponseType Response, TArrayView<const void*> ConstColumns)
+				{
+					if constexpr (EnumHasAnyFlags(Config, EFunctionCallConfig::VerifyColumns))
+					{
+						bool bMissingColumn = false;
+						for (const void* Column : ConstColumns)
+						{
+							bMissingColumn = bMissingColumn || Column == nullptr;
+						}
+						return !bMissingColumn;
+					}
+					else
+					{
+						return true;
+					}
+				};
+			return Function(Result, Contract, Response, Specialization);
+		}
+		else
+		{
+			auto Specialization = [](FunctionResponseType Response, TArrayView<const void*> ConstColumns, TArrayView<void*> MutableColumns)
 				{
 					if constexpr (EnumHasAnyFlags(Config, EFunctionCallConfig::VerifyColumns))
 					{
@@ -232,7 +312,8 @@ namespace UE::Editor::DataStorage::Queries
 						return true;
 					}
 				};
-		return Function(Result, Contract, Response, Specialization);
+			return Function(Result, Contract, Response, Specialization);
+		}
 	}
 
 	template<typename Return, FunctionType Function>
@@ -242,7 +323,7 @@ namespace UE::Editor::DataStorage::Queries
 		using ArgumentInfo = typename FunctionInfo::ArgumentInfo;
 		
 		TQueryFunction<Return> Result;
-		FunctionInfo::template StaticValidation<Return>();
+		FunctionInfo::template StaticValidation<Return, false>();
 		FunctionInfo::SetupResult(Result);
 
 		Result.Function =
@@ -252,9 +333,30 @@ namespace UE::Editor::DataStorage::Queries
 				TQueryFunction<Return>::FunctionResponseType Response,
 				TQueryFunction<Return>::FunctionSpecializationCallback Specialization)
 			{
-				return Private::CallBody<FunctionInfo, ArgumentInfo, Return>(QueryResult, Contract, Response, Specialization, LocalCallback);
+				return Private::CallBody<false, FunctionInfo, ArgumentInfo, Return>(QueryResult, Contract, Response, Specialization, LocalCallback);
 			};
 		return Result;
 	}
 
+	template<typename Return, FunctionType Function>
+	TConstQueryFunction<Return> BuildConstQueryFunction(Function&& Callback)
+	{
+		using FunctionInfo = Private::TFunctionInfo<Function>;
+		using ArgumentInfo = typename FunctionInfo::ArgumentInfo;
+
+		TConstQueryFunction<Return> Result;
+		FunctionInfo::template StaticValidation<Return, true>();
+		FunctionInfo::SetupResult(Result);
+
+		Result.Function =
+			[LocalCallback = Forward<Function>(Callback)](
+				TResult<Return>& QueryResult,
+				TConstQueryFunction<Return>::ContractType Contract,
+				TConstQueryFunction<Return>::FunctionResponseType Response,
+				TConstQueryFunction<Return>::FunctionSpecializationCallback Specialization)
+			{
+				return Private::CallBody<true, FunctionInfo, ArgumentInfo, Return>(QueryResult, Contract, Response, Specialization, LocalCallback);
+			};
+		return Result;
+	}
 } // namespace UE::Editor::DataStorage::Queries

@@ -6,6 +6,7 @@
 #include "DynamicColumnGenerator.h"
 #include "MassEntityManager.h"
 #include "MassProcessingPhaseManager.h"
+#include "TableManager.h"
 #include "Templates/SharedPointer.h"
 #include "TypedElementDatabaseCommandBuffer.h"
 #include "TypedElementDatabaseScratchBuffer.h"
@@ -52,13 +53,14 @@ namespace UE::Editor::DataStorage
 		FTedsHierarchyRegistrar& GetHierarchyRegistrar();
 		const FTedsHierarchyRegistrar& GetHierarchyRegistrar() const;
 
-		FMassArchetypeHandle LookupMassArchetype(TableHandle Table) const;
-
 		FMassProcessingPhaseManager& GetMassPhaseManager();
 		const FMassProcessingPhaseManager& GetMassPhaseManager() const;
 
 		TSharedPtr<FMassCommandBuffer> GetSharedMassCommandBuffer();
 		TSharedPtr<const FMassCommandBuffer> GetSharedMassCommandBuffer() const;
+
+		FTableManager& GetTableManager();
+		const FTableManager& GetTableManager() const;
 
 		// Finds the type information for the dynamic column
 		// Dynamic columns are specified by a template layout and a FName Identifier
@@ -91,18 +93,17 @@ namespace UE::Editor::DataStorage
 		void FlushCommands();
 
 	private:
-		
-		UEditorDataStorage& DataStorage;
 		Legacy::FCommandBuffer DirectDeferredCommands;
+		FDynamicColumnGenerator DynamicColumnGenerator;
+		FTableManager TableManager;
 		FMappingTable MappingTable;
 		FScratchBuffer ScratchBuffer;
-		FDynamicColumnGenerator DynamicColumnGenerator;
 		FExtendedQueryStore Queries;
 		FMementoSystem MementoSystem;
 		FScopeSystem ScopeSystem;
 		FValueTagManager ValueTagManager;
 		FTedsHierarchyRegistrar HierarchyInterface;
-
+		
 		FMutex CommandQueueMutex;
 		TArray<FEnvironmentCommand> CommandQueues[2];
 		TArray<FEnvironmentCommand>* ActiveCommandQueue;
@@ -114,7 +115,10 @@ namespace UE::Editor::DataStorage
 		uint64 UpdateCycleId = 0;
 	};
 
-	class IQueryEnvironmentRetrieval
+	struct FEmptyEnvironmentRetrievalBase {};
+
+	template<typename Base = FEmptyEnvironmentRetrievalBase>
+	class IQueryEnvironmentRetrieval : public Base
 	{
 	public:
 		virtual ~IQueryEnvironmentRetrieval() = default;
@@ -123,4 +127,6 @@ namespace UE::Editor::DataStorage
 		virtual FEnvironment& GetEnvironment() = 0;
 		virtual const FEnvironment& GetEnvironment() const = 0;
 	};
+
+	using QueryEnvironmentRetrieval = IQueryEnvironmentRetrieval<>;
 } // namespace UE::Editor::DataStorage

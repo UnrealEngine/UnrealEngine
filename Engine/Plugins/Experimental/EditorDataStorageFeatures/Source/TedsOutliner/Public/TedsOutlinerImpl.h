@@ -233,11 +233,11 @@ public:
 	UE_API void AppendExternalQueries(DataStorage::FQueryDescription& OutQuery);
 
 	// Add an external query function to the Outliner
-	UE_API void AddExternalQueryFunction(const FName& QueryName, const TQueryFunction<bool>& InQueryFunction);
+	UE_API void AddExternalQueryFunction(const FName& QueryName, const TConstQueryFunction<bool>& InQueryFunction);
 	UE_API void RemoveExternalQueryFunction(const FName& QueryName);
 
 	// Add an external class query function to the Outliner (uses OR) 
-	UE_API void AddClassQueryFunction(const FName& ClassName, const TQueryFunction<bool>& InClassQueryFunction);
+	UE_API void AddClassQueryFunction(const FName& ClassName, const TConstQueryFunction<bool>& InClassQueryFunction);
 	UE_API void RemoveClassQueryFunction(const FName& ClassName);
 	
 	// Outliner specific functionality
@@ -311,10 +311,10 @@ protected:
 	TMap<FName, TSharedPtr<DataStorage::QueryStack::IQueryNode>> ExternalQueries;
 	
 	// External query functions that are currently active (e.g Filters)
-    TMap<FName, DataStorage::Queries::TQueryFunction<bool>> ExternalQueryFunctions;
+    TMap<FName, DataStorage::Queries::TConstQueryFunction<bool>> ExternalQueryFunctions;
 
 	// External query functions used to filter by class, these are the only filters that use OR instead of AND
-	TMap<FName, DataStorage::Queries::TQueryFunction<bool>> ClassFilters;
+	TMap<FName, DataStorage::Queries::TConstQueryFunction<bool>> ClassFilters;
 
 	// Array to store all filter nodes created from the active query functions
 	TArray<TSharedPtr<DataStorage::QueryStack::FRowFilterNode>> FilterNodes;

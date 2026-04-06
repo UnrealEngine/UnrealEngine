@@ -29,9 +29,13 @@ void UTedsActorComponentFactory::RegisterTables(UE::Editor::DataStorage::ICorePr
 	
 	if (bEnableActorComponentCompatibility)
 	{
-		TableHandle ActorComponentTable = DataStorage.RegisterTable<FActorComponentTypeTag, FTypedElementLabelColumn, FLevelColumn, FTypedElementLabelHashColumn>(
-											DataStorage.FindTable(FName(TEXT("Editor_StandardUObjectTable"))),
-											FName("Editor_ActorComponentTable"));
+		TableHandle ActorComponentTable = 
+			DataStorage.RegisterTable<FActorComponentTypeTag, FLevelColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn>(
+				FName("Editor_ActorComponentTable"),
+				FTableRegistrationOptions
+				{ 
+					.SourceTable = DataStorage.FindTable(FName(TEXT("Editor_StandardUObjectTable"))) 
+				});
 		
 		if (ICompatibilityProvider* CompatibilityProvider = GetMutableDataStorageFeature<ICompatibilityProvider>(CompatibilityFeatureName))
 		{

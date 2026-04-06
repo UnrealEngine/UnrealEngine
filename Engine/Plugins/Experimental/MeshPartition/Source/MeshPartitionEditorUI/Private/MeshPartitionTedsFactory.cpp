@@ -91,28 +91,30 @@ void UMegaMeshTedsFactory::RegisterTables(Editor::DataStorage::ICoreProvider& Da
 {
 	using namespace Editor::DataStorage;
 	
-	MegaMeshTable = DataStorage.RegisterTable(DataStorage.FindTable(FName(TEXT("Editor_StandardActorTable"))),
-		TTypedElementColumnTypeList<FTypedElementUObjectColumn, FIsMegaMeshObjectTag, FMegaMeshRowParentColumn,
-									FMegaMeshDrawBoundsColumn, FMegaMeshBuildToStatus, FMegaMeshTimingStatistics>(),
-		UMegaMeshEditorUISubsystem::Local::SceneMegaMeshesTableName);
+	MegaMeshTable = DataStorage.RegisterTable<
+		FTypedElementUObjectColumn, FIsMegaMeshObjectTag, FMegaMeshRowParentColumn,
+		FMegaMeshDrawBoundsColumn, FMegaMeshBuildToStatus, FMegaMeshTimingStatistics>(
+			UMegaMeshEditorUISubsystem::Local::SceneMegaMeshesTableName,
+			FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(FName(TEXT("Editor_StandardActorTable"))) });
 
-	MegaMeshDefinitionTable = DataStorage.RegisterTable(DataStorage.FindTable(FName(TEXT("Editor_StandardUObjectTable"))),
-		TTypedElementColumnTypeList<FTypedElementUObjectColumn, FIsMegaMeshDefinitionObjectTag>(),
-		UMegaMeshEditorUISubsystem::Local::SceneMegaMeshDefinitionTableName);
+	MegaMeshDefinitionTable = DataStorage.RegisterTable<FTypedElementUObjectColumn, FIsMegaMeshDefinitionObjectTag>(
+		UMegaMeshEditorUISubsystem::Local::SceneMegaMeshDefinitionTableName,
+		FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(FName(TEXT("Editor_StandardUObjectTable"))) });
 
-	MegaMeshModifierTable = DataStorage.RegisterTable(DataStorage.FindTable(FName(TEXT("Editor_StandardUObjectTable"))),
-		TTypedElementColumnTypeList<FTypedElementUObjectColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn,
-									FIsMegaMeshModifierTag, FMegaMeshLayerNameColumn, FMegaMeshRowParentColumn,
-									FMegaMeshReferenceColumn, FMegaMeshModifierTiming, FMegaMeshPriorityColumn,
-									FMegaMeshBuildUpToThisLayerColumn, FMegaMeshModifierSortColumn, FParentActorRefColumn>(),
-		UMegaMeshEditorUISubsystem::Local::SceneMegaMeshesModifiersTableName);
+	MegaMeshModifierTable = DataStorage.RegisterTable<
+		FTypedElementUObjectColumn, FTypedElementLabelColumn, FTypedElementLabelHashColumn,
+		FIsMegaMeshModifierTag, FMegaMeshLayerNameColumn, FMegaMeshRowParentColumn,
+		FMegaMeshReferenceColumn, FMegaMeshModifierTiming, FMegaMeshPriorityColumn,
+		FMegaMeshBuildUpToThisLayerColumn, FMegaMeshModifierSortColumn, FParentActorRefColumn>(
+			UMegaMeshEditorUISubsystem::Local::SceneMegaMeshesModifiersTableName,
+			FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(FName(TEXT("Editor_StandardUObjectTable"))) });
 
-	MegaMeshDefinitionLayerTable = DataStorage.RegisterTable(
-		TTypedElementColumnTypeList<FTypedElementRowReferenceColumn, FIsMegaMeshDefinitionLayerTag, FTypedElementLabelColumn,
-									FTypedElementLabelHashColumn, FMegaMeshRowParentColumn, FMegaMeshPriorityColumn,
-									FMegaMeshLayerNameColumn, FMegaMeshDrawBoundsColumn, FMegaMeshBuildUpToThisLayerColumn,
-									FMegaMeshModifierTiming>(),
-		UMegaMeshEditorUISubsystem::Local::LayerVisibilityTableName);
+	MegaMeshDefinitionLayerTable = DataStorage.RegisterTable<
+		FTypedElementRowReferenceColumn, FIsMegaMeshDefinitionLayerTag, FTypedElementLabelColumn,
+		FTypedElementLabelHashColumn, FMegaMeshRowParentColumn, FMegaMeshPriorityColumn,
+		FMegaMeshLayerNameColumn, FMegaMeshDrawBoundsColumn, FMegaMeshBuildUpToThisLayerColumn,
+		FMegaMeshModifierTiming
+		>(UMegaMeshEditorUISubsystem::Local::LayerVisibilityTableName);
 
 	CompatibilityDataStorage.RegisterTypeTableAssociation(AMeshPartition::StaticClass(), MegaMeshTable);
 	CompatibilityDataStorage.RegisterTypeTableAssociation(UMeshPartitionDefinition::StaticClass(), MegaMeshDefinitionTable);

@@ -16,6 +16,7 @@
 #include "Elements/Columns/TypedElementTransformColumns.h"
 #include "Elements/Columns/TypedElementTypeInfoColumns.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Framework/TypedElementQueryContext.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/LogMacros.h"
 #include "Memento/TypedElementMementoRowTypes.h"
@@ -465,19 +466,45 @@ void UEditorDataStorageCompatibility::Prepare()
 
 void UEditorDataStorageCompatibility::CreateStandardArchetypes()
 {
+	using namespace UE::Editor::DataStorage::Queries;
+
 	// Thread-safe as this is only called from a function that has an exclusive lock.
 	using namespace UE::Editor::DataStorage;
-	StandardUObjectTable = Storage->RegisterTable(TTypedElementColumnTypeList<
+	StandardUObjectTable = Storage->RegisterTable<
 			FTypedElementUObjectColumn, FTypedElementUObjectIdColumn, FUObjectIdNameColumn,
-			FTypedElementClassTypeInfoColumn, FTypedElementSyncFromWorldTag>(),
-		FName("Editor_StandardUObjectTable"));
+			FTypedElementClassTypeInfoColumn, FTypedElementSyncFromWorldTag>
+		(FName("Editor_StandardUObjectTable"));
 
-	StandardExternalObjectTable = Storage->RegisterTable(TTypedElementColumnTypeList<
-			FTypedElementExternalObjectColumn, FTypedElementScriptStructTypeInfoColumn,
-			FTypedElementSyncFromWorldTag>(), 
-		FName("Editor_StandardExternalObjectTable"));
-
+	Storage->RegisterTableForeignKey(StandardUObjectTable, FName("Serialization"), 
+			[](TConstQueryContext<RowBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
+			{
+				Context.ForEachRow([&Result](RowHandle Row, const FTypedElementUObjectColumn& Object)
+					{
+						const UObject* ObjectPtr = Object.Object.Get(true);
+						Result.Add(Row, ObjectPtr
+							? FForeignKey(ObjectPtr->GetPathName())
+							: FForeignKey(FKeyIssue(TEXT("Row doesn't contain a valid UObject.")))
+						);
+					}, Objects);
+			});
+	Storage->RegisterTableForeignKey(StandardUObjectTable, FName("Memento"),
+			[](TConstQueryContext<RowBatchInfo> Context, TResult<FForeignKey>& Result, TConstBatch<FTypedElementUObjectColumn> Objects)
+			{
+				Context.ForEachRow([&Result](RowHandle Row, const FTypedElementUObjectColumn& Object)
+					{
+						const UObject* ObjectPtr = Object.Object.Get(true);
+						Result.Add(Row, ObjectPtr
+							? FForeignKey(ObjectPtr)
+							: FForeignKey(FKeyIssue(TEXT("Row doesn't contain a valid UObject.")))
+						);
+					}, Objects);
+			});
 	RegisterTypeTableAssociation(UObject::StaticClass(), StandardUObjectTable);
+
+	StandardExternalObjectTable = Storage->RegisterTable<
+			FTypedElementExternalObjectColumn, FTypedElementScriptStructTypeInfoColumn,
+			FTypedElementSyncFromWorldTag>
+		(FName("Editor_StandardExternalObjectTable"));
 }
 
 void UEditorDataStorageCompatibility::RegisterTypeInformationQueries()

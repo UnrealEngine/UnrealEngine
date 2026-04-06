@@ -362,17 +362,11 @@ void UTedsTableViewerFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvi
 	const TableHandle BaseWidgetTable = DataStorage.FindTable(FName(TEXT("Editor_WidgetTable")));
 	if (BaseWidgetTable != InvalidTableHandle)
 	{
-		DataStorage.RegisterTable(
-			BaseWidgetTable,
-			{
-				FTypedElementRowReferenceColumn::StaticStruct()
-			}, TableViewerUtils::TableViewerWidgetTableName);
+		DataStorage.RegisterTable<FTypedElementRowReferenceColumn>(TableViewerUtils::TableViewerWidgetTableName,
+			FTableRegistrationOptions{ .SourceTable = BaseWidgetTable });
 	}
 	
-	DataStorage.RegisterTable(
-		{
-			FTableViewerRowTag::StaticStruct()
-		}, TableViewerUtils::TableViewerRowWidgetTableName);
+	DataStorage.RegisterTable< FTableViewerRowTag>(TableViewerUtils::TableViewerRowWidgetTableName);
 }
 
 void UTedsTableViewerFactory::RegisterHierarchies(UE::Editor::DataStorage::ICoreProvider& DataStorage)

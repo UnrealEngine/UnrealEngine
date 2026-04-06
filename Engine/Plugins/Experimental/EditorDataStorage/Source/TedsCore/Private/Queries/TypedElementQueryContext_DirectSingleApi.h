@@ -8,6 +8,7 @@
 #include "TypedElementDatabaseEnvironment.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageContextEnvironment.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
+#include "Queries/QueryContextCapabilities/TableCapabilities.h"
 #include "Queries/QueryContextCapabilities/RowBatch.h"
 #include "Queries/QueryContextCapabilities/SingleRow.h"
 
@@ -36,7 +37,38 @@ namespace UE::Editor::DataStorage::Queries
 		RowHandle CurrentRow = InvalidRowHandle;
 	};
 
-	using QueryContext_DirectApi = TQueryContextImpl<FDirectContextEnvironment,
+	struct FConstDirectContextEnvironment final : IContextEnvironment
+	{
+		/** The provided rows need to be contiguous in the same table. */
+		FConstDirectContextEnvironment() = default;
+		FConstDirectContextEnvironment(const FEnvironment& Environment, const UEditorDataStorage& DirectContext);
+
+		void SetBatch(FRowHandleArrayView InRows);
+
+		virtual FEnvironment* GetEnvironment() override;
+		virtual const FEnvironment* GetEnvironment() const override;
+
+		virtual FRowHandleArrayView GetBatchRows() const override;
+		virtual void GetConstColumns(TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) const override;
+		virtual void GetMutableColumns(TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) override;
+		virtual void SetCurrentRow(RowHandle Row) override;
+
+		FRowHandleArrayView Rows;
+		const FEnvironment* Environment = nullptr;
+		const UEditorDataStorage* DirectContext = nullptr;
+		RowHandle CurrentRow = InvalidRowHandle;
+	};
+
+	using QueryContext_DirectApi = TQueryContextImpl<false, FDirectContextEnvironment,
+		FCurrentTableInfoContextCapability,
+		FTableInfoContextCapability,
+		FSingleRowInfoContextCapability,
+		FRowBatchInfoContextCapability,
+		FDynamicColumnInfoContextCapability>;
+
+	using QueryContext_ConstDirectApi = TQueryContextImpl<true, FConstDirectContextEnvironment,
+		FCurrentTableInfoContextCapability,
+		FTableInfoContextCapability,
 		FSingleRowInfoContextCapability,
 		FRowBatchInfoContextCapability,
 		FDynamicColumnInfoContextCapability>;

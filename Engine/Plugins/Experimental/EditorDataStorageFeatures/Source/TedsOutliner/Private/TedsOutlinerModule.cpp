@@ -263,10 +263,11 @@ FTedsSceneOutlinerWorldFilter::FTedsSceneOutlinerWorldFilter(const FName& InFilt
 		: FTedsOutlinerFilter(
           	InFilterName,
           	FText(), 
-          	Queries::BuildQueryFunction<bool>([this](TQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
-			  {
-				  QueryFunction(Context, Result, WorldColumns);
-			  }),
+          	Queries::BuildConstQueryFunction<bool>(
+				[this](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
+				{
+					QueryFunction(Context, Result, WorldColumns);
+				}),
           	false)
 		, SpecifiedWorldToDisplay(InSpecifiedWorldToDisplay)
 {
@@ -307,7 +308,7 @@ void FTedsSceneOutlinerWorldFilter::BuildWorldFilter()
 	}
 }
 
-void FTedsSceneOutlinerWorldFilter::QueryFunction(TQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
+void FTedsSceneOutlinerWorldFilter::QueryFunction(TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementWorldColumn> WorldColumns)
 {
 	// We always want this to be valid, so if not, find a new world to filter for
 	if (!RepresentingWorld.IsValid())
@@ -315,15 +316,15 @@ void FTedsSceneOutlinerWorldFilter::QueryFunction(TQueryContext<RowBatchInfo> Co
 		BuildWorldFilter();
 	}
 	
-	Context.ForEachRow([this, &Result](const FTypedElementWorldColumn& WorldColumn)
+	Context.ForEachRow([this, &Result](RowHandle Row, const FTypedElementWorldColumn& WorldColumn)
 		  {
 			  if (WorldColumn.World.IsValid() && RepresentingWorld.IsValid())
 			  {
-				  Result.Add(WorldColumn.World.Get() == RepresentingWorld.Get());
+				  Result.Add(Row, WorldColumn.World.Get() == RepresentingWorld.Get());
 			  }
 			  else
 			  {
-				  Result.Add(false);
+				  Result.Add(Row, false);
 			  }
 		  }, WorldColumns);
 }

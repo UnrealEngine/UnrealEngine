@@ -40,13 +40,18 @@ void UChaosVDParticleEditorDataFactory::RegisterTables(UE::Editor::DataStorage::
 
 	using namespace UE::Editor::DataStorage;
 
-	TableHandle ObjectTable = DataStorage.RegisterTable(DataStorage.FindTable(FName("Editor_StandardExternalObjectTable")),
-		TTypedElementColumnTypeList<FChaosVDObjectDataTag, FTypedElementFromCVDWorldTag, FTypedElementLabelColumn, FTypedElementLabelHashColumn, FVisibleInEditorColumn, FChaosVDTableRowParentColumn, FChaosVDActiveObjectTag>{},
-		FName("CVD_SceneObjectDataTable"));
+	TableHandle ObjectTable = DataStorage.RegisterTable
+		<
+			FChaosVDObjectDataTag, FTypedElementFromCVDWorldTag, FTypedElementLabelColumn, FTypedElementLabelHashColumn, 
+			FVisibleInEditorColumn, FChaosVDTableRowParentColumn, FChaosVDActiveObjectTag
+		>(
+			FName("CVD_SceneObjectDataTable"),
+			FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(FName("Editor_StandardExternalObjectTable")) });
 
-	TableHandle ActorTable = DataStorage.RegisterTable(DataStorage.FindTable(FName("Editor_StandardActorTable")),
-	TTypedElementColumnTypeList<FChaosVDObjectDataTag, FTypedElementFromCVDWorldTag, FVisibleInEditorColumn, FChaosVDTableRowParentColumn, FChaosVDActiveObjectTag>{},
-	FName("CVD_ActorDataTable"));
+	TableHandle ActorTable = DataStorage.RegisterTable
+		<FChaosVDObjectDataTag, FTypedElementFromCVDWorldTag, FVisibleInEditorColumn, FChaosVDTableRowParentColumn, FChaosVDActiveObjectTag>(
+		FName("CVD_ActorDataTable"),
+		FTableRegistrationOptions{ .SourceTable = DataStorage.FindTable(FName("Editor_StandardActorTable")) });
 
 	DataStorageCompatibility.RegisterTypeTableAssociation(FChaosVDBaseSceneObject::StaticStruct(), ObjectTable);
 	DataStorageCompatibility.RegisterTypeTableAssociation(AChaosVDSolverInfoActor::StaticClass(), ActorTable);

@@ -15,8 +15,11 @@ const FName UTedsAlertsFactory::UnsortedAlertChainTableName = "Alerts chain (uns
 
 void UTedsAlertsFactory::RegisterTables(UE::Editor::DataStorage::ICoreProvider& DataStorage)
 {
+	using namespace UE::Editor::DataStorage;
+
 	ChainTable = DataStorage.RegisterTable<FTedsAlertColumn, FTedsAlertChainTag>(AlertChainTableName);
-	UnsortedChainTable = DataStorage.RegisterTable<FTedsUnsortedAlertChainTag>(ChainTable, UnsortedAlertChainTableName);
+	UnsortedChainTable = DataStorage.RegisterTable<FTedsUnsortedAlertChainTag>(UnsortedAlertChainTableName, 
+		FTableRegistrationOptions{.SourceTable = ChainTable});
 }
 
 void UTedsAlertsFactory::RegisterQueries(UE::Editor::DataStorage::ICoreProvider& DataStorage)

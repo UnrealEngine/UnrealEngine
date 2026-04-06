@@ -6,6 +6,124 @@
 // function forwarders, contexts, etc.
 
 /**
+ * Capability to provide information about tables.
+ */
+CapabilityStart(TableInfo, EContextCapabilityFlags::SupportsSingle | EContextCapabilityFlags::SupportsBatch)
+	/** Checks if the provided table handle is pointing to a valid table. A table handle of value `InvalidTableHandle` is considered invalid. */
+	ConstFunction1(TableInfo, bool, IsTableValid, (TableHandle, Table))
+	/**
+	 * Returns a previously registered table with the provided name or InvalidTableHandle if not found.
+	 * This function will always return the registered version of the table and never any of the dynamically created variants.
+	 */
+	ConstFunction1(TableInfo, TableHandle, FindTable, (const FName&, TableName))
+	/** Finds the table the row is stored in. */
+	ConstFunction1(TableInfo, TableHandle, FindTable, (RowHandle, Row))
+	/** Lists the handles for all tables. */
+	ConstFunction1(TableInfo, void, ListTables, (TFunctionRef<void(TableHandle)>, Callback))
+	/** Lists the handles for all tables of a specific type. */
+	ConstFunction2(TableInfo, void, ListTables, (ETableType, TableType), (TFunctionRef<void(TableHandle)>, Callback))
+	/** Lists all the columns in a table. */
+	ConstFunction2(TableInfo, void, ListTableColumns, (TableHandle, Table), (TFunctionRef<bool(const UScriptStruct*)>, Callback))
+	/** Returns true if the table contains the requested columns, otherwise false. */
+	ConstFunction2(TableInfo, bool, TableHasColumns, (TableHandle, Table), (TConstArrayView<const UScriptStruct*>, Columns))
+	/** Returns various bits of information about the table. */
+	ConstFunction1(TableInfo, FTableInfoView, GetTableInfo, (TableHandle, Table))
+	/** Lists all rows in a table. The callback may be called multiple times, once for each chunk in the table. */
+	ConstFunction2(TableInfo, void, ListTableRows, (TableHandle, Table), (TFunctionRef<void(FRowHandleArrayView)>, Callback))
+	/** Lists all the domain names for foreign keys that have been registered with this table. */
+	ConstFunction3(TableInfo, void, ListTableForeignKeyDomains, (TableHandle, Table), (bool, bIncludeParents), (TFunctionRef<void(const FName&)>, Callback))
+
+#if defined(WithWrappers)
+	/** Returns true if the table contains the requested columns, otherwise false. */
+	template<TColumnType... ColumnTypes>
+	bool TableHasColumns(TableHandle Table) const
+	{
+		return this->TableHasColumns(Table, TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
+	}
+#endif
+CapabilityEnd(TableInfo)
+
+/**
+ * Capability to provide information about the currently active table.
+ */
+CapabilityStart(CurrentTableInfo, EContextCapabilityFlags::SupportsSingle | EContextCapabilityFlags::SupportsBatch)
+	/** Returns the handle to the table that's currently being used in the context. */
+	ConstFunction0(CurrentTableInfo, TableHandle, GetCurrentTable)
+	/** Returns true if the current table contains the requested columns, otherwise false. */
+	ConstFunction1(CurrentTableInfo, bool, CurrentTableHasColumns, (TConstArrayView<const UScriptStruct*>, Columns))
+
+#if defined(WithWrappers)
+	/** Returns true if the current table contains the requested columns, otherwise false. */
+	template<TColumnType... ColumnTypes>
+	bool CurrentTableHasColumns() const
+	{
+		return this->CurrentTableHasColumns(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }));
+	}
+#endif
+CapabilityEnd(CurrentTableInfo)
+
+/**
+ * Capability to allow managing tables.
+ */
+CapabilityStart(TableManagement, EContextCapabilityFlags::SupportsSingle | EContextCapabilityFlags::SupportsBatch)
+	/** Register a table by name. */
+	Function2(TableManagement, TableHandle, RegisterTable, (TConstArrayView<const UScriptStruct*>, Columns), (const FName&, TableName))
+	/** Register a table by name with additional configuration options. */
+	Function3(TableManagement, TableHandle, RegisterTable, \
+		(TConstArrayView<const UScriptStruct*>, Columns), (const FName&, TableName), (FTableRegistrationOptions, Options))
+	/**
+	 * Register a function that's used to generate a foreign key for a particular row. Foreign keys create a unique identifier that
+	 * represents the row for a specific domain.
+	 */
+	Function3(TableManagement, void, RegisterTableForeignKey, \
+		(TableHandle, Table), (const FName&, Domain), (const Queries::TConstQueryFunction<FForeignKey>&, KeyConstructor))
+	/**
+	 * Register a function that's used to generate a foreign key for a particular row. Foreign keys create a unique identifier that
+	 * represents the row for a specific domain.
+	 */
+	Function3(TableManagement, void, RegisterTableForeignKey, \
+		(TableHandle, Table), (const FName&, Domain), (Queries::TConstQueryFunction<FForeignKey>&&, KeyConstructor))
+	
+	/** Creates a foreign key for the provided row using the table the row is stored in and the assigned domain. */
+	ConstFunction2(TableManagement, FForeignKey, BuildForeignKey, (const FName&, Domain), (RowHandle, Row))
+
+#if defined(WithWrappers)
+	/** Register a table by name. */
+	template<TColumnType... ColumnTypes>
+	TableHandle RegisterTable(const FName& TableName)
+	{
+		return this->RegisterTable(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }), TableName);
+	}
+	/** Register a table by name. */
+	template<TColumnType... ColumnTypes>
+	TableHandle RegisterTable(const FName& TableName, const FTableRegistrationOptions& Options)
+	{
+		return this->RegisterTable(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }), TableName, Options);
+	}
+
+	template<FunctionType Function>
+	void RegisterTableForeignKey(TableHandle Table, const FName& Domain, Function&& Callback)
+	{
+		RegisterTableForeignKey(Table, Domain, BuildConstQueryFunction<FForeignKey>(Forward<Function>(Callback)));
+	}
+
+	UE_DEPRECATED(5.8, "Use the version of `RegisterTable` that takes a `FTableRegistrationOptions`.")
+	inline TableHandle RegisterTable(TableHandle SourceTable, TConstArrayView<const UScriptStruct*> ColumnList, const FName& TableName)
+	{
+		return this->RegisterTable(ColumnList, TableName, FTableRegistrationOptions{ .SourceTable = SourceTable });
+	}
+	
+	template<TColumnType... ColumnTypes>
+	UE_DEPRECATED(5.8, "Use the version of `RegisterTable` that takes a `FTableRegistrationOptions`.")
+	TableHandle RegisterTable(TableHandle SourceTable, const FName& TableName)
+	{
+		return this->RegisterTable(TConstArrayView<const UScriptStruct*>({ ColumnTypes::StaticStruct()... }), 
+			TableName, FTableRegistrationOptions{ .SourceTable = SourceTable });
+	}
+#endif
+CapabilityEnd(TableManagement)
+
+/**
  * Capability to provide information about the currently active row.
  */
 CapabilityStart(SingleRowInfo, EContextCapabilityFlags::SupportsSingle)
@@ -55,7 +173,7 @@ CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 
 	/**
 	 * Utility function to iterate over each individual cell in the rows in this batch for the requested columns.
-	 * Example: ForEachRow([](const ColumnA&, const ColumnB&), ArgA, ArgB); 
+	 * Example: ForEachRow([](RowHandle Row, const ColumnA&, const ColumnB&), ArgA, ArgB); 
 	 *		where ArgA is a TBatch<ColumnA> or TConstBatch<ColumnA> (a.k.a. TBatch<const ColumnA>) and 
 	 *		ArgB is a TBatch<ColumnB> or TConstBatch<ColumnB> (a.k.a. TBatch<const ColumnB>) argument in the query callback function.
 	 */
@@ -67,14 +185,14 @@ CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 		{
 			AddressTuple.ApplyBefore([&](std::add_const_t<Args>*&... Pointers)
 				{
-					Callback((*Pointers++)...);
+					Callback(Row, (*Pointers++)...);
 				});
 		}
 	}
 
 	/**
 	 * Utility function to iterate over each individual cell in the rows in this batch for the requested columns.
-	 * Example: ForEachRow([](ColumnA&, const ColumnB&), ArgA, ArgB);
+	 * Example: ForEachRow([](RowHandle Row, ColumnA&, const ColumnB&), ArgA, ArgB);
 	 *		where ArgA is a TBatch<ColumnA> and ArgB is a TConstBatch<ColumnB> (a.k.a. TBatch<const ColumnB>) 
 	 *		or TBatch<ColumnB> argument in the query callback function.
 	 */
@@ -86,7 +204,7 @@ CapabilityStart(RowBatchInfo, EContextCapabilityFlags::SupportsBatch)
 		{
 			AddressTuple.ApplyBefore([&](Args*&... Pointers)
 				{
-					Callback((*Pointers++)...);
+					Callback(Row, (*Pointers++)...);
 				});
 		}
 	}

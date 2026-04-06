@@ -448,6 +448,58 @@ namespace UE::Editor::DataStorage
 		return Result;
 	}
 
+	FQueryResult FExtendedQueryStore::RunQueryCallbackCommon(
+		FMassEntityManager& EntityManager,
+		FEnvironment& Environment,
+		FMassExecutionContext* ParentContext,
+		Handle Query,
+		ERunQueryFlags ExecutionFlags,
+		const Queries::TConstQueryFunction<void>& Callback) const
+	{
+		FQueryResult Result;
+		if (const FExtendedQuery* QueryData = Get(Query))
+		{
+			switch (QueryData->Description.Action)
+			{
+			case FQueryDescription::EActionType::None:
+				Result.Completed = FQueryResult::ECompletion::Fully;
+				break;
+			case FQueryDescription::EActionType::Select:
+				if (!QueryData->Processor.IsValid())
+				{
+					if (CheckCompatibility(QueryData->Description, Callback))
+					{
+						Result = FTypedElementQueryProcessorData::Execute(
+							Callback, QueryData->Description, QueryData->NativeQuery, EntityManager, Environment, ExecutionFlags);
+					}
+					else
+					{
+						Result.Completed = FQueryResult::ECompletion::Incompatible;
+					}
+				}
+				else
+				{
+					Result.Completed = FQueryResult::ECompletion::Unsupported;
+				}
+				break;
+			case FQueryDescription::EActionType::Count:
+				// Only the count is requested so no need to trigger the callback.
+				Result.Count = QueryData->NativeQuery.GetNumMatchingEntities();
+				Result.Completed = FQueryResult::ECompletion::Fully;
+				break;
+			default:
+				Result.Completed = FQueryResult::ECompletion::Unsupported;
+				break;
+			}
+		}
+		else
+		{
+			Result.Completed = FQueryResult::ECompletion::Unavailable;
+		}
+
+		return Result;
+	}
+
 	FQueryResult FExtendedQueryStore::RunQuery(FMassEntityManager& EntityManager,
 		FEnvironment& Environment, Handle Query, EDirectQueryExecutionFlags DirectExecutionFlags,
 		DirectQueryCallbackRef Callback)
@@ -458,6 +510,13 @@ namespace UE::Editor::DataStorage
 	FQueryResult FExtendedQueryStore::RunQuery(FMassEntityManager& EntityManager,
 		FEnvironment& Environment, Handle Query, ERunQueryFlags Flags,
 		const Queries::TQueryFunction<void>& Callback)
+	{
+		return RunQueryCallbackCommon(EntityManager, Environment, nullptr, Query, Flags, Callback);
+	}
+
+	FQueryResult FExtendedQueryStore::RunQuery(FMassEntityManager& EntityManager,
+		FEnvironment& Environment, Handle Query, ERunQueryFlags Flags,
+		const Queries::TConstQueryFunction<void>& Callback) const
 	{
 		return RunQueryCallbackCommon(EntityManager, Environment, nullptr, Query, Flags, Callback);
 	}
@@ -1337,6 +1396,19 @@ namespace UE::Editor::DataStorage
 		{
 			if (int32 Index = QueryDescription.SelectionTypes.Find(Column);
 				Index == INDEX_NONE || QueryDescription.SelectionAccessTypes[Index] != EQueryAccessType::ReadWrite)
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	bool FExtendedQueryStore::CheckCompatibility(const FQueryDescription& QueryDescription, const Queries::TConstQueryFunction<void> QueryCallback) const
+	{
+		for (const UScriptStruct* Column : QueryCallback.ConstColumnTypes)
+		{
+			if (int32 Index = QueryDescription.SelectionTypes.Find(Column);
+				Index == INDEX_NONE || QueryDescription.SelectionAccessTypes[Index] == EQueryAccessType::OptionalReadOnly)
 			{
 				return false;
 			}

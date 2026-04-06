@@ -65,7 +65,7 @@ namespace UE::Editor::DataStorage
 		 * @param InFilterQuery QueryFunction to filter for, Batching should be used for improved performance if possible
 		 */
 		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
-			const TSharedPtr<FFilterCategory>& InCategory, const Queries::TQueryFunction<bool>& InFilterQuery);
+			const TSharedPtr<FFilterCategory>& InCategory, const Queries::TConstQueryFunction<bool>& InFilterQuery);
 
 		/**
 		 * Constructor for a TEDS Filter
@@ -73,7 +73,7 @@ namespace UE::Editor::DataStorage
 		 * @param InFilterDisplayName Display Name to show on the Add Filter Menu and toggle button
 		 * @param InFilterQuery QueryFunction to filter for, Batching should be used for improved performance if possible
 		 */
-		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const Queries::TQueryFunction<bool>& InFilterQuery);
+		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const Queries::TConstQueryFunction<bool>& InFilterQuery);
 		
 		/**
 		 * Constructor for a TEDS Filter
@@ -88,7 +88,7 @@ namespace UE::Editor::DataStorage
 		 */
 		template< typename FilterFunction UE_REQUIRES(
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, QueryHandle> &&
-			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TQueryFunction<bool>>) >
+			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
 		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, const FName& InFilterIconName,
 			const TSharedPtr<FFilterCategory>& InCategory, FilterFunction&& InFilterQuery)
 			: FTedsFilterBase(
@@ -97,7 +97,7 @@ namespace UE::Editor::DataStorage
 				InFilterToolTip, 
 				InFilterIconName, 
 				InCategory,
-				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)))
+				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)))
 		{}
 
 		/**
@@ -110,7 +110,7 @@ namespace UE::Editor::DataStorage
 		 */
 		template< typename FilterFunction UE_REQUIRES(
 			!std::is_same_v<std::remove_cvref_t<FilterFunction>, QueryHandle> &&
-			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TQueryFunction<bool>>) >
+			!std::is_same_v<std::remove_cvref_t<FilterFunction>, Queries::TConstQueryFunction<bool>>) >
 		FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, FilterFunction&& InFilterQuery)
 			: FTedsFilterBase(
 				InFilterName, 
@@ -118,7 +118,7 @@ namespace UE::Editor::DataStorage
 				FText::FromString(InFilterName.ToString()), 
 				FName(), 
 				nullptr,
-				Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)))
+				Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(InFilterQuery)))
 		{}
 
 		/**
@@ -171,7 +171,7 @@ namespace UE::Editor::DataStorage
 
 		const bool bIsClassFilter;
 
-		TVariant<QueryHandle, Queries::TQueryFunction<bool>> FilterQuery;
+		TVariant<QueryHandle, Queries::TConstQueryFunction<bool>> FilterQuery;
 	};
 
 	template<typename FilterType>
@@ -195,7 +195,7 @@ namespace UE::Editor::DataStorage
 
 	template<typename FilterType>
 	FTedsFilterBase<FilterType>::FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, 
-		const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory, const Queries::TQueryFunction<bool>& InFilterQuery)
+		const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory, const Queries::TConstQueryFunction<bool>& InFilterQuery)
 		: FFilterBase<FilterType>(InCategory)
 		, FilterName(InFilterName)
 		, FilterDisplayName(InFilterDisplayName)
@@ -203,11 +203,11 @@ namespace UE::Editor::DataStorage
 		, FilterIconName(InFilterIconName)
 		, bIsClassFilter(false)
 	{
-		FilterQuery.Set<Queries::TQueryFunction<bool>>(InFilterQuery);
+		FilterQuery.Set<Queries::TConstQueryFunction<bool>>(InFilterQuery);
 	}
 
 	template<typename FilterType>
-	FTedsFilterBase<FilterType>::FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const Queries::TQueryFunction<bool>& InFilterQuery)
+	FTedsFilterBase<FilterType>::FTedsFilterBase(const FName& InFilterName, const FText& InFilterDisplayName, const Queries::TConstQueryFunction<bool>& InFilterQuery)
 		: FTedsFilterBase(InFilterName, InFilterDisplayName, FText::FromString(InFilterName.ToString()), FName(), 
 			nullptr, InFilterQuery)
 	{}
@@ -222,12 +222,12 @@ namespace UE::Editor::DataStorage
 		, bIsClassFilter(true)
 	{
 		using namespace UE::Editor::DataStorage::Queries;
-		FilterQuery.Set<TQueryFunction<bool>>(
-			Queries::BuildQueryFunction<bool>([InClass](TQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementClassTypeInfoColumn> TypeInfoColumns)
+		FilterQuery.Set<TConstQueryFunction<bool>>(
+			Queries::BuildConstQueryFunction<bool>([InClass](TConstQueryContext<RowBatchInfo> Context, TResult<bool>& Result, TConstBatch<FTypedElementClassTypeInfoColumn> TypeInfoColumns)
 			{
-				Context.ForEachRow([&Result, InClass](const FTypedElementClassTypeInfoColumn& TypeInfoColumn)
+				Context.ForEachRow([&Result, InClass](RowHandle Row, const FTypedElementClassTypeInfoColumn& TypeInfoColumn)
 				{
-					Result.Add(TypeInfoColumn.TypeInfo->IsChildOf(InClass));
+					Result.Add(Row, TypeInfoColumn.TypeInfo->IsChildOf(InClass));
 				}, TypeInfoColumns);
 			}));
 	}

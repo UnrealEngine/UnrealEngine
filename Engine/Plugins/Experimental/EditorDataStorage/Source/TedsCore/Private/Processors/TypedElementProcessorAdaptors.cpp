@@ -6,6 +6,7 @@
 #include "MassEntityTypes.h"
 #include "MassEntityView.h"
 #include "MassExecutionContext.h"
+#include "Misc/EnumClassFlags.h"
 #include "Queries/TypedElementExtendedQueryStore.h"
 #include "Queries/TypedElementQueryContext_MassForwarder.h"
 #include "Processors/TypedElementQueryCapabilityImplemenationForwarder.h"
@@ -893,7 +894,7 @@ namespace UE::Editor::DataStorage
 			RowHandle AddRow(TableHandle Table) 
 			{
 				FMassEntityHandle EntityHandle = Environment.GetMassEntityManager().ReserveEntity();
-				FMassArchetypeHandle ArchetypeHandle = Environment.LookupMassArchetype(Table);
+				FMassArchetypeHandle ArchetypeHandle = Environment.GetTableManager().GetArchetype(Table);
 
 				if (!ArchetypeHandle.IsValid())
 				{
@@ -1081,10 +1082,15 @@ namespace UE::Editor::DataStorage
 			const FTedsHierarchyAccessInterface* HierarchyAccessInterface = nullptr;
 		};
 
-		struct FMassDirectContextForwarder final : Queries::Private::TImplementationForwarder<Queries::FProcessorContextEnvironment, IDirectQueryContext, Queries::FDynamicColumnInfoContextCapability>
+		using FMassDirectContextForwarderBase = Queries::Private::TImplementationForwarder<
+			Queries::FProcessorContextEnvironment,
+			IDirectQueryContext,
+			Queries::FTableInfoContextCapability,
+			Queries::FDynamicColumnInfoContextCapability>;
+		struct FMassDirectContextForwarder final : FMassDirectContextForwarderBase
 		{
 			FMassDirectContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment, FQueryDescription& Description)
-				: TImplementationForwarder(InEnvironment, InContext)
+				: FMassDirectContextForwarderBase(InEnvironment, InContext)
 				, Implementation(InContext, InEnvironment)
 			{
 				FHierarchyHandle Handle = InEnvironment.GetHierarchyRegistrar().FindHierarchyByName(Description.Hierarchy);
@@ -1120,10 +1126,15 @@ namespace UE::Editor::DataStorage
 			const FTedsHierarchyAccessInterface* HierarchyAccessInterface = nullptr;
 		};
 
-		struct FMassSubqueryContextForwarder : Queries::Private::TImplementationForwarder<Queries::FProcessorContextEnvironment, ISubqueryContext, Queries::FDynamicColumnInfoContextCapability>
+		using FMassSubqueryContextForwarderBase = Queries::Private::TImplementationForwarder<
+			Queries::FProcessorContextEnvironment,
+			ISubqueryContext,
+			Queries::FTableInfoContextCapability,
+			Queries::FDynamicColumnInfoContextCapability>;
+		struct FMassSubqueryContextForwarder : FMassSubqueryContextForwarderBase
 		{
 			FMassSubqueryContextForwarder(FMassExecutionContext& InContext, FEnvironment& InEnvironment, FQueryDescription& Description)
-				: TImplementationForwarder(InEnvironment, InContext)
+				: FMassSubqueryContextForwarderBase(InEnvironment, InContext)
 				, Implementation(InContext, InEnvironment, Description.bShouldBatchModifications)
 			{
 				FHierarchyHandle Handle = InEnvironment.GetHierarchyRegistrar().FindHierarchyByName(Description.Hierarchy);
@@ -1277,14 +1288,19 @@ namespace UE::Editor::DataStorage
 			FExtendedQueryStore& QueryStore;
 		};
 
-		struct FMassContextForwarder final : Queries::Private::TImplementationForwarder<Queries::FProcessorContextEnvironment, IQueryContext, Queries::FDynamicColumnInfoContextCapability>
+		using FMassContextForwarderBase = Queries::Private::TImplementationForwarder<
+			Queries::FProcessorContextEnvironment,
+			IQueryContext,
+			Queries::FTableInfoContextCapability,
+			Queries::FDynamicColumnInfoContextCapability>;
+		struct FMassContextForwarder final : FMassContextForwarderBase
 		{
 			FMassContextForwarder(
 				FQueryDescription& InQueryDescription,
-				FMassExecutionContext& InContext,
+				FMassExecutionContext& InContext, 
 				FExtendedQueryStore& InQueryStore,
 				FEnvironment& InEnvironment)
-					: TImplementationForwarder(InEnvironment, InContext)
+					: FMassContextForwarderBase(InEnvironment, InContext)
 					, Implementation(InQueryDescription, InContext, InQueryStore, InEnvironment)
 			{
 			}
@@ -1621,6 +1637,13 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 	FQueryResult Result;
 	Result.Completed = FQueryResult::ECompletion::Fully;
 
+	// Check compatibility here once instead of on the call itself to avoid doing the same thing for every chunk.
+	if (!QueryContext_ProcessorApi::SupportsCapabilities(Callback.CapabilityMask))
+	{
+		QueryContext_ProcessorApi::StaticReportCompatibility(Callback.CapabilityMask);
+		return FQueryResult{ .Completed = FQueryResult::ECompletion::Unsupported };
+	}	
+
 	if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::AllowBoundQueries) || !Description.Callback.Function)
 	{
 		FMassExecutionContext Context(EntityManager);
@@ -1629,11 +1652,65 @@ UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
 		auto ExecuteFunction = [&Result, &Callback, &Environment](FMassExecutionContext& Context)
 			{
 				using namespace Processors::Private;
-				// No need to cache any subsystem dependencies as these are not accessible from a direct query.
-				FProcessorContextEnvironment Env(Environment, Context);
-				QueryContext_ProcessorApi QueryContext(Env);
+				FProcessorContextEnvironment MassContextEnvironment(Environment, Context);
+				QueryContext_ProcessorApi QueryContext(MassContextEnvironment);
 				// This assumes that there already has been a check that the provided function is compatible with the query.
-				Callback.Call(QueryContext, Env);
+				Callback.Call(QueryContext, MassContextEnvironment);
+				Result.Count += Context.GetNumEntities();
+			};
+		if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::ParallelizeChunks))
+		{
+			FMassEntityQuery::EParallelExecutionFlags Mode =
+				EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::AutoBalanceParallelChunkProcessing)
+				? FMassEntityQuery::EParallelExecutionFlags::AutoBalance
+				: FMassEntityQuery::EParallelExecutionFlags::Default;
+			NativeQuery.ParallelForEachEntityChunk(Context, ExecuteFunction, Mode);
+		}
+		else
+		{
+			NativeQuery.ForEachEntityChunk(Context, ExecuteFunction);
+		}
+	}
+	else
+	{
+		Result.Completed = FQueryResult::ECompletion::Unsupported;
+	}
+	return Result;
+}
+
+UE::Editor::DataStorage::FQueryResult FTypedElementQueryProcessorData::Execute(
+	const UE::Editor::DataStorage::Queries::TConstQueryFunction<void>& Callback,
+	const UE::Editor::DataStorage::FQueryDescription& Description,
+	FMassEntityQuery& NativeQuery,
+	FMassEntityManager& EntityManager,
+	UE::Editor::DataStorage::FEnvironment& Environment,
+	UE::Editor::DataStorage::ERunQueryFlags ExecutionFlags)
+{
+	using namespace UE::Editor::DataStorage;
+	using namespace UE::Editor::DataStorage::Queries;
+
+	// Check compatibility here once instead of on the call itself to avoid doing the same thing for every chunk.
+	if (!QueryContext_ProcessorApi::SupportsCapabilities(Callback.CapabilityMask))
+	{
+		QueryContext_ProcessorApi::StaticReportCompatibility(Callback.CapabilityMask);
+		return FQueryResult{ .Completed = FQueryResult::ECompletion::Unsupported };
+	}
+
+	FQueryResult Result;
+	Result.Completed = FQueryResult::ECompletion::Fully;
+
+	if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::AllowBoundQueries) || !Description.Callback.Function)
+	{
+		FMassExecutionContext Context(EntityManager);
+		Context.SetDeferredCommandBuffer(Environment.GetSharedMassCommandBuffer());
+		Context.SetFlushDeferredCommands(false);
+		auto ExecuteFunction = [&Result, &Callback, &Environment](FMassExecutionContext& Context)
+			{
+				using namespace Processors::Private;
+				FConstProcessorContextEnvironment MassContextEnvironment(Environment, Context);
+				QueryContext_ConstProcessorApi QueryContext(MassContextEnvironment);
+				// This assumes that there already has been a check that the provided function is compatible with the query.
+				Callback.Call(QueryContext, MassContextEnvironment);
 				Result.Count += Context.GetNumEntities();
 			};
 		if (EnumHasAnyFlags(ExecutionFlags, ERunQueryFlags::ParallelizeChunks))

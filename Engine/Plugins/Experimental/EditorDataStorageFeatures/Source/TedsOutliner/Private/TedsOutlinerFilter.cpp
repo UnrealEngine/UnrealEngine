@@ -27,13 +27,13 @@ FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText&
 {}
 
 FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const FText& InFilterToolTip, 
-	const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory, const TQueryFunction<bool>& InFilterQuery,
+	const FName& InFilterIconName, const TSharedPtr<FFilterCategory>& InCategory, const TConstQueryFunction<bool>& InFilterQuery,
 	const bool bInteractiveFilter)
 	: FTedsFilterBase(InFilterName, InFilterDisplayName, InFilterToolTip, InFilterIconName, InCategory, InFilterQuery)
 	, bInteractiveFilter(bInteractiveFilter)
 {}
 
-FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const TQueryFunction<bool>& InFilterQuery,
+FTedsOutlinerFilter::FTedsOutlinerFilter(const FName& InFilterName, const FText& InFilterDisplayName, const TConstQueryFunction<bool>& InFilterQuery,
 	const bool bInteractiveFilter)
 	: FTedsOutlinerFilter(InFilterName, InFilterDisplayName, FText::FromString(InFilterName.ToString()), FName(), 
 		nullptr, InFilterQuery, bInteractiveFilter)
@@ -61,15 +61,15 @@ void FTedsOutlinerFilter::ActiveStateChanged(bool bActive)
 			if (bIsClassFilter)
 			{
 				// Class filters are separated since we want to OR them with each other
-				TedsOutlinerImplPin->AddClassQueryFunction(FilterName, FilterQuery.Get<TQueryFunction<bool>>());
+				TedsOutlinerImplPin->AddClassQueryFunction(FilterName, FilterQuery.Get<TConstQueryFunction<bool>>());
 			}
 			else if (FilterQuery.IsType<QueryHandle>())
 			{
 				TedsOutlinerImplPin->AddExternalQuery(FilterName, FilterQuery.Get<QueryHandle>());
 			}
-			else /* if (FilterQuery.IsType<TQueryFunction<bool>>()) */
+			else /* if (FilterQuery.IsType<TConstQueryFunction<bool>>()) */
 			{
-				TedsOutlinerImplPin->AddExternalQueryFunction(FilterName, FilterQuery.Get<TQueryFunction<bool>>());
+				TedsOutlinerImplPin->AddExternalQueryFunction(FilterName, FilterQuery.Get<TConstQueryFunction<bool>>());
 			}
 		}
 		else

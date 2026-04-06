@@ -47,6 +47,10 @@ namespace UE::Editor::DataStorage::Queries
 				*ColumnsDataIt++ = DirectContext->GetColumnData(Root, ColumnType);
 			}
 		}
+		else
+		{
+			FMemory::Memzero(ColumnsData.GetData(), ColumnsData.NumBytes());
+		}
 	}
 
 	void FDirectContextEnvironment::GetMutableColumns(
@@ -62,6 +66,10 @@ namespace UE::Editor::DataStorage::Queries
 				*ColumnsDataIt++ = DirectContext->GetColumnData(Root, ColumnType);
 			}
 		}
+		else
+		{
+			FMemory::Memzero(ColumnsData.GetData(), ColumnsData.NumBytes());
+		}
 	}
 
 	void FDirectContextEnvironment::SetCurrentRow(RowHandle Row)
@@ -69,4 +77,66 @@ namespace UE::Editor::DataStorage::Queries
 		CurrentRow = Row;
 	}
 
+
+
+	//
+	// FConstDirectContextEnvironment
+	//
+
+	FConstDirectContextEnvironment::FConstDirectContextEnvironment(const FEnvironment& Environment, const UEditorDataStorage& DirectContext)
+		: Environment(&Environment)
+		, DirectContext(&DirectContext)
+	{
+	}
+
+	void FConstDirectContextEnvironment::SetBatch(FRowHandleArrayView InRows)
+	{
+		Rows = InRows;
+	}
+
+	FEnvironment* FConstDirectContextEnvironment::GetEnvironment()
+	{
+		checkf(false, TEXT("Calling a mutable version of the environment is not supported by a const environment."));
+		return nullptr;
+	}
+
+	const FEnvironment* FConstDirectContextEnvironment::GetEnvironment() const
+	{
+		return Environment;
+	}
+
+	FRowHandleArrayView FConstDirectContextEnvironment::GetBatchRows() const
+	{
+		return Rows;
+	}
+
+	void FConstDirectContextEnvironment::GetConstColumns(
+		TArrayView<const void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes) const
+	{
+		if (!Rows.IsEmpty())
+		{
+			RowHandle Root = *Rows.GetData();
+			const void** ColumnsDataIt = ColumnsData.GetData();
+			for (const UScriptStruct* ColumnType : ColumnTypes)
+			{
+				*ColumnsDataIt++ = DirectContext->GetColumnData(Root, ColumnType);
+			}
+		}
+		else
+		{
+			FMemory::Memzero(ColumnsData.GetData(), ColumnsData.NumBytes());
+		}
+	}
+
+	void FConstDirectContextEnvironment::GetMutableColumns(
+		TArrayView<void*> ColumnsData, TConstArrayView<const UScriptStruct*> ColumnTypes)
+	{
+		checkf(false, TEXT("Retrieving mutable columns is not supported from a const environment."));
+		FMemory::Memzero(ColumnsData.GetData(), ColumnsData.NumBytes());
+	}
+
+	void FConstDirectContextEnvironment::SetCurrentRow(RowHandle Row)
+	{
+		CurrentRow = Row;
+	}
 } // namespace UE::Editor::DataStorage::Queries

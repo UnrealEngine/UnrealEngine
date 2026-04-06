@@ -19,13 +19,13 @@ namespace UE::Editor::DataStorage::Queries
 		{ Type.CurrentRow } -> UE::CConvertibleTo<RowHandle>;
 	};
 
-	// For documentation on these functions see "TypedElementQueryCapabilities.inl"
 	class FSingleRowInfoContextCapability : public ImplementsContextCapability<SingleRowInfo>
 	{
 	public:
 		static bool CurrentRowHasColumns(const IContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns);
 		static bool CurrentRowHasColumns(const FProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns);
-		
+		static bool CurrentRowHasColumns(const FConstProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns);
+
 		template<CHasCurrentRow EnvironmentType>
 		static RowHandle GetCurrentRow(const EnvironmentType& Environment)
 		{ 

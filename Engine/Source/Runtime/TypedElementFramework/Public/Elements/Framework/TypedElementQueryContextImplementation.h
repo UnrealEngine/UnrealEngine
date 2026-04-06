@@ -38,7 +38,7 @@ namespace UE::Editor::DataStorage::Queries
 	 * failure. This template will satisfy the IContextContract, but will implement placeholder functions for the
 	 * functions of capabilities that are not supported.
 	 */
-	template<typename EnvironmentType, typename... ImplementationTypes>
+	template<bool bIsConst, typename EnvironmentType, typename... ImplementationTypes>
 	class TQueryContextImpl final : public IContextContract
 	{
 	public:
@@ -50,16 +50,21 @@ namespace UE::Editor::DataStorage::Queries
 
 		// Generic access
 
+		static constexpr uint64 GetCapabilityMask();
 		template<ContextCapability RequestedCapability>
 		static constexpr bool SupportsCapability();
 		static bool SupportsCapability(const FName& Capability);
 		static constexpr bool SupportsCapability(int32 CapabilityId);
-
+		static constexpr bool SupportsCapabilities(uint64 CapabilityMask);
+		
+		static void StaticReportCompatibility(uint64 CapabilityMask);
 		static TConstArrayView<FName> StaticGetSupportedCapabilities();
 
+		virtual constexpr bool CheckCompatibility(uint64 CapabilityMask) const override;
+		virtual void ReportCompatibility(uint64 CapabilityMask) const override;
 		virtual TConstArrayView<FName> GetSupportedCapabilities() const override;
 		
-		EnvironmentType& Environment;
+		std::conditional_t<bIsConst, const EnvironmentType&, EnvironmentType&> Environment;
 	};
 }
 // namespace UE::Editor::DataStorage::Queries

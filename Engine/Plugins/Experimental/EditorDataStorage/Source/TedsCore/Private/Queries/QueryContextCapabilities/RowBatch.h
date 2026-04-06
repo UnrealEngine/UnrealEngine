@@ -14,7 +14,6 @@ namespace UE::Editor::DataStorage::Queries
 	struct FDirectContextEnvironment;
 	struct FProcessorContextEnvironment;
 
-	// For documentation on these functions see "TypedElementQueryCapabilities.inl"
 	class FRowBatchInfoContextCapability : public ImplementsContextCapability<RowBatchInfo>
 	{
 	public:
@@ -26,7 +25,12 @@ namespace UE::Editor::DataStorage::Queries
 		static const void* GetColumnBatchAddress(const FProcessorContextEnvironment& Environment, const UScriptStruct* ColumnType);
 		static void* GetMutableColumnBatchAddress(FProcessorContextEnvironment& Environment, const UScriptStruct* ColumnType);
 
+		static bool CurrentBatchTableHasColumns(const FConstProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns);
+		static const void* GetColumnBatchAddress(const FConstProcessorContextEnvironment& Environment, const UScriptStruct* ColumnType);
+
 		static const void* GetColumnBatchAddress(const FDirectContextEnvironment& Environment, const UScriptStruct* ColumnType);
 		static void* GetMutableColumnBatchAddress(FDirectContextEnvironment& Environment, const UScriptStruct* ColumnType);
+
+		static const void* GetColumnBatchAddress(const FConstDirectContextEnvironment& Environment, const UScriptStruct* ColumnType);
 	};
 } // namespace UE::Editor::DataStorage::Queries

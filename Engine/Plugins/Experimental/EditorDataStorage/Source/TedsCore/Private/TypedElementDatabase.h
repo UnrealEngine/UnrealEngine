@@ -11,6 +11,7 @@
 #include "TypedElementDatabaseCommandBuffer.h"
 #include "UObject/ObjectMacros.h"
 #include "Queries/QueryContextCapabilities/EditorDataStorageDynamicColumnInfo.h"
+#include "Queries/QueryContextCapabilities/TableCapabilities.h"
 #include "Queries/TypedElementQueryContext_DirectSingleApi.h"
 
 #include "TypedElementDatabase.generated.h"
@@ -31,6 +32,8 @@ namespace UE::Editor::DataStorage
 using ImplementationForwarder = UE::Editor::DataStorage::Queries::Private::TImplementationForwarder<
 	UE::Editor::DataStorage::Queries::FDirectContextEnvironment,
 	UE::Editor::DataStorage::ICoreProvider,
+	UE::Editor::DataStorage::Queries::FTableInfoContextCapability,
+	UE::Editor::DataStorage::Queries::FTableManagementContextCapability,
 	UE::Editor::DataStorage::Queries::FDynamicColumnInfoContextCapability>;
 
 UCLASS(MinimalAPI)
@@ -93,11 +96,6 @@ public:
 	UE_API TSharedPtr<FMassEntityManager> GetActiveMutableEditorEntityManager();
 	UE_API TSharedPtr<const FMassEntityManager> GetActiveEditorEntityManager() const;
 
-	UE_API virtual UE::Editor::DataStorage::TableHandle RegisterTable(TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) override;
-	UE_API virtual UE::Editor::DataStorage::TableHandle RegisterTable(
-		UE::Editor::DataStorage::TableHandle SourceTable, TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) override;
-	UE_API virtual UE::Editor::DataStorage::TableHandle FindTable(const FName& Name) override;
-	UE_API virtual bool IsTableValid(UE::Editor::DataStorage::TableHandle Table) const override;
 
 	UE_API virtual UE::Editor::DataStorage::RowHandle ReserveRow() override;
 	UE_API virtual void BatchReserveRows(int32 Count, TFunctionRef<void(UE::Editor::DataStorage::RowHandle)> ReservationCallback) override;
@@ -122,7 +120,7 @@ public:
 	/** Same as IsRowAssigned, but doesn't check if the data storage has been initialized. */
 	UE_API bool IsRowAssignedUnsafe(UE::Editor::DataStorage::RowHandle Row) const;
 	virtual void FilterRowsBy(UE::Editor::DataStorage::FRowHandleArray& Result, UE::Editor::DataStorage::FRowHandleArrayView Input, 
-		EFilterOptions Options, UE::Editor::DataStorage::Queries::TQueryFunction<bool>& Filter) override;
+		EFilterOptions Options, UE::Editor::DataStorage::Queries::TConstQueryFunction<bool>& Filter) const override;
 
 	UE_API virtual void AddColumn(UE::Editor::DataStorage::RowHandle Row, const UScriptStruct* ColumnType) override;
 	UE_API virtual void AddColumn(UE::Editor::DataStorage::RowHandle Row, const UE::Editor::DataStorage::FValueTag& Tag, const FName& InValue) override;
@@ -215,6 +213,8 @@ public:
 		UE::Editor::DataStorage::DirectQueryCallbackRef Callback) override;
 	UE_API virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::ERunQueryFlags Flags,
 		const UE::Editor::DataStorage::Queries::TQueryFunction<void>& Callback) override;
+	UE_API virtual UE::Editor::DataStorage::FQueryResult RunQuery(UE::Editor::DataStorage::QueryHandle Query, UE::Editor::DataStorage::ERunQueryFlags Flags,
+		const UE::Editor::DataStorage::Queries::TConstQueryFunction<void>& Callback) const override;
 	UE_API virtual void ActivateQueries(FName ActivationName) override;
 	
 	UE_API virtual UE::Editor::DataStorage::RowHandle LookupMappedRow(
@@ -244,8 +244,6 @@ public:
 	UE::Editor::DataStorage::FEnvironment& GetEnvironment();
 	const UE::Editor::DataStorage::FEnvironment& GetEnvironment() const;
 
-	UE_API FMassArchetypeHandle LookupArchetype(UE::Editor::DataStorage::TableHandle InTableHandle) const;
-
 	UE_API void DebugPrintQueryCallbacks(FOutputDevice& Output) override;
 
 	static UE_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
@@ -255,11 +253,8 @@ private:
 	void FinalizePhase(UE::Editor::DataStorage::EQueryTickPhase Phase, float DeltaTime);
 	void Reset();
 
-	int32 GetTableChunkSize(FName TableName) const;
 	void TickCooperativeTasks();
-	// Reverse-lookup name from handle (O(n), only use for diagnostics, slow!)
-	FString FindTableName(UE::Editor::DataStorage::TableHandle InHandle) const;
-
+	
 	struct FFactoryTypePair
 	{
 		// Used to find the factory by type without needing to dereference each one
@@ -271,7 +266,7 @@ private:
 	// Wrapper around ActiveCallsCount to avoid issues with timing such as early outs.
 	struct FActiveCallScope
 	{
-		explicit FActiveCallScope(UEditorDataStorage& Owner);
+		explicit FActiveCallScope(const UEditorDataStorage& Owner);
 		~FActiveCallScope();
 
 		FActiveCallScope(const FActiveCallScope&) = delete;
@@ -279,7 +274,7 @@ private:
 		FActiveCallScope& operator=(const FActiveCallScope&) = delete;
 		FActiveCallScope& operator=(FActiveCallScope&&) = delete;
 
-		UEditorDataStorage& Owner;
+		const UEditorDataStorage& Owner;
 	};
 	
 	static UE_API const FName TickGroupName_Default;
@@ -290,9 +285,6 @@ private:
 	static UE_API const FName TickGroupName_SyncExternalToDataStorage;
 	static UE_API const FName TickGroupName_SyncDataStorageToExternal;
 	
-	TArray<FMassArchetypeHandle> Tables;
-	TMap<FName, UE::Editor::DataStorage::TableHandle> TableNameLookup;
-
 	// Ordered array of factories by the return value of GetOrder()
 	TArray<FFactoryTypePair> Factories;
 
@@ -325,7 +317,7 @@ private:
 
 	// Track the number of active calls, incrementing whenever a function calls another direct API call. This prevents
 	// the command buffer from being flushed early and guarantees it only being flushed when the call chain has completed.
-	uint32 ActiveCallsCount = 0;
+	mutable uint32 ActiveCallsCount = 0;
 };
 
 template <typename FactoryType, typename DatabaseType>

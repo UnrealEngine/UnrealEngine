@@ -10,11 +10,12 @@ class UTedsMementoTranslatorBase;
 namespace UE::Editor::DataStorage
 {
 	class ICoreProvider;
+	class FTableManager;
 
 	class FMementoSystem
 	{
 	public:
-		explicit FMementoSystem(ICoreProvider& InDataStorage);
+		FMementoSystem(ICoreProvider& InDataStorage, FTableManager& TableManager);
 
 		RowHandle CreateMemento(RowHandle SourceRow);
 		void CreateMemento(RowHandle ReservedMementoRow, RowHandle SourceRow);

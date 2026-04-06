@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Containers/ArrayView.h"
+#include "DataStorage/Handles.h"
 
 namespace UE::Editor::DataStorage::Queries
 {
@@ -44,7 +45,7 @@ namespace UE::Editor::DataStorage::Queries
 	template<typename ResultType>
 	struct TResult
 	{
-		virtual void Add(ResultType ResultValue) = 0;
+		virtual void Add(RowHandle Row, ResultType ResultValue) = 0;
 	};
 	template<> struct TResult<void>{}; // Used as a placeholder for internal use.
 

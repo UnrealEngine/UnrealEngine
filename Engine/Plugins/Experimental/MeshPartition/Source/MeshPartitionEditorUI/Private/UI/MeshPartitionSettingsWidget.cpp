@@ -655,8 +655,8 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 	TArray<TSharedPtr<DataStorage::FTedsFilter>> Filters;
 
 	{
-		TQueryFunction<bool> FilterQuery = 
-			BuildQueryFunction<bool>([](TQueryContext<SingleRowInfo> Context)
+		TConstQueryFunction<bool> FilterQuery = 
+			BuildConstQueryFunction<bool>([](TConstQueryContext<SingleRowInfo> Context)
 			{
 				if (Context.CurrentRowHasColumns<FMegaMeshAffectsFilterBounds>())
 				{
@@ -671,7 +671,7 @@ TSharedRef<UE::Editor::DataStorage::STedsCompositeHierarchyViewer> SMegaMeshSett
 			LOCTEXT("ActorBoundsFilter_Tooltip", "Use the selected Actor's bonuds to filter only those modifiers affecting that region."),
 			FName(),
 			MeshPartitionFilterCategory,
-			FilterQuery
+			MoveTemp(FilterQuery)
 			));
 	}
 

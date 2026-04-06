@@ -49,7 +49,7 @@ namespace UE::Editor::DataStorage::Queries
 			static FName GetCapabilityName(int32 CapabilityId)
 			{
 				FName Result;
-				((Bases<IContextCapability>::Id == CapabilityId && (Result = Bases<IContextCapability>::Name, true)), ...);
+				(void)(((Bases<IContextCapability>::Id == CapabilityId && (Result = Bases<IContextCapability>::Name, true)) || ...));
 				return Result;
 			}
 
@@ -125,6 +125,19 @@ namespace UE::Editor::DataStorage::Queries
 				return Result;
 			}
 
+			template<typename Implementation>
+			static constexpr uint64 GetSupportedCapabilityMask()
+			{
+				uint64 Result = 0;
+				([&]
+				{
+					if constexpr (SupportsCapability<Implementation, Bases<IContextCapability>>())
+					{
+						Result = Result | (uint64(1) << Bases<IContextCapability>::Id);
+					}
+				}(), ...);
+				return Result;
+			}
 		};
 
 		//Used to remove the first template argument as that's a placeholder to allow the X-macros to work with the template.
@@ -162,6 +175,22 @@ namespace UE::Editor::DataStorage::Queries
 	>
 	{
 		virtual ~IContextContract() override = default;
+
+		virtual bool constexpr CheckCompatibility(uint64 CapabilityMask) const = 0;
+		template<ContextCapability... Capabilities>
+		constexpr bool CheckCompatibility() const
+		{
+			constexpr uint64 CapabilityMask = ((uint64(1) << Capabilities::Id) | ...);
+			return CheckCompatibility(CapabilityMask);
+		}
+
+		virtual void ReportCompatibility(uint64 CapabilityMask) const = 0;
+		template<ContextCapability... Capabilities>
+		void ReportCompatibility() const
+		{
+			constexpr uint64 CapabilityMask = ((uint64(1) << Capabilities::Id) | ...);
+			ReportCompatibility(CapabilityMask);
+		}
 
 		virtual TConstArrayView<FName> GetSupportedCapabilities() const = 0;
 	};

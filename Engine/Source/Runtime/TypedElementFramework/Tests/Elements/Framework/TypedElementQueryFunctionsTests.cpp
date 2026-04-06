@@ -7,6 +7,7 @@
 #include "Elements/Framework/TypedElementQueryContextMock.h"
 #include "Elements/Framework/TypedElementQueryFunctions.h"
 #include "Elements/Framework/TypedElementTestColumns.h"
+#include "Math/UnrealMathUtility.h"
 #include "Tests/TestHarnessAdapter.h"
 
 namespace UE::Editor::DataStorage::Queries::Tests
@@ -15,7 +16,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 	{
 		bool Value = true;
 
-		virtual void Add(bool ResultValue) override
+		virtual void Add(RowHandle Row, bool ResultValue) override
 		{
 			Value = Value && ResultValue;
 		}
@@ -25,7 +26,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 	{
 		bool Value = false;
 
-		virtual void Add(bool ResultValue) override
+		virtual void Add(RowHandle Row, bool ResultValue) override
 		{
 			Value = Value || ResultValue;
 		}
@@ -35,7 +36,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 	{
 		int32 Value = 0;
 
-		virtual void Add(int32 ResultValue) override
+		virtual void Add(RowHandle Row, int32 ResultValue) override
 		{
 			Value += ResultValue;
 		}
@@ -133,7 +134,8 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		SECTION("Empty function (void)")
 		{
 			TQueryFunction<void> Result = BuildQueryFunction<void>([](){});
-
+			
+			CHECK_MESSAGE(TEXT("Empty query still has capabilities."), Result.CapabilityMask == 0);
 			CHECK_MESSAGE(TEXT("Empty query still has const columns."), Result.ConstColumnTypes.IsEmpty());
 			CHECK_MESSAGE(TEXT("Empty query still has mutable columns."), Result.MutableColumnTypes.IsEmpty());
 		}
@@ -142,6 +144,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		{
 			TQueryFunction<bool> Result = BuildQueryFunction<bool>([]() { return false; });
 
+			CHECK_MESSAGE(TEXT("Empty query still has capabilities."), Result.CapabilityMask == 0);
 			CHECK_MESSAGE(TEXT("Empty query still has const columns."), Result.ConstColumnTypes.IsEmpty());
 			CHECK_MESSAGE(TEXT("Empty query still has mutable columns."), Result.MutableColumnTypes.IsEmpty());
 		}
@@ -151,6 +154,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			bool bResult = false;
 			TQueryFunction<bool> Result = BuildQueryFunction<bool>([&bResult]() { return bResult; });
 
+			CHECK_MESSAGE(TEXT("Empty query still has capabilities."), Result.CapabilityMask == 0);
 			CHECK_MESSAGE(TEXT("Empty query still has const columns."), Result.ConstColumnTypes.IsEmpty());
 			CHECK_MESSAGE(TEXT("Empty query still has mutable columns."), Result.MutableColumnTypes.IsEmpty());
 		}
@@ -159,6 +163,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 		{
 			TQueryFunction<void> Result = BuildQueryFunction<void>([](TQueryContext<SingleRowInfo> Context) {});
 
+			CHECK_MESSAGE(TEXT("Expected exactly one capability."), FMath::CountBits64(Result.CapabilityMask) == 1);
 			CHECK_MESSAGE(TEXT("Query with only context shouldn't have const columns."), Result.ConstColumnTypes.IsEmpty());
 			CHECK_MESSAGE(TEXT("Query with only context shouldn't have mutable columns."), Result.MutableColumnTypes.IsEmpty());
 		}
@@ -170,6 +175,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				{
 				});
 
+			CHECK_MESSAGE(TEXT("Query with only columns shouldn't have capabilities."), Result.CapabilityMask == 0);
 			CHECK_MESSAGE(TEXT("Expected exactly one const column."), Result.ConstColumnTypes.Num() == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one mutable column."), Result.MutableColumnTypes.Num() == 1);
 		}
@@ -181,6 +187,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				{
 				});
 
+			CHECK_MESSAGE(TEXT("Expected exactly one capability."), FMath::CountBits64(Result.CapabilityMask) == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one const column."), Result.ConstColumnTypes.Num() == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one mutable column."), Result.MutableColumnTypes.Num() == 1);
 
@@ -195,6 +202,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				{
 				});
 
+			CHECK_MESSAGE(TEXT("Expected exactly one capability."), FMath::CountBits64(Result.CapabilityMask) == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one const column."), Result.ConstColumnTypes.Num() == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one mutable column."), Result.MutableColumnTypes.Num() == 1);
 
@@ -209,11 +217,32 @@ namespace UE::Editor::DataStorage::Queries::Tests
 				{
 				});
 
+			CHECK_MESSAGE(TEXT("Expected exactly one capability."), FMath::CountBits64(Result.CapabilityMask) == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one const column."), Result.ConstColumnTypes.Num() == 1);
 			CHECK_MESSAGE(TEXT("Expected exactly one mutable column."), Result.MutableColumnTypes.Num() == 1);
 
 			CHECK_MESSAGE(TEXT("Incorrect const column set."), Result.ConstColumnTypes[0] == FTestColumnString::StaticStruct());
 			CHECK_MESSAGE(TEXT("Incorrect mutable column set."), Result.MutableColumnTypes[0] == FTestColumnInt::StaticStruct());
+		}
+
+		SECTION("Check context compatibility without arguments")
+		{
+			TQueryFunction<void> Function = BuildQueryFunction<void>([](){});
+
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
+			bool bResult = Context.CheckCompatibility(Function.CapabilityMask);
+			CHECK_MESSAGE(TEXT("Function without context incorrectly found to not be matching."), bResult);
+		}
+
+		SECTION("Check context compatibility with context")
+		{
+			TQueryFunction<void> Function = BuildQueryFunction<void>([](TQueryContext<SingleRowInfo> Context) {});
+
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
+			bool bResult = Context.CheckCompatibility(Function.CapabilityMask);
+			CHECK_MESSAGE(TEXT("Function with context incorrectly found to not be matching."), bResult);
 		}
 
 		SECTION("Call without arguments")
@@ -283,7 +312,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			TQueryFunction<void> Function = BuildQueryFunction<void>(
 				[](TQueryContext<RowBatchInfo> Context, TBatch<FTestColumnString> ColumnsA, TConstBatch<FTestColumnInt> ColumnsB)
 				{
-					Context.ForEachRow([](FTestColumnString& ColumnA, const FTestColumnInt& ColumnB)
+					Context.ForEachRow([](RowHandle Row, FTestColumnString& ColumnA, const FTestColumnInt& ColumnB)
 						{
 							ColumnA.TestString = FString::Printf(TEXT("Test: %i"), ColumnB.TestInt);
 						}, ColumnsA, ColumnsB);
@@ -379,7 +408,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			CHECK_MESSAGE(TEXT("Not all Rows were added."), RowCheck.Num() == CheckRange);
 			for (int32 FakeRow = 0; FakeRow < CheckRange; ++FakeRow)
 			{
-				CHECK_MESSAGE(TEXT("One of the rows wasn't called or called with the wrong row handle."), RowCheck[FakeRow] == FakeRow);
+				CHECK_MESSAGE(TEXT("One of the rows wasn't called or calle with the wrong row handle."), RowCheck[FakeRow] == FakeRow);
 			}
 		}
 
@@ -406,7 +435,7 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			TQueryFunction<bool> Function = BuildQueryFunction<bool>(
 				[](TQueryContext<SingleRowInfo> Context, TResult<bool>& Result)
 				{ 
-					Result.Add(true);
+					Result.Add(Context.GetCurrentRow(), true);
 				});
 
 			FMockContextEnvironment Environment;
@@ -429,9 +458,9 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			TQueryFunction<int32> Function = BuildQueryFunction<int32>(
 				[](TQueryContext<RowBatchInfo> Context, TResult<int32>& Result, TConstBatch<FTestColumnInt> Columns)
 				{
-					Context.ForEachRow([&Result](const FTestColumnInt& Column)
+					Context.ForEachRow([&Result](RowHandle Row, const FTestColumnInt& Column)
 						{
-							Result.Add(Column.TestInt);
+							Result.Add(Row, Column.TestInt);
 						}, Columns);
 				});
 
@@ -491,6 +520,49 @@ namespace UE::Editor::DataStorage::Queries::Tests
 			CHECK_MESSAGE(TEXT("Iteration didn't stop on the first row."), LastValue == 1);
 		}
 
+		SECTION("Forward context")
+		{
+			TQueryFunction<void> Function = BuildQueryFunction<void>(
+				[](TQueryContext<SingleRowInfo, CurrentTableInfo> Context, const FTestColumnInt& Column)
+				{
+					Context.GetCurrentRow();
+					Context.GetCurrentTable();
+				});
+
+			FMockContextEnvironment Environment;
+			QueryContextMock Context(Environment);
+
+			bool bCurrentRowCalled = false;
+			bool bCurrentTableCalled = false;
+			Environment.Assign_GetCurrentRow_Const(
+				[&bCurrentRowCalled]()
+				{
+					bCurrentRowCalled = true;
+					return 1;
+				});
+			Environment.Assign_GetCurrentTable_Const(
+				[&bCurrentTableCalled]()
+				{
+					bCurrentTableCalled = true;
+					return 1;
+				});
+
+
+			FTestColumnInt Columns[] = { FTestColumnInt{.TestInt = 1 } };
+
+			FTestQueryFunctionResponse Response;
+			Response.SetRowCount(1);
+			Response.SetConstColumns(Columns);
+
+			// This is an order that would typically happen inside a query callback that calls a utility function.
+			TQueryContext<SingleRowInfo, CurrentTableInfo> ContextRequest(Context);
+			TForwardingQueryContext<SingleRowInfo> ForwardedContext(ContextRequest);
+
+			Function.Call(ForwardedContext, Response);
+
+			CHECK_MESSAGE(TEXT("GetCurrentRow wasn't called."), bCurrentRowCalled);
+			CHECK_MESSAGE(TEXT("GetCurrentTable wasn't called."), bCurrentTableCalled);
+		}
 	}
 } // namespace UE::Editor::DataStorage::Queries::Tests
 

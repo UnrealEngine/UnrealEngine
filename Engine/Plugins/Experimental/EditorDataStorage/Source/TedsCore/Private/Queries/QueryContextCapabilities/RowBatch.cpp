@@ -2,7 +2,7 @@
 
 #include "Queries/QueryContextCapabilities/RowBatch.h"
 
-#include "Mass/EntityHandle.h"
+#include "Queries/QueryContextCapabilities/TableCapabilities.h"
 #include "Queries/TypedElementQueryContext_DirectSingleApi.h"
 #include "Queries/TypedElementQueryContext_MassForwarder.h"
 #include "TypedElementDatabase.h"
@@ -28,22 +28,7 @@ namespace UE::Editor::DataStorage::Queries
 	bool FRowBatchInfoContextCapability::CurrentBatchTableHasColumns(
 		const IContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns)
 	{
-		// Pick the first row since all rows in a batch are in the same table.
-		if (FRowHandleArrayView Rows = Environment.GetBatchRows(); !Rows.IsEmpty())
-		{
-			FMassEntityHandle Entity = FMassEntityHandle::FromNumber(Rows[0]);
-			FMassArchetypeHandle Archetype = Environment.GetEnvironment()->GetMassEntityManager().GetArchetypeForEntity(Entity);
-			const FMassElementBitSet& ArchetypeBits = Archetype.GetCompositionBitSetChecked();
-			for (const UScriptStruct* Column : Columns)
-			{
-				if (!ArchetypeBits.Contains(Column))
-				{
-					return false;
-				}
-			}
-			return true;
-		}
-		return false;
+		return FCurrentTableInfoContextCapability::CurrentTableHasColumns(Environment, Columns);
 	}
 
 
@@ -56,15 +41,7 @@ namespace UE::Editor::DataStorage::Queries
 	bool FRowBatchInfoContextCapability::CurrentBatchTableHasColumns(
 		const FProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns)
 	{
-		const FMassExecutionContext& Context = Environment.MassContext;
-		for (const UScriptStruct* Column : Columns)
-		{
-			if (!Context.DoesArchetypeHaveElement(Column))
-			{
-				return false;
-			}
-		}
-		return true;
+		return FCurrentTableInfoContextCapability::CurrentTableHasColumns(Environment, Columns);
 	}
 
 	const void* FRowBatchInfoContextCapability::GetColumnBatchAddress(
@@ -81,6 +58,26 @@ namespace UE::Editor::DataStorage::Queries
 		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
 			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
 		return Environment.MassContext.GetMutableFragmentView(ColumnType).GetData();
+	}
+
+
+
+	//
+	// FConstProcessorContextEnvironment
+	// 
+
+	bool FRowBatchInfoContextCapability::CurrentBatchTableHasColumns(
+		const FConstProcessorContextEnvironment& Environment, TConstArrayView<const UScriptStruct*> Columns)
+	{
+		return FCurrentTableInfoContextCapability::CurrentTableHasColumns(Environment, Columns);
+	}
+
+	const void* FRowBatchInfoContextCapability::GetColumnBatchAddress(
+		const FConstProcessorContextEnvironment& Environment, const UScriptStruct* ColumnType)
+	{
+		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
+			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
+		return Environment.MassContext.GetFragmentView(ColumnType).GetData();
 	}
 
 	
@@ -100,6 +97,20 @@ namespace UE::Editor::DataStorage::Queries
 	}
 
 	void* FRowBatchInfoContextCapability::GetMutableColumnBatchAddress(FDirectContextEnvironment& Environment, const UScriptStruct* ColumnType)
+	{
+		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
+			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));
+		return !Environment.Rows.IsEmpty()
+			? Environment.DirectContext->GetColumnData(*Environment.Rows.GetData(), ColumnType)
+			: nullptr;
+	}
+
+
+	//
+	// FConstDirectContextEnvironment
+	//
+
+	const void* FRowBatchInfoContextCapability::GetColumnBatchAddress(const FConstDirectContextEnvironment& Environment, const UScriptStruct* ColumnType)
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(ColumnType), TEXT("Trying to retrieve a data pointer for column '%s' which doesn't have data."),
 			ColumnType ? *ColumnType->GetName() : TEXT("<null>"));

@@ -11,7 +11,9 @@
 #include "Elements/Framework/TypedElementQueryFunctionArgumentTypes.h"
 #include "Elements/Framework/TypedElementRowHandleArrayView.h"
 #include "Misc/EnumClassFlags.h"
+#include "UObject/Class.h"
 #include "UObject/NameTypes.h"
+
 
 class UScriptStruct;
 
@@ -48,12 +50,17 @@ namespace UE::Editor::DataStorage::Queries
 
 	template<typename ReturnType>
 	class TQueryFunction;
+	template<typename ReturnType>
+	class TConstQueryFunction;
 
 	struct IContextContract;
 	struct IQueryFunctionResponse;
 
 	template<typename Return, FunctionType Function>
 	TQueryFunction<Return> BuildQueryFunction(Function&& Callback); // forward declaration
+
+	template<typename Return, FunctionType Function>
+	TConstQueryFunction<Return> BuildConstQueryFunction(Function&& Callback); // forward declaration
 
 	// Here only to make sure that the argument shows up in compiler errors.
 

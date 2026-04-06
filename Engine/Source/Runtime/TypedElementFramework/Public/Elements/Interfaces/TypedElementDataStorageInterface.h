@@ -65,7 +65,11 @@ struct FHierarchyRegistrationParams
 	const UScriptStruct* ParentChangedColumn = nullptr;
 };
 	
-class ICoreProvider : public Queries::IDynamicColumnInfo<IModularFeature>
+class ICoreProvider : public 
+	Queries::ITableInfo<
+	Queries::ITableManagement<
+	Queries::IDynamicColumnInfo<
+	IModularFeature>>>
 {
 public:
 	/**
@@ -86,39 +90,6 @@ public:
 	
 	template<typename FactoryT>
 	FactoryT* FindFactory();
-
-	/**
-	 * @section Table management
-	 * 
-	 * @description
-	 * Tables are automatically created by taking an existing table and adding/removing columns. For
-	 * performance its however better to create a table before adding objects to the table. This
-	 * doesn't prevent those objects from having columns added/removed at a later time.
-	 * To make debugging and profiling easier it's also recommended to give tables a name.
-	 */
-
-	/** Creates a new table for with the provided columns. Optionally a name can be given which is useful for retrieval later. */
-	virtual TableHandle RegisterTable(TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) = 0;
-	template<TColumnType... Columns>
-	TableHandle RegisterTable(const FName& Name);
-	/** 
-	 * Copies the column information from the provided table and creates a new table for with the provided columns. Optionally a 
-	 * name can be given which is useful for retrieval later.
-	 */
-	virtual TableHandle RegisterTable(TableHandle SourceTable,
-		TConstArrayView<const UScriptStruct*> ColumnList, const FName& Name) = 0;
-	template<TColumnType... Columns>
-	TableHandle RegisterTable(TableHandle SourceTable, const FName& Name);
-
-	/** Returns a previously created table with the provided name or InvalidTableHandle if not found. */
-	virtual TableHandle FindTable(const FName& Name) = 0;
-
-	/** Checks if the provided table handle is pointing to a valid table. A table handle of value `InvalidTableHandle` is considered invalid. */
-	virtual bool IsTableValid(TableHandle Table) const = 0;
-	
-	/**
-	 * @section Row management
-	 */
 
 	/** 
 	 * Reserves a row to be assigned to a table at a later point. If the row is no longer needed before it's been assigned
@@ -146,16 +117,14 @@ public:
 	 * Adds a new row to the provided table. Callers are expected to use the callback to
 	 * initialize the row if needed.
 	 */
-	virtual RowHandle AddRow(TableHandle Table,
-		RowCreationCallbackRef OnCreated) = 0;
+	virtual RowHandle AddRow(TableHandle Table, RowCreationCallbackRef OnCreated) = 0;
 	/** Adds a new row to the provided table using a previously reserved row. */
 	virtual bool AddRow(RowHandle ReservedRow, TableHandle Table) = 0;
 	/**
 	 * Adds a new row to the provided table using a previously reserved row. Callers are expected to use the callback to
 	 * initialize the row if needed.
 	 */
-	virtual bool AddRow(RowHandle ReservedRow, TableHandle Table,
-		RowCreationCallbackRef OnCreated) = 0;
+	virtual bool AddRow(RowHandle ReservedRow, TableHandle Table, RowCreationCallbackRef OnCreated) = 0;
 
 	/**
 	 * Add multiple rows at once. For each new row the OnCreated callback is called. Callers are expected to use the callback to
@@ -167,8 +136,7 @@ public:
 	 * initialize the row if needed. This version uses a set of previously reserved rows. Any row that can't be used will be 
 	 * released.
 	 */
-	virtual bool BatchAddRow(TableHandle Table, TConstArrayView<RowHandle> ReservedHandles,
-		RowCreationCallbackRef OnCreated) = 0;
+	virtual bool BatchAddRow(TableHandle Table, TConstArrayView<RowHandle> ReservedHandles, RowCreationCallbackRef OnCreated) = 0;
 
 	/** Removes a previously reserved or added row. If the row handle is invalid or already removed, nothing happens */
 	virtual void RemoveRow(RowHandle Row) = 0;
@@ -200,18 +168,16 @@ public:
 	{
 		/** Only include rows in the result that have the required columns and pass the filter function */
 		Default = 0,
-		/** Include rows that don't have the required columns and allow them to bypass the filter */
-		IncludeRowsMissingColumns = 1 << 0,
 		/** Invert the filter to return rows that did not pass the filter function */
-		InvertFilter = 1 << 1,
+		InvertFilter = 1 << 0,
 	};
 
 	/** Filters the provided rows using the query filter and stores the results in the provided list. */
 	virtual void FilterRowsBy(
-		FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, Queries::TQueryFunction<bool>& Filter) = 0;
+		FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, Queries::TConstQueryFunction<bool>& Filter) const = 0;
 	/** Filters the provided rows using the query filter and stores the results in the provided list. */
 	template<typename FilterFunction>
-	void FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, FilterFunction&& Filter);
+	void FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, FilterFunction&& Filter) const;
 
 	/**
 	 * @section Column management
@@ -530,6 +496,11 @@ public:
 	 * Directly runs a query. The callback will be called for batches of matching rows. During a single call to RunQuery the callback
 	 * may be called multiple times. If the query handle is invalid or has been deleted nothing happens and the callback won't be called.
 	 */
+	virtual FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, const Queries::TConstQueryFunction<void>& Callback) const = 0;
+	/**
+	 * Directly runs a query. The callback will be called for batches of matching rows. During a single call to RunQuery the callback
+	 * may be called multiple times. If the query handle is invalid or has been deleted nothing happens and the callback won't be called.
+	 */
 	template<FunctionType Function>
 	FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, Function&& Callback);
 	/**
@@ -538,6 +509,18 @@ public:
 	 */
 	template<typename ResultType, FunctionType Function>
 	FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback);
+	/**
+	 * Directly runs a query. The callback will be called for batches of matching rows. During a single call to RunQuery the callback
+	 * may be called multiple times. If the query handle is invalid or has been deleted nothing happens and the callback won't be called.
+	 */
+	template<FunctionType Function>
+	FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, Function&& Callback) const;
+	/**
+	 * Directly runs a query. The callback will be called for batches of matching rows. During a single call to RunQuery the callback
+	 * may be called multiple times. If the query handle is invalid or has been deleted nothing happens and the callback won't be called.
+	 */
+	template<typename ResultType, FunctionType Function>
+	FQueryResult RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback) const;
 	/**
 	 * Triggers all queries registered under the activation name to run for one update cycle. The activatable queries will be activated at
 	 * start of the cycle and disabled at the end of the cycle and act like regular queries for that cycle. This includes not running
@@ -742,23 +725,10 @@ FactoryT* ICoreProvider::FindFactory()
 	return static_cast<FactoryT*>(FindFactory(FactoryT::StaticClass()));
 }
 
-template<TColumnType... Columns>
-TableHandle ICoreProvider::RegisterTable(const FName& Name)
-{
-	return RegisterTable({ Columns::StaticStruct()... }, Name);
-}
-
-template<TColumnType... Columns>
-TableHandle ICoreProvider::RegisterTable(
-	TableHandle SourceTable, const FName& Name)
-{
-	return RegisterTable(SourceTable, { Columns::StaticStruct()... }, Name);
-}
-
 template<typename FilterFunction>
-void ICoreProvider::FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, FilterFunction&& Filter)
+void ICoreProvider::FilterRowsBy(FRowHandleArray& Result, FRowHandleArrayView Input, EFilterOptions Options, FilterFunction&& Filter) const
 {
-	FilterRowsBy(Result, Input, Options, Queries::BuildQueryFunction<bool>(Forward<FilterFunction>(Filter)));
+	FilterRowsBy(Result, Input, Options, Queries::BuildConstQueryFunction<bool>(Forward<FilterFunction>(Filter)));
 }
 
 template<TColumnType Column>
@@ -1064,6 +1034,18 @@ template<typename ResultType, FunctionType Function>
 FQueryResult ICoreProvider::RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback)
 {
 	return RunQuery(Query, Flags, Queries::BuildQueryFunction(Result, Forward<Function>(Callback)));
+}
+
+template<FunctionType Function>
+FQueryResult ICoreProvider::RunQuery(QueryHandle Query, ERunQueryFlags Flags, Function&& Callback) const
+{
+	return RunQuery(Query, Flags, Queries::BuildConstQueryFunction<void>(Forward<Function>(Callback)));
+}
+
+template<typename ResultType, FunctionType Function>
+FQueryResult ICoreProvider::RunQuery(QueryHandle Query, ERunQueryFlags Flags, Queries::TResult<ResultType>& Result, Function&& Callback) const
+{
+	return RunQuery(Query, Flags, Queries::BuildConstQueryFunction(Result, Forward<Function>(Callback)));
 }
 
 // Scope template implementations

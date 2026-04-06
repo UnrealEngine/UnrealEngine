@@ -559,7 +559,7 @@ void FTedsOutlinerImpl::AppendExternalQueries(FQueryDescription& OutQuery)
 	}
 }
 
-void FTedsOutlinerImpl::AddExternalQueryFunction(const FName& QueryName, const DataStorage::Queries::TQueryFunction<bool>& InQueryFunction)
+void FTedsOutlinerImpl::AddExternalQueryFunction(const FName& QueryName, const DataStorage::Queries::TConstQueryFunction<bool>& InQueryFunction)
 {
 	// Store the external query functions as functions instead of RowNodes since the row node to filter on has not been initialized yet
 	ExternalQueryFunctions.Emplace(QueryName, InQueryFunction);
@@ -570,7 +570,7 @@ void FTedsOutlinerImpl::RemoveExternalQueryFunction(const FName& QueryName)
 	ExternalQueryFunctions.Remove(QueryName);
 }
 
-void FTedsOutlinerImpl::AddClassQueryFunction(const FName& ClassName, const TQueryFunction<bool>& InClassQueryFunction)
+void FTedsOutlinerImpl::AddClassQueryFunction(const FName& ClassName, const TConstQueryFunction<bool>& InClassQueryFunction)
 {
 	ClassFilters.Emplace(ClassName, InClassQueryFunction);
 }
@@ -1041,7 +1041,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 	FilterNodes.Empty();
 	TSharedPtr<IRowNode> PrimaryFilterNode = CombinedRowCollectorNode;
 	// Combines all active external filters using AND
-	for (const TPair<FName, TQueryFunction<bool>>& ExternalQueryFunction : ExternalQueryFunctions)
+	for (const TPair<FName, TConstQueryFunction<bool>>& ExternalQueryFunction : ExternalQueryFunctions)
 	{
 		TSharedPtr<FRowFilterNode> FilterNode = MakeShared<FRowFilterNode>(Storage, PrimaryFilterNode, ExternalQueryFunction.Value);
 		FilterNodes.Add(FilterNode);
@@ -1052,7 +1052,7 @@ void FTedsOutlinerImpl::RecompileQueries()
 	// Combines all active class filters using OR
 	if (!ClassFilters.IsEmpty())
 	{
-		for (const TPair<FName, TQueryFunction<bool>>& ClassFilter : ClassFilters)
+		for (const TPair<FName, TConstQueryFunction<bool>>& ClassFilter : ClassFilters)
 		{
 			ClassFilterNodes.Add(MakeShared<FRowFilterNode>(Storage, InitialRowCollectorNode, ClassFilter.Value));
 		}

@@ -186,7 +186,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 			LOCTEXT("ToggleHideTemporaryActorsToolTip", "When enabled, hides temporary/run-time actors."),
 		NAME_None,
 		nullptr,
-		[](TQueryContext<SingleRowInfo>, const FTypedElementUObjectColumn& ObjectColumn)
+		[](TConstQueryContext<SingleRowInfo>, const FTypedElementUObjectColumn& ObjectColumn)
 	 	{
 			if (const UObject* Object = ObjectColumn.Object.Get())
 			{
@@ -203,7 +203,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		LOCTEXT("ToggleHideLevelInstancesToolTip", "When enabled, hides all level instance content."),
 		NAME_None,
 		nullptr,
-		[DataStorage](TQueryContext<SingleRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
+		[DataStorage](TConstQueryContext<SingleRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
 		 {
 			if (UObject* Object = ObjectColumn.Object.Get())
 			{
@@ -258,7 +258,7 @@ void FTedsSceneOutlinerWidgetConstructor::GetShowOptionsFilters(UE::Editor::Data
 		LOCTEXT("ToggleShowOnlyCurrentLevelToolTip", "When enabled, only shows objects that are in the Current Level."),
 		NAME_None,
 		nullptr,
-		[DataStorage](TQueryContext<SingleRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
+		[DataStorage](TConstQueryContext<SingleRowInfo> Context, const FTypedElementUObjectColumn& ObjectColumn)
 		 {
 			if (UObject* Object = ObjectColumn.Object.Get())
 			{

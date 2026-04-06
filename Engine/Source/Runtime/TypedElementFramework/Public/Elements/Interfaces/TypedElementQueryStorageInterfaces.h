@@ -27,7 +27,10 @@ namespace UE::Editor::DataStorage
 	/**
 	 * Base interface for any contexts provided to query callbacks.
 	 */
-	struct ICommonQueryContext : public Queries::IDynamicColumnInfo<Queries::IContextCapability>
+	struct ICommonQueryContext : public 
+		Queries::ITableInfo<
+		Queries::IDynamicColumnInfo<
+		Queries::IContextCapability>>
 	{
 		virtual ~ICommonQueryContext() = default;
 
