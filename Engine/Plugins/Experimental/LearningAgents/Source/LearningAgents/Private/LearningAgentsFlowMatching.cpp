@@ -32,7 +32,6 @@ ULearningAgentsFlowMatching* ULearningAgentsFlowMatching::MakeFlowMatchingModel(
 	const bool bReinitializeEncoderNetwork,
 	const bool bReinitializeDenoiserNetwork,
 	const bool bReinitializeDecoderNetwork,
-	const bool bSkipCompatibilityChecks,
 	const FLearningAgentsFlowMatchingSettings& FlowMatchingSettings,
 	const int32 Seed)
 {
@@ -62,7 +61,6 @@ ULearningAgentsFlowMatching* ULearningAgentsFlowMatching::MakeFlowMatchingModel(
 		bReinitializeEncoderNetwork,
 		bReinitializeDenoiserNetwork,
 		bReinitializeDecoderNetwork,
-		bSkipCompatibilityChecks,
 		FlowMatchingSettings,
 		Seed);
 
@@ -78,7 +76,6 @@ void ULearningAgentsFlowMatching::SetupFlowMatchingModel(
 	const bool bReinitializeEncoderNetwork,
 	const bool bReinitializeDenoiserNetwork,
 	const bool bReinitializeDecoderNetwork,
-	const bool bSkipCompatibilityChecks,
 	const FLearningAgentsFlowMatchingSettings& InFlowMatchingSettings,
 	const int32 Seed)
 {
@@ -138,7 +135,7 @@ void ULearningAgentsFlowMatching::SetupFlowMatchingModel(
 	{
 		EncoderNetwork = EncoderNeuralNetworkAsset;
 
-		if (EncoderNeuralNetworkAsset->NeuralNetworkData && !bReinitializeEncoderNetwork && !bSkipCompatibilityChecks)
+		if (EncoderNeuralNetworkAsset->NeuralNetworkData && !bReinitializeEncoderNetwork)
 		{
 			if (EncoderNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash() != ObservationCompatibilityHash)
 			{
@@ -180,7 +177,7 @@ void ULearningAgentsFlowMatching::SetupFlowMatchingModel(
 	{
 		DenoiserNetwork = DenoiserNeuralNetworkAsset;
 
-		if (DenoiserNeuralNetworkAsset->NeuralNetworkData && !bReinitializeDenoiserNetwork && !bSkipCompatibilityChecks)
+		if (DenoiserNeuralNetworkAsset->NeuralNetworkData && !bReinitializeDenoiserNetwork)
 		{
 			if (DenoiserNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash() != DenoiserCompatibilityHash)
 			{
@@ -234,7 +231,7 @@ void ULearningAgentsFlowMatching::SetupFlowMatchingModel(
 	{
 		DecoderNetwork = DecoderNeuralNetworkAsset;
 
-		if (DecoderNeuralNetworkAsset->NeuralNetworkData && !bReinitializeDecoderNetwork && !bSkipCompatibilityChecks)
+		if (DecoderNeuralNetworkAsset->NeuralNetworkData && !bReinitializeDecoderNetwork)
 		{
 			if (DecoderNeuralNetworkAsset->NeuralNetworkData->GetCompatibilityHash() != ActionCompatibilityHash)
 			{
@@ -415,14 +412,10 @@ void ULearningAgentsFlowMatching::RunInference(const int32 ODEStepsNum)
 	// ODE integration loop
 	const float DeltaTime = 1.0f / static_cast<float>(ODEStepsNum);
 
+	for (int32 Step = 0; Step < ODEStepsNum; Step++)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ULearningAgentsFlowMatching::ODEIntegration);
-
-		for (int32 Step = 0; Step < ODEStepsNum; Step++)
-		{
-			const float Time = static_cast<float>(Step) * DeltaTime;
-			PerformODEStep(ODEState, Time, DeltaTime);
-		}
+		const float Time = static_cast<float>(Step) * DeltaTime;
+		PerformODEStep(ODEState, Time, DeltaTime);
 	}
 
 	// Denormalize final ODE state
@@ -571,7 +564,7 @@ void ULearningAgentsFlowMatching::MakeDenormalizerNetworkModelBuilderElementFrom
 	}
 	case UE::Learning::Action::EType::DiscreteExclusive:
 	{
-		const int32 ValueNum = Schema.GetDiscreteExclusive(SchemaElement).Num * FlowMatchingSettings.ActionChunkSize;
+		const int32 ValueNum = Schema.GetDiscreteExclusive(SchemaElement).Num;
 
 		OutElement = Builder.MakeDenormalize(
 			ValueNum,
@@ -581,7 +574,7 @@ void ULearningAgentsFlowMatching::MakeDenormalizerNetworkModelBuilderElementFrom
 	}
 	case UE::Learning::Action::EType::DiscreteInclusive:
 	{
-		const int32 ValueNum = Schema.GetDiscreteInclusive(SchemaElement).Num * FlowMatchingSettings.ActionChunkSize;
+		const int32 ValueNum = Schema.GetDiscreteInclusive(SchemaElement).Num;
 
 		OutElement = Builder.MakeDenormalize(
 			ValueNum,
@@ -591,7 +584,7 @@ void ULearningAgentsFlowMatching::MakeDenormalizerNetworkModelBuilderElementFrom
 	}
 	case UE::Learning::Action::EType::NamedDiscreteExclusive:
 	{
-		const int32 ValueNum = Schema.GetNamedDiscreteExclusive(SchemaElement).ElementNames.Num() * FlowMatchingSettings.ActionChunkSize;
+		const int32 ValueNum = Schema.GetNamedDiscreteExclusive(SchemaElement).ElementNames.Num();
 
 		OutElement = Builder.MakeDenormalize(
 			ValueNum,
@@ -601,7 +594,7 @@ void ULearningAgentsFlowMatching::MakeDenormalizerNetworkModelBuilderElementFrom
 	}
 	case UE::Learning::Action::EType::NamedDiscreteInclusive:
 	{
-		const int32 ValueNum = Schema.GetNamedDiscreteInclusive(SchemaElement).ElementNames.Num() * FlowMatchingSettings.ActionChunkSize;
+		const int32 ValueNum = Schema.GetNamedDiscreteInclusive(SchemaElement).ElementNames.Num();
 
 		OutElement = Builder.MakeDenormalize(
 			ValueNum,
