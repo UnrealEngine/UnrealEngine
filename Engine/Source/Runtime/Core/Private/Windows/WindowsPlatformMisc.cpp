@@ -1100,7 +1100,7 @@ void FWindowsPlatformMisc::PlatformInit()
 
 void FWindowsPlatformMisc::PlatformTearDown()
 {
-	// StopNetworkConnectionMonitoring is now called via FCoreDelegates::OnEnginePreExit as this function is called too late in the exit sequnce
+	// StopNetworkConnectionMonitoring is now called via FCoreDelegates::OnEnginePreExit as this function is called too late in the exit sequence
 	FPlatformProcess::CeaseBeingFirstInstance();
 }
 
@@ -4851,7 +4851,7 @@ void FWindowsPlatformMisc::StartNetworkConnectionMonitoring()
 	SetNetworkConnectionStatus(NetworkConnectionTypeToStatus(InitialConnectionType));
 
 	// Register cleanup on OnEnginePreExit - this fires before OnPreExit and OnExit.
-	// We must clean it up earlier than PlatofrmTearDown because its callbacks can crash at that point
+	// We must clean it up earlier than PlatformTearDown because its callbacks can crash at that point
 	FCoreDelegates::OnEnginePreExit.AddStatic(StopNetworkConnectionMonitoring);
 }
 
