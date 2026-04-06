@@ -142,10 +142,15 @@ namespace MassInsightsUI
 		OnArchetypeSelected.ExecuteIfBound(ArchetypeID);
 	}
 	
-	SEntityEventsTableView::FEventNode::FEventNode(const FName InName, bool bInIsGroup, uint64 InProviderEntityIndex)
-		: FBaseTreeNode(InName, bInIsGroup)
+	SEntityEventsTableView::FEventNode::FEventNode(uint64 InProviderEntityIndex)
+		: FBaseTreeNode(false /* bInIsGroup */)
 		, ProviderEntityIndex(InProviderEntityIndex)
 	{
+	}
+
+	const FText SEntityEventsTableView::FEventNode::GetDisplayName() const
+	{
+		return FText::FromString(FString::Printf(TEXT("event_%llu"), ProviderEntityIndex));
 	}
 
 	INSIGHTS_IMPLEMENT_RTTI(SEntityEventsTableView::FEventNode);
@@ -365,9 +370,7 @@ namespace MassInsightsUI
 					const int32 EntityIndex = static_cast<int32>(static_cast<uint64>((EntityPtr - Entities.GetData())) / sizeof(uint64));
 					check(EntityIndex >= 0 && EntityIndex < Entities.Num());
 
-					const FName GroupName(TEXT("All"));
-					const bool bIsInGroup = false;
-					TSharedPtr<FEventNode> EventNode = MakeShared<FEventNode>(GroupName, bIsInGroup, ProviderEventIndex);
+					TSharedPtr<FEventNode> EventNode = MakeShared<FEventNode>(ProviderEventIndex);
 					Events.Emplace(MoveTemp(EventNode));
 				});
 				

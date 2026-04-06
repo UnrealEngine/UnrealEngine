@@ -25,9 +25,10 @@ namespace MassInsights
 	public:
 		explicit FEntityEventAggregateRecordHandle(int32 InRecordIndex);
 
+		virtual const FText GetDisplayName() const override;
 		int32 GetRecordIndex() const;
+
 	private:
-		
 		// Index used to reference event aggregation data
 		int32 RecordIndex;
 	};

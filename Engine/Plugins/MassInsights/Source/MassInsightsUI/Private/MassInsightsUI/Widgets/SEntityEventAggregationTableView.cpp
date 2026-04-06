@@ -28,9 +28,14 @@ namespace MassInsights
 	INSIGHTS_IMPLEMENT_RTTI(FEntityEventAggregateRecordHandle)
 	
 	FEntityEventAggregateRecordHandle::FEntityEventAggregateRecordHandle(int32 InRecordIndex)
-		: FBaseTreeNode(NAME_None, false /* bInIsGroup */)
+		: FBaseTreeNode(false /* bInIsGroup */)
 		, RecordIndex(InRecordIndex)
 	{
+	}
+
+	const FText FEntityEventAggregateRecordHandle::GetDisplayName() const
+	{
+		return FText::FromString(FString::Printf(TEXT("record_%d"), RecordIndex));
 	}
 
 	int32 FEntityEventAggregateRecordHandle::GetRecordIndex() const
