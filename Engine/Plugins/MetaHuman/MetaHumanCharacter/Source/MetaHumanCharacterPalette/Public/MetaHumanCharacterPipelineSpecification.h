@@ -137,6 +137,13 @@ public:
 	UPROPERTY()
 	TArray<TSoftClassPtr<UObject>> SupportedPrincipalAssetTypes;
 
+	/**
+	 * The type of the PipelineProperties struct stored on FMetaHumanCharacterPaletteItem for 
+	 * items in this slot.
+	 */
+	UPROPERTY()
+	TObjectPtr<UScriptStruct> ItemPropertiesStruct;
+
 	UPROPERTY()
 	TObjectPtr<UScriptStruct> BuildOutputStruct;
 

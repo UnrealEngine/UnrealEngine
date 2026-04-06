@@ -14,6 +14,13 @@ struct FMetaHumanCharacterPipelineSlotEditorData
 	/** The type of the expected Build Input struct for this slot */
 	UPROPERTY()
 	TObjectPtr<UScriptStruct> BuildInputStruct;
+
+	/**
+	 * The type of the PipelineEditorProperties struct stored on FMetaHumanCharacterPaletteItem for 
+	 * items in this slot.
+	 */
+	UPROPERTY()
+	TObjectPtr<UScriptStruct> ItemEditorPropertiesStruct;
 };
 
 

@@ -4,6 +4,8 @@
 
 #include "MetaHumanPaletteItemPath.h"
 
+#include "StructUtils/InstancedStruct.h"
+
 #include "MetaHumanCharacterPaletteItem.generated.h"
 
 struct FMetaHumanPaletteItemKey;
@@ -53,5 +55,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Character")
 	FText DisplayName;
 
+	/** Editor-only properties managed by the owning palette's pipeline */
+	UPROPERTY(EditAnywhere, Category = "Character")
+	FInstancedStruct PipelineEditorProperties;
+
 #endif // WITH_EDITORONLY_DATA
+
+	/** 
+	 * Properties managed by the owning palette's pipeline.
+	 * 
+	 * This is useful when a Collection pipeline does significant work on an item that is not
+	 * covered by the item's pipeline, and so the Collection needs a place for the user to set
+	 * properties to configure this work.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Character")
+	FInstancedStruct PipelineProperties;
 };
