@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import * as fs from 'fs';
-import { Args } from '../common/args';
 import { ContextualLogger } from '../common/logger';
 import { PerforceContext, Workspace } from '../common/perforce';
 import { VersionReader } from '../common/version';
@@ -25,9 +24,7 @@ const BotModel = require('./models/bot');
  */
 const VERSION = VersionReader.getPackageVersion()
 
-let args: Args
-export function settingsInit(inArgs: Args) {
-	args = inArgs
+export function settingsInit() {
 }
 	
 interface SaveObjectOpts {
@@ -104,7 +101,7 @@ const FilePurposeExtensionMap = {
 }
 
 function getPersistenceFilepath(botname: string) {
-	return args.persistenceDir + `/${botname}.settings`
+	return RoboArgs.args.persistenceDir + `/${botname}.settings`
 }
 
 type SavingState = 'Saving' | 'NeedsSave'
@@ -123,8 +120,8 @@ export class Settings {
 
 		this.lastPersistBackupTime = new Date(Date.now())
 		this.botname = botname.toLowerCase() 
-		if (args.persistenceBackupFrequency > 0) {
-			this.p4backupWorkspace = {directory: fs.realpathSync(args.persistenceDir), name: args.persistenceBackupWorkspace}
+		if (RoboArgs.args.persistenceBackupFrequency > 0) {
+			this.p4backupWorkspace = {directory: fs.realpathSync(RoboArgs.args.persistenceDir), name: RoboArgs.args.persistenceBackupWorkspace}
 		}
 
 		// see if we should enable saves
@@ -327,7 +324,7 @@ export class Settings {
 							}
 						})
 					}
-					else if ((Date.now() - this.lastPersistBackupTime.getTime()) / 60000 >= args.persistenceBackupFrequency) {
+					else if ((Date.now() - this.lastPersistBackupTime.getTime()) / 60000 >= RoboArgs.args.persistenceBackupFrequency) {
 						this.lastPersistBackupTime = new Date(Date.now())
 
 						this.p4.revertFile(this.p4backupWorkspace, persistentFile, ['-k'])

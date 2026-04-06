@@ -25,7 +25,6 @@ import { RoboServer } from './roboserver';
 import { notificationsInit } from './notifications'
 import { RoboArgs } from './roboargs'
 import { settingsInit } from './settings'
-import { Vault } from './vault'
 import { doDBPersistedMessagesHousekeeping } from './persistedmessages';
 
 /*************************
@@ -285,9 +284,8 @@ if (!maybeNullArgs) {
 const args = maybeNullArgs!
 RoboArgs.Init(args)
 
-const vault = new Vault(args.vault)
-notificationsInit(args, vault)
-settingsInit(args)
+notificationsInit()
+settingsInit()
 
 /**
  * Connect to MongoDB.
@@ -655,7 +653,7 @@ async function _initGraphBots(logger: ContextualLogger) {
 async function main(logger: ContextualLogger) {
 	while (true) {
 		try {
-			await initializePerforce(logger, vault, args.devMode);
+			await initializePerforce(logger, RoboArgs.vault, args.devMode);
 			break;
 		}
 		catch (err) {

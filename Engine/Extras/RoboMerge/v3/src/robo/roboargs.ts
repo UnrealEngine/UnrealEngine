@@ -1,13 +1,24 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 import { Args } from '../common/args';
+import { Vault } from './vault';
 
 export class RoboArgs {
 
 	private static _args: Args
-	
+	private static _vault: Vault
+
 	static Init(args: Args) {
 		this._args = args
+		this._vault = new Vault(args.vault)
+	}
+
+	static get args() {
+		return this._args
+	}
+
+	static get vault() {
+		return this._vault
 	}
 
 	static get exclusiveLockOpenedsToRun() {
