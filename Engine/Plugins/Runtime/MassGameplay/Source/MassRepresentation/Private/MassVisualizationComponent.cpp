@@ -751,7 +751,7 @@ void UMassVisualizationComponent::EndVisualChanges()
 							{
 								InstancedSkinnedMeshComponent->SetInstancePrevTransform(Id, PrevInstanceTransforms[IDIndex]);
 							}
-							if (!InstanceAnimationData.IsEmpty())
+							if (InstanceAnimationData.IsValidIndex(IDIndex))
 							{
 								int DesiredAnimIndex = -1;
 								int CurrentAnimIndex = -1;
@@ -840,7 +840,7 @@ void UMassVisualizationComponent::EndVisualChanges()
 						{
 							InstancedSkinnedMeshComponent->SetCustomData(Id, MakeArrayView(CustomDataFloats.GetData() + AddItem.IDIndex * NumCustomDataFloats, NumCustomDataFloats));
 						}
-						if (!InstanceAnimationData.IsEmpty())
+						if (InstanceAnimationData.IsValidIndex(AddItem.IDIndex))
 						{
 							int DesiredAnimIndex = -1;
 							int CurrentAnimIndex = -1;
