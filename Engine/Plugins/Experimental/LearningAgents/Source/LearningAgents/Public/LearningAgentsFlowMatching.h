@@ -74,6 +74,7 @@ public:
 		const bool bReinitializeEncoderNetwork = true,
 		const bool bReinitializeDenoiserNetwork = true,
 		const bool bReinitializeDecoderNetwork = true,
+		const bool bSkipCompatibilityChecks = false,
 		const FLearningAgentsFlowMatchingSettings& FlowMatchingSettings = FLearningAgentsFlowMatchingSettings(),
 		const int32 Seed = 1234);
 
@@ -87,6 +88,7 @@ public:
 		const bool bReinitializeEncoderNetwork = true,
 		const bool bReinitializeDenoiserNetwork = true,
 		const bool bReinitializeDecoderNetwork = true,
+		const bool bSkipCompatibilityChecks = false,
 		const FLearningAgentsFlowMatchingSettings& InFlowMatchingSettings = FLearningAgentsFlowMatchingSettings(),
 		const int32 Seed = 1234);
 
