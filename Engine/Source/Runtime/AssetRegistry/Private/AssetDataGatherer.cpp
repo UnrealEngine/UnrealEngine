@@ -378,7 +378,7 @@ struct FCachePayload
 void SerializeCacheSave(FAssetRegistryWriter& Ar, const TArray<TPair<FName, FDiskCachedAssetData*>>& AssetsToSave);
 FCachePayload SerializeCacheLoad(FAssetRegistryReader& Ar);
 TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> CacheFilenames, bool bCacheWriteEnabled);
-
+void DeleteCacheFilesWithinLock();
 
 /** InOutResult = Value, but without shrinking the string to fit. */
 void AssignStringWithoutShrinking(FString& InOutResult, FStringView Value)
@@ -4138,6 +4138,8 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 	const int32 ShardMask = CacheShards - 1;
 	std::atomic<int64> TotalCacheSize{0};
 	bool bSuccess = true;
+	FString CorruptTagText;
+	bool bCorruptTagDetected = false;
 
 	TArray<TArray<TPair<FName, FDiskCachedAssetData*>>> DataPerShard;
 	{
@@ -4155,13 +4157,39 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 			Buffer << Entry.Key;
 			// Force to lower case to maintain ordering across runs where fname casing changes because of load order
 			// Hash doesn't need to be persistent across utf-8 transition so no need to re-encode strings
-			for (int32 i=0; i < Buffer.Len(); ++i)
+			for (int32 i = 0; i < Buffer.Len(); ++i)
 			{
 				Buffer.GetData()[i] = FChar::ToLower(Buffer.GetData()[i]);
 			}
 			uint64 Hash = CityHash64((const char*)Buffer.GetData(), Buffer.Len() * sizeof(TCHAR));
 			int32 Index = (Hash & ShardMask);
 			DataPerShard[Index].Add(Entry);
+			// UE-372209: Work-around a not-yet-diagnosed AssetRegistry corruption bug that is allowing empty strings
+			// to be present in some AssetRegistry tag values. Delete the old cache and skip saving the cache if that
+			// has occurred; we don't know the extent of the corruption.
+			for (const FAssetData& AssetData : Entry.Value->AssetDataList)
+			{
+				if (bCorruptTagDetected)
+				{
+					break;
+				}
+
+				for (const TPair<FName, FAssetTagValueRef>& TagAndValue : AssetData.TagsAndValues)
+				{
+					if (TagAndValue.Value.GetStorageString().IsEmpty())
+					{
+						bCorruptTagDetected = true;
+						CorruptTagText = FString::Printf(
+							TEXT("AssetRegistry corruption detected: the TagValue on an AssetData is empty string, which is invalid. ")
+							TEXT("The existing cache will be deleted and the new cache save will be skipped.")
+							TEXT("\n\tAsset: '%s'")
+							TEXT("\n\tKey: '%s', Value: '%s', IsSet: %s, IsFixed: %s"),
+							*AssetData.ToSoftObjectPath().ToString(), *TagAndValue.Key.ToString(), *TagAndValue.Value.GetStorageString(),
+							*LexToString(TagAndValue.Value.IsSet()), *LexToString(TagAndValue.Value.IsFixed()));
+						break;
+					}
+				}
+			}
 		}
 	}
 
@@ -4174,9 +4202,9 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 	}
 	double CurrentTime = FPlatformTime::Seconds();
 	constexpr float WaitTimeBeforeReopen = 0.5f;
-	if (CurrentTime < LastCacheWriteTime + WaitTimeBeforeReopen)
+	if (CurrentTime < LocalLastCacheWriteTime + WaitTimeBeforeReopen)
 	{
-		FPlatformProcess::Sleep(static_cast<float>(LastCacheWriteTime + WaitTimeBeforeReopen - CurrentTime));
+		FPlatformProcess::Sleep(static_cast<float>(LocalLastCacheWriteTime + WaitTimeBeforeReopen - CurrentTime));
 	}
 
 #if CACHEFILE_SYSTEMWIDE_WRITELOCK
@@ -4196,37 +4224,47 @@ bool FAssetDataGatherer::TrySaveCacheFile(const TArray<TPair<FName,FDiskCachedAs
 	else
 #endif
 	{
-		ParallelFor(CacheShards, [this, &AssetsToSave, &TotalCacheSize, &DataPerShard, ShardMask](int32 Shard)
+		if (ensureMsgf(!bCorruptTagDetected, TEXT("%s"), *CorruptTagText))
 		{
-			TArray<TPair<FName, FDiskCachedAssetData*>>& ShardData = DataPerShard[Shard];
-			FString Filename = FString::Printf(TEXT("%s_%d.bin"), *GGatherSettings.GetCacheBaseFilename(), Shard);
-			int64 CacheSize = SaveCacheFileInternal(Filename, ShardData);
-			TotalCacheSize += CacheSize;
-		}, EParallelForFlags::BackgroundPriority);
-
-		UE_LOG(LogAssetRegistry, Display, TEXT("Asset registry cache written as %.1f MiB to %s_*.bin"),
-			static_cast<float>(TotalCacheSize) / 1024.f / 1024.f, *GGatherSettings.GetCacheBaseFilename());
-		// Delete old name of monolithic cache file and old non-monolithic cache directory if they exist
-		IFileManager::Get().Delete(*GGatherSettings.GetLegacyCacheFilename(), false /* bRequireExists */,
-			true /* EvenReadOnly */, true /* Quiet */);
-		IFileManager::Get().DeleteDirectory(*GGatherSettings.GetLegacyNonMonolithicCacheDirectory(),
-			false /* bRequireExists */, true /* Tree */);
-
-		// Delete any other shards if number of shards was reduced
-		TArray<FString> CacheFiles = GGatherSettings.FindShardedCacheFiles();
-		for (const FString& CacheFile : CacheFiles)
-		{
-			FStringView BaseName = FPathViews::GetBaseFilename(CacheFile);
-			if (int32 Index; BaseName.FindLastChar('_', Index))
-			{
-				BaseName.MidInline(Index + 1);
-				int32 Suffix = 0;
-				LexFromString(Suffix, BaseName);
-				if (Suffix >= CacheShards)
+			ParallelFor(CacheShards, [this, &AssetsToSave, &TotalCacheSize, &DataPerShard, ShardMask](int32 Shard)
 				{
-					IFileManager::Get().Delete(*CacheFile);
+					TArray<TPair<FName, FDiskCachedAssetData*>>& ShardData = DataPerShard[Shard];
+					FString Filename = FString::Printf(TEXT("%s_%d.bin"), *GGatherSettings.GetCacheBaseFilename(), Shard);
+					int64 CacheSize = SaveCacheFileInternal(Filename, ShardData);
+					TotalCacheSize += CacheSize;
+				}, EParallelForFlags::BackgroundPriority);
+
+			UE_LOG(LogAssetRegistry, Display, TEXT("Asset registry cache written as %.1f MiB to %s_*.bin"),
+				static_cast<float>(TotalCacheSize) / 1024.f / 1024.f, *GGatherSettings.GetCacheBaseFilename());
+			// Delete old name of monolithic cache file and old non-monolithic cache directory if they exist
+			IFileManager::Get().Delete(*GGatherSettings.GetLegacyCacheFilename(), false /* bRequireExists */,
+				true /* EvenReadOnly */, true /* Quiet */);
+			IFileManager::Get().DeleteDirectory(*GGatherSettings.GetLegacyNonMonolithicCacheDirectory(),
+				false /* bRequireExists */, true /* Tree */);
+
+			// Delete any other shards if number of shards was reduced
+			TArray<FString> CacheFiles = GGatherSettings.FindShardedCacheFiles();
+			for (const FString& CacheFile : CacheFiles)
+			{
+				FStringView BaseName = FPathViews::GetBaseFilename(CacheFile);
+				if (int32 Index; BaseName.FindLastChar('_', Index))
+				{
+					BaseName.MidInline(Index + 1);
+					int32 Suffix = 0;
+					LexFromString(Suffix, BaseName);
+					if (Suffix >= CacheShards)
+					{
+						IFileManager::Get().Delete(*CacheFile);
+					}
 				}
 			}
+		}
+		else
+		{
+			// Corruption detected, delete the cache files
+			UE::AssetDataGather::Private::DeleteCacheFilesWithinLock();
+			// Report this as a "successful" write, so that we stop attempting to write the cache files.
+			bSuccess = true;
 		}
 
 		FGathererScopeLock ResultsScopeLock(&ResultsLock);
@@ -4965,6 +5003,10 @@ void FAssetDataGatherer::ClearCache()
 
 	{
 		FGathererScopeLock TickScopeLock(&TickLock);
+		// bIsSavingAsyncCache should now be false. We finished and set it to false if we were asked to save the cache,
+		// and no other thread should be able to set it to true because we set bCacheWriteEnabled=false in the same critical
+		// section that we used to test for bShouldSaveCache.,
+		check(!bIsSavingAsyncCache);
 		NewCachedAssetDataMap.Empty();
 		DiskCachedAssetDataMap.Empty();
 
@@ -5284,7 +5326,7 @@ UE_TRACE_EVENT_END()
 
 int64 FAssetDataGatherer::SaveCacheFileInternal(const FString& CacheFilename, const TArray<TPair<FName,FDiskCachedAssetData*>>& AssetsToSave)
 {
-	if (CacheFilename.IsEmpty() || !bCacheWriteEnabled)
+	if (CacheFilename.IsEmpty())
 	{
 		return 0;
 	}
@@ -5632,6 +5674,15 @@ TArray<FCachePayload> LoadCacheFiles(TConstArrayView<FString> InCacheFilenames, 
 	}
 
 	return MoveTemp(Results);
+}
+
+void DeleteCacheFilesWithinLock()
+{
+	TArray<FString> CacheFiles = GGatherSettings.FindShardedCacheFiles();
+	for (const FString& CacheFile : CacheFiles)
+	{
+		IFileManager::Get().Delete(*CacheFile);
+	}
 }
 
 } // namespace UE::AssetDataGather::Private

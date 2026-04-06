@@ -206,7 +206,6 @@ class FAssetTagValueRef
 		uint64 Bits = 0;
 	};
 
-	uint64 IsFixed() const { return Fixed.IsFixed(); }
 	FixedTagPrivate::FValueHandle AsFixed() const;
 	const FString& AsLoose() const;
 
@@ -221,6 +220,7 @@ public:
 	FAssetTagValueRef& operator=(FAssetTagValueRef&&) = default;
 
 	bool										IsSet() const { return Bits != 0; }
+	bool										IsFixed() const { return Fixed.IsFixed() != 0; }
 
 	COREUOBJECT_API FString						AsString() const;
 	COREUOBJECT_API FName						AsName() const;

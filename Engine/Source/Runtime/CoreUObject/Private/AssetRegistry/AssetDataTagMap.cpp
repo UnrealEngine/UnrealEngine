@@ -987,7 +987,7 @@ namespace FixedTagPrivate
 			// Zero-length Tag Values are invalid. They are supposed to be prevented by early exits in
 			// UE::AssetRegistry::ReadPackageDataMain and FAssetData::SetTagsAndAssetBundles.
 			checkf(String.Len() > 0, TEXT("Invalid Zero-length tag: Key: \"%s\", Value: \"%s\" IsFixed: %s."),
-				*Key.ToString(), *String, *LexToString(Value.IsFixed() != 0));
+				*Key.ToString(), *String, *LexToString(Value.IsFixed()));
 			if (FCString::IsPureAnsi(*String, String.Len()))
 			{
 				return FValueId{EValueType::AnsiString,	 AnsiStrings.Index(MoveTemp(String))};
