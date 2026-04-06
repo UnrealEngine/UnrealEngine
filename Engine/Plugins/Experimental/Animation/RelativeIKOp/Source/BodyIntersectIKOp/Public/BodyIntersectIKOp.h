@@ -234,7 +234,7 @@ private:
 	
 	FVector GetTotalIntersectDelta(
 		int32 CollisionProxyIndex,
-		FKShapeElem* IntersectShape,
+		const FKShapeElem* IntersectShape,
 		const FTransform& IntersectTfm,
 		const TArray<FTransform>& TargetGlobalPose,
 		const FTargetSkeleton& TargetSkeleton,

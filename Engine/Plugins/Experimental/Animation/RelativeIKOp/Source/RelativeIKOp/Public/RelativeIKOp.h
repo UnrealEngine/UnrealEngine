@@ -3,6 +3,7 @@
 
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/PinBoneOp.h"
+#include "Engine/SkeletalMesh.h"
 #include "Eigen/Dense"
 
 #include "RelativeIKOp.generated.h"
@@ -11,14 +12,17 @@
 
 #define LOCTEXT_NAMESPACE "RelativeIKOp"
 
+class BODYINTERSECTIKOP_API FPhysShapeUtils;
 struct FIKRigGoal;
 struct FKShapeElem;
+struct FKAggregateGeom;
 struct FResolvedBoneChain;
 struct FAnimMontageInstance;
 struct FIKRetargetRunIKRigOp;
 class UAnimInstance;
 class UAnimSequence;
 class UPhysicsAsset;
+class USkeletalMesh;
 class URelativeBodyBakeAnimNotify;
 class URelativePropsBakeAnimNotify;
 
@@ -122,6 +126,10 @@ struct FPinBoneSettings
 	// Alpha between primary and secondary pair distance relationship
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
 	double PropScalar = 1.0;
+	
+	// Prop Skeletal Mesh
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pinning", meta=(ReinitializeOnEdit))
+	TObjectPtr<USkeletalMesh> PropSkeletalMeshAsset;
 };
 
 UENUM()
@@ -171,8 +179,8 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 
 	// Target mesh physics asset for retargeting relative body pair vertices
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Physics", meta=(ReinitializeOnEdit))
-	TObjectPtr<UPhysicsAsset> TargetPhysicsAssetOverride;
-
+	TObjectPtr<UPhysicsAsset> TargetRelativeIKPhysicsAssetOverride;
+	
 	// Physics body source -> target name mapping 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Source Target Mapping", meta=(ReinitializeOnEdit))
 	TMap<FName,FName> BodyMapping;
@@ -310,6 +318,26 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Prop Scaling", meta=(ClampMin = "0.001"))
 	double PropScalarDamping = 500;
 
+	// Enable Collison push out for Ikgoals and Props
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
+	bool bEnableIntersectPushOut = true;
+	
+	// Target mesh physics asset for Intersect push out
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ReinitializeOnEdit))
+	TObjectPtr<UPhysicsAsset> TargetIntersectOpPhysicsAssetOverride;
+	
+	// Max distance to glue bodies (very close to a body)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.01"))
+	double GlueThreshold = 5;
+	
+	// Max distance to glue bodies (very close to a body)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection", meta=(ClampMin = "0.01"))
+	double IntersectOffsetScale = 1;
+	
+	// Bone names with attached physics bodies to do trivial intersection against
+	// **NOTE: Only Sphere, Capsule and Box bodies currently supported**
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Intersection")
+	TArray<FName> IntersectBodies;
 	
 	// Distance blend body pairs towards each contact position if both can move
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Test Features")
@@ -397,6 +425,7 @@ private:
 	};
 	
 	void InitializePinData(const FIKRetargetProcessor& Processor);
+	void InitializeIntersectionData(const FIKRetargetProcessor& Processor);
 	
 	void CachePinBoneTransforms(
 		const FIKRetargetProcessor& Processor,
@@ -443,6 +472,11 @@ private:
 		const TArray<FTransform>& TargetPose,
 		FDebugRelativeIKDrawInfo& DebugInfo,
 		TArray<FDebugRelativeTargetPairSpace>& DebugPairSpaces);
+	
+	void ApplyIntersectPushOut(
+		TArray<FIKRigGoal>& OutIKGoals,
+		const TArray<FTransform>& TargetPose,
+		FDebugRelativeIKDrawInfo& DebugInfo);
 	
 	void ApplyMatrixBodyPairTargetsWithPropScale(
 		TArray<FIKRigGoal>& OutIKGoals,
@@ -556,7 +590,8 @@ private:
 private:
 	
 	// TObjectPtr<const UPhysicsAsset> SourcePhysicsAsset;
-	TObjectPtr<const UPhysicsAsset> TargetPhysicsAsset;
+	TObjectPtr<const UPhysicsAsset> TargetRelativeIKPhysicsAsset;
+	TObjectPtr<const UPhysicsAsset> TargetIntersectOpPhysicsAsset;
 	
 	TObjectPtr<const UIKRigDefinition> TargetIKRig;
 	

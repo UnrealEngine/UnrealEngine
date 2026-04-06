@@ -49,6 +49,7 @@ namespace UnrealBuildTool.Rules
 				"Renderer",
 				"IKRig",
 				"RelativeBodyAnimInfo",
+				"BodyIntersectIKOp",
 				"Eigen"
 				}
 				);

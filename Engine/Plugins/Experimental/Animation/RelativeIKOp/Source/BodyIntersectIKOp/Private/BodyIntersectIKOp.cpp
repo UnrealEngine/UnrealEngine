@@ -141,7 +141,7 @@ void FIKRetargetBodyIntersectIKOp::Run(
 			continue;
 		}
 		
-		FKShapeElem* GoalShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, IKGoal->BoneName);
+		const FKShapeElem* GoalShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, IKGoal->BoneName);
 		double GoalRadius = FPhysShapeUtils::CalcShapeSmallRadius(GoalShape); // * GoalSettings.SphereScale;
 		if (FMath::IsNearlyZero(GoalRadius))
 		{
@@ -215,7 +215,7 @@ void FIKRetargetBodyIntersectIKOp::Run(
 				continue;
 			}
 			
-			FKShapeElem* GoalShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, IKGoal->BoneName);
+			const FKShapeElem* GoalShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, IKGoal->BoneName);
 			double GoalRadius = FPhysShapeUtils::CalcShapeSmallRadius(GoalShape); // * GoalSettings.SphereScale;
 			if (FMath::IsNearlyZero(GoalRadius))
 			{
@@ -436,7 +436,7 @@ void FPoleVectorChainIntersector::ApplyIntersectRotation(
 		// TODO: Should we copy these settings into the struct?
 		const FIKPoleVectorIntersectSettings& BodySettings = Settings->PoleVectorIntersectSettings[SettingsIdx];
 
-		FKShapeElem* BodyShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodySettings.BodyName);
+		const FKShapeElem* BodyShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodySettings.BodyName);
 		double BodyRadius = FPhysShapeUtils::CalcShapeSmallRadius(BodyShape) * BodySettings.SphereScale;
 		if (FMath::IsNearlyZero(BodyRadius))
 		{
@@ -503,7 +503,7 @@ void FPoleVectorChainIntersector::ApplyIntersectRotation(
 			
 			const FIKPoleVectorIntersectSettings& BodySettings = Settings->PoleVectorIntersectSettings[SettingsIdx];
 
-			FKShapeElem* BodyShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodySettings.BodyName);
+			const FKShapeElem* BodyShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodySettings.BodyName);
 			double BodyRadius = FPhysShapeUtils::CalcShapeSmallRadius(BodyShape) * BodySettings.SphereScale;
 			if (FMath::IsNearlyZero(BodyRadius))
 			{
@@ -544,7 +544,7 @@ FVector FPoleVectorChainIntersector::GetIntersectDelta(
 		}
 		
 		FTransform BodyTfm = TargetGlobalPose[BoneIdx];
-		FKShapeElem* ShapeElem = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodyName);
+		const FKShapeElem* ShapeElem = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodyName);
 		if (!ShapeElem)
 		{
 			continue;
@@ -682,7 +682,7 @@ void FIKRetargetBodyIntersectIKOp::InitPoleVectorIntersectors(
 
 FVector FIKRetargetBodyIntersectIKOp::GetTotalIntersectDelta(
 	int32 CollisionProxyIndex,
-	FKShapeElem* IntersectShape,
+	const FKShapeElem* IntersectShape,
 	const FTransform& IntersectTfm,
 	const TArray<FTransform>& TargetGlobalPose,
 	const FTargetSkeleton& TargetSkeleton,
@@ -717,7 +717,7 @@ FVector FIKRetargetBodyIntersectIKOp::GetTotalIntersectDelta(
 		}
 		
 		FTransform BodyTfm = TargetGlobalPose[BodyPoseIdx];
-		FKShapeElem* BodyShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodyName);
+		const FKShapeElem* BodyShape = FPhysShapeUtils::FindBodyShape(PhysicsAsset, BodyName);
 		if (!BodyShape)
 		{
 			continue;

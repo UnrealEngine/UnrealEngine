@@ -5,6 +5,11 @@
 #include "Math/Vector.h"
 #include "Math/Transform.h"
 
+#include "PhysicsEngine/PhysicsAsset.h"
+#include "PhysicsEngine/SkeletalBodySetup.h"
+
+
+struct FKAggregateGeom;
 struct FKShapeElem;
 struct FKSphereElem;
 struct FKBoxElem;
@@ -26,11 +31,11 @@ enum class EBodyIntersectPairType : uint8
 /**
  * Helper static class providing physics body intersection delta functions
  */
-class FBodyIntersectUtils
+class BODYINTERSECTIKOP_API FBodyIntersectUtils
 {
 public:
-	static double CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, FKShapeElem* TargetShapeElem, FVector& OutDeltaDir);
-	
+	static double CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, const FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, const FKShapeElem* TargetShapeElem, FVector& OutDeltaDir);
+	static double CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, const FKAggregateGeom* GoalAggGeom, const FTransform& TargetShapeTfm, const FKAggregateGeom* TargetAggGeom, FVector& OutDeltaDir);
 private:
 	static EBodyIntersectPairType CalcBodyIntersectPairType(const FKShapeElem* ShapeElem1, const FKShapeElem* ShapeElem2, bool &NeedInverse);
 	
@@ -44,11 +49,12 @@ private:
 	static double SegmentDistToAABB(const FVector& A, const FVector& B, const FVector& BoxMin, const FVector& BoxMax, FVector& OutSeg, FVector& OutBox);
 };
 
-class FPhysShapeUtils
+class BODYINTERSECTIKOP_API FPhysShapeUtils
 {
 public:
-	static double CalcShapeSmallRadius(FKShapeElem* ShapeElem);
-	static double CalcShapeAvgRadius(FKShapeElem* ShapeElem);
+	static double CalcShapeSmallRadius(const FKShapeElem* ShapeElem);
+	static double CalcShapeAvgRadius(const FKShapeElem* ShapeElem);
 
-	static FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
+	static const FKShapeElem* FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName);
+	static const FKAggregateGeom* FindBodyAggGeom(const UPhysicsAsset* PhysAsset, FName BoneName);
 };

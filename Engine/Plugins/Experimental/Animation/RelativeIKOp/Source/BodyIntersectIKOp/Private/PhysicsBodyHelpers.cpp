@@ -5,7 +5,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 
-double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, FKShapeElem* TargetShapeElem, FVector& OutDeltaDir)
+double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, const FKShapeElem* GoalShapeElem, const FTransform& TargetShapeTfm, const FKShapeElem* TargetShapeElem, FVector& OutDeltaDir)
 {
 	if (!GoalShapeElem || !TargetShapeElem)
 	{
@@ -20,8 +20,8 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 	{
 	case EBodyIntersectPairType::SphereSphere:
 		{
-			FKSphereElem* SphereElem1 = static_cast<FKSphereElem*>(GoalShapeElem);
-			FKSphereElem* SphereElem2 = static_cast<FKSphereElem*>(TargetShapeElem);
+			const FKSphereElem* SphereElem1 = static_cast<const FKSphereElem*>(GoalShapeElem);
+			const FKSphereElem* SphereElem2 = static_cast<const FKSphereElem*>(TargetShapeElem);
 			Dist = CalcSphereSphereShapeDelta(OutDeltaDir, GoalShapeTfm, SphereElem1, TargetShapeTfm, SphereElem2);
 			break;
 		}
@@ -30,15 +30,15 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 		{
 			if (NeedInverse)
 			{
-				FKSphereElem* SphereElem1 = static_cast<FKSphereElem*>(TargetShapeElem);
-				FKBoxElem* BoxElem2 = static_cast<FKBoxElem*>(GoalShapeElem);
+				const FKSphereElem* SphereElem1 = static_cast<const FKSphereElem*>(TargetShapeElem);
+				const FKBoxElem* BoxElem2 = static_cast<const FKBoxElem*>(GoalShapeElem);
 				Dist = CalcSphereBoxShapeDelta(OutDeltaDir, TargetShapeTfm, SphereElem1, GoalShapeTfm, BoxElem2);
 				OutDeltaDir *= -1;
 			}
 			else
 			{
-				FKSphereElem* SphereElem1 = static_cast<FKSphereElem*>(GoalShapeElem);
-				FKBoxElem* BoxElem2 = static_cast<FKBoxElem*>(TargetShapeElem);
+				const FKSphereElem* SphereElem1 = static_cast<const FKSphereElem*>(GoalShapeElem);
+				const FKBoxElem* BoxElem2 = static_cast<const FKBoxElem*>(TargetShapeElem);
 				Dist = CalcSphereBoxShapeDelta(OutDeltaDir, GoalShapeTfm, SphereElem1, TargetShapeTfm, BoxElem2);
 			}
 			break;
@@ -48,15 +48,15 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 		{
 			if (NeedInverse)
 			{
-				FKSphereElem* SphereElem1 = static_cast<FKSphereElem*>(TargetShapeElem);
-				FKSphylElem* CapsuleElem2 = static_cast<FKSphylElem*>(GoalShapeElem);
+				const FKSphereElem* SphereElem1 = static_cast<const FKSphereElem*>(TargetShapeElem);
+				const FKSphylElem* CapsuleElem2 = static_cast<const FKSphylElem*>(GoalShapeElem);
 				Dist = CalcSphereCapsuleShapeDelta(OutDeltaDir, TargetShapeTfm, SphereElem1, GoalShapeTfm, CapsuleElem2);
 				OutDeltaDir *= -1;
 			}
 			else
 			{
-				FKSphereElem* SphereElem1 = static_cast<FKSphereElem*>(GoalShapeElem);
-				FKSphylElem* CapsuleElem2 = static_cast<FKSphylElem*>(TargetShapeElem);
+				const FKSphereElem* SphereElem1 = static_cast<const FKSphereElem*>(GoalShapeElem);
+				const FKSphylElem* CapsuleElem2 = static_cast<const FKSphylElem*>(TargetShapeElem);
 				Dist = CalcSphereCapsuleShapeDelta(OutDeltaDir, GoalShapeTfm, SphereElem1, TargetShapeTfm, CapsuleElem2);
 			}
 			break;
@@ -74,15 +74,15 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 		{
 			if (NeedInverse)
 			{
-				FKBoxElem* BoxElem1 = static_cast<FKBoxElem*>(TargetShapeElem);
-				FKSphylElem* CapsuleElem2 = static_cast<FKSphylElem*>(GoalShapeElem);
+				const FKBoxElem* BoxElem1 = static_cast<const FKBoxElem*>(TargetShapeElem);
+				const FKSphylElem* CapsuleElem2 = static_cast<const FKSphylElem*>(GoalShapeElem);
 				Dist = CalcBoxCapsuleShapeDelta(OutDeltaDir, TargetShapeTfm, BoxElem1, GoalShapeTfm, CapsuleElem2);
 				OutDeltaDir *= -1;
 			}
 			else
 			{
-				FKBoxElem* BoxElem1 = static_cast<FKBoxElem*>(GoalShapeElem);
-				FKSphylElem* CapsuleElem2 = static_cast<FKSphylElem*>(TargetShapeElem);
+				const FKBoxElem* BoxElem1 = static_cast<const FKBoxElem*>(GoalShapeElem);
+				const FKSphylElem* CapsuleElem2 = static_cast<const FKSphylElem*>(TargetShapeElem);
 				Dist = CalcBoxCapsuleShapeDelta(OutDeltaDir, GoalShapeTfm, BoxElem1, TargetShapeTfm, CapsuleElem2);
 			}
 			break;
@@ -90,8 +90,8 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 		
 	case EBodyIntersectPairType::CapsuleCapsule:
 		{
-			FKSphylElem* CapsuleElem1 = static_cast<FKSphylElem*>(GoalShapeElem);
-			FKSphylElem* CapsuleElem2 = static_cast<FKSphylElem*>(TargetShapeElem);
+			const FKSphylElem* CapsuleElem1 = static_cast<const FKSphylElem*>(GoalShapeElem);
+			const FKSphylElem* CapsuleElem2 = static_cast<const FKSphylElem*>(TargetShapeElem);
 			Dist = CalcCapsuleCapsuleShapeDelta(OutDeltaDir, GoalShapeTfm, CapsuleElem1, TargetShapeTfm, CapsuleElem2);
 			break;
 		}
@@ -103,6 +103,41 @@ double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShap
 		}
 	}
 
+	return Dist;
+}
+
+double FBodyIntersectUtils::CalcIntersectionPairDelta(const FTransform& GoalShapeTfm, const FKAggregateGeom* GoalAggGeom, const FTransform& TargetShapeTfm, const FKAggregateGeom* TargetAggGeom, FVector& OutDeltaDir)
+{
+	if (!GoalAggGeom || !TargetAggGeom)
+	{
+		return -1.0;
+	}
+	
+	double Dist = -1.0;
+	FVector Delta = FVector::ZeroVector;
+	FTransform UpdateTfm = GoalShapeTfm;
+	int32 NumGoalShapes = GoalAggGeom->GetElementCount();
+	int32 NumTargetShapes = TargetAggGeom->GetElementCount();
+	for (int32 GoalShapeIdx = 0; GoalShapeIdx < NumGoalShapes; GoalShapeIdx++)
+	{
+		const FKShapeElem* GoalShapeElem = GoalAggGeom->GetElement(GoalShapeIdx);
+		for (int32 TargetShapeIdx = 0; TargetShapeIdx < NumTargetShapes; TargetShapeIdx++)
+		{
+			const FKShapeElem* TargetShapeElem = TargetAggGeom->GetElement(TargetShapeIdx);
+			
+			FVector PairDeltaDir = FVector::ZeroVector;
+			double PairDist = CalcIntersectionPairDelta(UpdateTfm, GoalShapeElem, TargetShapeTfm, TargetShapeElem, PairDeltaDir);
+			
+			if (PairDist > 0)
+			{
+				Delta += PairDist*PairDeltaDir;
+				UpdateTfm.SetTranslation(GoalShapeTfm.GetTranslation() + Delta);
+			}
+		}
+	}
+	
+	Dist = Delta.Size();
+	OutDeltaDir = (Dist > UE_SMALL_NUMBER) ? Delta / Dist : FVector::ZeroVector;
 	return Dist;
 }
 
@@ -391,7 +426,7 @@ EBodyIntersectPairType FBodyIntersectUtils::CalcBodyIntersectPairType(const FKSh
 	return EBodyIntersectPairType::Unknown;
 }
 
-double FPhysShapeUtils::CalcShapeSmallRadius(FKShapeElem* ShapeElem)
+double FPhysShapeUtils::CalcShapeSmallRadius(const FKShapeElem* ShapeElem)
 {
 	// Return 1.0 as default so scaling can set "size" of sphere
 	const double DefaultRadius = 1.0;
@@ -404,18 +439,18 @@ double FPhysShapeUtils::CalcShapeSmallRadius(FKShapeElem* ShapeElem)
 	{
 	case EAggCollisionShape::Sphere:
 		{
-			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
+			const FKSphereElem* SphereElem = static_cast<const FKSphereElem*>(ShapeElem);
 			return SphereElem->Radius;
 		}
 
 	case EAggCollisionShape::Sphyl:
 		{
-			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
+			const FKSphylElem* CapsuleElem = static_cast<const FKSphylElem*>(ShapeElem);
 			return CapsuleElem->Radius;
 		}
 	case EAggCollisionShape::Box:
 		{
-			FKBoxElem* BoxElem = static_cast<FKBoxElem*>(ShapeElem);
+			const FKBoxElem* BoxElem = static_cast<const FKBoxElem*>(ShapeElem);
 			return 0.5 * FMath::Min(FMath::Min(BoxElem->X, BoxElem->Y), BoxElem->Z);
 		}
 		// case EAggCollisionShape::Convex:
@@ -431,19 +466,19 @@ double FPhysShapeUtils::CalcShapeSmallRadius(FKShapeElem* ShapeElem)
 	}
 }
 
-double FPhysShapeUtils::CalcShapeAvgRadius(FKShapeElem* ShapeElem)
+double FPhysShapeUtils::CalcShapeAvgRadius(const FKShapeElem* ShapeElem)
 {
 	switch (ShapeElem->GetShapeType())
 	{
 	case EAggCollisionShape::Sphere:
 		{
-			FKSphereElem* SphereElem = static_cast<FKSphereElem*>(ShapeElem);
+			const FKSphereElem* SphereElem = static_cast<const FKSphereElem*>(ShapeElem);
 			return SphereElem->Radius;
 		}
 
 	case EAggCollisionShape::Sphyl:
 		{
-			FKSphylElem* CapsuleElem = static_cast<FKSphylElem*>(ShapeElem);
+			const FKSphylElem* CapsuleElem = static_cast<const FKSphylElem*>(ShapeElem);
 			return CapsuleElem->Radius + 0.25*CapsuleElem->Length;
 		}
 
@@ -454,7 +489,7 @@ double FPhysShapeUtils::CalcShapeAvgRadius(FKShapeElem* ShapeElem)
 	}
 }
 
-FKShapeElem* FPhysShapeUtils::FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName)
+const FKShapeElem* FPhysShapeUtils::FindBodyShape(const UPhysicsAsset* PhysAsset, FName BoneName)
 {
 	int32 BodyIdx = PhysAsset->FindBodyIndex(BoneName);
 	if (BodyIdx == INDEX_NONE)
@@ -463,4 +498,15 @@ FKShapeElem* FPhysShapeUtils::FindBodyShape(const UPhysicsAsset* PhysAsset, FNam
 		return nullptr;
 	}
 	return PhysAsset->SkeletalBodySetups[BodyIdx]->AggGeom.GetElement(0);
+}
+
+const FKAggregateGeom* FPhysShapeUtils::FindBodyAggGeom(const UPhysicsAsset* PhysAsset, FName BoneName)
+{
+	int32 BodyIdx = PhysAsset->FindBodyIndex(BoneName);
+	if (BodyIdx == INDEX_NONE)
+	{
+		UE_LOG(LogAnimation, Warning, TEXT("No body index found: %s"), *BoneName.ToString());
+		return nullptr;
+	}
+	return &PhysAsset->SkeletalBodySetups[BodyIdx]->AggGeom;
 }
