@@ -388,6 +388,7 @@ FXRSwapChainPtr CreateSwapchain_D3D12(XrSession InSession, uint8 Format, uint8& 
 			break;
 		default:
 			UE_LOG(LogHMD, Error, TEXT("Unsupported texture dimension"));
+			ensure(false);
 			return nullptr;
 		}
 	}
