@@ -610,6 +610,22 @@ public:
 	UE_API void BatchRemoveSparseElementFromEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, TNotNull<const UScriptStruct*> ElementType);
 
 	/**
+	 * Removes the specified shared fragment types from all entities in the provided collections.
+	 * Entities are moved to new archetypes without the removed shared fragment types.
+	 * @param EntityCollections the entity collections to process
+	 * @param ToRemove bitset of shared fragment types to remove
+	 */
+	UE_API void BatchRemoveSharedFragmentFromEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, const FMassSharedFragmentBitSet& ToRemove);
+
+	/**
+	 * Removes the specified const shared fragment types from all entities in the provided collections.
+	 * Entities are moved to new archetypes without the removed shared fragment types.
+	 * @param EntityCollections the entity collections to process
+	 * @param ToRemove bitset of const shared fragment types to remove
+	 */
+	UE_API void BatchRemoveConstSharedFragmentFromEntities(TConstArrayView<FMassArchetypeEntityCollection> EntityCollections, const FMassConstSharedFragmentBitSet& ToRemove);
+
+	/**
 	 * Adds elements indicated by InOutDescriptor to the entity indicated by EntityHandle. The function also figures out which elements
 	 * in InOutDescriptor are missing from the current composition of the given entity and then returns the resulting 
 	 * delta via InOutDescriptor.
@@ -1345,6 +1361,12 @@ protected:
 		TConstArrayView<const UScriptStruct*> FragmentsAndTagsList) const;
 
 private:
+	void InternalBatchRemoveSharedFragmentsFromEntities(
+		TConstArrayView<FMassArchetypeEntityCollection> EntityCollections,
+		const FMassElementBitSet& ElementsToRemoveBitSet,
+		const FMassSharedFragmentBitSet* SharedFragmentToRemoveBitSet,
+		const FMassConstSharedFragmentBitSet* ConstSharedFragmentToRemoveBitSet);
+
 	void InternalBuildEntity(FMassEntityHandle EntityHandle, const FMassArchetypeHandle& ArchetypeHandle, const FMassArchetypeSharedFragmentValues& SharedFragmentValues);
 	void InternalReleaseEntity(FMassEntityHandle EntityHandle);
 

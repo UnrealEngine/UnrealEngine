@@ -1,11 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MassEntityManager.h"
-#include "MassProcessingTypes.h"
+#include "MassCommands.h"
 #include "MassEntityTestTypes.h"
 #include "MassEntityTypes.h"
 #include "MassEntityView.h"
 #include "MassExecutionContext.h"
+#include "MassProcessingTypes.h"
 #include "Algo/Sort.h"
 #include "Algo/RandomShuffle.h"
 
@@ -344,6 +345,380 @@ struct FCommands_MoveHandleArrays : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FCommands_MoveHandleArrays, "System.Mass.Commands.MoveHandleArrays");
+
+//----------------------------------------------------------------------//
+// FMassCommandAddElement / FMassCommandRemoveElement tests
+//----------------------------------------------------------------------//
+struct FCommands_AddElement_OnlyTags : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const int32 Count = 5;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_FALSE(TEXT("Entity should not have TagA before the command"), EntityManager->DoesEntityHaveElement(Entity, FTestTag_A::StaticStruct()));
+		}
+
+		FMassCommandAddElement& Command = EntityManager->Defer().PushUniqueCommand<FMassCommandAddElement>(FTestTag_A::StaticStruct());
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			Command.Add(Entity);
+		}
+
+		EntityManager->FlushCommands();
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_TRUE(TEXT("Entity should have TagA after flushing"), EntityManager->DoesEntityHaveElement(Entity, FTestTag_A::StaticStruct()));
+			AITEST_TRUE(TEXT("Entity should still have FTestFragment_Int"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Int::StaticStruct()));
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddElement_OnlyTags, "System.Mass.Commands.AddElement.OnlyTags");
+
+struct FCommands_AddElement_OnlyFragments : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const int32 Count = 5;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_FALSE(TEXT("Entity should not have FTestFragment_Float before the command"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Float::StaticStruct()));
+		}
+
+		FMassCommandAddElement& Command = EntityManager->Defer().PushUniqueCommand<FMassCommandAddElement>(FTestFragment_Float::StaticStruct());
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			Command.Add(Entity);
+		}
+
+		EntityManager->FlushCommands();
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_TRUE(TEXT("Entity should have FTestFragment_Float after flushing"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Float::StaticStruct()));
+			AITEST_TRUE(TEXT("Entity should still have FTestFragment_Int"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Int::StaticStruct()));
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddElement_OnlyFragments, "System.Mass.Commands.AddElement.OnlyFragments");
+
+struct FCommands_RemoveElement_OnlyTags : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const int32 Count = 5;
+		const FMassArchetypeHandle IntsTagAArchetype = EntityManager->CreateArchetype({ FTestFragment_Int::StaticStruct(), FTestTag_A::StaticStruct() });
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsTagAArchetype, Count, Entities);
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_TRUE(TEXT("Entity should have TagA before removal"), EntityManager->DoesEntityHaveElement(Entity, FTestTag_A::StaticStruct()));
+		}
+
+		FMassCommandRemoveElement& Command = EntityManager->Defer().PushUniqueCommand<FMassCommandRemoveElement>(FTestTag_A::StaticStruct());
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			Command.Add(Entity);
+		}
+
+		EntityManager->FlushCommands();
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_FALSE(TEXT("Entity should no longer have TagA after flushing"), EntityManager->DoesEntityHaveElement(Entity, FTestTag_A::StaticStruct()));
+			AITEST_TRUE(TEXT("Entity should still have FTestFragment_Int"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Int::StaticStruct()));
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_RemoveElement_OnlyTags, "System.Mass.Commands.RemoveElement.OnlyTags");
+
+struct FCommands_RemoveElement_OnlyFragments : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const int32 Count = 5;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(FloatsIntsArchetype, Count, Entities);
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_TRUE(TEXT("Entity should have FTestFragment_Float before removal"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Float::StaticStruct()));
+		}
+
+		FMassCommandRemoveElement& Command = EntityManager->Defer().PushUniqueCommand<FMassCommandRemoveElement>(FTestFragment_Float::StaticStruct());
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			Command.Add(Entity);
+		}
+
+		EntityManager->FlushCommands();
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_FALSE(TEXT("Entity should no longer have FTestFragment_Float"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Float::StaticStruct()));
+			AITEST_TRUE(TEXT("Entity should still have FTestFragment_Int"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Int::StaticStruct()));
+			AITEST_EQUAL(TEXT("Entity should have moved to IntsArchetype"), EntityManager->GetArchetypeForEntity(Entity), IntsArchetype);
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_RemoveElement_OnlyFragments, "System.Mass.Commands.RemoveElement.OnlyFragments");
+
+struct FCommands_RemoveElement_OnlyConstSharedFragments : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		const int32 Count = 5;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+		// Add a const shared fragment to all entities
+		FTestConstSharedFragment_Int SharedFragmentInstance(42);
+		FConstSharedStruct ConstSharedStruct = EntityManager->GetOrCreateConstSharedFragment(SharedFragmentInstance);
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			EntityManager->AddConstSharedFragmentToEntity(Entity, ConstSharedStruct);
+		}
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_TRUE(TEXT("Entity should have const shared fragment before removal"), EntityManager->DoesEntityHaveElement(Entity, FTestConstSharedFragment_Int::StaticStruct()));
+		}
+
+		FMassCommandRemoveElement& Command = EntityManager->Defer().PushUniqueCommand<FMassCommandRemoveElement>(FTestConstSharedFragment_Int::StaticStruct());
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			Command.Add(Entity);
+		}
+
+		EntityManager->FlushCommands();
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_FALSE(TEXT("Entity should no longer have const shared fragment"), EntityManager->DoesEntityHaveElement(Entity, FTestConstSharedFragment_Int::StaticStruct()));
+			AITEST_TRUE(TEXT("Entity should still have FTestFragment_Int"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Int::StaticStruct()));
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_RemoveElement_OnlyConstSharedFragments, "System.Mass.Commands.RemoveElement.OnlyConstSharedFragments");
+
+struct FCommands_RemoveElement_MixedTypes : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 Count = 5;
+		const FMassArchetypeHandle FloatsIntsTagAArchetype = EntityManager->CreateArchetype(
+			{ FTestFragment_Int::StaticStruct(), FTestFragment_Float::StaticStruct(), FTestTag_A::StaticStruct() });
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(FloatsIntsTagAArchetype, Count, Entities);
+
+		// Add a const shared fragment to all entities
+		FTestConstSharedFragment_Int ConstSharedInstance(42);
+		FConstSharedStruct ConstSharedStruct = EntityManager->GetOrCreateConstSharedFragment(ConstSharedInstance);
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			EntityManager->AddConstSharedFragmentToEntity(Entity, ConstSharedStruct);
+		}
+
+		// Add a mutable shared fragment to all entities
+		FTestSharedFragment_Int SharedInstance(99);
+		FSharedStruct SharedStruct = FSharedStruct::Make(SharedInstance);
+		FMassArchetypeSharedFragmentValues SharedFragmentValues;
+		SharedFragmentValues.Add(SharedStruct);
+
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+		UE::Mass::Utils::CreateEntityCollections(*EntityManager.Get(), Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
+		EntityManager->BatchAddSharedFragmentsForEntities(EntityCollections, SharedFragmentValues);
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_TRUE(TEXT("Entity should have all elements before removal"),
+				EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Float::StaticStruct())
+				&& EntityManager->DoesEntityHaveElement(Entity, FTestTag_A::StaticStruct())
+				&& EntityManager->DoesEntityHaveElement(Entity, FTestConstSharedFragment_Int::StaticStruct())
+				&& EntityManager->DoesEntityHaveElement(Entity, FTestSharedFragment_Int::StaticStruct()));
+		}
+
+		// Push four separate RemoveElement commands for all element types
+		FMassCommandRemoveElement& RemoveFragmentCmd = EntityManager->Defer().PushUniqueCommand<FMassCommandRemoveElement>(FTestFragment_Float::StaticStruct());
+		FMassCommandRemoveElement& RemoveTagCmd = EntityManager->Defer().PushUniqueCommand<FMassCommandRemoveElement>(FTestTag_A::StaticStruct());
+		FMassCommandRemoveElement& RemoveConstSharedCmd = EntityManager->Defer().PushUniqueCommand<FMassCommandRemoveElement>(FTestConstSharedFragment_Int::StaticStruct());
+		FMassCommandRemoveElement& RemoveSharedCmd = EntityManager->Defer().PushUniqueCommand<FMassCommandRemoveElement>(FTestSharedFragment_Int::StaticStruct());
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			RemoveFragmentCmd.Add(Entity);
+			RemoveTagCmd.Add(Entity);
+			RemoveConstSharedCmd.Add(Entity);
+			RemoveSharedCmd.Add(Entity);
+		}
+
+		EntityManager->FlushCommands();
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_TRUE(TEXT("Entity should still have FTestFragment_Int"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Int::StaticStruct()));
+			AITEST_FALSE(TEXT("Entity should no longer have FTestFragment_Float"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Float::StaticStruct()));
+			AITEST_FALSE(TEXT("Entity should no longer have TagA"), EntityManager->DoesEntityHaveElement(Entity, FTestTag_A::StaticStruct()));
+			AITEST_FALSE(TEXT("Entity should no longer have const shared"), EntityManager->DoesEntityHaveElement(Entity, FTestConstSharedFragment_Int::StaticStruct()));
+			AITEST_FALSE(TEXT("Entity should no longer have shared"), EntityManager->DoesEntityHaveElement(Entity, FTestSharedFragment_Int::StaticStruct()));
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_RemoveElement_MixedTypes, "System.Mass.Commands.RemoveElement.MixedTypes");
+
+struct FCommands_AddRemoveElement_MixedTypes : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 Count = 5;
+		const FMassArchetypeHandle IntsTagAArchetype = EntityManager->CreateArchetype({ FTestFragment_Int::StaticStruct(), FTestTag_A::StaticStruct() });
+
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsTagAArchetype, Count, Entities);
+
+		// Add a const shared fragment to all entities
+		FTestConstSharedFragment_Int SharedFragmentInstance(42);
+		FConstSharedStruct ConstSharedStruct = EntityManager->GetOrCreateConstSharedFragment(SharedFragmentInstance);
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			EntityManager->AddConstSharedFragmentToEntity(Entity, ConstSharedStruct);
+		}
+
+		// Add a fragment and a tag via AddElement
+		FMassCommandAddElement& AddFragmentCmd = EntityManager->Defer().PushUniqueCommand<FMassCommandAddElement>(FTestFragment_Float::StaticStruct());
+		FMassCommandAddElement& AddTagCmd = EntityManager->Defer().PushUniqueCommand<FMassCommandAddElement>(FTestTag_B::StaticStruct());
+		// Remove a tag and a const shared fragment via RemoveElement
+		FMassCommandRemoveElement& RemoveTagCmd = EntityManager->Defer().PushUniqueCommand<FMassCommandRemoveElement>(FTestTag_A::StaticStruct());
+		FMassCommandRemoveElement& RemoveSharedCmd = EntityManager->Defer().PushUniqueCommand<FMassCommandRemoveElement>(FTestConstSharedFragment_Int::StaticStruct());
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AddFragmentCmd.Add(Entity);
+			AddTagCmd.Add(Entity);
+			RemoveTagCmd.Add(Entity);
+			RemoveSharedCmd.Add(Entity);
+		}
+
+		EntityManager->FlushCommands();
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_TRUE(TEXT("Entity should have FTestFragment_Int"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Int::StaticStruct()));
+			AITEST_TRUE(TEXT("Entity should have FTestFragment_Float"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Float::StaticStruct()));
+			AITEST_TRUE(TEXT("Entity should have TagB"), EntityManager->DoesEntityHaveElement(Entity, FTestTag_B::StaticStruct()));
+			AITEST_FALSE(TEXT("Entity should no longer have TagA"), EntityManager->DoesEntityHaveElement(Entity, FTestTag_A::StaticStruct()));
+			AITEST_FALSE(TEXT("Entity should no longer have const shared fragment"), EntityManager->DoesEntityHaveElement(Entity, FTestConstSharedFragment_Int::StaticStruct()));
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddRemoveElement_MixedTypes, "System.Mass.Commands.AddRemoveElement.MixedTypes");
+
+struct FCommands_RemoveElement_OnlySharedFragments : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 Count = 5;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+		// Add a mutable shared fragment to all entities
+		FTestSharedFragment_Int SharedFragmentInstance(42);
+		FSharedStruct SharedStruct = FSharedStruct::Make(SharedFragmentInstance);
+		FMassArchetypeSharedFragmentValues SharedFragmentValues;
+		SharedFragmentValues.Add(SharedStruct);
+
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+		UE::Mass::Utils::CreateEntityCollections(*EntityManager.Get(), Entities, FMassArchetypeEntityCollection::NoDuplicates, EntityCollections);
+		EntityManager->BatchAddSharedFragmentsForEntities(EntityCollections, SharedFragmentValues);
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_TRUE(TEXT("Entity should have shared fragment before removal"), EntityManager->DoesEntityHaveElement(Entity, FTestSharedFragment_Int::StaticStruct()));
+		}
+
+		FMassCommandRemoveElement& Command = EntityManager->Defer().PushUniqueCommand<FMassCommandRemoveElement>(FTestSharedFragment_Int::StaticStruct());
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			Command.Add(Entity);
+		}
+
+		EntityManager->FlushCommands();
+
+		for (const FMassEntityHandle& Entity : Entities)
+		{
+			AITEST_FALSE(TEXT("Entity should no longer have shared fragment"), EntityManager->DoesEntityHaveElement(Entity, FTestSharedFragment_Int::StaticStruct()));
+			AITEST_TRUE(TEXT("Entity should still have FTestFragment_Int"), EntityManager->DoesEntityHaveElement(Entity, FTestFragment_Int::StaticStruct()));
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_RemoveElement_OnlySharedFragments, "System.Mass.Commands.RemoveElement.OnlySharedFragments");
+
+struct FCommands_AddElement_RejectsSharedFragment : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 Count = 1;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+		FMassCommandAddElement& Command = EntityManager->Defer().PushUniqueCommand<FMassCommandAddElement>(FTestSharedFragment_Int::StaticStruct());
+		Command.Add(Entities[0]);
+
+		{
+			MASS_SCOPED_ENSURE_TEST(TEXT("Only tags, fragments, and sparse elements can be added via this API"), Count);
+			EntityManager->FlushCommands();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddElement_RejectsSharedFragment, "System.Mass.Commands.AddElement.RejectsSharedFragment");
+
+struct FCommands_AddElement_RejectsConstSharedFragment : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 Count = 1;
+		TArray<FMassEntityHandle> Entities;
+		EntityManager->BatchCreateEntities(IntsArchetype, Count, Entities);
+
+		FMassCommandAddElement& Command = EntityManager->Defer().PushUniqueCommand<FMassCommandAddElement>(FTestConstSharedFragment_Int::StaticStruct());
+		Command.Add(Entities[0]);
+
+		{
+			MASS_SCOPED_ENSURE_TEST(TEXT("Only tags, fragments, and sparse elements can be added via this API"), Count);
+			EntityManager->FlushCommands();
+		}
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FCommands_AddElement_RejectsConstSharedFragment, "System.Mass.Commands.AddElement.RejectsConstSharedFragment");
 
 #endif // WITH_MASSENTITY_DEBUG
 } // FMassCommandsTest

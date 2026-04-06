@@ -54,7 +54,9 @@ namespace UE::Mass::Private
 	bool IsElement(TNotNull<const UScriptStruct*> ElementType)
 	{
 		return UE::Mass::IsA<FMassFragment>(ElementType)
-			|| UE::Mass::IsA<FMassTag>(ElementType);
+			|| UE::Mass::IsA<FMassTag>(ElementType)
+			|| UE::Mass::IsA<FMassSharedFragment>(ElementType)
+			|| UE::Mass::IsA<FMassConstSharedFragment>(ElementType);
 	}
 
 	bool IsSparseElement(TNotNull<const UScriptStruct*> ElementType)
@@ -1513,7 +1515,18 @@ bool FMassEntityManager::DoesEntityHaveElement(FMassEntityHandle Entity, TNotNul
 
 void FMassEntityManager::BatchAddElementToEntities(TConstArrayView<FMassEntityHandle> Entities, TNotNull<const UScriptStruct*> ElementType)
 {
-	CHECK_ELEMENT(ElementType);
+	const bool bIsAddableElement = UE::Mass::Private::IsElement(ElementType)
+		&& !UE::Mass::IsA<FMassSharedFragment>(ElementType)
+		&& !UE::Mass::IsA<FMassConstSharedFragment>(ElementType);
+	testableCheckf(bIsAddableElement
+		, TEXT("%hs: Only tags, fragments, and sparse elements can be added via this API."
+			" Shared fragments require a value - use AddSharedFragmentToEntity"
+			" or AddConstSharedFragmentToEntity instead. Type provided: %s")
+		, __FUNCTION__, *ElementType->GetName());
+	if (!bIsAddableElement)
+	{
+		return;
+	}
 
 	TArray<FMassArchetypeEntityCollection> EntityCollections;
 	UE::Mass::Utils::CreateEntityCollections(*this, Entities, FMassArchetypeEntityCollection::EDuplicatesHandling::FoldDuplicates, EntityCollections);
@@ -1534,14 +1547,25 @@ void FMassEntityManager::BatchAddElementToEntities(TConstArrayView<FMassEntityHa
 
 void FMassEntityManager::AddElementToEntity(FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ElementType)
 {
-	CHECK_ELEMENT(ElementType);
+	const bool bIsAddableElement = UE::Mass::Private::IsElement(ElementType)
+		&& !UE::Mass::IsA<FMassSharedFragment>(ElementType)
+		&& !UE::Mass::IsA<FMassConstSharedFragment>(ElementType);
+	testableCheckf(bIsAddableElement
+		, TEXT("%hs: Only tags, fragments, and sparse elements can be added via this API."
+			" Shared fragments require a value - use AddSharedFragmentToEntity"
+			" or AddConstSharedFragmentToEntity instead. Type provided: %s")
+		, __FUNCTION__, *ElementType->GetName());
+	if (!bIsAddableElement)
+	{
+		return;
+	}
 
 	if (UE::Mass::IsSparse(ElementType))
 	{
 		TSharedPtr<FMassArchetypeData>& CurrentArchetype = GetEntityStorageInterface().GetArchetypeAsShared(EntityHandle.Index);
 		checkf(CurrentArchetype, TEXT("Entity (ID: %d, SN:%d) not assigned an archetype yet"), EntityHandle.Index, EntityHandle.SerialNumber);
 
-		FStructView _ = CurrentArchetype->AddSparseElementToEntity(EntityHandle, ElementType);	
+		FStructView _ = CurrentArchetype->AddSparseElementToEntity(EntityHandle, ElementType);
 	}
 	else if (UE::Mass::IsA<FMassTag>(ElementType))
 	{
@@ -1567,6 +1591,14 @@ void FMassEntityManager::BatchRemoveElementFromEntities(TConstArrayView<FMassEnt
 	{
 		BatchChangeTagsForEntities(EntityCollections, {}, FMassTagBitSet(ElementType));
 	}
+	else if (UE::Mass::IsA<FMassSharedFragment>(ElementType))
+	{
+		BatchRemoveSharedFragmentFromEntities(EntityCollections, FMassSharedFragmentBitSet(ElementType));
+	}
+	else if (UE::Mass::IsA<FMassConstSharedFragment>(ElementType))
+	{
+		BatchRemoveConstSharedFragmentFromEntities(EntityCollections, FMassConstSharedFragmentBitSet(ElementType));
+	}
 	else
 	{
 		BatchChangeFragmentCompositionForEntities(EntityCollections, {}, FMassFragmentBitSet(ElementType));
@@ -1584,6 +1616,14 @@ void FMassEntityManager::RemoveElementFromEntity(FMassEntityHandle Entity, TNotN
 	else if (UE::Mass::IsA<FMassTag>(ElementType))
 	{
 		RemoveTagFromEntity(Entity, ElementType);
+	}
+	else if (UE::Mass::IsA<FMassSharedFragment>(ElementType))
+	{
+		RemoveSharedFragmentFromEntity(Entity, ElementType);
+	}
+	else if (UE::Mass::IsA<FMassConstSharedFragment>(ElementType))
+	{
+		RemoveConstSharedFragmentFromEntity(Entity, ElementType);
 	}
 	else
 	{
@@ -2056,6 +2096,81 @@ void FMassEntityManager::BatchRemoveSparseElementFromEntities(TConstArrayView<FM
 		if (FMassArchetypeData* CurrentArchetype = Collection.GetArchetype().DataPtr.Get())
 		{
 			CurrentArchetype->BatchRemoveSparseElementFromEntities(Collection, ElementType);
+		}
+	}
+}
+
+void FMassEntityManager::BatchRemoveSharedFragmentFromEntities(
+	TConstArrayView<FMassArchetypeEntityCollection> EntityCollections,
+	const FMassSharedFragmentBitSet& ToRemove)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchRemoveSharedFragmentFromEntities);
+	InternalBatchRemoveSharedFragmentsFromEntities(EntityCollections, FMassElementBitSet(ToRemove)
+		, &ToRemove, /*ConstSharedFragmentToRemoveBitSet=*/nullptr);
+}
+
+void FMassEntityManager::BatchRemoveConstSharedFragmentFromEntities(
+	TConstArrayView<FMassArchetypeEntityCollection> EntityCollections,
+	const FMassConstSharedFragmentBitSet& ToRemove)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchRemoveConstSharedFragmentFromEntities);
+	InternalBatchRemoveSharedFragmentsFromEntities(EntityCollections, FMassElementBitSet(ToRemove)
+		, /*SharedFragmentToRemoveBitSet=*/nullptr, &ToRemove);
+}
+
+void FMassEntityManager::InternalBatchRemoveSharedFragmentsFromEntities(
+	TConstArrayView<FMassArchetypeEntityCollection> EntityCollections,
+	const FMassElementBitSet& ElementsToRemoveBitSet,
+	const FMassSharedFragmentBitSet* SharedFragmentToRemoveBitSet,
+	const FMassConstSharedFragmentBitSet* ConstSharedFragmentToRemoveBitSet)
+{
+	CHECK_SYNC_API();
+
+	const bool bElementsRemovedAreObserved = ObserverManager.HasObserversForBitSet(
+		ElementsToRemoveBitSet, EMassObservedOperation::RemoveElement);
+
+	for (const FMassArchetypeEntityCollection& Collection : EntityCollections)
+	{
+		FMassArchetypeData* CurrentArchetype = Collection.GetArchetype().DataPtr.Get();
+		if (!CurrentArchetype)
+		{
+			continue;
+		}
+
+		if (!CurrentArchetype->GetCompositionBitSet().HasAny(ElementsToRemoveBitSet))
+		{
+			continue;
+		}
+
+		if (bElementsRemovedAreObserved)
+		{
+			FMassElementBitSet ElementsRemoved = ElementsToRemoveBitSet.GetOverlap(CurrentArchetype->GetCompositionBitSet());
+			if (ElementsRemoved.IsEmpty() == false)
+			{
+				ObserverManager.OnCompositionChanged(Collection, MoveTemp(ElementsRemoved), EMassObservedOperation::RemoveElement);
+			}
+		}
+
+		FMassArchetypeCompositionDescriptor NewComposition(CurrentArchetype->GetCompositionDescriptor());
+		NewComposition.GetElementsBitSet().Remove(ElementsToRemoveBitSet);
+		const FMassArchetypeHandle NewArchetypeHandle = CreateArchetype(NewComposition);
+		check(NewArchetypeHandle.IsValid());
+		FMassArchetypeData* NewArchetype = NewArchetypeHandle.DataPtr.Get();
+		check(NewArchetype);
+
+		NewArchetype->CopyDebugNamesFrom(*CurrentArchetype);
+
+		TArray<FMassEntityHandle> EntitiesBeingMoved;
+		CurrentArchetype->BatchMoveEntitiesToAnotherArchetype(Collection,
+			*NewArchetype,
+			EntitiesBeingMoved, /*OutNewRanges=*/nullptr,
+			/*SharedFragmentValuesToAdd=*/nullptr,
+			SharedFragmentToRemoveBitSet, ConstSharedFragmentToRemoveBitSet);
+
+		for (const FMassEntityHandle& Entity : EntitiesBeingMoved)
+		{
+			check(GetEntityStorageInterface().IsValidIndex(Entity.Index));
+			GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 		}
 	}
 }
