@@ -339,8 +339,6 @@ void FUAFStrafeWarpingPostAnimOp::DoWarpPose(FUAFAnimOpValueEvaluator& Evaluator
 
 	const FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFromTo<FBoneTransformAnimationAttribute>();
 
-	const FValueBundlePtr DefaultValues = ValueBundle.GetNamedSet()->GetDefaultAttributeValues();
-
 	TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms = ValueBundle.GetBoundValueMaps().Find<FBoneTransformAnimationAttribute>(MappingKey);
 	if (!BoneTransforms)
 	{
