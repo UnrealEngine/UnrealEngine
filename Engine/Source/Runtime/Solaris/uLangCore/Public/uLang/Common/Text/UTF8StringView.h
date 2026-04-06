@@ -114,6 +114,19 @@ public:
         return IndexNone;
     }
 
+    int32_t RFind(UTF8Char Char, int32_t Pos = IndexNone) const
+    {
+        for (const UTF8Char* ThisChar = Pos == IndexNone ? _End : (_Begin + Pos); ThisChar > _Begin;)
+        {
+            --ThisChar;
+            if (*ThisChar == Char)
+            {
+                return int32_t(ThisChar - _Begin);
+            }
+        }
+        return IndexNone;
+    }
+
     int32_t Find(const CUTF8StringView& Text) const
     {
         if (_Begin == _End)

@@ -354,4 +354,17 @@ bool CSourceModule::VisitAll(FunctionType&& Lambda) // non-const version
     return true;
 }
 
+/* Amalgamated
+ *****************************************************************************/
+
+struct VRIToAmalgamate
+{
+    uLang::CUTF8String RootVRI;
+    uLang::CUTF8String DigestBaseName;
+};
+
+VERSECOMPILER_API extern const int NumVRIsToAmalgamate;
+VERSECOMPILER_API const VRIToAmalgamate* GetVRIsToAmalgamate();
+VERSECOMPILER_API const uLang::CUTF8String* GetAmalgamated(const uLang::CUTF8StringView VersePath);
+
 }

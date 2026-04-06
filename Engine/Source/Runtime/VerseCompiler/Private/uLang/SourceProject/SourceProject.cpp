@@ -329,4 +329,38 @@ void CSourceProject::GeneratePackageFingerprints(TSRef<ISolFingerprintGenerator>
     }
 }
 
+/* Amalgamated
+ *****************************************************************************/
+
+
+
+const VRIToAmalgamate* GetVRIsToAmalgamate()
+{
+    // TODO: (yiliang.siew) For now, we are manually choosing these specific VRIs to amalgamate. In future we should probably expose a way to allow choosing of which specific ones to be amalgamated. So far this was tested with amalgamating both `/Fortnite.com/Devices` and `/Fortnite.com/AI` together.
+    // Must be topologically sorted in order of dependency for the algorithm in SolIdeSourceProject to work
+    static const VRIToAmalgamate VRIsToAmalgamate[] = {
+    { "/Verse.org", "Verse" },
+    { "/UnrealEngine.com", "UnrealEngine" },
+    { "/Fortnite.com", "Fortnite" },
+    };
+    return VRIsToAmalgamate;
+}
+
+const int NumVRIsToAmalgamate = 3; //  sizeof(VRIsToAmalgamate) / sizeof(VRIsToAmalgamate[0]);
+
+const uLang::CUTF8String* GetAmalgamated(const uLang::CUTF8StringView VersePath)
+{
+    const VRIToAmalgamate* VRIsToAmalgamate = GetVRIsToAmalgamate();
+    for (int Index = 0; Index < NumVRIsToAmalgamate; ++Index)
+    {
+        const VRIToAmalgamate& VRI = VRIsToAmalgamate[Index];
+    
+        if (VersePath.StartsWith(VRI.RootVRI))
+        {
+            return &VRI.DigestBaseName;
+        }
+    }
+    return nullptr;
+}
+
 }
