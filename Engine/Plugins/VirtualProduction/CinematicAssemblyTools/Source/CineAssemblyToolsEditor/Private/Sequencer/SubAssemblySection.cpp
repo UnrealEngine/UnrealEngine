@@ -120,6 +120,7 @@ FText FSubAssemblySection::GetSectionText() const
 
 void FSubAssemblySection::SetSectionText(const FText& InText, ETextCommit::Type InCommitType)
 {
+	MovieSceneSubAssemblySection->Modify();
 	if (MovieSceneSubAssemblySection->IsTemplateSection())
 	{
 		MovieSceneSubAssemblySection->SetSequenceName(InText);

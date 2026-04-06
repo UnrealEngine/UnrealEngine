@@ -80,6 +80,7 @@ void FSubAssemblySectionDetailCustomization::CustomizeDetails(IDetailLayoutBuild
 					})
 				.OnObjectChanged_Lambda([SubAssemblySection](const FAssetData& InAssetData)
 					{
+						SubAssemblySection->Modify();
 						SubAssemblySection->SetAssemblyTemplate(InAssetData.GetAsset());
 					})
 		];
