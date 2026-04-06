@@ -23,7 +23,8 @@ import { NodeBot } from './nodebot';
 import { roboAnalytics, setGlobalAnalytics } from './roboanalytics';
 import { RoboServer } from './roboserver';
 import { SlackSocket } from './slack-socket';
-import { notificationsInit } from './notifications'
+import { notificationsInit, postToRobomergeAlerts } from './notifications'
+import { setProcessAlertCallback } from '../common/helper'
 import { RoboArgs } from './roboargs'
 import { settingsInit } from './settings'
 import { doDBPersistedMessagesHousekeeping } from './persistedmessages';
@@ -287,6 +288,8 @@ RoboArgs.Init(args)
 
 notificationsInit()
 settingsInit()
+
+setProcessAlertCallback((msg) => postToRobomergeAlerts(msg))
 
 /**
  * Connect to MongoDB.

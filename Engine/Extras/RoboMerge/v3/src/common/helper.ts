@@ -6,15 +6,41 @@ import { ContextualLogger } from './logger';
 
 const helperLogger = new ContextualLogger('Helper')
 
+type ProcessAlertFn = (message: string) => Promise<void>
+let _processAlertFn: ProcessAlertFn | null = null
+
+export function setProcessAlertCallback(fn: ProcessAlertFn) {
+	_processAlertFn = fn
+}
+
 // fail hard on exceptions thrown in async functions
 process.on('unhandledRejection', async (reason, promise) => {
 	console.log('Encountered unhandledRejection at: ', promise, '\n\nreason:', reason)
+
+	if (_processAlertFn) {
+		const msg = reason instanceof Error ? reason.message : String(reason)
+		const stack = reason instanceof Error ? (reason.stack || '') : ''
+		await _processAlertFn(`@here Robomerge process crashed (unhandled rejection): ${msg}\n\`\`\`${stack}\`\`\``)
+	}
 
 	if (process.env.EPIC_ENV === 'prod') {
 		// Sentry integration has a unhandledRejection listener, need to give it time to send to Sentry before throwing fatal err
 		await closeSentry(helperLogger)
 	}
 	process.exit(-1) // this is unexpected but not the fault of the committed changelist
+})
+
+process.on('uncaughtException', async (err: Error) => {
+	console.log('Encountered uncaughtException:', err)
+
+	if (_processAlertFn) {
+		await _processAlertFn(`@here Robomerge process crashed (uncaught exception): ${err.message}\n\`\`\`${err.stack}\`\`\``)
+	}
+
+	if (process.env.EPIC_ENV === 'prod') {
+		await closeSentry(helperLogger)
+	}
+	process.exit(-1)
 });
 
 /**
