@@ -218,7 +218,7 @@ struct FLocalDynamicMeshData
 		FVector2f UV;
 		FVector2f UV1;
 		FVector2f UV2;
-		float NjordPixelId;
+		float PointIndex;
 	};
 
 	TArray<FVertex> Vertices;
