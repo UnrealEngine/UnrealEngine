@@ -342,7 +342,8 @@ namespace UE::CoreUObject::Private
 		if (!DeferredGCDelegate.IsValid())
 		{
 			DeferredGCDelegate = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float){
-				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, false);
+				const bool bPerformFullPurge = true;
+				CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, bPerformFullPurge);
 				HandlePossibleAssetLeaks(DeferredPluginsToGC);
 				DeferredPluginsToGC.Empty();
 				DeferredGCDelegate.Reset();
