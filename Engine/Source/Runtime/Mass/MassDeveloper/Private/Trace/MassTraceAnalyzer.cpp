@@ -104,22 +104,31 @@ bool FMassTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 	case RouteId_MassBulkAddEntity:
 	{
 		const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
+		const double ProfileTime = Context.EventTime.AsSeconds(Cycle);
+		// RecordingTime field was added later; old traces return -1.0 (missing field sentinel).
+		// Fall back to ProfileTime which gives the old behavior (not pause-aligned but functional).
+		const double RecordingTime = EventData.GetValue<double>("RecordingTime", -1.0);
+		const double EffectiveTime = RecordingTime >= 0.0 ? RecordingTime : ProfileTime;
 		const TArrayView<const uint64> Entities = EventData.GetArrayView<uint64>("Entities");
 		const TArrayView<const uint64> ArchetypeIDs = EventData.GetArrayView<uint64>("ArchetypeIDs");
 
 		TraceServices::FProviderEditScopeLock EditLock(MassTraceProvider.Get());
-		MassTraceProvider.Get().BulkAddEntity(Context.EventTime.AsSeconds(Cycle), Entities, ArchetypeIDs);
+		MassTraceProvider.Get().BulkAddEntity(EffectiveTime, ProfileTime, Entities, ArchetypeIDs);
 		break;
 	}
 	case RouteId_MassEntityMoved:
 	{
 		const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
+		const double ProfileTime = Context.EventTime.AsSeconds(Cycle);
+		const double RecordingTime = EventData.GetValue<double>("RecordingTime", -1.0);
+		const double EffectiveTime = RecordingTime >= 0.0 ? RecordingTime : ProfileTime;
 		const uint64 Entity = EventData.GetValue<uint64>("Entity");
 		const uint64 Archetype = EventData.GetValue<uint64>("NewArchetypeID");
 
 		TraceServices::FProviderEditScopeLock EditLock(MassTraceProvider.Get());
 		MassTraceProvider.Get().BulkMoveEntity(
-			Context.EventTime.AsSeconds(Cycle),
+			EffectiveTime,
+			ProfileTime,
 			MakeConstArrayView(&Entity, 1),
 			MakeConstArrayView(&Archetype, 1));
 		break;
@@ -127,11 +136,15 @@ bool FMassTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventCon
 	case RouteId_MassBulkEntityDestroyed:
 	{
 		const uint64 Cycle = EventData.GetValue<uint64>("Cycle");
+		const double ProfileTime = Context.EventTime.AsSeconds(Cycle);
+		const double RecordingTime = EventData.GetValue<double>("RecordingTime", -1.0);
+		const double EffectiveTime = RecordingTime >= 0.0 ? RecordingTime : ProfileTime;
 		const TArrayView<const uint64> Entities = EventData.GetArrayView<uint64>("Entities");
 
 		TraceServices::FProviderEditScopeLock EditLock(MassTraceProvider.Get());
 		MassTraceProvider.Get().BulkDestroyEntity(
-			Context.EventTime.AsSeconds(Cycle),
+			EffectiveTime,
+			ProfileTime,
 			Entities);
 		break;
 	}

@@ -51,9 +51,18 @@ public:
 private:
 	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 
+	struct FArchetypeResolution
+	{
+		uint64 CurrentArchetype = 0;
+		uint64 PreviousArchetype = 0;
+		/** Archetype the entity was in before the first event in the current frame's batch. */
+		uint64 ArchetypeBeforeBatch = 0;
+		int32 MergeCount = 0;
+		TArray<uint64> BatchArchetypeIds;
+	};
+
 	void RebuildFragmentList();
-	void ResolveArchetypesAtScrubTime(uint64& OutCurrentArchetype, uint64& OutPreviousArchetype,
-		int32& OutMergeCount, TArray<uint64>& OutBatchArchetypeIds) const;
+	FArchetypeResolution ResolveArchetypesAtScrubTime() const;
 
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FFragmentEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable);
 
@@ -62,6 +71,7 @@ private:
 	double CurrentScrubTime = 0.0;
 	uint64 LastDisplayedArchetypeId = 0;
 	uint64 LastDisplayedPreviousArchetypeId = 0;
+	uint64 LastDisplayedArchetypeBeforeBatch = 0;
 	int32 LastDisplayedMergeCount = 0;
 	TArray<uint64> LastBatchArchetypeIds;
 

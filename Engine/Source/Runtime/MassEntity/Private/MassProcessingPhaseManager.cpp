@@ -14,6 +14,10 @@
 #include "MassProcessingContext.h"
 #include "Misc/StringOutputDevice.h"
 #include "MassProcessingQueue.h"
+#include "ObjectTraceDefines.h"
+#if OBJECT_TRACE_ENABLED
+#include "ObjectTrace.h"
+#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassProcessingPhaseManager)
 
@@ -567,6 +571,10 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 	{
 		HandlePendingDynamicProcessorOperations(PhaseAsInt);
 	}
+
+#if OBJECT_TRACE_ENABLED
+	UE_TRACE_MASS_SET_RECORDING_TIME(FObjectTrace::GetWorldElapsedTime(EntityManager->GetWorld()))
+#endif
 
 	UE_TRACE_MASS_PHASE_BEGIN(PhaseAsInt)
 

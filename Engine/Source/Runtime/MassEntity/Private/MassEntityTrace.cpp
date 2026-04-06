@@ -14,6 +14,11 @@
 #include "Trace/Trace.inl"
 #include "TraceFilter.h"
 
+namespace UE::Mass::Trace
+{
+static double GMassRecordingTime = -1.0;
+}
+
 UE_TRACE_CHANNEL_DEFINE(MassChannel, "Mass Entity system archetypes, queries, and chunk execution.");
 
 UE_TRACE_EVENT_BEGIN(MassTrace, MassPhaseBegin)
@@ -65,17 +70,20 @@ UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(MassTrace, MassBulkAddEntity)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(uint64[], Entities)
 	UE_TRACE_EVENT_FIELD(uint64[], ArchetypeIDs)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(MassTrace, MassBulkEntityDestroyed)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(uint64[], Entities)
 UE_TRACE_EVENT_END()
 
 UE_TRACE_EVENT_BEGIN(MassTrace, MassEntityMoved)
 	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(double, RecordingTime)
 	UE_TRACE_EVENT_FIELD(uint64, Entity)
 	UE_TRACE_EVENT_FIELD(uint64, NewArchetypeID)
 UE_TRACE_EVENT_END()
@@ -329,6 +337,7 @@ void FMassTrace::EntityCreated(FMassEntityHandle Entity, const FMassArchetypeDat
 		const uint64 ArchetypeID = FMassDebugger::GetArchetypeTraceID(Archetype);
 		UE_TRACE_LOG(MassTrace, MassBulkAddEntity, MassChannel)
 			<< MassBulkAddEntity.Cycle(Cycle)
+			<< MassBulkAddEntity.RecordingTime(UE::Mass::Trace::GMassRecordingTime)
 			<< MassBulkAddEntity.Entities(&EntityAsU64, 1)
 			<< MassBulkAddEntity.ArchetypeIDs(&ArchetypeID, 1);
 	}
@@ -342,6 +351,7 @@ void FMassTrace::EntityMoved(FMassEntityHandle Entity, const FMassArchetypeData&
 		const uint64 EntityAsU64 = Entity.AsNumber();
 		UE_TRACE_LOG(MassTrace, MassEntityMoved, MassChannel)
 			<< MassEntityMoved.Cycle(Cycle)
+			<< MassEntityMoved.RecordingTime(UE::Mass::Trace::GMassRecordingTime)
 			<< MassEntityMoved.Entity(EntityAsU64)
 			<< MassEntityMoved.NewArchetypeID(FMassDebugger::GetArchetypeTraceID(NewArchetype));
 	}
@@ -355,6 +365,7 @@ void FMassTrace::EntityDestroyed(FMassEntityHandle Entity)
 		const uint64 EntityAsU64 = Entity.AsNumber();
 		UE_TRACE_LOG(MassTrace, MassBulkEntityDestroyed, MassChannel)
 			<< MassBulkEntityDestroyed.Cycle(Cycle)
+			<< MassBulkEntityDestroyed.RecordingTime(UE::Mass::Trace::GMassRecordingTime)
 			<< MassBulkEntityDestroyed.Entities(&EntityAsU64, 1);
 	}
 }
@@ -370,8 +381,14 @@ void FMassTrace::EntitiesDestroyed(TConstArrayView<FMassEntityHandle> Entities)
 			Entities.Num());
 		UE_TRACE_LOG(MassTrace, MassBulkEntityDestroyed, MassChannel)
 			<< MassBulkEntityDestroyed.Cycle(Cycle)
+			<< MassBulkEntityDestroyed.RecordingTime(UE::Mass::Trace::GMassRecordingTime)
 			<< MassBulkEntityDestroyed.Entities(EntitiesAsU64.GetData(), EntitiesAsU64.Num());
 	}
+}
+
+void FMassTrace::SetRecordingTime(const double InRecordingTime)
+{
+	UE::Mass::Trace::GMassRecordingTime = InRecordingTime;
 }
 
 uint64 FMassTrace::OutputBeginPhaseWithID(const TCHAR* PhaseName)

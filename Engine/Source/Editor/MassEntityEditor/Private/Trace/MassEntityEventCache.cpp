@@ -46,15 +46,18 @@ void FEntityEventCache::Update(
 
 	ConvertTimesToRecordingTime(Session);
 
-	// Sort each entity's events by time so consumers can rely on ascending order
-	// (e.g. early-exit in ResolveArchetypesAtScrubTime).
+	// Sort each entity's events by ProfileTime so consumers can rely on ascending
+	// chronological order.  We use ProfileTime rather than Time (ElapsedTime) because
+	// ElapsedTime freezes during pauses — events in different frames can share the
+	// same ElapsedTime value, and sorting by it could interleave frames and break
+	// the FrameIndex-based batching in ResolveArchetypesAtScrubTime.
 	{
 		FWriteScopeLock WriteLock(CacheLock);
 		for (TPair<uint64, TArray<FCachedEntityEventRecord>>& Pair : EntityEvents)
 		{
 			Pair.Value.Sort([](const FCachedEntityEventRecord& A, const FCachedEntityEventRecord& B)
 			{
-				return A.Time < B.Time;
+				return A.ProfileTime < B.ProfileTime;
 			});
 		}
 	}
@@ -65,16 +68,23 @@ void FEntityEventCache::ConvertTimesToRecordingTime(const TraceServices::IAnalys
 	TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 	const TraceServices::IFrameProvider& FrameProvider = TraceServices::ReadFrameProvider(Session);
 
-	// Pass 1: resolve frame indices while Event.Time is still in ProfileTime space.
+	// Resolve frame indices from ProfileTime.
 	for (TPair<uint64, TArray<FCachedEntityEventRecord>>& Pair : EntityEvents)
 	{
 		for (FCachedEntityEventRecord& Event : Pair.Value)
 		{
-			Event.FrameIndex = FrameProvider.GetFrameNumberForTimestamp(TraceFrameType_Game, Event.Time);
+			Event.FrameIndex = FrameProvider.GetFrameNumberForTimestamp(TraceFrameType_Game, Event.ProfileTime);
 		}
 	}
 
-	// Pass 2: normalize event times relative to the first frame's start time.
+	// For new traces, Event.Time is already in ElapsedTime (recording time) space —
+	// set at trace emission via FMassTrace::SetRecordingTime / FObjectTrace::GetWorldElapsedTime.
+	//
+	// For old traces that lack the RecordingTime field, the analyzer falls back to
+	// ProfileTime for Event.Time (Time == ProfileTime). These are raw absolute values
+	// that are incomparable to the RewindDebugger's ElapsedTime-based scrub time.
+	// Normalize them relative to the first frame's start time so they become
+	// approximately comparable (not pause-aligned, but functional).
 	const uint64 FrameCount = FrameProvider.GetFrameCount(TraceFrameType_Game);
 	if (FrameCount == 0)
 	{
@@ -92,7 +102,13 @@ void FEntityEventCache::ConvertTimesToRecordingTime(const TraceServices::IAnalys
 	{
 		for (FCachedEntityEventRecord& Event : Pair.Value)
 		{
-			Event.Time -= ProfileStart;
+			// Events from old traces have Time == ProfileTime (analyzer fallback).
+			// Normalize these to be relative to trace start. Events with proper
+			// RecordingTime (Time != ProfileTime) are left untouched.
+			if (Event.Time == Event.ProfileTime)
+			{
+				Event.Time -= ProfileStart;
+			}
 		}
 	}
 }

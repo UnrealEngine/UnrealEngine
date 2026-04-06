@@ -91,9 +91,9 @@ public:
 	virtual void AddFragment(const FFragmentInfo& FragmentInfo) override;
 	virtual void AddArchetype(const FArchetypeInfo& ArchetypeInfo) override;
 
-	virtual void BulkAddEntity(double Time, TConstArrayView<uint64> Entities, TConstArrayView<uint64> ArchetypeIDs) override;
-	virtual void BulkMoveEntity(double Time, TConstArrayView<uint64> Entities, TConstArrayView<uint64> ArchetypeIDs) override;
-	virtual void BulkDestroyEntity(double Time, TConstArrayView<uint64> Entities) override;
+	virtual void BulkAddEntity(double RecordingTime, double ProfileTime, TConstArrayView<uint64> Entities, TConstArrayView<uint64> ArchetypeIDs) override;
+	virtual void BulkMoveEntity(double RecordingTime, double ProfileTime, TConstArrayView<uint64> Entities, TConstArrayView<uint64> ArchetypeIDs) override;
+	virtual void BulkDestroyEntity(double RecordingTime, double ProfileTime, TConstArrayView<uint64> Entities) override;
 
 	virtual void AppendRegionBegin(const TCHAR* Name, uint64 ID, double Time) override;
 	virtual void AppendRegionBegin(const TCHAR* Name, double Time) override;

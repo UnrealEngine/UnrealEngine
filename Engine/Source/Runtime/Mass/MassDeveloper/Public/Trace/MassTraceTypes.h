@@ -96,7 +96,12 @@ enum class EEntityEventType : uint8
 
 struct FEntityEventRecord
 {
+	/** RecordingTime (ElapsedTime) — game time that freezes during pauses.
+	 *  This is the time domain the RewindDebugger scrub/view range operates in. */
 	double Time = 0;
+	/** ProfileTime — wall-clock time that keeps advancing during pauses.
+	 *  Used for frame index resolution via IFrameProvider. */
+	double ProfileTime = 0;
 	uint64 Entity = INDEX_NONE;
 	uint64 ArchetypeID = INDEX_NONE;
 	EEntityEventType Operation = EEntityEventType::Unknown;
@@ -177,9 +182,9 @@ public:
 	virtual void AddFragment(const FFragmentInfo& FragmentInfo) = 0;
 	virtual void AddArchetype(const FArchetypeInfo& ArchetypeInfo) = 0;
 
-	virtual void BulkAddEntity(double Time, TConstArrayView<uint64> Entities, TConstArrayView<uint64> ArchetypeIDs) = 0;
-	virtual void BulkMoveEntity(double Time, TConstArrayView<uint64> Entities, TConstArrayView<uint64> ArchetypeIDs) = 0;
-	virtual void BulkDestroyEntity(double Time, TConstArrayView<uint64> Entities) = 0;
+	virtual void BulkAddEntity(double RecordingTime, double ProfileTime, TConstArrayView<uint64> Entities, TConstArrayView<uint64> ArchetypeIDs) = 0;
+	virtual void BulkMoveEntity(double RecordingTime, double ProfileTime, TConstArrayView<uint64> Entities, TConstArrayView<uint64> ArchetypeIDs) = 0;
+	virtual void BulkDestroyEntity(double RecordingTime, double ProfileTime, TConstArrayView<uint64> Entities) = 0;
 
 	/**
 	 * Append a new begin event of a region from the trace session.

@@ -29,8 +29,7 @@ public:
 		uint32 FrameIndex = 0;
 	};
 
-	/** Rebuild indices from the provider if GetUpdateCounter() has changed.
-	 * Converts event times from ProfileTime to RecordingTime using the IFrameProvider. */
+	/** Rebuild indices from the provider if GetUpdateCounter() has changed. */
 	void Update(const IMassTraceProvider& Provider,
 		const TraceServices::IAnalysisSession& Session);
 
@@ -55,10 +54,13 @@ public:
 	}
 
 private:
-	/** Convert event times from ProfileTime to ElapsedTime (recording time). */
+	/** Resolve frame indices from ProfileTime and ensure Event.Time is in ElapsedTime
+	 * (recording time) space. New traces already carry correct ElapsedTime from emission;
+	 * old traces lacking the RecordingTime field have Time == ProfileTime and are normalized
+	 * relative to the first frame's start time as a backward-compatibility fallback. */
 	void ConvertTimesToRecordingTime(const TraceServices::IAnalysisSession& Session);
 
-	/** Entity ID -> array of events, sorted by ascending time after Update() */
+	/** Entity ID -> array of events, sorted by ascending ProfileTime after Update() */
 	TMap<uint64, TArray<FCachedEntityEventRecord>> EntityEvents;
 
 	/** Archetype ID -> set of entity IDs that reference it */

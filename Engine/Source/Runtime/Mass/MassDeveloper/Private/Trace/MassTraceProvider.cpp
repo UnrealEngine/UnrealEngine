@@ -158,12 +158,13 @@ void FMassTraceProvider::AddArchetype(const FArchetypeInfo& ArchetypeInfo)
 	}
 }
 
-void FMassTraceProvider::BulkAddEntity(const double Time, const TConstArrayView<uint64> Entities, const TConstArrayView<uint64> ArchetypeIDs)
+void FMassTraceProvider::BulkAddEntity(const double RecordingTime, const double ProfileTime, const TConstArrayView<uint64> Entities, const TConstArrayView<uint64> ArchetypeIDs)
 {
 	EditAccessCheck();
 
 	FEntityEventRecord Row;
-	Row.Time = Time;
+	Row.Time = RecordingTime;
+	Row.ProfileTime = ProfileTime;
 	Row.Operation = EEntityEventType::Created;
 
 	for (int32 Index = 0, End = Entities.Num(); Index < End; Index++)
@@ -174,12 +175,13 @@ void FMassTraceProvider::BulkAddEntity(const double Time, const TConstArrayView<
 	}
 }
 
-void FMassTraceProvider::BulkMoveEntity(const double Time, const TConstArrayView<uint64> Entities, const TConstArrayView<uint64> ArchetypeIDs)
+void FMassTraceProvider::BulkMoveEntity(const double RecordingTime, const double ProfileTime, const TConstArrayView<uint64> Entities, const TConstArrayView<uint64> ArchetypeIDs)
 {
 	EditAccessCheck();
 
 	FEntityEventRecord Row;
-	Row.Time = Time;
+	Row.Time = RecordingTime;
+	Row.ProfileTime = ProfileTime;
 	Row.Operation = EEntityEventType::ArchetypeChange;
 
 	for (int32 Index = 0, End = Entities.Num(); Index < End; Index++)
@@ -190,12 +192,13 @@ void FMassTraceProvider::BulkMoveEntity(const double Time, const TConstArrayView
 	}
 }
 
-void FMassTraceProvider::BulkDestroyEntity(const double Time, const TConstArrayView<uint64> Entities)
+void FMassTraceProvider::BulkDestroyEntity(const double RecordingTime, const double ProfileTime, const TConstArrayView<uint64> Entities)
 {
 	EditAccessCheck();
 
 	FEntityEventRecord Row;
-	Row.Time = Time;
+	Row.Time = RecordingTime;
+	Row.ProfileTime = ProfileTime;
 	Row.Operation = EEntityEventType::Destroyed;
 	Row.ArchetypeID = 0;
 

@@ -225,20 +225,17 @@ void SMassEntityDetailsView::Tick(const FGeometry& AllottedGeometry, const doubl
 	const double ScrubTime = IRewindDebugger::Instance()->GetScrubTime();
 	SetScrubTime(ScrubTime);
 
-	uint64 CurrentArchetype = 0;
-	uint64 PreviousArchetype = 0;
-	int32 MergeCount = 0;
-	TArray<uint64> BatchArchetypeIds;
-	ResolveArchetypesAtScrubTime(CurrentArchetype, PreviousArchetype, MergeCount, BatchArchetypeIds);
+	const FArchetypeResolution Resolution = ResolveArchetypesAtScrubTime();
 
-	if (CurrentArchetype != LastDisplayedArchetypeId ||
-		PreviousArchetype != LastDisplayedPreviousArchetypeId ||
-		MergeCount != LastDisplayedMergeCount)
+	if (Resolution.CurrentArchetype != LastDisplayedArchetypeId ||
+		Resolution.PreviousArchetype != LastDisplayedPreviousArchetypeId ||
+		Resolution.MergeCount != LastDisplayedMergeCount)
 	{
-		LastDisplayedArchetypeId = CurrentArchetype;
-		LastDisplayedPreviousArchetypeId = PreviousArchetype;
-		LastDisplayedMergeCount = MergeCount;
-		LastBatchArchetypeIds = MoveTemp(BatchArchetypeIds);
+		LastDisplayedArchetypeId = Resolution.CurrentArchetype;
+		LastDisplayedPreviousArchetypeId = Resolution.PreviousArchetype;
+		LastDisplayedArchetypeBeforeBatch = Resolution.ArchetypeBeforeBatch;
+		LastDisplayedMergeCount = Resolution.MergeCount;
+		LastBatchArchetypeIds = Resolution.BatchArchetypeIds;
 		RebuildFragmentList();
 	}
 }
@@ -250,24 +247,19 @@ TSharedRef<ITableRow> SMassEntityDetailsView::OnGenerateRow(
 	return SNew(SMassArchetypeDiffRow, OwnerTable).Entry(Entry);
 }
 
-void SMassEntityDetailsView::ResolveArchetypesAtScrubTime(uint64& OutCurrentArchetype, uint64& OutPreviousArchetype,
-	int32& OutMergeCount, TArray<uint64>& OutBatchArchetypeIds) const
+SMassEntityDetailsView::FArchetypeResolution SMassEntityDetailsView::ResolveArchetypesAtScrubTime() const
 {
 	using namespace UE::Mass::Trace;
 
-	OutCurrentArchetype = 0;
-	OutPreviousArchetype = 0;
-	OutMergeCount = 0;
-	OutBatchArchetypeIds.Reset();
+	FArchetypeResolution Result;
 
 	if (!Cache)
 	{
-		return;
+		return Result;
 	}
 
 	TConstArrayView<FEntityEventCache::FCachedEntityEventRecord> Events = Cache->GetEntityEvents(EntityId);
 	uint32 LastFrameIndex = MAX_uint32;
-	uint64 ArchetypeBeforeCurrentBatch = 0;
 	int32 CurrentBatchChangeCount = 0;
 	TArray<uint64> CurrentBatchArchetypeIds;
 
@@ -278,29 +270,34 @@ void SMassEntityDetailsView::ResolveArchetypesAtScrubTime(uint64& OutCurrentArch
 			break;
 		}
 
+		// Track same-frame batching using FrameIndex (resolved from ProfileTime)
 		if (Record.FrameIndex != LastFrameIndex)
 		{
-			ArchetypeBeforeCurrentBatch = OutCurrentArchetype;
+			Result.ArchetypeBeforeBatch = Result.CurrentArchetype;
 			LastFrameIndex = Record.FrameIndex;
 			CurrentBatchChangeCount = 0;
 			CurrentBatchArchetypeIds.Reset();
 		}
 
+		// Previous archetype is always the archetype from the prior event
 		switch (Record.Operation)
 		{
 		case EEntityEventType::Created:
-			ArchetypeBeforeCurrentBatch = 0;
-			OutCurrentArchetype = Record.ArchetypeID;
+			Result.ArchetypeBeforeBatch = 0;
+			Result.PreviousArchetype = 0;
+			Result.CurrentArchetype = Record.ArchetypeID;
 			CurrentBatchArchetypeIds.Add(Record.ArchetypeID);
 			CurrentBatchChangeCount++;
 			break;
 		case EEntityEventType::ArchetypeChange:
-			OutCurrentArchetype = Record.ArchetypeID;
+			Result.PreviousArchetype = Result.CurrentArchetype;
+			Result.CurrentArchetype = Record.ArchetypeID;
 			CurrentBatchArchetypeIds.Add(Record.ArchetypeID);
 			CurrentBatchChangeCount++;
 			break;
 		case EEntityEventType::Destroyed:
-			OutCurrentArchetype = 0;
+			Result.PreviousArchetype = Result.CurrentArchetype;
+			Result.CurrentArchetype = 0;
 			CurrentBatchChangeCount++;
 			break;
 		default:
@@ -308,9 +305,21 @@ void SMassEntityDetailsView::ResolveArchetypesAtScrubTime(uint64& OutCurrentArch
 		}
 	}
 
-	OutPreviousArchetype = ArchetypeBeforeCurrentBatch;
-	OutMergeCount = CurrentBatchChangeCount;
-	OutBatchArchetypeIds = MoveTemp(CurrentBatchArchetypeIds);
+	// When the batch starts with entity creation (ArchetypeBeforeBatch == 0)
+	// but has subsequent changes, promote the Created archetype from the batch
+	// into the diff base so the details view shows what changed since creation.
+	// Remove it from the batch list so the substep walk doesn't compare it
+	// against itself at step 0.
+	if (Result.ArchetypeBeforeBatch == 0 && CurrentBatchChangeCount > 1 && CurrentBatchArchetypeIds.Num() > 0)
+	{
+		Result.ArchetypeBeforeBatch = CurrentBatchArchetypeIds[0];
+		CurrentBatchArchetypeIds.RemoveAt(0);
+		CurrentBatchChangeCount--;
+	}
+
+	Result.MergeCount = CurrentBatchChangeCount;
+	Result.BatchArchetypeIds = MoveTemp(CurrentBatchArchetypeIds);
+	return Result;
 }
 
 void SMassEntityDetailsView::RebuildFragmentList()
@@ -320,7 +329,10 @@ void SMassEntityDetailsView::RebuildFragmentList()
 	FragmentEntries.Reset();
 
 	const uint64 ArchetypeAtScrubTime = LastDisplayedArchetypeId;
-	const uint64 PreviousArchetypeId = LastDisplayedPreviousArchetypeId;
+	// Use the archetype before the current frame's batch for the diff.
+	// For a single change this equals the per-event previous; for merged
+	// changes it captures the full delta across all steps in the frame.
+	const uint64 PreviousArchetypeId = LastDisplayedArchetypeBeforeBatch;
 
 	// Update merge info text
 	if (LastDisplayedMergeCount > 1 && PreviousArchetypeId != 0)
@@ -398,15 +410,30 @@ void SMassEntityDetailsView::RebuildFragmentList()
 		}
 	}
 
-	// Step attribution for merged batches
+	// Step attribution for merged batches — walk through each intermediate archetype
+	// in the same-frame batch to determine at which step each fragment was added/removed.
 	TMap<uint64, int32> AddedAtStep;
 	TMap<uint64, int32> RemovedAtStep;
 	TSet<uint64> ReaddedIds;
 
-	if (LastDisplayedMergeCount > 1 && PreviousArchetype)
+	if (LastDisplayedMergeCount > 1 && LastDisplayedArchetypeBeforeBatch != 0)
 	{
 		TraceServices::FProviderReadScopeLock ReadLock(MassTraceProvider);
-		TSet<uint64> StepFragmentIds = PreviousFragmentIds;
+
+		// Start the substep walk from the archetype the entity was in before the
+		// first event in this frame's batch — not from the previous event's archetype,
+		// which may be from an entirely different point in the timeline.
+		TSet<uint64> StepFragmentIds;
+		if (const FArchetypeInfo* BatchStartArchetype = MassTraceProvider.FindArchetypeById(LastDisplayedArchetypeBeforeBatch))
+		{
+			for (const FFragmentInfo* Fragment : BatchStartArchetype->Fragments)
+			{
+				if (Fragment)
+				{
+					StepFragmentIds.Add(Fragment->Id);
+				}
+			}
+		}
 
 		for (int32 StepIdx = 0; StepIdx < LastBatchArchetypeIds.Num(); ++StepIdx)
 		{
@@ -459,7 +486,7 @@ void SMassEntityDetailsView::RebuildFragmentList()
 		}
 	}
 
-	// Build entries
+	// Build entries — diff between previous event's archetype and current
 	for (const FFragmentInfo* Fragment : CurrentArchetype->Fragments)
 	{
 		if (!Fragment)

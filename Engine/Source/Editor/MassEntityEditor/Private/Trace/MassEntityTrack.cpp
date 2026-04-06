@@ -296,6 +296,60 @@ bool FEntityTrack::HasDebugDataInternal() const
 	return Cache->GetEntityEvents(EntityId).Num() > 0;
 }
 
+FText FEntityTrack::GetStepCommandTooltipInternal(const RewindDebugger::EStepMode StepMode) const
+{
+	using RewindDebugger::EStepMode;
+	switch (StepMode)
+	{
+	case EStepMode::Forward:
+		return LOCTEXT("StepForwardTooltip", "Step to next event in Mass Entity track");
+	case EStepMode::Backward:
+		return LOCTEXT("StepBackwardTooltip", "Step to previous event in Mass Entity track");
+	default:
+		ensureMsgf(false, TEXT("Unhandled step mode value: %d"), StepMode);
+		break;
+	}
+	return {};
+}
+
+TOptional<double> FEntityTrack::GetStepFrameTimeInternal(const RewindDebugger::EStepMode StepMode, const FScrubTimeInformation& CurrentScrubTime) const
+{
+	const TConstArrayView<FEntityEventCache::FCachedEntityEventRecord> Events = Cache->GetEntityEvents(EntityId);
+	if (Events.Num() == 0)
+	{
+		return {};
+	}
+
+	const double ScrubTime = CurrentScrubTime.ElapsedTime;
+
+	using RewindDebugger::EStepMode;
+	if (StepMode == EStepMode::Forward)
+	{
+		// Find the first event strictly after the current scrub time
+		for (const FEntityEventCache::FCachedEntityEventRecord& Event : Events)
+		{
+			if (Event.Time > ScrubTime + UE_DOUBLE_SMALL_NUMBER)
+			{
+				return Event.Time;
+			}
+		}
+	}
+	else
+	{
+		// Find the last event strictly before the current scrub time
+		for (int32 Index = Events.Num() - 1; Index >= 0; --Index)
+		{
+			if (Events[Index].Time < ScrubTime - UE_DOUBLE_SMALL_NUMBER)
+			{
+				return Events[Index].Time;
+			}
+		}
+	}
+
+	// No more events in this direction — preserve current position
+	return ScrubTime;
+}
+
 } // namespace UE::Mass::Trace
 
 #undef LOCTEXT_NAMESPACE

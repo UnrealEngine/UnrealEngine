@@ -39,6 +39,8 @@ private:
 		return EntityId;
 	}
 	virtual bool HasDebugDataInternal() const override;
+	virtual FText GetStepCommandTooltipInternal(RewindDebugger::EStepMode StepMode) const override;
+	virtual TOptional<double> GetStepFrameTimeInternal(RewindDebugger::EStepMode StepMode, const FScrubTimeInformation& CurrentScrubTime) const override;
 
 	TSharedPtr<SEventTimelineView::FTimelineEventData> GetEventData() const;
 
