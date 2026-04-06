@@ -118,6 +118,16 @@ errno_t Detoured__get_wpgmptr(wchar_t** pValue)
 	return 0;
 }
 
+static WCHAR* g_fake_wpgmptr = g_virtualApplication.data;
+
+WCHAR** Detoured___p__wpgmptr()
+{
+	DETOURED_CALL(__p__wpgmptr);
+	DEBUG_LOG_DETOURED(L"__p__wpgmptr", L"(%ls)", g_virtualApplication.data);
+	return &g_fake_wpgmptr;
+}
+
+
 #if UBA_DEBUG_LOG_ENABLED
 const wchar_t* WaccessResultToString(errno_t res)
 {

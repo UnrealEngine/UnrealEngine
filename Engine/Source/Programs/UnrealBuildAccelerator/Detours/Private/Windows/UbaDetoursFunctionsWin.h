@@ -184,6 +184,7 @@
 	DETOURED_FUNCTION(_wfullpath) \
 	DETOURED_FUNCTION(_fullpath) \
 	DETOURED_FUNCTION(_get_wpgmptr) \
+	DETOURED_FUNCTION(__p__wpgmptr) \
 	DETOURED_FUNCTION(_waccess_s) \
 	DETOURED_FUNCTION(_wspawnl) \
 	DETOURED_FUNCTION(_get_osfhandle) \
