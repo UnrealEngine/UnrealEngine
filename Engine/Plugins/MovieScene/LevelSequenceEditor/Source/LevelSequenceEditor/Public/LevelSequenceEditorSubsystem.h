@@ -30,6 +30,13 @@ struct FMovieScenePossessable;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogLevelSequenceEditor, Log, All);
 
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceGlobalTimeChanged);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequencePlayEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceStopEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceRecordEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceBeginScrubbingEvent);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnLevelSequenceEndScrubbingEvent);
+
 class ACineCameraActor;
 class FExtender;
 class FMenuBuilder;
@@ -113,6 +120,30 @@ public:
 	/** Retrieve the curve editor */
 	UFUNCTION(BlueprintPure, Category = "Level Sequence Editor")
 	UE_API USequencerCurveEditorObject* GetCurveEditor();
+
+	/** Called when the global time changes in the active sequencer */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequenceGlobalTimeChanged OnGlobalTimeChanged;
+
+	/** Called when the active sequencer begins playing */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequencePlayEvent OnPlayEvent;
+
+	/** Called when the active sequencer stops playing */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequenceStopEvent OnStopEvent;
+
+	/** Called when the active sequencer toggles recording */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequenceRecordEvent OnRecordEvent;
+
+	/** Called when the user begins scrubbing in the active sequencer */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequenceBeginScrubbingEvent OnBeginScrubbingEvent;
+
+	/** Called when the user ends scrubbing in the active sequencer */
+	UPROPERTY(BlueprintAssignable, Category = "Level Sequence Editor")
+	FOnLevelSequenceEndScrubbingEvent OnEndScrubbingEvent;
 
 	/** Add existing actors to Sequencer. Tracks will be automatically added based on default track settings. */
 	UFUNCTION(BlueprintCallable, Category = "Level Sequence Editor")
@@ -344,6 +375,26 @@ private:
 	UE_API void RebindComponentMenu(FMenuBuilder& MenuBuilder);
 
 	UMovieSceneBindingPropertyInfoList* GetBindingPropertyInfoList(TSharedRef<ISequencer> Sequencer);
+
+	UE_API void CreatePlaybackDelegates(TSharedRef<ISequencer> InSequencer);
+
+	void HandleGlobalTimeChanged();
+	void HandlePlayEvent();
+	void HandleStopEvent();
+	void HandleRecordEvent();
+	void HandleBeginScrubbingEvent();
+	void HandleEndScrubbingEvent();
+
+	struct FSequencerPlaybackDelegateHandles
+	{
+		FDelegateHandle GlobalTimeChanged;
+		FDelegateHandle PlayEvent;
+		FDelegateHandle StopEvent;
+		FDelegateHandle RecordEvent;
+		FDelegateHandle BeginScrubbing;
+		FDelegateHandle EndScrubbing;
+	};
+	TMap<TWeakPtr<ISequencer>, FSequencerPlaybackDelegateHandles> SequencerPlaybackDelegateHandles;
 
 	FDelegateHandle OnSequencerCreatedHandle;
 

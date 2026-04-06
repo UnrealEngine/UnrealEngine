@@ -685,6 +685,8 @@ void ULevelSequenceEditorSubsystem::OnSequencerCreated(TSharedRef<ISequencer> In
 	Sequencers.Add(TWeakPtr<ISequencer>(InSequencer));
 	InSequencer->OnCloseEvent().AddUObject(this, &ULevelSequenceEditorSubsystem::OnSequencerClosed);
 
+	CreatePlaybackDelegates(InSequencer);
+
 	// Create a new binding list that will be used with the sequencer that was just added
 	UMovieSceneBindingPropertyInfoList* BindingPropertyInfoList = GetBindingPropertyInfoList(InSequencer);
 	if (!BindingPropertyInfoList)
@@ -703,7 +705,58 @@ void ULevelSequenceEditorSubsystem::OnSequencerClosed(TSharedRef<ISequencer> InS
 		BindingPropertyInfoLists.RemoveAt(IndexToRemove);
 	}
 
+	if (FSequencerPlaybackDelegateHandles* Handles = SequencerPlaybackDelegateHandles.Find(InSequencer))
+	{
+		InSequencer->OnGlobalTimeChanged().Remove(Handles->GlobalTimeChanged);
+		InSequencer->OnPlayEvent().Remove(Handles->PlayEvent);
+		InSequencer->OnStopEvent().Remove(Handles->StopEvent);
+		InSequencer->OnRecordEvent().Remove(Handles->RecordEvent);
+		InSequencer->OnBeginScrubbingEvent().Remove(Handles->BeginScrubbing);
+		InSequencer->OnEndScrubbingEvent().Remove(Handles->EndScrubbing);
+		SequencerPlaybackDelegateHandles.Remove(InSequencer);
+	}
+
 	TrackRowMetadataHelperList.Empty();
+}
+
+void ULevelSequenceEditorSubsystem::CreatePlaybackDelegates(TSharedRef<ISequencer> InSequencer)
+{
+	FSequencerPlaybackDelegateHandles Handles;
+	Handles.GlobalTimeChanged = InSequencer->OnGlobalTimeChanged().AddUObject(this, &ULevelSequenceEditorSubsystem::HandleGlobalTimeChanged);
+	Handles.PlayEvent         = InSequencer->OnPlayEvent().AddUObject(this, &ULevelSequenceEditorSubsystem::HandlePlayEvent);
+	Handles.StopEvent         = InSequencer->OnStopEvent().AddUObject(this, &ULevelSequenceEditorSubsystem::HandleStopEvent);
+	Handles.RecordEvent       = InSequencer->OnRecordEvent().AddUObject(this, &ULevelSequenceEditorSubsystem::HandleRecordEvent);
+	Handles.BeginScrubbing    = InSequencer->OnBeginScrubbingEvent().AddUObject(this, &ULevelSequenceEditorSubsystem::HandleBeginScrubbingEvent);
+	Handles.EndScrubbing      = InSequencer->OnEndScrubbingEvent().AddUObject(this, &ULevelSequenceEditorSubsystem::HandleEndScrubbingEvent);
+	SequencerPlaybackDelegateHandles.Add(InSequencer, Handles);
+}
+
+void ULevelSequenceEditorSubsystem::HandleGlobalTimeChanged() 
+{
+	OnGlobalTimeChanged.Broadcast(); 
+}
+
+void ULevelSequenceEditorSubsystem::HandlePlayEvent() 
+{
+	OnPlayEvent.Broadcast(); 
+}
+
+void ULevelSequenceEditorSubsystem::HandleStopEvent()  
+{
+	OnStopEvent.Broadcast(); 
+}
+void ULevelSequenceEditorSubsystem::HandleRecordEvent()  
+{ 
+	OnRecordEvent.Broadcast(); 
+}
+void ULevelSequenceEditorSubsystem::HandleBeginScrubbingEvent() 
+{
+	OnBeginScrubbingEvent.Broadcast(); 
+}
+
+void ULevelSequenceEditorSubsystem::HandleEndScrubbingEvent()   
+{ 
+	OnEndScrubbingEvent.Broadcast(); 
 }
 
 void ULevelSequenceEditorSubsystem::AddBindingDetailCustomizations(TSharedRef<IDetailsView> DetailsView, TSharedPtr<ISequencer> ActiveSequencer, FGuid BindingGuid)
