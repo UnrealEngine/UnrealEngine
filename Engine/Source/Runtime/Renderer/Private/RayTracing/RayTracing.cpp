@@ -527,6 +527,9 @@ namespace RayTracing
 		UE::Tasks::FTaskEvent GatherDynamicRayTracingInstancesPrerequisites{ UE_SOURCE_LOCATION };
 		bool bGatherDynamicRayTracingInstancesPrerequisitesTriggered = false;
 
+		// This task adds dynamic instances and allocates dynamic ranges in the SBT.
+		UE::Tasks::FTask AddDynamicInstancesTask;
+
 		UE::Tasks::FTask VisibleRayTracingShaderBindingsFinalizeTask;
 		FRayTracingShaderBindingDataOneFrameArray VisibleShaderBindings;
 
@@ -2192,13 +2195,15 @@ namespace RayTracing
 		UE::Tasks::FTaskEvent AddInstancesTaskEvent{ UE_SOURCE_LOCATION };
 
 		// This adds final dynamic instances to the ray tracing scene and must be done before FRayTracingScene::BuildInitializationData().
-		AddInstancesTaskEvent.AddPrerequisites(TaskData.AddInstancesPipe.Launch(UE_SOURCE_LOCATION,
+		TaskData.AddDynamicInstancesTask = TaskData.AddInstancesPipe.Launch(UE_SOURCE_LOCATION,
 			[&TaskData, &RayTracingScene, &RayTracingSBT, SharedBufferGenerationID]
 			{
 				FTaskTagScope TaskTagScope(ETaskTag::EParallelRenderingThread);
 
 				AddDynamicInstancesToRayTracingScene(TaskData, RayTracingScene, RayTracingSBT, SharedBufferGenerationID);
-			}));
+			});
+
+		AddInstancesTaskEvent.AddPrerequisites(TaskData.AddDynamicInstancesTask);
 
 		for (FGatherInstancesViewTaskData& ViewTaskData : TaskData.ViewTaskDatas)
 		{
@@ -2303,6 +2308,10 @@ namespace RayTracing
 			UE::Tasks::Wait(View->AddDynamicRayTracingMeshBatchTaskList);
 			View->AddDynamicRayTracingMeshBatchTaskList.Empty();
 		}
+
+		// Wait for AddDynamicInstancesToRayTracingScene to complete since
+		// it also allocates dynamic ranges in the SBT (increasing MaxNumDynamicGeometrySegments).
+		TaskData.AddDynamicInstancesTask.Wait();
 	}
 
 	bool FinishGatherVisibleShaderBindings(FGatherInstancesTaskData& TaskData)
