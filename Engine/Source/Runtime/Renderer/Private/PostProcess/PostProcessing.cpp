@@ -2713,10 +2713,17 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 
 	FVisualizeBufferContext VisualizeBufferContext{};
 
+	// Local exposure state
+	FLocalExposureParameters LocalExposureParameters;
+	FRDGTextureRef LocalExposureBilateralGridTexture = nullptr;
+	FRDGTextureRef LocalExposureBlurredLogLumTexture = nullptr;
+	FExposureFusionData ExposureFusionData;
+
 	enum class EPass : uint32
 	{
 		Distortion,
 		SunMask,
+		LocalExposure,
 		BloomSetup,
 		DepthOfField,
 		Bloom,
@@ -2764,6 +2771,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	{
 		TEXT("Distortion"),
 		TEXT("SunMask"),
+		TEXT("LocalExposure"),
 		TEXT("BloomSetup"),
 		TEXT("DepthOfField"),
 		TEXT("Bloom"),
@@ -2966,10 +2974,18 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 
 		bool bUseSeparateTranslucency = IsMobileSeparateTranslucencyActive(View);
 
+		const bool bLocalExposureEnabled =
+			(!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureHighlightContrastScale, 1.0f) ||
+			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureShadowContrastScale, 1.0f) ||
+			View.FinalPostProcessSettings.LocalExposureHighlightContrastCurve ||
+			View.FinalPostProcessSettings.LocalExposureShadowContrastCurve ||
+			!FMath::IsNearlyEqual(View.FinalPostProcessSettings.LocalExposureDetailStrength, 1.0f));
+
 		const FPostProcessMaterialChain PostProcessMaterialAfterTonemappingChain = GetPostProcessMaterialChain(View, BL_SceneColorAfterTonemapping);
 
 		PassSequence.SetEnabled(EPass::Distortion, bUseDistortion);
 		PassSequence.SetEnabled(EPass::SunMask, bUseSun || bUseDof);
+		PassSequence.SetEnabled(EPass::LocalExposure, bLocalExposureEnabled);
 		PassSequence.SetEnabled(EPass::EyeAdaptation, bUseBasicEyeAdaptation || bUseHistogramEyeAdaptation);
 		PassSequence.SetEnabled(EPass::BloomSetup, bUseSun || bUseMobileDof || bUseBloom || PassSequence.IsEnabled(EPass::EyeAdaptation));
 		PassSequence.SetEnabled(EPass::DepthOfField, bUseDof);
@@ -3065,6 +3081,36 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 				bMetalMSAAHDRDecode = false;
 			}
 			//@todo Ronin sunmask pass isnt clipping to image only.
+		}
+
+		// Mobile local exposure
+		if (PassSequence.IsEnabled(EPass::LocalExposure))
+		{
+			PassSequence.AcceptPass(EPass::LocalExposure);
+			const ELocalExposureMethod LocalExposureMethod = View.FinalPostProcessSettings.LocalExposureMethod;
+
+			FScreenPassTextureSlice LocalExposureSceneColor = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, SceneColor);
+
+			if (LocalExposureMethod == ELocalExposureMethod::Bilateral)
+			{
+				LocalExposureBilateralGridTexture = AddLocalExposurePass(GraphBuilder, View, EyeAdaptationParameters, LocalExposureSceneColor);
+			}
+
+			LocalExposureParameters = GetLocalExposureParameters(View, LocalExposureSceneColor.ViewRect.Size(), EyeAdaptationParameters);
+
+			if (LocalExposureMethod == ELocalExposureMethod::Bilateral && LocalExposureBilateralGridTexture != nullptr && View.FinalPostProcessSettings.LocalExposureBlurredLuminanceBlend > 0.0f)
+			{
+				LocalExposureBlurredLogLumTexture = AddLocalExposureBlurredLogLuminancePass(
+					GraphBuilder, View, EyeAdaptationParameters, LocalExposureSceneColor);
+			}
+
+			if (LocalExposureMethod == ELocalExposureMethod::Fusion && LastEyeAdaptationBuffer)
+			{
+				ExposureFusionData = AddLocalExposureFusionPass(
+					GraphBuilder, View, EyeAdaptationParameters,
+					LastEyeAdaptationBuffer, LocalExposureParameters,
+					LocalExposureSceneColor);
+			}
 		}
 
 		FMobileBloomSetupOutputs BloomSetupOutputs;
@@ -3442,6 +3488,7 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	{
 		PassSequence.SetEnabled(EPass::Distortion, false);
 		PassSequence.SetEnabled(EPass::SunMask, false);
+		PassSequence.SetEnabled(EPass::LocalExposure, false);
 		PassSequence.SetEnabled(EPass::BloomSetup, false);
 		PassSequence.SetEnabled(EPass::DepthOfField, false);
 		PassSequence.SetEnabled(EPass::Bloom, false);
@@ -3529,6 +3576,12 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 			TonemapperInputs.bGammaOnly = bDoGammaOnly;
 			TonemapperInputs.bMetalMSAAHDRDecode = bMetalMSAAHDRDecode;
 			TonemapperInputs.EyeAdaptationBuffer = bUseEyeAdaptation ? LastEyeAdaptationBuffer : nullptr;
+
+			// Local exposure
+			TonemapperInputs.LocalExposureBilateralGridTexture = LocalExposureBilateralGridTexture;
+			TonemapperInputs.BlurredLogLuminanceTexture = LocalExposureBlurredLogLumTexture;
+			TonemapperInputs.ExposureFusion = FScreenPassTextureSlice::CreateFromScreenPassTexture(GraphBuilder, ExposureFusionData.Result);
+			TonemapperInputs.LocalExposureParameters = &LocalExposureParameters;
 
 			SceneColor = AddTonemapPass(GraphBuilder, View, TonemapperInputs);
 		}
