@@ -107,6 +107,10 @@ namespace EpicGames.Perforce
 						break;
 					}
 				}
+				if (perforceFileName == "p4.exe")
+				{
+					perforceFileName = "p4"; // Fall back to PATH lookup
+				}
 			}
 			return perforceFileName;
 		}
