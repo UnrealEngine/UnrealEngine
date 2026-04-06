@@ -103,8 +103,9 @@ export async function chooseBestWorkspaceForUser(p4: PerforceContext, user: stri
 			// find the stream with the closest match
 			let target_match = 0
 			for (let def of workspaces) {
-				const matchlen = def.Stream ? matchPrefix(def.Stream.toLowerCase(), branch_stream) : 0
-				if (matchlen == branch_stream.length) {
+				const defStream = def.Stream ? def.Stream.toLowerCase() : ''
+				const matchlen = def.Stream ? matchPrefix(defStream, branch_stream) : 0
+				if (matchlen == branch_stream.length && matchlen == defStream.length) {
 					if (await p4.getWorkspaceEdgeServer(def.client) !== false) {
 						return def
 					}
