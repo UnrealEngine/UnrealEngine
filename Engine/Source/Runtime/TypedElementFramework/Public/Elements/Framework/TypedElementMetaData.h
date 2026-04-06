@@ -120,6 +120,17 @@ namespace UE::Editor::DataStorage
 			TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const;
 		template<typename Column>
 		FMetaDataEntryView FindForColumn(FName AttributeName) const;
+
+		/** First tries FindForColumn and if unsuccessful, calls FindGeneric. */
+		TYPEDELEMENTFRAMEWORK_API FMetaDataEntryView FindForColumnOrGeneric(
+			TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const;
+		template<typename Column>
+		FMetaDataEntryView FindForColumnOrGeneric(FName AttributeName) const;
+		/** Tries FindForColumn for each given column in order until successful, otherwise calls FindGeneric. */
+		TYPEDELEMENTFRAMEWORK_API FMetaDataEntryView FindForColumnsOrGeneric(
+			const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns, FName AttributeName) const;
+		template<typename... Columns>
+		FMetaDataEntryView FindForColumnsOrGeneric(FName AttributeName) const;
 	};
 
 	/**

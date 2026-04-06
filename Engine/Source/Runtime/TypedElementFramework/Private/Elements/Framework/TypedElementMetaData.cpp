@@ -143,6 +143,24 @@ namespace UE::Editor::DataStorage
 		return FMetaDataEntryView();
 	}
 
+	FMetaDataEntryView FMetaDataView::FindForColumnOrGeneric(TWeakObjectPtr<const UScriptStruct> Column, FName AttributeName) const
+	{
+		FMetaDataEntryView ColumnMetaData = FindForColumn(Column, AttributeName);
+		return ColumnMetaData.IsSet() ? ColumnMetaData : FindGeneric(AttributeName);
+	}
+
+	FMetaDataEntryView FMetaDataView::FindForColumnsOrGeneric(const TConstArrayView<TWeakObjectPtr<const UScriptStruct>> Columns, FName AttributeName) const
+	{
+		for (const TWeakObjectPtr<const UScriptStruct>& Column : Columns)
+		{
+			FMetaDataEntryView ColumnMetaData = FindForColumn(Column, AttributeName);
+			if (ColumnMetaData.IsSet())
+			{
+				return ColumnMetaData;
+			}
+		}
+		return FindGeneric(AttributeName);
+	}
 
 
 	//
