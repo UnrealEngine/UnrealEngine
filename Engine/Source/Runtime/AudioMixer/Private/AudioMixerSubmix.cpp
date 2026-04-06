@@ -1453,6 +1453,11 @@ namespace Audio
 			CSV_SCOPED_TIMING_STAT(Audio, SubmixSource);
 			CONDITIONAL_SCOPE_CYCLE_COUNTER(STAT_AudioMixerSubmixSource, (MixerSourceIds.Num() > 0));
 
+			// Pre-size the scratch buffer to match InputBuffer so it never needs to grow mid-loop.
+			// FilterScratchBuffer is a member, so its backing allocation persists across MixBuffer()
+			// calls; SetNumUninitialized only reallocates if the current capacity is insufficient.
+			FilterScratchBuffer.SetNumUninitialized(InputBuffer.Num());
+
 			// Loop through this submix's sound sources
 			for (const auto& MixerSourceVoiceIter : MixerSourceIds)
 			{
@@ -1460,8 +1465,8 @@ namespace Audio
 				const float SendLevel = MixerSourceVoiceIter.Value.SendLevel;
 				const EMixerSourceSubmixSendStage SubmixSendStage = MixerSourceVoiceIter.Value.SubmixSendStage;
 
-				MixerDevice->GetSourceManager()->MixOutputBuffers(SourceId, NumChannels, SendLevel, SubmixSendStage, InputBuffer);
-				
+				MixerDevice->GetSourceManager()->MixOutputBuffers(SourceId, NumChannels, SendLevel, SubmixSendStage, GetId(), FilterScratchBuffer, InputBuffer);
+
 				// Check the buffer after each voice mix to catch any bad values.
 				AUDIO_CHECK_BUFFER_NAMED_MSG(InputBuffer, TEXT("Submix SourceMix"), TEXT("Submix: %s"), *GetName());
 			}

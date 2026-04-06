@@ -17,11 +17,11 @@ namespace Audio
 
 	void FInterpolatedLPF::Init(float InSampleRate, int32 InNumChannels)
 	{
+		checkf(InNumChannels > 0, TEXT("FInterpolatedLPF::Init called with InNumChannels <= 0"));
 		SampleRate = InSampleRate;
 		NumChannels = InNumChannels;
 		CutoffFrequency = -1.0f;
 		Z1.Init(0.0f, NumChannels);
-		Z1Data = Z1.GetData();
 		Reset();
 	}
 
@@ -41,7 +41,7 @@ namespace Audio
 
 			const float NormalizedFreq = FMath::Clamp(2.0f * GetCutoffFrequency() / SampleRate, 0.0f, 1.0f);
 			B1Target = FMath::Exp(-PI * NormalizedFreq);
-			B1Delta = (B1Target - B1Curr) / static_cast<float>(CurrInterpLength);
+			B1Delta = (CurrInterpLength > 1) ? (B1Target - B1Curr) / static_cast<float>(CurrInterpLength) : 0.0f;
 		}
 
 		if (CurrInterpLength <= 1)
@@ -52,6 +52,7 @@ namespace Audio
 
 	void FInterpolatedLPF::ProcessAudioFrame(const float* RESTRICT InputFrame, float* RESTRICT OutputFrame)
 	{
+		float* Z1Data = Z1.GetData();
 		B1Curr += B1Delta; // step forward coefficient
 
 		/*
@@ -77,6 +78,7 @@ namespace Audio
 
 	void FInterpolatedLPF::ProcessAudioBuffer(const float *RESTRICT InputBuffer, float *RESTRICT OutputBuffer, const int32 NumSamples)
 	{
+		float* Z1Data = Z1.GetData();
 		if (NumChannels == 1)
 		{
 			// keep these in registers instead of having a load\store on every loop iteration
@@ -89,7 +91,7 @@ namespace Audio
 				B1 += Delta;
 
 				const float InputSample = InputBuffer[SampleIndex];
-				float Yn = InputSample + B1Curr * (Z1D - InputSample); // LPF
+				float Yn = InputSample + B1 * (Z1D - InputSample); // LPF
 				Z1D = Yn;
 				OutputBuffer[SampleIndex] = Yn;
 			}
@@ -175,6 +177,7 @@ namespace Audio
 
 	void FInterpolatedLPF::ProcessBufferInPlace(float* InOutBuffer, const int32 NumSamples)
 	{
+		float* Z1Data = Z1.GetData();
 		if (NumChannels == 1)
 		{
 			// keep these in registers instead of having a load\store on every loop iteration
@@ -187,7 +190,7 @@ namespace Audio
 				B1 += Delta;
 
 				const float InputSample = InOutBuffer[SampleIndex];
-				float Yn = InputSample + B1Curr * (Z1D - InputSample); // LPF
+				float Yn = InputSample + B1 * (Z1D - InputSample); // LPF
 				Z1D = Yn;
 				InOutBuffer[SampleIndex] = Yn;
 			}
@@ -278,7 +281,6 @@ namespace Audio
 		B1Target = B1Curr;
 		CurrInterpLength = 0;
 		ClearMemory();
-		Z1Data = Z1.GetData();
 		bIsFirstFrequencyChange = true;
 	}
 
@@ -317,12 +319,12 @@ namespace Audio
 
 	void FInterpolatedHPF::Init(float InSampleRate, int32 InNumChannels)
 	{
+		checkf(InNumChannels > 0, TEXT("FInterpolatedHPF::Init called with InNumChannels <= 0"));
 		SampleRate = InSampleRate;
 		NyquistLimit = 0.5f * SampleRate - 1.0f;
 		NumChannels = InNumChannels;
 		CutoffFrequency = -1.0f;
 		Z1.Init(0.0f, NumChannels);
-		Z1Data = Z1.GetData();
 		Reset();
 	}
 
@@ -347,7 +349,7 @@ namespace Audio
 			const float G = Audio::FastTan(PI * GetCutoffFrequency() / SampleRate);
 
 			A0Target = G / (1.0f + G);
-			A0Delta = (A0Target - A0Curr) / static_cast<float>(CurrInterpLength);
+			A0Delta = (CurrInterpLength > 1) ? (A0Target - A0Curr) / static_cast<float>(CurrInterpLength) : 0.0f;
 		}
 
 		if (CurrInterpLength <= 1)
@@ -358,6 +360,7 @@ namespace Audio
 
 	void FInterpolatedHPF::ProcessAudioFrame(const float* RESTRICT InputFrame, float* RESTRICT OutputFrame)
 	{
+		float* Z1Data = Z1.GetData();
 		A0Curr += A0Delta; // step forward coefficient
 
 		for (int32 i = 0; i < NumChannels; ++i)
@@ -373,6 +376,7 @@ namespace Audio
 
 	void FInterpolatedHPF::ProcessAudioBuffer(const float *RESTRICT InputBuffer, float *RESTRICT OutputBuffer, const int32 NumSamples)
 	{
+		float* Z1Data = Z1.GetData();
 		if (NumChannels == 1)
 		{
 			// keep these in registers instead of having a load\store on every loop iteration
@@ -480,13 +484,121 @@ namespace Audio
 		}
 	}
 
+	void FInterpolatedHPF::ProcessBufferInPlace(float* InOutBuffer, const int32 NumSamples)
+	{
+		float* Z1Data = Z1.GetData();
+		if (NumSamples <= 0 || NumChannels <= 0)
+		{
+			return;
+		}
+
+		if (NumChannels == 1)
+		{
+			float A0 = A0Curr;
+			float Z1D = Z1Data[0];
+			float Delta = A0Delta;
+			for (int32 SampleIndex = 0; SampleIndex < NumSamples; ++SampleIndex)
+			{
+				A0 += Delta;
+
+				const float InputSample = InOutBuffer[SampleIndex];
+				const float Vn = (InputSample - Z1D) * A0;
+				const float LPF = Vn + Z1D;
+				Z1D = Vn + LPF;
+
+				InOutBuffer[SampleIndex] = InputSample - LPF;
+			}
+
+			Z1Data[0] = Z1D;
+			A0Curr = A0;
+
+			return;
+		}
+
+		int32 SampleIndex = 0;
+		const int32 NumToSimd = NumSamples & Simd4Mask;
+		if (NumChannels == 2)
+		{
+			VectorRegister4Float A0CurrVec = VectorLoadFloat1(&A0Curr);
+			VectorRegister4Float A0DeltaVec = MakeVectorRegister(A0Delta + A0Delta, A0Delta + A0Delta, A0Delta + A0Delta, A0Delta + A0Delta);
+			VectorRegister4Float Z1DataVec = MakeVectorRegister(Z1Data[0], Z1Data[1], Z1Data[0], Z1Data[1]);
+
+			if (NumToSimd)
+			{
+				A0CurrVec = VectorAdd(A0CurrVec, MakeVectorRegister(A0Delta, A0Delta, A0Delta + A0Delta, A0Delta + A0Delta));
+				}
+
+			for (; SampleIndex < NumToSimd; SampleIndex += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
+			{
+				VectorRegister4Float InputSample = VectorLoad(&InOutBuffer[SampleIndex]);
+				VectorRegister4Float Vn = VectorMultiply(VectorSubtract(InputSample, Z1DataVec), A0CurrVec);
+				VectorRegister4Float LPF = VectorAdd(Vn, Z1DataVec);
+
+				VectorRegister4Float VnLPFSum = VectorAdd(Vn, LPF);
+				Z1DataVec = VectorShuffle(Z1DataVec, VnLPFSum, 0, 1, 0, 1);
+				Vn = VectorMultiply(VectorSubtract(InputSample, Z1DataVec), A0CurrVec);
+				LPF = VectorAdd(Vn, Z1DataVec);
+
+				VnLPFSum = VectorAdd(Vn, LPF);
+				Z1DataVec = VectorSwizzle(VnLPFSum, 2, 3, 2, 3);
+
+				VectorStore(VectorSubtract(InputSample, LPF), &InOutBuffer[SampleIndex]);
+
+				A0CurrVec = VectorAdd(A0CurrVec, A0DeltaVec);
+			}
+
+			float Store[4];
+			VectorStore(A0CurrVec, Store);
+			A0Curr = Store[0];
+			VectorStore(Z1DataVec, Store);
+			Z1Data[0] = Store[0];
+			Z1Data[1] = Store[1];
+		}
+		else if (NumChannels == 4)
+		{
+			VectorRegister4Float A0CurrVec = VectorLoadFloat1(&A0Curr);
+			VectorRegister4Float A0DeltaVec = VectorLoadFloat1(&A0Delta);
+			VectorRegister4Float Z1DataVec = VectorLoad(&Z1Data[0]);
+
+			for (; SampleIndex < NumToSimd; SampleIndex += AUDIO_NUM_FLOATS_PER_VECTOR_REGISTER)
+			{
+				A0CurrVec = VectorAdd(A0CurrVec, A0DeltaVec);
+
+				VectorRegister4Float InputSample = VectorLoad(&InOutBuffer[SampleIndex]);
+				VectorRegister4Float Vn = VectorMultiply(VectorSubtract(InputSample, Z1DataVec), A0CurrVec);
+				VectorRegister4Float LPF = VectorAdd(Vn, Z1DataVec);
+
+				Z1DataVec = VectorAdd(Vn, LPF);
+
+				VectorStore(VectorSubtract(InputSample, LPF), &InOutBuffer[SampleIndex]);
+			}
+
+			float Store[4];
+			VectorStore(A0CurrVec, Store);
+			A0Curr = Store[0];
+			VectorStore(Z1DataVec, &Z1Data[0]);
+		}
+
+		for (; SampleIndex < NumSamples; ++SampleIndex)
+		{
+			const int32 ChannelIndex = SampleIndex % NumChannels;
+			A0Curr += A0Delta * !ChannelIndex;
+
+			const float InputSample = InOutBuffer[SampleIndex];
+			const float Vn = (InputSample - Z1Data[ChannelIndex]) * A0Curr;
+			const float LPF = Vn + Z1Data[ChannelIndex];
+			Z1Data[ChannelIndex] = Vn + LPF;
+
+			InOutBuffer[SampleIndex] = InputSample - LPF;
+		}
+	}
+
 	void FInterpolatedHPF::Reset()
 	{
 		A0Curr = 0.0f;
 		A0Delta = 0.0f;
 		CurrInterpLength = 0;
 		ClearMemory();
-		Z1Data = Z1.GetData();
 		bIsFirstFrequencyChange = true;
 	}
 

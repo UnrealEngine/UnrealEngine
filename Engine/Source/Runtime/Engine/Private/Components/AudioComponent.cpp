@@ -1611,7 +1611,23 @@ void UAudioComponent::SetBusSendEffectInternal(USoundSourceBus* InSourceBus, UAu
 			DECLARE_CYCLE_STAT(TEXT("FAudioThreadTask.AudioSetBusSend"), STAT_SetBusSend, STATGROUP_AudioThreadCommands);
 			AudioDevice->SendCommandToActiveSounds(AudioComponentID, [InBusSendType, BusSendInfo](FActiveSound& ActiveSound)
 			{
-				ActiveSound.SetSourceBusSend(InBusSendType, BusSendInfo);
+				// Preserve existing filter state - this function only changes send level,
+				// so don't clobber filter enable/cutoff fields on an existing override entry.
+				FSoundSourceBusSendInfo InfoToSend = BusSendInfo;
+				TArray<FSoundSourceBusSendInfo> CurrentSends;
+				ActiveSound.GetBusSends(InBusSendType, CurrentSends);
+				for (const FSoundSourceBusSendInfo& Existing : CurrentSends)
+				{
+					const bool bSameSourceBus = InfoToSend.SoundSourceBus && (InfoToSend.SoundSourceBus == Existing.SoundSourceBus);
+					const bool bSameAudioBus  = InfoToSend.AudioBus && (InfoToSend.AudioBus == Existing.AudioBus);
+					if (bSameSourceBus || bSameAudioBus)
+					{
+						InfoToSend.LPFCutoffFrequency = Existing.LPFCutoffFrequency;
+						InfoToSend.HPFCutoffFrequency = Existing.HPFCutoffFrequency;
+						break;
+					}
+				}
+				ActiveSound.SetSourceBusSend(InBusSendType, InfoToSend);
 			}, GET_STATID(STAT_SetBusSend));
 		}
 	}

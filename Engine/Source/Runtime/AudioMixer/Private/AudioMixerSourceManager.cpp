@@ -1466,11 +1466,20 @@ namespace Audio
 					NewAudioBusSend.WaveInstancePlayOrder = SourceInfo.PlayOrder;
 					NewAudioBusSend.SendLevel = AudioBusSend.SendLevel;
 
-					// Get existing BusId and add the send, or create new bus registration. A newly created bus won't output audio, but 
+					// Get existing BusId and add the send, or create new bus registration. A newly created bus won't output audio, but
 					// we register the send anyway in the event that this bus does play, we'll know to send this
 					// source's audio to it.
 					bool bAlreadyExisted = false;
 					TSharedRef<FMixerAudioBus> AudioBusPtr = FindOrAddAudioBus(AudioBusSend.AudioBusId, AudioBusSend.BusChannels, true, &bAlreadyExisted);
+
+					if (AudioBusSend.Filter.IsFiltering())
+					{
+						NewAudioBusSend.Filter = AudioBusSend.Filter;
+						const int32 NumSourceChannels = FMath::Max(SourceInfo.NumInputChannels, 1);
+						NewAudioBusSend.Lpf.Init(MixerDevice->SampleRate, NumSourceChannels);
+						NewAudioBusSend.Hpf.Init(MixerDevice->SampleRate, NumSourceChannels);
+					}
+
 					AudioBusPtr->AddSend((EBusSendType)BusSendType, NewAudioBusSend);
 #if UE_AUDIO_PROFILERTRACE_ENABLED
 					if (!bAlreadyExisted)
@@ -1506,7 +1515,30 @@ namespace Audio
 				FMixerSubmixPtr SubmixPtr = MixerSubmixSend.Submix.Pin();
 				if (SubmixPtr.IsValid())
 				{
-					SourceInfo.SubmixSends.Add(MixerSubmixSend);
+					FMixerSourceSubmixSend& AddedSend = SourceInfo.SubmixSends.Add_GetRef(MixerSubmixSend);
+					AddedSend.SubmixId = SubmixPtr->GetId();
+
+					if (AddedSend.Filter.IsFiltering())
+					{
+						// Use device output channel count: the filtered buffer is the source device-format output
+						// buffer, not the destination submix output channel count.
+						const int32 NumDeviceChannels = FMath::Max(MixerDevice->GetNumDeviceChannels(), 1);
+						AddedSend.Lpf.Init(MixerDevice->SampleRate, NumDeviceChannels);
+						AddedSend.Hpf.Init(MixerDevice->SampleRate, NumDeviceChannels);
+						
+						// Snap coefficients to the initial cutoffs immediately. bIsFirstFrequencyChange (reset by
+						// Init) forces CurrInterpLength=0 in StartFrequencyInterpolation, so coefficients land on
+						// the target without interpolation rather than ramping from the default.
+						if (AddedSend.Filter.bEnableLPF)
+						{
+							AddedSend.Lpf.StartFrequencyInterpolation(AddedSend.Filter.LpfCutoff, 1);
+						}
+						
+						if (AddedSend.Filter.bEnableHPF)
+						{
+							AddedSend.Hpf.StartFrequencyInterpolation(AddedSend.Filter.HpfCutoff, 1);
+						}
+					}
 
 					if (MixerSubmixSend.SubmixSendStage == EMixerSourceSubmixSendStage::PreDistanceAttenuation)
 					{
@@ -2171,6 +2203,31 @@ namespace Audio
 							// Update existing submix send if it already exists
 							SubmixSend.SendLevel = InSubmixSend.SendLevel;
 							SubmixSend.SubmixSendStage = InSubmixSend.SubmixSendStage;
+							const bool bWasFilteringEnabled = SubmixSend.Filter.IsFiltering();
+							SubmixSend.Filter.bEnableLPF = InSubmixSend.Filter.bEnableLPF;
+							SubmixSend.Filter.bEnableHPF = InSubmixSend.Filter.bEnableHPF;
+							if (SubmixSend.Filter.IsFiltering())
+							{
+								if (!bWasFilteringEnabled)
+								{
+									const int32 NumDeviceChannels = FMath::Max(MixerDevice->GetNumDeviceChannels(), 1);
+									SubmixSend.Lpf.Init(MixerDevice->SampleRate, NumDeviceChannels);
+									SubmixSend.Hpf.Init(MixerDevice->SampleRate, NumDeviceChannels);
+								}
+								
+								if (SubmixSend.Filter.bEnableLPF)
+								{
+									SubmixSend.Filter.LpfCutoff = InSubmixSend.Filter.LpfCutoff;
+									SubmixSend.Lpf.StartFrequencyInterpolation(SubmixSend.Filter.LpfCutoff, 1);
+								}
+								
+								if (SubmixSend.Filter.bEnableHPF)
+								{
+									SubmixSend.Filter.HpfCutoff = InSubmixSend.Filter.HpfCutoff;
+									SubmixSend.Hpf.StartFrequencyInterpolation(SubmixSend.Filter.HpfCutoff, 1);
+								}
+							}
+							
 							bIsNew = false;
 							if (SourceInfo.bHasPreDistanceAttenuationSend)
 							{
@@ -2187,7 +2244,28 @@ namespace Audio
 
 				if (bIsNew)
 				{
-					SourceInfo.SubmixSends.Add(InSubmixSend);
+					FMixerSourceSubmixSend NewSend = InSubmixSend;
+					NewSend.SubmixId = InSubmixPtr->GetId();
+					if (NewSend.Filter.IsFiltering())
+					{
+						const int32 NumDeviceChannels = FMath::Max(MixerDevice->GetNumDeviceChannels(), 1);
+						NewSend.Lpf.Init(MixerDevice->SampleRate, NumDeviceChannels);
+						NewSend.Hpf.Init(MixerDevice->SampleRate, NumDeviceChannels);
+						// Snap coefficients to the initial cutoffs immediately. bIsFirstFrequencyChange (reset by
+						// Init) forces CurrInterpLength=0 in StartFrequencyInterpolation, so coefficients land on
+						// the target without interpolation rather than ramping from the default.
+						if (NewSend.Filter.bEnableLPF)
+						{
+							NewSend.Lpf.StartFrequencyInterpolation(NewSend.Filter.LpfCutoff, 1);
+						}
+						
+						if (NewSend.Filter.bEnableHPF)
+						{
+							NewSend.Hpf.StartFrequencyInterpolation(NewSend.Filter.HpfCutoff, 1);
+						}
+					}
+					
+					SourceInfo.SubmixSends.Add(MoveTemp(NewSend));
 				}
 				
 				// If we don't have a pre-distance attenuation send, lets zero out the buffer so the output buffer stops doing math with it.
@@ -2249,13 +2327,13 @@ namespace Audio
 		}, AUDIO_MIXER_THREAD_COMMAND_STRING("ClearSubmixSendInfo()"));
 	}
 
-	void FMixerSourceManager::SetBusSendInfo(const int32 SourceId, EBusSendType InAudioBusSendType, uint32 AudioBusId, float BusSendLevel, const FString& InBusName)
+	void FMixerSourceManager::SetBusSendInfo(const int32 SourceId, EBusSendType InAudioBusSendType, uint32 AudioBusId, float BusSendLevel, const FString& InBusName, const FSendFilterSettings& InFilter)
 	{
 		AUDIO_MIXER_CHECK(SourceId < NumLegacySources);
 		AUDIO_MIXER_CHECK(GameThreadInfo.bIsBusy[SourceId]);
 		AUDIO_MIXER_CHECK_GAME_THREAD(MixerDevice);
 
-		AudioMixerThreadCommand([this, SourceId, InAudioBusSendType, AudioBusId, BusSendLevel, InBusName]()
+		AudioMixerThreadCommand([this, SourceId, InAudioBusSendType, AudioBusId, BusSendLevel, InBusName, InFilter]()
 		{
 			FSourceInfo& SourceInfo = SourceInfos[SourceId];
 
@@ -2265,11 +2343,20 @@ namespace Audio
 			BusSend.WaveInstancePlayOrder = SourceInfo.PlayOrder;
 			BusSend.SendLevel = BusSendLevel;
 
-			// Retrieve the bus we want to send audio to. A newly created bus won't output audio, but 
+			// Retrieve the bus we want to send audio to. A newly created bus won't output audio, but
 			// we register the send anyway in the event that this bus does play, we'll know to send this
 			// source's audio to it.
 			bool bAlreadyExisted = false;
 			TSharedRef<FMixerAudioBus> AudioBusPtr = FindOrAddAudioBus(AudioBusId, SourceInfo.NumInputChannels, true, &bAlreadyExisted);
+
+			BusSend.Filter = InFilter;
+			if (InFilter.IsFiltering())
+			{
+				const int32 NumSourceChannels = FMath::Max(SourceInfo.NumInputChannels, 1);
+				BusSend.Lpf.Init(MixerDevice->SampleRate, NumSourceChannels);
+				BusSend.Hpf.Init(MixerDevice->SampleRate, NumSourceChannels);
+			}
+
 			AudioBusPtr->AddSend(InAudioBusSendType, BusSend);
 
 #if UE_AUDIO_PROFILERTRACE_ENABLED
@@ -3463,17 +3550,37 @@ namespace Audio
 		}
 	}
 
-	void FMixerSourceManager::MixOutputBuffers(const int32 SourceId, int32 InNumOutputChannels, const float InSendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, FAlignedFloatBuffer& OutWetBuffer) const
+	void FMixerSourceManager::MixOutputBuffers(const int32 SourceId, int32 InNumOutputChannels, const float InSendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, uint32 InSubmixId, FAlignedFloatBuffer& ScratchBuffer, FAlignedFloatBuffer& OutWetBuffer)
 	{
 		if (InSendLevel > 0.0f)
 		{
-			const FSourceInfo& SourceInfo = SourceInfos[SourceId];
+			FSourceInfo& SourceInfo = SourceInfos[SourceId];
 
 			// Don't need to mix into submixes if the source is paused
 			if (!SourceInfo.bIsPaused && !SourceInfo.bIsPausedForQuantization && !SourceInfo.bIsDone && SourceInfo.bIsPlaying)
 			{
-				const FMixerSourceSubmixOutputBuffer& SourceSubmixOutputBuffer = SourceSubmixOutputBuffers[SourceId];
-				SourceSubmixOutputBuffer.MixOutput(InSendLevel, InSubmixSendStage, OutWetBuffer);
+				FMixerSourceSubmixOutputBuffer& SourceSubmixOutputBuffer = SourceSubmixOutputBuffers[SourceId];
+
+				// Find the send matching this submix to check for per-send filter state.
+				// SubmixId is cached on the send to avoid atomic Pin() calls on every buffer tick.
+				FMixerSourceSubmixSend* MatchingSend = nullptr;
+				for (FMixerSourceSubmixSend& Send : SourceInfo.SubmixSends)
+				{
+					if (Send.SubmixId == InSubmixId)
+					{
+						MatchingSend = &Send;
+						break;
+					}
+				}
+
+				if (MatchingSend && MatchingSend->Filter.IsFiltering())
+				{
+					SourceSubmixOutputBuffer.MixOutput(InSendLevel, InSubmixSendStage, MatchingSend->Filter, MatchingSend->Lpf, MatchingSend->Hpf, ScratchBuffer, OutWetBuffer);
+				}
+				else
+				{
+					SourceSubmixOutputBuffer.MixOutput(InSendLevel, InSubmixSendStage, OutWetBuffer);
+				}
 			}
 		}
 	}

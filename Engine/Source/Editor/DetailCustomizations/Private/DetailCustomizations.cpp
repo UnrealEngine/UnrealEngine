@@ -141,6 +141,7 @@
 #include "SkyLightComponentDetails.h"
 #include "SlateColorCustomization.h"
 #include "SlateSoundCustomization.h"
+#include "SoundSubmixSendFilterCustomization.h"
 #include "SoftClassPathCustomization.h"
 #include "SoftObjectPathCustomization.h"
 #include "Sound/SoundNodeDistanceCrossFade.h"
@@ -306,6 +307,8 @@ void FDetailCustomizationsModule::RegisterPropertyTypeCustomizations()
 	RegisterCustomPropertyTypeLayout("SlateColor", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSlateColorCustomization::MakeInstance));
 	RegisterCustomPropertyTypeLayout("ForceFeedbackAttenuationSettings", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FForceFeedbackAttenuationSettingsCustomization::MakeInstance));
 	RegisterCustomPropertyTypeLayout("SoundAttenuationSettings", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSoundAttenuationSettingsCustomization::MakeInstance));
+	RegisterCustomPropertyTypeLayout("SoundSubmixSendInfo", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSoundSubmixSendFilterCustomization::MakeInstance));
+	RegisterCustomPropertyTypeLayout("SoundSourceBusSendInfo", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FSoundSubmixSendFilterCustomization::MakeInstance));
 	RegisterCustomPropertyTypeLayout("DialogueContext", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDialogueContextStructCustomization::MakeInstance));
 	RegisterCustomPropertyTypeLayout("DialogueWaveParameter", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FDialogueWaveParameterStructCustomization::MakeInstance));
 	RegisterCustomPropertyTypeLayout("BodyInstance", FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FBodyInstanceCustomization::MakeInstance));

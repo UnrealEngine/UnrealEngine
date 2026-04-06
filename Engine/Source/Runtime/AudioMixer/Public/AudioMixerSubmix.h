@@ -437,6 +437,7 @@ namespace Audio
 
 		FAlignedFloatBuffer ScratchBuffer;
 		FAlignedFloatBuffer SubmixChainMixBuffer;
+		FAlignedFloatBuffer FilterScratchBuffer;
 		FAlignedFloatBuffer InputBuffer;
 		FAlignedFloatBuffer DownmixedBuffer;
 		FAlignedFloatBuffer SourceInputBuffer;

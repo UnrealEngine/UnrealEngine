@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Curves/CurveFloat.h"
+#include "Sound/SoundSubmixSend.h"
 #include "SoundSourceBusSend.generated.h"
 
 class USoundSourceBus;
@@ -66,6 +67,12 @@ struct FSoundSourceBusSendInfo
 	// The custom send curve to use for distance-based send level. (0.0-1.0 on the curve's X-axis maps to Min/Max Send Distance)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BusSend, meta = (EditCondition = "SourceBusSendLevelControlMethod == ESourceBusSendLevelControlMethod::CustomCurve", EditConditionHides))
 	FRuntimeFloatCurve CustomSendLevelCurve;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0"))
+	TOptional<float> LPFCutoffFrequency;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0"))
+	TOptional<float> HPFCutoffFrequency;
 
 	FSoundSourceBusSendInfo()
 		: SourceBusSendLevelControlMethod(ESourceBusSendLevelControlMethod::Manual)

@@ -5,6 +5,7 @@
 #include "Audio.h"
 #include "AudioBusSubsystem.h"
 #include "AudioMixerTrace.h"
+#include "DSP/InterpolatedOnePole.h"
 #include "DSP/MultithreadedPatching.h"
 #include "IAudioMixerRenderStep.h"
 #include "Sound/AudioSettings.h"
@@ -17,12 +18,46 @@ namespace Audio
 {
 	class FMixerSourceManager;
 
+	// Consolidated filter settings for a single bus/submix send.
+	// Passed between the game thread and render thread as a simple value type.
+	struct FSendFilterSettings
+	{
+		uint8 bEnableLPF : 1 = 0;
+		uint8 bEnableHPF : 1 = 0;
+		float LpfCutoff = 20000.0f;
+		float HpfCutoff = 20.0f;
+
+		FSendFilterSettings() = default;
+		FSendFilterSettings(bool bInEnableLPF, bool bInEnableHPF, float InLpfCutoff, float InHpfCutoff)
+			: LpfCutoff(InLpfCutoff), HpfCutoff(InHpfCutoff)
+		{
+			bEnableLPF = bInEnableLPF;
+			bEnableHPF = bInEnableHPF;
+		}
+
+		bool IsFiltering() const { return bEnableLPF || bEnableHPF; }
+
+		// Returns true if any filter parameter differs significantly from Other.
+		// Use to determine whether a render-thread update is needed.
+		bool HasChanged(const FSendFilterSettings& Other) const
+		{
+			return bEnableLPF != Other.bEnableLPF
+				|| bEnableHPF != Other.bEnableHPF
+				|| (bEnableLPF && !FMath::IsNearlyEqual(LpfCutoff, Other.LpfCutoff))
+				|| (bEnableHPF && !FMath::IsNearlyEqual(HpfCutoff, Other.HpfCutoff));
+		}
+	};
+
 	// Struct holding mappings of runtime source ids (bus instances) to bus send level
 	struct FAudioBusSend
 	{
 		int32 SourceId = INDEX_NONE;
 		uint32 WaveInstancePlayOrder = INDEX_NONE;
 		float SendLevel = 0.0f;
+
+		FSendFilterSettings Filter;
+		FInterpolatedLPF Lpf;
+		FInterpolatedHPF Hpf;
 	};
 
 	// Bus instance data. Holds source id bus instances and bus sends data
@@ -111,6 +146,10 @@ namespace Audio
 		// The mixed source data. This is double-buffered to allow buses to send audio to themselves.
 		// Buses feed audio to each other by storing their previous buffer. Current buses mix in previous other buses (including themselves)
 		FAlignedFloatBuffer MixedSourceData[2];
+
+		// Scratch buffer used for intermediate filter output in MixBuffer(). Kept as a member so its
+		// heap allocation persists across render callbacks and avoids per-frame reallocation.
+		FAlignedFloatBuffer FilterScratchBuffer;
 
 		// The index of the bus data currently being rendered
 		int32 CurrentBufferIndex;

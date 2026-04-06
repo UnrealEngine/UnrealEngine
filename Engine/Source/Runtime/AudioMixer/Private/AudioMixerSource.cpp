@@ -560,6 +560,8 @@ namespace Audio
 					
 					SubmixSend.bIsMainSend = false;
 					SubmixSend.SoundfieldFactory = MixerDevice->GetFactoryForSubmixInstance(SubmixSend.Submix);
+					SubmixSend.Filter = FSendFilterSettings(SendInfo.LPFCutoffFrequency.IsSet(), SendInfo.HPFCutoffFrequency.IsSet(),
+						SendInfo.LPFCutoffFrequency.Get(20000.0f), SendInfo.HPFCutoffFrequency.Get(20.0f));
 					InitParams.SubmixSends.Add(SubmixSend);
 				}
 			}
@@ -705,7 +707,10 @@ namespace Audio
 					{
 						BusSend.SendLevel = 0;
 					}
-					
+
+					BusSend.Filter = FSendFilterSettings(InSendInfo.LPFCutoffFrequency.IsSet(), InSendInfo.HPFCutoffFrequency.IsSet(),
+						InSendInfo.LPFCutoffFrequency.Get(20000.0f), InSendInfo.HPFCutoffFrequency.Get(20.0f));
+
 					if (AudioBusSends)
 					{
 						AudioBusSends[InBusSendType].Add(BusSend);
@@ -724,6 +729,8 @@ namespace Audio
 					NewDynamicBusSendInfo.MinSendDistance = InSendInfo.MinSendDistance;
 					NewDynamicBusSendInfo.MaxSendDistance = InSendInfo.MaxSendDistance;
 					NewDynamicBusSendInfo.CustomSendLevelCurve = InSendInfo.CustomSendLevelCurve;
+					NewDynamicBusSendInfo.Filter = FSendFilterSettings(InSendInfo.LPFCutoffFrequency.IsSet(), InSendInfo.HPFCutoffFrequency.IsSet(),
+						InSendInfo.LPFCutoffFrequency.Get(20000.0f), InSendInfo.HPFCutoffFrequency.Get(20.0f));
 
 					// Copy the bus SourceBusSendInfo structs to a local copy so we can update it in the update tick
 					bool bIsNew = true;
@@ -731,7 +738,10 @@ namespace Audio
 					{
 						if (BusSendInfo.BusId == NewDynamicBusSendInfo.BusId)
 						{
+							// Detect filter param changes before overwriting so the dirty-check can dispatch them.
+							const bool bFilteringChanged = BusSendInfo.Filter.HasChanged(NewDynamicBusSendInfo.Filter);
 							BusSendInfo = NewDynamicBusSendInfo;
+							BusSendInfo.bFilterStateChanged |= bFilteringChanged;
 							BusSendInfo.bIsInit = false;
 							bIsNew = false;
 							break;
@@ -1591,7 +1601,9 @@ namespace Audio
 			}
 
 			// set the level and stage for this send
-			MixerSourceVoice->SetSubmixSendInfo(SubmixInstance, SendLevel, InSendStage);
+			MixerSourceVoice->SetSubmixSendInfo(SubmixInstance, SendLevel, InSendStage,
+				FSendFilterSettings(InSendInfo.LPFCutoffFrequency.IsSet(), InSendInfo.HPFCutoffFrequency.IsSet(),
+					InSendInfo.LPFCutoffFrequency.Get(20000.0f), InSendInfo.HPFCutoffFrequency.Get(20.0f)));
 		}
 	}
 
@@ -1766,8 +1778,26 @@ namespace Audio
 					BusName = NewSend.Value.SoundSourceBus->GetPathName();
 #endif // if ENABLE_AUDIO_DEBUG
 
-					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, NewSend.Value.SoundSourceBus->GetUniqueID(), NewSend.Value.SendLevel, BusName);
+					// Match SetupBusData: prefer the underlying AudioBus ID when present (explicit bus),
+					// otherwise fall back to the SoundSourceBus own ID (automatic source bus).
+					const uint32 BusId = NewSend.Value.SoundSourceBus->AudioBus
+						? NewSend.Value.SoundSourceBus->AudioBus->GetUniqueID()
+						: NewSend.Value.SoundSourceBus->GetUniqueID();
+					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, BusId, NewSend.Value.SendLevel, BusName,
+						FSendFilterSettings(NewSend.Value.LPFCutoffFrequency.IsSet(), NewSend.Value.HPFCutoffFrequency.IsSet(),
+							NewSend.Value.LPFCutoffFrequency.Get(20000.0f), NewSend.Value.HPFCutoffFrequency.Get(20.0f)));
 					bSendingAudioToBuses = true;
+					// Sync DynamicBusSendInfos so the per-tick dirty-check does not double-dispatch this send.
+					for (FDynamicBusSendInfo& DynamicInfo : DynamicBusSendInfos)
+					{
+						if (DynamicInfo.BusId == BusId)
+						{
+							DynamicInfo.SendLevel = NewSend.Value.SendLevel;
+							DynamicInfo.Filter = FSendFilterSettings(NewSend.Value.LPFCutoffFrequency.IsSet(), NewSend.Value.HPFCutoffFrequency.IsSet(),
+								NewSend.Value.LPFCutoffFrequency.Get(20000.0f), NewSend.Value.HPFCutoffFrequency.Get(20.0f));
+							DynamicInfo.bFilterStateChanged = false;
+						}
+					}
 				}
 
 				if (NewSend.Value.AudioBus)
@@ -1778,8 +1808,22 @@ namespace Audio
 					BusName = NewSend.Value.AudioBus->GetPathName();
 #endif // if ENABLE_AUDIO_DEBUG
 
-					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, NewSend.Value.AudioBus->GetUniqueID(), NewSend.Value.SendLevel, BusName);
+					const uint32 AudioBusId = NewSend.Value.AudioBus->GetUniqueID();
+					MixerSourceVoice->SetAudioBusSendInfo(NewSend.Key, AudioBusId, NewSend.Value.SendLevel, BusName,
+						FSendFilterSettings(NewSend.Value.LPFCutoffFrequency.IsSet(), NewSend.Value.HPFCutoffFrequency.IsSet(),
+							NewSend.Value.LPFCutoffFrequency.Get(20000.0f), NewSend.Value.HPFCutoffFrequency.Get(20.0f)));
 					bSendingAudioToBuses = true;
+					// Sync DynamicBusSendInfos so the per-tick dirty-check does not double-dispatch this send.
+					for (FDynamicBusSendInfo& DynamicInfo : DynamicBusSendInfos)
+					{
+						if (DynamicInfo.BusId == AudioBusId)
+						{
+							DynamicInfo.SendLevel = NewSend.Value.SendLevel;
+							DynamicInfo.Filter = FSendFilterSettings(NewSend.Value.LPFCutoffFrequency.IsSet(), NewSend.Value.HPFCutoffFrequency.IsSet(),
+								NewSend.Value.LPFCutoffFrequency.Get(20000.0f), NewSend.Value.HPFCutoffFrequency.Get(20.0f));
+							DynamicInfo.bFilterStateChanged = false;
+						}
+					}
 				}
 			}
 
@@ -1816,11 +1860,13 @@ namespace Audio
 			// If the send level changed, then we need to send an update to the audio render thread
 			const bool bSendLevelChanged = !FMath::IsNearlyEqual(SendLevel, DynamicBusSendInfo.SendLevel);
 			const bool bBusEnablementChanged = bPreviousBusEnablement != WaveInstance->bEnableBusSends;
+			const bool bFilterStateChanged = DynamicBusSendInfo.bFilterStateChanged;
 
-			if (bSendLevelChanged || bBusEnablementChanged)
+			if (bSendLevelChanged || bBusEnablementChanged || bFilterStateChanged)
 			{
 				DynamicBusSendInfo.SendLevel = SendLevel;
 				DynamicBusSendInfo.bIsInit = false;
+				DynamicBusSendInfo.bFilterStateChanged = false;
 
 				FString BusName;
 
@@ -1828,7 +1874,8 @@ namespace Audio
 				BusName = DynamicBusSendInfo.BusName;
 #endif // if ENABLE_AUDIO_DEBUG
 
-				MixerSourceVoice->SetAudioBusSendInfo(DynamicBusSendInfo.BusSendType, DynamicBusSendInfo.BusId, SendLevel, BusName);
+				MixerSourceVoice->SetAudioBusSendInfo(DynamicBusSendInfo.BusSendType, DynamicBusSendInfo.BusId, SendLevel, BusName,
+					DynamicBusSendInfo.Filter);
 
 				bPreviousBusEnablement = WaveInstance->bEnableBusSends;
 			}

@@ -104,6 +104,9 @@ namespace Audio
 		// The submix ptr
 		FMixerSubmixWeakPtr Submix;
 
+		// Cached submix ID — avoids atomic Pin() calls in the render-thread hot path
+		uint32 SubmixId = TNumericLimits<uint32>::Max();
+
 		// The amount of audio that is to be mixed into this submix
 		float SendLevel = 0.0f;
 
@@ -116,6 +119,11 @@ namespace Audio
 		// If this is a soundfield submix, this is a pointer to the submix's Soundfield Factory.
 		// If this is nullptr, the submix is not a soundfield submix.
 		ISoundfieldFactory* SoundfieldFactory = nullptr;
+
+		FSendFilterSettings Filter;
+
+		FInterpolatedLPF Lpf;
+		FInterpolatedHPF Hpf;
 	};
 
 	// Struct holding mappings of bus ids (unique ids) to send level
@@ -124,6 +132,7 @@ namespace Audio
 		uint32 AudioBusId = INDEX_NONE;
 		float SendLevel = 0.0f;
 		int32 BusChannels = 0;
+		FSendFilterSettings Filter;
 #if ENABLE_AUDIO_DEBUG
 		FString AudioBusName;
 #endif // ENABLE_AUDIO_DEBUG
@@ -274,7 +283,7 @@ namespace Audio
 		void ComputeNextBlockOfSamples();
 		void UpdateSourceState();
 		void ClearStoppingSounds();
-		void MixOutputBuffers(const int32 SourceId, int32 InNumOutputChannels, const float InSendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, FAlignedFloatBuffer& OutWetBuffer) const;
+		void MixOutputBuffers(const int32 SourceId, int32 InNumOutputChannels, const float InSendLevel, EMixerSourceSubmixSendStage InSubmixSendStage, uint32 InSubmixId, FAlignedFloatBuffer& ScratchBuffer, FAlignedFloatBuffer& OutWetBuffer);
 		void RenderSource(const int32 SourceId);
 
 		// Retrieves a channel map for the given source ID for the given output channels
@@ -292,7 +301,7 @@ namespace Audio
 		void SetSubmixSendInfo(const int32 SourceId, const FMixerSourceSubmixSend& SubmixSend);
 		void ClearSubmixSendInfo(const int32 SourceId, const FMixerSourceSubmixSend& SubmixSend);
 
-		void SetBusSendInfo(const int32 SourceId, EBusSendType InAudioBusSendType, uint32 AudiobusId, float BusSendLevel, const FString& InBusName);
+		void SetBusSendInfo(const int32 SourceId, EBusSendType InAudioBusSendType, uint32 AudiobusId, float BusSendLevel, const FString& InBusName, const FSendFilterSettings& InFilter = FSendFilterSettings{});
 
 		void UpdateDeviceChannelCount(const int32 InNumOutputChannels);
 

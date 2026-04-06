@@ -83,10 +83,30 @@ namespace Audio
 		// Make sure we don't have duplicates in the bus sends
 		for (FAudioBusSend& BusSend : AudioBusSends[(int32)BusSendType])
 		{
-			// If it's already added, just update the send level
+			// If it's already added, update send level and filter state
 			if (BusSend.SourceId == InAudioBusSend.SourceId)
 			{
 				BusSend.SendLevel = InAudioBusSend.SendLevel;
+					if (InAudioBusSend.Filter.bEnableLPF)
+					{
+						BusSend.Filter.LpfCutoff = InAudioBusSend.Filter.LpfCutoff;
+						// If LPF was previously disabled, the Lpf object was never Init()'d; copy it in.
+						if (!BusSend.Filter.bEnableLPF)
+						{
+							BusSend.Lpf = InAudioBusSend.Lpf;
+						}
+					}
+					if (InAudioBusSend.Filter.bEnableHPF)
+					{
+						BusSend.Filter.HpfCutoff = InAudioBusSend.Filter.HpfCutoff;
+						// If HPF was previously disabled, the Hpf object was never Init()'d; copy it in.
+						if (!BusSend.Filter.bEnableHPF)
+						{
+							BusSend.Hpf = InAudioBusSend.Hpf;
+						}
+					}
+					BusSend.Filter.bEnableLPF = InAudioBusSend.Filter.bEnableLPF;
+					BusSend.Filter.bEnableHPF = InAudioBusSend.Filter.bEnableHPF;
 				return;
 			}
 		}
@@ -146,10 +166,15 @@ namespace Audio
 
 		PatchMixer.PopAudio(BusDataBufferPtr, NumSamples, false);
 
+		// FilterScratchBuffer is a member so its capacity persists across render callbacks,
+		// avoiding per-frame heap reallocation once the working size is established.
+		// Reset element count; actual size is set on demand inside the send loop.
+		FilterScratchBuffer.Reset();
+
 		for (int32 BusSendType = 0; BusSendType < (int32)EBusSendType::Count; ++BusSendType)
 		{
 			// Loop through the send list for this bus
-			for (const FAudioBusSend& AudioBusSend : AudioBusSends[BusSendType])
+				for (FAudioBusSend& AudioBusSend : AudioBusSends[BusSendType])
 			{
 				const float* SourceBufferPtr = nullptr;
 
@@ -184,16 +209,62 @@ namespace Audio
 					// Up-mix or down-mix if source channels differ from bus channels
 					if (NumSourceChannels != NumChannels)
 					{
+							const float* FilteredSourcePtr = SourceBufferPtr;
+
+							// Apply per-send filters to the source buffer before downmixing.
+							// When both LPF and HPF are active, the LPF writes into FilterScratchBuffer and
+							// the HPF processes it via ProcessBufferInPlace -- avoiding aliased pointers into
+							// ProcessAudioBuffer (whose RESTRICT arguments must not alias).
+							if (AudioBusSend.Filter.IsFiltering())
+							{
+								const bool bBypassLPF = !AudioBusSend.Filter.bEnableLPF;
+								const bool bBypassHPF = !AudioBusSend.Filter.bEnableHPF;
+
+								FilterScratchBuffer.SetNumUninitialized(NumSourceSamples);
+
+								if (!bBypassLPF)
+								{
+									AudioBusSend.Lpf.StartFrequencyInterpolation(AudioBusSend.Filter.LpfCutoff, NumOutputFrames);
+									AudioBusSend.Lpf.ProcessAudioBuffer(SourceBufferPtr, FilterScratchBuffer.GetData(), NumSourceSamples);
+									AudioBusSend.Lpf.StopFrequencyInterpolation();
+									FilteredSourcePtr = FilterScratchBuffer.GetData();
+								}
+
+								if (!bBypassHPF)
+								{
+									AudioBusSend.Hpf.StartFrequencyInterpolation(AudioBusSend.Filter.HpfCutoff, NumOutputFrames);
+									if (FilteredSourcePtr == FilterScratchBuffer.GetData())
+									{
+										// LPF already wrote into scratch; process HPF in-place using the dedicated API.
+										AudioBusSend.Hpf.ProcessBufferInPlace(FilterScratchBuffer.GetData(), NumSourceSamples);
+									}
+									else
+									{
+										AudioBusSend.Hpf.ProcessAudioBuffer(FilteredSourcePtr, FilterScratchBuffer.GetData(), NumSourceSamples);
+									}
+									AudioBusSend.Hpf.StopFrequencyInterpolation();
+									FilteredSourcePtr = FilterScratchBuffer.GetData();
+								}
+							}
+
 						FAlignedFloatBuffer ChannelMap;
 						SourceManager->Get2DChannelMap(AudioBusSend.SourceId, NumChannels, ChannelMap);
 						Algo::ForEach(ChannelMap, [SendLevel = AudioBusSend.SendLevel](float& ChannelValue) { ChannelValue *= SendLevel; });
-						DownmixAndSumIntoBuffer(NumSourceChannels, NumChannels, SourceBufferPtr, BusDataBufferPtr, NumOutputFrames, ChannelMap.GetData());
+							DownmixAndSumIntoBuffer(NumSourceChannels, NumChannels, FilteredSourcePtr, BusDataBufferPtr, NumOutputFrames, ChannelMap.GetData());
 					}
 					else
 					{
 						TArrayView<const float> SourceBufferView(SourceBufferPtr, NumOutputFrames * NumChannels);
 						TArrayView<float> BusDataBufferView(BusDataBufferPtr, NumOutputFrames * NumChannels);
-						ArrayMixIn(SourceBufferView, BusDataBufferView, AudioBusSend.SendLevel);
+
+						if (AudioBusSend.Filter.IsFiltering())
+						{
+							ArrayFilterAndMixIn(SourceBufferView, BusDataBufferView, AudioBusSend.SendLevel, NumChannels, AudioBusSend.Filter.bEnableLPF, AudioBusSend.Filter.LpfCutoff, AudioBusSend.Filter.bEnableHPF, AudioBusSend.Filter.HpfCutoff, AudioBusSend.Lpf, AudioBusSend.Hpf, FilterScratchBuffer);
+						}
+						else
+						{
+							ArrayMixIn(SourceBufferView, BusDataBufferView, AudioBusSend.SendLevel);
+						}
 					}
 				}
 			}

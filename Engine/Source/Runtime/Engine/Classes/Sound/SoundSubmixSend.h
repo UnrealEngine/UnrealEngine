@@ -86,7 +86,7 @@ struct FSoundSubmixSendInfoBase
 
 	ENGINE_API FSoundSubmixSendInfoBase();
 
-	// // Changes the method we use to determine the send level - see enum value tooltips for more information
+	// Changes the method we use to determine the send level - see enum value tooltips for more information
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend)
 	ESendLevelControlMethod SendLevelControlMethod;
 	
@@ -125,6 +125,12 @@ struct FSoundSubmixSendInfoBase
 	// The custom send curve to use for distance-based send level. (0.0-1.0 on the curve's X-axis maps to Min/Max Send Distance)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = SubmixSend, meta = (EditCondition = "SendLevelControlMethod == ESendLevelControlMethod::CustomCurve", EditConditionHides))
 	FRuntimeFloatCurve CustomSendLevelCurve;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0"))
+	TOptional<float> LPFCutoffFrequency;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="HPF/LPF", meta=(ClampMin="20.0", ClampMax="20000.0", UIMin="20.0", UIMax="20000.0"))
+	TOptional<float> HPFCutoffFrequency;
 };
 
 UENUM(BlueprintType)

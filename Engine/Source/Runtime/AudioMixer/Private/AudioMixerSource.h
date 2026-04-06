@@ -170,6 +170,10 @@ namespace Audio
 			float MaxSendDistance = 0.0f;
 			FRuntimeFloatCurve CustomSendLevelCurve;
 			bool bIsInit = true;
+			FSendFilterSettings Filter;
+			// Set when filter params change via the bHasNewBusSends path so the dynamic
+			// tick loop re-sends the update even if send level didn't change.
+			bool bFilterStateChanged = false;
 		};
 
 		// Mapping of channel map types to channel maps. Determined by what submixes this source sends its audio to.
