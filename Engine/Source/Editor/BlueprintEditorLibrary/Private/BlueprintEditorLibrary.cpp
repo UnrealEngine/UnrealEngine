@@ -1344,6 +1344,59 @@ void UBlueprintEditorLibrary::SetBlueprintVariableReplication(UBlueprint* Bluepr
 	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
 }
 
+FString UBlueprintEditorLibrary::GetCommentText(const UEdGraphNode_Comment* CommentNode)
+{
+	if (!CommentNode) { return FString(); }
+	return CommentNode->NodeComment;
+}
+
+void UBlueprintEditorLibrary::SetCommentText(UEdGraphNode_Comment* CommentNode, const FString& NewText)
+{
+	if (!CommentNode) { return; }
+	CommentNode->Modify();
+	CommentNode->NodeComment = NewText;
+	if (UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForNode(CommentNode))
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
+	}
+}
+
+FLinearColor UBlueprintEditorLibrary::GetCommentColor(const UEdGraphNode_Comment* CommentNode)
+{
+	if (!CommentNode) { return FLinearColor::White; }
+	return CommentNode->CommentColor;
+}
+
+void UBlueprintEditorLibrary::SetCommentColor(UEdGraphNode_Comment* CommentNode, FLinearColor Color)
+{
+	if (!CommentNode) { return; }
+	CommentNode->Modify();
+	CommentNode->CommentColor = Color;
+	if (UBlueprint* BP = FBlueprintEditorUtils::FindBlueprintForNode(CommentNode))
+	{
+		FBlueprintEditorUtils::MarkBlueprintAsModified(BP);
+	}
+}
+
+TArray<UK2Node*> UBlueprintEditorLibrary::GetNodesInComment(const UEdGraphNode_Comment* CommentNode)
+{
+	TArray<UK2Node*> Result;
+	if (!CommentNode) { return Result; }
+	for (UObject* Obj : CommentNode->GetNodesUnderComment())
+	{
+		if (UK2Node* K2Node = Cast<UK2Node>(Obj)) { Result.Add(K2Node); }
+	}
+	return Result;
+}
+
+FVector2D UBlueprintEditorLibrary::GetNodeSize(const UEdGraphNode* Node)
+{
+	if (!Node) { return FVector2D::ZeroVector; }
+	const float W = Node->NodeWidth  > 0 ? Node->NodeWidth  : UEdGraphSchema_K2::EstimateNodeWidth(Node);
+	const float H = Node->NodeHeight > 0 ? Node->NodeHeight : UEdGraphSchema_K2::EstimateNodeHeight(const_cast<UEdGraphNode*>(Node));
+	return FVector2D(W, H);
+}
+
 bool UBlueprintEditorLibrary::Generic_AddMemberVariableWithValue(UBlueprint* Blueprint, FName MemberName, const uint8* DefaultValuePtr, const FProperty* DefaultValueProp)
 {
 	if(!Blueprint)

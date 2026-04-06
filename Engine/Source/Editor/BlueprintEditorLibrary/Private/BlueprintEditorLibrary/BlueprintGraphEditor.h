@@ -23,6 +23,7 @@ class UK2Node_FunctionResult;
 class UK2Node_VariableGet;
 class UK2Node_VariableSet;
 class UK2Node_ComponentBoundEvent;
+class UEdGraphNode_Comment;
 class UBlueprintGraphPin;
 
 /**
@@ -329,6 +330,31 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	UK2Node_ComponentBoundEvent* AddComponentBoundEventNode(
 		UActorComponent* Component, FName EventName);
+
+	/**
+	 * Creates a comment node in the current graph at the given location with the given text and size.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	UEdGraphNode_Comment* AddCommentNode(const FString& CommentText, FVector2D Location, FVector2D Size = FVector2D(400, 200));
+
+	/**
+	 * Creates a comment node that wraps the given nodes with the given padding.
+	 * The comment bounds are computed from the node positions plus padding.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	UEdGraphNode_Comment* AddCommentToNodes(const FString& CommentText, const TArray<UK2Node*>& Nodes, int32 Padding = 50);
+
+	/**
+	 * Returns all comment nodes in the current graph.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	TArray<UEdGraphNode_Comment*> ListCommentNodes() const;
+
+	/**
+	 * Removes a comment node from the current graph.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	void RemoveCommentNode(UEdGraphNode_Comment* CommentNode);
 
 	/**
 	 * Removes (aka deletes) the provided nodes from the current graph

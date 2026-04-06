@@ -24,6 +24,9 @@ class FProperty;
 class UBlueprint;
 class UClass;
 class UEdGraph;
+class UEdGraphNode;
+class UEdGraphNode_Comment;
+class UK2Node;
 class UObject;
 struct FFrame;
 
@@ -359,8 +362,50 @@ public:
 		EBlueprintVariableReplication Replication);
 
 	/**
+	 * Returns the comment text of a comment node.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API FString GetCommentText(const UEdGraphNode_Comment* CommentNode);
+
+	/**
+	 * Sets the comment text of a comment node.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API void SetCommentText(UEdGraphNode_Comment* CommentNode, const FString& NewText);
+
+	/**
+	 * Gets the background color of a comment node.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API FLinearColor GetCommentColor(const UEdGraphNode_Comment* CommentNode);
+
+	/**
+	 * Sets the background color of a comment node.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API void SetCommentColor(UEdGraphNode_Comment* CommentNode, FLinearColor Color);
+
+	/**
+	 * Returns the K2 nodes contained within the given comment node.
+	 * Only UK2Node-derived nodes are returned; nested comments and other non-K2 node
+	 * types are excluded.
+	 * Membership is explicitly maintained when comments are created programmatically.
+	 * Note: if the comment is manually moved or resized in the editor, membership is
+	 * rebuilt spatially and may diverge from the programmatic assignment.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API TArray<UK2Node*> GetNodesInComment(const UEdGraphNode_Comment* CommentNode);
+
+	/**
+	 * Returns the size (width, height) of a node as stored in the graph data.
+	 * Note: sizes are only populated after the graph has been rendered in the editor.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API FVector2D GetNodeSize(const UEdGraphNode* Node);
+
+	/**
 	 * Creates a blueprint based on a specific parent, honoring registered custom blueprint types
-	 * 
+	 *
 	 * @param AssetPath				The full path that the asset should be created with
 	 * @param ParentClass			The parent class that the blueprint should be based on
 	 */

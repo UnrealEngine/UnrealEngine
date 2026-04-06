@@ -9,6 +9,8 @@
 #include "BlueprintVariableNodeSpawner.h"
 #include "Blueprint/BlueprintExceptionInfo.h"
 #include "Kismet/KismetSystemLibrary.h"
+#include "EdGraphNode_Comment.h"
+#include "EdGraphSchema_K2.h"
 #include "EdGraphSchema_K2_Actions.h"
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/SCS_Node.h"
@@ -1116,6 +1118,98 @@ UK2Node_ComponentBoundEvent* UBlueprintGraphEditor::AddComponentBoundEventNode(
 		HandleNodeSpawned(NewNode);
 	}
 	return NewNode;
+}
+
+UEdGraphNode_Comment* UBlueprintGraphEditor::AddCommentNode(const FString& CommentText, FVector2D Location, FVector2D Size)
+{
+	if (!IsValid())
+	{
+		return nullptr;
+	}
+
+	UEdGraphNode_Comment* CommentNode = NewObject<UEdGraphNode_Comment>(Graph);
+	CommentNode->SetFlags(RF_Transactional);
+	CommentNode->NodePosX = static_cast<int32>(Location.X);
+	CommentNode->NodePosY = static_cast<int32>(Location.Y);
+	CommentNode->NodeWidth = static_cast<int32>(Size.X);
+	CommentNode->NodeHeight = static_cast<int32>(Size.Y);
+
+	CommentNode->PostPlacedNewNode();
+	CommentNode->AllocateDefaultPins();
+
+	// Set text after PostPlacedNewNode, which resets NodeComment to a default value
+	CommentNode->NodeComment = CommentText;
+
+	Graph->Modify();
+	Graph->AddNode(CommentNode, /*bFromUI=*/true, /*bSelectNewNode=*/false);
+
+	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+	return CommentNode;
+}
+
+UEdGraphNode_Comment* UBlueprintGraphEditor::AddCommentToNodes(const FString& CommentText, const TArray<UK2Node*>& Nodes, int32 Padding)
+{
+	if (!IsValid() || Nodes.IsEmpty())
+	{
+		return nullptr;
+	}
+
+	// Compute bounding box from node positions
+	int32 MinX = TNumericLimits<int32>::Max();
+	int32 MinY = TNumericLimits<int32>::Max();
+	int32 MaxX = TNumericLimits<int32>::Min();
+	int32 MaxY = TNumericLimits<int32>::Min();
+
+	for (UK2Node* Node : Nodes)
+	{
+		if (!Node) { continue; }
+		const int32 W = Node->NodeWidth  > 0 ? Node->NodeWidth  : static_cast<int32>(UEdGraphSchema_K2::EstimateNodeWidth(Node));
+		const int32 H = Node->NodeHeight > 0 ? Node->NodeHeight : static_cast<int32>(UEdGraphSchema_K2::EstimateNodeHeight(Node));
+		MinX = FMath::Min(MinX, Node->NodePosX);
+		MinY = FMath::Min(MinY, Node->NodePosY);
+		MaxX = FMath::Max(MaxX, Node->NodePosX + W);
+		MaxY = FMath::Max(MaxY, Node->NodePosY + H);
+	}
+
+	if (MinX > MaxX || MinY > MaxY)
+	{
+		return nullptr;
+	}
+
+	const FVector2D Location(MinX - Padding, MinY - Padding);
+	const FVector2D Size(MaxX - MinX + Padding * 2, MaxY - MinY + Padding * 2);
+
+	UEdGraphNode_Comment* CommentNode = AddCommentNode(CommentText, Location, Size);
+	if (CommentNode)
+	{
+		for (UK2Node* Node : Nodes)
+		{
+			if (Node)
+			{
+				CommentNode->AddNodeUnderComment(Node);
+			}
+		}
+	}
+	return CommentNode;
+}
+
+TArray<UEdGraphNode_Comment*> UBlueprintGraphEditor::ListCommentNodes() const
+{
+	TArray<UEdGraphNode_Comment*> Result;
+	if (!IsValid()) { return Result; }
+	for (UEdGraphNode* Node : Graph->Nodes)
+	{
+		if (UEdGraphNode_Comment* Comment = Cast<UEdGraphNode_Comment>(Node)) { Result.Add(Comment); }
+	}
+	return Result;
+}
+
+void UBlueprintGraphEditor::RemoveCommentNode(UEdGraphNode_Comment* CommentNode)
+{
+	if (!IsValid() || !CommentNode) { return; }
+	Graph->Modify();
+	Graph->RemoveNode(CommentNode);
+	FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
 }
 
 void UBlueprintGraphEditor::RemoveNodes(const TArray<UK2Node*>& Nodes)
