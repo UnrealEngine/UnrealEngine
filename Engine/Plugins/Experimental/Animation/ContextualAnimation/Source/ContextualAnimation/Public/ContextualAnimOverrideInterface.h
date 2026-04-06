@@ -9,6 +9,7 @@
 #include "ContextualAnimOverrideInterface.generated.h"
 
 class UAnimSequenceBase;
+struct FContextualAnimActorPreviewData;
 
 
 USTRUCT(BlueprintType)
@@ -54,5 +55,18 @@ class IContextualAnimOverrideInterface : public IInterface
 
 public:
 	virtual bool GetCASAnimationDataOverride(const FContextualAnimSceneBinding& InBinding, const FContextualAnimSceneBindings& InBindings, const FContextualAnimTrack& InAnimTrack, FContextualAnimationOverrideData& OutData) = 0;
+
+#if WITH_EDITORONLY_DATA
+	/**
+	 * Called during SpawnPreviewActor to allow the provider to override the preview data for a given role.
+	 * Return true and populate OutPreviewData to replace whatever is set in the scene asset's OverridePreviewData.
+	 */
+	virtual bool GetCASAnimActorPreviewDataOverrideForRole(const FName& InRole, FContextualAnimActorPreviewData& OutPreviewData) { return false; }
+
+	/**
+	 * Called after a preview actor has been spawned, allowing post-spawn setup (e.g. applying cosmetics).
+	 */
+	virtual void OnCASPreviewActorSpawned(const FName& InRole, AActor* InSpawnedActor) {}
+#endif
 
 };
