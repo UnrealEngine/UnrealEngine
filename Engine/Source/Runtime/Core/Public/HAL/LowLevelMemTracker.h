@@ -745,10 +745,20 @@ public:
 	CORE_API explicit FLLMScope(FName TagName, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
 	CORE_API explicit FLLMScope(ELLMTag TagEnum, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
 	CORE_API explicit FLLMScope(const UE::LLMPrivate::FTagData* TagData, bool bIsStatTag, ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride = true);
-	CORE_API ~FLLMScope();
+	~FLLMScope()
+	{
+		if (bEnabled)
+		{
+			Destruct();
+		}
+	}
 
 protected:
 	CORE_API void Destruct();
+	AUTORTFM_DISABLE void DestructInTheOpen();
+	template <typename ShouldEnableType, typename OnEnabledType>
+	void Init(ELLMTagSet InTagSet, ELLMTracker InTracker, bool bOverride,
+		ShouldEnableType&& ShouldEnable, OnEnabledType&& OnEnable);
 
 	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
 	ELLMTracker Tracker;
@@ -816,6 +826,7 @@ public:
 protected:
 	CORE_API void Init(ELLMTracker InTracker, ELLMTagSet InTagSet);
 	CORE_API void Destruct();
+	AUTORTFM_DISABLE void DestructInTheOpen();
 
 	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
 	const UE::LLMPrivate::FTagData* TagData;
@@ -831,13 +842,23 @@ class FLLMPauseScope
 public:
 	CORE_API FLLMPauseScope(FName TagName, bool bIsStatTag, uint64 Amount, ELLMTracker TrackerToPause, ELLMAllocType InAllocType);
 	CORE_API FLLMPauseScope(ELLMTag TagEnum, bool bIsStatTag, uint64 Amount, ELLMTracker TrackerToPause, ELLMAllocType InAllocType);
-	CORE_API ~FLLMPauseScope();
+	~FLLMPauseScope()
+	{
+		if (bEnabled)
+		{
+			Destruct();
+		}
+	}
 protected:
 	CORE_API void Init(FName TagName, ELLMTag EnumTag, bool bIsEnumTag, bool bIsStatTag, uint64 Amount,
 		ELLMTracker TrackerToPause, ELLMAllocType InAllocType);
+	CORE_API void Destruct();
+	AUTORTFM_DISABLE void DestructInTheOpen();
+
+	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
 	ELLMTracker PausedTracker;
 	ELLMAllocType AllocType;
-	bool bEnabled;
+	bool bEnabled = false;
 };
 
 /** LLM Scope to clear top tag while in scope */
@@ -852,16 +873,22 @@ class FLLMScopeFromPtr
 {
 public:
 	CORE_API FLLMScopeFromPtr(void* Ptr, ELLMTracker Tracker);
-	CORE_API ~FLLMScopeFromPtr();
-protected:
-	ELLMTracker Tracker;
-	bool bEnabled[static_cast<int32>(ELLMTagSet::Max)];
-
-private:
-	inline void DisableAll()
+	~FLLMScopeFromPtr()
 	{
-		FMemory::Memzero(bEnabled);
+		if (bEnabled)
+		{
+			Destruct();
+		}
 	}
+
+protected:
+	CORE_API void Destruct();
+	AUTORTFM_DISABLE void DestructInTheOpen();
+
+	// All fields other than bEnabled are not initialized by constructor unless bEnabled is true
+	ELLMTracker Tracker;
+	bool bSetEnabled[static_cast<int32>(ELLMTagSet::Max)];
+	bool bEnabled = false;
 };
 
 /** Global instances to provide information about a tag to LLM. */

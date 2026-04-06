@@ -12,6 +12,7 @@
 #include "Experimental/ConcurrentLinearAllocator.h"
 #include "Experimental/UnifiedError/CoreErrorTypes.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "HAL/MallocLeakDetection.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "HAL/ThreadSingleton.h"
@@ -557,12 +558,12 @@ TEST_CASE("UECore.FText")
 	{
 		SECTION("With Abort")
 		{
-			AutoRTFM::Testing::Commit([&]
+			AutoRTFM::Testing::Abort([&]
 			{
 				Text = FText::Format(NSLOCTEXT("Cat", "Dog", "Fish[{0}]"), uint64(255));
+				AutoRTFM::AbortTransaction();
 			});
-			REQUIRE(!Text.IsEmpty());
-			REQUIRE(Text.ToString() == TEXT("Fish[255]"));
+			REQUIRE(Text.IsEmpty());
 		}
 
 		SECTION("With Commit")
@@ -2352,5 +2353,242 @@ TEST_CASE("UECore.FSharedString")
 		UE::FSharedString Compare(TEXT("WOWWEE"));
 
 		REQUIRE(Compare == Other);
+	}
+}
+
+TEST_CASE("UECore.LowLevelMemTracker.Scopes")
+{
+	FName StartScopeName(TEXTVIEW("AutoRTFMTesting/StartScope"));
+	FName ApplyScopeName(TEXTVIEW("AutoRTFMTesting/ApplyScope"));
+	int64 StartSize = 0;
+
+	struct AUTORTFM_INFER FDeleterCallFree
+	{
+		void operator()(int32* Ptr) const
+		{
+			FMemory::Free(Ptr);
+		}
+	};
+
+	auto FetchStartSize = [&StartSize, ApplyScopeName]()
+		{
+			StartSize = 0;
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+			if (FLowLevelMemTracker::IsEnabled())
+			{
+				FLowLevelMemTracker& LLM = FLowLevelMemTracker::Get();
+				LLM.Tick();
+				StartSize = LLM.GetTagAmountForTracker(ELLMTracker::Default, ApplyScopeName, ELLMTagSet::None);
+			}
+#endif
+		};
+	auto RequireEndSize = [&StartSize, ApplyScopeName](int64 DeltaSize)
+		{
+#if ENABLE_LOW_LEVEL_MEM_TRACKER
+			if (FLowLevelMemTracker::IsEnabled())
+			{
+				FLowLevelMemTracker& LLM = FLowLevelMemTracker::Get();
+				LLM.Tick();
+				int64 EndSize = LLM.GetTagAmountForTracker(ELLMTracker::Default, ApplyScopeName, ELLMTagSet::None);
+				REQUIRE(EndSize == StartSize + DeltaSize);
+			}
+#endif
+		};
+
+	// Set the default scope that should be used when allocating outside of LLM_SCOPE et al declared in the tests.
+	LLM_SCOPE(StartScopeName);
+
+	SECTION("LLM_SCOPE")
+	{
+		SECTION("Commit")
+		{
+			TUniquePtr<int32, FDeleterCallFree> Allocation;
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			int64 DeltaSize = sizeof(int32);
+			FetchStartSize();
+
+			AutoRTFM::Testing::Commit([&]
+				{
+					LLM_SCOPE(ApplyScopeName);
+					Allocation.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+				});
+			REQUIRE(Allocation);
+
+			RequireEndSize(DeltaSize);
+			// ApplyScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(DeltaSize);
+		}
+		SECTION("Abort")
+		{
+			int64 DeltaSize = sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			AutoRTFM::Testing::Abort([&]
+				{
+					LLM_SCOPE(ApplyScopeName);
+					int32* Allocation = static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32)));
+					AutoRTFM::AbortTransaction();
+				});
+
+			// Abort calls Free and undoes the allocation, so DeltaSize should be 0.
+			RequireEndSize(0);
+			// ApplyScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(0);
+		}
+	}
+
+	SECTION("LLM_SCOPE_DYNAMIC")
+	{
+		SECTION("Commit")
+		{
+			int64 DeltaSize = sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation;
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			AutoRTFM::Testing::Commit([&]
+				{
+					FString LLMStatNameString(TEXT("AutoRTFMTesting"));
+					LLM_SCOPE_DYNAMIC(ApplyScopeName, ELLMTracker::Default, ELLMTagSet::None, FLLMDynamicTagConstructorStatString(LLMStatNameString));
+					Allocation.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+				});
+			REQUIRE(Allocation);
+
+			RequireEndSize(DeltaSize);
+			// ApplyScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(DeltaSize);
+		}
+		SECTION("Abort")
+		{
+			int64 DeltaSize = sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			AutoRTFM::Testing::Abort([&]
+				{
+					FString LLMStatNameString(TEXT("AutoRTFMTesting"));
+					LLM_SCOPE_DYNAMIC(ApplyScopeName, ELLMTracker::Default, ELLMTagSet::None, FLLMDynamicTagConstructorStatString(LLMStatNameString));
+					int32* Allocation = static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32)));
+					AutoRTFM::AbortTransaction();
+				});
+
+			// Abort calls Free and undoes the allocation, so DeltaSize should be 0.
+			RequireEndSize(0);
+			// ApplyScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(0);
+		}
+	}
+
+	SECTION("LLM_SCOPED_PAUSE_TRACKING")
+	{
+		SECTION("Commit")
+		{
+			int64 DeltaSize = sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation;
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			// Activate the Apply scope so we can verify that PAUSE_TRACKING blocks/unblocks it at the proper times.
+			LLM_SCOPE(ApplyScopeName);
+			AutoRTFM::Testing::Commit([&]
+				{
+					LLM_SCOPED_PAUSE_TRACKING(ELLMAllocType::FMalloc);
+					Allocation.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+				});
+			REQUIRE(Allocation);
+
+			// PauseTracking means that allocations are not recorded.
+			RequireEndSize(0);
+			Allocation.Reset();
+			// Allocations made during PauseTracking are not recorded when they free.
+			RequireEndSize(0);
+
+			// PauseScope should no longer be applied and LLM should record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(DeltaSize);
+		}
+
+		SECTION("Abort")
+		{
+			int64 DeltaSize = sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			LLM_SCOPE(ApplyScopeName);
+			AutoRTFM::Testing::Abort([&]
+				{
+					LLM_SCOPED_PAUSE_TRACKING(ELLMAllocType::System);
+					int32* Allocation = static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32)));
+					AutoRTFM::AbortTransaction();
+				});
+
+			// Abort calls Free and undoes the allocation. Also Pause prevented it from being reported.
+			RequireEndSize(0);
+
+			// PauseScope should no longer be applied and LLM should record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(DeltaSize);
+		}
+	}
+
+	SECTION("LLM_REALLOC_SCOPE")
+	{
+		SECTION("Commit")
+		{
+			int64 DeltaSize = 2 * sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation;
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			AutoRTFM::Testing::Commit([&]
+				{
+					{
+						LLM_SCOPE(ApplyScopeName);
+						Allocation.Reset(static_cast<int32*>(FMemory::Malloc(sizeof(int32), alignof(int32))));
+					}
+
+					int32* OldAllocation = Allocation.Release();
+					LLM_REALLOC_SCOPE(OldAllocation);
+					Allocation.Reset(static_cast<int32*>(FMemory::Realloc(OldAllocation, DeltaSize, alignof(int32))));
+				});
+			REQUIRE(Allocation);
+
+			// The second allocation should be the only one recorded since we called Realloc
+			RequireEndSize(DeltaSize);
+			// ReallocScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(DeltaSize);
+		}
+		SECTION("Abort")
+		{
+			int64 DeltaSize = 2 * sizeof(int32);
+			TUniquePtr<int32, FDeleterCallFree> Allocation2;
+			FetchStartSize();
+
+			AutoRTFM::Testing::Abort([&]
+				{
+					int32* Allocation;
+					{
+						LLM_SCOPE(ApplyScopeName);
+						Allocation = static_cast<int32*>(FMemory::Malloc(sizeof(int32), alignof(int32)));
+					}
+
+					int32* OldAllocation = Allocation;
+					LLM_REALLOC_SCOPE(OldAllocation);
+					Allocation = static_cast<int32*>(FMemory::Realloc(OldAllocation, DeltaSize, alignof(int32)));
+					AutoRTFM::AbortTransaction();
+				});
+
+			// Abort calls Free and undoes the allocation, so DeltaSize should be 0.
+			RequireEndSize(0);
+			// ReallocScope should no longer be applied and should not record this second DeltaSize.
+			Allocation2.Reset(static_cast<int32*>(FMemory::Malloc(DeltaSize, alignof(int32))));
+			RequireEndSize(0);
+		}
 	}
 }
