@@ -676,7 +676,8 @@ export class PerforceContext {
 	 */
 	changes(path_in: string, opts?: ChangesOpts): Promise<Change[]> {
 		opts = opts || {}
-		const range = '@' + (opts.since ? (opts.until ? `${opts.since},${opts.until}` : `${opts.since},now`) : (opts.until ? `${opts.until}` : ''))
+		const rangeStr = opts.since ? (opts.until ? `${opts.since},${opts.until}` : `${opts.since},now`) : (opts.until ? `${opts.until}` : '')
+		const range = rangeStr ? '@' + rangeStr : ''
 		const path = path_in + range
 		const args = ['changes', '-l',
 			(opts.status ? `-s${opts.status}` : '-ssubmitted'),
