@@ -80,26 +80,38 @@ namespace UE::Mass
 
 	TArray<FMassEntityHandle> FRelationData::GetParticipants(const FMassEntityManager& EntityManager, const FMassEntityHandle RoleEntity, const ERelationRole QueriedRole) const
 	{
-		const int32 QueriedRoleIndex = static_cast<int32>(QueriedRole);
-
-		ensureMsgf(Traits.RoleTraits[QueriedRoleIndex].RequiresExternalMapping == EExternalMappingRequired::Yes
-			, TEXT("Fetching relation participants for role %s, while role traits explicitly prevent generic mapping")
-			, *LexToString(QueriedRole));
-
 		TArray<FMassEntityHandle> ReturnSubjects;
 		if (const FRelationInstanceData* InstanceData = RoleMap.Find(RoleEntity))
 		{
-			ReturnSubjects.Reserve((*InstanceData)[QueriedRoleIndex].Num());
+			ReturnSubjects.Reserve((*InstanceData)[QueriedRole].Num());
+		}
+		ForEachParticipant(EntityManager, RoleEntity, QueriedRole, [&ReturnSubjects](FMassEntityHandle Handle)
+		{
+			ReturnSubjects.Add(Handle);
+		});
+		return ReturnSubjects;
+	}
+
+	void FRelationData::ForEachParticipant(const FMassEntityManager& EntityManager, const FMassEntityHandle RoleEntity,
+		const ERelationRole QueriedRole, TFunctionRef<void(FMassEntityHandle)> Callback) const
+	{
+		const int32 QueriedRoleIndex = static_cast<int32>(QueriedRole);
+
+		ensureMsgf(Traits.RoleTraits[QueriedRoleIndex].RequiresExternalMapping == EExternalMappingRequired::Yes,
+			TEXT("Fetching relation participants for role %s, while role traits explicitly prevent generic mapping"),
+			*LexToString(QueriedRole));
+
+		if (const FRelationInstanceData* InstanceData = RoleMap.Find(RoleEntity))
+		{
 			for (const FMassRelationRoleInstanceHandle RelationInstanceHandle : (*InstanceData)[QueriedRoleIndex])
 			{
 				const FMassEntityHandle RoleEntityHandle = RelationInstanceHandle.GetRoleEntityHandle(EntityManager);
 				if (RoleEntityHandle.IsValid())
 				{
-					ReturnSubjects.Add(RoleEntityHandle);
+					Callback(RoleEntityHandle);
 				}
 			}
 		}
-		return ReturnSubjects;
 	}
 
 	//-----------------------------------------------------------------------------
@@ -370,6 +382,20 @@ namespace UE::Mass
 	TArray<FMassEntityHandle> FRelationManager::GetRelationObjects(const FRelationData& RelationData, const FMassEntityHandle SubjectEntity) const
 	{
 		return RelationData.GetParticipants(EntityManager, SubjectEntity, ERelationRole::Object);
+	}
+
+	void FRelationManager::ForEachRelationSubject(const FTypeHandle RelationTypeHandle, const FMassEntityHandle ObjectEntity,
+		TFunctionRef<void(FMassEntityHandle)> Callback) const
+	{
+		const FRelationData& RelationData = GetRelationDataChecked(RelationTypeHandle);
+		RelationData.ForEachParticipant(EntityManager, ObjectEntity, ERelationRole::Subject, Callback);
+	}
+
+	void FRelationManager::ForEachRelationObject(const FTypeHandle RelationTypeHandle, const FMassEntityHandle SubjectEntity,
+		TFunctionRef<void(FMassEntityHandle)> Callback) const
+	{
+		const FRelationData& RelationData = GetRelationDataChecked(RelationTypeHandle);
+		RelationData.ForEachParticipant(EntityManager, SubjectEntity, ERelationRole::Object, Callback);
 	}
 
 	void FRelationManager::GatherHierarchy(const FRelationData& RelationData, const FMassEntityHandle SubjectHandle, FHierarchyEntitiesContainer& SubSubjects, const uint32 Depth) const

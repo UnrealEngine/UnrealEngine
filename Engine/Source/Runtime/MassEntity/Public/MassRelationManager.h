@@ -61,6 +61,10 @@ namespace UE::Mass
 		TMap<FMassEntityHandle, FRelationInstanceData> RoleMap;
 
 		TArray<FMassEntityHandle> GetParticipants(const FMassEntityManager& EntityManager, const FMassEntityHandle RoleEntity, ERelationRole QueriedRole) const;
+
+		/** Callback-based enumeration of participants. Same iteration as GetParticipants but invokes a callback per valid entity instead of building a TArray. */
+		void ForEachParticipant(const FMassEntityManager& EntityManager, FMassEntityHandle RoleEntity,
+			ERelationRole QueriedRole, TFunctionRef<void(FMassEntityHandle)> Callback) const;
 	};
 
 
@@ -99,6 +103,14 @@ namespace UE::Mass
 		void GetRoleEntities(TConstArrayView<FMassRelationRoleInstanceHandle> RelationEntitiesContainer, TArray<FMassEntityHandle>& InOutEntityHandles) const;
 
 		FTypeHandle GetRelationTypeHandle(TNotNull<const UScriptStruct*> RelationType) const;
+
+		/** Callback-based enumeration of subjects for a given object in a relation. Zero allocation. */
+		UE_API void ForEachRelationSubject(const FTypeHandle RelationTypeHandle, FMassEntityHandle ObjectEntity,
+			TFunctionRef<void(FMassEntityHandle)> Callback) const;
+
+		/** Callback-based enumeration of objects for a given subject in a relation. Zero allocation. */
+		UE_API void ForEachRelationObject(const FTypeHandle RelationTypeHandle, FMassEntityHandle SubjectEntity,
+			TFunctionRef<void(FMassEntityHandle)> Callback) const;
 
 		UE_API bool IsSubjectOfRelation(const FTypeHandle RelationTypeHandle, const FMassEntityHandle Subject, const FMassEntityHandle Object) const;
 		UE_API bool IsSubjectOfRelation(const FRelationData& RelationDataInstance, const FMassEntityHandle Subject, const FMassEntityHandle Object) const;
@@ -225,6 +237,7 @@ namespace UE::Mass
 		const FRelationData& RelationData = GetRelationDataChecked(RelationTypeHandle);
 		return GetRelationObjects(RelationData, SubjectEntity);
 	}
+
 } // namespace UE::Mass
 
 #undef UE_API
