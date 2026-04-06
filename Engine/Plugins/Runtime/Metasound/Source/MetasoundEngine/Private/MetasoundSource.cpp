@@ -1271,10 +1271,11 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 		{
 			InDefaultParameters.Add({ SourceStartTimeInterface::Inputs::StartTime, InParams.StartTime });
 		}
-		else
+		else if(!bHasWarnedAboutStartTime)
 		{
 			const FString AssetName = GetName();
 			UE_LOG(LogMetaSound, Warning, TEXT("A non-zero StartTime (%.2f) was used in asset '%s' that doesn't implement the Start Time interface. StartTime will be ignored."), InParams.StartTime, *AssetName);
+			bHasWarnedAboutStartTime = true;
 		}
 	}
 
