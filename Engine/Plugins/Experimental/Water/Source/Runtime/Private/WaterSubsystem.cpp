@@ -315,8 +315,10 @@ void UWaterSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 #endif //WITH_EDITOR
 	ApplyRuntimeSettings(GetDefault<UWaterRuntimeSettings>(), EPropertyChangeType::ValueSet);
 
+	UnderwaterPostProcessVolume = NewObject<UUnderwaterPostProcessVolume>(this);
+
 	World->OnBeginPostProcessSettings.AddUObject(this, &UWaterSubsystem::ComputeUnderwaterPostProcess);
-	World->InsertPostProcessVolume(&UnderwaterPostProcessVolume);
+	World->InsertPostProcessVolume(UnderwaterPostProcessVolume);
 	{
 		FActorSpawnParameters SpawnInfo;
 		SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
@@ -372,7 +374,7 @@ void UWaterSubsystem::Deinitialize()
 	CVarWaterMeshEnableRendering->SetOnChangedCallback(NullCallback);
 
 	World->OnBeginPostProcessSettings.RemoveAll(this);
-	World->RemovePostProcessVolume(&UnderwaterPostProcessVolume);
+	World->RemovePostProcessVolume(UnderwaterPostProcessVolume);
 
 	WaterBodyManager.Deinitialize();
 
@@ -809,8 +811,8 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 	CachedDepthUnderwater = -1;
 
 	// Set all that needs to be set before an eventual early-out
-	UnderwaterPostProcessVolume.PostProcessProperties.bIsEnabled = false;
-	UnderwaterPostProcessVolume.PostProcessProperties.Settings = nullptr;
+	UnderwaterPostProcessVolume->PostProcessProperties.bIsEnabled = false;
+	UnderwaterPostProcessVolume->PostProcessProperties.Settings = nullptr;
 	SceneView->UnderwaterDepth = CachedDepthUnderwater;
 	SceneView->WaterIntersection = EViewWaterIntersection::OutsideWater;
 
@@ -983,7 +985,7 @@ void UWaterSubsystem::ComputeUnderwaterPostProcess(FVector ViewLocation, FSceneV
 			if (bUnderwaterForPostProcess)
 			{
 				CachedDepthUnderwater = FMath::Max(LocalDepthUnderwater, CachedDepthUnderwater);
-				UnderwaterPostProcessVolume.PostProcessProperties = Query.WaterBodyComponent.GetPostProcessProperties();
+				UnderwaterPostProcessVolume->PostProcessProperties = Query.WaterBodyComponent.GetPostProcessProperties();
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 				UnderwaterPostProcessDebugInfo.ActiveWaterBodyComponent = &Query.WaterBodyComponent;
