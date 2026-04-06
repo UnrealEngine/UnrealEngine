@@ -20,13 +20,13 @@ uint MainPS(
 	float4 SvPosition = UVAndScreenPos;
 	const float Float_Eps = 0.00000000001;
 
-	half CustomDepth = CalcSceneCustomDepth(UVAndScreenPos.xy);
-	half SceneDepth = CalcSceneDepth(UVAndScreenPos.xy);
+	float CustomDepth = CalcSceneCustomDepth(UVAndScreenPos.xy);
+	float SceneDepth = CalcSceneDepth(UVAndScreenPos.xy);
 
-	int CustomStencil = SceneTextureLookup(UVAndScreenPos.xy, PPI_CustomStencil, false).r;
-	for (uint Index = 0; Index < StencilIdCount; Index++)
+	if (abs(SceneDepth - CustomDepth) <= Float_Eps)
 	{
-		if (abs(SceneDepth - CustomDepth) <= Float_Eps)
+		int CustomStencil = SceneTextureLookup(UVAndScreenPos.xy, PPI_CustomStencil, false).r;
+		for (uint Index = 0; Index < StencilIdCount; Index++)
 		{
 			if (CustomStencil == StencilIds[Index])
 			{
