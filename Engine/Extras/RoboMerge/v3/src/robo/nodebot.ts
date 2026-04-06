@@ -544,7 +544,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	}
 
 	get displayName() {
-		return this.branch.config.displayName || this.branch.name
+		return this.branch.displayName
 	}
 	get fullName() {
 		return getNodeBotFullName(this.graphBotName, this.branch.name)

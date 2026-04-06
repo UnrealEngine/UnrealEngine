@@ -149,7 +149,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		return `${this.sourceNode.fullNameForLogging}=>${this.targetBranch.name}`
 	}
 	get displayName() {
-		return `${this.sourceNode.displayName} -> ${this.targetBranch.config.displayName || this.targetBranch.name}`
+		return `${this.sourceNode.displayName} -> ${this.targetBranch.displayName}`
 	}
 	get incognitoMode() {
 		return !!this.options.incognitoMode

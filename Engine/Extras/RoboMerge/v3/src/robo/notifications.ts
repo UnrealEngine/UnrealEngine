@@ -6,7 +6,7 @@ import { Badge } from '../common/badge';
 import { Random, setDefault } from '../common/helper';
 import { ContextualLogger } from '../common/logger';
 import { ExclusiveFileDetails } from '../common/perforce';
-import { Blockage, Branch, BranchArg, EditableBranch, ExclusiveLockInfo, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, PauseEvent, resolveBranchArg } from './branch-interfaces';
+import { Blockage, Branch, BranchArg, EditableBranch, ExclusiveLockInfo, ForcedCl, MergeAction, NagBlockageEvent, NodeOpUrlGenerator, PauseEvent, resolveBranchArg, getDisplayNameFromBranchArg } from './branch-interfaces';
 import { PersistentConflict, Resolution } from './conflict-interfaces';
 import { BlockageStatusChangedEvent, BotEventHandler, BotEvents } from './events';
 import { NodeBot } from './nodebot';
@@ -558,7 +558,7 @@ export class BotNotifications implements BotEventHandler {
 		}														
 
 		let message = this.makeSlackChannelMessage(
-			`${sourceBranch.name} blocked! (${issue})`,
+			`${sourceBranch.displayName} blocked! (${issue})`,
 			text,
 			SlackMessageStyles.DANGER, 
 			makeClLink(changeInfo.cl), 
@@ -622,7 +622,7 @@ export class BotNotifications implements BotEventHandler {
 			let dm: SlackMessage
 			if (blockage.approval) {
 				dm = {
-					title: 'Approval needed to commit to ' + targetBranch.name,
+					title: 'Approval needed to commit to ' + targetBranch.displayName,
 					text: `Your change has been shelved in ${makeClLink(blockage.approval.shelfCl)} and sent to <#${blockage.approval.settings.channelId}> for approval\n\n` +
 							blockage.approval.settings.description,
 					channel: "",
@@ -631,7 +631,7 @@ export class BotNotifications implements BotEventHandler {
 			}
 			else {
 				const dmText = `Your change (${makeClLink(changeInfo.source_cl)}) ` +
-					`hit '${issue}' while merging from *${sourceBranch.name}* to *${targetBranch.name}*.\n\n` +
+					`hit '${issue}' while merging from *${sourceBranch.displayName}* to *${targetBranch.displayName}*.\n\n` +
 					'`' + blockage.change.description.substring(0, 80) + '`\n\n' +
 					"*_Resolving this blockage is time sensitive._*"
 				
@@ -642,7 +642,7 @@ export class BotNotifications implements BotEventHandler {
 					throw error
 				}
 
-				dm = this.makeSlackDirectMessage(dmText, changeInfo.cl, changeInfo.cl, targetBranch.name, urls, threadLinks)
+				dm = this.makeSlackDirectMessage(dmText, changeInfo.cl, changeInfo.cl, targetBranch.displayName, urls, threadLinks)
 			}
 
 			this.slackMessages.postDM(userEmail, changeInfo.cl, targetBranch, dm)
@@ -967,9 +967,9 @@ export class BotNotifications implements BotEventHandler {
 
 	private makeSlackChannelMessage(title: string, text: string, style: SlackMessageStyles, clDesc: string, sourceBranch: BranchArg,
 											targetBranch?: BranchArg, author?: string, buttons?: SlackLinkButtonsAttachment[]) {
-		const integrationText = [resolveBranchArg(sourceBranch)]
+		const integrationText = [getDisplayNameFromBranchArg(sourceBranch)]
 		if (targetBranch) {
-			integrationText.push(resolveBranchArg(targetBranch))
+			integrationText.push(getDisplayNameFromBranchArg(targetBranch))
 		}
 		const fields: SlackMessageField[] = [
 			{title: 'Integration', short: true, value: integrationText.join(' -> ')},

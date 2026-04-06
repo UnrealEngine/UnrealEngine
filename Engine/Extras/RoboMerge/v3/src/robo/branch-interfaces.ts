@@ -14,6 +14,9 @@ export function resolveBranchArg(branchArg: BranchArg, toUpperCase?: boolean): s
 		(branchArg as Branch).upperName || (branchArg as string).toUpperCase() :
 		(branchArg as Branch).name || branchArg as string
 }
+export function getDisplayNameFromBranchArg(branchArg: BranchArg): string {
+	return (branchArg as Branch).displayName || branchArg as string
+}
 export function branchesMatch(branchArg1: BranchArg | null | undefined, branchArg2: BranchArg | null | undefined) {
 	return !branchArg1 || !branchArg2 || (typeof(branchArg1) === 'object' && typeof(branchArg2) === 'object') ?
 		branchArg1 === branchArg2 : resolveBranchArg(branchArg1, true) === resolveBranchArg(branchArg2, true)
@@ -133,6 +136,7 @@ export type EditableBranch = BranchBase & {
 
 	edgeProperties: Map<string, EdgeOptions>
 
+	displayName: string // computed from config.displayName or name
 	isMonitored: boolean // property
 }
 

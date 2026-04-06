@@ -21,7 +21,7 @@ export class Status {
 		}
 		else {
 			// No running bot (e.g. preview) — set display_name from config or fall back to branch name
-			status.display_name = (branch.config.displayName as string | undefined) || branch.name
+			status.display_name = branch.displayName
 		}
 	}
 
