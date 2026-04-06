@@ -361,14 +361,6 @@ private:
 	/** Internal function for updating the QueryEntries array from an updated QueryRanges */
 	UE_API void UpdateQueryEntries();
 
-public:
-
-	/**
-	 * Checks if the given FrameAttributes have been changed and if so updates the internal cached frames
-	 * and frame ranges objects as well as class default objects. Returns true if these were update and UI corresponding model may need updating
-	 */
-	UE_API bool UpdateFrameAttributeObjects();
-
 #endif
 
 #if WITH_EDITORONLY_DATA

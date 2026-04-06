@@ -1334,7 +1334,7 @@ namespace UE::AnimDatabase
 
 						case EAnimDatabaseAttributeType::Bool:
 						{
-							OutPoseVectors[FrameIdx][Offset + 1] = (InPoseData.AttributeData.AttributeData[FrameIdx][AttributeOffet + 0] != 0.0f) ? 1.0f : -1.0f;
+							OutPoseVectors[FrameIdx][Offset + 1] = (InPoseData.AttributeData.AttributeData[FrameIdx][AttributeOffet + 0] > 0.0f) ? 1.0f : -1.0f;
 							break;
 						}
 
@@ -1844,7 +1844,7 @@ namespace UE::AnimDatabase
 			check(OutPoseVectorScale.Num() == InPoseVectors.Num<1>());
 			check(InPoseVectors.Num<1>() == PoseVectorSize(BoneLocationNum, BoneRotationNum, BoneScaleNum, AttributeTypes));
 
-			UE::Learning::SlicedParallelFor(InPoseVectors.Num<1>(), 64, [&OutPoseVectorOffset, &OutPoseVectorScale, &InPoseVectors](const int32 Start, const int32 Length)
+			UE::Learning::SlicedParallelFor(InPoseVectors.Num<1>(), 16, [&OutPoseVectorOffset, &OutPoseVectorScale, &InPoseVectors](const int32 Start, const int32 Length)
 			{
 				Math::ComputeMeanStd(
 					OutPoseVectorOffset, 
@@ -1853,71 +1853,78 @@ namespace UE::AnimDatabase
 					Start, Length);
 			});
 
+			// Average scales across different value types and max with small epsilon
+
+			const float Epsilon = UE_SMALL_NUMBER;
+
 			int32 Offset = 0;
 
 			float RootLogScaleStdMean = 0.0f;
 			Math::ComputeMean(RootLogScaleStdMean, OutPoseVectorScale.Slice(Offset, 3));
-			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), RootLogScaleStdMean + UE_KINDA_SMALL_NUMBER);
+			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), FMath::Max(RootLogScaleStdMean, Epsilon));
 			Offset += 3;
 
 			float LocalRootLinearVelocityStdMean = 0.0f;
 			Math::ComputeMean(LocalRootLinearVelocityStdMean, OutPoseVectorScale.Slice(Offset, 3));
-			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), LocalRootLinearVelocityStdMean + UE_KINDA_SMALL_NUMBER);
+			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), FMath::Max(LocalRootLinearVelocityStdMean, Epsilon));
 			Offset += 3;
 
 			float LocalRootAngularVelocityStdMean = 0.0f;
 			Math::ComputeMean(LocalRootAngularVelocityStdMean, OutPoseVectorScale.Slice(Offset, 3));
-			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), LocalRootAngularVelocityStdMean + UE_KINDA_SMALL_NUMBER);
+			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), FMath::Max(LocalRootAngularVelocityStdMean, Epsilon));
 			Offset += 3;
 
 			float RootScalarVelocityStdMean = 0.0f;
 			Math::ComputeMean(RootScalarVelocityStdMean, OutPoseVectorScale.Slice(Offset, 3));
-			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), RootScalarVelocityStdMean + UE_KINDA_SMALL_NUMBER);
+			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), FMath::Max(RootScalarVelocityStdMean, Epsilon));
 			Offset += 3;
 
 			float BoneLocationStdMean = 0.0f;
 			Math::ComputeMean(BoneLocationStdMean, OutPoseVectorScale.Slice(Offset, BoneLocationNum * 3));
-			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneLocationNum * 3), BoneLocationStdMean + UE_KINDA_SMALL_NUMBER);
+			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneLocationNum * 3), FMath::Max(BoneLocationStdMean, Epsilon));
 			Offset += BoneLocationNum * 3;
 
 			float BoneRotationStdMean = 0.0f;
 			Math::ComputeMean(BoneRotationStdMean, OutPoseVectorScale.Slice(Offset, BoneRotationNum * 6));
-			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneRotationNum * 6), BoneRotationStdMean + UE_KINDA_SMALL_NUMBER);
+			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneRotationNum * 6), FMath::Max(BoneRotationStdMean, Epsilon));
 			Offset += BoneRotationNum * 6;
 
 			float BoneScaleStdMean = 0.0f;
 			Math::ComputeMean(BoneScaleStdMean, OutPoseVectorScale.Slice(Offset, BoneScaleNum * 3));
-			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneScaleNum * 3), BoneScaleStdMean + UE_KINDA_SMALL_NUMBER);
+			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneScaleNum * 3), FMath::Max(BoneScaleStdMean, Epsilon));
 			Offset += BoneScaleNum * 3;
 
 			float BoneLinearVelocityStdMean = 0.0f;
 			Math::ComputeMean(BoneLinearVelocityStdMean, OutPoseVectorScale.Slice(Offset, BoneLocationNum * 3));
-			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneLocationNum * 3), BoneLinearVelocityStdMean + UE_KINDA_SMALL_NUMBER);
+			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneLocationNum * 3), FMath::Max(BoneLinearVelocityStdMean, Epsilon));
 			Offset += BoneLocationNum * 3;
 
 			float BoneAngularVelocityStdMean = 0.0f;
 			Math::ComputeMean(BoneAngularVelocityStdMean, OutPoseVectorScale.Slice(Offset, BoneRotationNum * 3));
-			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneRotationNum * 3), BoneAngularVelocityStdMean + UE_KINDA_SMALL_NUMBER);
+			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneRotationNum * 3), FMath::Max(BoneAngularVelocityStdMean, Epsilon));
 			Offset += BoneRotationNum * 3;
 
 			float BoneScalarVelocityStdMean = 0.0f;
 			Math::ComputeMean(BoneScalarVelocityStdMean, OutPoseVectorScale.Slice(Offset, BoneScaleNum * 3));
-			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneScaleNum * 3), BoneScalarVelocityStdMean + UE_KINDA_SMALL_NUMBER);
+			Learning::Array::Set(OutPoseVectorScale.Slice(Offset, BoneScaleNum * 3), FMath::Max(BoneScalarVelocityStdMean, Epsilon));
 			Offset += BoneScaleNum * 3;
 
-			const int32 AttributeNum = AttributeTypes.Num();
+			// Handle Attributes
 
-			// TODO: Compute over active values only
+			const int32 AttributeNum = AttributeTypes.Num();
 
 			for (int32 AttributeIdx = 0; AttributeIdx < AttributeNum; AttributeIdx++)
 			{
 				const EAnimDatabaseAttributeType AttributeType = AttributeTypes[AttributeIdx];
 				const int32 AttributeEncodingSize = AttributeTypeEncodingSize(AttributeType);
+				check(AttributeEncodingSize >= 1);
 
 				// Normalization for attribute active flag is always 0 and 1
 				OutPoseVectorOffset[Offset] = 0.0f;
 				OutPoseVectorScale[Offset] = 1.0f;
 				Offset += 1;
+
+				// Compute average across scales
 
 				switch (AttributeType)
 				{
@@ -1930,7 +1937,7 @@ namespace UE::AnimDatabase
 				{
 					check(AttributeEncodingSize == 1 + 1);
 
-					// Always normalize bools with just 0 and 1
+					// Always normalize bools with 1 and 0
 					Learning::Array::Set(OutPoseVectorOffset.Slice(Offset, 1), 0.0f);
 					Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 1), 1.0f);
 					Offset += 1;
@@ -1950,7 +1957,7 @@ namespace UE::AnimDatabase
 					// Normalization for attribute value is done as normal
 					float BoneAttributeStdMean = 0.0f;
 					Math::ComputeMean(BoneAttributeStdMean, OutPoseVectorScale.Slice(Offset, AttributeEncodingSize - 1));
-					Learning::Array::Set(OutPoseVectorScale.Slice(Offset, AttributeEncodingSize - 1), BoneAttributeStdMean + UE_KINDA_SMALL_NUMBER);
+					Learning::Array::Set(OutPoseVectorScale.Slice(Offset, AttributeEncodingSize - 1), FMath::Max(BoneAttributeStdMean, Epsilon));
 					Offset += AttributeEncodingSize - 1;
 					break;
 				}
@@ -1962,17 +1969,17 @@ namespace UE::AnimDatabase
 
 					float BoneAttributeLocationStdMean = 0.0f;
 					Math::ComputeMean(BoneAttributeLocationStdMean, OutPoseVectorScale.Slice(Offset, 3));
-					Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), BoneAttributeLocationStdMean + UE_KINDA_SMALL_NUMBER);
+					Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), FMath::Max(BoneAttributeLocationStdMean, Epsilon));
 					Offset += 3;
 
 					float BoneAttributeRotationStdMean = 0.0f;
 					Math::ComputeMean(BoneAttributeRotationStdMean, OutPoseVectorScale.Slice(Offset, 6));
-					Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 6), BoneAttributeRotationStdMean + UE_KINDA_SMALL_NUMBER);
+					Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 6), FMath::Max(BoneAttributeRotationStdMean, Epsilon));
 					Offset += 6;
 
 					float BoneAttributeScaleStdMean = 0.0f;
 					Math::ComputeMean(BoneAttributeScaleStdMean, OutPoseVectorScale.Slice(Offset, 3));
-					Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), BoneAttributeScaleStdMean + UE_KINDA_SMALL_NUMBER);
+					Learning::Array::Set(OutPoseVectorScale.Slice(Offset, 3), FMath::Max(BoneAttributeScaleStdMean, Epsilon));
 					Offset += 3;
 
 					break;

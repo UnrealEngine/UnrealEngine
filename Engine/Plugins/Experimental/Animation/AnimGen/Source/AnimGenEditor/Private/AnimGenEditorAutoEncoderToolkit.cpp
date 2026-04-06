@@ -1038,6 +1038,13 @@ namespace UE::AnimGen::Editor
 								PoseVectors.View,
 								Start,
 								Length);
+
+							for (int32 DimIdx = 0; DimIdx < Length; DimIdx++)
+							{
+								PoseVectorNormalizedStd[Start + DimIdx] = 
+									PoseVectorNormalizedStd[Start + DimIdx] > UE_SMALL_NUMBER ? 
+									FMath::Max(PoseVectorNormalizedStd[Start + DimIdx], UE_KINDA_SMALL_NUMBER) : 0.0f;
+							}
 						});
 				}
 

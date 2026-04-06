@@ -563,6 +563,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAtt
 	Out.Type = EAnimDatabaseAttributeType::Bool;
 	Out.FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
 	Out.FrameAttribute->AttributeData.SetNumUninitialized({ AttributeTypeSize(Out.Type), FrameRanges.FrameRangeSet->GetTotalFrameNum() });
+	UE::Learning::Array::Zero(Out.FrameAttribute->AttributeData);
 
 	UE::Learning::FrameRangeSet::ParallelForEachRange(Out.FrameAttribute->FrameRangeSet, [&Out, &Active](
 		const int32 TotalRangeIdx,
@@ -574,14 +575,14 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAtt
 			const int32 Sequence = Out.FrameAttribute->FrameRangeSet.GetEntrySequence(EntryIdx);
 			const int32 StartFrame = Out.FrameAttribute->FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx);
 
-			if (!Active.FrameRangeSet->ContainsSequence(Sequence))
-			{
-				UE::Learning::Array::Zero(Out.FrameAttribute->AttributeData[0].Slice(FrameOffset, FrameNum));
-			}
+			if (!Active.FrameRangeSet->IntersectsRange(Sequence, StartFrame, FrameNum)) { return; }
+
+			const int32 ActiveEntry = Active.FrameRangeSet->FindSequenceEntry(Sequence);
+			check(ActiveEntry != INDEX_NONE);
 
 			for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
 			{
-				Out.FrameAttribute->AttributeData[0][FrameOffset + FrameIdx] = Active.FrameRangeSet->Contains(Sequence, StartFrame + FrameIdx) ? 1.0f : 0.0f;
+				Out.FrameAttribute->AttributeData[0][FrameOffset + FrameIdx] = Active.FrameRangeSet->EntryContains(ActiveEntry, StartFrame + FrameIdx) ? 1.0f : 0.0f;
 			}
 
 		});
@@ -9014,13 +9015,16 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFi
 		return FAnimDatabaseFrameAttribute();
 	}
 
-	if (A.Type != EAnimDatabaseAttributeType::Float && A.Type != EAnimDatabaseAttributeType::Location && A.Type != EAnimDatabaseAttributeType::Direction)
+	if (A.Type != EAnimDatabaseAttributeType::Float && 
+		A.Type != EAnimDatabaseAttributeType::Bool &&
+		A.Type != EAnimDatabaseAttributeType::Location && 
+		A.Type != EAnimDatabaseAttributeType::Direction)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFilterGaussian: FrameAttribute Types don't match. Got {Type}. Expected Float, Location, or Direction.", AttributeTypeNameInternal(A.Type));
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeFilterGaussian: FrameAttribute Types don't match. Got {Type}. Expected Float, Bool, Location, or Direction.", AttributeTypeNameInternal(A.Type));
 		return FAnimDatabaseFrameAttribute();
 	}
 
-	if (A.Type == EAnimDatabaseAttributeType::Float)
+	if (A.Type == EAnimDatabaseAttributeType::Float || A.Type == EAnimDatabaseAttributeType::Bool)
 	{
 		FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 		Out.Type = EAnimDatabaseAttributeType::Float;
@@ -10477,6 +10481,15 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_BoneGlobalDirect
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_BoneGlobalLinearVelocityMagnitude::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoneSpeed(Database, FrameRanges, BoneName);
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_GaussianSmoothingFilter::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	if (!Database) { return FAnimDatabaseFrameAttribute(); }
+
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeFilterGaussian(
+		UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(Database, FrameRanges, FilterFrameAttribute),
+		FMath::RoundToInt(StandardDeviation * Database->GetFrameRate().AsDecimal()));
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_MajorityVoteFilter::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const

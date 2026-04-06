@@ -211,6 +211,27 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 			}
 		}
 
+		// Update Frame Attributes
+
+		const int32 FrameAttributeNum = FrameAttributes.Num();
+
+		ActiveFrameAttributes.SetNum(FrameAttributeNum);
+		FrameAttributeObjects.SetNum(FrameAttributeNum);
+		FrameAttributeNames.SetNum(FrameAttributeNum);
+
+		for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
+		{
+			if (bQueryUpdateRequired ||
+				ActiveFrameAttributes[FrameAttributeIdx] != FrameAttributes[FrameAttributeIdx].FrameAttribute ||
+				FrameAttributeNames[FrameAttributeIdx] != FrameAttributes[FrameAttributeIdx].Name)
+			{
+				bQueryUpdateRequired = true;
+				ActiveFrameAttributes[FrameAttributeIdx] = FrameAttributes[FrameAttributeIdx].FrameAttribute;
+				FrameAttributeNames[FrameAttributeIdx] = FrameAttributes[FrameAttributeIdx].Name;
+				FrameAttributeObjects[FrameAttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(DatabaseObject, QueryRanges, FrameAttributes[FrameAttributeIdx].FrameAttribute);
+			}
+		}
+
 		// Return if query update required
 
 		return bQueryUpdateRequired;
@@ -229,38 +250,6 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 	}
 
 	return false;
-}
-
-bool UAnimGenAutoEncoderTrainingSettings::UpdateFrameAttributeObjects()
-{
-	if (const UAnimDatabase* DatabaseObject = Database.Get())
-	{
-		const int32 FrameAttributeNum = FrameAttributes.Num();
-
-		bool bUpdateRequired = ActiveFrameAttributes.Num() != FrameAttributeNum;
-
-		ActiveFrameAttributes.SetNum(FrameAttributeNum);
-		FrameAttributeObjects.SetNum(FrameAttributeNum);
-		FrameAttributeNames.SetNum(FrameAttributeNum);
-
-		for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
-		{
-			if (ActiveFrameAttributes[FrameAttributeIdx] != FrameAttributes[FrameAttributeIdx].FrameAttribute ||
-				FrameAttributeNames[FrameAttributeIdx] != FrameAttributes[FrameAttributeIdx].Name)
-			{
-				bUpdateRequired = true;
-				ActiveFrameAttributes[FrameAttributeIdx] = FrameAttributes[FrameAttributeIdx].FrameAttribute;
-				FrameAttributeNames[FrameAttributeIdx] = FrameAttributes[FrameAttributeIdx].Name;
-				FrameAttributeObjects[FrameAttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(DatabaseObject, QueryRanges, FrameAttributes[FrameAttributeIdx].FrameAttribute);
-			}
-		}
-
-		return bUpdateRequired;
-	}
-	else
-	{
-		return false;
-	}
 }
 
 #endif

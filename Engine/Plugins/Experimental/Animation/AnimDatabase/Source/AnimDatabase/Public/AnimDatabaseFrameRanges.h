@@ -1051,6 +1051,25 @@ public:
 	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/** Finds all the frame ranges with a given Anim Notify State classes for mirrored and un-mirrored sequences */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State with Mirrored"))
+class UAnimDatabaseFrameRangesFunction_AnimNotifyStateWithMirrored : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState> NotMirroredAnimNotifyState;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TSubclassOf<UAnimNotifyState> MirroredAnimNotifyState;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Finds all the frame ranges with the given sub-string in the name */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Contains"))
 class UAnimDatabaseFrameRangesFunction_AssetNameContains : public UAnimDatabaseFrameRangesFunction
@@ -1301,6 +1320,54 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
 	int32 Interval = 10;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Trims the given frame ranges */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Trim"))
+class UAnimDatabaseFrameRangesFunction_Trim : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
+
+	/** Number of frames to trim from the start of the frame ranges */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
+	int32 TrimStart = 0;
+
+	/** Number of frames to trim from the end of the frame ranges */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
+	int32 TrimEnd = 0;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Pads the given frame ranges */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Pad"))
+class UAnimDatabaseFrameRangesFunction_Pad : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
+
+	/** Number of frames to pad the start of the frame ranges with */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
+	int32 PadStart = 0;
+
+	/** Number of frames to pad the end of the frame ranges with */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0"))
+	int32 PadEnd = 0;
 
 public:
 

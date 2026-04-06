@@ -3342,6 +3342,57 @@ namespace UE::AnimDatabase::Math
 		}
 	}
 
+	void ComputeMeanStdMasked(
+		const TLearningArrayView<1, float> OutMean,
+		const TLearningArrayView<1, float> OutStd,
+		const TLearningArrayView<2, const float> Data,
+		const TLearningArrayView<1, const bool> Mask,
+		const int32 ColSliceStart,
+		const int32 ColSliceNum)
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::AnimDatabase::Math::ComputeMeanStdMasked);
+
+		const int64 SampleNum = Data.Num<0>();
+		const int64 DimNum = Data.Num<1>();
+
+		check(OutMean.Num() == DimNum);
+		check(OutStd.Num() == DimNum);
+		check(ColSliceStart >= 0 && ColSliceNum >= 0 && ColSliceStart + ColSliceNum <= DimNum);
+		check(Mask.Num() == SampleNum);
+
+		Learning::Array::Zero(OutMean.Slice(ColSliceStart, ColSliceNum));
+		Learning::Array::Zero(OutStd.Slice(ColSliceStart, ColSliceNum));
+
+		int64 MaskedNum = 0;
+		for (int64 SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
+		{
+			MaskedNum += Mask[SampleIdx] ? 1.0f : 0.0f;
+		}
+
+		if (MaskedNum == 0) { return; }
+
+		int64 MaskedIdx = 0;
+		for (int64 SampleIdx = 0; SampleIdx < SampleNum; SampleIdx++)
+		{
+			if (Mask[SampleIdx])
+			{
+				for (int64 DimIdx = ColSliceStart; DimIdx < ColSliceStart + ColSliceNum; DimIdx++)
+				{
+					OutStd[DimIdx] += (((float)MaskedIdx / MaskedNum) / (MaskedIdx + 1)) * FMath::Square(Data[SampleIdx][DimIdx] - OutMean[DimIdx]);
+					OutMean[DimIdx] += (Data[SampleIdx][DimIdx] - OutMean[DimIdx]) / (MaskedIdx + 1);
+				}
+				MaskedIdx++;
+			}
+		}
+
+		check(MaskedIdx == MaskedNum);
+
+		for (int64 DimIdx = ColSliceStart; DimIdx < ColSliceStart + ColSliceNum; DimIdx++)
+		{
+			OutStd[DimIdx] = FMath::Sqrt(OutStd[DimIdx]);
+		}
+	}
+
 	void ComputeMeanStd(
 		FVector3f& OutMean,
 		FVector3f& OutStd,

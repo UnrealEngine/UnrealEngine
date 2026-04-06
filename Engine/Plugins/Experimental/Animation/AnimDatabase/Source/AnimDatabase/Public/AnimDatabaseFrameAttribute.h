@@ -2371,6 +2371,27 @@ public:
 	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/** Filter a frame attribute using a gaussian smoothing filter */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Gaussian Smoothing Filter"))
+class UAnimDatabaseFrameAttributeFunction_GaussianSmoothingFilter : public UAnimDatabaseFrameAttributeFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Frame attribute to filter */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameAttributeFunction> FilterFrameAttribute;
+
+	/** Standard Deviation (in seconds) for the gaussian smoothing filter. */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta=(ForceUnits="s"))
+	float StandardDeviation = 3.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Filter frame ranges with a majority vote filter */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Majority Vote Filter"))
 class UAnimDatabaseFrameRangesFunction_MajorityVoteFilter : public UAnimDatabaseFrameRangesFunction

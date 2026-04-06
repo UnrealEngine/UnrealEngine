@@ -307,6 +307,8 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifiesOnTrac
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifiesOnTrack);
 
+#if WITH_EDITOR
+
 	if (!Database)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromAnimNotifiesOnTrack: Database is nullptr.");
@@ -335,7 +337,6 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifiesOnTrac
 
 		int32 TrackIndex = INDEX_NONE;
 
-#if WITH_EDITOR
 		int32 TrackNum = Sequence->AnimNotifyTracks.Num();
 		for (int32 TrackIdx = 0; TrackIdx < TrackNum; TrackIdx++)
 		{
@@ -345,10 +346,6 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifiesOnTrac
 				break;
 			}
 		}
-#else
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromAnimNotifiesOnTrack: Track Names are only available in Editor.");
-		return FAnimDatabaseFrames();
-#endif
 
 		if (TrackIndex == INDEX_NONE) { continue; }
 
@@ -391,6 +388,13 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifiesOnTrac
 	}
 
 	return Out;
+
+#else
+
+	UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromAnimNotifiesOnTrack: Track Names are only available in Editor.");
+	return FAnimDatabaseFrames();
+
+#endif
 }
 
 FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromSyncMarker(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName SyncMarkerName)
@@ -3150,6 +3154,14 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimNotifyStateInterse
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyStatesArrayViewIntersection(Database, FrameRanges, AnimNotifyStates);
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimNotifyStateWithMirrored::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::FrameRangesUnionFromArrayView({
+		UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyState(Database, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges), NotMirroredAnimNotifyState),
+		UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyState(Database, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromMirrored(Database, FrameRanges), MirroredAnimNotifyState)
+		});
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AssetNameContains::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAssetNameContainsStringView(Database, FrameRanges, AssetNameSubstring);
@@ -3263,6 +3275,16 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Intersects::MakeFrameR
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_IntersectsFrames::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::FrameRangesIntersectsFrames(FrameRanges, UAnimDatabaseFramesLibrary::MakeFramesFromFunction(Database, FrameRanges, Function));
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Trim::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::FrameRangesTrim(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function), TrimStart, TrimEnd);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Pad::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::FrameRangesPad(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function), PadStart, PadEnd);
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Interval::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const

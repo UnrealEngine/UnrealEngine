@@ -84,11 +84,7 @@ namespace UE::AnimDatabase::Editor
 				InOutLinearVelocity = (FVector3f)RootAdjustmenTransform.TransformVectorNoScale((FVector)InOutLinearVelocity);
 				InOutAngularVelocity = (FVector3f)RootAdjustmenTransform.TransformVectorNoScale((FVector)InOutAngularVelocity);
 			}
-			else if (bDisableRootRotation)
-			{
-				checkNoEntry();
-			}
-			else
+			else 
 			{
 				InOutLocation = RootAdjustmenTransform.TransformPosition(InOutLocation);
 				InOutRotation = ((FQuat4f)RootAdjustmenTransform.GetRotation()) * InOutRotation;

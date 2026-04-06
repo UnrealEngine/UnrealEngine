@@ -1038,6 +1038,14 @@ namespace UE::AnimDatabase::Math
 		const int32 ColSliceStart,
 		const int32 ColSliceNum);
 
+	UE_API void ComputeMeanStdMasked(
+		const TLearningArrayView<1, float> OutMean,
+		const TLearningArrayView<1, float> OutStd,
+		const TLearningArrayView<2, const float> Data,
+		const TLearningArrayView<1, const bool> Mask,
+		const int32 ColSliceStart,
+		const int32 ColSliceNum);
+
 	UE_API void ComputeMeanStd(
 		FVector3f& OutMean,
 		FVector3f& OutStd,
