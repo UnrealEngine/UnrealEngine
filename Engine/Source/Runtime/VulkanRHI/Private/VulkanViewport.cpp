@@ -684,6 +684,14 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 {
 	check(Context.IsImmediate());
 
+#if PLATFORM_ANDROID && USE_ANDROID_STANDALONE
+	if (FVulkanPlatform::IsWaitingForWindowCreated())
+	{
+		UE_LOG(LogVulkanRHI, Log, TEXT("Present: skipping frame, waiting for WINDOW_CREATED"));
+		return true;
+	}
+#endif
+
 	if (!InPresentArgs.bPresent)
 	{
 		return false;
