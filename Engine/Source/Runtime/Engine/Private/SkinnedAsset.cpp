@@ -591,7 +591,11 @@ FSkinnedMeshComponentRecreateRenderStateContext::FSkinnedMeshComponentRecreateRe
 	TSet<FSceneInterface*> Scenes;
 
 	FObjectCacheContextScope ObjectCacheScope;
-	for (ISkinnedMeshComponent* Component : (InSkinnedAsset ? ObjectCacheScope.GetContext().GetSkinnedMeshComponents(InSkinnedAsset) : ObjectCacheScope.GetContext().GetSkinnedMeshComponents()))
+	TObjectCacheIterator<ISkinnedMeshComponent> SkinnedMeshComponentsIter = InSkinnedAsset
+		? ObjectCacheScope.GetContext().GetSkinnedMeshComponents(InSkinnedAsset)
+		: ObjectCacheScope.GetContext().GetSkinnedMeshComponents();
+
+	for (ISkinnedMeshComponent* Component : SkinnedMeshComponentsIter)
 	{
 		IPrimitiveComponent* PrimitiveComponent = Component->GetPrimitiveComponentInterface();
 
