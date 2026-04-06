@@ -89,7 +89,7 @@ public:
 	//~ TODO: Have reference mesh fall back to the input fracture mesh if not provided here
 	/** Static mesh actor to be used as a reference when adding Voronoi sites */
 	UPROPERTY(EditAnywhere, Category = LiveVoronoiSites, meta = (DisplayName = "Reference Mesh", EditCondition = "VoronoiPattern == EVoronoiPattern::MeshVertices", EditConditionHides))
-	TLazyObjectPtr<AStaticMeshActor> ReferenceMesh;
+	TSoftObjectPtr<AStaticMeshActor> ReferenceMesh;
 
 	/** Whether to use the reference mesh actor's transform when placing the Voronoi sites, or center them at the current gizmo location instead */
 	UPROPERTY(EditAnywhere, Category = LiveVoronoiSites, meta = (EditCondition = "VoronoiPattern == EVoronoiPattern::MeshVertices", EditConditionHides))

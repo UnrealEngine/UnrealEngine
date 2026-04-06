@@ -63,11 +63,12 @@ TArray<UObject*> UFractureToolMeshCut::GetSettingsObjects() const
 bool UFractureToolMeshCut::IsCuttingActorValid()
 {
 	const UFractureMeshCutSettings* LocalCutSettings = MeshCutSettings;
-	if (LocalCutSettings->CuttingActor == nullptr)
+	AStaticMeshActor* CuttingActor = LocalCutSettings->CuttingActor.Get();
+	if (CuttingActor == nullptr)
 	{
 		return false;
 	}
-	const UStaticMeshComponent* Component = LocalCutSettings->CuttingActor->GetStaticMeshComponent();
+	const UStaticMeshComponent* Component = CuttingActor->GetStaticMeshComponent();
 	if (Component == nullptr)
 	{
 		return false;
@@ -88,7 +89,7 @@ void UFractureToolMeshCut::Render(const FSceneView* View, FViewport* Viewport, F
 {
 	if (CutterSettings->bDrawDiagram && IsCuttingActorValid())
 	{
-		FBox Box = MeshCutSettings->CuttingActor->GetStaticMeshComponent()->GetStaticMesh()->GetBoundingBox();
+		FBox Box = MeshCutSettings->CuttingActor.Get()->GetStaticMeshComponent()->GetStaticMesh()->GetBoundingBox();
 		
 		EnumerateVisualizationMapping(TransformsMappings, RenderMeshTransforms.Num(), [&](int32 Idx, FVector ExplodedVector)
 		{
@@ -324,13 +325,13 @@ int32 UFractureToolMeshCut::ExecuteFracture(const FFractureToolContext& Fracture
 		MeshCutOp->VertexToSurfaceBridgeDistance = CutterSettings->VertexToSurfaceBridgeDistance;
 		if (LocalCutSettings->CutDistribution == EMeshCutDistribution::SingleCut)
 		{
-			MeshCutOp->MeshTransforms.Add(LocalCutSettings->CuttingActor->GetTransform());
+			MeshCutOp->MeshTransforms.Add(LocalCutSettings->CuttingActor.Get()->GetTransform());
 		}
 		else
 		{
 			GenerateMeshTransforms(FractureContext, MeshCutOp->MeshTransforms);
 		}
-		FMeshDescription* MeshDescription = LocalCutSettings->CuttingActor->GetStaticMeshComponent()->GetStaticMesh()->GetMeshDescription(0);
+		FMeshDescription* MeshDescription = LocalCutSettings->CuttingActor.Get()->GetStaticMeshComponent()->GetStaticMesh()->GetMeshDescription(0);
 		MeshCutOp->CuttingMesh = ConvertMeshDescriptionToCuttingDynamicMesh(MeshDescription, FractureContext.GetGeometryCollection()->NumUVLayers());
 
 		int Result = RunCancellableGeometryCollectionOp<FMeshFractureOp>(*(FractureContext.GetGeometryCollection()),
