@@ -43,10 +43,6 @@
 			"Enabled": true
 		},
 		{
-			"Name": "NiagaraAIAssistantTools",
-			"Enabled": true
-		},
-		{
 			"Name": "PhysicsToolsets",
 			"Enabled": true
 		},
