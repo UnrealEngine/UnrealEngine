@@ -49,7 +49,7 @@ public:
 
 private:
 	const FAssetCategoryPath MetaHumanAssetCategoryPath{ LOCTEXT("MetaHumanAssetCategoryLabel", "MetaHuman") };
-	const FAssetCategoryPath MetaHumanAdvancedAssetCategoryPath{ MetaHumanAssetCategoryPath.GetCategoryText(), LOCTEXT("MetaHumanAdvancedAssetCategoryLabel", "Advanced") };
+	const FAssetCategoryPath MetaHumanAdvancedAssetCategoryPath{ MetaHumanAssetCategoryPath, LOCTEXT("MetaHumanAdvancedAssetCategoryLabel", "Advanced"), ECategoryMenuType::Section };
 };
 
 IMPLEMENT_MODULE(FMetaHumanCoreEditorModule, MetaHumanCoreEditor)

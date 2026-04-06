@@ -24,7 +24,7 @@ TSoftClassPtr<UObject> UAssetDefinition_MetaHumanWardrobeItem::GetAssetClass() c
 
 TConstArrayView<FAssetCategoryPath> UAssetDefinition_MetaHumanWardrobeItem::GetAssetCategories() const
 {
-	static const FAssetCategoryPath Path(LOCTEXT("MetaHumanAssetCategoryPath", "MetaHuman"), LOCTEXT("MetaHumanAdvancedAssetCategoryLabel", "Advanced"));
+	static const FAssetCategoryPath Path(LOCTEXT("MetaHumanAssetCategoryPath", "MetaHuman"), LOCTEXT("MetaHumanAdvancedAssetCategoryLabel", "Advanced"), ECategoryMenuType::Section);
 	static const FAssetCategoryPath Categories[] = { Path };
 
 	return Categories;
