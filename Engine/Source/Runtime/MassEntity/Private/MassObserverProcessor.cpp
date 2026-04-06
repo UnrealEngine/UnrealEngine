@@ -10,6 +10,17 @@
 //----------------------------------------------------------------------//
 UMassObserverProcessor::UMassObserverProcessor()
 {
+	InitObserverDefaults();
+}
+
+UMassObserverProcessor::UMassObserverProcessor(const FObjectInitializer& ObjectInitializer)
+	: Super(ObjectInitializer)
+{
+	InitObserverDefaults();
+}
+
+void UMassObserverProcessor::InitObserverDefaults()
+{
 	bAutoRegisterWithProcessingPhases = false;
 #if WITH_EDITORONLY_DATA
 	bCanShowUpInSettings = false;

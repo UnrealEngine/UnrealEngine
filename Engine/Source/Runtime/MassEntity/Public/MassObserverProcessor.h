@@ -85,6 +85,7 @@ class UMassObserverProcessor : public UMassProcessor
 
 public:
 	UE_API UMassObserverProcessor();
+	UE_API explicit UMassObserverProcessor(const FObjectInitializer& ObjectInitializer);
 
 	EMassObservedOperationFlags GetObservedOperations() const;
 	/**
@@ -105,6 +106,9 @@ protected:
 	 * By default, registers this class for all entries in ObservedTypes. Override to customize registration.
 	 */
 	UE_API virtual void Register();
+
+private:
+	void InitObserverDefaults();
 
 protected:
 	/** Determines which Fragment or Tag type this given UMassObserverProcessor will be observing (single-type legacy). */
