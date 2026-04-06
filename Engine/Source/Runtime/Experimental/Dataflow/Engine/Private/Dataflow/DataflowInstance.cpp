@@ -1,9 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Dataflow/DataflowInstance.h"
+
+#include "Dataflow/DataflowAttachment.h"
 #include "Dataflow/DataflowObject.h"
 #include "Dataflow/DataflowObjectInterface.h"
 #include "UObject/AssetRegistryTagsContext.h"
+#include "Interfaces/Interface_AssetUserData.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowInstance)
 
@@ -12,18 +15,62 @@ namespace UE::Dataflow::InstanceUtils
 	static const FName DataflowAssetPropertyName("DataflowAsset");
 	static const FName DataflowTerminalPropertyName("DataflowTerminal");
 
+	UDataflowAttachment* GetDataflowAttachment(const UObject* InAsset)
+	{
+		if (const IInterface_AssetUserData* UserDataInterface = Cast<IInterface_AssetUserData>(InAsset))
+		{
+			// The asset user interface does not provide a const API, we need to work around it 
+			IInterface_AssetUserData* MutableUserDataInterface = const_cast<IInterface_AssetUserData*>(UserDataInterface);
+			return MutableUserDataInterface->GetAssetUserData<UDataflowAttachment>();
+		}
+		return nullptr;
+	}
+
+	IDataflowInstanceInterface* GetDataflowInterfaceFromObject(UObject* Obj)
+	{
+		// is the owning asset itself implement the dataflow instance interface
+		if (IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(Obj))
+		{
+			return Interface;
+		}
+		// or is that using a dataflow attachement ? 
+		if (UDataflowAttachment* Attachment = GetDataflowAttachment(Obj))
+		{
+			return Attachment;
+		}
+		return nullptr;
+	}
+
+	const IDataflowInstanceInterface* GetDataflowInterfaceFromObject(const UObject* Obj)
+	{
+		// is the owning asset itself implement the dataflow instance interface
+		if (const IDataflowInstanceInterface* Interface = Cast<const IDataflowInstanceInterface>(Obj))
+		{
+			return Interface;
+		}
+		// or is that using a dataflow attachement ? 
+		if (const UDataflowAttachment* Attachment = GetDataflowAttachment(Obj))
+		{
+			return Attachment;
+		}
+		return nullptr;
+	}
+
 	bool HasValidDataflowAsset(UObject* Obj)
 	{
-		// first check if the object implements IDataflowGeneratedAssetInterface
-		if (const IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(Obj))
+		if (Obj)
 		{
-			return true;
-		}
-		// check if the class contains a dataflow asset and terminal node name properties
-		if (UClass* Class = Obj->GetClass())
-		{
-			return Class->FindPropertyByName(DataflowAssetPropertyName) 
-				&& Class->FindPropertyByName(DataflowTerminalPropertyName);
+			// first check if the object implements IDataflowGeneratedAssetInterface
+			if (const IDataflowInstanceInterface* Interface = GetDataflowInterfaceFromObject(Obj))
+			{
+				return true;
+			}
+			// Legacy - check if the class contains a dataflow asset and terminal node name properties
+			if (UClass* Class = Obj->GetClass())
+			{
+				return Class->FindPropertyByName(DataflowAssetPropertyName)
+					&& Class->FindPropertyByName(DataflowTerminalPropertyName);
+			}
 		}
 		return false;
 
@@ -38,12 +85,13 @@ namespace UE::Dataflow::InstanceUtils
 		if (!DataflowObject)
 		{
 			// check if the object implements IDataflowGeneratedAssetInterface
-			if (const IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(Obj))
+			if (const IDataflowInstanceInterface* Interface = GetDataflowInterfaceFromObject(Obj))
 			{
 				DataflowObject = Interface->GetDataflowInstance().GetDataflowAsset();
 			}
 		}
 
+		// legacy checks for properties
 		if (!DataflowObject && Obj)
 		{
 			// last search if the object has a property named DataflowAsset
@@ -69,12 +117,23 @@ namespace UE::Dataflow::InstanceUtils
 		return GetDataflowAssetFromObjectTemplate<const UDataflow, const UObject>(Obj);
 	}
 
+	bool SetDataflowAssetOnObject(UDataflow* DataflowAsset, UObject* Obj)
+	{
+		// check if the object implements IDataflowGeneratedAssetInterface
+		if (IDataflowInstanceInterface* Interface = GetDataflowInterfaceFromObject(Obj))
+		{
+			Interface->GetDataflowInstance().SetDataflowAsset(DataflowAsset);
+			return true;
+		}
+		return false;
+	}
+
 	FName GetTerminalNodeNameFromObject(UObject* Obj)
 	{
 		if (Obj)
 		{
 			// check if the object implements IDataflowGeneratedAssetInterface
-			if (const IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(Obj))
+			if (IDataflowInstanceInterface* Interface = GetDataflowInterfaceFromObject(Obj))
 			{
 				return Interface->GetDataflowInstance().GetDataflowTerminal();
 			}

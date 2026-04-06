@@ -107,7 +107,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 			return false;
 		}
 
-		IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(BoundAsset);
+		IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(BoundAsset);
 		if (!Interface)
 		{
 			// the bound asset do not support embedding
@@ -144,7 +144,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 			return false;
 		}
 
-		IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(BoundAsset);
+		IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(BoundAsset);
 		if (!Interface)
 		{
 			// the bound asset do not support embedding
@@ -222,11 +222,15 @@ namespace UE::DataflowAssetDefinitionHelpers
 	 *   - Existing asset : sets the selected shared UDataflow on Asset without duplication.
 	 *   - None / Cancelled : leaves Asset unchanged.
 	 *
-	 * Asset must implement IDataflowInstanceInterface for the Template/ExistingAsset paths to take effect.
 	 * Always returns true — the picker is a single non-repeating step with no sub-dialogs.
 	 */
 	bool SetDataflowFromTemplatePicker(UObject* Asset, bool bShowDefaultBlankOption)
 	{
+		if (!IsValid(Asset))
+		{
+			return true;
+		}
+
 		const TArray<FDataflowTemplateOption> Templates =
 			FDataflowTemplateRegistry::Get().GetTemplateOptions(Asset->GetClass(), bShowDefaultBlankOption);
 
@@ -238,12 +242,6 @@ namespace UE::DataflowAssetDefinitionHelpers
 		{
 		case EDataflowPickerResult::Template:
 		{
-			IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(Asset);
-			if (!Interface)
-			{
-				return true;
-			}
-
 			// Load the chosen template; nullptr means Blank (TemplateId == NAME_None).
 			const FString TemplatePath = PickerResult.TemplateId.ToString();
 			UDataflow* const Source = (TemplatePath.IsEmpty() || PickerResult.TemplateId.IsNone())
@@ -263,7 +261,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 					Embedded->ClearFlags(RF_Public | RF_Standalone);
 					Embedded->SetFlags(RF_Transactional);
 				}
-				Interface->GetDataflowInstance().SetDataflowAsset(Embedded);
+				UE::Dataflow::InstanceUtils::SetDataflowAssetOnObject(Embedded, Asset);
 				Asset->Modify();
 			}
 			return true;
@@ -272,11 +270,9 @@ namespace UE::DataflowAssetDefinitionHelpers
 		case EDataflowPickerResult::ExistingAsset:
 		{
 			// Reference the selected asset directly — no duplication.
-			IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(Asset);
-			UDataflow* const SharedDataflow = Cast<UDataflow>(PickerResult.SelectedAsset.GetAsset());
-			if (Interface && SharedDataflow)
+			if (UDataflow* const SharedDataflow = Cast<UDataflow>(PickerResult.SelectedAsset.GetAsset()))
 			{
-				Interface->GetDataflowInstance().SetDataflowAsset(SharedDataflow);
+				UE::Dataflow::InstanceUtils::SetDataflowAssetOnObject(SharedDataflow, Asset);
 				Asset->Modify();
 			}
 			return true;
@@ -341,7 +337,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 			{
 				for (UObject* SelectedAsset : SelectedAssets)
 				{
-					if (IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(SelectedAsset))
+					if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(SelectedAsset))
 					{
 						if (UDataflow* DataflowObject = Interface->GetDataflowInstance().GetDataflowAsset())
 						{
@@ -441,7 +437,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 			{
 				for (UObject* SelectedAsset : SelectedAssets)
 				{
-					if (IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(SelectedAsset))
+					if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(SelectedAsset))
 					{
 						if (Interface->GetDataflowInstance().UpdateOwnerAsset(/*bUpdateDependentAsset*/true))
 						{
@@ -462,7 +458,7 @@ namespace UE::DataflowAssetDefinitionHelpers
 			{
 				for (UObject* SelectedAsset : SelectedAssets)
 				{
-					if (IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(SelectedAsset))
+					if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(SelectedAsset))
 					{
 						if (UDataflow* DataflowObject = Interface->GetDataflowInstance().GetDataflowAsset())
 						{

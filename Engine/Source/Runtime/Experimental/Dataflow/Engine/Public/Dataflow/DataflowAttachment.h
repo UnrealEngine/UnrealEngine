@@ -9,7 +9,7 @@
 
 #include "DataflowAttachment.generated.h"
 
-#define UE_API DATAFLOWENGINEPLUGIN_API
+#define UE_API DATAFLOWENGINE_API
 
 /**
  * Generic dataflow instance attachment implemented as a user asset data object so it can be embedded inside

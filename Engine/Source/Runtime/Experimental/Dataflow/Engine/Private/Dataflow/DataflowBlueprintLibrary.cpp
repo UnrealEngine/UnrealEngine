@@ -69,7 +69,7 @@ bool UDataflowBlueprintLibrary::EvaluateDataflow(UDataflow* Dataflow, UObject* A
 
 bool UDataflowBlueprintLibrary::RegenerateAssetFromDataflow(UObject* AssetToRegenerate, bool bRegenerateDependentAssets)
 {
-	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(AssetToRegenerate))
+	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(AssetToRegenerate))
 	{
 		FDataflowInstance& DataflowInstance = DataflowInterface->GetDataflowInstance();
 		return DataflowInstance.UpdateOwnerAsset(bRegenerateDependentAssets);
@@ -79,7 +79,7 @@ bool UDataflowBlueprintLibrary::RegenerateAssetFromDataflow(UObject* AssetToRege
 
 bool UDataflowBlueprintLibrary::OverrideDataflowVariableBool(UObject* Asset, FName VariableName, bool VariableValue)
 {
-	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(Asset))
+	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(Asset))
 	{
 		return DataflowInterface->GetDataflowInstance().GetVariableOverrides().OverrideVariableBool(VariableName, VariableValue);
 	}
@@ -88,7 +88,7 @@ bool UDataflowBlueprintLibrary::OverrideDataflowVariableBool(UObject* Asset, FNa
 
 bool UDataflowBlueprintLibrary::OverrideDataflowVariableBoolArray(UObject* Asset, FName VariableName, const TArray<bool>& VariableArrayValue)
 {
-	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(Asset))
+	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(Asset))
 	{
 		return DataflowInterface->GetDataflowInstance().GetVariableOverrides().OverrideVariableBoolArray(VariableName, VariableArrayValue);
 	}
@@ -97,7 +97,7 @@ bool UDataflowBlueprintLibrary::OverrideDataflowVariableBoolArray(UObject* Asset
 
 bool UDataflowBlueprintLibrary::OverrideDataflowVariableInt(UObject* Asset, FName VariableName, int64 VariableValue)
 {
-	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(Asset))
+	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(Asset))
 	{
 		return DataflowInterface->GetDataflowInstance().GetVariableOverrides().OverrideVariableInt(VariableName, VariableValue);
 	}
@@ -106,7 +106,7 @@ bool UDataflowBlueprintLibrary::OverrideDataflowVariableInt(UObject* Asset, FNam
 
 bool UDataflowBlueprintLibrary::OverrideDataflowVariableIntArray(UObject* Asset, FName VariableName, const TArray<int32>& VariableArrayValue)
 {
-	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(Asset))
+	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(Asset))
 	{
 		return DataflowInterface->GetDataflowInstance().GetVariableOverrides().OverrideVariableInt32Array(VariableName, VariableArrayValue);
 	}
@@ -115,7 +115,7 @@ bool UDataflowBlueprintLibrary::OverrideDataflowVariableIntArray(UObject* Asset,
 
 bool UDataflowBlueprintLibrary::OverrideDataflowVariableFloat(UObject* Asset, FName VariableName, float VariableValue)
 {
-	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(Asset))
+	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(Asset))
 	{
 		return DataflowInterface->GetDataflowInstance().GetVariableOverrides().OverrideVariableFloat(VariableName, VariableValue);
 	}
@@ -124,7 +124,7 @@ bool UDataflowBlueprintLibrary::OverrideDataflowVariableFloat(UObject* Asset, FN
 
 bool UDataflowBlueprintLibrary::OverrideDataflowVariableFloatArray(UObject* Asset, FName VariableName, const TArray<float>& VariableArrayValue)
 {
-	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(Asset))
+	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(Asset))
 	{
 		return DataflowInterface->GetDataflowInstance().GetVariableOverrides().OverrideVariableFloatArray(VariableName, VariableArrayValue);
 	}
@@ -133,7 +133,7 @@ bool UDataflowBlueprintLibrary::OverrideDataflowVariableFloatArray(UObject* Asse
 
 bool UDataflowBlueprintLibrary::OverrideDataflowVariableObject(UObject* Asset, FName VariableName, UObject* VariableValue)
 {
-	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(Asset))
+	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(Asset))
 	{
 		return DataflowInterface->GetDataflowInstance().GetVariableOverrides().OverrideVariableObject(VariableName, VariableValue);
 	}
@@ -142,7 +142,7 @@ bool UDataflowBlueprintLibrary::OverrideDataflowVariableObject(UObject* Asset, F
 
 bool UDataflowBlueprintLibrary::OverrideDataflowVariableObjectArray(UObject* Asset, FName VariableName, const TArray<UObject*>& VariableArrayValue)
 {
-	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(Asset))
+	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(Asset))
 	{
 		return DataflowInterface->GetDataflowInstance().GetVariableOverrides().OverrideVariableObjectArray(VariableName, VariableArrayValue);
 	}
@@ -154,7 +154,7 @@ bool UDataflowBlueprintLibrary::OverrideDataflowVariableObjectArray(UObject* Ass
 TArray<FDataflowVariable>  UDataflowBlueprintLibrary::GetDataflowVariableList(UObject* Asset)
 {
 	TArray<FDataflowVariable> PropArray;
-	if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(Asset))
+	if (IDataflowInstanceInterface* DataflowInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(Asset))
 	{
 		FInstancedPropertyBag& AssetBag = DataflowInterface->GetDataflowInstance().GetVariableOverrides().GetVariables();
 		TConstArrayView<FPropertyBagPropertyDesc> Descs = AssetBag.GetPropertyBagStruct()->GetPropertyDescs();

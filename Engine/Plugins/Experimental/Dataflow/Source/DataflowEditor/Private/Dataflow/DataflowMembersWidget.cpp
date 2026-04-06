@@ -516,7 +516,7 @@ IDataflowInstanceInterface* SDataflowMembersWidget::GetDataflowInstanceInterface
 {
 	if (EditedAssetWeakPtr.IsValid())
 	{
-		return Cast<IDataflowInstanceInterface>(EditedAssetWeakPtr.Get());
+		return UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(EditedAssetWeakPtr.Get());
 	}
 	return nullptr;
 }

@@ -331,14 +331,27 @@ public:
 
 namespace UE::Dataflow::InstanceUtils
 {
-	/** Weather or not a dataflow asset with a non empty terminal node name is assigned to an UObject */
+	/** Weather or not a dataflow asset is assigned to an UObject */
 	DATAFLOWENGINE_API bool HasValidDataflowAsset(UObject* Obj);
 
-	/** Get the dataflow asset from a UObject if available */
+	/** Get the Dataflow asset from a UObject if available */
 	DATAFLOWENGINE_API UDataflow* GetDataflowAssetFromObject(UObject* Obj);
 
-	/** Get the dataflow asset from a UObject if available (const version) */
+	/** Get the Dataflow asset from a UObject if available (const version) */
 	DATAFLOWENGINE_API const UDataflow* GetDataflowAssetFromObject(const UObject* Obj);
+
+	/** Get the Dataflow instance interface from a UObject */
+	DATAFLOWENGINE_API IDataflowInstanceInterface* GetDataflowInterfaceFromObject(UObject* Obj);
+
+	/** Get the Dataflow instance interface from a const UObject */
+	DATAFLOWENGINE_API const IDataflowInstanceInterface* GetDataflowInterfaceFromObject(const UObject* Obj);
+
+	/** 
+	* Set a Dataflow asset/object on a specific object
+	* The object type must be compatible with dataflow
+	* Returns true if the dataflow object was set successfuly
+	*/
+	DATAFLOWENGINE_API bool SetDataflowAssetOnObject(UDataflow* DataflowAsset, UObject* Obj);
 
 	/** Get the terminal node name from a UObject if available */
 	DATAFLOWENGINE_API FName GetTerminalNodeNameFromObject(UObject* Obj);

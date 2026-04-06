@@ -1482,10 +1482,10 @@ void FDataflowEditorToolkit::OnAssetsSavedAs(const TArray<UObject*>& SavedObject
 		{
 			NewDataflowAsset = Cast<UDataflow>(SavedObj);
 		}
-		else if (Cast<IDataflowInstanceInterface>(SavedObj))
+		else if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(SavedObj))
 		{
 			NewAssetWithInterface = SavedObj;
-			NewDataflowInterface = Cast<IDataflowInstanceInterface>(SavedObj);
+			NewDataflowInterface = Interface;
 		}
 		else if (SavedObj->IsA<UChaosCacheCollection>())
 		{
@@ -1494,21 +1494,6 @@ void FDataflowEditorToolkit::OnAssetsSavedAs(const TArray<UObject*>& SavedObject
 		else if (SavedObj->IsA<UGeometryCache>())
 		{
 			NewGeomCache = Cast<UGeometryCache>(SavedObj);
-		}
-		else if (IInterface_AssetUserData* AssetUserDataProvider = Cast<IInterface_AssetUserData>(SavedObj))
-		{
-			if (const TArray<UAssetUserData*>* AssetUserDataArray = AssetUserDataProvider->GetAssetUserDataArray())
-			{
-				for (UAssetUserData* UserData : *AssetUserDataArray)
-				{
-					if (IDataflowInstanceInterface* DataflowInterface = Cast<IDataflowInstanceInterface>(UserData))
-					{
-						NewDataflowInterface = DataflowInterface;
-						NewAssetWithInterface = SavedObj;
-						break;
-					}
-				}
-			}
 		}
 	}
 
@@ -1805,7 +1790,7 @@ void FDataflowEditorToolkit::ResetEditor()
 	{
 		if (EditorContent)
 		{
-			if (IDataflowInstanceInterface* DataflowInstanceInterface = Cast<IDataflowInstanceInterface>(EditorContent->GetDataflowOwner()))
+			if (IDataflowInstanceInterface* DataflowInstanceInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(EditorContent->GetDataflowOwner()))
 			{
 				// close all subgraphs tabs and selection to make sure no other widget refer to this graphs data
 				const TArray<TSharedPtr<SDockTab>> Tabs = DocumentManager->GetAllDocumentTabs();

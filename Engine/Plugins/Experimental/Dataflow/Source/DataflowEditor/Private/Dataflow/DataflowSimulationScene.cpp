@@ -641,7 +641,7 @@ void FDataflowSimulationScene::ReadPreviewPropertiesFromDataflowOwner()
 	{
 		if (const UDataflowBaseContent* const EditorContent = GetEditorContent())
 		{
-			if (const IDataflowInstanceInterface* const DataflowInstanceInterface = Cast<IDataflowInstanceInterface>(EditorContent->GetDataflowOwner()))
+			if (const IDataflowInstanceInterface* const DataflowInstanceInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(EditorContent->GetDataflowOwner()))
 			{
 				const FDataflowInstance& DataflowInstance = DataflowInstanceInterface->GetDataflowInstance();
 				SceneDescription->BlueprintVariables.CopyMatchingValuesByName(DataflowInstance.GetPreviewBlueprintVariableOverrides());  // When reading, match the asset variables
@@ -657,7 +657,7 @@ void FDataflowSimulationScene::WritePreviewPropertiesToDataflowOwner() const
 		if (const UDataflowBaseContent* const EditorContent = GetEditorContent())
 		{
 			UObject* const DataflowOwner = EditorContent->GetDataflowOwner();
-			if (IDataflowInstanceInterface* const DataflowInstanceInterface = Cast<IDataflowInstanceInterface>(DataflowOwner))
+			if (IDataflowInstanceInterface* const DataflowInstanceInterface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(DataflowOwner))
 			{
 				FDataflowInstance& DataflowInstance = DataflowInstanceInterface->GetDataflowInstance();
 				DataflowInstance.GetPreviewBlueprintVariableOverrides() = SceneDescription->BlueprintVariables;  // When writing, clobber the asset variables

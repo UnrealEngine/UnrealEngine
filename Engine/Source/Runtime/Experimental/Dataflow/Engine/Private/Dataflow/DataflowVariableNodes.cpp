@@ -316,7 +316,7 @@ void FGetDataflowVariableNode::Evaluate(UE::Dataflow::FContext& Context, const F
 		{
 			if (const UE::Dataflow::FEngineContext* EngineContext = Context.AsType<UE::Dataflow::FEngineContext>())
 			{
-				if (IDataflowInstanceInterface* Interface = Cast<IDataflowInstanceInterface>(EngineContext->Owner))
+				if (IDataflowInstanceInterface* Interface = UE::Dataflow::InstanceUtils::GetDataflowInterfaceFromObject(EngineContext->Owner))
 				{
 					const FDataflowInstance& DataflowInstance = Interface->GetDataflowInstance();
 					if (DataflowInstance.GetVariableOverrides().IsVariableOverridden(VariableName))
