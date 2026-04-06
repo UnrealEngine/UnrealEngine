@@ -10,6 +10,7 @@ public class BlankProgramTarget : TargetRules
 	{
 		Type = TargetType.Program;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Latest;
+		DefaultBuildSettings = BuildSettingsVersion.Latest;
 		LinkType = TargetLinkType.Monolithic;
 		LaunchModuleName = "BlankProgram";
 
