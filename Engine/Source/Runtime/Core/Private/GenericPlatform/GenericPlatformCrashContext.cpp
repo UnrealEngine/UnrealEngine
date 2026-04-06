@@ -26,6 +26,7 @@
 #include "Misc/Guid.h"
 #include "Misc/Optional.h"
 #include "Misc/OutputDeviceArchiveWrapper.h"
+#include "Misc/OutputDeviceHelper.h"
 #include "Misc/OutputDeviceRedirector.h"
 #include "Misc/Parse.h"
 #include "Misc/Paths.h"
@@ -64,6 +65,51 @@ static TAutoConsoleVariable<int32> CVarTraceSnapshotOnCrashTailSize(
 	TEXT("Max limit of tail size to write to snapshot. Zero indicates no limit."),
 	ECVF_ReadOnly
 );
+
+static bool GCrashContextFormatEarlyCrashLog = false;
+static FAutoConsoleVariableRef CVarCrashContextFormatEarlyCrashLog(
+	TEXT("CrashContext.FormatEarlyCrashLog"),
+	GCrashContextFormatEarlyCrashLog,
+	TEXT("If true, log lines written to the crash report log will include timestamps and category tags,	matching the format of the on-disk log.\n"
+		"Only affects crashes that occur before log output devices are fully initialized, i.e. before the log backlog is disabled. (default = false)"),
+	ECVF_Default
+);
+
+/**
+* Output device used to write the file log's backlog in the case of an early crash before the file log is ready.
+*/
+class FCrashBacklogOutputDevice : public FOutputDevice
+{
+public:
+	FCrashBacklogOutputDevice(FArchive* InArchive)
+		: LogAr(InArchive)
+	{
+		check(InArchive);
+	}
+
+	// FOutputDevice interface
+	CORE_API void Flush()
+	{
+		LogAr->Flush();
+	}
+
+	CORE_API void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category)
+	{
+		Serialize(Data, Verbosity, Category, -1.0);
+	}
+
+	CORE_API void Serialize(const TCHAR* Data, ELogVerbosity::Type Verbosity, const class FName& Category, const double Time)
+	{
+		if (Verbosity != ELogVerbosity::SetColor)
+		{
+			FOutputDeviceHelper::FormatCastAndSerializeLine(*LogAr, Data, Verbosity, Category, Time, bSuppressEventTag, bAutoEmitLineTerminator);
+		}
+	}
+	// End of FOutputDevice interface
+
+private:
+	FArchive* LogAr;
+};
 
 /**
  * A function-like type that creates a TStringBuilder to xml-escape a string
@@ -1626,7 +1672,9 @@ FString FGenericCrashContext::DumpLog(const FString& CrashFolderAbsolute)
 			}
 			else
 			{
-				FOutputDeviceArchiveWrapper Wrapper(LogFile.Get());
+				FCrashBacklogOutputDevice Wrapper(LogFile.Get());
+				Wrapper.SetSuppressEventTag(!GCrashContextFormatEarlyCrashLog);
+				TGuardValue GuardPrintLogTimes(GPrintLogTimes, ELogTimes::SinceGStartTime);
 				GLog->SerializeBacklogForCrash(&Wrapper);
 			}
 
