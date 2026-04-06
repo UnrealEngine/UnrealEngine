@@ -47,6 +47,7 @@ public:
 
 private:
 	FVector MeshOffset = FVector::ZeroVector;
+	FVector PivotOffset = FVector::ZeroVector;
 	FText3DGlyphData Data;
 	FText3DGlyphContourList Contours;
 

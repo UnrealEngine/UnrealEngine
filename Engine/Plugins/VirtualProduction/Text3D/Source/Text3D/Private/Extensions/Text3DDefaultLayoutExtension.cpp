@@ -427,20 +427,19 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 					return EText3DExtensionResult::Failed;
 				}
 
-				const FBox GlyphBounds = CachedMesh->MeshBounds;
-				const FVector GlyphSize = GlyphBounds.GetSize();
+				const FVector GlyphSize = CachedMesh->MeshBounds.GetSize();
+
+				const FVector2D FaceSize = FVector2D::Max(CachedMesh->FontFaceGlyphSize, FVector2D(UE_SMALL_NUMBER));
+				const FVector Ratio(1.f, GlyphEntry->Size / FaceSize.X, GlyphEntry->Size / FaceSize.Y);
 
 				FVector Shift = FVector::ZeroVector;
 				switch (GeometryExtension->GetGlyphHAlignment())
 				{
-				case EText3DHorizontalTextAlignment::Left:
-					Shift = FVector::ZeroVector;
-					break;
 				case EText3DHorizontalTextAlignment::Center:
-					Shift.Y = (GlyphSize.Y / 2);
+					Shift.Y += (0.5 * GlyphSize.Y + CachedMesh->MeshOffset.Y) * Ratio.Y;
 					break;
 				case EText3DHorizontalTextAlignment::Right:
-					Shift.Y = GlyphSize.Y;
+					Shift.Y += (GlyphSize.Y + CachedMesh->MeshOffset.Y) * Ratio.Y;
 					break;
 				}
 
@@ -457,17 +456,7 @@ EText3DExtensionResult UText3DDefaultLayoutExtension::PreRendererUpdate(const UE
 				}
 
 				FTransform Transform(Location + Shift);
-				const FVector2D FaceSize = CachedMesh->FontFaceGlyphSize;
-
-				if (FaceSize.IsNearlyZero())
-				{
-					UE_LOG(LogText3D, Warning, TEXT("Font face glyph size is nearly zero, cannot scale mesh properly to match font size"))
-				}
-				else
-				{
-					const FVector Ratio(1.f, GlyphEntry->Size / FaceSize.X, GlyphEntry->Size / FaceSize.Y);
-					Transform.SetScale3D(Ratio);
-				}
+				Transform.SetScale3D(Ratio);
 
 				constexpr bool bReset = true;
 				FTransform& CharacterTransform = Character->GetTransform(bReset);

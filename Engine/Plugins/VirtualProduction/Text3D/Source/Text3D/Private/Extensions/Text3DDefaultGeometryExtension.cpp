@@ -295,9 +295,9 @@ FVector UText3DDefaultGeometryExtension::GetPivotOffset() const
 	case EText3DHorizontalTextAlignment::Left:
 		return FVector::ZeroVector;
 	case EText3DHorizontalTextAlignment::Center:
-		return FVector(0.0f, -0.5f, 0.0f);
+		return FVector(0.0f, 0.5f, 0.0f);
 	case EText3DHorizontalTextAlignment::Right:
-		return FVector(0.0f, -1.f, 0.0f);
+		return FVector(0.0f, 1.f, 0.0f);
 	}
 
 	return FVector::ZeroVector;

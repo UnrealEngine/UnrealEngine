@@ -114,18 +114,17 @@ void FText3DGlyphMeshBuilder::MovePivot(const FVector& InNewPivot)
 		MaxY = FMath::Max(MaxY, Position.Y);
 	}
 
-	// Adjust mesh to remove spaces around
-	const double CenterX = (MinX + MaxX) * 0.5f;
-	MeshOffset = FVector(-CenterX, -MinY, 0.0f);
+	const FVector MeshCenter = FVector(MinX+MaxX, MinY+MaxY, 0) * 0.5;
+
+	// Keep track of the mesh offset that we need to add back.
+	MeshOffset  = +2.0 * InNewPivot * FVector(MinX, MinY, 0);
+	PivotOffset = -2.0 * InNewPivot * MeshCenter;
 
 	// Apply pivot offset with adjusted values
-	const FVector3f PivotOffset = FVector3f(InNewPivot) * FVector3f(MaxX - MinX, MaxY - MinY, 0);
-
+	const FVector3f PivotOffsetF = FVector3f(PivotOffset);
 	for (const FVertexID VertexID : Data.GetGlyph().GetMeshDescription().Vertices().GetElementIDs())
 	{
-		FVector3f CurrentPosition = VertexPositions[VertexID];
-		CurrentPosition += PivotOffset;
-		VertexPositions[VertexID] = CurrentPosition;
+		VertexPositions[VertexID] += PivotOffsetF;
 	}
 }
 
