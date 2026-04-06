@@ -494,9 +494,9 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, F
 
 	const uint64 Luid = BitCast<uint64>(AdapterLuid);
 	ID3D12Device* Device = FWindowsD3D::FindCachedD3D12AdapterDevice(Luid);
+	TRefCountPtr<ID3D12Device> DevicePtr;
 	if (!Device)
 	{
-		TRefCountPtr<ID3D12Device> DevicePtr;
 		const HRESULT D3D12CreateDeviceResult = D3D12CreateDevice(Adapter, MinFeatureLevel, IID_PPV_ARGS(DevicePtr.GetInitReference()));
 		if (FAILED(D3D12CreateDeviceResult))
 		{
@@ -505,7 +505,10 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, F
 		}
 
 		Device = DevicePtr.GetReference();
-		FWindowsD3D::CacheD3D12AdapterDevice(Luid, MoveTemp(DevicePtr));
+		if (FWindowsD3D::ShouldCacheAdapterDevices())
+		{
+			FWindowsD3D::CacheD3D12AdapterDevice(Luid, MoveTemp(DevicePtr));
+		}
 	}
 
 	OutInfo.MaxFeatureLevel = FindHighestFeatureLevel(Device, MinFeatureLevel);
