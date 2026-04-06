@@ -4,6 +4,8 @@
 
 #include "Kismet/BlueprintFunctionLibrary.h"
 
+#include "CineAssemblyFactory.h"
+
 #include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
 
@@ -28,17 +30,6 @@ struct FCineAssemblyLevelSaveOptions
 	/** Whether the user should be prompted before saving the current level */
 	UPROPERTY(BlueprintReadWrite, Category = "Cine Assembly Tools", meta = (EditCondition = bSaveCurrentLevel))
 	bool bPromptForUnsavedChanges = true;
-};
-
-/** 
- * Options for handling the duplication of subsequences that live outside of the source assembly's content tree
- */
-UENUM(BlueprintType)
-enum class EDuplicateExternalSequencePreference : uint8
-{
-	DuplicateIntoAssemblyFolder UMETA(ToolTip = "Duplicate external subsequences into the same folder as the duplicate assembly"),
-	DuplicateIntoOriginalFolder UMETA(ToolTip = "Duplicate external subsequences into the same folder as the original subsequence"),
-	DoNotDuplicate              UMETA(ToolTip = "Do not duplicate external subsequences. Maintain the reference to the original subsequence.")
 };
 
 /**

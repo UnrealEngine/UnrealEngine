@@ -32,6 +32,8 @@
 
 #define LOCTEXT_NAMESPACE "CineAssembly"
 
+DEFINE_LOG_CATEGORY_STATIC(LogCineAssembly, Log, All)
+
 const FName UCineAssembly::AssetRegistryTag_AssemblyType = "AssemblyType";
 const FName UCineAssembly::AssemblyGuidPropertyName = GET_MEMBER_NAME_CHECKED(UCineAssembly, AssemblyGuid);
 
@@ -332,33 +334,89 @@ void UCineAssembly::CreateSubAssemblies()
 
 UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(UObject* TemplateObject)
 {
-	// The new SubAssembly begins are a transient object so that it can be configured before it is named and given a package.
+	// The new SubAssembly begins as a transient object so that it can be configured before it is named and given a package.
 	// This allows us to set its metadata first before trying to resolve any tokens which might appear in the SubAssemblyName.
-	UCineAssembly* SubAssembly = NewObject<UCineAssembly>(GetTransientPackage());
+	UCineAssembly* SubAssembly = nullptr;
 
 	if (UCineAssemblySchema* SchemaTemplate = Cast<UCineAssemblySchema>(TemplateObject))
 	{
+		SubAssembly = NewObject<UCineAssembly>(GetTransientPackage());
 		SubAssembly->InitializeFromSchema(SchemaTemplate);
 	}
 	else if (UCineAssembly* AssemblyTemplate = Cast<UCineAssembly>(TemplateObject))
 	{
-		SubAssembly->SetSchema(const_cast<UCineAssemblySchema*>(AssemblyTemplate->GetSchema()));
-		SubAssembly->InitializeFromTemplate(AssemblyTemplate);
-		SubAssembly->DuplicateSubSequences(AssemblyTemplate);
+		SubAssembly = Cast<UCineAssembly>(StaticDuplicateObject(AssemblyTemplate, GetTransientPackage(), NAME_None, RF_Transient));
+
+		if (!SubAssembly)
+		{
+			UE_LOG(LogCineAssembly, Error, TEXT("Failed to duplicate the UCineAssembly template '%s'"), *AssemblyTemplate->GetPathName());
+			return nullptr;
+		}
+
+		SubAssembly->SourceAssemblyPath = FPaths::GetPath(AssemblyTemplate->GetPathName());
+		SubAssembly->DuplicateManagedSubAssemblies();
 	}
 	else if (ULevelSequence* SequenceTemplate = Cast<ULevelSequence>(TemplateObject))
 	{
+		SubAssembly = NewObject<UCineAssembly>(GetTransientPackage());
 		SubAssembly->InitializeFromTemplate(SequenceTemplate);
-		SubAssembly->DuplicateSubSequences(SequenceTemplate);
+
+		SubAssembly->SourceAssemblyPath = FPaths::GetPath(SequenceTemplate->GetPathName());
 	}
 	else
 	{
+		// No template is specified, so create a new blank Assembly
+		SubAssembly = NewObject<UCineAssembly>(GetTransientPackage());
 		SubAssembly->Initialize();
 	}
 
 	SubAssembly->ParentAssembly = this;
-
 	return SubAssembly;
+}
+
+void UCineAssembly::DuplicateManagedSubAssemblies()
+{
+	if (!MovieScene)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	const bool bIsReadOnly = MovieScene->IsReadOnly();
+	MovieScene->SetReadOnly(false);
+#endif // WITH_EDITOR
+
+	for (TObjectPtr<UMovieSceneSubSection>& SubSection : SubAssemblies)
+	{
+		if (!SubSection)
+		{
+			continue;
+		}
+
+		UCineAssembly* OriginalSubAssembly = Cast<UCineAssembly>(SubSection->GetSequence());
+		if (!OriginalSubAssembly || OriginalSubAssembly->GetPackage() == GetTransientPackage())
+		{
+			continue;
+		}
+
+		UCineAssembly* DuplicateSubAssembly = Cast<UCineAssembly>(StaticDuplicateObject(OriginalSubAssembly, GetTransientPackage(), NAME_None, RF_Transient));
+		if (DuplicateSubAssembly)
+		{
+			DuplicateSubAssembly->ParentAssembly = this;
+			DuplicateSubAssembly->SourceAssemblyPath = FPaths::GetPath(OriginalSubAssembly->GetPathName());
+
+			const bool bIsSectionLocked = SubSection->IsLocked();
+			SubSection->SetIsLocked(false);
+			SubSection->SetSequence(DuplicateSubAssembly);
+			SubSection->SetIsLocked(bIsSectionLocked);
+
+			DuplicateSubAssembly->DuplicateManagedSubAssemblies();
+		}
+	}
+
+#if WITH_EDITOR
+	MovieScene->SetReadOnly(bIsReadOnly);
+#endif // WITH_EDITOR
 }
 
 void UCineAssembly::ConvertSubAssemblyTracks()
@@ -393,6 +451,10 @@ void UCineAssembly::ConvertSubAssemblyTracks()
 				if (SubAssemblySection->IsTemplateSection())
 				{
 					UCineAssembly* NewSubAssembly = CreateSubAssemblyFromTemplate(SubAssemblySection->GetAssemblyTemplate());
+					if (!NewSubAssembly)
+					{
+						continue;
+					}
 
 					// Set the name and path of the new SubAssembly from the data stored in the SubAssembly section
 					NewSubAssembly->AssemblyName.Template = SubAssemblySection->GetSequenceName().ToString();
@@ -414,117 +476,6 @@ void UCineAssembly::ConvertSubAssemblyTracks()
 	}
 }
 
-void UCineAssembly::DuplicateSubSequences(ULevelSequence* SequenceTemplate)
-{
-	for (UMovieSceneTrack* Track : MovieScene->GetTracks())
-	{
-		if (Track->IsA<UMovieSceneSubTrack>() || Track->IsA<UMovieSceneCinematicShotTrack>())
-		{
-			for (UMovieSceneSection* Section : Track->GetAllSections())
-			{
-				if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
-				{
-					ULevelSequence* SubSequence = Cast<ULevelSequence>(SubSection->GetSequence());
-					if (!SubSequence)
-					{
-						continue;
-					}
-
-					// If the SubSequence in this section is already a transient Assembly, skip duplicating it
-					if (SubSequence && SubSequence->IsA<UCineAssembly>() && SubSequence->GetPackage() == GetTransientPackage())
-					{
-						continue;
-					}
-
-					// Create a new SubAssembly using the existing SubSequence as a template
-					UCineAssembly* DuplicateSubAssembly = CreateSubAssemblyFromTemplate(SubSequence);
-
-					if (UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSequence))
-					{
-						DuplicateSubAssembly->AssemblyName.Template = SubAssembly->AssemblyName.Template;
-					}
-					else
-					{
-#if WITH_EDITOR
-						DuplicateSubAssembly->AssemblyName.Template = SubSequence->GetDisplayName().ToString();
-#else
-						DuplicateSubAssembly->AssemblyName.Template = SubSequence->GetName();
-#endif // WITH_EDITOR
-					}
-
-					// When the transient SubAssembly is converted into an asset, the relative path will tell the factory where to create the package relative to the root folder
-					DuplicateSubAssembly->PathRelativeToParent.Template = GetRelativePath(SubSequence, SequenceTemplate);
-
-					if (!Algo::ContainsBy(DefaultFolderNames, DuplicateSubAssembly->PathRelativeToParent.Template, &FTemplateString::Template))
-					{
-						DefaultFolderNames.Add(DuplicateSubAssembly->PathRelativeToParent);
-					}
-
-					// Replace the sequence in the section with the duplicate assembly
-					SubSection->SetSequence(DuplicateSubAssembly);
-					SubAssemblies.Add(SubSection);
-				}
-			}
-		}
-	}
-}
-
-FString UCineAssembly::GetRelativePath(ULevelSequence* SubSequence, ULevelSequence* OuterSequence)
-{
-	// If the SubSequence is an Assembly, the path we want is its content root folder. 
-	// Otherwise, we just want the actual path of the asset
-	FString SubSequencePath;
-	if (UCineAssembly* SubAssembly = Cast<UCineAssembly>(SubSequence))
-	{
-		FString AssetPath; // Unused
-		SubAssembly->GetAssetPathAndRootFolder(AssetPath, SubSequencePath);
-	}
-	else
-	{
-		SubSequencePath = FPaths::GetPath(SubSequence->GetPathName());
-	}
-
-	// If there is no outer sequence to make the path relative to, early-out
-	if (!OuterSequence)
-	{
-		return SubSequencePath;
-	}
-
-	// If the outer sequence is an Assembly, the we want is its content root folder.
-	// Otherwise, we just want the actual path of the asset
-	FString OuterSequencePath;
-	if (UCineAssembly* OuterAssembly = Cast<UCineAssembly>(OuterSequence))
-	{
-		FString OuterAssemblyAssetPath; // Unused
-		OuterAssembly->GetAssetPathAndRootFolder(OuterAssemblyAssetPath, OuterSequencePath);
-	}
-	else
-	{
-		OuterSequencePath = FPaths::GetPath(OuterSequence->GetPathName());
-	}
-
-	// Only attempt to find a relative path if the SubSequence resides within the content tree of the outer sequence
-	if (FPaths::IsUnderDirectory(SubSequencePath, OuterSequencePath))
-	{
-		// Make the path relative to the outer sequence
-		FPaths::MakePathRelativeTo(SubSequencePath, *OuterSequencePath.AppendChar('/'));
-
-		// If the outer sequence is an Assembly, check if the relative subsequence path matches any of the outer assembly's resolved default folders.
-		// If a match is found, return that folder's template name (potentially tokenized)
-		if (UCineAssembly* OuterAssembly = Cast<UCineAssembly>(OuterSequence))
-		{
-			for (const FTemplateString& DefaultPath : OuterAssembly->DefaultFolderNames)
-			{
-				if (DefaultPath.Resolved.ToString() == SubSequencePath)
-				{
-					return DefaultPath.Template;
-				}
-			}
-		}
-	}
-
-	return SubSequencePath;
-}
 
 #if WITH_EDITOR
 void UCineAssembly::CreateSubFolders()

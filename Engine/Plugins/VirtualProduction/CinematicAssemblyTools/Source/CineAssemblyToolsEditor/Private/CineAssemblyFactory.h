@@ -7,6 +7,17 @@
 
 #include "CineAssemblyFactory.generated.h"
 
+/**
+ * Options for handling the duplication of subsequences that live outside of the source assembly's content tree
+ */
+UENUM(BlueprintType)
+enum class EDuplicateExternalSequencePreference : uint8
+{
+	DuplicateIntoAssemblyFolder UMETA(ToolTip = "Duplicate external subsequences into the same folder as the duplicate assembly"),
+	DuplicateIntoOriginalFolder UMETA(ToolTip = "Duplicate external subsequences into the same folder as the original subsequence"),
+	DoNotDuplicate              UMETA(ToolTip = "Do not duplicate external subsequences. Maintain the reference to the original subsequence.")
+};
+
 /** 
  * Factory class used to create new UCineAssembly objects
  * Before creating a new Cine Assembly, the factory will spawn a new window to configure the properties of the asset that is being created.
@@ -22,6 +33,12 @@ public:
 
 	/** Create a valid package for each SubAssembly found in a SubSequence or Shot Track of the input Assembly's MovieScene */
 	static void CreateConfiguredSubAssemblies(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
+
+	/**
+	 * Recursively duplicate all subsequences of the input Assembly. This will skip over managed SubAssemblies which are handled by CreateConfiguredSubAssemblies.
+	 * Note: The input assembly should have its SourceAssemblyPath set before calling this, so that relative paths can be computed correctly for the duplicated subsequences.
+	 */
+	static void DuplicateSubsequences(UCineAssembly* Assembly, EDuplicateExternalSequencePreference ExternalSequencePreference = EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder);
 
 	/** Takes a CineAssembly and a creation path and makes a formatted CineAssembly package name. */
 	static FString MakeAssemblyPackageName(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);

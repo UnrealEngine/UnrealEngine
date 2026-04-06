@@ -191,6 +191,9 @@ public:
 	/** Returns the asset path and its root folder (which might be different if the schema defines a default assembly path) */
 	CINEASSEMBLYTOOLS_API void GetAssetPathAndRootFolder(FString& OutAssetPath, FString& OutRootFolder);
 
+	/** Recursively duplicates all managed SubAssemblies, replacing each with a new transient copy */
+	CINEASSEMBLYTOOLS_API void DuplicateManagedSubAssemblies();
+
 private:
 	/** Sets the base schema for this assembly and re-initializes the metadata inherited from the schema */
 	CINEASSEMBLYTOOLS_API void ChangeSchema(UCineAssemblySchema* InSchema);
@@ -203,15 +206,6 @@ private:
 
 	/** Creates a transient CineAssembly object using the input object as a template */
 	UCineAssembly* CreateSubAssemblyFromTemplate(UObject* TemplateObject);
-
-	/** Replace each SubSequence in this Assembly with new transient SubAssembly, using the existing SubSequence as a template */
-	void DuplicateSubSequences(ULevelSequence* SequenceTemplate = nullptr);
-
-	/**
-	 * Find the path of the input SubSequence relative to the outer sequence. If the outer sequence is a CineAssembly, then the relative path will be matched against
-	 * the folders known to belong to the Assembly's content tree, and a template (tokenized) path will be returned.
-	 */
-	FString GetRelativePath(ULevelSequence* SubSequence, ULevelSequence* OuterSequence);
 
 	/** Update the underlying json object whenever keys/values in the instance metadata map are added/removed/modified */
 	void UpdateInstanceMetadata();
@@ -236,6 +230,9 @@ public:
 	/** The path where this assembly should be created, relative to its parent assembly */
 	UPROPERTY()
 	FTemplateString PathRelativeToParent;
+
+	/** If this assembly is a duplicate of another, this represents the absolute path of the original asset */
+	FString SourceAssemblyPath;
 
 	/** The level to open before opening this asset in Sequencer */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/Engine.World"))

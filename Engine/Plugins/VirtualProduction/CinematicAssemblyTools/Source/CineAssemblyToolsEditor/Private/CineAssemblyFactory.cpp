@@ -11,14 +11,120 @@
 #include "Framework/Application/SlateApplication.h"
 #include "IContentBrowserSingleton.h"
 #include "Interfaces/IMainFrameModule.h"
+#include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "MovieScene.h"
 #include "MovieSceneToolsProjectSettings.h"
 #include "Sections/MovieSceneSubSection.h"
+#include "Sequencer/CineAssemblySchemaSequencerUtilities.h"
 #include "Tracks/MovieSceneSubTrack.h"
 #include "UI/CineAssembly/SCineAssemblyConfigWindow.h"
 
 #define LOCTEXT_NAMESPACE "CineAssemblyFactory"
+
+namespace UE::CineAssemblyTools::Private
+{
+	/** Returns the desired asset name and path for a duplicate of SequenceToDuplicate, placed relative to ParentSequence */
+	FString GetDuplicateNameAndPath(UMovieSceneSequence* SequenceToDuplicate, UMovieSceneSequence* ParentSequence, const TMap<UMovieSceneSequence*, FString>& OriginalPaths)
+	{
+		// Find the original path of the parent sequence (in case the parent sequence itself is already a duplicate)
+		const FString* OriginalPathPtr = OriginalPaths.Find(ParentSequence);
+		FString OriginalParentPath = OriginalPathPtr ? *OriginalPathPtr : FPaths::GetPath(ParentSequence->GetPathName());
+		OriginalParentPath = OriginalParentPath.AppendChar('/');
+
+		// Compute the relative path from the original sequence (which is being duplicated) to its parent's path
+		FString RelativePathToParent = FPaths::GetPath(SequenceToDuplicate->GetPathName());
+		FPaths::MakePathRelativeTo(RelativePathToParent, *OriginalParentPath);
+
+		// Build the desired destination path for the duplicate sequence
+		const FString DuplicatePath = FPaths::GetPath(ParentSequence->GetPathName());
+		FString DuplicateNameAndPath = DuplicatePath / RelativePathToParent / SequenceToDuplicate->GetName();
+		FPaths::CollapseRelativeDirectories(DuplicateNameAndPath);
+
+		return DuplicateNameAndPath;
+	}
+
+	/** Recursively duplicates all of the unmanaged subsequences of the input Sequence, replacing the sequence referenced in the MovieScene with the duplicate. */
+	void DuplicateSubsequencesImpl(UMovieSceneSequence* ParentSequence, TMap<UMovieSceneSequence*, FString>& OriginalPaths, const FString& TopLevelAssemblyPath, EDuplicateExternalSequencePreference ExternalSequencePreference)
+	{
+		// If this parent is a UCineAssembly, ensure its original path is in the map so original path lookups work for its subsequences
+		if (const UCineAssembly* ParentAssembly = Cast<UCineAssembly>(ParentSequence))
+		{
+			if (!ParentAssembly->SourceAssemblyPath.IsEmpty() && !OriginalPaths.Contains(ParentSequence))
+			{
+				OriginalPaths.Add(ParentSequence, ParentAssembly->SourceAssemblyPath);
+			}
+		}
+
+		UMovieScene* MovieScene = ParentSequence->GetMovieScene();
+		if (!MovieScene)
+		{
+			return;
+		}
+
+		const bool bIsReadOnly = MovieScene->IsReadOnly();
+		MovieScene->SetReadOnly(false);
+
+		for (UMovieSceneSection* Section : MovieScene->GetAllSections())
+		{
+			if (UMovieSceneSubSection* SubSection = Cast<UMovieSceneSubSection>(Section))
+			{
+				if (UMovieSceneSequence* Subsequence = SubSection->GetSequence())
+				{
+					// Managed SubAssemblies are already handled by CreateConfiguredSubAssemblies. Skip duplication but recurse into them.
+					UCineAssembly* ParentAssembly = Cast<UCineAssembly>(ParentSequence);
+					if (ParentAssembly && ParentAssembly->SubAssemblies.Contains(SubSection))
+					{
+						DuplicateSubsequencesImpl(Subsequence, OriginalPaths, TopLevelAssemblyPath, ExternalSequencePreference);
+						continue;
+					}
+
+					FString DesiredNameAndPath = GetDuplicateNameAndPath(Subsequence, ParentSequence, OriginalPaths);
+
+					if (!FPaths::IsUnderDirectory(DesiredNameAndPath, TopLevelAssemblyPath))
+					{
+						switch (ExternalSequencePreference)
+						{
+						case EDuplicateExternalSequencePreference::DoNotDuplicate:
+							DuplicateSubsequencesImpl(Subsequence, OriginalPaths, TopLevelAssemblyPath, ExternalSequencePreference);
+							continue;
+
+						case EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder:
+							DesiredNameAndPath = TopLevelAssemblyPath / FPaths::GetBaseFilename(DesiredNameAndPath);
+							break;
+
+						case EDuplicateExternalSequencePreference::DuplicateIntoOriginalFolder:
+							break;
+
+						default:
+							checkNoEntry();
+						}
+					}
+
+					IAssetTools& AssetTools = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+					FString UniquePackageName;
+					FString UniqueAssetName;
+					AssetTools.CreateUniqueAssetName(DesiredNameAndPath, TEXT(""), UniquePackageName, UniqueAssetName);
+
+					const FString DestinationFolder = FPaths::GetPath(UniquePackageName);
+					UMovieSceneSequence* DuplicateSubsequence = Cast<UMovieSceneSequence>(AssetTools.DuplicateAsset(UniqueAssetName, DestinationFolder, Subsequence));
+
+					if (DuplicateSubsequence)
+					{
+						FCineAssemblySchemaSequencerUtilities::ReplaceSubSequence(SubSection, DuplicateSubsequence);
+
+						// Record the original's path so the recursive call can place its children correctly
+						OriginalPaths.Add(DuplicateSubsequence, FPaths::GetPath(Subsequence->GetPathName()));
+						DuplicateSubsequencesImpl(DuplicateSubsequence, OriginalPaths, TopLevelAssemblyPath, ExternalSequencePreference);
+					}
+				}
+			}
+		}
+
+		MovieScene->SetReadOnly(bIsReadOnly);
+	}
+}
 
 UCineAssemblyFactory::UCineAssemblyFactory()
 {
@@ -202,6 +308,14 @@ void UCineAssemblyFactory::CreateConfiguredSubAssemblies(UCineAssembly* Configur
 			}
 		}
 	}
+}
+
+void UCineAssemblyFactory::DuplicateSubsequences(UCineAssembly* Assembly, EDuplicateExternalSequencePreference ExternalSequencePreference)
+{
+	const FString AssemblyPath = FPaths::GetPath(Assembly->GetPathName());
+
+	TMap<UMovieSceneSequence*, FString> OriginalPaths;
+	UE::CineAssemblyTools::Private::DuplicateSubsequencesImpl(Assembly, OriginalPaths, AssemblyPath, ExternalSequencePreference);
 }
 
 #undef LOCTEXT_NAMESPACE
