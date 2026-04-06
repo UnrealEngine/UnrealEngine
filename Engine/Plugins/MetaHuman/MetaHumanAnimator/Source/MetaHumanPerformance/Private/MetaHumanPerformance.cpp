@@ -1588,6 +1588,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		EMeshSolverDefinitionsType SolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
 		switch (SolveType)
 		{
+		case ESolveType::Preview: // no post-processing solve took place; just use standard solve config
 		case ESolveType::Standard:
 		{
 			SolverDefinitionsType = EMeshSolverDefinitionsType::Standard;
