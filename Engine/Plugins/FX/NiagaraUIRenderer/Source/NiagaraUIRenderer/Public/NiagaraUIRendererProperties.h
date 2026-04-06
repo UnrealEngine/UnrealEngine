@@ -17,9 +17,12 @@ class UNiagaraUIRendererProperties : public UNiagaraRendererProperties
 
 public:
 	//~ BEGIN: UNiagaraRendererProperties interface
-	virtual FNiagaraRenderer* CreateEmitterRenderer(ERHIFeatureLevel::Type /*FeatureLevel*/, const FNiagaraEmitterInstance* /*Emitter*/, const FNiagaraSystemInstanceController& /*InController*/) override;
-	virtual FNiagaraBoundsCalculator* CreateBoundsCalculator() override;
-	virtual bool IsSimTargetSupported(ENiagaraSimTarget InSimTarget) const override;
+	virtual FNiagaraRenderer* CreateEmitterRenderer(ERHIFeatureLevel::Type FeatureLevel, const FNiagaraEmitterInstance* Emitter, const FNiagaraSystemInstanceController& InController) final override;
+	virtual FNiagaraBoundsCalculator* CreateBoundsCalculator() final override;
+	virtual bool IsSimTargetSupported(ENiagaraSimTarget InSimTarget) const final override;
+#if WITH_NIAGARA_RENDERER_DEBUGDRAW 
+	virtual bool SupportsDebugDraw() const { return true; }
+#endif
 	//~ END: UNiagaraRendererProperties interface
 
 	virtual FNiagaraUIRendererRenderData* CreateRenderData(const FNiagaraEmitterInstance&) const { return nullptr; }

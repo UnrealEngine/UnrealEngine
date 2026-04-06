@@ -4,8 +4,8 @@
 
 #include "NiagaraUIComponent.h"
 #include "NiagaraUITypes.h"
-#include "NiagaraUIRenderContext.h"
 #include "NiagaraUIRendererProperties.h"
+#include "NiagaraUISlateRenderContext.h"
 
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -50,7 +50,7 @@ int32 SNiagaraUIWidget::OnPaint(const FPaintArgs& Args, const FGeometry& Allotte
 		return LayerId;
 	}
 
-	FNiagaraUIRenderContext RenderContext(MaterialHandleCache, AllottedGeometry, OutDrawElements);
+	FNiagaraUISlateRenderContext RenderContext(MaterialHandleCache, AllottedGeometry, OutDrawElements);
 	RenderContext.SetLayerId(LayerId);
 	RenderContext.SetDrawEffect(bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect);
 	RenderContext.SetScreenParameters(WorldToScreenPlane);

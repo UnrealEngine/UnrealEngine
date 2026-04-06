@@ -6,10 +6,9 @@
 #include "Rendering/DrawElementTypes.h"
 #include "SlateMaterialBrush.h"
 
-FNiagaraUIRenderContext::FNiagaraUIRenderContext(FMaterialCacheMap& InCacheMap, const FGeometry& InAllottedGeometry, FSlateWindowElementList& InOutDrawElements)
+FNiagaraUIRenderContext::FNiagaraUIRenderContext(FMaterialCacheMap& InCacheMap, const FGeometry& InAllottedGeometry)
 	: MaterialHandleCache(InCacheMap)
 	, AllottedGeometry(InAllottedGeometry)
-	, OutDrawElements(InOutDrawElements)
 {
 	const FVector2D GeometrySize = AllottedGeometry.GetLocalSize();
 	ScreenOrigin.X = float(GeometrySize.X) * 0.5f;
@@ -106,23 +105,6 @@ void FNiagaraUIRenderContext::DrawCustomVerts(const UMaterialInterface* Material
 
 	ScratchVertices.Reset();
 	ScratchIndices.Reset();
-}
-
-void FNiagaraUIRenderContext::DrawCustomVerts(const UMaterialInterface* Material, const TArray<FSlateVertex>& Vertices, const TArray<SlateIndex>& Indices) const
-{
-	if (!Material)
-	{
-		//-TODO: Use default material??
-		return;
-	}
-
-	const FSlateResourceHandle& Handle = GetOrCreateMaterialHandle(Material);
-	if (!Handle.IsValid())
-	{
-		return;
-	}
-
-	FSlateDrawElement::MakeCustomVerts(OutDrawElements, LayerId, Handle, Vertices, Indices, nullptr, 0, 0, DrawEffect);
 }
 
 const FSlateResourceHandle& FNiagaraUIRenderContext::GetOrCreateMaterialHandle(const UMaterialInterface* Material) const

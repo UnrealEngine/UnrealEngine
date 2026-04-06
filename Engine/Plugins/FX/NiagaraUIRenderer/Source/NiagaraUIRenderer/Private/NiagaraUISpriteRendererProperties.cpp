@@ -91,29 +91,12 @@ void UNiagaraUISpriteRendererProperties::InitBindings()
 	RendererVisibilityTagBinding	= FNiagaraConstants::GetAttributeDefaultBinding(SYS_PARAM_PARTICLES_VISIBILITY_TAG);
 }
 
-FNiagaraRenderer* UNiagaraUISpriteRendererProperties::CreateEmitterRenderer(ERHIFeatureLevel::Type /*FeatureLevel*/, const FNiagaraEmitterInstance* /*Emitter*/, const FNiagaraSystemInstanceController& /*InController*/)
-{
-	// No 3D scene renderer — all rendering is done via Slate on the game thread.
-	return nullptr;
-}
-
-FNiagaraBoundsCalculator* UNiagaraUISpriteRendererProperties::CreateBoundsCalculator()
-{
-	// No 3D bounds — widget clips particles automatically.
-	return nullptr;
-}
-
 void UNiagaraUISpriteRendererProperties::GetUsedMaterials(const FNiagaraEmitterInstance* /*EmitterInstance*/, TArray<UMaterialInterface*>& OutMaterials) const
 {
 	if (Material)
 	{
 		OutMaterials.AddUnique(Material);
 	}
-}
-
-bool UNiagaraUISpriteRendererProperties::IsSimTargetSupported(ENiagaraSimTarget InSimTarget) const
-{
-	return InSimTarget == ENiagaraSimTarget::CPUSim;
 }
 
 #if WITH_EDITORONLY_DATA

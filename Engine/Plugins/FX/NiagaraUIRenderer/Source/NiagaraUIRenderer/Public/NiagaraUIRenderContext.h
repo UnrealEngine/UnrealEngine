@@ -20,10 +20,12 @@ struct FNiagaraUIRendererScratchBuffers
 
 class FNiagaraUIRenderContext
 {
+public:
 	using FMaterialCacheMap = TMap<FObjectKey, FSlateResourceHandle>;
 
 public:
-	explicit FNiagaraUIRenderContext(FMaterialCacheMap& InCacheMap, const FGeometry& InAllottedGeometry, FSlateWindowElementList& InOutDrawElements);
+	explicit FNiagaraUIRenderContext(FMaterialCacheMap& InCacheMap, const FGeometry& InAllottedGeometry);
+	virtual ~FNiagaraUIRenderContext() = default;
 
 	// Get scratch buffers for generating vertex data into
 	FNiagaraUIRendererScratchBuffers GetScratchBuffers(int32 NumVertices, int32 NumInidices) const;
@@ -35,7 +37,7 @@ public:
 	void DrawCustomVerts(const UMaterialInterface* Material) const;
 
 	// Draw the verticies provided
-	void DrawCustomVerts(const UMaterialInterface* Material, const TArray<FSlateVertex>& Vertices, const TArray<SlateIndex>& Indices) const;
+	virtual void DrawCustomVerts(const UMaterialInterface* Material, const TArray<FSlateVertex>& Vertices, const TArray<SlateIndex>& Indices) const = 0;
 
 	// Convert Simulation Posiiton to Widget Screen
 	FVector2f PositionToScreen(const FNiagaraPosition& WorldPosition) const
@@ -59,17 +61,16 @@ public:
 	void SetScreenOriginAlignment(EHorizontalAlignment HorizontalAlignment, EVerticalAlignment VerticalAlignment);
 	void SetScreenScale(float InScreenScale) { ScreenScale = InScreenScale; }
 
-private:
+protected:
 	const FSlateResourceHandle& GetOrCreateMaterialHandle(const UMaterialInterface* Material) const;
 
-private:
+protected:
 	mutable TArray<FSlateVertex>	ScratchVertices;
 	mutable TArray<SlateIndex>		ScratchIndices;
 	mutable TArray<int32>			ParticleOrderTable;
 
 	FMaterialCacheMap&				MaterialHandleCache;
 	const FGeometry&				AllottedGeometry;
-	FSlateWindowElementList&		OutDrawElements;
 	int32							LayerId = 0;
 	ESlateDrawEffect				DrawEffect = ESlateDrawEffect::None;
 
