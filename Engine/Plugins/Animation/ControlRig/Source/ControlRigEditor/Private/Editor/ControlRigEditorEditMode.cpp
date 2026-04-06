@@ -10,16 +10,6 @@
 #include "Preferences/PersonaOptions.h"
 #include "SkeletalDebugRendering.h"
 
-namespace UE::ControlRigEditor
-{
-	// CVar for opt-in testing of fix for UE-366335, can be removed if testing is successful
-	static TAutoConsoleVariable<bool> CVarControlRigEditorDrawProcedurallyGeneratedBonesOnly(
-		TEXT("ControlRig.Editor.DrawProcedurallyGeneratedBonesOnly"),
-		0,
-		TEXT("If set to true, leaves drawing of non-procedurally generated bones to persona"),
-		ECVF_Default);
-}
-
 void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewport, FPrimitiveDrawInterface* PDI)
 {
 	FControlRigEditMode::Render(View, Viewport, PDI);
@@ -80,9 +70,7 @@ void FControlRigEditorEditMode::Render(const FSceneView* View, FViewport* Viewpo
 		}
 
 		// Only draw procedurally generated bones, other bones are painted by persona
-		const bool bPaintedByPersona = 
-			!Hierarchy->IsProcedural(BoneElement) &&
-			UE::ControlRigEditor::CVarControlRigEditorDrawProcedurallyGeneratedBonesOnly.GetValueOnAnyThread();
+		const bool bPaintedByPersona = !Hierarchy->IsProcedural(BoneElement);
 		if (bPaintedByPersona)
 		{
 			continue;
