@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Renderers/StaticMeshes/Text3DStaticMeshesRenderer.h"
+
+#include "Algo/ForEach.h"
 #include "Characters/Text3DCharacterBase.h"
 #include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -370,7 +372,6 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 				{
 					MeshComponent->UnregisterComponent();
 				}
-				Actor->RemoveInstanceComponent(MeshComponent);
 				Actor->RemoveOwnedComponent(MeshComponent);
 
 				if (MeshComponent->GetOwner() == Actor)
@@ -394,6 +395,7 @@ void UText3DStaticMeshesRenderer::AllocateComponents(int32 InCount)
 			if (!MeshComponent)
 			{
 				MeshComponent = NewObject<UStaticMeshComponent>(this);
+				MeshComponent->CreationMethod = EComponentCreationMethod::Instance;
 			}
 
 			if (MeshComponent)
@@ -467,6 +469,29 @@ void UText3DStaticMeshesRenderer::OnDebugModeDisabled()
 {
 	Super::OnDebugModeDisabled();
 	SetDebugMode(false);
+}
+
+void UText3DStaticMeshesRenderer::PostRename(UObject* InOldOuter, const FName InOldName)
+{
+	Super::PostRename(InOldOuter, InOldName);
+
+	// Renderer's managed components are not outered to the Text3D Component directly,
+	// Use a temp outer to trigger a refresh on the components cached owner
+	UObject* const TempOuter = GetTransientPackage();
+
+	auto RenameComponent = [TempOuter, this](UActorComponent* InComponent)
+		{
+			if (InComponent)
+			{
+				// Force trigger PostRename on the components as its one of the few places where the cached owner is updated
+				InComponent->PostRename(TempOuter, InComponent->GetFName());
+				InComponent->PostRename(this, InComponent->GetFName());
+			}
+		};
+
+	RenameComponent(TextRoot);
+	Algo::ForEach(CharacterMeshes, RenameComponent);
+	Algo::ForEach(CharacterMeshesPool, RenameComponent);
 }
 
 void UText3DStaticMeshesRenderer::SetDebugMode(bool bEnabled)

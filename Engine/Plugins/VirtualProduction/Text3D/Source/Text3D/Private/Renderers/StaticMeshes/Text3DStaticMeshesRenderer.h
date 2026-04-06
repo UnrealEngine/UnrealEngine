@@ -60,6 +60,10 @@ protected:
 #endif
 	//~ End UText3DRendererBase
 
+	//~ Begin UObject
+	virtual void PostRename(UObject* InOldOuter, const FName InOldName) override;
+	//~ End UObject
+
 	void AllocateComponents(int32 InNewCharacterCount);
 
 #if WITH_EDITOR

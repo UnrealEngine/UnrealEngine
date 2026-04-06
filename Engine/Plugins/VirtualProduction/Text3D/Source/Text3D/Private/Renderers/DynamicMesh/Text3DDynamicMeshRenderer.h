@@ -70,6 +70,10 @@ protected:
 #endif
 	//~ End UText3DRendererBase
 
+	//~ Begin UObject
+	virtual void PostRename(UObject* InOldOuter, const FName InOldName) override;
+	//~ End UObject
+
 #if WITH_EDITOR
 	void SetDebugMode(bool bInEnabled);
 #endif

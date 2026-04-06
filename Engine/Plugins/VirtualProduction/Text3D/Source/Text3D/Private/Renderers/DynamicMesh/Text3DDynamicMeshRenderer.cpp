@@ -14,6 +14,7 @@
 #include "Subsystems/Text3DEngineSubsystem.h"
 #include "Text3DComponent.h"
 #include "Text3DInternalTypes.h"
+#include "UObject/Package.h"
 
 UText3DDynamicMeshRenderer::FScopedMeshEditor::~FScopedMeshEditor()
 {
@@ -59,6 +60,7 @@ void UText3DDynamicMeshRenderer::OnCreate()
 	if (!DynamicMeshComponent)
 	{
 		DynamicMeshComponent = NewObject<UDynamicMeshComponent>(this, TEXT("Text3DDynamicMesh"));
+		DynamicMeshComponent->CreationMethod = EComponentCreationMethod::Instance;
 		DynamicMeshComponent->RegisterComponent();
 		Owner->AddOwnedComponent(DynamicMeshComponent);
 		DynamicMeshComponent->AttachToComponent(TextComponent, AttachRule);
@@ -247,6 +249,27 @@ void UText3DDynamicMeshRenderer::OnDebugModeDisabled()
 {
 	Super::OnDebugModeDisabled();
 	SetDebugMode(false);
+}
+
+void UText3DDynamicMeshRenderer::PostRename(UObject* InOldOuter, const FName InOldName)
+{
+	Super::PostRename(InOldOuter, InOldName);
+
+	// Renderer's managed components are not outered to the Text3D Component directly,
+	// Use a temp outer to trigger a refresh on the components cached owner
+	UObject* const TempOuter = GetTransientPackage();
+
+	auto RenameComponent = [TempOuter, this](UActorComponent* InComponent)
+		{
+			if (InComponent)
+			{
+				// Force trigger PostRename on the components as its one of the few places where the cached owner is updated
+				InComponent->PostRename(TempOuter, InComponent->GetFName());
+				InComponent->PostRename(this, InComponent->GetFName());
+			}
+		};
+
+	RenameComponent(DynamicMeshComponent);
 }
 
 void UText3DDynamicMeshRenderer::SetDebugMode(bool bInEnabled)
