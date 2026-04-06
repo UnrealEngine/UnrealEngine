@@ -148,7 +148,7 @@ export interface Target {
 	otherBot?: string
 }
 
-export type MergeMode = 'safe' | 'normal' | 'null' | 'clobber' | 'skip'
+export type MergeMode = 'safe' | 'normal' | 'null' | 'clobber' | 'skip' | 'manual'
 export interface MergeAction {
 	branch: Branch
 	mergeMode: MergeMode

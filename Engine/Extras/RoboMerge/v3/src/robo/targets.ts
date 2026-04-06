@@ -35,7 +35,7 @@ export function getIntegrationOwner(arg0: Branch | PendingChange, sourceBranch?:
 
 	// Manual requester or edge reconsider
 	if (pending) {
-		if (pending.action.flags.has('manual') ||
+		if (pending.action.mergeMode === 'manual' ||
 			pending.change.forceCreateAShelf ||
 			pending.change.userRequest == 'edge-reconsider'
 		) {
@@ -459,7 +459,7 @@ export function processOtherBotTargets(
 			continue
 		}
 
-		const target = '!-'.indexOf(arg[0]) < 0 ? arg : arg.substring(1)
+		const target = '!-~'.indexOf(arg[0]) < 0 ? arg : arg.substring(1)
 		const branch = targetBranchGraph.getBranch(target)
 		if (!branch) {
 			if (!targetBranchGraph.config.macros[target.toLowerCase()] &&
@@ -578,6 +578,10 @@ class RequestedIntegrations {
 
 			case '-':
 				this.integrations.push([arg.substring(1), 'skip'])
+				break
+
+			case '~':
+				this.integrations.push([arg.substring(1), 'manual'])
 				break
 
 			case '$':
@@ -708,6 +712,11 @@ function computeTargetsImpl(
 		.filter(([_, mergeMode]) => mergeMode === 'skip')
 		.map(([branchName, _]) => branchGraph.getBranch(branchName)!)
 
+	// handle multiple routes to manual targets
+	const manualTargets: Branch[] = [...requestedMerges]
+		.filter(([_, mergeMode]) => mergeMode === 'manual')
+		.map(([branchName, _]) => branchGraph.getBranch(branchName)!)
+		.filter(Boolean)
 
 	const merges = new Map<Branch, Branch[]>()
 	for (const [initialEdge, furtherEdges] of integrations) {
@@ -736,6 +745,17 @@ function computeTargetsImpl(
 				logger.info(`adding skip of ${skipTarget.name} to onward integrations for ` +
 					`${initialEdge.source.debugName}->${initialEdge.target.debugName} due to ... todo`)
 				furtherEdgeBranches.push(skipTarget)
+			}
+		}
+		for (const manualTarget of manualTargets) {
+			if (furtherEdgeBranches.indexOf(manualTarget) < 0
+				&&
+				[...furtherEdgeBranches, targetBranch]
+					.map(b => b.forcedDownstream)
+					.filter(ds => (ds || []).map(b => branchGraph.getBranch(b)).indexOf(manualTarget) >= 0)
+					.length > 0
+				) {
+				furtherEdgeBranches.push(manualTarget)
 			}
 		}
 		merges.set(targetBranch, furtherEdgeBranches)
@@ -797,7 +817,7 @@ export function computeTargets(
 	const allDownstream = new Set<Branch>()
 
 	for (const [direct, indirectTargets] of merges.entries()) {
-		const mergeMode : MergeMode = targets.get(direct) || 'normal'
+		const mergeMode : MergeMode = targets.get(direct) || (flags.has('manual') ? 'manual' : 'normal')
 		if (mergeMode === 'skip') {
 			continue
 		}

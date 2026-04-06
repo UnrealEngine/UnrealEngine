@@ -1556,7 +1556,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		this.nodeBotLogger.info(`Sending shelf creation (shelf CL ${pendingChange.newCl}) notification to ${pendingChange.change.owner} for source CL ${pendingChange.change.source_cl}`)
 
-		let showStillBlockedMessage = pendingChange.change.forceCreateAShelf && !pendingChange.action.flags.has('manual')
+		let showStillBlockedMessage = pendingChange.change.forceCreateAShelf && pendingChange.action.mergeMode !== 'manual'
 
 		if (this.slackMessages) {
 			let dm: SlackMessage = {
@@ -1719,7 +1719,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		// targets as long as all the target workspaces are on the same edge, but it will still crash if you
 		// have multiple targets with workspaces on different edgeservers
 		const numTargets = (result.info.targets || []).length;
-		const isManualChange = numTargets > 0 ? result.info.targets![0].flags.has('manual') : false;
+		const isManualChange = numTargets > 0 ? result.info.targets![0].mergeMode === 'manual' : false;
 		if (change.forceCreateAShelf || (change.isUserRequest && !change.forceStompChanges) || isManualChange) {
 			if (!optWorkspaceOverride && numTargets == 1) {
 				const target = result.info.targets![0]

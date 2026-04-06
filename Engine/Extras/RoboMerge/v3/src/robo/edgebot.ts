@@ -421,8 +421,9 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		const thisBotMergeCommands = target.furtherMerges
 			.filter(target => !target.otherBot)
 			.map(target => (
-				target.mergeMode === 'skip' ? '-' :
-				target.mergeMode === 'null' ? '!' : '') + target.branchName)
+				target.mergeMode === 'skip'   ? '-' :
+				target.mergeMode === 'null'   ? '!' :
+				target.mergeMode === 'manual' ? '~' : '') + target.branchName)
 
 		if (flags || thisBotMergeCommands.length !== 0) {
 			const botAliases = this.sourceNode.branchGraph.config.aliases
@@ -435,7 +436,10 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		for (const other of target.furtherMerges) {
 			// slight hack here: mergemode is always normal and branchName is all the original commands/flags unaltered
 			if (other.otherBot) {
-				description += `#ROBOMERGE[${other.otherBot}]: ${other.branchName}\n`
+				const otherPrefix = other.mergeMode === 'skip'   ? '-' :
+				                    other.mergeMode === 'null'   ? '!' :
+				                    other.mergeMode === 'manual' ? '~' : ''
+				description += `#ROBOMERGE[${other.otherBot}]: ${otherPrefix}${other.branchName}\n`
 			}
 		}
 
@@ -600,7 +604,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		const doVirtualMerge = 
 			   info.forceStompChanges 
 			|| info.sendNoShelfNotification 
-		    || (!info.userRequest && !info.forceCreateAShelf && !target.flags.has('manual'))
+		    || (!info.userRequest && !info.forceCreateAShelf && target.mergeMode !== 'manual')
 
 		this.currentIntegrationStartTimestamp = Date.now()
 		await this.p4.sync(info.targetWorkspace, this.targetBranch.rootPath + '#0', {edgeServerAddress})
@@ -776,7 +780,7 @@ class EdgeBotImpl extends PerforceStatefulBot {
 		let result = await this.p4.resolve(
 			pending.change.targetWorkspace,
 			pending.newCl,
-			pending.change.forceStompChanges ? 'normal' : pending.action.mergeMode,
+			(pending.change.forceStompChanges || pending.action.mergeMode === 'manual') ? 'normal' : pending.action.mergeMode,
 			false, // detail === 'quick',
 			edgeServerAddress
 		)
@@ -805,8 +809,8 @@ class EdgeBotImpl extends PerforceStatefulBot {
 			)
 		}
 
-		if (pending.action.flags.has('manual') || pending.change.forceCreateAShelf) {
-			// the user requested manual merge
+		if (pending.action.mergeMode === 'manual' || pending.change.forceCreateAShelf) {
+			// the user requested manual merge (~BranchName, #manual flag, or forceCreateAShelf)
 			await this.shelveChangelist(pending)
 
 			if (!pending.change.sendNoShelfNotification) {

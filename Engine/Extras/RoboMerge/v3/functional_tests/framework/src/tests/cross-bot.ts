@@ -6,7 +6,6 @@ import { Perforce } from '../test-perforce'
 const DEPOT_NAME = 'CrossBot'
 
 
-// @todo make an auto merge target and make sure ~blah works cross bot
 const streams: Stream[] = [
 	{name: 'Main', streamType: 'mainline', depotName: DEPOT_NAME},
 	{name: 'Release', streamType: 'release', parent: 'Main', depotName: DEPOT_NAME},
@@ -27,7 +26,7 @@ function createStreams(p4: Perforce, test: FunctionalTest) {
 	if (streamsPromise) {
 		// add clients to the isRoboMergeIdle list
 		return streamsPromise.then(
-			() => Promise.all(['Main', 'RES', 'FNM', 'Plus', 'R26', 'R25', 'R25Dev'].map(s => {
+			() => Promise.all(['Main', 'Dev', 'RES', 'FNM', 'Plus', 'R26', 'R25', 'R25Dev'].map(s => {
 				const client = test.p4Client('testuser1', s, DEPOT_NAME)
 				return client.create(P4Util.specForClient(client))
 			}))
@@ -40,7 +39,7 @@ function createStreams(p4: Perforce, test: FunctionalTest) {
 				await test.createStreamsAndWorkspaces(streams, DEPOT_NAME)
 
 				const mainClient = test.getClient('Main', 'testuser1', DEPOT_NAME)
-				for (const n of [1, 2, 3, 4, 5, 6, 7, 8]) {
+				for (const n of [1, 2, 3, 4, 5, 6, 7, 8, 9]) {
 					await P4Util.addFileAndSubmit(mainClient, `test${n}.txt`, 'Initial content')
 				}
 
@@ -85,6 +84,10 @@ export class CrossBotTest extends FunctionalTest {
 
 		await P4Util.editFile(releaseClient, 'test3.txt', 'Initial content\n\nMergeable line')
 		await P4Util.submit(releaseClient, `Edit\n#robomerge[${crossBot2!.botName}-alias] dev`)
+
+		// ~dev: cross-bot manual merge — bot2 should shelf at Dev instead of auto-merging
+		await P4Util.editFile(releaseClient, 'test9.txt', 'Initial content\n\nMergeable line')
+		await P4Util.submit(releaseClient, `Edit\n#robomerge[${crossBot2!.botName}] ~dev`)
 
 // not testing invalid bot here - more important to get default syntax error testing
 		// await P4Util.editFile(releaseClient, 'test2.txt', 'Initial content\n\nMergeable line')
@@ -133,15 +136,23 @@ export class CrossBotTest2 extends FunctionalTest {
 
 	async run() {}
 
-	verify() {
-		return Promise.all([
+	async verify() {
+		await Promise.all([
 			this.ensureNotBlocked('Main', 'Dev'),
 			this.checkHeadRevision('Release', 'test1.txt', 2, DEPOT_NAME),
 			// this.checkHeadRevision('Release', 'test2.txt', 2, DEPOT_NAME),
 			this.checkHeadRevision('Dev', 'test1.txt', 2, DEPOT_NAME),
 			// this.checkHeadRevision('Dev', 'test2.txt', 1, DEPOT_NAME), // unrelated bot name
-			this.checkHeadRevision('Dev', 'test3.txt', 2, DEPOT_NAME)  // alias
+			this.checkHeadRevision('Dev', 'test3.txt', 2, DEPOT_NAME), // alias
+			this.checkHeadRevision('Dev', 'test9.txt', 1, DEPOT_NAME)  // ~dev: shelved, not submitted
 		])
+
+		// Confirm a pending/shelved CL exists in Dev workspace (from ~dev cross-bot manual)
+		const devClient = this.getClient('Dev', 'testuser1', DEPOT_NAME)
+		const pendingChanges = await devClient.changes(1, true)
+		if (pendingChanges.length === 0) {
+			throw new Error('Expected a shelved CL in Dev workspace from cross-bot ~dev but found none')
+		}
 	}
 
 	getBranches() {
