@@ -149,6 +149,17 @@ FORCENOINLINE UObject* FindArchetypeFromRequiredInfoImpl(const UClass* Class, co
 			{
 				Result = ArchetypeToSearch->GetClass()->FindArchetype(Class, Name);
 			}
+
+			if(!Result && (ObjectFlags & RF_ArchetypeObject))
+			{
+				if(const UClass* OuterClass = Cast<UClass>(Outer))
+				{
+					if(const UClass* SuperClass = OuterClass->GetSuperClass())
+					{
+						Result = SuperClass->FindArchetype(Class, Name);
+					}
+				}
+			}
 		}
 
 		if (!Result)
