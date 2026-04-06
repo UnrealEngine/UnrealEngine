@@ -417,19 +417,13 @@ void FMaterialCachedExpressionData::AddParameter(const FMaterialParameterInfo& P
 		InsertParameterValue(ParameterMeta, Index, OutReferencedTexture, OutReferencedTextureCollection);
 	}
 
-	// ParameterExpressionsAndValues is only used in case PedanticErrorChecksEnabled=1 currently. Avoid doing operations if disabled.
-	static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.PedanticErrorChecksEnabled"));
-	if (CVar && !CVar->GetBool())
-	{
-		return;
-	}
+	FParsedExpressionData ExpressionData;
+	ExpressionData.ParameterIdx = Index;
+	ExpressionData.ParameterMeta = ParameterMeta;
+	ExpressionData.Expression = InExpression;
+	ExpressionData.ParameterName = ParameterInfo.Name;
 
-	const bool bEqualValues = CheckDuplicateParameterValuesEqual(Index, ParameterMeta);
-	const FString CurrentParamValueText = GetParameterValueAsText(ParameterMeta);
-
-	FParamExpressionsValues& ParamExpressionsValues = ParameterExpressionsAndValues.FindOrAdd(ParameterInfo.Name);
-	ParamExpressionsValues.ExpressionsValues.AddUnique({ InExpression,  CurrentParamValueText });
-	ParamExpressionsValues.bHasDuplicatesWithDifferentValues |= !bEqualValues;
+	ParsedExpressions.Add(ExpressionData);
 }
 
 void FMaterialCachedExpressionData::UpdateForFunction(const FMaterialCachedExpressionContext& Context, UMaterialFunctionInterface* Function, EMaterialParameterAssociation Association, int32 ParameterIndex)
@@ -538,6 +532,12 @@ void FMaterialCachedExpressionData::UpdateForExpressions(const FMaterialCachedEx
 
 			// Try add the parameter. If this fails, the parameter is being added twice with different values. Report it as error.
 			AddParameter(ParameterInfo, ParameterMeta, AssetPath, ReferencedTexture, ReferencedTextureCollection, Expression);
+		}
+		else
+		{
+			FParsedExpressionData ExpressionData;
+			ExpressionData.Expression = Expression;
+			ParsedExpressions.Add(ExpressionData);
 		}
 
 
@@ -828,13 +828,85 @@ void FMaterialCachedExpressionData::UpdatePropertyConnections(UMaterial& Materia
 	}
 }
 
-void FMaterialCachedExpressionData::AnalyzeMaterial(UMaterial& Material)
+#if WITH_EDITOR
+void FMaterialCachedExpressionData::DoPostAnalyzeChecks(const UMaterial& BaseMat)
+{
+	static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Material.PedanticErrorChecksEnabled"));
+	const bool bPedanticErrorChecksEnabled = CVar && CVar->GetBool();
+
+	for (const FParsedExpressionData& ParameterData : ParsedExpressions)
+	{
+		// Legacy materials may have a static switch with MaterialAttributes on one branch
+		// and a non-MaterialAttributes value (e.g. scalar constant) on the other.
+		// During translation, the non-MaterialAttributes branch gets broadcast to ALL material properties, causing
+		// IsMaterialPropertyUsed() to report them as used, which leads to wrong shader parameters.
+		// To fix this, detect the mismatch here and conservatively mark all properties as connected for those legacy materials.
+		{
+			auto MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch = [&](const FExpressionInput& InputA, const FExpressionInput& InputB)
+				{
+					const FExpressionInput TracedA = InputA.GetTracedInput();
+					const FExpressionInput TracedB = InputB.GetTracedInput();
+
+					if (!TracedA.IsConnected() || !TracedB.IsConnected())
+					{
+						return;
+					}
+
+					const bool bAIsMaterialAttributes = TracedA.Expression->IsResultMaterialAttributes(TracedA.OutputIndex);
+					const bool bBIsMaterialAttributes = TracedB.Expression->IsResultMaterialAttributes(TracedB.OutputIndex);
+
+					if (bAIsMaterialAttributes != bBIsMaterialAttributes)
+					{
+						for (int32 PropertyIndex = 0; PropertyIndex < MP_MaterialAttributes; ++PropertyIndex)
+						{
+							SetPropertyConnected((EMaterialProperty)PropertyIndex);
+						}
+					}
+				};
+
+			if (UMaterialExpressionStaticSwitch* StaticSwitch = Cast<UMaterialExpressionStaticSwitch>(ParameterData.Expression))
+			{
+				MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch(StaticSwitch->A, StaticSwitch->B);
+			}
+			else if (UMaterialExpressionStaticSwitchParameter* StaticSwitchParam = Cast<UMaterialExpressionStaticSwitchParameter>(ParameterData.Expression))
+			{
+				MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch(StaticSwitchParam->A, StaticSwitchParam->B);
+			}
+		}
+
+
+		if (bPedanticErrorChecksEnabled)
+		{
+			if (ParameterData.ParameterIdx == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const bool bEqualValues = CheckDuplicateParameterValuesEqual(ParameterData.ParameterIdx, ParameterData.ParameterMeta);
+			const FString CurrentParamValueText = GetParameterValueAsText(ParameterData.ParameterMeta);
+
+			FParamExpressionsValues& ParamExpressionsValues = ParameterExpressionsAndValues.FindOrAdd(ParameterData.ParameterName);
+			ParamExpressionsValues.ExpressionsValues.AddUnique({ ParameterData.Expression,  CurrentParamValueText });
+			ParamExpressionsValues.bHasDuplicatesWithDifferentValues |= !bEqualValues;
+		}
+	}
+}
+#endif
+
+void FMaterialCachedExpressionData::AnalyzeMaterial(UMaterial& Material, const FMaterialLayersFunctions* LayersOverrides)
 {
 
 	UpdatePropertyConnections(Material);
 		
 	FMaterialCachedExpressionContext Context;
-	UpdateForExpressions(Context, Material.GetExpressions(), EMaterialParameterAssociation::GlobalParameter, -1);
+	Context.LayerOverrides = LayersOverrides;
+
+	UpdateForExpressions(Context, Material.GetExpressions(), EMaterialParameterAssociation::GlobalParameter, INDEX_NONE);
+
+#if WITH_EDITOR
+	DoPostAnalyzeChecks(Material);
+	ParsedExpressions.Empty();
+#endif
 }
 
 void FMaterialCachedExpressionData::Validate(const UMaterialInterface& Material)

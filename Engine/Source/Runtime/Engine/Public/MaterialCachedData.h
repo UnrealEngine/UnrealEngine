@@ -219,7 +219,7 @@ struct FMaterialCachedExpressionData
 	void UpdatePropertyConnections(UMaterial& Material);
 	void UpdateForFunction(const FMaterialCachedExpressionContext& Context, UMaterialFunctionInterface* Function, EMaterialParameterAssociation Association, int32 ParameterIndex);
 	void UpdateForLayerFunctions(const FMaterialCachedExpressionContext& Context, const FMaterialLayersFunctions& LayerFunctions);
-	void AnalyzeMaterial(UMaterial& Material);
+	void AnalyzeMaterial(UMaterial& Material, const FMaterialLayersFunctions* LayersOverrides = nullptr);
 
 	void Validate(const UMaterialInterface& Material);
 
@@ -303,6 +303,9 @@ struct FMaterialCachedExpressionData
 	void PostSerialize(const FArchive& Ar);
 
 private:
+#if WITH_EDITOR
+	void DoPostAnalyzeChecks(const UMaterial& BaseMat);
+#endif
 	bool CheckDuplicateParameterValuesEqual(const int32 InExistingParamIdx, const FMaterialParameterMetadata& DuplicateParameterMeta);
 	FString GetParameterValueAsText(const FMaterialParameterMetadata& ParameterMeta);
 	void InsertParameterValue(const FMaterialParameterMetadata& ParameterMeta, const int32 Index, UObject*& OutReferencedTexture, UTextureCollection*& OutReferencedTextureCollection);
@@ -460,6 +463,23 @@ public:
 	};
 	/** Stores Parameters to expresions and string values. Can be used for error logging duplicates.*/
 	TMap<FName, FParamExpressionsValues> ParameterExpressionsAndValues;
+
+	struct FParsedExpressionData
+	{
+		UMaterialExpression* Expression = nullptr;
+
+		// These are optional in case the expression is a Parameter
+		int32 ParameterIdx = INDEX_NONE;
+		FName ParameterName;
+		
+		// This could theoretically be gathered from Expression 
+		// but being in a Material Function can override values
+		FMaterialParameterMetadata ParameterMeta;
+	};
+
+	// Used for any post analyze checks
+	// Should be cleared after AnalyzeMaterial
+	TArray<FParsedExpressionData> ParsedExpressions;
 #endif
 };
 
