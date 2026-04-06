@@ -71,6 +71,10 @@ export class BranchState {
 		return this.rawBranchData.is_blocked
 	}
 
+	isDeferred(): boolean {
+		return !!this.rawBranchData.deferred_cl
+	}
+
 	isActive() {
 		return this.rawBranchData.is_active
 	}

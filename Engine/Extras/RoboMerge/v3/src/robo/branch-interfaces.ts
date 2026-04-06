@@ -186,6 +186,7 @@ export interface ChangeInfo extends TargetInfo {
 	source: string
 	description: string
 
+	defer?: boolean
 	propagatingNullMerge: boolean
 	forceCreateAShelf: boolean
 	edgeServerToHostShelf?: EdgeServer

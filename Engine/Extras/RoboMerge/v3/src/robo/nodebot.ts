@@ -52,7 +52,7 @@ function isStompableNonBinary(filename: string) {
 }
 
 
-type InfoResult = { info?: ChangeInfo, errors: any[] }
+type InfoResult = { info?: ChangeInfo, errors: any[], defer?: boolean }
 
 
 export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
@@ -82,7 +82,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 	 */
 	private ticksSinceLastNewP4Commit = 0
 	private skipTickCounter = 0
-
+	private deferredCl: number | null = null
 
 	// required by Bot interface
 	public isActive = false
@@ -1335,6 +1335,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			status.lastBlockage = this.lastBlockage
 		}
 
+		if (this.deferredCl !== null) {
+			status.deferred_cl = this.deferredCl
+		}
+
 		status.conflicts = [] as any[]
 		await this.conflicts.applyStatus(status.conflicts, this.slackMessages)
 
@@ -1654,10 +1658,18 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 			const changeResult = await this._processAndMergeCl(availableEdges, change, false)
 
-			// Exit immediately on syntax errors
-			if (this.isBlocked) {
+			if (changeResult.deferred) {
+				this.deferredCl = change.change
 				return
 			}
+
+			// Exit immediately on syntax errors or merge conflicts
+			if (this.isBlocked) {
+				this.deferredCl = null
+				return
+			}
+
+			this.deferredCl = null
 
 			if (change.change > this.lastCl) {
 				this.lastCl = change.change
@@ -1692,6 +1704,11 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		optOwnerOverride?: string, optWorkspaceOverride?: RoboWorkspace, optTargetBranch?: Branch | null
 	) : Promise<EdgeMergeResults> {
 		const result = await this._createChangeInfo(change, availableEdges, optOwnerOverride, optWorkspaceOverride, optTargetBranch)
+		if (result.defer) {
+			const emResult = new EdgeMergeResults()
+			emResult.deferred = true
+			return emResult
+		}
 		if (!result.info) {
 			const emResult = new EdgeMergeResults()
 			emResult.errors = result.errors
@@ -1752,6 +1769,10 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 
 		// parse the change
 		const info : ChangeInfo = await this.parseChange(change, optTargetBranch)
+
+		if (info.defer) {
+			return { errors: [], defer: true }
+		}
 
 		if (optOwnerOverride) {
 			info.owner = optOwnerOverride
@@ -2019,6 +2040,19 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 			info.owner = parsedLines.owner
 		}
 
+		// For non-default bots: if default bot directives were skipped, gate on default bot state
+		if (!this.branch.isDefaultBot && parsedLines.hasDefaultBotDirective && !commandOverride) {
+			const state = this._checkDefaultBotState(change.change)
+			if (state === 'no-default-bot') {
+				info.errors = [`Default bot #ROBOMERGE directive found but this node has no default bot — use #ROBOMERGE[${this.graphBotName}] to target this bot explicitly`]
+				return info
+			}
+			if (state === 'defer') {
+				info.defer = true
+				return info
+			}
+		}
+
 		if (parsedLines.errors.length > 0) {
 			info.errors = parsedLines.errors
 			return info
@@ -2236,6 +2270,37 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const blockage: Blockage = {change: toShelve.change, failure, owner, ownerEmail,
 										time: new Date, action: toShelve.action}
 		this.eventTriggers.reportBlockage(blockage, true)
+	}
+
+	private _checkDefaultBotState(cl: number): 'defer' | 'no-default-bot' | 'proceed' {
+		// Find default bots monitoring the same stream as this non-default bot.
+		// We cannot rely on 'general'-flagged edges because a default bot with flowsTo:[]
+		// creates no edges at all, so we iterate all known branch graphs instead.
+		const myStream = this.branch.stream
+		const seenGraphs = new Set<BranchGraphInterface>()
+		let foundDefaultBot = false
+
+		for (const branchGraph of this.ubergraph.graph.branchGraphAliases.values()) {
+			if (branchGraph === this.branchGraph) continue     // skip our own bot
+			if (seenGraphs.has(branchGraph)) continue          // aliases may point to same graph
+			seenGraphs.add(branchGraph)
+
+			for (const branch of branchGraph.branches) {
+				if (branch.stream !== myStream || !branch.isDefaultBot) continue
+
+				foundDefaultBot = true
+				const defaultNodeBot = branch.bot
+				if (!defaultNodeBot) continue
+
+				// Default bot hasn't processed this CL yet (including if blocked on a syntax error) — defer
+				if (defaultNodeBot.lastCl < cl) {
+					this.nodeBotLogger.info(`CL ${cl}: deferring — default bot (${branchGraph.botname}) has not yet processed this CL (lastCl=${defaultNodeBot.lastCl})`)
+					return 'defer'
+				}
+			}
+		}
+
+		return foundDefaultBot ? 'proceed' : 'no-default-bot'
 	}
 
 	private async handleSyntaxError(originalCommitMessage: string, change: ChangeInfo) {

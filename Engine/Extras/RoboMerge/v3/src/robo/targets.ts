@@ -192,6 +192,8 @@ export class DescriptionParser {
 
 	errors: string[] = []
 
+	hasDefaultBotDirective = false
+
 	constructor(
 		private isDefaultBot: boolean,
 		private graphBotName: string,
@@ -211,6 +213,7 @@ export class DescriptionParser {
 		this.otherBotArguments = other.otherBotArguments
 
 		this.errors = other.errors
+		this.hasDefaultBotDirective = other.hasDefaultBotDirective
 	}
 
 	append(other: DescriptionParser) {
@@ -220,6 +223,7 @@ export class DescriptionParser {
 		this.otherBotArguments = [...this.otherBotArguments, ...other.otherBotArguments]
 
 		this.errors = [...this.errors, ...other.errors]
+		this.hasDefaultBotDirective = this.hasDefaultBotDirective || other.hasDefaultBotDirective
 	}
 
 	private processNonRoboToken(token: Token_Other) {
@@ -328,6 +332,7 @@ export class DescriptionParser {
 						this.useDefaultFlow = false
 					}
 					else {
+						this.hasDefaultBotDirective = true
 						continue
 					}
 				}

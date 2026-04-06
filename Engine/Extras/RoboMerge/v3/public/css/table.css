@@ -216,6 +216,9 @@
   .info-block.conflict {
     background-color: #eeb8b8;
   }
+  .info-block.deferred {
+    background-color: #d4edff;
+  }
 
   .namecell .pause-info {
     white-space: pre-wrap;

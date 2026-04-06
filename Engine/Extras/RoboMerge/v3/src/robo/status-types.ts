@@ -103,6 +103,7 @@ export type BotStatusFields = Partial<PauseStatusFields> & {
 	lastBlockage?: number
 
 	retry_cl?: number
+	deferred_cl?: number
 }
 
 export type EdgeStatusFields = BotStatusFields & {

@@ -1145,6 +1145,21 @@ function createPauseDivs(data, conflict) {
 		)
 	}
 
+	// Display deferral info if applicable
+	if (data.deferred_cl) {
+		const cl = data.deferred_cl
+		divs.push($('<div class="info-block deferred">')
+			.append(
+				$('<p>').html(
+					`<h6>Deferred on CL ${makeClMenuButton(cl, data.swarmURL)}</h6>` +
+					`This bot is waiting for CL ${cl} to be evaluated by another bot ` +
+					`before proceeding.<br>If this persists, check whether CL ${cl} ` +
+					`has a syntax error.`
+				)
+			)
+		)
+	}
+
 	// Display blockage data if applicable
 	if (data.is_blocked) {
 		const changelist = conflict && conflict.cl ? conflict.cl :
@@ -1231,7 +1246,7 @@ function postRenderNameCell_Node(nameCell, nodeData, includeCollapseControls, co
 	}
 
 	// Append Pause Info
-	if (!nodeData.is_available) {
+	if (!nodeData.is_available || nodeData.deferred_cl) {
 		nameCell.append(createPauseDivs(nodeData, conflict))
 	}
 
@@ -1290,11 +1305,13 @@ function preRenderStatusCell_Edge(nodeData, edgeData) {
 	else if (!edgeData.is_paused) {
 		// If we're not paused, but the node is paused or blocked, display a message informing users
 		// that we'll not be receiving any work.
-		if (nodeData.is_paused || nodeData.is_blocked || nodeData.retry_cl) {
+		if (nodeData.is_paused || nodeData.is_blocked || nodeData.retry_cl || nodeData.deferred_cl) {
+			const nodeLabel = nodeData.is_paused ? 'PAUSED' : (nodeData.deferred_cl && !nodeData.is_blocked) ? 'DEFERRED' : 'BLOCKED'
+			const nodeColor = (nodeData.deferred_cl && !nodeData.is_blocked && !nodeData.is_paused) ? 'LIGHTBLUE' : 'ORANGE'
 			$('<div>')
-				.text('NODE ' + (nodeData.is_paused ? 'PAUSED' : 'BLOCKED'))
+				.text('NODE ' + nodeLabel)
 				.addClass('important-status')
-				.css('color', 'ORANGE')
+				.css('color', nodeColor)
 				.prependTo(statusCell)
 		}
 		else if (edgeData.gateClosedMessage) {
@@ -1365,7 +1382,11 @@ function renderStatusCell_Common(statusCell, data) {
 
 	let text = null, color = 'GREEN'
 	// If the node is currently processing (active) display as such
-	if (data.retry_cl) {
+	if (data.deferred_cl) {
+		text = 'DEFERRED'
+		color = 'LIGHTBLUE'
+	}
+	else if (data.retry_cl) {
 		text = 'RETRYING'
 		color = 'ORANGE'
 	}

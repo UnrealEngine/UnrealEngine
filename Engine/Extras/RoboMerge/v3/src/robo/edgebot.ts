@@ -76,6 +76,7 @@ export class EdgeMergeResults {
 	edges = new Map<string, EdgeIntegrationDetails>()
 	// accumulated errors for all edges
 	errors: string[] = []
+	deferred = false
 }
 
 

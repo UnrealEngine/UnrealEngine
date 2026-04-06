@@ -44,6 +44,7 @@ import { StompWithAdd } from './tests/stomp-with-add'
 import { StompWithBranch } from './tests/stomp-with-branch'
 import { StompWithDelete } from './tests/stomp-with-delete'
 import { SyntaxErrorOnUnknownBranch } from './tests/syntax-error-on-unknown-branch'
+import { SyntaxErrDeferDefaultBot, SyntaxErrDeferNonDefaultBot } from './tests/syntax-error-deferred-multibot'
 import { TestChain } from './tests/test-chain'
 import { TestEdgeBlockAssetsReconsider } from './tests/test-edge-block-assets-reconsider'
 import { TestEdgeGate } from './tests/test-edge-gate'
@@ -233,7 +234,10 @@ async function go() {
 		new SkipIfUnchanged(p4),
 		new TestEdgeBlockAssetsReconsider(p4),
 		new Approval(p4),
-		new ApprovalNonBlocking(p4)  //55
+		new ApprovalNonBlocking(p4),  //55
+
+		new SyntaxErrDeferDefaultBot(p4),
+		new SyntaxErrDeferNonDefaultBot(p4)
 
 	]
 
