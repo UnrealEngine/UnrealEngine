@@ -309,8 +309,6 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 	TArray<FTableTreeNodePtr> SelectedNodes;
 	const int32 NumSelectedNodes = TreeView->GetSelectedItems(SelectedNodes);
 
-	TSharedPtr<const FObjectNode> FirstSelectedNode;
-
 	if (NumSelectedNodes > 0)
 	{
 		int64 TotalCount = 0;
@@ -321,11 +319,6 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 		{
 			if (SelectedNode->Is<FObjectNode>())
 			{
-				if (!FirstSelectedNode.IsValid())
-				{
-					FirstSelectedNode = StaticCastSharedPtr<const FObjectNode>(SelectedNode);
-				}
-
 				const FObjectNode& ObjectNode = SelectedNode->As<FObjectNode>();
 				++TotalCount;
 				TotalStructSize += ObjectNode.GetStructureSize();
@@ -354,7 +347,7 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 
 	if (TSharedPtr<SObjectDetailsView> ObjectDetailsView = WeakObjectDetailsView.Pin())
 	{
-		ObjectDetailsView->SetObject(FirstSelectedNode);
+		ObjectDetailsView->SetSelectedNodes(SelectedNodes);
 	}
 }
 

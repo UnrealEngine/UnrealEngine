@@ -11,6 +11,11 @@
 // TraceInsights
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 
+namespace UE::Insights
+{
+	class FBaseTreeNode;
+}
+
 namespace UE::Insights::ObjectProfiler
 {
 
@@ -56,21 +61,31 @@ public:
 		WeakAssetInfoProvider = InAssetInfoProvider.ToWeakPtr();
 	}
 
-	void SetObject(TSharedPtr<const FObjectNode> InObjectNode);
+	void SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode>>& InSelectedNodes);
 
-protected:
+private:
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FAssetInfoNode> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
-	EVisibility GetSelectedObjectVisibility() const;
+	FText GetSelectedObjectDetailedToolTip() const;
+
+	FSlateColor GetTitleColor() const;
+	FText GetTitleText() const;
+	FText GetTitleToolTipText() const;
+
+	FText GetSubTitleText() const;
+	FText GetSubTitleToolTipText() const;
+
+	EVisibility GetThumbnailVisibility() const;
+	FText GetThumbnailToolTipText() const;
+	const FSlateBrush* GetThumbnail() const;
+
 	EVisibility GetValidationIssuesVisibility() const;
-	EVisibility GetActorsVisibility() const;
-	FSlateColor GetColorForSelectedObjectName() const;
-	FText GetSelectedObjectName() const;
 	FText GetValidationIssuesText() const;
-	FText GetSelectedObjectSizeText() const;
-	FText GetSelectedObjectToolTip() const;
-	FText GetSelectedObjectThumbnailToolTip() const;
-	const FSlateBrush* GetSelectedObjectThumbnail() const;
+
+	EVisibility GetActorsVisibility() const;
+
+	void GatherObjectNodesRec(TSharedPtr<FBaseTreeNode> Node);
+	void AddObjectNode(TSharedPtr<FObjectNode> InObjectNode);
 
 private:
 	TWeakPtr<IAssetInfoProvider> WeakAssetInfoProvider;
@@ -78,10 +93,16 @@ private:
 	TWeakPtr<SObjectProfilerWindow> ParentWindow;
 	TWeakPtr<SMemoryView> ParentMemoryView;
 
-	TSharedPtr<const FObjectNode> SelectedObjectNode;
+	TArray<TSharedPtr<FTableTreeNode>> SelectedNodes;
+	TArray<TSharedPtr<FObjectNode>> SelectedObjectNodes;
+
+	TSharedPtr<FObjectNode> SelectedObjectNode;
 	FAssetData SelectedAssetData;
 	FName SelectedAssetClassName;
+
 	TArray<FText> ValidationIssues;
+
+	TSet<FActorInfo> UniqueActors;
 
 	/** List of matched asset info nodes shown in the list view. */
 	TArray<TSharedPtr<FAssetInfoNode>> AssetEntries;

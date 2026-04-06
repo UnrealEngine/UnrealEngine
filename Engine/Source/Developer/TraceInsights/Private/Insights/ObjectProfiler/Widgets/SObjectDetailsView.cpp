@@ -17,6 +17,9 @@
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Table/ViewModels/BaseTreeNode.h"
+
 // TraceInsights
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
@@ -201,9 +204,9 @@ void SObjectDetailsView::Construct(const FArguments& InArgs)
 		[
 			SNew(STextBlock)
 			.Font(FAppStyle::Get().GetFontStyle("Font.Large"))
-			.ColorAndOpacity(this, &SObjectDetailsView::GetColorForSelectedObjectName)
-			.Text(this, &SObjectDetailsView::GetSelectedObjectName)
-			.ToolTipText(this, &SObjectDetailsView::GetSelectedObjectToolTip)
+			.ColorAndOpacity(this, &SObjectDetailsView::GetTitleColor)
+			.Text(this, &SObjectDetailsView::GetTitleText)
+			.ToolTipText(this, &SObjectDetailsView::GetTitleToolTipText)
 		]
 
 		+ SVerticalBox::Slot()
@@ -212,8 +215,8 @@ void SObjectDetailsView::Construct(const FArguments& InArgs)
 		.Padding(FMargin(8.0f, 0.0f, 8.0f, 4.0f))
 		[
 			SNew(STextBlock)
-			.Text(this, &SObjectDetailsView::GetSelectedObjectSizeText)
-			.ToolTipText(this, &SObjectDetailsView::GetSelectedObjectThumbnailToolTip)
+			.Text(this, &SObjectDetailsView::GetSubTitleText)
+			.ToolTipText(this, &SObjectDetailsView::GetSubTitleToolTipText)
 		]
 
 		+ SVerticalBox::Slot()
@@ -222,16 +225,16 @@ void SObjectDetailsView::Construct(const FArguments& InArgs)
 		.Padding(FMargin(8.0f, 4.0f, 8.0f, 4.0f))
 		[
 			SNew(SBox)
-			.Visibility(this, &SObjectDetailsView::GetSelectedObjectVisibility)
+			.Visibility(this, &SObjectDetailsView::GetThumbnailVisibility)
 			.WidthOverride(50.0f)
 			.HeightOverride(50.0f)
-			.ToolTipText(this, &SObjectDetailsView::GetSelectedObjectThumbnailToolTip)
+			.ToolTipText(this, &SObjectDetailsView::GetThumbnailToolTipText)
 			[
 				SNew(SBorder)
 				.BorderBackgroundColor(FSlateColor::UseForeground())
 				[
 					SNew(SImage)
-					.Image(this, &SObjectDetailsView::GetSelectedObjectThumbnail)
+					.Image(this, &SObjectDetailsView::GetThumbnail)
 				]
 			]
 		]
@@ -306,117 +309,7 @@ TSharedRef<ITableRow> SObjectDetailsView::OnGenerateRow(TSharedPtr<FAssetInfoNod
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SObjectDetailsView::SetObject(TSharedPtr<const FObjectNode> InObjectNode)
-{
-	SelectedObjectNode = InObjectNode;
-	SelectedAssetData = FAssetData();
-	SelectedAssetClassName = NAME_None;
-	ValidationIssues.Empty();
-
-	AssetEntries.Empty();
-
-	if (InObjectNode.IsValid())
-	{
-		auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
-		if (AssetInfoProvider)
-		{
-			AssetInfoProvider->GetAssetData(*InObjectNode.Get(), SelectedAssetData);
-			TSharedPtr<FObjectNode> ClassNode = InObjectNode->GetClass();
-			SelectedAssetClassName = ClassNode ? FName(ClassNode->GetObjectName()) : NAME_None;
-
-			if (SelectedAssetData.IsValid())
-			{
-				AssetInfoProvider->GetValidationIssues(SelectedAssetData, ValidationIssues);
-			}
-
-			const TSet<FActorInfo>& Actors = InObjectNode->GetMatchedActors();
-			for (const FActorInfo& Actor : Actors)
-			{
-				auto Entry = MakeShared<FAssetInfoNode>();
-				Entry->Actor = Actor;
-				AssetEntries.Add(Entry);
-			}
-		}
-	}
-
-	ListView->RequestListRefresh();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-EVisibility SObjectDetailsView::GetSelectedObjectVisibility() const
-{
-	return SelectedObjectNode.IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-EVisibility SObjectDetailsView::GetActorsVisibility() const
-{
-	return SelectedObjectNode.IsValid() && AssetEntries.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-EVisibility SObjectDetailsView::GetValidationIssuesVisibility() const
-{
-	return SelectedObjectNode.IsValid() && ValidationIssues.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText SObjectDetailsView::GetValidationIssuesText() const
-{
-	return FText::Join(FText::FromString(TEXT("\n")), ValidationIssues);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FSlateColor SObjectDetailsView::GetColorForSelectedObjectName() const
-{
-	if (SelectedObjectNode.IsValid())
-	{
-		return FSlateColor::UseForeground();
-	}
-	return FSlateColor(EStyleColor::White25);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText SObjectDetailsView::GetSelectedObjectName() const
-{
-	if (SelectedObjectNode.IsValid())
-	{
-		return FText::FromString(SelectedObjectNode->GetObjectName());
-	}
-	return LOCTEXT("NoObjectSelected", "No Object Selected");
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText SObjectDetailsView::GetSelectedObjectSizeText() const
-{
-	if (SelectedObjectNode.IsValid())
-	{
-		return FText::Format(LOCTEXT("SizeFmt", "Size: {0}"), FText::AsMemory(SelectedObjectNode->GetEstimatedMemorySize()));
-	}
-	return FText::GetEmpty();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText SObjectDetailsView::GetSelectedObjectToolTip() const
-{
-	if (SelectedObjectNode.IsValid())
-	{
-		return FText::FromString(SelectedObjectNode->GetObjectPath());
-	}
-	return FText::GetEmpty();
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FText SObjectDetailsView::GetSelectedObjectThumbnailToolTip() const
+FText SObjectDetailsView::GetSelectedObjectDetailedToolTip() const
 {
 	if (SelectedObjectNode.IsValid())
 	{
@@ -449,7 +342,92 @@ FText SObjectDetailsView::GetSelectedObjectThumbnailToolTip() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-const FSlateBrush* SObjectDetailsView::GetSelectedObjectThumbnail() const
+FSlateColor SObjectDetailsView::GetTitleColor() const
+{
+	if (SelectedObjectNode.IsValid())
+	{
+		return FSlateColor::UseForeground();
+	}
+
+	if (SelectedNodes.Num() > 0)
+	{
+		return FSlateColor(EStyleColor::AccentFolder);
+	}
+
+	return FSlateColor(EStyleColor::White25);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetTitleText() const
+{
+	if (SelectedObjectNode.IsValid())
+	{
+		return FText::FromString(SelectedObjectNode->GetObjectName());
+	}
+
+	if (SelectedNodes.Num() > 0)
+	{
+		return FText::Format(LOCTEXT("MultipleItemsSelected", "{0} {0}|plural(one=Node,other=Nodes) Selected ({1} {1}|plural(one=Object,other=Objects))"),
+			FText::AsNumber(SelectedNodes.Num()),
+			FText::AsNumber(SelectedObjectNodes.Num()));
+	}
+
+	return LOCTEXT("NoObjectSelected", "No Object Selected");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetTitleToolTipText() const
+{
+	if (SelectedObjectNode.IsValid())
+	{
+		return FText::FromString(SelectedObjectNode->GetObjectPath());
+	}
+
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetSubTitleText() const
+{
+	if (SelectedObjectNodes.Num() > 0)
+	{
+		uint64 TotalEstimatedMemorySize = 0;
+		for (const TSharedPtr<FObjectNode>& Node : SelectedObjectNodes)
+		{
+			TotalEstimatedMemorySize += Node->GetEstimatedMemorySize();
+		}
+		return FText::Format(LOCTEXT("SizeFmt", "Size: {0}"), FText::AsMemory(TotalEstimatedMemorySize));
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetSubTitleToolTipText() const
+{
+	return GetSelectedObjectDetailedToolTip();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility SObjectDetailsView::GetThumbnailVisibility() const
+{
+	return SelectedObjectNode.IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetThumbnailToolTipText() const
+{
+	return GetSelectedObjectDetailedToolTip();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FSlateBrush* SObjectDetailsView::GetThumbnail() const
 {
 	if (SelectedObjectNode.IsValid() &&
 		SelectedAssetData.IsValid() &&
@@ -462,6 +440,112 @@ const FSlateBrush* SObjectDetailsView::GetSelectedObjectThumbnail() const
 		}
 	}
 	return nullptr;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility SObjectDetailsView::GetValidationIssuesVisibility() const
+{
+	return ValidationIssues.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetValidationIssuesText() const
+{
+	return FText::Join(FText::FromString(TEXT("\n")), ValidationIssues);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility SObjectDetailsView::GetActorsVisibility() const
+{
+	return AssetEntries.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectDetailsView::SetSelectedNodes(const TArray<TSharedPtr<FTableTreeNode>>& InSelectedNodes)
+{
+	SelectedNodes = InSelectedNodes;
+	SelectedObjectNodes.Reset();
+
+	SelectedObjectNode = nullptr;
+	SelectedAssetData = FAssetData();
+	SelectedAssetClassName = NAME_None;
+	ValidationIssues.Reset();
+	UniqueActors.Reset();
+	AssetEntries.Reset();
+
+	for (const TSharedPtr<FTableTreeNode>& SelectedNode : SelectedNodes)
+	{
+		GatherObjectNodesRec(SelectedNode);
+	}
+
+	if (SelectedObjectNodes.Num() == 1)
+	{
+		SelectedObjectNode = SelectedObjectNodes[0];
+
+		TSharedPtr<FObjectNode> ClassNode = SelectedObjectNode->GetClass();
+		SelectedAssetClassName = ClassNode ? FName(ClassNode->GetObjectName()) : NAME_None;
+
+	}
+	else if (SelectedObjectNodes.Num() > 1)
+	{
+		// Reset AssetData if multiple objects are selected.
+		SelectedAssetData = FAssetData();
+	}
+
+	ListView->RequestListRefresh();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectDetailsView::GatherObjectNodesRec(TSharedPtr<FBaseTreeNode> Node)
+{
+	if (Node->Is<FObjectNode>())
+	{
+		TSharedPtr<FObjectNode> ObjectNode = StaticCastSharedPtr<FObjectNode>(Node);
+		AddObjectNode(ObjectNode);
+	}
+
+	for (FBaseTreeNodePtr ChildPtr : Node->GetChildren())
+	{
+		GatherObjectNodesRec(ChildPtr);
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectDetailsView::AddObjectNode(TSharedPtr<FObjectNode> InObjectNode)
+{
+	SelectedObjectNodes.Add(InObjectNode);
+
+	auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
+	if (!AssetInfoProvider)
+	{
+		return;
+	}
+
+	AssetInfoProvider->GetAssetData(*InObjectNode.Get(), SelectedAssetData);
+
+	if (SelectedAssetData.IsValid())
+	{
+		AssetInfoProvider->GetValidationIssues(SelectedAssetData, ValidationIssues);
+	}
+
+	const TSet<FActorInfo>& Actors = InObjectNode->GetMatchedActors();
+	for (const FActorInfo& Actor : Actors)
+	{
+		if (!UniqueActors.Contains(Actor))
+		{
+			UniqueActors.Add(Actor);
+
+			auto Entry = MakeShared<FAssetInfoNode>();
+			Entry->Actor = Actor;
+			AssetEntries.Add(Entry);
+		}
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
