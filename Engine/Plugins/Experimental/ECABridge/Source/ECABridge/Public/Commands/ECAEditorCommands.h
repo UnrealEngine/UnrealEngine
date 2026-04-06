@@ -263,7 +263,7 @@ public:
 	virtual TArray<FECACommandParam> GetParameters() const override
 	{
 		return {
-			{ TEXT("save_dirty"), TEXT("bool"), TEXT("If true (default), saves all dirty packages before exiting"), false },
+			{ TEXT("save_dirty"), TEXT("boolean"), TEXT("If true (default), saves all dirty packages before exiting"), false },
 		};
 	}
 

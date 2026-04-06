@@ -53,7 +53,7 @@ public:
 	virtual TArray<FECACommandParam> GetParameters() const override
 	{
 		return {
-			{ TEXT("validate"), TEXT("bool"), TEXT("If true, run UE Data Validation on all saved assets after saving (same checks as Asset Check panel). Errors appear in 'validation_errors', warnings in 'validation_warnings' in the result."), false },
+			{ TEXT("validate"), TEXT("boolean"), TEXT("If true, run UE Data Validation on all saved assets after saving (same checks as Asset Check panel). Errors appear in 'validation_errors', warnings in 'validation_warnings' in the result."), false },
 		};
 	}
 

@@ -462,39 +462,30 @@ TArray<TSharedPtr<FJsonValue>> FECAMCPServer::BuildToolDefinitions()
 		for (const FECACommandParam& Param : Command->GetParameters())
 		{
 			TSharedPtr<FJsonObject> PropDef = MakeShared<FJsonObject>();
-			
-			// Map parameter types to valid JSON Schema types
-			// Valid types: string, number, integer, boolean, object, array, null
-			FString JsonSchemaType = Param.Type;
+
+			// map non-standard param types to valid JSON Schema types
+			static const TMap<FString, FString> TypeFixups = {
+				{ TEXT("bool"),      TEXT("boolean") },
+				{ TEXT("float"),     TEXT("number")  },
+				{ TEXT("double"),    TEXT("number")  },
+				{ TEXT("int"),       TEXT("integer") },
+				{ TEXT("int32"),     TEXT("integer") },
+				{ TEXT("int64"),     TEXT("integer") },
+				{ TEXT("vector"),    TEXT("object")  },
+				{ TEXT("rotator"),   TEXT("object")  },
+				{ TEXT("transform"), TEXT("object")  }
+			};
+
 			if (Param.Type == TEXT("any"))
 			{
 				// "any" is not valid in JSON Schema - use a union or just string
 				// We'll accept any JSON value by not specifying type constraints
 				PropDef->SetStringField(TEXT("description"), Param.Description + TEXT(" (accepts any JSON value)"));
 			}
-			else if (Param.Type == TEXT("vector") || Param.Type == TEXT("rotator") || Param.Type == TEXT("transform"))
-			{
-				// These are objects with specific structure
-				JsonSchemaType = TEXT("object");
-				PropDef->SetStringField(TEXT("type"), JsonSchemaType);
-				PropDef->SetStringField(TEXT("description"), Param.Description);
-			}
-			else if (Param.Type == TEXT("float") || Param.Type == TEXT("double"))
-			{
-				JsonSchemaType = TEXT("number");
-				PropDef->SetStringField(TEXT("type"), JsonSchemaType);
-				PropDef->SetStringField(TEXT("description"), Param.Description);
-			}
-			else if (Param.Type == TEXT("int") || Param.Type == TEXT("int32") || Param.Type == TEXT("int64"))
-			{
-				JsonSchemaType = TEXT("integer");
-				PropDef->SetStringField(TEXT("type"), JsonSchemaType);
-				PropDef->SetStringField(TEXT("description"), Param.Description);
-			}
 			else
 			{
-				// Standard JSON Schema types: string, number, integer, boolean, object, array
-				PropDef->SetStringField(TEXT("type"), JsonSchemaType);
+				const FString* FixedType = TypeFixups.Find(Param.Type);
+				PropDef->SetStringField(TEXT("type"), FixedType ? *FixedType : Param.Type);
 				PropDef->SetStringField(TEXT("description"), Param.Description);
 			}
 			
