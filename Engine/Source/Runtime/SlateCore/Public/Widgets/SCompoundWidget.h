@@ -29,7 +29,7 @@ public:
 	 *
 	 * @return Size scaling factor.
 	 */
-	const FVector2D GetContentScale() const
+	FVector2D GetContentScale() const
 	{
 		return ContentScaleAttribute.Get();
 	}
@@ -65,12 +65,9 @@ public:
 	/**
 	 * Sets the widget's foreground color.
 	 *
-	 * @param InColor The color to set.
+	 * @param InForegroundColor The color to set.
 	 */
-	void SetForegroundColor( TAttribute<FSlateColor> InForegroundColor )
-	{
-		ForegroundColorAttribute.Assign(*this, MoveTemp(InForegroundColor));
-	}
+	SLATECORE_API void SetForegroundColor( TAttribute<FSlateColor> InForegroundColor );
 
 public:
 
@@ -95,7 +92,7 @@ protected:
 	TSlateAttributeRef<FLinearColor> GetColorAndOpacityAttribute() const { return TSlateAttributeRef<FLinearColor>{SharedThis(this), ColorAndOpacityAttribute}; }
 
 	/** @return an attribute reference of ForegroundColor */
-	TSlateAttributeRef<FSlateColor> GetForegroundColorAttribute() const {	return TSlateAttributeRef<FSlateColor>{SharedThis(this), ForegroundColorAttribute}; }
+	TSlateAttributeRef<FSlateColor> GetForegroundColorAttribute() const { return TSlateAttributeRef<FSlateColor>{SharedThis(this), ForegroundColorAttribute}; }
 
 protected:
 
@@ -119,6 +116,12 @@ private:
 	/** The color and opacity to apply to this widget and all its descendants. */
 	TSlateAttribute<FLinearColor> ColorAndOpacityAttribute;
 
-	/** Optional foreground color that will be inherited by all of this widget's contents */
+	/** Computed foreground color attribute, always bound to the virtual GetForegroundColor(). */
 	TSlateAttribute<FSlateColor> ForegroundColorAttribute;
+
+	/** Computed disabled foreground color attribute, always bound to the virtual GetDisabledForegroundColor(). */
+	TSlateAttribute<FSlateColor> DisabledForegroundColorAttribute;
+
+	/** Optional foreground color that will be inherited by all of this widget's contents. */
+	TAttribute<FSlateColor> ExplicitForegroundColor;
 };
