@@ -7,8 +7,8 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "RHICoreTransitions.h"
 
-// All shader stages supported by VK device - VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, FRAGMENT etc
-extern uint32 GVulkanDevicePipelineStageBits;
+// All the graphic shader stages supported by the VkDevice (VK_PIPELINE_STAGE_VERTEX_SHADER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, etc)
+extern VkPipelineStageFlags GVulkanDeviceGraphicsPipelineStageBits;
 
 extern int32 GVulkanAllowConcurrentImage;
 
@@ -351,7 +351,7 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 
 	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::SRVGraphics))
 	{
-		StageFlags |= (GVulkanDevicePipelineStageBits & ~VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+		StageFlags |= GVulkanDeviceGraphicsPipelineStageBits;
 		AccessFlags |= VK_ACCESS_SHADER_READ_BIT;
 		if ((UsageFlags & VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT) != 0)
 		{
@@ -376,7 +376,7 @@ static void GetVkStageAndAccessFlags(ERHIAccess RHIAccess, FRHITransitionInfo::E
 
 	if (EnumHasAnyFlags(RHIAccess, ERHIAccess::UAVGraphics))
 	{
-		StageFlags |= (GVulkanDevicePipelineStageBits & ~VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT);
+		StageFlags |= GVulkanDeviceGraphicsPipelineStageBits;
 		AccessFlags |= VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
 		Layout = VK_IMAGE_LAYOUT_GENERAL;
 
