@@ -219,10 +219,30 @@ void FAutomationRHITest::Define()
 			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_ResourceCollection);
 			TestEqual("Resource Collection failed", bResult, 1);
 		});
-		It("RHI Descriptor Range", [this]()
+		It("RHI Descriptor Range SRV", [this]()
 		{
-			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_DescriptorRange);
-			TestEqual("Descriptor Range failed", bResult, 1);
+			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_DescriptorRange_SRV);
+			TestEqual("Descriptor Range SRV failed", bResult, 1);
+		});
+		It("RHI Descriptor Range Update With Offset", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_DescriptorRange_UpdateWithOffset);
+			TestEqual("Descriptor Range Update With Offset failed", bResult, 1);
+		});
+		It("RHI Descriptor Range UAV", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_DescriptorRange_UAV);
+			TestEqual("Descriptor Range UAV failed", bResult, 1);
+		});
+		It("RHI Descriptor Range SRV And UAV", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_DescriptorRange_SRV_And_UAV);
+			TestEqual("Descriptor Range SRV And UAV failed", bResult, 1);
+		});
+		It("RHI Descriptor Range Mixed Resource Types", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_DescriptorRange_MixedResourceTypes);
+			TestEqual("Descriptor Range Mixed Resource Types failed", bResult, 1);
 		});
 	});
 }

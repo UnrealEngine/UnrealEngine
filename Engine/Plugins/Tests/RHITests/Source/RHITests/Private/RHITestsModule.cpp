@@ -126,7 +126,11 @@ static bool RunTests_RenderThread(FRHICommandListImmediate& RHICmdList)
 	// ------------------------------------------------
 	{
 		RUN_TEST(RHIBindlessTests::Test_ResourceCollection(RHICmdList));
-		RUN_TEST(RHIBindlessTests::Test_DescriptorRange(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_SRV(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_UpdateWithOffset(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_UAV(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_SRV_And_UAV(RHICmdList));
+		RUN_TEST(RHIBindlessTests::Test_DescriptorRange_MixedResourceTypes(RHICmdList));
 	}
 
 	// ------------------------------------------------
