@@ -23,6 +23,7 @@ public:
      */
 	UE_API virtual FString GetTypeName() const override;
 
+	UE_API virtual FName GetIconName() const override;
 
 	/**
 	 * Build and return a UID name for a material instance node.

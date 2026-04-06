@@ -11,6 +11,11 @@ FString UInterchangeMaterialInstanceNode::GetTypeName() const
     return TEXT("MaterialInstanceNode");
 }
 
+FName UInterchangeMaterialInstanceNode::GetIconName() const
+{
+	return FName(TEXT("ClassIcon.MaterialInstanceConstant"));
+}
+
 FString UInterchangeMaterialInstanceNode::MakeNodeUid(const FStringView NodeName, const FStringView ParentNodeUid)
 {
 	FString MaterialInstanceNodeUid = FString(UInterchangeBaseNode::HierarchySeparator) + TEXT("MaterialInstances") + FString(UInterchangeBaseNode::HierarchySeparator);

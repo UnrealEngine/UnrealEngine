@@ -89,6 +89,12 @@ public:
 		const FString TypeName = TEXT("TextureNode");
 		return TypeName;
 	}
+
+	virtual FName GetIconName() const override
+	{
+		return FName(TEXT("ClassIcon.Texture2D"));
+	}
+
 #if WITH_EDITOR
 	virtual FString GetKeyDisplayName(const UE::Interchange::FAttributeKey& NodeAttributeKey) const override
 	{
