@@ -864,12 +864,29 @@ class RoboWebApp implements AppInterface {
 	}
 }
 
+// Raw operation parameters for building Slack interactive button values
+export interface BlockageNodeOpParams {
+	bot: string
+	branch: string
+	cl: number
+	// The robomerge instance that should handle this action (its externalUrl)
+	host: string
+	// For acknowledge and skip (the edge/target branch name)
+	edge?: string
+	// For createShelf, stomp, unlock (the target branch name — same value as edge)
+	target?: string
+	// For createShelf (the target branch stream, used for workspace lookup)
+	targetStream?: string
+}
+
 export interface BlockageNodeOpUrls {
 	acknowledgeUrl: string
 	createShelfUrl?: string
 	skipUrl?: string
 	stompUrl?: string
 	unlockUrl?: string
+	// Raw params for Slack interactive buttons
+	params?: BlockageNodeOpParams
 }
 export class OperationUrlHelper {
 	static createAcknowledgeUrl(externalRobomergeUrl: string, botname: string, branchname: string, changelistNum: string, edge?: string) {

@@ -13,7 +13,8 @@ var slackMessagesSchema = new mongoose.Schema({
   timestamp: { type: String },
   timestamp_forSunset: { type: Number },
   permalink: { type: String },
-  message: {  }
+  message: {  },
+  buttonReplyTimestamp: { type: String }
 });
 
 module.exports = mongoose.model('SlackMessages', slackMessagesSchema);

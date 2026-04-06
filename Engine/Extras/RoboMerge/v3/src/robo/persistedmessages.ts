@@ -16,6 +16,7 @@ type PersistedMessagePayload = {
 	timestamp: string
 	permalink: string
 	messageOpts: SlackMessage
+	buttonReplyTimestamp?: string
 }
 
 type PersistedMessagePersistence = {[key: string]: PersistedMessagePayload}
@@ -68,11 +69,13 @@ export class PersistedSlackMessage implements PersistedMessagePayload {
 	timestamp: string
 	permalink: string
 	messageOpts: SlackMessage
+	buttonReplyTimestamp?: string
 
 	constructor(payload: PersistedMessagePayload, private _key: PersistedMessageKey, private persistedMessages: PersistedSlackMessages) {
 		this.timestamp = payload.timestamp
 		this.permalink = payload.permalink
 		this.messageOpts = payload.messageOpts
+		this.buttonReplyTimestamp = payload.buttonReplyTimestamp
 	}
 
 	get key() {
@@ -120,10 +123,11 @@ class DBPersistedSlackMessages extends PersistedSlackMessages {
 		return SlackMessagesModel.collection.updateOne(
 			index,
 			{$set:{
-				...index, 
-				timestamp: message.timestamp, 
-				permalink: message.permalink, 
-				message: message.messageOpts, 
+				...index,
+				timestamp: message.timestamp,
+				permalink: message.permalink,
+				message: message.messageOpts,
+				buttonReplyTimestamp: message.buttonReplyTimestamp,
 				timestamp_forSunset: parseFloat(message.timestamp)
 			}},
 			{upsert:true}
@@ -150,9 +154,10 @@ class DBPersistedSlackMessages extends PersistedSlackMessages {
 		const messageRecord = await SlackMessagesModel.find(index)
 		if (messageRecord.length == 1) {
 			const persistedMessage = new PersistedSlackMessage({
-						messageOpts: messageRecord[0].message, 
+						messageOpts: messageRecord[0].message,
 						permalink: messageRecord[0].permalink,
-						timestamp: messageRecord[0].timestamp
+						timestamp: messageRecord[0].timestamp,
+						buttonReplyTimestamp: messageRecord[0].buttonReplyTimestamp
 					}, key, this)
 			this.messageCache[cacheKey] = persistedMessage
 			return persistedMessage
@@ -178,9 +183,10 @@ class DBPersistedSlackMessages extends PersistedSlackMessages {
 			const cacheKey = key.toString()
 			if (!this.messageCache[cacheKey]) {
 				const persistedMessage = new PersistedSlackMessage({
-						messageOpts: messageRecord.message, 
+						messageOpts: messageRecord.message,
 						permalink: messageRecord.permalink,
-						timestamp: messageRecord.timestamp
+						timestamp: messageRecord.timestamp,
+						buttonReplyTimestamp: messageRecord.buttonReplyTimestamp
 					}, key, this)
 				this.messageCache[cacheKey] = persistedMessage
 			}

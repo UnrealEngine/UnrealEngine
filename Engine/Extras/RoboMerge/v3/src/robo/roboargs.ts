@@ -52,4 +52,8 @@ export class RoboArgs {
 	static get persistSettingsToFile() {
 		return !this.useMongo || this._args.alwaysPersistToFile
 	}
+
+	static get hasSocketMode() {
+		return !!this._vault.slackAppToken
+	}
 }

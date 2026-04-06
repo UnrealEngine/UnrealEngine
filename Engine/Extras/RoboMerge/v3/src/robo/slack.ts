@@ -25,6 +25,45 @@ export interface SlackLinkButtonAction {
 	value?: string
 }
 
+// https://api.slack.com/reference/block-kit/block-elements#button
+export interface SlackInteractiveButton {
+	type: 'button'
+	text: { type: 'plain_text'; text: string }
+	action_id: string       // operation name, e.g. 'acknowledge'
+	value: string           // JSON-encoded params: {bot, branch, cl, edge?, target?}
+	style?: 'primary' | 'danger'
+}
+
+// https://api.slack.com/reference/block-kit/blocks#actions
+export interface SlackActionsBlock {
+	type: 'actions'
+	elements: SlackInteractiveButton[]
+}
+
+// Inbound payload from Slack when a user clicks an interactive button
+export interface SlackInteractiveAction {
+	action_id: string
+	value: string
+}
+
+export interface SlackInteractivePayload {
+	type: 'block_actions' | 'view_submission'
+	user: { id: string; name: string }
+	channel?: { id: string }
+	message?: { ts: string }
+	response_url?: string
+	// block_actions
+	actions?: SlackInteractiveAction[]
+	// view_submission
+	view?: {
+		callback_id: string
+		private_metadata: string
+		state: { values: { [blockId: string]: { [actionId: string]: { selected_option?: { value: string } } } } }
+	}
+	// triggers view.open for modal
+	trigger_id?: string
+}
+
 // https://api.slack.com/docs/interactive-message-field-guide#attachment_fields
 export interface SlackAttachment {
 	text?: string
@@ -60,6 +99,8 @@ export interface SlackMessage {
 
 	// An array because the Slack API expects it to be
 	attachments?: SlackAttachment[]
+	// Block Kit blocks (interactive buttons etc.)
+	blocks?: SlackActionsBlock[]
 	// Direct Message support
 	channel: string
 	// Allows Markdown formatting in messages
@@ -147,6 +188,10 @@ export class Slack {
 		const args = this.makeArgs(message)
 		args.ts = ts
 		return this.post('chat.update', args)
+	}
+
+	delete(ts: string, channel: string) {
+		return this.post('chat.delete', { ts, channel }, true)
 	}
 
 	uploadFile(file: SlackFile) {
@@ -276,6 +321,14 @@ export class Slack {
 //	should now overload so that string only puts text in args
 
 // look out for makeArgs with just string - support if necessary
+	async getUserInfo(userId: string) {
+		return this.get('users.info', {user: userId}, true)
+	}
+
+	async openModal(triggerId: string, view: any) {
+		return this.post('views.open', {trigger_id: triggerId, view: JSON.stringify(view)}, true)
+	}
+
 	private makeArgs(message: SlackMessage) {
 		const args: {[arg: string]: any} = {}
 
@@ -289,12 +342,19 @@ export class Slack {
 			args.attachments = args.attachments.concat(message.attachments)
 		}
 
+		// Block Kit blocks are passed at the top level, not inside attachments.
+		// Pass explicitly even when empty so chat.update clears existing blocks.
+		if (message.blocks !== undefined) {
+			args.blocks = message.blocks
+		}
+
+		const SKIP_ATTACHMENT_KEYS = new Set(['style', 'attachments', 'blocks'])
 		const opts = message as unknown as {[key: string]: any}
 		for (const key in opts) {
 			if (MAIN_MESSAGE_FIELDS.has(key)) {
 				args[key] = opts[key]
 			}
-			else if (key !== 'style') {
+			else if (!SKIP_ATTACHMENT_KEYS.has(key)) {
 				attch[key] = opts[key]
 			}
 		}

@@ -114,12 +114,13 @@ export class GraphBot implements BotEventHandler {
 	initBots(ubergraph: GraphAPI, previewMode: boolean) {
 		this.eventTriggers = new BotEventTriggers(this.branchGraph.botname, this.branchGraph.config)
 		this.eventTriggers.registerHandler(this)
-		const blockageUrlGenerator: NodeOpUrlGenerator = (blockage : Blockage | null) => { 
+		const hasSocketMode = RoboArgs.hasSocketMode
+		const blockageUrlGenerator: NodeOpUrlGenerator = (blockage : Blockage | null) => {
 			if (!blockage) {
 				return null
 			}
 			const sourceNode = this.findNode(blockage.change.branch)
-			return sourceNode ? sourceNode.getBlockageUrls(blockage) : null
+			return sourceNode ? sourceNode.getBlockageUrls(blockage, hasSocketMode) : null
 		}
 
 		// bind handlers to bot events

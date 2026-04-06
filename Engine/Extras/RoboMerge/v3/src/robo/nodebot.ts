@@ -1376,7 +1376,7 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		return false
 	}
 
-	getBlockageUrls(blockage: Blockage, skipReason?: string) {
+	getBlockageUrls(blockage: Blockage, hasSocketMode = false, skipReason?: string) {
 		const externalUrl = this.externalRobomergeUrl
 		const botname = this.graphBotName
 		const branchname = this.branch.name
@@ -1384,20 +1384,30 @@ export class NodeBot extends PerforceStatefulBot implements NodeBotInterface {
 		const disallowSkip = this.disallowSkipForBlockage(blockage)
 
 		// Call static method so we can centralize the logic (see Notifications.sendTestMessage())
-		return NodeBot.getBlockageUrls(blockage, externalUrl, botname, branchname, cl, disallowSkip, skipReason)
+		return NodeBot.getBlockageUrls(blockage, externalUrl, botname, branchname, cl, disallowSkip, hasSocketMode, skipReason)
 	}
 
-	static getBlockageUrls(blockage: Blockage, externalUrl: string, botname: string, branchname: string, cl: string, disallowSkip: boolean, skipReason?: string) {
+	static getBlockageUrls(blockage: Blockage, externalUrl: string, botname: string, branchname: string, cl: string, disallowSkip: boolean, hasSocketMode = false, skipReason?: string) {
+		const actionBranchName = blockage.action ? blockage.action.branch.name : undefined
 		let urls : BlockageNodeOpUrls = {
 			acknowledgeUrl: OperationUrlHelper.createAcknowledgeUrl(
 				externalUrl,
 				botname,
 				branchname,
 				cl,
-				blockage.action ? blockage.action.branch.name : undefined
-			)
+				actionBranchName
+			),
+			params: hasSocketMode ? {
+				bot: botname,
+				branch: branchname,
+				cl: parseInt(cl, 10),
+				host: externalUrl,
+				edge: actionBranchName,
+				target: actionBranchName,
+				targetStream: blockage.action ? blockage.action.branch.stream : undefined
+			} : undefined
 		}
-		
+
 		if (blockage.action) {
 			// Do not generate create shelf or stomp urls for exclusive checkouts
 			if (blockage.failure.kind === 'Merge conflict') {

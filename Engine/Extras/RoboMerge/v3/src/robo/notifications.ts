@@ -11,8 +11,8 @@ import { BlockageStatusChangedEvent, BotEventHandler, BotEvents } from './events
 import { NodeBot } from './nodebot';
 import { PersistedSlackMessage, PersistedSlackMessages } from './persistedmessages';
 import { RoboArgs } from './roboargs';
-import { BlockageNodeOpUrls } from './roboserver';
-import { Slack, SlackAttachment, SlackFile, SlackLinkButtonAction, SlackLinkButtonsAttachment, SlackMessageField, SlackMessage, SlackMessageStyles } from './slack';
+import { BlockageNodeOpParams, BlockageNodeOpUrls } from './roboserver';
+import { Slack, SlackActionsBlock, SlackAttachment, SlackFile, SlackInteractiveButton, SlackLinkButtonsAttachment, SlackMessageField, SlackMessage, SlackMessageStyles } from './slack';
 import { WebServer } from '../common/webserver'
 import { DummySlackApp } from '../common/dummyslackserver'
 
@@ -222,8 +222,8 @@ export class SlackMessages {
 			message.target = resolveBranchArg(branchArg, true)
 			message.cl = cl
 
-			let timestamp
-			let permalink
+			let timestamp: string
+			let permalink: string
 			try {
 				timestamp = await this.slack.postMessage(message)
 				permalink = await this.slack.getPermalink(timestamp, message.channel)
@@ -242,20 +242,72 @@ export class SlackMessages {
 		}
 	}
 
-	async postReply(cl: number, branchArg: BranchArg, message: SlackMessage) {
+	async postReply(cl: number, branchArg: BranchArg, message: SlackMessage): Promise<string | undefined> {
 		const findResult = await this.find(cl, branchArg, message.channel)
 
 		if (findResult) {
 			try {
-				await this.slack.reply(findResult.timestamp, message)
+				return await this.slack.reply(findResult.timestamp, message)
 			}
 			catch (err) {
 				console.error('Error updating message in Slack! ' + err.toString())
-				return
+				return undefined
 			}
 		}
 		else {
 			this.smLogger.error(`Failed to find message record for ${cl}:${branchArg}:${message.channel}`)
+			return undefined
+		}
+	}
+
+	async postButtonReply(cl: number, branchArg: BranchArg, message: SlackMessage) {
+		const persistedMsg = await this.find(cl, branchArg, message.channel)
+		if (!persistedMsg) {
+			this.smLogger.error(`Failed to find message record for ${cl}:${branchArg}:${message.channel}`)
+				return
+			}
+		try {
+			const ts = await this.slack.reply(persistedMsg.timestamp, message)
+			persistedMsg.buttonReplyTimestamp = ts
+			persistedMsg.update()
+		}
+		catch (err) {
+			this.smLogger.error(`Error posting button reply to Slack: ${err}`)
+		}
+	}
+
+	async updateButtonReply(cl: number, branchArg: BranchArg, message: SlackMessage) {
+		const persistedMsg = await this.find(cl, branchArg, message.channel)
+		if (!persistedMsg) {
+			this.smLogger.error(`Failed to find message record for ${cl}:${branchArg}:${message.channel}`)
+			return
+		}
+		if (persistedMsg.buttonReplyTimestamp) {
+			try {
+				await this.slack.update(persistedMsg.buttonReplyTimestamp, message)
+			}
+			catch (err) {
+				this.smLogger.error(`Error updating button reply in Slack: ${err}`)
+			}
+		}
+		else {
+			await this.postButtonReply(cl, branchArg, message)
+		}
+	}
+
+	async clearButtonReplies(cl: number, branchArg: BranchArg) {
+		const messages = await this.persistedMessages.findAll(cl, branchArg)
+		for (const msg of messages) {
+			if (msg.buttonReplyTimestamp) {
+				try {
+					await this.slack.delete(msg.buttonReplyTimestamp, msg.messageOpts.channel)
+				}
+				catch (err) {
+					this.smLogger.error(`Error deleting button reply in Slack: ${err}`)
+				}
+				msg.buttonReplyTimestamp = undefined
+				msg.update()
+			}
 		}
 	}
 
@@ -417,6 +469,13 @@ export class SlackMessages {
 	getSlackUser(emailAddress: string) {
 		return this.slack.lookupUserIdByEmail(emailAddress.toLowerCase())
 	}
+
+	async getSlackUserEmail(slackUserId: string): Promise<string | null> {
+		const result = await this.slack.getUserInfo(slackUserId)
+		return (result && result.ok && result.user && result.user.profile && result.user.profile.email)
+			? result.user.profile.email as string
+			: null
+	}
 }
 
 export function makeClLink(cl: number, alias?: string) {
@@ -551,6 +610,9 @@ export class BotNotifications implements BotEventHandler {
 			text = `${channelPing}, please resolve the following ${issue}:`
 		}														
 
+		// Look up blockage URLs up front — needed for both channel message buttons and DM
+		const blockageUrls = targetBranch ? this.blockageUrlGenerator(blockage) : null
+
 		let message = this.makeSlackChannelMessage(
 			`${sourceBranch.displayName} blocked! (${issue})`,
 			text,
@@ -606,41 +668,90 @@ export class BotNotifications implements BotEventHandler {
 			}
 		}
 
-		// For first-time blockages, post supplementary details (conflict files, locked file pings)
-		if (isNew) {
-			await this._postBlockageDetails(blockage, changeInfo.cl, branchArg, channelsToPostTo)
-		}
+		if (targetBranch) {
+			// For first-time blockages, post supplementary details (conflict files, locked file pings)
+			if (isNew) {
+				await this._postBlockageDetails(blockage, changeInfo.cl, branchArg, channelsToPostTo)
+			}
 
-		// Post message to owner in DM
-		if (!isBotUser && targetBranch && userEmail) {
-			let dm: SlackMessage
-			if (blockage.approval) {
-				dm = {
-					title: 'Approval needed to commit to ' + targetBranch.displayName,
-					text: `Your change has been shelved in ${makeClLink(blockage.approval.shelfCl)} and sent to <#${blockage.approval.settings.channelId}> for approval\n\n` +
-							blockage.approval.settings.description,
-					channel: "",
-					mrkdwn: true
+			// Post action buttons as a thread reply (new blockage) or update existing (re-trigger).
+			// updateButtonReply falls back to posting if no existing ts is tracked.
+			if (blockageUrls?.params) {
+				const actionsBlock = this._makeActionsBlock(blockageUrls, targetBranch.displayName)
+				if (actionsBlock.elements.length > 0) {
+					for (const channel of channelsToPostTo) {
+						if (isNew) {
+							await this.slackMessages.postButtonReply(changeInfo.cl, branchArg, {
+								text: '',
+								channel,
+								mrkdwn: false,
+								blocks: [actionsBlock]
+							})
+						} 
+						else {
+							await this.slackMessages.updateButtonReply(changeInfo.cl, branchArg, {
+								text: '',
+								channel,
+								mrkdwn: false,
+								blocks: [actionsBlock]
+							})
+						}
+					}
 				}
 			}
-			else {
-				const dmText = `Your change (${makeClLink(changeInfo.source_cl)}) ` +
-					`hit '${issue}' while merging from *${sourceBranch.displayName}* to *${targetBranch.displayName}*.\n\n` +
-					'`' + blockage.change.description.substring(0, 80) + '`\n\n' +
-					"*_Resolving this blockage is time sensitive._*"
+
+			// Post message to owner in DM
+			if (!isBotUser && userEmail) {
+				let dm: SlackMessage
+				if (blockage.approval) {
+					dm = {
+						title: 'Approval needed to commit to ' + targetBranch.displayName,
+						text: `Your change has been shelved in ${makeClLink(blockage.approval.shelfCl)} and sent to <#${blockage.approval.settings.channelId}> for approval\n\n` +
+								blockage.approval.settings.description,
+						channel: "",
+						mrkdwn: true
+					}
+				}
+				else {
+					if (!blockageUrls) {
+						const error = `Could not get blockage URLs for blockage -- CL ${blockage.change.cl}`
+						this.botNotificationsLogger.printException(error)
+						throw error
+					}
+
+					const dmText = `Your change (${makeClLink(changeInfo.source_cl)}) ` +
+						`hit '${issue}' while merging from *${sourceBranch.displayName}* to *${targetBranch.displayName}*.\n\n` +
+						'`' + blockage.change.description.substring(0, 80) + '`\n\n' +
+						"*_Resolving this blockage is time sensitive._*"
 				
-				const urls = this.blockageUrlGenerator(blockage)
-				if (!urls) {
-					const error = `Could not get blockage URLs for blockage -- CL ${blockage.change.cl}`
-					this.botNotificationsLogger.printException(error)
-					throw error
+					dm = this.makeSlackDirectMessage(dmText, changeInfo.cl, changeInfo.cl, targetBranch.displayName, blockageUrls, threadLinks.filter((l): l is string => !!l))
 				}
 
-				dm = this.makeSlackDirectMessage(dmText, changeInfo.cl, changeInfo.cl, targetBranch.displayName, urls, threadLinks)
+				this.slackMessages.postDM(userEmail, changeInfo.cl, targetBranch, dm)
 			}
-
-			this.slackMessages.postDM(userEmail, changeInfo.cl, targetBranch, dm)
 		}
+	}
+
+	private _makeActionsBlock(conflictUrls: BlockageNodeOpUrls, targetBranch: string): SlackActionsBlock {
+		const params = conflictUrls.params!
+		const buttons: SlackInteractiveButton[] = []
+
+		buttons.push(this.makeInteractiveButton('Acknowledge Conflict', 'acknowledge', params, 'primary'))
+
+		if (conflictUrls.createShelfUrl) {
+			buttons.push(this.makeInteractiveButton(`Create Shelf in ${targetBranch}`, 'create_shelf', params, 'primary'))
+		}
+		if (conflictUrls.skipUrl) {
+			buttons.push(this.makeInteractiveButton(`Skip Merge to ${targetBranch}`, 'skip', params))
+		}
+		if (conflictUrls.stompUrl) {
+			buttons.push(this.makeInteractiveButton(`Stomp Changes in ${targetBranch}`, 'stompchanges', params, 'danger'))
+		}
+		if (conflictUrls.unlockUrl) {
+			buttons.push(this.makeInteractiveButton(`Unlock ${targetBranch}`, 'unlockchanges', params, 'danger'))
+		}
+
+		return { type: 'actions', elements: buttons }
 	}
 
 	/** Post supplementary details for a blockage: conflict file list and/or lock holder pings.
@@ -746,6 +857,22 @@ export class BotNotifications implements BotEventHandler {
 
 		// Post the full supplementary details for the new failure kind
 		await this._postBlockageDetails(newBlockage, cl, branchArg, channels)
+
+		// Update the action buttons to reflect the new blockage state
+		const blockageUrls = targetBranch ? this.blockageUrlGenerator(newBlockage) : null
+		if (targetBranch && blockageUrls?.params) {
+			const actionsBlock = this._makeActionsBlock(blockageUrls, targetBranch.displayName)
+			if (actionsBlock.elements.length > 0) {
+				for (const channel of channels) {
+					await this.slackMessages.updateButtonReply(cl, branchArg, {
+						text: '',
+						channel,
+						mrkdwn: false,
+						blocks: [actionsBlock]
+					})
+				}
+			}
+		}
 	}
 
 	onBlockageAcknowledged(info: PersistentConflict) {
@@ -850,6 +977,7 @@ export class BotNotifications implements BotEventHandler {
 					this.slackMessages!.postOrUpdate(info.cl, targetKey, message)
 				}
 			})
+			this.slackMessages.clearButtonReplies(info.cl, targetKey)
 		}
 	}
 
@@ -988,7 +1116,6 @@ export class BotNotifications implements BotEventHandler {
 	}
 
 	// This is an extremely opinionated function to send a stylized direct message to the end user.
-	//makeSlackChannelMessageOpts(title: string, style: string, clDesc: string, sourceBranch: BranchArg,targetBranch?: BranchArg, author?: string, buttons?: SlackLinkButtonsAttachment[]) 
 	private makeSlackDirectMessage(messageText: string, sourceCl: number, conflictCl: number, targetBranch: string, conflictUrls: BlockageNodeOpUrls, threadLinks?: string[]) : SlackMessage {
 		// Start collecting our attachments
 		let attachCollection : SlackAttachment[] = []
@@ -1022,88 +1149,106 @@ export class BotNotifications implements BotEventHandler {
 			mrkdwn_in: ["text"]
 		})
 
-		// Acknowledge button
 		const conflictClLink = makeClLink(conflictCl, 'conflict CL #' + conflictCl)
-		attachCollection.push(<SlackLinkButtonsAttachment>{
-			text: `"I will merge ${conflictClLink} to *${targetBranch}* myself."`,
-			fallback: `Please acknowledge blockages at ${this.externalRobomergeUrl}`,
-			mrkdwn_in: ["text"],
-			actions: [this.generateAcknowledgeButton("Acknowledge Conflict", conflictUrls.acknowledgeUrl)]
-		})
+		const params = conflictUrls.params
+		if (params) {
+			// Block Kit interactive buttons — actions performed directly in Slack
+			const buttons: SlackInteractiveButton[] = []
 
-		// Create shelf button
-		if (conflictUrls.createShelfUrl) {
-			attachCollection.push(<SlackLinkButtonsAttachment>{
-				text: `"Please create a shelf with the conflicts encountered while merging ${makeClLink(sourceCl)} into *${targetBranch}*"`,
-				fallback: `You can create a shelf at ${this.externalRobomergeUrl}`,
-				mrkdwn_in: ["text"],
-				actions: [this.generateCreateShelfButton(`Create Shelf in ${targetBranch}`, conflictUrls.createShelfUrl)]
+			// Acknowledge
+			buttons.push(this.makeInteractiveButton('Acknowledge Conflict', 'acknowledge', params, 'primary'))
+
+			// Create Shelf (workspace selected via modal)
+			if (conflictUrls.createShelfUrl) {
+				buttons.push(this.makeInteractiveButton(`Create Shelf in ${targetBranch}`, 'create_shelf', params, 'primary'))
+			}
+
+			// Skip
+			if (conflictUrls.skipUrl) {
+				buttons.push(this.makeInteractiveButton(`Skip Merge to ${targetBranch}`, 'skip', params))
+			}
+
+			// Stomp
+			if (conflictUrls.stompUrl) {
+				buttons.push(this.makeInteractiveButton(`Stomp Changes in ${targetBranch}`, 'stompchanges', params, 'danger'))
+			}
+
+			// Unlock (exclusive check-out)
+			if (conflictUrls.unlockUrl) {
+				buttons.push(this.makeInteractiveButton(`Unlock ${targetBranch}`, 'unlockchanges', params, 'danger'))
+			}
+
+			const actionsBlock: SlackActionsBlock = { type: 'actions', elements: buttons }
+
+			attachCollection.push({
+				text: `"I will merge ${conflictClLink} to *${targetBranch}* myself."`,
+				mrkdwn_in: ["text"]
 			})
-		}
 
-		// Skip button
-		if (conflictUrls.skipUrl) {
+			return {
+				text: messageText,
+				mrkdwn: true,
+				channel: "",
+				attachments: attachCollection,
+				blocks: [actionsBlock]
+			}
+		}
+		else {
+			// Fallback: legacy link buttons (no params means no interactive support)
 			attachCollection.push(<SlackLinkButtonsAttachment>{
-				text: `"${makeClLink(sourceCl)} should not be automatically merged to *${targetBranch}*."`,
-				fallback: `You can skip work at ${this.externalRobomergeUrl}`,
+				text: `"I will merge ${conflictClLink} to *${targetBranch}* myself."`,
+				fallback: `Please acknowledge blockages at ${this.externalRobomergeUrl}`,
 				mrkdwn_in: ["text"],
-				actions: [this.generateSkipButton(`Skip Merge to ${targetBranch}`, conflictUrls.skipUrl)]
+				actions: [{ type: "button", text: "Acknowledge Conflict", url: conflictUrls.acknowledgeUrl, style: "primary" }]
 			})
-		}
 
-		// Create stomp button if this isn't an exclusive checkout
-		if (conflictUrls.stompUrl) {
-			attachCollection.push(<SlackLinkButtonsAttachment>{
-				text: `"The changes in ${makeClLink(sourceCl)} should stomp the work in *${targetBranch}*."`,
-				fallback: `You can stomp work at ${this.externalRobomergeUrl}`,
-				mrkdwn_in: ["text"],
-				actions: [this.generateStompButton(`Stomp Changes in ${targetBranch}`, conflictUrls.stompUrl)]
-			})
-		}
+			if (conflictUrls.createShelfUrl) {
+				attachCollection.push(<SlackLinkButtonsAttachment>{
+					text: `"Please create a shelf with the conflicts encountered while merging ${makeClLink(sourceCl)} into *${targetBranch}*"`,
+					fallback: `You can create a shelf at ${this.externalRobomergeUrl}`,
+					mrkdwn_in: ["text"],
+					actions: [{ type: "button", text: `Create Shelf in ${targetBranch}`, url: conflictUrls.createShelfUrl, style: "primary" }]
+				})
+			}
 
-		// Return SlackMessage for our direct message
-		return {
-			text: messageText,
-			mrkdwn: true,
-			channel: "",
-			attachments: attachCollection
+			if (conflictUrls.skipUrl) {
+				attachCollection.push(<SlackLinkButtonsAttachment>{
+					text: `"${makeClLink(sourceCl)} should not be automatically merged to *${targetBranch}*."`,
+					fallback: `You can skip work at ${this.externalRobomergeUrl}`,
+					mrkdwn_in: ["text"],
+					actions: [{ type: "button", text: `Skip Merge to ${targetBranch}`, url: conflictUrls.skipUrl, style: "default" }]
+				})
+			}
+
+			if (conflictUrls.stompUrl) {
+				attachCollection.push(<SlackLinkButtonsAttachment>{
+					text: `"The changes in ${makeClLink(sourceCl)} should stomp the work in *${targetBranch}*."`,
+					fallback: `You can stomp work at ${this.externalRobomergeUrl}`,
+					mrkdwn_in: ["text"],
+					actions: [{ type: "button", text: `Stomp Changes in ${targetBranch}`, url: conflictUrls.stompUrl, style: "danger" }]
+				})
+			}
+
+			return {
+				text: messageText,
+				mrkdwn: true,
+				channel: "",
+				attachments: attachCollection
+			}
 		}
 	}
 
-	private generateAcknowledgeButton(buttonText: string, url: string) : SlackLinkButtonAction {
-		return { 
-			type: "button",
-			text: buttonText,
-			url,
-			style: "primary"
+	private makeInteractiveButton(buttonText: string, actionId: string, params: BlockageNodeOpParams, style?: 'primary' | 'danger'): SlackInteractiveButton {
+		const btn: SlackInteractiveButton = {
+			type: 'button',
+			text: { type: 'plain_text', text: buttonText },
+			action_id: actionId,
+			value: JSON.stringify(params)
 		}
-	}
-
-	private generateCreateShelfButton(buttonText: string, url: string) : SlackLinkButtonAction {
-		return { 
-			type: "button",
-			text: buttonText,
-			url,
-			style: "primary"
+		if (style) {
+			btn.style = style
 		}
-	}
-
-	private generateSkipButton(buttonText: string, url: string) : SlackLinkButtonAction {
-		return { 
-			type: "button",
-			text: buttonText,
-			url,
-			style: 'default'
-		}
-	}
-
-	private generateStompButton(buttonText: string, url: string) : SlackLinkButtonAction {
-		return { 
-			type: "button",
-			text: buttonText,
-			url,
-			style: "danger"
-		}
+		return btn
 	}
 
 	
@@ -1150,9 +1295,10 @@ export class BotNotifications implements BotEventHandler {
 				message.fields = newFields
 			}
 
-			// Delete button attachments sent via Robomerge Slack App
+			// Delete button attachments and blocks sent via Robomerge Slack App
 			if (message.attachments) {
 				delete message.attachments
+				message.blocks = []
 
 				// Hacky: If we remove attachments, we'll no longer have a link to the CL in the message.
 				// UE-72320 - Add in a link to the original changelist

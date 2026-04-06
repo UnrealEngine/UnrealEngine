@@ -38,6 +38,10 @@ export class Vault {
         return this._vault && this._vault['slack-tokens']
     }
 
+    get slackAppToken(): string | undefined {
+        return this._vault && this._vault['slack-tokens'] && this._vault['slack-tokens']['app']
+    }
+
     get cookieKey() {
         return this._vault && this._vault['cookie-key']
     }

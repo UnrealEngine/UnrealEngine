@@ -68,6 +68,7 @@ export interface WebRequest {
 	url: URL,
 	cookies: string
 	reqData?: string
+	headers?: Record<string, string | string[] | undefined>
 }
 
 interface AppConstructor {
@@ -381,7 +382,7 @@ export class WebServer {
 			const match = url.pathname.match(handler.route)
 			if (match) {
 				try {
-					await handler.handler(response, {url: url, cookies: req.headers.cookie as string, reqData}, match)
+					await handler.handler(response, {url: url, cookies: req.headers.cookie as string, reqData, headers: req.headers as Record<string, string | string[] | undefined>}, match)
 				}
 				catch (err) {
 					if (match[0] === '/api/crashme') {

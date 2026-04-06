@@ -22,6 +22,7 @@ import { IPC, Message } from './ipc';
 import { NodeBot } from './nodebot';
 import { roboAnalytics, setGlobalAnalytics } from './roboanalytics';
 import { RoboServer } from './roboserver';
+import { SlackSocket } from './slack-socket';
 import { notificationsInit } from './notifications'
 import { RoboArgs } from './roboargs'
 import { settingsInit } from './settings'
@@ -574,6 +575,16 @@ if (!args.noIPC) {
 }
 else {
 	const sendMessage = (name: string, args?: any[]) => ipc.handle({name:name, args:args}).catch(err => console.log(`IPC error! ${err.toString()}\n${err.stack}`));
+
+	if (RoboArgs.hasSocketMode) {
+		const socket = new SlackSocket(RoboArgs.vault.slackAppToken!, args.externalUrl, {
+			sendMessage,
+			botToken: RoboArgs.vault.slackTokens?.bot,
+			slackDomain: args.slackDomain,
+			logger: roboStartupLogger
+		})
+		socket.start()
+	}
 
 	const ws = new RoboServer(args.externalUrl, sendMessage, () => roboStartupLogger.getLogTail(),
 		() => roboStartupLogger.info('Received: getLastCrash'),
