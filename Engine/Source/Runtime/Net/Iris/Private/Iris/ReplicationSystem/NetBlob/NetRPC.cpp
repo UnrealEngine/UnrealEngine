@@ -35,6 +35,10 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "UObject/CoreNetContext.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteExecutor.h"
+#endif
+
 DEFINE_LOG_CATEGORY_STATIC(LogIrisRpc, Log, All);
 
 namespace UE::Net::Private
@@ -654,6 +658,18 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 	{
 #if IRIS_CLIENT_PROFILER_ENABLE
 		UE::Net::FClientProfiler::RecordRPC(ActualFunction->GetFName());
+#endif
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+		UE::RemoteExecutor::OnRegionBeginDelegate.ExecuteIfBound(ActualFunction->GetFName());
+		UE_AUTORTFM_ONABORT()
+		{
+			UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound("Abort");
+		};
+		UE_AUTORTFM_ONCOMMIT()
+		{
+			UE::RemoteExecutor::OnRegionEndDelegate.ExecuteIfBound("Commit");
+		};
 #endif
 
 		UE::Net::FScopedNetContextRPC CallingRPC;
