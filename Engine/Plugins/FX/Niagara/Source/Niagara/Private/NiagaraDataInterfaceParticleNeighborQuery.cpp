@@ -1,0 +1,718 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+#include "NiagaraDataInterfaceParticleNeighborQuery.h"
+#include "NiagaraCompileHashVisitor.h"
+#include "NiagaraGpuComputeDispatchInterface.h"
+#include "NiagaraSimStageData.h"
+#include "NiagaraShaderParametersBuilder.h"
+#include "NiagaraSystemInstance.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "RenderGraphUtils.h"
+#include "NiagaraParticleNeighborQuerySort.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceParticleNeighborQuery)
+
+#define LOCTEXT_NAMESPACE "NiagaraDataInterfaceParticleNeighborQuery"
+
+namespace NDIParticleNeighborQueryLocal
+{
+	static const TCHAR* TemplateShaderFile = TEXT("/Plugin/FX/Niagara/Private/NiagaraDataInterfaceParticleNeighborQuery.ush");
+
+	// Function names — must match the _{ParameterName} suffix functions in the .ush	
+	static const FName SetNumCellsFunctionName(TEXT("SetNumCells"));
+	static const FName MaxCellsPerParticleFunctionName(TEXT("MaxCellsPerParticle"));
+	static const FName AddParticleFunctionName(TEXT("AddParticle"));
+	static const FName AddParticleWithRadiusFunctionName(TEXT("AddParticleWithRadius"));
+	static const FName AddParticleToOverlappedCellsFunctionName(TEXT("AddParticleToOverlappedCells"));
+	static const FName AddParticleToNeighborCellsFunctionName(TEXT("AddParticleToNeighborCells"));
+	static const FName GetParticleNeighborCountFunctionName(TEXT("GetParticleNeighborCount"));
+	static const FName GetParticleNeighborFunctionName(TEXT("GetParticleNeighbor"));
+}
+
+
+
+static int32 GMaxNiagaraParticleNeighborQueryCells = (512 * 512 * 512);
+static FAutoConsoleVariableRef CVarMaxNiagaraParticleNeighborQueryCells(
+	TEXT("fx.MaxNiagaraParticleNeighborQueryCells"),
+	GMaxNiagaraParticleNeighborQueryCells,
+	TEXT("The max number of supported grid cells for ParticleNeighborQuery. Overflowing this threshold will cause the sim to warn and fail.\n"),
+	ECVF_Default
+);
+
+//////////////////////////////////////////////////////////////////////////
+
+void FNDIParticleNeighborQueryInstanceData_RT::ResizeBuffers(FRDGBuilder& GraphBuilder)
+{
+	const uint32 NumTotalCells = NumCells.X * NumCells.Y * NumCells.Z;
+	const uint64 NumSlots = FMath::Max<uint64>((uint64) NumParticles * MaxCellsPerParticle, 1u);
+
+	// Slot-sized buffers: reallocate when particle count * MaxCellsPerParticle grows
+	if (NumSlots > AllocatedNumSlots)
+	{
+		CellIdBuffer.Release();
+
+		CellIdBuffer.Initialize(GraphBuilder, TEXT("ParticleNeighborQuery::CellId"), EPixelFormat::PF_R32_SINT, sizeof(int32), NumSlots, BUF_Static);
+
+		if (!bCountOnly)
+		{
+			ParticleListBuffer.Release();
+			ParticleListBuffer.Initialize(GraphBuilder, TEXT("ParticleNeighborQuery::ParticleList"), EPixelFormat::PF_R32_SINT, sizeof(int32), NumSlots, BUF_Static);
+		}
+
+		AllocatedNumSlots = NumSlots;
+	}
+
+	// Cell-sized buffers: reallocate when grid dimensions change
+	if (NumTotalCells != AllocatedNumCells)
+	{
+		if (NumTotalCells > (uint32)GMaxNiagaraParticleNeighborQueryCells)
+		{
+			UE_LOG(LogNiagara, Verbose, TEXT("NiagaraDataInterfaceParticleNeighborQuery - Invalid NumCells(%dx%dx%d) with total = %u exceeds the maximum of %d ."), NumCells.X, NumCells.Y, NumCells.Z, NumTotalCells, GMaxNiagaraParticleNeighborQueryCells);
+			// Do NOT clear bNeedsRealloc — cell buffers were not allocated, so subsequent
+			// frames must retry. Slot-sized buffers above may have succeeded, but the system
+			// is not functional without cell buffers.
+			return;
+		}
+
+		CellCountBuffer.Release();
+
+		const uint32 CellBufferSize = FMath::Max<uint32>(NumTotalCells, 1u);
+		CellCountBuffer.Initialize(GraphBuilder, TEXT("ParticleNeighborQuery::CellCount"), EPixelFormat::PF_R32_SINT, sizeof(int32), CellBufferSize, BUF_Static);
+
+		if (!bCountOnly)
+		{
+			CellOffsetBuffer.Release();
+			CellOffsetBuffer.Initialize(GraphBuilder, TEXT("ParticleNeighborQuery::CellOffset"), EPixelFormat::PF_R32_SINT, sizeof(int32), CellBufferSize, BUF_Static);
+		}
+
+		AllocatedNumCells = NumTotalCells;
+	}
+
+	// Both allocation blocks succeeded — clear the realloc flag.
+	bNeedsRealloc = false;
+}
+
+//////////////////////////////////////////////////////////////////////////
+
+UNiagaraDataInterfaceParticleNeighborQuery::UNiagaraDataInterfaceParticleNeighborQuery(FObjectInitializer const& ObjectInitializer)
+	: Super(ObjectInitializer)
+	, MaxCellsPerParticle(1)
+	, bCountOnly(false)
+{
+	Proxy.Reset(new FNiagaraDataInterfaceProxyParticleNeighborQuery());
+}
+
+#if WITH_EDITORONLY_DATA
+void UNiagaraDataInterfaceParticleNeighborQuery::GetFunctionsInternal(TArray<FNiagaraFunctionSignature>& OutFunctions) const
+{
+	using namespace NDIParticleNeighborQueryLocal;
+
+	Super::GetFunctionsInternal(OutFunctions);
+
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = SetNumCellsFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("NumCellsX")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("NumCellsY")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("NumCellsZ")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("MaxCellsPerParticle")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")));
+
+		Sig.ModuleUsageBitmask = ENiagaraScriptUsageMask::Emitter | ENiagaraScriptUsageMask::System;
+		Sig.bMemberFunction = true;
+		Sig.bRequiresExecPin = true;
+		Sig.bRequiresContext = false;
+		Sig.bSupportsCPU = true;
+		Sig.bSupportsGPU = false;
+		OutFunctions.Add(Sig);
+	}
+
+	// MaxCellsPerParticle() -> MaxCellsPerParticle
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = MaxCellsPerParticleFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("MaxCellsPerParticle")));
+
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		OutFunctions.Add(Sig);
+	}
+
+	// AddParticle(Enabled, IndexPos, ParticleIndex) -> Success
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = NDIParticleNeighborQueryLocal::AddParticleFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add_GetRef(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Enabled"))).SetValue(true);
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("IndexPos")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("ParticleIndex")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")));
+
+		Sig.bWriteFunction = true;
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		Sig.bRequiresExecPin = true;
+		OutFunctions.Add(Sig);
+	}
+
+	// AddParticleWithRadius(Enabled, IndexPos, Radius, ParticleIndex) -> Success
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = AddParticleWithRadiusFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add_GetRef(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Enabled"))).SetValue(true);
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("IndexPos")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Radius")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("ParticleIndex")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")));
+
+		Sig.bWriteFunction = true;
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		Sig.bRequiresExecPin = true;
+		OutFunctions.Add(Sig);
+	}
+
+	// AddParticleToOverlappedCells(Enabled, IndexPos, ParticleIndex) -> Success
+	// Writes the particle to all 8 cells in the 2x2x2 positive neighborhood from floor(IndexPos).
+	// For asymmetric gather (P2G rasterization with trilinear kernel). Requires MaxCellsPerParticle >= 8.
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = AddParticleToOverlappedCellsFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add_GetRef(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Enabled"))).SetValue(true);
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("IndexPos")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("ParticleIndex")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")));
+
+		Sig.bWriteFunction = true;
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		Sig.bRequiresExecPin = true;
+		OutFunctions.Add(Sig);
+	}
+
+	// AddParticleToNeighborCells(Enabled, IndexPos, ParticleIndex) -> Success
+	// Writes the particle to all 27 cells in the 3x3x3 neighborhood centered on floor(IndexPos).
+	// For symmetric bilateral queries (PBD constraints) with single-cell query. Requires MaxCellsPerParticle >= 27.
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = AddParticleToNeighborCellsFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add_GetRef(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Enabled"))).SetValue(true);
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetVec3Def(), TEXT("IndexPos")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("ParticleIndex")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetBoolDef(), TEXT("Success")));
+
+		Sig.bWriteFunction = true;
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		Sig.bRequiresExecPin = true;
+		OutFunctions.Add(Sig);
+	}
+
+	// GetParticleNeighborCount(IndexX, IndexY, IndexZ) -> Count
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = NDIParticleNeighborQueryLocal::GetParticleNeighborCountFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexX")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexY")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexZ")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("Count")));
+
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		OutFunctions.Add(Sig);
+	}
+
+	// GetParticleNeighbor(IndexX, IndexY, IndexZ, NeighborIdx) -> ParticleIdx
+	{
+		FNiagaraFunctionSignature Sig;
+		Sig.Name = NDIParticleNeighborQueryLocal::GetParticleNeighborFunctionName;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Grid")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexX")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexY")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("IndexZ")));
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("NeighborIdx")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetIntDef(), TEXT("ParticleIdx")));
+
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		OutFunctions.Add(Sig);
+	}
+
+}
+#endif
+
+//////////////////////////////////////////////////////////////////////////
+// VM function bindings
+
+DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceParticleNeighborQuery, SetNumCells);
+void UNiagaraDataInterfaceParticleNeighborQuery::GetVMExternalFunction(const FVMExternalFunctionBindingInfo& BindingInfo, void* InstanceData, FVMExternalFunction& OutFunc)
+{
+	using namespace NDIParticleNeighborQueryLocal;
+
+	Super::GetVMExternalFunction(BindingInfo, InstanceData, OutFunc);
+
+	if (BindingInfo.Name == UNiagaraDataInterfaceRWBase::NumCellsFunctionName)
+	{
+		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 3);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceParticleNeighborQuery::GetNumCells);
+	}
+	else if (BindingInfo.Name == MaxCellsPerParticleFunctionName)
+	{
+		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
+		OutFunc.BindUObject(this, &UNiagaraDataInterfaceParticleNeighborQuery::GetMaxCellsPerParticle);
+	}
+	else if (BindingInfo.Name == SetNumCellsFunctionName)
+	{
+		check(BindingInfo.GetNumInputs() == 5 && BindingInfo.GetNumOutputs() == 1);
+		NDI_FUNC_BINDER(UNiagaraDataInterfaceParticleNeighborQuery, SetNumCells)::Bind(this, OutFunc);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+// VM function implementations
+
+void UNiagaraDataInterfaceParticleNeighborQuery::GetNumCells(FVectorVMExternalFunctionContext& Context)
+{
+	VectorVM::FUserPtrHandler<FNDIParticleNeighborQueryInstanceData_GT> InstData(Context);
+
+	FNDIOutputParam<int32> NumCellsX(Context);
+	FNDIOutputParam<int32> NumCellsY(Context);
+	FNDIOutputParam<int32> NumCellsZ(Context);
+
+	int32 TmpNumCellsX = InstData->NumCells.X;
+	int32 TmpNumCellsY = InstData->NumCells.Y;
+	int32 TmpNumCellsZ = InstData->NumCells.Z;
+
+	for (int32 InstanceIdx = 0; InstanceIdx < Context.GetNumInstances(); ++InstanceIdx)
+	{
+		NumCellsX.SetAndAdvance(TmpNumCellsX);
+		NumCellsY.SetAndAdvance(TmpNumCellsY);
+		NumCellsZ.SetAndAdvance(TmpNumCellsZ);
+	}
+}
+
+void UNiagaraDataInterfaceParticleNeighborQuery::GetMaxCellsPerParticle(FVectorVMExternalFunctionContext& Context)
+{
+	VectorVM::FUserPtrHandler<FNDIParticleNeighborQueryInstanceData_GT> InstData(Context);
+
+	FNDIOutputParam<int32> OutMaxCellsPerParticle(Context);
+
+	for (int32 InstanceIdx = 0; InstanceIdx < Context.GetNumInstances(); ++InstanceIdx)
+	{
+		OutMaxCellsPerParticle.SetAndAdvance(InstData->MaxCellsPerParticle);
+	}
+}
+
+bool UNiagaraDataInterfaceParticleNeighborQuery::Equals(const UNiagaraDataInterface* Other) const
+{
+	if (!Super::Equals(Other))
+	{
+		return false;
+	}
+	const UNiagaraDataInterfaceParticleNeighborQuery* OtherTyped = CastChecked<const UNiagaraDataInterfaceParticleNeighborQuery>(Other);
+
+	return OtherTyped->MaxCellsPerParticle == MaxCellsPerParticle
+		&& OtherTyped->bCountOnly == bCountOnly;
+}
+
+//////////////////////////////////////////////////////////////////////////
+// HLSL generation — .ush template approach
+
+#if WITH_EDITORONLY_DATA
+bool UNiagaraDataInterfaceParticleNeighborQuery::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const
+{
+	if (!Super::AppendCompileHash(InVisitor))
+	{
+		return false;
+	}
+
+	InVisitor->UpdateShaderFile(NDIParticleNeighborQueryLocal::TemplateShaderFile);
+	InVisitor->UpdateShaderParameters<FShaderParameters>();
+
+	return true;
+}
+
+void UNiagaraDataInterfaceParticleNeighborQuery::GetParameterDefinitionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, FString& OutHLSL)
+{	
+	Super::GetParameterDefinitionHLSL(ParamInfo, OutHLSL);
+	
+	const TMap<FString, FStringFormatArg> TemplateArgs =
+	{
+		{TEXT("ParameterName"), ParamInfo.DataInterfaceHLSLSymbol},
+	};
+	AppendTemplateHLSL(OutHLSL, NDIParticleNeighborQueryLocal::TemplateShaderFile, TemplateArgs);
+}
+
+bool UNiagaraDataInterfaceParticleNeighborQuery::GetFunctionHLSL(const FNiagaraDataInterfaceGPUParamInfo& ParamInfo, const FNiagaraDataInterfaceGeneratedFunction& FunctionInfo, int FunctionInstanceIndex, FString& OutHLSL)
+{
+	using namespace NDIParticleNeighborQueryLocal;
+
+	bool ParentRet = Super::GetFunctionHLSL(ParamInfo, FunctionInfo, FunctionInstanceIndex, OutHLSL);
+	if (ParentRet)
+	{
+		return true;
+	}
+
+	// All functions are handled by the .ush template (including _UEImpureCall wrappers for exec-pin functions).
+	if (FunctionInfo.DefinitionName == MaxCellsPerParticleFunctionName ||
+		FunctionInfo.DefinitionName == NDIParticleNeighborQueryLocal::AddParticleFunctionName ||
+		FunctionInfo.DefinitionName == AddParticleWithRadiusFunctionName ||
+		FunctionInfo.DefinitionName == AddParticleToOverlappedCellsFunctionName ||
+		FunctionInfo.DefinitionName == AddParticleToNeighborCellsFunctionName ||
+		FunctionInfo.DefinitionName == NDIParticleNeighborQueryLocal::GetParticleNeighborCountFunctionName ||
+		FunctionInfo.DefinitionName == NDIParticleNeighborQueryLocal::GetParticleNeighborFunctionName)
+	{
+		return true;
+	}
+
+	return false;
+}
+#endif
+
+//////////////////////////////////////////////////////////////////////////
+// Shader parameter binding
+
+void UNiagaraDataInterfaceParticleNeighborQuery::BuildShaderParameters(FNiagaraShaderParametersBuilder& ShaderParametersBuilder) const
+{
+	ShaderParametersBuilder.AddNestedStruct<FShaderParameters>();
+}
+
+void UNiagaraDataInterfaceParticleNeighborQuery::SetShaderParameters(const FNiagaraDataInterfaceSetShaderParametersContext& Context) const
+{
+	FNiagaraDataInterfaceProxyParticleNeighborQuery& DIProxy = Context.GetProxy<FNiagaraDataInterfaceProxyParticleNeighborQuery>();
+	FNDIParticleNeighborQueryInstanceData_RT* ProxyData = DIProxy.SystemInstancesToProxyData_RT.Find(Context.GetSystemInstanceID());
+	FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
+
+	FShaderParameters* ShaderParameters = Context.GetParameterNestedStruct<FShaderParameters>();
+	if (ProxyData && ProxyData->CellCountBuffer.IsValid())
+	{
+		ShaderParameters->NumCells = ProxyData->NumCells;
+		ShaderParameters->UnitToUV = FVector3f(1.0f) / FVector3f(ProxyData->NumCells);
+		ShaderParameters->MaxCellsPerParticleValue = ProxyData->MaxCellsPerParticle;
+
+		if (Context.IsOutputStage())
+		{
+			// Output stage: user modules write CellIdBuffer, read buffers are empty
+			ShaderParameters->CellCount = Context.GetComputeDispatchInterface().GetEmptyBufferSRV(GraphBuilder, PF_R32_SINT);
+			ShaderParameters->CellOffset = Context.GetComputeDispatchInterface().GetEmptyBufferSRV(GraphBuilder, PF_R32_SINT);
+			ShaderParameters->ParticleList = Context.GetComputeDispatchInterface().GetEmptyBufferSRV(GraphBuilder, PF_R32_SINT);
+			ShaderParameters->OutputCellId = ProxyData->CellIdBuffer.GetOrCreateUAV(GraphBuilder);
+		}
+		else
+		{
+			// Read stage: counting sort has completed, read results
+			ShaderParameters->CellCount = ProxyData->CellCountBuffer.GetOrCreateSRV(GraphBuilder);
+			if (ProxyData->bCountOnly)
+			{
+				ShaderParameters->CellOffset = Context.GetComputeDispatchInterface().GetEmptyBufferSRV(GraphBuilder, PF_R32_SINT);
+				ShaderParameters->ParticleList = Context.GetComputeDispatchInterface().GetEmptyBufferSRV(GraphBuilder, PF_R32_SINT);
+			}
+			else
+			{
+				ShaderParameters->CellOffset = ProxyData->CellOffsetBuffer.GetOrCreateSRV(GraphBuilder);
+				ShaderParameters->ParticleList = ProxyData->ParticleListBuffer.GetOrCreateSRV(GraphBuilder);
+			}
+			ShaderParameters->OutputCellId = Context.GetComputeDispatchInterface().GetEmptyBufferUAV(GraphBuilder, PF_R32_SINT);
+		}
+	}
+	else
+	{
+		ShaderParameters->NumCells = FIntVector::ZeroValue;
+		ShaderParameters->UnitToUV = FVector3f::ZeroVector;
+		ShaderParameters->MaxCellsPerParticleValue = 0;
+
+		ShaderParameters->CellCount = Context.GetComputeDispatchInterface().GetEmptyBufferSRV(GraphBuilder, PF_R32_SINT);
+		ShaderParameters->CellOffset = Context.GetComputeDispatchInterface().GetEmptyBufferSRV(GraphBuilder, PF_R32_SINT);
+		ShaderParameters->ParticleList = Context.GetComputeDispatchInterface().GetEmptyBufferSRV(GraphBuilder, PF_R32_SINT);
+		ShaderParameters->OutputCellId = Context.GetComputeDispatchInterface().GetEmptyBufferUAV(GraphBuilder, PF_R32_SINT);
+	}
+}
+
+//////////////////////////////////////////////////////////////////////////
+// Instance data lifecycle
+
+bool UNiagaraDataInterfaceParticleNeighborQuery::InitPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
+{
+	if (UE::PixelFormat::HasCapabilities(EPixelFormat::PF_R32_SINT, EPixelFormatCapabilities::TypedUAVLoad | EPixelFormatCapabilities::TypedUAVStore) == false)
+	{
+		return false;
+	}
+
+	FNDIParticleNeighborQueryInstanceData_GT* InstanceData = new (PerInstanceData) FNDIParticleNeighborQueryInstanceData_GT();
+
+	// Defaults — expected to be overridden by SetNumCells from emitter graph
+	InstanceData->NumCells = FIntVector(1, 1, 1);
+	InstanceData->MaxCellsPerParticle = MaxCellsPerParticle;
+	InstanceData->bCountOnly = bCountOnly;
+
+	FNiagaraDataInterfaceProxyParticleNeighborQuery* RT_Proxy = GetProxyAs<FNiagaraDataInterfaceProxyParticleNeighborQuery>();
+	const FIntVector RT_NumCells = InstanceData->NumCells;
+	const uint32 RT_MaxCellsPerParticle = InstanceData->MaxCellsPerParticle;
+	const bool RT_bCountOnly = InstanceData->bCountOnly;
+
+	ENQUEUE_RENDER_COMMAND(FUpdateData)(
+		[RT_Proxy, RT_NumCells, RT_MaxCellsPerParticle, RT_bCountOnly, InstanceID = SystemInstance->GetId()](FRHICommandListImmediate& RHICmdList)
+		{
+			check(!RT_Proxy->SystemInstancesToProxyData_RT.Contains(InstanceID));
+			FNDIParticleNeighborQueryInstanceData_RT* TargetData = &RT_Proxy->SystemInstancesToProxyData_RT.Add(InstanceID);
+
+			TargetData->NumCells = RT_NumCells;
+			TargetData->MaxCellsPerParticle = RT_MaxCellsPerParticle;
+			TargetData->bCountOnly = RT_bCountOnly;
+			TargetData->bNeedsRealloc = true;
+		}
+	);
+
+	return true;
+}
+
+void UNiagaraDataInterfaceParticleNeighborQuery::SetNumCells(FVectorVMExternalFunctionContext& Context)
+{
+	VectorVM::FUserPtrHandler<FNDIParticleNeighborQueryInstanceData_GT> InstData(Context);
+	VectorVM::FExternalFuncInputHandler<int> InNumCellsX(Context);
+	VectorVM::FExternalFuncInputHandler<int> InNumCellsY(Context);
+	VectorVM::FExternalFuncInputHandler<int> InNumCellsZ(Context);
+	VectorVM::FExternalFuncInputHandler<int> InMaxCellsPerParticle(Context);
+	VectorVM::FExternalFuncRegisterHandler<FNiagaraBool> OutSuccess(Context);
+
+	for (int32 InstanceIdx = 0; InstanceIdx < Context.GetNumInstances(); ++InstanceIdx)
+	{
+		const int NewNumCellsX = InNumCellsX.GetAndAdvance();
+		const int NewNumCellsY = InNumCellsY.GetAndAdvance();
+		const int NewNumCellsZ = InNumCellsZ.GetAndAdvance();
+		const int NewMaxCellsPerParticle = InMaxCellsPerParticle.GetAndAdvance();
+		bool bSuccess = (InstData.Get() != nullptr && Context.GetNumInstances() == 1 && NewNumCellsX >= 1 && NewNumCellsY >= 1 && NewNumCellsZ >= 1 && NewMaxCellsPerParticle >= 1);
+
+		const uint64 NumTotalCells = (uint64) NewNumCellsX * NewNumCellsY * NewNumCellsZ;
+		if (NumTotalCells == 0 || NumTotalCells > (uint64)GMaxNiagaraParticleNeighborQueryCells)
+		{
+			UE_LOG(LogNiagara, Error, TEXT("NiagaraDataInterfaceParticleNeighborQuery - Invalid NumCells(%dx%dx%d) with total = %llu exceeds the maximum of %d for '%s'."), NewNumCellsX, NewNumCellsY, NewNumCellsZ, NumTotalCells, GMaxNiagaraParticleNeighborQueryCells, *GetFullNameSafe(this));
+			bSuccess = false;
+		}
+
+		*OutSuccess.GetDestAndAdvance() = bSuccess;
+		if (bSuccess)
+		{
+			FIntVector OldNumCells = InstData->NumCells;
+			int OldMaxCellsPerParticle = InstData->MaxCellsPerParticle;
+
+			InstData->NumCells.X = FMath::Max(1, NewNumCellsX);
+			InstData->NumCells.Y = FMath::Max(1, NewNumCellsY);
+			InstData->NumCells.Z = FMath::Max(1, NewNumCellsZ);
+			InstData->MaxCellsPerParticle = FMath::Max(1, NewMaxCellsPerParticle);
+
+			InstData->bNeedsRealloc = OldNumCells != InstData->NumCells || OldMaxCellsPerParticle != InstData->MaxCellsPerParticle;
+		}
+	}
+}
+
+bool UNiagaraDataInterfaceParticleNeighborQuery::PerInstanceTickPostSimulate(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds)
+{
+	FNDIParticleNeighborQueryInstanceData_GT* InstanceData = static_cast<FNDIParticleNeighborQueryInstanceData_GT*>(PerInstanceData);
+
+	if (InstanceData->bNeedsRealloc && InstanceData->NumCells.X > 0 && InstanceData->NumCells.Y > 0 && InstanceData->NumCells.Z > 0)
+	{
+		InstanceData->bNeedsRealloc = false;
+
+		FNiagaraDataInterfaceProxyParticleNeighborQuery* RT_Proxy = GetProxyAs<FNiagaraDataInterfaceProxyParticleNeighborQuery>();
+		ENQUEUE_RENDER_COMMAND(FUpdateData)(
+			[RT_Proxy, RT_NumCells = InstanceData->NumCells, RT_MaxCellsPerParticle = InstanceData->MaxCellsPerParticle, RT_bCountOnly = InstanceData->bCountOnly, InstanceID = SystemInstance->GetId()](FRHICommandListImmediate& RHICmdList)
+		{
+			check(RT_Proxy->SystemInstancesToProxyData_RT.Contains(InstanceID));
+			FNDIParticleNeighborQueryInstanceData_RT* TargetData = RT_Proxy->SystemInstancesToProxyData_RT.Find(InstanceID);
+
+			TargetData->NumCells = RT_NumCells;
+			TargetData->MaxCellsPerParticle = RT_MaxCellsPerParticle;
+			TargetData->bCountOnly = RT_bCountOnly;
+			TargetData->bNeedsRealloc = true;
+				
+			TargetData->NumParticles = 0;
+			TargetData->AllocatedNumSlots = 0;
+			TargetData->AllocatedNumCells = 0;
+	
+
+		});
+	}
+
+	return false;
+}
+
+void UNiagaraDataInterfaceParticleNeighborQuery::DestroyPerInstanceData(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance)
+{
+	FNDIParticleNeighborQueryInstanceData_GT* InstanceData = static_cast<FNDIParticleNeighborQueryInstanceData_GT*>(PerInstanceData);
+	InstanceData->~FNDIParticleNeighborQueryInstanceData_GT();
+
+	FNiagaraDataInterfaceProxyParticleNeighborQuery* ThisProxy = GetProxyAs<FNiagaraDataInterfaceProxyParticleNeighborQuery>();
+	if (!ThisProxy)
+		return;
+
+	ENQUEUE_RENDER_COMMAND(FNiagaraDIDestroyInstanceData)(
+		[ThisProxy, InstanceID = SystemInstance->GetId()](FRHICommandListImmediate& CmdList)
+	{
+		ThisProxy->SystemInstancesToProxyData_RT.Remove(InstanceID);
+	}
+	);
+}
+
+//////////////////////////////////////////////////////////////////////////
+// Proxy methods
+
+void FNiagaraDataInterfaceProxyParticleNeighborQuery::ResetData(const FNDIGpuComputeResetContext& Context)
+{
+	FNDIParticleNeighborQueryInstanceData_RT* ProxyData = SystemInstancesToProxyData_RT.Find(Context.GetSystemInstanceID());
+	if (!ProxyData)
+	{
+		return;
+	}
+
+	FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
+	if (ProxyData->CellIdBuffer.IsValid())
+	{
+		AddClearUAVPass(GraphBuilder, ProxyData->CellIdBuffer.GetOrCreateUAV(GraphBuilder), 0xFFFFFFFF);  // INVALID_CELL sentinel
+	}
+	if (ProxyData->CellCountBuffer.IsValid())
+	{
+		AddClearUAVPass(GraphBuilder, ProxyData->CellCountBuffer.GetOrCreateUAV(GraphBuilder), 0);
+	}
+}
+
+void FNiagaraDataInterfaceProxyParticleNeighborQuery::PreStage(const FNDIGpuComputePreStageContext& Context)
+{
+	FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
+	FNDIParticleNeighborQueryInstanceData_RT& ProxyData = SystemInstancesToProxyData_RT.FindChecked(Context.GetSystemInstanceID());
+
+	if (Context.IsOutputStage())
+	{
+		// Use SourceNumInstances — this is the actual dispatch thread count (pre-compaction).
+		// DestinationNumInstances may be smaller if this stage kills particles, causing buffer overflow.
+		const uint32 NewNumParticles = Context.GetSimStageData().SourceNumInstances;
+		const uint64 NeededSlots = (uint64) NewNumParticles * ProxyData.MaxCellsPerParticle;
+
+		ProxyData.NumParticles = NewNumParticles;
+
+		// Realloc if grid changed or slot buffers need to grow.
+		if (ProxyData.bNeedsRealloc || NeededSlots > ProxyData.AllocatedNumSlots)
+		{
+			ProxyData.ResizeBuffers(GraphBuilder);
+		}
+
+		if (ProxyData.ClearBeforeNonIterationStage)
+		{
+			RDG_RHI_EVENT_SCOPE(GraphBuilder, NiagaraParticleNeighborQueryClear);
+			
+			if (ProxyData.CellIdBuffer.IsValid())
+			{
+				AddClearUAVPass(GraphBuilder, ProxyData.CellIdBuffer.GetOrCreateUAV(GraphBuilder), 0xFFFFFFFF);  // INVALID_CELL sentinel
+			}
+			if (ProxyData.CellCountBuffer.IsValid())
+			{
+				AddClearUAVPass(GraphBuilder, ProxyData.CellCountBuffer.GetOrCreateUAV(GraphBuilder), 0);
+			}
+		}
+	}
+	else if (ProxyData.bNeedsRealloc)
+	{
+		ProxyData.ResizeBuffers(GraphBuilder);
+	}
+}
+
+void FNiagaraDataInterfaceProxyParticleNeighborQuery::PostStage(const FNDIGpuComputePostStageContext& Context)
+{
+	if (!Context.IsOutputStage())
+	{
+		return;
+	}
+
+	FNDIParticleNeighborQueryInstanceData_RT& ProxyData = SystemInstancesToProxyData_RT.FindChecked(Context.GetSystemInstanceID());
+	if (!ProxyData.CellIdBuffer.IsValid() || !ProxyData.CellCountBuffer.IsValid())
+	{
+		return;
+	}
+
+	FRDGBuilder& GraphBuilder = Context.GetGraphBuilder();
+
+	const uint32 NumTotalCells = ProxyData.NumCells.X * ProxyData.NumCells.Y * ProxyData.NumCells.Z;
+	const uint32 NumSlots = (uint32)FMath::Min<uint64>((uint64)ProxyData.NumParticles * ProxyData.MaxCellsPerParticle, MAX_uint32);
+
+	FRDGBufferSRVRef CellIdSRV = ProxyData.CellIdBuffer.GetOrCreateSRV(GraphBuilder);
+	FRDGBufferUAVRef CellCountUAV = ProxyData.CellCountBuffer.GetOrCreateUAV(GraphBuilder);
+
+	RDG_EVENT_SCOPE(GraphBuilder, "NiagaraNeighborSort Particles(%u) Cells(%dx%dx%d) Slots(%u)%s",
+		ProxyData.NumParticles, ProxyData.NumCells.X, ProxyData.NumCells.Y, ProxyData.NumCells.Z, NumSlots,
+		ProxyData.bCountOnly ? TEXT(" CountOnly") : TEXT(""));
+
+	// Pass 2: Histogram — count particles per cell
+	NiagaraParticleNeighborQuerySort::Histogram(GraphBuilder, CellIdSRV, CellCountUAV, NumSlots);
+
+	if (!ProxyData.bCountOnly)
+	{
+		FRDGBufferUAVRef CellOffsetUAV = ProxyData.CellOffsetBuffer.GetOrCreateUAV(GraphBuilder);
+		FRDGBufferUAVRef ParticleListUAV = ProxyData.ParticleListBuffer.GetOrCreateUAV(GraphBuilder);
+
+		// Pass 3: Prefix Sum — exclusive scan over cell counts
+		NiagaraParticleNeighborQuerySort::PrefixSum(GraphBuilder, CellCountUAV, CellOffsetUAV, NumTotalCells);
+
+		// Pass 4: Scatter — write sorted particle indices into ParticleListBuffer.
+		// NOTE: Scatter atomically increments CellOffsetBuffer, so after this pass
+		// CellOffset[i] = original_prefix_sum[i] + CellCount[i]. The read functions
+		// in the .ush account for this by subtracting CellCount.
+		NiagaraParticleNeighborQuerySort::Scatter(GraphBuilder, CellIdSRV, CellOffsetUAV, ParticleListUAV, NumSlots, ProxyData.MaxCellsPerParticle);
+	}
+}
+
+void FNiagaraDataInterfaceProxyParticleNeighborQuery::PostSimulate(const FNDIGpuComputePostSimulateContext& Context)
+{
+	if (Context.IsFinalPostSimulate())
+	{
+		FNDIParticleNeighborQueryInstanceData_RT& ProxyData = SystemInstancesToProxyData_RT.FindChecked(Context.GetSystemInstanceID());
+		if (ProxyData.CellIdBuffer.IsValid())
+		{
+			ProxyData.CellIdBuffer.EndGraphUsage();
+		}
+		if (ProxyData.CellCountBuffer.IsValid())
+		{
+			ProxyData.CellCountBuffer.EndGraphUsage();
+		}
+		if (!ProxyData.bCountOnly)
+		{
+			if (ProxyData.CellOffsetBuffer.IsValid())
+			{
+				ProxyData.CellOffsetBuffer.EndGraphUsage();
+			}
+			if (ProxyData.ParticleListBuffer.IsValid())
+			{
+				ProxyData.ParticleListBuffer.EndGraphUsage();
+			}
+		}
+	}
+}
+
+void FNiagaraDataInterfaceProxyParticleNeighborQuery::GetDispatchArgs(const FNDIGpuComputeDispatchArgsGenContext& Context)
+{
+	if (const FNDIParticleNeighborQueryInstanceData_RT* TargetData = SystemInstancesToProxyData_RT.Find(Context.GetSystemInstanceID()))
+	{
+		Context.SetDirect(TargetData->NumCells);
+	}
+}
+
+bool UNiagaraDataInterfaceParticleNeighborQuery::CopyToInternal(UNiagaraDataInterface* Destination) const
+{
+	if (!Super::CopyToInternal(Destination))
+	{
+		return false;
+	}
+
+	UNiagaraDataInterfaceParticleNeighborQuery* OtherTyped = CastChecked<UNiagaraDataInterfaceParticleNeighborQuery>(Destination);
+
+	OtherTyped->MaxCellsPerParticle = MaxCellsPerParticle;
+	OtherTyped->bCountOnly = bCountOnly;
+
+	return true;
+}
+
+#undef LOCTEXT_NAMESPACE

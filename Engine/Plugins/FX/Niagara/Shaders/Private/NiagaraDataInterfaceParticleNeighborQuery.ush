@@ -1,0 +1,194 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+/*=============================================================================
+NiagaraDataInterfaceParticleNeighborQuery.ush
+=============================================================================*/
+
+/* -----------------------------------------------------------------
+ * Parameter declarations (bound by FShaderParameters / SetShaderParameters)
+ * -----------------------------------------------------------------
+ */
+
+int				{ParameterName}_MaxCellsPerParticleValue;
+
+Buffer<int>		{ParameterName}_CellCount;
+Buffer<int>		{ParameterName}_CellOffset;
+Buffer<int>		{ParameterName}_ParticleList;
+RWBuffer<int>	{ParameterName}_OutputCellId;
+
+#ifndef NEIGHBORGRID_INVALID_CELL
+#define NEIGHBORGRID_INVALID_CELL 0xFFFFFFFF
+#endif
+
+/* -----------------------------------------------------------------
+ * Internal helpers (not exposed to users)
+ * -----------------------------------------------------------------
+ */
+
+int IndexToLinear_{ParameterName}(int3 CellCoord)
+{
+	return CellCoord.x
+		+ CellCoord.y * {ParameterName}_NumCells.x
+		+ CellCoord.z * {ParameterName}_NumCells.x * {ParameterName}_NumCells.y;
+}
+
+/* -----------------------------------------------------------------
+ * Grid property queries
+ * -----------------------------------------------------------------
+ */
+void MaxCellsPerParticle_{ParameterName}(out int OutMaxCellsPerParticle)
+{
+	OutMaxCellsPerParticle = {ParameterName}_MaxCellsPerParticleValue;
+}
+
+/* -----------------------------------------------------------------
+ * Write functions (output stage — pass 1 cell assignment)
+ * -----------------------------------------------------------------
+ */
+
+void AddParticle_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleIndex, out bool Success)
+{
+	Success = false;
+	if (!Enabled) return;
+
+	int3 CellCoord = int3(round(IndexPos));
+
+	if (all(CellCoord >= 0) && all(CellCoord < {ParameterName}_NumCells))
+	{
+		int LinearIndex = IndexToLinear_{ParameterName}(CellCoord);
+
+		// Single-cell: 1 slot per particle, write to first slot
+		int SlotBase = ParticleIndex * {ParameterName}_MaxCellsPerParticleValue;
+		{ParameterName}_OutputCellId[SlotBase] = LinearIndex;
+
+		Success = true;
+	}
+}
+
+// Exec-pin wrapper — Niagara appends _UEImpureCall to the generated function name for bRequiresExecPin functions
+void AddParticle_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, int In_ParticleIndex, out bool Out_Success)
+{
+	AddParticle_{ParameterName}(In_Enabled, In_IndexPos, In_ParticleIndex, Out_Success);
+}
+
+void AddParticleWithRadius_{ParameterName}(bool Enabled, float3 IndexPos, float Radius, int ParticleIndex, out bool Success)
+{
+	Success = false;
+	if (!Enabled) return;
+
+	int3 MinCell = clamp(int3(round(IndexPos - Radius)), 0, {ParameterName}_NumCells - 1);
+	int3 MaxCell = clamp(int3(round(IndexPos + Radius)), 0, {ParameterName}_NumCells - 1);
+
+	int SlotBase = ParticleIndex * {ParameterName}_MaxCellsPerParticleValue;
+	int Slot = 0;
+
+	for (int z = MinCell.z; z <= MaxCell.z; z++) {
+	for (int y = MinCell.y; y <= MaxCell.y; y++) {
+	for (int x = MinCell.x; x <= MaxCell.x; x++) {
+		if (Slot < {ParameterName}_MaxCellsPerParticleValue)
+		{
+			int LinearIndex = IndexToLinear_{ParameterName}(int3(x, y, z));
+			{ParameterName}_OutputCellId[SlotBase + Slot] = LinearIndex;
+			Slot++;
+			Success = true;
+		}
+	}}}
+}
+
+// Exec-pin wrapper
+void AddParticleWithRadius_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, float In_Radius, int In_ParticleIndex, out bool Out_Success)
+{
+	AddParticleWithRadius_{ParameterName}(In_Enabled, In_IndexPos, In_Radius, In_ParticleIndex, Out_Success);
+}
+
+void AddParticleToOverlappedCells_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleIndex, out bool Success)
+{
+	Success = false;
+	if (!Enabled) return;
+
+	int3 BaseCell = int3(floor(IndexPos));
+	int SlotBase = ParticleIndex * {ParameterName}_MaxCellsPerParticleValue;
+	int Slot = 0;
+
+	for (int z = 0; z <= 1; z++) {
+	for (int y = 0; y <= 1; y++) {
+	for (int x = 0; x <= 1; x++) {
+		int3 CellCoord = BaseCell + int3(x, y, z);
+		if (Slot < {ParameterName}_MaxCellsPerParticleValue &&
+			all(CellCoord >= 0) && all(CellCoord < {ParameterName}_NumCells))
+		{
+			{ParameterName}_OutputCellId[SlotBase + Slot] = IndexToLinear_{ParameterName}(CellCoord);
+			Slot++;
+			Success = true;
+		}
+	}}}
+}
+
+// Exec-pin wrapper
+void AddParticleToOverlappedCells_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, int In_ParticleIndex, out bool Out_Success)
+{
+	AddParticleToOverlappedCells_{ParameterName}(In_Enabled, In_IndexPos, In_ParticleIndex, Out_Success);
+}
+
+void AddParticleToNeighborCells_{ParameterName}(bool Enabled, float3 IndexPos, int ParticleIndex, out bool Success)
+{
+	Success = false;
+	if (!Enabled) return;
+
+	int3 BaseCell = int3(round(IndexPos));
+	int SlotBase = ParticleIndex * {ParameterName}_MaxCellsPerParticleValue;
+	int Slot = 0;
+
+	for (int z = -1; z <= 1; z++) {
+	for (int y = -1; y <= 1; y++) {
+	for (int x = -1; x <= 1; x++) {
+		int3 CellCoord = BaseCell + int3(x, y, z);
+		if (Slot < {ParameterName}_MaxCellsPerParticleValue &&
+			all(CellCoord >= 0) && all(CellCoord < {ParameterName}_NumCells))
+		{
+			{ParameterName}_OutputCellId[SlotBase + Slot] = IndexToLinear_{ParameterName}(CellCoord);
+			Slot++;
+			Success = true;
+		}
+	}}}
+}
+
+// Exec-pin wrapper
+void AddParticleToNeighborCells_{ParameterName}_UEImpureCall(bool In_Enabled, float3 In_IndexPos, int In_ParticleIndex, out bool Out_Success)
+{
+	AddParticleToNeighborCells_{ParameterName}(In_Enabled, In_IndexPos, In_ParticleIndex, Out_Success);
+}
+
+/* -----------------------------------------------------------------
+ * Read functions (read stage — after counting sort passes 2-4)
+ * -----------------------------------------------------------------
+ */
+
+void GetParticleNeighborCount_{ParameterName}(int IndexX, int IndexY, int IndexZ, out int OutCount)
+{
+	int3 CellCoord = int3(IndexX, IndexY, IndexZ);
+	if (any(CellCoord < 0) || any(CellCoord >= {ParameterName}_NumCells))
+	{
+		OutCount = 0;
+		return;
+	}
+	int LinearIndex = IndexToLinear_{ParameterName}(CellCoord);
+	OutCount = {ParameterName}_CellCount[LinearIndex];
+}
+
+void GetParticleNeighbor_{ParameterName}(int IndexX, int IndexY, int IndexZ, int NeighborIdx, out int OutParticleIdx)
+{
+	int3 CellCoord = int3(IndexX, IndexY, IndexZ);
+	bool bValidCell = all(CellCoord >= 0) && all(CellCoord < {ParameterName}_NumCells);
+	int LinearIndex = bValidCell ? IndexToLinear_{ParameterName}(CellCoord) : 0;
+	int Count = bValidCell ? {ParameterName}_CellCount[LinearIndex] : 0;
+	if (!bValidCell || NeighborIdx >= Count || NeighborIdx < 0)
+	{
+		OutParticleIdx = -1;
+		return;
+	}
+	// CellOffset was consumed by the scatter pass (atomicAdd), so the original prefix sum value
+	// is CellOffset[i] - CellCount[i].
+	int StartOffset = {ParameterName}_CellOffset[LinearIndex] - Count;
+	OutParticleIdx = {ParameterName}_ParticleList[StartOffset + NeighborIdx];
+}
