@@ -1426,6 +1426,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 /** Make the window visible */
 void SWindow::ShowWindow()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SWindow::ShowWindow);
+
 	// Make sure the viewport is setup for this window
 	if( !bHasEverBeenShown )
 	{

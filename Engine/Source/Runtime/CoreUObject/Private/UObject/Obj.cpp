@@ -5850,6 +5850,7 @@ AUTORTFM_DISABLE void StaticExit();
 
 void InitUObject()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(InitUObject);
 	LLM_SCOPE(ELLMTag::InitUObject);
 
 	FGCCSyncObject::Create();

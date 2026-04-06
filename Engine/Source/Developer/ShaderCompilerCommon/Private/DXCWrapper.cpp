@@ -93,6 +93,8 @@ FDllHandle::~FDllHandle()
 
 FDxcModuleWrapper::FDxcModuleWrapper()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FDxcModuleWrapper::FDxcModuleWrapper);
+
 	if (!GDxcHandle.IsValid())
 	{
 		GDxilHandle = new FDllHandle(TEXT("dxil.dll"));

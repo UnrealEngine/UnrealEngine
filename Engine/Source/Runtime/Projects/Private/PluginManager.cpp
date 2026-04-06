@@ -2832,6 +2832,8 @@ bool FPluginManager::TryUnloadModulesForPlugin(const FPlugin& Plugin, const ELoa
 
 bool FPluginManager::LoadModulesForEnabledPlugins( const ELoadingPhase::Type LoadingPhase )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FPluginManager::LoadModulesForEnabledPlugins);
+
 	// Figure out which plugins are enabled
 	bool bSuccess = true;
 	if (!ConfigureEnabledPlugins())

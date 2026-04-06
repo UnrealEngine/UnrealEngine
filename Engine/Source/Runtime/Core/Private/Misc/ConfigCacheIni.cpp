@@ -7436,6 +7436,8 @@ void FConfigCacheIni::PreInitializePlatformPlugins()
 
 FConfigCacheIni* FConfigCacheIni::ForPlatform(FName PlatformName)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FConfigCacheIni::ForPlatform);
+
 #if ALLOW_OTHER_PLATFORM_CONFIG
 	check(GConfig != nullptr && GConfig->bIsReadyForUse);
 

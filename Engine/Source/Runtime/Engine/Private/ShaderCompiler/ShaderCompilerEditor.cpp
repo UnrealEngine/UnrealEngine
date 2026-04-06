@@ -209,6 +209,8 @@ FString GetGlobalShaderMapKeyString(const FGlobalShaderMapId& ShaderMapId, EShad
 /** Creates a string key for the derived data cache entry for the global shader map. */
 UE::DerivedData::FCacheKey GetGlobalShaderMapKey(const FGlobalShaderMapId& ShaderMapId, EShaderPlatform Platform, const ITargetPlatform* TargetPlatform, TArray<FShaderTypeDependency> const& Dependencies)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(GetGlobalShaderMapKey);
+
 	const FString DataKey = GetGlobalShaderMapKeyString(ShaderMapId, Platform, Dependencies);
 	static const UE::DerivedData::FCacheBucket Bucket(ANSITEXTVIEW("GlobalShaderMap"), TEXTVIEW("GlobalShader"));
 	return {Bucket, FIoHash::HashBuffer(MakeMemoryView(FTCHARToUTF8(DataKey)))};

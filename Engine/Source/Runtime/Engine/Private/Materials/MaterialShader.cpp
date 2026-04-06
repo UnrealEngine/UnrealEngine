@@ -3037,6 +3037,8 @@ void FMaterialShaderMap::AppendCompileStateDebugInfo(FStringBuilderBase& OutDebu
 
 void FMaterialShaderMap::ProcessCompilationResults(const TArray<FShaderCommonCompileJobPtr>& InCompilationResults, int32& InOutJobIndex, float& TimeBudget)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::ProcessCompilationResults);
+
 	check(!bCompilationFinalized);
 
 	double StartTime = FPlatformTime::Seconds();
@@ -3151,6 +3153,8 @@ public:
 private:
 	FMaterialShaderMapLayout* FindOrCreateLayout(const EShaderPlatform Platform, const EShaderPermutationFlags Flags, const uint64 ParameterHash, const FMaterialShaderParameters& MaterialParameters)
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMapLayoutCache::FindOrCreateLayout);
+
 		FMaterialShaderMapLayout* Layout = nullptr;
 		{
 			FReadScopeLock Locker(LayoutLock);
@@ -3803,6 +3807,8 @@ FMaterialShaderMap::~FMaterialShaderMap()
 #if WITH_EDITOR
 FMaterialShaderMap* FMaterialShaderMap::AcquireFinalizedClone()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialShaderMap::AcquireFinalizedClone);
+
 	checkSlow(IsInGameThread());
 
 	const FMaterialShaderMapContent* LocalContent = GetContent();

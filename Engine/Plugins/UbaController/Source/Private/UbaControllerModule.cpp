@@ -207,6 +207,8 @@ void FUbaControllerModule::ShutdownModule()
 
 void FUbaControllerModule::InitializeController()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FUbaControllerModule::InitializeController);
+
 	// We should never Initialize the controller twice
 	if (ensureAlwaysMsgf(!bControllerInitialized, TEXT("Multiple initialization of UBA controller!")))
 	{

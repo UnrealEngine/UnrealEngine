@@ -10,6 +10,7 @@
 #include "ShaderPreprocessTypes.h"
 #include "VertexFactory.h"
 #include "Templates/Function.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
 
 class FShaderCommonCompileJob;
 class FShaderCompileJob;
@@ -471,6 +472,8 @@ inline bool FShaderCommonCompileJob::Equals(const FShaderCommonCompileJob& Rhs) 
 
 inline void FShaderCommonCompileJob::Destroy() const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCommonCompileJob::Destroy);
+
 	switch (Type)
 	{
 	case EShaderCompileJobType::Single: delete static_cast<const FShaderCompileJob*>(this); break;

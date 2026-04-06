@@ -357,6 +357,8 @@ void FMaterialResource::EndAllowCachingStaticParameterValues()
 
 void FMaterialResource::BuildShaderMapIdOverride(const FBuildShaderMapIdArgs& Args) const
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FMaterialResource::BuildShaderMapIdOverride);
+
 	FMaterial::BuildShaderMapIdOverride(Args);
 #if WITH_EDITOR
 	FMaterialShaderMapId& OutId = *Args.OutId;

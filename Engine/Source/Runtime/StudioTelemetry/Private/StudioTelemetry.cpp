@@ -52,6 +52,8 @@ void FStudioTelemetry::SetRecordEventCallback(OnRecordEventCallback Callback )
 
 bool FStudioTelemetry::StartSession()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStudioTelemetry::StartSession);
+
 	if (IsSessionRunning())
 	{
 		return true;

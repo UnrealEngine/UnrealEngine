@@ -52,6 +52,8 @@ TSharedRef< FWindowsWindow > FWindowsWindow::Make()
 
 void FWindowsWindow::Initialize( FWindowsApplication* const Application, const TSharedRef< FGenericWindowDefinition >& InDefinition, HINSTANCE InHInstance, const TSharedPtr< FWindowsWindow >& InParent, const bool bShowImmediately )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsWindow::Initialize);
+
 	Definition = InDefinition;
 	OwningApplication = Application;
 
@@ -495,6 +497,8 @@ void FWindowsWindow::AdjustWindowRegion( int32 Width, int32 Height )
 
 void FWindowsWindow::ReshapeWindow( int32 NewX, int32 NewY, int32 NewWidth, int32 NewHeight )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsWindow::ReshapeWindow);
+
 	WINDOWINFO WindowInfo;
 	FMemory::Memzero( WindowInfo );
 	WindowInfo.cbSize = sizeof( WindowInfo );

@@ -588,6 +588,8 @@ FGlobalShaderMap* GetGlobalShaderMap(EShaderPlatform Platform)
 
 void PrimeGlobalShaderSourceHashCache(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(PrimeGlobalShaderSourceHashCache);
+
 #if WITH_EDITOR
 	FPlatformTypeLayoutParameters LayoutParams;
 	LayoutParams.InitializeForPlatform(TargetPlatform);
@@ -638,6 +640,8 @@ FGlobalShaderMapSection* FGlobalShaderMapSection::CreateFromArchive(FArchive& Ar
 #if WITH_EDITOR
 FGlobalShaderMapSection* FGlobalShaderMapSection::CreateFromCache(FShaderCacheLoadContext& Ctx)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGlobalShaderMapSection::CreateFromCache);
+
 	FGlobalShaderMapSection* Section = new FGlobalShaderMapSection();
 	if (Section->Serialize(Ctx))
 	{

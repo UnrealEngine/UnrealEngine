@@ -299,6 +299,8 @@ bool SLevelViewport::IsInForegroundTab() const
 
 void SLevelViewport::Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InConstructionArguments)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SLevelViewport::Construct);
+
 	GetMutableDefault<ULevelEditorViewportSettings>()->OnSettingChanged().AddRaw(this, &SLevelViewport::HandleViewportSettingChanged);
 
 	ParentLayout = StaticCastSharedPtr<FLevelViewportLayout>(InConstructionArguments.ParentLayout);

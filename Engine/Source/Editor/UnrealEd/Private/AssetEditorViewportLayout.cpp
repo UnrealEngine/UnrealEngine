@@ -187,6 +187,8 @@ const FName FAssetEditorViewportLayout::GetActivePaneConfigurationTypeName() con
 
 TSharedRef<SWidget> FAssetEditorViewportLayout::BuildViewportLayout(TSharedPtr<SDockTab> InParentDockTab, TSharedPtr<FEditorViewportTabContent> InParentTab, const FString& LayoutString)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAssetEditorViewportLayout::BuildViewportLayout);
+
 	// We don't support reconfiguring an existing layout object, as this makes handling of transitions
 	// particularly difficult.  Instead just destroy the old layout and create a new layout object.
 	check(!ParentTab.IsValid());

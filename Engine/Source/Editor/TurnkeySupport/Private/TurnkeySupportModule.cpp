@@ -3489,6 +3489,8 @@ static constexpr bool bDeleteTurnkeyProcessOnCompletion = (PLATFORM_WINDOWS);
 
 void FTurnkeySupportModule::UpdateSdkInfo()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTurnkeySupportModule::UpdateSdkInfo);
+
 	// make sure all known platforms are in the map
 	if (PerPlatformSdkInfo.Num() == 0)
 	{

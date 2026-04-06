@@ -2173,6 +2173,8 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 
 void UToolMenus::PopulateToolBarBuilder(FToolBarBuilder& ToolBarBuilder, UToolMenu* MenuData)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UToolMenus::PopulateToolBarBuilder);
+
 	if (GetEditMenusMode() && !MenuData->IsEditing() && EditMenuDelegate.IsBound())
 	{
 		TWeakObjectPtr<UToolMenu> WeakMenuPtr = MenuData;

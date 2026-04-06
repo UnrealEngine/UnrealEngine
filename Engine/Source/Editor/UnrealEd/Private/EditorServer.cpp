@@ -1955,6 +1955,8 @@ void UEditorEngine::CheckForWorldGCLeaks( UWorld* NewWorld, UPackage* WorldPacka
 
 void UEditorEngine::EditorDestroyWorld( FWorldContext & Context, const FText& CleanseText, UWorld* NewWorld )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UEditorEngine::EditorDestroyWorld);
+
 	if( FModuleManager::Get().IsModuleLoaded("LevelEditor") )
 	{
 		FLevelEditorModule& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");

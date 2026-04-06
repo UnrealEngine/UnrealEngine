@@ -495,6 +495,8 @@ bool FBatchTextureCopy::ProcessTextureCopies()
 
 UMaterialInstance* CreateToolLandscapeMaterialInstanceConstant(UMaterialInterface* BaseMaterial)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(CreateToolLandscapeMaterialInstanceConstant);
+
 	UObject* Outer = GetTransientPackage();
 	// Use the base material's name as the base of our MIC to help debug: 
 	FString MICName(FString::Format(TEXT("LandscapeMaterialInstanceConstant_{0}"), { *BaseMaterial->GetName() }));

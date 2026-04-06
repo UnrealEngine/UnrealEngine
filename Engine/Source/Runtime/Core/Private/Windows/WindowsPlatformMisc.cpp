@@ -4808,6 +4808,8 @@ ENetworkConnectionType FWindowsPlatformMisc::GetNetworkConnectionType()
 
 void FWindowsPlatformMisc::StartNetworkConnectionMonitoring()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsPlatformMisc::StartNetworkConnectionMonitoring);
+
 	check(GNetworkListManager == nullptr && GNLMEventListener == nullptr);
 
 	// COM must be initialized on this thread before we can create COM objects.

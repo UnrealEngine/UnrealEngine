@@ -2254,6 +2254,8 @@ static void InternalGetShaderIncludes(const TCHAR* EntryPointVirtualFilePath, co
 */
 void AddShaderSourceFileEntry(TArray<FString>& OutVirtualFilePaths, FString VirtualFilePath, EShaderPlatform ShaderPlatform, const FName* ShaderPlatformName)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(AddShaderSourceFileEntry);
+
 	check(CheckVirtualShaderFilePath(VirtualFilePath));
 	if (!OutVirtualFilePaths.Contains(VirtualFilePath))
 	{
@@ -2310,6 +2312,8 @@ void GetAllVirtualShaderSourcePaths(TArray<FString>& OutVirtualFilePaths, EShade
 */
 void VerifyShaderSourceFiles(EShaderPlatform ShaderPlatform)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(VerifyShaderSourceFiles);
+
 #if WITH_EDITORONLY_DATA
 	if (!FPlatformProperties::RequiresCookedData() && AllowShaderCompiling())
 	{
@@ -3648,6 +3652,7 @@ void BuildShaderFileToUniformBufferMap(TMap<FString, TArray<const TCHAR*> >& Sha
 
 void InitializeShaderHashCache()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(InitializeShaderHashCache);
 	FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_Write);
 	GShaderHashCache.Initialize();
 }

@@ -366,6 +366,8 @@ SProjectBrowser::SProjectBrowser()
 
 void SProjectBrowser::Construct( const FArguments& InArgs )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SProjectBrowser::Construct);
+
 	// Prepare the projects box
 	ProjectsBox = SNew(SVerticalBox);
 
@@ -806,6 +808,8 @@ static TSharedPtr<FProjectItem> CreateProjectItem(const FString& ProjectFilename
 
 FReply SProjectBrowser::FindProjects()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(SProjectBrowser::FindProjects);
+
 	const FString LastSelectedProjectFile = CurrentSelectedProjectPath;
 
 	ProjectItemsSource.Empty();

@@ -752,6 +752,8 @@ FShaderCompilingManager::FShaderCompilingManager() :
 	bAllowForIncompleteShaderMaps(false),
 	Notification(MakeUnique<FAsyncCompilationNotification>(GetAssetNameFormat()))
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderCompilingManager::FShaderCompilingManager);
+
 	// don't perform any initialization if compiling is not allowed
 	if (!AllowShaderCompiling())
 	{

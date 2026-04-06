@@ -659,6 +659,8 @@ FCulturePtr FICUInternationalization::FindOrMakeCulture(const FString& Name, con
 
 FCulturePtr FICUInternationalization::FindOrMakeCanonizedCulture(const FString& Name, const EAllowDefaultCultureFallback AllowDefaultFallback)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FICUInternationalization::FindOrMakeCanonizedCulture);
+
 	// Find the cached culture.
 	{
 		FScopeLock Lock(&CachedCulturesCS);

@@ -404,6 +404,8 @@ ULandscapeEditResourcesSubsystem::ULandscapeEditResourcesSubsystem()
 
 void ULandscapeEditResourcesSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(ULandscapeEditResourcesSubsystem::Initialize);
+
 	Super::Initialize(Collection);
 	
 #if WITH_EDITOR  

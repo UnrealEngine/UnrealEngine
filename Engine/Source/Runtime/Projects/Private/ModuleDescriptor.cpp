@@ -842,6 +842,8 @@ void FModuleDescriptor::UnloadModulesForPhase(ELoadingPhase::Type LoadingPhase, 
 #if !IS_MONOLITHIC
 bool FModuleDescriptor::CheckModuleCompatibility(const TArray<FModuleDescriptor>& Modules, TArray<FString>& OutIncompatibleFiles)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModuleDescriptor::CheckModuleCompatibility);
+
 	FModuleManager& ModuleManager = FModuleManager::Get();
 
 	bool bResult = true;

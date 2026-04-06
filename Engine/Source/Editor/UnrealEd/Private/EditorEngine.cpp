@@ -2754,6 +2754,8 @@ void UEditorEngine::PostEditChangeProperty(FPropertyChangedEvent& PropertyChange
 
 void UEditorEngine::Cleanse( bool ClearSelection, bool Redraw, const FText& TransReset, bool bTransReset )
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(UEditorEngine::Cleanse);
+
 	check( !TransReset.IsEmpty() );
 
 	if (GIsRunning || IsRunningCommandlet())

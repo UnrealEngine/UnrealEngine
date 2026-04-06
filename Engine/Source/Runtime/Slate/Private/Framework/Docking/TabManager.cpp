@@ -1159,6 +1159,8 @@ void FTabManager::UnregisterAllTabSpawners()
 TSharedPtr<SWidget> FTabManager::RestoreFrom(const TSharedRef<FLayout>& Layout, const TSharedPtr<SWindow>& ParentWindow, const bool bEmbedTitleAreaContent,
 	const EOutputCanBeNullptr RestoreAreaOutputCanBeNullptr)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTabManager::RestoreFrom);
+
 	ActiveLayoutName = Layout->LayoutName;
 
 	TSharedPtr<SDockingArea> PrimaryDockArea;
@@ -2049,6 +2051,8 @@ TSharedPtr<SDockingArea> FTabManager::RestoreArea(const TSharedRef<FArea>& AreaT
 TSharedPtr<SDockingNode> FTabManager::RestoreArea_Helper(const TSharedRef<FLayoutNode>& LayoutNode, const TSharedPtr<SWindow>& ParentWindow, const bool bEmbedTitleAreaContent,
 	FSidebarTabLists& OutSidebarTabs, const EOutputCanBeNullptr OutputCanBeNullptr, bool bForceOpenWindowIfNeeded)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTabManager::RestoreArea_Helper);
+
 #if WITH_EDITOR
 	FSlateApplication::FScopedPreventDebuggingMode Scope(LOCTEXT("RestoringTabsDebugScope", "Disabling debug due to being in tab restore, breakpoints in constructors can infinitely stall during restore."));
 #endif

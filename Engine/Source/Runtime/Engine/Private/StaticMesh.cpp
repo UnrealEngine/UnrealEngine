@@ -3192,6 +3192,8 @@ void FStaticMeshRenderData::SyncUVChannelData(const TArray<FStaticMaterial>& Obj
 ------------------------------------------------------------------------------*/
 void FStaticMeshLODSettings::Initialize(const ITargetPlatformSettings* TargetPlatformSettings)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FStaticMeshLODSettings::Initialize);
+
 	check(!Groups.Num());
 	// Ensure there is a default LOD group.
 	Groups.FindOrAdd(NAME_None);

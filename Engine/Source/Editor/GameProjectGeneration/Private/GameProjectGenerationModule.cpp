@@ -177,6 +177,8 @@ bool FGameProjectGenerationModule::OpenProject(const FString& InProjectFile, FTe
 
 void FGameProjectGenerationModule::LoadTemplateCategories()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FGameProjectGenerationModule::LoadTemplateCategories);
+
 	// Now discover and all data driven templates
 	TArray<FString> TemplateRootFolders;
 

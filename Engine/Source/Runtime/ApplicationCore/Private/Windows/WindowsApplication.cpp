@@ -1221,6 +1221,8 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 	, ClipCursorRect()
 	, RepeatTime{}
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FWindowsApplication::FWindowsApplication);
+
 	FMemory::Memzero(ModifierKeyState, EModifierKey::Count);
 
 	// Disable the process from being showing "ghosted" not responding messages during slow tasks

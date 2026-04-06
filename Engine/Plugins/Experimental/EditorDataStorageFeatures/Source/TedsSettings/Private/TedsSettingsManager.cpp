@@ -71,6 +71,8 @@ FTedsSettingsManager::FTedsSettingsManager()
 
 void FTedsSettingsManager::Initialize()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FTedsSettingsManager::Initialize);
+
 	if (!bIsInitialized)
 	{
 		using namespace UE::Editor::DataStorage;
