@@ -24,7 +24,7 @@ public:
 	virtual TSoftClassPtr<UObject> GetAssetClass() const override { return UMaterialInstanceConstant::StaticClass(); }
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
-		static const auto Categories = { EAssetCategoryPaths::Material, EAssetCategoryPaths::Basic };
+		static const auto Categories = { FAssetCategoryPath(EAssetCategoryPaths::Material), FAssetCategoryPath(EAssetCategoryPaths::Basic) };
 		return Categories;
 	}
 	virtual EAssetCommandResult OpenAssets(const FAssetOpenArgs& OpenArgs) const override;
