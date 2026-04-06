@@ -33,11 +33,18 @@ public:
 	
 	void Construct(const FArguments& Args);
 	
+	bool IsDragHovered() const { return bIsDragHovered; }
+
 protected:
 	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 	virtual FReply OnMouseButtonDoubleClick(const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent) override;
+	virtual FReply OnDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
+	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
+	virtual FReply OnDrop(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 
 private:
+	bool bIsDragHovered = false;
 	FGuid SelectionSetGuid;
 	SSelectionSets* SelectionSetsWidget = nullptr;
 	void AddSelectionToSet() const;
@@ -109,6 +116,7 @@ private:
 	bool ImportLastSelectionSet();
 	bool ImportFromJson();
 	bool ExportToJson();
+	void SaveLastJson();
 	void NewSelectionSet(UAIESelectionSets* NewSelectionSet);
 
 private:

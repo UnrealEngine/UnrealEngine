@@ -248,6 +248,11 @@ public:
 	bool DeleteSetItem(const FGuid& InGuid);
 	bool DeleteSetItem(const FGuid& InGuid, TSharedPtr<ISequencer>& InSequencer);
 
+	/* Delete all selection sets*/
+	UFUNCTION(BlueprintCallable, Category = "Set")
+	bool DeleteAllSetItems();
+	bool DeleteAllSetItems(TSharedPtr<ISequencer>& InSequencer);
+
 	/* Get selection set color*/
 	UFUNCTION(BlueprintPure, Category = "Set")
 	bool GetItemColor(const FGuid& InGuid, FLinearColor& OutColor) const;

@@ -765,6 +765,12 @@ FGuid UAIESelectionSets::CreateSetItemFromSelection(TSharedPtr<ISequencer>& InSe
 			}
 		}
 		Item.ViewData.Row = SelectionSets.Num();
+		if (Item.Names.Num() == 1)
+		{
+			Text = Text.FromString(Item.Names[0].Name);
+			Item.ItemName = Text;
+		}
+
 		SelectionSets.Add(Item.Guid, Item);
 
 		ActorsWithSelectionSets.SetUpFromSequencer(InSequencer, this, ObjectsAdded);
@@ -1104,6 +1110,34 @@ bool UAIESelectionSets::DeleteSetItem(const FGuid& InGuid, TSharedPtr<ISequencer
 	}
 	Transaction.Cancel();
 	return false;
+}
+
+bool UAIESelectionSets::DeleteAllSetItems()
+{
+	if (TSharedPtr<ISequencer> SequencerPtr = GetSequencerFromAsset())
+	{
+		return DeleteAllSetItems(SequencerPtr);
+	}
+	return false;
+}
+
+bool UAIESelectionSets::DeleteAllSetItems(TSharedPtr<ISequencer>& InSequencer)
+{
+	if (SelectionSets.IsEmpty())
+	{
+		return false;
+	}
+	FScopedTransaction Transaction(LOCTEXT("DeleteAllSetItems_transaction", "Delete All Selection Sets"), !GIsTransacting);
+	Modify();
+	for (const TPair<FGuid, FAIESelectionSetItem>& SetItem : SelectionSets)
+	{
+		ShowOrHideControls(SetItem.Key, true, false);
+	}
+	SelectionSets.Empty();
+	TSet<TWeakObjectPtr<UObject>> NoObjectsAdded;
+	ActorsWithSelectionSets.SetUpFromSequencer(InSequencer, this, NoObjectsAdded);
+	SelectionSetsChangedBroadcast();
+	return true;
 }
 
 
