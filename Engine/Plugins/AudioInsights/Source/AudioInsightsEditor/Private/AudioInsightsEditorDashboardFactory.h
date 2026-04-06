@@ -58,6 +58,7 @@ namespace UE::Audio::Insights
 
 		TSharedRef<SWidget> MakeTraceModeButton(const ETraceMode InTraceButtonMode);
 
+		TSharedRef<SWidget> CreateEditorPreferencesButtonWidget();
 		TSharedRef<SWidget> CreateSettingsButtonWidget();
 		TSharedRef<SWidget> OnGetSettingsMenuContent();
 
