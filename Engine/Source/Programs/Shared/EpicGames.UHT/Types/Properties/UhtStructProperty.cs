@@ -586,8 +586,11 @@ namespace EpicGames.UHT.Types
 		{
 			switch (textType)
 			{
-				default:
+				case UhtPropertyTextType.GetterSetterArg:
 					builder.Append(TemplateWrapperName).Append('<').Append(TemplateArgumentStruct.SourceName).Append('>');
+					break;
+				default:
+					builder.Append(TemplateWrapperName).Append('<').Append(TemplateArgumentStruct.FullyQualifiedSourceName).Append('>');
 					break;
 			}
 			return builder;
