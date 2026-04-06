@@ -19,7 +19,7 @@
 	"Modules": [
 		{
 			"Name": "NiagaraAIAssistantTools",
-			"Type": "EditorNoCommandlet",
+			"Type": "Editor",
 			"LoadingPhase": "PostEngineInit",
 			"TargetAllowList": ["Editor"]
 		}

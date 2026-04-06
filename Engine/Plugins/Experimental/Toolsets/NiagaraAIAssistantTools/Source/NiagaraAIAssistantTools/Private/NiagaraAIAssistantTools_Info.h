@@ -69,7 +69,7 @@ public:
 
 
 /** Agent skill for assisting with Niagara tasks. */
-UCLASS()
+UCLASS(Blueprintable)
 class UAgentSkill_NiagaraBase : public UAgentSkill
 {
 	GENERATED_BODY()
