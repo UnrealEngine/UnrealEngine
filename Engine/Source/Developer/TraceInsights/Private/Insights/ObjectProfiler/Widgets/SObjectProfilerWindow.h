@@ -31,6 +31,8 @@ struct FObjectProfilerTabs
 	static const FName ObjectDetailsViewId;
 };
 
+extern TRACEINSIGHTS_API const FName ObjectProfilerTabId;
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FCustomBarGraphSegment : public UE::Insights::IBarGraphSegment
@@ -61,7 +63,6 @@ private:
 class SObjectProfilerWindow : public ::Insights::SMajorTabWindow, public IObjectProfilerMemoryView
 {
 public:
-	static const FName ObjectProfilerTabId;
 
 	/** Default constructor. */
 	SObjectProfilerWindow();

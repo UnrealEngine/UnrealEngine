@@ -14,6 +14,7 @@ namespace UE::Insights::ObjectProfiler
 {
 
 extern TRACEINSIGHTS_API const FName ObjectProfilerExtenderFeatureName;
+extern TRACEINSIGHTS_API const FName ObjectProfilerTabId;
 
 struct FObjectProfilerExtenderTickParams
 {

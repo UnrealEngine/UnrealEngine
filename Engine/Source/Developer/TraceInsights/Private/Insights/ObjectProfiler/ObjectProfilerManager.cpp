@@ -68,7 +68,7 @@ TSharedPtr<FObjectProfilerManager> FObjectProfilerManager::CreateInstance()
 FObjectProfilerManager::FObjectProfilerManager(TSharedRef<FUICommandList> InCommandList)
 	: CommandList(InCommandList)
 	, ActionManager(this)
-	, MajorTabId(SObjectProfilerWindow::ObjectProfilerTabId)
+	, MajorTabId(ObjectProfilerTabId)
 	, LogListingName("ObjectInsights")
 {
 }

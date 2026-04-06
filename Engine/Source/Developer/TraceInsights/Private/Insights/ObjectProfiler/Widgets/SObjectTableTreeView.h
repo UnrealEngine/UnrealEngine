@@ -147,6 +147,8 @@ private:
 	FText SelectionStructSizeText;
 	FText SelectionSystemMemSizeText;
 	FText SelectionVideoMemSizeText;
+
+	uint64 NextTimestamp = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

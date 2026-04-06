@@ -677,6 +677,8 @@ void SObjectTableTreeView::InitAvailableViewPresets()
 
 void SObjectTableTreeView::Reset()
 {
+	CurrentSnapshotId = uint32(-1);
+	NextTimestamp = 0;
 	STableTreeView::Reset();
 }
 
@@ -688,7 +690,6 @@ void SObjectTableTreeView::Tick(const FGeometry& AllottedGeometry, const double 
 
 	// We need to check if the list of UObject snapshots has changed.
 	// But, ensure we do not check too often.
-	static uint64 NextTimestamp = 0;
 	uint64 Time = FPlatformTime::Cycles64();
 	if (Time > NextTimestamp && !bIsUpdateRunning)
 	{

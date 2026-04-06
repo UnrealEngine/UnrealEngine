@@ -29,7 +29,7 @@ namespace UE::Insights::ObjectProfiler
 
 const FName FObjectProfilerTabs::ObjectTableTreeViewId("ObjectTableTreeView");
 const FName FObjectProfilerTabs::ObjectDetailsViewId("ObjectDetailsView");
-const FName SObjectProfilerWindow::ObjectProfilerTabId("ObjectProfiler");
+const FName ObjectProfilerTabId("ObjectProfiler");
 const FName ObjectProfilerExtenderFeatureName("ObjectProfilerExtender");
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
