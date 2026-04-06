@@ -536,6 +536,9 @@ public:
 	/** Try to handle a drag-drop operation */
 	UE_API FReply TryHandleAssetDragDropOperation(const FDragDropEvent& DragDropEvent);
 	
+	/** Handle drag-drop operation on a tree item */
+	UE_API FReply TryHandleAssetDragDropOperation(const FDragDropEvent& InDragDropEvent, FSubobjectEditorTreeNodePtrType InTargetItem);
+	
 	/** Sets UI customizations of this SCSEditor. */
 	UE_API void SetUICustomization(TSharedPtr<ISCSEditorUICustomization> InUICustomization);
 	
