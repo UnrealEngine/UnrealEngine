@@ -1863,7 +1863,7 @@ FOnDemandCacheUsage FOnDemandIoStore::GetCacheUsage(const FOnDemandGetCacheUsage
 
 	if (InstallCache.IsValid())
 	{
-		CacheUsage.InstallCache = InstallCache->GetCacheUsage(Args.CasType);
+		CacheUsage.InstallCache = InstallCache->GetCacheUsage();
 
 		if (EnumHasAnyFlags(Args.Options, EOnDemandGetCacheUsageOptions::DumpHandlesToLog | EOnDemandGetCacheUsageOptions::DumpHandlesToResults))
 		{

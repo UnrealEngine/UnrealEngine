@@ -185,14 +185,6 @@ static void PrintCacheUsage(const TArray<FString>& InArgs)
 	{
 		FOnDemandGetCacheUsageArgs UsageArgs;
 		UsageArgs.Options = EOnDemandGetCacheUsageOptions::DumpHandlesToLog;
-		for (const FString& Arg : InArgs)
-		{
-			EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
-			if (LexFromString(CasType, Arg); CasType != EOnDemandInstallCasType::None)
-			{
-				UsageArgs.CasType = CasType;
-			}
-		}
 
 		TIoStatusOr<FOnDemandCacheUsage> MaybeUsage = IoStore->GetCacheUsage(UsageArgs);
 		if (!MaybeUsage.IsOk())
@@ -202,11 +194,16 @@ static void PrintCacheUsage(const TArray<FString>& InArgs)
 		}
 
 		const FOnDemandCacheUsage CacheUsage = MaybeUsage.ConsumeValueOrDie();
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("iostore.CacheUsage"));
-		TStringBuilder<512> Sb;
-		Sb	<< TEXTVIEW("InstallCache ") << LexToString(UsageArgs.CasType) << TEXTVIEW(": ") << CacheUsage.InstallCache 
-			<< TEXTVIEW(", StreamingCache: ") << CacheUsage.StreamingCache;
-		UE_LOG(LogIoStoreOnDemand, Display, TEXT("%s"), Sb.ToString());
+
+		UE_LOGF(LogIoStoreOnDemand, Display, "iostore.CacheUsage");
+
+		TUtf8StringBuilder<256> Sb;
+		Sb << UTF8TEXTVIEW("InstallCache: ") << CacheUsage.InstallCache;
+		UE_LOGF(LogIoStoreOnDemand, Display, "%s", Sb.ToString());
+
+		Sb.Reset();
+		Sb << UTF8TEXTVIEW("StreamingCache: ") << CacheUsage.StreamingCache;
+		UE_LOGF(LogIoStoreOnDemand, Display, "%s", Sb.ToString());
 
 		IoStore->DumpMountedContainersToLog();
 	}
@@ -468,22 +465,38 @@ static FAutoConsoleCommand VerifyCacheCommand(
 static const TCHAR* NotInitializedError = TEXT("I/O store on-demand not initialized");
 
 ////////////////////////////////////////////////////////////////////////////////
-FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage)
+FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FOnDemandInstallCacheUsage::FCasUsage& CasUsage)
 {
-	Sb.Appendf(TEXT("MaxSize=%.2lf MiB, TotalSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB, ReferencedSize=%.2lf MiB, FragmentedChunksSize=%.2lf MiB"),
-		double(CacheUsage.MaxSize) / 1024.0 / 1024.0,
-		double(CacheUsage.TotalSize) / 1024.0 / 1024.0,
-		double(CacheUsage.ReferencedBlockSize) / 1024.0 / 1024.0,
-		double(CacheUsage.ReferencedSize) / 1024.0 / 1024.0,
-		double(CacheUsage.FragmentedChunksSize) / 1024.0 / 1024.0);
+	if (!CasUsage.IsValid())
+	{
+		return Sb;
+	}
+
+	Sb.Appendf("CAS=%ls, MaxSize=%.2lf MiB, TotalSize=%.2lf MiB, ReferencedBlockSize=%.2lf MiB, ReferencedSize=%.2lf MiB, FragmentedChunksSize=%.2lf MiB",
+		LexToString(CasUsage.CasType),
+		double(CasUsage.MaxSize) / 1024.0 / 1024.0,
+		double(CasUsage.TotalSize) / 1024.0 / 1024.0,
+		double(CasUsage.ReferencedBlockSize) / 1024.0 / 1024.0,
+		double(CasUsage.ReferencedSize) / 1024.0 / 1024.0,
+		double(CasUsage.FragmentedChunksSize) / 1024.0 / 1024.0);
+
+	return Sb;
+}
+
+FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage)
+{
+	for (const FOnDemandInstallCacheUsage::FCasUsage& CasUsage : CacheUsage.CasUsage)
+	{
+		Sb << CasUsage << TEXTVIEW("\n");
+	}
 
 	return Sb;
 }
 
 ////////////////////////////////////////////////////////////////////////////////
-FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandStreamingCacheUsage& CacheUsage)
+FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FOnDemandStreamingCacheUsage& CacheUsage)
 {
-	Sb.Appendf(TEXT("MaxSize=%.2lf MiB, TotalSize=%.2lf MiB"),
+	Sb.Appendf("MaxSize=%.2lf MiB, TotalSize=%.2lf MiB",
 		double(CacheUsage.MaxSize) / 1024.0 / 1024.0, double(CacheUsage.TotalSize) / 1024.0 / 1024.0);
 	return Sb;
 }

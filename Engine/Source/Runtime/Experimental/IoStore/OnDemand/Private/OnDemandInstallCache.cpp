@@ -2583,7 +2583,7 @@ public:
 	virtual void								UpdateLastAccess(
 													TConstArrayView<FIoHash> ChunkHashes, 
 													TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty) override;
-	virtual FOnDemandInstallCacheUsage			GetCacheUsage(EOnDemandInstallCasType CasType) override;
+	virtual FOnDemandInstallCacheUsage			GetCacheUsage() override;
 	virtual bool								IsCasEnabled(EOnDemandInstallCasType CasType) const override;
 
 private:
@@ -4712,56 +4712,63 @@ void FOnDemandInstallCache::UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashe
 	}
 }
 
-FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage(EOnDemandInstallCasType CasType)
+FOnDemandInstallCacheUsage FOnDemandInstallCache::GetCacheUsage()
 {
 	// If this is called from a thread other than the OnDemandIoStore tick thread
 	// then its possible the block info and containers may not be in sync with each other
 	// or the current state of the tick thread.
 	// This should only be used for debugging and telemetry purposes.
 
-	FCacheState* CacheState = GetCacheState(CasType);
-	if (CacheState == nullptr)
+	FOnDemandInstallCacheUsage CacheUsage;
+
+	for (EOnDemandInstallCasType CasType : TEnumRange<EOnDemandInstallCasType>())
 	{
-		return FOnDemandInstallCacheUsage();
-	}
+		FOnDemandInstallCacheUsage::FCasUsage& CasUsage = CacheUsage.CasUsage[CasType];
+		CasUsage.CasType = CasType;
 
-	FCasBlockInfoMap	BlockInfo;
-	const uint64		TotalCachedBytes = CacheState->Cas.GetBlockInfo(BlockInfo);
-
-	TArray<FSharedOnDemandContainer>	Containers;
-	TArray<TBitArray<>>					ChunkEntryIndices;
-	IoStore.GetReferencedContent(Containers, ChunkEntryIndices);
-	check(Containers.Num() == ChunkEntryIndices.Num());
-
-	uint64 ReferencedBytes = 0;
-	AddReferencesToBlocks(*CacheState, Containers, ChunkEntryIndices, BlockInfo, ReferencedBytes);
-
-	uint64 FragmentedBytes = 0;
-	uint64 ReferencedBlockBytes = 0;
-	for (const TPair<FCasBlockId, FCasBlockInfo>& Kv : BlockInfo)
-	{
-		const FCasBlockId BlockId = Kv.Key;
-		const FCasBlockInfo& Info = Kv.Value;
-
-		if (Info.RefSize < Info.FileSize)
+		FCacheState* CacheState = GetCacheState(CasType);
+		if (CacheState == nullptr)
 		{
-			FragmentedBytes += (Info.FileSize - Info.RefSize);
+			continue;
 		}
 
-		if (Info.RefSize > 0)
+		FCasBlockInfoMap	BlockInfo;
+		const uint64		TotalCachedBytes = CacheState->Cas.GetBlockInfo(BlockInfo);
+
+		TArray<FSharedOnDemandContainer>	Containers;
+		TArray<TBitArray<>>					ChunkEntryIndices;
+		IoStore.GetReferencedContent(Containers, ChunkEntryIndices);
+		check(Containers.Num() == ChunkEntryIndices.Num());
+
+		uint64 ReferencedBytes = 0;
+		AddReferencesToBlocks(*CacheState, Containers, ChunkEntryIndices, BlockInfo, ReferencedBytes);
+
+		uint64 FragmentedBytes = 0;
+		uint64 ReferencedBlockBytes = 0;
+		for (const TPair<FCasBlockId, FCasBlockInfo>& Kv : BlockInfo)
 		{
-			ReferencedBlockBytes += Info.FileSize;
+			const FCasBlockId BlockId = Kv.Key;
+			const FCasBlockInfo& Info = Kv.Value;
+
+			if (Info.RefSize < Info.FileSize)
+			{
+				FragmentedBytes += (Info.FileSize - Info.RefSize);
+			}
+
+			if (Info.RefSize > 0)
+			{
+				ReferencedBlockBytes += Info.FileSize;
+			}
 		}
+
+		CasUsage.MaxSize = CacheState->MaxCacheSize;
+		CasUsage.TotalSize = TotalCachedBytes;
+		CasUsage.ReferencedBlockSize = ReferencedBlockBytes;
+		CasUsage.ReferencedSize = ReferencedBytes;
+		CasUsage.FragmentedChunksSize = FragmentedBytes;
 	}
 
-	return FOnDemandInstallCacheUsage
-	{
-		.MaxSize = CacheState->MaxCacheSize,
-		.TotalSize = TotalCachedBytes,
-		.ReferencedBlockSize = ReferencedBlockBytes,
-		.ReferencedSize = ReferencedBytes,
-		.FragmentedChunksSize = FragmentedBytes,
-	};
+	return CacheUsage;
 }
 
 bool FOnDemandInstallCache::IsCasEnabled(EOnDemandInstallCasType CasType) const

@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Containers/StringFwd.h"
 #include "Containers/SharedString.h"
+#include "Containers/StaticArray.h"
 #include "Experimental/UnifiedError/UnifiedError.h"
 #include "IO/OnDemandHostGroup.h"
 #include "IO/OnDemandToc.h"
@@ -525,7 +526,6 @@ ENUM_CLASS_FLAGS(EOnDemandGetCacheUsageOptions);
 /** Arguments for getting the install cache usage. */
 struct FOnDemandGetCacheUsageArgs
 {
-	EOnDemandInstallCasType CasType = EOnDemandInstallCasType::General;
 	EOnDemandGetCacheUsageOptions Options = EOnDemandGetCacheUsageOptions::None;
 };
 
@@ -539,16 +539,26 @@ struct FOnDemandInstallHandleCacheUsage
 /** Holds information about the install cache usage */
 struct FOnDemandInstallCacheUsage
 {
-	uint64 MaxSize = 0;
-	uint64 TotalSize = 0;
-	uint64 ReferencedBlockSize = 0;
-	uint64 ReferencedSize = 0;
-	uint64 FragmentedChunksSize = 0;
+	struct FCasUsage
+	{
+		uint64 MaxSize = 0;
+		uint64 TotalSize = 0;
+		uint64 ReferencedBlockSize = 0;
+		uint64 ReferencedSize = 0;
+		uint64 FragmentedChunksSize = 0;
+		EOnDemandInstallCasType CasType = EOnDemandInstallCasType::None;
+
+		bool IsValid() const { return CasType != EOnDemandInstallCasType::None && MaxSize != 0; }
+
+		UE_API friend FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FCasUsage& CasUsage);
+	};
+
+	TStaticArray<FCasUsage, EOnDemandInstallCasType::Count> CasUsage;
 
 	// Only populated if DumpHandlesToResults is specified
 	TArray<FOnDemandInstallHandleCacheUsage> ReferencedBytesByHandle;
 
-	UE_API friend FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage);
+	UE_API friend FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FOnDemandInstallCacheUsage& CacheUsage);
 };
 
 /** Holds information about the streaming cache usage */
@@ -557,7 +567,7 @@ struct FOnDemandStreamingCacheUsage
 	uint64 MaxSize = 0;
 	uint64 TotalSize = 0;
 
-	UE_API friend FStringBuilderBase& operator<<(FStringBuilderBase& Sb, const FOnDemandStreamingCacheUsage& CacheUsage);
+	UE_API friend FUtf8StringBuilderBase& operator<<(FUtf8StringBuilderBase& Sb, const FOnDemandStreamingCacheUsage& CacheUsage);
 };
 
 /** Holds information about install and streaming cache usage */

@@ -38,7 +38,7 @@ public:
 	virtual FResult								Flush(EOnDemandInstallCasType CasType) = 0;
 	virtual FResult								FlushLastAccess(const TStaticArray<bool, EOnDemandInstallCasType::Count>& bFlushCasLastAccess) = 0;
 	virtual void								UpdateLastAccess(TConstArrayView<FIoHash> ChunkHashes, TStaticArray<bool, EOnDemandInstallCasType::Count>& bInOutLastAccessDirty) = 0;
-	virtual FOnDemandInstallCacheUsage			GetCacheUsage(EOnDemandInstallCasType CasType) = 0;
+	virtual FOnDemandInstallCacheUsage			GetCacheUsage() = 0;
 	virtual bool								IsCasEnabled(EOnDemandInstallCasType CasType) const = 0;
 };
 
