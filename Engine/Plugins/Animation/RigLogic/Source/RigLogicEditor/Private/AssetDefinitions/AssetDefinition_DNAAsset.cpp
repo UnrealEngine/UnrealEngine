@@ -33,7 +33,7 @@ namespace MenuExtention_SkelMeshDNAAsset
 		if(!DNAImporter->ImportDNAWithPrompt(SkeletalMeshes))
 		{
 			const FText Message = LOCTEXT("DNAImportFromSkeletalMeshMenuFail", "Importing of DNA failed");
-			UE_LOGFMT(LogDNAAssetDefinition, Error, "{}", *Message.ToString());
+			UE_LOGFMT(LogDNAAssetDefinition, Error, "{Name}", *Message.ToString());
 		}
 	}
 
