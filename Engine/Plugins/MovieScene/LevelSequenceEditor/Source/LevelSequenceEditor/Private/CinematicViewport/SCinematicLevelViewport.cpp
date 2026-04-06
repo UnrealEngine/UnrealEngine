@@ -22,6 +22,7 @@
 #include "CinematicViewport/CinematicViewportCommands.h"
 #include "CinematicViewport/SCinematicTransportRange.h"
 #include "CinematicViewport/FilmOverlays.h"
+#include "FilmOverlayToolkit.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Fonts/FontMeasure.h"
 #include "AssetEditorViewportLayout.h"
@@ -93,11 +94,6 @@ void AddOverlayOptionsEntry(UToolMenu* InMenu)
 				{
 					TSharedRef<SFilmOverlayOptions> FilmOverlayOptions =
 						SNew(SFilmOverlayOptions, CinematicLevelViewportPinned->GetOverlayWidget()).IsComboButton(false);
-
-					if (TSharedPtr<FUICommandList> CommandList = CinematicLevelViewportPinned->GetCommandList())
-					{
-						FilmOverlayOptions->BindCommands(CommandList.ToSharedRef());
-					}
 
 					Submenu->AddMenuEntry(
 						"FilmOverlay", FToolMenuEntry::InitWidget("FilmOverlay", FilmOverlayOptions, FText())
@@ -354,6 +350,49 @@ void SCinematicLevelViewport::Construct(const FArguments& InArgs)
 	FLevelSequenceEditorCommands::Register();
 
 	OverlayWidget = SNew(SFilmOverlay).Visibility(EVisibility::HitTestInvisible);
+
+	// Register default overlays and bind overlay shortcuts to persistent objects so the shortcuts
+	// continue to work after toolbar refreshes (e.g. after Save All) destroy transient SFilmOverlayOptions.
+	SFilmOverlayOptions::RegisterDefaultOverlays();
+	{
+		const FCinematicViewportCommands& Commands = FCinematicViewportCommands::Get();
+		TWeakPtr<SFilmOverlay> WeakOverlay = OverlayWidget;
+
+		auto MakePrimaryAction = [WeakOverlay](FName OverlayName) -> FExecuteAction
+		{
+			return FExecuteAction::CreateLambda([WeakOverlay, OverlayName]
+			{
+				if (TSharedPtr<SFilmOverlay> Pinned = WeakOverlay.Pin())
+				{
+					Pinned->SetPrimaryFilmOverlay(OverlayName);
+				}
+			});
+		};
+
+		auto MakeToggleAction = [](FName OverlayName) -> FExecuteAction
+		{
+			return FExecuteAction::CreateLambda([OverlayName]
+			{
+				if (const TSharedPtr<IFilmOverlay>* Overlay = UFilmOverlayToolkit::GetToggleableFilmOverlays().Find(OverlayName))
+				{
+					if (Overlay->IsValid())
+					{
+						(*Overlay)->SetEnabled(!(*Overlay)->IsEnabled());
+					}
+				}
+			});
+		};
+
+		CommandList->MapAction(Commands.Disabled,    MakePrimaryAction(NAME_None));
+		CommandList->MapAction(Commands.Grid3x3,     MakePrimaryAction(FName("Grid3x3")));
+		CommandList->MapAction(Commands.Grid2x2,     MakePrimaryAction(FName("Grid2x2")));
+		CommandList->MapAction(Commands.Crosshair,   MakePrimaryAction(FName("Crosshair")));
+		CommandList->MapAction(Commands.Rabatment,   MakePrimaryAction(FName("Rabatment")));
+		CommandList->MapAction(Commands.ActionSafe,  MakeToggleAction(FName("ActionSafe")));
+		CommandList->MapAction(Commands.TitleSafe,   MakeToggleAction(FName("TitleSafe")));
+		CommandList->MapAction(Commands.CustomSafe,  MakeToggleAction(FName("CustomSafe")));
+		CommandList->MapAction(Commands.Letterbox,   MakeToggleAction(FName("LetterBox")));
+	}
 
 	DecoratedTransportControls = SNew(SHorizontalBox)
 		+ SHorizontalBox::Slot()
