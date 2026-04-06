@@ -3,6 +3,7 @@
 #include "SandboxListViewModel.h"
 
 #include "FilterSandboxViewModel.h"
+#include "SandboxColumns.h"
 #include "SandboxListItem.h"
 #include "Templates/SharedPointer.h"
 
@@ -32,10 +33,46 @@ FSandboxListViewModel::~FSandboxListViewModel()
 
 TArray<FName> FSandboxListViewModel::GetDisplayedColumns() const
 {
-	// For now all columns are visible. In the future, we may allow the user to hide columns.
 	TArray<FName> ColumnIds;
-	Columns.GenerateKeyArray(ColumnIds);
+	for (const auto& Pair : Columns)
+	{
+		if (!HiddenColumns.Contains(Pair.Key))
+		{
+			ColumnIds.Add(Pair.Key);
+		}
+	}
 	return ColumnIds;
+}
+
+bool FSandboxListViewModel::IsColumnVisible(FName InColumnName) const
+{
+	return !HiddenColumns.Contains(InColumnName);
+}
+
+void FSandboxListViewModel::SetColumnVisibility(FName InColumnName, bool bIsVisible)
+{
+	// Name column cannot be hidden
+	if (InColumnName == NameSandboxColumn)
+	{
+		return;
+	}
+
+	const bool bIsCurrentlyVisible = !HiddenColumns.Contains(InColumnName);
+	if (bIsVisible == bIsCurrentlyVisible)
+	{
+		return;
+	}
+
+	if (bIsVisible)
+	{
+		HiddenColumns.Remove(InColumnName);
+	}
+	else
+	{
+		HiddenColumns.Add(InColumnName);
+	}
+
+	OnItemsChangedDelegate.Broadcast();
 }
 
 EColumnSortPriority::Type FSandboxListViewModel::GetSortPriority(FName InColumnName) const

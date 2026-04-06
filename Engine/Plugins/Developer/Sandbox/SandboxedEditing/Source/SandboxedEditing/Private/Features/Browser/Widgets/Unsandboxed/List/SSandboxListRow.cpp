@@ -32,7 +32,7 @@ TSharedRef<SWidget> SSandboxListRow::GenerateWidgetForColumn(const FName& InColu
 			)
 		);
 	}
-	
+
 	checkNoEntry();
 	return SNullWidget::NullWidget;
 }

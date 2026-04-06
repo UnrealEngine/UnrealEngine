@@ -26,9 +26,15 @@ public:
 	
 	/** @return The items to display */
 	const TArray<TSharedPtr<FSandboxListItem>>& GetItems() const { return FilteredItems; }
-	
-	/** @return The columns that should be displayed. */
+
+	/** @return The columns that should be displayed (taking visibility into account). */
 	TArray<FName> GetDisplayedColumns() const;
+
+	/** @return Whether a column is visible. Name column is always visible. */
+	bool IsColumnVisible(FName InColumnName) const;
+
+	/** Sets whether a column is visible. Name column cannot be hidden. */
+	void SetColumnVisibility(FName InColumnName, bool bIsVisible);
 	
 	/** @return The priority with which the column is sorted. */
 	EColumnSortPriority::Type GetSortPriority(FName InColumnName) const;
@@ -49,7 +55,10 @@ private:
 	
 	/** All columns that can ever be displayed. */
 	const TMap<FName, TSharedRef<ISandboxColumnBehavior>> Columns;
-	
+
+	/** Tracks which columns are visible. Name column is always visible. */
+	TSet<FName> HiddenColumns;
+
 	/** Contains all items. */
 	TArray<TSharedPtr<FSandboxListItem>> AllUnfilteredItems;
 	/** A filtered version of AllUnfilteredItems. */

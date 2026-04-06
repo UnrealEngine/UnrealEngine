@@ -3,7 +3,9 @@
 #include "SSandboxListView.h"
 
 #include "Features/Browser/Commands/BrowserCommands.h"
+#include "Features/Browser/ViewModels/List/ISandboxColumnBehavior.h"
 #include "Features/Browser/ViewModels/List/ISandboxColumnWidgetFactory.h"
+#include "Features/Browser/ViewModels/List/SandboxColumns.h"
 #include "Features/Browser/ViewModels/List/SandboxListItem.h"
 #include "Features/Browser/ViewModels/List/SandboxListViewModel.h"
 #include "Features/Browser/ViewModels/SandboxControlsViewModel.h"
@@ -13,6 +15,8 @@
 #include "SSandboxListRow.h"
 #include "SandboxedEditingStyle.h"
 #include "Utils/BreakBehavior.h"
+#include "Widgets/Input/SCheckBox.h"
+#include "Widgets/Input/SComboButton.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/SOverlay.h"
@@ -112,8 +116,9 @@ int32 SSandboxListView::NumSelected() const
 
 TSharedRef<SHeaderRow> SSandboxListView::MakeHeaderRow()
 {
-	const TSharedRef<SHeaderRow> HeaderRow = SNew(SHeaderRow);
-		
+	const TSharedRef<SHeaderRow> HeaderRow = SNew(SHeaderRow)
+		.CanSelectGeneratedColumn(true);
+
 	for (FName ColumnId : ListViewModel->GetDisplayedColumns())
 	{
 		if (const TSharedRef<ISandboxColumnWidgetFactory>* Factory = ColumnFactoryMap.Find(ColumnId))
@@ -121,8 +126,53 @@ TSharedRef<SHeaderRow> SSandboxListView::MakeHeaderRow()
 			HeaderRow->AddColumn(Factory->Get().MakeColumnArguments());
 		}
 	}
-	
+
 	return HeaderRow;
+}
+
+TSharedRef<SWidget> SSandboxListView::MakeColumnVisibilityMenu()
+{
+	FMenuBuilder MenuBuilder(true, nullptr);
+
+	MenuBuilder.BeginSection(TEXT("Columns"), LOCTEXT("Columns", "Columns"));
+	{
+		// Add checkbox for each column
+		for (const auto& Pair : ColumnFactoryMap)
+		{
+			const FName ColumnId = Pair.Key;
+
+			// Get column label
+			SHeaderRow::FColumn::FArguments ColumnArgs = Pair.Value->MakeColumnArguments();
+			const FText ColumnLabel = ColumnArgs._DefaultLabel.Get();
+
+			MenuBuilder.AddMenuEntry(
+				ColumnLabel,
+				FText::GetEmpty(),
+				FSlateIcon(),
+				FUIAction(
+					FExecuteAction::CreateLambda([this, ColumnId]()
+					{
+						const bool bIsVisible = ListViewModel->IsColumnVisible(ColumnId);
+						ListViewModel->SetColumnVisibility(ColumnId, !bIsVisible);
+					}),
+					FCanExecuteAction::CreateLambda([ColumnId]()
+					{
+						// Name column cannot be hidden
+						return ColumnId != NameSandboxColumn;
+					}),
+					FIsActionChecked::CreateLambda([this, ColumnId]()
+					{
+						return ListViewModel->IsColumnVisible(ColumnId);
+					})
+				),
+				NAME_None,
+				EUserInterfaceActionType::ToggleButton
+			);
+		}
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
 }
 
 TSharedRef<ITableRow> SSandboxListView::OnGenerateRow(TSharedPtr<FSandboxListItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable)

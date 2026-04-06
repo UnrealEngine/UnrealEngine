@@ -15,6 +15,7 @@ class ISandboxColumnWidgetFactory;
 using FSandboxColumnFactoryMap = TMap<FName, TSharedRef<ISandboxColumnWidgetFactory>>;
 
 constexpr FLazyName NameSandboxColumn(TEXT("NameSandboxColumn"));
+constexpr FLazyName DescriptionSandboxColumn(TEXT("DescriptionSandboxColumn"));
 constexpr FLazyName VersionSandboxNameColumn(TEXT("VersionSandboxNameColumn"));
 constexpr FLazyName LastModifiedSandboxColumn(TEXT("LastModifiedSandboxColumn"));
 }

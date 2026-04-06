@@ -91,7 +91,10 @@ private:
 	
 	/** @return The header row to display at the top of the table */
 	TSharedRef<SHeaderRow> MakeHeaderRow();
-	
+
+	/** @return Column visibility menu content */
+	TSharedRef<SWidget> MakeColumnVisibilityMenu();
+
 	/** @return Widget for the items */
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FSandboxListItem> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
 	/** Loads the clicked sandbox */

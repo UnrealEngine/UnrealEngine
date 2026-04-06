@@ -58,6 +58,8 @@ void FSandboxedEditingStyle::RegisterBrowserStyle()
 	Set("SandboxedEditing.Browser.RowPadding", FMargin(0.f, 4.f));
 	Set("SandboxedEditing.Browser.NameColumn.Padding", FMargin(16.f, 0.f, 0.f, 0.f));
 	Set("SandboxedEditing.Browser.NameColumn.FillWidth", 2.f);
+	Set("SandboxedEditing.Browser.DescriptionColumn.Padding", FMargin(8.f, 0.f, 0.f, 0.f));
+	Set("SandboxedEditing.Browser.DescriptionColumn.FillWidth", 3.f);
 	Set("SandboxedEditing.Browser.VersionColumn.Padding", FMargin(8.f, 0.f, 0.f, 0.f));
 	Set("SandboxedEditing.Browser.VersionColumn.FillWidth", 1.f);
 	Set("SandboxedEditing.Browser.LastModifiedColumn.Padding", FMargin(8.f, 0.f, 0.f, 0.f));

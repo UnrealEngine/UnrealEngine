@@ -8,6 +8,7 @@
 #include "ViewModels/SandboxControlsViewModel.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/SSandboxedEditingRoot.h"
+#include "Widgets/Unsandboxed/List/Columns/DescriptionSandboxColumn.h"
 #include "Widgets/Unsandboxed/List/Columns/LastModifiedSandboxColumn.h"
 #include "Widgets/Unsandboxed/List/Columns/NameSandboxColumn.h"
 #include "Widgets/Unsandboxed/List/Columns/VersionSandboxColumn.h"
@@ -28,17 +29,20 @@ static void MakeSandboxColumns(
 	)
 {
 	const TSharedRef<FNameSandboxColumn> Name = MakeShared<FNameSandboxColumn>(InControlsViewModel);
+	const TSharedRef<FDescriptionSandboxColumn> Description = MakeShared<FDescriptionSandboxColumn>();
 	const TSharedRef<FVersionSandboxColumn> Version = MakeShared<FVersionSandboxColumn>();
 	const TSharedRef<FLastModifiedSandboxColumn> LastModified = MakeShared<FLastModifiedSandboxColumn>();
 	OutBehaviors = TMap<FName, TSharedRef<ISandboxColumnBehavior>>
 	{
 		{ NameSandboxColumn, Name },
+		{ DescriptionSandboxColumn, Description },
 		{ VersionSandboxNameColumn, Version },
 		{ LastModifiedSandboxColumn, LastModified }
 	};
 	OutFactories = TMap<FName, TSharedRef<ISandboxColumnWidgetFactory>>
 	{
 		{ NameSandboxColumn, Name },
+		{ DescriptionSandboxColumn, Description },
 		{ VersionSandboxNameColumn, Version },
 		{ LastModifiedSandboxColumn, LastModified }
 	};
