@@ -3869,19 +3869,6 @@ public:
 		{
 			Initializer.DepthStencilState->AddRef();
 		}
-
-		if (Initializer.BlendState)
-		{
-			Initializer.BlendState->AddRef();
-		}
-		if (Initializer.RasterizerState)
-		{
-			Initializer.RasterizerState->AddRef();
-		}
-		if (Initializer.DepthStencilState)
-		{
-			Initializer.DepthStencilState->AddRef();
-		}
 	}
 
 	void CompilePSOInternal()
@@ -3991,19 +3978,6 @@ public:
 		{
 			Initializer.BoundShaderState.GetGeometryShader()->Release();
 		}
-		if (Initializer.BlendState)
-		{
-			Initializer.BlendState->Release();
-		}
-		if (Initializer.RasterizerState)
-		{
-			Initializer.RasterizerState->Release();
-		}
-		if (Initializer.DepthStencilState)
-		{
-			Initializer.DepthStencilState->Release();
-		}
-
 		if (Initializer.BlendState)
 		{
 			Initializer.BlendState->Release();
