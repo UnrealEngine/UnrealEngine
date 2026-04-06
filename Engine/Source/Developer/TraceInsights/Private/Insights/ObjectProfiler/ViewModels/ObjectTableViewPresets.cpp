@@ -7,6 +7,7 @@
 #include "InsightsCore/Table/Widgets/STableTreeView.h"
 
 // TraceInsights
+#include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByObjectName.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByOuter.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTable.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectTableTreeView.h"
@@ -59,8 +60,7 @@ TSharedRef<ITableTreeViewPreset> FObjectTableViewPresets::CreateAssetViewPreset(
 			auto GroupingByObjectName = InAvailableGroupings.FindByPredicate(
 				[](TSharedPtr<FTreeNodeGrouping>& Grouping)
 				{
-					return Grouping->Is<FTreeNodeGroupingByPathBreakdown>() &&
-						Grouping->As<FTreeNodeGroupingByPathBreakdown>().GetColumnId() == FObjectTableColumns::ObjectNameColumnId;
+					return Grouping->Is<FObjectGroupingByObjectName>();
 				});
 			if (GroupingByObjectName)
 			{

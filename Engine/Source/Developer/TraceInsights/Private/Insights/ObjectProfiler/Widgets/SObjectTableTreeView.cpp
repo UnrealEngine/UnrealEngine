@@ -28,6 +28,7 @@
 #include "Insights/InsightsStyle.h"
 #include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
+#include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByObjectName.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectGroupingByOuter.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTable.h"
@@ -655,9 +656,8 @@ void SObjectTableTreeView::InternalCreateGroupings()
 
 	int32 Index = 1; // after the Flat ("All") grouping
 
+	AvailableGroupings.Insert(MakeShared<FObjectGroupingByObjectName>(), Index++);
 	AvailableGroupings.Insert(MakeShared<FObjectGroupingByOuter>(), Index++);
-	//AvailableGroupings.Insert(MakeShared<FUObjectByClassNodeGrouping>(SharedThis(this)), Index++);
-	//AvailableGroupings.Insert(MakeShared<FUObjectByPackageNodeGrouping>(SharedThis(this)), Index++);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
