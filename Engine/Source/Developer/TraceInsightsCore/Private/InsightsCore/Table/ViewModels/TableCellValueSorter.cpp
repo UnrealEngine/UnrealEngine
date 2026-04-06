@@ -13,7 +13,7 @@
 		{ \
 			return CancelSort(); \
 		} \
-		if (A->IsGroup() != B->IsGroup()) \
+		if (ShouldSortGroupsFirst() && A->IsGroup() != B->IsGroup()) \
 		{ \
 			return A->IsGroup(); \
 		} \
@@ -202,7 +202,7 @@ FSorterByBoolValue::FSorterByBoolValue(TSharedRef<FTableColumn> InColumnRef)
 		}
 	};
 
-	DescendingCompareDelegate = [&Column = * InColumnRef, this](const FBaseTreeNodePtr& A, const FBaseTreeNodePtr& B) -> bool
+	DescendingCompareDelegate = [&Column = *InColumnRef, this](const FBaseTreeNodePtr& A, const FBaseTreeNodePtr& B) -> bool
 	{
 		INSIGHTS_DEFAULT_PRESORTING_NODES(A, B)
 

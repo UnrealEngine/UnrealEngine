@@ -69,6 +69,9 @@ public:
 
 	virtual void SetAsyncOperationProgress(IAsyncOperationProgress* InAsyncOperationProgress) override { AsyncOperationProgress = InAsyncOperationProgress; }
 
+	bool ShouldSortGroupsFirst() const { return bShouldSortGroupsFirst; }
+	void SetShouldSortGroupsFirst(bool bOnOff) { bShouldSortGroupsFirst = bOnOff; }
+
 protected:
 	// Attempts to cancel the sort by throwing an exception. If exceptions are not available the return value is meant to be returned from sort predicates to speed up the sort.
 	UE_API bool CancelSort() const;
@@ -89,6 +92,8 @@ protected:
 	FTreeNodeCompareFunc DescendingCompareDelegate;
 
 	IAsyncOperationProgress* AsyncOperationProgress = nullptr;
+
+	bool bShouldSortGroupsFirst = true;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
