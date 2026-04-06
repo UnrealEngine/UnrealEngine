@@ -909,7 +909,7 @@ protected:
 	// Smooth weights data source and operator
 	TUniquePtr<UE::Geometry::TBoneWeightsDataSource<int32, float>> SmoothWeightsDataSource;
 	TUniquePtr<UE::Geometry::TSmoothBoneWeights<int32, float>> SmoothWeightsOp;
-	UE_API void InitializeSmoothWeightsOperator();
+	UE_API void InitializeSmoothWeightsOperator(const FDynamicMesh3& RestPoseMesh);
 
 	// vertex colors updated when switching current bone or initializing whole mesh
 	UE_API void UpdateVertexColorForAllVertices();

@@ -2621,7 +2621,7 @@ void USkinWeightsPaintTool::UpdateCurrentlyEditedMesh(const FDynamicMesh3& InDyn
 	bVertexColorsNeedUpdated = true;
 	
 	// update smooth operator (this must be done after PreviewMesh & Weights have been updated)
-	InitializeSmoothWeightsOperator();
+	InitializeSmoothWeightsOperator(InDynamicMesh);
 
 	// after any mesh change, the mirror tables will need rebuilt next time mirroring is used
 	MirrorData.SetNeedsReinitialized();
@@ -3360,18 +3360,13 @@ void USkinWeightsPaintTool::InitializeOctrees()
 	}
 }
 
-void USkinWeightsPaintTool::InitializeSmoothWeightsOperator()
+void USkinWeightsPaintTool::InitializeSmoothWeightsOperator(const FDynamicMesh3& RestPoseMesh)
 {
-	if (!ensure(PreviewMesh && PreviewMesh->GetMesh()))
-	{
-		return;
-	}
-
 	// NOTE: this could probably be initialized lazily as it's only used with the relax brush
-	const FDynamicMesh3* DynaMesh = PreviewMesh->GetMesh();
 	SmoothWeightsDataSource = MakeUnique<FPaintToolWeightsDataSource>(&Weights);
-	SmoothWeightsOp = MakeUnique<UE::Geometry::TSmoothBoneWeights<int32, float>>(DynaMesh, SmoothWeightsDataSource.Get());
+	SmoothWeightsOp = MakeUnique<UE::Geometry::TSmoothBoneWeights<int32, float>>(&RestPoseMesh, SmoothWeightsDataSource.Get());
 	SmoothWeightsOp->MinimumWeightThreshold = MinimumWeightThreshold;
+	SmoothWeightsOp->EdgeWeightMethod = UE::Geometry::ESmoothBoneWeightsEdgeWeightMethod::CotanWeights;
 }
 
 void USkinWeightsPaintTool::ApplyWeightEditsWithoutTransaction(const FMultiBoneWeightEdits& WeightEdits)
