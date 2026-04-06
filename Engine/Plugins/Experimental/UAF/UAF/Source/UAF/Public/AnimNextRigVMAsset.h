@@ -100,7 +100,14 @@ public:
 	// Call a function handle using a property bag as arguments.
 	UE_API void CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs);
 
-	// Get a function handle given its mangled event name
+	// Execute a parameterless function and copy its return value into OutReturnValue.
+	// The function must have exactly 1 arg (the return value output). Returns true on success.
+	UE_API bool ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, void* OutReturnValue, int32 ReturnValueSize);
+
+	// Get a function handle given its stable GUID
+	UE_API UE::UAF::FFunctionHandle GetFunctionHandle(const FGuid& InFunctionGuid) const;
+
+	// Get a function handle given its mangled event name (backward compat)
 	UE_API UE::UAF::FFunctionHandle GetFunctionHandle(FName InEventName) const;
 
 #if WITH_EDITOR

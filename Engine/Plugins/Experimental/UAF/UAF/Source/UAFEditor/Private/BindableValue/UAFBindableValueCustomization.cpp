@@ -12,7 +12,12 @@
 #include "UObject/UnrealType.h"
 #include "IPropertyUtilities.h"
 
+#include "AnimNextFunctionReference.h"
 #include "AnimNextRigVMAsset.h"
+#include "AnimNextRigVMAssetEditorData.h"
+#include "Common/SRigVMFunctionPicker.h"
+#include "Variables/SVariablePicker.h"
+#include "UncookedOnlyUtils.h"
 #include "Variables/SVariablePickerCombo.h"
 #include "Variables/VariablePickerArgs.h"
 #include "Variables/AnimNextVariableReference.h"
@@ -26,8 +31,14 @@
 #include "InstancedStructDetails.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "PropertyCustomizationHelpers.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Param/ParamCompatibility.h"
+#include "Param/ParamUtils.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
 
 #define LOCTEXT_NAMESPACE "UAFBindableValueCustomization"
 
@@ -154,6 +165,120 @@ FAnimNextParamType GetBindableParamType(const UScriptStruct* BindableStruct, TSh
 	}
 
 	return FAnimNextParamType();
+}
+
+/**
+ * Returns true if the function is bindable: 0 caller-provided inputs, exactly 1 output.
+ * (0 caller-provided inputs, at least 1 output).
+ * Input variable arguments (bIsInputVariable) are excluded — they are read
+ * from system variable storage by the wrapper event, not provided by the caller.
+ */
+bool IsFunctionBindable(const FRigVMGraphFunctionHeader& InHeader)
+{
+	int32 InputCount = 0;
+	int32 OutputCount = 0;
+	for (const FRigVMGraphFunctionArgument& Arg : InHeader.Arguments)
+	{
+		if (Arg.IsExecuteContext())
+		{
+			continue;
+		}
+		if (Arg.bIsInputVariable)
+		{
+			continue;
+		}
+		if (Arg.Direction == ERigVMPinDirection::Input || Arg.Direction == ERigVMPinDirection::IO)
+		{
+			InputCount++;
+		}
+		if (Arg.Direction == ERigVMPinDirection::Output || Arg.Direction == ERigVMPinDirection::IO)
+		{
+			OutputCount++;
+		}
+	}
+	return InputCount == 0 && OutputCount == 1;
+}
+
+/**
+ * Returns true if the function is bindable and its return type is compatible
+ * with InTargetType (supporting promotion/demotion with data loss, e.g. float↔double).
+ */
+bool IsFunctionCompatibleWithBindableType(const FRigVMGraphFunctionHeader& InHeader, const FAnimNextParamType& InTargetType)
+{
+	if (!IsFunctionBindable(InHeader))
+	{
+		return false;
+	}
+	if (!InTargetType.IsValid())
+	{
+		return true;
+	}
+	for (const FRigVMGraphFunctionArgument& Arg : InHeader.Arguments)
+	{
+		if (!Arg.IsExecuteContext() && !Arg.bIsInputVariable && Arg.Direction == ERigVMPinDirection::Output)
+		{
+			FRigVMTemplateArgumentType RigVMArgType(Arg.CPPType, Arg.CPPTypeObject.Get());
+			FAnimNextParamType ReturnType = FAnimNextParamType::FromRigVMTemplateArgument(RigVMArgType);
+			return UE::UAF::FParamUtils::GetCompatibility(InTargetType, ReturnType).IsCompatibleWithDataLoss();
+		}
+	}
+	return false;
+}
+
+enum class EFunctionBindingStatus { Valid, FunctionNotFound, ReturnTypeIncompatible };
+
+EFunctionBindingStatus ValidateFunctionBinding(
+	const FAnimNextFunctionReference& InFunction,
+	const FAnimNextParamType& InTargetType,
+	const UUAFRigVMAsset* InAsset,
+	FName* OutResolvedName = nullptr)
+{
+	if (!InAsset)
+	{
+		return EFunctionBindingStatus::FunctionNotFound;
+	}
+
+	const UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset);
+	if (!EditorData)
+	{
+		return EFunctionBindingStatus::FunctionNotFound;
+	}
+
+	// Only validate against public functions — private functions are not compiled
+	// into FunctionData and cannot be called at runtime.
+	FRigVMGraphFunctionHeaderArray AllHeaders;
+	TMap<FAssetData, FRigVMGraphFunctionHeaderArray> PublicExports;
+	UE::UAF::UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(UE::UAF::AnimNextPublicGraphFunctionsExportsRegistryTag, PublicExports);
+	if (const FRigVMGraphFunctionHeaderArray* AssetPublicHeaders = PublicExports.Find(FAssetData(InAsset)))
+	{
+		AllHeaders.Headers.Append(AssetPublicHeaders->Headers);
+	}
+
+	// Match by GUID first (rename-robust), fall back to name if GUID is invalid (legacy data)
+	const FGuid& FunctionGuid = InFunction.GetFunctionGuid();
+	FString FuncName = InFunction.GetEventName().ToString();
+	FuncName.RemoveFromStart(TEXT("__InternalCall_"));
+
+	for (const FRigVMGraphFunctionHeader& Header : AllHeaders.Headers)
+	{
+		const bool bMatches = FunctionGuid.IsValid()
+			? (Header.Variant.Guid == FunctionGuid)
+			: (Header.Name == FName(*FuncName));
+
+		if (bMatches)
+		{
+			if (OutResolvedName)
+			{
+				*OutResolvedName = Header.Name;
+			}
+			if (IsFunctionCompatibleWithBindableType(Header, InTargetType))
+			{
+				return EFunctionBindingStatus::Valid;
+			}
+			return EFunctionBindingStatus::ReturnTypeIncompatible;
+		}
+	}
+	return EFunctionBindingStatus::FunctionNotFound;
 }
 
 } // anonymous namespace
@@ -305,10 +430,18 @@ void FBindableValueCustomization::CustomizeHeader(
 
 			if (const UUAFRigVMAsset* Asset = Cast<UUAFRigVMAsset>(Object))
 			{
+				if (!CurrentRigVMAsset.IsValid())
+				{
+					CurrentRigVMAsset = Asset;
+				}
 				FilterAssets.AddUnique(Asset);
 			}
 			if (const UUAFRigVMAsset* OuterAsset = Object->GetTypedOuter<UUAFRigVMAsset>())
 			{
+				if (!CurrentRigVMAsset.IsValid())
+				{
+					CurrentRigVMAsset = OuterAsset;
+				}
 				FilterAssets.AddUnique(OuterAsset);
 			}
 		}
@@ -545,6 +678,26 @@ void FBindableValueCustomization::CustomizeHeader(
 		}
 	}
 
+	// Validate function binding once at widget creation time (not per-frame).
+	// Also resolve the current display name from GUID (handles function renames).
+	EFunctionBindingStatus CachedFunctionStatus = EFunctionBindingStatus::Valid;
+	FName CachedFunctionDisplayName;
+	PropertyHandle->EnumerateConstRawData(
+		[&CachedFunctionStatus, &CachedFunctionDisplayName, TargetParamType, WeakAsset = CurrentRigVMAsset](const void* RawData, const int32, const int32) -> bool
+		{
+			const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
+			if (const FUAFPropertyBinding* B = Base->GetBinding())
+			{
+				if (B->SourceType == EUAFBindingSourceType::Function && !B->SourceFunction.IsNone())
+				{
+					CachedFunctionStatus = ValidateFunctionBinding(
+						B->SourceFunction, TargetParamType, Cast<UUAFRigVMAsset>(WeakAsset.Get()),
+						&CachedFunctionDisplayName);
+				}
+			}
+			return false;
+		});
+
 	InHeaderRow
 	.NameContent()
 	[
@@ -570,35 +723,14 @@ void FBindableValueCustomization::CustomizeHeader(
 			]
 		]
 
-		// Variable picker combo.
+		// Binding picker combo (tabbed: Variables | Functions).
 		+ SHorizontalBox::Slot()
 		.AutoWidth()
 		.VAlign(VAlign_Center)
 		.Padding(4.f, 0.f, 0.f, 0.f)
 		[
-			SNew(SVariablePickerCombo)
-			.PickerArgs(PickerArgs)
-			.OnGetVariableReference_Lambda([this]() -> FAnimNextSoftVariableReference
-			{
-				FAnimNextSoftVariableReference Result;
-				PropertyHandle->EnumerateConstRawData(
-					[&Result](const void* RawData, const int32, const int32) -> bool
-					{
-						const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
-						if (const FUAFPropertyBinding* Binding = Base->GetBinding())
-						{
-							Result = FAnimNextSoftVariableReference(Binding->SourceVariable);
-						}
-						return false; // first instance only
-					});
-				return Result;
-			})
-			.OnGetVariableType_Lambda([TargetParamType]() -> FAnimNextParamType
-			{
-				return TargetParamType;
-			})
-			// Show the full path (e.g. "TestVector.X") for sub-property bindings.
-			.VariableName_Lambda([Handle = PropertyHandle]() -> FText
+			SNew(SComboButton)
+			.ToolTipText_Lambda([Handle = PropertyHandle]() -> FText
 			{
 				FText Result;
 				Handle->EnumerateConstRawData(
@@ -607,17 +739,201 @@ void FBindableValueCustomization::CustomizeHeader(
 						const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
 						if (const FUAFPropertyBinding* B = Base->GetBinding())
 						{
-							FString DisplayName = B->SourceVariable.GetName().ToString();
-							if (B->SourceType == EUAFBindingSourceType::SubProperty
-								&& B->SubPropertyPath.NumSegments() > 0)
+							if (B->SourceType == EUAFBindingSourceType::Function && !B->SourceFunction.IsNone())
 							{
-								DisplayName += TEXT(".") + B->SubPropertyPath.ToString();
+								Result = FText::FromName(B->SourceFunction.GetEventName());
 							}
-							Result = FText::FromString(DisplayName);
+							else if (!B->SourceVariable.IsNone())
+							{
+								Result = FText::FromName(B->SourceVariable.GetName());
+							}
 						}
-						return false; // first instance only
+						return false;
 					});
 				return Result;
+			})
+			.ButtonContent()
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Center)
+				.Padding(0.f, 2.f, 2.f, 2.f)
+				[
+					SNew(SImage)
+					.Image_Lambda([Handle = PropertyHandle, TargetParamType, CachedFunctionStatus]() -> const FSlateBrush*
+					{
+						bool bIsFunctionBinding = false;
+						Handle->EnumerateConstRawData(
+							[&bIsFunctionBinding](const void* RawData, const int32, const int32) -> bool
+							{
+								const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
+								if (const FUAFPropertyBinding* B = Base->GetBinding())
+								{
+									bIsFunctionBinding = B->SourceType == EUAFBindingSourceType::Function && !B->SourceFunction.IsNone();
+								}
+								return false;
+							});
+						if (bIsFunctionBinding)
+						{
+							if (CachedFunctionStatus != EFunctionBindingStatus::Valid)
+							{
+								return FAppStyle::GetBrush(TEXT("Icons.WarningWithColor"));
+							}
+							return FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x"));
+						}
+						FEdGraphPinType PinType = UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(TargetParamType);
+						return FBlueprintEditorUtils::GetIconFromPin(PinType, true);
+					})
+					.ColorAndOpacity_Lambda([Handle = PropertyHandle, TargetParamType, CachedFunctionStatus]() -> FSlateColor
+					{
+						bool bIsFunctionBinding = false;
+						Handle->EnumerateConstRawData(
+							[&bIsFunctionBinding](const void* RawData, const int32, const int32) -> bool
+							{
+								const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
+								if (const FUAFPropertyBinding* B = Base->GetBinding())
+								{
+									bIsFunctionBinding = B->SourceType == EUAFBindingSourceType::Function && !B->SourceFunction.IsNone();
+								}
+								return false;
+							});
+						if (bIsFunctionBinding && CachedFunctionStatus != EFunctionBindingStatus::Valid)
+						{
+							return FLinearColor::Red;
+						}
+						FEdGraphPinType PinType = UE::UAF::UncookedOnly::FUtils::GetPinTypeFromParamType(TargetParamType);
+						return GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(PinType);
+					})
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.HAlign(HAlign_Left)
+				.Padding(0.f, 2.f, 0.f, 2.f)
+				[
+					SNew(STextBlock)
+					.TextStyle(&FCoreStyle::Get().GetWidgetStyle<FTextBlockStyle>("SmallText"))
+					.Text_Lambda([Handle = PropertyHandle, CachedFunctionStatus, CachedFunctionDisplayName]() -> FText
+					{
+						FText Result;
+						Handle->EnumerateConstRawData(
+							[&Result, CachedFunctionStatus, CachedFunctionDisplayName](const void* RawData, const int32, const int32) -> bool
+							{
+								const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
+								if (const FUAFPropertyBinding* B = Base->GetBinding())
+								{
+									if (B->SourceType == EUAFBindingSourceType::Function && !B->SourceFunction.IsNone())
+									{
+										// Use the resolved name from GUID lookup (handles renames).
+										// Fall back to parsing EventName for legacy data without GUID.
+										FString Name;
+										if (!CachedFunctionDisplayName.IsNone())
+										{
+											Name = CachedFunctionDisplayName.ToString();
+										}
+										else
+										{
+											Name = B->SourceFunction.GetEventName().ToString();
+											Name.RemoveFromStart(TEXT("__InternalCall_"));
+										}
+
+										if (CachedFunctionStatus == EFunctionBindingStatus::FunctionNotFound)
+										{
+											Name += TEXT(" (Missing)");
+										}
+										else if (CachedFunctionStatus == EFunctionBindingStatus::ReturnTypeIncompatible)
+										{
+											Name += TEXT(" (Type Mismatch)");
+										}
+										Result = FText::FromString(Name);
+									}
+									else if (!B->SourceVariable.IsNone())
+									{
+										FString DisplayName = B->SourceVariable.GetName().ToString();
+										if (B->SourceType == EUAFBindingSourceType::SubProperty
+											&& B->SubPropertyPath.NumSegments() > 0)
+										{
+											DisplayName += TEXT(".") + B->SubPropertyPath.ToString();
+										}
+										Result = FText::FromString(DisplayName);
+									}
+								}
+								return false;
+							});
+						return Result;
+					})
+				]
+			]
+			.OnGetMenuContent_Lambda(
+				[this, PickerArgs, SetBindingViaText, TargetParamType]() -> TSharedRef<SWidget>
+			{
+				TSharedRef<SWidgetSwitcher> Switcher = SNew(SWidgetSwitcher);
+
+				// Tab 0: Variables (existing variable picker)
+				Switcher->AddSlot()
+				[
+					SNew(SVariablePicker).Args(PickerArgs)
+				];
+
+				// Tab 1: Functions (parameterless function picker, content-only = no nested combo button)
+				Switcher->AddSlot()
+				[
+					SNew(SRigVMFunctionPicker)
+					.CurrentAsset(FAssetData(const_cast<UUAFRigVMAsset*>(CurrentRigVMAsset.Get())))
+					.AllowNew(false)
+					.AllowClear(false)
+					.ContentOnly(true)
+					.FilterAssets(FilterAssets)
+					.IsContextSensitive(bIsContextSensitive)
+					.OnFilterFunction_Lambda([TargetParamType](const FRigVMGraphFunctionHeader& InHeader) -> bool
+					{
+						return IsFunctionCompatibleWithBindableType(InHeader, TargetParamType);
+					})
+					.OnRigVMFunctionPicked_Lambda(
+						[Handle = PropertyHandle, SetBindingViaText, WeakAsset = CurrentRigVMAsset]
+						(const FRigVMGraphFunctionHeader& InHeader)
+					{
+						if (!InHeader.IsValid())
+						{
+							return;
+						}
+
+						const UUAFRigVMAsset* Asset = WeakAsset.Get();
+						FUAFPropertyBinding NewBinding;
+						NewBinding.SourceType = EUAFBindingSourceType::Function;
+						NewBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(InHeader, Asset);
+						SetBindingViaText(Handle, NewBinding);
+					})
+				];
+
+				return SNew(SBox)
+					.WidthOverride(400.f)
+					.HeightOverride(400.f)
+					[
+						SNew(SVerticalBox)
+						+ SVerticalBox::Slot()
+						.AutoHeight()
+						.Padding(4.f)
+						[
+							SNew(SSegmentedControl<int32>)
+							.Value(0)
+							.OnValueChanged_Lambda([Switcher](int32 Value)
+							{
+								Switcher->SetActiveWidgetIndex(Value);
+							})
+							+ SSegmentedControl<int32>::Slot(0)
+							.Text(LOCTEXT("VariablesTab", "Variables"))
+							+ SSegmentedControl<int32>::Slot(1)
+							.Text(LOCTEXT("FunctionsTab", "Functions"))
+						]
+						+ SVerticalBox::Slot()
+						.FillHeight(1.0f)
+						[
+							Switcher
+						]
+					];
 			})
 		]
 

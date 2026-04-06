@@ -3,6 +3,8 @@
 #include "CoreMinimal.h"
 #include "TestHarness.h"
 
+#include "AnimNextFunctionReference.h"
+#include "RigVMCore/RigVMGraphFunctionDefinition.h"
 #include "BindableValue/UAFBindableTypes.h"
 #include "BindableValue/UAFPropertyBinding.h"
 #include "UAFAssetInstance.h"
@@ -11,6 +13,11 @@
 #include "UAFTestVars.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
+#include <cmath>
+#include <limits>
+
+using Catch::Approx;
 
 // ---------------------------------------------------------------------------
 // Test fixture
@@ -70,6 +77,18 @@ namespace
 		Binding.SourceType      = EUAFBindingSourceType::SubProperty;
 		Binding.SourceVariable  = SourceVariable;
 		Binding.SubPropertyPath = MoveTemp(Path);
+		return Binding;
+	}
+
+	/** Creates a FUAFPropertyBinding with Function source type using a dummy GUID. */
+	FUAFPropertyBinding MakeFunctionPropertyBinding()
+	{
+		FUAFPropertyBinding Binding;
+		Binding.SourceType = EUAFBindingSourceType::Function;
+		FRigVMGraphFunctionHeader DummyHeader;
+		DummyHeader.Name = TEXT("TestFunction");
+		DummyHeader.Variant.Guid = FGuid::NewGuid();
+		Binding.SourceFunction = FAnimNextFunctionReference::FromHeader(DummyHeader, nullptr);
 		return Binding;
 	}
 
@@ -416,6 +435,135 @@ TEST_CASE("FBindableEnum.BytePropertyVariableBindingResolvesValue", "[UAF][unit]
 	REQUIRE(Field.GetValue(&Owner) == (int32)EUAFTestByteEnum::ByteC);
 }
 
+TEST_CASE("FBindableEnum.VariableBinding_SmallEnum_DoesNotOverread", "[UAF][unit][MustPass]")
+{
+	// EnumVar is uint8 (1 byte) but FBindableEnum stores int32 (4 bytes).
+	// Verify the resolved value only reads the 1-byte source and zero-fills the rest,
+	// rather than reading 4 bytes from a 1-byte property (which would overread).
+	auto [Owner, Ref] = MakeOwnerAndRef("EnumVar");
+	REQUIRE(Owner.SetVariable(Ref, (uint8)EUAFTestEnum::ValueC) == EPropertyBagResult::Success);
+
+	// Pre-fill ConstantValue with a sentinel that would be visible if upper bytes leak through
+	FBindableEnum Field;
+	Field.SetConstantValue(0x7F7F7F7F);
+	Field.SetEnumClass(StaticEnum<EUAFTestEnum>());
+	Field.SetBinding(MakeVariablePropertyBinding(Ref));
+
+	const int32 Result = Field.GetValue(&Owner);
+	// ValueC == 2.  Upper 3 bytes must be zero, not leftover from ConstantValue.
+	REQUIRE(Result == (int32)EUAFTestEnum::ValueC);
+	REQUIRE((Result & 0xFFFFFF00) == 0);
+}
+
+TEST_CASE("FBindableInt32.SubPropertyBinding_SmallField_DoesNotOverread", "[UAF][unit][MustPass]")
+{
+	// PackedByteVar has {uint8 Val1, uint8 Val2} adjacent in memory.
+	// Binding a FBindableInt32 (4 bytes) to Val1 (1 byte) via SubProperty must NOT
+	// read Val2 into the upper bytes of the result.
+	auto [Owner, Ref] = MakeOwnerAndRef("PackedByteVar");
+
+	FUAFPackedByteStruct Packed;
+	Packed.Val1 = 0x0A;
+	Packed.Val2 = 0xFF; // sentinel — must NOT appear in result
+	REQUIRE(Owner.SetVariable(Ref, Packed) == EPropertyBagResult::Success);
+
+	FBindableInt32 Field;
+	Field.SetConstantValue(0x7F7F7F7F); // sentinel in ConstantValue too
+	Field.SetBinding(MakeSubPropertyBinding(Ref, TEXT("Val1")));
+
+	const int32 Result = Field.GetValue(&Owner);
+	REQUIRE(Result == 0x0A);
+	// Upper bytes must be zero — no overread from Val2 (0xFF) or ConstantValue (0x7F...)
+	REQUIRE((Result & 0xFFFFFF00) == 0);
+}
+
+TEST_CASE("FBindableByte.SubPropertyBinding_SmallField_DoesNotOverread", "[UAF][unit][MustPass]")
+{
+	// Same setup but binding FBindableByte (1 byte target) to Val1 (1 byte source).
+	// This should be an exact size match — verify Val2 doesn't leak.
+	auto [Owner, Ref] = MakeOwnerAndRef("PackedByteVar");
+
+	FUAFPackedByteStruct Packed;
+	Packed.Val1 = 42;
+	Packed.Val2 = 0xFF; // sentinel
+	REQUIRE(Owner.SetVariable(Ref, Packed) == EPropertyBagResult::Success);
+
+	FBindableByte Field;
+	Field.SetBinding(MakeSubPropertyBinding(Ref, TEXT("Val1")));
+
+	REQUIRE(Field.GetValue(&Owner) == 42);
+}
+
+TEST_CASE("FBindableEnum.SubPropertyBinding_SmallEnum_DoesNotOverread", "[UAF][unit][MustPass]")
+{
+	// PackedByteVar.EnumVal is uint8 enum (1 byte). FBindableEnum stores int32 (4 bytes).
+	// SubProperty binding must not read adjacent bytes.
+	auto [Owner, Ref] = MakeOwnerAndRef("PackedByteVar");
+
+	FUAFPackedByteStruct Packed;
+	Packed.EnumVal = EUAFTestEnum::ValueB;
+	Packed.FloatVal = -1.0f; // adjacent sentinel
+	REQUIRE(Owner.SetVariable(Ref, Packed) == EPropertyBagResult::Success);
+
+	FBindableEnum Field;
+	Field.SetConstantValue(0x7F7F7F7F);
+	Field.SetEnumClass(StaticEnum<EUAFTestEnum>());
+	Field.SetBinding(MakeSubPropertyBinding(Ref, TEXT("EnumVal")));
+
+	const int32 Result = Field.GetValue(&Owner);
+	REQUIRE(Result == (int32)EUAFTestEnum::ValueB);
+	REQUIRE((Result & 0xFFFFFF00) == 0);
+}
+
+TEST_CASE("FBindableInt32.VariableBinding_SmallByte_DoesNotOverread", "[UAF][unit][MustPass]")
+{
+	// ByteVal is uint8 (1 byte). FBindableInt32 stores int32 (4 bytes).
+	auto [Owner, Ref] = MakeOwnerAndRef("ByteVal");
+	REQUIRE(Owner.SetVariable(Ref, (uint8)0x42) == EPropertyBagResult::Success);
+
+	FBindableInt32 Field;
+	Field.SetConstantValue(0x7F7F7F7F);
+	Field.SetBinding(MakeVariablePropertyBinding(Ref));
+
+	const int32 Result = Field.GetValue(&Owner);
+	// GetVariable handles type conversion — should return 0x42 with clean upper bytes
+	REQUIRE(Result == 0x42);
+}
+
+TEST_CASE("FBindableDouble.VariableBinding_Float_DoesNotOverread", "[UAF][unit][MustPass]")
+{
+	// FloatVal is float (4 bytes). FBindableDouble stores double (8 bytes).
+	// The resolution should promote float→double cleanly.
+	auto [Owner, Ref] = MakeOwnerAndRef("FloatVal");
+	REQUIRE(Owner.SetVariable(Ref, 3.14f) == EPropertyBagResult::Success);
+
+	FBindableDouble Field;
+	Field.SetConstantValue(std::numeric_limits<double>::quiet_NaN()); // sentinel
+	Field.SetBinding(MakeVariablePropertyBinding(Ref));
+
+	const double Result = Field.GetValue(&Owner);
+	REQUIRE(Result == Approx(3.14).epsilon(0.001));
+	REQUIRE(!std::isnan(Result));
+}
+
+TEST_CASE("FBindableDouble.SubPropertyBinding_Float_DoesNotOverread", "[UAF][unit][MustPass]")
+{
+	// PackedByteVar.FloatVal is float (4 bytes). FBindableDouble stores double (8 bytes).
+	auto [Owner, Ref] = MakeOwnerAndRef("PackedByteVar");
+
+	FUAFPackedByteStruct Packed;
+	Packed.FloatVal = 2.718f;
+	REQUIRE(Owner.SetVariable(Ref, Packed) == EPropertyBagResult::Success);
+
+	FBindableDouble Field;
+	Field.SetConstantValue(std::numeric_limits<double>::quiet_NaN()); // sentinel
+	Field.SetBinding(MakeSubPropertyBinding(Ref, TEXT("FloatVal")));
+
+	const double Result = Field.GetValue(&Owner);
+	REQUIRE(Result == Approx(2.718).epsilon(0.001));
+	REQUIRE(!std::isnan(Result));
+}
+
 // ---------------------------------------------------------------------------
 // FBindableVector
 // ---------------------------------------------------------------------------
@@ -624,3 +772,127 @@ TEST_CASE("FBindableObject.VariableBindingResolvesObject", "[UAF][unit][MustPass
 
 	REQUIRE(Field.GetValue(&Owner) == TestObj);
 }
+
+// ---------------------------------------------------------------------------
+// Function binding fallback tests
+// ---------------------------------------------------------------------------
+// These tests verify that Function-type bindings gracefully fall back to
+// ConstantValue when no RigVM component is available (the normal case in
+// unit tests without a fully compiled asset).
+
+TEST_CASE("FBindableFloat.FunctionBindingFailure_ReturnsConstantValue_NotZero", "[UAF][unit][MustPass]")
+{
+	// When a Function binding has a valid (non-None) SourceFunction but resolution fails
+	// (e.g. no RigVM component), the result must be ConstantValue — not zero.
+	// This catches the bug where zero-init of Out leaked through on failed resolution.
+	FBindableFloat Field;
+	Field.SetConstantValue(999.0f);
+
+	// Construct a binding with a valid GUID (non-None) but no matching asset/component.
+	FUAFPropertyBinding FuncBinding;
+	FuncBinding.SourceType = EUAFBindingSourceType::Function;
+	// Manually set FunctionGuid to a non-zero value so IsNone() returns false.
+	// Use placement to access the private FunctionGuid field via the struct's UPROPERTY serialization.
+	// Simplest approach: use FromHeader with a fake header that has a valid GUID.
+	FRigVMGraphFunctionHeader FakeHeader;
+	FakeHeader.Name = TEXT("FakeFunction");
+	FakeHeader.Variant.Guid = FGuid::NewGuid();
+	FuncBinding.SourceFunction = FAnimNextFunctionReference::FromHeader(FakeHeader, nullptr);
+	Field.SetBinding(MoveTemp(FuncBinding));
+
+	REQUIRE(Field.HasBinding());
+
+	// Instance without a RigVM component — resolution will fail.
+	FUAFAssetInstance Empty;
+	// Must return ConstantValue (999.0), NOT zero.
+	REQUIRE(Field.GetValue(&Empty) == 999.0f);
+}
+
+TEST_CASE("FBindableBool.FunctionBindingWithNoneRefFallsBack", "[UAF][unit][MustPass]")
+{
+	FBindableBool Field;
+	Field.SetConstantValue(true);
+
+	// Function binding with an IsNone reference
+	FUAFPropertyBinding EmptyFunctionBinding;
+	EmptyFunctionBinding.SourceType = EUAFBindingSourceType::Function;
+	// SourceFunction intentionally default-constructed (IsNone() == true)
+	Field.SetBinding(MoveTemp(EmptyFunctionBinding));
+
+	REQUIRE(Field.HasBinding());
+
+	FUAFAssetInstance Empty;
+	REQUIRE(Field.GetValue(&Empty) == true);
+}
+
+
+TEST_CASE("FBindableBool.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
+{
+	FBindableBool Field;
+	Field.SetConstantValue(true);
+	Field.SetBinding(MakeFunctionPropertyBinding());
+
+	REQUIRE(Field.HasBinding());
+
+	// Instance without a RigVM component -> falls back to ConstantValue
+	FUAFAssetInstance Empty;
+	REQUIRE(Field.GetValue(&Empty) == true);
+}
+
+TEST_CASE("FBindableFloat.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
+{
+	FBindableFloat Field;
+	Field.SetConstantValue(42.0f);
+	Field.SetBinding(MakeFunctionPropertyBinding());
+
+	FUAFAssetInstance Empty;
+	REQUIRE(Field.GetValue(&Empty) == 42.0f);
+}
+
+TEST_CASE("FBindableFloat.FunctionBindingWithNullInstanceFallsBack", "[UAF][unit][MustPass]")
+{
+	FBindableFloat Field;
+	Field.SetConstantValue(7.5f);
+	Field.SetBinding(MakeFunctionPropertyBinding());
+
+	// null instance -> falls back to ConstantValue
+	REQUIRE(Field.GetValue(nullptr) == 7.5f);
+}
+
+TEST_CASE("FBindableEnum.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
+{
+	FBindableEnum Field;
+	Field.SetConstantValue((int32)EUAFTestEnum::ValueB);
+	Field.SetEnumClass(StaticEnum<EUAFTestEnum>());
+	Field.SetBinding(MakeFunctionPropertyBinding());
+
+	FUAFAssetInstance Empty;
+	REQUIRE(Field.GetValue(&Empty) == (int32)EUAFTestEnum::ValueB);
+}
+
+TEST_CASE("FBindableStruct.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
+{
+	FBindableStruct Field;
+	FInstancedStruct Tmp;
+	Tmp.InitializeAs<FVector>(FVector(1.0, 2.0, 3.0));
+	Field.SetConstantValue(MoveTemp(Tmp));
+	Field.SetBinding(MakeFunctionPropertyBinding());
+
+	// Without a RigVM component, falls back to ConstantValue
+	FVector Result = FVector::ZeroVector;
+	FUAFAssetInstance Empty;
+	Field.GetValue<FVector>(&Empty, Result);
+	REQUIRE(Result == FVector(1.0, 2.0, 3.0));
+}
+
+TEST_CASE("FBindableObject.FunctionBindingFallsBackWithoutRigVM", "[UAF][unit][MustPass]")
+{
+	FBindableObject Field;
+	UObject* TestObj = UObject::StaticClass()->GetDefaultObject();
+	Field.SetConstantValue(TestObj);
+	Field.SetBinding(MakeFunctionPropertyBinding());
+
+	FUAFAssetInstance Empty;
+	REQUIRE(Field.GetValue(&Empty) == TestObj);
+}
+

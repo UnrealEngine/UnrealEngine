@@ -16,6 +16,7 @@
 #define UE_API UAF_API
 
 class UUAFSharedVariables;
+struct FAnimNextFunctionReference;
 struct FAnimNextModuleInjectionComponent;
 struct FUAFAssetInstanceComponent;
 struct FUAFScriptComponent;
@@ -160,6 +161,12 @@ struct FUAFAssetInstance
 	{
 		return Variables.GetAllVariablesOfType(FAnimNextParamType::GetType<ValueType>(), OutVariables);
 	}
+
+	// Execute a bound parameterless function and copy the return value into OutReturnValue.
+	// Resolves the function across the instance hierarchy by matching the function reference's
+	// owning asset, so functions on a parent System asset can be called from a child Graph instance.
+	// Returns true on success. Falls back to ConstantValue on failure.
+	UE_API bool CallFunction(const FAnimNextFunctionReference& InFunction, void* OutReturnValue, int32 ReturnValueSize);
 
 	// Returns a typed instance component, creating it lazily the first time it is queried.
 	// When querying for structs of a base type, existing derived types will be returned, rather than a new base struct created.

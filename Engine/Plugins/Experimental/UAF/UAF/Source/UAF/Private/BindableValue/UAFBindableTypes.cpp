@@ -166,6 +166,24 @@ namespace UE::UAF::Private
 	}
 
 	/**
+	 * Executes a parameterless function binding and writes the return value into OutMem.
+	 * Returns true if successful, false if the function couldn't be called.
+	 */
+	static bool ResolveFunctionBindingToMem(
+		const FUAFPropertyBinding& Binding,
+		void*                      OutMem,
+		int32                      OutMemSize,
+		FUAFAssetInstance&         Instance)
+	{
+		if (Binding.SourceFunction.IsNone())
+		{
+			return false;
+		}
+
+		return Instance.CallFunction(Binding.SourceFunction, OutMem, OutMemSize);
+	}
+
+	/**
 	 * Shared resolution logic for all simple FBindableXxx types.
 	 * Handles Variable and SubProperty binding modes, falling back to ConstantValue.
 	 * Scalar types (bool, float, etc.) pass TargetProp for float<->double coercion;
@@ -181,29 +199,58 @@ namespace UE::UAF::Private
 			return ConstantValue;
 		}
 		const FUAFPropertyBinding* Binding = Bindable.GetBinding();
-		if (!Binding || Binding->SourceVariable.IsNone())
+		if (!Binding)
 		{
 			return ConstantValue;
 		}
 
-		if (Binding->SourceType == EUAFBindingSourceType::Variable)
+		switch (Binding->SourceType)
 		{
-			T Out = ConstantValue;
-			Instance->GetVariable(Binding->SourceVariable, Out);
-			return Out;
-		}
-		if (Binding->SourceType == EUAFBindingSourceType::SubProperty)
-		{
-			const FProperty* TargetProp = nullptr;
-			if constexpr (TIsArithmetic<T>::Value)
+		case EUAFBindingSourceType::Variable:
 			{
-				static const FProperty* CachedProp = BindableType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(BindableType, ConstantValue));
-				TargetProp = CachedProp;
+				if (Binding->SourceVariable.IsNone())
+				{
+					return ConstantValue;
+				}
+			
+				T Out = ConstantValue;
+				Instance->GetVariable(Binding->SourceVariable, Out);
+				return Out;
 			}
-			T Out = ConstantValue;
-			ResolveSubPropertyToMem(*Binding, TargetProp, &Out, *Instance);
-			return Out;
+		case EUAFBindingSourceType::SubProperty:
+			{
+				const FProperty* TargetProp = nullptr;
+				if constexpr (TIsArithmetic<T>::Value)
+				{
+					static const FProperty* CachedProp = BindableType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(BindableType, ConstantValue));
+					TargetProp = CachedProp;
+				}
+				// Zero-init: the leaf property may be smaller than T (e.g. uint8 sub-property → int32).
+				T Out{};
+				if (!ResolveSubPropertyToMem(*Binding, TargetProp, &Out, *Instance))
+				{
+					return ConstantValue;
+				}
+				return Out;
+			}
+		case EUAFBindingSourceType::Function:
+			{
+				if (Binding->SourceFunction.IsNone())
+				{
+					return ConstantValue;
+				}
+				// Zero-init: the function return type may be smaller than T (e.g. uint8 enum → int32).
+				T Out{};
+				if (!ResolveFunctionBindingToMem(*Binding, &Out, sizeof(T), *Instance))
+				{
+					return ConstantValue;
+				}
+				return Out;
+			}
+		default:
+			checkNoEntry();	// Unsupported binding type
 		}
+		
 		return ConstantValue;
 	}
 
@@ -274,40 +321,75 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 		return ConstantValue;
 	}
 	const FUAFPropertyBinding& B = *Binding;
-	if (B.SourceVariable.IsNone())
-	{
-		return ConstantValue;
-	}
 
-	if (B.SourceType == EUAFBindingSourceType::Variable)
+	switch (B.SourceType)
 	{
-		const FAnimNextParamType ParamType = GetEnumClass()
-			? FAnimNextParamType(EPropertyBagPropertyType::Enum, EPropertyBagContainerType::None, GetEnumClass())
-			: FAnimNextParamType(EPropertyBagPropertyType::Byte);
-
-		// Determine the source enum's actual underlying byte size.
-		// FByteProperty (uint8 enum) has ElementSize 1; FEnumProperty wraps a numeric property.
-		int32 ReadSize = sizeof(int32);
-		const FProperty* SourceProp = B.SourceVariable.ResolveProperty();
-		if (const FEnumProperty* EnumProp = SourceProp ? CastField<FEnumProperty>(SourceProp) : nullptr)
+	case EUAFBindingSourceType::Variable:
 		{
-			if (!ensureMsgf(EnumProp->GetElementSize() <= sizeof(int32),
-				TEXT("FBindableEnum: enum '%s' has underlying size %u which exceeds int32; binding ignored"),
-				*EnumProp->GetName(), static_cast<uint32>(EnumProp->GetElementSize())))
+			if (B.SourceVariable.IsNone())
 			{
 				return ConstantValue;
 			}
-			ReadSize = static_cast<int32>(EnumProp->GetElementSize());
-		}
-		else if (const FByteProperty* ByteProp = SourceProp ? CastField<FByteProperty>(SourceProp) : nullptr)
-		{
-			ReadSize = static_cast<int32>(ByteProp->GetElementSize());
-		}
 
-		int32 Out = ConstantValue;
-		UE::UAF::Private::ResolveVariableToMem(B.SourceVariable, ParamType, &Out, ReadSize, *Instance);
-		return Out;
+			const FAnimNextParamType ParamType = GetEnumClass()
+				? FAnimNextParamType(EPropertyBagPropertyType::Enum, EPropertyBagContainerType::None, GetEnumClass())
+				: FAnimNextParamType(EPropertyBagPropertyType::Byte);
+
+			// Determine the source enum's actual underlying byte size.
+			// FByteProperty (uint8 enum) has ElementSize 1; FEnumProperty wraps a numeric property.
+			int32 ReadSize = sizeof(int32);
+			const FProperty* SourceProp = B.SourceVariable.ResolveProperty();
+			if (const FEnumProperty* EnumProp = SourceProp ? CastField<FEnumProperty>(SourceProp) : nullptr)
+			{
+				if (!ensureMsgf(EnumProp->GetElementSize() <= sizeof(int32),
+					TEXT("FBindableEnum: enum '%s' has underlying size %u which exceeds int32; binding ignored"),
+					*EnumProp->GetName(), static_cast<uint32>(EnumProp->GetElementSize())))
+				{
+					return ConstantValue;
+				}
+				ReadSize = static_cast<int32>(EnumProp->GetElementSize());
+			}
+			else if (const FByteProperty* ByteProp = SourceProp ? CastField<FByteProperty>(SourceProp) : nullptr)
+			{
+				ReadSize = static_cast<int32>(ByteProp->GetElementSize());
+			}
+
+			// Zero-init before writing — the source may be smaller than int32 (e.g. uint8 enum)
+			// and we must not leave upper bytes as garbage from ConstantValue.
+			int32 Out = 0;
+			UE::UAF::Private::ResolveVariableToMem(B.SourceVariable, ParamType, &Out, ReadSize, *Instance);
+			return Out;
+		}
+	case EUAFBindingSourceType::SubProperty:
+		{
+			if (B.SourceVariable.IsNone())
+			{
+				return ConstantValue;
+			}
+			int32 Out = 0;
+			if (!UE::UAF::Private::ResolveSubPropertyToMem(B, nullptr, &Out, *Instance))
+			{
+				return ConstantValue;
+			}
+			return Out;
+		}
+	case EUAFBindingSourceType::Function:
+		{
+			if (B.SourceFunction.IsNone())
+			{
+				return ConstantValue;
+			}
+			int32 Out = 0;
+			if (!UE::UAF::Private::ResolveFunctionBindingToMem(B, &Out, sizeof(int32), *Instance))
+			{
+				return ConstantValue;
+			}
+			return Out;
+		}
+	default:
+		checkNoEntry();
 	}
+
 	return ConstantValue;
 }
 
@@ -341,7 +423,9 @@ void FBindableStruct::GetValueToMem(
 	}
 
 	const FUAFPropertyBinding& B = *Binding;
-	if (B.SourceVariable.IsNone())
+
+	// Helper: fall back to ConstantValue or zero-init
+	auto CopyConstantOrInit = [this, ExpectedStruct, OutMem]()
 	{
 		if (ConstantValue.IsValid())
 		{
@@ -351,37 +435,60 @@ void FBindableStruct::GetValueToMem(
 		{
 			ExpectedStruct->InitializeStruct(OutMem);
 		}
-		return;
-	}
+	};
 
-	// Variable binding
-	if (B.SourceType == EUAFBindingSourceType::Variable)
+	switch (B.SourceType)
 	{
-		const FProperty*       SourceProp      = B.SourceVariable.ResolveProperty();
-		const FStructProperty* SourceStructProp = SourceProp ? CastField<FStructProperty>(SourceProp) : nullptr;
-		if (!SourceStructProp || !SourceStructProp->Struct)
+	case EUAFBindingSourceType::Variable:
 		{
+			if (B.SourceVariable.IsNone())
+			{
+				CopyConstantOrInit();
+				return;
+			}
+
+			const FProperty*       SourceProp      = B.SourceVariable.ResolveProperty();
+			const FStructProperty* SourceStructProp = SourceProp ? CastField<FStructProperty>(SourceProp) : nullptr;
+			if (!SourceStructProp || !SourceStructProp->Struct)
+			{
+				return;
+			}
+
+			ensureMsgf(SourceStructProp->Struct == ExpectedStruct,
+				TEXT("FBindableStruct::GetValue type mismatch: expected %s, source variable is %s"),
+				*ExpectedStruct->GetName(), *SourceStructProp->Struct->GetName());
+
+			const FAnimNextParamType ParamType(
+				EPropertyBagPropertyType::Struct, EPropertyBagContainerType::None,
+				SourceStructProp->Struct);
+
+			Instance->GetVariable(
+				B.SourceVariable, ParamType,
+				TArrayView<uint8>(static_cast<uint8*>(OutMem), ExpectedStruct->GetStructureSize()));
 			return;
 		}
-
-		ensureMsgf(SourceStructProp->Struct == ExpectedStruct,
-			TEXT("FBindableStruct::GetValue type mismatch: expected %s, source variable is %s"),
-			*ExpectedStruct->GetName(), *SourceStructProp->Struct->GetName());
-
-		const FAnimNextParamType ParamType(
-			EPropertyBagPropertyType::Struct, EPropertyBagContainerType::None,
-			SourceStructProp->Struct);
-
-		Instance->GetVariable(
-			B.SourceVariable, ParamType,
-			TArrayView<uint8>(static_cast<uint8*>(OutMem), ExpectedStruct->GetStructureSize()));
-		return;
-	}
-
-	// SubProperty binding
-	if (B.SourceType == EUAFBindingSourceType::SubProperty)
-	{
-		UE::UAF::Private::ResolveSubStructPropertyToMem(B, ExpectedStruct, OutMem, *Instance);
+	case EUAFBindingSourceType::SubProperty:
+		{
+			if (B.SourceVariable.IsNone())
+			{
+				CopyConstantOrInit();
+				return;
+			}
+			UE::UAF::Private::ResolveSubStructPropertyToMem(B, ExpectedStruct, OutMem, *Instance);
+			return;
+		}
+	case EUAFBindingSourceType::Function:
+		{
+			if (!B.SourceFunction.IsNone() &&
+				UE::UAF::Private::ResolveFunctionBindingToMem(B, OutMem, ExpectedStruct->GetStructureSize(), *Instance))
+			{
+				return;
+			}
+			CopyConstantOrInit();
+			return;
+		}
+	default:
+		checkNoEntry();
 	}
 }
 
@@ -396,31 +503,56 @@ UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
 		return ConstantValue;
 	}
 	const FUAFPropertyBinding* OptBinding = GetBinding();
-	if (!OptBinding || OptBinding->SourceVariable.IsNone())
+	if (!OptBinding)
 	{
 		return ConstantValue;
 	}
 
-	if (OptBinding->SourceType == EUAFBindingSourceType::Variable)
+	switch (OptBinding->SourceType)
 	{
-		const UClass* ResolvedClass = ObjectClass ? ObjectClass.Get() : UObject::StaticClass();
-		const FAnimNextParamType ParamType(
-			EPropertyBagPropertyType::Object,
-			EPropertyBagContainerType::None,
-			ResolvedClass);
-		TObjectPtr<UObject> Out = ConstantValue;
-		UE::UAF::Private::ResolveVariableToMem(
-			OptBinding->SourceVariable, ParamType,
-			&Out, sizeof(TObjectPtr<UObject>), *Instance);
-		return Out;
+	case EUAFBindingSourceType::Variable:
+		{
+			if (OptBinding->SourceVariable.IsNone())
+			{
+				return ConstantValue;
+			}
+			const UClass* ResolvedClass = ObjectClass ? ObjectClass.Get() : UObject::StaticClass();
+			const FAnimNextParamType ParamType(
+				EPropertyBagPropertyType::Object,
+				EPropertyBagContainerType::None,
+				ResolvedClass);
+			TObjectPtr<UObject> Out = ConstantValue;
+			UE::UAF::Private::ResolveVariableToMem(
+				OptBinding->SourceVariable, ParamType,
+				&Out, sizeof(TObjectPtr<UObject>), *Instance);
+			return Out;
+		}
+	case EUAFBindingSourceType::SubProperty:
+		{
+			if (OptBinding->SourceVariable.IsNone())
+			{
+				return ConstantValue;
+			}
+			TObjectPtr<UObject> Out = ConstantValue;
+			UE::UAF::Private::ResolveSubPropertyToMem(
+				*OptBinding, nullptr, &Out, *Instance);
+			return Out;
+		}
+	case EUAFBindingSourceType::Function:
+		{
+			if (OptBinding->SourceFunction.IsNone())
+			{
+				return ConstantValue;
+			}
+			TObjectPtr<UObject> Out = ConstantValue;
+			UE::UAF::Private::ResolveFunctionBindingToMem(
+				*OptBinding, &Out, sizeof(TObjectPtr<UObject>), *Instance);
+			return Out;
+		}
+	default:
+		checkNoEntry();
 	}
-	if (OptBinding->SourceType == EUAFBindingSourceType::SubProperty)
-	{
-		TObjectPtr<UObject> Out = ConstantValue;
-		UE::UAF::Private::ResolveSubPropertyToMem(
-			*OptBinding, nullptr, &Out, *Instance);
-		return Out;
-	}
+
 	return ConstantValue;
 }
 

@@ -161,6 +161,102 @@ TArray<FRigVMExternalVariable> UUAFRigVMAsset::GetExternalVariablesImpl(bool bFa
 }
 
 
+bool UUAFRigVMAsset::ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, void* OutReturnValue, int32 ReturnValueSize)
+{
+	check(InHandle.IsValid());
+#if WITH_EDITOR
+	check(InHandle.IsValidForVM(VM->GetVMHash()));
+#endif
+
+	const FAnimNextRigVMFunctionData& Function = FunctionData[InHandle.FunctionIndex];
+
+	// Must have at least 1 arg (the return value output). Functions that read from system
+	// variables (bIsInputVariable) will have additional arg indices for those reads;
+	// the output is always the last arg.
+	if (!ensure(Function.ArgIndices.Num() >= 1))
+	{
+		return false;
+	}
+
+	const int32 ReturnVarIndex = Function.ArgIndices.Last();
+
+	// Execute the function. Guard the public context data to support re-entrant calls
+	// (e.g. when GetValue is called from an anim node during an ongoing VM execution).
+	// This matches the pattern used by the InvokeEntry opcode in RigVM.cpp.
+	{
+		FRigVMExecuteContext& ContextPublicData = InContext.GetPublicData<>();
+		TGuardValue<FRigVMExecuteContext> PublicDataGuard(ContextPublicData, ContextPublicData);
+		VM->ExecuteVM(InContext, Function.EventName);
+	}
+
+	// Copy the return value from the external variable to the caller's buffer.
+	// Handles float↔double coercion (RigVM stores floats as doubles internally).
+	const FProperty* ReturnProp = VM->GetExternalVariableDefs()[ReturnVarIndex].GetProperty();
+	check(ReturnProp);
+	void* SrcPtr = InContext.ExternalVariableRuntimeData[ReturnVarIndex].Memory;
+
+	const int32 ReturnPropSize = ReturnProp->GetElementSize();
+	if (ReturnPropSize == ReturnValueSize)
+	{
+		// Exact size match — direct copy
+		ReturnProp->CopyCompleteValue(OutReturnValue, SrcPtr);
+	}
+	else if (const FNumericProperty* NumProp = CastField<FNumericProperty>(ReturnProp))
+	{
+		if (NumProp->IsFloatingPoint())
+		{
+			// Float↔double coercion (RigVM stores floats as doubles internally)
+			const double Value = NumProp->GetFloatingPointPropertyValue(SrcPtr);
+			if (ReturnValueSize == sizeof(float))
+			{
+				*static_cast<float*>(OutReturnValue) = static_cast<float>(Value);
+			}
+			else if (ReturnValueSize == sizeof(double))
+			{
+				*static_cast<double*>(OutReturnValue) = Value;
+			}
+			else
+			{
+				UE_LOG(LogAnimation, Error,
+					TEXT("ExecuteParameterlessFunction: Unsupported floating point value size %zu calling function %s"),
+					ReturnValueSize, *Function.Name.ToString());
+				return false;
+			}
+		}
+		else if (NumProp->IsInteger() && ReturnPropSize <= ReturnValueSize)
+		{
+			// Integer promotion: source fits in destination (e.g. uint8 enum → int32).
+			// Zero-init destination then copy source bytes into the low end.
+			FMemory::Memzero(OutReturnValue, ReturnValueSize);
+			FMemory::Memcpy(OutReturnValue, SrcPtr, ReturnPropSize);
+		}
+		else
+		{
+			UE_LOG(LogAnimation, Error,
+				TEXT("ExecuteParameterlessFunction: Unsupported numerical property type %s calling function %s"),
+				*NumProp->GetCPPType(), *Function.Name.ToString());
+			return false;
+		}
+	}
+	else if (ReturnPropSize < ReturnValueSize
+		&& (CastField<FEnumProperty>(ReturnProp) || CastField<FByteProperty>(ReturnProp)))
+	{
+		// Enum/byte promotion: source fits in destination (e.g. uint8 enum → int32).
+		// Zero-init destination then copy source bytes into the low end.
+		FMemory::Memzero(OutReturnValue, ReturnValueSize);
+		FMemory::Memcpy(OutReturnValue, SrcPtr, ReturnPropSize);
+	}
+	else
+	{
+		UE_LOG(LogAnimation, Error,
+			TEXT("ExecuteParameterlessFunction: return type size mismatch for '%s' — expected %d bytes, got %d. Binding may be stale."),
+			*Function.Name.ToString(), ReturnValueSize, ReturnPropSize);
+		return false;
+	}
+
+	return true;
+}
+
 void UUAFRigVMAsset::CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, FRigVMExtendedExecuteContext& InContext, FInstancedPropertyBag& InArgs)
 {
 #if WITH_EDITOR
@@ -208,6 +304,32 @@ void UUAFRigVMAsset::CallFunctionHandle(UE::UAF::FFunctionHandle InHandle, FRigV
 		// No args - just run the function's wrapper event
 		VM->ExecuteVM(InContext, Function.EventName);
 	}
+}
+
+UE::UAF::FFunctionHandle UUAFRigVMAsset::GetFunctionHandle(const FGuid& InFunctionGuid) const
+{
+	using namespace UE::UAF;
+
+	if (!InFunctionGuid.IsValid())
+	{
+		return FFunctionHandle();
+	}
+
+	for (int32 FunctionIndex = 0; FunctionIndex < FunctionData.Num(); ++FunctionIndex)
+	{
+		const FAnimNextRigVMFunctionData& Function = FunctionData[FunctionIndex];
+		if (Function.FunctionGuid == InFunctionGuid)
+		{
+			FFunctionHandle Handle;
+			Handle.FunctionIndex = FunctionIndex;
+#if WITH_EDITOR
+			Handle.VMHash = VM->GetVMHash();
+#endif
+			return Handle;
+		}
+	}
+
+	return FFunctionHandle();
 }
 
 UE::UAF::FFunctionHandle UUAFRigVMAsset::GetFunctionHandle(FName InEventName) const

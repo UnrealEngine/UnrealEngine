@@ -1057,6 +1057,7 @@ void UUAFRigVMAssetEditorData::BuildFunctionWrapperEvents(FAnimNextRigVMAssetCom
 		bAddedWrapperEvent = true;
 
 		FAnimNextRigVMFunctionData FunctionData;
+		FunctionData.FunctionGuid = FunctionHeader.Variant.Guid;
 		FunctionData.Name = FunctionHeader.Name;
 		FunctionData.EventName = FName(*WrapperEventName);
 		FunctionData.ArgIndices = MoveTemp(ArgIndices);

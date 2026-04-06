@@ -40,6 +40,7 @@ private:
 
 	bool bIsContextSensitive = true;
 	TArray<TWeakObjectPtr<const UUAFRigVMAsset>> FilterAssets;
+	TWeakObjectPtr<const UUAFRigVMAsset> CurrentRigVMAsset;
 	FOnIsContextSensitive OnIsContextSensitiveDelegate;
 };
 

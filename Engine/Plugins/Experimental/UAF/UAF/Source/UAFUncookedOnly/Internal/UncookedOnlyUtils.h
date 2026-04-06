@@ -76,6 +76,7 @@ struct FUtils
 
 	// Get the corresponding editor data from an asset (casts the editor data appropriately)
 	static UE_API UUAFRigVMAssetEditorData* GetEditorData(UUAFRigVMAsset* InAsset);
+	static UE_API const UUAFRigVMAssetEditorData* GetEditorData(const UUAFRigVMAsset* InAsset);
 
 	template<typename EditorDataType, typename AssetType>
 	static EditorDataType* GetEditorData(AssetType* InAsset)

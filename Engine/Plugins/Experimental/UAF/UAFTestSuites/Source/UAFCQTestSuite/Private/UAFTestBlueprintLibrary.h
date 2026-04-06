@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "AnimNextRigVMFunctionData.h"
 #include "AutomationTestModule.h"
 #include "UAFCompilationScope.h"
 #include "Factories/Factory.h"
@@ -261,6 +262,53 @@ public:
 		return Asset;
 	}
 	
+	// Test helper: mark a function as public so it gets compiled into FunctionData
+	static void MarkFunctionAsPublic(UUAFRigVMAsset* InAsset, FName InFunctionName)
+	{
+		if (InAsset)
+		{
+			UUAFRigVMAssetEditorData* EditorData = UE::UAF::UncookedOnly::FUtils::GetEditorData(InAsset);
+			FRigVMGraphFunctionData* FuncData = EditorData->GraphFunctionStore.FindFunctionByName(InFunctionName);
+			if (FuncData)
+			{
+				EditorData->GraphFunctionStore.MarkFunctionAsPublic(FuncData->Header.LibraryPointer, true);
+			}
+		}
+	}
+
+	// Test helper: get the FunctionGuid from a function's compiled FunctionData
+	static FGuid GetFunctionGuid(const UUAFRigVMAsset* InAsset, FName InFunctionName)
+	{
+		if (InAsset)
+		{
+			FName EventName = FName(TEXT("__InternalCall_") + InFunctionName.ToString());
+			for (const FAnimNextRigVMFunctionData& Data : InAsset->FunctionData)
+			{
+				if (Data.EventName == EventName)
+				{
+					return Data.FunctionGuid;
+				}
+			}
+		}
+		return FGuid();
+	}
+
+	// Test helper: register a function in the asset's FunctionData array so it can be called
+	// via GetFunctionHandle/ExecuteParameterlessFunction. This is needed because
+	// BuildFunctionWrapperEvents only processes programmatic function headers (from traits),
+	// not user-created graph functions.
+	static void AddTestFunctionData(UUAFRigVMAsset* InAsset, FName InFunctionName, FName InEventName, TArray<int32> InArgIndices)
+	{
+		if (InAsset)
+		{
+			FAnimNextRigVMFunctionData NewData;
+			NewData.Name = InFunctionName;
+			NewData.EventName = InEventName;
+			NewData.ArgIndices = MoveTemp(InArgIndices);
+			InAsset->FunctionData.Add(MoveTemp(NewData));
+		}
+	}
+
 	UFUNCTION(BlueprintPure, Category="UAFTest", meta=(ScriptMethod))
 	static EAnimNextRigVMAssetState GetCompilationState(const UUAFRigVMAsset* InAsset)
 	{

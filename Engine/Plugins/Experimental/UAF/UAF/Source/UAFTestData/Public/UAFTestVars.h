@@ -25,6 +25,25 @@ namespace EUAFTestByteEnum
 	};
 }
 
+/** Struct with adjacent small fields for testing SubProperty overread safety. */
+USTRUCT()
+struct FUAFPackedByteStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint8 Val1 = 0;
+
+	UPROPERTY()
+	uint8 Val2 = 0;
+
+	UPROPERTY()
+	EUAFTestEnum EnumVal = EUAFTestEnum::ValueA;
+
+	UPROPERTY()
+	float FloatVal = 0.0f;
+};
+
 /** Nested struct for FBindableStruct SubProperty binding tests. */
 USTRUCT()
 struct FUAFNestedTestStruct
@@ -93,6 +112,9 @@ struct FUAFTestVars
 
 	UPROPERTY()
 	TObjectPtr<UObject> ObjectVar = nullptr;
+
+	UPROPERTY()
+	FUAFPackedByteStruct PackedByteVar;
 };
 
 /** 10-property struct used by bulk-resolution performance benchmarks. */

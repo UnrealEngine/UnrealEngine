@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AnimNextFunctionReference.h"
 #include "PropertyBindingPath.h"
 #include "Variables/AnimNextVariableReference.h"
 
@@ -20,7 +21,7 @@ enum class EUAFBindingSourceType : uint8
 	/** A dot-separated path into a struct-type UAF variable. */
 	SubProperty,
 
-	/** A 0-parameter RigVM function whose return value is used. (Reserved; not yet implemented.) */
+	/** A 0-parameter RigVM function whose return value is used. */
 	Function,
 };
 
@@ -46,6 +47,13 @@ struct FUAFPropertyBinding
 	 */
 	UPROPERTY(EditAnywhere, Category = "Binding")
 	FPropertyBindingPath SubPropertyPath;
+
+	/**
+	 * Reference to the parameterless RigVM function whose return value is used.
+	 * Used only when SourceType is Function.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Binding")
+	FAnimNextFunctionReference SourceFunction;
 
 	/** How to source the bound value. */
 	UPROPERTY(EditAnywhere, Category = "Binding")

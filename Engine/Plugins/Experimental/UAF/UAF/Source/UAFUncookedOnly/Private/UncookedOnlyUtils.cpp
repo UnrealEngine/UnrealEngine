@@ -931,6 +931,12 @@ UUAFRigVMAssetEditorData* FUtils::GetEditorData(UUAFRigVMAsset* InAsset)
 	return CastChecked<UUAFRigVMAssetEditorData>(InAsset->EditorData);
 }
 
+const UUAFRigVMAssetEditorData* FUtils::GetEditorData(const UUAFRigVMAsset* InAsset)
+{
+	check(InAsset);
+	return CastChecked<UUAFRigVMAssetEditorData>(InAsset->EditorData);
+}
+
 FAnimNextParamType FUtils::GetParamTypeFromPinType(const FEdGraphPinType& InPinType)
 {
 	FAnimNextParamType::EValueType ValueType = FAnimNextParamType::EValueType::None;

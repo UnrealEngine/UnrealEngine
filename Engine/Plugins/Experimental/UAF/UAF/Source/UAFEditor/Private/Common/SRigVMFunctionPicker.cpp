@@ -3,6 +3,8 @@
 #include "Common/SRigVMFunctionPicker.h"
 
 #include "AnimNextRigVMAsset.h"
+#include "Kismet2/BlueprintEditorUtils.h"
+#include "Param/ParamType.h"
 #include "DetailLayoutBuilder.h"
 #include "RigVMBlueprintGeneratedClass.h"
 #include "UncookedOnlyUtils.h"
@@ -12,6 +14,7 @@
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Views/STableRow.h"
 #include "AnimNextRigVMAssetEditorData.h"
+#include "Widgets/Input/SCheckBox.h"
 
 #define LOCTEXT_NAMESPACE "SRigVMFunctionPicker"
 
@@ -32,28 +35,53 @@ class SRigVMFunctionRowWidget : public STableRow<TSharedPtr<SRigVMFunctionPicker
 		HighlightText = InArgs._HighlightText;
 		check(Entry.IsValid());
 
+		TSharedRef<SHorizontalBox> RowContent = SNew(SHorizontalBox);
+
+		// Return type icon — only for function entries
+		if (Entry->Type == SRigVMFunctionPicker::EEntryType::Function)
+		{
+			TSharedPtr<SRigVMFunctionPicker::FFunctionEntry> FuncEntry = StaticCastSharedPtr<SRigVMFunctionPicker::FFunctionEntry>(Entry);
+			if (FuncEntry->ReturnTypeIcon)
+			{
+				RowContent->AddSlot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+				[
+					SNew(SImage)
+					.Image(FuncEntry->ReturnTypeIcon)
+					.ColorAndOpacity(FuncEntry->ReturnTypeColor)
+					.ToolTipText(FuncEntry->ReturnTypeName)
+				];
+			}
+		}
+
+		// Entry icon (function, asset, none, etc.)
+		RowContent->AddSlot()
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		[
+			SNew(SImage)
+			.Image(Entry->Icon)
+		];
+
+		// Entry name
+		RowContent->AddSlot()
+		.AutoWidth()
+		.Padding(4.0f, 2.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(Entry->Name)
+			.HighlightText(HighlightText)
+		];
+
 		STableRow<TSharedPtr<SRigVMFunctionPicker::FEntry>>::Construct(
 			STableRow<TSharedPtr<SRigVMFunctionPicker::FEntry>>::FArguments()
 			.ToolTipText(Entry->ToolTip)
 			.Content()
 			[
-				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				.AutoWidth()
-				[
-					SNew(SImage)
-					.Image(Entry->Icon)
-				]
-				+SHorizontalBox::Slot()
-				.AutoWidth()
-				.Padding(4.0f, 2.0f)
-				.VAlign(VAlign_Center)
-				[
-					SNew(STextBlock)
-					.Text(Entry->Name)
-					.HighlightText(HighlightText)
-				]
+				RowContent
 			],
 			InOwnerTable);
 	}
@@ -72,135 +100,185 @@ void SRigVMFunctionPicker::Construct(const FArguments& InArgs)
 	OnNewFunction = InArgs._OnNewFunction;
 	bAllowNew = InArgs._AllowNew;
 	bAllowClear = InArgs._AllowClear;
+	OnFilterFunction = InArgs._OnFilterFunction;
+	FilterAssets = InArgs._FilterAssets;
+	bIsContextSensitive = InArgs._IsContextSensitive;
 
 	TextFilter = MakeShared<FTextFilterExpressionEvaluator>(ETextFilterExpressionEvaluatorMode::Complex);
 
-	ChildSlot
-	[
-		SNew(SComboButton)
-		.ToolTipText(FunctionToolTip)
-		.ButtonContent()
+	// Inner content: search box + tree view (shared between combo and content-only modes)
+	TSharedRef<SWidget> InnerContent =
+		SNew(SVerticalBox)
+		+SVerticalBox::Slot()
+		.AutoHeight()
 		[
-			SNew(SHorizontalBox)
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.Padding(4.0f, 2.0f)
-			[
-				SNew(SImage)
-				.Image(FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x")))
-			]
-			+SHorizontalBox::Slot()
-			.AutoWidth()
-			.VAlign(VAlign_Center)
-			[
-				SNew(STextBlock)
-				.Text(FunctionName)
-				.Font(IDetailLayoutBuilder::GetDetailFont())
-			]
-		]
-		.OnMenuOpenChanged_Lambda([this](bool bInOpen)
-		{
-			if(bInOpen)
+			SAssignNew(SearchBox, SSearchBox)
+			.OnTextChanged_Lambda([this](const FText& InText)
 			{
-				SearchBox->SetText(FText::GetEmpty());
-				RefreshEntries();
-				RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime)
-				{
-					FSlateApplication::Get().SetKeyboardFocus(SearchBox);
-					return EActiveTimerReturnType::Stop;
-				}));
-			}
-		})
-		.MenuContent()
+				FilterText = InText;
+				RequestRefreshEntries();
+			})
+		]
+		+SVerticalBox::Slot()
+		.FillHeight(1.0f)
 		[
-			SNew(SBox)
-			.WidthOverride(300.0f)
-			.HeightOverride(400.0f)
+			SAssignNew(TreeView, STreeView<TSharedPtr<FEntry>>)
+			.SelectionMode(ESelectionMode::Single)
+			.TreeItemsSource(&FilteredEntries)
+			.OnGenerateRow_Lambda([this](TSharedPtr<FEntry> InItem, const TSharedRef<STableViewBase>& InOwnerTable) -> TSharedRef<ITableRow>
+			{
+				return SNew(SRigVMFunctionRowWidget, InOwnerTable, InItem)
+					.HighlightText_Lambda([this]()
+					{
+						return FilterText;
+					});
+			})
+			.OnGetChildren_Lambda([this](TSharedPtr<FEntry> InItem, TArray<TSharedPtr<FEntry>>& OutChildren)
+			{
+				switch(InItem->Type)
+				{
+				case EEntryType::Asset:
+					{
+						TSharedPtr<FAssetEntry> AssetEntry = StaticCastSharedPtr<FAssetEntry>(InItem);
+						if(FilterText.IsEmpty())
+						{
+							OutChildren.Append(AssetEntry->Functions);
+						}
+						else
+						{
+							OutChildren.Append(AssetEntry->FilteredFunctions);
+						}
+						break;
+					}
+				default:
+					break;
+				}
+			})
+			.OnSelectionChanged_Lambda([this](TSharedPtr<FEntry> InItem, ESelectInfo::Type)
+			{
+				FSlateApplication::Get().DismissAllMenus();
+
+				if(!InItem.IsValid())
+				{
+					return;
+				}
+
+				switch(InItem->Type)
+				{
+				case EEntryType::None:
+					{
+						OnRigVMFunctionPicked.ExecuteIfBound(FRigVMGraphFunctionHeader());
+						break;
+					}
+				case EEntryType::Asset:
+					break;
+				case EEntryType::Function:
+					{
+						TSharedPtr<FFunctionEntry> FunctionEntry = StaticCastSharedPtr<FFunctionEntry>(InItem);
+						OnRigVMFunctionPicked.ExecuteIfBound(FunctionEntry->FunctionHeader);
+						break;
+					}
+				case EEntryType::NewFunction:
+					{
+						OnNewFunction.ExecuteIfBound();
+						break;
+					}
+				}
+			})
+		];
+
+	if (InArgs._ContentOnly)
+	{
+		// Content-only mode: render the search + tree directly (for embedding in tabs/popups)
+		RefreshEntries();
+
+		ChildSlot
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
 			[
-				SNew(SBorder)
+				InnerContent
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0.0f, 2.0f, 0.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.ToolTipText(LOCTEXT("ContextSensitiveTooltip", "Only show functions from the current asset context"))
+				.Visibility_Lambda([this]() -> EVisibility
+				{
+					return FilterAssets.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.IsChecked_Lambda([this]() -> ECheckBoxState
+				{
+					return bIsContextSensitive ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState InState)
+				{
+					bIsContextSensitive = (InState == ECheckBoxState::Checked);
+					RefreshEntries();
+				})
 				[
-					SNew(SVerticalBox)
-					+SVerticalBox::Slot()
-					.AutoHeight()
+					SNew(STextBlock)
+					.Text(LOCTEXT("ContextSensitiveLabel", "Context Sensitive"))
+				]
+			]
+		];
+	}
+	else
+	{
+		// Combo button mode: wrap content in a dropdown
+		ChildSlot
+		[
+			SNew(SComboButton)
+			.ToolTipText(FunctionToolTip)
+			.ButtonContent()
+			[
+				SNew(SHorizontalBox)
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(4.0f, 2.0f)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x")))
+				]
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text(FunctionName)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+				]
+			]
+			.OnMenuOpenChanged_Lambda([this](bool bInOpen)
+			{
+				if(bInOpen)
+				{
+					SearchBox->SetText(FText::GetEmpty());
+					RefreshEntries();
+					RegisterActiveTimer(0.0f, FWidgetActiveTimerDelegate::CreateLambda([this](double InCurrentTime, float InDeltaTime)
+					{
+						FSlateApplication::Get().SetKeyboardFocus(SearchBox);
+						return EActiveTimerReturnType::Stop;
+					}));
+				}
+			})
+			.MenuContent()
+			[
+				SNew(SBox)
+				.WidthOverride(300.0f)
+				.HeightOverride(400.0f)
+				[
+					SNew(SBorder)
 					[
-						SAssignNew(SearchBox, SSearchBox)
-						.OnTextChanged_Lambda([this](const FText& InText)
-						{
-							FilterText = InText;
-							RequestRefreshEntries();
-						})
-					]
-					+SVerticalBox::Slot()
-					.FillHeight(1.0f)
-					[
-						SAssignNew(TreeView, STreeView<TSharedPtr<FEntry>>)
-						.SelectionMode(ESelectionMode::Single)
-						.TreeItemsSource(&FilteredEntries)
-						.OnGenerateRow_Lambda([this](TSharedPtr<FEntry> InItem, const TSharedRef<STableViewBase>& InOwnerTable) -> TSharedRef<ITableRow>
-						{
-							return SNew(SRigVMFunctionRowWidget, InOwnerTable, InItem)
-								.HighlightText_Lambda([this]()
-								{
-									return FilterText;
-								});
-						})
-						.OnGetChildren_Lambda([this](TSharedPtr<FEntry> InItem, TArray<TSharedPtr<FEntry>>& OutChildren)
-						{
-							switch(InItem->Type)
-							{
-							case EEntryType::Asset:
-								{
-									TSharedPtr<FAssetEntry> AssetEntry = StaticCastSharedPtr<FAssetEntry>(InItem);
-									if(FilterText.IsEmpty())
-									{
-										OutChildren.Append(AssetEntry->Functions);
-									}
-									else
-									{
-										OutChildren.Append(AssetEntry->FilteredFunctions);
-									}
-									break;
-								}
-							default:
-								break;
-							}
-						})
-						.OnSelectionChanged_Lambda([this](TSharedPtr<FEntry> InItem, ESelectInfo::Type)
-						{
-							FSlateApplication::Get().DismissAllMenus();
-
-							if(!InItem.IsValid())
-							{
-								return;
-							}
-
-							switch(InItem->Type)
-							{
-							case EEntryType::None:
-								{
-									OnRigVMFunctionPicked.ExecuteIfBound(FRigVMGraphFunctionHeader());
-									break;
-								}
-							case EEntryType::Asset:
-								break;
-							case EEntryType::Function:
-								{
-									TSharedPtr<FFunctionEntry> FunctionEntry = StaticCastSharedPtr<FFunctionEntry>(InItem);
-									OnRigVMFunctionPicked.ExecuteIfBound(FunctionEntry->FunctionHeader);
-									break;
-								}
-							case EEntryType::NewFunction:
-								{
-									OnNewFunction.ExecuteIfBound();
-									break;
-								}
-							}
-						})
+						InnerContent
 					]
 				]
 			]
-		]
-	];
+		];
+	}
 }
 
 void SRigVMFunctionPicker::RequestRefreshEntries()
@@ -238,24 +316,38 @@ void SRigVMFunctionPicker::RefreshEntries()
 		FilteredEntries.Add(NewFunctionEntry);
 	}
 
+	// Only show public functions — private functions are not compiled into FunctionData
+	// and cannot be called via CallFunction at runtime.
 	TMap<FAssetData, FRigVMGraphFunctionHeaderArray> FunctionExports;
-
-	if(UUAFRigVMAsset* RigVMAsset = WeakCurrentAsset.Get())
-	{
-		UUAFRigVMAssetEditorData* EditorData = UncookedOnly::FUtils::GetEditorData<UUAFRigVMAssetEditorData>(RigVMAsset);
-		FRigVMGraphFunctionHeaderArray HeaderArray;
-		UncookedOnly::FUtils::GetAssetPrivateFunctions(EditorData, HeaderArray);
-		if(HeaderArray.Headers.Num() > 0)
-		{
-			FRigVMGraphFunctionHeaderArray& AssetArray = FunctionExports.FindOrAdd(CurrentAsset);
-			AssetArray.Headers.Append(HeaderArray.Headers);
-		}
-	}
 
 	UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(AnimNextPublicGraphFunctionsExportsRegistryTag, FunctionExports);
 	// TODO: Ideally we can filter functions by schema or execute context, but right now we dont expose the schema and function execute contexts are
 	// all FRigVMExecuteContext, rather than the 'most derived' context in the function.
 //	UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
+
+	// Context sensitivity: remove assets not in FilterAssets
+	if (bIsContextSensitive && FilterAssets.Num() > 0)
+	{
+		for (auto It = FunctionExports.CreateIterator(); It; ++It)
+		{
+			bool bKeep = false;
+			for (const TWeakObjectPtr<const UUAFRigVMAsset>& WeakAsset : FilterAssets)
+			{
+				if (const UUAFRigVMAsset* Asset = WeakAsset.Get())
+				{
+					if (It->Key == FAssetData(const_cast<UUAFRigVMAsset*>(Asset)))
+					{
+						bKeep = true;
+						break;
+					}
+				}
+			}
+			if (!bKeep)
+			{
+				It.RemoveCurrent();
+			}
+		}
+	}
 
 	for(const TPair<FAssetData, FRigVMGraphFunctionHeaderArray>& AssetExport : FunctionExports)
 	{
@@ -267,11 +359,32 @@ void SRigVMFunctionPicker::RefreshEntries()
 
 		for(const FRigVMGraphFunctionHeader& FunctionHeader : AssetExport.Value.Headers)
 		{
+			if (OnFilterFunction.IsBound() && !OnFilterFunction.Execute(FunctionHeader))
+			{
+				continue;
+			}
+
 			TSharedPtr<FFunctionEntry> FunctionEntry = MakeShared<FFunctionEntry>();
 			FunctionEntry->Name = FText::FromName(FunctionHeader.Name);
 			FunctionEntry->ToolTip = FunctionHeader.Description.Len() > 0 ? FText::FromString(FunctionHeader.Description) : FText::FromName(FunctionHeader.Name);
 			FunctionEntry->Icon = FAppStyle::GetBrush(TEXT("GraphEditor.Function_16x"));
 			FunctionEntry->FunctionHeader = FunctionHeader;
+
+			// Extract return type icon from the first output argument
+			for (const FRigVMGraphFunctionArgument& Arg : FunctionHeader.Arguments)
+			{
+				if (!Arg.IsExecuteContext() && Arg.Direction == ERigVMPinDirection::Output)
+				{
+					FRigVMTemplateArgumentType RigVMArgType(Arg.CPPType, Arg.CPPTypeObject.Get());
+					FEdGraphPinType PinType = UncookedOnly::FUtils::GetPinTypeFromParamType(
+						FAnimNextParamType::FromRigVMTemplateArgument(RigVMArgType));
+					FunctionEntry->ReturnTypeIcon = FBlueprintEditorUtils::GetIconFromPin(PinType, true);
+					FunctionEntry->ReturnTypeColor = GetDefault<UEdGraphSchema_K2>()->GetPinTypeColor(PinType);
+					FunctionEntry->ReturnTypeName = UEdGraphSchema_K2::TypeToText(PinType);
+					break;
+				}
+			}
+
 			AssetEntry->Functions.Add(FunctionEntry);
 		}
 	}

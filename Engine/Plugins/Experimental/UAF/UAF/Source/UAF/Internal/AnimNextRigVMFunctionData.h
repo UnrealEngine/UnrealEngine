@@ -9,6 +9,10 @@ struct FAnimNextRigVMFunctionData
 {
 	GENERATED_BODY()
 
+	// Stable GUID identifying the function (survives renames)
+	UPROPERTY()
+	FGuid FunctionGuid;
+
 	// The name of the function
 	UPROPERTY()
 	FName Name;
