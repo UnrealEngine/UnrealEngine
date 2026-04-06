@@ -879,13 +879,14 @@ export class PerforceContext {
 		return result
 	}
 
-	async getWorkspaceEdgeServer(workspaceName: string): Promise<EdgeServer | null> {
-		const serverIdLine = await this._execP4(null, ['-ztag', '-F', '%ServerID%', 'client', '-o', workspaceName]) 
+	async getWorkspaceEdgeServer(workspaceName: string): Promise<EdgeServer | null | false> {
+		const serverIdLine = await this._execP4(null, ['-ztag', '-F', '%ServerID%', 'client', '-o', workspaceName])
 		if (serverIdLine) {
 			const serverId = serverIdLine.trim()
 			const address = await this.getEdgeServerAddress(serverId)
 			if (!address) {
-				throw new Error(`Couldn't find address for edge server '${serverId}'`)
+				this.logger.warn(`No address record for edge server '${serverId}' (workspace '${workspaceName}') — cannot use this workspace`)
+				return false
 			}
 			return {id: serverId, address: address.trim()}
 		}
@@ -1671,7 +1672,7 @@ export class PerforceContext {
 		const edgeServer = await this.getWorkspaceEdgeServer(client)
 		const args = ['revert', ...(opts||[]), '-C', client, ...files]
 		try {
-			const results = await this.execAndParse(null, args, {serverAddress: edgeServer?.address})
+			const results = await this.execAndParse(null, args, {serverAddress: edgeServer ? edgeServer.address : undefined})
 
 			// Files can fail to be reverted because of moves, lets try and resolve that
 			const movedFiles = 

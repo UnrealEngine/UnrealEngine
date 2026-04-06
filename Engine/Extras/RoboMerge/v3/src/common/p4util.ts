@@ -95,8 +95,7 @@ export async function chooseBestWorkspaceForUser(p4: PerforceContext, user: stri
 
 	if (workspaces.length > 0) {
 		workspaces.sort((a,b) => b.Access - a.Access)
-		// default to the first workspace
-		let targetWorkspace = workspaces[0]
+		let targetWorkspace: ClientSpec | undefined
 
 		// if this is a stream branch, do some better match-up
 		if (stream) {
@@ -104,16 +103,27 @@ export async function chooseBestWorkspaceForUser(p4: PerforceContext, user: stri
 			// find the stream with the closest match
 			let target_match = 0
 			for (let def of workspaces) {
-				let stream = def.Stream
-				if (stream) {
-					const matchlen = matchPrefix(stream.toLowerCase(), branch_stream)
-					if (matchlen == branch_stream.length) {
+				const matchlen = def.Stream ? matchPrefix(def.Stream.toLowerCase(), branch_stream) : 0
+				if (matchlen == branch_stream.length) {
+					if (await p4.getWorkspaceEdgeServer(def.client) !== false) {
 						return def
 					}
-					else if (matchlen > target_match) {
-						target_match = matchlen
+				}
+				else if (matchlen > target_match || !targetWorkspace) {
+					// better prefix match, or no reachable default found yet
+					if (await p4.getWorkspaceEdgeServer(def.client) !== false) {
+						if (matchlen > target_match) {
+							target_match = matchlen
+						}
 						targetWorkspace = def
 					}
+				}
+			}
+		}
+		else {
+			for (const def of workspaces) {
+				if (await p4.getWorkspaceEdgeServer(def.client) !== false) {
+					return def
 				}
 			}
 		}
