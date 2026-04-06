@@ -27,6 +27,7 @@ namespace uba
 		u32 receiveTimeoutSeconds = DefaultNetworkReceiveTimeoutSeconds;
 		u32 workerCount = ~0u; // ~0u means logical processor count will be used
 		bool useMessagePriority = false;
+		bool useThreadedSend = false;
 		const u8* cryptoKey128 = nullptr;
 
 		u32 recvBufferSize = 0;
@@ -111,6 +112,7 @@ namespace uba
 		Event m_isOrWasConnected;
 		Atomic<u32> m_connectionCount = 0;
 		bool m_useMessagePriority;
+		bool m_useThreadedSend;
 
 		Futex m_onConnectedFunctionsLock;
 		Vector<OnConnectedFunction> m_onConnectedFunctions;

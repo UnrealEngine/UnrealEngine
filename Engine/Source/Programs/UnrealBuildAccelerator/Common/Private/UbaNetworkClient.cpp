@@ -20,6 +20,7 @@ namespace uba
 		const ConfigTable& table = *tablePtr;
 		table.GetValueAsU32(recvBufferSize, TC("RecvBufferSize"));
 		table.GetValueAsU32(sendBufferSize, TC("SendBufferSize"));
+		table.GetValueAsBool(useThreadedSend, TC("UseThreadedSend"));
 	}
 
 	struct NetworkClient::Connection
@@ -55,6 +56,7 @@ namespace uba
 		m_sendSize = fixedSendSize;
 		m_receiveTimeoutSeconds = info.receiveTimeoutSeconds;
 		m_useMessagePriority = info.useMessagePriority;
+		m_useThreadedSend = info.useThreadedSend;
 		m_recvBufferSize = info.recvBufferSize;
 		m_sendBufferSize = info.sendBufferSize;
 
@@ -127,6 +129,9 @@ namespace uba
 			if (m_sendBufferSize)
 				backend.SetSendBufferSize(backendConnection, m_sendBufferSize);
 		}
+
+		if (m_useThreadedSend)
+			backend.SetThreadedSend(backendConnection);
 
 		RecvContext rc(*this, backend, backendConnection);
 
