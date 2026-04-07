@@ -55,9 +55,6 @@ public:
 
 namespace PCGSettingsHelpers
 {
-	/** Sets data from the params to a given property, matched on a name basis */
-	void SetValue(UPCGParamData* Params, UObject* Object, FProperty* Property);
-
 	/** Utility to call from before-node-update deprecation. A dedicated pin for params will be added when the pins are updated. Here we detect any params
 	*   connections to the In pin and disconnect them, and move the first params connection to a new params pin.
 	*/

@@ -161,8 +161,6 @@ namespace PCG
 		PCGMetadataGenerateDataTypes(FName, Name);
 		PCGMetadataGenerateDataTypes(FSoftObjectPath, SoftObjectPath);
 		PCGMetadataGenerateDataTypes(FSoftClassPath, SoftClassPath);
-		PCGMetadataGenerateDataTypes(FText, Text);
-		PCGMetadataGenerateDataTypes(uint8, Byte);
 
 #undef PCGMetadataGenerateDataTypes
 

@@ -811,5 +811,8 @@ FORTNITE_MAIN_VERSION(PCGCustomHLSLAttributeCreationSettingsToggle, 265)
 // Converting FPCGMetadataAttribute<T> to Generic attributes. 
 FORTNITE_MAIN_VERSION(ConvertFPCGMetadataAttributeToGenericAttributes, 266)
 
+// Merging PCG Metadata Attribute base and Generic ones. 
+FORTNITE_MAIN_VERSION(MergePCGMetadataAttributeBaseAndGeneric, 267)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

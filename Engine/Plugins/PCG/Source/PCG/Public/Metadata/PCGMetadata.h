@@ -254,13 +254,14 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "PCG|Metadata")
 	UE_API int32 GetAttributeCount() const;
 
-	template <typename T>
+	template <typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
 	FPCGMetadataAttribute<T>* GetMutableTypedAttribute(FPCGAttributeIdentifier AttributeName);
 
-	template <typename T>
+	template <typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
+	UE_DEPRECATED(5.8, "Should not be used anymore.")
 	FPCGMetadataAttribute<T>* GetMutableTypedAttribute_Unsafe(FPCGAttributeIdentifier AttributeName);
 
-	template <typename T>
+	template <typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
 	const FPCGMetadataAttribute<T>* GetConstTypedAttribute(FPCGAttributeIdentifier AttributeName) const;
 
 	/** Get all the attributes names and type on the default domain. If you need all the attributes on all domains, use GetAllAttributes. */
@@ -297,8 +298,11 @@ public:
 	UE_API void BP_ClearAttribute(FName AttributeToClear);
 	
 	UE_API void ClearAttribute(FPCGAttributeIdentifier AttributeToClear);
-
+	
 	/** Change type of an attribute */
+	UE_API bool ChangeAttributeType(FPCGAttributeIdentifier AttributeName, const FPCGMetadataAttributeDesc& AttributeNewDesc);
+	
+	UE_DEPRECATED(5.8, "Use the version with the Attribute Desc")
 	UE_API bool ChangeAttributeType(FPCGAttributeIdentifier AttributeName, int16 AttributeNewType);
 
 	/** Adds a unique entry key to the metadata */
@@ -392,8 +396,24 @@ public:
 	* If the attribute already exists but is of the wrong type, it will fail and return nullptr. Same if the name is invalid.
 	* Return a typed attribute pointer, of the requested type T.
 	*/
-	template<typename T>
+	template<typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
 	FPCGMetadataAttribute<T>* CreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent);
+	
+	/**
+	* Create a new attribute, that will be generic and not typed. This should never be static cast to a FPCGMetadataAttribute<T>* as this would
+	* be undefined behavior.
+	* If the attribute already exists, it will raise a warning (use FindOrCreateAttribute if this usecase can arise)
+	* If the attribute already exists but is of the wrong type, it will fail and return nullptr. Same if the name is invalid.
+	*/
+	template<typename T> requires (PCG::Private::TIsBasicType<T>::Value == false)
+	FPCGMetadataAttributeBase* CreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue, bool bAllowsInterpolation = true, bool bOverrideParent = true);
+	
+	/**
+	* Create a new attribute, that will be either generic or typed, depending the type given by the desc. The default value will not be set.
+	* If the attribute already exists, it will raise a warning (use FindOrCreateAttribute if this usecase can arise)
+	* If the attribute already exists but is of the wrong type, it will fail and return nullptr. Same if the name is invalid.
+	*/
+	UE_API FPCGMetadataAttributeBase* CreateAttribute(FPCGAttributeIdentifier AttributeName, const FPCGMetadataAttributeDesc& AttributeDesc, bool bAllowsInterpolation = true, bool bOverrideParent = true);
 
 	/**
 	* Find or create an attribute. Follows CreateAttribute signature.
@@ -401,8 +421,17 @@ public:
 	* Same as CreateAttribute, it will return nullptr if the attribute name is invalid.
 	* Return a typed attribute pointer, of the requested type T.
 	*/
-	template<typename T>
+	template<typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
 	FPCGMetadataAttribute<T>* FindOrCreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue = T{}, bool bAllowsInterpolation = true, bool bOverrideParent = true, bool bOverwriteIfTypeMismatch = true);
+	
+	/**
+	* Find or create an attribute. Follows CreateAttribute signature.
+	* Extra boolean bOverwriteIfTypeMismatch allows to overwrite an existing attribute if the type mismatch.
+	* Same as CreateAttribute, it will return nullptr if the attribute name is invalid.
+	* Return a generic attribute pointer
+	*/
+	template<typename T> requires (PCG::Private::TIsBasicType<T>::Value == false)
+	FPCGMetadataAttributeBase* FindOrCreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue = T{}, bool bAllowsInterpolation = true, bool bOverrideParent = true, bool bOverwriteIfTypeMismatch = true);
 
 	// Need this gymnastic for those 2 functions, because blueprints doesn't support default arguments for Arrays, and we don't want to force c++ user to provide OptionalNewEntriesOrder.
 
@@ -482,43 +511,55 @@ protected:
 	PCG::FLock MetadataDomainsLock;
 };
 
-template<typename T>
+template<typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
 FPCGMetadataAttribute<T>* UPCGMetadata::CreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
 {
 	FPCGMetadataDomain* FoundSubMetadata = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
 	return FoundSubMetadata ? FoundSubMetadata->CreateAttribute<T>(AttributeName.Name, DefaultValue, bAllowsInterpolation, bOverrideParent) : nullptr;
 }
 
-template<typename T>
-FPCGMetadataAttribute<T>* UPCGMetadata::GetMutableTypedAttribute_Unsafe(FPCGAttributeIdentifier AttributeName)
+template<typename T> requires (PCG::Private::TIsBasicType<T>::Value == false)
+FPCGMetadataAttributeBase* UPCGMetadata::CreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent)
 {
-	FPCGMetadataDomain* FoundSubMetadata = GetMetadataDomain(AttributeName.MetadataDomain);
-	return FoundSubMetadata ? FoundSubMetadata->GetMutableTypedAttribute_Unsafe<T>(AttributeName.Name) : nullptr;
+	FPCGMetadataDomain* FoundSubMetadata = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
+	return FoundSubMetadata ? FoundSubMetadata->CreateAttribute<T>(AttributeName.Name, DefaultValue, bAllowsInterpolation, bOverrideParent) : nullptr;
 }
 
-template<typename T>
+template<typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
 FPCGMetadataAttribute<T>* UPCGMetadata::FindOrCreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent, bool bOverwriteIfTypeMismatch)
 {
 	FPCGMetadataDomain* FoundSubMetadata = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
 	return FoundSubMetadata ? FoundSubMetadata->FindOrCreateAttribute<T>(AttributeName.Name, DefaultValue, bAllowsInterpolation, bOverrideParent, bOverwriteIfTypeMismatch) : nullptr;
 }
 
-template <typename T>
-FPCGMetadataAttribute<T>* UPCGMetadata::GetMutableTypedAttribute(FPCGAttributeIdentifier AttributeName)
+template<typename T> requires (PCG::Private::TIsBasicType<T>::Value == false)
+FPCGMetadataAttributeBase* UPCGMetadata::FindOrCreateAttribute(FPCGAttributeIdentifier AttributeName, const T& DefaultValue, bool bAllowsInterpolation, bool bOverrideParent, bool bOverwriteIfTypeMismatch)
 {
-	FPCGMetadataAttributeBase* BaseAttribute = GetMutableAttribute(AttributeName);
-	return (BaseAttribute && (BaseAttribute->GetTypeId() == PCG::Private::MetadataTypes<T>::Id))
-		? static_cast<FPCGMetadataAttribute<T>*>(BaseAttribute)
-		: nullptr;
+	FPCGMetadataDomain* FoundSubMetadata = FindOrCreateMetadataDomain(AttributeName.MetadataDomain);
+	return FoundSubMetadata ? FoundSubMetadata->FindOrCreateAttribute<T>(AttributeName.Name, DefaultValue, bAllowsInterpolation, bOverrideParent, bOverwriteIfTypeMismatch) : nullptr;
 }
 
-template <typename T>
+template<typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
+FPCGMetadataAttribute<T>* UPCGMetadata::GetMutableTypedAttribute_Unsafe(FPCGAttributeIdentifier AttributeName)
+{
+	FPCGMetadataDomain* FoundSubMetadata = GetMetadataDomain(AttributeName.MetadataDomain);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return FoundSubMetadata ? FoundSubMetadata->GetMutableTypedAttribute_Unsafe<T>(AttributeName.Name) : nullptr;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+template <typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
+FPCGMetadataAttribute<T>* UPCGMetadata::GetMutableTypedAttribute(FPCGAttributeIdentifier AttributeName)
+{
+	FPCGMetadataDomain* FoundSubMetadata = GetMetadataDomain(AttributeName.MetadataDomain);
+	return FoundSubMetadata ? FoundSubMetadata->GetMutableTypedAttribute<T>(AttributeName.Name) : nullptr;
+}
+
+template <typename T> requires (PCG::Private::TIsBasicType<T>::Value == true)
 const FPCGMetadataAttribute<T>* UPCGMetadata::GetConstTypedAttribute(FPCGAttributeIdentifier AttributeName) const
 {
-	const FPCGMetadataAttributeBase* BaseAttribute = GetConstAttribute(AttributeName);
-	return (BaseAttribute && (BaseAttribute->GetTypeId() == PCG::Private::MetadataTypes<T>::Id))
-		? static_cast<const FPCGMetadataAttribute<T>*>(BaseAttribute)
-		: nullptr;
+	const FPCGMetadataDomain* FoundSubMetadata = GetConstMetadataDomain(AttributeName.MetadataDomain);
+	return FoundSubMetadata ? FoundSubMetadata->GetConstTypedAttribute<T>(AttributeName.Name) : nullptr;
 }
 
 #undef UE_API

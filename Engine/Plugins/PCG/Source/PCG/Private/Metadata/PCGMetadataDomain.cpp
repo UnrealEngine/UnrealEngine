@@ -61,6 +61,7 @@ namespace PCGMetadata
 				return false;
 			}
 
+			// @todo_pcg To be modified to use accessors.
 			// Allow to set the value if both type matches or if we can construct AttributeType from PropertyType.
 			return PCGMetadataAttribute::CallbackWithRightType(BaseAttribute->GetTypeId(), [&EntryKey, &PropertyValue, BaseAttribute, Metadata]<typename AttributeType>(AttributeType AttributeValue) -> bool
 				{
@@ -148,6 +149,11 @@ namespace PCGMetadata
 void FPCGMetadataDomain::Serialize(FArchive& InArchive)
 {
 	LLM_SCOPE_BYTAG(PCG);
+	
+	InArchive.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	
+	// To delta serialize against the default
+	static const FPCGMetadataAttributeDesc DefaultDesc{};
 
 	int32 NumAttributes = (InArchive.IsLoading() ? 0 : Attributes.Num());
 	// We need to keep track of the max attribute Id, since it won't necessary be equal to the number of attributes + 1.
@@ -161,16 +167,24 @@ void FPCGMetadataDomain::Serialize(FArchive& InArchive)
 		{
 			FName AttributeName = NAME_None;
 			InArchive << AttributeName;
-
-			int32 AttributeTypeId = 0;
-			InArchive << AttributeTypeId;
-
-			FPCGMetadataAttributeBase* SerializedAttribute = PCGMetadataAttribute::AllocateEmptyAttributeFromType(static_cast<int16>(AttributeTypeId));
-			if (!SerializedAttribute)
+			
+			FPCGMetadataAttributeBase* SerializedAttribute = nullptr;
+			FPCGMetadataAttributeDesc AttributeDesc;
+			AttributeDesc.Name = AttributeName;
+		
+			if (InArchive.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MergePCGMetadataAttributeBaseAndGeneric)
 			{
-				SerializedAttribute = new FPCGMetadataAttributeGeneric();
+				int32 AttributeTypeId = 0;
+				InArchive << AttributeTypeId;
+				
+				AttributeDesc.ValueType = static_cast<EPCGMetadataTypes>(AttributeTypeId);
 			}
-
+			else
+			{
+				FPCGMetadataAttributeDesc::StaticStruct()->SerializeItem(InArchive, &AttributeDesc, /*Defaults=*/&DefaultDesc);
+			}
+			
+			SerializedAttribute = AllocateAttributeFromDesc(AttributeDesc);
 			check(SerializedAttribute);
 
 			SerializedAttribute->Name = AttributeName;
@@ -181,14 +195,13 @@ void FPCGMetadataDomain::Serialize(FArchive& InArchive)
 	}
 	else
 	{
-		for (auto& AttributePair : Attributes)
+		for (auto& [Name, Attribute] : Attributes)
 		{
-			InArchive << AttributePair.Key;
+			InArchive << Name;
 			
-			int32 AttributeTypeId = AttributePair.Value->GetTypeId();
-			InArchive << AttributeTypeId;
+			FPCGMetadataAttributeDesc::StaticStruct()->SerializeItem(InArchive, &Attribute->CachedDesc, /*Defaults=*/&DefaultDesc);
 
-			AttributePair.Value->Serialize(this, InArchive);
+			Attribute->Serialize(this, InArchive);
 		}
 	}
 
@@ -224,80 +237,6 @@ void FPCGMetadataDomain::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSi
 		PCG::TSharedScopeLock ReadLock(ItemLock);
 		CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ParentKeys.GetAllocatedSize());
 	}
-}
-
-FPCGMetadataAttributeGeneric* FPCGMetadataDomain::CreateGenericAttribute(const FPCGMetadataAttributeDesc& Desc, bool bAllowsInterpolation, bool bOverrideParent)
-{
-	const FName AttributeName = Desc.Name;
-	
-	if (!FPCGMetadataAttributeBase::IsValidName(AttributeName))
-	{
-		UE_LOG(LogPCG, Error, TEXT("Attribute name '%s' is invalid"), *AttributeName.ToString());
-		return nullptr;
-	}
-
-	const FPCGMetadataAttributeGeneric* ParentAttribute = nullptr;
-
-	if (bOverrideParent && Parent)
-	{
-		const FPCGMetadataAttributeBase* BaseParentAttribute = Parent->GetConstAttribute(AttributeName);
-		ParentAttribute = BaseParentAttribute && BaseParentAttribute->IsGeneric() ? static_cast<const FPCGMetadataAttributeGeneric*>(BaseParentAttribute) : nullptr;
-	}
-
-	FPCGMetadataAttributeGeneric* NewAttribute = nullptr;
-
-	if (!ParentAttribute || (!ParentAttribute->GetAttributeDesc().IsSameType(Desc)))
-	{
-		// Can't parent if the types do not match
-		NewAttribute = new FPCGMetadataAttributeGeneric(Desc, this, bAllowsInterpolation);
-	}
-	else
-	{
-		NewAttribute = new FPCGMetadataAttributeGeneric(static_cast<const FPCGMetadataAttributeGeneric*>(ParentAttribute), this, bAllowsInterpolation, AttributeName);
-	}
-	
-	{
-		PCG::TUniqueScopeLock WriteLock(AttributeLock);
-
-		if (FPCGMetadataAttributeBase** BaseExistingAttribute = Attributes.Find(AttributeName))
-		{
-			FPCGMetadataAttributeGeneric* ExistingAttribute = *BaseExistingAttribute && (*BaseExistingAttribute)->IsGeneric() ? static_cast<FPCGMetadataAttributeGeneric*>(*BaseExistingAttribute) : nullptr;
-			
-			delete NewAttribute;
-			if (!ExistingAttribute || !ExistingAttribute->GetAttributeDesc().IsSameType(Desc))
-			{
-				UE_LOG(LogPCG, Error, TEXT("Attribute %s already exists but is not the right type. Abort."), *AttributeName.ToString());
-				return nullptr;
-			}
-			else
-			{
-				UE_LOG(LogPCG, Warning, TEXT("Attribute %s already exists"), *AttributeName.ToString());
-				NewAttribute = ExistingAttribute;
-			}
-		}
-		else
-		{
-			NewAttribute->AttributeId = NextAttributeId++;
-			AddAttributeInternal(AttributeName, NewAttribute);
-
-			// Also when creating an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
-			SetLastCachedSelectorOnOwner(AttributeName);
-		}
-	}
-
-	return NewAttribute;
-}
-
-FPCGMetadataAttributeGeneric* FPCGMetadataDomain::GetMutableGenericAttribute(FName AttributeName)
-{
-	FPCGMetadataAttributeBase* Attribute = GetMutableAttribute(AttributeName);
-	return Attribute && Attribute->IsGeneric() ? static_cast<FPCGMetadataAttributeGeneric*>(Attribute) : nullptr;
-}
-
-const FPCGMetadataAttributeGeneric* FPCGMetadataDomain::GetConstGenericAttribute(FName AttributeName) const
-{
-	const FPCGMetadataAttributeBase* Attribute = GetConstAttribute(AttributeName);
-	return Attribute && Attribute->IsGeneric() ? static_cast<const FPCGMetadataAttributeGeneric*>(Attribute) : nullptr;
 }
 
 void FPCGMetadataDomain::AddToCrc(FArchiveCrc32& Ar, const UPCGData* Data, bool bFullDataCrc) const
@@ -538,12 +477,15 @@ bool FPCGMetadataDomain::AddAttributes(const FPCGMetadataDomainInitializeParams&
 			// If none of this is true - do nothing
 			const FPCGMetadataAttributeBase* Attribute = GetConstAttribute(OtherAttribute.Key);
 			check(Attribute);
+			
+			const FPCGMetadataAttributeDesc& AttributeDesc =  Attribute->GetAttributeDesc();
+			const FPCGMetadataAttributeDesc& OtherAttributeDesc =  OtherAttribute.Value->GetAttributeDesc();
 
-			if (Attribute->GetTypeId() != OtherAttribute.Value->GetTypeId() &&
-				!PCG::Private::IsBroadcastable(OtherAttribute.Value->GetTypeId(), Attribute->GetTypeId()) &&
-				PCG::Private::IsBroadcastable(Attribute->GetTypeId(), OtherAttribute.Value->GetTypeId()))
+			if (!AttributeDesc.IsSameType(OtherAttributeDesc) &&
+				!PCG::Private::IsBroadcastable(OtherAttributeDesc, AttributeDesc) &&
+				PCG::Private::IsBroadcastable(AttributeDesc, OtherAttributeDesc))
 			{
-				ChangeAttributeType(OtherAttribute.Key, OtherAttribute.Value->GetTypeId());
+				ChangeAttributeType(OtherAttribute.Key, OtherAttributeDesc);
 			}
 		}
 		else if (CopyAttribute(OtherAttribute.Value, OtherAttribute.Key, /*bKeepParent=*/InParams.Parent == Parent, /*bCopyEntries=*/false, /*bCopyValues=*/false))
@@ -739,19 +681,50 @@ void FPCGMetadataDomain::SetLastCachedSelectorOnOwner(FName AttributeName)
 	TopMetadata->SetLastCachedSelectorOnOwner(AttributeName, DomainID);
 }
 
+FPCGMetadataAttributeBase* FPCGMetadataDomain::AllocateAttributeFromDesc(const FPCGMetadataAttributeDesc& InDesc, const FPCGMetadataAttributeBase* InAttributeParent)
+{
+	// Single value and "old" types will be allocated as FPCGMetadataAttribute<T>, so we can still do `static_cast<FPCGMetadataAttribute<T>>(Attribute)`
+	FPCGMetadataAttributeBase* Result = nullptr;
+	if (InDesc.IsSingleValue())
+	{
+		Result = PCGMetadataAttribute::CallbackWithRightType(static_cast<uint16>(InDesc.ValueType), [this, &InDesc, InAttributeParent]<typename T>(T&&) -> FPCGMetadataAttributeBase*
+		{
+			// Making sure we do not change those types.
+			static_assert(PCG::Private::TIsBasicType<T>::Value);
+			return new FPCGMetadataAttribute<T>(typename FPCGMetadataAttribute<T>::FProtectedToken(), this, InDesc.Name, InAttributeParent, T{}, /*bInAllowsInterpolation=*/false);
+		});
+	}
+	
+	if (!Result)
+	{
+		Result = new FPCGMetadataAttributeBase(InDesc, InAttributeParent, this, /*bInAllowsInterpolation=*/false);
+	}
+	
+	if (Result && !Result->UnderlyingProperty)
+	{
+		// The attribute is invalid
+		delete Result;
+		Result = nullptr;
+	}
+	
+	return Result;
+}
+
 FPCGMetadataAttributeBase* FPCGMetadataDomain::GetMutableAttribute(FName AttributeName)
 {
+	PCG::TSharedScopeLock ReadLock(AttributeLock);
+	return GetMutableAttribute_Unsafe(AttributeName);
+}
+	
+FPCGMetadataAttributeBase* FPCGMetadataDomain::GetMutableAttribute_Unsafe(FName AttributeName)
+{
 	FPCGMetadataAttributeBase* Attribute = nullptr;
-
+	if (FPCGMetadataAttributeBase** FoundAttribute = Attributes.Find(AttributeName))
 	{
-		PCG::TSharedScopeLock ReadLock(AttributeLock);
-		if (FPCGMetadataAttributeBase** FoundAttribute = Attributes.Find(AttributeName))
-		{
-			Attribute = *FoundAttribute;
+		Attribute = *FoundAttribute;
 
-			// Also when accessing an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
-			SetLastCachedSelectorOnOwner(AttributeName);
-		}
+		// Also when accessing an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
+		SetLastCachedSelectorOnOwner(AttributeName);
 	}
 
 	return Attribute;
@@ -759,16 +732,18 @@ FPCGMetadataAttributeBase* FPCGMetadataDomain::GetMutableAttribute(FName Attribu
 
 const FPCGMetadataAttributeBase* FPCGMetadataDomain::GetConstAttribute(FName AttributeName) const
 {
+	PCG::TSharedScopeLock ReadLock(AttributeLock);
+	return GetConstAttribute_Unsafe(AttributeName);
+}
+
+const FPCGMetadataAttributeBase* FPCGMetadataDomain::GetConstAttribute_Unsafe(FName AttributeName) const
+{
 	const FPCGMetadataAttributeBase* Attribute = nullptr;
-
+	if (const FPCGMetadataAttributeBase* const* FoundAttribute = Attributes.Find(AttributeName))
 	{
-		PCG::TSharedScopeLock ReadLock(AttributeLock);
-		if (const FPCGMetadataAttributeBase* const* FoundAttribute = Attributes.Find(AttributeName))
-		{
-			Attribute = *FoundAttribute;
-		}
+		Attribute = *FoundAttribute;
 	}
-
+	
 	return Attribute;
 }
 
@@ -837,6 +812,7 @@ void FPCGMetadataDomain::GetAttributes(TArray<FName>& AttributeNames, TArray<EPC
 		check(Attribute.Value && Attribute.Value->Name == Attribute.Key);
 		AttributeNames.Add(Attribute.Key);
 
+		// @todo_pcg: To be revisited with descriptors.
 		if (Attribute.Value->GetTypeId() < static_cast<uint16>(EPCGMetadataTypes::Unknown))
 		{
 			AttributeTypes.Add(static_cast<EPCGMetadataTypes>(Attribute.Value->GetTypeId()));
@@ -1022,6 +998,15 @@ void FPCGMetadataDomain::DeleteAttribute(FName AttributeToDelete)
 
 bool FPCGMetadataDomain::ChangeAttributeType(FName AttributeName, int16 AttributeNewType)
 {
+	FPCGMetadataAttributeDesc NewDesc{};
+	NewDesc.Name = AttributeName;
+	NewDesc.ValueType = static_cast<EPCGMetadataTypes>(AttributeNewType);
+	
+	return ChangeAttributeType(AttributeName, NewDesc);
+}
+
+bool FPCGMetadataDomain::ChangeAttributeType(FName AttributeName, const FPCGMetadataAttributeDesc& AttributeNewDesc)
+{
 	FPCGMetadataAttributeBase* Attribute = GetMutableAttribute(AttributeName);
 
 	if (!Attribute)
@@ -1030,13 +1015,19 @@ bool FPCGMetadataDomain::ChangeAttributeType(FName AttributeName, int16 Attribut
 		return false;
 	}
 
-	if (Attribute->GetTypeId() == AttributeNewType)
+	if (Attribute->GetAttributeDesc().IsSameType(AttributeNewDesc))
 	{
 		// Nothing to do, attribute is already the type we want
 		return true;
 	}
+	
+	if (!Attribute->GetAttributeDesc().IsSingleValue() || !AttributeNewDesc.IsSingleValue())
+	{
+		// Not possible at the moment to transform not single value attributes.
+		return false;
+	}
 
-	if (FPCGMetadataAttributeBase* NewAttribute = Attribute->CopyToAnotherType(AttributeNewType))
+	if (FPCGMetadataAttributeBase* NewAttribute = Attribute->CopyToAnotherType(static_cast<int16>(AttributeNewDesc.ValueType)))
 	{
 		NewAttribute->AttributeId = Attribute->AttributeId;
 
@@ -1340,7 +1331,7 @@ void FPCGMetadataDomain::MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const
 			AttributeA = InMetadataA->GetConstAttribute(AttributeName);
 		}
 
-		if (AttributeA && AttributeA->GetTypeId() != Attribute->GetTypeId())
+		if (AttributeA && !AttributeA->GetAttributeDesc().IsSameType(Attribute->GetAttributeDesc()))
 		{
 			UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
 			AttributeA = nullptr;
@@ -1353,7 +1344,7 @@ void FPCGMetadataDomain::MergeAttributesSubset(PCGMetadataEntryKey InKeyA, const
 			AttributeB = InMetadataB->GetConstAttribute(AttributeName);
 		}
 
-		if (AttributeB && AttributeB->GetTypeId() != Attribute->GetTypeId())
+		if (AttributeB && !AttributeB->GetAttributeDesc().IsSameType(Attribute->GetAttributeDesc()))
 		{
 			UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
 			AttributeB = nullptr;
@@ -1401,7 +1392,7 @@ void FPCGMetadataDomain::AccumulateWeightedAttributes(PCGMetadataEntryKey InKey,
 
 		if (const FPCGMetadataAttributeBase* OtherAttribute = InMetadata->GetConstAttribute(AttributeName))
 		{
-			if (OtherAttribute->GetTypeId() != Attribute->GetTypeId())
+			if (!OtherAttribute->GetAttributeDesc().IsSameType(Attribute->GetAttributeDesc()))
 			{
 				UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
 				continue;
@@ -1440,7 +1431,7 @@ void FPCGMetadataDomain::ComputeWeightedAttribute(PCGMetadataEntryKey& OutKey, c
 
 		if (const FPCGMetadataAttributeBase* OtherAttribute = InMetadata->GetConstAttribute(AttributeName))
 		{
-			if (OtherAttribute->GetTypeId() != Attribute->GetTypeId())
+			if (!OtherAttribute->GetAttributeDesc().IsSameType(Attribute->GetAttributeDesc()))
 			{
 				UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
 				continue;
@@ -1477,7 +1468,7 @@ void FPCGMetadataDomain::SetAttributes(PCGMetadataEntryKey InKey, const FPCGMeta
 
 		if (const FPCGMetadataAttributeBase* OtherAttribute = InMetadata->GetConstAttribute(AttributeName))
 		{
-			if (OtherAttribute->GetTypeId() != Attribute->GetTypeId())
+			if (!OtherAttribute->GetAttributeDesc().IsSameType(Attribute->GetAttributeDesc()))
 			{
 				UE_LOG(LogPCG, Error, TEXT("Metadata type mismatch with attribute %s"), *AttributeName.ToString());
 				continue;
@@ -1569,7 +1560,7 @@ void FPCGMetadataDomain::SetAttributes(const TArrayView<const PCGMetadataEntryKe
 
 				if (const FPCGMetadataAttributeBase* OtherAttribute = InMetadata->GetConstAttribute(AttributeName))
 				{
-					if (!PCG::Private::IsBroadcastableOrConstructible(OtherAttribute->GetTypeId(), Attribute->GetTypeId()))
+					if (!PCG::Private::IsBroadcastableOrConstructible(OtherAttribute->GetAttributeDesc(), Attribute->GetAttributeDesc()))
 					{
 						PCGE_LOG_C(Error, GraphAndLog, OptionalContext, FText::Format(NSLOCTEXT("PCGMetadata", "TypeMismatch", "Metadata type mismatch with attribute '{0}'"), FText::FromName(AttributeName)));
 						return;
@@ -1594,19 +1585,20 @@ void FPCGMetadataDomain::SetAttributes(const TArrayView<const PCGMetadataEntryKe
 							return;
 						}
 
+						// @todo_pcg: To be modified to work with all types.
 						auto GetAndSetValues = [Attribute, &OutKeys, &OtherAttributeAccessor, &OtherAttributeKeys](auto Dummy) -> bool
-							{
-								using Type = decltype(Dummy);
+						{
+							using Type = decltype(Dummy);
 
-								auto SetValues = [Attribute, &OutKeys](const TArrayView<Type>& View, const int32 Start, const int32 Range)
-									{
-										TArrayView<PCGMetadataEntryKey> Keys(OutKeys.GetData() + Start, Range);
-										static_cast<FPCGMetadataAttribute<Type>*>(Attribute)->SetValues(Keys, View);
-									};
+							auto SetValues = [Attribute, &OutKeys](const TArrayView<Type>& View, const int32 Start, const int32 Range)
+								{
+									TArrayView<PCGMetadataEntryKey> Keys(OutKeys.GetData() + Start, Range);
+									static_cast<FPCGMetadataAttribute<Type>*>(Attribute)->SetValues(Keys, View);
+								};
 
-								return PCGMetadataElementCommon::ApplyOnAccessorRange<Type>(OtherAttributeKeys, *OtherAttributeAccessor, SetValues, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible);
-							};
-
+							return PCGMetadataElementCommon::ApplyOnAccessorRange<Type>(OtherAttributeKeys, *OtherAttributeAccessor, SetValues, EPCGAttributeAccessorFlags::AllowBroadcast | EPCGAttributeAccessorFlags::AllowConstructible);
+						};
+						
 						PCGMetadataAttribute::CallbackWithRightType(Attribute->GetTypeId(), GetAndSetValues);
 					}
 				}
@@ -1629,4 +1621,106 @@ void FPCGMetadataDomain::SetAttributes(const TArrayView<const PCGMetadataEntryKe
 void FPCGMetadataDomain::SetAttributes(const TArrayView<const PCGMetadataEntryKey>& InKeys, const FPCGMetadataDomain* InMetadata, const TArrayView<PCGMetadataEntryKey>& OutKeys, FPCGContext* OptionalContext)
 {
 	SetAttributes(InKeys, InMetadata, &OutKeys, OptionalContext);
+}
+
+FPCGMetadataAttributeBase* FPCGMetadataDomain::CreateAttribute(const FPCGMetadataAttributeDesc& AttributeDesc, bool bAllowsInterpolation,bool bOverrideParent)
+{
+	return CreateAttributeInternal(AttributeDesc, bAllowsInterpolation, bOverrideParent, [](FPCGMetadataAttributeBase*){});
+}
+
+FPCGMetadataAttributeBase* FPCGMetadataDomain::CreateAttributeInternal(const FPCGMetadataAttributeDesc& AttributeDesc, bool bAllowsInterpolation, bool bOverrideParent, TFunctionRef<void(FPCGMetadataAttributeBase*)> SetupDefaultValue, bool bAlreadyLocked)
+{
+	const FName AttributeName(AttributeDesc.Name);
+	if (!FPCGMetadataAttributeBase::IsValidName(AttributeName))
+	{
+		UE_LOG(LogPCG, Error, TEXT("Attribute name '%s' is invalid"), *AttributeName.ToString());
+		return nullptr;
+	}
+
+	const FPCGMetadataAttributeBase* ParentAttribute = nullptr;
+
+	if (bOverrideParent && Parent)
+	{
+		ParentAttribute = Parent->GetConstAttribute(AttributeName);
+	}
+	
+	if (ParentAttribute && (!ParentAttribute->GetAttributeDesc().IsSameType(AttributeDesc)))
+	{
+		// Can't parent if the types do not match
+		ParentAttribute = nullptr;
+	}
+
+	FPCGMetadataAttributeBase* NewAttribute = AllocateAttributeFromDesc(AttributeDesc, ParentAttribute);
+	if (!NewAttribute)
+	{
+		return nullptr;
+	}
+	
+	NewAttribute->bAllowsInterpolation = bAllowsInterpolation;
+	SetupDefaultValue(NewAttribute);
+
+	{
+		PCG::TUniqueScopeLock WriteLock(AttributeLock, !bAlreadyLocked);
+
+		if (FPCGMetadataAttributeBase** ExistingAttribute = Attributes.Find(AttributeName))
+		{
+			delete NewAttribute;
+			if (!(*ExistingAttribute)->GetAttributeDesc().IsSameType(AttributeDesc))
+			{
+				UE_LOG(LogPCG, Error, TEXT("Attribute %s already exists but is not the right type. Abort."), *AttributeName.ToString());
+				return nullptr;
+			}
+			else
+			{
+				UE_LOG(LogPCG, Warning, TEXT("Attribute %s already exists"), *AttributeName.ToString());
+				NewAttribute = *ExistingAttribute;
+			}
+		}
+		else
+		{
+			NewAttribute->AttributeId = NextAttributeId++;
+			AddAttributeInternal(AttributeName, NewAttribute);
+
+			// Also when creating an attribute, notify the PCG Data owner that the latest attribute manipulated is this one.
+			SetLastCachedSelectorOnOwner(AttributeName);
+		}
+	}
+
+	return NewAttribute;
+}
+
+FPCGMetadataAttributeBase* FPCGMetadataDomain::FindOrCreateAttributeInternal(const FPCGMetadataAttributeDesc& AttributeDesc, bool bAllowsInterpolation, bool bOverrideParent, bool bOverwriteIfTypeMismatch, TFunctionRef<void(FPCGMetadataAttributeBase*)> SetupDefaultValue)
+{
+	const FName AttributeName = AttributeDesc.Name;
+	
+	{
+		PCG::TSharedScopeLock ReadLock(AttributeLock);
+		if (FPCGMetadataAttributeBase* Attribute = GetMutableAttribute_Unsafe(AttributeName); Attribute && Attribute->GetAttributeDesc().IsSameType(AttributeDesc))
+		{
+			return Attribute;
+		}
+	}
+
+	PCG::TUniqueScopeLock WriteLock(AttributeLock);
+	if (FPCGMetadataAttributeBase* Attribute = GetMutableAttribute_Unsafe(AttributeName); Attribute && Attribute->GetAttributeDesc().IsSameType(AttributeDesc))
+	{
+		return Attribute;
+	}
+
+	// If an attribute with this name exists here, there is a type mismatch.
+	if (FPCGMetadataAttributeBase** FoundAttribute = Attributes.Find(AttributeName))
+	{
+		if (bOverwriteIfTypeMismatch)
+		{
+			delete *FoundAttribute;
+			RemoveAttributeInternal(AttributeName);
+		}
+		else
+		{
+			return nullptr;
+		}
+	}
+
+	// A new attribute will be created.
+	return CreateAttributeInternal(AttributeDesc, bAllowsInterpolation, bOverrideParent, SetupDefaultValue, /*bAlreadyLocked=*/true);
 }

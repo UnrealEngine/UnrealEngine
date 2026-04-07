@@ -166,11 +166,11 @@ namespace PCGDataVisualizationHelpers
 
 		for (int32 I = 0; I < AttributeNames.Num(); I++)
 		{
-			const FPCGMetadataAttributeGeneric* GenericAttr = MetadataDomain->GetConstGenericAttribute(AttributeNames[I]);
+			const FPCGMetadataAttributeBase* GenericAttr = MetadataDomain->GetConstAttribute(AttributeNames[I]);
 			const int32 ColumnInfosNum = OutInfo.ColumnInfos.Num();
 
 			// If we don't have a generic attribute or the generic attribute is a single value (not in a container), try to add the columns for that type. 
-			if (!GenericAttr || GenericAttr->IsSingleValue())
+			if (!GenericAttr || GenericAttr->GetAttributeDesc().IsSingleValue())
 			{
 				PCGMetadataAttribute::CallbackWithRightType(static_cast<uint16>(AttributeTypes[I]), AddInfo, AttributeNames[I]);
 			}

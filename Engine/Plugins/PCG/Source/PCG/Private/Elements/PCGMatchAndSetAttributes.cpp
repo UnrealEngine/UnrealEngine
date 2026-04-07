@@ -700,7 +700,7 @@ public:
 				{
 					if (PCG::Private::IsBroadcastableOrConstructible(PointAttribute->GetTypeId(), ParamAttribute->GetTypeId()))
 					{
-						if (OutMetadata->ChangeAttributeType(AttributeName, ParamAttribute->GetTypeId()))
+						if (OutMetadata->ChangeAttributeType(AttributeName, ParamAttribute->GetAttributeDesc()))
 						{
 							bShouldDeleteAttribute = false;
 

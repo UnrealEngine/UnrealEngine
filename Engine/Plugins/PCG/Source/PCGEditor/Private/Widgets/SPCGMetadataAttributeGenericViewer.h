@@ -16,7 +16,7 @@
 #include "Widgets/Views/STableRow.h"
 
 class UPCGData;
-class FPCGMetadataAttributeGeneric;
+class FPCGMetadataAttributeBase;
 class FPCGEditor;
 class IDetailsView;
 class SPCGMetadataAttributeGenericViewer;
@@ -54,7 +54,7 @@ public:
 	void Refresh();
 
 	/** Controls lock from the editor */
-	void Setup(TWeakObjectPtr<const UPCGData> InData, const FPCGMetadataAttributeGeneric* InAttr, PCGMetadataEntryKey InEntryKey);
+	void Setup(TWeakObjectPtr<const UPCGData> InData, const FPCGMetadataAttributeBase* InAttr, PCGMetadataEntryKey InEntryKey);
 
 protected:
 	friend FPCGMetadataAttributeGenericViewerDetailCustomization;
@@ -63,7 +63,7 @@ protected:
 	FInstancedPropertyBag TempStruct;
 	
 	TWeakObjectPtr<const UPCGData> Data;
-	const FPCGMetadataAttributeGeneric* Attr;
+	const FPCGMetadataAttributeBase* Attr;
 	PCGMetadataEntryKey EntryKey;
 	TWeakPtr<FPCGEditor> EditorPtr = nullptr;
 };

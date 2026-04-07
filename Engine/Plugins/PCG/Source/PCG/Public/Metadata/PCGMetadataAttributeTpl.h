@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "PCGMetadataAttributeGeneric.h"
+
 
 #include "PCGModule.h"
 #include "Helpers/PCGMetadataHelpers.h"
-#include "Metadata/PCGMetadataAttribute.h"
+#include "Metadata/PCGMetadataAttributeGeneric.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
 #include "Metadata/PCGMetadataCommon.h"
 
@@ -21,17 +21,23 @@ class UPCGMetadata;
  * It does not support arrays or complex structs.
  */
 template<typename T>
-class FPCGMetadataAttribute : public FPCGMetadataAttributeGeneric
+class FPCGMetadataAttribute : public FPCGMetadataAttributeBase
 {
 	template<typename U>
 	friend class FPCGMetadataAttribute;
+	
+	friend FPCGMetadataDomain;
 
-public:
-	/** TODO: All deprecated versions taking a UPCGMetadata will be added at the end of this declaration. For the review, it will be in place for "clarity" */
-	FPCGMetadataAttribute(FPCGMetadataDomain* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, const T& InDefaultValue, bool bInAllowsInterpolation)
-		: FPCGMetadataAttributeGeneric(PCG::Private::MakeAttributeDesc<T>(InName), InParent && InParent->IsGeneric() ? static_cast<const FPCGMetadataAttributeGeneric*>(InParent) : nullptr, InMetadata, bInAllowsInterpolation)
+protected:
+	// Constructors were public before 5.8, but are now protected. Use this sentinel token to guard the new protected constructors.
+	struct FProtectedToken{};
+	
+	FPCGMetadataAttribute(FProtectedToken, FPCGMetadataDomain* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, const T& InDefaultValue, bool bInAllowsInterpolation)
+		: FPCGMetadataAttributeBase(PCG::Private::MakeAttributeDesc<T>(InName), InParent, InMetadata, bInAllowsInterpolation)
 	{
-		static_assert(PCG::Private::IsPCGType<T>(), "Only supports legacy types, such as int32 or float");
+		static_assert(PCG::Private::TIsBasicType<T>::Value, "Only supports legacy types, such as int32 or float");
+		TypeId = PCG::Private::MetadataTypes<T>::Id;
+		
 		if (!InParent)
 		{
 			SetDefaultValue(InDefaultValue);
@@ -39,11 +45,24 @@ public:
 	}
 
 	// This constructor is used only during serialization
-	FPCGMetadataAttribute()
-		: FPCGMetadataAttributeGeneric(PCG::Private::MakeAttributeDesc<T>(NAME_None), nullptr, false)
+	FPCGMetadataAttribute(FProtectedToken)
+		: FPCGMetadataAttributeBase(PCG::Private::MakeAttributeDesc<T>(NAME_None), nullptr, false)
 	{
-		static_assert(PCG::Private::IsPCGType<T>(), "Only supports legacy types, such as int32 or float");
+		static_assert(PCG::Private::TIsBasicType<T>::Value, "Only supports legacy types, such as int32 or float");
+		TypeId = PCG::Private::MetadataTypes<T>::Id;
 	}
+	
+public:
+	UE_DEPRECATED(5.8, "Metadata attributes should never be constructed individually and should be created from the Metadata domain.")
+	FPCGMetadataAttribute(FPCGMetadataDomain* InMetadata, FName InName, const FPCGMetadataAttributeBase* InParent, const T& InDefaultValue, bool bInAllowsInterpolation)
+		: FPCGMetadataAttribute(FProtectedToken{}, InMetadata, InName, InParent, InDefaultValue, bInAllowsInterpolation)
+	{}
+
+	// This constructor is used only during serialization
+	UE_DEPRECATED(5.8, "Metadata attributes should never be constructed individually and should be created from the Metadata domain.")
+	FPCGMetadataAttribute()
+		: FPCGMetadataAttribute(FProtectedToken{})
+	{}
 
 	virtual void Serialize(FPCGMetadataDomain* InMetadata, FArchive& InArchive) override
 	{
@@ -52,7 +71,7 @@ public:
 		if (InArchive.IsLoading() && InArchive.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::ConvertFPCGMetadataAttributeToGenericAttributes)
 		{
 			// Need to forward all the values coming from the previous serialization, and follow the same order of initialization
-			FPCGMetadataAttributeBase::Serialize(InMetadata, InArchive);
+			FPCGMetadataAttributeBase::BaseSerialize(InMetadata, InArchive);
 
 			TArray<T> PreviousValues;
 			T PreviousDefaultValue{};
@@ -63,7 +82,7 @@ public:
 		}
 		else
 		{
-			FPCGMetadataAttributeGeneric::Serialize(InMetadata, InArchive);
+			FPCGMetadataAttributeBase::Serialize(InMetadata, InArchive);
 		}
 	}
 
@@ -99,7 +118,7 @@ protected:
 		}
 		
 		// This copies to a new attribute.
-		FPCGMetadataAttribute<U>* AttributeCopy = new FPCGMetadataAttribute<U>(InMetadata, NewName, bKeepParent ? this : nullptr, U{}, bAllowsInterpolation);
+		FPCGMetadataAttribute<U>* AttributeCopy = new FPCGMetadataAttribute<U>(typename FPCGMetadataAttribute<U>::FProtectedToken(), InMetadata, NewName, bKeepParent ? this : nullptr, U{}, bAllowsInterpolation);
 		
 		auto CopyFunctor = [](void* DestData, const void* SrcData, const int32 Count)
 		{
@@ -140,12 +159,12 @@ public:
 		if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
 		{
 			check(ItemKey != PCGInvalidEntryKey);
-			
+
 			if (InAttribute && !InAttribute->IsGeneric())
 			{
 				return;
 			}
-		
+
 			const FPCGMetadataAttributeGeneric* Attribute = static_cast<const FPCGMetadataAttributeGeneric*>(InAttribute);
 		
 			if (Attribute && !Attribute->IsOfType<T>())
@@ -162,12 +181,12 @@ public:
 		if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
 		{
 			check(ItemKey != PCGInvalidEntryKey);
-			
+
 			if (InAttribute && !InAttribute->IsGeneric())
 			{
 				return;
 			}
-		
+
 			const FPCGMetadataAttributeGeneric* Attribute = static_cast<const FPCGMetadataAttributeGeneric*>(InAttribute);
 		
 			if (Attribute && !Attribute->IsOfType<T>())
@@ -183,19 +202,19 @@ public:
 	//~ Note that this override is purely to disambiguate between all the different versions of SetValue. It just forward the call to the super method.
 	virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey) override
 	{
-		return FPCGMetadataAttributeGeneric::SetValue(ItemKey, InAttribute, InEntryKey);
+		return FPCGMetadataAttributeBase::SetValue(ItemKey, InAttribute, InEntryKey);
 	}
 
 	virtual void SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB, EPCGMetadataOp Op) override
 	{
 		check(ItemKey != PCGInvalidEntryKey);
 		bool bAppliedValue = false;
-		
+
 		if ((InAttributeA && !InAttributeA->IsGeneric()) || (InAttributeB && !InAttributeB->IsGeneric()))
 		{
 			return;
 		}
-		
+
 		const FPCGMetadataAttributeGeneric* AttributeA = static_cast<const FPCGMetadataAttributeGeneric*>(InAttributeA);
 		const FPCGMetadataAttributeGeneric* AttributeB = static_cast<const FPCGMetadataAttributeGeneric*>(InAttributeB);
 		
@@ -582,9 +601,10 @@ protected:
 
 namespace PCGMetadataAttribute
 {
+	UE_DEPRECATED(5.8, "Should never be used anymore")
 	inline FPCGMetadataAttributeBase* AllocateEmptyAttributeFromType(int16 TypeId)
 	{
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		switch (TypeId)
 		{
 
@@ -595,6 +615,7 @@ namespace PCGMetadataAttribute
 		default:
 			return nullptr;
 		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	template <typename Func, typename... Args>
