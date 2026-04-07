@@ -379,10 +379,13 @@ namespace GeometryCollection::Facades
 			}
 			PointIndex = (NextIndex - 1);
 
-			// we may have reach the end of gone too far
-			if (SampledDistance >= DistancesAt.Last())
+			// we may have reach the end or gone too far
+			if (SampledDistance >= DistancesAt.Last()/* && NumSamples > OutPoints.Num()*/)
 			{
-				OutPoints.Add(Positions.Last());
+				if (OutPoints.Num() < NumSamples)
+				{
+					OutPoints.Add(Positions.Last());
+				}
 				break;
 			}
 		}
