@@ -2273,7 +2273,21 @@ enum class ESelectionToAttributeTypeFlags : uint8
 {
 	Int UMETA(DisplayName = "Int"),
 	Float UMETA(DisplayName = "Float"),
-	Bool UMETA(DisplayName = "Bool")
+	Bool UMETA(DisplayName = "Bool"),
+	Double UMETA(DisplayName = "Double"),
+	String UMETA(DisplayName = "String"),
+	Name UMETA(DisplayName = "Name"),
+	Vec2f UMETA(DisplayName = "Vec2f"),
+	Vec3f UMETA(DisplayName = "Vec3f"),
+	Vec4f UMETA(DisplayName = "Vec4f"),
+	Vec2i UMETA(DisplayName = "Vec2i"),
+	Vec3i UMETA(DisplayName = "Vec3i"),
+	Vec4i UMETA(DisplayName = "Vec4i"),
+	Color UMETA(DisplayName = "Color"),
+	Transform UMETA(DisplayName = "Transform"),
+	Matrix UMETA(DisplayName = "Matrix"),
+	Quat UMETA(DisplayName = "Quat"),
+	Box UMETA(DisplayName = "Box"),
 };
 
 /**
@@ -2281,7 +2295,6 @@ enum class ESelectionToAttributeTypeFlags : uint8
  * Creates specified attribute on the incoming selection's group and sets specified value to selected elements,
  * the nonselected elements will be set to default valu. 
  * If the attribute already exists then sets specified value to selected elements.
- * Currently supported attribute types: float, int32, bool
  *
  */
 USTRUCT(meta = (DataflowGeometryCollection))
@@ -2299,12 +2312,12 @@ public:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FDataflowSelectionTypes Selection;
 
-	/** Attribute type for storing the selection */
+	/** Attribute type for storing the selection if not already in the collection */
 	UPROPERTY(EditAnywhere, Category = "Selection")
 	ESelectionToAttributeTypeFlags AttributeType = ESelectionToAttributeTypeFlags::Int;
 
 	/** Attribute for storing the selection */
-	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Attribute"))
+	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Attribute", DisplayName = "Attribute Name"))
 	FString Attribute = FString("Dummy");
 
 	/** Attribute default value */
@@ -2312,7 +2325,7 @@ public:
 	FString DefaultValue = FString("0");
 
 	/** Attribute value */
-	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput))
+	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput, DisplayName = "Selection Value"))
 	FString Value = FString("1");
 
 	FCollectionSelectionToAttributeDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());

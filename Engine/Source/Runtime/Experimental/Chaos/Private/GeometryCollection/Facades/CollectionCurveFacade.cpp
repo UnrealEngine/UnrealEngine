@@ -24,6 +24,9 @@ namespace GeometryCollection::Facades
 	const FName FCollectionCurveHierarchyFacade::CurveParentIndicesAttribute("ParentIndices");
 	const FName FCollectionCurveHierarchyFacade::CurveLodIndicesAttribute("LodIndices");
 	
+	// Curves attributes facade 
+	const FName FCollectionCurveAttributesFacade::CurveCardGroupsAttribute("CardGroups");
+	
 	FCollectionCurveGeometryFacade::FCollectionCurveGeometryFacade(FManagedArrayCollection& InCollection) :
 		ConstCollection(InCollection), Collection(&InCollection),
 		PointRestOrientations(InCollection, PointRestOrientationsAttribute, PointsGroup),
@@ -416,6 +419,30 @@ namespace GeometryCollection::Facades
 		check(!IsConst());
 		CurveParentIndices.Add();
 		CurveLodIndices.Add();
+	}
+	
+	FCollectionCurveAttributesFacade::FCollectionCurveAttributesFacade(FManagedArrayCollection& InCollection) :
+		ConstCollection(InCollection), Collection(&InCollection),
+		CurveCardGroups(InCollection, CurveCardGroupsAttribute, FCollectionCurveGeometryFacade::CurvesGroup)
+	{
+		DefineSchema();
+	}
+	
+	FCollectionCurveAttributesFacade::FCollectionCurveAttributesFacade(const FManagedArrayCollection& InCollection) :
+		ConstCollection(InCollection), Collection(nullptr),
+		CurveCardGroups(InCollection, CurveCardGroupsAttribute, FCollectionCurveGeometryFacade::CurvesGroup)
+	{
+	}
+	
+	bool FCollectionCurveAttributesFacade::IsValid() const
+	{
+		return CurveCardGroups.IsValid();
+	}
+	
+	void FCollectionCurveAttributesFacade::DefineSchema()
+	{
+		check(!IsConst());
+		CurveCardGroups.Add();
 	}
 }
 

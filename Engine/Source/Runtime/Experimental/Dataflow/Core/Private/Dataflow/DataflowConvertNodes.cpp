@@ -417,7 +417,8 @@ namespace UE::Private::DataflowConvertNodesLocal
 		return SetMatchingSelectionHelper<FDataflowTransformSelection>(SelectionArr, InCollection, Context, Output, OutMemberPtr, ThisNode)
 			|| SetMatchingSelectionHelper<FDataflowGeometrySelection>(SelectionArr, InCollection, Context, Output, OutMemberPtr, ThisNode)
 			|| SetMatchingSelectionHelper<FDataflowFaceSelection>(SelectionArr, InCollection, Context, Output, OutMemberPtr, ThisNode)
-			|| SetMatchingSelectionHelper<FDataflowVertexSelection>(SelectionArr, InCollection, Context, Output, OutMemberPtr, ThisNode);
+			|| SetMatchingSelectionHelper<FDataflowVertexSelection>(SelectionArr, InCollection, Context, Output, OutMemberPtr, ThisNode) 
+			|| SetMatchingSelectionHelper<FDataflowCurveSelection>(SelectionArr, InCollection, Context, Output, OutMemberPtr, ThisNode);
 	}
 }
 

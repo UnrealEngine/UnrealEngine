@@ -3066,6 +3066,111 @@ void FCollectionSelectionByMeshDataflowNode::Evaluate(UE::Dataflow::FContext& Co
 
 /* ----------------------------------------------------------------------------------------------------------------------- */
 
+namespace UE::Dataflow::Private
+{
+	template<typename AttributeType, typename = void>
+	struct THasLexFromString : std::false_type {};
+
+	template<typename AttributeType>
+	struct THasLexFromString<AttributeType, std::void_t<decltype(LexFromString(DeclVal<AttributeType&>(), DeclVal<const TCHAR*>()))>>
+		: std::true_type {};
+
+	template<typename AttributeType>
+	void SetAttributeFromString(FManagedArrayCollection& Collection, const FName& AttributeName, const FName& GroupName, 
+		const FString& SelectionString, const FString& DefaultString, const TArray<int32>& SelectedElements)
+	{
+		if constexpr (THasLexFromString<AttributeType>::value)
+		{
+			AttributeType SelectionValue{};
+			LexFromString(SelectionValue, *SelectionString);
+		
+			AttributeType DefaultValue{};
+			LexFromString(DefaultValue, *DefaultString);
+		
+			const bool bHasAttribute = Collection.HasAttribute(AttributeName, GroupName);
+			if (TManagedArray<AttributeType>* AttributeArray = Collection.FindOrAddAttributeTyped<AttributeType>(AttributeName, GroupName))
+			{
+				if (!bHasAttribute)
+				{
+					AttributeArray->Fill(DefaultValue);
+				}
+				if (!SelectedElements.IsEmpty())
+				{
+					for (int32 ElementIndex : SelectedElements)
+					{
+						if (AttributeArray->IsValidIndex(ElementIndex))
+						{
+							(*AttributeArray)[ElementIndex] = SelectionValue;
+						}
+					}
+				}
+			}
+		}
+	}
+	
+	FManagedArrayCollection::EArrayType GetAttributeArrayType(const ESelectionToAttributeTypeFlags& TypeFlag)
+	{
+		FManagedArrayCollection::EArrayType ArrayType = FManagedArrayCollection::EArrayType::FFloatType;
+		switch (TypeFlag)
+		{
+			case ESelectionToAttributeTypeFlags::Int:
+				ArrayType = FManagedArrayCollection::EArrayType::FInt32Type;
+				break;
+			case ESelectionToAttributeTypeFlags::Bool:
+				ArrayType = FManagedArrayCollection::EArrayType::FBoolType;
+				break;
+			case ESelectionToAttributeTypeFlags::Float:
+				ArrayType = FManagedArrayCollection::EArrayType::FFloatType;
+				break;
+			case ESelectionToAttributeTypeFlags::Double:
+				ArrayType = FManagedArrayCollection::EArrayType::FDoubleType;
+				break;
+			case ESelectionToAttributeTypeFlags::Vec2f:
+				ArrayType = FManagedArrayCollection::EArrayType::FVector2DType;
+				break;
+			case ESelectionToAttributeTypeFlags::Vec3f:
+				ArrayType = FManagedArrayCollection::EArrayType::FVectorType;
+				break;
+			case ESelectionToAttributeTypeFlags::Vec4f:
+				ArrayType = FManagedArrayCollection::EArrayType::FVector4fType;
+				break;
+			case ESelectionToAttributeTypeFlags::Vec2i:
+				ArrayType = FManagedArrayCollection::EArrayType::FIntVector2Type;
+				break;
+			case ESelectionToAttributeTypeFlags::Vec3i:
+				ArrayType = FManagedArrayCollection::EArrayType::FIntVectorType;
+				break;
+			case ESelectionToAttributeTypeFlags::Vec4i:
+				ArrayType = FManagedArrayCollection::EArrayType::FIntVector4Type;
+				break;
+			case ESelectionToAttributeTypeFlags::Color:
+				ArrayType = FManagedArrayCollection::EArrayType::FLinearColorType;
+				break;
+			case ESelectionToAttributeTypeFlags::Quat:
+				ArrayType = FManagedArrayCollection::EArrayType::FQuatType;
+				break;
+			case ESelectionToAttributeTypeFlags::String:
+				ArrayType = FManagedArrayCollection::EArrayType::FStringType;
+				break;
+			case ESelectionToAttributeTypeFlags::Name:
+				ArrayType = FManagedArrayCollection::EArrayType::FNameType;
+				break;
+			case ESelectionToAttributeTypeFlags::Transform:
+				ArrayType = FManagedArrayCollection::EArrayType::FTransformType;
+				break;
+			case ESelectionToAttributeTypeFlags::Matrix:
+				ArrayType = FManagedArrayCollection::EArrayType::FPMatrix33dType;
+				break;
+			case ESelectionToAttributeTypeFlags::Box:
+				ArrayType = FManagedArrayCollection::EArrayType::FBoxType;
+				break;
+			default:
+				break;
+		}
+		return ArrayType;
+	}
+}
+
 FCollectionSelectionToAttributeDataflowNode::FCollectionSelectionToAttributeDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
 	: FDataflowNode(InParam, InGuid)
 {
@@ -3075,7 +3180,6 @@ FCollectionSelectionToAttributeDataflowNode::FCollectionSelectionToAttributeData
 	RegisterInputConnection(&Attribute).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&DefaultValue).SetCanHidePin(true).SetPinIsHidden(true);
 	RegisterInputConnection(&Value).SetCanHidePin(true).SetPinIsHidden(true);
-
 
 	RegisterOutputConnection(&Collection, &Collection);
 	RegisterOutputConnection(&Attribute, &Attribute);
@@ -3093,105 +3197,28 @@ void FCollectionSelectionToAttributeDataflowNode::Evaluate(UE::Dataflow::FContex
 			const FDataflowInput* SelectionInput = FindInput(&Selection);
 			if (SelectionInput)
 			{
-				const FName InGroupName = FDataflowSelection::GetSelectionTypeFromCollection(*SelectionInput);
-
-				if (InGroupName != NAME_None && InCollection.HasGroup(InGroupName))
+				const FName GroupName = FDataflowSelection::GetSelectionTypeFromCollection(*SelectionInput);
+				if (GroupName != NAME_None && InCollection.HasGroup(GroupName))
 				{
-					if (InCollection.NumElements(InGroupName) == InSelection.Num())
+					if (InCollection.NumElements(GroupName) == InSelection.Num())
 					{
-						const FName AttributeName = FName(*Attribute);
-
-						if (InCollection.HasAttribute(AttributeName, InGroupName))
+						const FName AttributeName = FName(GetValue(Context, &Attribute));
+						
+						const FString SelectionString = GetValue(Context, &Value);
+						const FString DefaultString = GetValue(Context, &DefaultValue);
+						
+						const FManagedArrayCollection::EArrayType ArrayType = InCollection.HasAttribute(AttributeName, GroupName) ? 
+							InCollection.GetAttributeType(AttributeName, GroupName) : UE::Dataflow::Private::GetAttributeArrayType(AttributeType);
+						
+						switch (ArrayType)
 						{
-							const FManagedArrayCollection::EArrayType ArrayType = InCollection.GetAttributeType(AttributeName, InGroupName);
-
-							if (ArrayType == FManagedArrayCollection::EArrayType::FInt32Type)
-							{
-								TManagedArray<int32>* Attr = InCollection.FindAttribute<int32>(AttributeName, InGroupName);
-
-								for (int32 Idx = 0; Idx < InSelection.Num(); ++Idx)
-								{
-									if (InSelection.IsSelected(Idx))
-									{
-										(*Attr)[Idx] = FCString::Atoi(*Value);
-									}
-								}
-							}
-							else if (ArrayType == FManagedArrayCollection::EArrayType::FFloatType)
-							{
-								TManagedArray<float>* Attr = InCollection.FindAttribute<float>(AttributeName, InGroupName);
-
-								for (int32 Idx = 0; Idx < InSelection.Num(); ++Idx)
-								{
-									if (InSelection.IsSelected(Idx))
-									{
-										(*Attr)[Idx] = FCString::Atof(*Value);
-									}
-								}
-							}
-							else if (ArrayType == FManagedArrayCollection::EArrayType::FBoolType)
-							{
-								TManagedArray<bool>* Attr = InCollection.FindAttribute<bool>(AttributeName, InGroupName);
-
-								for (int32 Idx = 0; Idx < InSelection.Num(); ++Idx)
-								{
-									if (InSelection.IsSelected(Idx))
-									{
-										(*Attr)[Idx] = Value.ToBool();
-									}
-								}
-							}
-						}
-						else
-						{
-							if (AttributeType == ESelectionToAttributeTypeFlags::Int)
-							{
-								TManagedArray<int32>& Attr = InCollection.AddAttribute<int32>(AttributeName, InGroupName);
-
-								for (int32 Idx = 0; Idx < InSelection.Num(); ++Idx)
-								{
-									if (InSelection.IsSelected(Idx))
-									{
-										Attr[Idx] = FCString::Atoi(*Value);
-									}
-									else
-									{
-										Attr[Idx] = FCString::Atoi(*DefaultValue);
-									}
-								}
-							}
-							else if (AttributeType == ESelectionToAttributeTypeFlags::Float)
-							{
-								TManagedArray<float>& Attr = InCollection.AddAttribute<float>(AttributeName, InGroupName);
-
-								for (int32 Idx = 0; Idx < InSelection.Num(); ++Idx)
-								{
-									if (InSelection.IsSelected(Idx))
-									{
-										Attr[Idx] = FCString::Atof(*Value);
-									}
-									else
-									{
-										Attr[Idx] = FCString::Atof(*DefaultValue);
-									}
-								}
-							}
-							else if (AttributeType == ESelectionToAttributeTypeFlags::Bool)
-							{
-								TManagedArray<bool>& Attr = InCollection.AddAttribute<bool>(AttributeName, InGroupName);
-
-								for (int32 Idx = 0; Idx < InSelection.Num(); ++Idx)
-								{
-									if (InSelection.IsSelected(Idx))
-									{
-										Attr[Idx] = Value.ToBool();
-									}
-									else
-									{
-										Attr[Idx] = DefaultValue.ToBool();
-									}
-								}
-							}
+#define MANAGED_ARRAY_TYPE(CppType, EnumName) \
+							case EManagedArrayType::F##EnumName##Type: \
+								UE::Dataflow::Private::SetAttributeFromString<CppType>(InCollection, AttributeName, GroupName, SelectionString, DefaultString, InSelection.AsArray()); \
+							break;
+#include "GeometryCollection/ManagedArrayTypeValues.inl"
+#undef MANAGED_ARRAY_TYPE
+							default: break;
 						}
 			
 						SetValue(Context, MoveTemp(InCollection), &Collection);
