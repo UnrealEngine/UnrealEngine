@@ -7411,7 +7411,14 @@ void FEditorViewportClient::OnObjectTransacted(UObject* Object, const FTransacti
 		return;
 	}
 
-	if (GetWorld() && (Object->GetWorld() == GetWorld()) && !GetWorld()->IsGameWorld())
+	// Skip CDOs - calling GetWorld() on a CDO with a Within specifier triggers an ensure.
+	if (Object->HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	UWorld* const World = GetWorld();
+	if (World && (Object->GetWorld() == World) && !World->IsGameWorld())
 	{
 		CachedWorldBounds.Init();
 	}
