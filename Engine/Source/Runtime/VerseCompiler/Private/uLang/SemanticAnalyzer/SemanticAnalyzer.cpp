@@ -18382,10 +18382,10 @@ private:
 
         for (const CDataDefinition* DataMember : Scope->GetDefinitionsOfKind<CDataDefinition>())
         {
-            const bool bHasEditableNonConcreteAttrClass = EditableNonConcreteAttrClass && DataMember->GetPrototypeDefinition()->HasAttributeClass(EditableNonConcreteAttrClass, *_Program);
+            const bool bHasEditableNonConcreteAttrClass = EditableNonConcreteAttrClass && DataMember->GetPrototypeDefinition()->HasAttributeSubclass(EditableNonConcreteAttrClass, *_Program);
             // Call out any fields that are non-editable and not initialized. Those can't be instantiated as part of an @editable
             if (!DataMember->HasInitializer() &&
-                !DataMember->GetPrototypeDefinition()->HasAttributeClass(EditableAttrClass, *_Program) &&
+                !DataMember->GetPrototypeDefinition()->HasAttributeSubclass(EditableAttrClass, *_Program) &&
                 !bHasEditableNonConcreteAttrClass)
             {
                 AppendGlitch(

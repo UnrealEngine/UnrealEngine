@@ -232,6 +232,11 @@ public:
         return GetAttributes().HasAttributeClass(AttributeClass, Program);
     }
 
+    bool HasAttributeSubclass(const CClass* AttributeClass, const CSemanticProgram& Program) const
+    {
+        return GetAttributes().HasAttributeSubclass(AttributeClass, Program);
+    }
+
     void AddAttributeClass(const CClass* AttributeClass)
     {
         GetAttributes().AddAttributeClass(AttributeClass);
