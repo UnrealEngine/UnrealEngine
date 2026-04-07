@@ -20,8 +20,10 @@ class UComputeKernelSource : public UObject
 	GENERATED_BODY()
 
 public:
+#if WITH_EDITOR
 	/** Get kernel source code ready for HLSL compilation. */
 	virtual FString GetSource() const PURE_VIRTUAL(UComputeKernelSource::GetSource, return {};);
+#endif
 
 	/** Kernel entry point. */
 	UPROPERTY(VisibleAnywhere, AssetRegistrySearchable, Category = "Kernel")
@@ -63,9 +65,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Kernel")
 	FString SourceText;
 
+#if WITH_EDITOR
 	//~ Begin UComputeKernelSource Interface.
 	UE_API virtual FString GetSource() const override;
 	//~ End UComputeKernelSource Interface.
+#endif
 };
 
 #undef UE_API

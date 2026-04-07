@@ -2,6 +2,8 @@
 
 #include "ComputeFramework/ComputeKernelSource.h"
 
+#if WITH_EDITOR
+
 #include "Internationalization/Regex.h"
 
 /** Strip regex escape characters that can be in EntryPoint since it is a user editable string. */
@@ -68,3 +70,5 @@ FString UComputeKernelSourceWithText::GetSource() const
 
 	return SourceText;
 }
+
+#endif
