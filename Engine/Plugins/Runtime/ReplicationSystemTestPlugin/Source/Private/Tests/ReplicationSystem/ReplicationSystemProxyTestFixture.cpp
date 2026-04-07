@@ -205,7 +205,7 @@ void FReplicationSystemProxyTestFixture::BindProxyFrontendAndBackend(UObjectRepl
 	GetRootObjectPostInitDelegate(BackendBridge).AddLambda(
 		[FrontendBridge](UE::Net::FNetRefHandle RootHandle, UObject* RootObject, UE::Net::FNetObjectFactoryId FactoryId)
 		{
-			FrontendBridge->StartReplicatingRootObject(RootObject, UObjectReplicationBridge::FRootObjectReplicationParams(), FactoryId);
+			FrontendBridge->StartReplicatingRootObject(RootObject, FactoryId);
 		});
 
 	GetRootObjectDetachedDelegate(BackendBridge).AddLambda(

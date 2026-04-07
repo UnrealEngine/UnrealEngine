@@ -353,3 +353,17 @@ void UReplicatedTestObjectFactory::SubObjectDetachedFromReplication(const FDetac
 		RootInstance->OnSubObjectDestroyed(Context.DetachedInstance);
 	}
 }
+
+void UReplicatedTestObjectFactory::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams)
+{
+	if (const UE::Net::FRootObjectReplicationParams* Params = InstanceReplicationParams.Find(FWeakObjectPtr(Context.Object)))
+	{
+		OutParams = *Params;
+	}
+	// else leave OutParams alone, presumably with default values
+}
+
+void UReplicatedTestObjectFactory::AddRootObjectReplicationParams(const UObject* Object, const UE::Net::FRootObjectReplicationParams& Params)
+{
+	InstanceReplicationParams.Add(FWeakObjectPtr(Object), Params);
+}

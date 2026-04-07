@@ -795,7 +795,7 @@ void UProxyBackendNetDriver::OnIrisRootObjectPostInit(UE::Net::FNetRefHandle Roo
 	}
 
 	UE_LOG(LogNetProxy, Verbose, TEXT("[%s] Attaching root object %s (%s) to %s"), *GetNameSafe(this), *GetNameSafe(RootObject), *RootHandle.ToString(), *GetNameSafe(ProxyNetDriver));
-	FrontendBridge->StartReplicatingRootObject(RootObject, UObjectReplicationBridge::FRootObjectReplicationParams(), FactoryId);
+	FrontendBridge->StartReplicatingRootObject(RootObject, FactoryId);
 
 	if (AActor* Actor = Cast<AActor>(RootObject))
 	{

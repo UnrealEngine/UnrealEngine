@@ -5,22 +5,19 @@
 #include "HAL/IConsoleManager.h"
 
 #include "Iris/Core/IrisLog.h"
-
 #include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
-
-#include "Iris/Serialization/NetBitStreamUtil.h"
 #include "Iris/Serialization/NetBitStreamReader.h"
 #include "Iris/Serialization/NetBitStreamWriter.h"
 #include "Iris/Serialization/NetSerializationContext.h"
 #include "Iris/Serialization/ObjectNetSerializer.h"
 
-#include "Net/DataBunch.h"
+#include "UObject/UObjectGlobals.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NetRootObjectFactory)
 
 namespace UE::Net::Private
 {
-	static const FName RootObjectFactoryName(TEXT("RootObjectFactory"));
+	static const FName RootObjectFactoryName("RootObjectFactory");
 
 	float DefaultRootObjectNetUpdateFrequency = 30.f;
 	static FAutoConsoleVariableRef CVarDefaultRootObjectNetUpdateFrequency(
@@ -42,6 +39,8 @@ FName UNetRootObjectFactory::GetFactoryName()
 void UNetRootObjectFactory::OnInit()
 {
 	Super::OnInit();
+
+	FactoryExtensionInterfaceClass = UNetRootObjectFactoryExtension::StaticClass();
 }
 
 UNetObjectFactory::FInstantiateResult UNetRootObjectFactory::InstantiateReplicatedObjectFromHeader(const FInstantiateContext& Context, const UE::Net::FNetObjectCreationHeader* Header)
@@ -177,11 +176,28 @@ void UNetRootObjectFactory::DetachedFromReplication(const FDetachContext& Contex
 
 TOptional<UNetObjectFactory::FWorldInfoData> UNetRootObjectFactory::GetWorldInfo(const FWorldInfoContext& Context) const
 {
-	//TODO: Currently the only way to add support for world infos to a class type is to derive from this factory.
-	//		We should offer a faster customization path without forcing users to declare new concrete factories for every class type.
+	// TODO: Could add support for this via the INetRootObjectFactoryExtension.
 
 	ensureMsgf(false, TEXT("UNetRootObjectFactory::GetWorldInfo does not support object: %s with a world location. Classes that want to support spatial filtering need to implement the function in their own factory."), *GetNameSafe(Context.Instance));
 	return NullOpt;
+}
+
+void UNetRootObjectFactory::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams)
+{
+	// If the object itself implements INetRootObjectFactoryExtension we get the replication params from there
+	INetRootObjectFactoryExtension* FactoryExtension = static_cast<INetRootObjectFactoryExtension*>(Context.Object->GetInterfaceAddress(FactoryExtensionInterfaceClass));
+
+	if (FactoryExtension)
+	{
+		FactoryExtension->FillRootObjectReplicationParams(Context, OutParams);
+		return;
+	}
+
+	// It should suffice to ensure once. A single replicated instance of this class would ensure and assuming any testing whatsoever was performed the ensure should have triggered then rather than being hit in a live environment for the first time.
+	ensureMsgf(false, TEXT("Class %s doesn't have an INetRootObjectFactoryExtension associated with it."), ToCStr(Context.Object->GetClass()->GetName()));
+
+	// Use our factory defaults when they differ from FRootObjectReplicationParams defaults.
+	OutParams.PollFrequency = UE::Net::Private::DefaultRootObjectNetUpdateFrequency;
 }
 
 TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetRootObjectFactory::CreateAndFillHeader(UE::Net::FNetRefHandle Handle)

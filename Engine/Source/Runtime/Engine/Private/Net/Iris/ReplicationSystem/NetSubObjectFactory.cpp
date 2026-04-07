@@ -344,6 +344,11 @@ TOptional<UNetObjectFactory::FWorldInfoData> UNetSubObjectFactory::GetWorldInfo(
 	return NullOpt;
 }
 
+void UNetSubObjectFactory::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams&)
+{
+	ensureMsgf(false, TEXT("UNetSubObjectFactory::FillRootObjectReplicationParams called but subobjects should never support this. Instance: %s"), *GetNameSafe(Context.Object));
+}
+
 //------------------------------------------------------------------------
 
 namespace UE::Net

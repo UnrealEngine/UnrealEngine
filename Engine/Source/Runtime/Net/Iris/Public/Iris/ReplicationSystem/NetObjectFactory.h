@@ -86,7 +86,62 @@ public:
 private:
 
 	FReplicationProtocolIdentifier ProtocolIdentifier = 0;
-	FNetObjectFactoryId  FactoryId = InvalidNetObjectFactoryId;
+	FNetObjectFactoryId FactoryId = InvalidNetObjectFactoryId;
+};
+
+enum class ERootObjectReplicationParamsReason : uint32
+{
+	StartReplication,
+	StartReplayRecording,
+};
+
+struct FRootObjectReplicationParamsContext
+{
+	/** Object params are being requested for. */
+	UObject* Object = nullptr;
+
+	/** The reason for FillRootObjectReplicationParams being called. */
+	ERootObjectReplicationParamsReason Reason = ERootObjectReplicationParamsReason::StartReplication;
+};
+
+struct FRootObjectReplicationParams
+{
+	/** *Actor only* When true the actor will receive a PreReplication callback just before it gets polled. */
+	bool bNeedsPreUpdate = false;
+
+	/** When true the object has a dynamic world location and we should ask the factory to update its current location every time it is polled. */
+	bool bNeedsWorldLocationUpdate = false;
+
+	/** Whether the object is dormant or not */
+	bool bIsDormant = false;
+
+	/** Ask the class config for a dynamic filter assigned to this class or one of it's parent class. Default is true. */
+	bool bUseClassConfigDynamicFilter = true;
+
+	/** When enabled we ignore the class config for this object and instead use the one specified by ExplicitDynamicFilter */
+	bool bUseExplicitDynamicFilter = false;
+
+	/** Set to true to prevent the replication system from reusing a NetRefHandle previously assigned to the object. Useful if the object had stopped replicating and that old representation is considered to be destroyed. */
+	bool bForceNewHandle = false;
+
+	/**
+	* The name of the dynamic filter to use for this object (instead of asking the class config).
+	* Can be none so that no dynamic filter is assigned to the object.
+	* Only used when bUseExplicitDynamicFilter is true.
+	*/
+	FName ExplicitDynamicFilterName;
+
+	/**
+	* If StaticPriority is > 0 the ReplicationSystem will use that as priority when scheduling objects.
+	* If it's <= 0.0f one will look for a world location support and then use the default spatial prioritizer.
+	*/
+	float StaticPriority = 0.0f;
+
+	/**
+	* How often per second the object should be polled for dirtiness, including calling the InstancePreUpdate function.
+	* When set to zero it will be polled every frame.
+	*/
+	float PollFrequency = 0.0f;
 };
 
 } // end namespace UE::Net
@@ -207,6 +262,8 @@ public:
 	UE_DEPRECATED(5.8, "This method is no longer supported.")
 	/** Return the poll frequency of a root object managed by this factory. */
 	virtual float GetPollFrequency(UE::Net::FNetRefHandle RootObjectHandle, UObject* RootObjectInstance) { return 100.0f; }
+
+	virtual void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) PURE_VIRTUAL(UNetObjectFactory::FillRootObjectReplicationParams);
 
 public:
 

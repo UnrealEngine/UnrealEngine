@@ -100,6 +100,55 @@ void UNetActorFactory::OnInit()
 	SpawnInfoFlags = UE::Net::Private::GetSpawnInfoFlags();
 }
 
+void UNetActorFactory::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams)
+{
+	using namespace UE::Net;
+
+	AActor* Actor = Cast<AActor>(Context.Object);
+	if (!Actor)
+	{
+		UE_LOG(LogIris, Error, TEXT("UNetActorFactory only supports AActor derived classes. Got %s"), ToCStr(GetNameSafe(Context.Object ? Context.Object->GetClass() : nullptr)));
+		ensureMsgf(false, TEXT("UNetActorFactory only supports AActor derived classes. Got %s"), ToCStr(GetNameSafe(Context.Object ? Context.Object->GetClass() : nullptr)));
+		return;
+	}
+
+	AActor::FFillReplicationParamsContext ActorParamsContext;
+	FActorReplicationParams ActorParams;
+	Actor->FillReplicationParams(ActorParamsContext, ActorParams);
+
+	OutParams.bNeedsPreUpdate = true,
+		OutParams.bNeedsWorldLocationUpdate = true,
+		OutParams.bIsDormant = Actor->NetDormancy > DORM_Awake,
+		OutParams.StaticPriority = (Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) ? Actor->NetPriority : 0.0f,
+		OutParams.PollFrequency = Actor->GetNetUpdateFrequency();
+
+#if !UE_BUILD_SHIPPING
+	ensureMsgf(!(Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) || OutParams.StaticPriority >= 1.0f, TEXT("Very low NetPriority %.02f for always relevant or owner relevant Actor %s. Set it to 1.0f or higher."), Actor->NetPriority, ToCStr(Actor->GetName()));
+#endif
+
+	// Assign a specific filter if requested
+	if (ActorParams.FilterType != FActorReplicationParams::ConfigFilter)
+	{
+		OutParams.bUseExplicitDynamicFilter = true;
+
+		switch (ActorParams.FilterType)
+		{
+		case FActorReplicationParams::AlwaysRelevant:
+			OutParams.ExplicitDynamicFilterName = NAME_None;
+			break;
+
+		case FActorReplicationParams::DefaultSpatial:
+			OutParams.ExplicitDynamicFilterName = Bridge->GetDefaultSpatialFilterName();
+			break;
+
+		case FActorReplicationParams::ExplicitFilter:
+			ensureMsgf(!ActorParams.ExplicitDynamicFilterName.IsNone(), TEXT("FActorReplicationParams::ExplicitDynamicFilterName must be defined when FilterType is ExplicitFilter"));
+			OutParams.ExplicitDynamicFilterName = ActorParams.ExplicitDynamicFilterName;
+			break;
+		}
+	}
+}
+
 TUniquePtr<UE::Net::FNetObjectCreationHeader> UNetActorFactory::CreateAndFillHeader(UE::Net::FNetRefHandle Handle)
 {
 	using namespace UE::Net;

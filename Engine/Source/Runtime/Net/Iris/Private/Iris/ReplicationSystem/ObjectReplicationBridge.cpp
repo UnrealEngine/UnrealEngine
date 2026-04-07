@@ -653,7 +653,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 
 		if (!AllocatedRefHandle.IsValid())
 		{
-			ensureMsgf(AllocatedRefHandle.IsValid(), TEXT("Reassignement for %s failed to return a valid handle"), *GetNameSafe(Instance));
+			ensureMsgf(AllocatedRefHandle.IsValid(), TEXT("Reassignment for %s failed to return a valid handle"), *GetNameSafe(Instance));
 			return FNetRefHandle::GetInvalid();
 		}
 	}
@@ -791,7 +791,7 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingNetObject(UObje
 	return RefHandle;
 }
 
-UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingRootObject(UObject* Instance, const FRootObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId)
+UE::Net::FNetRefHandle UObjectReplicationBridge::InternalStartReplicatingRootObject(UObject* Instance, const FRootObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId)
 {
 	LLM_SCOPE_BYTAG(IrisState);
 
@@ -869,6 +869,34 @@ UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingRootObject(UObj
 	return RefHandle;
 }
 
+UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingRootObject(UObject* Instance, const FRootObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId)
+{
+	return InternalStartReplicatingRootObject(Instance, Params, NetFactoryId);
+}
+
+UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingRootObject(UObject* Instance, UE::Net::FNetObjectFactoryId NetFactoryId)
+{
+	using namespace UE::Net;
+
+	LLM_SCOPE_BYTAG(IrisState);
+	
+	if (UNetObjectFactory* NetObjectFactory = GetNetFactory(NetFactoryId))
+	{
+		FRootObjectReplicationParamsContext ParamsContext;
+		FRootObjectReplicationParams Params;
+		ParamsContext.Object = Instance;
+		ParamsContext.Reason = ERootObjectReplicationParamsReason::StartReplication;
+		NetObjectFactory->FillRootObjectReplicationParams(ParamsContext, Params);
+
+		return InternalStartReplicatingRootObject(Instance, Params, NetFactoryId);
+	}
+	else
+	{
+		UE_LOG_BRIDGEID(LogIris, Warning, TEXT("%hs: Unknown NetObjectFactory (Id: %u)"), __FUNCTION__, NetFactoryId); 
+		return FNetRefHandle::GetInvalid();
+	}
+}
+
 void UObjectReplicationBridge::AssignDynamicFilter(UObject* Instance, const FRootObjectReplicationParams& Params, FNetRefHandle RefHandle)
 {
 	using namespace UE::Net;
@@ -902,7 +930,6 @@ void UObjectReplicationBridge::AssignDynamicFilter(UObject* Instance, const FRoo
 		UE_LOG_OBJECTREPLICATIONBRIDGE(Verbose, TEXT("StartReplicatingRootObject Filter: %s will be used for %s. (FilterProfile: %s)"), *(ReplicationSystem->GetFilterName(FilterHandle).ToString()), *NetRefHandleManager->PrintObjectFromNetRefHandle(RefHandle), *FilterConfigProfile.ToString());
 		ReplicationSystem->SetFilter(RefHandle, FilterHandle, FilterConfigProfile);
 	}
-	
 }
 
 UE::Net::FNetRefHandle UObjectReplicationBridge::StartReplicatingSubObject(UObject* Instance, const FSubObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId)

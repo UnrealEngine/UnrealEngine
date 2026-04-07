@@ -395,43 +395,8 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 
 	FActorReplicationParams ActorParams;
 	AActor::FFillReplicationParamsContext Context;
+	// Need to call this to get any netfactory override
 	Actor->FillReplicationParams(Context, ActorParams);
-
-	// Create handles for the registered fragments
-	Super::FRootObjectReplicationParams RootObjectParams = 
-	{
-		.bNeedsPreUpdate = true,
-		.bNeedsWorldLocationUpdate = true,
-		.bIsDormant = Actor->NetDormancy > DORM_Awake,
-		.StaticPriority = (Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) ? Actor->NetPriority : 0.0f,
-		.PollFrequency = Actor->GetNetUpdateFrequency(),
-	};
-
-	// Assign a specific filter if requested
-	if (ActorParams.FilterType != FActorReplicationParams::ConfigFilter)
-	{
-		RootObjectParams.bUseExplicitDynamicFilter = true;
-
-		switch(ActorParams.FilterType)
-		{
-			case FActorReplicationParams::AlwaysRelevant:				
-				RootObjectParams.ExplicitDynamicFilterName = NAME_None;
-				break;
-
-			case FActorReplicationParams::DefaultSpatial:
-				RootObjectParams.ExplicitDynamicFilterName = GetDefaultSpatialFilterName();
-				break;
-
-			case FActorReplicationParams::ExplicitFilter:
-				ensureMsgf(!ActorParams.ExplicitDynamicFilterName.IsNone(), TEXT("FActorReplicationParams::ExplicitDynamicFilterName must be defined when FilterType is ExplicitFilter"));
-				RootObjectParams.ExplicitDynamicFilterName = ActorParams.ExplicitDynamicFilterName;
-				break;
-		}
-	}
-
-#if !UE_BUILD_SHIPPING
-	ensureMsgf(!(Actor->bAlwaysRelevant || Actor->bOnlyRelevantToOwner) || RootObjectParams.StaticPriority >= 1.0f, TEXT("Very low NetPriority %.02f for always relevant or owner relevant Actor %s. Set it to 1.0f or higher."), Actor->NetPriority, ToCStr(Actor->GetName()));
-#endif
 
 	// Find the factory ID if this actor does not use the default one.
 	FNetObjectFactoryId FactoryId = ActorFactoryId;
@@ -443,7 +408,7 @@ UE::Net::FNetRefHandle UEngineReplicationBridge::StartReplicatingActor(AActor* A
 		FactoryId = CustomFactoryId != InvalidNetObjectFactoryId ? CustomFactoryId : ActorFactoryId;
 	}
 
-	FNetRefHandle ActorRefHandle = StartReplicatingRootObject(Actor, RootObjectParams, FactoryId);
+	FNetRefHandle ActorRefHandle = StartReplicatingRootObject(Actor, FactoryId);
 
 	if (!ActorRefHandle.IsValid())
 	{

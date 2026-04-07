@@ -121,7 +121,7 @@ public:
 
 	using EGetRefHandleFlags = UE::Net::EGetRefHandleFlags;
 
-	struct FRootObjectReplicationParams;
+	using FRootObjectReplicationParams = UE::Net::FRootObjectReplicationParams;
 	struct FSubObjectReplicationParams;
 
 	IRISCORE_API UObjectReplicationBridge();
@@ -155,7 +155,17 @@ public:
 	 * @param NetFactoryId NetFactory to use for this object.
 	 * @return The NetRefHandle associated to this object if the operation succeeded.
 	 */
+	UE_DEPRECATED(5.8, "Use version not taking a FRootObjectReplicationParams parameter. The responsibility of filling in these params has moved to UNetObjectFactory.")
 	IRISCORE_API FNetRefHandle StartReplicatingRootObject(UObject* Instance, const FRootObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId);
+
+	/** 
+	 * Start replicating a RootObject and return a valid NetRefHandle if successful. 
+	 * 
+	 * @param Instance The instance that needs to be replicated
+	 * @param NetFactoryId NetFactory to use for this object.
+	 * @return The NetRefHandle associated to this object if the operation succeeded.
+	 */
+	IRISCORE_API FNetRefHandle StartReplicatingRootObject(UObject* Instance, UE::Net::FNetObjectFactoryId NetFactoryId);
 
 	/**
 	 * Start replicating a SubObject and return a valid NetRefHandle if successful.
@@ -291,45 +301,6 @@ public:
 
 public:
 
-	struct FRootObjectReplicationParams
-	{
-		/** *Actor only* When true the actor will receive a PreReplication callback just before it gets polled. */
-		bool bNeedsPreUpdate = false;
-
-		/** When true the object has a dynamic world location and we should ask the bridge to update its current location every time it is polled. */
-		bool bNeedsWorldLocationUpdate = false;
-
-		/** Whether the object is dormant or not */
-		bool bIsDormant = false;
-
-		/** Ask the class config for a dynamic filter assigned to this class or one of it's parent class. Default is true. */
-		bool bUseClassConfigDynamicFilter = true;
-
-		/** When enabled we ignore the class config for this object and instead use the one specified by ExplicitDynamicFilter */
-		bool bUseExplicitDynamicFilter = false;
-
-		/** Set to true to prevent the replication system from reusing a NetRefHandle previously assigned to the object. Useful if the object had stopped replicating and that old representation is considered to be destroyed. */
-		bool bForceNewHandle = false;
-
-		/** 
-		* The name of the dynamic filter to use for this object (instead of asking the class config).
-		* Can be none so that no dynamic filter is assigned to the object.
-		* Only used when bUseExplicitDynamicFilter is true.
-		*/
-		FName ExplicitDynamicFilterName;
-
-		/**
-		* If StaticPriority is > 0 the ReplicationSystem will use that as priority when scheduling objects. 
-		* If it's <= 0.0f one will look for a world location support and then use the default spatial prioritizer.
-		*/
-		float StaticPriority = 0.0f;
-
-		/**
-		* How often per second the object should be polled for dirtiness, including calling the InstancePreUpdate function. 
-		* When set to zero it will be polled every frame.
-		*/
-		float PollFrequency = 0.0f;
-	};
 
 	struct FSubObjectReplicationParams
 	{
@@ -551,6 +522,8 @@ private:
 
 	/** Tries to load the classes used in poll period overrides. */
 	void FindClassesInPollPeriodOverrides();
+
+	FNetRefHandle InternalStartReplicatingRootObject(UObject* Instance, const FRootObjectReplicationParams& Params, UE::Net::FNetObjectFactoryId NetFactoryId);
 
 	/** Does all that is necessary to replicate any given UObject. Returns the object's handle if successful  */
 	UE::Net::FNetRefHandle StartReplicatingNetObject(UObject* Instance, UE::Net::EReplicationFragmentTraits Traits, UE::Net::FNetObjectFactoryId NetFactoryId, bool bForceNewHandle);

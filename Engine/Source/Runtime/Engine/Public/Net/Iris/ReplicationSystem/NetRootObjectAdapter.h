@@ -11,6 +11,11 @@
 
 class UWorld;
 class ULevel;
+namespace UE::Net
+{
+	struct FRootObjectReplicationParamsContext;
+	struct FRootObjectReplicationParams;
+}
 
 namespace UE::Net
 {
@@ -40,6 +45,7 @@ struct FRootObjectSettings
  * 2) Configure the replication settings via Configure() prior to starting replication
  * 3) Provide the ULevel the UObject is a part of
  * 4) Make the object replicated via StartReplication or RelevantWith
+ * 5) Implement a INetRootObjectFactoryExtension either in the class itself or as a standalone class able to retrieve this adapter and call FillRootObjectReplicationParams on it. 
  * 
  * This class is meant to provide an easy to use solution for quickly transforming any non-actor into an autonomous replicated object.
  * But be aware it is not made to be the optimal solution if you intend to create alot of instances of the class using it.
@@ -68,13 +74,13 @@ public:
 	/** 
 	 * Every object needs to be assigned to a ULevel to know which UWorld->ReplicationSystem it will be added to. 
 	 * The level will also be used to set level filtering logic to replicate the object only to clients that loaded the level locally.
-	 * This must be called early if your object will be replicated conditionnally via RelevantWith
+	 * This must be called early if your object will be replicated conditionally via RelevantWith
 	 * Note: if you don't have a specific level you can use the World->PersistentLevel.
 	 */
 	ENGINE_API void SetAttachedLevel(ULevel* Level);
 
 	/** 
-	 * Start replicating the object.
+	 * Start replicating the object. This will cause the UNetRootObjectFactory to look for an INetRootObjectFactoryExtension for the class to retrieve the replication details.
 	 * @param Level: Level the object is a part of. Can be set to null if SetAttachedLevel was previously set.
 	 */
 	ENGINE_API void StartReplication(ULevel* Level);
@@ -100,6 +106,12 @@ public:
 
 	/** Set to use a netobject factory different from the default. Must be set before replication starts. */
 	ENGINE_API void SetNetFactoryName(FName InFactoryName);
+
+	/**
+	 * Utility function that fills in the FRootObjectReplicationParams. It can be called from an INetRootObjectFactoryExtension interface for example when starting replication or a replay recording. 
+	 * @see INetRootObjectFactoryExtension
+	 */
+	ENGINE_API void FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const;
 
 	// Status / Config getters
 

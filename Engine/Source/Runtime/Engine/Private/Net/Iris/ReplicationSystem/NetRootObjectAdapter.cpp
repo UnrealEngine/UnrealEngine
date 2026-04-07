@@ -174,29 +174,7 @@ void FNetRootObjectAdapter::StartReplication(ULevel* Level)
 
 	FReplicationSystemUtil::ForEachServerBridge(World, [&](UEngineReplicationBridge* Bridge)
 	{
-		UObjectReplicationBridge::FRootObjectReplicationParams Params 
-		{
-			.bUseClassConfigDynamicFilter = false,
-			.PollFrequency = UNetRootObjectFactory::GetDefaultNetUpdateFrequency(),
-		};
-
-		if (bIsNotRouted)
-		{
-			Params.bUseExplicitDynamicFilter = true;
-			Params.ExplicitDynamicFilterName = UE::Net::Private::NotRoutedFilter;
-		}
-		else if (bIsAlwaysRelevant)
-		{
-			Params.bUseExplicitDynamicFilter = true;
-			Params.ExplicitDynamicFilterName = NAME_None;
-		}
-		else
-		{
-			//TODO: Custom filter support
-			//      Spatial filter support
-		}
-
-		const FNetRefHandle NetRefHandle = Bridge->StartReplicatingRootObject(ReplicatedObject, Params, NetFactoryId);
+		const FNetRefHandle NetRefHandle = Bridge->StartReplicatingRootObject(ReplicatedObject, NetFactoryId);
 
 		if (!NetRefHandle.IsValid())
 		{
@@ -448,6 +426,28 @@ void FNetRootObjectAdapter::RemoveRelevantWith(const UObject* OtherReplicatedObj
 	if (DependentRootObjects.IsEmpty() && bOnlyReplicateWhenLinked)
 	{
 		StopReplication();
+	}
+}
+
+void FNetRootObjectAdapter::FillRootObjectReplicationParams(const UE::Net::FRootObjectReplicationParamsContext& Context, UE::Net::FRootObjectReplicationParams& OutParams) const
+{
+	OutParams.bUseClassConfigDynamicFilter = false;
+	OutParams.PollFrequency = UNetRootObjectFactory::GetDefaultNetUpdateFrequency();
+
+	if (bIsNotRouted)
+	{
+		OutParams.bUseExplicitDynamicFilter = true;
+		OutParams.ExplicitDynamicFilterName = UE::Net::Private::NotRoutedFilter;
+	}
+	else if (bIsAlwaysRelevant)
+	{
+		OutParams.bUseExplicitDynamicFilter = true;
+		OutParams.ExplicitDynamicFilterName = NAME_None;
+	}
+	else
+	{
+		//TODO: Custom filter support
+		//      Spatial filter support
 	}
 }
 

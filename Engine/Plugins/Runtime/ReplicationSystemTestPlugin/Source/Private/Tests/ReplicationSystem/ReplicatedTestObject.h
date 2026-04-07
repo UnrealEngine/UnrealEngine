@@ -16,6 +16,8 @@
 #include "Iris/ReplicationState/ReplicationStateDescriptorMacros.h"
 #include "ReplicatedTestObject.generated.h"
 
+class UReplicatedTestObjectFactory;
+
 namespace UE::Net
 {
 	struct FReplicationInstanceProtocol;
@@ -669,6 +671,7 @@ protected:
 	bool bForceFailCreateRemoteInstance = false;
 
 	UE::Net::FNetObjectFactoryId ReplicatedObjectFactoryId = UE::Net::InvalidNetObjectFactoryId;
+	UReplicatedTestObjectFactory* TestObjectFactory = nullptr;
 };
 
 extern const UE::Net::FRepTag RepTag_FakeGeneratedReplicationState_IntB;
