@@ -1847,7 +1847,7 @@ bool UMetaHumanCharacterEditorSubsystem::TryGenerateCharacterAssets(
 			OutGeneratedAssets.Metadata.Emplace(CharacterData->BodyMesh, TEXT("Body"), FString::Format(TEXT("SKM_{0}_BodyMesh"), { InCharacter->GetName() }));
 
 			UDNA* BodyDNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterData->BodyMesh);
-			if (ensureMsgf(BodyDNA, TEXT("Failed to generate DNA because it's missing from Face")))
+			if (ensureMsgf(BodyDNA, TEXT("Failed to generate DNA because it's missing from Body")))
 			{
 				OutGeneratedAssets.Metadata.Emplace(BodyDNA, TEXT("Body"), FString::Format(TEXT("SKM_{0}_BodyMesh_DNA"), { InCharacter->GetName() }));
 			}
