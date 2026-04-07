@@ -202,6 +202,7 @@ namespace UE::HAL
 		bool bDetached = false;
 		bool bHidden = false;
 		bool bInheritHandles = false;
+		bool bBreakawayFromJob = false;
 		FReadHandle StdIn;
 		FWriteHandle StdOut;
 		FWriteHandle StdErr = StdOut;
