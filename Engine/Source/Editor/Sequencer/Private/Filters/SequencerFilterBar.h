@@ -29,6 +29,7 @@ enum class EFilterBarLayout : uint8;
 namespace UE::Sequencer {
 struct FSequencerFilterOverrides;
 struct FSequencerFilterContext;
+class FSequencerTrackFilter_StickySelection;
 struct FRecursiveFilterOverrides;
 class IOutlinerExtension; }
 namespace UE::Sequencer { struct FFilterBarInitArgs; }
@@ -289,6 +290,7 @@ protected:
 	TSharedRef<FSequencerTrackFilter_Level> LevelFilter;
 	TSharedRef<FSequencerTrackFilter_Group> GroupFilter;
 	TSharedRef<FSequencerTrackFilter_Selected> SelectedFilter;
+	TSharedRef<UE::Sequencer::FSequencerTrackFilter_StickySelection> MultiSelectFilter;
 	TSharedRef<FSequencerTrackFilter_Modified> ModifiedFilter;
 	
 	TArray<TSharedRef<FSequencerTrackFilter_CustomText>> CustomTextFilters;

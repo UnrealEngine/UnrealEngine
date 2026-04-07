@@ -10,6 +10,7 @@
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Selection.h"
+#include "Filters/Utils/HierarchyFilterCache.h"
 #include "UObject/UObjectIterator.h"
 
 using namespace UE::Sequencer;
@@ -80,7 +81,7 @@ static bool IsPartOfExtendedSelection(
 }
 
 FSequencerTrackFilter_Selected::FSequencerTrackFilter_Selected(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory)
-	: FSequencerTrackFilter(InFilterInterface, MoveTemp(InCategory))
+	: FSequencerTrackFilter_HierarchyBased(InFilterInterface, MoveTemp(InCategory))
 	, CachedWeakExtensions(SelectionDetail::GetSelectionExtensions())
 {}
 
@@ -135,16 +136,6 @@ void FSequencerTrackFilter_Selected::ActiveStateChanged(const bool bInActive)
 	}
 }
 
-FFilterResult FSequencerTrackFilter_Selected::Evaluate(FSequencerTrackFilterType InItem) const
-{
-	const EFilterResultFlags* Flags = IncludedViewModels.Find(InItem);
-	const bool bPassesFilter = Flags != nullptr;
-	
-	const EItemFilterState ResultState = bPassesFilter ? EItemFilterState::Include : EItemFilterState::Exclude;
-	const EFilterResultFlags ResultFlags = Flags ? *Flags : EFilterResultFlags::None;
-	return FFilterResult(ResultState, ResultFlags);
-}
-
 FText FSequencerTrackFilter_Selected::GetDisplayName() const
 {
 	return LOCTEXT("SequencerTrackFilter_Selected", "Selected");
@@ -164,8 +155,8 @@ void FSequencerTrackFilter_Selected::OnPreFilter()
 	
 	TRACE_CPUPROFILER_EVENT_SCOPE(FSequencerTrackFilter_Selected::OnPreFilter);
 	bNeedsPrefilterRebuild = false;
-	IncludedViewModels.Empty(IncludedViewModels.Num());
-	ON_SCOPE_EXIT{ IncludedViewModels.Shrink(); };
+	FilterCache.Empty(FilterCache.Num());
+	ON_SCOPE_EXIT{ FilterCache.Shrink(); };
 	
 	const TSharedPtr<FSequencerEditorViewModel> RootViewModel = GetSequencer().GetViewModel();
 	const TSharedPtr<FSequencerSelection> SequencerSelection = RootViewModel ? RootViewModel->GetSelection() : nullptr;
@@ -176,25 +167,9 @@ void FSequencerTrackFilter_Selected::OnPreFilter()
 	
 	const auto ProcessSelected = [this](const FViewModelPtr& ViewModel)
 	{
-		if (IncludedViewModels.Contains(ViewModel))
+		if (!FilterCache.Contains(ViewModel))
 		{
-			return;
-		}
-			
-		// If "Foo.A" is selected, make "Foo.A.Child", etc. filtered in...
-		IncludedViewModels.Add(ViewModel, EFilterResultFlags::ApplyResultToChildren);
-	
-		for (const FViewModelPtr& Child : FParentFirstChildIterator(ViewModel))
-		{
-			// ... an if the filtered is asked whether "Foo.A.Child" is filtered in, it should also say, yes.
-			IncludedViewModels.Add(Child, EFilterResultFlags::ApplyResultToChildren);
-		}
-			
-		for (const FViewModelPtr& Parent : FParentModelIterator(ViewModel))
-		{
-			// Parent should be visible but do not tell them to propagate to all their children. 
-			// If Foo.A is selected, then Foo should be filtered in, but not Foo.B.
-			IncludedViewModels.FindOrAdd(Parent);
+			IncludeTree(FilterCache, ViewModel);
 		}
 	};
 
@@ -223,7 +198,7 @@ FString FSequencerTrackFilter_Selected::GetName() const
 	return StaticName();
 }
 
-bool FSequencerTrackFilter_Selected::PassesFilter(FSequencerTrackFilterType InItem) const
+FFilterResult FSequencerTrackFilter_Selected::Evaluate(FSequencerTrackFilterType InItem) const
 {
 	// TODO UE-371829: Remove this CVar
 	const IConsoleVariable* Variable = IConsoleManager::Get().FindConsoleVariable(TEXT("Sequencer.UseNewFilteringAlgorithm"));
@@ -233,24 +208,26 @@ bool FSequencerTrackFilter_Selected::PassesFilter(FSequencerTrackFilterType InIt
 		const TSharedPtr<FSequencerEditorViewModel> ViewModel = GetSequencer().GetViewModel();
 		if (!ViewModel.IsValid())
 		{
-			return false;
+			return EItemFilterState::Exclude;
 		}
  
 		const TSharedPtr<FSequencerSelection> SequencerSelection = ViewModel->GetSelection();
 		if (!SequencerSelection.IsValid())
 		{
-			return false;
+			return EItemFilterState::Exclude;
 		}
 		const bool bIsPartOfSequencerSelection = Algo::AnyOf(SequencerSelection->Outliner, [InItem](const FViewModelPtr& Selected)
 		{
 			return SelectionDetail::IsPartOfHierarchy(InItem, Selected);
 		});
-		return bIsPartOfSequencerSelection 
+		
+		const bool bPasses = bIsPartOfSequencerSelection 
 			// Allow external logic to make us pretend like additional items are selected without actually modifying FSequencerSelection::Outliner.
 			|| SelectionDetail::IsPartOfExtendedSelection(InItem, *this, CachedWeakExtensions);
+		return bPasses ? EItemFilterState::Include : EItemFilterState::Exclude;
 	}
 	
-	return IncludedViewModels.Contains(InItem);
+	return EvaluateFilterCache(FilterCache, InItem);
 }
 
 void FSequencerTrackFilter_Selected::BindEvents()
@@ -280,9 +257,7 @@ void FSequencerTrackFilter_Selected::UnbindEvents()
 void FSequencerTrackFilter_Selected::OnSequencerSelectionChanged()
 {
 	bNeedsPrefilterRebuild = true;
-	// TODO UE-371115: For now, we achieve this ticket behavior partially by not refiltering. However, once the ticket is completed, this should be uncommented.
-	// FilterInterface.RequestFilterUpdate();
-	// Achieved partially because any subsequent filter reevaluation, like updating the search bar and resetting it, will hide previously multi-selected items.
+	FilterInterface.RequestFilterUpdate();
 }
 
 void FSequencerTrackFilter_Selected::OnViewportSelectionChanged(UObject* const InObject)

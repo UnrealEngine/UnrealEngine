@@ -158,6 +158,10 @@ public:
 
 	//function to set keys on controls
 	void SetKeysOnControls(const TMap<UControlRig*, TArray<FRigElementKey>>& Controls, EMovieSceneTransformChannel Channel);
+	
+	/** Whether the selection is currently being changed by the track editor. */
+	bool IsDoingSelection() const { return bIsDoingSelection; }
+	
 private:
 
 	void ProcessKeyOperation(UObject* ObjectToKey, UMovieSceneControlRigParameterTrack* Track, TArrayView<const UE::Sequencer::FKeySectionOperation> SectionsToKey, ISequencer& InSequencer, FFrameNumber KeyTime, TArray<UE::Sequencer::FAddKeyResult>* OutResults);

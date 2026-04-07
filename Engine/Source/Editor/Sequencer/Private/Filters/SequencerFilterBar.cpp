@@ -31,6 +31,7 @@
 #include "SSequencer.h"
 #include "Algo/ForEach.h"
 #include "Filters/SequencerFilterAreaConfig.h"
+#include "Filters/SequencerTrackFilter_StickySelection.h"
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectIterator.h"
 #include "Utils/HideIsolateViewModelUtils.h"
@@ -66,6 +67,7 @@ FSequencerFilterBar::FSequencerFilterBar(FFilterBarInitArgs InArgs, FPrivateToke
 	, LevelFilter(MakeShared<FSequencerTrackFilter_Level>(*this, TransientCategory))
 	, GroupFilter(MakeShared<FSequencerTrackFilter_Group>(*this, TransientCategory))
 	, SelectedFilter(MakeShared<FSequencerTrackFilter_Selected>(*this, MiscCategory))
+	, MultiSelectFilter(MakeShared<FSequencerTrackFilter_StickySelection>(*InArgs.Sequencer, *this, TransientCategory))
 	, ModifiedFilter(MakeShared<FSequencerTrackFilter_Modified>(*this, MiscCategory))
 	, FilterData(FString())
 	, SubIdentifier(MoveTemp(InArgs.SubIdentifier))
@@ -253,6 +255,9 @@ void FSequencerFilterBar::CreateDefaultFilters()
 				return true;
 			});
 	}
+	
+	// Always active
+	SetFilterActive(MultiSelectFilter, true);
 
 	// Broadcast changes
 	CommonFilters->OnChanged().Broadcast();
@@ -1315,18 +1320,18 @@ bool FSequencerFilterBar::PassesAnyCommonFilter(const TViewModelPtr<IOutlinerExt
 	CommonFilters->ForEachFilter([this, &InNode, &bPassedAnyFilters, &bAnyFilterActive, FocusedSequence]
 		(const TSharedRef<FSequencerTrackFilter>& InFilter)
 		{
-			if (IsFilterActive(InFilter))
-			{
-				bAnyFilterActive = true;
-			
-				if (InFilter->PassesFilter(InNode))
-				{
-					bPassedAnyFilters = true;
-					return false; // Stop processing filters
-				}
-			}
+		   if (IsFilterActive(InFilter))
+		   {
+			  bAnyFilterActive = true;
+       
+			  if (InFilter->PassesFilter(InNode))
+			  {
+				 bPassedAnyFilters = true;
+				 return false; // Stop processing filters
+			  }
+		   }
 
-			return true;
+		   return true;
 		});
 
 	if (!bAnyFilterActive)
@@ -1719,6 +1724,12 @@ FSequencerFilterContext FSequencerFilterBar::BuildActiveFilters()
 		}
 		return true;
 	});
+	// When filtering treat MultiSelectFilter like any other common filter: any common filter needs to pass to filter in a node.
+	// But: it is not supposed to get a filter bar widget when filtering.
+	if (IsFilterActive(SelectedFilter) && IsFilterActive(MultiSelectFilter))
+	{
+		Filters.CommonFilters.Add(&MultiSelectFilter.Get());
+	}
 	
 	InternalFilters->ForEachFilter([this, &Filters](const TSharedRef<FSequencerTrackFilter>& InFilter)
 	{

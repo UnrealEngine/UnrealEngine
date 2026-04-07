@@ -194,6 +194,7 @@ bool ULevelSequence::IsFilterSupportedImpl(const FString& InFilterName) const
 		TEXT("SelectedAnimLayersFilter"),
 		TEXT("SelectedControlRigControl"),
 		TEXT("SkeletalMesh"),
+		TEXT("StickySelection"),
 		TEXT("Subsequence"),
 		TEXT("TimeDilation"),
 		TEXT("TimeWarp"),

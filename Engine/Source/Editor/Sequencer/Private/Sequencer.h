@@ -1308,6 +1308,9 @@ public:
 	EVisibility GetPlayRateComboVisibility() const;
 
 	virtual TSharedPtr<UE::Sequencer::SOutlinerView> GetOutlinerViewWidget() const override;
+	
+	/** @return Whether the sequencer selection is being updated from changes to the external selection. */
+	bool IsUpdatingSequencerSelection() const { return bUpdatingSequencerSelection; }
 
 private:
 

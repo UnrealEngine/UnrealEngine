@@ -2,11 +2,11 @@
 
 #pragma once
 
-#include "Filters/SequencerTrackFilterBase.h"
+#include "SequencerTrackFilter_HierarchyBased.h"
 
 class USequencerTrackFilterSelectedExtension;
 
-class FSequencerTrackFilter_Selected : public FSequencerTrackFilter
+class FSequencerTrackFilter_Selected : public UE::Sequencer::FSequencerTrackFilter_HierarchyBased
 {
 public:
 	static FString StaticName() { return TEXT("Selected"); }
@@ -19,7 +19,6 @@ public:
 	virtual FText GetDefaultToolTipText() const override;
 	virtual TSharedPtr<FUICommandInfo> GetToggleCommand() const override;
 	virtual void ActiveStateChanged(const bool bInActive) override;
-	virtual UE::Sequencer::FFilterResult Evaluate(FSequencerTrackFilterType InItem) const override;
 	//~ End FSequencerTrackFilter
 
 	//~ Begin FFilterBase
@@ -31,7 +30,7 @@ public:
 
 	//~ Begin IFilter
 	virtual FString GetName() const override;
-	virtual bool PassesFilter(FSequencerTrackFilterType InItem) const override;
+	virtual UE::Sequencer::FFilterResult Evaluate(FSequencerTrackFilterType InItem) const override;
 	//~ End IFilter
 
 protected:
@@ -48,9 +47,8 @@ private:
 	
 	/** Whether IncludedViewModels needs to be rebuilt. */
 	bool bNeedsPrefilterRebuild = true;
-	
-	/** The view models that pass the filter. Built once during pre-filter to avoid excessive iteration of tree hierarchy. */
-	TMap<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel>, UE::Sequencer::EFilterResultFlags> IncludedViewModels;
+	/** Contains the selected items. */
+	TMap<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::FViewModel>, UE::Sequencer::EFilterResultFlags> FilterCache;
 	
 	void BindEvents();
 	void UnbindEvents();
