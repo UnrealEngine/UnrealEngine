@@ -37,6 +37,10 @@
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
 #include "Runtime/Experimental/Chaos/Private/Chaos/PhysicsObjectInternal.h"
 
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+#include "UObject/RemoteExecutor.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CharacterMovementComponent)
 
 CSV_DEFINE_CATEGORY(CharacterMovement, true);
@@ -2767,6 +2771,12 @@ void UCharacterMovementComponent::DisableMovement()
 void UCharacterMovementComponent::PerformMovement(float DeltaSeconds)
 {
 	SCOPE_CYCLE_COUNTER(STAT_CharacterMovementPerformMovement);
+
+#if UE_WITH_REMOTE_OBJECT_HANDLE && UE_AUTORTFM
+	// We will speculate during the movement and assume we only hit static geometry
+	UE::RemoteExecutor::FSpeculationExecutionScope AssumeNoCrossServerHits;
+#endif
+
 
 	const UWorld* MyWorld = GetWorld();
 	if (!HasValidData() || MyWorld == nullptr)
