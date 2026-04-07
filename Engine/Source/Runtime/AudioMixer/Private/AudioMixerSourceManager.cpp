@@ -4147,7 +4147,7 @@ namespace Audio
 		}
 	}
 
-	void FMixerSourceManager::FlushCommandQueue(bool bPumpInCommand)
+	void FMixerSourceManager::FlushCommandQueue(bool bPumpInCommand, bool bSkipWaitForRenderThread)
 	{
 		check(CommandsProcessedEvent != nullptr);
 
@@ -4158,9 +4158,18 @@ namespace Audio
 			return;
 		}
 
-		// Make sure current current executing 
 		bool bTimedOut = false;
-		if (!CommandsProcessedEvent->Wait(CommandBufferFlushWaitTimeMsCvar))
+
+		if (bSkipWaitForRenderThread)
+		{
+			// The render thread is known to be stopped (e.g. during device swap).
+			// Skip waiting on CommandsProcessedEvent since no thread will signal it.
+			// We'll pump commands inline below.
+			CommandsProcessedEvent->Trigger();
+			bTimedOut = true;
+		}
+		// Make sure render thread is still executing
+		else if (!CommandsProcessedEvent->Wait(CommandBufferFlushWaitTimeMsCvar))
 		{
 			CommandsProcessedEvent->Trigger();
 			bTimedOut = true;
@@ -4179,8 +4188,13 @@ namespace Audio
 			PumpCommandQueue();
 		}
 
-		// Wait one more time for the double pump
-		if (!CommandsProcessedEvent->Wait(1000))
+		if (bSkipWaitForRenderThread)
+		{
+			// Already pumped inline, no second wait needed.
+			CommandsProcessedEvent->Trigger();
+		}
+		// wait one more time for the double pump
+		else if (!CommandsProcessedEvent->Wait(1000))
 		{
 			CommandsProcessedEvent->Trigger();
 			UE_LOG(LogAudioMixer, Warning, TEXT("Timed out waiting to flush the source manager command queue (2)."));

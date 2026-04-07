@@ -1395,7 +1395,9 @@ namespace Audio
 				std::atomic<int32> CurrentAudioPlatformThreadId = AudioPlatformThreadId.load();
 
 				// Force source manager to incorporate device channel count change.
-				FlushAudioRenderingCommands(true /* bPumpSynchronously */);
+				// The render thread is stopped at this point, so skip waiting on it
+				// to avoid a ~1s timeout per Wait() call in FlushCommandQueue.
+				FlushAudioRenderingCommands(true /* bPumpSynchronously */, true /* bRenderThreadStopped */);
 
 				if (UAudioDeviceNotificationSubsystem* AudioDeviceNotifSubsystem = UAudioDeviceNotificationSubsystem::Get())
 				{
@@ -2450,11 +2452,11 @@ namespace Audio
 		}
 	}
 	
-	void FMixerDevice::FlushAudioRenderingCommands(bool bPumpSynchronously)
+	void FMixerDevice::FlushAudioRenderingCommands(bool bPumpSynchronously, bool bRenderThreadStopped)
 	{
 		if (IsInitialized() && (FPlatformProcess::SupportsMultithreading() && !AudioMixerPlatform->IsNonRealtime()))
 		{
-			SourceManager->FlushCommandQueue(bPumpSynchronously);
+			SourceManager->FlushCommandQueue(bPumpSynchronously, bRenderThreadStopped);
 		}
 		else if (AudioMixerPlatform->IsNonRealtime())
 		{

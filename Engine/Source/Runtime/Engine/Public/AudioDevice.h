@@ -590,8 +590,9 @@ public:
 	/**
 	 * Allows audio rendering command queue to flush during audio device flush.
 	 * @param bPumpSynchronously must be called in situations where the audio render thread is not being called.
+	 * @param bRenderThreadStopped if true, skips waiting on the render thread event and pumps commands inline immediately.
 	 */
-	virtual void FlushAudioRenderingCommands(bool bPumpSynchronously = false) {}
+	virtual void FlushAudioRenderingCommands(bool bPumpSynchronously = false, bool bRenderThreadStopped = false) {}
 
 	ENGINE_API void OnPreGarbageCollect();
 

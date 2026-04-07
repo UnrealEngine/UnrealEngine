@@ -324,7 +324,7 @@ namespace Audio
 		bool IsSourceBus(const int32 SourceId) const;
 		void PumpCommandQueue();
 		void UpdatePendingReleaseData(bool bForceWait = false);
-		void FlushCommandQueue(bool bPumpCommandQueue = false);
+		void FlushCommandQueue(bool bPumpCommandQueue = false, bool bSkipWaitForRenderThread = false);
 
 		// Pushes a TFUnction command into an MPSC queue from an arbitrary thread to the audio render thread
 		void AudioMixerThreadMPSCCommand(TFunction<void()>&& InCommand, const char* InDebugString=nullptr);

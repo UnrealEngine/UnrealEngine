@@ -87,6 +87,19 @@ namespace Audio
 	void FAudioMixerWasapiRunnable::Stop()
 	{
 		bIsRunning = false;
+
+		// Signal event handles to wake the thread from WaitForMultipleObjects
+		// so it can exit promptly instead of waiting for the 1s timeout.
+		// This matters when the device is no longer present (e.g. headphones unplugged)
+		// and WASAPI won't signal the event handles anymore.
+		for (HANDLE Handle : EventHandles)
+		{
+			if (Handle != nullptr)
+			{
+				::SetEvent(Handle);
+			}
+		}
+
 		if (OutputStreamTimeoutsDetected > 0)
 		{
 			UE_LOG(LogAudioMixerWasapi, Display, TEXT("FAudioMixerWasapiRunnable::Stop render stream reported %d timeouts"), OutputStreamTimeoutsDetected);
