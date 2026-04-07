@@ -577,9 +577,10 @@ if (!args.noIPC) {
 	})
 }
 else {
-	const sendMessage = (name: string, args?: any[]) => ipc.handle({name:name, args:args}).catch(err => console.log(`IPC error! ${err.toString()}\n${err.stack}`));
+	const sendMessage = (name: string, args?: any[]) => ipc.handle({name:name, args:args}).catch(err => roboStartupLogger.error(`IPC error! ${err.toString()}\n${err.stack}`));
 
 	if (RoboArgs.hasSocketMode) {
+		roboStartupLogger.info(`Starting Slack Socket Mode (externalUrl='${args.externalUrl}', botToken=${RoboArgs.vault.slackTokens?.bot ? 'present' : 'MISSING'})`)
 		const socket = new SlackSocket(RoboArgs.vault.slackAppToken!, args.externalUrl, {
 			sendMessage,
 			botToken: RoboArgs.vault.slackTokens?.bot,
@@ -587,6 +588,9 @@ else {
 			logger: roboStartupLogger
 		})
 		socket.start()
+	}
+	else {
+		roboStartupLogger.info('Slack Socket Mode disabled (slackAppToken not present in vault)')
 	}
 
 	const ws = new RoboServer(args.externalUrl, sendMessage, () => roboStartupLogger.getLogTail(),

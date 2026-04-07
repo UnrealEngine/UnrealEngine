@@ -13,7 +13,7 @@ export class SlackSocket {
 	constructor(
 		private appToken: string,
 		private externalUrl: string,
-		private ctx: SlackDispatchContext
+		private dispatchContext: SlackDispatchContext
 	) {}
 
 	async start() {
@@ -23,7 +23,7 @@ export class SlackSocket {
 			this.connect(wsUrl)
 		}
 		catch (err) {
-			this.ctx.logger.error(`Slack Socket Mode: failed to get WebSocket URL: ${err}`)
+			this.dispatchContext.logger.error(`Slack Socket Mode: failed to get WebSocket URL: ${err}`)
 			this.scheduleReconnect()
 		}
 	}
@@ -54,12 +54,12 @@ export class SlackSocket {
 	}
 
 	private connect(url: string) {
-		this.ctx.logger.info('Slack Socket Mode: connecting...')
+		this.dispatchContext.logger.info('Slack Socket Mode: connecting...')
 		const ws = new WebSocket(url)
 		this.ws = ws
 
 		ws.addEventListener('open', () => {
-			this.ctx.logger.info('Slack Socket Mode: connected')
+			this.dispatchContext.logger.info('Slack Socket Mode: connected')
 		})
 
 		ws.addEventListener('message', (event: MessageEvent) => {
@@ -68,13 +68,13 @@ export class SlackSocket {
 
 		ws.addEventListener('close', (event: Event) => {
 			if (this.ws !== ws) return  // already replaced
-			this.ctx.logger.warn(`Slack Socket Mode: closed (code=${(event as any).code}), reconnecting...`)
+			this.dispatchContext.logger.warn(`Slack Socket Mode: closed (code=${(event as any).code}), reconnecting...`)
 			this.ws = null
 			this.scheduleReconnect()
 		})
 
 		ws.addEventListener('error', () => {
-			this.ctx.logger.error('Slack Socket Mode: WebSocket error')
+			this.dispatchContext.logger.error('Slack Socket Mode: WebSocket error')
 		})
 	}
 
@@ -88,18 +88,19 @@ export class SlackSocket {
 		}
 
 		if (msg.type === 'hello') {
-			this.ctx.logger.verbose('Slack Socket Mode: hello received')
+			this.dispatchContext.logger.verbose('Slack Socket Mode: hello received')
 			return
 		}
 
 		if (msg.type === 'disconnect') {
-			this.ctx.logger.info('Slack Socket Mode: server requested disconnect, reconnecting...')
+			this.dispatchContext.logger.info('Slack Socket Mode: server requested disconnect, reconnecting...')
 			this.ws?.close()
 			return
 		}
 
 		if (msg.type === 'interactive') {
 			const payload = msg.payload as SlackInteractivePayload
+			this.dispatchContext.logger.info(`Slack Socket Mode: interactive event (subtype=${payload?.type ?? 'unknown'}, envelope_id=${msg.envelope_id ?? 'none'})`)
 			if (payload?.type === 'view_submission') {
 				// For view_submission, the response_action must be included in the envelope ACK.
 				// Do NOT ACK immediately — wait for the dispatch result (within Slack's 3-second window).
@@ -127,11 +128,14 @@ export class SlackSocket {
 		// Only handle actions targeted at this instance.
 		const host = extractHostFromSlackPayload(payload)
 		if (host && host !== this.externalUrl) {
+			this.dispatchContext.logger.info(`Slack Socket Mode: ignoring block_action — host mismatch (payload='${host}', local='${this.externalUrl}')`)
 			return
 		}
 
-		dispatchSlackInteractivePayload(payload, this.ctx).catch(err => {
-			this.ctx.logger.error(`Slack Socket Mode: dispatch error: ${err}`)
+		const actionId = payload.actions?.[0]?.action_id ?? 'unknown'
+		this.dispatchContext.logger.info(`Slack Socket Mode: dispatching block_action '${actionId}' (host='${host ?? 'none'}')`)
+		dispatchSlackInteractivePayload(payload, this.dispatchContext).catch(err => {
+			this.dispatchContext.logger.error(`Slack Socket Mode: dispatch error: ${err}`)
 		})
 	}
 
@@ -145,13 +149,17 @@ export class SlackSocket {
 		// Only handle submissions targeted at this instance.
 		const host = extractHostFromSlackPayload(payload)
 		if (host && host !== this.externalUrl) {
+			this.dispatchContext.logger.info(`Slack Socket Mode: ignoring view_submission — host mismatch (payload='${host}', local='${this.externalUrl}')`)
 			if (envelopeId) this.ws?.send(JSON.stringify({ envelope_id: envelopeId }))
 			return
 		}
 
+		const callbackId = payload.view?.callback_id ?? 'unknown'
+		this.dispatchContext.logger.info(`Slack Socket Mode: dispatching view_submission '${callbackId}' (host='${host ?? 'none'}')`)
+
 		let ackPayload: any = {}
 		try {
-			const result = await dispatchSlackInteractivePayload(payload, this.ctx)
+			const result = await dispatchSlackInteractivePayload(payload, this.dispatchContext)
 			// Extract the response_action JSON from the result message and include it in the ACK
 			if (result?.message && typeof result.message === 'string') {
 				try {
@@ -164,7 +172,7 @@ export class SlackSocket {
 			}
 		}
 		catch (err) {
-			this.ctx.logger.error(`Slack Socket Mode: view submission dispatch error: ${err}`)
+			this.dispatchContext.logger.error(`Slack Socket Mode: view submission dispatch error: ${err}`)
 		}
 
 		if (envelopeId) {
