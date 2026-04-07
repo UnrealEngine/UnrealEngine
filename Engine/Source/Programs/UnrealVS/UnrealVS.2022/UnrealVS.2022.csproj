@@ -112,6 +112,16 @@
     </Resource>
     <Resource Include="Resources\RefreshProjects.png">
     </Resource>
+    <Resource Include="Resources\FileBrowser.png">
+    </Resource>
+    <Resource Include="Resources\BookmarkAdd.png">
+    </Resource>
+    <Resource Include="Resources\BookmarkRemove.png">
+    </Resource>
+    <Resource Include="Resources\CopyInclude.png">
+    </Resource>
+    <Resource Include="Resources\InsertInclude.png">
+    </Resource>
     <Resource Include="Resources\UnrealIcon.png">
     </Resource>
     <None Include="source.extension.vsixmanifest" />

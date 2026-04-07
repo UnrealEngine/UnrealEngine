@@ -9,12 +9,14 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
+using System.Windows.Media.Imaging;
 
 namespace UnrealVS
 {
@@ -30,8 +32,7 @@ namespace UnrealVS
 		{
 			public string Name { get; set; }
 			public string File { get; set; }
-			public string Project { get; set; }
-			public bool Selectable { get; set; }
+			public string Module { get; set; }
 		}
 
 		private string UnrealVsFileName;
@@ -42,6 +43,8 @@ namespace UnrealVS
 
 		private Dictionary<string, FileItem> AllFileItemsLookup;
 
+		private Dictionary<ListBox, (GridViewColumnHeader Header, string OriginalContent, ListSortDirection Direction)> ColumnSortState;
+
 		public FileBrowserWindowControl(FileBrowserWindow InWindow)
 		{
 			Window = InWindow;
@@ -50,6 +53,7 @@ namespace UnrealVS
 			AllFileItems = Array.Empty<FileItem>();
 			BookmarkedFileItems = new List<FileItem>();
 			RecentFileItems = new List<FileItem>();
+			ColumnSortState = new Dictionary<ListBox, (GridViewColumnHeader, string, ListSortDirection)>();
 			IsVisibleChanged += FileBrowserWindowControl_IsVisibleChanged;
 			foreach (ListBox FileListBox in new[] { AllFilesListBox, BookmarkedFilesListBox, RecentFilesListBox })
 			{
@@ -145,6 +149,265 @@ namespace UnrealVS
 			AsyncFocusSelectedItem();
 		}
 
+		private void RefreshButton_Click(object Sender, RoutedEventArgs E)
+		{
+			AsyncRefreshFileList();
+		}
+
+		// ── Context menu ─────────────────────────────────────────────────────────
+
+		private void FileListView_PreviewMouseRightButtonDown(object Sender, MouseButtonEventArgs E)
+		{
+			// Walk up the visual tree to find the ListViewItem under the cursor.
+			DependencyObject Obj = E.OriginalSource as DependencyObject;
+			while (Obj != null && !(Obj is ListViewItem))
+			{
+				Obj = VisualTreeHelper.GetParent(Obj);
+			}
+			if (!(Obj is ListViewItem))
+			{
+				return;
+			}
+
+			ListBox ListBox = (ListBox)Sender;
+			FileItem Item = ((ListViewItem)Obj).DataContext as FileItem;
+			if (Item == null || Item.Name == "")
+			{
+				return;
+			}
+
+			ListBox.SelectedItem = Item;
+			ListBox.Focus();
+
+			bool bIsBookmarked = BookmarkedFileItems.Contains(Item);
+			string IncludePath = GetIncludePath(Item);
+			bool bHasActiveDoc = UnrealVSPackage.Instance.DTE?.ActiveDocument != null;
+
+			ContextMenu Menu = new ContextMenu();
+
+			// 1. Bookmark toggle
+			MenuItem BookmarkItem = new MenuItem();
+			if (bIsBookmarked)
+			{
+				BookmarkItem.Header = "Remove from Bookmarks";
+				BookmarkItem.Icon = FindResource("IconBookmarkRemove");
+				BookmarkItem.ToolTip = "Remove this file from the bookmarked list (Delete)";
+			}
+			else
+			{
+				BookmarkItem.Header = "Add to Bookmarks";
+				BookmarkItem.Icon = FindResource("IconBookmarkAdd");
+				BookmarkItem.ToolTip = "Add this file to the bookmarked list (Insert)";
+			}
+			BookmarkItem.Tag = Item;
+			BookmarkItem.Click += FileItemContextMenu_ToggleBookmark_Click;
+			Menu.Items.Add(BookmarkItem);
+
+			Menu.Items.Add(new Separator());
+
+			// 2. Copy #include to clipboard
+			MenuItem CopyItem = new MenuItem();
+			CopyItem.Header = "Copy #include to Clipboard";
+			CopyItem.Icon = FindResource("IconCopyInclude");
+			CopyItem.ToolTip = "Copy a #include \"...\" statement to the clipboard (Ctrl+I)";
+			CopyItem.IsEnabled = IncludePath != null;
+			CopyItem.Tag = Item;
+			CopyItem.Click += FileItemContextMenu_CopyInclude_Click;
+			Menu.Items.Add(CopyItem);
+
+			// 3. Insert #include into active document
+			MenuItem InsertItem = new MenuItem();
+			InsertItem.Header = "Insert #include into Active Document";
+			InsertItem.Icon = FindResource("IconInsertInclude");
+			InsertItem.ToolTip = "Insert a #include \"...\" statement into the active document at the correct position (Ctrl+Shift+I)";
+			InsertItem.IsEnabled = IncludePath != null && bHasActiveDoc;
+			InsertItem.Tag = Item;
+			InsertItem.Click += FileItemContextMenu_InsertInclude_Click;
+			Menu.Items.Add(InsertItem);
+
+			Menu.PlacementTarget = (UIElement)Sender;
+			Menu.IsOpen = true;
+			E.Handled = true;
+		}
+
+		private void FileItemContextMenu_ToggleBookmark_Click(object Sender, RoutedEventArgs E)
+		{
+			FileItem Item = (FileItem)((MenuItem)Sender).Tag;
+			if (BookmarkedFileItems.Contains(Item))
+			{
+				BookmarkedFileItems.Remove(Item);
+			}
+			else
+			{
+				BookmarkedFileItems.Add(Item);
+			}
+			RefreshListView(BookmarkedFilesListBox, BookmarkedFileItems.ToArray());
+			SaveSolutionSettings();
+		}
+
+		private void FileItemContextMenu_CopyInclude_Click(object Sender, RoutedEventArgs E)
+		{
+			FileItem Item = (FileItem)((MenuItem)Sender).Tag;
+			string IncludePath = GetIncludePath(Item);
+			if (IncludePath == null)
+			{
+				return;
+			}
+			Clipboard.SetText($"#include \"{IncludePath}\"");
+		}
+
+		private void FileItemContextMenu_InsertInclude_Click(object Sender, RoutedEventArgs E)
+		{
+			FileItem Item = (FileItem)((MenuItem)Sender).Tag;
+			string IncludePath = GetIncludePath(Item);
+			if (IncludePath == null)
+			{
+				return;
+			}
+			Clipboard.SetText($"#include \"{IncludePath}\"");
+			InsertIncludeIntoDocument(Item);
+		}
+
+		// ── InsertIncludeIntoDocument ──────
+
+		private void InsertIncludeIntoDocument(FileItem Item)
+		{
+			if (Item == null)
+			{
+				return;
+			}
+			Document ActiveDoc = UnrealVSPackage.Instance.DTE.ActiveDocument;
+			if (ActiveDoc == null)
+			{
+				return;
+			}
+			TextDocument Doc = (TextDocument)(ActiveDoc.Object("TextDocument"));
+			if (Doc == null)
+			{
+				return;
+			}
+
+			bool bAddSpace = false;
+			string IncludePath = GetIncludePath(Item);
+			string PasteString = $"#include \"{IncludePath}\"";
+
+			bool bSkipFirstInclude = ActiveDoc.FullName.EndsWith(".cpp");
+			int AddBeforeLine = -1;
+			int LastIncludeLine = -1;
+
+			bool bIsInComment = false;
+			EditPoint EditPoint = Doc.StartPoint.CreateEditPoint();
+			int LastLine = Doc.EndPoint.Line;
+			for (int LineIndex = 1; LineIndex < LastLine; ++LineIndex)
+			{
+				string Str = EditPoint.GetLines(LineIndex, LineIndex + 1).Trim();
+				if (Str.Length == 0)
+				{
+					continue;
+				}
+
+				if (bIsInComment)
+				{
+					if (Str.IndexOf("*/") != -1)
+					{
+						bIsInComment = false;
+					}
+					continue;
+				}
+
+				if (Str.StartsWith("//"))
+				{
+					continue;
+				}
+
+				if (Str.StartsWith("/*"))
+				{
+					bIsInComment = true;
+					continue;
+				}
+
+				if (Str.StartsWith("#include"))
+				{
+					if (Str == PasteString)
+					{
+						Doc.Selection.MoveTo(LineIndex, 0);
+						Doc.Selection.SelectLine();
+						EditPoint.TryToShow();
+						return;
+					}
+
+					bool bIsFirst = LastIncludeLine == -1;
+					int PrevLastIncludeLine = LastIncludeLine;
+					LastIncludeLine = LineIndex;
+					if (bSkipFirstInclude && bIsFirst)
+					{
+						continue;
+					}
+
+					ReadOnlySpan<char> Span = Str.AsSpan(9);
+					int FirstQuote = Span.IndexOf('"');
+					if (FirstQuote != -1)
+					{
+						Span = Span.Slice(FirstQuote + 1);
+						int SecondQuote = Span.IndexOf('"');
+						if (SecondQuote != -1)
+						{
+							Span = Span.Slice(0, SecondQuote).Trim();
+							bool bIsGeneratedInclude = Span.IndexOf(".generated.".AsSpan()) != -1;
+							if (IncludePath.AsSpan().CompareTo(Span, StringComparison.Ordinal) < 0 || bIsGeneratedInclude)
+							{
+								if (bIsGeneratedInclude && PrevLastIncludeLine != -1)
+								{
+									LastIncludeLine = PrevLastIncludeLine;
+								}
+								else
+								{
+									AddBeforeLine = LineIndex;
+								}
+								break;
+							}
+						}
+					}
+					else if (Span.IndexOf("UE_INLINE_GENERATED_CPP".AsSpan()) != -1)
+					{
+						LastIncludeLine = PrevLastIncludeLine;
+						break;
+					}
+					continue;
+				}
+
+				if (Str.StartsWith("#pragma once"))
+				{
+					LastIncludeLine = LineIndex + 1;
+					continue;
+				}
+
+				LastIncludeLine = LineIndex - 1;
+				bAddSpace = true;
+				break;  // Unknown code
+			}
+
+			if (AddBeforeLine == -1 && LastIncludeLine != -1)
+			{
+				AddBeforeLine = LastIncludeLine + 1;
+			}
+
+			if (AddBeforeLine == -1)
+			{
+				AddBeforeLine = LastLine;
+			}
+
+			EditPoint.LineDown(AddBeforeLine - 1);
+			EditPoint.Insert($"{PasteString}\r\n");
+			if (bAddSpace)
+			{
+				EditPoint.Insert("\r\n");
+			}
+			Doc.Selection.MoveTo(AddBeforeLine, 0);
+			Doc.Selection.SelectLine();
+			EditPoint.TryToShow();
+		}
+
 		private void FilterEditBox_KeyDown(object Sender, KeyEventArgs E)
 		{
 			if (E.Key == Key.Tab)
@@ -198,7 +461,9 @@ namespace UnrealVS
 			if (E.Key == Key.Enter)
 			{
 				if (OpenSelectedFile())
-					HidePanel();
+				{
+					HidePanelAfterSelection();
+				}
 				return;
 			}
 			if (E.Key == Key.PageDown)
@@ -280,133 +545,7 @@ namespace UnrealVS
 						return;
 					}
 
-					// Let's add directly in to active document
-					Document ActiveDoc = UnrealVSPackage.Instance.DTE.ActiveDocument;
-					TextDocument Doc = (TextDocument)(ActiveDoc.Object("TextDocument"));
-					if (Doc == null)
-					{
-						return;
-					}
-
-					bool bAddSpace = false;
-					string IncludePath = GetIncludePath((FileItem)(ActiveFilesListBox.SelectedItems[0]));
-					string PasteString = $"#include \"{IncludePath}\"";
-
-					bool bSkipFirstInclude = ActiveDoc.FullName.EndsWith(".cpp");
-					int AddBeforeLine = -1;
-					int LastIncludeLine = -1;
-
-					bool bIsInComment = false;
-					EditPoint EditPoint = Doc.StartPoint.CreateEditPoint();
-					int LastLine = Doc.EndPoint.Line;
-					for (int LineIndex = 1; LineIndex < LastLine; ++LineIndex)
-					{
-						string Str = EditPoint.GetLines(LineIndex, LineIndex + 1).Trim();
-						if (Str.Length == 0)
-						{
-							continue;
-						}
-
-						if (bIsInComment)
-						{
-							if (Str.IndexOf("*/") != -1)
-							{
-								bIsInComment = false;
-							}
-							continue;
-						}
-
-						if (Str.StartsWith("//"))
-						{
-							continue;
-						}
-
-						if (Str.StartsWith("/*"))
-						{
-							bIsInComment = true;
-							continue;
-						}
-
-						if (Str.StartsWith("#include"))
-						{
-							if (Str == PasteString)
-							{
-								Doc.Selection.MoveTo(LineIndex, 0);
-								Doc.Selection.SelectLine();
-								EditPoint.TryToShow();
-								return;
-							}
-
-							bool bIsFirst = LastIncludeLine == -1;
-							int PrevLastIncludeLine = LastIncludeLine;
-							LastIncludeLine = LineIndex;
-							if (bSkipFirstInclude && bIsFirst)
-							{
-								continue;
-							}
-
-							ReadOnlySpan<char> Span = Str.AsSpan(9);
-							int FirstQuote = Span.IndexOf('"');
-							if (FirstQuote != -1)
-							{
-								Span = Span.Slice(FirstQuote + 1);
-								int SecondQuote = Span.IndexOf('"');
-								if (SecondQuote != -1)
-								{
-									Span = Span.Slice(0, SecondQuote).Trim();
-									bool bIsGeneratedInclude = Span.IndexOf(".generated.".AsSpan()) != -1;
-									if (IncludePath.AsSpan().CompareTo(Span, StringComparison.Ordinal) < 0 || bIsGeneratedInclude)
-									{
-										if (bIsGeneratedInclude && PrevLastIncludeLine != -1)
-										{
-											LastIncludeLine = PrevLastIncludeLine;
-										}
-										else
-										{
-											AddBeforeLine = LineIndex;
-										}
-										break;
-									}
-								}
-							}
-							else if (Span.IndexOf("UE_INLINE_GENERATED_CPP".AsSpan()) != -1)
-							{
-								LastIncludeLine = PrevLastIncludeLine;
-								break;
-							}
-							continue;
-						}
-
-						if (Str.StartsWith("#pragma once"))
-						{
-							LastIncludeLine = LineIndex + 1;
-							continue;
-						}
-
-						LastIncludeLine = LineIndex - 1;
-						bAddSpace = true;
-						break;  // Unknown code
-					}
-
-					if (AddBeforeLine == -1 && LastIncludeLine != -1)
-					{
-						AddBeforeLine = LastIncludeLine + 1;
-					}
-
-					if (AddBeforeLine == -1)
-					{
-						AddBeforeLine = LastLine;
-					}
-
-					EditPoint.LineDown(AddBeforeLine - 1);
-					EditPoint.Insert($"{PasteString}\r\n");
-					if (bAddSpace)
-					{
-						EditPoint.Insert("\r\n");
-					}
-					Doc.Selection.MoveTo(AddBeforeLine, 0);
-					Doc.Selection.SelectLine();
-					EditPoint.TryToShow();
+					InsertIncludeIntoDocument((FileItem)(ActiveFilesListBox.SelectedItems[0]));
 				}
 				return;
 			}
@@ -519,7 +658,9 @@ namespace UnrealVS
 			if (E.Key == Key.Enter)
 			{
 				if (OpenSelectedFile())
-					HidePanel();
+				{
+					HidePanelAfterSelection();
+				}
 				return;
 			}
 
@@ -571,7 +712,9 @@ namespace UnrealVS
 		private void ListView_MouseDoubleClick(object Sender, MouseButtonEventArgs E)
 		{
 			if (OpenSelectedFile())
-				HidePanel();
+			{
+				HidePanelAfterSelection();
+			}
 		}
 
 		private bool OpenSelectedFile()
@@ -587,12 +730,23 @@ namespace UnrealVS
 				ToOpen.Add(Item.File);
 			}
 
+			ParseLineNumber(FilterEditBox.Text, out int LineNumber);
+
 			ThreadHelper.JoinableTaskFactory.Run(async delegate
 			{
 				await ThreadHelper.JoinableTaskFactory.SwitchToMainThreadAsync();
 				foreach (string F in ToOpen)
 				{
 					VsShellUtilities.OpenDocument(UnrealVSPackage.Instance, F);
+					if (LineNumber > 0)
+					{
+						Document ActiveDoc = UnrealVSPackage.Instance.DTE.ActiveDocument;
+						TextDocument TextDoc = ActiveDoc?.Object("TextDocument") as TextDocument;
+						if (TextDoc != null)
+						{
+							TextDoc.Selection.GotoLine(LineNumber, true);
+						}
+					}
 				}
 			});
 
@@ -605,15 +759,12 @@ namespace UnrealVS
 			{
 				return null;
 			}
-			string IncludePath = Item.File;
-			IncludePath = IncludePath.Replace("\\", "/");
-			string IncludePathLwr = IncludePath.ToLower();
-			int IncludeStartIndex = Math.Max(Math.Max(IncludePathLwr.LastIndexOf("/public/"), IncludePathLwr.LastIndexOf("/private/")), IncludePathLwr.LastIndexOf("/classes/"));
-			if (IncludeStartIndex != -1)
+
+			if (CopyIncludePath.BuildIncludePath(Item.File, out string IncludePath))
 			{
-				IncludePath = IncludePath.Substring(IncludePath.IndexOf('/', IncludeStartIndex + 1) + 1);
+				return IncludePath;
 			}
-			return IncludePath;
+			return null;
 		}
 
 		private bool CreateIncludePath()
@@ -710,12 +861,52 @@ namespace UnrealVS
 			public int Index;
 		}
 
+		// Parses an optional line number suffix from a filter string.
+		// Supports "name:123" and "name(123)" syntax.
+		// Returns the filter text with the line number portion removed, and sets LineNumber (-1 if absent).
+		private static string ParseLineNumber(string FilterText, out int LineNumber)
+		{
+			LineNumber = -1;
+			string Trimmed = FilterText.TrimEnd();
+
+			// "name(123)" pattern
+			if (Trimmed.EndsWith(")"))
+			{
+				int OpenParen = Trimmed.LastIndexOf('(');
+				if (OpenParen != -1)
+				{
+					string Inside = Trimmed.Substring(OpenParen + 1, Trimmed.Length - OpenParen - 2).Trim();
+					if (Inside.Length > 0 && int.TryParse(Inside, out int N) && N > 0)
+					{
+						LineNumber = N;
+						return Trimmed.Substring(0, OpenParen);
+					}
+				}
+			}
+
+			// "name:123" pattern
+			int ColonIndex = Trimmed.LastIndexOf(':');
+			if (ColonIndex != -1)
+			{
+				string After = Trimmed.Substring(ColonIndex + 1).Trim();
+				if (After.Length > 0 && int.TryParse(After, out int N) && N > 0)
+				{
+					LineNumber = N;
+					return Trimmed.Substring(0, ColonIndex);
+				}
+			}
+
+			return FilterText;
+		}
+
 		private void RefreshListView(ListBox ListView, FileItem[] Source)
 		{
 			List<FileItem> FileItems = (List<FileItem>)ListView.ItemsSource;
 			FileItems.Clear();
 
-			string FilterStr = FilterEditBox.Text;
+			string FilterStr = ParseLineNumber(FilterEditBox.Text, out int _LineNumber);
+			// Strip line-number delimiter characters so they don't interfere with name matching
+			FilterStr = FilterStr.Replace(':', ' ').Replace('(', ' ').Replace(')', ' ');
 			string[] Filter = FilterStr.Split(new char[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
 
 			HashSet<FileItem> Selections = new HashSet<FileItem>();
@@ -916,7 +1107,9 @@ namespace UnrealVS
 
 				Dictionary<string, FileItem> Lookup = new Dictionary<string, FileItem>();
 				foreach (FileItem Item in AllFileItems)
-					try { Lookup.Add(Item.File, Item); } catch (Exception) { }
+				{
+					Lookup[Item.File] = Item;
+				}
 				AllFileItemsLookup = Lookup;
 
 				LoadSolutionSettings();
@@ -936,14 +1129,20 @@ namespace UnrealVS
 			Timer.Start();
 		}
 
+		internal void HandleShow()
+		{
+			FilterEditBox.SelectAll();
+			FilterEditBox.Focus();
+			bClearFilter = true;
+		}
+
 		private void FileBrowserWindowControl_IsVisibleChanged(object Sender, DependencyPropertyChangedEventArgs E)
 		{
 			if (!(bool)E.NewValue)
 			{
 				return;
 			}
-			FilterEditBox.SelectAll();
-			bClearFilter = true;
+			HandleShow();
 			//FilesListTab.SelectedIndex = 0;
 
 			if (AllFileItems.Length == 0)
@@ -955,11 +1154,68 @@ namespace UnrealVS
 			AsyncFocusSelectedItem();
 		}
 
+		private void ColumnHeader_Click(object sender, RoutedEventArgs e)
+		{
+			var header = e.OriginalSource as GridViewColumnHeader;
+			if (header == null)
+				return;
+
+			string property = header.Tag as string;
+			if (property == null)
+				return;
+
+			var listBox = (ListBox)sender;
+
+			string originalContent = header.Column?.Header as string ?? property;
+			ListSortDirection direction = ListSortDirection.Ascending;
+
+			// for each list box, we save the column and the direction it was sorted.
+			// if a columns was sorted, then restore the previous sorted header.
+			if (ColumnSortState.TryGetValue(listBox, out var prev))
+			{
+				prev.Header.Content = prev.OriginalContent;
+				// new direction?
+				if (prev.Header == header && prev.Direction == ListSortDirection.Ascending)
+					direction = ListSortDirection.Descending;
+			}
+
+			header.Content = originalContent + (direction == ListSortDirection.Ascending ? " ▲" : " ▼");
+			ColumnSortState[listBox] = (header, originalContent, direction);
+
+			var view = CollectionViewSource.GetDefaultView(listBox.ItemsSource);
+			if (view != null)
+			{
+				view.SortDescriptions.Clear();
+				view.SortDescriptions.Add(new SortDescription(property, direction));
+			}
+
+			// Scroll the selected item into view
+			if (listBox.SelectedItem != null)
+			{
+				EventHandler scrollHandler = null;
+				scrollHandler = (s2, e2) =>
+				{
+					listBox.LayoutUpdated -= scrollHandler;
+					if (listBox.SelectedItem != null)
+						listBox.ScrollIntoView(listBox.SelectedItem);
+				};
+				listBox.LayoutUpdated += scrollHandler;
+			}
+		}
+
 		private void HidePanel()
 		{
 			ThreadHelper.ThrowIfNotOnUIThread();
 			IVsWindowFrame ToolWindowFrame = (IVsWindowFrame)Window.Frame;
 			ToolWindowFrame.Hide();
+		}
+
+		private void HidePanelAfterSelection()
+		{
+			if (!UnrealVSPackage.Instance.OptionsPage.FileBrowserKeepOpenAfterSelection)
+			{
+				HidePanel();
+			}
 		}
 
 		private class FileBrowserSettings
@@ -1098,13 +1354,14 @@ namespace UnrealVS
 
 		private class SolutionTraverser
 		{
-			private SortedDictionary<string, FileItem> SortedFileItems = new SortedDictionary<string, FileItem>();
-			private Dictionary<string, SortedDictionary<string, FileItem>> CollidingFileItems = new Dictionary<string, SortedDictionary<string, FileItem>>();
+			private List<FileItem> FileItems = new List<FileItem>();
 			private Dictionary<string, string> ModuleRoots = new Dictionary<string, string>();
 
 			private Stack<StackItem> ItemStack = new Stack<StackItem>();
 			private int ProjectIndex;
 			public int HandledItemCount { get; private set; }
+
+			private readonly string[] Extensions = new string[] { ".build.cs", ".target.cs", ".uproject", ".uplugin" };
 
 			public FileItem[] Update()
 			{
@@ -1150,9 +1407,9 @@ namespace UnrealVS
 						ProjectItem ProjectItem = CurrentItem.Items.Item(CurrentItem.Index + 1);
 						++TraverseCounter;
 
-						if (ProjectItem.FileCount != 0)
+						for (short FileIndex = 0; FileIndex < ProjectItem.FileCount; ++FileIndex)
 						{
-							string FileName = ProjectItem.FileNames[1];
+							string FileName = ProjectItem.FileNames[(short)(FileIndex + 1)];
 							if (FileName != null)
 							{
 								string Name = ProjectItem.Name;
@@ -1160,41 +1417,23 @@ namespace UnrealVS
 								{
 									if (!FileName.EndsWith("\\")) // Skip folders
 									{
-										FileItem NewFileItem = new FileItem() { Name = Name, File = FileName, Project = CurrentItem.Project.Name };
-										FileItem ExistingFileItem;
-										if (SortedFileItems.TryGetValue(Name, out ExistingFileItem))
+										FileItem NewFileItem = new FileItem() { Name = Name, File = FileName, Module = CurrentItem.Project.Name };
+										FileItems.Add(NewFileItem);
+
+										foreach (string Extension in Extensions)
 										{
-											if (ExistingFileItem.File != FileName)
+											if (FileName.EndsWith(Extension, StringComparison.OrdinalIgnoreCase))
 											{
-												SortedDictionary<string, FileItem> ColList;
-												if (!CollidingFileItems.TryGetValue(Name, out ColList))
+												int LastBackslash = FileName.LastIndexOf('\\');
+												string ModuleDir = FileName.Substring(0, LastBackslash);
+												if (!ModuleRoots.ContainsKey(ModuleDir))
 												{
-													ColList = new SortedDictionary<string, FileItem>();
-													ColList.Add(ExistingFileItem.File, ExistingFileItem);
-													CollidingFileItems[Name] = ColList;
+													string ModuleName = FileName.Substring(LastBackslash + 1, FileName.Length - LastBackslash - Extension.Length - 1);
+													ModuleRoots.Add(ModuleDir, ModuleName);
 												}
-												if (!ColList.ContainsKey(NewFileItem.File))
-												{
-													ColList.Add(NewFileItem.File, NewFileItem);
-												}
+												break;
 											}
 										}
-										else
-											SortedFileItems.Add(Name, NewFileItem);
-
-										if (FileName.EndsWith(".build.cs", StringComparison.OrdinalIgnoreCase))
-										{
-											int LastBackslash = FileName.LastIndexOf('\\');
-											string ModuleDir = FileName.Substring(0, LastBackslash);
-											string ModuleName = FileName.Substring(LastBackslash + 1, FileName.Length - LastBackslash - 10);
-											if (!ModuleRoots.ContainsKey(ModuleDir))
-											{
-												ModuleRoots.Add(ModuleDir, ModuleName);
-											}
-											//else if (ModuleRoots[moduleDir] != moduleName)
-											//    Logging.WriteLine(file);
-										}
-
 										++HandledItemCount;
 									}
 								}
@@ -1221,79 +1460,32 @@ namespace UnrealVS
 					++ProjectIndex;
 				}
 
-				// We need to rename all collisions
-				foreach (KeyValuePair<string, SortedDictionary<string, FileItem>> CollisionKv in CollidingFileItems)
+				// Assign module to all file items
+				foreach (FileItem Item in FileItems)
 				{
-					SortedFileItems.Remove(CollisionKv.Key);
-					Dictionary<string, int> UsedParents = new Dictionary<string, int>();
-
-					foreach (KeyValuePair<string, FileItem> ItemKv in CollisionKv.Value)
+					var Module = GetModuleForFile(Item.File);
+					if (Module != null)
 					{
-						FileItem Item = ItemKv.Value;
-						string Parent = Item.Project;
-						string FilePath = Item.File;
-						int LastBackslash = FilePath.LastIndexOf('\\');
-						while (LastBackslash != -1)
-						{
-							FilePath = FilePath.Substring(0, LastBackslash);
-							string ModuleName;
-							if (ModuleRoots.TryGetValue(FilePath, out ModuleName))
-							{
-								Parent = ModuleName;
-								break;
-							}
-							LastBackslash = FilePath.LastIndexOf('\\');
-						}
-
-						string SortName = Item.Name + $" ({Parent})";
-
-						int Counter = 0;
-						if (UsedParents.TryGetValue(Parent, out Counter))
-						{
-							if (Counter == 0)
-							{
-								FileItem AlreadyAddedItem = SortedFileItems[SortName];
-								SortedFileItems.Remove(SortName);
-								AlreadyAddedItem.Name = Item.Name + $" ({Parent} 0)";
-								SortedFileItems.Add(AlreadyAddedItem.Name, AlreadyAddedItem);
-							}
-							++Counter;
-							UsedParents[Parent] = Counter;
-							Item.Name = Item.Name + $" ({Parent} {Counter})";
-							SortedFileItems.Add(Item.Name, Item);
-						}
-						else
-						{
-							UsedParents.Add(Parent, 0);
-							Item.Name = SortName;
-							SortedFileItems.Add(Item.Name, Item);
-						}
+						Item.Module = Module;
 					}
 				}
 
-				FileItem[] Result = SortedFileItems.Values.ToArray();
+				return FileItems.ToArray();
+			}
 
-				// Sort so header is before source file.. since most of the time you are opening header files.
-				/*
-                for (int i=0, e=result.Length; i!=e; ++i)
-                {
-                    var name = result[i].Name;
-					if (name.EndsWith(".h") && i > 0)
-                    {
-						var prev = result[i - 1];
-						var prevName = prev.Name;
-                        if (name.Length + 2 == prevName.Length)
-                        {
-                            if (name.AsSpan(0, name.Length - 1).SequenceEqual(prevName.AsSpan(0, prevName.Length - 3))) // swap h and cpp
-                            {
-                                result[i - 1] = result[i];
-                                result[i] = prev;
-							}
-                        }
-                    }
-                }
-                */
-				return Result;
+			private string GetModuleForFile(string FilePath)
+			{
+				int LastBackslash = FilePath.LastIndexOf('\\');
+				while (LastBackslash > 0)
+				{
+					string dir = FilePath.Substring(0, LastBackslash);
+					if (ModuleRoots.TryGetValue(dir, out string ModuleName))
+					{
+						return ModuleName;
+					}
+					LastBackslash = dir.LastIndexOf('\\');
+				}
+				return null;
 			}
 		}
 	}

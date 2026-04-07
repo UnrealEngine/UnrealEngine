@@ -62,6 +62,11 @@ namespace UnrealVS
 		[Description("Will include name of folder that UE5.sln is located in to Visual Studio window title.")]
 		public bool IncludeFolderInUE5SolutionName { get; set; } = true;
 
+		[Category("File Browser")]
+		[DisplayName("Keep Open After Selection")]
+		[Description("When enabled, the File Browser window stays open after opening a file instead of closing automatically.")]
+		public bool FileBrowserKeepOpenAfterSelection { get; set; } = true;
+
 		protected override void OnApply(PageApplyEventArgs e)
 		{
 			base.OnApply(e);
