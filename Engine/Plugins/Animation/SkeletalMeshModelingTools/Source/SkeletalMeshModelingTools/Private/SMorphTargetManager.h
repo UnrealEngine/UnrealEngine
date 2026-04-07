@@ -95,7 +95,8 @@ public:
 	bool IsEditingMorphTarget(FName MorphTarget);
 
 	void AddMorphTarget();
-	FName RenameMorphTarget(FName InNewName, FName InOldName);
+	FName RenameMorphTarget(FName InOldName, FName InNewName);
+	void OnDoubleClickMorphTarget(FMorphTargetInfoPtr Item);
 protected:
 	void RenameSelectedMorphTarget();
 	bool CanRename();
