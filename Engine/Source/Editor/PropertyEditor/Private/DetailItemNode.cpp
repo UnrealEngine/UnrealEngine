@@ -1031,11 +1031,23 @@ void FDetailItemNode::FilterNode(const FDetailFilter& InFilter)
 		{
 			if (FProperty* Property = PropertyNodePin->GetProperty())
 			{
-				if (Property->GetBoolMetaData(PropertyNames::PropertyVisibilityOverrideName))
+				if (UPropertyVisibilityOverrideSubsystem* PropertyVisibilityOverrideSubsystem = UPropertyVisibilityOverrideSubsystem::Get())
 				{
-					if (UPropertyVisibilityOverrideSubsystem* PropertyVisibilityOverrideSubsystem = UPropertyVisibilityOverrideSubsystem::Get())
+					if (Customization.PropertyRow.IsValid())
 					{
-						bForceHidden = PropertyVisibilityOverrideSubsystem->ShouldHideProperty(Property);
+						if (TSharedPtr<IPropertyHandle> PropertyHandle = Customization.PropertyRow->GetPropertyHandle())
+						{
+							bForceHidden = PropertyVisibilityOverrideSubsystem->ShouldHidePropertyForDetailsPanel(*PropertyHandle);
+						}
+					}
+					
+					if (Property->GetBoolMetaData(PropertyNames::PropertyVisibilityOverrideName))
+					{
+						// legacy path
+						if (!bForceHidden)
+						{
+							bForceHidden = PropertyVisibilityOverrideSubsystem->ShouldHideProperty(Property);
+						}
 					}
 				}
 			}
