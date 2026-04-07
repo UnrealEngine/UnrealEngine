@@ -4,11 +4,11 @@
 
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/Views/SHeaderRow.h"
 
 class STextBlock;
 class STableViewBase;
 class ITableRow;
-class SHeaderRow;
 template <typename ItemType> class SListView;
 
 namespace UE::Mass::Trace
@@ -36,7 +36,10 @@ public:
 	{
 		const UE::Mass::Trace::FFragmentInfo* Info = nullptr;
 		EDiffStatus Status = EDiffStatus::Unchanged;
-		int32 StepIndex = 0;
+		/** Step at which the fragment was added (Added/Readded). 0 = not applicable. */
+		int32 AddedAtStep = 0;
+		/** Step at which the fragment was removed (Removed/Readded). 0 = not applicable. */
+		int32 RemovedAtStep = 0;
 		bool bHasPrevious = false;
 	};
 
@@ -62,7 +65,11 @@ private:
 	};
 
 	void RebuildFragmentList();
+	void SortFragmentEntries();
 	FArchetypeResolution ResolveArchetypesAtScrubTime() const;
+
+	EColumnSortMode::Type GetSortModeForColumn(FName ColumnId) const;
+	void OnSortModeChanged(EColumnSortPriority::Type Priority, const FName& ColumnId, EColumnSortMode::Type InSortMode);
 
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FFragmentEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable);
 
@@ -79,4 +86,7 @@ private:
 	TSharedPtr<SListView<TSharedPtr<FFragmentEntry>>> ListView;
 	TSharedPtr<SHeaderRow> HeaderRow;
 	TSharedPtr<STextBlock> MergeInfoText;
+
+	FName SortColumn;
+	EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
 };

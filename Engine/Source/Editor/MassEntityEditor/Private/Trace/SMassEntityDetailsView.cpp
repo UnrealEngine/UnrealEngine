@@ -21,7 +21,9 @@ static constexpr FLinearColor ReaddedColor(0.6f, 0.6f, 0.9f, 1.0f);
 static constexpr FLinearColor InfoColor(0.5f, 0.5f, 0.5f, 1.0f);
 
 static const FName PreviousColumnName(TEXT("Previous"));
+static const FName PreviousStepColumnName(TEXT("PrevStep"));
 static const FName CurrentColumnName(TEXT("Current"));
+static const FName CurrentStepColumnName(TEXT("CurrStep"));
 static const FName TypeColumnName(TEXT("Type"));
 static const FName SizeColumnName(TEXT("Size"));
 
@@ -63,7 +65,7 @@ public:
 			if (Entry->Status == EDiffStatus::Removed)
 			{
 				return SNew(STextBlock)
-					.Text(FormatWithStep(LOCTEXT("PrefixRemove", "-"), FragName, Entry->StepIndex))
+					.Text(FText::Format(LOCTEXT("PrefixRemove", "- {0}"), FragName))
 					.ColorAndOpacity(RemovedColor);
 			}
 			// Show fragment name if it was in the previous archetype
@@ -72,6 +74,17 @@ public:
 				return SNew(STextBlock)
 					.Text(FragName)
 					.ColorAndOpacity(UnchangedColor);
+			}
+			return SNullWidget::NullWidget;
+		}
+
+		if (ColumnName == PreviousStepColumnName)
+		{
+			if (Entry->RemovedAtStep > 0)
+			{
+				return SNew(STextBlock)
+					.Text(FText::AsNumber(Entry->RemovedAtStep))
+					.ColorAndOpacity(RemovedColor);
 			}
 			return SNullWidget::NullWidget;
 		}
@@ -94,11 +107,11 @@ public:
 				break;
 			case EDiffStatus::Added:
 				Color = AddedColor;
-				DisplayText = FormatWithStep(LOCTEXT("PrefixAdd", "+"), FragName, Entry->StepIndex);
+				DisplayText = FText::Format(LOCTEXT("PrefixAdd", "+ {0}"), FragName);
 				break;
 			case EDiffStatus::Readded:
 				Color = ReaddedColor;
-				DisplayText = FormatWithStep(LOCTEXT("PrefixReadd", "~"), FragName, Entry->StepIndex);
+				DisplayText = FText::Format(LOCTEXT("PrefixReadd", "~ {0}"), FragName);
 				break;
 			default:
 				break;
@@ -107,6 +120,18 @@ public:
 			return SNew(STextBlock)
 				.Text(DisplayText)
 				.ColorAndOpacity(Color);
+		}
+
+		if (ColumnName == CurrentStepColumnName)
+		{
+			if (Entry->AddedAtStep > 0)
+			{
+				const FLinearColor Color = Entry->Status == EDiffStatus::Readded ? ReaddedColor : AddedColor;
+				return SNew(STextBlock)
+					.Text(FText::AsNumber(Entry->AddedAtStep))
+					.ColorAndOpacity(Color);
+			}
+			return SNullWidget::NullWidget;
 		}
 
 		if (ColumnName == TypeColumnName)
@@ -127,15 +152,6 @@ public:
 	}
 
 private:
-	static FText FormatWithStep(const FText& Prefix, const FText& Name, const int32 StepIndex)
-	{
-		if (StepIndex > 0)
-		{
-			return FText::Format(LOCTEXT("StepFmt", "{0} {1} [step {2}]"), Prefix, Name, FText::AsNumber(StepIndex));
-		}
-		return FText::Format(LOCTEXT("NoStepFmt", "{0} {1}"), Prefix, Name);
-	}
-
 	FText GetTypeText() const
 	{
 		using namespace UE::Mass::Trace;
@@ -172,22 +188,44 @@ void SMassEntityDetailsView::Construct(const FArguments& InArgs)
 	EntityId = InArgs._EntityId;
 	Cache = InArgs._Cache;
 
+	SortColumn = CurrentColumnName;
+
 	HeaderRow = SNew(SHeaderRow)
 		+ SHeaderRow::Column(PreviousColumnName)
 		.DefaultLabel(LOCTEXT("ColPrev", "Previous"))
 		.FillWidth(1.0f)
+		.SortMode(this, &SMassEntityDetailsView::GetSortModeForColumn, PreviousColumnName)
+		.OnSort(this, &SMassEntityDetailsView::OnSortModeChanged)
+
+		+ SHeaderRow::Column(PreviousStepColumnName)
+		.DefaultLabel(LOCTEXT("ColPrevStep", "Step"))
+		.FillWidth(0.2f)
+		.SortMode(this, &SMassEntityDetailsView::GetSortModeForColumn, PreviousStepColumnName)
+		.OnSort(this, &SMassEntityDetailsView::OnSortModeChanged)
 
 		+ SHeaderRow::Column(CurrentColumnName)
 		.DefaultLabel(LOCTEXT("ColCurr", "Current"))
 		.FillWidth(1.0f)
+		.SortMode(this, &SMassEntityDetailsView::GetSortModeForColumn, CurrentColumnName)
+		.OnSort(this, &SMassEntityDetailsView::OnSortModeChanged)
+
+		+ SHeaderRow::Column(CurrentStepColumnName)
+		.DefaultLabel(LOCTEXT("ColCurrStep", "Step"))
+		.FillWidth(0.2f)
+		.SortMode(this, &SMassEntityDetailsView::GetSortModeForColumn, CurrentStepColumnName)
+		.OnSort(this, &SMassEntityDetailsView::OnSortModeChanged)
 
 		+ SHeaderRow::Column(TypeColumnName)
 		.DefaultLabel(LOCTEXT("ColType", "Type"))
 		.FillWidth(0.5f)
+		.SortMode(this, &SMassEntityDetailsView::GetSortModeForColumn, TypeColumnName)
+		.OnSort(this, &SMassEntityDetailsView::OnSortModeChanged)
 
 		+ SHeaderRow::Column(SizeColumnName)
 		.DefaultLabel(LOCTEXT("ColSize", "Size"))
-		.FillWidth(0.3f);
+		.FillWidth(0.3f)
+		.SortMode(this, &SMassEntityDetailsView::GetSortModeForColumn, SizeColumnName)
+		.OnSort(this, &SMassEntityDetailsView::OnSortModeChanged);
 
 	ChildSlot
 	[
@@ -350,6 +388,11 @@ void SMassEntityDetailsView::RebuildFragmentList()
 	// Show/hide Previous column based on whether there is a previous archetype
 	HeaderRow->SetShowGeneratedColumn(UE::MassEntityDetailsView::Private::PreviousColumnName, PreviousArchetypeId != 0);
 
+	// Show step columns only when there are merged same-frame changes with step data
+	const bool bHasSteps = LastDisplayedMergeCount > 1 && LastDisplayedArchetypeBeforeBatch != 0;
+	HeaderRow->SetShowGeneratedColumn(UE::MassEntityDetailsView::Private::PreviousStepColumnName, bHasSteps);
+	HeaderRow->SetShowGeneratedColumn(UE::MassEntityDetailsView::Private::CurrentStepColumnName, bHasSteps);
+
 	if (ArchetypeAtScrubTime == 0)
 	{
 		if (ListView.IsValid())
@@ -504,12 +547,13 @@ void SMassEntityDetailsView::RebuildFragmentList()
 		if (bIsReadded)
 		{
 			Entry->Status = EDiffStatus::Readded;
-			Entry->StepIndex = RemovedAtStep.FindRef(Fragment->Id);
+			Entry->AddedAtStep = AddedAtStep.FindRef(Fragment->Id);
+			Entry->RemovedAtStep = RemovedAtStep.FindRef(Fragment->Id);
 		}
 		else if (!bInPrevious && PreviousArchetype)
 		{
 			Entry->Status = EDiffStatus::Added;
-			Entry->StepIndex = AddedAtStep.FindRef(Fragment->Id);
+			Entry->AddedAtStep = AddedAtStep.FindRef(Fragment->Id);
 		}
 		else
 		{
@@ -532,22 +576,72 @@ void SMassEntityDetailsView::RebuildFragmentList()
 			TSharedPtr<FFragmentEntry> Entry = MakeShared<FFragmentEntry>();
 			Entry->Info = Fragment;
 			Entry->Status = EDiffStatus::Removed;
-			Entry->StepIndex = RemovedAtStep.FindRef(Fragment->Id);
+			Entry->RemovedAtStep = RemovedAtStep.FindRef(Fragment->Id);
 			Entry->bHasPrevious = true;
 			FragmentEntries.Add(MoveTemp(Entry));
 		}
 	}
 
-	// Sort alphabetically
-	FragmentEntries.Sort([](const TSharedPtr<FFragmentEntry>& A, const TSharedPtr<FFragmentEntry>& B)
-	{
-		return A->Info->Name < B->Info->Name;
-	});
+	SortFragmentEntries();
 
 	if (ListView.IsValid())
 	{
 		ListView->RequestListRefresh();
 	}
+}
+
+EColumnSortMode::Type SMassEntityDetailsView::GetSortModeForColumn(const FName ColumnId) const
+{
+	return ColumnId == SortColumn ? SortMode : EColumnSortMode::None;
+}
+
+void SMassEntityDetailsView::OnSortModeChanged(const EColumnSortPriority::Type /*Priority*/, const FName& ColumnId, const EColumnSortMode::Type InSortMode)
+{
+	SortColumn = ColumnId;
+	SortMode = InSortMode;
+	SortFragmentEntries();
+
+	if (ListView.IsValid())
+	{
+		ListView->RequestListRefresh();
+	}
+}
+
+void SMassEntityDetailsView::SortFragmentEntries()
+{
+	using namespace UE::MassEntityDetailsView::Private;
+
+	const bool bAscending = SortMode != EColumnSortMode::Descending;
+
+	FragmentEntries.Sort([this, bAscending](const TSharedPtr<FFragmentEntry>& A, const TSharedPtr<FFragmentEntry>& B)
+	{
+		int32 Cmp = 0;
+
+		if (SortColumn == TypeColumnName)
+		{
+			Cmp = static_cast<int32>(A->Info->Type) - static_cast<int32>(B->Info->Type);
+		}
+		else if (SortColumn == SizeColumnName)
+		{
+			Cmp = static_cast<int32>(A->Info->Size) - static_cast<int32>(B->Info->Size);
+		}
+		else if (SortColumn == PreviousStepColumnName)
+		{
+			Cmp = A->RemovedAtStep - B->RemovedAtStep;
+		}
+		else if (SortColumn == CurrentStepColumnName)
+		{
+			Cmp = A->AddedAtStep - B->AddedAtStep;
+		}
+
+		// Default / tie-break: sort by fragment name
+		if (Cmp == 0)
+		{
+			Cmp = A->Info->Name.Compare(B->Info->Name);
+		}
+
+		return bAscending ? Cmp < 0 : Cmp > 0;
+	});
 }
 
 #undef LOCTEXT_NAMESPACE
