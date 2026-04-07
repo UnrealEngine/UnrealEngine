@@ -564,7 +564,7 @@ void FRigVMRegistry_NoLock::InitializeBaseTypes_NoLock()
 	}
 }
 
-void FRigVMRegistry_NoLock::Serialize_NoLock(FArchive& Ar)
+void FRigVMRegistry_NoLock::Serialize_NoLock(FArchive& Ar, const UObject* Owner)
 {
 	check(!bIsGlobalRegistry);
 
@@ -657,7 +657,7 @@ void FRigVMRegistry_NoLock::Serialize_NoLock(FArchive& Ar)
 			for(int32 FunctionIndex = 0; FunctionIndex < NumFunctions; FunctionIndex++)
 			{
 				FRigVMFunction Function;
-				Function.Serialize_NoLock(Ar, ThisHandle);
+				Function.Serialize_NoLock(Ar, ThisHandle, Owner);
 
 				if(Function.Struct)
 				{
@@ -730,7 +730,7 @@ void FRigVMRegistry_NoLock::Serialize_NoLock(FArchive& Ar)
 			Ar << NumFunctions;
 			for(FRigVMFunction& Function : Functions)
 			{
-				Function.Serialize_NoLock(Ar, ThisHandle);
+				Function.Serialize_NoLock(Ar, ThisHandle, Owner);
 			}
 		}
 	}

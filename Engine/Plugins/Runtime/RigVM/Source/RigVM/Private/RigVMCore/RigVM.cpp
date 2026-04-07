@@ -214,7 +214,7 @@ void URigVM::Save(FArchive& Ar)
 		int64 ArchiveOffsetForSerializedRegistry = 0;
 		Ar << ArchiveOffsetForSerializedRegistry;
 
-		LocalizedRegistry->Serialize_NoLock(Ar);
+		LocalizedRegistry->Serialize_NoLock(Ar, this);
 
 		// store the archive positions after the registry so we
 		// can skip it during load
@@ -387,7 +387,7 @@ void URigVM::Load(FArchive& Ar)
 			else
 			{
 				LocalizedRegistry = FRigVMRegistry_NoLock::CreateLocalizedRegistry();
-				LocalizedRegistry->Serialize_NoLock(Ar);
+				LocalizedRegistry->Serialize_NoLock(Ar, this);
 			}
 		}
 	}
@@ -3141,7 +3141,7 @@ FString URigVM::GetLocalizedRegistryAsString() const
 	FRigVMObjectArchive Archive;
 	{
 		FRigVMObjectArchiveWriter Writer(Archive, nullptr);
-		LocalizedRegistry->Serialize_NoLock(Writer);
+		LocalizedRegistry->Serialize_NoLock(Writer, this);
 	}
 	Archive.Compress();
 	return Archive.ToString();
@@ -3170,7 +3170,7 @@ void URigVM::SetLocalizedRegistryFromString(const FString& InData)
 	LocalizedRegistry = FRigVMRegistry_NoLock::CreateLocalizedRegistry();
 	{
 		FRigVMObjectArchiveReader Reader(Archive, nullptr);
-		LocalizedRegistry->Serialize_NoLock(Reader);
+		LocalizedRegistry->Serialize_NoLock(Reader, this);
 	}
 }
 

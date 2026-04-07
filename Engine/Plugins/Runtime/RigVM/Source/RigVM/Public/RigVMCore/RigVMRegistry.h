@@ -162,7 +162,7 @@ public:
 	UE_API virtual void Reset_NoLock();
 
 	// Serializes the registry to an archive. This throws for the global registry.
-	UE_API void Serialize_NoLock(FArchive& Ar);
+	UE_API void Serialize_NoLock(FArchive& Ar, const UObject* Owner);
 
 	// Adds a type if it doesn't exist yet and returns its index.
 	// This function is thread-safe
