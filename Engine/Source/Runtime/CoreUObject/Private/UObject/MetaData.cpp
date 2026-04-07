@@ -2,6 +2,7 @@
 
 #include "UObject/MetaData.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/ScopeLock.h"
 #include "HAL/IConsoleManager.h"
 #include "Algo/Transform.h"
 #include "UObject/Linker.h"
@@ -121,6 +122,7 @@ FMetaDataUtilities::FMoveMetadataHelperContext::~FMoveMetadataHelperContext()
 // UDEPRECATED_MetaData implementation.
 
 TMap<FName, FName> UDEPRECATED_MetaData::KeyRedirectMap;
+UE::FMutex UDEPRECATED_MetaData::KeyRedirectMapLock;
 
 UDEPRECATED_MetaData::UDEPRECATED_MetaData(class FObjectInitializer const& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -265,14 +267,19 @@ void UDEPRECATED_MetaData::Serialize(FArchive& Ar)
 
 void UDEPRECATED_MetaData::InitializeRedirectMap()
 {
-	static bool bKeyRedirectMapInitialized = false;
+	static std::atomic<bool> bKeyRedirectMapInitialized = false;
 
-	if (!bKeyRedirectMapInitialized)
+	if (!bKeyRedirectMapInitialized.load(std::memory_order_acquire))
 	{
 		if (GConfig)
 		{
-			const FName MetadataRedirectsName("MetadataRedirects");
+			UE::TScopeLock _(KeyRedirectMapLock);
+			if (bKeyRedirectMapInitialized.load(std::memory_order_relaxed))
+			{
+				return;
+			}
 
+			const FName MetadataRedirectsName("MetadataRedirects");
 			const FConfigSection* PackageRedirects = GConfig->GetSection(TEXT("CoreUObject.Metadata"), false, GEngineIni);
 			if (PackageRedirects)
 			{
@@ -296,7 +303,7 @@ void UDEPRECATED_MetaData::InitializeRedirectMap()
 					}			
 				}
 			}
-			bKeyRedirectMapInitialized = true;
+			bKeyRedirectMapInitialized.store(true, std::memory_order_release);
 		}
 	}
 }
@@ -306,6 +313,7 @@ void UDEPRECATED_MetaData::InitializeRedirectMap()
 // FMetaData implementation.
 
 TMap<FName, FName> FMetaData::KeyRedirectMap;
+UE::FMutex FMetaData::KeyRedirectMapLock;
 
 void FMetaData::RemapObjectKeys(FName OldPackageName, FName NewPackageName)
 {
@@ -551,14 +559,18 @@ FName FMetaData::GetRemappedKeyName(FName OldKey)
 
 void FMetaData::InitializeRedirectMap()
 {
-	static bool bKeyRedirectMapInitialized = false;
+	static std::atomic<bool> bKeyRedirectMapInitialized = false;
 
-	if (!bKeyRedirectMapInitialized)
+	if (!bKeyRedirectMapInitialized.load(std::memory_order_acquire))
 	{
 		if (GConfig)
 		{
+			UE::TScopeLock _(KeyRedirectMapLock);
+			if (bKeyRedirectMapInitialized.load(std::memory_order_relaxed))
+			{
+				return;
+			}
 			const FName MetadataRedirectsName("MetadataRedirects");
-
 			const FConfigSection* PackageRedirects = GConfig->GetSection(TEXT("CoreUObject.Metadata"), false, GEngineIni);
 			if (PackageRedirects)
 			{
@@ -582,7 +594,7 @@ void FMetaData::InitializeRedirectMap()
 					}			
 				}
 			}
-			bKeyRedirectMapInitialized = true;
+			bKeyRedirectMapInitialized.store(true, std::memory_order_release);
 		}
 	}
 }
