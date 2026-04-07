@@ -13,9 +13,7 @@
 #include "MuT/ASTOpImagePlainColor.h"
 #include "MuT/ASTOpImageDisplace.h"
 #include "MuT/ASTOpMaterialModify.h"
-#include "MuT/ASTOpMeshMorph.h"
 #include "MuT/ASTOpInstanceAdd.h"
-#include "MuT/ASTOpLayoutFromMesh.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpConstantColor.h"
 #include "MuT/CodeOptimiser.h"
@@ -31,11 +29,9 @@
 #include "MuR/MutableRuntimeModule.h"
 
 #include "HAL/PlatformCrt.h"
-#include "HAL/PlatformMath.h"
 #include "Logging/LogCategory.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
-#include "Trace/Detail/Channel.h"
 
 #include <array>
 
@@ -373,13 +369,13 @@ namespace UE::Mutable::Private
             // conditional down
             bool optimised = false;
 
-            if ( !HasRuntimeParamVisitor.HasAny( TypedOp->condition.child() ) )
+            if ( !HasRuntimeParamVisitor.HasAny( TypedOp->condition.child() ) ) 
             {
-                EOpType yesType = TypedOp->yes->GetOpType();
-                EOpType noType = TypedOp->no->GetOpType();
+                EOpType yesType = TypedOp->yes.child().get() ? TypedOp->yes->GetOpType() : EOpType::NONE;
+                EOpType noType = TypedOp->no.child().get() ? TypedOp->no->GetOpType() : EOpType::NONE;
 
-                bool yesHasAny = HasRuntimeParamVisitor.HasAny( TypedOp->yes.child() );
-                bool noHasAny = HasRuntimeParamVisitor.HasAny( TypedOp->no.child() );
+                bool yesHasAny = yesType != EOpType::NONE && HasRuntimeParamVisitor.HasAny( TypedOp->yes.child() );
+                bool noHasAny = noType != EOpType::NONE && HasRuntimeParamVisitor.HasAny( TypedOp->no.child() );
 
                 if ( !optimised && yesHasAny && noHasAny && yesType==noType)
                 {

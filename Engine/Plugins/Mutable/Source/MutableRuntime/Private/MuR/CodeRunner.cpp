@@ -740,7 +740,7 @@ namespace UE::Mutable::Private
 							TManagedPtr<const FInstance> pLOD = LoadInstance(FCacheAddress(LODAddress, Item));
 
                             // In a degenerated case, the returned pLOD may not have an LOD inside
- 							if (!pLOD->Components.IsEmpty() && !pLOD->Components[0].LODs.IsEmpty())
+ 							if (pLOD && !pLOD->Components.IsEmpty() && !pLOD->Components[0].LODs.IsEmpty())
 							{
 								Result->Components[ComponentIndex].LODs[InstanceLODIndex] = pLOD->Components[0].LODs[0];
 							}

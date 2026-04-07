@@ -5,7 +5,6 @@
 #include "SMutableMaterialViewer.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/Views/TableViewMetadata.h"
-#include "Misc/Paths.h"
 #include "MuCO/UnrealConversionUtils.h"
 #include "MuCO/UnrealToMutableTextureConversionUtils.h"
 #include "MuCOE/SMutableBoolViewer.h"
@@ -36,7 +35,6 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Views/STreeView.h"
 #include "Widgets/Input/SSearchBox.h"
-#include "Engine/SkeletalMesh.h"
 #include "Internationalization/Regex.h"
 #include "MuCO/CustomizableObjectInstancePrivate.h"
 #include "MuR/PassthroughObject.h"
@@ -3340,6 +3338,14 @@ void FMutableCodeTreeElement::GenerateLabelText()
 		OpName += StringCast<TCHAR>(UE::Mutable::Private::TypeInfo::s_imageFormatName[int32(Args.Format)]).Get();
 		OpName += FString::Printf(TEXT(" size %d x %d"), Args.Size[0], Args.Size[1]);
 		OpName += FString::Printf(TEXT(" mips %d"), Args.LODs);
+		break;
+	}
+		
+	case UE::Mutable::Private::EOpType::BO_EQUAL_INT_CONST:
+	{
+		UE::Mutable::Private::FOperation::BoolEqualScalarConstArgs Args = Program.GetOpArgs<UE::Mutable::Private::FOperation::BoolEqualScalarConstArgs>(MutableOperation);
+		OpName += TEXT(" const: ");
+		OpName += FString::FromInt(Args.Constant);
 		break;
 	}
 
