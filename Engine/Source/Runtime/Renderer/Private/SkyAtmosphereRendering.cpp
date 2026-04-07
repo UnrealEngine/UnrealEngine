@@ -393,12 +393,23 @@ static bool VirtualShadowMapSamplingSupported(EShaderPlatform ShaderPlatform)
 }
 
 
-bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const FVisibleLightInfoArray& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData)
+bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const FVisibleLightInfoArray& VisibleLightInfos, SkyAtmosphereLightShadowData& LightShadowData, FDynamicShadowsTaskData* FilterDynamicShadowTaskData)
 {
 	LightShadowData.LightVolumetricShadowSceneinfo0 = Scene.AtmosphereLights[0];
 	LightShadowData.LightVolumetricShadowSceneinfo1 = Scene.AtmosphereLights[1];
+
+	bool bCastShadowOnAtmosphereLight0 = LightShadowData.LightVolumetricShadowSceneinfo0 && LightShadowData.LightVolumetricShadowSceneinfo0->Proxy && LightShadowData.LightVolumetricShadowSceneinfo0->Proxy->GetCastShadowsOnAtmosphere();
+	bool bCastShadowOnAtmosphereLight1 = LightShadowData.LightVolumetricShadowSceneinfo1 && LightShadowData.LightVolumetricShadowSceneinfo1->Proxy && LightShadowData.LightVolumetricShadowSceneinfo1->Proxy->GetCastShadowsOnAtmosphere();
 	
-	if (LightShadowData.LightVolumetricShadowSceneinfo0 && LightShadowData.LightVolumetricShadowSceneinfo0->Proxy && LightShadowData.LightVolumetricShadowSceneinfo0->Proxy->GetCastShadowsOnAtmosphere())
+	if (FilterDynamicShadowTaskData != nullptr && (bCastShadowOnAtmosphereLight0 || bCastShadowOnAtmosphereLight1))
+	{
+		// FilterDynamicShadows runs on a parallel task and writes = VisibleLightInfo.ShadowsToProject concurrently
+		// Wait before accessing = VisibleLightInfo.ShadowsToProject in GetFirstWholeSceneShadowMap.
+		extern void WaitForFilterDynamicShadowsTask(FDynamicShadowsTaskData* TaskData);
+		WaitForFilterDynamicShadowsTask(FilterDynamicShadowTaskData);
+	}
+	
+	if (bCastShadowOnAtmosphereLight0)
 	{
 		const FVisibleLightInfo& Light0 = VisibleLightInfos[LightShadowData.LightVolumetricShadowSceneinfo0->Id];
 		LightShadowData.ProjectedShadowInfo0 = GetFirstWholeSceneShadowMap(Light0);	
@@ -413,7 +424,7 @@ bool ShouldSkySampleAtmosphereLightsOpaqueShadow(const FScene& Scene, const FVis
 			LightShadowData.VirtualShadowMapId0 = INDEX_NONE;
 		}
 	}
-	if (LightShadowData.LightVolumetricShadowSceneinfo1 && LightShadowData.LightVolumetricShadowSceneinfo1->Proxy && LightShadowData.LightVolumetricShadowSceneinfo1->Proxy->GetCastShadowsOnAtmosphere())
+	if (bCastShadowOnAtmosphereLight1)
 	{
 		const FVisibleLightInfo& Light1 = VisibleLightInfos[LightShadowData.LightVolumetricShadowSceneinfo1->Id];
 		LightShadowData.ProjectedShadowInfo1 = GetFirstWholeSceneShadowMap(Light1);
@@ -1464,7 +1475,7 @@ static void SetupSkyAtmosphereInternalCommonParameters(
 	InternalCommonParameters.CameraAerialPerspectiveVolumeSizeAndInvSize = GetSizeAndInvSize(CameraAerialPerspectiveVolumeScreenResolution, CameraAerialPerspectiveVolumeScreenResolution);
 }
 
-void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, class FSkyAtmospherePendingRDGResources& PendingRDGResources)
+void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, class FSkyAtmospherePendingRDGResources& PendingRDGResources, FDynamicShadowsTaskData* FilterDynamicShadowTaskData)
 {
 	check(ShouldRenderSkyAtmosphere(Scene, ViewFamily.EngineShowFlags)); // This should not be called if we should not render SkyAtmosphere
 
@@ -1605,7 +1616,7 @@ void FSceneRenderer::RenderSkyAtmosphereLookUpTables(FRDGBuilder& GraphBuilder, 
 	}
 
 	SkyAtmosphereLightShadowData LightShadowData;
-	const bool bShouldSampleOpaqueShadow = ShouldSkySampleAtmosphereLightsOpaqueShadow(*Scene, VisibleLightInfos, LightShadowData);
+	const bool bShouldSampleOpaqueShadow = ShouldSkySampleAtmosphereLightsOpaqueShadow(*Scene, VisibleLightInfos, LightShadowData, FilterDynamicShadowTaskData);
 
 	FLightSceneProxy* AtmosphereLight0Proxy = Scene->AtmosphereLights[0] ? Scene->AtmosphereLights[0]->Proxy : nullptr;
 	FLightSceneProxy* AtmosphereLight1Proxy = Scene->AtmosphereLights[1] ? Scene->AtmosphereLights[1]->Proxy : nullptr;
@@ -2392,5 +2403,4 @@ FScreenPassTexture AddSkyAtmosphereDebugPasses(FRDGBuilder& GraphBuilder, FScene
 #endif
 	return MoveTemp(ScreenPassSceneColor);
 }
-
 

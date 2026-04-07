@@ -6589,6 +6589,14 @@ void FSceneRenderer::CreateDynamicShadows(FDynamicShadowsTaskData& TaskData)
 	}
 }
 
+void WaitForFilterDynamicShadowsTask(FDynamicShadowsTaskData* TaskData)
+{
+	if (TaskData)
+	{
+		TaskData->FilterDynamicShadowsTask.Wait();
+	}
+}
+
 void FSceneRenderer::FilterDynamicShadows(FDynamicShadowsTaskData& TaskData)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(CreateFilterShadowPrimitives);
