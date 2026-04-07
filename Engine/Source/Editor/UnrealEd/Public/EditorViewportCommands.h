@@ -297,6 +297,9 @@ public:
 	/** Enables or disables snapping to a scaling grid while scaling objects */
 	TSharedPtr< FUICommandInfo > ScaleGridSnap;
 
+	/** Temporarily toggles snapping for the current transform mode (translate/rotate/scale) while held; quick-press toggles permanently */
+	TSharedPtr< FUICommandInfo > CurrentTRSSnapToggle;
+
 	/** Enables or disables snapping to surfaces when dragging in the viewport */
 	TSharedPtr< FUICommandInfo > SurfaceSnapping;
 

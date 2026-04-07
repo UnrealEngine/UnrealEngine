@@ -14,13 +14,9 @@
 #include "EditorGizmos/TransformGizmoInterfaces.h"
 #include "FrameTypes.h"
 #include "Framework/Commands/InputChord.h"
-#include "GizmoElementRotate.h"
-#include "GizmoElementScale.h"
-#include "GizmoElementTranslate.h"
 #include "InputState.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Math/Axis.h"
-#include "Math/Color.h"
 #include "Math/Quat.h"
 #include "Math/Ray.h"
 #include "Math/Transform.h"
@@ -584,7 +580,19 @@ protected:
 
 	void CacheCursorPosition();
 	void RestoreCursorPosition() const;
-	
+
+	/** Used when TRS Snapping flag has changed, and gizmo needs to adjust accordingly */
+	void ApplySnappingUpdateDeltas(const FInputDeviceRay& DragPos);
+
+	/** Used when Surface Snapping flag has changed, and gizmo needs to adjust accordingly */
+	void ApplySurfaceSnappingUpdateDeltas(const FInputDeviceRay& DragPos);
+
+	void CacheSnappingStates();
+
+	bool HasCurrentTRSSnappingChanged() const;
+	bool HasSurfaceSnappingChanged() const;
+	void HandleSnappingChanges(const FInputDeviceRay& DragPos);
+
 	/** Returns true if the gizmo should be rendered. */
 	UE_API virtual bool CanRender(IToolsContextRenderAPI* InRenderAPI) const;
 
@@ -840,6 +848,18 @@ protected:
 	FIntPoint CachedCursorPosition;
 	
 	FVector CachedViewLocation;
+
+	bool bTRSSnapDirty = false;
+	bool bSurfaceSnapDirty = false;
+
+	bool bCachedTranslationSnap = false;
+	bool bCachedRotationSnap = false;
+	bool bCachedScaleSnap = false;
+	bool bCachedSurfaceSnap = false;
+
+	/** Used when temporary rotation snapping is turned on, to reset rotation */
+	FQuat CumulativeRotationDelta;
+	FVector CumulativeDragDelta;
 
 private:
 	TWeakObjectPtr<USingleClickAndDragBehavior> ClickAndDragBehaviorWeak = nullptr;

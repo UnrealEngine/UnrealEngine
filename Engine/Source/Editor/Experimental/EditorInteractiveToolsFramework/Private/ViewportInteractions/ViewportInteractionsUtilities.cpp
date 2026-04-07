@@ -17,6 +17,7 @@
 #include "ViewportInteractions/ViewportOrbitInteraction.h"
 #include "ViewportInteractions/ViewportOrthoPanInteraction.h"
 #include "ViewportInteractions/ViewportPanInteraction.h"
+#include "ViewportInteractions/ViewportSnapToggleInteraction.h"
 #include "ViewportInteractions/ViewportViewAngleInteraction.h"
 #include "ViewportInteractions/ViewportZoomInteraction.h"
 
@@ -42,7 +43,8 @@ void AddDefaultCameraMovementInteractions(
 				UViewportZoomInteraction::StaticClass(),
 				UViewportCameraTranslateInteraction::StaticClass(),
 				UViewportCameraRotateInteraction::StaticClass(),
-				UViewportFOVInteraction::StaticClass() }
+				UViewportFOVInteraction::StaticClass(),
+				UViewportSnapToggleInteraction::StaticClass()}
 		);
 	}
 }

@@ -52,7 +52,7 @@ FInputCaptureUpdate UKeyInputBehavior::BeginCapture(const FInputDeviceState& Inp
 
 	if ((bRequireAllKeys && AreAllKeysPressed()))
 	{
-		Target->OnKeyPressed(Input.Keyboard.ActiveKey.Button);
+		OnKeyPressedInternal(Input);
 		bAllKeysSeenPressed = true;
 	}
 
@@ -72,14 +72,14 @@ FInputCaptureUpdate UKeyInputBehavior::UpdateCapture(const FInputDeviceState& In
 
 	if (bRequireAllKeys && AreAllKeysPressed())
 	{
-		Target->OnKeyPressed(Input.Keyboard.ActiveKey.Button);
+		OnKeyPressedInternal(Input);
 		bAllKeysSeenPressed = true;
 		return FInputCaptureUpdate::Continue();
 	}
 
 	if (bRequireAllKeys && (!AreAllKeysPressed() && bAllKeysSeenPressed) )
 	{
-		Target->OnKeyReleased(Input.Keyboard.ActiveKey.Button);
+		OnKeyReleasedInternal(Input);
 		bAllKeysSeenPressed = false;
 		return FInputCaptureUpdate::End();
 	}
@@ -115,6 +115,22 @@ bool UKeyInputBehavior::IsKeyPressed(FKey InKey) const
 	return false;
 }
 
+void UKeyInputBehavior::OnKeyPressedInternal(const FInputDeviceState& Input)
+{
+	if (Target)
+	{
+		Target->OnKeyPressed(Input.Keyboard.ActiveKey.Button);
+	}
+}
+
+void UKeyInputBehavior::OnKeyReleasedInternal(const FInputDeviceState& Input)
+{
+	if (Target)
+	{
+		Target->OnKeyReleased(Input.Keyboard.ActiveKey.Button);
+	}
+}
+
 void UKeyInputBehavior::InitializeKeyActivations()
 {
 	KeyActivations.SetNum(TargetKeys.Num());
@@ -141,7 +157,7 @@ bool UKeyInputBehavior::UpdateActivations(const FInputDeviceState& Input, bool b
 			KeyActivations[KeyIndex] = true;
 			if (bEmitOnChange)
 			{
-				Target->OnKeyPressed(Input.Keyboard.ActiveKey.Button);
+				OnKeyPressedInternal(Input);
 			}
 			return true;
 		}
@@ -154,7 +170,7 @@ bool UKeyInputBehavior::UpdateActivations(const FInputDeviceState& Input, bool b
 			KeyActivations[KeyIndex] = false;
 			if (bEmitOnChange)
 			{
-				Target->OnKeyReleased(Input.Keyboard.ActiveKey.Button);
+				OnKeyReleasedInternal(Input);
 			}
 			return true;
 		}

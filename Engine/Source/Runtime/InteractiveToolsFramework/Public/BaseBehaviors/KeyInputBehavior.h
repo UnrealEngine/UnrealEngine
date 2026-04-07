@@ -101,6 +101,9 @@ public:
 	bool bAlwaysUpdateModifiers = false;
 
 protected:
+	INTERACTIVETOOLSFRAMEWORK_API virtual void OnKeyPressedInternal(const FInputDeviceState& Input);
+	INTERACTIVETOOLSFRAMEWORK_API virtual void OnKeyReleasedInternal(const FInputDeviceState& Input);
+
 	/** Modifier Target object */
 	IKeyInputBehaviorTarget* Target;
 

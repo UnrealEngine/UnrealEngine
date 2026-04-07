@@ -4,7 +4,6 @@
 
 #include "AnimationCoreLibrary.h"
 #include "BaseBehaviors/ClickDragBehavior.h"
-#include "BaseBehaviors/KeyAsModifierInputBehavior.h"
 #include "BaseBehaviors/MouseHoverBehavior.h"
 #include "BaseGizmos/AxisSources.h"
 #include "BaseGizmos/GizmoElementGroup.h"
@@ -12,7 +11,6 @@
 #include "BaseGizmos/GizmoMath.h"
 #include "BaseGizmos/GizmoRenderingUtil.h"
 #include "BaseGizmos/GizmoUtil.h"
-#include "BaseGizmos/StateTargets.h"
 #include "BaseGizmos/ViewBasedTransformAdjusters.h"
 #include "Behaviors/SingleClickAndDragBehavior.h"
 #include "Behaviors/ViewportClickDragBehavior.h"
@@ -34,7 +32,6 @@
 #include "EditorGizmos/TransformGizmo.h"
 #include "EditorInteractiveToolsFrameworkStyle.h"
 #include "EditorModeManager.h"
-#include "EditorToolDataVisualizer.h"
 #include "TransformGizmoEditorSettings.h"
 #include "EditorViewportClient.h"
 #include "GizmoEdModeInterface.h"
@@ -44,7 +41,6 @@
 #include "GizmoElementScaleAxis.h"
 #include "GizmoElementScaleGroup.h"
 #include "GizmoElementTranslateGroup.h"
-#include "GlobalRenderResources.h"
 #include "Intersection/IntersectionUtil.h"
 #include "Materials/Material.h"
 #include "Math/UnitConversion.h"
@@ -52,11 +48,8 @@
 #include "SceneQueries/SceneSnappingManager.h"
 #include "Selection.h"
 #include "Widgets/SGizmoCursor.h"
-#include "ScopedTransaction.h"
-#include "ToolDataVisualizer.h"
 #include "BaseBehaviors/KeyInputBehavior.h"
 #include "Tools/AssetEditorContextInterface.h"
-#include "TransformGizmoEditorSettings.h"
 #include "UnrealEdGlobals.h"
 #include "Settings/LevelEditorViewportSettings.h"
 #include "Toolkits/IToolkitHost.h"
@@ -1346,6 +1339,8 @@ void UEditorTRSGizmo::Setup()
 		return;
 	}
 
+	CacheSnappingStates();
+
 	UInteractiveGizmo::Setup();
 
 	using namespace UE::Editor::InteractiveToolsFramework;
@@ -2305,6 +2300,8 @@ void UEditorTRSGizmo::UpdateMode()
 
 		CurrentMode = NewMode;
 		CurrentAxisToDraw = NewAxisToDraw;
+
+		bTRSSnapDirty = true;
 
 		// Reset various profilers so that we can see the cost of the new mode
 		Profiler->Reset(UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals::RenderName);
@@ -4163,6 +4160,8 @@ void UEditorTRSGizmo::OnClickDragRotateAxisInternal(
 		const FQuat Delta = std::forward<MakePullQuatFunc>(InMakePullQuat)(AppliedDeltaAngle, AngleSign, PreviousScreenPos, InDragPos.ScreenPosition);
 		ApplyRotateDelta(Delta);
 
+		CumulativeRotationDelta = Delta * CumulativeRotationDelta;
+
 		InteractionDelta.X += (DeltaAngle * AngleSign);
 		InteractionCurrAngle = Angle;
 		InteractionScreenCurrPos = FMath::IsNearlyZero(DeltaAngle) ? PreviousScreenPos : InDragPos.ScreenPosition;
@@ -4210,6 +4209,8 @@ void UEditorTRSGizmo::OnClickDragRotateAxisInternal(
 
 			const FQuat Delta = std::forward<MakeArcQuatFunc>(InMakeArcQuat)(HitAngleDelta, AngleSign);
 			ApplyRotateDelta(Delta);
+
+			CumulativeRotationDelta = CumulativeRotationDelta * Delta;
 
 			InteractionDelta.X += (HitAngleDelta * AngleSign);
 			InteractionCurrAngle = HitAngle;
@@ -4802,6 +4803,10 @@ void UEditorTRSGizmo::OnClickPress(const FInputDeviceRay& PressPos)
 	{
 		bRotationPrecisionModeDirty = true;
 	}
+
+	CacheSnappingStates();
+
+	CumulativeRotationDelta = FQuat::Identity;
 }
 
 void UEditorTRSGizmo::OnClickDrag(const FInputDeviceRay& DragPos)
@@ -4811,6 +4816,8 @@ void UEditorTRSGizmo::OnClickDrag(const FInputDeviceRay& DragPos)
 	{
 		return;
 	}
+
+	HandleSnappingChanges(DragPos);
 
 	// Update Debug
 	{
@@ -5260,6 +5267,8 @@ void UEditorTRSGizmo::OnClickPressAxis(const FInputDeviceRay& PressPos)
 
 	bInInteraction = true;
 	SetModeLastHitPart(EGizmoTransformMode::Translate, LastHitPart);
+
+	CumulativeDragDelta = FVector::ZeroVector;
 }
 
 void UEditorTRSGizmo::OnDragStartTranslateAxis(const FInputDeviceRay& PressPos)
@@ -5512,6 +5521,181 @@ void UEditorTRSGizmo::RestoreCursorPosition() const
 	}
 }
 
+void UEditorTRSGizmo::ApplySnappingUpdateDeltas(const FInputDeviceRay& DragPos)
+{
+	switch (CurrentMode)
+	{
+	case EGizmoTransformMode::Translate:
+	{
+		// Rounding to closest snapped value
+		FVector RoundedDelta = CumulativeDragDelta;
+		SnapTranslate(RoundedDelta, GetInteractionAxisList(), DragPos.WorldRay);
+		ApplyTranslateDelta(RoundedDelta - CumulativeDragDelta);
+		CumulativeDragDelta = FVector::ZeroVector;
+
+		break;
+	}
+	case EGizmoTransformMode::Rotate:
+	{
+		if (bCachedRotationSnap) // Snapping Off --> On
+		{
+			FQuat SnappedCumulativeRotationDelta = CumulativeRotationDelta;
+			SnapRotateDelta(SnappedCumulativeRotationDelta, GetInteractionAxisList());
+
+			// Compute and apply the delta to reach that rotation, so that our object snaps back to closes snapping value
+			const FQuat DeltaRotationToSnap = SnappedCumulativeRotationDelta * CumulativeRotationDelta.Inverse();
+			ApplyRotateDelta(DeltaRotationToSnap);
+
+			// Update interaction widgets where needed
+			if (UE::Editor::InteractiveToolsFramework::Internal::IsAxisSingular(GetInteractionAxisList()))
+			{
+				const double CumulativeAngle = CumulativeRotationDelta.GetAngle();
+				const double SnappedCumulativeAngle = SnappedCumulativeRotationDelta.GetAngle();
+				double CorrectionAngle = SnappedCumulativeAngle - CumulativeAngle;
+
+				if (GetInteractionAxisList() == EAxisList::Screen)
+				{
+					if (InteractionCurrAngle - InteractionStartAngle < 0.0f)
+					{
+						CorrectionAngle *= -1.0f;
+					}
+
+					InteractionCurrAngle += CorrectionAngle;
+				}
+				else
+				{
+					if (InteractionDelta.X < 0.0f)
+					{
+						CorrectionAngle *= -1.0f;
+					}
+
+					InteractionDelta.X += CorrectionAngle;
+				}
+			}
+
+			CumulativeRotationDelta = FQuat::Identity;
+			CurrentRotation = StartRotation = CurrentTransform.GetRotation();
+			InteractionArcBallStartPoint = InteractionArcBallCurrPoint;
+		}
+		else // Snapping On --> Off
+		{
+			CumulativeRotationDelta = FQuat::Identity;
+		}
+
+		break;
+	}
+	case EGizmoTransformMode::Scale:
+	{
+		// Rounding to closest snapped value
+		FVector RoundedDelta = CumulativeDragDelta;
+		SnapScaleDelta(RoundedDelta, GetInteractionAxisList(), DragPos.WorldRay);
+		ApplyScaleDelta(RoundedDelta - CumulativeDragDelta);
+		CumulativeDragDelta = FVector::ZeroVector;
+
+		break;
+	}
+	default:;
+	}
+}
+
+void UEditorTRSGizmo::CacheSnappingStates()
+{
+	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		bCachedTranslationSnap = Settings->GridEnabled;
+		bCachedRotationSnap = Settings->RotGridEnabled;
+		bCachedScaleSnap = Settings->SnapScaleEnabled;
+
+		bCachedSurfaceSnap = Settings->SnapToSurface.bEnabled;
+	}
+}
+
+bool UEditorTRSGizmo::HasCurrentTRSSnappingChanged() const
+{
+	bool bChanged = false;
+	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		switch (CurrentMode)
+		{
+		case EGizmoTransformMode::Translate:
+			bChanged = bCachedTranslationSnap != Settings->GridEnabled;
+			break;
+		case EGizmoTransformMode::Rotate:
+			bChanged = bCachedRotationSnap != Settings->RotGridEnabled;
+			break;
+		case EGizmoTransformMode::Scale:
+			bChanged = bCachedScaleSnap != Settings->SnapScaleEnabled;
+			break;
+		default:;
+		}
+	}
+
+	return bChanged;
+}
+
+bool UEditorTRSGizmo::HasSurfaceSnappingChanged() const
+{
+	if (const ULevelEditorViewportSettings* Settings = GetDefault<ULevelEditorViewportSettings>())
+	{
+		return bCachedSurfaceSnap != Settings->SnapToSurface.bEnabled;
+	}
+
+	return false;
+}
+
+
+void UEditorTRSGizmo::HandleSnappingChanges(const FInputDeviceRay& DragPos)
+{
+	if (HasCurrentTRSSnappingChanged())
+	{
+		CacheSnappingStates();
+		ApplySnappingUpdateDeltas(DragPos);
+	}
+
+	if (HasSurfaceSnappingChanged())
+	{
+		CacheSnappingStates();
+		ApplySurfaceSnappingUpdateDeltas(DragPos);
+	}
+
+	bTRSSnapDirty = false;
+	bSurfaceSnapDirty = false;
+}
+
+void UEditorTRSGizmo::ApplySurfaceSnappingUpdateDeltas(const FInputDeviceRay& DragPos)
+{
+	const bool bSurfaceSnapEnabled = GetDefault<ULevelEditorViewportSettings>()->SnapToSurface.bEnabled;
+	if (bSurfaceSnapEnabled)
+	{
+		GUnrealEd->UpdatePivotLocationForSelection();
+	}
+	else
+	{
+		GUnrealEd->UpdatePivotLocationForSelection();
+
+		CurrentTransform = GetActiveTransform();
+
+		InteractionPlanarOrigin = CurrentTransform.GetLocation();
+
+		if (CameraFollowsMovement() || bIndirectManipulation)
+		{
+			InteractionScreenCurrPos = DragPos.ScreenPosition;
+		}
+		else
+		{
+			FVector::FReal HitDepth;
+			if (GetRayParamIntersectionWithInteractionPlane(DragPos, HitDepth))
+			{
+				InteractionPlanarCurrPoint = DragPos.WorldRay.Origin + DragPos.WorldRay.Direction * HitDepth;
+			}
+		}
+
+		FGizmoState State;
+		State.TransformMode = EGizmoTransformMode::Translate;
+		GetEditorViewportClient()->BeginTransform(State);
+	}
+}
+
 bool UEditorTRSGizmo::CanRender(IToolsContextRenderAPI* InRenderAPI) const
 {
 	if (!InRenderAPI || !GizmoElementRoot || !CanInteract())
@@ -5601,6 +5785,7 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 		SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
 
 		ApplyTranslateDelta(Delta);
+		CumulativeDragDelta += Delta;
 
 		InteractionScreenCurrPos = Delta.IsNearlyZero() ? PreviousScreenPos : DragPos.ScreenPosition;
 
@@ -5648,6 +5833,7 @@ void UEditorTRSGizmo::OnClickDragTranslateAxis(const FInputDeviceRay& DragPos)
 			
 			SnapTranslate(Delta, GetInteractionAxisList(), DragPos.WorldRay);
 			ApplyTranslateDelta(Delta);
+			CumulativeDragDelta += Delta;
 			
 			if (!Delta.IsNearlyZero())
 			{
@@ -5706,6 +5892,8 @@ void UEditorTRSGizmo::OnClickPressTranslatePlanar(const FInputDeviceRay& PressPo
 	{
 		BeginTranslateDelta();
 	}
+
+	CumulativeDragDelta = FVector::ZeroVector;
 }
 
 void UEditorTRSGizmo::OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos)
@@ -5758,6 +5946,7 @@ void UEditorTRSGizmo::OnClickDragTranslatePlanar(const FInputDeviceRay& DragPos)
 			
 		SnapTranslate(Delta, GetInteractionAxisList(), Ray);
 		ApplyTranslateDelta(Delta);
+		CumulativeDragDelta += Delta;
 
 		// Update cached transform
 		CurrentTransform = GetActiveTransform();
@@ -5833,6 +6022,8 @@ void UEditorTRSGizmo::OnClickPressScreenSpaceTranslate(const FInputDeviceRay& Pr
 	{
 		OnClickPressPlanar(PressPos);
 	}
+
+	CumulativeDragDelta = FVector::ZeroVector;
 }
 
 void UEditorTRSGizmo::OnClickDragScreenSpaceTranslate(const FInputDeviceRay& DragPos)
@@ -6157,6 +6348,8 @@ void UEditorTRSGizmo::OnClickPressScale(const FInputDeviceRay& PressPos)
 	BeginScaleDelta();
 
 	SetModeLastHitPart(EGizmoTransformMode::Scale, LastHitPart);
+
+	CumulativeDragDelta = FVector::ZeroVector;
 }
 
 void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
@@ -6310,6 +6503,8 @@ void UEditorTRSGizmo::OnClickDragScale(const FInputDeviceRay& DragPos)
 		FVector PreDeltaScale = GetActiveTransform().GetScale3D();
 
 		ApplyScaleDelta(ScaleDelta);
+
+		CumulativeDragDelta += ScaleDelta;
 
 		FVector PostDeltaScale = GetActiveTransform().GetScale3D();
 		
@@ -7278,6 +7473,8 @@ void UEditorTRSGizmo::OnClickDragScreenSpaceRotate(const FInputDeviceRay& InDrag
 		const FQuat Delta(InteractionPlanarNormal, DeltaAngle);
 		ApplyRotateDelta(Delta);
 
+		CumulativeRotationDelta = CumulativeRotationDelta * Delta;
+
 		InteractionCurrAngle = HitAngle;
 		InteractionScreenCurrPos = FMath::IsNearlyZero(DeltaAngle) ? PreviousScreenPos : InDragPos.ScreenPosition;
 	}
@@ -7295,6 +7492,8 @@ void UEditorTRSGizmo::OnClickDragScreenSpaceRotate(const FInputDeviceRay& InDrag
 
 			const FQuat Delta = FQuat(InteractionPlanarNormal, HitAngleDelta);
 			ApplyRotateDelta(Delta);
+
+			CumulativeRotationDelta = CumulativeRotationDelta * Delta;
 
 			InteractionCurrAngle = HitAngle;
 
@@ -7517,6 +7716,7 @@ void UEditorTRSGizmo::OnClickDragArcBallRotate(const FInputDeviceRay& DragPos)
 	{
 		SnapRotateDelta(DeltaRot, GetInteractionAxisList());
 		ApplyRotateDelta(DeltaRot);
+		CumulativeRotationDelta = DeltaRot * CumulativeRotationDelta;
 		CurrentRotation = DeltaRot * CurrentRotation;
 	}
 
