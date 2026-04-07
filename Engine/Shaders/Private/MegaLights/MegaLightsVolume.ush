@@ -311,31 +311,35 @@ void GetVolumeDistanceBiasSqrAndSoftFadeDistance(
 
 int VolumeDebugSliceIndex;
 
-FShaderPrintContext InitVolumeDebugContext(uint3 VolumeCoord, bool bDownsampled, float2 StartPos)
+FDebugContext InitVolumeDebugContext(uint3 VolumeCoord, bool bDownsampled, float2 StartPos)
 {
-	FShaderPrintContext DebugContext;
-#if DEBUG_MODE
-	const uint2 DebugScreenCoord = GetDebugScreenCoord();
-	const float2 DebugScreenUV = (DebugScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
-	const float SceneDepth = CalcSceneDepth(DebugScreenUV);
-#if TRANSLUCENCY_LIGHTING_VOLUME
-	float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(DebugScreenUV, SceneDepth);
-	int3 DebugVoxelCoord = (TranslatedWorldPosition - View.TranslucencyLightingVolumeMin[TranslucencyVolumeCascadeIndex].xyz) / View.TranslucencyLightingVolumeInvSize[TranslucencyVolumeCascadeIndex].w;
-	DebugVoxelCoord = DebugVoxelCoord >> (bDownsampled ? VolumeDownsampleFactorMultShift : 0);
-	DebugVoxelCoord.z += 1; // offset coord to avoid selecting occluded voxels
-	if (TranslucencyVolumeCascadeIndex != 0)
+	FDebugContext DebugContext;
+
+	#if DEBUG_MODE
 	{
-		DebugVoxelCoord = -1;
+		const uint2 DebugScreenCoord = GetDebugScreenCoord();
+		const float2 DebugScreenUV = (DebugScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
+		const float SceneDepth = CalcSceneDepth(DebugScreenUV);
+
+	#if TRANSLUCENCY_LIGHTING_VOLUME
+		float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(DebugScreenUV, SceneDepth);
+		int3 DebugVoxelCoord = (TranslatedWorldPosition - View.TranslucencyLightingVolumeMin[TranslucencyVolumeCascadeIndex].xyz) / View.TranslucencyLightingVolumeInvSize[TranslucencyVolumeCascadeIndex].w;
+		DebugVoxelCoord = DebugVoxelCoord >> (bDownsampled ? VolumeDownsampleFactorMultShift : 0);
+		DebugVoxelCoord.z += 1; // offset coord to avoid selecting occluded voxels
+		if (TranslucencyVolumeCascadeIndex != 0)
+		{
+			DebugVoxelCoord = -1;
+		}
+	#else // !TRANSLUCENCY_LIGHTING_VOLUME
+		int SliceIndex = VolumeDebugSliceIndex >= 0 ? VolumeDebugSliceIndex : ComputeMegaLightsZSliceFromDepth(SceneDepth);
+		int3 DebugVoxelCoord = int3(GetDebugScreenCoord() / MegaLightsVolumePixelSize, SliceIndex);
+		DebugVoxelCoord = DebugVoxelCoord >> (bDownsampled ? VolumeDownsampleFactorMultShift : 0);
+		DebugVoxelCoord.z -= 1; // offset coord one slice towards camera to avoid selecting occluded voxels
+	#endif // !TRANSLUCENCY_LIGHTING_VOLUME
+
+		DebugContext = InitShaderPrintContext(all(VolumeCoord == DebugVoxelCoord), StartPos);
 	}
-#else // !TRANSLUCENCY_LIGHTING_VOLUME
-	int SliceIndex = VolumeDebugSliceIndex >= 0 ? VolumeDebugSliceIndex : ComputeMegaLightsZSliceFromDepth(SceneDepth);
-	int3 DebugVoxelCoord = int3(GetDebugScreenCoord() / MegaLightsVolumePixelSize, SliceIndex);
-	DebugVoxelCoord = DebugVoxelCoord >> (bDownsampled ? VolumeDownsampleFactorMultShift : 0);
-	DebugVoxelCoord.z -= 1; // offset coord one slice towards camera to avoid selecting occluded voxels
-#endif // !TRANSLUCENCY_LIGHTING_VOLUME
-	DebugContext = InitShaderPrintContext(all(VolumeCoord == DebugVoxelCoord), StartPos);
-#else
-	DebugContext = InitShaderPrintContext(false, StartPos);
-#endif
+	#endif
+
 	return DebugContext;
 }

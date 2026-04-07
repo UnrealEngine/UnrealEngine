@@ -145,7 +145,7 @@ void VolumeVisibleLightHashCS(
 	const uint NumSamplesPerThreadZ = NumSamplesPerTile.z;
 
 #if DEBUG_MODE
-	FShaderPrintContext DebugContext = InitVolumeDebugContext(0, /*bDownsampled*/ false, float2(0.05, 0.5));
+	FDebugContext DebugContext = InitVolumeDebugContext(0, /*bDownsampled*/ false, float2(0.05, 0.5));
 
 	//int3 DebugVoxelCoord = int3(GetDebugScreenCoord() / MegaLightsVolumePixelSize, VolumeDebugSliceIndex);
 	DebugContext.bIsActive = false;//all(TileCoord == DebugVoxelCoord / VolumeVisibleLightHashTileSize);

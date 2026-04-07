@@ -499,7 +499,6 @@ private:
 	bool bUseHairComplexTransmittance = false;
 
 	int32 DebugTileClassificationMode = 0;
-	int32 VisualizeLightLoopIterationsMode = 0;
 	EMegaLightsDebugTarget VisualizeLightComplexityTarget = EMegaLightsDebugTarget::None;
 
 	FMegaLightsParameters MegaLightsParameters;

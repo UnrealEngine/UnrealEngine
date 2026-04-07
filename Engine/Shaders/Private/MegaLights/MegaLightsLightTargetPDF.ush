@@ -18,7 +18,7 @@ FLightTargetPDF InitLightTargetPDF()
 	return LightTargetPDF;
 }
 
-FLightTargetPDF GetLocalLightTargetPDF(int ForwardLightIndex, FDeferredLightData LightData, float4 LightAttenuation, float3 TranslatedWorldPosition, FMegaLightsMaterial Material, uint2 ScreenCoord, inout FShaderPrintContext DebugContext)
+FLightTargetPDF GetLocalLightTargetPDF(int ForwardLightIndex, FDeferredLightData LightData, float4 LightAttenuation, float3 TranslatedWorldPosition, FMegaLightsMaterial Material, uint2 ScreenCoord)
 {
 	float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
 

@@ -239,7 +239,7 @@ void ScreenSpaceRayTraceLightSamplesCS(
 		uint2 ScreenCoord = SampleCoordToScreenCoord(SampleCoord);
 		uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
 
-		FShaderPrintContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.05, 0.9));
+		FDebugContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.05, 0.9));
 
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 		float SceneDepth = DownsampledSceneDepth[DownsampledScreenCoord];
@@ -345,6 +345,7 @@ void ScreenSpaceRayTraceLightSamplesCS(
 				RWLightSampleRays[SampleCoord] = PackLightSampleRay(LightSampleRay);
 			}
 
+			#if DEBUG_MODE
 			if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
 			{
 				const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
@@ -361,6 +362,7 @@ void ScreenSpaceRayTraceLightSamplesCS(
 				AddLineTWS(DebugContext, RayStart, RayEnd, RayColor, RayColor);
 				AddCrossTWS(DebugContext, RayEnd, 2.0f, bCompleted ? RayColor : ColorRed);
 			}
+			#endif
 		}
 	}
 }
@@ -384,7 +386,7 @@ void SoftwareRayTraceLightSamplesCS(
 		uint2 ScreenCoord = SampleCoordToScreenCoord(SampleCoord);
 		uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
 
-		FShaderPrintContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.55, 0.45));
+		FDebugContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.55, 0.45));
 
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 		float SceneDepth = DownsampledSceneDepth[DownsampledScreenCoord];
@@ -424,6 +426,7 @@ void SoftwareRayTraceLightSamplesCS(
 			RWLightSamples[SampleCoord] = PackLightSample(LightSample);
 		}
 
+		#if DEBUG_MODE
 		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
 		{
 			const FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
@@ -440,6 +443,7 @@ void SoftwareRayTraceLightSamplesCS(
 			AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
 			AddCrossTWS(DebugContext, RayEnd, 2.0f, RayColor);
 		}
+		#endif
 	}
 }
 

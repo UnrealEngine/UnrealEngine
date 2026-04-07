@@ -119,7 +119,7 @@ void VolumeShadeLightSamplesCS(
 #endif
 	if (all(VolumeCoord < VolumeViewSize))
 	{
-		FShaderPrintContext DebugContext = InitVolumeDebugContext(VolumeCoord, /*bDownsampled*/ false, float2(0.5, 0.05));
+		FDebugContext DebugContext = InitVolumeDebugContext(VolumeCoord, /*bDownsampled*/ false, float2(0.5, 0.05));
 
 		const uint3 OutputVolumeCoord = VolumeCoord;
 
@@ -127,6 +127,7 @@ void VolumeShadeLightSamplesCS(
 		const float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(VolumeCoord, VolumeFrameJitterOffset, SceneDepth);
 		const float3 CameraVector = normalize(TranslatedWorldPosition - View.TranslatedWorldCameraOrigin);
 
+		#if DEBUG_MODE
 		if (DebugContext.bIsActive)
 		{
 			Print(DebugContext, TEXT("VolumeShadeLightSamples"), FontTitle);
@@ -141,6 +142,7 @@ void VolumeShadeLightSamplesCS(
 			Print(DebugContext, TranslatedWorldPosition, FontValue);
 			AddCrossTWS(DebugContext, TranslatedWorldPosition, 5.0f, float4(0, 0, 1, 1));
 		}
+		#endif
 
 #if TRANSLUCENCY_LIGHTING_VOLUME
 		float DistanceBiasSqr = 0.0f;
@@ -214,6 +216,7 @@ void VolumeShadeLightSamplesCS(
 			uint3 StochasticTrilinearOffset0 = GetStochasticTrilinearOffset((RandomScalar + 0.0f) / 2.0f, InterpolationWeights0, InterpolationWeights1);
 			uint3 StochasticTrilinearOffset1 = GetStochasticTrilinearOffset((RandomScalar + 1.0f) / 2.0f, InterpolationWeights0, InterpolationWeights1);
 
+			#if DEBUG_MODE
 			if (DebugContext.bIsActive)
 			{
 				Newline(DebugContext);
@@ -223,13 +226,16 @@ void VolumeShadeLightSamplesCS(
 				Print(DebugContext, TEXT("StOffset1: "));
 				Print(DebugContext, StochasticTrilinearOffset1, FontValue, 4, 1);
 			}
+			#endif
 #endif
 
+			#if DEBUG_MODE
 			if (DebugContext.bIsActive)
 			{
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("LightId   | Weight    | Lighting"), FontSilver);
 			}
+			#endif
 
 #if VOLUME_DOWNSAMPLE_FACTOR == 2
 			uint PackedLightSamples0[NUM_SAMPLES_PER_VOXEL_1D];
@@ -275,12 +281,14 @@ void VolumeShadeLightSamplesCS(
 					}
 #endif // TRANSLUCENCY_LIGHTING_VOLUME
 
+					#if DEBUG_MODE
 					if (DebugContext.bIsActive)
 					{
 						Newline(DebugContext);
 						Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue));
 						Print(DebugContext, SampleWeight, FontValue);
 					}
+					#endif
 
 					if (SampleWeight > 0.0)
 					{
@@ -298,15 +306,18 @@ void VolumeShadeLightSamplesCS(
 						const float DirectionalLightContribution = 0.0;
 						AccumulateSHLighting(L, DiffuseLighting * SampleWeight, DirectionalLightContribution, LightAmbient, LightDirectional);
 
+						#if DEBUG_MODE
 						if (DebugContext.bIsActive)
 						{
 							Print(DebugContext, DiffuseLighting, FontValue);
 						}
+						#endif
 					}
 				}
 			}
 		}
 
+		#if DEBUG_MODE
 		if (DebugContext.bIsActive)
 		{
 			Newline(DebugContext);
@@ -314,6 +325,7 @@ void VolumeShadeLightSamplesCS(
 			Print(DebugContext, LightScattering, FontValue);
 			AddTextBackground(DebugContext, FontBackground);
 		}
+		#endif
 
 		#if REFERENCE_MODE
 		//This is not the first shading pass, hence we try to accumulate from previous one

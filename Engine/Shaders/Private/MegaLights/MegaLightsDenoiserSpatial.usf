@@ -72,11 +72,14 @@ void DenoiserSpatialCS(
 
 	uint2 ScreenCoord = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
 
-	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.8), DebugModeEnabled != 0);
+	FDebugContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.8), DebugModeEnabled != 0);
+
+	#if DEBUG_MODE
 	if (DebugContext.bIsActive)
 	{
 		Print(DebugContext, TEXT("Spatial pass"), FontTitle);
 	}
+	#endif
 
 	#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 	if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
@@ -190,6 +193,7 @@ void DenoiserSpatialCS(
 					bFilterSpecular = NormalizedSpecularStdDev > 0.5;
 				}
 
+				#if DEBUG_MODE
 				if (DebugContext.bIsActive)
 				{
 					Newline(DebugContext);
@@ -212,6 +216,7 @@ void DenoiserSpatialCS(
 					Print(DebugContext, bFilterDiffuse ? 1u : 0u, FontValue);
 					Print(DebugContext, bFilterSpecular ? 1u : 0u, FontValue);
 				}
+				#endif
 
 				#if DEBUG_MODE
 				{
@@ -332,6 +337,7 @@ void DenoiserSpatialCS(
 				LightAccumulator_AddSplit(LightAccumulator, DiffuseLighting, SpecularLighting, /*ScatterableLight*/ DiffuseLighting, /*CommonMultiplier*/ 1.0f, Material.bNeedsSeparateSubsurfaceLightAccumulation);
 				AccumulatedSceneColor = LightAccumulator_GetResult(LightAccumulator);
 
+				#if DEBUG_MODE
 				if (DebugContext.bIsActive)
 				{
 					Newline(DebugContext);
@@ -344,6 +350,7 @@ void DenoiserSpatialCS(
 					Print(DebugContext, TEXT("AccumulatedSceneColor : "));
 					Print(DebugContext, AccumulatedSceneColor, FontValue, 8, 3);
 				}
+				#endif
 
 #if INPUT_TYPE != INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 				RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
@@ -361,8 +368,7 @@ void DenoiserSpatialCS(
 		#error "Missing DenoiserSpatialCS definition for INPUT_TYPE."
 	#endif
 
-	if (DebugContext.bIsActive)
-	{
-		AddTextBackground(DebugContext, FontBackground);
-	}
+	#if DEBUG_MODE
+	AddTextBackground(DebugContext, FontBackground);
+	#endif
 }

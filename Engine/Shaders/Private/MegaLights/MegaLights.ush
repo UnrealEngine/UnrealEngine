@@ -3,7 +3,7 @@
 #pragma once
 
 // Change this to force recompilation of all MegaLights shaders
-#pragma message("UESHADERMETADATA_VERSION VE4B3E07-A3F4-A565-BF1C-747A9EA5FD52")
+#pragma message("UESHADERMETADATA_VERSION VE4B2E07-A3F4-A565-BF1C-747A9EA5FD52")
 
 #include "/Engine/Shared/MegaLightsDefinitions.h"
 
@@ -63,10 +63,6 @@ bool IsTexturedLightTileType(uint TileType)
 	#define USE_SOURCE_TEXTURE OVERRIDE_USE_SOURCE_TEXTURE
 #endif
 
-#ifndef DEBUG_MODE
-	#define SHADER_PRINT_ALLOW 0
-#endif
-
 #include "../LightGridCommon.ush"
 #define SUPPORT_CONTACT_SHADOWS 0
 #define NON_DIRECTIONAL_DIRECT_LIGHTING 0
@@ -74,11 +70,18 @@ bool IsTexturedLightTileType(uint TileType)
 #include "../SceneData.ush"
 #include "../Hash.ush"
 
-#include "../ShaderPrint.ush"
-#define FontValue FontWhite
-#define FontSelected FontRed
-#define FontTitle FontEmerald
-#define FontBackground float4(0, 0, 0, 0.25f)
+#if DEBUG_MODE
+	#include "../ShaderPrint.ush"
+	#define FontValue FontWhite
+	#define FontSelected FontRed
+	#define FontTitle FontEmerald
+	#define FontBackground float4(0, 0, 0, 0.25f)
+	typedef FShaderPrintContext FDebugContext;
+#else
+	struct FDebugContext
+	{
+	};
+#endif
 
 #include "../Lumen/LumenPosition.ush"
 #include "../StochasticLighting/StochasticLightingUpsample.ush"
@@ -93,9 +96,9 @@ bool IsTexturedLightTileType(uint TileType)
 #define DEBUG_VISUALIZE_TRACES_RAYS		1
 #define DEBUG_VISUALIZE_TRACES_SAMPLES	2
 
-void PrintTileTypeString(inout FShaderPrintContext Context, uint TileType, FFontColor InColor = FontWhite)
-{
 #if DEBUG_MODE
+void PrintTileTypeString(inout FDebugContext Context, uint TileType, FFontColor InColor = FontWhite)
+{
 	switch (TileType)
 	{
 		case TILE_MODE_SIMPLE_SHADING:							Print(Context, TEXT("Simple               "), InColor); break;
@@ -116,8 +119,8 @@ void PrintTileTypeString(inout FShaderPrintContext Context, uint TileType, FFont
 		case TILE_MODE_COMPLEX_SPECIAL_SHADING_RECT_TEXTURED:	Print(Context, TEXT("Complex Sp.Text. Rect"), InColor); break;
 	#endif
 	}
-#endif
 }
+#endif
 
 int2 DebugCursorPosition;
 
@@ -136,9 +139,9 @@ uint2 GetDownsampleFactor()
 	return select(DownsampleFactor == 1, uint2(1, 1), uint2(2, 2));
 }
 
-FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos, bool bDebugModeEnabled)
+FDebugContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos, bool bDebugModeEnabled)
 {
-	FShaderPrintContext DebugContext;
+	FDebugContext DebugContext;
 
 #if DEBUG_MODE
 	int2 DebugScreenCoord = GetDebugScreenCoord();
@@ -152,21 +155,19 @@ FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float
 	{
 		DebugContext.bIsActive = false;
 	}
-#else
-	DebugContext = InitShaderPrintContext(false, StartPos);
 #endif
 
 	return DebugContext;
 }
 
-FShaderPrintContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos)
+FDebugContext InitDebugContext(uint2 ScreenCoord, bool bDownsampled, float2 StartPos)
 {
 	return InitDebugContext(ScreenCoord, bDownsampled, StartPos, /*bDebugModeEnabled*/ true);
 }
 
-FShaderPrintContext InitDebugContext(bool bActive, float2 StartPos)
+FDebugContext InitDebugContext(bool bActive, float2 StartPos)
 {
-	FShaderPrintContext DebugContext;
+	FDebugContext DebugContext;
 
 #if DEBUG_MODE
 	DebugContext = InitShaderPrintContext(bActive, StartPos);
@@ -175,8 +176,6 @@ FShaderPrintContext InitDebugContext(bool bActive, float2 StartPos)
 	{
 		DebugContext.bIsActive = false;
 	}
-#else
-	DebugContext = InitShaderPrintContext(false, StartPos);
 #endif
 
 	return DebugContext;

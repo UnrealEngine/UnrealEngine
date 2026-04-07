@@ -85,7 +85,6 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, bGuideByHistory)
 		SHADER_PARAMETER(uint32, bSkipDuplicateRays)
 		SHADER_PARAMETER(uint32, bSupportSoftShadows)
-		SHADER_PARAMETER(uint32, bVisualizeLightLoopIterations)
 		SHADER_PARAMETER(float, LightHiddenPDFWeight)
 		SHADER_PARAMETER(float, LightHiddenPDFWeightForHistoryMiss)
 		SHADER_PARAMETER(float, AreaLightHiddenPDFWeight)
@@ -377,7 +376,6 @@ void FMegaLightsViewContext::GenerateSamples(
 				(int32)MegaLights::ETileType::Empty * sizeof(FRHIDispatchIndirectParameters));
 		}
 
-		const bool bVisualizeLightLoopIterations = VisualizeLightLoopIterationsMode == 2;
 		FRDGBufferRef DummyUintStructuredBuffer = GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(uint32));
 
 		for (const int32 ShadingTileType : ShadingTileTypes)
@@ -411,7 +409,6 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->bGuideByHistory = VisibleLightHashHistory != nullptr && SceneDepthHistory != nullptr;
 			PassParameters->bSkipDuplicateRays = CVarMegaLightsSkipDuplicateRays.GetValueOnRenderThread() ? 1u : 0u;
 			PassParameters->bSupportSoftShadows = MegaLights::UseSoftShadows(InputType) ? 1u : 0u;
-			PassParameters->bVisualizeLightLoopIterations = bVisualizeLightLoopIterations;
 			PassParameters->LightHiddenPDFWeight = CVarMegaLightsGuideByHistoryLightHiddenWeight.GetValueOnRenderThread();
 			PassParameters->LightHiddenPDFWeightForHistoryMiss = CVarMegaLightsGuideByHistoryLightHiddenWeightForHistoryMiss.GetValueOnRenderThread();
 			PassParameters->AreaLightHiddenPDFWeight = bGuideAreaLightsByHistory ? CVarMegaLightsGuideByHistoryAreaLightHiddenWeight.GetValueOnRenderThread() : 1.0f;
@@ -426,7 +423,7 @@ void FMegaLightsViewContext::GenerateSamples(
 			PermutationVector.Set<FGenerateLightSamplesCS::FTileType>(ShadingTileType);
 			PermutationVector.Set<FGenerateLightSamplesCS::FNumSamplesPerPixel1d>(NumSamplesPerPixel2d.X * NumSamplesPerPixel2d.Y);
 			PermutationVector.Set<FGenerateLightSamplesCS::FInputType>(uint32(InputType));
-			PermutationVector.Set<FGenerateLightSamplesCS::FDebugMode>(bDebugPass || bVisualizeLightLoopIterations);
+			PermutationVector.Set<FGenerateLightSamplesCS::FDebugMode>(bDebugPass);
 			PermutationVector.Set<FGenerateLightSamplesCS::FReferenceMode>(bReferenceMode);
 			PermutationVector.Set<FGenerateLightSamplesCS::FHairComplexTransmittance>(bUseHairComplexTransmittance && bIsComplexTile);
 			PermutationVector = FGenerateLightSamplesCS::RemapPermutation(PermutationVector);

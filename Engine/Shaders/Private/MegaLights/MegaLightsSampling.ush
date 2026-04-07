@@ -114,7 +114,8 @@ void AddLightSample(inout FLightSampler LightSampler, float SampleWeight, uint F
 	}
 }
 
-void PrintLightType(inout FShaderPrintContext DebugContext, FDeferredLightData LightData)
+#if DEBUG_MODE
+void PrintLightType(inout FDebugContext DebugContext, FDeferredLightData LightData)
 {
 	if (LightData.bRectLight)
 	{
@@ -133,3 +134,4 @@ void PrintLightType(inout FShaderPrintContext DebugContext, FDeferredLightData L
 		Print(DebugContext, TEXT("Pnt  "), FontValue);
 	}
 }
+#endif

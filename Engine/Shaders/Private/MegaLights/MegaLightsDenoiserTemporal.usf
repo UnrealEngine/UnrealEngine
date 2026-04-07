@@ -124,7 +124,7 @@ void GetNeighborhood(
 	LIGHTING_TYPE CenterSample,
 	inout FNeighborhood Neighborhood,
 	half NeighborhoodClampScale,
-	inout FShaderPrintContext DebugContext)
+	inout FDebugContext DebugContext)
 {
 	half2 WeightSum = half2(1.0, 1.0);
 	LIGHTING_TYPE SampleSum = CenterSample;
@@ -190,7 +190,7 @@ void DenoiserTemporalCS(
 
 	uint2 ScreenCoord = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
 
-	FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.55), DebugModeEnabled != 0);
+	FDebugContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.55), DebugModeEnabled != 0);
 
 	// Load resolved diffuse and specular neighborhood into shared memory
 	for (uint SharedCoordY = GroupThreadId.y; SharedCoordY < SHARED_TILE_SIZE_Y; SharedCoordY += THREADGROUP_SIZE)
@@ -235,6 +235,7 @@ void DenoiserTemporalCS(
 		bResolvedLightingValid = UnpackDiffuseAndSpecularWeight(PackedLighting).x > 0.0;
 		ResolvedLighting = UnpackDiffuseAndSpecular(PackedLighting);
 
+		#if DEBUG_MODE
 		if (DebugContext.bIsActive)
 		{
 			Print(DebugContext, TEXT("TemporalAccumulation"), FontTitle);
@@ -249,6 +250,7 @@ void DenoiserTemporalCS(
 			Print(DebugContext, TEXT("CenterSpecular      : "));
 			Print(DebugContext, dpv_hi(ResolvedLighting), FontValue);
 		}
+		#endif
 
 		FMegaLightsPackedPixelData PackedPixelData = (FMegaLightsPackedPixelData)PackedPixelDataTexture[ScreenCoord];
 		uint2 EncodedHistoryScreenCoord = EncodedHistoryScreenCoordTexture[ScreenCoord];
@@ -293,6 +295,7 @@ void DenoiserTemporalCS(
 
 					HistoryWeights *= select(PackedPixelData.GetHistorySampleValidity(), half(1.0), half(0.0));
 
+					#if DEBUG_MODE
 					if (DebugContext.bIsActive)
 					{
 						Newline(DebugContext);
@@ -302,6 +305,7 @@ void DenoiserTemporalCS(
 						Print(DebugContext, TEXT("ResolvedLightinValid: "));
 						Print(DebugContext, bResolvedLightingValid ? 1u : 0u, FontValue);
 					}
+					#endif
 
 					// At least one history neighbor must be valid or this pixel will have INVALID_PACKED_PIXEL_DATA
 					bool bAnyHistoryNeighborValid = true;
@@ -452,6 +456,7 @@ void DenoiserTemporalCS(
 							NumFramesAccumulated = NumFramesAccumulatedHistory;
 						}
 
+						#if DEBUG_MODE
 						if (DebugContext.bIsActive)
 						{
 							half DiffuseVariance = max(DiffuseMoments.y - DiffuseMoments.x * DiffuseMoments.x, 0.0);
@@ -482,22 +487,30 @@ void DenoiserTemporalCS(
 							Print(DebugContext, DiffuseConfidence, FontValue);
 							Print(DebugContext, SpecularConfidence, FontValue);
 						}
+						#endif
 					}
 				}
-				else if (DebugContext.bIsActive)
+				else
 				{
-					Newline(DebugContext);
-					Print(DebugContext, TEXT("History was offscreen."), FontDarkRed);
+					#if DEBUG_MODE
+					if (DebugContext.bIsActive)
+					{
+						Newline(DebugContext);
+						Print(DebugContext, TEXT("History was offscreen."), FontDarkRed);
+					}
+					#endif
 				}
 			}
 			else
 		#endif
 			{
+				#if DEBUG_MODE
 				if (DebugContext.bIsActive)
 				{
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("History not valid."), FontDarkRed);
 				}
+				#endif
 
 				if (bResolvedLightingValid)
 				{
@@ -527,13 +540,20 @@ void DenoiserTemporalCS(
 			SpecularMoments = MakeFinite(SpecularMoments);
 		#endif
 		}
-		else if (DebugContext.bIsActive)
+		else
 		{
-			Newline(DebugContext);
-			Print(DebugContext, TEXT("Pixel not valid."), FontDarkRed);
+			#if DEBUG_MODE
+			if (DebugContext.bIsActive)
+			{
+				Newline(DebugContext);
+				Print(DebugContext, TEXT("Pixel not valid."), FontDarkRed);
+			}
+			#endif
 		}
 
+		#if DEBUG_MODE
 		AddTextBackground(DebugContext, FontBackground);
+		#endif
 
 		RWDiffuseLighting[ScreenCoord] = DiffuseLighting;
 		RWSpecularLighting[ScreenCoord] = SpecularLighting;

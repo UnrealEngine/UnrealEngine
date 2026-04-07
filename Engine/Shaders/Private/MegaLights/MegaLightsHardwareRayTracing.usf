@@ -69,7 +69,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		uint2 ScreenCoord = SampleCoordToScreenCoord(SampleCoord);
 		uint2 DownsampledScreenCoord = SampleCoordToDownsampledScreenCoord(SampleCoord);
 
-		FShaderPrintContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.05, 0.8));
+		FDebugContext DebugContext = InitDebugContext(DownsampledScreenCoord, /*bDownsampled*/ true, float2(0.05, 0.8));
 
 		float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 		float SceneDepth = DownsampledSceneDepth[DownsampledScreenCoord];
@@ -155,11 +155,13 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		}
 #endif
 
+		#if DEBUG_MODE
 		// by default bIsShadowRay causes RAY_FLAG_SKIP_CLOSEST_HIT_SHADER to be used, but for visualizations we need CHS to run to get hit data such as HitT
 		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
 		{
 			LightingContext.bForceClosestHitShader = true;
 		}
+		#endif
 
 #if SUPPORT_CONTINUATION
 		// Need to evaluate CHS as this pass depends on TraceResult.bAlphaMasked
@@ -320,6 +322,7 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 		#endif
 
 /*
+		#if DEBUG_MODE
 		if (DebugContext.bIsActive)
 		{
 			Print(DebugContext, TEXT("HardwareRayTrace"), FontTitle);
@@ -338,7 +341,9 @@ RAY_TRACING_ENTRY_RAYGEN_OR_INLINE(HardwareRayTraceLightSamples)
 			Print(DebugContext, TraceResult.HitT, FontValue);
 
 			AddTextBackground(DebugContext, FontBackground);
-		}*/
+		}
+		#endif
+*/
 
 		bool bContinueInNextPass = false;
 		if (SUPPORT_CONTINUATION && TraceResult.bAlphaMasked)

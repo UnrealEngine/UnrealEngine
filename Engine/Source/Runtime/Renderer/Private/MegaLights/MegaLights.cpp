@@ -173,15 +173,6 @@ static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeTraces(
 	ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsDebugVisualizeLightLoopIterations(
-	TEXT("r.MegaLights.Debug.VisualizeLightLoopIterations"),
-	0,
-	TEXT("Whether to visualize light loop iterations.\n")
-	TEXT("0 - Disable\n")
-	TEXT("1 - Visualize ShadeLightSamplesCS light loop iterations\n")
-	TEXT("2 - Visualize GenerateLightSamplesCS light loop iterations"),
-	ECVF_RenderThreadSafe);
-
 int32 GMegaLightsReset = 0;
 FAutoConsoleVariableRef CVarMegaLightsReset(
 	TEXT("r.MegaLights.Reset"),
@@ -820,19 +811,8 @@ namespace MegaLights
 		return DummyState;
 	}
 
-	int32 GetVisualizeLightLoopIterationsMode()
-	{
-		return FMath::Clamp(CVarMegaLightsDebugVisualizeLightLoopIterations.GetValueOnRenderThread(), 0, 2);
-	}
-
 	EMegaLightsDebugMode GetDebugMode()
 	{
-		// Don't show debug texts when visualizing light loop iteration count
-		if (GetVisualizeLightLoopIterationsMode() != 0)
-		{
-			return EMegaLightsDebugMode::Disabled;
-		}
-
 		return (EMegaLightsDebugMode) FMath::Clamp(CVarMegaLightsDebug.GetValueOnRenderThread(), 0, (uint32)EMegaLightsDebugMode::MAX - 1u);
 	}
 
@@ -1387,7 +1367,6 @@ void FMegaLightsViewContext::SetupStageOne(
 	bVolumeDebug = MegaLights::IsDebugEnabled(EMegaLightsDebugMode::Volume);
 	bTranslucencyVolumeDebug = MegaLights::IsDebugEnabled(EMegaLightsDebugMode::TranslucencyVolume);
 	DebugTileClassificationMode = MegaLights::GetDebugTileClassificationMode();
-	VisualizeLightLoopIterationsMode = MegaLights::GetVisualizeLightLoopIterationsMode();
 	VisualizeLightComplexityTarget = MegaLights::GetVisualizeLightComplexityTarget(View);
 	bVisualizeLightComplexityFrozen = MegaLights::IsVisualizeLightComplexityFrozen();
 	bVisualizeLightComplexityDump = GMegaLightsVisualizeLightComplexityDump != 0;
@@ -1683,7 +1662,6 @@ void FMegaLightsViewContext::SetupStageOne(
 			|| bVolumeDebug 
 			|| bTranslucencyVolumeDebug 
 			|| DebugTileClassificationMode != 0 
-			|| VisualizeLightLoopIterationsMode != 0 
 			|| VisualizeLightComplexityTarget != EMegaLightsDebugTarget::None
 			|| MegaLights::IsVisualizeRaysEnabled()
 			|| MegaLights::ShouldAddVisualizePostProcessingPass(View))

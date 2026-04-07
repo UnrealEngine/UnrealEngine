@@ -97,7 +97,7 @@ FLightTargetPDF GetLightTargetPDF(
 		LightAttenuation.w = UnpackUseTransmission(ForwardLightData) ? AssumedTransmissionThickness : 0.0f;
 	}
 
-	return GetLocalLightTargetPDF(ForwardLightIndex, LightData, LightAttenuation, TranslatedWorldPosition, Material, ScreenCoord, DebugContext);
+	return GetLocalLightTargetPDF(ForwardLightIndex, LightData, LightAttenuation, TranslatedWorldPosition, Material, ScreenCoord);
 #endif
 }
 

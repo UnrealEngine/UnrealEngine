@@ -153,7 +153,7 @@ void VolumeSoftwareRayTraceLightSamplesCS(
 		const uint3 DownsampledVolumeCoord = SampleCoordToDownsampledVolumeCoord(SampleCoord);
 		const uint3 VolumeCoord = DownsampledVolumeCoordToVolumeCoord(DownsampledVolumeCoord);
 
-		FShaderPrintContext DebugContext = InitVolumeDebugContext(DownsampledVolumeCoord, /*bDownsampled*/ true, float2(0.5, 0.5));
+		FDebugContext DebugContext = InitVolumeDebugContext(DownsampledVolumeCoord, /*bDownsampled*/ true, float2(0.5, 0.5));
 
 		float SceneDepth;
 		float3 TranslatedWorldPosition = ComputeCellTranslatedWorldPosition(VolumeCoord, VolumeFrameJitterOffset, SceneDepth);
@@ -178,6 +178,7 @@ void VolumeSoftwareRayTraceLightSamplesCS(
 			RWVolumeLightSamples[SampleCoord] = PackLightSample(LightSample);
 		}
 
+		#if DEBUG_MODE
 		if (DebugContext.bIsActive && DebugVisualizeTraces == DEBUG_VISUALIZE_TRACES_RAYS)
 		{
 			const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
@@ -189,6 +190,7 @@ void VolumeSoftwareRayTraceLightSamplesCS(
 
 			AddLineTWS(DebugContext, RayStart, RayEnd, RayColor);
 		}
+		#endif
 	}
 }
 

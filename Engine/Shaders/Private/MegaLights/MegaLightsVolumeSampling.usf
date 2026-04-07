@@ -49,7 +49,7 @@ void SampleLight(
 	float VolumetricScatteringIntensity,
 	int PrevForwardLightIndex,
 	inout FLightSampler LightSampler,
-    inout FShaderPrintContext DebugContext)
+	inout FDebugContext DebugContext)
 {
 	float3 L;
 	float3 LightScattering = GetMegaLightsVolumeLighting(TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, ForwardLightIndex, LightData, VolumetricScatteringIntensity, IsUnifiedVolume > 0, L) * View.PreExposure;
@@ -70,7 +70,8 @@ void SampleLight(
 			bWasVisibleInLastFrame = false;
 		}
 	}
-				
+
+	#if DEBUG_MODE
 	if (DebugContext.bIsActive)
 	{
 		Newline(DebugContext);
@@ -87,6 +88,7 @@ void SampleLight(
 			AddLineTWS(DebugContext, TranslatedWorldPosition, LightData.TranslatedWorldPosition, DebugLightColor);
 		}
 	}
+	#endif
 
 	if (SampleWeight > 0.0)
 	{
@@ -108,7 +110,7 @@ void SampleLocalLight(
 	bool bHasValidHistory, 
 	uint LocalLightIndex,
 	inout FLightSampler LightSampler,
-	inout FShaderPrintContext DebugContext)
+	inout FDebugContext DebugContext)
 {
 	const FLocalLightData LocalLightData = GetLocalLightData(LocalLightIndex, 0);	
 	checkSlow(UnpackIsHandledByMegaLights(LocalLightData));
@@ -144,7 +146,7 @@ void SampleDirectionalLight(
 	uint VisibleLightHash[VISIBLE_LIGHT_HASH_SIZE],
 	bool bHasValidHistory, 
 	inout FLightSampler LightSampler,
-	inout FShaderPrintContext DebugContext)
+	inout FDebugContext DebugContext)
 {
 	uint LightIndex = ForwardLightStruct.DirectionalLightIndices[DirectionalLightIndex];
 	FForwardLightData ForwardLightData = GetForwardLightData(LightIndex, 0);
@@ -182,7 +184,7 @@ void VolumeGenerateLightSamplesCS(
 	const uint3 DownsampledVolumeCoord = DispatchThreadId.xyz;
 	if (all(DownsampledVolumeCoord < DownsampledVolumeViewSize))
 	{
-		FShaderPrintContext DebugContext = InitVolumeDebugContext(DownsampledVolumeCoord, /*bDownsampled*/ true, float2(0.05, 0.05));
+		FDebugContext DebugContext = InitVolumeDebugContext(DownsampledVolumeCoord, /*bDownsampled*/ true, float2(0.05, 0.05));
 
 		const uint3 VolumeCoord = DownsampledVolumeCoordToVolumeCoord(DownsampledVolumeCoord);
 #if !TRANSLUCENCY_LIGHTING_VOLUME
@@ -269,6 +271,7 @@ void VolumeGenerateLightSamplesCS(
 			const FCulledLightsGridHeader CulledLightsGridHeader = GetCulledLightsGridHeader(GridIndex);
 			const uint NumLightsInGridCell = min(CulledLightsGridHeader.NumMegaLights, GetMaxLightsPerCell());
 
+			#if DEBUG_MODE
 			if (DebugContext.bIsActive)
 			{
 				Print(DebugContext, TEXT("VolumeGenerateLightSamples"), FontTitle);
@@ -296,6 +299,7 @@ void VolumeGenerateLightSamplesCS(
 				Newline(DebugContext);
 				Print(DebugContext, TEXT("LightId | LocalLightId | Weight  | History"), FontSilver);
 			}
+			#endif
 
 			const uint ScalarGridIndex = WaveReadLaneFirst(GridIndex);
 			const bool bScalarGridCell = WaveActiveAllTrue(ScalarGridIndex == GridIndex);
@@ -344,6 +348,7 @@ void VolumeGenerateLightSamplesCS(
 				SampleDirectionalLight(Index, TranslatedWorldPosition, CameraVector, DistanceBiasSqr, LightVolumetricSoftFadeDistance, VisibleLightHash, bHasValidHistory, LightSampler, DebugContext);
 			}
 
+			#if DEBUG_MODE
 			if (DebugContext.bIsActive)
 			{
 				Newline(DebugContext);
@@ -371,6 +376,7 @@ void VolumeGenerateLightSamplesCS(
 					}
 				}
 			}
+			#endif
 
 			// Finalize samples
 			for (uint LightSampleIndex = 0; LightSampleIndex < NUM_SAMPLES_PER_VOXEL_1D; ++LightSampleIndex)
@@ -403,6 +409,7 @@ void VolumeGenerateLightSamplesCS(
 					LightSample.bCastVolumetricShadow = UnpackCastVolumetricShadow(ForwardLightData);
 				}
 
+				#if DEBUG_MODE
 				if (DebugContext.bIsActive)
 				{
 					const FForwardLightData ForwardLightData = GetForwardLightData(LightSample.LocalLightIndex, 0);
@@ -411,6 +418,7 @@ void VolumeGenerateLightSamplesCS(
 					Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 1);
 					Print(DebugContext, LightSample.Weight, FontValue);
 				}
+				#endif
 
 				RWVolumeLightSamples[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackLightSample(LightSample);
 				RWVolumeLightSampleRays[GetSampleCoord(DownsampledVolumeCoord, LightSampleIndex)] = PackVolumeLightSampleRay(VolumeLightSampleRay);
@@ -427,9 +435,8 @@ void VolumeGenerateLightSamplesCS(
 		}
 #endif
 
-		if (DebugContext.bIsActive)
-		{
-			AddTextBackground(DebugContext, FontBackground);
-		}
+		#if DEBUG_MODE
+		AddTextBackground(DebugContext, FontBackground);
+		#endif
 	}
 }

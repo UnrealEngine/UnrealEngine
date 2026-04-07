@@ -119,7 +119,7 @@ void FindNextLocalLightIndex(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], 
 	}
 }
 
-void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], uint LocalLightIndex, inout uint NextLocalLightIndex, inout float SampleWeightSum, inout float WeightRatioSum, inout uint ValidSampleMask, inout FShaderPrintContext DebugContext)
+void AccumulateLightSample(uint PackedLightSamples[NUM_SAMPLES_PER_PIXEL_1D], uint LocalLightIndex, inout uint NextLocalLightIndex, inout float SampleWeightSum, inout float WeightRatioSum, inout uint ValidSampleMask, inout FDebugContext DebugContext)
 {
 	uint NumMergedSamples = 1;
 
@@ -195,7 +195,7 @@ void ShadeLightSamplesCS(
 
 		if (all(ScreenCoord < View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
 		{
-			FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.05));
+			FDebugContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.05));
 
 			const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
 			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, ShadingSampleIndex);
@@ -241,6 +241,7 @@ void ShadeLightSamplesCS(
 				}
 				#endif
 
+				#if DEBUG_MODE
 				if (DebugContext.bIsActive)
 				{
 					Print(DebugContext, TEXT("ShadeSamples"), FontTitle);
@@ -250,6 +251,7 @@ void ShadeLightSamplesCS(
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("LightId | Weight | Trnsm | Diffuse                | Specular"), FontSilver); 
 				}
+				#endif
 
 				if (bValidPixel)
 				{
@@ -308,12 +310,14 @@ void ShadeLightSamplesCS(
 								LightData.RectLightData.AtlasData.AtlasMaxLevel = MAX_RECT_ATLAS_MIP;
 							}
 						
+							#if DEBUG_MODE
 							if (DebugContext.bIsActive)
 							{
 								Newline(DebugContext);
 								Print(DebugContext, ForwardLightData.LightSceneId, Select(ForwardLightData.LightSceneId == DebugLightId, FontSelected, FontValue), 9, 3);
 								Print(DebugContext, SampleWeight, FontValue, 9, 3);
 							}
+							#endif
 
 							if (SampleWeight > 0.0)
 							{
@@ -440,12 +444,14 @@ void ShadeLightSamplesCS(
 								DiffuseLighting += SplitLighting.DiffuseLighting.xyz * SampleWeight;
 								SpecularLighting += SplitLighting.SpecularLighting.xyz * SampleWeight;
 
+								#if DEBUG_MODE
 								if (DebugContext.bIsActive)
 								{
 									Print(DebugContext, TransmissionDistance, Select(TransmissionDistance >= 0.0f, FontValue, FontGrey), 9, 3);
 									Print(DebugContext, SplitLighting.DiffuseLighting.xyz, FontValue, 8, 3);
 									Print(DebugContext, SplitLighting.SpecularLighting.xyz, FontValue, 8, 3);
 								}
+								#endif
 							}				
 						}
 					}
@@ -471,6 +477,7 @@ void ShadeLightSamplesCS(
 						DiffuseLighting /= Factors.Diffuse;
 						SpecularLighting /= Factors.Specular;
 
+						#if DEBUG_MODE
 						if (DebugContext.bIsActive)
 						{
 							Newline(DebugContext);
@@ -480,6 +487,7 @@ void ShadeLightSamplesCS(
 							Print(DebugContext, TEXT("DemodulateSpecular  : "));
 							Print(DebugContext, Factors.Specular, FontValue, 8, 3);
 						}
+						#endif
 					}
 					#endif
 				}
@@ -510,6 +518,7 @@ void ShadeLightSamplesCS(
 					SpecularLighting = PrevSpecularLighting * (1.0f - BlendFactor) + SpecularLighting * BlendFactor;
 					WeightRatioSum = PrevWeightRatioSum * (1.0f - BlendFactor) + WeightRatioSum * BlendFactor;
 
+					#if DEBUG_MODE
 					if (DebugContext.bIsActive)
 					{
 						Newline(DebugContext);
@@ -528,6 +537,7 @@ void ShadeLightSamplesCS(
 						Print(DebugContext, TEXT("Blend: "));
 						Print(DebugContext, BlendFactor, FontValue);
 					}
+					#endif
 				}
 				#endif
 
@@ -536,6 +546,7 @@ void ShadeLightSamplesCS(
 				RWShadingConfidence[ScreenCoord] = UseShadingConfidence ? WeightRatioSum : 0.0;
 			}
 
+			#if DEBUG_MODE
 			if (DebugContext.bIsActive)
 			{
 				Newline(DebugContext);
@@ -566,6 +577,7 @@ void ShadeLightSamplesCS(
 			#endif
 				AddTextBackground(DebugContext, FontBackground);
 			}
+			#endif
 
 			#if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 			if (Material.IsValid() && bSubPixelShading > 0)
