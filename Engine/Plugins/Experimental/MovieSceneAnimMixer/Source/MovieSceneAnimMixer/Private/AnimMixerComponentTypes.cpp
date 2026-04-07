@@ -54,9 +54,9 @@ namespace UE::MovieScene
 		ComponentRegistry->NewComponentType(&BoneMatchTransform, TEXT("Bone Match Transform"));
 		ComponentRegistry->NewComponentType(&GapBehavior, TEXT("Gap Behavior"));
 		ComponentRegistry->NewComponentType(&EntityOwner, TEXT("Entity Owner"));
+		ComponentRegistry->NewComponentType(&LayerBlendTask, TEXT("Layer Blend Task"));
 
 
-		Tags.RequiresBlending = ComponentRegistry->NewTag(TEXT("Requires Blending"));
 		Tags.Transition = ComponentRegistry->NewTag(TEXT("Transition"));
 		Tags.SkipPoseWeight = ComponentRegistry->NewTag(TEXT("Skip Pose Weight"));
 
@@ -79,7 +79,6 @@ namespace UE::MovieScene
 		ComponentRegistry->Factories.DefineChildComponent(RootDestination, MixerRootMotion);
 		ComponentRegistry->Factories.DefineChildComponent(Task, MixerEntry);
 
-		ComponentRegistry->Factories.DefineChildComponent(Tags.RequiresBlending, Tags.RequiresBlending);
 		ComponentRegistry->Factories.DefineChildComponent(Tags.Transition, Tags.Transition);
 
 	}

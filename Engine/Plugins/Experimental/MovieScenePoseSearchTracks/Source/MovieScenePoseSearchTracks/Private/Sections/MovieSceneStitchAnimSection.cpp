@@ -398,7 +398,6 @@ void UMovieSceneStitchAnimSection::ImportEntityImpl(UMovieSceneEntitySystemLinke
 		.AddTag(TrackComponents->Tags.AnimMixerPoseProducer)
 		.Add(AnimMixerComponents->Task, EvalTask)
 		.Add(AnimMixerComponents->RootMotionSettings, RootMotionSettings)
-		.AddTag(AnimMixerComponents->Tags.RequiresBlending)
 		.Add(AnimMixerComponents->Target, TInstancedStruct<FMovieSceneMixedAnimationTarget>::Make())
 		.Add(AnimMixerComponents->MixerEntry, nullptr)
 		.Add(AnimMixerComponents->Priority, 0)

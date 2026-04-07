@@ -87,7 +87,6 @@ struct FControlRigMixerMutation : IMovieSceneEntityMutation
 			AnimMixerComponents->Target,
 			AnimMixerComponents->Task,
 			AnimMixerComponents->MixerEntry,
-			AnimMixerComponents->Tags.RequiresBlending,
 			BuiltInComponents->BoundObject,
 			BuiltInComponents->BoundObjectKey
 		});

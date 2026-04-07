@@ -6,6 +6,7 @@
 #include "MovieSceneAnimationMaskDecoration.h"
 #include "MovieSceneAnimationMixerTrack.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
+#include "Systems/MovieSceneSkeletalAnimationSystem.h"
 #include "MaskProfile/HierarchyTableTypeMask.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerMaskSection)
@@ -33,7 +34,9 @@ void UMovieSceneAnimMixerMaskSection::ImportEntityImpl(UMovieSceneEntitySystemLi
 {
 	using namespace UE::MovieScene;
 
-	const FAnimMixerComponentTypes* AnimMixerComponentTypes = FAnimMixerComponentTypes::Get();
+	const FAnimMixerComponentTypes* AnimMixerComponentTypes = FAnimMixerComponentTypes::Get(); 
+	FBuiltInComponentTypes* BuiltInComponentTypes = FBuiltInComponentTypes::Get();
+
 
 	BuildDefaultComponents(EntityLinker, Params, OutImportedEntity);
 	
@@ -49,6 +52,8 @@ void UMovieSceneAnimMixerMaskSection::ImportEntityImpl(UMovieSceneEntitySystemLi
 
 	OutImportedEntity->AddBuilder(
 	FEntityBuilder()
+	.Add(BuiltInComponentTypes->GenericObjectBinding, Params.GetObjectBindingID())
+	.Add(BuiltInComponentTypes->BoundObjectResolver, UMovieSceneSkeletalAnimationSystem::ResolveSkeletalMeshComponentBinding)
 	.Add(AnimMixerComponentTypes->MixerLayer, OwningLayer)
 	.Add(AnimMixerComponentTypes->BlendProviderData, 	TInstancedStruct<FMovieSceneMaskBlendProviderData>::Make(MoveTemp(BlendData)))
 	.AddMutualComponents());

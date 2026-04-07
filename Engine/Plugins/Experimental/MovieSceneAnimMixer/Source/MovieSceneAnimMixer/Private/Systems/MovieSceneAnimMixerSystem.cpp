@@ -53,7 +53,6 @@
 #include "MovieSceneAnimTransitionSectionBase.h"
 #include "EvaluationVM/Tasks/TransitionEvaluationTask.h"
 #include "EntitySystem/MovieSceneInstanceRegistry.h"
-#include "MovieSceneAnimationMaskDecoration.h"
 #include "MovieSceneAnimationMixerLayer.h"
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieSceneAnimMixerSystem)
 
@@ -87,6 +86,9 @@ struct FProgramBuildContext
 	const UMovieSceneTransformOriginSystem* TransformOriginSystem = nullptr;
 	UMovieSceneEntitySystemLinker* Linker = nullptr;
 	USceneComponent* Component = nullptr;
+	// Layer blend task builders, keyed by MixerLayer for this specific mixer.
+	// Built from entities with {BoundObjectKey, MixerLayer, LayerBlendTask} matching this mixer's BoundObjectKey.
+	const TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>* LayerBlendTaskMap = nullptr;
 };
 
 // Returns true if the entry passes the filter (i.e. should be considered for inclusion)
@@ -407,11 +409,17 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 				DeltaTime = static_cast<float>(FrameDelta.AsDecimal() / FrameRate.AsDecimal());
 			}
 
-			double BlendWeight = Entry->PoseWeight;
+			double BlendWeight = Entry->CombinedWeight;
 			TransitionTask->Update(FromTask, ToTask, BlendWeight, DeltaTime);
 		}
 
-		Entry->PoseWeight = 1.0;
+		// Compute the interpolated section weight for the layer blend.
+		// The transition's CombinedWeight is the crossfade alpha (0→1).
+		double TransitionAlpha = Entry->CombinedWeight;
+		double FromWeight = FromEntry ? FromEntry->SectionWeight : 1.0;
+		double ToWeight = ToEntry ? ToEntry->SectionWeight : 1.0;
+		Entry->SectionWeight = FMath::Lerp(FromWeight, ToWeight, TransitionAlpha);
+		Entry->CombinedWeight = 1.0;
 	}
 
 	// Third pass: collect all entries that will actually be evaluated.
@@ -458,10 +466,10 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 
 	TSharedPtr<UE::UAF::FEvaluationProgram> Program = MakeShared<UE::UAF::FEvaluationProgram>();
 
-	// Lookahead: compute total absolute weight for a priority group
 	const int32 NumEntries = FinalEntries.Num();
 
-	auto LookaheadComputeAccumulatedWeight = [&FinalEntries, NumEntries](int32 StartAtIndex, int32 Priority, float& OutAccumulatedWeight) -> bool
+	// Helper: determine if a priority group needs a weighted average (multiple non-additive entries).
+	auto LookaheadComputeAccumulatedWeight = [&FinalEntries, NumEntries](int32 StartAtIndex, int32 Priority, bool bBackwardsCompat, float& OutAccumulatedWeight) -> bool
 	{
 		int32 NumAbsoluteBlends = 0;
 		int32 NumSkippedBlends = 0;
@@ -477,17 +485,15 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 			{
 				break;
 			}
-			else if (NextEntry->bRequiresBlend && !NextEntry->bAdditive)
+			const double EntryWeight = bBackwardsCompat ? NextEntry->CombinedWeight : NextEntry->EasingWeight;
+			if (!FMath::IsNearlyEqual(AccumulatedWeight, AccumulatedWeight + EntryWeight, KINDA_SMALL_NUMBER))
 			{
-				if (!FMath::IsNearlyEqual(AccumulatedWeight, AccumulatedWeight + NextEntry->PoseWeight, KINDA_SMALL_NUMBER))
-				{
-					++NumAbsoluteBlends;
-					AccumulatedWeight += NextEntry->PoseWeight;
-				}
-				else
-				{
-					++NumSkippedBlends;
-				}
+				++NumAbsoluteBlends;
+				AccumulatedWeight += EntryWeight;
+			}
+			else
+			{
+				++NumSkippedBlends;
 			}
 		}
 
@@ -499,111 +505,182 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 		return false;
 	};
 
-	// Main evaluation loop - iterate entries grouped by priority
+	// Helper: append eval + mirror + extraction + space conversion for an entry.
+	auto AppendEntryEvaluation = [&](const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry)
+	{
+		Program->AppendTaskPtr(MixerEntry->EvalTask);
+
+		if (MixerEntry->MirrorTable)
+		{
+			TSharedPtr<FAnimNextEvaluationMirroringTask> MirrorTask = MakeShared<FAnimNextEvaluationMirroringTask>();
+			MirrorTask->Setup.MirrorDataTable = MixerEntry->MirrorTable;
+			Program->AppendTaskPtr(MirrorTask);
+		}
+
+		if (MixerEntry->RootMotionSettings.IsSet() && !MixerEntry->bIsTransition)
+		{
+			Program->AppendTask(FAnimNextExtractRootMotionTask::Make(
+				MixerEntry->RootMotionSettings->RootMotionSource));
+		}
+
+		if (!Filter.bSkipRootMotionConversion && !MixerEntry->bIsTransition)
+		{
+			TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> SpaceTask =
+				BuildSpaceConversionTask(*MixerEntry, Context, bRootComponentHasKeyedTransform);
+			if (SpaceTask.IsSet())
+			{
+				if (Filter.CaptureAnimSpaceRoot)
+				{
+					SpaceTask->CaptureAnimSpaceRoot = Filter.CaptureAnimSpaceRoot;
+				}
+				Program->AppendTask(MoveTemp(SpaceTask.GetValue()));
+			}
+		}
+	};
+
+	// Main evaluation loop- two-level: intra-layer, then inter-layer blend.
 	for (int32 Index = 0; Index < NumEntries; )
 	{
 		const TSharedPtr<FMovieSceneAnimMixerEntry>& PeekEntry = FinalEntries[Index];
 		const int32 Priority = PeekEntry->Priority;
+		const TWeakObjectPtr<UMovieSceneAnimationMixerLayer> Layer = PeekEntry->MixerLayer;
+		
+		// If users are running animation tracks and control rig with the mixer plugin turned on but without using a mixer track,
+		// there will be no 'layer' but we use hardcoded priorities to give the previous behavior. This requires slightly
+		// different handling of weights.
+		const bool bBackwardsCompat = !Layer.IsValid();
 
-		float AccumulatedPriorityWeight = 1.f;
-		const bool bNeedsSeparateWeightStack = LookaheadComputeAccumulatedWeight(Index, Priority, AccumulatedPriorityWeight);
+		// ---- Level 1: Intra-layer evaluation ----
+		// Produce a single pose on the stack for this priority group.
+		double LayerWeight = 1.0;
 
-		bool bIsFirstAbsoluteBlend = true;
-		for ( ; Index < NumEntries; ++Index)
+		// Check if this group has a transition entry
+		TSharedPtr<FMovieSceneAnimMixerEntry> TransitionEntry;
+		for (int32 ScanIndex = Index; ScanIndex < NumEntries; ++ScanIndex)
 		{
-			const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry = FinalEntries[Index];
-			if (MixerEntry->Priority != Priority)
+			const TSharedPtr<FMovieSceneAnimMixerEntry>& ScanEntry = FinalEntries[ScanIndex];
+			if (ScanEntry->Priority != Priority) break;
+			if (ScanEntry->bIsTransition && ScanEntry->EvalTask.IsValid())
 			{
+				TransitionEntry = ScanEntry;
 				break;
 			}
+		}
 
-			if (!MixerEntry->EvalTask.IsValid())
+		if (TransitionEntry)
+		{
+			// Transition: produces a single blended pose from from/to
+			AppendEntryEvaluation(TransitionEntry);
+			LayerWeight = TransitionEntry->SectionWeight;
+
+			// Process additives at this priority, skip everything else
+			for ( ; Index < NumEntries; ++Index)
 			{
-				continue;
-			}
-
-			if (bNeedsSeparateWeightStack && FMath::IsNearlyZero(MixerEntry->PoseWeight, KINDA_SMALL_NUMBER))
-			{
-				continue;
-			}
-
-			// Evaluate the pose
-			Program->AppendTaskPtr(MixerEntry->EvalTask);
-
-			// Mirror if specified
-			if (MixerEntry->MirrorTable)
-			{
-				TSharedPtr<FAnimNextEvaluationMirroringTask> MirrorTask = MakeShared<FAnimNextEvaluationMirroringTask>();
-				MirrorTask->Setup.MirrorDataTable = MixerEntry->MirrorTable;
-				Program->AppendTaskPtr(MirrorTask);
-			}
-
-			// Extract root motion from the pose into a RootTransformAttribute.
-			// This runs after eval and mirror, before space conversion.
-			// Skipped for transitions (already handled in mini-programs).
-			if (MixerEntry->RootMotionSettings.IsSet() && !MixerEntry->bIsTransition)
-			{
-				Program->AppendTask(FAnimNextExtractRootMotionTask::Make(
-					MixerEntry->RootMotionSettings->RootMotionSource));
-			}
-
-			// Handle root space conversions. Skipped for bake (animation-space
-			// results) and for transitions (from/to are already converted to
-			// world space inside the wrapped mini-programs).
-			if (!Filter.bSkipRootMotionConversion && !MixerEntry->bIsTransition)
-			{
-				TOptional<FAnimNextConvertRootMotionToWorldSpaceTask> SpaceTask =
-					BuildSpaceConversionTask(*MixerEntry, Context, bRootComponentHasKeyedTransform);
-				if (SpaceTask.IsSet())
+				const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry = FinalEntries[Index];
+				if (MixerEntry->Priority != Priority)
 				{
-					if (Filter.CaptureAnimSpaceRoot)
-					{
-						SpaceTask->CaptureAnimSpaceRoot = Filter.CaptureAnimSpaceRoot;
-					}
-					Program->AppendTask(MoveTemp(SpaceTask.GetValue()));
+					break;
+				}
+				if (MixerEntry->bAdditive && MixerEntry->EvalTask.IsValid())
+				{
+					AppendEntryEvaluation(MixerEntry);
+					Program->AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(MixerEntry->EasingWeight));
 				}
 			}
+		}
+		else
+		{
+			// Count non-additive entries for weighted average decision
+			float AccumulatedGroupWeight = 1.f;
+			const bool bNeedsSeparateWeightStack = LookaheadComputeAccumulatedWeight(Index, Priority, bBackwardsCompat, AccumulatedGroupWeight);
 
-			if (MixerEntry->bRequiresBlend)
+			double MaxSectionWeight = 0.0;
+			bool bIsFirstAbsoluteBlend = true;
+
+			for ( ; Index < NumEntries; ++Index)
 			{
+				const TSharedPtr<FMovieSceneAnimMixerEntry>& MixerEntry = FinalEntries[Index];
+				if (MixerEntry->Priority != Priority)
+				{
+					break;
+				}
+
+				if (!MixerEntry->EvalTask.IsValid())
+				{
+					continue;
+				}
+
 				if (MixerEntry->bAdditive)
 				{
-					Program->AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(MixerEntry->PoseWeight));
+					// Additives are applied after the absolute result
+					AppendEntryEvaluation(MixerEntry);
+					Program->AppendTask(FAnimNextApplyAdditiveKeyframeTask::Make(MixerEntry->EasingWeight));
+					continue;
 				}
-				else if (bNeedsSeparateWeightStack)
+
+				const double IntraWeight = bBackwardsCompat ? MixerEntry->CombinedWeight : MixerEntry->EasingWeight;
+
+				if (bNeedsSeparateWeightStack && FMath::IsNearlyZero(IntraWeight, KINDA_SMALL_NUMBER))
+				{
+					continue;
+				}
+
+				MaxSectionWeight = FMath::Max(MaxSectionWeight, MixerEntry->SectionWeight);
+
+				AppendEntryEvaluation(MixerEntry);
+
+				// Intra-layer blending (weighted average among overlapping sections)
+				if (bNeedsSeparateWeightStack)
 				{
 					if (bIsFirstAbsoluteBlend)
 					{
 						bIsFirstAbsoluteBlend = false;
-						Program->AppendTask(FAnimNextBlendOverwriteKeyframeWithScaleTask::Make(MixerEntry->PoseWeight / AccumulatedPriorityWeight));
+						Program->AppendTask(FAnimNextBlendOverwriteKeyframeWithScaleTask::Make(
+							static_cast<float>(IntraWeight / AccumulatedGroupWeight)));
 					}
 					else
 					{
-						Program->AppendTask(FMovieSceneAccumulateAbsoluteBlendTask::Make(MixerEntry->PoseWeight / AccumulatedPriorityWeight));
+						Program->AppendTask(FMovieSceneAccumulateAbsoluteBlendTask::Make(
+							static_cast<float>(IntraWeight / AccumulatedGroupWeight)));
 					}
 				}
-				else
+			}
+
+			if (bNeedsSeparateWeightStack)
+			{
+				Program->AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
+				LayerWeight = bBackwardsCompat ? 1.0 : MaxSectionWeight;
+			}
+			else
+			{
+				// Single entry: combined weight (easing × section weight) controls
+				// the blend with the base/lower layer
+				LayerWeight = PeekEntry->CombinedWeight;
+			}
+		}
+
+		// ---- Level 2: Inter-layer blend ----
+		// Blend this layer's result with what's below on the stack.
+		TSharedPtr<FAnimNextEvaluationTask> LayerBlendTask;
+		if (Layer.IsValid() && Context.LayerBlendTaskMap)
+		{
+			if (const FLayerBlendTaskBuilder* Builder = Context.LayerBlendTaskMap->Find(Layer))
+			{
+				if (Builder->IsValid())
 				{
-					if (MixerEntry->BlendTask.IsValid())
-					{
-						Program->AppendTaskPtr(MixerEntry->BlendTask.Pin());
-						MixerEntry->BlendTask = nullptr;
-						// Per-bone mask blends can leave rotations un-normalized.
-						Program->AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
-					}
-					else
-					{
-						Program->AppendTask(FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(MixerEntry->PoseWeight));
-					}
+					LayerBlendTask = Builder->Build(LayerWeight);
 				}
 			}
 		}
 
-		if (bNeedsSeparateWeightStack)
+		if (LayerBlendTask)
 		{
+			Program->AppendTaskPtr(LayerBlendTask);
 			Program->AppendTask(FAnimNextNormalizeKeyframeRotationsTask());
-			constexpr float WeightedAverageBlendWeight = 1.f;
-			Program->AppendTask(FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(WeightedAverageBlendWeight));
+		}
+		else
+		{
+			Program->AppendTask(FAnimNextBlendTwoKeyframesPreserveRootMotionTask::Make(LayerWeight));
 		}
 	}
 
@@ -622,6 +699,8 @@ namespace UE::MovieScene
 			TSharedPtr<FMovieSceneAnimMixerEntry> MixerEntry,
 			const FMovieSceneRootMotionSettings* RootMotionSettings,
 			const double* WeightAndEasings,
+			const double* EasingResult,
+			const double* WeightResult,
 			const FTransform* BoneMatchTransform,
 			const FFrameTime* OptEvalTime)
 		{
@@ -629,8 +708,19 @@ namespace UE::MovieScene
 			{
 				MixerEntry->EvalTask = Task;
 
-				// If bSkipPoseWeight is set, use 1.0 for weight
-				MixerEntry->PoseWeight = (MixerEntry->bSkipPoseWeight || !WeightAndEasings) ? 1.0 : *WeightAndEasings;
+				if (MixerEntry->bSkipPoseWeight)
+				{
+					MixerEntry->CombinedWeight = 1.0;
+					MixerEntry->EasingWeight = 1.0;
+					MixerEntry->SectionWeight = 1.0;
+				}
+				else
+				{
+					const double Combined = WeightAndEasings ? *WeightAndEasings : 1.0;
+					MixerEntry->CombinedWeight = Combined;
+					MixerEntry->EasingWeight = EasingResult ? *EasingResult : Combined;
+					MixerEntry->SectionWeight = WeightResult ? *WeightResult : 1.0;
+				}
 
 				if (RootMotionSettings)
 				{
@@ -668,64 +758,6 @@ namespace UE::MovieScene
 		}
 	};
 
-	struct FGatherBlendTasks
-	{
-		TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, TWeakPtr<FMovieSceneAnimMixerEntry>>* EntriesByLayer;
-
-		FGatherBlendTasks(TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, TWeakPtr<FMovieSceneAnimMixerEntry>>* InEntriesByLayer)
-			: EntriesByLayer(InEntriesByLayer)
-		{
-		}
-		~FGatherBlendTasks()
-		{
-		}
-		void ForEachEntity(TObjectPtr<UMovieSceneAnimationMixerLayer> MixerLayer, const TInstancedStruct<FMovieSceneAnimMixerBlendProviderData>& BlendData, const double* WeightAndEasing) const
-		{
-			const double Weight = WeightAndEasing ? *WeightAndEasing : 1.0f;
-			for (TObjectPtr<UObject> DecorationPtr : MixerLayer.Get()->GetDecorations())
-			{
-				if (IAnimMixerBlendProviderDecoration* BlendProviderDecoration = Cast<IAnimMixerBlendProviderDecoration>(DecorationPtr))
-				{
-					if (FMovieSceneAnimMixerBlendProvider* BlendProvider = BlendProviderDecoration->GetBlendProvider())
-					{
-						BlendProvider->RegisterTaskData(BlendData, Weight);
-					}
-				}
-			}
-		}
-		void PostTask()
-		{
-			TArray<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>> MixerLayers;
-			EntriesByLayer->GetKeys(MixerLayers);
-			for (TWeakObjectPtr<UMovieSceneAnimationMixerLayer> MixerLayerKey : MixerLayers)
-			{
-				const TWeakPtr<FMovieSceneAnimMixerEntry>* Entry = EntriesByLayer->Find(MixerLayerKey);
-
-				const UMovieSceneAnimationMixerLayer* MixerLayer = MixerLayerKey.Get();
-				if (!MixerLayer)
-				{
-					continue;
-				}
-				for (TObjectPtr<UObject> DecorationPtr : MixerLayer->GetDecorations())
-				{
-					if (IAnimMixerBlendProviderDecoration* BlendProviderDecoration = Cast<IAnimMixerBlendProviderDecoration>(DecorationPtr))
-					{
-						if (FMovieSceneAnimMixerBlendProvider* BlendProvider = BlendProviderDecoration->GetBlendProvider())
-						{
-							if (Entry && Entry->IsValid() && BlendProvider)
-							{
-								Entry->Pin()->BlendTask = BlendProvider->GetBlendTask();
-								// Only one blend task per provider. The first blend provider is the one to be used.
-								break;
-							}
-						}
-					}
-				}
-			}
-			MixerLayers.Reset();
-		}
-	};
-
 	struct FEvaluateAnimMixers
 	{
 		TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* Mixers;
@@ -735,6 +767,9 @@ namespace UE::MovieScene
 		UMovieSceneEntitySystemLinker* Linker;
 		UMovieSceneAnimMixerSystem* MixerSystem;
 
+		// Layer blend task builders grouped by BoundObjectKey → {MixerLayer → Builder}
+		TMap<FObjectKey, TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>> LayerBlendBuilders;
+
 		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers, TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InRootMotions, UMovieSceneEntitySystemLinker* InLinker, UMovieSceneAnimMixerSystem* InMixerSystem)
 			: Mixers(InMixers)
 			, RootMotions(InRootMotions)
@@ -743,6 +778,28 @@ namespace UE::MovieScene
 		{
 			RootMotionSystem = InLinker->FindSystem<UMovieSceneRootMotionSystem>();
 			TransformOriginSystem = InLinker->FindSystem<UMovieSceneTransformOriginSystem>();
+		}
+
+		void PreTask()
+		{
+			// Build layer blend task lookup from entities produced by the mask system
+			// (or other blend providers).
+			FBuiltInComponentTypes* BuiltInComponents = FBuiltInComponentTypes::Get();
+			FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
+			FEntityTaskBuilder()
+			.Read(BuiltInComponents->BoundObjectKey)
+			.Read(AnimMixerComponents->MixerLayer)
+			.Read(AnimMixerComponents->LayerBlendTask)
+			.FilterNone({ BuiltInComponents->Tags.NeedsUnlink })
+			.Iterate_PerEntity(&Linker->EntityManager,
+				[this](FObjectKey BoundObjectKey, TObjectPtr<UMovieSceneAnimationMixerLayer> MixerLayer, const FLayerBlendTaskBuilder& Builder)
+				{
+					if (MixerLayer && Builder.IsValid())
+					{
+						LayerBlendBuilders.FindOrAdd(BoundObjectKey).Add(MixerLayer, Builder);
+					}
+				}
+			);
 		}
 
 		// Get an InstanceHandle from the mixer's entries (any valid entry will do).
@@ -783,6 +840,11 @@ namespace UE::MovieScene
 			BuildContext.TransformOriginSystem = TransformOriginSystem;
 			BuildContext.Linker = Linker;
 			BuildContext.Component = Component;
+
+			// Look up layer blend builders for this bound object
+			const TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>* BlendMap =
+				LayerBlendBuilders.Find(MeshComponent.GetObject());
+			BuildContext.LayerBlendTaskMap = BlendMap;
 
 			// Apply bake filter from the bake target if present.
 			FProgramBuildFilter BuildFilter;
@@ -1349,16 +1411,14 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 
 				FMovieSceneAnimMixerEntry* Entry = InOutMixerEntry.Get();
 
-				if (MixerLayer && MixerLayer->Get())
-				{
-					EntriesByLayer.Add(*MixerLayer, InOutMixerEntry);
-				}
-
 				Entry->InstanceHandle = InstanceHandle;
 				Entry->EntityID = EntityID;
 				Entry->EvalTask = Task;
 				Entry->Priority = Priority;
-				Entry->PoseWeight = 0;
+				Entry->CombinedWeight = 0;
+				Entry->EasingWeight = 0;
+				Entry->SectionWeight = 1.0;
+				Entry->MixerLayer = (MixerLayer && MixerLayer->Get()) ? *MixerLayer : nullptr;
 				Entry->EntityOwner = EntityOwner ? *EntityOwner : FObjectKey();
 				if (RootMotionSettings)
 				{
@@ -1398,7 +1458,6 @@ void UMovieSceneAnimMixerSystem::OnRun(FSystemTaskPrerequisites& InPrerequisites
 				}
 				const FComponentMask& Type = Linker->EntityManager.GetEntityType(EntityID);
 				Entry->bAdditive = Type.Contains(BuiltInComponents->Tags.AdditiveAnimation);
-				Entry->bRequiresBlend = Type.Contains(AnimMixerComponents->Tags.RequiresBlending);
 				Entry->bSkipPoseWeight = Type.Contains(AnimMixerComponents->Tags.SkipPoseWeight);
 				Entry->MirrorTable = OptMirrorDataTable ? *OptMirrorDataTable : nullptr;
 				Entry->bIsTransition = Type.Contains(AnimMixerComponents->Tags.Transition);
@@ -1589,17 +1648,12 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 		.Write(AnimMixerComponents->MixerEntry)
 		.ReadOptional(AnimMixerComponents->RootMotionSettings)
 		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
+		.ReadOptional(BuiltInComponents->EasingResult)
+		.ReadOptional(BuiltInComponents->WeightResult)
 		.ReadOptional(AnimMixerComponents->BoneMatchTransform)
 		.ReadOptional(BuiltInComponents->EvalTime)
 		.FilterNone({BuiltInComponents->Tags.NeedsUnlink, BuiltInComponents->Tags.Ignored})
 		.Schedule_PerEntity<FUpdateTaskEntities>(&Linker->EntityManager, TaskScheduler);
-
-	FTaskID BlendFinderTask = FEntityTaskBuilder()
-		.Read(AnimMixerComponents->MixerLayer)
-		.Read(AnimMixerComponents->BlendProviderData)
-		.ReadOptional(BuiltInComponents->WeightAndEasingResult)
-		.FilterNone({BuiltInComponents->Tags.NeedsLink, BuiltInComponents->Tags.Ignored})
-		.Schedule_PerEntity<FGatherBlendTasks>(&Linker->EntityManager, TaskScheduler, &EntriesByLayer);
 
 	// For each mixer, build the evaluation program task list.
 	FTaskID MixTask = FEntityTaskBuilder()
@@ -1610,7 +1664,6 @@ void UMovieSceneAnimMixerSystem::OnSchedulePersistentTasks(UE::MovieScene::IEnti
 		.Schedule_PerEntity<FEvaluateAnimMixers>(&Linker->EntityManager, TaskScheduler, &Mixers, &RootMotionByObject, Linker, this);
 
 	TaskScheduler->AddPrerequisite(UpdateTask, MixTask);
-	TaskScheduler->AddPrerequisite(BlendFinderTask, MixTask);
 }
 
 void UMovieSceneAnimMixerSystem::OnCleanTaggedGarbage()

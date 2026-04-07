@@ -89,8 +89,7 @@ struct FSkeletalAnimMixerMutation : IMovieSceneEntityMutation
 			AnimMixerComponents->Task,
 			AnimMixerComponents->MixerEntry,
 			AnimMixerComponents->RootMotionSettings,
-			AnimMixerComponents->MirrorTable,
-			AnimMixerComponents->Tags.RequiresBlending
+			AnimMixerComponents->MirrorTable
 		});
 	}
 

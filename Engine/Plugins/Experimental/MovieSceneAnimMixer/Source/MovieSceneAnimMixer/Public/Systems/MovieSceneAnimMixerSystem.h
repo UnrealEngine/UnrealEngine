@@ -30,22 +30,27 @@ struct FMovieSceneAnimMixerEntry
 
 	TWeakPtr<FMovieSceneAnimMixer> WeakMixer;
 	TSharedPtr<FAnimNextEvaluationTask> EvalTask;
-	TWeakPtr<FAnimNextEvaluationTask> BlendTask;
 	/** Shared pointer to the root motion for this entry if it came from a FMovieSceneRootMotionSettings on a mixer
 	 * @note: Only to be used for lifetime management to keep FMovieSceneAnimMixer::WeakRootMotion alive!
 	 *        This may be null even if the result of the mix still has root motion */
 	TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionLifetimeReference;
 	TOptional<FMovieSceneRootMotionSettings> RootMotionSettings;
-	double PoseWeight = 1.0;
+	/** Combined weight and easing (WeightResult * EasingResult). Used for backwards-compat weighted average. */
+	double CombinedWeight = 1.0;
+	/** Easing-only weight from section overlap. Controls intra-layer blending when using mixer track. */
+	double EasingWeight = 1.0;
+	/** Section weight (from weight channel). Contributes to inter-layer blend weight. */
+	double SectionWeight = 1.0;
 	int32 Priority = 0;
 	bool bAdditive = false;
-	bool bRequiresBlend = true;
 	bool bSkipPoseWeight = false;
 	TObjectPtr<UMirrorDataTable> MirrorTable;
 	UE::MovieScene::FMovieSceneEntityID EntityID;
 	UE::MovieScene::FInstanceHandle InstanceHandle;
 	/** The section or track that owns this entity - used for transition section lookups */
 	FObjectKey EntityOwner;
+	/** The mixer layer this entry belongs to (null for backwards-compat standalone tracks) */
+	TWeakObjectPtr<UMovieSceneAnimationMixerLayer> MixerLayer;
 	/** True if this entry is from a transition section */
 	bool bIsTransition = false;
 
@@ -189,9 +194,6 @@ private:
 
 	// Map of animation mixers
 	TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>> Mixers;
-
-	// Map of animation mixers by layer.
-	TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, TWeakPtr<FMovieSceneAnimMixerEntry>> EntriesByLayer;
 
 	// Map of Root Motion data for each object
 	TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>> RootMotionByObject;
