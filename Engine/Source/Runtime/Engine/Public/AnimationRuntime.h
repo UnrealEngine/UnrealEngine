@@ -305,6 +305,16 @@ public:
 		/*out*/ FAnimationPoseData& OutAnimationPoseData);
 
 	/**
+	 * Blends two poses together where the first pose is already in the output buffer (in-place).
+	 * The first pose is scaled by WeightOfPoseOne, then the second pose is accumulated with (1 - WeightOfPoseOne).
+	 * This avoids one pose allocation compared to BlendTwoPosesTogether.
+	 */
+	static ENGINE_API void BlendTwoPosesTogetherInPlace(
+		FAnimationPoseData& InOutPoseOneData,
+		const FAnimationPoseData& SourcePoseTwoData,
+		const float WeightOfPoseOne);
+
+	/**
 	* Blends together a set of poses, each with a given weight.
 	* This function is for BlendSpace per bone blending. BlendSampleDataCache contains the weight information
 	*

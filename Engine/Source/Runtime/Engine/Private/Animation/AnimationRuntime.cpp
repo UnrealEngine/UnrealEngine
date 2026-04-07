@@ -524,6 +524,32 @@ void FAnimationRuntime::BlendTwoPosesTogether(const FAnimationPoseData& SourcePo
 	UE::Anim::Attributes::BlendAttributes({ SourcePoseOneData.GetAttributes(), SourcePoseTwoData.GetAttributes() }, { WeightOfPoseOne, WeightOfPoseTwo }, { 0, 1 }, OutAttributes);
 }
 
+void FAnimationRuntime::BlendTwoPosesTogetherInPlace(FAnimationPoseData& InOutPoseOneData, const FAnimationPoseData& SourcePoseTwoData, const float WeightOfPoseOne)
+{
+	FCompactPose& InOutPose = InOutPoseOneData.GetPose();
+	FBlendedCurve& InOutCurve = InOutPoseOneData.GetCurve();
+	UE::Anim::FStackAttributeContainer& InOutAttributes = InOutPoseOneData.GetAttributes();
+
+	const float WeightOfPoseTwo = 1.f - WeightOfPoseOne;
+
+	// Scale first pose in-place, then accumulate second pose
+	BlendPose<ETransformBlendMode::Overwrite>(InOutPose, InOutPose, WeightOfPoseOne);
+	BlendPose<ETransformBlendMode::Accumulate>(SourcePoseTwoData.GetPose(), InOutPose, WeightOfPoseTwo);
+
+	// Ensure that all of the resulting rotations are normalized
+	InOutPose.NormalizeRotations();
+
+	// Use 3 args Lerp over 2 args in-place LerpTo as this is more performant and the memory overhead is negligible
+	FBlendedCurve TempCurve;
+	TempCurve.Lerp(InOutCurve, SourcePoseTwoData.GetCurve(), WeightOfPoseTwo);
+	InOutCurve = MoveTemp(TempCurve);
+
+	// Use a temporary for attributes to avoid aliasing
+	UE::Anim::FStackAttributeContainer TempAttributes;
+	UE::Anim::Attributes::BlendAttributes({ InOutPoseOneData.GetAttributes(), SourcePoseTwoData.GetAttributes() }, { WeightOfPoseOne, WeightOfPoseTwo }, { 0, 1 }, TempAttributes);
+	InOutAttributes = MoveTemp(TempAttributes);
+}
+
 void FAnimationRuntime::BlendTwoPosesTogetherPerBone(
 		const FCompactPose& SourcePose,
 		const FCompactPose& TargetPose,

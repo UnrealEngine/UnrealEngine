@@ -316,6 +316,22 @@ void FAnimNode_BlendListBase::Evaluate_AnyThread(FPoseContext& Output)
 			// Single full weight pose - pass-through fast common case
 			BlendPose[PosesToEvaluate[0]].Evaluate(Output);
 		}
+		else if (NumPoses == 2 && CurrentBlendProfile == nullptr && FMath::IsNearlyEqual(BlendWeights[PosesToEvaluate[0]] + BlendWeights[PosesToEvaluate[1]], 1.f))
+		{
+			// Fast path for two active poses without blend profile: evaluate first child directly into Output to avoid allocating a third pose.
+			// Requires weights summing to 1.0 since BlendTwoPosesTogetherInPlace derives the second weight as (1 - first weight).
+			const int32 FirstPoseIndex = PosesToEvaluate[0];
+			const int32 SecondPoseIndex = PosesToEvaluate[1];
+
+			BlendPose[FirstPoseIndex].Evaluate(Output);
+
+			FPoseContext Pose2(Output);
+			BlendPose[SecondPoseIndex].Evaluate(Pose2);
+
+			FAnimationPoseData InOutPoseData(Output);
+			const FAnimationPoseData PoseTwoData(Pose2);
+			FAnimationRuntime::BlendTwoPosesTogetherInPlace(InOutPoseData, PoseTwoData, BlendWeights[FirstPoseIndex]);
+		}
 		else
 		{
 			// Scratch arrays for evaluation, stack allocated

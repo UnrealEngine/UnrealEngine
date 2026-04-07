@@ -128,16 +128,15 @@ void FAnimNode_TwoWayBlend::Evaluate_AnyThread(FPoseContext& Output)
 	{
 		if (bAIsRelevant)
 		{
-			FPoseContext Pose1(Output);
-			FPoseContext Pose2(Output);
+			// Evaluate A directly into Output to avoid allocating a third pose
+			A.Evaluate(Output);
 
-			A.Evaluate(Pose1);
+			FPoseContext Pose2(Output);
 			B.Evaluate(Pose2);
 
-			FAnimationPoseData BlendedAnimationPoseData(Output);
-			const FAnimationPoseData AnimationPoseOneData(Pose1);
-			const FAnimationPoseData AnimationPoseTwoData(Pose2);
-			FAnimationRuntime::BlendTwoPosesTogether(AnimationPoseOneData, AnimationPoseTwoData, (1.0f - InternalBlendAlpha), BlendedAnimationPoseData);
+			FAnimationPoseData InOutPoseData(Output);
+			const FAnimationPoseData PoseTwoData(Pose2);
+			FAnimationRuntime::BlendTwoPosesTogetherInPlace(InOutPoseData, PoseTwoData, (1.0f - InternalBlendAlpha));
 		}
 		else
 		{

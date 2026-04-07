@@ -267,19 +267,18 @@ void FAnimNode_MirrorBase::Evaluate_AnyThread(FPoseContext& Output)
 	}
 	else if (FAnimWeight::IsRelevant(BlendAlpha))
 	{
-		FPoseContext UnmirroredPose(Output);
-		Source.Evaluate(UnmirroredPose);
+		// Evaluate directly into Output (unmirrored), copy into MirroredPose and mirror it in place
+		Source.Evaluate(Output);
 
 		FPoseContext MirroredPose(Output);
-		MirroredPose = UnmirroredPose;
-		// @TODO: Make BlendXPosesTogether that can blend in-place to save 3rd pose + unneeded pose copy.
-		// This is a common pattern i.e. FAnimNode_TwoWayBlend.
+		MirroredPose.Pose.CopyBonesFrom(Output.Pose);
+		MirroredPose.Curve.CopyFrom(Output.Curve);
+		MirroredPose.CustomAttributes.CopyFrom(Output.CustomAttributes);
 		MirrorPoseInPlace(MirroredPose);
-		
-		FAnimationPoseData OutAnimationPoseData(Output);
-		const FAnimationPoseData UnmirroredPoseData(UnmirroredPose);
+
+		FAnimationPoseData InOutPoseData(Output);
 		const FAnimationPoseData MirroredPoseData(MirroredPose);
-		FAnimationRuntime::BlendTwoPosesTogether(UnmirroredPoseData, MirroredPoseData, (1.0f - BlendAlpha), OutAnimationPoseData);
+		FAnimationRuntime::BlendTwoPosesTogetherInPlace(InOutPoseData, MirroredPoseData, (1.0f - BlendAlpha));
 	}
 	else
 	{
