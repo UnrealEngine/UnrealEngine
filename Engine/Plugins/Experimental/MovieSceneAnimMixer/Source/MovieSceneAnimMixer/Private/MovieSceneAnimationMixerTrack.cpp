@@ -1305,8 +1305,9 @@ void UMovieSceneAnimationMixerTrack::AddSectionWithAutoRow(UMovieSceneSection* S
 	// Assign next available row
 	Section->SetRowIndex(NextRowIndex);
 
-	// Add the section
-	AddSection(*Section);
+	// Add the section via FSectionParameter to ensure OnSectionAddedImpl is called,
+	// which assigns the section to a mixer layer so it appears in the UI.
+	UMovieSceneTrack::AddSection(FSectionParameter{*Section});
 }
 
 int32 UMovieSceneAnimationMixerTrack::ComputeNextAvailableRowIndex() const

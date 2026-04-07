@@ -458,8 +458,8 @@ FKeyPropertyResult FStitchAnimTrackEditor::AddKeyInternal(FFrameNumber KeyTime, 
 		// If a callback is provided (mixer case), create the section directly and let the callback handle adding it
 		if (InSectionCallback)
 		{
-			// Create section (outer will be set properly when callback adds it to track)
-			UMovieSceneStitchAnimSection* NewSection = NewObject<UMovieSceneStitchAnimSection>(GetTransientPackage(), NAME_None, RF_Transactional);
+			// Create section with the track as outer so MakeSectionInterface can find the mixer track
+			UMovieSceneStitchAnimSection* NewSection = NewObject<UMovieSceneStitchAnimSection>(Track, NAME_None, RF_Transactional);
 			NewSection->StitchDatabase = PoseSearchDatabase;
 
 			// Set up default section timing (duplicating what AddNewAnimationOnRow does)
@@ -535,7 +535,7 @@ void FStitchAnimTrackEditor::PopulateAddMixerItemMenu(FMenuBuilder& MenuBuilder,
 			{
 				// Use the specified row index
 				Section->SetRowIndex(RowIndex);
-				CommonTrack->AddSection(*Section);
+				static_cast<UMovieSceneTrack*>(CommonTrack)->AddSection(UMovieSceneTrack::FSectionParameter{*Section});
 			}
 			else
 			{
