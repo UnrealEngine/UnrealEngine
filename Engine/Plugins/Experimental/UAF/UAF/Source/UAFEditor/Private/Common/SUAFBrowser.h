@@ -19,6 +19,8 @@ namespace UE::UAF::Editor
 	class IUAFAssetPreview;
 };
 
+class STaggedAssetBrowser;
+class UTaggedAssetBrowserSection;
 struct FAssetPickerConfig;
 class SHorizontalBox;
 
@@ -63,6 +65,20 @@ private:
 
 private:
 
+	/** Used for UToolMenu registration of add menu. */
+	static FName AddNewMenuName;
+
+	/** How AddButton should appear based on filter(s) active. */
+	enum class EUAFAddButtonMode 
+	{ 
+		AddOnly, 
+		ImportOnly,
+		Both, 
+		Default 
+	};
+
+private:
+
 	/** Callback to override asset picker configs for our tagged asset browser */
 	void OnOverrideAssetPickerConfig(FAssetPickerConfig& Config);
 
@@ -80,6 +96,36 @@ private:
 
 	/** Callback for when dock to drawer button is pressed. Hides all drawers and invokes docked browser tab. */
 	FReply OnDockDrawerButtonClicked();
+
+	/** Callback for when the active tagged asset browser section changes. Rebuilds add/import buttons. */
+	void OnActiveSectionChanged(const UTaggedAssetBrowserSection* NewSection);
+
+	/** Callback for when the primary filter tree selection changes. Rebuilds add/import buttons. */
+	void OnPrimaryFilterSelectionChanged();
+
+	/** Builds the add/import button(s) appropriate for the current active section. */
+	TSharedRef<SWidget> BuildAddImportButtons();
+
+	/** Generates the add menu widget for the per-instance ToolMenu. */
+	TSharedRef<SWidget> BuildAddMenu();
+
+	/** Shows a modal dialog to name the new asset, then creates it if confirmed. */
+	void CreateAssetWithNameDialog(UClass* InFactoryClass, const FText& AssetTypeName);
+
+	/** Overload that accepts a pre-configured factory (e.g. UBlueprintFactory with ParentClass already set). */
+	void CreateAssetWithNameDialog(UFactory* InFactory, const FText& AssetTypeName);
+
+	/** Opens the OS import dialog targeting the current asset folder. */
+	FReply OnImportButtonClicked();
+
+	/** Returns the package folder path to use for asset creation/import. */
+	FString GetNewAssetPath() const;
+
+	/** Collects UClass pointers from the currently selected primary filter items in the tagged asset browser. */
+	TArray<UClass*> GetCurrentSectionFilterClasses() const;
+
+	/** Determines which button(s) to show based on which section classes have creatable factories. */
+	EUAFAddButtonMode GetAddButtonMode(const TArray<UClass*>& SectionClasses) const;
 
 private:
 
@@ -99,6 +145,15 @@ private:
 
 	/** App Hosting this Browser, to query settings against */
 	TWeakPtr<UE::Workspace::IWorkspaceEditor> WeakHostingApp = nullptr;
+
+	/** The tagged asset browser widget, kept so we can query GetActiveSection() directly. */
+	TWeakPtr<STaggedAssetBrowser> TaggedAssetBrowserWidgetWeak;
+
+	/** The currently active section, updated via OnActiveSectionChanged. */
+	TWeakObjectPtr<const UTaggedAssetBrowserSection> CurrentActiveSection;
+
+	/** Container for the add/import button(s). Rebuilt reactively on section change. */
+	TSharedPtr<SHorizontalBox> AddImportButtonContainer;
 
 	/** Current Tab host type, so we can resturucture layout based on how this tab is being hosted (Sidebar / statusbar / etc). */
 	ETabState::Type TabState = ETabState::ClosedTab;

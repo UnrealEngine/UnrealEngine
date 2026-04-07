@@ -15,10 +15,13 @@
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed" : false,
-	"Plugins":
-	[
+	"Plugins": [
 		{
 			"Name": "RigVM",
+			"Enabled": true
+		},
+		{
+			"Name": "ContentBrowserAssetDataSource",
 			"Enabled": true
 		},
 		{
