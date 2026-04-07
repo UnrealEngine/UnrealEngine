@@ -47,6 +47,8 @@ struct FMassVisualizationMeshFragment : public FMassConstSharedFragment
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	int32 TranslucencySortPriority = 0;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
+	FLightingChannels LightingChannels;
+	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	uint8 HiddenInGame : 1 = false;
 	UPROPERTY(VisibleAnywhere, Category = Mesh)
 	uint8 CastShadow : 1 = true;
