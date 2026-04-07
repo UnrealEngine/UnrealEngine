@@ -7,17 +7,18 @@ public class ModelContextProtocolEditor : ModuleRules
 	public ModelContextProtocolEditor(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
-		
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"Core", 
+				"Core",
 				"AssetDefinition",
 				"EngineAssetDefinitions",
-				"ModelContextProtocol", 
+				"ModelContextProtocol",
+				"ModelContextProtocolEngine",
 				"Blutility"
 			});
-			
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -28,10 +29,15 @@ public class ModelContextProtocolEditor : ModuleRules
 				"ToolMenus",
 				"CoreUObject",
 				"Engine",
+				"Json",
+				"JsonUtilities",
 				"Slate",
-				"SlateCore", 
-				"ModelContextProtocol",
-				"KismetCompiler"
+				"SlateCore",
+				"BlueprintGraph",
+				"DeveloperSettings",
+				"JsonUtilitiesEditor",
+				"KismetCompiler",
+				"ToolsetRegistry"
 			});
 	}
 }

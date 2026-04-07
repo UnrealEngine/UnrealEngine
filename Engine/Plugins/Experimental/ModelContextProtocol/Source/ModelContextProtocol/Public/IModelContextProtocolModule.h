@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "ModelContextProtocol.h"
 #include "Modules/ModuleManager.h"
 
+class FModelContextProtocolServer;
 struct IModelContextProtocolResourceProvider;
 struct IModelContextProtocolTool;
 
@@ -54,6 +56,15 @@ public:
 	 * providers to re-add tools.
 	 */
 	virtual void RefreshTools() = 0;
+
+	/** Returns the MCP server instance, or nullptr if not created. */
+	[[nodiscard]] virtual FModelContextProtocolServer* GetServer() = 0;
+
+	/** Creates and starts the MCP HTTP server on the specified port and URL path. */
+	virtual void StartServer(uint32 Port = UE::ModelContextProtocol::DefaultServerPort, const FString& UrlPath = UE::ModelContextProtocol::DefaultServerUrlPath) = 0;
+
+	/** Stops and destroys the MCP HTTP server. */
+	virtual void StopServer() = 0;
 
 	/**
 	 * Returns current list of registered resource providers.

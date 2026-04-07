@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "Engine/EngineBaseTypes.h"
 #include "JsonDomBuilder.h"
 #include "Misc/Base64.h"
 #include "Templates/SharedPointer.h"

@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ModelContextProtocolEngineSubsystem.h"
 #include "IModelContextProtocolModule.h"
 #include "IModelContextProtocolTool.h"
 #include "IModelContextProtocolResourceProvider.h"
@@ -12,7 +11,6 @@
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
-#include "Engine/Engine.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -21,8 +19,7 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 
-BEGIN_DEFINE_SPEC(FModelContextProtocolEngineSubsystemTests, "AI.ModelContextProtocol.EngineSubsystem", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
-	UModelContextProtocolEngineSubsystem* Subsystem;
+BEGIN_DEFINE_SPEC(FModelContextProtocolServerTests, "AI.ModelContextProtocol.Server", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
 	FString SessionId;
 	TSharedPtr<FMockModelContextProtocolTool> MockTool;
 	TArray<TSharedPtr<FMockModelContextProtocolTool>> AdditionalMockTools;
@@ -112,15 +109,14 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolEngineSubsystemTests, "AI.ModelContextPro
 		});
 		DeleteRequest->ProcessRequest();
 	}
-END_DEFINE_SPEC(FModelContextProtocolEngineSubsystemTests)
+END_DEFINE_SPEC(FModelContextProtocolServerTests)
 
-void FModelContextProtocolEngineSubsystemTests::Define()
+void FModelContextProtocolServerTests::Define()
 {
 	using namespace UE::ModelContextProtocol::Tests;
 
 	BeforeEach([this]()
 	{
-		Subsystem = GEngine ? GEngine->GetEngineSubsystem<UModelContextProtocolEngineSubsystem>() : nullptr;
 		MockTool = MakeShared<FMockModelContextProtocolTool>();
 		MockResourceProvider = MakeShared<FMockModelContextProtocolResourceProvider>();
 		SessionId.Reset();

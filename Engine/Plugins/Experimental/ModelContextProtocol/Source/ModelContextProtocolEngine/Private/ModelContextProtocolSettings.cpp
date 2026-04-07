@@ -3,6 +3,7 @@
 #include "ModelContextProtocolSettings.h"
 
 #include "Misc/CommandLine.h"
+#include "ModelContextProtocol.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModelContextProtocolSettings)
 
@@ -21,9 +22,13 @@ uint32 UE::ModelContextProtocol::GetServerPortNumber()
 	uint32 Port = 0;
 	if (FParse::Value(FCommandLine::Get(), TEXT("ModelContextProtocolPort="), Port))
 	{
-		return Port;
+		if (Port >= 1 && Port <= 65535)
+		{
+			return Port;
+		}
+		UE_LOG(LogModelContextProtocol, Warning, TEXT("Invalid command-line port %u. Must be 1-65535. Falling back to settings."), Port);
 	}
-	
+
 	return GetDefault<UModelContextProtocolSettings>()->ServerPortNumber;
 }
 

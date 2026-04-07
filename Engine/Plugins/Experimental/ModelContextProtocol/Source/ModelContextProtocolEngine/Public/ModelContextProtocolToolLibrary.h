@@ -11,9 +11,8 @@
 
 #include "ModelContextProtocolToolLibrary.generated.h"
 
-#define UE_API MODELCONTEXTPROTOCOL_API
+#define UE_API MODELCONTEXTPROTOCOLENGINE_API
 
-class UModelContextProtocolEngineSubsystem;
 class UModelContextProtocolToolLibrary;
 struct FModelContextProtocolLibraryTool;
 
@@ -69,7 +68,6 @@ protected:
 	UPROPERTY(VisibleDefaultsOnly, Category = "Model Context Protocol")
 	TMap<FName, FModelContextProtocolFunctionMetaData> FunctionMetaData;
 
-	TWeakObjectPtr<UModelContextProtocolEngineSubsystem> Subsystem;
 	TArray<TSharedRef<FModelContextProtocolLibraryTool>> Tools;
 
 #if WITH_EDITOR

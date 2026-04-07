@@ -8,6 +8,9 @@ public class ModelContextProtocolEditorTests : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 
+		// Include paths for shared test utilities and mocks from ModelContextProtocolTests
+		PrivateIncludePaths.Add(System.IO.Path.Combine(PluginDirectory, "Source", "ModelContextProtocolTests", "Private"));
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
@@ -19,7 +22,14 @@ public class ModelContextProtocolEditorTests : ModuleRules
 			{
 				"CoreUObject",
 				"Engine",
-				"ModelContextProtocol"
+				"Json",
+				"JsonUtilities",
+				"HTTPServer",
+				"HTTP",
+				"ModelContextProtocol",
+				"ModelContextProtocolEngine",
+				"ModelContextProtocolEditor",
+				"ModelContextProtocolTests"
 			});
 
 		if (Target.bBuildEditor)
@@ -32,7 +42,7 @@ public class ModelContextProtocolEditorTests : ModuleRules
 					"SlateCore",
 					"AssetDefinition",
 					"Blutility",
-					"ModelContextProtocolEditor"
+					"ToolsetRegistry"
 				});
 		}
 	}

@@ -1,9 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ModelContextProtocolMetaData.h"
+#include "ModelContextProtocolEngineMetaData.h"
 
 #include "JsonSchema/JsonSchemaEditorMetadata.h"
 #include "JsonSchema/JsonSchemaPropertyFilter.h"
+#include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
 
 #if WITH_EDITORONLY_DATA
@@ -26,7 +27,6 @@ FModelContextProtocolFunctionMetaData CollectFunctionMetaData(const UFunction* F
 
 	FJsonSchemaEditorMetadata EditorMetadata = FJsonSchemaGeneratorEditor::UStructToJsonSchemaMetadata(Function, PropertyFilter, nullptr);
 
-	// Extract function description from root struct metadata
 	if (EditorMetadata.RootStructMetadata.IsValid())
 	{
 		FString DescriptionString;
@@ -36,13 +36,11 @@ FModelContextProtocolFunctionMetaData CollectFunctionMetaData(const UFunction* F
 		}
 	}
 
-	// Extract WorldContext directly from UFunction metadata (FJsonSchemaGeneratorEditor does not collect this)
 	if (Function->HasMetaData(FBlueprintMetadata::MD_WorldContext))
 	{
 		Result.WorldContext = Function->GetMetaData(FBlueprintMetadata::MD_WorldContext);
 	}
 
-	// Extract per-property metadata
 	for (const auto& [PropertyPath, PropertyMetadataJsonObject] : EditorMetadata.GetPropertyMemberPathToPropertyMetadataMap())
 	{
 		if (!PropertyMetadataJsonObject.IsValid())
@@ -52,14 +50,12 @@ FModelContextProtocolFunctionMetaData CollectFunctionMetaData(const UFunction* F
 
 		FModelContextProtocolPropertyMetaData PropertyMetaData;
 
-		// Description
 		FString DescriptionString;
 		if (PropertyMetadataJsonObject->TryGetStringField(TEXT("description"), DescriptionString) && !DescriptionString.IsEmpty())
 		{
 			PropertyMetaData.Description = FText::FromString(DescriptionString);
 		}
 
-		// Default value - serialize back to string for cookable storage, preserving the original JSON type
 		if (PropertyMetadataJsonObject->HasField(TEXT("default")))
 		{
 			const TSharedPtr<FJsonValue>& DefaultValue = PropertyMetadataJsonObject->Values.FindChecked(TEXT("default"));
@@ -95,14 +91,12 @@ FModelContextProtocolFunctionMetaData CollectFunctionMetaData(const UFunction* F
 			}
 		}
 
-		// ClampMin (stored as "minimum")
 		double MinValue;
 		if (PropertyMetadataJsonObject->TryGetNumberField(TEXT("minimum"), MinValue))
 		{
 			PropertyMetaData.ClampMin = MinValue;
 		}
 
-		// ClampMax (stored as "maximum")
 		double MaxValue;
 		if (PropertyMetadataJsonObject->TryGetNumberField(TEXT("maximum"), MaxValue))
 		{

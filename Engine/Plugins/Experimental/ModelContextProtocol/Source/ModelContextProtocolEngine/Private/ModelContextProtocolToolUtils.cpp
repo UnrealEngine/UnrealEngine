@@ -2,6 +2,8 @@
 
 #include "ModelContextProtocolToolUtils.h"
 #include "ModelContextProtocol.h"
+#include "ModelContextProtocolEngineMetaData.h"
+#include "ModelContextProtocolEngineToolResults.h"
 #include "ModelContextProtocolMetaData.h"
 #include "ModelContextProtocolToolResults.h"
 

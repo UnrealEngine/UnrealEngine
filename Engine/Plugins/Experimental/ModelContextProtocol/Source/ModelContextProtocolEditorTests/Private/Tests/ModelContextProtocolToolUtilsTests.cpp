@@ -7,6 +7,7 @@
 #include "Engine/Texture2D.h"
 #include "GameFramework/Actor.h"
 #include "Sound/SoundWave.h"
+#include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
 #include "Misc/AutomationTest.h"
 
@@ -46,40 +47,26 @@ void FModelContextProtocolToolUtilsTests::Define()
 
 		It("should return Image for UTexture2D object property", [this]()
 		{
-			// Find an FObjectProperty whose class is UTexture2D from engine types
-			// Create a temporary FObjectProperty for testing
+			// Search all loaded classes for an FObjectProperty with PropertyClass == UTexture2D
 			FObjectProperty* TextureProperty = nullptr;
-			for (TFieldIterator<FObjectProperty> It(UStaticMesh::StaticClass()); It; ++It)
+			for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
 			{
-				if (It->PropertyClass == UTexture2D::StaticClass())
+				for (TFieldIterator<FObjectProperty> PropIt(*ClassIt, EFieldIteratorFlags::ExcludeSuper); PropIt; ++PropIt)
 				{
-					TextureProperty = *It;
-					break;
-				}
-			}
-
-			if (TextureProperty)
-			{
-				TSharedPtr<FJsonObject> OutSchema;
-				EModelContextProtocolToolResultType Result = GetToolResultType(TextureProperty, nullptr, OutSchema);
-				TestEqual("Should return Image for UTexture2D property", Result, EModelContextProtocolToolResultType::Image);
-			}
-			else
-			{
-				// If no direct UTexture2D property found on engine types, verify the branching logic
-				// by checking that a non-texture object property does NOT return Image
-				for (TFieldIterator<FObjectProperty> It(AActor::StaticClass()); It; ++It)
-				{
-					if (It->PropertyClass != UTexture2D::StaticClass() && It->PropertyClass != USoundWave::StaticClass())
+					if (PropIt->PropertyClass == UTexture2D::StaticClass())
 					{
-						TSharedPtr<FJsonObject> OutSchema;
-						EModelContextProtocolToolResultType Result = GetToolResultType(*It, nullptr, OutSchema);
-						TestTrue("Non-texture/audio object property should not be Image or Audio",
-							Result != EModelContextProtocolToolResultType::Image && Result != EModelContextProtocolToolResultType::Audio);
+						TextureProperty = *PropIt;
 						break;
 					}
 				}
+				if (TextureProperty) { break; }
 			}
+
+			if (!TestNotNull("Should find a UTexture2D object property on any loaded class", TextureProperty)) { return; }
+
+			TSharedPtr<FJsonObject> OutSchema;
+			EModelContextProtocolToolResultType Result = GetToolResultType(TextureProperty, nullptr, OutSchema);
+			TestEqual("Should return Image for UTexture2D property", Result, EModelContextProtocolToolResultType::Image);
 		});
 
 		It("should return StructuredContent for struct properties that are not text/image/audio", [this]()
@@ -101,18 +88,21 @@ void FModelContextProtocolToolUtilsTests::Define()
 		It("should return Text for FSoftObjectProperty", [this]()
 		{
 			FProperty* SoftObjectProperty = nullptr;
-			for (TFieldIterator<FSoftObjectProperty> It(AActor::StaticClass()); It; ++It)
+			for (TObjectIterator<UClass> ClassIt; ClassIt; ++ClassIt)
 			{
-				SoftObjectProperty = *It;
-				break;
+				for (TFieldIterator<FSoftObjectProperty> PropIt(*ClassIt, EFieldIteratorFlags::ExcludeSuper); PropIt; ++PropIt)
+				{
+					SoftObjectProperty = *PropIt;
+					break;
+				}
+				if (SoftObjectProperty) { break; }
 			}
 
-			if (SoftObjectProperty)
-			{
-				TSharedPtr<FJsonObject> OutSchema;
-				EModelContextProtocolToolResultType Result = GetToolResultType(SoftObjectProperty, nullptr, OutSchema);
-				TestEqual("Should return Text for FSoftObjectProperty", Result, EModelContextProtocolToolResultType::Text);
-			}
+			if (!TestNotNull("Should find a FSoftObjectProperty on any loaded class", SoftObjectProperty)) { return; }
+
+			TSharedPtr<FJsonObject> OutSchema;
+			EModelContextProtocolToolResultType Result = GetToolResultType(SoftObjectProperty, nullptr, OutSchema);
+			TestEqual("Should return Text for FSoftObjectProperty", Result, EModelContextProtocolToolResultType::Text);
 		});
 
 		It("should populate OutSchema for StructuredContent results", [this]()

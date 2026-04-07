@@ -23,6 +23,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "ModelContextProtocolEngine",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "ModelContextProtocolEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"

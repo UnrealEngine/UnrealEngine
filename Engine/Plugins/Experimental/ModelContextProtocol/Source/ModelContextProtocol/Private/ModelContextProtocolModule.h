@@ -6,6 +6,7 @@
 
 #include "UObject/GCObject.h"
 
+class FModelContextProtocolServer;
 struct IModelContextProtocolResourceProvider;
 struct IModelContextProtocolTool;
 
@@ -19,12 +20,16 @@ public:
 	virtual bool RemoveTool(const TSharedRef<IModelContextProtocolTool>& Tool) override;
 	virtual FOnRefreshTools& OnRefreshTools() override { return OnRefreshToolsDelegate; }
 	virtual void RefreshTools() override;
-	
+
+	[[nodiscard]] virtual FModelContextProtocolServer* GetServer() override;
+	virtual void StartServer(uint32 Port = UE::ModelContextProtocol::DefaultServerPort, const FString& UrlPath = UE::ModelContextProtocol::DefaultServerUrlPath) override;
+	virtual void StopServer() override;
+
 	virtual const TArray<TSharedRef<IModelContextProtocolResourceProvider>>& GetResourceProviders() const override;
 	virtual void AddResourceProvider(const TSharedRef<IModelContextProtocolResourceProvider>& ResourceProvider) override;
 	virtual bool RemoveResourceProvider(const TSharedRef<IModelContextProtocolResourceProvider>& ResourceProvider) override;
 	//~ End IModelContextProtocolModule implementation
-	
+
 	//~ Begin IModuleInterface implementation
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
@@ -39,4 +44,6 @@ protected:
 	FOnRefreshTools OnRefreshToolsDelegate;
 	TArray<TSharedRef<IModelContextProtocolTool>> Tools;
 	TArray<TSharedRef<IModelContextProtocolResourceProvider>> ResourceProviders;
+	TUniquePtr<FModelContextProtocolServer> Server;
+	FDelegateHandle OnRefreshToolsDelegateHandle;
 };

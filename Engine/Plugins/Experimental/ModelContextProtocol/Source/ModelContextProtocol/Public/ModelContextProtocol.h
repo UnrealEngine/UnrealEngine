@@ -42,14 +42,33 @@ namespace UE::ModelContextProtocol
 		return ProtocolVersion;
 	}
 
+	static constexpr uint32 DefaultServerPort = 8000;
+	static constexpr const TCHAR* DefaultServerUrlPath = TEXT("/mcp");
+
+	/** Tool name validation result per MCP spec (2025-11-25). */
+	enum class EToolNameValidation : uint8
+	{
+		Valid,
+		Empty,
+		ExceedsMaxLength,
+		InvalidCharacters
+	};
+
+	/**
+	 * Validates a tool name per MCP spec (2025-11-25) tool name rules.
+	 * Names SHOULD be 1-128 chars using only A-Z, a-z, 0-9, underscore, hyphen, and dot.
+	 * @see https://modelcontextprotocol.io/specification/2025-11-25/server/tools#tool-names
+	 */
+	UE_API EToolNameValidation ValidateToolName(const FString& ToolName);
+
 	static constexpr const TCHAR* PODWrapperResultPropertyName = TEXT("result");
 
 	static constexpr const TCHAR* ContentTypeEventStream = TEXT("text/event-stream");
 
 	// CVars
-	extern bool bWrapPODResultsInObject; 
-	extern bool bAudioResultOggFormat;
-	extern float ProgressIntervalSeconds;
+	UE_API extern bool bWrapPODResultsInObject;
+	UE_API extern bool bAudioResultOggFormat;
+	UE_API extern float ProgressIntervalSeconds;
 	UE_API extern int32 PaginationPageSize;
 }
 

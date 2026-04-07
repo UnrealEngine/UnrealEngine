@@ -2,16 +2,23 @@
 
 #include "ModelContextProtocolToolAsyncAction.h"
 #include "IModelContextProtocolModule.h"
+#include "ModelContextProtocolEngineMetaData.h"
 #include "ModelContextProtocolSession.h"
 #include "ModelContextProtocolToolUtils.h"
 
 #include "Engine/Engine.h"
+#include "Engine/World.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonSchema/JsonSchemaPropertyFilter.h"
 
 #if WITH_EDITORONLY_DATA
 #include "JsonSchema/JsonSchemaGeneratorEditor.h"
 #endif // WITH_EDITORONLY_DATA
+
+#if WITH_EDITOR
+#include "Editor/EditorEngine.h"
+#endif
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ModelContextProtocolToolAsyncAction)
 
@@ -109,7 +116,6 @@ void UModelContextProtocolToolAsyncAction::CollectToolMetaData()
 		FJsonSchemaPropertyFilter ClassFilter;
 		FJsonSchemaEditorMetadata EditorMetadata = FJsonSchemaGeneratorEditor::UStructToJsonSchemaMetadata(GetClass(), ClassFilter, nullptr);
 
-		// Convert editor metadata to cookable form
 		if (EditorMetadata.RootStructMetadata.IsValid())
 		{
 			FString DescriptionString;
@@ -295,7 +301,9 @@ void FModelContextProtocolAsyncActionTool::RunAsync(const FModelContextProtocolT
 
 	{
 		// Execute tool
+#if WITH_EDITOR
 		FEditorScriptExecutionGuard ScriptExecutionGuard;
+#endif
 		AsyncAction->ProcessEvent(Function, FunctionParamsContainer.GetStructMemory());
 	}
 

@@ -8,9 +8,9 @@
 
 namespace UE::ModelContextProtocol
 {
-	bool ShouldAutoStartServer();
-	uint32 GetServerPortNumber();
-	FString GetServerUrlPath();
+	MODELCONTEXTPROTOCOLENGINE_API bool ShouldAutoStartServer();
+	MODELCONTEXTPROTOCOLENGINE_API uint32 GetServerPortNumber();
+	MODELCONTEXTPROTOCOLENGINE_API FString GetServerUrlPath();
 }
 
 UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, defaultconfig, meta=(DisplayName="Model Context Protocol"))
@@ -28,8 +28,7 @@ public:
 	uint32 ServerPortNumber = 8000;
 
 	/**
-	 * If true, the HTTP server route will be automatically registered and HTTP listeners started, during UModelContextProtocolEngineSubsystem
-	 * initialization.
+	 * If true, the HTTP server route will be automatically registered and HTTP listeners started during module startup.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category="Server")
 	bool bAutoStartServer = false;

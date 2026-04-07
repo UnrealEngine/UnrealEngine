@@ -7,7 +7,7 @@
 class FProperty;
 struct FModelContextProtocolFunctionMetaData;
 
-#define UE_API MODELCONTEXTPROTOCOL_API
+#define UE_API MODELCONTEXTPROTOCOLENGINE_API
 
 namespace UE::ModelContextProtocol
 {

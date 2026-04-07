@@ -11,10 +11,6 @@
 
 #define UE_API MODELCONTEXTPROTOCOL_API
 
-class USoundWave;
-class UTexture2D;
-struct FColor;
-struct FImageView;
 struct FModelContextProtocolResourceDescriptor;
 
 UENUM(meta = (Bitflags))
@@ -82,13 +78,10 @@ namespace UE::ModelContextProtocol
 	}
 
 	// @see https://modelcontextprotocol.io/specification/2025-06-18/server/tools#image-content
-	UE_API FModelContextProtocolToolResult MakeImageResult(const UTexture2D* Texture, const TCHAR* ToFormatExtension = TEXT("jpeg"), EModelContextProtocolAudience Audience = EModelContextProtocolAudience::All);
-	UE_API FModelContextProtocolToolResult MakeImageResult(const FImageView& Image, const TCHAR* ToFormatExtension = TEXT("jpeg"), EModelContextProtocolAudience Audience = EModelContextProtocolAudience::All);
 	UE_API FModelContextProtocolToolResult MakeImageResult(const FString& MimeType, TArrayView<uint8> Data, EModelContextProtocolAudience Audience = EModelContextProtocolAudience::All);
 	UE_API FModelContextProtocolToolResult MakeImageResult(const FString& MimeType, FString&& Base64EncodedData, EModelContextProtocolAudience Audience = EModelContextProtocolAudience::All);
 
 	// @see https://modelcontextprotocol.io/specification/2025-06-18/server/tools#audio-content
-	UE_API FModelContextProtocolToolResult MakeAudioResult(USoundWave* SoundWave);
 	UE_API FModelContextProtocolToolResult MakeAudioResult(const FString& MimeType, TArrayView<uint8> Data);
 	UE_API FModelContextProtocolToolResult MakeAudioResult(const FString& MimeType, FString&& Base64EncodedData);
 

@@ -1,32 +1,20 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ModelContextProtocolEngineSubsystem.h"
+#include "ModelContextProtocolServer.h"
 #include "IModelContextProtocolModule.h"
 #include "IModelContextProtocolResourceProvider.h"
+#include "IModelContextProtocolTool.h"
 #include "ModelContextProtocol.h"
-#include "ModelContextProtocolSettings.h"
-#include "ModelContextProtocolToolAsyncAction.h"
-#include "ModelContextProtocolToolLibrary.h"
 
 #include "Dom/JsonObject.h"
-#include "Engine/Engine.h"
 #include "Misc/Base64.h"
 #include "HttpServerModule.h"
 #include "IHttpRouter.h"
 #include "JsonDomBuilder.h"
-#include "Misc/CoreDelegates.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
-#include "UObject/UObjectIterator.h"
 
-#if WITH_EDITOR
-#include "Editor.h"
-#include "ToolsetRegistry/ToolsetRegistry.h"
-#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
-#endif
-
-#include UE_INLINE_GENERATED_CPP_BY_NAME(ModelContextProtocolEngineSubsystem)
 
 namespace UE::ModelContextProtocol::Private
 {
@@ -69,12 +57,27 @@ namespace UE::ModelContextProtocol::Private
 		FString SchemeAndRest;
 		if (Origin.Split(TEXT("://"), &SchemeAndRest, &OriginHost))
 		{
-			// Strip port if present
+			// Strip port if present, handling bracketed IPv6 addresses (e.g., [::1]:8080)
 			FString Host;
-			FString Port;
-			if (!OriginHost.Split(TEXT(":"), &Host, &Port))
+			if (OriginHost.StartsWith(TEXT("[")))
 			{
-				Host = OriginHost;
+				int32 CloseBracket;
+				if (OriginHost.FindChar(TEXT(']'), CloseBracket))
+				{
+					Host = OriginHost.Left(CloseBracket + 1);
+				}
+				else
+				{
+					Host = OriginHost;
+				}
+			}
+			else
+			{
+				FString Port;
+				if (!OriginHost.Split(TEXT(":"), &Host, &Port))
+				{
+					Host = OriginHost;
+				}
 			}
 
 			if (Host == TEXT("localhost") || Host == TEXT("127.0.0.1") || Host == TEXT("[::1]"))
@@ -88,36 +91,6 @@ namespace UE::ModelContextProtocol::Private
 		return false;
 	}
 
-	FAutoConsoleCommand CommandStartServer = FAutoConsoleCommand(
-		TEXT("ModelContextProtocol.StartServer"),
-		TEXT("Explicitly starts the MCP HTTP server"),
-		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-		{
-			if (GEngine && GEngine->IsInitialized())
-			{
-				if (UModelContextProtocolEngineSubsystem* Subsystem = GEngine->GetEngineSubsystem<UModelContextProtocolEngineSubsystem>(); ensure(Subsystem))
-				{
-					Subsystem->StartServer();
-				}
-			}
-		}),
-		ECVF_Cheat);
-
-	FAutoConsoleCommand CommandStopServer = FAutoConsoleCommand(
-		TEXT("ModelContextProtocol.StopServer"),
-		TEXT("Explicitly stops the MCP HTTP server"),
-		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
-		{
-			if (GEngine && GEngine->IsInitialized())
-			{
-				if (UModelContextProtocolEngineSubsystem* Subsystem = GEngine->GetEngineSubsystem<UModelContextProtocolEngineSubsystem>(); ensure(Subsystem))
-				{
-					Subsystem->StopServer();
-				}
-			}
-		}),
-		ECVF_Cheat);
-	
 	enum class EJsonRpcErrorCode : int32
 	{
 		/**
@@ -125,7 +98,7 @@ namespace UE::ModelContextProtocol::Private
 		 * An error occurred on the server while parsing the JSON text.
 		 */
 		ParseError = -32700,
-		
+
 		/** The JSON sent is not a valid Request object. */
 		InvalidRequest = -32600,
 
@@ -141,7 +114,7 @@ namespace UE::ModelContextProtocol::Private
 		/** Resource not found (MCP-specific). */
 		ResourceNotFound = -32002
 	};
-	
+
 	TSharedPtr<FJsonObject> GetJsonObjectFromRequestBody(const TArray<uint8>& InRequestBody)
 	{
 		const FUtf8StringView IncomingRequestBody(reinterpret_cast<const UTF8CHAR*>(InRequestBody.GetData()), InRequestBody.Num());
@@ -161,38 +134,38 @@ namespace UE::ModelContextProtocol::Private
 		FJsonDomBuilder::FObject ErrorObject;
 		ErrorObject.Set(TEXT("code"), ErrorCode);
 		ErrorObject.Set(TEXT("message"), ErrorMessage);
-		
+
 		FJsonDomBuilder::FObject ResponseObject;
 		ResponseObject.Set(TEXT("jsonrpc"), UE::ModelContextProtocol::JsonRpcVersion);
 		ResponseObject.Set(TEXT("id"), RequestId.IsValid() ? RequestId : MakeShared<FJsonValueNull>());
 		ResponseObject.Set(TEXT("error"), ErrorObject);
-		
+
 		FUtf8String ResponseStr;
 		TSharedRef<TJsonWriter<UTF8CHAR>> JsonWriter = TJsonWriterFactory<UTF8CHAR>::Create(&ResponseStr);
 		FJsonSerializer::Serialize(ResponseObject.AsJsonObject(), JsonWriter);
-		
+
 		TUniquePtr<FHttpServerResponse> Response = FHttpServerResponse::Create(MoveTemp(ResponseStr), TEXT("application/json"));
 		Response->Code = ResponseCode;
 		return Response;
 	}
 
-	
+
 	TUniquePtr<FHttpServerResponse> CreateJsonRpcResultResponse(const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonValue>& Result, const FString* SessionId = nullptr)
 	{
 		if (!ensureMsgf(RequestId.IsValid(), TEXT("JSON-RPC responses *MUST* have a valid request id. Requests without an id must be treated as notifications and should not be replied to.")))
 		{
 			return CreateJsonRpcErrorResponse(RequestId, static_cast<int32>(EJsonRpcErrorCode::InternalError), TEXT("Replying to request with unknown RequestId"));
 		}
-		
+
 		FJsonDomBuilder::FObject ResponseObject;
 		ResponseObject.Set(TEXT("jsonrpc"), JsonRpcVersion);
 		ResponseObject.Set(TEXT("id"), RequestId);
 		ResponseObject.Set(TEXT("result"), Result);
-		
+
 		FUtf8String ResponseStr;
 		TSharedRef<TJsonWriter<UTF8CHAR>> JsonWriter = TJsonWriterFactory<UTF8CHAR>::Create(&ResponseStr);
 		FJsonSerializer::Serialize(ResponseObject.AsJsonObject(), JsonWriter);
-		
+
 		TUniquePtr<FHttpServerResponse> ServerResponse = FHttpServerResponse::Create(MoveTemp(ResponseStr), TEXT("application/json"));
 		if (SessionId)
 		{
@@ -211,7 +184,7 @@ namespace UE::ModelContextProtocol::Private
 	{
 		OnComplete(CreateJsonRpcResultResponse(RequestId, Result, SessionId));
 	}
-	
+
 	void CompleteWithResult(const FHttpResultCallback& OnComplete, const TSharedPtr<FJsonValue>& RequestId, const FJsonDomBuilder::FObject& Result, const FString* SessionId = nullptr)
 	{
 		OnComplete(CreateJsonRpcResultResponse(RequestId, Result.AsJsonValue(), SessionId));
@@ -396,7 +369,13 @@ namespace UE::ModelContextProtocol::Private
 	}
 }
 
-TSharedPtr<FModelContextProtocolSession> UModelContextProtocolEngineSubsystem::FindSession(const FString& SessionId) const
+FModelContextProtocolServer::~FModelContextProtocolServer()
+{
+	AliveGuard.Reset();
+	StopServer();
+}
+
+TSharedPtr<FModelContextProtocolSession> FModelContextProtocolServer::FindSession(const FString& SessionId) const
 {
 	const TSharedPtr<FModelContextProtocolSession>* SessionPtr = Sessions.FindByPredicate([&SessionId](const TSharedPtr<FModelContextProtocolSession>& Session)
 		{
@@ -405,62 +384,47 @@ TSharedPtr<FModelContextProtocolSession> UModelContextProtocolEngineSubsystem::F
 	return SessionPtr ? *SessionPtr : nullptr;
 }
 
-void UModelContextProtocolEngineSubsystem::StartServer()
+void FModelContextProtocolServer::StartServer(uint32 Port, const FString& UrlPath)
 {
 	if (HttpRouter.IsValid())
 	{
 		UE_LOG(LogModelContextProtocol, Warning, TEXT("MCP server is already running on port %u, stopping first."), ActiveServerPort);
 		StopServer();
 	}
-	
-	ActiveServerPort = UE::ModelContextProtocol::GetServerPortNumber();
+
+	ActiveServerPort = Port;
 	HttpRouter = FHttpServerModule::Get().GetHttpRouter(ActiveServerPort);
 	if (ensure(HttpRouter.IsValid()))
 	{
-		const FHttpPath MCPServerPath = UE::ModelContextProtocol::GetServerUrlPath();
+		const FHttpPath MCPServerPath = UrlPath;
 
 		MainMcpRoute = HttpRouter->BindRoute(MCPServerPath, EHttpServerRequestVerbs::VERB_POST,
-			FHttpRequestHandler::CreateUObject(this, &UModelContextProtocolEngineSubsystem::ProcessPostRequest));
+			FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessPostRequest));
 
 		SseMcpRoute = HttpRouter->BindRoute(MCPServerPath, EHttpServerRequestVerbs::VERB_GET,
-			FHttpRequestHandler::CreateUObject(this, &UModelContextProtocolEngineSubsystem::ProcessGetRequest));
+			FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessGetRequest));
 
 		DeleteMcpRoute = HttpRouter->BindRoute(MCPServerPath, EHttpServerRequestVerbs::VERB_DELETE,
-			FHttpRequestHandler::CreateUObject(this, &UModelContextProtocolEngineSubsystem::ProcessDeleteRequest));
+			FHttpRequestHandler::CreateRaw(this, &FModelContextProtocolServer::ProcessDeleteRequest));
 	}
-		
+
 	FHttpServerModule::Get().StartAllListeners();
+
+	TickerHandle = FTSTicker::GetCoreTicker().AddTicker(TEXT("ModelContextProtocolServer"), 0.0f, [this](float DeltaTime)
+	{
+		Tick(DeltaTime);
+		return true;
+	});
 }
 
-void UModelContextProtocolEngineSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+void FModelContextProtocolServer::StopServer()
 {
-	Super::Initialize(Collection);
-
-	if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+	if (TickerHandle.IsValid())
 	{
-		OnRefreshToolsDelegateHandle = Module->OnRefreshTools().AddUObject(this, &UModelContextProtocolEngineSubsystem::BroadcastToolsListChanged);
+		FTSTicker::RemoveTicker(TickerHandle);
+		TickerHandle.Reset();
 	}
 
-	if (UE::ModelContextProtocol::ShouldAutoStartServer())
-	{
-		StartServer();
-	}
-}
-
-void UModelContextProtocolEngineSubsystem::Deinitialize()
-{
-	if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
-	{
-		Module->OnRefreshTools().Remove(OnRefreshToolsDelegateHandle);
-	}
-
-	StopServer();
-
-	Super::Deinitialize();
-}
-
-void UModelContextProtocolEngineSubsystem::StopServer()
-{
 	if (HttpRouter.IsValid())
 	{
 		if (MainMcpRoute.IsValid())
@@ -486,24 +450,17 @@ void UModelContextProtocolEngineSubsystem::StopServer()
 	ActiveServerPort = 0;
 }
 
-bool UModelContextProtocolEngineSubsystem::IsServerRunning() const
+bool FModelContextProtocolServer::IsServerRunning() const
 {
 	return HttpRouter.IsValid();
 }
 
-uint32 UModelContextProtocolEngineSubsystem::GetServerPort() const
+uint32 FModelContextProtocolServer::GetServerPort() const
 {
 	return ActiveServerPort;
 }
 
-void UModelContextProtocolEngineSubsystem::SetServerPort(uint32 Port)
-{
-	UModelContextProtocolSettings* Settings = GetMutableDefault<UModelContextProtocolSettings>();
-	Settings->ServerPortNumber = Port;
-	Settings->SaveConfig();
-}
-
-void UModelContextProtocolEngineSubsystem::BroadcastToolsListChanged()
+void FModelContextProtocolServer::BroadcastToolsListChanged()
 {
 	for (const TSharedPtr<FModelContextProtocolSession>& Session : Sessions)
 	{
@@ -526,7 +483,7 @@ void UModelContextProtocolEngineSubsystem::BroadcastToolsListChanged()
 	UE_LOG(LogModelContextProtocol, Log, TEXT("Broadcast notifications/tools/list_changed to active sessions"));
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessPostRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessPostRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 {
 	if (!UE::ModelContextProtocol::Private::ValidateOriginHeader(Request, OnComplete))
 	{
@@ -546,7 +503,7 @@ bool UModelContextProtocolEngineSubsystem::ProcessPostRequest(const FHttpServerR
 	if (!RequestBodyObject->TryGetStringField(TEXT("jsonrpc"), RequestJsonRpcVersion) || RequestJsonRpcVersion != UE::ModelContextProtocol::JsonRpcVersion)
 	{
 		UE::ModelContextProtocol::Private::CompleteWithError(
-			OnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, 
+			OnComplete, /*RequestId*/{}, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest,
 			FString::Printf(TEXT("Unexpected jsonrpc version %s. Must be %s"), *RequestJsonRpcVersion, UE::ModelContextProtocol::JsonRpcVersion));
 		return true;
 	}
@@ -570,7 +527,7 @@ bool UModelContextProtocolEngineSubsystem::ProcessPostRequest(const FHttpServerR
 	return ProcessJsonRpcCall(Request, RequestId, Method, ParamsObject ? *ParamsObject : nullptr, OnComplete);
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FString& Method, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FString& Method, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
 {
 	TSharedPtr<FJsonValue> Result;
 
@@ -636,13 +593,13 @@ bool UModelContextProtocolEngineSubsystem::ProcessJsonRpcCall(const FHttpServerR
 	{
 		return ProcessReadResourceJsonRpcCall(Request, RequestId, Params, OnComplete);
 	}
-	
+
 	UE::ModelContextProtocol::Private::CompleteWithError(
 		OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::MethodNotFound, FString::Printf(TEXT("Call to unknown method \"%s\""), *Method));
 	return true;
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessPingJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessPingJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const FHttpResultCallback& OnComplete)
 {
 	// Reply with an empty result per spec for ping.
 	UE_LOG(LogModelContextProtocol, Log, TEXT("Replying to Ping"));
@@ -651,7 +608,7 @@ bool UModelContextProtocolEngineSubsystem::ProcessPingJsonRpcCall(const FHttpSer
 	return true;
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessInitializeJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessInitializeJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
 {
 	FModelContextProtocolInitializeParams InitializeParams;
 	if (!UE::ModelContextProtocol::Private::ParseParamsOrError(TEXT("initialize"), RequestId, OnComplete, Params, InitializeParams))
@@ -687,28 +644,31 @@ bool UModelContextProtocolEngineSubsystem::ProcessInitializeJsonRpcCall(const FH
 	return true;
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessInitializedNotificationJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessInitializedNotificationJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
 {
 	FString SessionId;
-	if (UE::ModelContextProtocol::Private::GetSessionIdFromRequestHeaders(Request, SessionId))
+	if (!UE::ModelContextProtocol::Private::GetSessionIdFromRequestHeaders(Request, SessionId))
 	{
-		TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
-		if (!Session.IsValid())
-		{
-			UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/nullptr, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Received notifications/initialized for unknown session: %s"), *SessionId), EHttpServerResponseCodes::BadRequest);
-			return true;
-		}
-		
-		Session->Status = EModelContextProtocolSessionStatus::Initialized;
-		UE_LOG(LogModelContextProtocol, Log, TEXT("Session initialized: %s"), *Session->ID);
+		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/nullptr, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, TEXT("Missing Mcp-Session-Id header for notifications/initialized"), EHttpServerResponseCodes::BadRequest);
+		return true;
 	}
+
+	TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
+	if (!Session.IsValid())
+	{
+		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, /*RequestId*/nullptr, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidRequest, FString::Printf(TEXT("Received notifications/initialized for unknown session: %s"), *SessionId), EHttpServerResponseCodes::BadRequest);
+		return true;
+	}
+
+	Session->Status = EModelContextProtocolSessionStatus::Initialized;
+	UE_LOG(LogModelContextProtocol, Log, TEXT("Session initialized: %s"), *Session->ID);
 
 	// Accept notification
 	UE::ModelContextProtocol::Private::CompleteWithResponseCode(OnComplete, EHttpServerResponseCodes::Accepted);
 	return true;
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessNotificationCancelledJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessNotificationCancelledJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
 {
 	FString SessionId;
 	if (UE::ModelContextProtocol::Private::GetSessionIdFromRequestHeaders(Request, SessionId))
@@ -756,94 +716,15 @@ bool UModelContextProtocolEngineSubsystem::ProcessNotificationCancelledJsonRpcCa
 	return true;
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessListToolsJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessListToolsJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
 {
 	FJsonDomBuilder::FArray ToolsArray;
-	TSet<FString> ExistingToolNames;
 
-#if WITH_EDITOR
-	// ToolsetRegistry is the preferred way to expose tools.
-	if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr; ToolsetRegistrySubsystem)
-	{
-		UE::ToolsetRegistry::FToolsetRegistry& ToolsetRegistry = ToolsetRegistrySubsystem->ToolsetRegistry;
-		const FString SchemasJson = ToolsetRegistry.GetToolsetJsonSchemas();
-
-		TArray<TSharedPtr<FJsonValue>> ToolsetArray;
-		TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(SchemasJson);
-		if (FJsonSerializer::Deserialize(Reader, ToolsetArray))
-		{
-			for (const TSharedPtr<FJsonValue>& ToolsetValue : ToolsetArray)
-			{
-				const TSharedPtr<FJsonObject>& ToolsetObject = ToolsetValue->AsObject();
-				if (!ToolsetObject.IsValid())
-				{
-					continue;
-				}
-
-				const TArray<TSharedPtr<FJsonValue>>* ToolsField = nullptr;
-				if (!ToolsetObject->TryGetArrayField(TEXT("tools"), ToolsField) || !ToolsField)
-				{
-					continue;
-				}
-
-				for (const TSharedPtr<FJsonValue>& ToolValue : *ToolsField)
-				{
-					const TSharedPtr<FJsonObject>& ToolJsonObject = ToolValue->AsObject();
-					if (!ToolJsonObject.IsValid())
-					{
-						continue;
-					}
-
-					FString ToolName;
-					ToolJsonObject->TryGetStringField(TEXT("name"), ToolName);
-					if (ToolName.IsEmpty())
-					{
-						continue;
-					}
-
-					ExistingToolNames.Add(ToolName.ToLower());
-
-					FJsonDomBuilder::FObject McpToolObject;
-					McpToolObject.Set(TEXT("name"), ToolName);
-
-					FString ToolDescription;
-					if (ToolJsonObject->TryGetStringField(TEXT("description"), ToolDescription) && !ToolDescription.IsEmpty())
-					{
-						McpToolObject.Set(TEXT("description"), ToolDescription);
-					}
-
-					const TSharedPtr<FJsonObject>* InputSchemaField = nullptr;
-					if (ToolJsonObject->TryGetObjectField(TEXT("inputSchema"), InputSchemaField) && InputSchemaField)
-					{
-						McpToolObject.Set(TEXT("inputSchema"), *InputSchemaField);
-					}
-
-					// Note: ToolsetRegistry tools return plain text via ExecuteTool (FString result),
-					// so we intentionally omit outputSchema to avoid MCP clients expecting structuredContent.
-
-					ToolsArray.Add(McpToolObject);
-				}
-			}
-		}
-	}
-#endif // WITH_EDITOR
-
-	// Deprecated: Also include tools registered directly via IModelContextProtocolModule (UModelContextProtocolToolLibrary).
-	// Prefer ToolsetRegistry for new tool definitions.
 	const IModelContextProtocolModule& ModelContextProtocolModule = IModelContextProtocolModule::GetChecked();
 	for (const TSharedRef<IModelContextProtocolTool>& Tool : ModelContextProtocolModule.GetTools())
 	{
-		const FString ToolName = Tool->GetName();
-		const FString LowercaseToolName = ToolName.ToLower();
-		if (ExistingToolNames.Contains(LowercaseToolName))
-		{
-			UE_LOG(LogModelContextProtocol, Warning, TEXT("Skipping duplicate tool name from deprecated IModelContextProtocolModule: %s"), *ToolName);
-			continue;
-		}
-
 		FJsonDomBuilder::FObject ToolObject;
-		ToolObject.Set(TEXT("name"), ToolName);
-		ExistingToolNames.Add(LowercaseToolName);
+		ToolObject.Set(TEXT("name"), Tool->GetName());
 		if (const FString Description = Tool->GetDescription(); !Description.IsEmpty())
 		{
 			ToolObject.Set(TEXT("description"), Description);
@@ -882,14 +763,14 @@ bool UModelContextProtocolEngineSubsystem::ProcessListToolsJsonRpcCall(const FHt
 	return true;
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessToolCallJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessToolCallJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
 {
 	if (!Params.IsValid())
 	{
 		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, TEXT("Expected params for call to tools/call"));
 		return true;
 	}
-	
+
 	FString ToolName;
 	if (!Params->TryGetStringField(TEXT("name"), ToolName) || ToolName.IsEmpty())
 	{
@@ -908,58 +789,6 @@ bool UModelContextProtocolEngineSubsystem::ProcessToolCallJsonRpcCall(const FHtt
 		ToolArguments = Params->GetObjectField(TEXT("arguments"));
 	}
 
-#if WITH_EDITOR
-	// ToolsetRegistry is the preferred execution path.
-	if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr; ToolsetRegistrySubsystem)
-	{
-		UE::ToolsetRegistry::FToolsetRegistry& ToolsetRegistry = ToolsetRegistrySubsystem->ToolsetRegistry;
-
-		// Check if the tool exists in the ToolsetRegistry before attempting execution.
-		// ExecuteTool splits "ToolsetName.ToolName" and looks up the toolset, so a dotted name
-		// that resolves is a ToolsetRegistry tool.
-		UE::ToolsetRegistry::FToolDescriptor Descriptor;
-		if (auto DescriptorResult = UE::ToolsetRegistry::FToolDescriptor::FromString(ToolName); DescriptorResult.HasValue())
-		{
-			Descriptor = DescriptorResult.GetValue();
-			if (TSharedPtr<UE::ToolsetRegistry::FToolset> Toolset = ToolsetRegistry.Find(Descriptor.ToolsetName))
-			{
-				FString ArgumentsJson;
-				if (ToolArguments.IsValid())
-				{
-					TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ArgumentsJson);
-					FJsonSerializer::Serialize(ToolArguments.ToSharedRef(), Writer);
-				}
-				else
-				{
-					ArgumentsJson = TEXT("{}");
-				}
-
-				UE_LOG(LogModelContextProtocol, Log, TEXT("Running ToolsetRegistry tool: '%s'"), *ToolName);
-
-				ToolsetRegistry.ExecuteTool(Descriptor, ArgumentsJson).Then([RequestId, OnComplete](TFuture<TValueOrError<FString, FString>> Future)
-				{
-					TValueOrError<FString, FString> Result = Future.Get();
-
-					FModelContextProtocolToolResult ToolResult;
-					if (Result.HasError())
-					{
-						ToolResult = UE::ModelContextProtocol::MakeErrorResult(Result.GetError());
-					}
-					else
-					{
-						ToolResult = UE::ModelContextProtocol::MakeTextResult(Result.GetValue());
-					}
-
-					TSharedPtr<FJsonValue> ResultValue = MakeShared<FJsonValueObject>(ToolResult.JsonObject);
-					UE::ModelContextProtocol::Private::CompleteWithResult(OnComplete, RequestId, ResultValue);
-				});
-				return true;
-			}
-		}
-	}
-#endif // WITH_EDITOR
-
-	// Deprecated fallback: try IModelContextProtocolModule (UModelContextProtocolToolLibrary).
 	const IModelContextProtocolModule& ModelContextProtocolModule = IModelContextProtocolModule::GetChecked();
 	TSharedPtr<IModelContextProtocolTool> Tool = ModelContextProtocolModule.FindTool(ToolName);
 	if (!Tool.IsValid())
@@ -1026,31 +855,30 @@ bool UModelContextProtocolEngineSubsystem::ProcessToolCallJsonRpcCall(const FHtt
 
 	OnComplete(MoveTemp(Response));
 
+	TWeakPtr<bool> WeakAlive = AliveGuard;
 	Tool->RunAsync(ToolRequestId, ToolArguments,
-		/*OnComplete*/[this, RequestId, SessionId, ToolRequestId, OnComplete](const FModelContextProtocolToolResult& Result)
+		/*OnComplete*/[this, WeakAlive, RequestId, SessionId, ToolRequestId, OnComplete](const FModelContextProtocolToolResult& Result)
 		{
+			if (!WeakAlive.IsValid())
+			{
+				return;
+			}
+
 			FJsonDomBuilder::FObject ResponseObject;
 			ResponseObject.Set(TEXT("jsonrpc"), UE::ModelContextProtocol::JsonRpcVersion);
 			ResponseObject.Set(TEXT("id"), RequestId);
 
 			TSharedPtr<FModelContextProtocolSession> Session = FindSession(SessionId);
 
-			if (Session.IsValid() && Session->ActiveRequests.Contains(ToolRequestId))
+			if (!Session.IsValid() || !Session->ActiveRequests.Contains(ToolRequestId))
 			{
-				TSharedPtr<FJsonValue> ResultValue = MakeShared<FJsonValueObject>(Result.JsonObject);
-
-				ResponseObject.Set(TEXT("result"), ResultValue);
-
-				Session->ActiveRequests.Remove(ToolRequestId);
+				// Request was cancelled or session was destroyed — silently discard per MCP spec.
+				return;
 			}
-			else
-			{
-				FJsonDomBuilder::FObject ErrorObject;
-				ErrorObject.Set(TEXT("code"), static_cast<int32>(UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InternalError));
-				ErrorObject.Set(TEXT("message"), TEXT("Unable to find active request."));
 
-				ResponseObject.Set(TEXT("error"), ErrorObject);
-			}
+			TSharedPtr<FJsonValue> ResultValue = MakeShared<FJsonValueObject>(Result.JsonObject);
+			ResponseObject.Set(TEXT("result"), ResultValue);
+			Session->ActiveRequests.Remove(ToolRequestId);
 
 			FUtf8String ResponseStr;
 			TSharedRef<TJsonWriter<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>> JsonWriter = TJsonWriterFactory<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>::Create(&ResponseStr);
@@ -1065,7 +893,7 @@ bool UModelContextProtocolEngineSubsystem::ProcessToolCallJsonRpcCall(const FHtt
 	return true;
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessListResourcesJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessListResourcesJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
 {
 	const IModelContextProtocolModule& ModelContextProtocolModule = IModelContextProtocolModule::GetChecked();
 
@@ -1102,14 +930,14 @@ bool UModelContextProtocolEngineSubsystem::ProcessListResourcesJsonRpcCall(const
 	return true;
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessReadResourceJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessReadResourceJsonRpcCall(const FHttpServerRequest& Request, const TSharedPtr<FJsonValue>& RequestId, const TSharedPtr<FJsonObject>& Params, const FHttpResultCallback& OnComplete)
 {
 	if (!Params.IsValid())
 	{
 		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::InvalidParams, TEXT("Expected params for call to resources/read"));
 		return true;
 	}
-	
+
 	FString ResourceUri;
 	if (!Params->TryGetStringField(TEXT("uri"), ResourceUri))
 	{
@@ -1117,8 +945,24 @@ bool UModelContextProtocolEngineSubsystem::ProcessReadResourceJsonRpcCall(const 
 		return true;
 	}
 
-	// Look up which resource provider last listed this resource
-	const TSharedPtr<const IModelContextProtocolResourceProvider> ResourceProvider = LastResourceDescriptorList.FindResourceProvider(ResourceUri);
+	// Look up which resource provider can serve this resource. Check the cache first (populated by resources/list),
+	// then fall back to querying all providers directly, since clients may call resources/read without prior resources/list.
+	TSharedPtr<const IModelContextProtocolResourceProvider> ResourceProvider = LastResourceDescriptorList.FindResourceProvider(ResourceUri);
+	if (!ResourceProvider.IsValid())
+	{
+		const IModelContextProtocolModule& ModelContextProtocolModule = IModelContextProtocolModule::GetChecked();
+		for (const TSharedRef<IModelContextProtocolResourceProvider>& Provider : ModelContextProtocolModule.GetResourceProviders())
+		{
+			FModelContextProtocolResourceDescriptorList ProviderResources;
+			Provider->ListResources(ProviderResources);
+			if (ProviderResources.FindResourceProvider(ResourceUri).IsValid())
+			{
+				ResourceProvider = Provider;
+				break;
+			}
+		}
+	}
+
 	if (!ResourceProvider.IsValid())
 	{
 		UE::ModelContextProtocol::Private::CompleteWithError(OnComplete, RequestId, UE::ModelContextProtocol::Private::EJsonRpcErrorCode::ResourceNotFound, FString::Printf(TEXT("Resource not found: %s"), *ResourceUri));
@@ -1139,7 +983,7 @@ bool UModelContextProtocolEngineSubsystem::ProcessReadResourceJsonRpcCall(const 
 	return true;
 }
 
-void UModelContextProtocolEngineSubsystem::Tick(float DeltaTime)
+void FModelContextProtocolServer::Tick(float DeltaTime)
 {
 	if (UE::ModelContextProtocol::ProgressIntervalSeconds > 0.0f)
 	{
@@ -1171,7 +1015,7 @@ void UModelContextProtocolEngineSubsystem::Tick(float DeltaTime)
 	}
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessGetRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessGetRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 {
 	if (!UE::ModelContextProtocol::Private::ValidateOriginHeader(Request, OnComplete))
 	{
@@ -1183,7 +1027,7 @@ bool UModelContextProtocolEngineSubsystem::ProcessGetRequest(const FHttpServerRe
 	return true;
 }
 
-bool UModelContextProtocolEngineSubsystem::ProcessDeleteRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
+bool FModelContextProtocolServer::ProcessDeleteRequest(const FHttpServerRequest& Request, const FHttpResultCallback& OnComplete)
 {
 	if (!UE::ModelContextProtocol::Private::ValidateOriginHeader(Request, OnComplete))
 	{

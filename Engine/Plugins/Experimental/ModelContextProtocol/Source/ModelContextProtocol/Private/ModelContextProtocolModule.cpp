@@ -4,13 +4,9 @@
 #include "IModelContextProtocolResourceProvider.h"
 #include "IModelContextProtocolTool.h"
 #include "ModelContextProtocol.h"
-#include "ModelContextProtocolToolLibrary.h"
+#include "ModelContextProtocolServer.h"
 
 #include "HAL/IConsoleManager.h"
-
-#if WITH_EDITOR
-#include "KismetCompilerModule.h"
-#endif // WITH_EDITOR
 
 namespace UE::ModelContextProtocol::Private
 {
@@ -27,6 +23,45 @@ namespace UE::ModelContextProtocol::Private
 		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
 		{
 			IModelContextProtocolModule::GetChecked().RefreshTools();
+		}),
+		ECVF_Cheat);
+
+	FAutoConsoleCommand CommandStartServer = FAutoConsoleCommand(
+		TEXT("ModelContextProtocol.StartServer"),
+		TEXT("Explicitly starts the MCP HTTP server. Optional: ModelContextProtocol.StartServer <port>"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+			{
+				if (Args.Num() > 0)
+				{
+					const int32 ParsedPort = FCString::Atoi(*Args[0]);
+					if (ParsedPort >= 1 && ParsedPort <= 65535)
+					{
+						Module->StartServer(static_cast<uint32>(ParsedPort));
+					}
+					else
+					{
+						UE_LOG(LogModelContextProtocol, Warning, TEXT("Invalid port %d. Must be 1-65535."), ParsedPort);
+					}
+				}
+				else
+				{
+					Module->StartServer();
+				}
+			}
+		}),
+		ECVF_Cheat);
+
+	FAutoConsoleCommand CommandStopServer = FAutoConsoleCommand(
+		TEXT("ModelContextProtocol.StopServer"),
+		TEXT("Explicitly stops the MCP HTTP server"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			if (IModelContextProtocolModule* Module = IModelContextProtocolModule::Get())
+			{
+				Module->StopServer();
+			}
 		}),
 		ECVF_Cheat);
 }
@@ -71,12 +106,29 @@ TSharedPtr<IModelContextProtocolTool> FModelContextProtocolModule::FindTool(cons
 
 bool FModelContextProtocolModule::AddTool(const TSharedRef<IModelContextProtocolTool>& Tool)
 {
-	if (FindTool(Tool->GetName()) != nullptr)
+	const FString ToolName = Tool->GetName();
+
+	if (FindTool(ToolName) != nullptr)
 	{
-		UE_LOG(LogModelContextProtocol, Warning, TEXT("A ModelContextProtocol tool named \"%s\" is already registered. All tool names must be globally unique"), *Tool->GetName());
+		UE_LOG(LogModelContextProtocol, Warning, TEXT("A ModelContextProtocol tool named \"%s\" is already registered. All tool names must be globally unique"), *ToolName);
 		return false;
 	}
-	
+
+	switch (UE::ModelContextProtocol::ValidateToolName(ToolName))
+	{
+	case UE::ModelContextProtocol::EToolNameValidation::Empty:
+		UE_LOG(LogModelContextProtocol, Warning, TEXT("Rejecting tool with empty name; MCP spec requires 1-128 characters"));
+		return false;
+	case UE::ModelContextProtocol::EToolNameValidation::ExceedsMaxLength:
+		UE_LOG(LogModelContextProtocol, Warning, TEXT("Tool name \"%s\" exceeds MCP spec limit of 128 characters (%d)"), *ToolName, ToolName.Len());
+		break;
+	case UE::ModelContextProtocol::EToolNameValidation::InvalidCharacters:
+		UE_LOG(LogModelContextProtocol, Log, TEXT("Tool name \"%s\" contains characters outside MCP spec (allowed: A-Z, a-z, 0-9, _, -, .)"), *ToolName);
+		break;
+	default:
+		break;
+	}
+
 	Tools.Add(Tool);
 
 	return true;
@@ -108,18 +160,41 @@ bool FModelContextProtocolModule::RemoveResourceProvider(const TSharedRef<IModel
 	return ResourceProviders.RemoveSingleSwap(ResourceProvider) > 0;
 }
 
+FModelContextProtocolServer* FModelContextProtocolModule::GetServer()
+{
+	return Server.Get();
+}
+
+void FModelContextProtocolModule::StartServer(uint32 Port, const FString& UrlPath)
+{
+	if (!Server)
+	{
+		Server = MakeUnique<FModelContextProtocolServer>();
+		OnRefreshToolsDelegateHandle = OnRefreshToolsDelegate.AddRaw(Server.Get(), &FModelContextProtocolServer::BroadcastToolsListChanged);
+	}
+	Server->StartServer(Port, UrlPath);
+}
+
+void FModelContextProtocolModule::StopServer()
+{
+	if (Server)
+	{
+		OnRefreshToolsDelegate.Remove(OnRefreshToolsDelegateHandle);
+		OnRefreshToolsDelegateHandle.Reset();
+		Server->StopServer();
+		Server.Reset();
+	}
+}
+
 void FModelContextProtocolModule::StartupModule()
 {
 	check(Tools.IsEmpty());
 	check(ResourceProviders.IsEmpty());
-#if WITH_EDITOR
-	IKismetCompilerInterface& KismetCompilerModule = FModuleManager::LoadModuleChecked<IKismetCompilerInterface>("KismetCompiler");
-	KismetCompilerModule.OverrideBPTypeForClass(UModelContextProtocolToolLibrary::StaticClass(), UModelContextProtocolToolLibraryBlueprint::StaticClass());
-#endif // WITH_EDITOR
 }
 
 void FModelContextProtocolModule::ShutdownModule()
 {
+	StopServer();
 	Tools.Reset();
 	ResourceProviders.Reset();
 }

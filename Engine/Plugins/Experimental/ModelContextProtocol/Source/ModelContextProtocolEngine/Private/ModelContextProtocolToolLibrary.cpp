@@ -3,12 +3,11 @@
 #include "ModelContextProtocolToolLibrary.h"
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocol.h"
-#include "ModelContextProtocolEngineSubsystem.h"
+#include "ModelContextProtocolEngineMetaData.h"
 #include "ModelContextProtocolToolUtils.h"
-
-#include "Engine/Engine.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "JsonSchema/JsonSchemaPropertyFilter.h"
+#include "Engine/World.h"
 #include "UObject/UObjectIterator.h"
 
 #if WITH_EDITOR
@@ -35,8 +34,8 @@ void UModelContextProtocolToolLibrary::PostLoad()
 {
 	Super::PostLoad();
 	
-	// Register with global tool libraries list
-	if (bAutoRegisterTools && HasAnyFlags(RF_ClassDefaultObject) && !GetClass()->HasAnyClassFlags(CLASS_Abstract))
+	// Register BP classes here (native classes already registered in PostInitProperties)
+	if (bAutoRegisterTools && HasAnyFlags(RF_ClassDefaultObject) && !GetClass()->HasAnyClassFlags(CLASS_Abstract) && !GetClass()->HasAnyClassFlags(CLASS_Native))
 	{
 		RegisterTools();
 	}
@@ -70,7 +69,6 @@ void UModelContextProtocolToolLibrary::RegisterTools()
 {
 	DeregisterTools();
 	
-	check(!Subsystem.IsValid());
 	check(Tools.IsEmpty());
 	check(HasAnyFlags(RF_ClassDefaultObject));
 
@@ -117,7 +115,6 @@ void UModelContextProtocolToolLibrary::DeregisterTools()
 		ModelContextProtocolModule->OnRefreshTools().RemoveAll(this);
 	}
 	Tools.Reset();
-	Subsystem.Reset();
 }
 
 #if WITH_EDITORONLY_DATA

@@ -18,22 +18,11 @@ public class ModelContextProtocolTests : ModuleRules
 			new string[]
 			{
 				"CoreUObject",
-				"Engine",
 				"Json",
 				"JsonUtilities",
 				"HTTPServer",
 				"HTTP",
 				"ModelContextProtocol"
 			});
-
-		if (Target.bBuildEditor)
-		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"UnrealEd",
-					"ToolsetRegistry"
-				});
-		}
 	}
 }

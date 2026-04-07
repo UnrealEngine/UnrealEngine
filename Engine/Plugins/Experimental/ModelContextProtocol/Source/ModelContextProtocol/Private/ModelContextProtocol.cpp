@@ -6,6 +6,37 @@
 
 DEFINE_LOG_CATEGORY(LogModelContextProtocol);
 
+UE::ModelContextProtocol::EToolNameValidation UE::ModelContextProtocol::ValidateToolName(const FString& ToolName)
+{
+	if (ToolName.IsEmpty())
+	{
+		return EToolNameValidation::Empty;
+	}
+
+	if (ToolName.Len() > 128)
+	{
+		return EToolNameValidation::ExceedsMaxLength;
+	}
+
+	for (const TCHAR Character : ToolName)
+	{
+		const bool bIsAllowed =
+			(Character >= TEXT('A') && Character <= TEXT('Z')) ||
+			(Character >= TEXT('a') && Character <= TEXT('z')) ||
+			(Character >= TEXT('0') && Character <= TEXT('9')) ||
+			Character == TEXT('_') ||
+			Character == TEXT('-') ||
+			Character == TEXT('.');
+
+		if (!bIsAllowed)
+		{
+			return EToolNameValidation::InvalidCharacters;
+		}
+	}
+
+	return EToolNameValidation::Valid;
+}
+
 // CVars
 namespace UE::ModelContextProtocol
 {

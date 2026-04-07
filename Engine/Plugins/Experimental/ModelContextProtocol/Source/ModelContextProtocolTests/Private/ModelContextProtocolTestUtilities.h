@@ -3,7 +3,6 @@
 #pragma once
 
 #include "ModelContextProtocol.h"
-#include "ModelContextProtocolSettings.h"
 
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -17,8 +16,7 @@ namespace UE::ModelContextProtocol::Tests
 {
 	inline FString GetTestBaseUrl()
 	{
-		const UModelContextProtocolSettings* Settings = GetDefault<UModelContextProtocolSettings>();
-		return FString::Printf(TEXT("http://127.0.0.1:%d%s"), Settings->ServerPortNumber, *Settings->ServerUrlPath);
+		return FString::Printf(TEXT("http://127.0.0.1:%d%s"), UE::ModelContextProtocol::DefaultServerPort, UE::ModelContextProtocol::DefaultServerUrlPath);
 	}
 
 	inline FString JsonObjectToString(const TSharedRef<FJsonObject>& JsonObject)

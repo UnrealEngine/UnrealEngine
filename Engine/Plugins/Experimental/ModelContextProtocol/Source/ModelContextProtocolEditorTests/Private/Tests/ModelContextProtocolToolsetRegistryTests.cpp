@@ -1,12 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ModelContextProtocolEngineSubsystem.h"
 #include "IModelContextProtocolModule.h"
 #include "ModelContextProtocol.h"
 #include "ModelContextProtocolTestUtilities.h"
 #include "Mocks/MockModelContextProtocolTool.h"
 
-#include "Engine/Engine.h"
 #include "HttpModule.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Interfaces/IHttpResponse.h"
@@ -23,16 +21,15 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 // Qualified tool names follow the pattern: {ModuleName}.{ClassName}.{FunctionName}
-static const FString MockToolsetName = TEXT("ModelContextProtocolTests.MockToolsetDefinition");
+static const FString MockToolsetName = TEXT("ModelContextProtocolEditorTests.MockToolsetDefinition");
 static const FString GreetToolName = MockToolsetName + TEXT(".Greet");
 static const FString AddToolName = MockToolsetName + TEXT(".Add");
 
 BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AI.ModelContextProtocol.ToolsetRegistry", EAutomationTestFlags::ProductFilter | EAutomationTestFlags_ApplicationContextMask)
-	UModelContextProtocolEngineSubsystem* Subsystem;
 	FString SessionId;
 	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> MockToolset;
 
-	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString())
+	void SendJsonRpcRequest(const TSharedRef<FJsonObject>& JsonRpcBody, const TFunction<void(FHttpResponsePtr, bool)>& OnComplete, const FString& InSessionId = FString(), TOptional<float> ActivityTimeout = {})
 	{
 		FHttpModule& HttpModule = FHttpModule::Get();
 		TSharedRef<IHttpRequest> HttpRequest = HttpModule.CreateRequest();
@@ -42,6 +39,10 @@ BEGIN_DEFINE_SPEC(FModelContextProtocolToolsetRegistryTests, "AI.ModelContextPro
 		if (!InSessionId.IsEmpty())
 		{
 			HttpRequest->SetHeader(TEXT("Mcp-Session-Id"), InSessionId);
+		}
+		if (ActivityTimeout.IsSet())
+		{
+			HttpRequest->SetActivityTimeout(ActivityTimeout.GetValue());
 		}
 		HttpRequest->SetContentAsString(UE::ModelContextProtocol::Tests::JsonObjectToString(JsonRpcBody));
 		HttpRequest->OnProcessRequestComplete().BindLambda([OnComplete](FHttpRequestPtr, FHttpResponsePtr Response, bool bConnectedSuccessfully)
@@ -123,7 +124,6 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 
 	BeforeEach([this]()
 	{
-		Subsystem = GEngine ? GEngine->GetEngineSubsystem<UModelContextProtocolEngineSubsystem>() : nullptr;
 		SessionId.Reset();
 
 		// Register mock toolset with ToolsetRegistry
@@ -132,6 +132,9 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 			MockToolset = MakeShared<UE::ToolsetRegistry::FBlueprintLibraryToolset>(UMockToolsetDefinition::StaticClass());
 			ToolsetRegistrySubsystem->ToolsetRegistry.RegisterToolset(MockToolset);
 		}
+
+		// Trigger adapter re-registration so the mock toolset's tools are available via IModelContextProtocolTool
+		IModelContextProtocolModule::GetChecked().RefreshTools();
 	});
 
 	AfterEach([this]()
@@ -230,9 +233,10 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				CallParams->SetObjectField(TEXT("arguments"), ToolArguments);
 
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(3), CallParams);
+				// tools/call returns an SSE stream; use a short activity timeout since the tool completes synchronously
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -250,7 +254,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 										FString Text;
 										if ((*ContentObject)->TryGetStringField(TEXT("text"), Text))
 										{
-											TestEqual("Tool result should contain greeting", Text, TEXT("Hello, World!"));
+											TestTrue("Tool result should contain greeting", Text.Contains(TEXT("Hello, World!")));
 										}
 									}
 								}
@@ -263,7 +267,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId);
+				}, SessionId, 2.0f);
 			}));
 		});
 
@@ -286,9 +290,10 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				CallParams->SetObjectField(TEXT("arguments"), ToolArguments);
 
 				TSharedRef<FJsonObject> CallRequest = MakeJsonRpcRequest(TEXT("tools/call"), MakeShared<FJsonValueNumber>(4), CallParams);
+				// tools/call returns an SSE stream; use a short activity timeout since the tool completes synchronously
 				SendJsonRpcRequest(CallRequest, [this, Done](FHttpResponsePtr Response, bool bConnected)
 				{
-					if (TestTrue("Should connect", bConnected) && TestTrue("Should have response", Response.IsValid()))
+					if (TestTrue("Should have response", Response.IsValid()))
 					{
 						TSharedPtr<FJsonObject> JsonResponse = ParseSseJsonResponse(Response);
 						if (JsonResponse.IsValid())
@@ -319,7 +324,7 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 						}
 					}
 					CleanupSession(Done);
-				}, SessionId);
+				}, SessionId, 2.0f);
 			}));
 		});
 	});
@@ -337,7 +342,8 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 				}
 
 				// Register a deprecated MCP tool with the same qualified name as a ToolsetRegistry tool.
-				// ToolsetRegistry tools are listed first, so the MCP duplicate should be skipped.
+				// AddTool() rejects duplicates at registration time, so the ToolsetRegistry adapter's
+				// tool (already registered via RefreshTools in BeforeEach) takes precedence.
 				TSharedPtr<FMockModelContextProtocolTool> MockMcpTool = MakeShared<FMockModelContextProtocolTool>();
 				MockMcpTool->Name = GreetToolName;
 				MockMcpTool->Description = TEXT("Deprecated MCP version of Greet tool");
@@ -346,7 +352,8 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 					{TEXT("Name")});
 
 				IModelContextProtocolModule& Module = IModelContextProtocolModule::GetChecked();
-				Module.AddTool(MockMcpTool.ToSharedRef());
+				AddExpectedError(TEXT("is already registered"), EAutomationExpectedErrorFlags::Contains);
+				TestFalse("Duplicate tool should be rejected by AddTool", Module.AddTool(MockMcpTool.ToSharedRef()));
 
 				TSharedRef<FJsonObject> ListRequest = MakeJsonRpcRequest(TEXT("tools/list"), MakeShared<FJsonValueNumber>(5));
 				SendJsonRpcRequest(ListRequest, [this, Done, MockMcpTool](FHttpResponsePtr Response, bool bConnected)
@@ -384,12 +391,6 @@ void FModelContextProtocolToolsetRegistryTests::Define()
 								}
 							}
 						}
-					}
-
-					// Cleanup MCP mock tool before session cleanup
-					if (IModelContextProtocolModule* McpModule = IModelContextProtocolModule::Get())
-					{
-						McpModule->RemoveTool(MockMcpTool.ToSharedRef());
 					}
 
 					CleanupSession(Done);

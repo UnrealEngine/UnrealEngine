@@ -12,7 +12,7 @@
 
 struct FModelContextProtocolAsyncActionTool;
 
-#define UE_API MODELCONTEXTPROTOCOL_API
+#define UE_API MODELCONTEXTPROTOCOLENGINE_API
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnModelContextProtocolAsyncToolComplete, UModelContextProtocolToolAsyncAction* /* AsyncAction */);
 
@@ -42,7 +42,7 @@ public:
 	//~ Begin UObject API
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void FinishDestroy() override;
-	//~ End UObject API};
+	//~ End UObject API
 
 	FOnModelContextProtocolAsyncToolComplete OnAsyncToolComplete;
 
