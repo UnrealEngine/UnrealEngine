@@ -3,6 +3,7 @@
 #include "PlainPropsEngineTestUtils.h"
 #include "PlainPropsEngineBindings.h"
 #include "PlainPropsRoundtripTest.h"
+#include "PlainPropsTestBindings.h"
 
 namespace PlainProps::UE
 {
@@ -13,6 +14,7 @@ void BindAllTypes(EBindMode Mode, EBatchType BatchType)
 	CustomBindEngineTypes(Mode);
 	CustomBindAnimationTypes(Mode);
 	CustomBindNiagaraTypes(Mode);
+	CustomBindTestTypes(Mode);
 }
 
 } // namespace PlainProps::UE

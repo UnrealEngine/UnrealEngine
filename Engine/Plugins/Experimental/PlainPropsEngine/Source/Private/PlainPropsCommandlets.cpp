@@ -3,6 +3,8 @@
 #include "PlainPropsCommandlets.h"
 #include "PlainPropsEngineBindings.h"
 #include "PlainPropsRoundtripTest.h"
+#include "PlainPropsTestBindings.h"
+#include "PlainPropsTestAssets.h"
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/World.h"
@@ -39,7 +41,6 @@ static PlainProps::UE::FLinkerDiffFilter LinkerDiffFilter
 
 		// Missing struct bindings
 		"InstancedPropertyBag",				// FInstancedPropertyBag in CoreUObject
-		"InstancedStruct",					// FInstancedStruct in CoreUObject
 		"MovieSceneFrameRange",				// FMovieSceneFrameRange in MovieScene,
 											// requires Math bindings for TRange<T> and TRangeBound<T>
 		"ShaderValueTypeHandle",			// FShaderValueTypeHandle in ComputeFramework
@@ -265,6 +266,10 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 				AssetPath.LoadAsync({});
 			}
 		}
+		else if (AssetString == TEXT("test"))
+		{
+			Objects.Append(CreateTestAssets());
+		}
 		else
 		{
 			int32 CommaIndex;
@@ -313,6 +318,7 @@ int32 UTestPlainPropsCommandlet::Main(const FString& Params)
 		CustomBindAnimationTypes(Mode);
 		CustomBindNiagaraTypes(Mode);
 		CustomBindBlueprintTypes(Mode);
+		CustomBindTestTypes(Mode);
 	}
 
 	// Default roundtrip options

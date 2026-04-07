@@ -16,6 +16,7 @@
 #include "Logging/StructuredLog.h"
 #include "Math/PreciseFP.h"
 #include "Misc/DefinePrivateMemberPtr.h"
+#include "StructUtils/PropertyBag.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Templates/SharedPointer.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
@@ -342,6 +343,7 @@ FCommonStructIds::FCommonStructIds(const FCommonScopeIds& Scopes, TIdIndexer<FSe
 , DynamicallyTypedValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("DynamicallyTypedValue")}))
 , ReferencePropertyValue(	Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("ReferencePropertyValue")}))
 , PropertyBag(				Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("PropertyBag")}))
+, InstancedStruct(			Names.IndexStruct({Scopes.CoreUObject, Names.MakeTypename("InstancedStruct")}))
 {}
 
 FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
@@ -960,6 +962,91 @@ bool FReferencePropertyBinding::Diff(const FReferencePropertyValue& A, const FRe
 {
 	unimplemented();
 	return false;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+FInstancedStructBinding::FInstancedStructBinding(TPropertySpecifier<2>& Spec)
+	: MemberIds{ GUE.Names.NameMember("ScriptStruct"), GUE.Names.NameMember("ScriptMemory")}
+{
+	Spec.Members[0] = FDeclId(GUE.Structs.ObjectPtr);
+	Spec.Members[1] = SpecDynamicStruct;
+}
+
+void FInstancedStructBinding::Save(FMemberBuilder& Dst, const FInstancedStruct& Src, const FInstancedStruct* Default, const FSaveContext& Ctx) const
+{
+	const TObjectPtr<const UScriptStruct> StructRef(Src.GetScriptStruct());
+	
+	// todo: remove once we have UPropertyBag support
+	if (StructRef && StructRef->IsA<UPropertyBag>())
+	{
+		return;
+	}
+
+	Dst.AddStruct(MemberIds[0], GUE.Structs.ObjectPtr, SaveStruct(&StructRef, GUE.Structs.ObjectPtr, Ctx));
+
+	if (!StructRef)
+	{
+		return;
+	}
+
+	const FBindId BindId = GUE.DynamicIds.GetStruct(StructRef);
+	if (Default && Default->GetScriptStruct() == StructRef)
+	{
+		Dst.AddStruct(MemberIds[1], BindId, SaveStructDelta(Src.GetMemory(), FBaseline(Default->GetMemory()), BindId, Ctx));
+	}
+	else 
+	{
+		Dst.AddStruct(MemberIds[1], BindId, SaveStructDelta(Src.GetMemory(), GUE.Defaults.Get(BindId), BindId, Ctx));
+	}
+}
+
+void FInstancedStructBinding::Load(FInstancedStruct& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+{
+	FMemberLoader It(Src);
+
+	// todo: remove once we have UPropertyBag support
+	if (!It.HasMore())
+	{
+		return;
+	}
+
+	TObjectPtr<UObject> StructRef;
+	LoadStruct(&StructRef, It.GrabStruct());
+	
+	const UScriptStruct* ScriptStruct = Cast<UScriptStruct>(StructRef);
+	if (!ScriptStruct)
+	{
+		Dst.Reset();
+		return;
+	}
+
+	if (Dst.GetScriptStruct() != ScriptStruct)
+	{
+		Dst.InitializeAs(ScriptStruct);
+	}
+
+	LoadStruct(Dst.GetMutableMemory(), It.GrabStruct());
+}
+
+bool FInstancedStructBinding::Diff(const FInstancedStruct& A, const FInstancedStruct& B, const FBindContext& Ctx)
+{
+	if (A.GetScriptStruct() != B.GetScriptStruct())
+	{
+		return true;
+	}
+	else if (!A.GetScriptStruct())
+	{
+		return false;
+	}
+	// todo: remove once we have UPropertyBag support
+	else if (A.GetScriptStruct()->IsA<UPropertyBag>())
+	{
+		return false;
+	}
+
+	const FBindId BindId = GUE.DynamicIds.GetStruct(A.GetScriptStruct());
+	return DiffStructs(A.GetMemory(), B.GetMemory(), BindId, Ctx);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2227,8 +2314,6 @@ bool DiffMap(const BindingType& Binding, const ScriptType& A, const ScriptType& 
 				return true;
 			}
 
-			// Temp comment: Fails for Lyra -loadmaps since FInstancedStruct is unbound,
-			//				 so all instanceed structs are considered equal
 			checkSlow(Binding.HasItem(B, PairA));
 		}
 	}
@@ -4610,6 +4695,7 @@ struct FPlainPropsBindingScope
 		, LinearColor()
 		, FieldPath(GUE.Structs.FieldPath)
 		, Delegate(GUE.Structs.Delegate)
+		, InstancedStruct(GUE.Structs.InstancedStruct)
 		, InlineMulticast({ GUE.Structs.MulticastInlineDelegate, GUE.Structs.MulticastDelegate })
 		, VerseFunction(GUE.Structs.VerseFunction)
 		, DynamicallyTypedValue(GUE.Structs.DynamicallyTypedValue)
@@ -4635,6 +4721,7 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.BindZeroes<FGuid>(Guid.BindId);
 		GUE.Defaults.BindZeroes<FColor>(Color.BindId);
 		GUE.Defaults.BindZeroes<FLinearColor>(LinearColor.BindId);
+		GUE.Defaults.BindZeroes<FInstancedStruct>(InstancedStruct.BindId);
 	}
 
 	~FPlainPropsBindingScope()
@@ -4643,6 +4730,7 @@ struct FPlainPropsBindingScope
 		GUE.Defaults.Drop(Guid.BindId);
 		GUE.Defaults.Drop(Color.BindId);
 		GUE.Defaults.Drop(LinearColor.BindId);
+		GUE.Defaults.Drop(InstancedStruct.BindId);
 	}
 
 	TScopedStructBinding<FTransform, FDefaultRuntime> Transform;
@@ -4651,6 +4739,7 @@ struct FPlainPropsBindingScope
 	TScopedStructBinding<FLinearColor, FDefaultRuntime> LinearColor;
 	TScopedStructBinding<FFieldPath, FDefaultRuntime> FieldPath;
 	TScopedStructBinding<FScriptDelegate, FDefaultRuntime> Delegate;
+	TScopedStructBinding<FInstancedStruct, FDefaultRuntime> InstancedStruct;
 	// MulticastDelegate declaration is shared with MulticastSparseDelegate
 	TScopedStructBinding<FMulticastScriptDelegate, FDefaultRuntime> InlineMulticast;
 	// Verse

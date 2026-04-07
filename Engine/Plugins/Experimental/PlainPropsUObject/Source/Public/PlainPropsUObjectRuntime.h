@@ -14,6 +14,7 @@
 #include "UObject/ScriptDelegateFwd.h"
 
 struct FFieldPath;
+struct FInstancedStruct;
 struct FReferencePropertyValue;
 struct FVerseFunction;
 
@@ -125,6 +126,7 @@ struct FCommonStructIds
 	FDualStructId				DynamicallyTypedValue;
 	FDualStructId				ReferencePropertyValue;
 	FDualStructId				PropertyBag;
+	FDualStructId				InstancedStruct;
 };
 
 struct FCommonMemberIds
@@ -363,6 +365,18 @@ struct FReferencePropertyBinding : ICustomBinding
 	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
 };
 
+struct FInstancedStructBinding : ICustomBinding
+{
+	using Type = FInstancedStruct;
+	const FMemberId MemberIds[2];
+
+	FInstancedStructBinding(TPropertySpecifier<2>& Spec);
+
+	void			Save(FMemberBuilder& Dst, const Type& Src, const Type* Default, const FSaveContext&) const;
+	void			Load(Type& Dst, FStructLoadView Src, ECustomLoadMethod Method) const;
+	static bool		Diff(const Type& A, const Type& B, const FBindContext&);
+};
+
 } // namespace PlainProps::UE
 
 namespace PlainProps
@@ -384,6 +398,7 @@ template<> struct TCustomBind<FMulticastScriptDelegate> { using Type = UE::FMult
 template<> struct TCustomBind<::UE::FDynamicallyTypedValue> { using Type = UE::FDynamicallyTypedValueBinding; };
 template<> struct TCustomBind<FReferencePropertyValue> { using Type = UE::FReferencePropertyBinding; };
 template<> struct TCustomBind<FVerseFunction> { using Type = UE::FVerseFunctionBinding; };
+template<> struct TCustomBind<FInstancedStruct> { using Type = UE::FInstancedStructBinding; };
 
 // Temporary way to tie certain Core types to /Script/CoreUObject scope
 template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FName>>()			{ return UE::GUE.Scopes.CoreUObject; }

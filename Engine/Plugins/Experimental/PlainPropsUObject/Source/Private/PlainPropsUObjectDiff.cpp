@@ -9,6 +9,7 @@
 #include "UObject/UnrealType.h"
 #include "UObject/OverridableManager.h"
 #include "Containers/StringFwd.h"
+#include "StructUtils/InstancedStruct.h"
 
 // Temp hacks for non-intrusive prototype
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FFieldPath_Private)
@@ -223,6 +224,26 @@ bool DiffObjectReferences(const UObject* A, const UObject* B, FDiffObjectContext
 	return DiffStructs(A, B, Class, Ctx);
 }
 
+bool DiffInstancedStructs(const FInstancedStruct* A, const FInstancedStruct* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
+{
+	if (A == B)
+	{
+		return false;
+	}
+
+	if (!A || !B || A->GetScriptStruct() != B->GetScriptStruct())
+	{
+		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
+		return true;
+	}
+	else if (!A->GetScriptStruct())
+	{
+		return false;
+	}
+
+	return DiffStructs(A->GetMemory(), B->GetMemory(), A->GetScriptStruct(), Ctx);
+}
+
 bool DiffSoftObjectPaths(const FSoftObjectPath* A, const FSoftObjectPath* B, const FStructProperty* Property, FDiffObjectContext& Ctx)
 {
 	if (A == B)
@@ -301,6 +322,12 @@ bool DiffStructProperties(const void* A, const void* B, const FStructProperty* P
 	if (ScriptStruct->GetFName() == SoftObjectPath)
 	{
 		return DiffSoftObjectPaths(static_cast<const FSoftObjectPath*>(A), static_cast<const FSoftObjectPath*>(B), Property, Ctx);
+	}
+
+	static const FName InstancedStruct{"InstancedStruct"};
+	if (ScriptStruct->GetFName() == InstancedStruct)
+	{
+		return DiffInstancedStructs(static_cast<const FInstancedStruct*>(A), static_cast<const FInstancedStruct*>(B), Property, Ctx);
 	}
 
 	// see ScriptStruct->CompareScriptStruct(A, B, /*PortFlags*/ 0);

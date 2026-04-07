@@ -26,6 +26,7 @@
 #include "Serialization/LargeMemoryReader.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
+#include "Serialization/PackageStore.h"
 #include "Serialization/UnversionedPropertySerializationInternal.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
@@ -1378,6 +1379,13 @@ static UPackage* UnpinPackage(UPackage* Package)
 	return Package;
 }
 
+static FString GetPackageSaveFilename(UPackage* Package)
+{
+	const FString& Extension = Package->ContainsMap() ? FPackageName::GetMapPackageExtension() : FPackageName::GetAssetPackageExtension();
+	FString SaveFilename = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("PlainProps"), Package->GetName() + Extension);
+	return SaveFilename;
+}
+
 struct FPlainPropsLinkerSandbox
 {
 	static constexpr uint32 LoadFlags = (LOAD_Async | LOAD_NoVerify | LOAD_SkipLoadImportedPackages);
@@ -1439,10 +1447,60 @@ struct FPlainPropsLinkerSandbox
 		FPersistentBatchLoader BatchLoader;
 	};
 
+	class FPackageStoreBackend final : public IPackageStoreBackend
+	{
+		struct FEntry
+		{
+			FName PackageName;
+			EPackageExtension Extension;
+		};
+		TMap<FName, FEntry> Packages;
+
+	public:
+		void AddPackage(FName PackageName, const FPackagePath& PackagePath)
+		{
+			Packages.Add(PackagePath.GetPackageFName(), { PackageName, PackagePath.GetHeaderExtension() });
+		}
+
+		void ClearPackages()
+		{
+			Packages.Reset();
+		}
+
+		virtual EPackageLoader GetSupportedLoaders() override
+		{
+			return EPackageLoader::LinkerLoad;
+		}
+
+		virtual void OnMounted(TSharedRef<const FPackageStoreBackendContext>) override {}
+		virtual void BeginRead() override {}
+		virtual void EndRead() override {}
+
+		virtual EPackageStoreEntryStatus GetPackageStoreEntry(FPackageId PackageId, FName PackageName, FPackageStoreEntry& OutEntry) override
+		{
+			if (const FEntry* Entry = Packages.Find(PackageName))
+			{
+				OutEntry.LoaderType = EPackageLoader::LinkerLoad;
+				OutEntry.PackageExtension = Entry->Extension;
+#if WITH_EDITORONLY_DATA
+				OutEntry.LinkerLoadCaseCorrectedPackageName = Entry->PackageName;
+#endif
+				return EPackageStoreEntryStatus::Ok;
+			}
+			return EPackageStoreEntryStatus::Missing;
+		}
+
+		virtual bool GetPackageRedirectInfo(FPackageId, FName&, FPackageId&) override
+		{
+			return false;
+		}
+	};
+
 	static TMap<FName, FSavedPackage> SavedPackages;
 	static TMap<FName, TUniquePtr<FMountedLinker>> MountedBaselinePackages;
 	static TMap<FName, TUniquePtr<FMountedLinkerBatch>> MountedPlainpropsPackages;
 	static TArray<const UClass*> PendingClasses;
+	static TSharedPtr<FPackageStoreBackend> PackageStoreBackend;
 
 #if WITH_EDITOR
 	static void OnBlueprintCDOCompiled(UObject* InObject, const FObjectPostCDOCompiledContext&)
@@ -1502,7 +1560,9 @@ struct FPlainPropsLinkerSandbox
 
 		FSavedPackage& SavedPackage = SavedPackages.FindOrAdd(PackageName);
 		SavedPackage.PackageName = PackageName;
-		SavedPackage.PackagePath = LinkerSave.LinkerRoot->GetLoadedPath();
+		SavedPackage.PackagePath = !LinkerSave.LinkerRoot->GetLoadedPath().IsEmpty() ?
+			LinkerSave.LinkerRoot->GetLoadedPath() :
+			FPackagePath::FromLocalPath(GetPackageSaveFilename(LinkerSave.LinkerRoot));
 		SavedPackage.PlainPropsData = MoveTemp(StableData);
 		SavedPackage.Texts = Properties.GrabTexts();
 	}
@@ -1538,6 +1598,7 @@ struct FPlainPropsLinkerSandbox
 			TUniquePtr<FMountedLinker> MountedInstance(new FMountedLinker(*SavedData, NewPackageName));
 			UPackage* Out = MountedInstance->Package;
 			MountedBaselinePackages.Emplace(NewPackageName, MoveTemp(MountedInstance));
+			PackageStoreBackend->AddPackage(NewPackageName, SavedData->PackagePath);
 			return Out;
 		}
 		return nullptr;
@@ -1556,9 +1617,20 @@ struct FPlainPropsLinkerSandbox
 			TUniquePtr<FMountedLinkerBatch> MountedInstance(new FMountedLinkerBatch(*SavedData, NewPackageName));
 			UPackage* Out = MountedInstance->MountedLinker.Package;
 			MountedPlainpropsPackages.Add(NewPackageName, MoveTemp(MountedInstance));
+			PackageStoreBackend->AddPackage(NewPackageName, SavedData->PackagePath);
 			return Out;
 		}
 		return nullptr;
+	}
+
+	static void Initialize(uint32 NumPackages)
+	{
+		SavedPackages.Reserve(NumPackages);
+		MountedBaselinePackages.Reserve(NumPackages);
+		MountedPlainpropsPackages.Reserve(NumPackages);
+		
+		PackageStoreBackend = MakeShared<FPackageStoreBackend>();
+		FPackageStore::Get().Mount(PackageStoreBackend.ToSharedRef(), /*Priority=*/10);
 	}
 
 	static void Shutdown()
@@ -1566,6 +1638,7 @@ struct FPlainPropsLinkerSandbox
 		MountedBaselinePackages.Empty();
 		MountedPlainpropsPackages.Empty();
 		SavedPackages.Empty();
+		PackageStoreBackend->ClearPackages();
 	}
 
 	static UPackage* LoadBaselinePackage(UPackage* Package)
@@ -1718,6 +1791,7 @@ TMap<FName, FPlainPropsLinkerSandbox::FSavedPackage> FPlainPropsLinkerSandbox::S
 TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FMountedLinkerBatch>> FPlainPropsLinkerSandbox::MountedPlainpropsPackages;
 TMap<FName, TUniquePtr<FPlainPropsLinkerSandbox::FMountedLinker>> FPlainPropsLinkerSandbox::MountedBaselinePackages;
 TArray<const UClass*> FPlainPropsLinkerSandbox::PendingClasses;
+TSharedPtr<FPlainPropsLinkerSandbox::FPackageStoreBackend> FPlainPropsLinkerSandbox::PackageStoreBackend;
 
 #endif
 
@@ -2221,9 +2295,7 @@ int32 RoundtripViaLinkerBatch(
 	}
 	int32 NumPackages = SavedPackages.Num();
 
-	FPlainPropsLinkerSandbox::SavedPackages.Reserve(NumPackages);
-	FPlainPropsLinkerSandbox::MountedBaselinePackages.Reserve(NumPackages);
-	FPlainPropsLinkerSandbox::MountedPlainpropsPackages.Reserve(NumPackages);
+	FPlainPropsLinkerSandbox::Initialize(NumPackages);
 
 	UE_LOGFMT(LogPlainPropsUObject, Display, "Saving {SaveNum} packages...", NumPackages);
 
