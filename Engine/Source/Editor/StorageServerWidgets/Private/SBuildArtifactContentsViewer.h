@@ -8,17 +8,40 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Experimental/BuildServerInterface.h"
 
 struct FContentsEntry
 {
-	bool bIsPartHeader = false;
-	bool bIsMarked = false;     // Persistent download mark (file entries only)
+	bool bIsMarked = false;     // Persistent download mark
 	bool bIsDownloading = false; // true while an "Open" download is in progress
-	FString Name;               // Part name for headers, file name for files
-	FName PartName;             // Parent part name (set on all entries)
-	FCbObjectId PartId;         // Parent part ID (set on all entries)
-	uint64 RawSize = 0;         // File entries only
+	FString Name;               // File name
+	FStringView PartName;       // Non-owning view into FPartTab::PartName (stable after SetContents)
+	FCbObjectId PartId;         // Parent part ID
+	uint64 RawSize = 0;
+};
+
+struct FPartTab
+{
+	FString PartName;
+	FCbObjectId PartId;
+	TArray<TSharedPtr<FContentsEntry>> AllFiles;
+	TArray<TSharedPtr<FContentsEntry>> FilteredFiles;
+	TSharedPtr<SListView<TSharedPtr<FContentsEntry>>> ListView;
+	int32 TotalFileCount = 0;
+	uint64 TotalFileSize = 0;
+	int32 MarkedFileCount = 0;
+	uint64 MarkedFileSize = 0;
+
+	ECheckBoxState GetCheckState() const;
+	bool IsFullyMarked() const;
+};
+
+struct FDownloadSpec
+{
+	FString SpecJSON;                        // JSON for partially-marked parts (individual files)
+	TArray<FString> FullyMarkedPartNames;    // Parts where every file is marked
 };
 
 /**
@@ -47,7 +70,7 @@ DECLARE_DELEGATE_RetVal_OneParam(
 );
 
 /**
- * Widget for viewing build artifact file contents in a searchable list grouped by build part
+ * Widget for viewing build artifact file contents in a tabbed view grouped by build part
  */
 class SBuildArtifactContentsViewer : public SCompoundWidget
 {
@@ -64,23 +87,26 @@ public:
 	/** Thread-safe: queues contents from a background thread for consumption on the Slate thread. */
 	void QueueContents(TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildPart>&& BuildContents);
 
-	/** Toggle bIsMarked on selected non-header items and update counts. */
+	/** Toggle bIsMarked on selected items in the active tab and update counts. */
 	void MarkSelectedFiles();
 
-	/** Mark all file entries for download. */
+	/** Mark all file entries for download across all tabs. */
 	void MarkAllFiles();
 
-	/** Unmark all marked files. */
+	/** Unmark all marked files across all tabs. */
 	void ClearAllMarkedFiles();
 
 	bool HasMarkedFiles() const { return MarkedFileCount > 0; }
 	int32 GetMarkedFileCount() const { return MarkedFileCount; }
 	uint64 GetMarkedFileSize() const { return MarkedFileSize; }
 
-	/** Recompute MarkedFileCount/MarkedFileSize from AllEntries and update status text. */
+	/** Recompute MarkedFileCount/MarkedFileSize from all PartTabs and update status text. */
 	void RecalculateMarkedCounts();
 
-	/** Build download spec JSON from marked entries. */
+	/** Build download spec from marked entries, separating fully-marked parts. */
+	FDownloadSpec ComposeDownloadSpec() const;
+
+	/** Build download spec JSON from marked entries (thin wrapper). */
 	FString ComposeDownloadSpecJSON() const;
 
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
@@ -105,8 +131,10 @@ private:
 
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FContentsEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable);
 
+	void SetActiveTab(int32 Index);
+	void RecalculatePartMarkedCounts(FPartTab& Tab);
+	void RebuildTabBar();
 	void RefreshFilteredList();
-
 	void SortAndRefreshList();
 
 	void OnSearchTextChanged(const FText& InText);
@@ -121,11 +149,11 @@ private:
 	FCriticalSection PendingContentsMutex;
 	TOptional<TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildPart>> PendingContents;
 
-	TArray<TSharedPtr<FContentsEntry>> AllEntries;
+	TArray<FPartTab> PartTabs;
 
-	TArray<TSharedPtr<FContentsEntry>> FilteredEntries;
-
-	TSharedPtr<SListView<TSharedPtr<FContentsEntry>>> ListView;
+	TSharedPtr<SWidgetSwitcher> ContentSwitcher;
+	TSharedPtr<SScrollBox> TabBarScrollBox;
+	int32 ActiveTabIndex = 0;
 
 	TSharedPtr<STextBlock> StatusText;
 	TSharedPtr<STextBlock> MarkedStatusText;
@@ -152,4 +180,7 @@ private:
 	FOnStartFileDownload OnStartFileDownload;
 
 	bool bIsLoading = true;
+
+	FButtonStyle InactiveTabButtonStyle;
+	FButtonStyle ActiveTabButtonStyle;
 };

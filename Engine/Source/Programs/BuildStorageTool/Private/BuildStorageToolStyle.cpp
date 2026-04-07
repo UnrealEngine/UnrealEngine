@@ -95,6 +95,30 @@ TSharedRef< FSlateStyleSet > FBuildStorageToolStyle::Create()
 
 	Style.Set("Artifact.SmallContext", SmallContextCombo);
 
+	// FlatButton styles — square-cornered buttons matching the editor's StarshipStyle definitions.
+	// Not inherited from CoreStyle so must be defined here for the standalone tool.
+	{
+		const FButtonStyle& BaseButton = FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
+		const FLinearColor SelectionColor = FStyleColors::Primary.GetSpecifiedColor();
+		const FLinearColor SelectionColorPressed = SelectionColor * 0.75f;
+
+		Style.Set("FlatButton", FButtonStyle(BaseButton)
+			.SetNormal(FSlateNoResource())
+			.SetHovered(BOX_BRUSH("Common/FlatButton", 2.0f / 8.0f, SelectionColor))
+			.SetPressed(BOX_BRUSH("Common/FlatButton", 2.0f / 8.0f, SelectionColorPressed))
+		);
+
+		const FLinearColor DarkNormal(0.125f, 0.125f, 0.125f, 0.8f);
+
+		Style.Set("FlatButton.Dark", FButtonStyle(BaseButton)
+			.SetNormal(BOX_BRUSH("Common/FlatButton", 2.0f / 8.0f, DarkNormal))
+			.SetHovered(BOX_BRUSH("Common/FlatButton", 2.0f / 8.0f, SelectionColor))
+			.SetPressed(BOX_BRUSH("Common/FlatButton", 2.0f / 8.0f, SelectionColorPressed))
+		);
+
+		Style.Set("FlatButton.Default", Style.GetWidgetStyle<FButtonStyle>("FlatButton.Dark"));
+	}
+
 	const FTextBlockStyle DefaultText = FTextBlockStyle()
 		.SetFont(DEFAULT_FONT("Bold", 10))
 		.SetColorAndOpacity(FSlateColor::UseForeground())

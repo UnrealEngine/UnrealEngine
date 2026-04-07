@@ -703,8 +703,8 @@ TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildS
 					int32 ButtonIndex = Dialog->ShowModal();
 					if (ButtonIndex == 0 && ViewerPtr->HasMarkedFiles())
 					{
-						FString DownloadSpec = ViewerPtr->ComposeDownloadSpecJSON();
-						OnDownloadWithSpec.ExecuteIfBound(ArtifactName, *Artifact, DownloadSpec);
+						FDownloadSpec Spec = ViewerPtr->ComposeDownloadSpec();
+						OnDownloadWithSpec.ExecuteIfBound(ArtifactName, *Artifact, Spec.SpecJSON, Spec.FullyMarkedPartNames);
 					}
 				})
 		),

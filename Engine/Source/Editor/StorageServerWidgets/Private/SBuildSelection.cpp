@@ -1529,7 +1529,7 @@ void SBuildSelection::DownloadSelectedArtifactsInSelectedBuildGroup()
 	}
 }
 
-bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, FString&& DownloadSpecJSONContents)
+bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, FString&& DownloadSpecJSONContents, TArray<FString>&& PartNames)
 {
 	using namespace UE::Zen::Build;
 
@@ -1630,7 +1630,7 @@ bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& Arti
 				DownloadSpecJSONContents.IsEmpty() ? UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter : FString(),
 				MoveTemp(DownloadSpecJSONContents),
 				TArray<FString>(),
-				TArray<FString>(),
+				MoveTemp(PartNames),
 				HostOverride,
 				RequestFlags);
 		FString BuildTransferName = FString::Printf(TEXT("%s%s"), *Group.DisplayName, DownloadSpecJSONContents.IsEmpty() ? TEXT("") : TEXT("*"));
@@ -2307,12 +2307,12 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			[
 				SAssignNew(BuildArtifactSelection, SBuildArtifactSelection)
 					.BuildServiceInstance(BuildServiceInstance)
-					.OnDownloadWithSpec_Lambda([this](const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, const FString& Spec)
+					.OnDownloadWithSpec_Lambda([this](const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, const FString& Spec, const TArray<FString>& PartNames)
 					{
 						TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
 						if (SelectedItems.Num() > 0)
 						{
-							DownloadItem(*SelectedItems[0], ArtifactName, Artifact, FString(Spec));
+							DownloadItem(*SelectedItems[0], ArtifactName, Artifact, FString(Spec), TArray<FString>(PartNames));
 						}
 					})
 			]

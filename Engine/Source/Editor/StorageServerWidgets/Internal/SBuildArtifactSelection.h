@@ -18,7 +18,7 @@
 
 #define UE_API STORAGESERVERWIDGETS_API
 
-DECLARE_DELEGATE_ThreeParams(FOnDownloadWithSpec, const FString& /*ArtifactName*/, const UE::BuildSelection::Internal::FArtifact& /*Artifact*/, const FString& /*DownloadSpecJSON*/);
+DECLARE_DELEGATE_FourParams(FOnDownloadWithSpec, const FString& /*ArtifactName*/, const UE::BuildSelection::Internal::FArtifact& /*Artifact*/, const FString& /*DownloadSpecJSON*/, const TArray<FString>& /*FullyMarkedPartNames*/);
 
 class SBuildArtifactSelection : public SCompoundWidget
 {

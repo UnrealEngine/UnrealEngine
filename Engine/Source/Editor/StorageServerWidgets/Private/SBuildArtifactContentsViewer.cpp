@@ -13,6 +13,8 @@
 #include "Styling/StyleColors.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SThrobber.h"
+#include "Styling/CoreStyle.h"
+#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "BuildArtifactContents"
 
@@ -21,6 +23,28 @@ namespace UE::BuildArtifactContents::Internal
 	const FName ColMark = TEXT("Mark");
 	const FName ColName = TEXT("Name");
 	const FName ColSize = TEXT("Size");
+}
+
+// ---------------------------------------------------------------------------
+// FPartTab
+// ---------------------------------------------------------------------------
+
+ECheckBoxState FPartTab::GetCheckState() const
+{
+	if (MarkedFileCount == 0)
+	{
+		return ECheckBoxState::Unchecked;
+	}
+	if (MarkedFileCount == TotalFileCount)
+	{
+		return ECheckBoxState::Checked;
+	}
+	return ECheckBoxState::Undetermined;
+}
+
+bool FPartTab::IsFullyMarked() const
+{
+	return TotalFileCount > 0 && MarkedFileCount == TotalFileCount;
 }
 
 // ---------------------------------------------------------------------------
@@ -37,19 +61,6 @@ void SContentsEntryRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 TSharedRef<SWidget> SContentsEntryRow::GenerateWidgetForColumn(const FName& ColumnName)
 {
 	using namespace UE::BuildArtifactContents::Internal;
-
-	if (Entry->bIsPartHeader)
-	{
-		if (ColumnName == ColName)
-		{
-			return SNew(STextBlock)
-				.Text(FText::FromString(Entry->Name))
-				.Font(FCoreStyle::GetDefaultFontStyle("Bold", 9))
-				.ColorAndOpacity(FStyleColors::AccentGreen)
-				.Margin(FMargin(4.0f, 4.0f));
-		}
-		return SNullWidget::NullWidget;
-	}
 
 	if (ColumnName == ColMark)
 	{
@@ -118,6 +129,31 @@ void SBuildArtifactContentsViewer::Construct(const FArguments& InArgs)
 	using namespace UE::BuildArtifactContents::Internal;
 
 	OnStartFileDownload = InArgs._OnStartFileDownload;
+
+	// Initialize tab button styles from the docking tab style
+	{
+		const FDockTabStyle& DockTabStyle = FCoreStyle::Get().GetWidgetStyle<FDockTabStyle>("Docking.Tab");
+
+		InactiveTabButtonStyle = FButtonStyle()
+			.SetNormal(DockTabStyle.NormalBrush)
+			.SetHovered(DockTabStyle.HoveredBrush)
+			.SetPressed(DockTabStyle.ForegroundBrush)
+			.SetNormalForeground(DockTabStyle.NormalForegroundColor)
+			.SetHoveredForeground(DockTabStyle.HoveredForegroundColor)
+			.SetPressedForeground(DockTabStyle.ActiveForegroundColor)
+			.SetNormalPadding(DockTabStyle.TabPadding)
+			.SetPressedPadding(DockTabStyle.TabPadding);
+
+		ActiveTabButtonStyle = FButtonStyle()
+			.SetNormal(DockTabStyle.ForegroundBrush)
+			.SetHovered(DockTabStyle.ForegroundBrush)
+			.SetPressed(DockTabStyle.ForegroundBrush)
+			.SetNormalForeground(DockTabStyle.ActiveForegroundColor)
+			.SetHoveredForeground(DockTabStyle.ActiveForegroundColor)
+			.SetPressedForeground(DockTabStyle.ActiveForegroundColor)
+			.SetNormalPadding(DockTabStyle.TabPadding)
+			.SetPressedPadding(DockTabStyle.TabPadding);
+	}
 
 	ChildSlot
 	[
@@ -188,7 +224,16 @@ void SBuildArtifactContentsViewer::Construct(const FArguments& InArgs)
 			]
 		]
 
-		// Contents list
+		// Tab bar
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(4.0f, 0.0f)
+		[
+			SAssignNew(TabBarScrollBox, SScrollBox)
+			.Orientation(EOrientation::Orient_Horizontal)
+		]
+
+		// Contents area with widget switcher
 		+ SVerticalBox::Slot()
 		.FillHeight(1.0f)
 		.Padding(4.0f)
@@ -197,33 +242,7 @@ void SBuildArtifactContentsViewer::Construct(const FArguments& InArgs)
 			.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 			.Padding(0.0f)
 			[
-				SAssignNew(ListView, SListView<TSharedPtr<FContentsEntry>>)
-				.ListItemsSource(&FilteredEntries)
-				.OnGenerateRow(this, &SBuildArtifactContentsViewer::OnGenerateRow)
-				.OnContextMenuOpening(this, &SBuildArtifactContentsViewer::OnContextMenuOpening)
-				.SelectionMode(ESelectionMode::Multi)
-				.HeaderRow
-				(
-					SNew(SHeaderRow)
-					+ SHeaderRow::Column(ColMark)
-					.DefaultLabel(FText::GetEmpty())
-					.FixedWidth(24.0f)
-					.HAlignHeader(HAlign_Center)
-					.HAlignCell(HAlign_Center)
-
-					+ SHeaderRow::Column(ColName)
-					.DefaultLabel(LOCTEXT("NameColumn", "Name"))
-					.FillWidth(0.85f)
-					.SortMode(this, &SBuildArtifactContentsViewer::GetColumnSortMode, ColName)
-					.OnSort(this, &SBuildArtifactContentsViewer::OnColumnSortModeChanged)
-
-					+ SHeaderRow::Column(ColSize)
-					.DefaultLabel(LOCTEXT("SizeColumn", "Size"))
-					.FillWidth(0.15f)
-					.HAlignCell(HAlign_Right)
-					.SortMode(this, &SBuildArtifactContentsViewer::GetColumnSortMode, ColSize)
-					.OnSort(this, &SBuildArtifactContentsViewer::OnColumnSortModeChanged)
-				)
+				SAssignNew(ContentSwitcher, SWidgetSwitcher)
 			]
 		]
 
@@ -285,7 +304,9 @@ EActiveTimerReturnType SBuildArtifactContentsViewer::PollPendingContents(double 
 
 void SBuildArtifactContentsViewer::SetContents(TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildPart>& BuildContents)
 {
-	AllEntries.Empty();
+	using namespace UE::BuildArtifactContents::Internal;
+
+	PartTabs.Empty();
 	TotalFileCount = 0;
 	TotalFileSize = 0;
 
@@ -294,18 +315,16 @@ void SBuildArtifactContentsViewer::SetContents(TMap<FString, UE::Zen::Build::FBu
 	BuildContents.GetKeys(PartNames);
 	PartNames.Sort();
 
+	// Reserve so that PartTabs elements (and their PartName strings) stay at
+	// stable addresses while we populate FContentsEntry::PartName views below.
+	PartTabs.Reserve(PartNames.Num());
+
 	for (const FString& PartName : PartNames)
 	{
 		UE::Zen::Build::FBuildServiceInstance::FBuildPart& Part = BuildContents[PartName];
-		FName PartFName(*PartName);
-
-		// Add part header entry
-		TSharedPtr<FContentsEntry> HeaderEntry = MakeShared<FContentsEntry>();
-		HeaderEntry->bIsPartHeader = true;
-		HeaderEntry->Name = PartName;
-		HeaderEntry->PartName = PartFName;
-		HeaderEntry->PartId = Part.Id;
-		AllEntries.Add(HeaderEntry);
+		FPartTab& Tab = PartTabs.AddDefaulted_GetRef();
+		Tab.PartName = PartName;
+		Tab.PartId = Part.Id;
 
 		// Sort files by name
 		Part.Files.Sort([](const UE::Zen::Build::FBuildServiceInstance::FBuildFile& A, const UE::Zen::Build::FBuildServiceInstance::FBuildFile& B)
@@ -316,21 +335,183 @@ void SBuildArtifactContentsViewer::SetContents(TMap<FString, UE::Zen::Build::FBu
 		for (const UE::Zen::Build::FBuildServiceInstance::FBuildFile& File : Part.Files)
 		{
 			TSharedPtr<FContentsEntry> FileEntry = MakeShared<FContentsEntry>();
-			FileEntry->bIsPartHeader = false;
 			FileEntry->Name = File.Name;
-			FileEntry->PartName = PartFName;
+			FileEntry->PartName = Tab.PartName;
 			FileEntry->PartId = Part.Id;
 			FileEntry->RawSize = File.RawSize;
-			AllEntries.Add(FileEntry);
+			Tab.AllFiles.Add(FileEntry);
 
-			TotalFileSize += File.RawSize;
-			TotalFileCount++;
+			Tab.TotalFileSize += File.RawSize;
+			Tab.TotalFileCount++;
 		}
+
+		TotalFileSize += Tab.TotalFileSize;
+		TotalFileCount += Tab.TotalFileCount;
+	}
+
+	// Build list views and add to content switcher
+	if (ContentSwitcher.IsValid())
+	{
+		for (int32 TabIndex = 0; TabIndex < PartTabs.Num(); ++TabIndex)
+		{
+			FPartTab& Tab = PartTabs[TabIndex];
+			Tab.FilteredFiles = Tab.AllFiles;
+
+			ContentSwitcher->AddSlot()
+			[
+				SAssignNew(Tab.ListView, SListView<TSharedPtr<FContentsEntry>>)
+				.ListItemsSource(&Tab.FilteredFiles)
+				.OnGenerateRow(this, &SBuildArtifactContentsViewer::OnGenerateRow)
+				.OnContextMenuOpening(this, &SBuildArtifactContentsViewer::OnContextMenuOpening)
+				.SelectionMode(ESelectionMode::Multi)
+				.HeaderRow
+				(
+					SNew(SHeaderRow)
+					+ SHeaderRow::Column(ColMark)
+					.DefaultLabel(FText::GetEmpty())
+					.FixedWidth(24.0f)
+					.HAlignHeader(HAlign_Center)
+					.HAlignCell(HAlign_Center)
+
+					+ SHeaderRow::Column(ColName)
+					.DefaultLabel(LOCTEXT("NameColumn", "Name"))
+					.FillWidth(0.85f)
+					.SortMode(this, &SBuildArtifactContentsViewer::GetColumnSortMode, ColName)
+					.OnSort(this, &SBuildArtifactContentsViewer::OnColumnSortModeChanged)
+
+					+ SHeaderRow::Column(ColSize)
+					.DefaultLabel(LOCTEXT("SizeColumn", "Size"))
+					.FillWidth(0.15f)
+					.HAlignCell(HAlign_Right)
+					.SortMode(this, &SBuildArtifactContentsViewer::GetColumnSortMode, ColSize)
+					.OnSort(this, &SBuildArtifactContentsViewer::OnColumnSortModeChanged)
+				)
+			];
+		}
+	}
+
+	// Build tab bar
+	RebuildTabBar();
+
+	// Activate first tab
+	ActiveTabIndex = 0;
+	if (ContentSwitcher.IsValid() && PartTabs.Num() > 0)
+	{
+		ContentSwitcher->SetActiveWidgetIndex(0);
 	}
 
 	bIsLoading = false;
 
 	SortAndRefreshList();
+}
+
+void SBuildArtifactContentsViewer::RebuildTabBar()
+{
+	if (!TabBarScrollBox.IsValid())
+	{
+		return;
+	}
+
+	TabBarScrollBox->ClearChildren();
+
+	for (int32 TabIndex = 0; TabIndex < PartTabs.Num(); ++TabIndex)
+	{
+		FPartTab& Tab = PartTabs[TabIndex];
+		const bool bIsActive = (TabIndex == ActiveTabIndex);
+
+		TabBarScrollBox->AddSlot()
+		.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+		[
+			SNew(SVerticalBox)
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SButton)
+				.ButtonStyle(bIsActive ? &ActiveTabButtonStyle : &InactiveTabButtonStyle)
+				.OnClicked_Lambda([this, TabIndex]()
+				{
+					SetActiveTab(TabIndex);
+					return FReply::Handled();
+				})
+				[
+					SNew(SHorizontalBox)
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					.Padding(0.0f, 0.0f, 4.0f, 0.0f)
+					[
+						SNew(SCheckBox)
+						.IsChecked_Lambda([this, TabIndex]()
+						{
+							if (PartTabs.IsValidIndex(TabIndex))
+							{
+								return PartTabs[TabIndex].GetCheckState();
+							}
+							return ECheckBoxState::Unchecked;
+						})
+						.OnCheckStateChanged_Lambda([this, TabIndex](ECheckBoxState NewState)
+						{
+							if (!PartTabs.IsValidIndex(TabIndex))
+							{
+								return;
+							}
+							FPartTab& ClickedTab = PartTabs[TabIndex];
+							// Indeterminate or unchecked -> check all; checked -> uncheck all
+							const bool bMark = (NewState != ECheckBoxState::Unchecked) || (ClickedTab.GetCheckState() == ECheckBoxState::Undetermined);
+							for (const TSharedPtr<FContentsEntry>& Entry : ClickedTab.AllFiles)
+							{
+								Entry->bIsMarked = bMark;
+							}
+							RecalculateMarkedCounts();
+						})
+					]
+					+ SHorizontalBox::Slot()
+					.AutoWidth()
+					.VAlign(VAlign_Center)
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(Tab.PartName))
+						.Font(bIsActive
+							? FCoreStyle::GetDefaultFontStyle("Bold", 9)
+							: FCoreStyle::GetDefaultFontStyle("Regular", 9))
+					]
+				]
+			]
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SBox)
+				.HeightOverride(2.f)
+				.Visibility(bIsActive ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed)
+				[
+					SNew(SBorder)
+					.BorderImage(FCoreStyle::Get().GetBrush("WhiteBrush"))
+					.BorderBackgroundColor(FStyleColors::Primary)
+					.Padding(0)
+				]
+			]
+		];
+	}
+}
+
+void SBuildArtifactContentsViewer::SetActiveTab(int32 Index)
+{
+	if (!PartTabs.IsValidIndex(Index))
+	{
+		return;
+	}
+
+	ActiveTabIndex = Index;
+	if (ContentSwitcher.IsValid())
+	{
+		ContentSwitcher->SetActiveWidgetIndex(Index);
+	}
+
+	// Rebuild tab bar to update active/inactive visual state
+	RebuildTabBar();
+
+	// Refresh status text for the newly active tab
+	RefreshFilteredList();
 }
 
 TSharedRef<ITableRow> SBuildArtifactContentsViewer::OnGenerateRow(TSharedPtr<FContentsEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable)
@@ -385,32 +566,11 @@ void SBuildArtifactContentsViewer::SortAndRefreshList()
 
 	if (SortMode != EColumnSortMode::None && !SortByColumn.IsNone())
 	{
-		// Separate part headers from file entries, sort files, then rebuild with headers
-		struct FPartGroup
-		{
-			TSharedPtr<FContentsEntry> Header;
-			TArray<TSharedPtr<FContentsEntry>> Files;
-		};
-
-		TArray<FPartGroup> Groups;
-		for (const TSharedPtr<FContentsEntry>& Entry : AllEntries)
-		{
-			if (Entry->bIsPartHeader)
-			{
-				Groups.AddDefaulted();
-				Groups.Last().Header = Entry;
-			}
-			else if (Groups.Num() > 0)
-			{
-				Groups.Last().Files.Add(Entry);
-			}
-		}
-
 		const bool bAscending = (SortMode == EColumnSortMode::Ascending);
 
-		for (FPartGroup& Group : Groups)
+		for (FPartTab& Tab : PartTabs)
 		{
-			Group.Files.Sort([&](const TSharedPtr<FContentsEntry>& A, const TSharedPtr<FContentsEntry>& B)
+			Tab.AllFiles.Sort([&](const TSharedPtr<FContentsEntry>& A, const TSharedPtr<FContentsEntry>& B)
 			{
 				if (SortByColumn == ColName)
 				{
@@ -423,13 +583,6 @@ void SBuildArtifactContentsViewer::SortAndRefreshList()
 				return false;
 			});
 		}
-
-		AllEntries.Empty();
-		for (const FPartGroup& Group : Groups)
-		{
-			AllEntries.Add(Group.Header);
-			AllEntries.Append(Group.Files);
-		}
 	}
 
 	RefreshFilteredList();
@@ -437,52 +590,42 @@ void SBuildArtifactContentsViewer::SortAndRefreshList()
 
 void SBuildArtifactContentsViewer::RefreshFilteredList()
 {
-	FilteredEntries.Empty();
+	TArray<FString> IncludeWildcards;
+	if (!SearchText.IsEmpty())
+	{
+		ParseIncludeWildcards(SearchText.ToString(), IncludeWildcards);
+	}
 
 	int32 FilteredFileCount = 0;
 	uint64 FilteredFileSize = 0;
 
-	if (SearchText.IsEmpty())
+	for (FPartTab& Tab : PartTabs)
 	{
-		FilteredEntries = AllEntries;
-		FilteredFileCount = TotalFileCount;
-		FilteredFileSize = TotalFileSize;
-	}
-	else
-	{
-		TArray<FString> IncludeWildcards;
-		ParseIncludeWildcards(SearchText.ToString(), IncludeWildcards);
+		Tab.FilteredFiles.Empty();
 
-		// Track which part headers should be included (only if they have matching files)
-		int32 PendingHeaderIndex = INDEX_NONE;
-		for (int32 i = 0; i < AllEntries.Num(); ++i)
+		if (SearchText.IsEmpty())
 		{
-			const TSharedPtr<FContentsEntry>& Entry = AllEntries[i];
-			if (Entry->bIsPartHeader)
-			{
-				PendingHeaderIndex = i;
-			}
-			else
+			Tab.FilteredFiles = Tab.AllFiles;
+			FilteredFileCount += Tab.TotalFileCount;
+			FilteredFileSize += Tab.TotalFileSize;
+		}
+		else
+		{
+			for (const TSharedPtr<FContentsEntry>& Entry : Tab.AllFiles)
 			{
 				if (MatchesIncludeWildcards(IncludeWildcards, Entry->Name))
 				{
-					// Include the part header if we haven't already
-					if (PendingHeaderIndex != INDEX_NONE)
-					{
-						FilteredEntries.Add(AllEntries[PendingHeaderIndex]);
-						PendingHeaderIndex = INDEX_NONE;
-					}
-					FilteredEntries.Add(Entry);
+					Tab.FilteredFiles.Add(Entry);
 					FilteredFileCount++;
 					FilteredFileSize += Entry->RawSize;
 				}
 			}
 		}
-	}
 
-	if (ListView.IsValid())
-	{
-		ListView->RequestListRefresh();
+		if (Tab.ListView.IsValid())
+		{
+			Tab.ListView->RequestListRefresh();
+		}
 	}
 
 	if (StatusText.IsValid() && !bIsLoading)
@@ -638,34 +781,49 @@ bool SBuildArtifactContentsViewer::MatchesIncludeWildcards(const TArray<FString>
 
 void SBuildArtifactContentsViewer::MarkSelectedFiles()
 {
-	if (!ListView.IsValid())
+	if (!PartTabs.IsValidIndex(ActiveTabIndex))
 	{
 		return;
 	}
 
-	TArray<TSharedPtr<FContentsEntry>> SelectedItems = ListView->GetSelectedItems();
+	FPartTab& ActiveTab = PartTabs[ActiveTabIndex];
+	if (!ActiveTab.ListView.IsValid())
+	{
+		return;
+	}
+
+	TArray<TSharedPtr<FContentsEntry>> SelectedItems = ActiveTab.ListView->GetSelectedItems();
 	for (const TSharedPtr<FContentsEntry>& Item : SelectedItems)
 	{
-		if (!Item->bIsPartHeader)
-		{
-			Item->bIsMarked = !Item->bIsMarked;
-		}
+		Item->bIsMarked = !Item->bIsMarked;
 	}
 
 	RecalculateMarkedCounts();
+}
+
+void SBuildArtifactContentsViewer::RecalculatePartMarkedCounts(FPartTab& Tab)
+{
+	Tab.MarkedFileCount = 0;
+	Tab.MarkedFileSize = 0;
+	for (const TSharedPtr<FContentsEntry>& Entry : Tab.AllFiles)
+	{
+		if (Entry->bIsMarked)
+		{
+			Tab.MarkedFileCount++;
+			Tab.MarkedFileSize += Entry->RawSize;
+		}
+	}
 }
 
 void SBuildArtifactContentsViewer::RecalculateMarkedCounts()
 {
 	MarkedFileCount = 0;
 	MarkedFileSize = 0;
-	for (const TSharedPtr<FContentsEntry>& Entry : AllEntries)
+	for (FPartTab& Tab : PartTabs)
 	{
-		if (!Entry->bIsPartHeader && Entry->bIsMarked)
-		{
-			MarkedFileCount++;
-			MarkedFileSize += Entry->RawSize;
-		}
+		RecalculatePartMarkedCounts(Tab);
+		MarkedFileCount += Tab.MarkedFileCount;
+		MarkedFileSize += Tab.MarkedFileSize;
 	}
 
 	if (MarkedStatusText.IsValid())
@@ -680,17 +838,20 @@ void SBuildArtifactContentsViewer::RecalculateMarkedCounts()
 		}
 	}
 
-	if (ListView.IsValid())
+	for (FPartTab& Tab : PartTabs)
 	{
-		ListView->RequestListRefresh();
+		if (Tab.ListView.IsValid())
+		{
+			Tab.ListView->RequestListRefresh();
+		}
 	}
 }
 
 void SBuildArtifactContentsViewer::MarkAllFiles()
 {
-	for (const TSharedPtr<FContentsEntry>& Entry : AllEntries)
+	for (FPartTab& Tab : PartTabs)
 	{
-		if (!Entry->bIsPartHeader)
+		for (const TSharedPtr<FContentsEntry>& Entry : Tab.AllFiles)
 		{
 			Entry->bIsMarked = true;
 		}
@@ -701,17 +862,25 @@ void SBuildArtifactContentsViewer::MarkAllFiles()
 
 void SBuildArtifactContentsViewer::ClearAllMarkedFiles()
 {
-	for (const TSharedPtr<FContentsEntry>& Entry : AllEntries)
+	for (FPartTab& Tab : PartTabs)
 	{
-		Entry->bIsMarked = false;
+		for (const TSharedPtr<FContentsEntry>& Entry : Tab.AllFiles)
+		{
+			Entry->bIsMarked = false;
+		}
 	}
 
 	MarkedFileCount = 0;
 	MarkedFileSize = 0;
 
-	if (ListView.IsValid())
+	for (FPartTab& Tab : PartTabs)
 	{
-		ListView->RequestListRefresh();
+		Tab.MarkedFileCount = 0;
+		Tab.MarkedFileSize = 0;
+		if (Tab.ListView.IsValid())
+		{
+			Tab.ListView->RequestListRefresh();
+		}
 	}
 }
 
@@ -725,84 +894,100 @@ FReply SBuildArtifactContentsViewer::OnKeyDown(const FGeometry& MyGeometry, cons
 	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
 }
 
-FString SBuildArtifactContentsViewer::ComposeDownloadSpecJSON() const
+FDownloadSpec SBuildArtifactContentsViewer::ComposeDownloadSpec() const
 {
-	// Group marked files by their parent part
+	FDownloadSpec Result;
+
 	struct FPartInfo
 	{
 		FCbObjectId PartId;
 		TArray<FString> Files;
 	};
 
-	TArray<TPair<FString, FPartInfo>> Parts;
+	TArray<TPair<FString, FPartInfo>> PartialParts;
 
-	for (const TSharedPtr<FContentsEntry>& Entry : AllEntries)
+	for (const FPartTab& Tab : PartTabs)
 	{
-		if (Entry->bIsPartHeader || !Entry->bIsMarked)
+		if (Tab.MarkedFileCount == 0)
 		{
 			continue;
 		}
 
-		FString PartNameStr = Entry->PartName.ToString();
-
-		// Find or create the part group
-		FPartInfo* Found = nullptr;
-		for (TPair<FString, FPartInfo>& Pair : Parts)
+		if (Tab.IsFullyMarked())
 		{
-			if (Pair.Key == PartNameStr)
+			Result.FullyMarkedPartNames.Add(Tab.PartName);
+		}
+		else
+		{
+			FPartInfo Info;
+			Info.PartId = Tab.PartId;
+			for (const TSharedPtr<FContentsEntry>& Entry : Tab.AllFiles)
 			{
-				Found = &Pair.Value;
-				break;
+				if (Entry->bIsMarked)
+				{
+					Info.Files.Add(Entry->Name);
+				}
 			}
+			PartialParts.Emplace(Tab.PartName, MoveTemp(Info));
 		}
-		if (!Found)
-		{
-			Parts.Emplace(PartNameStr, FPartInfo{ Entry->PartId, {} });
-			Found = &Parts.Last().Value;
-		}
-		Found->Files.Add(Entry->Name);
 	}
 
-	FString OutputString;
-	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
-
-	Writer->WriteObjectStart();
-	Writer->WriteObjectStart(TEXT("parts"));
-	for (const TPair<FString, FPartInfo>& Pair : Parts)
+	// Build JSON only for partially-marked parts; skip entirely when all
+	// marked parts are fully marked since PartNames alone is sufficient.
+	if (!PartialParts.IsEmpty())
 	{
-		Writer->WriteObjectStart(Pair.Key);
-		if (!(Pair.Value.PartId == FCbObjectId()))
-		{
-			Writer->WriteValue(TEXT("partId"), FString(WriteToString<64>(Pair.Value.PartId)));
-		}
-		Writer->WriteArrayStart(TEXT("files"));
-		for (const FString& FileName : Pair.Value.Files)
-		{
-			Writer->WriteValue(FileName);
-		}
-		Writer->WriteArrayEnd();
-		Writer->WriteObjectEnd();
-	}
-	Writer->WriteObjectEnd();
-	Writer->WriteObjectEnd();
+		FString OutputString;
+		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
 
-	Writer->Close();
-	return OutputString;
+		Writer->WriteObjectStart();
+		Writer->WriteObjectStart(TEXT("parts"));
+		for (const TPair<FString, FPartInfo>& Pair : PartialParts)
+		{
+			Writer->WriteObjectStart(Pair.Key);
+			if (!(Pair.Value.PartId == FCbObjectId()))
+			{
+				Writer->WriteValue(TEXT("partId"), FString(WriteToString<64>(Pair.Value.PartId)));
+			}
+			Writer->WriteArrayStart(TEXT("files"));
+			for (const FString& FileName : Pair.Value.Files)
+			{
+				Writer->WriteValue(FileName);
+			}
+			Writer->WriteArrayEnd();
+			Writer->WriteObjectEnd();
+		}
+		Writer->WriteObjectEnd();
+		Writer->WriteObjectEnd();
+
+		Writer->Close();
+		Result.SpecJSON = MoveTemp(OutputString);
+	}
+
+	return Result;
+}
+
+FString SBuildArtifactContentsViewer::ComposeDownloadSpecJSON() const
+{
+	return ComposeDownloadSpec().SpecJSON;
 }
 
 TSharedPtr<SWidget> SBuildArtifactContentsViewer::OnContextMenuOpening()
 {
-	TArray<TSharedPtr<FContentsEntry>> SelectedItems = ListView->GetSelectedItems();
-
-	// Filter to non-header file entries only
-	TArray<TSharedPtr<FContentsEntry>> FileEntries;
-	for (const TSharedPtr<FContentsEntry>& Item : SelectedItems)
+	if (!PartTabs.IsValidIndex(ActiveTabIndex))
 	{
-		if (!Item->bIsPartHeader)
-		{
-			FileEntries.Add(Item);
-		}
+		return nullptr;
 	}
+
+	FPartTab& ActiveTab = PartTabs[ActiveTabIndex];
+	if (!ActiveTab.ListView.IsValid())
+	{
+		return nullptr;
+	}
+
+	TArray<TSharedPtr<FContentsEntry>> SelectedItems = ActiveTab.ListView->GetSelectedItems();
+
+	// All entries are file entries now
+	TArray<TSharedPtr<FContentsEntry>> FileEntries = MoveTemp(SelectedItems);
 	if (FileEntries.IsEmpty() || !OnStartFileDownload.IsBound())
 	{
 		return nullptr;
@@ -885,7 +1070,7 @@ FString SBuildArtifactContentsViewer::ComposeFileDownloadSpec(const TArray<TShar
 
 	for (const TSharedPtr<FContentsEntry>& FileEntry : FileEntries)
 	{
-		FString PartNameStr = FileEntry->PartName.ToString();
+		FString PartNameStr(FileEntry->PartName);
 
 		// Find or create the part group
 		FPartInfo* Found = nullptr;
