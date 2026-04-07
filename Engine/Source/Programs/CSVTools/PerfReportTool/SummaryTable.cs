@@ -526,7 +526,7 @@ namespace PerfSummaries
 		// In the case of CSV stats, returns the category. Otherwise, returns an empty string
 		public string GetStatCategory()
 		{
-			if (elementType == SummaryTableElement.Type.CsvStatAverage)
+			if (elementType == SummaryTableElement.Type.CsvStatAverage || elementType == SummaryTableElement.Type.CsvStatMin || elementType == SummaryTableElement.Type.CsvStatMax)
 			{
 				int lastSlashIndex = name.LastIndexOf('/');
 				if (lastSlashIndex != -1)
@@ -1355,6 +1355,10 @@ namespace PerfSummaries
 						return 4;
 					case SummaryTableElement.Type.ExternalMetadata:
 						return 5;
+					case SummaryTableElement.Type.CsvStatMin:
+						return -1;
+					case SummaryTableElement.Type.CsvStatMax:
+						return 0;
 					default:
 						return 6;
 				}
@@ -1694,6 +1698,10 @@ namespace PerfSummaries
 					return "[metric]";
 				case SummaryTableElement.Type.CsvStatAverage:
 					return "[csv]";
+				case SummaryTableElement.Type.CsvStatMin:
+					return "[csvmin]";
+				case SummaryTableElement.Type.CsvStatMax:
+					return "[csvmax]";
 				case SummaryTableElement.Type.CsvMetadata:
 					return "[meta]";
 				case SummaryTableElement.Type.ToolMetadata:
@@ -1717,6 +1725,14 @@ namespace PerfSummaries
 				else if (fullNameWithQualifier.StartsWith("[csv]"))
 				{
 					return SummaryTableElement.Type.CsvStatAverage;
+				}
+				else if (fullNameWithQualifier.StartsWith("[csvmin]"))
+				{
+					return SummaryTableElement.Type.CsvStatMin;
+				}
+				else if (fullNameWithQualifier.StartsWith("[csvmax]"))
+				{
+					return SummaryTableElement.Type.CsvStatMax;
 				}
 				else if (fullNameWithQualifier.StartsWith("[meta]"))
 				{
@@ -1753,6 +1769,14 @@ namespace PerfSummaries
 				else if (fullNameWithQualifier.StartsWith("[csv]"))
 				{
 					return SummaryTableElement.Type.CsvStatAverage;
+				}
+				else if (fullNameWithQualifier.StartsWith("[csvmin]"))
+				{
+					return SummaryTableElement.Type.CsvStatMin;
+				}
+				else if (fullNameWithQualifier.StartsWith("[csvmax]"))
+				{
+					return SummaryTableElement.Type.CsvStatMax;
 				}
 				else if (fullNameWithQualifier.StartsWith("[meta]"))
 				{
@@ -2856,12 +2880,20 @@ namespace PerfSummaries
 			}
 		}
 
-		public void AddRowData(SummaryTableRowData metadata, bool bIncludeCsvStatAverages, bool bIncludeHiddenStats)
+		public void AddRowData(SummaryTableRowData metadata, bool bIncludeCsvStatAverages, bool bIncludeCsvStatMin, bool bIncludeCsvStatMax, bool bIncludeHiddenStats)
 		{
 			foreach (string key in metadata.dict.Keys)
 			{
 				SummaryTableElement value = metadata.dict[key];
 				if (value.type == SummaryTableElement.Type.CsvStatAverage && !bIncludeCsvStatAverages)
+				{
+					continue;
+				}
+				if (value.type == SummaryTableElement.Type.CsvStatMin && !bIncludeCsvStatMin)
+				{
+					continue;
+				}
+				if (value.type == SummaryTableElement.Type.CsvStatMax && !bIncludeCsvStatMax)
 				{
 					continue;
 				}

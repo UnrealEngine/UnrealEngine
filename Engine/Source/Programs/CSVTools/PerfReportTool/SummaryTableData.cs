@@ -108,6 +108,8 @@ namespace PerfSummaries
 			SummaryTableMetric,
 			ToolMetadata,
 			ExternalMetadata,
+			CsvStatMin,
+			CsvStatMax,
 			COUNT,
 			ANY=COUNT				
 		};

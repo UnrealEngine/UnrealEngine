@@ -24,7 +24,7 @@ namespace PerfReportTool
 	class Version
 	{
 		// Format: Major.Minor.Bugfix
-		private static string VersionString = "4.271.0";
+		private static string VersionString = "4.272.0";
 
 		public static string Get() { return VersionString; }
 	};
@@ -101,18 +101,16 @@ namespace PerfReportTool
 			"     Not available in bulk mode.\n" +
 			"  -noSmooth : disable smoothing on all graphs\n" +
 			"  -listSummaryTables: lists available summary tables from the current report XML\n" +
-			"  -dumpVariables | -dumpVariablesAll : dumps variables to the log for each CSV (all includes metadata)\n" +
-			"  -dumpVariablesToJson | -dumpAllVariablesToJson <path> : path (usually a json filename) to write variables (like budgets) to json (all includes metadata)\n" +
-			"  -metadataProxy : when dumping variables can be used in place of a csv, proxy data can be specified in a csvMetadataProxies section in report XML\n" +
-			"  -overrideMetadata : when dumping variables use to specify/override metadata: -overrideMetadata platform=abc,targetframerate=60\n" +
 			"\n" +
 			"Performance args:\n" +
 			"  -perfLog : output performance logging information\n" +
 			"  -graphThreads : use with -batchedGraphs to control the number of threads per CsvToSVG instance \n" +
 			"                  (default: PC core count/2)\n" +
 			"  -csvToSvgSequential : Run CsvToSvg sequentially\n" +
-			"  -useEmbeddedGraphUrl : Insert a script to fetch the graph from the specified endpoint on page load rather than embedding the full graph\n" +
-			"  -embeddedGraphUrlRoot : The url to fetch the graph from if -useEmbeddedGraphUrl is specified. CsvToSvg graph args are provided as get params\n" +
+			"  -useEmbeddedGraphUrl : Insert a script to fetch the graph from the specified endpoint on page load rather than\n"+
+			"                         embedding the full graph\n" +
+			"  -embeddedGraphUrlRoot : The url to fetch the graph from if -useEmbeddedGraphUrl is specified. CsvToSvg graph args\n"+
+			"                          are provided as get params\n" +
 			"Deprecated performance args:\n" +
 			"  -csvToSvgProcesses : Use separate processes for csvToSVG instead of threads (slower)\n" +
 			"  -embedGraphCommandline : if -csvToSvgProcesses is specified, embeds the commandline for debugging purposes\n" +
@@ -147,8 +145,6 @@ namespace PerfReportTool
 			"  -summaryTableFilename <name> : use the specified filename for the summary table (instead of SummaryTable.html)\n" +
 			"  -metadataFilter <query> or <key0=value0,key1=value1...>: filters based on CSV metadata,\n" +
 			"     e.g \"platform=ps4 AND deviceprofile=ps4_60\" \n" +
-			"  -readAllStats : allows any CSV stat avg to appear in the summary table, not just those referenced in summaries\n" +
-			"  -showHiddenStats : shows stats which have been automatically hidden (typically duplicate csv unit stats)\n" +
 			"  -spreadsheetfriendly: outputs a single quote before non-numeric entries in summary tables\n" +
 			"  -noSummaryMinMax: don't make min/max columns for each stat in a condensed summary\n" +
 			"  -reverseTable [0|1]: Reverses the order of summary tables (set 0 to force off)\n" +
@@ -183,7 +179,17 @@ namespace PerfReportTool
 			"  -columnSortMode <default|sortByMax|sortByAvg|wildCardSortByMax|wildCardSortByAvg> : sorting mode for columns\n" +
 			"  -summaryTableJsData : embeds javascript row and column data in the <script> section to help with interop\n" +
 			"  -derivedStatVerboseErrors : output verbose errors for derived stat expressions\n" +
-
+			"\n" +
+			"CSV stat filtering" +
+			"  -readStatAvg or -readAllStats(legacy) : exposes CSV stat averages to the summary tables (not just those exposed\n"+
+			"         via report summaries)\n" +
+			"  -readStatMin : reads stat min values from CSVs and exposes them to summary tables\n" +
+			"  -readStatMax : reads stat max values from CSVs and exposes them to summary tables\n" +
+			"  -readStatMinMax : equivalent to -readStatMin -readStatMax\n" +
+			"  -showHiddenStats : shows stats which have been automatically hidden (typically duplicate csv unit stats)\n" +
+			"  Note: by default, min/max values are not processed, so can't be used in summary tables generated from PRCs unless"+
+			"        -readStatMin/Max/MinMax was specified when the PRCs were generated originally"+
+			"\n" +
 			"Diff rows\n" +
 			"  -addDiffRows : adds diff rows after the first two rows\n" +
 			"  -sortColumnsByDiff : sorts columns by the max of its diff scores (use with -addDiffRows).\n" +
@@ -220,6 +226,15 @@ namespace PerfReportTool
 			"     Optional label to include on all telemetry emissions.\n" +
 			"  -telemetryTestIdentity <testIdentity>: \n" +
 			"     Optional data source to include on all telemetry emissions.\n" +
+			"\n" +
+			"Variable dumping\n" +
+			"  -dumpVariables | -dumpVariablesAll : dumps variables to the log for each CSV (all includes metadata)\n" +
+			"  -dumpVariablesToJson | -dumpAllVariablesToJson <path> : path (usually a json filename) to write variables\n" +
+			"                         (like budgets) to json (all includes metadata)\n" +
+			"  -metadataProxy : when dumping variables can be used in place of a csv, proxy data can be specified in a\n" +
+			"                   csvMetadataProxies section in report XML\n" +
+			"  -overrideMetadata : when dumping variables, use to specify/override metadata\n" +
+			"                      e.g: -overrideMetadata platform=abc,targetframerate=60\n" +
 			"\n" +
 			"Performance args for bulk mode:\n" +
 			"  -precacheCount <n> : number of CSV files to precache in the lookahead cache (0 for no precache)\n" +
@@ -560,7 +575,9 @@ namespace PerfReportTool
 
 			bool writeDetailedReports = !GetBoolArg("noDetailedReports");
 			bool writeReports = !GetBoolArg("noReports");
-			bool bReadAllStats = GetBoolArg("readAllStats");
+			bool bReadStatAverages = GetBoolArg("readStatAvg") || GetBoolArg("readAllStats");
+			bool bReadStatMin = GetBoolArg("readStatMin") || GetBoolArg("readStatMinMax");
+			bool bReadStatMax = GetBoolArg("readStatMax") || GetBoolArg("readStatMinMax");
 
 			bool bSummaryTableCacheReadonly = GetBoolArg("summaryTableCacheReadOnly");
 			bool bSummaryTableCacheInvalidate = GetBoolArg("summaryTableCacheInvalidate");
@@ -672,7 +689,7 @@ namespace PerfReportTool
 							{
 								if (writeReports)
 								{
-									GenerateReport(cachedCsvFile, outputDir, bBulkMode, rowData, bBatchedGraphs, writeDetailedReports, true, cachedCsvFile.reportTypeInfo, csvDir);
+									GenerateReport(cachedCsvFile, outputDir, bBulkMode, rowData, bBatchedGraphs, writeDetailedReports, bReadStatMin, bReadStatMax, cachedCsvFile.reportTypeInfo, csvDir);
 									perfLog.LogTiming("  GenerateReport");
 								}
 
@@ -730,7 +747,7 @@ namespace PerfReportTool
 							}
 							if (bIncludeRowData)
 							{
-								summaryTable.AddRowData(rowData, bReadAllStats, bShowHiddenStats);
+								summaryTable.AddRowData(rowData, bReadStatAverages, bReadStatMin, bReadStatMax, bShowHiddenStats);
 								if (summaryTableJsonHelper != null)
 								{
 
@@ -1160,7 +1177,16 @@ namespace PerfReportTool
 			return bHasDerivedStats ? String.Join(',', newStatNames) : originalGraphStatNamesStr;
 		}
 
-		void GenerateReport(CachedCsvFile csvFile, string outputDir, bool bBulkMode, SummaryTableRowData rowData, bool bBatchedGraphs, bool writeDetailedReport, bool bReadCsvStats, ReportTypeInfo reportTypeInfo, string csvDir)
+		void GenerateReport(CachedCsvFile csvFile, 
+				string outputDir, 
+				bool bBulkMode, 
+				SummaryTableRowData rowData, 
+				bool bBatchedGraphs, 
+				bool writeDetailedReport, 
+				bool bReadStatMinValues,
+				bool bReadStatMaxValues,
+				ReportTypeInfo reportTypeInfo, 
+				string csvDir)
 		{
 			PerfLog perfLog = new PerfLog(GetBoolArg("perfLog"));
 			string shortName = ReplaceFileExtension(MakeShortFilename(csvFile.filename), "");
@@ -1407,12 +1433,17 @@ namespace PerfReportTool
 					}
 				}
 
-				if (bReadCsvStats)
+				// Add every stat avg value to the metadata, and min/max values if requested
+				foreach (StatSamples stat in csvStats.Stats.Values)
 				{
-					// Add every stat avg value to the metadata
-					foreach (StatSamples stat in csvStats.Stats.Values)
+					rowData.Add(SummaryTableElement.Type.CsvStatAverage, stat.Name, (double)stat.average);
+					if (bReadStatMinValues)
 					{
-						rowData.Add(SummaryTableElement.Type.CsvStatAverage, stat.Name, (double)stat.average);
+						rowData.Add(SummaryTableElement.Type.CsvStatMin, stat.Name + " Min", (double)stat.ComputeMinValue());
+					}
+					if (bReadStatMaxValues)
+					{
+						rowData.Add(SummaryTableElement.Type.CsvStatMax, stat.Name + " Max", (double)stat.ComputeMaxValue());
 					}
 				}
 			}

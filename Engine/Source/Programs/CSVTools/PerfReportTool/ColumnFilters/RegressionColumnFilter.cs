@@ -35,6 +35,8 @@ namespace PerfReportTool
 		{
 			if (!column.isNumeric ||
 				(column.elementType != SummaryTableElement.Type.CsvStatAverage &&
+				 column.elementType != SummaryTableElement.Type.CsvStatMin &&
+				 column.elementType != SummaryTableElement.Type.CsvStatMax &&
 				 column.elementType != SummaryTableElement.Type.SummaryTableMetric))
 			{
 				return false;
