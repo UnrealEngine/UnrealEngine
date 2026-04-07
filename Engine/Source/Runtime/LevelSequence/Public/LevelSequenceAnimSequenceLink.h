@@ -28,6 +28,10 @@ public:
 	UPROPERTY(BlueprintReadWrite, Category = Property)
 	FSoftObjectPath PathToAnimSequence;
 
+	//if true it will be autobaked
+	UPROPERTY(BlueprintReadWrite, Category = Property)
+	bool bAutoBake = false;
+
 	//From Editor Only UAnimSeqExportOption we cache this since we can re-import dynamically
 	UPROPERTY(BlueprintReadWrite, Category = Property)
 	bool bExportTransforms = true;

@@ -7,12 +7,15 @@
 #include "Templates/SubclassOf.h"
 #include "Templates/UniquePtr.h"
 #include "Widgets/SWidget.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "ISequencer.h"
 #include "MovieSceneTrack.h"
 #include "ISequencerSection.h"
 #include "MovieSceneTrackEditor.h"
 #include "SequencerCoreFwd.h"
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
+#include "IMovieSceneLinkedAnimTrackProvider.h"
+#include "LevelSequenceAnimSequenceLink.h"
 
 #define UE_API MOVIESCENETOOLS_API
 
@@ -22,10 +25,12 @@ struct FMovieSceneSequenceTransform;
 
 class FMenuBuilder;
 class FSequencerSectionPainter;
+class SHorizontalBox;
 class UAnimSeqExportOption;
 class UAnimSequenceBase;
 class UMovieSceneCommonAnimationTrack;
 class UMovieSceneSkeletalAnimationSection;
+class UMovieSceneSkeletalAnimationTrack;
 class USkeletalMeshComponent;
 class USkeleton;
 
@@ -66,7 +71,8 @@ public:
 
 	static UE_API USkeletalMeshComponent* AcquireSkeletalMeshFromObjectGuid(const FGuid& Guid, TSharedPtr<ISequencer> SequencerPtr);
 	static UE_API USkeleton* AcquireSkeletonFromObjectGuid(const FGuid& Guid, TSharedPtr<ISequencer> SequencerPtr);
-
+	static UE_API bool AcquireAllBoundSkeletalMeshObjectsFromObjectGuid(const FGuid& Guid, TSharedPtr<ISequencer> SequencerPtr, TArray<USkeletalMeshComponent*>& OutSkelMeshComponents,
+		TArray<FGuid>& OutBindingIds);
 public:
 
 	// ISequencerTrackEditor interface
@@ -74,6 +80,11 @@ public:
 	UE_API virtual FText GetDisplayName() const override;
 	UE_API virtual void BuildObjectBindingContextMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
 	UE_API virtual void BuildObjectBindingTrackMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
+	UE_API virtual void BuildObjectBindingColumnWidgets(
+		TFunctionRef<TSharedRef<SHorizontalBox>()> GetEditBox,
+		const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& ObjectBinding,
+		const UE::Sequencer::FCreateOutlinerViewParams& InParams,
+		const FName& InColumnName) override;
 	UE_API virtual bool HandleAssetAdded(UObject* Asset, const FGuid& TargetObjectGuid) override;
 	UE_API virtual TSharedRef<ISequencerSection> MakeSectionInterface( UMovieSceneSection& SectionObject, UMovieSceneTrack& Track, FGuid ObjectBinding ) override;
 	UE_API virtual TSharedPtr<SWidget> BuildOutlinerEditWidget(const FGuid& ObjectBinding, UMovieSceneTrack* Track, const FBuildEditWidgetParams& Params) override;
@@ -125,10 +136,49 @@ protected:
 	/** Can Open the linked Anim Sequence*/
 	UE_API bool CanOpenLinkedAnimSequence(FGuid Binding);
 
+	/** Set Up The AutoBake for the specified bindings*/
+	UE_API void ConfigureAutoBake(TArray<FGuid> Bindings);
+
+	/** If we can open a linked anim sequence on any binding*/
+	UE_API bool CanOpenLinkedAnimSequences(TArray<FGuid> Bindings);
+
+	/** If bIsolate is true it will activate any linked and autobaked anim tracks, and deactivate control rig or non linked anim tracks, if false does opposite */
+	UE_API void IsolateLinkedAnimTracks(TArray<FGuid> Bindings, bool bIsolate); 
+
+	/** If we can isolate baked anim tracks since they exists*/
+	UE_API bool HasNoLinkedTracks(TArray<FGuid> Bindings);
+
 	friend class FMovieSceneSkeletalAnimationParamsDetailCustomization;
 
+public:
+
+	/** Create a linked animation sequence for the binding. Used by linked anim track providers. */
+	UE_API void CreateLinkedAnimationSequence(USkeletalMeshComponent* SkelMeshComp, USkeleton* Skeleton, FGuid Binding, bool bCreateSoftLink);
+	UE_API static TArray<FLevelSequenceAnimSequenceLinkItem*> GetLinkedAnimSequences(const TWeakPtr<ISequencer>& InSequencer, FGuid Binding);
+	//isolate the linked anim track by muting other tracks here, return true if items were changed
+	UE_API static bool IsolateLinkedAnimTrack(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID, bool bIsolate);
+
+	// update linked anim sections ranges after bake in case playback range changed
+	UE_API static void UpdateLinkedAnimSectionRange(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID);
+
+	/** Find the first linked anim track provider that can handle this binding. */
+	UE_API static IMovieSceneLinkedAnimTrackProvider* FindProviderForBinding(const TWeakPtr<ISequencer>& InSequencer, FGuid BindingID);
+
+	/** Find an empty skeletal animation track on the binding. Used by linked anim track providers. */
+	UE_API UMovieSceneSkeletalAnimationTrack* FindEmptyAnimationTrack(FGuid BindingID);
+
+
+private:
+	//save link
+	void SaveAnimSequenceLink(FLevelSequenceAnimSequenceLinkItem& Item);
+	UMovieSceneTrack* GetLinkedAnimTrack(FGuid Binding, bool bCreateIfMissing);
+
+	ECheckBoxState IsLinkedAnimTrackIsolated(FGuid ObjectGuid) const;
+	void OnIsolateAnimTrackClicked(ECheckBoxState NewState, FGuid ObjectGuid);
+
+
 protected:
-	/* Was part of the the section but should be at the track level since it takes the final blended result at the current time, not the section instance value*/
+	/* Was part of the thesection but should be at the track level since it takes the final blended result at the current time, not the section instance value*/
 	UE_API bool CreatePoseAsset(const TArray<UObject*> NewAssets, FGuid InObjectBinding);
 	UE_API void HandleCreatePoseAsset(FGuid InObjectBinding);
 	UE_API bool CanCreatePoseAsset(FGuid InObjectBinding) const;

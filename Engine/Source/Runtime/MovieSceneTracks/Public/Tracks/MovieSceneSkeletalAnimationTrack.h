@@ -51,6 +51,9 @@ public:
 	UFUNCTION()
 	MOVIESCENETRACKS_API ESwapRootBone GetSwapRootBone() const;
 
+public:
+	static MOVIESCENETRACKS_API FColor LinkedAnimSeqTrackColor;
+
 };
 
 

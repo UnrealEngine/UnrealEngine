@@ -10,6 +10,7 @@
 #include "StructUtils/InstancedStruct.h"
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
+#include "MixerLinkedAnimTrackProvider.h"
 
 struct FTimeToPixel;
 
@@ -121,6 +122,8 @@ private:
 
 private:
 	static TMap<const UClass*, FOnMakeSectionInterfaceDelegate> MakeSectionInterfaceCallbacks;
+private:
+	TUniquePtr<FMixerLinkedAnimTrackProvider> MixerLinkedAnimProvider;
 };
 
 

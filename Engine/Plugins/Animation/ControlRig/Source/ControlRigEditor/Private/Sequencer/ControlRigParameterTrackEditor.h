@@ -336,7 +336,7 @@ public:
 	void SetUpEditModeIfNeeded(UControlRig* ControlRig);
 
 	/** Helper functions to iterate over UMovieSceneControlRigParameterTracks in the currently focussed MovieScene*/
-	void IterateTracks(TFunctionRef<bool(UMovieSceneControlRigParameterTrack*)> Callback) const;
+	void IterateTracks(TFunctionRef<bool(UMovieSceneControlRigParameterTrack*, FGuid)> Callback) const;
 private:
 	/** Command Bindings added by the Transform Track Editor to Sequencer and curve editor. */
 	TSharedPtr<FUICommandList> CommandBindings;
@@ -405,10 +405,10 @@ private:
 	TSet<FName> DisplayedControls;
 	TSet<FName> UnDisplayedControls;
 	bool bCurveDisplayTickIsPending;
-	void BindControlRig(UControlRig* ControlRig);
+	void BindControlRig(UControlRig* ControlRig, FGuid);
 	void UnbindControlRig(UControlRig* ControlRig);
 	void UnbindAllControlRigs();
-	TArray<TWeakObjectPtr<UControlRig>> BoundControlRigs;
+	TMap<TWeakObjectPtr<UControlRig>, FGuid> BoundControlRigs;
 
 private:
 

@@ -39,7 +39,12 @@ public:
 	virtual int32 GetMixerItemMenuPriority() const override { return 0; } // Highest priority in mixer '+' menu
 	virtual void PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu) override;
 	virtual int32 GetObjectBindingAnimationMenuPriority() const override { return 25; } // After Animation Mixer in Object Binding menu
-
+	virtual void BuildObjectBindingContextMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass) override;
+	virtual void BuildObjectBindingColumnWidgets(
+		TFunctionRef<TSharedRef<SHorizontalBox>()> GetEditBox,
+		const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& ObjectBinding,
+		const UE::Sequencer::FCreateOutlinerViewParams& InParams,
+		const FName& InColumnName) override;
 private:
 
 	void OnPostPropertyChanged(UObject* InObject, struct FPropertyChangedEvent& InPropertyChangedEvent);

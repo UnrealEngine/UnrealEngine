@@ -98,7 +98,7 @@ FText UMovieSceneAnimationMixerLayer::GetDisplayName() const
 	// Generate default name based on content
 	if (ChildTrack)
 	{
-		return FText::Format(NSLOCTEXT("MovieSceneAnimationMixerLayer", "ChildTrackLayerNameFormat", "{0}: {1}"), LayerNumberText, FText::FromString(ChildTrack->GetTrackName().ToString()));		
+		return FText::Format(NSLOCTEXT("MovieSceneAnimationMixerLayer", "ChildTrackLayerNameFormat", "{0}: {1}"), LayerNumberText, ChildTrack->GetDisplayName());
 	}
 	else
 	{

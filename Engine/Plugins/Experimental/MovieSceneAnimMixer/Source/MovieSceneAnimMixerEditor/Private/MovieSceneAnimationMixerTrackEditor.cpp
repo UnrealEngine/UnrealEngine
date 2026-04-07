@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MovieSceneAnimationMixerTrackEditor.h"
+#include "MixerLinkedAnimTrackProvider.h"
+#include "IMovieSceneLinkedAnimTrackProvider.h"
 
 #include "AnimMixerTrailHierarchy.h"
 #include "InteractiveToolManager.h"
@@ -458,6 +460,11 @@ void FAnimationMixerTrackEditor::OnInitialize()
 	// Register as animation mixer item menu provider
 	IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
 
+	// Register as linked anim track provider for mixer bindings
+	MixerLinkedAnimProvider = MakeUnique<FMixerLinkedAnimTrackProvider>(this);
+	IModularFeatures::Get().RegisterModularFeature(
+		IMovieSceneLinkedAnimTrackProvider::GetModularFeatureName(), MixerLinkedAnimProvider.Get());
+
 	// Activate the mixer edit mode for skeleton visualization and gizmo keying.
 	// ActivateMode is a no-op if already active, so safe with multiple instances.
 	++MixerEditModeRefCount;
@@ -502,6 +509,14 @@ void FAnimationMixerTrackEditor::OnRelease()
 {
 	// Unregister as animation mixer item menu provider
 	IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
+
+	// Unregister linked anim track provider
+	if (MixerLinkedAnimProvider.IsValid())
+	{
+		IModularFeatures::Get().UnregisterModularFeature(
+			IMovieSceneLinkedAnimTrackProvider::GetModularFeatureName(), MixerLinkedAnimProvider.Get());
+		MixerLinkedAnimProvider.Reset();
+	}
 
 	// Unregister trail callbacks
 	UMotionTrailTool::OnCreateAdditionalTrailHierarchies.Remove(AdditionalTrailHierarchiesHandle);

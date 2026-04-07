@@ -28,6 +28,8 @@
 
 #define LOCTEXT_NAMESPACE "MovieSceneSkeletalAnimationTrack"
 
+FColor UMovieSceneSkeletalAnimationTrack::LinkedAnimSeqTrackColor = FColor(60, 4, 46);
+
 /* UMovieSceneSkeletalAnimationTrack structors
  *****************************************************************************/
 

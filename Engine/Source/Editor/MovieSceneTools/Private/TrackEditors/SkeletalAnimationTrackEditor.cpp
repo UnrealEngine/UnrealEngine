@@ -70,6 +70,33 @@ void FSkeletalAnimationTrackEditor::PopulateAddMixerItemMenu(FMenuBuilder& MenuB
 	}
 }
 
+void FSkeletalAnimationTrackEditor::BuildObjectBindingContextMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass)
+{
+	// Check if the Animation Mixer plugin is enabled, only do this if not, otherwise we get duplicates
+	const bool bAnimationMixerEnabled = FModuleManager::Get().IsModuleLoaded(TEXT("MovieSceneAnimMixerEditor"));
+
+	if (bAnimationMixerEnabled == false)
+	{
+		FCommonAnimationTrackEditor::BuildObjectBindingContextMenu(MenuBuilder, ObjectBindings, ObjectClass);
+	}
+}
+
+
+void FSkeletalAnimationTrackEditor::BuildObjectBindingColumnWidgets(
+	TFunctionRef<TSharedRef<SHorizontalBox>()> GetEditBox,
+	const UE::Sequencer::TViewModelPtr<UE::Sequencer::FObjectBindingModel>& ObjectBinding,
+	const UE::Sequencer::FCreateOutlinerViewParams& InParams,
+	const FName& InColumnName)
+{
+	// Check if the Animation Mixer plugin is enabled, only do this if not, otherwise we get duplicates
+	const bool bAnimationMixerEnabled = FModuleManager::Get().IsModuleLoaded(TEXT("MovieSceneAnimMixerEditor"));
+
+	if (bAnimationMixerEnabled == false)
+	{
+		FCommonAnimationTrackEditor::BuildObjectBindingColumnWidgets(GetEditBox, ObjectBinding, InParams, InColumnName);
+	}
+}
+
 void FSkeletalAnimationTrackEditor::PopulateObjectBindingAnimationMenu(FMenuBuilder& MenuBuilder, const TArray<FGuid>& ObjectBindings, const UClass* ObjectClass, bool bIsInsideSubmenu)
 {
 	if (!ObjectClass || (!ObjectClass->IsChildOf(USkeletalMeshComponent::StaticClass()) && !ObjectClass->IsChildOf(AActor::StaticClass()) && !ObjectClass->IsChildOf(UChildActorComponent::StaticClass())))
