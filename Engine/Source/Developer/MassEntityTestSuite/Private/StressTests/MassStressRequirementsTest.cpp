@@ -929,6 +929,39 @@ struct FRequirements_DoesArchetypeMatchRequirements_Tags : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FRequirements_DoesArchetypeMatchRequirements_Tags, "System.Mass.Stress.Requirements.Match.Tags");
 
+struct FRequirements_DoesArchetypeMatchRequirements_AnyFragmentsAndTags : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		// Query has FTestFragment_Int and FTestTag_A both as Any.
+		// An archetype should match if it has either one, not necessarily both.
+		FMassFragmentRequirements Requirements(EntityManager);
+		Requirements.AddRequirement<FTestFragment_Int>(EMassFragmentAccess::ReadOnly, EMassFragmentPresence::Any);
+		Requirements.AddTagRequirement<FTestTag_A>(EMassFragmentPresence::Any);
+		Requirements.CheckValidity();
+
+		FMassArchetypeCompositionDescriptor FragmentOnlyComposition;
+		FragmentOnlyComposition.Add<FTestFragment_Int>();
+		FMassArchetypeHandle FragmentOnlyArchetype = EntityManager->CreateArchetype(FragmentOnlyComposition);
+
+		FMassArchetypeCompositionDescriptor TagOnlyComposition;
+		TagOnlyComposition.Add<FTestTag_A>();
+		FMassArchetypeHandle TagOnlyArchetype = EntityManager->CreateArchetype(TagOnlyComposition);
+
+		AITEST_TRUE("Archetype with matching fragment but no matching tags should match",
+			Requirements.DoesArchetypeMatchRequirements(FragmentOnlyArchetype));
+
+		AITEST_TRUE("Archetype with matching tag but no matching fragments should match",
+			Requirements.DoesArchetypeMatchRequirements(TagOnlyArchetype));
+
+		AITEST_FALSE("Archetype with neither matching fragment nor tag should not match",
+			Requirements.DoesArchetypeMatchRequirements(FloatsArchetype));
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FRequirements_DoesArchetypeMatchRequirements_AnyFragmentsAndTags, "System.Mass.Stress.Requirements.Match.AnyFragmentsAndTags");
+
 
 //----------------------------------------------------------------------//
 // FMassFragmentRequirements - AddElementRequirement Tests

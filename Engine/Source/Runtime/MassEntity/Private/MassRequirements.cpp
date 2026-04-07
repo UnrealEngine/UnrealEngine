@@ -284,10 +284,10 @@ bool FMassFragmentRequirements::DoesArchetypeMatchRequirements(const FMassElemen
 		if (bHasPositiveRequirements)
 		{
 			return ArchetypeCompositionBitSet.HasAll(RequiredAllFragments)
-				&& (RequiredAnyFragments.IsEmpty() || ArchetypeCompositionBitSet.HasAny(RequiredAnyFragments))
 				&& ArchetypeCompositionBitSet.HasAll(RequiredAllTags)
-				&& (RequiredAnyTags.IsEmpty() || ArchetypeCompositionBitSet.HasAny(RequiredAnyTags))
-				&& ArchetypeCompositionBitSet.HasAll(RequiredAllChunkFragments | RequiredAllSharedFragments | RequiredAllConstSharedFragments);
+				&& ArchetypeCompositionBitSet.HasAll(RequiredAllChunkFragments | RequiredAllSharedFragments | RequiredAllConstSharedFragments)
+				&& ((RequiredAnyFragments.IsEmpty() && RequiredAnyTags.IsEmpty()) 
+					|| ArchetypeCompositionBitSet.HasAny(RequiredAnyFragments | RequiredAnyTags));
 		}
 		else if (bHasOptionalRequirements)
 		{
