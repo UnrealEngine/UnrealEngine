@@ -250,6 +250,7 @@ void UText3DDynamicMeshRenderer::OnDebugModeDisabled()
 	Super::OnDebugModeDisabled();
 	SetDebugMode(false);
 }
+#endif
 
 void UText3DDynamicMeshRenderer::PostRename(UObject* InOldOuter, const FName InOldName)
 {
@@ -272,6 +273,7 @@ void UText3DDynamicMeshRenderer::PostRename(UObject* InOldOuter, const FName InO
 	RenameComponent(DynamicMeshComponent);
 }
 
+#if WITH_EDITOR
 void UText3DDynamicMeshRenderer::SetDebugMode(bool bInEnabled)
 {
 	// Since we are dealing with class FProperty, no need to run this for each instance, do it once

@@ -470,6 +470,7 @@ void UText3DStaticMeshesRenderer::OnDebugModeDisabled()
 	Super::OnDebugModeDisabled();
 	SetDebugMode(false);
 }
+#endif
 
 void UText3DStaticMeshesRenderer::PostRename(UObject* InOldOuter, const FName InOldName)
 {
@@ -494,6 +495,7 @@ void UText3DStaticMeshesRenderer::PostRename(UObject* InOldOuter, const FName In
 	Algo::ForEach(CharacterMeshesPool, RenameComponent);
 }
 
+#if WITH_EDITOR
 void UText3DStaticMeshesRenderer::SetDebugMode(bool bEnabled)
 {
 	// Since we are dealing with class FProperty, no need to run this for each instance, do it once
