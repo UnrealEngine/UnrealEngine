@@ -49,7 +49,8 @@ class FPCGRayTraceCS : public FGlobalShader
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
 	{
-		return IsRayTracingEnabledForProject(Parameters.Platform);
+		return IsRayTracingEnabledForProject(Parameters.Platform)
+			&& IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(Parameters.Platform));
 	}
 
 	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
@@ -82,6 +83,12 @@ void PCGRayTrace::RenderPCGRayTraceInline(FRDGBuilder& GraphBuilder, const FPCGR
 	if (!GRHISupportsInlineRayTracing)
 	{
 		UE_LOG(LogPCGCompute, Error, TEXT("Failed to submit inline raytrace shader. Inline ray tracing is not supported."));
+		return;
+	}
+
+	if (!IsBindlessEnabledForAnyGraphics(FShaderPlatformConfig::GetBindlessConfiguration(GMaxRHIShaderPlatform)))
+	{
+		UE_LOG(LogPCGCompute, Error, TEXT("Failed to submit inline raytrace shader. Bindless rendering is not enabled for platform '%s'."), *LexToString(GMaxRHIShaderPlatform));
 		return;
 	}
 
