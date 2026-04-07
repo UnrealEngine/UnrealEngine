@@ -116,7 +116,7 @@ public:
 	/** End SWidget */
 
 	void ResetPreviewSkeletalMesh() const;
-	void UpdatePreviewPoseFromScrubTime(const IAnimationProvider* InAnimationProvider, const IGameplayProvider* InGameplayProvider, double InTraceStartTime, double InTraceEndTime) const;
+	void UpdatePreviewPoseFromScrubTime(double InTraceStartTime, double InTraceEndTime) const;
 	
 	TSharedPtr<FPreviewData> GetPreviewData() const { return PreviewData; }
 
