@@ -114,6 +114,23 @@ namespace UE::Mass
 		}
 	}
 
+	bool FRelationData::HasParticipants(const FMassEntityManager& EntityManager, const FMassEntityHandle RoleEntity,
+		const ERelationRole QueriedRole) const
+	{
+		const int32 QueriedRoleIndex = static_cast<int32>(QueriedRole);
+		if (const FRelationInstanceData* InstanceData = RoleMap.Find(RoleEntity))
+		{
+			for (const FMassRelationRoleInstanceHandle RelationInstanceHandle : (*InstanceData)[QueriedRoleIndex])
+			{
+				if (RelationInstanceHandle.GetRoleEntityHandle(EntityManager).IsValid())
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
 	//-----------------------------------------------------------------------------
 	// FRelationManager::FHierarchyEntitiesContainer
 	//-----------------------------------------------------------------------------
@@ -396,6 +413,18 @@ namespace UE::Mass
 	{
 		const FRelationData& RelationData = GetRelationDataChecked(RelationTypeHandle);
 		RelationData.ForEachParticipant(EntityManager, SubjectEntity, ERelationRole::Object, Callback);
+	}
+
+	bool FRelationManager::HasRelationSubjects(const FTypeHandle RelationTypeHandle, const FMassEntityHandle ObjectEntity) const
+	{
+		const FRelationData& RelationData = GetRelationDataChecked(RelationTypeHandle);
+		return RelationData.HasParticipants(EntityManager, ObjectEntity, ERelationRole::Subject);
+	}
+
+	bool FRelationManager::HasRelationObjects(const FTypeHandle RelationTypeHandle, const FMassEntityHandle SubjectEntity) const
+	{
+		const FRelationData& RelationData = GetRelationDataChecked(RelationTypeHandle);
+		return RelationData.HasParticipants(EntityManager, SubjectEntity, ERelationRole::Object);
 	}
 
 	void FRelationManager::GatherHierarchy(const FRelationData& RelationData, const FMassEntityHandle SubjectHandle, FHierarchyEntitiesContainer& SubSubjects, const uint32 Depth) const
