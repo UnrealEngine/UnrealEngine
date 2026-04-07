@@ -165,9 +165,9 @@ namespace Chaos
 			if (CVars::Chaos_SolverPartitionManager_Partitioning == 1 && SupportsPartitioning())
 			{
 				// Create a solver partition manager to apply greedy graph coloring
-				if (!SolverPartitionManager.IsValid() || SolverPartitionManager->GetType() != Private::ESolverPartitionManagerType::GreedyConstraintColoring)
+				if (!SolverPartitionManager.IsValid() || SolverPartitionManager->GetType(Private::FSolverPartitionManager::FPasskey()) != Private::ESolverPartitionManagerType::GreedyConstraintColoring)
 				{
-					SolverPartitionManager = MakeUnique<Private::FGreedyConstraintColoring>(*this);
+					SolverPartitionManager = TUniquePtr<Private::FGreedyConstraintColoring>(new	Private::FGreedyConstraintColoring(*this, Private::FSolverPartitionManager::FPasskey()));
 				}
 			}
 			else

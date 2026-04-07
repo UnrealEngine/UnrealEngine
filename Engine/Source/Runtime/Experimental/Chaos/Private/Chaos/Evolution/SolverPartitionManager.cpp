@@ -25,7 +25,7 @@ namespace Chaos
 
 	namespace Private
 	{
-		FSolverPartitionManager::FSolverPartitionManager(Chaos::FConstraintContainerSolver& ContainerIn)
+		FSolverPartitionManager::FSolverPartitionManager(Chaos::FConstraintContainerSolver& ContainerIn, FPasskey Passkey)
 			: Container(ContainerIn)
 		{
 		}
@@ -46,8 +46,8 @@ namespace Chaos
 			return ColorStartIndices.Num();
 		}
 
-		FGreedyConstraintColoring::FGreedyConstraintColoring(Chaos::FConstraintContainerSolver& ContainerIn)
-			: FSolverPartitionManager(ContainerIn)
+		FGreedyConstraintColoring::FGreedyConstraintColoring(Chaos::FConstraintContainerSolver& ContainerIn, FPasskey Passkey)
+			: FSolverPartitionManager(ContainerIn, Passkey)
 		{
 		}
 

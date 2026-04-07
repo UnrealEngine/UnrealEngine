@@ -17,11 +17,24 @@ namespace Chaos
 
 		class FSolverPartitionManager
 		{
-
 		public:
-			FSolverPartitionManager(Chaos::FConstraintContainerSolver& ContrainerIn);
+			// Passkey idiom: public class with private constructor.
+			// Anyone can name this type, but only friend classes can construct it.
+			class FPasskey {
+				friend class Chaos::FConstraintContainerSolver;
+				explicit FPasskey() {}
+			};
+
+			/**
+			 * Not publicly callable because of passkey with private constructor
+			*/
+			FSolverPartitionManager(Chaos::FConstraintContainerSolver& ContrainerIn, FPasskey Passkey);
 			virtual ~FSolverPartitionManager();
-			virtual ESolverPartitionManagerType GetType() const = 0;
+
+			/**
+			 * Not publicly callable because of passkey with private constructor
+			*/
+			virtual ESolverPartitionManagerType GetType(FPasskey Passkey) const = 0;
 
 			/**
 			 * Global start indices into solver's constraint container.
@@ -40,16 +53,17 @@ namespace Chaos
 
 		protected:
 			TArray<TArray<int32>> ConstraintsBatchIndices;
-
 			FConstraintContainerSolver& Container;
 		};
 
 		class FGreedyConstraintColoring : public FSolverPartitionManager
 		{
 		public:
-			FGreedyConstraintColoring(Chaos::FConstraintContainerSolver& ContrainerIn);
+			FGreedyConstraintColoring(Chaos::FConstraintContainerSolver& ContrainerIn, FPasskey Passkey);
+			virtual ESolverPartitionManagerType GetType(FPasskey Passkey) const override final { return ESolverPartitionManagerType::GreedyConstraintColoring; }
+
+		public:
 			UE_INTERNAL virtual int32 PreparePartitions() override final;
-			UE_INTERNAL virtual ESolverPartitionManagerType GetType() const override final { return ESolverPartitionManagerType::GreedyConstraintColoring; }
 
 		private:
 			/**
