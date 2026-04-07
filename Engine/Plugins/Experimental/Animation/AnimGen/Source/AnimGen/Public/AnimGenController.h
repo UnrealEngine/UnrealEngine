@@ -424,117 +424,6 @@ public:
 #endif
 };
 
-/** Class containing all the UAnimGenController Editor window testing settings */
-UCLASS()
-class UAnimGenControllerTestingSettings : public UObject
-{
-	GENERATED_BODY()
-
-public:
-
-#if WITH_EDITOR
-
-	/** Load the current database. */
-	UE_API void LoadDatabaseAsync();
-
-	/** We use this async load changes to ResetDatabase */
-	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& Event) override;
-
-#endif
-
-#if WITH_EDITORONLY_DATA
-
-public:
-
-	/** Behavior Preview class to use */
-	UPROPERTY(EditAnywhere, Instanced, Category = "Scene")
-	TObjectPtr<UAnimGenBehaviorPreview> BehaviorPreview = nullptr;
-
-	/** Number of characters in the preview scene */
-	UPROPERTY(EditAnywhere, Category = "Scene", meta = (ClampMin = "1", ClampMax = "16", UIMin = "1", UIMax = "16"))
-	int32 CharacterNum = 1;
-
-	/** If to use a fixed timestep in the preview scene */
-	UPROPERTY(EditAnywhere, Category = "Scene")
-	bool bUseFixedTimeStep = false;
-
-	/** Fixed timestep to use in the preview scene */
-	UPROPERTY(EditAnywhere, Category = "Scene", meta = (EditCondition = "bUseFixedTimeStep", HideEditConditionToggle))
-	FFrameRate FixedTimeStep = FFrameRate(60, 1);
-
-	/** If to use a follow-cam in the preview scene */
-	UPROPERTY(EditAnywhere, Category = "Scene")
-	bool bFollowCam = false;
-
-public:
-
-	/** Database object to use for resetting the character in the scene */
-	UPROPERTY(EditAnywhere, Category = "Reset")
-	TSoftObjectPtr<UAnimDatabase> ResetDatabase = nullptr;
-
-	/** Set of frame ranges to use for resetting the character */
-	UPROPERTY(EditAnywhere, Instanced, Category = "Reset")
-	TObjectPtr<UAnimDatabaseFrameRangesFunction> ResetFrameRanges = nullptr;
-
-	/** Random seed to use when resetting the character */
-	UPROPERTY(EditAnywhere, Category = "Reset")
-	int32 ResetSeed = 53134;
-
-public:
-
-	/** The seed used for diffusion initial sampling, random seed is not used if set to 0 */
-	UPROPERTY(EditAnywhere, Category = "Inference", meta = (ClampMin = "0", UIMin = "0"))
-	int32 DiffusionSampleSeed = 1234;
-
-	/** Minimum Smoothing time to use - mixes the predicted pose with an integration of the predicted velocity. */
-	UPROPERTY(EditAnywhere, Category = "Inference", meta = (PinShownByDefault, ClampMin = "0.0", UIMin = "0.0"))
-	float MinPoseSmoothingTime = 0.05f;
-
-	/** Maximum Smoothing time to use - mixes the predicted pose with an integration of the predicted velocity. */
-	UPROPERTY(EditAnywhere, Category = "Inference", meta = (PinShownByDefault, ClampMin = "0.0", UIMin = "0.0"))
-	float MaxPoseSmoothingTime = 0.25f;
-
-	/** Amount of noise to use during sampling of motion */
-	UPROPERTY(EditAnywhere, Category = "Inference", meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
-	float NoiseScale = 1.0f;
-
-	/** Which LOD level to use **/
-	UPROPERTY(EditAnywhere, Category = "Inference", meta = (ClampMin = "0", UIMin = "0", ClampMax = "2", UIMax = "2"))
-	int32 LODLevel = 0;
-
-public:
-
-	/** If to apply foot locking */
-	UPROPERTY(EditAnywhere, Category = "Inverse Kinematics")
-	bool bEnableFootLocking = false;
-
-	/** If to debug draw the foot locking */
-	UPROPERTY(EditAnywhere, Category = "Inverse Kinematics")
-	bool bDrawFootLocking = false;
-
-	/** Blend time to use for foot locking */
-	UPROPERTY(EditAnywhere, Category = "Inverse Kinematics", meta = (ForceUnits = "s"))
-	float FootLockingBlendTime = 0.25f;
-
-	/** Lock radius to use for foot locking */
-	UPROPERTY(EditAnywhere, Category = "Inverse Kinematics", meta = (ForceUnits = "cm"))
-	float FootLockingLockRadius = 1.0f;
-
-	/** Unlock radius to use for foot locking */
-	UPROPERTY(EditAnywhere, Category = "Inverse Kinematics", meta = (ForceUnits = "cm"))
-	float FootLockingUnlockRadius = 10.0f;
-
-	/** The length of the toe joint to use for foot locking */
-	UPROPERTY(EditAnywhere, Category = "Inverse Kinematics", meta = (ForceUnits = "cm"))
-	float FootLockingToeLength = 7.0f;
-
-	/** Amount of adjustment to apply to the pelvis height for foot locking */
-	UPROPERTY(EditAnywhere, Category = "Inverse Kinematics", meta=(ForceUnits = "cm"))
-	float FootLockingPelvisHeightAdjustment = -1.0f;
-
-#endif
-};
-
 /**
  * The Controller class represents a trained character controller that uses flow-matching and a neural-network to auto-regressively produce the 
  * character's pose frame by frame.
@@ -685,23 +574,11 @@ public:
 	UPROPERTY(VisibleAnywhere, Category = "Statistics", meta = (ForceUnits = "Kilobytes"))
 	int32 DenoiserSize = 0;
 
-	/** Current approximate inference time for the control encoder in microseconds */
-	UPROPERTY(VisibleAnywhere, Transient, Category = "Statistics", meta = (ForceUnits = "Microseconds"))
-	int32 ControlEncoderInferenceTime = 0;
-
-	/** Current approximate inference time for the denoiser in microseconds */
-	UPROPERTY(VisibleAnywhere, Transient, Category = "Statistics", meta = (ForceUnits = "Microseconds"))
-	int32 DenoiserInferenceTime = 0;
-
 public:
 
 	/** Editor-only object containing the training settings for the editor window */
 	UPROPERTY(Instanced)
 	TObjectPtr<UAnimGenControllerTrainingSettings> TrainingSettings;
-
-	/** Editor-only object containing the testing settings for the editor window */
-	UPROPERTY(Instanced)
-	TObjectPtr<UAnimGenControllerTestingSettings> TestingSettings;
 
 	/** Editor-only object containing the viewport settings for the editor window */
 	UPROPERTY(Instanced)

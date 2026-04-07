@@ -493,8 +493,6 @@ namespace UE::AnimGen::Editor
 		IDetailCategoryBuilder& StatisticsCategory = DetailBuilder.EditCategory("Statistics", LOCTEXT("Statistics", "Statistics"), ECategoryPriority::Important);
 		StatisticsCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenController, ControlEncoderSize), UAnimGenController::StaticClass());
 		StatisticsCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenController, DenoiserSize), UAnimGenController::StaticClass());
-		StatisticsCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenController, ControlEncoderInferenceTime), UAnimGenController::StaticClass());
-		StatisticsCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenController, DenoiserInferenceTime), UAnimGenController::StaticClass());
 	}
 
 	class SControllerViewportToolBar;
@@ -1270,12 +1268,8 @@ namespace UE::AnimGen::Editor
 				Controller->ControlEncoderNetwork->Init(ControllerInputSize, ControllerOutputSize, ControllerCompatibilityHash, ControllerFileData);
 				ControllerFileData.Empty();
 
-				const int32 ControllerByteNum = Controller->ControlEncoderNetwork ? Controller->ControlEncoderNetwork->GetSnapshotByteNum() : 0;
-				ControlEncoderNetworkData = UE::Learning::SharedMemory::Allocate<1, uint8>({ ControllerByteNum });
-				if (Controller->ControlEncoderNetwork)
-				{
-					Controller->ControlEncoderNetwork->SaveToSnapshot(MakeArrayView<uint8>(ControlEncoderNetworkData.View.GetData(), ControlEncoderNetworkData.View.Num()));
-				}
+				ControlEncoderNetworkData = UE::Learning::SharedMemory::Allocate<1, uint8>({ Controller->ControlEncoderNetwork->GetSnapshotByteNum() });
+				Controller->ControlEncoderNetwork->SaveToSnapshot(MakeArrayView<uint8>(ControlEncoderNetworkData.View.GetData(), ControlEncoderNetworkData.View.Num()));
 
 				{
 					int32 LOD0CompatibilityHash = 0;
@@ -1304,12 +1298,8 @@ namespace UE::AnimGen::Editor
 					Controller->LOD0Network->Init(LOD0InputSize, LOD0OutputSize, LOD0CompatibilityHash, LOD0FileData);
 					LOD0FileData.Empty();
 
-					const int32 LOD0ByteNum = Controller->LOD0Network ? Controller->LOD0Network->GetSnapshotByteNum() : 0;
-					LOD0NetworkData = UE::Learning::SharedMemory::Allocate<1, uint8>({ LOD0ByteNum });
-					if (Controller->LOD0Network)
-					{
-						Controller->LOD0Network->SaveToSnapshot(MakeArrayView<uint8>(LOD0NetworkData.View.GetData(), LOD0NetworkData.View.Num()));
-					}
+					LOD0NetworkData = UE::Learning::SharedMemory::Allocate<1, uint8>({ Controller->LOD0Network->GetSnapshotByteNum() });
+					Controller->LOD0Network->SaveToSnapshot(MakeArrayView<uint8>(LOD0NetworkData.View.GetData(), LOD0NetworkData.View.Num()));
 				}
 
 				{
@@ -1339,12 +1329,8 @@ namespace UE::AnimGen::Editor
 					Controller->LOD1Network->Init(LOD1InputSize, LOD1OutputSize, LOD1CompatibilityHash, LOD1FileData);
 					LOD1FileData.Empty();
 
-					const int32 LOD1ByteNum = Controller->LOD1Network ? Controller->LOD1Network->GetSnapshotByteNum() : 0;
-					LOD1NetworkData = UE::Learning::SharedMemory::Allocate<1, uint8>({ LOD1ByteNum });
-					if (Controller->LOD1Network)
-					{
-						Controller->LOD1Network->SaveToSnapshot(MakeArrayView<uint8>(LOD1NetworkData.View.GetData(), LOD1NetworkData.View.Num()));
-					}
+					LOD1NetworkData = UE::Learning::SharedMemory::Allocate<1, uint8>({ Controller->LOD1Network->GetSnapshotByteNum() });
+					Controller->LOD1Network->SaveToSnapshot(MakeArrayView<uint8>(LOD1NetworkData.View.GetData(), LOD1NetworkData.View.Num()));
 				}
 
 				{
@@ -1374,13 +1360,17 @@ namespace UE::AnimGen::Editor
 					Controller->LOD2Network->Init(LOD2InputSize, LOD2OutputSize, LOD2CompatibilityHash, LOD2FileData);
 					LOD2FileData.Empty();
 
-					const int32 LOD2ByteNum = Controller->LOD2Network ? Controller->LOD2Network->GetSnapshotByteNum() : 0;
-					LOD2NetworkData = UE::Learning::SharedMemory::Allocate<1, uint8>({ LOD2ByteNum });
-					if (Controller->LOD2Network)
-					{
-						Controller->LOD2Network->SaveToSnapshot(MakeArrayView<uint8>(LOD2NetworkData.View.GetData(), LOD2NetworkData.View.Num()));
-					}
+					LOD2NetworkData = UE::Learning::SharedMemory::Allocate<1, uint8>({ Controller->LOD2Network->GetSnapshotByteNum() });
+					Controller->LOD2Network->SaveToSnapshot(MakeArrayView<uint8>(LOD2NetworkData.View.GetData(), LOD2NetworkData.View.Num()));
 				}
+
+				// Set Network Sizes
+
+				Controller->ControlEncoderSize = Controller->ControlEncoderNetwork->GetSnapshotByteNum() / 1000;
+				Controller->DenoiserSize = (
+					Controller->LOD0Network->GetSnapshotByteNum() +
+					Controller->LOD1Network->GetSnapshotByteNum() + 
+					Controller->LOD2Network->GetSnapshotByteNum()) / 1000;
 
 				// Allocate Control Data
 
@@ -1415,7 +1405,7 @@ namespace UE::AnimGen::Editor
 				ConfigObject->SetNumberField(TEXT("DatabaseTotalFrameNum"), DatabaseTotalFrameNum);
 				ConfigObject->SetNumberField(TEXT("ControlTotalFrameNum"), ControlTotalFrameNum);
 
-				ConfigObject->SetNumberField(TEXT("ControllerByteNum"), ControllerByteNum);
+				ConfigObject->SetNumberField(TEXT("ControllerByteNum"), Controller->ControlEncoderNetwork->GetSnapshotByteNum());
 				ConfigObject->SetNumberField(TEXT("LOD0ByteNum"), Controller->LOD0Network->GetSnapshotByteNum());
 				ConfigObject->SetNumberField(TEXT("LOD1ByteNum"), Controller->LOD1Network->GetSnapshotByteNum());
 				ConfigObject->SetNumberField(TEXT("LOD2ByteNum"), Controller->LOD2Network->GetSnapshotByteNum());
@@ -1730,7 +1720,6 @@ namespace UE::AnimGen::Editor
 	static const FName ControllerTabViewport(TEXT("AnimGenEditorControllerViewportTabID"));
 	static const FName ControllerTabTimeline(TEXT("AnimGenEditorControllerTimelineTabID"));
 	static const FName ControllerTabTrainingSettings(TEXT("AnimGenEditorControllerTrainingSettingsTabID"));
-	static const FName ControllerTabTestingSettings(TEXT("AnimGenEditorControllerTestingSettingsTabID"));
 	static const FName ControllerTabTraining(TEXT("AnimGenEditorControllerTrainingTabID"));
 	static const FName ControllerTabControlObject(TEXT("AnimGenEditorControllerControlObjectTabID"));
 
@@ -1739,7 +1728,6 @@ namespace UE::AnimGen::Editor
 		Controller = InController;
 		Controller->TrainingSettings->LoadDatabaseAsync();
 		Controller->TrainingSettings->LoadAutoEncoderAsync();
-		Controller->TestingSettings->LoadDatabaseAsync();
 
 		PreviewScene = MakeShared<AnimDatabase::Editor::FPreviewScene>(AnimDatabase::Editor::FPreviewScene::ConstructionValues().ShouldSimulatePhysics(true).ForceUseMovementComponentInNonGameWorld(true));
 		//Temporary fix for missing attached assets - MDW (Copied from FPersonaToolkit::CreatePreviewScene)
@@ -1777,9 +1765,6 @@ namespace UE::AnimGen::Editor
 		TrainingSettingsWidget = PropertyModule.CreateDetailView(Args);
 		TrainingSettingsWidget->SetObject(InController->TrainingSettings);
 
-		TestingSettingsWidget = PropertyModule.CreateDetailView(Args);
-		TestingSettingsWidget->SetObject(InController->TestingSettings);
-
 		TrainingWidget = SNew(STraining, TrainingModel.ToWeakPtr());
 		ControlObjectWidget = SNew(SControlObject);
 
@@ -1799,7 +1784,6 @@ namespace UE::AnimGen::Editor
 							FTabManager::NewStack()
 							->SetSizeCoefficient(0.8f)
 							->AddTab(ControllerTabTrainingSettings, ETabState::OpenedTab)
-							->AddTab(ControllerTabTestingSettings, ETabState::OpenedTab)
 							->SetForegroundTab(ControllerTabTrainingSettings)
 						)
 						->Split
@@ -1859,74 +1843,6 @@ namespace UE::AnimGen::Editor
 			bCreateDefaultToolbarParam, 
 			InController,
 			bIsToolbarFocusableParam);
-
-		TSharedPtr<FExtender> ToolbarExtender = MakeShareable(new FExtender);
-		ToolbarExtender->AddToolBarExtension(
-			"Asset",
-			EExtensionHook::After,
-			GetToolkitCommands(), // Optional: command list
-			FToolBarExtensionDelegate::CreateRaw(this, &FControllerToolkit::AddToolbarButton));
-
-		AddToolbarExtender(ToolbarExtender);
-
-		RegenerateMenusAndToolbars();
-	}
-
-	void FControllerToolkit::AddToolbarButton(FToolBarBuilder& Builder)
-	{
-		Builder.BeginSection("PlayControls");
-
-		if (ControllerState == EControllerState::Playing)
-		{
-			Builder.AddToolBarButton(
-				FUIAction(
-					FExecuteAction::CreateLambda([this]() { ControllerState = EControllerState::Paused; RegenerateMenusAndToolbars(); }),
-					FCanExecuteAction::CreateLambda([this]() { return ControllerState == EControllerState::Playing; })),
-				NAME_None,
-				FText(),
-				LOCTEXT("Pause_Tooltip", "Pause"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.PausePlaySession"));
-		}
-		else
-		{
-			Builder.AddToolBarButton(
-				FUIAction(
-					FExecuteAction::CreateLambda([this]() { bResetRequested = true; ControllerState = EControllerState::Playing; RegenerateMenusAndToolbars(); TimelineWidget->SetEnabled(false); TrainingSettingsWidget->SetEnabled(false); }),
-					FCanExecuteAction::CreateLambda([this]() { return ControllerState == EControllerState::Paused || (ControllerState == EControllerState::Stopped && Controller->IsValid()); })),
-				NAME_None,
-				FText(),
-				LOCTEXT("Play_Tooltip", "Play this controller in the editor"),
-				FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.PlayInViewport"));
-		}
-
-		Builder.AddToolBarButton(
-			FUIAction(
-				FExecuteAction::CreateLambda([this]() { ControllerState = EControllerState::Stepping; RegenerateMenusAndToolbars(); }),
-				FCanExecuteAction::CreateLambda([this]() { return ControllerState == EControllerState::Paused; })),
-			NAME_None,
-			FText(),
-			LOCTEXT("StepFrame_Tooltip", "Advances a single frame"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.SingleFrameAdvance"));
-
-		Builder.AddToolBarButton(
-			FUIAction(
-				FExecuteAction::CreateLambda([this]() { ControllerState = EControllerState::Stopped; RegenerateMenusAndToolbars(); TimelineWidget->SetEnabled(true); TrainingSettingsWidget->SetEnabled(true); }),
-				FCanExecuteAction::CreateLambda([this]() { return ControllerState != EControllerState::Stopped; })),
-			NAME_None,
-			FText(),
-			LOCTEXT("Stop_Tooltip", "Stop"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "PlayWorld.StopPlaySession"));
-
-		Builder.AddToolBarButton(
-			FUIAction(
-				FExecuteAction::CreateLambda([this]() { bResetRequested = true; RegenerateMenusAndToolbars(); }),
-				FCanExecuteAction::CreateLambda([this]() { return ControllerState != EControllerState::Stopped && !bResetRequested; })),
-			NAME_None,
-			FText(),
-			LOCTEXT("Reset_Tooltip", "Reset"),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "ContentBrowser.ResetPrimitiveToDefault"));
-
-		Builder.EndSection();
 	}
 
 	void FControllerToolkit::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -1972,12 +1888,6 @@ namespace UE::AnimGen::Editor
 			.SetGroup(WorkspaceMenuCategoryRef)
 			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
 
-		InTabManager->RegisterTabSpawner(ControllerTabTestingSettings, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs&) {
-			return SNew(SDockTab).Label(LOCTEXT("TestingSettingsTab_Title", "Testing Settings"))[TestingSettingsWidget.ToSharedRef()]; }))
-			.SetDisplayName(LOCTEXT("TestingSettingsTab", "Testing Settings"))
-			.SetGroup(WorkspaceMenuCategoryRef)
-			.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details"));
-
 		InTabManager->RegisterTabSpawner(ControllerTabTraining, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs&) {
 			return SNew(SDockTab).Label(LOCTEXT("TrainingTab_Title", "Training"))[TrainingWidget.ToSharedRef()]; }))
 			.SetDisplayName(LOCTEXT("TrainingTab", "Training"))
@@ -2001,7 +1911,6 @@ namespace UE::AnimGen::Editor
 		InTabManager->UnregisterTabSpawner(ControllerTabPreviewSettings);
 		InTabManager->UnregisterTabSpawner(ControllerTabTimeline);
 		InTabManager->UnregisterTabSpawner(ControllerTabTrainingSettings);
-		InTabManager->UnregisterTabSpawner(ControllerTabTestingSettings);
 		InTabManager->UnregisterTabSpawner(ControllerTabTraining);
 		InTabManager->UnregisterTabSpawner(ControllerTabControlObject);
 	}
@@ -2013,7 +1922,7 @@ namespace UE::AnimGen::Editor
 
 	FText FControllerToolkit::GetBaseToolkitName() const
 	{
-		return LOCTEXT("AnimGenEditorControllerAppLabel", "Animation Controller Editor");
+		return LOCTEXT("AnimGenEditorControllerAppLabel", "AnimGen Controller Editor");
 	}
 
 	FText FControllerToolkit::GetToolkitName() const

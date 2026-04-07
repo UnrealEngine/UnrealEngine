@@ -38,11 +38,10 @@ FRigVMFunction_MakeNamedInclusiveDiscreteControl_Execute()
 
 FRigVMFunction_MakeTrajectoryFollowBehaviorControl_Execute()
 {
-	Result = UAnimGenBehaviorLibrary::MakeTrajectoryFollowBehaviorControlFromArrayView(
+	Result = UAnimGenBehaviorLibrary::MakeTrajectoryFollowBehaviorControl(
 		Object,
 		TransformTrajectory,
 		RootBoneTransform,
-		DesiredTags,
 		TrajectorySampleNum,
 		TrajectoryFutureTime,
 		TrajectoryPastTime,

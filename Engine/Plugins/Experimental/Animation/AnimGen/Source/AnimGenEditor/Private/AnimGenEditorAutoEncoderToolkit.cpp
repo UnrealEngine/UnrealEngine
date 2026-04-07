@@ -1158,10 +1158,12 @@ namespace UE::AnimGen::Editor
 				const int32 EncoderByteNum = AutoEncoder->EncoderNetwork->GetSnapshotByteNum();
 				EncoderNetworkData = Learning::SharedMemory::Allocate<1, uint8>({ EncoderByteNum });
 				AutoEncoder->EncoderNetwork->SaveToSnapshot(MakeArrayView<uint8>(EncoderNetworkData.View.GetData(), EncoderNetworkData.View.Num()));
+				AutoEncoder->EncoderSize = AutoEncoder->EncoderNetwork->GetSnapshotByteNum() / 1000;
 
 				const int32 DecoderByteNum = AutoEncoder->DecoderNetwork->GetSnapshotByteNum();
 				DecoderNetworkData = Learning::SharedMemory::Allocate<1, uint8>({ DecoderByteNum });
 				AutoEncoder->DecoderNetwork->SaveToSnapshot(MakeArrayView<uint8>(DecoderNetworkData.View.GetData(), DecoderNetworkData.View.Num()));
+				AutoEncoder->DecoderSize = AutoEncoder->DecoderNetwork->GetSnapshotByteNum() / 1000;
 
 				// Write Config File
 
@@ -1636,7 +1638,7 @@ namespace UE::AnimGen::Editor
 
 	FText FAutoEncoderToolkit::GetBaseToolkitName() const
 	{
-		return LOCTEXT("AnimGenEditorAutoEncoderAppLabel", "Animation Auto Encoder Editor");
+		return LOCTEXT("AnimGenEditorAutoEncoderAppLabel", "AnimGen Auto-Encoder Editor");
 	}
 
 	FText FAutoEncoderToolkit::GetToolkitName() const

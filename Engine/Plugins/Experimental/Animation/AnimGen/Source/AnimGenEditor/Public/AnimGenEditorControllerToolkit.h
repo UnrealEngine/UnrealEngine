@@ -100,14 +100,6 @@ namespace UE::AnimGen::Editor
 		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
 	};
 
-	enum class EControllerState : uint8
-	{
-		Stopped,
-		Playing,
-		Paused,
-		Stepping,
-	};
-
 	class FControllerToolkit : public FAssetEditorToolkit, public FTickableEditorObject
 	{
 	public:
@@ -137,12 +129,6 @@ namespace UE::AnimGen::Editor
 		/** Model for the tracks Widget */
 		TSharedPtr<AnimDatabase::Editor::FTimelineTracksModel> TracksModel;
 
-		/** State of the controller */
-		EControllerState ControllerState = EControllerState::Stopped;
-
-		/** If a reset is requested */
-		bool bResetRequested = false;
-
 		/** Controller Training model */
 		TSharedPtr<FControllerTrainingModel> TrainingModel;
 
@@ -166,9 +152,6 @@ namespace UE::AnimGen::Editor
 
 		/** Training Settings Tab Widget */
 		TSharedPtr<IDetailsView> TrainingSettingsWidget;
-
-		/** Testing Settings Tab Widget */
-		TSharedPtr<IDetailsView> TestingSettingsWidget;
 
 		/* Training Widget */
 		TSharedPtr<SWidget> TrainingWidget;

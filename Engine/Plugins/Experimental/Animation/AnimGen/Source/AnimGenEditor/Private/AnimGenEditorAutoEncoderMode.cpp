@@ -722,9 +722,6 @@ namespace UE::AnimGen::Editor
 				DecoderInferenceNetwork = AutoEncoder->DecoderNetwork;
 				EncoderInference = EncoderInferenceNetwork->GetNetwork()->CreateInferenceObject(MaxCharacterNum);
 				DecoderInference = DecoderInferenceNetwork->GetNetwork()->CreateInferenceObject(MaxCharacterNum);
-
-				AutoEncoder->EncoderSize = EncoderInferenceNetwork->GetSnapshotByteNum() / 1000;
-				AutoEncoder->DecoderSize = DecoderInferenceNetwork->GetSnapshotByteNum() / 1000;
 			}
 
 			if (EncodedVector.Num<1>() != EncoderInference->GetOutputSize() ||

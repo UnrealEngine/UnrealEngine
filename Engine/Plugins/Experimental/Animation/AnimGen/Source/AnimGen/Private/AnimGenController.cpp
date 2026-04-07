@@ -245,26 +245,12 @@ bool UAnimGenControllerTrainingSettings::Update()
 	return false;
 }
 
-void UAnimGenControllerTestingSettings::LoadDatabaseAsync()
-{
-	ResetDatabase.LoadAsync(FLoadSoftObjectPathAsyncDelegate());
-}
-
-void UAnimGenControllerTestingSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Event)
-{
-	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimGenControllerTestingSettings, ResetDatabase))
-	{
-		LoadDatabaseAsync();
-	}
-}
-
 #endif
 
 UAnimGenController::UAnimGenController(const FObjectInitializer& ObjectInitializer)
 {
 #if WITH_EDITOR
 	TrainingSettings = ObjectInitializer.CreateEditorOnlyDefaultSubobject<UAnimGenControllerTrainingSettings>(this, TEXT("TrainingSettings"));
-	TestingSettings = ObjectInitializer.CreateEditorOnlyDefaultSubobject<UAnimGenControllerTestingSettings>(this, TEXT("TestingSettings"));
 	ViewportSettings = ObjectInitializer.CreateEditorOnlyDefaultSubobject<UAnimGenControllerViewportSettings>(this, TEXT("ViewportSettings"));
 #endif
 }
@@ -300,8 +286,6 @@ void UAnimGenController::Invalidate()
 	TrainedSchemaCompatibilityHash = 0;
 	ControlEncoderSize = 0;
 	DenoiserSize = 0;
-	ControlEncoderInferenceTime = 0;
-	DenoiserInferenceTime = 0;
 #endif
 }
 

@@ -180,10 +180,6 @@ struct FRigVMFunction_MakeTrajectoryFollowBehaviorControl : public FRigVMFunctio
 	UPROPERTY(meta = (Input))
 	FTransform RootBoneTransform;
 
-	// Desired Tags
-	UPROPERTY(meta = (Input))
-	TArray<FName> DesiredTags;
-
 	// Number of samples to take from the Trajectory
 	UPROPERTY(meta = (Input))
 	int32 TrajectorySampleNum = 4;
