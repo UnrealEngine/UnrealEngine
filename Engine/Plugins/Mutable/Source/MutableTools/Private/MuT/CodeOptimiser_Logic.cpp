@@ -183,7 +183,7 @@ namespace UE::Mutable::Private
 					}
 					
 					// A is not a valid case, try B branch
-					else if (TargetBoolAndOpBranch == EASTOpBoolAndBranch::B && AndOp->B.Child->GetOpType()==EOpType::BO_EQUAL_INT_CONST)
+					else if (TargetBoolAndOpBranch == EASTOpBoolAndBranch::B && AndOp->B.child()->GetOpType()==EOpType::BO_EQUAL_INT_CONST)
 					{
 						ASTOpBoolEqualIntConst* Compare = static_cast<ASTOpBoolEqualIntConst*>(AndOp->B.child().get());
 						check(Compare);
@@ -490,4 +490,3 @@ namespace UE::Mutable::Private
     }
 
 }
-
