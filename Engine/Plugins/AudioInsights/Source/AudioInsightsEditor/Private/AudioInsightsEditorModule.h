@@ -37,6 +37,7 @@ namespace UE::Audio::Insights
 		virtual IAudioInsightsTraceModule& GetTraceModule() override;
 		virtual class FAudioInsightsCacheManager& GetCacheManager() override;
 		virtual class FAudioInsightsTimingViewExtender& GetTimingViewExtender() override;
+		virtual class FAudioInsightsDetailsSelectionManager& GetDetailsSelectionManager() override;
 
 	private:
 		void RegisterMenus();

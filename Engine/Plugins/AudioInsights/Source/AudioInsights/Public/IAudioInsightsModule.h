@@ -17,6 +17,7 @@ namespace UE::Audio::Insights
 {
 	class IDashboardViewFactory;
 	class FAudioInsightsCacheManager;
+	class FAudioInsightsDetailsSelectionManager;
 	class FAudioInsightsTimingViewExtender;
 	class FTraceProviderBase;
 } // namespace UE::Audio::Insights
@@ -34,6 +35,10 @@ public:
 	UE_API virtual UE::Audio::Insights::FAudioInsightsCacheManager& GetCacheManager() override;
 
 	UE_API virtual UE::Audio::Insights::FAudioInsightsTimingViewExtender& GetTimingViewExtender() override;
+
+#if WITH_EDITOR
+	UE_API virtual UE::Audio::Insights::FAudioInsightsDetailsSelectionManager& GetDetailsSelectionManager() override;
+#endif // WITH_EDITOR
 
 	virtual TSharedRef<SDockTab> CreateDashboardTabWidget(const FSpawnTabArgs& Args) = 0;
 

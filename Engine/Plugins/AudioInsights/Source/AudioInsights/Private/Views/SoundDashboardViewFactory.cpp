@@ -1607,10 +1607,25 @@ namespace UE::Audio::Insights
 
 	void FSoundDashboardViewFactory::OnSelectionChanged(TSharedPtr<IDashboardDataTreeViewEntry> SelectedItem, ESelectInfo::Type SelectInfo)
 	{
-		if (FilteredEntriesListView.IsValid())
+		if (!FilteredEntriesListView.IsValid())
 		{
-			OnUpdatePlotSelection.Broadcast(FilteredEntriesListView->GetSelectedItems());
+			return;
 		}
+
+		OnUpdatePlotSelection.Broadcast(FilteredEntriesListView->GetSelectedItems());
+
+#if WITH_EDITOR
+		FAudioInsightsDetailsSelectionManager& SelectionManager = IAudioInsightsModule::GetChecked().GetDetailsSelectionManager();
+		const TArray<TObjectPtr<UObject>> Assets = GetSelectedEditableAssets();
+		if (Assets.Num() > 0)
+		{
+			SelectionManager.SetSelectedAsset(Assets[0]);
+		}
+		else if (SelectInfo != ESelectInfo::Type::Direct)
+		{
+			SelectionManager.ClearSelection();
+		}
+#endif // WITH_EDITOR
 	}
 
 	FReply FSoundDashboardViewFactory::OnDataRowKeyInput(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) const

@@ -21,6 +21,14 @@ UE::Audio::Insights::FAudioInsightsTimingViewExtender& IAudioInsightsModule::Get
 	return AudioInsightsModule.GetTimingViewExtender();
 }
 
+#if WITH_EDITOR
+UE::Audio::Insights::FAudioInsightsDetailsSelectionManager& IAudioInsightsModule::GetDetailsSelectionManager()
+{
+	IAudioInsightsModule& AudioInsightsModule = static_cast<IAudioInsightsModule&>(UE::Audio::Insights::FAudioInsightsModule::GetChecked());
+	return AudioInsightsModule.GetDetailsSelectionManager();
+}
+#endif // WITH_EDITOR
+
 bool IAudioInsightsModule::IsModuleLoaded()
 {
 	return UE::Audio::Insights::FAudioInsightsModule::IsModuleLoaded();

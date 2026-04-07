@@ -2,6 +2,7 @@
 #pragma once
 
 #include "AudioDefines.h"
+#include "AudioInsightsDetailsSelectionManager.h"
 #include "AudioInsightsTimingViewExtender.h"
 #include "Cache/AudioInsightsCacheManager.h"
 #include "Modules/ModuleInterface.h"
@@ -27,4 +28,8 @@ public:
 	virtual IAudioInsightsTraceModule& GetTraceModule() = 0;
 	virtual UE::Audio::Insights::FAudioInsightsCacheManager& GetCacheManager() = 0;
 	virtual UE::Audio::Insights::FAudioInsightsTimingViewExtender& GetTimingViewExtender() = 0;
+
+#if WITH_EDITOR
+	virtual UE::Audio::Insights::FAudioInsightsDetailsSelectionManager& GetDetailsSelectionManager() = 0;
+#endif // WITH_EDITOR
 };
