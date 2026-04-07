@@ -414,7 +414,7 @@ namespace UE::MaterialInterface::Private
 
 // DDC Key for Material structs saved in incremental cook artifacts, bump when changing related classes which
 // can be loaded/saved to CompactBinary
-#define MATERIAL_CLASS_INCREMENTALCOOK_VER TEXT("B127B459-4F59-4075-905F-0B17A982933E")
+#define MATERIAL_CLASS_INCREMENTALCOOK_VER TEXT("961F0483-145A-4C7A-8DC3-60C382D81DDE")
 
 TMap<EShaderPlatform, FBlake3Hash> GShaderMapPlatformHashes;
 FRWLock GShaderMapPlatformHashesLock;
@@ -2407,7 +2407,7 @@ void FMaterialShaderMap::LoadForRemoteRecompile(FArchive& Ar, EShaderPlatform Sh
 
 void FMaterialShaderMapContent::Finalize(const FShaderMapResourceCode* Code)
 {
-	FSHA1 Hasher;
+	FShaderHashBuilder Hasher;
 	FShaderMapContent::Finalize(Code);
 	UpdateHash(Hasher);
 
@@ -2417,8 +2417,7 @@ void FMaterialShaderMapContent::Finalize(const FShaderMapResourceCode* Code)
 		MeshShaderMap->UpdateHash(Hasher);
 	}
 
-	Hasher.Final();
-	Hasher.GetHash(ShaderContentHash.Hash);
+	ShaderContentHash = Hasher.Finalize();
 }
 
 #if WITH_EDITOR
@@ -3206,13 +3205,13 @@ private:
 		const TArray<FShaderPipelineType*>& SortedMaterialPipelineTypes = FShaderPipelineType::GetSortedTypes(FShaderType::EShaderTypeForDynamicCast::Material);
 		const TArray<FShaderPipelineType*>& SortedMeshMaterialPipelineTypes = FShaderPipelineType::GetSortedTypes(FShaderType::EShaderTypeForDynamicCast::MeshMaterial);
 
-		FSHA1 Hasher;
+		FShaderHashBuilder Hasher;
 #if WITH_EDITOR
 		// GetSourceHash is only available if AllowShaderCompiling (it asserts otherwise).
 		// We only need the hash of sources in the editor, to support incremental cooking's need to know
 		// when to recook the Material.
 		check(AllowShaderCompiling());
-		FSHA1 ShaderCompileHasher;
+		FShaderHashBuilder ShaderCompileHasher;
 #endif
 
 		for (FShaderType* BaseShaderType : SortedMaterialShaderTypes)
@@ -3324,12 +3323,10 @@ private:
 			}
 		}
 
-		Hasher.Final();
-		Hasher.GetHash(Layout.ShaderMapHash.Hash);
+		Layout.ShaderMapHash = Hasher.Finalize();
 #if WITH_EDITOR
 		ShaderCompileHasher.Update((uint8*)&Layout.ShaderMapHash, sizeof(Layout.ShaderMapHash));
-		ShaderCompileHasher.Final();
-		ShaderCompileHasher.GetHash(Layout.ShaderCompileHash.Hash);
+		Layout.ShaderCompileHash = ShaderCompileHasher.Finalize();
 #endif
 	}
 

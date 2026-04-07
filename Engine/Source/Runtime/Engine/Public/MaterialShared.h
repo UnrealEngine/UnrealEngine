@@ -1604,7 +1604,7 @@ private:
 	/** Uniform expressions generated from the material compile. */
 	LAYOUT_FIELD(FMaterialCompilationOutput, MaterialCompilationOutput);
 
-	LAYOUT_FIELD(FSHAHash, ShaderContentHash);
+	LAYOUT_FIELD(FShaderHash, ShaderContentHash);
 
 	LAYOUT_FIELD(FScriptName, UserSceneTextureOutput);
 	LAYOUT_FIELD_INITIALIZED(int32, UserTextureDivisorX, 0);
@@ -1785,7 +1785,7 @@ public:
 	FMeshMaterialShaderMap* AcquireMeshShaderMap(const FVertexFactoryType* VertexFactoryType) { return GetMutableContent()->AcquireMeshShaderMap(VertexFactoryType->GetHashedName()); }
 	FMeshMaterialShaderMap* AcquireMeshShaderMap(const FHashedName& VertexFactoryTypeName) { return GetMutableContent()->AcquireMeshShaderMap(VertexFactoryTypeName); }
 	const FMaterialShaderMapId& GetShaderMapId() const { return ShaderMapId; }
-	const FSHAHash& GetShaderContentHash() const { return GetContent()->ShaderContentHash; }
+	const FShaderHash& GetShaderContentHash() const { return GetContent()->ShaderContentHash; }
 
 #if WITH_EDITOR
 	uint32 AcquireCompilingId(const TRefCountPtr<FSharedShaderCompilerEnvironment>& InMaterialEnvironment);

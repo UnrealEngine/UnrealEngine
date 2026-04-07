@@ -2501,7 +2501,22 @@ public:
 
 	RENDERCORE_API void Finalize(const FShaderMapResourceCode* Code);
 
-	RENDERCORE_API void UpdateHash(FSHA1& Hasher) const;
+	template <typename THashBuilder>
+	void UpdateHash(THashBuilder& Hasher) const
+	{
+		for (int32 ShaderIndex = 0; ShaderIndex < Shaders.Num(); ++ShaderIndex)
+		{
+			const uint64 TypeNameHash = ShaderTypes[ShaderIndex].GetHash();
+			const int32 PermutationId = ShaderPermutations[ShaderIndex];
+			Hasher.Update((uint8*)&TypeNameHash, sizeof(TypeNameHash));
+			Hasher.Update((uint8*)&PermutationId, sizeof(PermutationId));
+		}
+		for (const FShaderPipeline* Pipeline : GetShaderPipelines())
+		{
+			const uint64 TypeNameHash = Pipeline->TypeName.GetHash();
+			Hasher.Update((uint8*)&TypeNameHash, sizeof(TypeNameHash));
+		}
+	}
 
 protected:
 	RENDERCORE_API void EmptyShaderPipelines();
