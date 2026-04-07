@@ -7,6 +7,7 @@
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "ChaosOutfitAsset/OutfitAssetEditorStyle.h"
 #include "ChaosOutfitAsset/OutfitEditorCommands.h"
+#include "Dataflow/DataflowTemplateRegistry.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/Skeleton.h"
 #include "Factories/SkeletonFactory.h"
@@ -39,6 +40,44 @@ namespace UE::Chaos::OutfitAsset
 				FSimpleMulticastDelegate::FDelegate::CreateRaw(this, &FOutfitAssetEditorModule::RegisterMenus));
 
 			UThumbnailManager::Get().RegisterCustomRenderer(UChaosOutfitAsset::StaticClass(), UChaosClothAssetThumbnailRenderer_Internal::StaticClass());
+
+			const FSlateIcon ChaosOutfitAssetIcon("OutfitAssetEditorStyle", "ClassThumbnail.ChaosOutfitAsset");
+
+			FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
+				UChaosOutfitAsset::StaticClass(),
+				{
+					.AssetPath = FSoftObjectPath(TEXT("/ChaosOutfitAsset/EmptyOutfitAssetTemplate.EmptyOutfitAssetTemplate")),
+					.DisplayName = LOCTEXT("SelectEmptyTemplate", "Empty Dataflow"),
+					.Tooltip = LOCTEXT("SelectEmptyTemplateTooltip", "Add an empty Dataflow with an Outfit Asset Terminal node."),
+					 .Icon = ChaosOutfitAssetIcon
+				});
+
+			FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
+				UChaosOutfitAsset::StaticClass(),
+				{
+					.AssetPath = FSoftObjectPath(TEXT("/ChaosOutfitAsset/OutfitAssetTemplate.OutfitAssetTemplate")),
+					.DisplayName = LOCTEXT("SelectSimpleOutfitTemplate", "Simple Outfit"),
+					.Tooltip = LOCTEXT("SelectSimpleOutfitTemplateTooltip", "Add a Dataflow with a simple Cloth Asset aggregator graph. Allows to simulate multiple Cloth Assets from the same ChaosClothComponent."),
+					 .Icon = ChaosOutfitAssetIcon
+				});
+
+			FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
+				UChaosOutfitAsset::StaticClass(),
+				{
+					.AssetPath = FSoftObjectPath(TEXT("/ChaosOutfitAsset/MakeResizableOutfitTemplate.MakeResizableOutfitTemplate")),
+					.DisplayName = LOCTEXT("SelectResizableOutfitTemplate", "Resizable Outfit"),
+					.Tooltip = LOCTEXT("SelectResizableOutfitTemplateTooltip", "Add a Dataflow that builds a single resizable garment from multiple Cloth Assets. Body sizes will have to be provided in addition to the multiple Cloth Assets."),
+					 .Icon = ChaosOutfitAssetIcon
+				});
+
+			FDataflowTemplateRegistry::Get().RegisterTemplateAsset(
+				UChaosOutfitAsset::StaticClass(),
+				{
+					.AssetPath = FSoftObjectPath(TEXT("/ChaosOutfitAsset/ResizeOutfitTemplate.ResizeOutfitTemplate")),
+					.DisplayName = LOCTEXT("SelectResizingGraph", "Resizing Graph"),
+					.Tooltip = LOCTEXT("SelectResizingGraphTooltip", "Resizing graph to test a resizable Outfit Asset."),
+					 .Icon = ChaosOutfitAssetIcon
+				});
 
 			// TODO Register visualizations (see FChaosClothAssetEditorModule::StartupModule() in ChaosClothAssetEditorModule.cpp)
 		}
