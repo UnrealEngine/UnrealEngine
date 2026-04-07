@@ -2467,11 +2467,28 @@ private:
                 && Scope 
                 &&!Scope->IsSameOrChildOf(Module))
             {
-                for (const CModule* ModuleInAvailableHierarchy : ModuleHierarchyLimitedByAvailable)
+                if (!LogicalScope->IsModuleOrSnippet())
                 {
-                    CUTF8String IdentifierPrefix = ModuleInAvailableHierarchy->GetName().AsString();
-                    Identifier->_OriginalCode = IdentifierPrefix + "." + Identifier->_OriginalCode;
-                    LogicalScope = ModuleInAvailableHierarchy->GetParentScope();
+                    // NominalType is a class/interface — the @available module prefix applies to the type, not the member.
+                    SQualifier TypeQualifier = Definition->GetImplicitQualifier();
+                    if (!TypeQualifier.IsUnspecified())
+                    {
+                        TSRef<Verse::Vst::Identifier> TypeIdentifier = TSRef<Verse::Vst::Identifier>::New(
+                            Definition->AsNameStringView(), NullWhence());
+                        TSRef<Verse::Vst::Node> TypeQualifierNode = GenerateForQualifier(
+                            TypeIdentifier, TypeQualifier, Scope);
+                        TypeIdentifier->AppendChild(TypeQualifierNode);
+                        return TypeIdentifier;
+                    }
+                }
+                else
+                {
+                    for (const CModule* ModuleInAvailableHierarchy : ModuleHierarchyLimitedByAvailable)
+                    {
+                        CUTF8String IdentifierPrefix = ModuleInAvailableHierarchy->GetName().AsString();
+                        Identifier->_OriginalCode = IdentifierPrefix + "." + Identifier->_OriginalCode;
+                        LogicalScope = ModuleInAvailableHierarchy->GetParentScope();
+                    }
                 }
             }
         }
