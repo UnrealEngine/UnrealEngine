@@ -53,6 +53,9 @@ namespace Chaos
 		FAutoConsoleVariableRef CVarChaos_PBDCollisionSolver_Velocity_FrictionEnabled(TEXT("p.Chaos.PBDCollisionSolver.Velocity.FrictionEnabled"), bChaos_PBDCollisionSolver_Velocity_FrictionEnabled, TEXT(""));
 		FAutoConsoleVariableRef CVarChaos_PBDCollisionSolver_Velocity_StaticFrictionStiffness(TEXT("p.Chaos.PBDCollisionSolver.Velocity.StaticFriction.Stiffness"), Chaos_PBDCollisionSolver_Velocity_StaticFrictionStiffness, TEXT(""));
 		FAutoConsoleVariableRef CVarChaos_PBDCollisionSolver_Velocity_AveragePointEnabled(TEXT("p.Chaos.PBDCollisionSolver.Velocity.AveragePointEnabled"), bChaos_PBDCollisionSolver_Velocity_AveragePointEnabled, TEXT(""));
+
+		bool bChaos_PBDCollisionSolver_Use1DFriction = false;
+		FAutoConsoleVariableRef CVarChaos_PBDCollisionSolver_CVarUse1DFriction(TEXT("p.Chaos.Solver.Use1DFriction"), bChaos_PBDCollisionSolver_Use1DFriction, TEXT("Use 1 dimensional friction along the velocity axis."));
 	}
 	using namespace CVars;
 

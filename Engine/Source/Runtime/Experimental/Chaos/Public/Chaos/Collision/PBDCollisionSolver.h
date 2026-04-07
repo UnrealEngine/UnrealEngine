@@ -22,6 +22,7 @@ namespace Chaos
 		extern bool bChaos_PBDCollisionSolver_Velocity_FrictionEnabled;
 		extern float Chaos_PBDCollisionSolver_Position_StaticFrictionStiffness;
 		extern float Chaos_PBDCollisionSolver_Velocity_StaticFrictionStiffness;
+		extern bool bChaos_PBDCollisionSolver_Use1DFriction;
 	}
 
 	namespace Private
@@ -1199,6 +1200,12 @@ namespace Chaos
 					{
 						FSolverReal ContactVelocityDeltaNormal, ContactVelocityDeltaTangentU, ContactVelocityDeltaTangentV;
 						CalculateContactVelocityError(SolverManifoldPoint, DynamicFriction, Dt, ContactVelocityDeltaNormal, ContactVelocityDeltaTangentU, ContactVelocityDeltaTangentV);
+
+						// 1D friction: zero out the V component. TangentU is already velocity-aligned
+						if (CVars::bChaos_PBDCollisionSolver_Use1DFriction)
+						{
+							ContactVelocityDeltaTangentV = FSolverReal(0);
+						}
 
 						if (!bShouldSolveNormalVelocity)
 						{
