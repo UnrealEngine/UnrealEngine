@@ -4,7 +4,6 @@
 
 #include "AssetThumbnail.h"
 #include "ClassIconFinder.h"
-#include "DragAndDrop/AssetDragDropOp.h"
 #include "Engine/Texture2D.h"
 #include "ImageCoreUtils.h"
 #include "ImageUtils.h"
@@ -131,6 +130,15 @@ void SMetaHumanCharacterEditorBlendToolView::MakeToolView()
 				]
 			];
 	}
+
+	if (BlendToolPanel.IsValid())
+	{
+		const UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
+		if (const UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(BlendTool->GetBlendToolProperties()))
+		{
+			BlendToolPanel->RestorePresets(BlendToolProperties->PresetCharacters);
+		}
+	}
 }
 
 FMetaHumanCharacterAssetViewsPanelStatus SMetaHumanCharacterEditorBlendToolView::GetAssetViewsPanelStatus() const
@@ -178,31 +186,38 @@ void SMetaHumanCharacterEditorBlendToolView::SetAssetViewsStatus(const TArray<FM
 	}
 }
 
-void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, int32 InItemIndex)
+void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemContentSet(const FAssetData& InAssetData, int32 InItemIndex)
 {
-	// TODO: implementing the logic to work when an item is dropped in the blend tool
 	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
-	TSharedPtr<FAssetDragDropOp> AssetDragDropOperation = DragDropEvent.GetOperationAs<FAssetDragDropOp>();
-	if (AssetDragDropOperation.IsValid())
+	if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(InAssetData.GetAsset()))
 	{
-		const TArray<FAssetData>& AssetsData = AssetDragDropOperation->GetAssets();
-		if (!AssetsData.IsEmpty())
+		BlendTool->AddMetaHumanCharacterPreset(Character, InItemIndex);
+
+		if (UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(BlendTool->GetBlendToolProperties()))
 		{
-			const FAssetData& DroppedAssetData = AssetsData[0];
-			if (UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(DroppedAssetData.GetAsset()))
+			if (BlendToolProperties->PresetCharacters.Num() <= InItemIndex)
 			{
-				BlendTool->AddMetaHumanCharacterPreset(Character, InItemIndex);
+				BlendToolProperties->PresetCharacters.AddDefaulted(InItemIndex - BlendToolProperties->PresetCharacters.Num() + 1);
 			}
+			BlendToolProperties->PresetCharacters[InItemIndex] = Character;
 		}
 	}
 }
 
-void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted(int32 InItemIndex)
+void SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemContentDeleted(int32 InItemIndex)
 {
 	UMetaHumanCharacterEditorMeshBlendTool* BlendTool = Cast<UMetaHumanCharacterEditorMeshBlendTool>(Tool);
 	if (BlendTool)
 	{
 		BlendTool->RemoveMetaHumanCharacterPreset(InItemIndex);
+
+		if (UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* BlendToolProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(BlendTool->GetBlendToolProperties()))
+		{
+			if (InItemIndex < BlendToolProperties->PresetCharacters.Num())
+			{
+				BlendToolProperties->PresetCharacters[InItemIndex].Reset();
+			}
+		}
 	}
 }
 
@@ -245,8 +260,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolView::CreateBlendToolViewB
 				[
 					SAssignNew(BlendToolPanel, SMetaHumanCharacterEditorBlendToolPanel, Character, BlendTool)
 					.VirtualFolderSlotName(AssetsSlotName)
-					.OnItemDropped(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDropped)
-					.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemDeleted)
+					.OnItemContentSet(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemContentSet)
+					.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemContentDeleted)
 					.OnItemActivated(this, &SMetaHumanCharacterEditorBlendToolView::OnBlendToolItemActivated)
 					.OnOverrideItemThumbnail(this, &SMetaHumanCharacterEditorBlendToolView::OnOverrideItemThumbnailBrush)
 					.OnFilterAssetData(this, &SMetaHumanCharacterEditorBlendToolView::OnFilterAddAssetDataToAssetView)

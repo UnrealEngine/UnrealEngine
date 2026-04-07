@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorBodyEditingTools.h"
+#include "MetaHumanCharacterEditorViewportClient.h"
 #include "Async/Async.h"
 #include "Components/StaticMeshComponent.h"
 #include "DNAUtils.h"
@@ -780,6 +781,17 @@ void UMetaHumanCharacterEditorHeadAndBodyBlendTool::InitStateChangeTransactor()
 void UMetaHumanCharacterEditorHeadAndBodyBlendTool::Setup()
 {
 	Super::Setup();
+
+	// Extend the shortcuts set by the base class to also advertise Shift+Ctrl for blending all features on both head and body
+	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
+	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
+	if (MetaHumanCharacterViewportClient)
+	{
+		MetaHumanCharacterViewportClient->SetShortcuts({
+			{LOCTEXT("HeadBodyBlendToolShortcutShiftCtrlKey", "SHIFT+CTRL"), LOCTEXT("HeadBodyBlendToolShortcutShiftCtrlValue", "blend all head and body features")}
+		});
+	}
+
 	BlendProperties = NewObject<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(this);
 	BlendProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
 	AddToolPropertySource(BlendProperties);
@@ -855,8 +867,17 @@ void UMetaHumanCharacterEditorHeadAndBodyBlendTool::OnBeginDrag(const FRay& InRa
 {
 	if (UDualStateChangeTransactor* DualTransactor = Cast<UDualStateChangeTransactor>(MeshStateChangeTransactor.GetObject()))
 	{
-		DualTransactor->SetActiveManipulatorIndex(SelectedManipulator);
 		DualTransactor->SetNumBodyManipulators(NumBodyManipulators);
+		if (GetShiftToggle() && GetCtrlToggle())
+		{
+			// Shift+Ctrl: blend all regions of both head and body — signal the transactor so it
+			// captures both states for undo/redo and shows cloth visibility correctly.
+			DualTransactor->SetBlendBothTypes();
+		}
+		else
+		{
+			DualTransactor->SetActiveManipulatorIndex(SelectedManipulator);
+		}
 	}
 	Super::OnBeginDrag(InRay);
 }
@@ -870,37 +891,56 @@ TArray<FVector3f> UMetaHumanCharacterEditorHeadAndBodyBlendTool::BlendPresets(in
 	TArray<FVector3f> BodyPositions;
 	TArray<FVector3f> FacePositions;
 
-	// Determine if this is a body or face manipulator (or INDEX_NONE for shift-blend-all)
-	bool bIsBodyManipulator;
-	if (InManipulatorIndex == INDEX_NONE)
-	{
-		// Shift held: blend all regions of whichever type is selected
-		bIsBodyManipulator = (SelectedManipulator >= 0 && SelectedManipulator < NumBodyManipulators);
-	}
-	else
-	{
-		bIsBodyManipulator = (InManipulatorIndex < NumBodyManipulators);
-	}
-
-	if (bIsBodyManipulator)
+	// Shift+Ctrl held: blend all regions of both head and body simultaneously.
+	// Face must be blended first so that UpdateFaceFromBodyInternal (called inside BlendBodyRegion)
+	// adjusts the already-blended face state rather than the raw begin-drag state.
+	if (InManipulatorIndex == INDEX_NONE && GetCtrlToggle())
 	{
 		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyBeginDragState = DualTransactor->GetBodyBeginDragState();
-		int32 BodyRegionIndex = (InManipulatorIndex == INDEX_NONE) ? INDEX_NONE : InManipulatorIndex;
-		BodyPositions = Subsystem->BlendBodyRegion(MetaHumanCharacter, BodyRegionIndex, BlendToolProperties->BodyBlendOptions, BodyBeginDragState, BodyPresetStates, Weights);
-		FacePositions = Subsystem->GetFaceGizmos(MetaHumanCharacter);
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceBeginDragState = DualTransactor->GetFaceBeginDragState();
+		FacePositions = Subsystem->BlendFaceRegion(MetaHumanCharacter, INDEX_NONE, FaceBeginDragState, FacePresetStates, Weights, BlendToolProperties->FaceBlendOptions, MeshEditingToolProperties->bSymmetricModeling);
+		BodyPositions = Subsystem->BlendBodyRegion(MetaHumanCharacter, INDEX_NONE, BlendToolProperties->BodyBlendOptions, BodyBeginDragState, BodyPresetStates, Weights);
 	}
 	else
 	{
-		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceBeginDragState = DualTransactor->GetFaceBeginDragState();
-		int32 FaceRegionIndex = (InManipulatorIndex == INDEX_NONE) ? INDEX_NONE : (InManipulatorIndex - NumBodyManipulators);
-		BodyPositions = Subsystem->GetBodyGizmos(MetaHumanCharacter);
-		FacePositions = Subsystem->BlendFaceRegion(MetaHumanCharacter, FaceRegionIndex, FaceBeginDragState, FacePresetStates, Weights, BlendToolProperties->FaceBlendOptions, MeshEditingToolProperties->bSymmetricModeling);
+		// Determine if this is a body or face manipulator (or INDEX_NONE for shift-blend-all of one type)
+		bool bIsBodyManipulator;
+		if (InManipulatorIndex == INDEX_NONE)
+		{
+			// Shift held: blend all regions of whichever type is selected
+			bIsBodyManipulator = (SelectedManipulator >= 0 && SelectedManipulator < NumBodyManipulators);
+		}
+		else
+		{
+			bIsBodyManipulator = (InManipulatorIndex < NumBodyManipulators);
+		}
+
+		if (bIsBodyManipulator)
+		{
+			TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyBeginDragState = DualTransactor->GetBodyBeginDragState();
+			int32 BodyRegionIndex = (InManipulatorIndex == INDEX_NONE) ? INDEX_NONE : InManipulatorIndex;
+			BodyPositions = Subsystem->BlendBodyRegion(MetaHumanCharacter, BodyRegionIndex, BlendToolProperties->BodyBlendOptions, BodyBeginDragState, BodyPresetStates, Weights);
+			FacePositions = Subsystem->GetFaceGizmos(MetaHumanCharacter);
+		}
+		else
+		{
+			TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceBeginDragState = DualTransactor->GetFaceBeginDragState();
+			int32 FaceRegionIndex = (InManipulatorIndex == INDEX_NONE) ? INDEX_NONE : (InManipulatorIndex - NumBodyManipulators);
+			BodyPositions = Subsystem->GetBodyGizmos(MetaHumanCharacter);
+			FacePositions = Subsystem->BlendFaceRegion(MetaHumanCharacter, FaceRegionIndex, FaceBeginDragState, FacePresetStates, Weights, BlendToolProperties->FaceBlendOptions, MeshEditingToolProperties->bSymmetricModeling);
+		}
 	}
 
 	TArray<FVector3f> Combined;
 	Combined.Append(BodyPositions);
 	Combined.Append(FacePositions);
 	return Combined;
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyBlendTool::Shutdown(EToolShutdownType InShutdownType)
+{
+	Super::Shutdown(InShutdownType);
+	BlendProperties->SaveProperties(this, GetCommandChangeDescription().ToString());
 }
 
 void UMetaHumanCharacterEditorHeadAndBodyBlendTool::AddMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex)

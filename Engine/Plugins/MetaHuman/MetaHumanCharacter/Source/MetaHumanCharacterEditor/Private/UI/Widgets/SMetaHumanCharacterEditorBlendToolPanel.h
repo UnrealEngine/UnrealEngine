@@ -3,6 +3,7 @@
 #pragma once
 
 #include "UI/Widgets/SMetaHumanCharacterEditorAssetViewsPanel.h"
+#include "UObject/SoftObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
 
 enum class ECheckBoxState : uint8;
@@ -19,8 +20,8 @@ class SBox;
 class UMetaHumanCharacter;
 class UMetaHumanCharacterEditorMeshBlendTool;
 
-DECLARE_DELEGATE_ThreeParams(FMetaHumanCharacterOnItemDropped, const FGeometry&, const FDragDropEvent&, int32);
-DECLARE_DELEGATE_OneParam(FMetaHumanCharacterOnItemDeleted, int32);
+DECLARE_DELEGATE_TwoParams(FMetaHumanCharacterOnBlendToolThumbnailContentSet, const FAssetData&, int32);
+DECLARE_DELEGATE_OneParam(FMetaHumanCharacterOnBlendToolThumbnailContentDeleted, int32);
 DECLARE_DELEGATE_RetVal_OneParam(bool, FMetaHumanCharacterFilterAssetData, const FAssetData&);
 
 /** Widget used to display asset thumbnails for the Blend Tool. */
@@ -30,11 +31,11 @@ public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorBlendToolThumbnail)
 		{}
 
-		/** Called when an item is dropped in this widget. */
-		SLATE_EVENT(FMetaHumanCharacterOnItemDropped, OnItemDropped)
-		
+		/** Called when an item's content is set in this widget. */
+		SLATE_EVENT(FMetaHumanCharacterOnBlendToolThumbnailContentSet, OnItemContentSet)
+
 		/** Called when an item is deleted */
-		SLATE_EVENT(FMetaHumanCharacterOnItemDeleted, OnItemDeleted)
+		SLATE_EVENT(FMetaHumanCharacterOnBlendToolThumbnailContentDeleted, OnItemDeleted)
 
 	SLATE_END_ARGS()
 
@@ -43,6 +44,9 @@ public:
 
 	/** Gets the asset data displayed by this widget. */
 	FAssetData GetThumbnailAssetData() const;
+	
+	/** Sets the content of this thumbnail widget from the given asset item. */
+	void SetContent(const TSharedPtr<FMetaHumanCharacterAssetViewItem>& InAssetItem);
 
 protected:
 	//~ Begin SWidget interface
@@ -52,6 +56,7 @@ protected:
 	//~ End SWidget interface
 
 private:
+
 	/** Generates the thumbnail widget for this item. */
 	TSharedRef<SWidget> GenerateThumbnailWidget(TSharedPtr<FMetaHumanCharacterAssetViewItem> AssetItem);
 
@@ -67,11 +72,11 @@ private:
 	/** Gets the thumbnail name label as a text. */
 	FText GetThumbnailNameAsText() const;
 
-	/** The delegate to execute when an item is dropped in this widget. */
-	FMetaHumanCharacterOnItemDropped OnItemDroppedDelegate;
+	/** The delegate to execute when an item's content is set in this widget. */
+	FMetaHumanCharacterOnBlendToolThumbnailContentSet OnItemContentSetDelegate;
 
 	/** The delegate to execute when an item is deleted in this widget. */
-	FMetaHumanCharacterOnItemDeleted OnItemDeletedDelegate;
+	FMetaHumanCharacterOnBlendToolThumbnailContentDeleted OnItemDeletedDelegate;
 
 	/** The default brush used by this widget. */
 	const FSlateBrush* DefaultBrush;
@@ -106,11 +111,11 @@ public:
 		/** Name identifier used for handling operations with virtual assets. */
 		SLATE_ARGUMENT(FName, VirtualFolderSlotName)
 
-		/** Called when an item is dropped in one of this panel's thumbnails. */
-		SLATE_EVENT(FMetaHumanCharacterOnItemDropped, OnItemDropped)
+		/** Called when an item's content is set in one of this panel's thumbnails. */
+		SLATE_EVENT(FMetaHumanCharacterOnBlendToolThumbnailContentSet, OnItemContentSet)
 
 		/** Called when panel's thumbnails is deleted. */
-		SLATE_EVENT(FMetaHumanCharacterOnItemDeleted, OnItemDeleted)
+		SLATE_EVENT(FMetaHumanCharacterOnBlendToolThumbnailContentDeleted, OnItemDeleted)
 
 		/** Called when an items is double-clicked */
 		SLATE_EVENT(FMetaHumanCharacterEditorAssetViewItemDelegate, OnItemActivated)
@@ -131,6 +136,9 @@ public:
 
 	/** Gets the array of current blendable items displayed by this panel. */
 	TArray<FAssetData> GetBlendableItems() const;
+
+	/** Restores thumbnail content from saved soft object pointers. */
+	void RestorePresets(const TArray<TSoftObjectPtr<UMetaHumanCharacter>>& InPresets);
 
 	/** The delegate to execute when an item is double clicked in this widget. */
 	FMetaHumanCharacterEditorAssetViewItemDelegate OnItemActivatedDelegate;

@@ -3,6 +3,8 @@
 #include "SMetaHumanCharacterEditorBlendToolPanel.h"
 
 #include "Algo/Find.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "MetaHumanPaletteItemKey.h"
 #include "Algo/RemoveIf.h"
 #include "AssetThumbnail.h"
 #include "AssetToolsModule.h"
@@ -36,7 +38,7 @@
 
 void SMetaHumanCharacterEditorBlendToolThumbnail::Construct(const FArguments& InArgs, int32 InItemIndex)
 {
-	OnItemDroppedDelegate = InArgs._OnItemDropped;
+	OnItemContentSetDelegate = InArgs._OnItemContentSet;
 	OnItemDeletedDelegate = InArgs._OnItemDeleted;
 	
 	ItemIndex = InItemIndex;
@@ -159,11 +161,22 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDrop(const FGeometry& MyGe
 		return FReply::Handled();
 	}
 
-	const FAssetData& DroppedAssetData = AssetItem->AssetData;
-	AssetThumbnail->SetAsset(DroppedAssetData);
-	if (AssetItem->ThumbnailImageOverride.IsValid())
+	SetContent(AssetItem);
+	return FReply::Handled();
+}
+
+void SMetaHumanCharacterEditorBlendToolThumbnail::SetContent(const TSharedPtr<FMetaHumanCharacterAssetViewItem>& InAssetItem)
+{
+	if (!InAssetItem.IsValid() || !AssetThumbnail.IsValid() || !ThumbnailContainerBox.IsValid())
 	{
-		ThumbnailContainerBox->SetContent(GenerateThumbnailWidget(AssetItem));
+		return;
+	}
+
+	const FAssetData& AssetData = InAssetItem->AssetData;
+	AssetThumbnail->SetAsset(AssetData);
+	if (InAssetItem->ThumbnailImageOverride.IsValid())
+	{
+		ThumbnailContainerBox->SetContent(GenerateThumbnailWidget(InAssetItem));
 	}
 	else
 	{
@@ -173,8 +186,7 @@ FReply SMetaHumanCharacterEditorBlendToolThumbnail::OnDrop(const FGeometry& MyGe
 		ThumbnailContainerBox->SetContent(AssetThumbnail->MakeThumbnailWidget());
 	}
 
-	OnItemDroppedDelegate.ExecuteIfBound(MyGeometry, DragDropEvent, ItemIndex);
-	return FReply::Handled();
+	OnItemContentSetDelegate.ExecuteIfBound(AssetData, ItemIndex);
 }
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorBlendToolThumbnail::GenerateThumbnailWidget(TSharedPtr<FMetaHumanCharacterAssetViewItem> AssetItem)
@@ -299,7 +311,7 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 		{ 
 			const TSharedRef<SMetaHumanCharacterEditorBlendToolThumbnail> BlendToolThumbnail =
 				SNew(SMetaHumanCharacterEditorBlendToolThumbnail, InItemIndex)
-				.OnItemDropped(InArgs._OnItemDropped)
+				.OnItemContentSet(InArgs._OnItemContentSet)
 				.OnItemDeleted(InArgs._OnItemDeleted);
 
 			BlendToolThumbnails.Add(BlendToolThumbnail);
@@ -592,6 +604,38 @@ TArray<FAssetData> SMetaHumanCharacterEditorBlendToolPanel::GetBlendableItems() 
 	}
 
 	return ItemsData;
+}
+
+void SMetaHumanCharacterEditorBlendToolPanel::RestorePresets(const TArray<TSoftObjectPtr<UMetaHumanCharacter>>& InPresets)
+{
+	const IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+
+	for (int32 Index = 0; Index < InPresets.Num(); ++Index)
+	{
+		if (!BlendToolThumbnails.IsValidIndex(Index))
+		{
+			break;
+		}
+
+		const TSoftObjectPtr<UMetaHumanCharacter>& Preset = InPresets[Index];
+		if (Preset.IsNull())
+		{
+			continue;
+		}
+
+		const FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(Preset.ToSoftObjectPath());
+		if (!AssetData.IsValid())
+		{
+			continue;
+		}
+
+		TSharedPtr<FMetaHumanCharacterAssetViewItem> AssetItem = MakeShared<FMetaHumanCharacterAssetViewItem>(AssetData, NAME_None, FMetaHumanPaletteItemKey{}, nullptr, true);
+		OnOverrideItemThumbnailDelegate.ExecuteIfBound(AssetItem);
+		if (BlendToolThumbnails[Index].IsValid())
+		{
+			BlendToolThumbnails[Index]->SetContent(AssetItem);
+		}
+	}
 }
 
 TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel::GetCharacterIndividualAssets() const

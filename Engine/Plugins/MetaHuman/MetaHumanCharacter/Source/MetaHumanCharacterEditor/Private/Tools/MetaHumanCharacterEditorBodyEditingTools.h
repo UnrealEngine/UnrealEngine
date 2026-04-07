@@ -247,6 +247,10 @@ public:
 	/** Show or hide all manipulator gizmos */
 	UPROPERTY(EditAnywhere, DisplayName = "Show Manipulators", Category = "BlendTool")
 	bool bShowManipulators = true;
+
+	/** Soft references to the preset characters assigned to each thumbnail slot. */
+	UPROPERTY()
+	TArray<TSoftObjectPtr<UMetaHumanCharacter>> PresetCharacters;
 };
 
 UCLASS()
@@ -257,6 +261,7 @@ class UMetaHumanCharacterEditorHeadAndBodyBlendTool : public UMetaHumanCharacter
 public:
 	//~Begin UMetaHumanCharacterEditorMeshBlendTool interface
 	virtual void Setup() override;
+	virtual void Shutdown(EToolShutdownType InShutdownType) override;
 	virtual void AddMetaHumanCharacterPreset(class UMetaHumanCharacter* InCharacterPreset, int32 InItemIndex) override;
 	virtual void RemoveMetaHumanCharacterPreset(int32 InItemIndex) override;
 	virtual void BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset) override;

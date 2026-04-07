@@ -47,11 +47,11 @@ public:
 	/** Sets the status of the asset views in the panel according to the given array. */
 	void SetAssetViewsStatus(const TArray<FMetaHumanCharacterAssetViewStatus>& StatusArray);
 
-	/** Called when an item is dropped in the blend tool panel. */
-	void OnBlendToolItemDropped(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent, int32 InItemIndex);
+	/** Called when an item's content is set in the blend tool panel. */
+	void OnBlendToolItemContentSet(const FAssetData& InAssetData, int32 InItemIndex);
 
-	/** Called when an item is deleted in the blend tool panel. */
-	void OnBlendToolItemDeleted(int32 InItemIndex);
+	/** Called when an item's content is deleted in the blend tool panel. */
+	void OnBlendToolItemContentDeleted(int32 InItemIndex);
 
 	/** Called when an item is double clicked in the presets of the blend tool panel. */
 	void OnBlendToolItemActivated(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item);
