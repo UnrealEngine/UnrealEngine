@@ -16,11 +16,12 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"AudioExtensions",
+					"AudioMixer",
 					"Core",
-					"WaveTable",
-					"MovieSceneTracks",
+					"LevelSequence",
 					"MovieScene",
-					"AudioMixer"
+					"MovieSceneTracks",
+					"WaveTable"
 				}
 			);
 
