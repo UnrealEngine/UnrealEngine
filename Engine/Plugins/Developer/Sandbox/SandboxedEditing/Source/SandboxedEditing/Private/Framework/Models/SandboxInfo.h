@@ -20,7 +20,7 @@ struct FSandboxInfo
 	/** Path to the root of the sandbox directory. Unique for every sandbox item. */
 	FString SandboxRoot;
 	
-	/** Info about when the sandbox was last modified. */
+	/** Info about when the sandbox was last modified in local time. */
 	FDateTime LastModified;
 	
 	/** The version of the engine when this sandbox was created in. */

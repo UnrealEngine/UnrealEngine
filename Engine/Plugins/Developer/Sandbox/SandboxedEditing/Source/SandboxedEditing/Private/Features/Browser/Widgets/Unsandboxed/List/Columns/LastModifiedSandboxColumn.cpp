@@ -18,7 +18,8 @@ namespace LastModifiedDetail
 {
 static FText FormatLastModified(const FSandboxInfo& InRowData)
 {
-	return FText::AsDateTime(InRowData.LastModified);
+	// InRowData.LastModified is already in local time, hence must pass in FText::GetInvariantTimeZone() to avoid double conversion.
+	return FText::AsDateTime(InRowData.LastModified, EDateTimeStyle::Default, EDateTimeStyle::Default, FText::GetInvariantTimeZone());
 }
 }
 void FLastModifiedSandboxColumn::PopulateSearchTerms(const TSharedPtr<FSandboxListItem>& InRowData, TArray<FString>& OutSearchTerms) const
