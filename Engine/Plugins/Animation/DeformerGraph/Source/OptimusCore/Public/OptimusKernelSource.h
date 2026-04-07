@@ -18,7 +18,6 @@ public:
 		Source = InSource;
 	}
 	
-#if WITH_EDITOR
 	//~ Begin UComputeKernelSource Interface.
 	FString GetSource() const override
 	{
