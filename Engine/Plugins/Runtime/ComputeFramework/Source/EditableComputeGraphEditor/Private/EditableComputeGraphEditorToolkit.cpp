@@ -737,7 +737,7 @@ void FEditableComputeGraphEditorToolkit::OnDeleteItem(EComputeGraphItemKind Kind
 		return;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("DeleteItem", "Delete Compute Graph Item"));
+	FScopedTransaction Transaction(LOCTEXT("Toolkit_DeleteItem", "Delete Compute Graph Item"));
 	Asset->Modify();
 
 	FComputeGraphDesc& Desc = Asset->GetGraphDescription();
@@ -782,7 +782,7 @@ void FEditableComputeGraphEditorToolkit::OnDuplicateItem(EComputeGraphItemKind K
 		return;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("DuplicateItem", "Duplicate Compute Graph Item"));
+	FScopedTransaction Transaction(LOCTEXT("Toolkit_DuplicateItem", "Duplicate Compute Graph Item"));
 	Asset->Modify();
 
 	FComputeGraphDesc& Desc = Asset->GetGraphDescription();
@@ -853,7 +853,7 @@ void FEditableComputeGraphEditorToolkit::OnRenameItem(EComputeGraphItemKind Kind
 		return;
 	}
 
-	FScopedTransaction Transaction(LOCTEXT("RenameItem", "Rename Compute Graph Item"));
+	FScopedTransaction Transaction(LOCTEXT("Toolkit_RenameItem", "Rename Compute Graph Item"));
 	Asset->Modify();
 
 	FComputeGraphDesc& Desc = Asset->GetGraphDescription();
