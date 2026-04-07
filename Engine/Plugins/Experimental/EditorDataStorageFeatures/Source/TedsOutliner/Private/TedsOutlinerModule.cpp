@@ -143,6 +143,7 @@ FTedsOutlinerColumnDescription FTedsOutlinerModule::GetLevelEditorTedsOutlinerCo
 		FTedsPrimaryPackageObjectTag::StaticStruct(),
 		FWorldPartitionPinnedColumn::StaticStruct(),
 		FTypedElementClassTypeInfoColumn::StaticStruct(),
+		FWorldPartitionDataLayerColumn::StaticStruct(),
 		FLevelColumn::StaticStruct(), // PackageShortName
 		FTedsActorMobilityColumn::StaticStruct(),
 		FEditorDataStorageActorLayersColumn::StaticStruct(),
