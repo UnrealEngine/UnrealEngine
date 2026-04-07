@@ -31,7 +31,7 @@ namespace UE::Editor::DataStorage
 /*
  * FTedsRowHandle is a strongly typed wrapper around UE::Editor::DataStorage::RowHandle and should only be used in cases where you need the extra info.
  * E.g for reflection/UHT or for template specializing something that needs to know the semantics of the row handle.
- * For all other cases, you should use the regular typedef UE::Editor::DataStorage::RowHandle
+ * For all other cases, you should use the regular UE::Editor::DataStorage::RowHandle
  */
 USTRUCT()
 struct FTedsRowHandle
@@ -64,3 +64,40 @@ struct FTedsRowHandle
 };
 
 static_assert(sizeof(FTedsRowHandle::RowHandle) == sizeof(UE::Editor::DataStorage::RowHandle), "RowHandle and RowHandle wrapper sizes should match");
+
+/*
+ * FTedsTableHandle is a strongly typed wrapper around UE::Editor::DataStorage::TableHandle and should only be used in cases where you need the extra info.
+ * E.g for reflection/UHT or for template specializing something that needs to know the semantics of the table handle.
+ * For all other cases, you should use the regular UE::Editor::DataStorage::TableHandle
+ */
+USTRUCT()
+struct FTedsTableHandle
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	uint64 TableHandle = UE::Editor::DataStorage::InvalidTableHandle;
+
+	operator UE::Editor::DataStorage::TableHandle() const
+	{
+		return TableHandle;
+	}
+
+	FTedsTableHandle& operator=(UE::Editor::DataStorage::TableHandle InTableHandle)
+	{
+		TableHandle = InTableHandle;
+		return *this;
+	}
+
+	bool IsValid() const
+	{
+		return TableHandle != UE::Editor::DataStorage::InvalidTableHandle;
+	}
+
+	friend uint32 GetTypeHash(const FTedsTableHandle& Key)
+	{
+		return GetTypeHash(Key.TableHandle);
+	}
+};
+
+static_assert(sizeof(FTedsTableHandle::TableHandle) == sizeof(UE::Editor::DataStorage::TableHandle), "TableHandle and TableHandle wrapper sizes should match");

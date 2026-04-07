@@ -16,6 +16,7 @@
 #include "TedsOutlinerMode.h"
 #include "Widgets/SScopeHierarchyTab.h"
 #include "Widgets/STedsDiscoveryDebugger.h"
+#include "Widgets/STedsTableDebugger.h"
 
 #define LOCTEXT_NAMESPACE "STedsDebugger"
 
@@ -24,6 +25,7 @@ namespace UE::Editor::DataStorage::Debug
 	namespace Private
 	{
 		const FName ToolbarTabName = TEXT("TEDS Debugger Toolbar");
+		const FName TableTabName = TEXT("Tables");
 		const FName DiscoveryTabName = TEXT("Discover");
 		const FName ContextHierarchyTabName = TEXT("Scope Hierarchy");
 	}
@@ -56,7 +58,7 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 	RegisterTabSpawners();
 
 	// Setup the default layout
-	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v1.2")
+	TSharedRef<FTabManager::FLayout> Layout = FTabManager::NewLayout("TedsDebuggerLayout_v1.3")
 	->AddArea
 	(
 		FTabManager::NewPrimaryArea()
@@ -78,6 +80,7 @@ void STedsDebugger::Construct(const FArguments& InArgs, const TSharedRef<SDockTa
 					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorTwo), ETabState::ClosedTab)
 					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorThree), ETabState::ClosedTab)
 					->AddTab(GetQueryTabName(EQueryEditorTabs::QueryEditorFour), ETabState::ClosedTab)
+					->AddTab(Private::TableTabName, ETabState::OpenedTab)
 					->AddTab(Private::DiscoveryTabName, ETabState::OpenedTab)
 					->AddTab(Private::ContextHierarchyTabName, ETabState::OpenedTab)
 					->SetHideTabWell(false)
@@ -187,6 +190,16 @@ TSharedRef<SDockTab> STedsDebugger::SpawnQueryEditorTab(const FSpawnTabArgs& Arg
 	return DockTab;
 }
 
+TSharedRef<SDockTab> STedsDebugger::SpawnTableTab(const FSpawnTabArgs& Args)
+{
+	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
+		.TabRole(ETabRole::PanelTab)
+		.Label(LOCTEXT("TedsDebugger_TableDisplayName", "Tables"));
+
+	DockTab->SetContent(SNew(STableDebuggerTab));
+	return DockTab;
+}
+
 TSharedRef<SDockTab> STedsDebugger::SpawnDiscoverTab(const FSpawnTabArgs& Args)
 {
 	TSharedRef<SDockTab> DockTab = SNew(SDockTab)
@@ -251,6 +264,14 @@ void STedsDebugger::RegisterTabSpawners()
 		.SetDisplayName(LOCTEXT("TedsDebugger_QueryEditorDisplayNameFour", "Query Editor 4"))
 		.SetTooltipText(QueryEditorTooltip)
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Debug"));
+
+	TabManager->RegisterTabSpawner(
+		Private::TableTabName,
+		FOnSpawnTab::CreateRaw(this, &STedsDebugger::SpawnTableTab))
+		.SetGroup(AppMenuGroup)
+		.SetDisplayName(LOCTEXT("TedsDebugger_TableDisplayName", "Tables"))
+		.SetTooltipText(LOCTEXT("TedsDebugger_TableToolTip", "Opens the Tables tab. Contains tooling to inspect tables in the data storage."))
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.TableTreeView"));
 
 	TabManager->RegisterTabSpawner(
 		Private::DiscoveryTabName,
