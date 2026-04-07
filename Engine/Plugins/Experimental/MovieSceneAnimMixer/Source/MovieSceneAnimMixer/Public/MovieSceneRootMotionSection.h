@@ -109,7 +109,7 @@ public:
 
 	/** How to handle gaps where no sections with root motion are active */
 	UPROPERTY(EditAnywhere, Category="Root Motion")
-	EMovieSceneRootMotionGapBehavior GapBehavior = EMovieSceneRootMotionGapBehavior::ResetToOrigin;
+	EMovieSceneRootMotionGapBehavior GapBehavior = EMovieSceneRootMotionGapBehavior::PersistPreviousTransform;
 
 	/** Cached accumulated offsets from sections with KeepState enabled. Serialized so
 	 *  the correct values are available at runtime without needing to rebuild. */

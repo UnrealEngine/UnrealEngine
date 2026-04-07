@@ -128,7 +128,7 @@ EMovieSceneChannelProxyType UMovieSceneRootMotionSettingsDecoration::PopulateCha
 	}
 	{
 		FMovieSceneChannelMetaData ChannelMetaData;
-		ChannelMetaData.SetIdentifiers("KeepState", LOCTEXT("KeepState", "Keep State"));
+		ChannelMetaData.SetIdentifiers("KeepState", LOCTEXT("KeepState", "Keep Root Motion"));
 		ChannelMetaData.WeakOwningObject = this;
 		ChannelMetaData.SortOrder = SortOrder++;
 		OutProxyData.Add(KeepStateChannel, ChannelMetaData, TMovieSceneExternalValue<uint8>());
