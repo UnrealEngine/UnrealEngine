@@ -200,6 +200,13 @@ namespace UE::Mass
 		ContainerTypeName(const FElementBitSetBase& OtherBitSet) \
 			: FElementBitSetBase(OtherBitSet) \
 		{} \
+		template<typename T> \
+		static const FElementBitSetBase& GetTypeBitSet() \
+		{ \
+			static_assert(TIsDerivedFrom<typename TRemoveReference<T>::Type, BaseType>::Value, \
+				"Type does not match the expected element type for this bitset."); \
+			return FElementBitSetBase::GetTypeBitSet<T>(); \
+		} \
 	}; \
 	template<> struct TElementTraits<BaseType> \
 	{ \
