@@ -11,6 +11,8 @@
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
 
+struct FTimeToPixel;
+
 namespace UE::SequencerAnimTools { class FTrailHierarchy; }
 namespace UE::Sequencer { class FAnimMixerTrailHierarchy; }
 
@@ -19,7 +21,38 @@ DECLARE_DELEGATE_RetVal_ThreeParams(TSharedRef<ISequencerSection>, FOnMakeSectio
 namespace UE::Sequencer
 {
 
-class FAnimationMixerTrackEditor
+// Section interface for skeletal animation sections within a mixer track. Handles transition
+// padding, context menus for creating transitions between overlapping sections, and
+// disables the legacy bone matching UI. 
+class MOVIESCENEANIMMIXEREDITOR_API FAnimMixerAnimationSection
+	: public FCommonAnimationSection
+{
+public:
+
+	FAnimMixerAnimationSection(UMovieSceneSection& InSection, TWeakPtr<ISequencer> InSequencer)
+		: FCommonAnimationSection(InSection, InSequencer)
+	{
+	}
+
+	virtual bool ShouldShowLegacyBoneMatching() const override { return false; }
+
+	virtual int32 OnPaintSection(FSequencerSectionPainter& Painter) const override;
+	virtual FMargin GetContentPadding() const override;
+	virtual void BuildSectionContextMenu(FMenuBuilder& MenuBuilder, const FGuid& ObjectBinding) override;
+
+	void PopulateCreateTransitionMenu(FMenuBuilder& MenuBuilder);
+	void PopulateTransitionTypeMenu(FMenuBuilder& MenuBuilder, UMovieSceneSection* OtherSection, TArray<UClass*> TransitionClasses);
+	void CreateTransitionToSection(UMovieSceneSection* FromSection, UMovieSceneSection* ToSection, UClass* TransitionClass);
+
+private:
+
+	float CalculateTransitionPadding(const FTimeToPixel& TimeConverter) const;
+
+	// Cached transition padding calculated in OnPaintSection for use in GetContentPadding
+	mutable float CachedTransitionPaddingLeft = 0.0f;
+};
+
+class MOVIESCENEANIMMIXEREDITOR_API FAnimationMixerTrackEditor
 	: public FCommonAnimationTrackEditor
 	, public IMovieSceneAnimMixerItemMenuProvider
 {
@@ -83,7 +116,11 @@ private:
 	TSharedPtr<FAnimMixerTrailHierarchy> MixerTrailHierarchy;
 
 	static int32 MixerEditModeRefCount;
-	MOVIESCENEANIMMIXEREDITOR_API static TMap<const UClass*, FOnMakeSectionInterfaceDelegate> MakeSectionInterfaceCallbacks;
+	static void RegisterMakeSectionInterfaceCallback(const UClass* SectionClass, FOnMakeSectionInterfaceDelegate Callback);
+	static void UnregisterMakeSectionInterfaceCallback(const UClass* SectionClass);
+
+private:
+	static TMap<const UClass*, FOnMakeSectionInterfaceDelegate> MakeSectionInterfaceCallbacks;
 };
 
 
