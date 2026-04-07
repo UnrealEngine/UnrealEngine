@@ -111,6 +111,7 @@ namespace UE::Editor::Outliner::TextWidget::Private
 				.IsSelected(WidgetRowBinder.BindEvent(&FExternalWidgetSelectionColumn::IsSelected))
 				.HighlightText(OutlinerWidgetRowBinder.BindData(&FHighlightTextColumn::HighlightText))
 				.ColorAndOpacity(Private::GetForegroundColor(DataStorage, DataRow, WidgetRow))
+				.DoubleSelectDelay(0.0f)
 			);
 
 			BindTableViewerRenameDelegate();

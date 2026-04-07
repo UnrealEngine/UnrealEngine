@@ -53,6 +53,7 @@ class SInlineEditableTextBlock: public SCompoundWidget
 		, _LineBreakPolicy()
 		, _IsReadOnly(false)
 		, _MultiLine(false)
+		, _DoubleSelectDelay(0.5f)
 		, _DelayedLeftClickEntersEditMode(true)
 		, _ModiferKeyForNewLine(EModifierKey::None)
 		, _OverflowPolicy()
@@ -106,6 +107,9 @@ class SInlineEditableTextBlock: public SCompoundWidget
 
 		/** True if the editable text block is multi-line */
 		SLATE_ARGUMENT( bool, MultiLine )
+
+		/** The length of delay to enter edit mode after selection, if zero, it will enter edit mode on double click */
+		SLATE_ARGUMENT( float, DoubleSelectDelay )
 
 		/** True if left-clicking will enter edit mode after a delay. */
 		SLATE_ARGUMENT( bool, DelayedLeftClickEntersEditMode )
@@ -302,7 +306,7 @@ private:
 protected:
 	/** When selection of widget is managed by another widget, this delays the "double select" from 
 	occurring immediately, offering a chance for double clicking to take action. */
-	float DoubleSelectDelay;
+	float DoubleSelectDelay = 0.5f;
 
 	/** Attribute to look up if the widget is multiline */
 	uint8 bIsMultiLine:1;

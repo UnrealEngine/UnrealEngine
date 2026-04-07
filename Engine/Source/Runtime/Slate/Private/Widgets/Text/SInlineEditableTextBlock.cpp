@@ -64,7 +64,7 @@ void SInlineEditableTextBlock::Construct( const FArguments& InArgs )
 
 	bIsMultiLine = InArgs._MultiLine;
 	bDelayedLeftClickEntersEditMode = InArgs._DelayedLeftClickEntersEditMode;
-	DoubleSelectDelay = 0.0f;
+	DoubleSelectDelay = InArgs._DoubleSelectDelay;
 
 	OnEnterEditingMode = InArgs._OnEnterEditingMode;
 	OnExitEditingMode = InArgs._OnExitEditingMode;
@@ -305,7 +305,7 @@ void SInlineEditableTextBlock::SetOnVerifyTextChanged(FOnVerifyTextChanged InOnV
 
 FReply SInlineEditableTextBlock::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
-	if (!bDelayedLeftClickEntersEditMode || !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) || MouseEvent.IsControlDown() || MouseEvent.IsShiftDown())
+	if (!bDelayedLeftClickEntersEditMode || DoubleSelectDelay == 0.0f || !MouseEvent.IsMouseButtonDown(EKeys::LeftMouseButton) || MouseEvent.IsControlDown() || MouseEvent.IsShiftDown())
 	{
 		return FReply::Unhandled();
 	}
@@ -314,7 +314,7 @@ FReply SInlineEditableTextBlock::OnMouseButtonDown( const FGeometry& MyGeometry,
 	{
 		if (IsSelected.Execute() && !bIsReadOnly.Get() && !ActiveTimerHandle.IsValid())
 		{
-			ActiveTimerHandle = RegisterActiveTimer(0.5f, FWidgetActiveTimerDelegate::CreateSP(this, &SInlineEditableTextBlock::TriggerEditMode));
+			ActiveTimerHandle = RegisterActiveTimer(DoubleSelectDelay, FWidgetActiveTimerDelegate::CreateSP(this, &SInlineEditableTextBlock::TriggerEditMode));
 		}
 	}
 	else
@@ -344,6 +344,23 @@ FReply SInlineEditableTextBlock::OnDragOver( const FGeometry& MyGeometry, const 
 
 FReply SInlineEditableTextBlock::OnMouseButtonDoubleClick( const FGeometry& InMyGeometry, const FPointerEvent& InMouseEvent )
 {
+	if (DoubleSelectDelay == 0.0f)
+	{
+		if (IsSelected.IsBound())
+		{
+			if (IsSelected.Execute() && !bIsReadOnly.Get() && !FSlateApplication::Get().IsDragDropping())
+			{
+				EnterEditingMode();
+			}
+		}
+		else if (HasKeyboardFocus() && !bIsReadOnly.Get())
+		{
+			EnterEditingMode();
+		}
+		
+		return FReply::Handled();
+	}
+	
 	auto PinnedActiveTimerHandle = ActiveTimerHandle.Pin();
 	if (PinnedActiveTimerHandle.IsValid())
 	{
