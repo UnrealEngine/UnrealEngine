@@ -45,13 +45,6 @@ void FPathFileStateColumn::PopulateSearchTerms(const TSharedPtr<FFileStateItem>&
 		);
 }
 
-bool FPathFileStateColumn::SortBy(const TSharedPtr<FFileStateItem>& Lhs, const TSharedPtr<FFileStateItem>& Rhs, EColumnSortMode::Type SortMode) const
-{
-	const FString LhsPath = PathFileColumnDetail::MakeProjectRelative(Lhs->NonSandboxFile);
-	const FString RhsPath = PathFileColumnDetail::MakeProjectRelative(Rhs->NonSandboxFile);
-	return SortMode == EColumnSortMode::Ascending ? LhsPath < RhsPath : LhsPath > RhsPath;
-}
-
 SHeaderRow::FColumn::FArguments FPathFileStateColumn::MakeColumnArguments()
 {
 	return SHeaderRow::FColumn::FArguments()

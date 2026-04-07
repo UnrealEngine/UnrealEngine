@@ -13,8 +13,6 @@ public:
 	
 	//~ Begin IFileStateColumnBehavior Interface
 	virtual void PopulateSearchTerms(const TSharedPtr<FFileStateItem>& InRowData, TArray<FString>& OutSearchTerms) const override;
-	virtual bool CanSort() const override { return true; }
-	virtual bool SortBy(const TSharedPtr<FFileStateItem>& Lhs, const TSharedPtr<FFileStateItem>& Rhs, EColumnSortMode::Type SortMode) const override;
 	//~ End IFileStateColumnBehavior Interface
 	
 	//~ Begin IFileStateWidgetFactory Interface

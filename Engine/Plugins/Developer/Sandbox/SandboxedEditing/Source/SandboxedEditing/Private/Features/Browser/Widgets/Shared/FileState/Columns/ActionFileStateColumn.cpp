@@ -60,14 +60,6 @@ void FActionFileStateColumn::PopulateSearchTerms(const TSharedPtr<FFileStateItem
 	}
 }
 
-bool FActionFileStateColumn::SortBy(const TSharedPtr<FFileStateItem>& Lhs, const TSharedPtr<FFileStateItem>& Rhs, EColumnSortMode::Type SortMode) const
-{
-	// Sort by action type (enum value order)
-	return SortMode == EColumnSortMode::Ascending
-		? static_cast<uint8>(Lhs->Action) < static_cast<uint8>(Rhs->Action)
-		: static_cast<uint8>(Lhs->Action) > static_cast<uint8>(Rhs->Action);
-}
-
 SHeaderRow::FColumn::FArguments FActionFileStateColumn::MakeColumnArguments()
 {
 	return SHeaderRow::FColumn::FArguments()

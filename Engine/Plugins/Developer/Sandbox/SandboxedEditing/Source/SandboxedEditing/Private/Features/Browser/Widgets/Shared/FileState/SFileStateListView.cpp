@@ -62,20 +62,15 @@ TArray<TSharedPtr<FFileStateItem>> SFileStateListView::GetSelectedFiles() const
 TSharedRef<SHeaderRow> SFileStateListView::MakeHeaderRow()
 {
 	const TSharedRef<SHeaderRow> HeaderRow = SNew(SHeaderRow);
-
+		
 	for (FName ColumnId : ViewModel->GetDisplayedColumns())
 	{
 		if (const TSharedRef<IFileStateColumnWidgetFactory>* Factory = ColumnFactories.Find(ColumnId))
 		{
-			SHeaderRow::FColumn::FArguments ColumnArgs = Factory->Get().MakeColumnArguments();
-			ColumnArgs
-				.SortMode(ViewModel.ToSharedRef(), &IFileStateViewModel::GetColumnSortMode, ColumnId)
-				.SortPriority(ViewModel.ToSharedRef(), &IFileStateViewModel::GetColumnSortPriority, ColumnId)
-				.OnSort(ViewModel.ToSharedRef(), &IFileStateViewModel::OnColumnSortModeChanged);
-			HeaderRow->AddColumn(ColumnArgs);
+			HeaderRow->AddColumn(Factory->Get().MakeColumnArguments());
 		}
 	}
-
+	
 	return HeaderRow;
 }
 

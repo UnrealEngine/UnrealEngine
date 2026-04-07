@@ -67,14 +67,6 @@ void FTimestampFileStateColumn::PopulateSearchTerms(const TSharedPtr<FFileStateI
 		);
 }
 
-bool FTimestampFileStateColumn::SortBy(const TSharedPtr<FFileStateItem>& Lhs, const TSharedPtr<FFileStateItem>& Rhs, EColumnSortMode::Type SortMode) const
-{
-	// Sort by timestamp (most recent first in descending, oldest first in ascending)
-	return SortMode == EColumnSortMode::Ascending
-		? Lhs->Timestamp < Rhs->Timestamp
-		: Lhs->Timestamp > Rhs->Timestamp;
-}
-
 SHeaderRow::FColumn::FArguments FTimestampFileStateColumn::MakeColumnArguments()
 {
 	return SHeaderRow::FColumn::FArguments()

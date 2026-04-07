@@ -32,9 +32,6 @@ public:
 	virtual const TArray<TSharedPtr<FFileStateItem>>& GetItems() const override { return FilteredItems; }
 	virtual TArray<FName> GetDisplayedColumns() const override;
 	virtual FSimpleMulticastDelegate& OnItemsChanged() override { return OnItemsChangedDelegate; }
-	virtual EColumnSortMode::Type GetColumnSortMode(const FName ColumnId) const override;
-	virtual EColumnSortPriority::Type GetColumnSortPriority(const FName ColumnId) const override;
-	virtual void OnColumnSortModeChanged(const EColumnSortPriority::Type SortPriority, const FName& ColumnId, const EColumnSortMode::Type InSortMode) override;
 	//~ End IFileStateViewModel Interface
 
 protected:
@@ -52,30 +49,18 @@ protected:
 	void NotifyItemsChanged();
 	
 private:
-
-	/** Invoked when items or sorting changes. */
+	
+	/**
+	 * Dummy to fulfill the interface requirements. Can be used by subclasses. 
+	 * TODO when sorting column is implemented, this can be invoked.
+	 */
 	FSimpleMulticastDelegate OnItemsChangedDelegate;
-
+	
 	/** A filtered version of AllUnfilteredItems. */
 	TArray<TSharedPtr<FFileStateItem>> FilteredItems;
-
-	/** Sorting state */
-	FName PrimarySortedColumn;
-	EColumnSortMode::Type PrimarySortMode = EColumnSortMode::None;
-	FName SecondarySortedColumn;
-	EColumnSortMode::Type SecondarySortMode = EColumnSortMode::None;
-
+	
 	/** Refilters the items. */
 	void FilterItems();
-
-	/**
-	 * Requests that the items be sorted according to the current sort column and mode.
-	 * Refreshes the list after sorting.
-	 */
-	void RequestSort();
-
-	/** Sorts the items according to the current sort column and mode. */
-	void SortItems();
 };
 }
 
