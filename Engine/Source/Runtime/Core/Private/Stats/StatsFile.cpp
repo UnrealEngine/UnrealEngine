@@ -5,14 +5,15 @@
 =============================================================================*/
 
 #include "Stats/StatsFile.h"
+
+#if STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
+
 #include "HAL/FileManager.h"
 #include "Misc/Paths.h"
 #include "Internationalization/Internationalization.h"
 #include "Serialization/MemoryWriter.h"
 #include "Serialization/MemoryReader.h"
 #include "Templates/UniquePtr.h"
-
-#if	STATS
 
 #include "Misc/ScopeExit.h"
 
@@ -1163,4 +1164,4 @@ void FCommandStatsFile::TestLastSaved()
 
 #undef LOCTEXT_NAMESPACE
 
-#endif // STATS
+#endif // STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8

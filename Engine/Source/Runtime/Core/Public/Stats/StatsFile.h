@@ -2,6 +2,14 @@
 
 #pragma once
 
+#include "Misc/Build.h"
+
+#ifndef UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
+#define UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8 0
+#endif
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8 || UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
+
 #include "Async/AsyncWork.h"
 #include "Containers/Array.h"
 #include "Containers/ChunkedArray.h"
@@ -29,10 +37,9 @@
 #include "UObject/NameTypes.h"
 #include "UObject/UnrealNames.h"
 
-class FAsyncStatsWrite;
-struct FStatsReadFile;
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8 || UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 
-#if	STATS
+#if STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 
 class FAsyncStatsWrite;
 struct FStatsReadFile;
@@ -1252,4 +1259,4 @@ protected:
 };
 
 
-#endif // STATS
+#endif // STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8

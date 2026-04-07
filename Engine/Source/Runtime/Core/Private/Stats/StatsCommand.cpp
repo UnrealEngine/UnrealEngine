@@ -1898,21 +1898,18 @@ static void PrintStatsHelpToOutputDevice( FOutputDevice& Ar )
 	Ar.Log( TEXT( "	Changes stats rendering display options" ) );
 #endif // WITH_ENGINE
 
+#if UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 	Ar.Log( TEXT("stat startfile - starts dumping a capture"));
 	Ar.Log( TEXT("stat stopfile - stops dumping a capture (regular, raw, memory)"));
-
 	Ar.Log( TEXT("stat startfileraw - starts dumping a raw capture"));
+	Ar.Log( TEXT("stat testfile - loads the last saved capture and dumps first, middle and last frame"));
+#endif // UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 
 	Ar.Log( TEXT("stat toggledebug - toggles tracking the most memory expensive stats"));
 
 	Ar.Log( TEXT( "stat slow [-ms=1.0] [-depth=4] - toggles displaying the game and render thread stats" ) );
 
-	Ar.Log( TEXT("add -memoryprofiler in the command line to enable the memory profiling"));
-	Ar.Log( TEXT("stat stopfile - stops tracking all memory operations and writes the results to the file"));
-
 	Ar.Log( TEXT("stat namedmarker #markername# - adds a custom marker to the stats stream"));
-
-	Ar.Log( TEXT( "stat testfile - loads the last saved capture and dumps first, middle and last frame" ) );
 }
 
 #endif
@@ -2049,6 +2046,7 @@ static void StatCmd(FString InCmd, bool bStatCommand, FOutputDevice* Ar /*= null
 			StatsPrimaryEnableAdd();
 			DumpEventsDelegateHandle = Stats.NewFrameDelegate.AddStatic(&DumpEventsOnce, DumpEventsCullMS, bDisplayAllThreads);
 		}
+#if UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 		else if (FParse::Command(&Cmd, TEXT("STARTFILE")))
 		{
 			FString Filename;
@@ -2091,6 +2089,7 @@ static void StatCmd(FString InCmd, bool bStatCommand, FOutputDevice* Ar /*= null
 		{
 			FCommandStatsFile::Get().TestLastSaved();
 		}
+#endif // UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 		else if (FParse::Command(&Cmd, TEXT("testdisable")))
 		{
 			FThreadStats::PrimaryDisableForever();
@@ -2293,6 +2292,7 @@ namespace UE::Stats
 				{
 					PrintStatsHelpToOutputDevice(*Ar);
 				}
+#if UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 				else if (FParse::Command(&TempCmd, TEXT("STARTFILE")))
 				{
 					FString Filename;
@@ -2311,6 +2311,7 @@ namespace UE::Stats
 					AddArgs += TEXT(" ");
 					AddArgs += CreateProfileFilename(FStatConstants::StatsFileRawExtension, true);
 				}
+#endif // UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 				else if (FParse::Command(&TempCmd, TEXT("DUMPFRAME")))
 				{
 				}
@@ -2341,12 +2342,14 @@ namespace UE::Stats
 				else if (FParse::Command(&TempCmd, TEXT("DumpEvents")))
 				{
 				}
+#if UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 				else if (FParse::Command(&TempCmd, TEXT("STOPFILE")))
 				{
 				}
 				else if (FParse::Command(&TempCmd, TEXT("TESTFILE")))
 				{
 				}
+#endif // UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 				else if (FParse::Command(&TempCmd, TEXT("testdisable")))
 				{
 				}

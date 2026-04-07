@@ -72,12 +72,15 @@ int32 UnrealFrontendMain( const TCHAR* CommandLine )
 	// NOTE - Some commands may require extra command line parameters.
 	if (bRunCommand)
 	{
+#if STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 		if (Command.Equals(TEXT("CONVERT"), ESearchCase::IgnoreCase))
 		{
 			FStatsConvertCommand::Run();
 		}
+		else
+#endif // STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 		// The 'LAUNCHPROFILE' command also needs '-PROFILENAME="MY_PROFILE_NAME"' as a command line parameter.
-		else if (Command.Equals(TEXT("LAUNCHPROFILE"), ESearchCase::IgnoreCase))
+		if (Command.Equals(TEXT("LAUNCHPROFILE"), ESearchCase::IgnoreCase))
 		{
 			FLaunchFromProfileCommand* ProfileLaunch = new FLaunchFromProfileCommand;
 			ProfileLaunch->Run(Params);

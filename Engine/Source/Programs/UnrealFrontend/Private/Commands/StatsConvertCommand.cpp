@@ -1,6 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StatsConvertCommand.h"
+
+#if STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
+
 #include "Misc/CommandLine.h"
 #include "HAL/FileManager.h"
 #include "Templates/UniquePtr.h"
@@ -168,3 +171,5 @@ void FStatsConvertCommand::InternalRun()
 		}
 	}
 }
+
+#endif // STATS && UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8

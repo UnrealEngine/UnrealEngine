@@ -30,6 +30,8 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Misc/OutputDeviceFile.h"
 #include "Math/ColorList.h"
 #include "StateStreamManager.h"
+#include "Stats/StatsData.h"
+#include "Stats/StatsFile.h"
 #include "Stats/StatsMisc.h"
 #include "Stats/ThreadIdleStats.h"
 #include "Misc/AutomationTest.h"
@@ -109,7 +111,6 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "IHeadMountedDisplay.h"
 #include "IXRTrackingSystem.h"
 #include "IXRLoadingScreen.h"
-#include "Stats/StatsFile.h"
 #include "Audio/AudioDebug.h"
 #include "AudioDevice.h"
 #include "Animation/SkeletalMeshActor.h"
@@ -13607,6 +13608,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 				MessageY += FontSizeY;
 			}
 
+#if UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 			const bool bIsStatsFileActive = FCommandStatsFile::Get().IsStatFileActive();
 			if (bIsStatsFileActive)
 			{
@@ -13615,6 +13617,7 @@ void DrawStatsHUD( UWorld* World, FViewport* Viewport, FCanvas* Canvas, UCanvas*
 				Canvas->DrawItem(SmallTextItem, FVector2D(MessageX, MessageY));
 				MessageY += FontSizeY;
 			}
+#endif // UE_ENABLE_STATS_FILE_DEPRECATED_IN_5_8
 
 #if ENABLE_LOW_LEVEL_MEM_TRACKER
 			if (FLowLevelMemTracker::Get().IsEnabled() && !FPlatformMemory::IsExtraDevelopmentMemoryAvailable())
