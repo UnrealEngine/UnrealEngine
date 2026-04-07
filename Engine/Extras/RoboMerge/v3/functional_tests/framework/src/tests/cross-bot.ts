@@ -250,7 +250,7 @@ export class ComplexCrossBot extends ComplexBase {
 			this.makeBranch('RES', ['DEM'], []),
 			this.makeBranch('DEM', ['RES', 'FNM'], ['RES']),
 			this.makeBranch('FNM', ['DEM'], ['DEM']),
-			this.makeBranch('Plus', [], []),
+			this.makeBranch('Plus', ['FNM'], []),
 		]
 	}
 
