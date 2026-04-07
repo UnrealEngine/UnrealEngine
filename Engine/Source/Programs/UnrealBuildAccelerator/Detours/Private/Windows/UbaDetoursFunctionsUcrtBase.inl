@@ -127,6 +127,17 @@ WCHAR** Detoured___p__wpgmptr()
 	return &g_fake_wpgmptr;
 }
 
+__time64_t Detoured__time64(__time64_t* destTime)
+{
+	DETOURED_CALL(_time64);
+	if (g_rules->Time64AlwaysReturnZero())
+	{
+		if (destTime)
+			*destTime = 0;
+		return 0;
+	}
+	return True__time64(destTime);
+}
 
 #if UBA_DEBUG_LOG_ENABLED
 const wchar_t* WaccessResultToString(errno_t res)

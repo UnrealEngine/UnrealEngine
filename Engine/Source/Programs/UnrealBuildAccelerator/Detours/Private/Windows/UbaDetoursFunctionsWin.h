@@ -185,6 +185,7 @@
 	DETOURED_FUNCTION(_fullpath) \
 	DETOURED_FUNCTION(_get_wpgmptr) \
 	DETOURED_FUNCTION(__p__wpgmptr) \
+	DETOURED_FUNCTION(_time64) \
 	DETOURED_FUNCTION(_waccess_s) \
 	DETOURED_FUNCTION(_wspawnl) \
 	DETOURED_FUNCTION(_get_osfhandle) \
@@ -531,6 +532,7 @@ extern "C" {
 	HRESULT SHGetFolderPathW(HWND hwnd, int csidl, HANDLE hToken, DWORD dwFlags, LPWSTR pszPath);
 	enum FILE_INFO_BY_NAME_CLASS{};
 	BOOL WINAPI GetFileInformationByName(PCWSTR FileName, FILE_INFO_BY_NAME_CLASS FileInformationClass, PVOID FileInfoBuffer, ULONG FileInfoBufferSize);
+	__time64_t WINAPI _time64(__time64_t* destTime);
 
 }
 

@@ -210,6 +210,11 @@ namespace uba
 			return false;
 		}
 
+		virtual bool Time64AlwaysReturnZero() const
+		{
+			return false;
+		}
+
 		u32 index = ~0u;
 	};
 

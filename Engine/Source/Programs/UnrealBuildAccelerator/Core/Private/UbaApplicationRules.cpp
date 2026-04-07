@@ -240,13 +240,20 @@ namespace uba
 	{
 		using Super = ApplicationRulesVcLink;
 
-		virtual bool CloseFileMappingAfterUse(StringView fileName) const
+		virtual bool CloseFileMappingAfterUse(StringView fileName) const override
 		{
 			return true;
 		}
 
 		virtual bool SupportsPlaceholder(StringView fileName) const override { return SupportsLinkerPlaceholder(fileName); }
+
+		virtual bool Time64AlwaysReturnZero() const override
+		{
+			return true;
+		}
 	};
+
+	class ApplicationCvtresExe : public ApplicationRulesLinkExe { virtual bool Time64AlwaysReturnZero() const override { return true; } };
 
 	class ApplicationRulesLldLinkExe : public ApplicationRulesVcLink
 	{
@@ -797,7 +804,7 @@ namespace uba
 			{ ApplicationHash(TC("cl.exe")),					new ApplicationRulesClExe() },	 // Must be index 2
 			{ ApplicationHash(TC("link.exe")),					new ApplicationRulesLinkExe() }, // Must be index 3
 			{ ApplicationHash(TC("lib.exe")),					new ApplicationRulesVcLink() },
-			{ ApplicationHash(TC("cvtres.exe")),				new ApplicationRulesLinkExe() },
+			{ ApplicationHash(TC("cvtres.exe")),				new ApplicationCvtresExe() },
 			{ ApplicationHash(TC("mt.exe")),					new ApplicationRulesVcLink() },
 			{ ApplicationHash(TC("rc.exe")),					new ApplicationRulesVcLink() },
 			{ ApplicationHash(TC("lld-link.exe")),				new ApplicationRulesLldLinkExe() },
