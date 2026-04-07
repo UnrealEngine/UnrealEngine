@@ -5,15 +5,10 @@
 #include "CoreMinimal.h"
 #include "EdGraphUtilities.h"
 #include "EdGraph/EdGraphNode.h"
-
+#include "RigMapperDefinition.h"
 #include "RigMapperDefinitionEditorGraphNode.generated.h"
 
 #define UE_API RIGMAPPEREDITOR_API
-
-enum class ERigMapperFeatureType : uint8;
-class URigMapperDefinition;
-class FStructOnScope;
-struct FRigMapperFeature;
 
 /**
  * 
@@ -29,25 +24,33 @@ public:
 		virtual TSharedPtr<SGraphNode> CreateNode(UEdGraphNode* Node) const override;
 	};
 
+	UPROPERTY(EditAnywhere, Category = "Rig Mapper", meta = (DisplayPriority = 1))
+	FString NodeName;
 
 	// UEdGraphNode implementation
 	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override { return NodeTitle; }
-	UE_API virtual FLinearColor GetNodeBodyTintColor() const override;
-	UE_API virtual FLinearColor GetNodeTitleColor() const override;
+	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969, 0.5, 0.466); }
+	UE_API virtual FLinearColor GetNodeBodyTintColor() const override { return GetNodeTitleColor(); }
 	UE_API virtual void GetNodeContextMenuActions(class UToolMenu* Menu, class UGraphNodeContextMenuContext* Context) const override;
 	UE_API virtual void AllocateDefaultPins() override;
 	void PinConnectionListChanged(UEdGraphPin* Pin) override;
+	UE_API virtual void PreEditChange(FProperty* PropertyAboutToChange) override;
+	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& Event) override;
+	UE_API virtual void PostLoad() override;
 	// !UEdGraphNode implementation
 
-	UE_API void SetupNode(URigMapperDefinition* InDefinition, const FString& InNodeName, ERigMapperFeatureType InNodeType);
-	const FString& GetNodeName() const { return NodeName; }
+	virtual void LoadFromFeature(const FRigMapperFeature* InFeature) {}
+	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const {}
+	UE_API void SetupNode(const FString& InNodeName, ERigMapperFeatureType InNodeType);
 
 	ERigMapperFeatureType GetNodeType() const { return NodeType; }
 
-	UE_API FRigMapperFeature* GetNodeFeature() const;
-
 	const FText& GetSubtitle() const { return NodeSubtitle; }
 
+	UE_API virtual int32 GetMinInputPinCount() const { return 0; }
+	UE_API virtual int32 GetMaxInputPinCount() const { return MAX_int32; }  // unlimited by default
+	/** Updates node body */
+	UE_API virtual void UpdateNodeFields();
 	UE_API UEdGraphPin* CreateInputPin();
 	UE_API UEdGraphPin* CreateOutputPin();
 	UE_API bool RemoveInputPin(UEdGraphPin* InPinToRemove);
@@ -62,23 +65,15 @@ public:
 
 	UE_API void GetRect(FVector2D& TopLeft, FVector2D& BottomRight) const;
 
-	/** Updates node from definition and makes it dirty */
-	UE_API void UpdateNodeFromFeature(const FPropertyChangedEvent& InPropertyChangedEvent, TWeakPtr<FStructOnScope> InStructContainer);
-
-	/** Updates node body */
-	UE_API void UpdateNodeFields();
-
 	UE_API void RelinkFeature(const FString& InNewInput, UEdGraphPin* InputPin);
 	UE_API void AddNewInputLink(const FString& InNewInput);
 	UE_API void RemoveLinksToFeature(const FString& InFeatureName);
-
-
 
 protected:
 	/** Cached title for the node */
 	FText NodeTitle;
 
-	/** Cached title for the node */
+	/** Cached subtitle for the node */
 	FText NodeSubtitle;
 
 	/** Our input pins */
@@ -93,11 +88,118 @@ protected:
 	/** Cached dimensions of this node (used for layout) */
 	FVector2D Margin = { 0, 0 };
 
-	TWeakObjectPtr<URigMapperDefinition> Definition;
-
-	FString NodeName;
-
+	UPROPERTY()
 	ERigMapperFeatureType NodeType;
+
+	FString PreviousNodeName;
+};
+
+UCLASS(MinimalAPI)
+class URigMapperDefinitionEditorGraphNode_Input : public URigMapperDefinitionEditorGraphNode
+{
+	GENERATED_BODY()
+
+public:
+	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.466, 0.969, 0.878); }
+
+	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
+};
+
+USTRUCT(BlueprintType)
+struct FRigMapperWsInput
+{
+	GENERATED_BODY()
+
+public:
+	FRigMapperWsInput() {}
+
+	explicit FRigMapperWsInput(const FString& InName, const double InWeight) : Name(InName), Weight(InWeight) {}
+
+public:
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rig Mapper")
+	FString Name;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Rig Mapper")
+	double Weight = 0;
+};
+
+UCLASS(MinimalAPI)
+class URigMapperDefinitionEditorGraphNode_WeightedSum : public URigMapperDefinitionEditorGraphNode
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Rig Mapper", meta = (DisplayPriority = 1))
+	TArray<FRigMapperWsInput> WeightedInputs;
+
+	UPROPERTY(EditAnywhere, Category = "Rig Mapper", meta = (DisplayPriority = 1))
+	FRigMapperFeatureRange Range;
+
+	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.65, 0.466, 0.969); }
+
+	virtual void LoadFromFeature(const FRigMapperFeature* InFeature) override;
+
+	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
+
+	UE_API virtual void UpdateNodeFields() override;
+
+	UE_API virtual int32 GetMinInputPinCount() const { return 1; }
+};
+
+UCLASS(MinimalAPI)
+class URigMapperDefinitionEditorGraphNode_SDK : public URigMapperDefinitionEditorGraphNode
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(EditAnywhere, Category = "Rig Mapper", meta = (DisplayPriority = 1))
+	TArray<FRigMapperSdkKey> Keys;
+
+	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969, 0.717, 0.466); }
+
+	virtual void LoadFromFeature(const FRigMapperFeature* InFeature) override;
+
+	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
+
+	UE_API virtual void UpdateNodeFields() override;
+
+};
+
+UCLASS(MinimalAPI)
+class URigMapperDefinitionEditorGraphNode_Multiply : public URigMapperDefinitionEditorGraphNode
+{
+	GENERATED_BODY()
+
+public:
+	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.969, 0.966, 0.466); }
+
+	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
+
+	UE_API virtual void UpdateNodeFields() override;
+
+	UE_API virtual int32 GetMinInputPinCount() const override { return 2; }
+};
+
+UCLASS(MinimalAPI)
+class URigMapperDefinitionEditorGraphNode_Output : public URigMapperDefinitionEditorGraphNode
+{
+	GENERATED_BODY()
+
+public:
+	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.466, 0.969, 0.525); }
+
+	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
+};
+
+UCLASS(MinimalAPI)
+class URigMapperDefinitionEditorGraphNode_NullOutput : public URigMapperDefinitionEditorGraphNode
+{
+	GENERATED_BODY()
+
+public:
+	UE_API virtual FLinearColor GetNodeTitleColor() const override { return FLinearColor(0.65, 0.969, 0.466); }
+
+	virtual void ApplyToDefinition(URigMapperDefinition* OutDefinition) const override;
 };
 
 #undef UE_API

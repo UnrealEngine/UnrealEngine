@@ -36,6 +36,11 @@ public:
 	UE_API void RefreshGraphNode(URigMapperDefinitionEditorGraphNode* InNode);
 	UE_API void CaptureKeyboard();
 
+	TObjectPtr<URigMapperDefinitionEditorGraph> GetEditorGraphObject() const
+	{
+		return GraphObj;
+	}
+
 private:
 	UE_API void ZoomToFitNodes(const TArray<URigMapperDefinitionEditorGraphNode*>& SelectedNodes) const;
 	static UE_API void GetAllLinkedNodes(const URigMapperDefinitionEditorGraphNode* BaseNode, TArray<URigMapperDefinitionEditorGraphNode*>& LinkedNodes, bool bDescend);

@@ -14,8 +14,6 @@ enum class ERigMapperFeatureType : uint8;
 class URigMapperDefinitionEditorGraphNode;
 class SRigMapperDefinitionStructureView;
 class SRigMapperDefinitionGraphEditor;
-class IStructureDetailsView;
-class FStructOnScope;
 
 /**
  * The toolkit for the URigMapperDefinition asset editor
@@ -33,7 +31,13 @@ public:
 	UE_API virtual FText GetBaseToolkitName() const override;
 	UE_API virtual FString GetWorldCentricTabPrefix() const override;
 	UE_API virtual FLinearColor GetWorldCentricTabColorScale() const override;
-	//~ IToolkit interface
+	UE_API virtual void SaveAsset_Execute() override;
+	//~ FAssetEditorToolkit interface
+
+	//~ FSelfRegisteringEditorUndoClient Interface
+	UE_API void PostUndo(bool bSuccess) override;
+	UE_API void PostRedo(bool bSuccess) override;
+	//~ FSelfRegisteringEditorUndoClient Interface
 
 	class FDetailsViewCustomization : public IDetailCustomization
 	{
@@ -57,13 +61,12 @@ private:
 	UE_API TSharedRef<SDockTab> SpawnStructureTab(const FSpawnTabArgs& SpawnTabArgs);
 
 	UE_API bool HandleIsPropertyVisible(const FPropertyAndParent& PropertyAndParent);
-	UE_API void HandleFinishedChangingFeatureProperties(const FPropertyChangedEvent& PropertyChangedEvent, TWeakObjectPtr<URigMapperDefinitionEditorGraphNode> InNode, TWeakPtr<FStructOnScope> InStructContainer);
+	UE_API void HandleNodePropertyChanged(const FPropertyChangedEvent& PropertyChangedEvent);
 	UE_API void HandleRigMapperDefinitionLoaded();
 	UE_API void HandleRigMapperDefinitionUpdated();
 	UE_API void HandleGraphSelectionChanged(const TSet<UObject*>& Nodes);
 	
 	UE_API void HandleStructureSelectionChanged(ESelectInfo::Type SelectInfo, TArray<FString> SelectedInputs, TArray<FString> SelectedFeatures, TArray<FString> SelectedOutputs, TArray<FString> SelectedNullOutputs);
-	void SetFeatureDetailsView(const URigMapperDefinitionEditorGraphNode* InNode);
 
 private:
 	static UE_API const FName DefinitionEditorGraphTabId;
@@ -76,9 +79,9 @@ private:
 
 	TSharedPtr<SRigMapperDefinitionGraphEditor> GraphEditor;
 	TSharedPtr<IDetailsView> DetailsView;
-	TSharedPtr<IStructureDetailsView> FeatureDetailsView;
 	TSharedPtr<SRigMapperDefinitionStructureView> StructureView;
 	TSharedPtr<SDockTab> GraphTab;
+	TWeakObjectPtr<URigMapperDefinitionEditorGraphNode> SelectedGraphNode;
 
 };
 

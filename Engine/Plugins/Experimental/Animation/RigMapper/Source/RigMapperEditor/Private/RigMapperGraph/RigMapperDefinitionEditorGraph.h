@@ -12,6 +12,8 @@ enum class ERigMapperFeatureType : uint8;
 class URigMapperDefinitionEditorGraphNode;
 class URigMapperDefinition;
 
+DECLARE_MULTICAST_DELEGATE(FOnGraphStructureUpdated);
+
 /**
  * 
  */
@@ -23,16 +25,24 @@ class URigMapperDefinitionEditorGraph : public UEdGraph
 public:
 	UE_API void Initialize(URigMapperDefinition* InDefinition);
 	
+	FOnGraphStructureUpdated OnGraphStructureUpdated;
+
+	/**
+	 * Applies graph nodes state to definition, validates it and invalidates cache.
+	 * Intended to call only on save and close so it does not call Modify() in order not to dirty the state of Definition again.
+	 * If needed elsewhere, in order to preserve the undo stack, call Modify outside this method.
+	 */
+	UE_API void ApplyToDefinition();
 	UE_API void RebuildGraph();
-	UE_API void ConstructNodes();
-	UE_API void RemoveAllNodes();
 	void RequestRefreshLayout(bool bInRefreshLayout) { bRefreshLayout = bInRefreshLayout; }
 	bool NeedsRefreshLayout() const { return bRefreshLayout; }
 	UE_API void LayoutNodes() const;
 	
 	URigMapperDefinition* GetDefinition() const { return WeakDefinition.Get(); };
 
-	UE_API URigMapperDefinitionEditorGraphNode* CreateGraphNode(const ERigMapperFeatureType InNodeType, UEdGraphPin* InFromPin, const FVector2f& InLocation, bool bSelectNewNode = true);
+	void GetExistingNodeNames(const ERigMapperFeatureType InNodeType, TArray<FString>& OutExistingNames);
+
+	UE_API URigMapperDefinitionEditorGraphNode* CreateGraphNode(const ERigMapperFeatureType InNodeType, UEdGraphPin* InFromPin, const FVector2f& InLocation, bool bSelectNewNode = true, const FString InDesiredNodeName = TEXT(""));
 	UE_API TArray<URigMapperDefinitionEditorGraphNode*> GetNodesByName(const TArray<FString>& Inputs, const TArray<FString>& Features, const TArray<FString>& Outputs, const TArray<FString>& NullOutputs) const;
 	/** Retrieves first feature node that matches the InNodeName (assumes node names are unique and includes input nodes) */
 	UE_API URigMapperDefinitionEditorGraphNode* FindFeatureNodeByName(const FString& InNodeName);
@@ -42,8 +52,16 @@ public:
 	UE_API bool UpdateNodeNameInMap(const FString& InOldName, const FString& InNewName, const ERigMapperFeatureType InNodeType);
 	/** Removes node from the map when deleted */
 	UE_API bool RemoveNodeFromMap(const FString& InNodeName, const ERigMapperFeatureType InNodeType);
+	/** Rebuilds node map from graph nodes **/
+	UE_API void RebuildNodeMaps();
+	/** Gets the next available node position. Input types are placed in the input column; all other types in the output column. */
+	UE_API FVector2D GetNextNodeSlotPosition(ERigMapperFeatureType InNodeType) const;
+	/** Gets the position for the next node below the given node **/
+	UE_API FVector2D GetNextNodeSlotPositionFromNode(const URigMapperDefinitionEditorGraphNode* InNode) const;
 
 private:
+	UE_API void ConstructNodes();
+	UE_API void RemoveAllNodes();
 	UE_API URigMapperDefinitionEditorGraphNode* ConstructGraphNode(const FString& NodeName, const ERigMapperFeatureType NodeType);
 	UE_API URigMapperDefinitionEditorGraphNode* ConstructGraphNodesRec(URigMapperDefinition* Definition, const FString& InNodeName, bool bIsOutputNode);
 	UE_API URigMapperDefinitionEditorGraphNode* ConstructOutputNode(URigMapperDefinition* Definition, const FString& NodeName);

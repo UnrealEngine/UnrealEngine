@@ -22,6 +22,7 @@
 #include "Toolkits/AssetEditorToolkitMenuContext.h"
 #include "ToolMenus.h"
 #include "Logging/MessageLog.h"
+#include "RigMapperGraph/RigMapperDefinitionEditorGraph.h"
 #include "RigMapperGraph/RigMapperDefinitionEditorGraphNode.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Paths.h"
@@ -410,7 +411,7 @@ void FRigMapperEditorModule::BakeDefinitions(const FToolMenuContext& ToolMenuCon
 			FFormatNamedArguments Arguments;
 			Arguments.Add(TEXT("ObjectName"), FText::FromString(LinkedDefinition->GetName()));
 	
-			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_BakeFailed", "Failed to bake definitions from Linked Defintion \"{ObjectName}\". See output log for more details"), Arguments));
+			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_BakeFailed", "Failed to bake definitions from Linked Definition \"{ObjectName}\". See output log for more details"), Arguments));
 			MessageLog.Open(EMessageSeverity::Error);
 		}
 	}
@@ -429,7 +430,7 @@ void FRigMapperEditorModule::ValidateLinkedDefinitions(const FToolMenuContext& T
 			FFormatNamedArguments Arguments;
 			Arguments.Add(TEXT("ObjectName"), FText::FromString(LinkedDefinition->GetName()));
 	
-			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_ValidateLinkFailed", "Failed to validate definitions from Linked Defintion \"{ObjectName}\". See output log for more details"), Arguments));
+			MessageLog.Error(FText::Format(LOCTEXT("RigMapperEditorActions_ValidateLinkFailed", "Failed to validate definitions from Linked Definition \"{ObjectName}\". See output log for more details"), Arguments));
 			MessageLog.Open(EMessageSeverity::Error);
 		}
 	}
@@ -538,8 +539,37 @@ void FRigMapperEditorModule::PopulateOutputNodesFromMesh(const FToolMenuContext&
 
 		for (URigMapperDefinition* Definition : Definitions)
 		{
+			// Get the live graph from the definition
+			URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
 			Definition->Modify();
-			Definition->LoadOutputsFromSkeletalMesh(CurveNames);
+			if (!Graph)
+			{
+				// Create graph at this point if it does not exist.
+				Graph = NewObject<URigMapperDefinitionEditorGraph>(Definition, NAME_None, RF_Transactional);
+				Definition->EditorGraph = Graph;
+				Graph->Initialize(Definition);
+				Graph->RebuildGraph();
+				Graph->LayoutNodes();
+			}
+			else if (!Graph->GetDefinition())
+			{
+				// Existing graph is loaded from context but not yet opened in editor. Initialize it.
+				Graph->Initialize(Definition);
+				Graph->RebuildNodeMaps();
+				Graph->NotifyGraphChanged();
+			}
+
+			Graph->Modify();
+			FVector2D LastInputPos = Graph->GetNextNodeSlotPosition(ERigMapperFeatureType::Output);
+			for (const FName& CurveName : CurveNames)
+			{
+				const FString NameStr = CurveName.ToString();
+
+				if (URigMapperDefinitionEditorGraphNode* NewNode = Graph->CreateGraphNode(ERigMapperFeatureType::Output, nullptr, FVector2f(LastInputPos), false, NameStr))
+				{
+					LastInputPos = Graph->GetNextNodeSlotPositionFromNode(NewNode);
+				}
+			}
 		}
 	}
 }
@@ -556,8 +586,37 @@ void FRigMapperEditorModule::PopulateInputNodesFromMesh(const FToolMenuContext& 
 
 		for (URigMapperDefinition* Definition : Definitions)
 		{
+			// Get the live graph from the definition
+			URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(Definition->EditorGraph);
 			Definition->Modify();
-			Definition->LoadInputsFromSkeletalMesh(CurveNames);
+			if (!Graph)
+			{ 
+				// Create graph at this point if it does not exist.
+				Graph = NewObject<URigMapperDefinitionEditorGraph>(Definition, NAME_None, RF_Transactional);
+				Definition->EditorGraph = Graph;
+				Graph->Initialize(Definition);
+				Graph->RebuildGraph();
+				Graph->LayoutNodes();
+			}
+			else if (!Graph->GetDefinition())
+			{
+				// Existing graph is loaded from context but not yet opened in editor. Initialize it.
+				Graph->Initialize(Definition);
+				Graph->RebuildNodeMaps();
+				Graph->NotifyGraphChanged();
+			}
+
+			Graph->Modify();
+			FVector2D LastInputPos = Graph->GetNextNodeSlotPosition(ERigMapperFeatureType::Input);
+			for (const FName& CurveName : CurveNames)
+			{
+				const FString NameStr = CurveName.ToString();
+
+				if (URigMapperDefinitionEditorGraphNode* NewNode = Graph->CreateGraphNode(ERigMapperFeatureType::Input, nullptr, FVector2f(LastInputPos), false, NameStr))
+				{
+					LastInputPos = Graph->GetNextNodeSlotPositionFromNode(NewNode);
+				}
+			}
 		}
 	}
 }

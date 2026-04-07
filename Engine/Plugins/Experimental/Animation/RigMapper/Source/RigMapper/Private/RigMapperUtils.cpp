@@ -16,30 +16,10 @@ const TMap<ERigMapperFeatureType, FString> FeatureTypePrefixMap = {
 
 const FString GenericNodeName = TEXT("node");
 
-FString FRigMapperUtils::GenerateUniqueFeatureName(const TWeakObjectPtr<URigMapperDefinition> InDefinition, FString InDesiredName, ERigMapperFeatureType InFeatureType)
+FString FRigMapperUtils::GenerateUniqueFeatureName(const TArray<FString>& InExistingNames, FString InDesiredName, ERigMapperFeatureType InFeatureType)
 {
-	TSet<FString> ExistingNames;
-	if (InFeatureType == ERigMapperFeatureType::Output || InFeatureType == ERigMapperFeatureType::NullOutput)
+	if (InFeatureType != ERigMapperFeatureType::Output && InFeatureType != ERigMapperFeatureType::NullOutput)
 	{
-		InDefinition.Pin()->Outputs.GetKeys(ExistingNames);
-		ExistingNames.Append(InDefinition.Pin()->NullOutputs);
-	}
-	else
-	{
-		ExistingNames.Append(InDefinition.Pin()->Inputs);
-		for (const FRigMapperFeature& Feature : InDefinition.Pin()->Features.Multiply)
-		{
-			ExistingNames.Add(Feature.Name);
-		}
-		for (const FRigMapperFeature& Feature : InDefinition.Pin()->Features.WeightedSums)
-		{
-			ExistingNames.Add(Feature.Name);
-		}
-		for (const FRigMapperFeature& Feature : InDefinition.Pin()->Features.SDKs)
-		{
-			ExistingNames.Add(Feature.Name);
-		}
-		
 		if (InFeatureType != ERigMapperFeatureType::Input)
 		{
 			InDesiredName = [&InDesiredName, InFeatureType]()
@@ -66,7 +46,7 @@ FString FRigMapperUtils::GenerateUniqueFeatureName(const TWeakObjectPtr<URigMapp
 	}
 
 	// If the desired name is unique, just use that.
-	if (Algo::Find(ExistingNames, InDesiredName) == nullptr)
+	if (Algo::Find(InExistingNames, InDesiredName) == nullptr)
 	{
 		return InDesiredName;
 	}
@@ -117,7 +97,7 @@ FString FRigMapperUtils::GenerateUniqueFeatureName(const TWeakObjectPtr<URigMapp
 
 	// Only test names that start with the plain name string to optimize for performance
 	TArray<FString> FilteredExistingNames;
-	Algo::TransformIf(ExistingNames, FilteredExistingNames,
+	Algo::TransformIf(InExistingNames, FilteredExistingNames,
 		[UniqueNameString = UniqueName.GetPlainNameString()](const FString& ExistingName)
 		{
 			return ExistingName.StartsWith(UniqueNameString);

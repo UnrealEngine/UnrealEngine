@@ -128,7 +128,7 @@ void URigMapperDefinitionEditorGraphSchema::SetPinBeingDroppedOnNode(UEdGraphPin
 	}
 	if (URigMapperDefinitionEditorGraphNode* SourceNode = Cast<URigMapperDefinitionEditorGraphNode>(InSourcePin->GetOwningNode()))
 	{
-		PinBeingDroppedNodeName = SourceNode->GetNodeName();
+		PinBeingDroppedNodeName = SourceNode->NodeName;
 	}
 }
 
@@ -266,7 +266,6 @@ bool URigMapperDefinitionEditorGraphSchema::TryCreateConnection(UEdGraphPin* InA
 	// We need to save the name of that node in order to update the Definition.
 	UEdGraphPin* InputPin = nullptr;
 	const UEdGraphPin* OutputPin = nullptr;
-	FString OldInputName = TEXT("");
 	FString NewInputName = TEXT("");
 	if (ConnResponse.Response == CONNECT_RESPONSE_BREAK_OTHERS_A)
 	{
@@ -294,7 +293,7 @@ bool URigMapperDefinitionEditorGraphSchema::TryCreateConnection(UEdGraphPin* InA
 	{
 		if (URigMapperDefinitionEditorGraphNode* NewNode = Cast<URigMapperDefinitionEditorGraphNode>(OutputPin->GetOwningNode()))
 		{
-			NewInputName = NewNode->GetNodeName();
+			NewInputName = NewNode->NodeName;
 		}
 	}
 	bModified = Super::TryCreateConnection(InA, InB);
@@ -348,14 +347,14 @@ bool URigMapperDefinitionEditorGraphSchema::SafeDeleteNodeFromGraph(UEdGraph* Gr
 			{
 				if (URigMapperDefinitionEditorGraphNode* LinkedNode = Cast<URigMapperDefinitionEditorGraphNode>(LinkedPin->GetOwningNode()))
 				{
-					LinkedNode->RemoveLinksToFeature(RigMapperNode->GetNodeName());
+					LinkedNode->RemoveLinksToFeature(RigMapperNode->NodeName);
 				}
 			}
 		}
 
 		if (URigMapperDefinitionEditorGraph* RigMapperGraph = Cast<URigMapperDefinitionEditorGraph>(Graph))
 		{
-			RigMapperGraph->RemoveNodeFromMap(RigMapperNode->GetNodeName(), RigMapperNode->GetNodeType());
+			RigMapperGraph->RemoveNodeFromMap(RigMapperNode->NodeName, RigMapperNode->GetNodeType());
 		}
 
 

@@ -37,6 +37,8 @@ SRigMapperDefinitionGraphEditor::~SRigMapperDefinitionGraphEditor()
 
 void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMapperDefinition* InDefinition)
 {
+	check(InDefinition);
+
 	FGraphAppearanceInfo AppearanceInfo;
 	AppearanceInfo.CornerText = LOCTEXT("GraphEditorRigMapperDefinition", "Rig Mapper Definition");
 
@@ -45,11 +47,25 @@ void SRigMapperDefinitionGraphEditor::Construct(const FArguments& InArgs, URigMa
 	GraphEvents.OnSelectionChanged = SGraphEditor::FOnSelectionChanged::CreateSP(this, &SRigMapperDefinitionGraphEditor::HandleSelectionChanged);
 	// GraphEvents.OnNodeDoubleClicked = FSingleNodeEvent::CreateSP(this, &SPhysicsAssetGraph::HandleNodeDoubleClicked);	
 
-	GraphObj = NewObject<URigMapperDefinitionEditorGraph>();
+	URigMapperDefinitionEditorGraph* Graph = Cast<URigMapperDefinitionEditorGraph>(InDefinition->EditorGraph);
+	if (!Graph)
+	{
+		Graph = NewObject<URigMapperDefinitionEditorGraph>(InDefinition, NAME_None, RF_Transactional);
+		InDefinition->EditorGraph = Graph;
+		InDefinition->MarkPackageDirty();
+		Graph->Initialize(InDefinition);
+		Graph->RebuildGraph();
+		Graph->LayoutNodes();
+	}
+	else
+	{
+		Graph->Initialize(InDefinition);
+		Graph->RebuildNodeMaps();
+		Graph->NotifyGraphChanged();
+	}
+
+	GraphObj = Graph;
 	GraphObj->AddToRoot();
-	GraphObj->Initialize(InDefinition);
-	GraphObj->RebuildGraph();
-	GraphObj->LayoutNodes();
 	BindCommands();
 
 	ChildSlot

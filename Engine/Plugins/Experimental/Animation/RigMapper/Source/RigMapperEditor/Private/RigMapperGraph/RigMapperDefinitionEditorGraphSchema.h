@@ -19,6 +19,7 @@ struct FSchemaAction_SpawnRigMapperNode : public FEdGraphSchemaAction
 
 public:
 	FSchemaAction_SpawnRigMapperNode();
+
 	FSchemaAction_SpawnRigMapperNode(ERigMapperFeatureType InNodeType, const FText& InCategory, const FText& InDescription, const FText& InTooltip, const int InGrouping);
 
 	//~ Begin FEdGraphSchemaAction Interface

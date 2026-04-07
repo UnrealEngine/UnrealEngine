@@ -14,6 +14,7 @@
 class FJsonObject;
 class FJsonValue;
 class URigMapperLinkedDefinitions;
+class UEdGraph;
 
 UENUM(BlueprintType)
 enum class ERigMapperFeatureType : uint8
@@ -55,15 +56,7 @@ public:
 
 	virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const { return false; }
 
-	virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) {}
-
 	virtual void AddNewInputLink(const FString& InNewInput) {}
-
-	/** Initializes additional non-serialized properties used for details view */
-	virtual void InitializeDetails() {}
-
-	/** Update feature properties from details view */
-	virtual void UpdateFromDetails() {}
 
 	virtual void RemoveInput(const FString& InInput) {};
 	virtual void ClearInputs() {};
@@ -103,8 +96,6 @@ public:
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
 
-	UE_API virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override;
-	
 	UE_API virtual void AddNewInputLink(const FString& InNewInput) override;
 
 	UE_API virtual void RemoveInput(const FString& InInput) override;
@@ -140,25 +131,7 @@ public:
 		return bHasLowerBound == InOther.bHasLowerBound && FMath::IsNearlyEqual(LowerBound, InOther.LowerBound, SMALL_NUMBER)
 			&& bHasUpperBound == InOther.bHasUpperBound && FMath::IsNearlyEqual(UpperBound, InOther.UpperBound, SMALL_NUMBER);
 	}
-};
-
-USTRUCT(BlueprintType)
-struct FRigMapperWsInput
-{
-	GENERATED_BODY()
-
-public:
-	FRigMapperWsInput() {}
-
-	explicit FRigMapperWsInput(const FString& InName, const double InWeight) : Name(InName), Weight(InWeight) {}
-
-public:
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper")
-	FString Name;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Animation|Rig Mapper")
-	double Weight = 0;
-};
+};	
 
 USTRUCT(BlueprintType)
 struct FRigMapperWsFeature : public FRigMapperFeature
@@ -168,9 +141,6 @@ struct FRigMapperWsFeature : public FRigMapperFeature
 public:
 	UPROPERTY()
 	TMap<FString, double> Inputs;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Animation|Rig Mapper", meta=(DisplayPriority=1))
-	TArray<FRigMapperWsInput> OrderedInputs;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Animation|Rig Mapper", meta=(DisplayPriority=1))
 	FRigMapperFeatureRange Range;
@@ -190,13 +160,7 @@ public:
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
 
-	UE_API virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override;
-
 	UE_API virtual void AddNewInputLink(const FString& InNewInput) override;
-
-	UE_API virtual void InitializeDetails() override;
-
-	UE_API virtual void UpdateFromDetails() override;
 
 	UE_API virtual void RemoveInput(const FString& InInput) override;
 	UE_API virtual void ClearInputs() override;
@@ -267,8 +231,6 @@ public:
 
 	UE_API virtual bool BakeInput(URigMapperLinkedDefinitions* LinkedDefinitions, int32 DefinitionIndex, FBakedInput& OutBakedInput) const override;
 
-	UE_API virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override;
-
 	UE_API virtual void AddNewInputLink(const FString& InNewInput) override;
 
 	UE_API virtual void RemoveInput(const FString& InInput) override;
@@ -301,8 +263,6 @@ public:
 
 	virtual void GetInputs(TArray<FString>& OutInputs) const override { OutInputs = { Input }; };
 
-	UE_API virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override;
-
 	UE_API virtual void AddNewInputLink(const FString& InNewInput) override;
 
 	UE_API virtual void RemoveInput(const FString& InInput) override;
@@ -326,8 +286,6 @@ public:
 	explicit FRigMapperNullOutputFeature(const FString& InName) : FRigMapperFeature(InName) { }
 
 	virtual ERigMapperFeatureType GetFeatureType() const override { return ERigMapperFeatureType::NullOutput; }
-
-	virtual void RelinkFeature(const FString& InNewInput, const int32 InputIndex) override {};
 
 	virtual void AddNewInputLink(const FString& InNewInput) override {};
 };
@@ -402,6 +360,12 @@ public:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category="Animation|Rig Mapper")
 	bool bValidated = false;
+
+#if WITH_EDITORONLY_DATA
+	/** Graph used by the definition editor. */
+	UPROPERTY()
+	TObjectPtr<UEdGraph> EditorGraph;
+#endif
 	
 private:
 	UPROPERTY()
@@ -454,6 +418,10 @@ private:
 
 #if WITH_EDITOR
 public:
+	/**
+	 * Only clears definition from the cache.
+	 */
+	UE_API virtual void InvalidateCache();
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	/**
 	 * Similar to PostEditChangeProperty but for Definition editor graph wrapper changes.
