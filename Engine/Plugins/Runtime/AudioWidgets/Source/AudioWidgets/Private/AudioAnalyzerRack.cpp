@@ -41,6 +41,7 @@ namespace AudioWidgets
 			TabManagerLayoutName = FName(StringBuilder);
 		}
 
+		ExcludedRackUnitTypes = Params.ExcludedRackUnitTypes;
 		RackUnitConstructParams.StyleSet = (Params.StyleSet != nullptr) ? Params.StyleSet : &FAudioWidgetsStyle::Get();
 		RackUnitConstructParams.EditorSettingsClass = Params.EditorSettingsClass;
 	}
@@ -98,6 +99,12 @@ namespace AudioWidgets
 
 		TArray<const FAudioAnalyzerRackUnitTypeInfo*> RackUnitTypes;
 		FAudioAnalyzerRackUnitRegistry::Get().GetRegisteredRackUnitTypes(RackUnitTypes);
+		
+		if (!ExcludedRackUnitTypes.IsEmpty())
+		{
+			RackUnitTypes.RemoveAll([this](const FAudioAnalyzerRackUnitTypeInfo* Type) { return ExcludedRackUnitTypes.Contains(Type->TypeName); });
+		}
+
 		for (const FAudioAnalyzerRackUnitTypeInfo* RackUnitType : RackUnitTypes)
 		{
 			TabManager->RegisterTabSpawner(RackUnitType->TypeName, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& Args)

@@ -7,6 +7,8 @@
 #include "LoudnessMeterWidgetView.h"
 #include "Meter.h"
 
+#define UE_API AUDIOWIDGETS_API
+
 namespace AudioWidgets
 {
 	/**
@@ -26,14 +28,14 @@ namespace AudioWidgets
 	class FAudioLoudnessMeter : public IAudioAnalyzerRackUnit
 	{
 	public:
-		static const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
+		static UE_API const FAudioAnalyzerRackUnitTypeInfo RackUnitTypeInfo;
 		
-		FAudioLoudnessMeter(const FAudioLoudnessMeterParams& Params);
-		~FAudioLoudnessMeter();
+		UE_API FAudioLoudnessMeter(const FAudioLoudnessMeterParams& Params);
+		UE_API ~FAudioLoudnessMeter();
 
 		// Begin IAudioAnalyzerRackUnit overrides.
-		virtual void SetAudioBusInfo(const FAudioBusInfo& AudioBusInfo) override;
-		virtual TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args) const override;
+		UE_API virtual void SetAudioBusInfo(const FAudioBusInfo& AudioBusInfo) override;
+		UE_API virtual TSharedRef<SDockTab> SpawnTab(const FSpawnTabArgs& Args) const override;
 		// End IAudioAnalyzerRackUnit overrides.
 
 	private:
@@ -104,3 +106,5 @@ namespace AudioWidgets
 		bool bUseExternalAudioBus = false;
 	};
 } // namespace AudioWidgets
+
+#undef UE_API

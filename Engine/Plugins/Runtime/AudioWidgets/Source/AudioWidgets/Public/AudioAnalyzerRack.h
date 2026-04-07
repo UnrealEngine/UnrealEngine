@@ -85,6 +85,9 @@ namespace AudioWidgets
 
 			/** An Editor Settings class can be provided for rack units that require one for saving settings. */
 			const UClass* EditorSettingsClass = nullptr;
+
+			/** Rack unit type names to exclude from the rack (they won't appear in the menu or layout). */
+			TSet<FName> ExcludedRackUnitTypes;
 		};
 
 		UE_API FAudioAnalyzerRack(const FRackConstructParams& Params);
@@ -113,6 +116,7 @@ namespace AudioWidgets
 		TSharedRef<IAudioAnalyzerRackUnit> MakeRackUnit(FName RackUnitTypeName);
 
 		FName TabManagerLayoutName;
+		TSet<FName> ExcludedRackUnitTypes;
 
 		TStrongObjectPtr<UAudioBus> AudioBus;
 		FAudioAnalyzerRackUnitConstructParams RackUnitConstructParams;
