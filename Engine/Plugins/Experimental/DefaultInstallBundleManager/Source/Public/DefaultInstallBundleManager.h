@@ -835,10 +835,14 @@ protected:
 
 protected:
 	// Analytics
-	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;
+	TSharedPtr<IAnalyticsProviderET> AnalyticsProvider;	// use SetAnalyticsProvider() to update!
 	TSharedRef<InstallBundleUtil::FContentRequestStatsMap> StatsMap;
 	TMap<FName, FBundleRequestCompleteInfo> BundleRequestCompleteInfoMap;	// BundleName as key
 	TMap<FName, TArray<FInstallBundleChunkDownloadInfo> > ChunkDownloadInfoMap;	// BundleName as key
+
+	// Only to be called on the game thread, updates already initialized bundles with the new analytics provider,
+	// and sets the new provider internally.
+	UE_API void SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> NewAnalyticsProvider);
 };
 
 

@@ -5538,6 +5538,25 @@ bool FDefaultInstallBundleManager::CopyReportTo(FInstallManagerBundleReport& Rep
 	return true;
 }
 
+void FDefaultInstallBundleManager::SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> NewAnalyticsProvider)
+{
+	check(IsInGameThread());
+	if (AnalyticsProvider == NewAnalyticsProvider)
+	{
+		return;
+	}
+
+	AnalyticsProvider = NewAnalyticsProvider;
+
+	for (const TPair<FInstallBundleSourceType, TSharedPtr<IInstallBundleSource>>& Pair : BundleSources)
+	{
+		if (Pair.Value.IsValid())
+		{
+			Pair.Value->SetAnalyticsProvider(AnalyticsProvider);
+		}
+	}
+}
+
 const TCHAR* LexToString(FDefaultInstallBundleManager::EContentRequestBatch Val)
 {
 	static const TCHAR* Strings[] =

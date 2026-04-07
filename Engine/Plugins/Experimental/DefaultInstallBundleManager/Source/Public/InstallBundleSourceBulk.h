@@ -54,6 +54,11 @@ public:
 
 	UE_API virtual void SetErrorSimulationCommands(const FString& CommandLine) override;
 
+	virtual void SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> NewAnalyticsProvider) override
+	{
+		AnalyticsProvider = NewAnalyticsProvider;
+	}
+
 	//Function that loads BulkBundleBuild information from a generated BulkBuildBundleIni instead of applying reg-ex at runtime
 	//Returns true if BulkBundleBuild.ini existed and was parsed successfully, false otherwise
 	//Removes any loaded entries from InOutFileList

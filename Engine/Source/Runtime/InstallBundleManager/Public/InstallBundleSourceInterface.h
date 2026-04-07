@@ -162,6 +162,9 @@ public:
 	virtual void SetBundleRequestStartedDelegate(FInstallBundleRequestStartedDelegate Delegate) {}
 	virtual void SetBundleRequestCompletedDelegate(FInstallBundleRequestCompletedDelegate Delegate) {}
 
+	// Called on the game thread whenever a new analytics provider is to be used than the one passed to Init()
+	virtual void SetAnalyticsProvider(TSharedPtr<IAnalyticsProviderET> AnalyticsProvider) = 0;
+
 private:
 	TArray<FBuildInstallerStat> EmptyStats;
 };
