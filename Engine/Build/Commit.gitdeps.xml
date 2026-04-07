@@ -115375,6 +115375,7 @@
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/Dataflow/Templates/DF_GroomStrandsLinearSkinningTemplate.uasset" Hash="0cf361433a0652320e078b9ac6f482e8277170b4" />
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/Dataflow/Templates/DF_GroomStrandsSplineSkinningTemplate.uasset" Hash="413cac4e208557c35f5e83fb154b7d08e4621950" />
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/Dataflow/Templates/DF_GroomStrandsTemplate.uasset" Hash="eaaf51e219189c4c3acb14888f6b8db1b6769f91" />
+    <File Name="Engine/Plugins/Runtime/HairStrands/Content/Dataflow/Templates/DF_Hair_JointCreation_Template.uasset" Hash="dbb2906fd11d3bd6d6351c95858b0e2406d28892" />
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/Deformers/DG_DefaultSolver.uasset" Hash="c9c53d8e17c37055c2e1de48e98d9af9d7b98685" />
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/Deformers/DG_GuidesBinding.uasset" Hash="c9288412bf20b0fb0cfe7e49164e3d599e0e7162" />
     <File Name="Engine/Plugins/Runtime/HairStrands/Content/Deformers/DG_GuidesSkinning.uasset" Hash="d71f669223b5da58282150985910b4fa3c7e5f37" />
@@ -227842,6 +227843,7 @@
     <Blob Hash="dbaff32947055c1dc8f4e7c453384be1423ca435" Size="5893" PackHash="7cb23efae159f6bbbee8c33c8900388f9da6948d" PackOffset="392818" />
     <Blob Hash="dbb1e0c83852b33c47fee6e762133f804d84f453" Size="46574" PackHash="205eea05981995597019b1b906792367f609251c" PackOffset="334023" />
     <Blob Hash="dbb2224149a49fd35467651a38fc0d9cc1e995d7" Size="911" PackHash="320c337fca2202b33d589de8cc832ad77bf826eb" PackOffset="912249" />
+    <Blob Hash="dbb2906fd11d3bd6d6351c95858b0e2406d28892" Size="31353" PackHash="5816f2310cf7cba106653328cb47119d9c56e026" PackOffset="8" />
     <Blob Hash="dbb41559accfaf56e56ac51ffa6c4a368e7a3c35" Size="208145" PackHash="dadc6420cdc16fc44f85687be3623a7cd57930eb" PackOffset="247511" />
     <Blob Hash="dbb469b4d25dd1dd023ac03a74e575a1d76706ca" Size="690" PackHash="015adc64cfbaecfa357cacd8ba80b70de10c7ed9" PackOffset="1504402" />
     <Blob Hash="dbb53d047e82fc6901f8fb77e57d84d0f67a6b9d" Size="6342" PackHash="661d5831628d75409680af64dc11d77975d97034" PackOffset="1769881" />
@@ -245271,6 +245273,7 @@
     <Pack Hash="580b0d38cd1ff7f753e155e9475c0f840065bab9" Size="2097156" CompressedSize="454779" RemotePath="UnrealEngine-31090618" />
     <Pack Hash="580ba2714339f392ecc9032d4d094b34e077a34b" Size="3886614" CompressedSize="1117271" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="580d18257611b4389738f0cd68956902016f6a75" Size="2095992" CompressedSize="299458" RemotePath="UnrealEngine-31870309" />
+    <Pack Hash="5816f2310cf7cba106653328cb47119d9c56e026" Size="31361" CompressedSize="7690" RemotePath="UnrealEngine-52484608" />
     <Pack Hash="58180a5ea2b21d854202c21be9cfafed8610e3bd" Size="2088968" CompressedSize="441763" RemotePath="UnrealEngine-51469752" />
     <Pack Hash="582224afc575276439c430ccb67a0eae633107dc" Size="2074210" CompressedSize="510290" RemotePath="UnrealEngine-25357016" />
     <Pack Hash="582572864ce2a9efc21c9a830d9215fd01dc7a3b" Size="2089693" CompressedSize="1341160" RemotePath="UnrealEngine-36675510" />
