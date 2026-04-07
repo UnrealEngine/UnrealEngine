@@ -80,10 +80,6 @@ protected:
 	AVALANCHEFUNCTIONALTEST_API virtual void RequestScreenshot() override;
 	AVALANCHEFUNCTIONALTEST_API virtual void OnScreenShotCaptured(int32 InSizeX, int32 InSizeY, const TArray<FColor>& InImageData) override;
 
-	// Override to flush pending Niagara shader compilation before cleanup,
-	// preventing async tasks from holding dangling weak pointers to GC'd UNiagaraSystem objects.
-	AVALANCHEFUNCTIONALTEST_API virtual void FinishTest(EFunctionalTestResult TestResult, const FString& Message) override;
-
 private:
 	/**
 	 * Checks if the specified actor is fully initialized and ready for screenshot.

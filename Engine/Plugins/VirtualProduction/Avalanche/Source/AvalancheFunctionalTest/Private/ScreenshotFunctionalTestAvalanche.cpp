@@ -7,8 +7,6 @@
 #include "Tests/AutomationCommon.h"
 #include "UnrealClient.h"
 #include "NiagaraComponent.h"
-#include "NiagaraSystem.h"
-#include "UObject/UObjectIterator.h"
 #include "NiagaraSystemInstanceController.h"
 #include "Components/PrimitiveComponent.h"
 
@@ -180,64 +178,6 @@ bool AScreenshotFunctionalTestAvalanche::IsReady_Implementation()
 		*GetName(), *Actor->GetName(), ElapsedWaitTime);
 
 	return true;
-}
-
-void AScreenshotFunctionalTestAvalanche::FinishTest(EFunctionalTestResult TestResult, const FString& Message)
-{
-	// Drain all pending Niagara CPU compilation tasks before actor cleanup.
-	// FNiagaraPlatformSet::RefreshScalability() can trigger async RequestCompile during the
-	// test tick. If the Cloner actor is destroyed while a FNiagaraSystemCompilationTask is
-	// still in-flight, DigestSystemInfo() dereferences a null TWeakObjectPtr<UNiagaraSystem>
-	// (EmitterHandles at offset 0x390) -> EXCEPTION_ACCESS_VIOLATION.
-	if (UWorld* World = GetWorld())
-	{
-		int32 NumSystemsDrained = 0;
-		int32 NumSystemsChecked = 0;
-
-		for (TObjectIterator<UNiagaraComponent> It; It; ++It)
-		{
-			UNiagaraComponent* NiagaraComp = *It;
-			if (!IsValid(NiagaraComp) || NiagaraComp->GetWorld() != World)
-			{
-				continue;
-			}
-
-			if (UNiagaraSystem* NiagaraSystem = NiagaraComp->GetAsset())
-			{
-				++NumSystemsChecked;
-				const bool bHadPendingCompilation = NiagaraSystem->HasOutstandingCompilationRequests(false);
-
-				if (bHadPendingCompilation)
-				{
-					UE_LOG(LogScreenshotAvalanche, Log,
-						TEXT("[FinishTest] '%s' — NiagaraSystem '%s' (component '%s') has pending CPU compilation, draining..."),
-						*GetName(), *NiagaraSystem->GetName(), *NiagaraComp->GetName());
-
-					NiagaraSystem->WaitForCompilationComplete(false, false);
-					++NumSystemsDrained;
-
-					UE_LOG(LogScreenshotAvalanche, Log,
-						TEXT("[FinishTest] '%s' — NiagaraSystem '%s' compilation drained. Still outstanding after wait: %s"),
-						*GetName(), *NiagaraSystem->GetName(),
-						NiagaraSystem->HasOutstandingCompilationRequests(false) ? TEXT("YES (unexpected)") : TEXT("no"));
-				}
-			}
-		}
-
-		UE_LOG(LogScreenshotAvalanche, Log,
-			TEXT("[FinishTest] '%s' — checked %d NiagaraSystem(s), drained %d with pending compilation."),
-			*GetName(), NumSystemsChecked, NumSystemsDrained);
-
-		if (NumSystemsDrained == 0)
-		{
-			UE_LOG(LogScreenshotAvalanche, Verbose,
-				TEXT("[FinishTest] '%s' — no pending Niagara compilation found. If this test still crashes with "
-				     "EXCEPTION_ACCESS_VIOLATION in DigestSystemInfo, RefreshScalability may have fired after this drain."),
-				*GetName());
-		}
-	}
-
-	Super::FinishTest(TestResult, Message);
 }
 
 bool AScreenshotFunctionalTestAvalanche::IsActorFullyInitialized(AActor* Actor) const
