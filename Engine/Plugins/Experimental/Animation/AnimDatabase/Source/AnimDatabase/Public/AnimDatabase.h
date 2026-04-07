@@ -1077,7 +1077,7 @@ private:
 };
 
 /** Function for stripping unused bone-tracks from the AnimSequence to reduce the file size on desk  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Strip Unused Bone Tracks"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Strip Unused Bone Tracks Function"))
 class UAnimDatabaseFunction_StripUnusedBoneTracks : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1094,7 +1094,7 @@ public:
 };
 
 /** Function for exporting the given ranges as BVH  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export to BVH"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export to BVH Function"))
 class UAnimDatabaseFunction_ExportBVH : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1123,7 +1123,7 @@ public:
 };
 
 /** Function for importing from BVH  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Import from BVH"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Import from BVH Function"))
 class UAnimDatabaseFunction_ImportBVH : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1160,7 +1160,7 @@ public:
 };
 
 /** Function for exporting all AnimNotifies and AnimNotifyStates from the given animations  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export Notifies"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export Notifies Function"))
 class UAnimDatabaseFunction_ExportNotifies : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1185,7 +1185,7 @@ public:
 };
 
 /** Function for importing AnimNotifies and AnimNotifyStates onto the given animations  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Import Notifies"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Import Notifies Function"))
 class UAnimDatabaseFunction_ImportNotifies : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1206,7 +1206,7 @@ public:
 };
 
 /** Function for removing AnimNotifies and AnimNotifyStates from the given animations  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove Notifies"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove Notifies Function"))
 class UAnimDatabaseFunction_RemoveNotifies : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1221,7 +1221,7 @@ public:
 };
 
 /** Function for placing IK bones at the correct hand and foot locations  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Update IK Bones"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Update IK Bones Function"))
 class UAnimDatabaseFunction_UpdateIKBones : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1274,7 +1274,7 @@ public:
 };
 
 /** Function for computing the root transform using the look-at direction  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Root from Look-At"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Root from Look-At Function"))
 class UAnimDatabaseFunction_SetRootFromLookAt : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1353,7 +1353,7 @@ public:
 };
 
 /** Function for baking root motion into the pelvis  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bake Root Motion into Pelvis"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bake Root Motion into Pelvis Function"))
 class UAnimDatabaseFunction_BakeRootMotionIntoPelvis : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1380,7 +1380,7 @@ public:
 };
 
 /** Function for making the root motion start at the origin for all the provided ranges  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Make Root Start at Origin"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Make Root Start at Origin Function"))
 class UAnimDatabaseFunction_MakeRootStartAtOrigin : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1404,7 +1404,7 @@ public:
 };
 
 /** Function for exporting ranges to AnimSequences  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export to Anim Sequences"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export to Anim Sequences Function"))
 class UAnimDatabaseFunction_ExportToAnimSequences : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1434,7 +1434,7 @@ public:
 };
 
 /** Function for exporting root motion from the given animations  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export Root Motion"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export Root Motion Function"))
 class UAnimDatabaseFunction_ExportRootMotion : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1463,7 +1463,7 @@ public:
 };
 
 /** Function for making ranges looping  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Make Looped"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Make Looped Function"))
 class UAnimDatabaseFunction_MakeLooped : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1493,7 +1493,7 @@ public:
 };
 
 /** Function for patching ranges  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Patch Bones"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Patch Bones Function"))
 class UAnimDatabaseFunction_PatchBones : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1523,7 +1523,7 @@ public:
 };
 
 /** Function for setting to the reference pose  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set to Reference Pose"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set to Reference Pose Function"))
 class UAnimDatabaseFunction_SetToReferencePose : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1550,7 +1550,7 @@ public:
 };
 
 /** Function for applying a transform to a bone  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Apply Transform"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Apply Transform Function"))
 class UAnimDatabaseFunction_BoneApplyTransform : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1580,7 +1580,7 @@ public:
 };
 
 /** Function for adding AnimNotifyStates from a reference object  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Anim Notify State"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Anim Notify State Function"))
 class UAnimDatabaseFunction_AddAnimNotifyState : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1610,7 +1610,7 @@ public:
 };
 
 /** Function that can execute a sequence of sub-functions  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Sequence"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Sequence Function"))
 class UAnimDatabaseFunction_Sequence : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1634,7 +1634,7 @@ public:
 };
 
 /** Function for adding an AnimNotify from a frame function  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Anim Notify at Frames"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Anim Notify at Frames Function"))
 class UAnimDatabaseFunction_AddAnimNotifyAtFrames : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1667,7 +1667,7 @@ public:
 };
 
 /** Function for adding an AnimNotifyState from a frame ranges function  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Anim Notify State at Frame Ranges"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Anim Notify State at Frame Ranges Function"))
 class UAnimDatabaseFunction_AddAnimNotifyStateAtFrameRanges : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1700,7 +1700,7 @@ public:
 };
 
 /** Function for adding a curve from a frame attribute function  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Curve from Frame Attribute"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Curve from Frame Attribute Function"))
 class UAnimDatabaseFunction_AddCurveFromFrameAttribute : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1733,7 +1733,7 @@ public:
 };
 
 /** Function for processing contacts */
-UCLASS(BlueprintType, Blueprintable, DontCollapseCategories, meta = (DisplayName = "Process Contacts"))
+UCLASS(BlueprintType, Blueprintable, DontCollapseCategories, meta = (DisplayName = "Process Contacts Function"))
 class UAnimDatabaseFunction_ProcessContacts : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -1914,7 +1914,7 @@ public:
 
 
 /** Function for generating phase curves from another source */
-UCLASS(BlueprintType, Blueprintable, DontCollapseCategories, meta = (DisplayName = "Process Phase Curves"))
+UCLASS(BlueprintType, Blueprintable, DontCollapseCategories, meta = (DisplayName = "Process Phase Curves Function"))
 class UAnimDatabaseFunction_ProcessPhaseCurves : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -2006,7 +2006,7 @@ public:
 
 
 /** Function for setting a bone local transform from frame attribute function  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Bone Local Transform from Frame Attribute"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Bone Local Transform from Frame Attribute Function"))
 class UAnimDatabaseFunction_SetBoneLocalTransformFromFrameAttribute : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -2033,7 +2033,7 @@ public:
 };
 
 /** Function for setting a bone global transform from frame attribute function  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Bone Global Transform from Frame Attribute"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Bone Global Transform from Frame Attribute Function"))
 class UAnimDatabaseFunction_SetBoneGlobalTransformFromFrameAttribute : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -2069,7 +2069,7 @@ enum class EAnimDatabaseBoneSpace : uint8
 };
 
 /** Copy bone transforms from certain bones to others  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Copy Bones"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Copy Bones Function"))
 class UAnimDatabaseFunction_CopyBones : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -2098,7 +2098,7 @@ public:
 };
 
 /** Reset bone transforms to the reference pose  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Reset Bones"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Reset Bones Function"))
 class UAnimDatabaseFunction_ResetBones : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -2122,7 +2122,7 @@ public:
 };
 
 /** Function to set bone to root location at frame  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Bone to Root Transform at Frames"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Bone to Root Transform at Frames Function"))
 class UAnimDatabaseFunction_SetBoneToRootTransformAtFrames : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -2149,7 +2149,7 @@ public:
 };
 
 /** Function to adjust neck rotation to remove potential artifacts after retargeting */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Adjust Neck Rotation"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Adjust Neck Rotation Function"))
 class UAnimDatabaseFunction_AdjustNeckRotation : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -2198,7 +2198,7 @@ public:
 };
 
 /** Function to remove foot ground penetration */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove Foot Ground Penetration"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Remove Foot Ground Penetration Function"))
 class UAnimDatabaseFunction_RemoveFootGroundPenetration : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -2251,7 +2251,7 @@ public:
 };
 
 /** Computes various statistics about the provided ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Statistics"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Statistics Function"))
 class UAnimDatabaseFunction_Statistics : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -2276,7 +2276,7 @@ public:
 };
 
 /** Computes various stats about root speeds for the provide frame ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Speed Statistics"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Speed Statistics Function"))
 class UAnimDatabaseFunction_SpeedStatistics : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -2327,7 +2327,7 @@ public:
 };
 
 /** Computes various statistics regarding transitions given by the provided FrameRanges  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Transition Statistics"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Transition Statistics Function"))
 class UAnimDatabaseFunction_TransitionStatistics : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
@@ -2427,7 +2427,7 @@ public:
 };
 
 /** Debug Draw class for drawing contact curves */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Curves"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Curves Debug Draw"))
 class UAnimDatabaseDebugDraw_ContactCurves : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
@@ -2489,7 +2489,7 @@ public:
 
 
 /** Debug Draw class for multiple other debug drawers */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Multi"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Multi Debug Draw"))
 class UAnimDatabaseDebugDraw_Multi : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
@@ -2526,7 +2526,7 @@ public:
 };
 
 /** Debug Draw class for drawing root orientation */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Orientation"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Orientation Debug Draw"))
 class UAnimDatabaseDebugDraw_RootOrientation : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
@@ -2569,7 +2569,7 @@ public:
 };
 
 /** Debug Draw class for drawing the current movement direction */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Movement Direction"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Movement Direction Debug Draw"))
 class UAnimDatabaseDebugDraw_MovementDirection : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
@@ -2624,7 +2624,7 @@ public:
 };
 
 /** Debug Draw the transform of the given bone */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Transform"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Transform Debug Draw"))
 class UAnimDatabaseDebugDraw_BoneTransform : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
@@ -2672,7 +2672,7 @@ public:
 
 
 /** Debug Draw a bone attachment such as a prop */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Attachment"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Attachment Debug Draw"))
 class UAnimDatabaseDebugDraw_BoneAttachment : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
@@ -2735,7 +2735,7 @@ public:
 };
 
 /** Debug Draw class for drawing root velocities */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Velocity"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Velocity Debug Draw"))
 class UAnimDatabaseDebugDraw_RootVelocity : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()
@@ -2785,7 +2785,7 @@ public:
 
 
 /** Debug Draw class for drawing a chair at the attach bone */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Chair on Attach"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Chair on Attach Debug Draw"))
 class UAnimDatabaseDebugDraw_ChairOnAttach : public UAnimDatabaseDebugDraw
 {
 	GENERATED_BODY()

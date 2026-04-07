@@ -2007,7 +2007,7 @@ public:
 };
 
 /** Computes a bool Frame Attribute for the given Frame Ranges  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Ranges"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Ranges Frame Attribute"))
 class UAnimDatabaseFrameAttributeFunction_FrameRanges : public UAnimDatabaseFrameAttributeFunction
 {
 	GENERATED_BODY()
@@ -2024,7 +2024,7 @@ public:
 };
 
 /** Computes an Attribute for the given Frame Ranges  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Filter"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Filter Frame Attribute"))
 class UAnimDatabaseFrameAttributeFunction_Filter : public UAnimDatabaseFrameAttributeFunction
 {
 	GENERATED_BODY()
@@ -2045,7 +2045,7 @@ public:
 };
 
 /** Finds all the potential outlier frame ranges in a database */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Outliers"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Outliers Frame Attribute"))
 class UAnimDatabaseFrameRangesFunction_Outliers : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -2094,7 +2094,7 @@ public:
 };
 
 /** Computes a contact curve attribute */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Curve"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Curve Frame Attribute"))
 class UAnimDatabaseFrameAttributeFunction_ContactCurve : public UAnimDatabaseFrameAttributeFunction
 {
 	GENERATED_BODY()
@@ -2138,7 +2138,7 @@ public:
 };
 
 /** Computes contact frames */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Frames"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Frames Frame Attribute"))
 class UAnimDatabaseFramesFunction_ContactFrames : public UAnimDatabaseFramesFunction
 {
 	GENERATED_BODY()
@@ -2182,7 +2182,7 @@ public:
 };
 
 /** Computes a contact event attribute */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Event"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Event Frame Attribute"))
 class UAnimDatabaseFrameAttributeFunction_ContactEvent : public UAnimDatabaseFrameAttributeFunction
 {
 	GENERATED_BODY()
@@ -2226,7 +2226,7 @@ public:
 };
 
 /** Fits a transform to the given locations and directions */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Fit Transform"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Fit Transform Frame Attribute"))
 class UAnimDatabaseFrameAttributeFunction_FitTransform : public UAnimDatabaseFrameAttributeFunction
 {
 	GENERATED_BODY()
@@ -2271,7 +2271,7 @@ public:
 };
 
 /** Computes a bone global transform attribute */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Global Transform"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Global Transform Frame Attribute"))
 class UAnimDatabaseFrameAttributeFunction_BoneGlobalTransform : public UAnimDatabaseFrameAttributeFunction
 {
 	GENERATED_BODY()
@@ -2292,7 +2292,7 @@ public:
 };
 
 /** Computes a bone global transform attribute relative to another  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Relative Transform"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Relative Transform Frame Attribute"))
 class UAnimDatabaseFrameAttributeFunction_BoneRelativeTransform : public UAnimDatabaseFrameAttributeFunction
 {
 	GENERATED_BODY()
@@ -2313,7 +2313,7 @@ public:
 };
 
 /** Computes a bone global location attribute */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Global Location"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Global Location Frame Attribute"))
 class UAnimDatabaseFrameAttributeFunction_BoneGlobalLocation : public UAnimDatabaseFrameAttributeFunction
 {
 	GENERATED_BODY()
@@ -2334,7 +2334,7 @@ public:
 };
 
 /** Computes a bone global direction attribute */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Global Direction"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Global Direction Frame Attribute"))
 class UAnimDatabaseFrameAttributeFunction_BoneGlobalDirection : public UAnimDatabaseFrameAttributeFunction
 {
 	GENERATED_BODY()
@@ -2355,7 +2355,7 @@ public:
 };
 
 /** Computes a bone velocity magnitude attribute */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Global Linear Velocity Magnitude"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Global Linear Velocity Magnitude Frame Attribute"))
 class UAnimDatabaseFrameAttributeFunction_BoneGlobalLinearVelocityMagnitude : public UAnimDatabaseFrameAttributeFunction
 {
 	GENERATED_BODY()
@@ -2372,7 +2372,7 @@ public:
 };
 
 /** Filter a frame attribute using a gaussian smoothing filter */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Gaussian Smoothing Filter"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Gaussian Smoothing Filter Frame Attribute"))
 class UAnimDatabaseFrameAttributeFunction_GaussianSmoothingFilter : public UAnimDatabaseFrameAttributeFunction
 {
 	GENERATED_BODY()
@@ -2393,7 +2393,7 @@ public:
 };
 
 /** Filter frame ranges with a majority vote filter */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Majority Vote Filter"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Majority Vote Filter Frame Attribute"))
 class UAnimDatabaseFrameRangesFunction_MajorityVoteFilter : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -2416,7 +2416,7 @@ public:
 };
 
 /** Frame ranges where the character is moving in the given direction */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Moving in Direction"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Moving in Direction Frame Attribute"))
 class UAnimDatabaseFrameRangesFunction_MovingInDirection : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -2441,7 +2441,7 @@ public:
 };
 
 /** Frame ranges where the root linear velocity magnitude is below some threshold */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Linear Velocity Below Threshold"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Linear Velocity Below Threshold Frame Attribute"))
 class UAnimDatabaseFrameRangesFunction_RootLinearVelocityBelowThreshold : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -2457,7 +2457,7 @@ public:
 };
 
 /** Frame ranges where the root linear velocity magnitude is above some threshold */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Linear Velocity Above Threshold"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Linear Velocity Above Threshold Frame Attribute"))
 class UAnimDatabaseFrameRangesFunction_RootLinearVelocityAboveThreshold : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()

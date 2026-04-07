@@ -233,7 +233,7 @@ public:
 };
 
 /** Returns the empty set of Frames */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Empty"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Empty Frames"))
 class UAnimDatabaseFramesFunction_Empty : public UAnimDatabaseFramesFunction
 {
 	GENERATED_BODY()
@@ -244,7 +244,7 @@ public:
 };
 
 /** Finds all the frames for a given Anim Notify Class */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify Frames"))
 class UAnimDatabaseFramesFunction_AnimNotify : public UAnimDatabaseFramesFunction
 {
 	GENERATED_BODY()
@@ -260,7 +260,7 @@ public:
 };
 
 /** Finds all the frames for all Anim Notifies on a given track */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notifies on Track"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notifies on Track Frames"))
 class UAnimDatabaseFramesFunction_AnimNotifiesOnTrack : public UAnimDatabaseFramesFunction
 {
 	GENERATED_BODY()
@@ -276,7 +276,7 @@ public:
 };
 
 /** Finds all the frames for a given Sync Marker */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Sync Marker"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Sync Marker Frames"))
 class UAnimDatabaseFramesFunction_SyncMarker : public UAnimDatabaseFramesFunction
 {
 	GENERATED_BODY()
@@ -292,7 +292,7 @@ public:
 };
 
 /** Finds all the frames at the start of the given frame ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Range Starts"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Range Start Frames"))
 class UAnimDatabaseFramesFunction_FrameRangeStarts : public UAnimDatabaseFramesFunction
 {
 	GENERATED_BODY()
@@ -308,7 +308,7 @@ public:
 };
 
 /** Finds all the frames at the end of the given frame ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Range Ends"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Range End Frames"))
 class UAnimDatabaseFramesFunction_FrameRangeEnds : public UAnimDatabaseFramesFunction
 {
 	GENERATED_BODY()
@@ -789,7 +789,7 @@ public:
 };
 
 /** Returns the empty set of frame ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Empty"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Empty Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Empty : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -800,7 +800,7 @@ public:
 };
 
 /** Returns the Frame Ranges given as input */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Identity"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Identity Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Identity : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -811,7 +811,7 @@ public:
 };
 
 /** Returns the Frame Ranges given by a set of frames */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frames"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frames Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Frames : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -825,7 +825,7 @@ public:
 };
 
 /** Ignores the frames given as input and returns all the frame ranges in the database */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "All"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "All Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_All : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -836,7 +836,7 @@ public:
 };
 
 /** Finds all the frame ranges that are mirrored */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Mirrored"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Mirrored Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Mirrored : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -847,7 +847,7 @@ public:
 };
 
 /** Finds all the frame ranges that are not mirrored */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Not Mirrored"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Not Mirrored Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_NotMirrored : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -858,7 +858,7 @@ public:
 };
 
 /** Finds all the frame ranges that have root motion enabled */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Motion Enabled"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Motion Enabled Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_RootMotionEnabled : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -869,7 +869,7 @@ public:
 };
 
 /** Finds all the frame ranges that have root motion disabled */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Motion Disabled"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Motion Disabled Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_RootMotionDisabled : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -880,7 +880,7 @@ public:
 };
 
 /** Finds all the frame ranges that have force root lock enabled */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Force Root Lock Enabled"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Force Root Lock Enabled Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_ForceRootLockEnabled : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -891,7 +891,7 @@ public:
 };
 
 /** Finds all the frame ranges that have force root lock disabled */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Force Root Lock Disabled"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Force Root Lock Disabled Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_ForceRootLockDisabled : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -902,7 +902,7 @@ public:
 };
 
 /** Finds all the frame ranges that are looped */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Looped"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Looped Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Looped : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -913,7 +913,7 @@ public:
 };
 
 /** Finds all the frame ranges that are not looped */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Not Looped"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Not Looped Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_NotLooped : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -924,7 +924,7 @@ public:
 };
 
 /** Finds all the frame ranges corresponding to the given Anim Sequence */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Sequence"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Sequence Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AnimSequence : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -940,7 +940,7 @@ public:
 };
 
 /** Finds all the frame ranges corresponding to the given Anim Sequences */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Sequences"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Sequences Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AnimSequences : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -956,7 +956,7 @@ public:
 };
 
 /** Finds all the frame ranges with a given Anim Notify Class */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AnimNotify : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -972,7 +972,7 @@ public:
 };
 
 /** Finds all the frame ranges with a given Sync Marker */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Sync Marker"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Sync Marker Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_SyncMarker : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -988,7 +988,7 @@ public:
 };
 
 /** Finds all the frame ranges with a given Anim Notify State Class */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AnimNotifyState : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1004,7 +1004,7 @@ public:
 };
 
 /** Finds all the frame ranges which do not have the given Anim Notify State Class active */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State Not Active"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State Not Active Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AnimNotifyStateNotActive : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1020,7 +1020,7 @@ public:
 };
 
 /** Finds all the frame ranges with any of the given Anim Notify State Classes */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State Union"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State Union Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AnimNotifyStateUnion : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1036,7 +1036,7 @@ public:
 };
 
 /** Finds all the frame ranges with all of the given Anim Notify State Classes */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State Intersection"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State Intersection Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AnimNotifyStateIntersection : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1052,7 +1052,7 @@ public:
 };
 
 /** Finds all the frame ranges with a given Anim Notify State classes for mirrored and un-mirrored sequences */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State with Mirrored"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State with Mirrored Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AnimNotifyStateWithMirrored : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1071,7 +1071,7 @@ public:
 };
 
 /** Finds all the frame ranges with the given sub-string in the name */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Contains"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Contains Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AssetNameContains : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1087,7 +1087,7 @@ public:
 };
 
 /** Finds all the frame ranges with any of the given sub-strings in the name */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Contains One Of"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Contains One Of Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AssetNameContainsOneOf : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1103,7 +1103,7 @@ public:
 };
 
 /** Finds all the frame ranges with the given sub-string in the package */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Package Contains"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Package Contains Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AssetPackageContains : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1119,7 +1119,7 @@ public:
 };
 
 /** Finds all the frame ranges with any of the given sub-strings in the package */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Package Contains One Of"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Package Contains One Of Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AssetPackageContainsOneOf : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1135,7 +1135,7 @@ public:
 };
 
 /** Finds all the frame ranges that start with the given sub-string in the name */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Starts With"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Starts With Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AssetNameStartsWith : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1151,7 +1151,7 @@ public:
 };
 
 /** Finds all the frame ranges that start with any of the given sub-strings in the name */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Starts with One Of"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Name Starts With One Of Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_AssetNameStartsWithOneOf : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1167,7 +1167,7 @@ public:
 };
 
 /** Applies a sequence of FrameRangesFunctions to filter ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Filter"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Filter Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Filter : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1183,7 +1183,7 @@ public:
 };
 
 /** Returns all the frame ranges in the database that are NOT given by the provided function  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Not"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Not Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Not : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1199,7 +1199,7 @@ public:
 };
 
 /** Finds all the frame ranges which are a union of the given sub-ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Union"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Union Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Union : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1215,7 +1215,7 @@ public:
 };
 
 /** Finds all the frame ranges which are an intersection of the given sub-ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Intersection"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Intersection Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Intersection : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1231,7 +1231,7 @@ public:
 };
 
 /** Finds all the frame ranges which are an difference of the given sub-ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Difference"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Difference Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Difference : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1247,7 +1247,7 @@ public:
 };
 
 /** Finds all the frame ranges which bounds another set of ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bounds"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bounds Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Bounds : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1263,7 +1263,7 @@ public:
 };
 
 /** Finds all the frame ranges which contain any part of the provided frame ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Intersects"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Intersects Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Intersects : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1279,7 +1279,7 @@ public:
 };
 
 /** Finds all the frame ranges which contain any part of the provided frames */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Intersects Frames"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Intersects Frames Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_IntersectsFrames : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1295,7 +1295,7 @@ public:
 };
 
 /** Finds all the frame ranges which bounds another set of frames */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bounds Frames"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bounds Frames Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_BoundsFrames : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1311,7 +1311,7 @@ public:
 };
 
 /** Frame ranges consisting of single frames spaced at a regular interval */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Interval"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Interval Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Interval : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1327,7 +1327,7 @@ public:
 };
 
 /** Trims the given frame ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Trim"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Trim Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Trim : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1351,7 +1351,7 @@ public:
 };
 
 /** Pads the given frame ranges */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Pad"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Pad Frame Ranges"))
 class UAnimDatabaseFrameRangesFunction_Pad : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()

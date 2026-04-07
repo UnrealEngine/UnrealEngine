@@ -753,7 +753,7 @@ public:
 
 
 /** Debug Draw class for drawing contact timings */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Timings"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Timings Debug Draw"))
 class UAnimGenAutoEncoderDebugDraw_ContactTimings : public UAnimGenAutoEncoderDebugDraw
 {
 	GENERATED_BODY()

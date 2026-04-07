@@ -57,7 +57,7 @@ public:
 };
 
 /** Behavior for uncontrolled generation. Produces a random-walk of the dataset. */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Uncontrolled"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Uncontrolled Behavior"))
 class UAnimGenBehavior_Uncontrolled : public UAnimGenBehavior
 {
 	GENERATED_BODY()
@@ -74,14 +74,14 @@ public:
 };
 
 /** Behavior for idling. */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Idle"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Idle Behavior"))
 class UAnimGenBehavior_Idle : public UAnimGenBehavior_Uncontrolled
 {
 	GENERATED_BODY()
 };
 
 /** Behavior for following a trajectory which can either be generated from Mover/CharacterMovementComponent or a path to follow */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Trajectory Follow"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Trajectory Follow Behavior"))
 class UAnimGenBehavior_TrajectoryFollow : public UAnimGenBehavior
 {
 	GENERATED_BODY()
@@ -133,7 +133,7 @@ public:
 };
 
 /** Behavior for following a velocity and angular velocity. More useful for offline generation. */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Velocity Follow"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Velocity Follow Behavior"))
 class UAnimGenBehavior_VelocityFollow : public UAnimGenBehavior
 {
 	GENERATED_BODY()
@@ -163,7 +163,7 @@ public:
 };
 
 /** Behavior for moving toward a target with an optional facing direction */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Move to Target"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Move to Target Behavior"))
 class UAnimGenBehavior_MoveToTarget : public UAnimGenBehavior
 {
 	GENERATED_BODY()
@@ -196,7 +196,7 @@ public:
  * Behavior for following a trajectory while also interacting with an object or prop. This is useful for networked prop interactions where the 
  * trajectory may be coming from a montage .
  */
-UCLASS(BlueprintType, Blueprintable, DontCollapseCategories, meta = (DisplayName = "Trajectory Interaction"))
+UCLASS(BlueprintType, Blueprintable, DontCollapseCategories, meta = (DisplayName = "Trajectory Interaction Behavior"))
 class UAnimGenBehavior_TrajectoryInteraction : public UAnimGenBehavior
 {
 	GENERATED_BODY()
@@ -268,7 +268,7 @@ public:
 };
 
 /** Behavior that allows a user to supply tags to control the style of a sub-behavior. */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Tagged"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Tagged Behavior"))
 class UAnimGenBehavior_Tagged : public UAnimGenBehavior
 {
 	GENERATED_BODY()
@@ -337,7 +337,7 @@ public:
 };
 
 /** Behavior made up of multiple other behaviors - user can also provide some tags to control the style. */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Multi"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Multi Behavior"))
 class UAnimGenBehavior_Multi : public UAnimGenBehavior
 {
 	GENERATED_BODY()
