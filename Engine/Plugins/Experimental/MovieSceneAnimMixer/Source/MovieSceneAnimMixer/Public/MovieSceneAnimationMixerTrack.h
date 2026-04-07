@@ -8,6 +8,7 @@
 #include "Decorations/IMovieSceneChannelDecoration.h"
 #include "Decorations/IMovieSceneSectionDecoration.h"
 #include "Decorations/IMovieSceneSectionProviderDecoration.h"
+#include "Decorations/IMovieSceneTrackDecoration.h"
 #include "EntitySystem/IMovieSceneEntityDecorator.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 #include "MovieSceneMixedAnimationTarget.h"
@@ -120,6 +121,8 @@ class UMovieSceneRootMotionSettingsDecoration
 	, public IMovieSceneChannelDecoration
 	, public IMovieSceneEntityDecorator
 	, public IMovieSceneSectionProviderDecoration
+	, public IMovieSceneSectionDecoration
+	, public IMovieSceneTrackDecoration
 {
 public:
 
@@ -135,6 +138,12 @@ public:
 
 	// IMovieSceneSectionProviderDecoration - provides an internal section when on a track
 	virtual TArrayView<TObjectPtr<UMovieSceneSection>> GetSections() override;
+
+	// IMovieSceneSectionDecoration - auto-creates Root Motion Target when added to a section
+	virtual void OnDecorationAdded(UMovieSceneSection* Section) override;
+
+	// IMovieSceneTrackDecoration - auto-creates Root Motion Target when added to a child track
+	virtual void OnDecorationAdded(UMovieSceneTrack* Track) override;
 
 	// Creates the internal host section when the decoration is added to a track
 	MOVIESCENEANIMMIXER_API void EnsureHostSection();

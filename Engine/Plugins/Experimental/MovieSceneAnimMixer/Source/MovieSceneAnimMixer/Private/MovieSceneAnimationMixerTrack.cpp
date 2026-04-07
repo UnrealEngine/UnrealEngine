@@ -89,6 +89,35 @@ UMovieSceneRootMotionSettingsDecoration::UMovieSceneRootMotionSettingsDecoration
 	});
 }
 
+void UMovieSceneRootMotionSettingsDecoration::OnDecorationAdded(UMovieSceneSection* Section)
+{
+	// When this Root Motion Settings decoration is added to a section that belongs
+	// to a mixer track, ensure the mixer track also has a Root Motion Target decoration.
+	if (UMovieSceneAnimationMixerTrack* MixerTrack = Section ? Section->GetTypedOuter<UMovieSceneAnimationMixerTrack>() : nullptr)
+	{
+		if (!MixerTrack->FindDecoration<UMovieSceneRootMotionTargetDecoration>())
+		{
+			MixerTrack->GetOrCreateDecoration<UMovieSceneRootMotionTargetDecoration>();
+		}
+	}
+}
+
+void UMovieSceneRootMotionSettingsDecoration::OnDecorationAdded(UMovieSceneTrack* Track)
+{
+	// When this Root Motion Settings decoration is added to a child track (e.g. Control Rig)
+	// within a mixer, ensure the mixer track also has a Root Motion Target decoration.
+	if (UMovieSceneAnimationTrackDecoration* TrackDecoration = Track ? Track->FindDecoration<UMovieSceneAnimationTrackDecoration>() : nullptr)
+	{
+		if (UMovieSceneAnimationMixerTrack* MixerTrack = TrackDecoration->MixerTrack)
+		{
+			if (!MixerTrack->FindDecoration<UMovieSceneRootMotionTargetDecoration>())
+			{
+				MixerTrack->GetOrCreateDecoration<UMovieSceneRootMotionTargetDecoration>();
+			}
+		}
+	}
+}
+
 EMovieSceneRootMotionTransformMode UMovieSceneRootMotionSettingsDecoration::GetRootTransformMode() const
 {
 	return (EMovieSceneRootMotionTransformMode)TransformMode.GetDefault().Get((uint8)EMovieSceneRootMotionTransformMode::Offset);
