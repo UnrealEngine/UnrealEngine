@@ -420,6 +420,8 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
+			Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// When cooking, only enumerate on-disk assets- avoids indeterministic results
+
 			TArray<FAssetData> AssetTagDefinitionAssets;
 			AssetRegistryModule.Get().GetAssets(Filter, AssetTagDefinitionAssets);
 
