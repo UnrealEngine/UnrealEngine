@@ -3029,6 +3029,7 @@ bool USkinnedMeshComponent::RequestReadbackRenderGeometry(TUniquePtr<FMeshDeform
 	
 	// These readback requests will be picked up by the deformer instance during CreateRenderStage/SendRenderDynamicData
 	GeometryReadbackRequests.Add(MoveTemp(InRequest));
+	MarkRenderDynamicDataDirty();
 	
 	return true;
 }

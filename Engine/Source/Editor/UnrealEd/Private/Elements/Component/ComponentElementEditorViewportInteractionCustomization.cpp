@@ -8,6 +8,7 @@
 #include "Editor.h"
 #include "EditorModeManager.h"
 #include "EditorSupportDelegates.h"
+#include "Components/SkinnedMeshComponent.h"
 #include "EditorGizmos/TransformGizmoInterfaces.h"
 
 #include "Toolkits/IToolkitHost.h"
@@ -99,6 +100,16 @@ bool FComponentElementEditorViewportInteractionCustomization::GetFocusBounds(con
 			{
 				return false;
 			}
+
+			// For components with an active deformer graph the true world-space vertex positions live in a GPU buffer
+			// and are not yet reflected in PrimitiveComponent::Bounds. Their real bounds have to be computed via an async GPU readback.
+#if WITH_EDITORONLY_DATA
+			const USkinnedMeshComponent* SkinnedMeshComponent = Cast<USkinnedMeshComponent>(PrimitiveComponent);
+			if (SkinnedMeshComponent && SkinnedMeshComponent->HasMeshDeformer())
+			{
+				return false;
+			}
+#endif
 
 			AActor* AlignActor = Component->GetOwner();
 			if (!AlignActor)

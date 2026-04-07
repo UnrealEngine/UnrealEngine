@@ -351,6 +351,7 @@ void FOptimusSkinnedMeshWriteDataProviderProxy::GetReadbackData(TArray<FReadback
 		{
 			GeometryReadback->GeometryReadbackRequests.Add(MoveTemp(Request));
 		}
+		GeometryReadbackRequests.Reset();
 		GeometryReadback->SkeletalMesh = SkeletalMeshAsset;
 		FSkeletalMeshObject* ReadbackMeshObject = FSkeletalMeshDeformerHelpers::GetSkeletalMeshObject(SceneInterface, ComponentId);
 		GeometryReadback->LodIndex = ReadbackMeshObject ? ReadbackMeshObject->GetLOD() : 0;
