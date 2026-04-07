@@ -17,9 +17,17 @@ FSummaryPersistFeedback::FSummaryPersistFeedback(
 	{
 		const FileSandboxCore::ESandboxFileChange Change = InFileActions[Index];
 		FileActions.Add(FPaths::ConvertRelativePathToFull(InPersistedFiles[Index]), Change);
-		
-		// We'll decrement it again if an error occurs. We assume errors should be rare.
-		switch (Change)
+	}
+}
+
+void FSummaryPersistFeedback::HandleSuccess(const TCHAR* InFilename)
+{
+	FString Abs = FPaths::ConvertRelativePathToFull(InFilename);
+	
+	const FileSandboxCore::ESandboxFileChange* FileChange = FileActions.Find(Abs);
+	if (ensure(FileChange))
+	{
+		switch (*FileChange)
 		{
 		case FileSandboxCore::ESandboxFileChange::Added: 
 			++Summary.Added;
@@ -39,26 +47,6 @@ FSummaryPersistFeedback::FSummaryPersistFeedback(
 void FSummaryPersistFeedback::HandleError(const TCHAR* InToFilename)
 {
 	FString Abs = FPaths::ConvertRelativePathToFull(InToFilename);
-	
-	const FileSandboxCore::ESandboxFileChange* FileChange = FileActions.Find(Abs);
-	if (ensure(FileChange))
-	{
-		switch (*FileChange)
-		{
-		case FileSandboxCore::ESandboxFileChange::Added: 
-			--Summary.Added;
-			break;
-		case FileSandboxCore::ESandboxFileChange::Removed:
-			--Summary.Deleted;
-			break;
-		case FileSandboxCore::ESandboxFileChange::Edited:
-			--Summary.Edited;
-			break;
-		case FileSandboxCore::ESandboxFileChange::None: [[fallthrough]];
-		default: ensure(false);
-		}
-	}
-	
 	Summary.FailedFiles.Emplace(MoveTemp(Abs));
 }
 }

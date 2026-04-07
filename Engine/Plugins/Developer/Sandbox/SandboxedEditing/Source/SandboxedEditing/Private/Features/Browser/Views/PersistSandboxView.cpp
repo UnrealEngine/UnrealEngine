@@ -86,7 +86,7 @@ namespace PersistViewDetail
 {
 static FText BuildErrorSubtext(const FileSandboxUI::FPersistSummary& InSummary)
 {
-	return FText::Format(LOCTEXT("Persist.SubText.WithErrorsFmt", "{0} persisted. {1} errors.\nSee log for details."), 
+	return FText::Format(LOCTEXT("Persist.SubText.WithErrorsFmt", "{0} persisted. {1} {0}|plural(one=error,other=errors).\nSee log for details."), 
 		InSummary.Edited + InSummary.Added + InSummary.Deleted,
 		InSummary.FailedFiles.Num()
 		);
@@ -95,9 +95,9 @@ static FText BuildSuccessSubtext(const FileSandboxUI::FPersistSummary& InSummary
 {
 	return FText::Format(
 		LOCTEXT("Persist.SubText.SuccessFmt", "{0}{1}{2}"),
-		InSummary.Edited > 0 ? FText::Format(LOCTEXT("Edited", "Edited {0} files.\n"), InSummary.Edited) : FText::GetEmpty(),
-		InSummary.Added > 0 ? FText::Format(LOCTEXT("Added", "Added {0} files.\n"), InSummary.Added) : FText::GetEmpty(),
-		InSummary.Deleted > 0 ? FText::Format(LOCTEXT("Removed", "Removed {0} files."), InSummary.Deleted) : FText::GetEmpty()
+		InSummary.Edited > 0 ? FText::Format(LOCTEXT("Edited", "Edited {0} {0}|plural(one=file,other=files).\n"), InSummary.Edited) : FText::GetEmpty(),
+		InSummary.Added > 0 ? FText::Format(LOCTEXT("Added", "Added {0} {0}|plural(one=file,other=files).\n"), InSummary.Added) : FText::GetEmpty(),
+		InSummary.Deleted > 0 ? FText::Format(LOCTEXT("Removed", "Removed {0} {0}|plural(one=file,other=files)."), InSummary.Deleted) : FText::GetEmpty()
 		);
 }
 }
