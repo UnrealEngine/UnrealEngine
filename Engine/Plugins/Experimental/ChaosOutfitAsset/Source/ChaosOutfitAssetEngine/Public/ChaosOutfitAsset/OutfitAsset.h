@@ -84,6 +84,8 @@ private:
 		return nullptr;
 	}
 #endif
+	virtual void BeginPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
+	virtual void FinishPostLoadInternal(FSkinnedAssetPostLoadContext& Context) override;
 	//~ End USkinnedAsset interface
 
 	UE_API void CalculateBounds();
