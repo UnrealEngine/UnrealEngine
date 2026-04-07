@@ -196,21 +196,24 @@ enum EMemoryUnitStandard : int
 	SI
 };
 
-/** Specific memory unit to use when formatting memory sizes. IEC units are 1024-based (KiB, MiB, ...), SI units are 1000-based (KB, MB, ...). */
-enum class EMemoryUnit : int
+/** 
+ * Specific memory unit to use when formatting memory sizes. IEC units are 1024-based (KiB, MiB, ...), SI units are 1000-based (KB, MB, ...).
+ * @note Redeclared in KismetTextLibrary for meta-data extraction purposes, be sure to update there as well.
+ */
+enum class EMemoryUnit : uint8
 {
 	Unit_Bytes,
 
-	// Auto-select based on magnitude using IEC
+	/* Auto-select based on magnitude using IEC */
 	Auto_IEC,
 
-	// IEC (1024-based)
+	/* IEC (1024-based) */
 	Unit_KiB, Unit_MiB, Unit_GiB, Unit_TiB, Unit_PiB, Unit_EiB,
 
-	// Auto-select based on magnitude using SI
+	/* Auto-select based on magnitude using SI */
 	Auto_SI,
 
-	// SI (1000-based)
+	/* SI (1000-based) */
 	Unit_KB, Unit_MB, Unit_GB, Unit_TB, Unit_PB, Unit_EB
 };
 

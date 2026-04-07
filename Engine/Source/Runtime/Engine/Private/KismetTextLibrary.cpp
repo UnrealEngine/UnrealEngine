@@ -318,6 +318,19 @@ FText UKismetTextLibrary::AsMemory(int64 NumBytes, TEnumAsByte<EMemoryUnitStanda
 	return FText::AsMemory(UnsignedNumBytes, &NumberFormatOptions, nullptr, UnitStandard);
 }
 
+FText UKismetTextLibrary::AsMemoryUnit(int64 NumBytes, EMemoryUnit Unit, bool bUseGrouping, int32 MinimumIntegralDigits, int32 MaximumIntegralDigits, int32 MinimumFractionalDigits, int32 MaximumFractionalDigits)
+{
+	FNumberFormattingOptions NumberFormatOptions;
+	NumberFormatOptions.UseGrouping = bUseGrouping;
+	NumberFormatOptions.MinimumIntegralDigits = MinimumIntegralDigits;
+	NumberFormatOptions.MaximumIntegralDigits = MaximumIntegralDigits;
+	NumberFormatOptions.MinimumFractionalDigits = MinimumFractionalDigits;
+	NumberFormatOptions.MaximumFractionalDigits = MaximumFractionalDigits;
+
+	uint64 UnsignedNumBytes = static_cast<uint64>(FMath::Max(0, NumBytes));
+	return FText::AsMemory(UnsignedNumBytes, Unit, &NumberFormatOptions, nullptr);
+}
+
 FText UKismetTextLibrary::Format(FText InPattern, TArray<FFormatArgumentData> InArgs)
 {
 	return FTextFormatter::Format(MoveTemp(InPattern), MoveTemp(InArgs), false, false);
