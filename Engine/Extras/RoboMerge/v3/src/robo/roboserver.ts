@@ -256,17 +256,12 @@ class RoboWebApp implements AppInterface {
 			throw new Error('Secure call but no auth data?')
 		}
 
-		const queryObj: {[key: string]: string} = {}
-		for (const [key, val] of this.request.url.searchParams) {
-			queryObj[key] = val
-		}
-
 		const tagsObj: {[key: string]: boolean} = {}
 		for (const tag of this.authData.tags) {
 			tagsObj[tag] = true
 		}
 
-		return this.sendMessage('trackChange', [queryObj, tagsObj])
+		return this.sendMessage('trackChange', [this.getQueryFromSecure(), tagsObj])
 	}
 
 

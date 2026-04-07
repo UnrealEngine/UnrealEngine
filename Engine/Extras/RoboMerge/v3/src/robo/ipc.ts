@@ -189,6 +189,8 @@ export class IPC {
 			return {statusCode: 503, message: 'Service is not ready to process request'}
 		}
 
+		this.ipcLogger.info(`${queryObj.who} initiated track changes for CL# ${trackedCL}`)
+
 		const userTags = new Set<string>()
 		for (const tag in tagsObj) {
 			userTags.add(tag)
