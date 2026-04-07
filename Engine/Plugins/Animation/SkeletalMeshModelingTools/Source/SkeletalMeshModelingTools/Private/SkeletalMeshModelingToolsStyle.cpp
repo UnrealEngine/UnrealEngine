@@ -7,12 +7,13 @@
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
 #include "Styling/StyleColors.h"
+#include "Styling/CoreStyle.h"
 
-FSkeletalMeshModelingToolsStyle::FSkeletalMeshModelingToolsStyle() 
+FSkeletalMeshModelingToolsStyle::FSkeletalMeshModelingToolsStyle()
 	: FSlateStyleSet("SkeletalMeshModelingToolsStyle")
 {
 	FCheckBoxStyle BaseCheckBoxStyle = FAppStyle::Get().GetWidgetStyle<FCheckBoxStyle>("ToggleButtonCheckbox");
-	Set("SkeletalMeshModelingTools.ToggleButtonCheckbox", 
+	Set("SkeletalMeshModelingTools.ToggleButtonCheckbox",
 		BaseCheckBoxStyle
 		.SetUncheckedImage(FSlateRoundedBoxBrush(FStyleColors::Header, 4.0f, FStyleColors::Input, 1.0f))
 		.SetUncheckedHoveredImage(FSlateRoundedBoxBrush(FStyleColors::Hover, 4.0f, FStyleColors::Input, 1.0f))
@@ -22,6 +23,73 @@ FSkeletalMeshModelingToolsStyle::FSkeletalMeshModelingToolsStyle()
 		.SetCheckedPressedImage(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, 4.0f, FStyleColors::Input, 1.0f))
 		.SetPadding(FMargin(16, 6))
 	);
+
+	// Split accept button styles based on default "Button" style.
+	// No outlines — matches viewport toolbar split button approach to avoid double borders at seams.
+	{
+		const float Radius = 4.0f;
+		const FVector4 StartCorners(Radius, 0.f, 0.f, Radius);
+		const FVector4 EndCorners(0.f, Radius, Radius, 0.f);
+		const FVector4 AllCorners(Radius, Radius, Radius, Radius);
+
+		const FButtonStyle& BaseButton = FCoreStyle::Get().GetWidgetStyle<FButtonStyle>("Button");
+
+		// "Apply to Asset" button (green) — matches FlatButton.Success colors
+		// Color multipliers from StarshipStyle ButtonColor: Normal=0.8, Hovered=1.0, Pressed=0.6
+		{
+			const FLinearColor SuccessBase(0.10616f, 0.48777f, 0.10616f);
+			FLinearColor SuccessNormal = SuccessBase * 0.8f; SuccessNormal.A = 1.0f;
+			FLinearColor SuccessHovered = SuccessBase * 1.0f; SuccessHovered.A = 1.0f;
+			FLinearColor SuccessPressed = SuccessBase * 0.6f; SuccessPressed.A = 1.0f;
+
+			Set("SkeletalMeshModelingTools.AcceptButton.ApplyToAsset",
+				FButtonStyle(BaseButton)
+				.SetNormal(FSlateRoundedBoxBrush(SuccessNormal, StartCorners))
+				.SetHovered(FSlateRoundedBoxBrush(SuccessHovered, StartCorners))
+				.SetPressed(FSlateRoundedBoxBrush(SuccessPressed, StartCorners))
+				.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, StartCorners))
+			);
+		}
+
+		// "Exit Tool" button (blue) — matches PrimaryButton colors via FStyleColors
+		{
+			Set("SkeletalMeshModelingTools.AcceptButton.ExitTool",
+				FButtonStyle(BaseButton)
+				.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Primary, StartCorners))
+				.SetHovered(FSlateRoundedBoxBrush(FStyleColors::PrimaryHover, StartCorners))
+				.SetPressed(FSlateRoundedBoxBrush(FStyleColors::PrimaryPress, StartCorners))
+				.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, StartCorners))
+			);
+		}
+
+		// Combo dropdown button (right side) — default button colors with rounded right corners
+		{
+			Set("SkeletalMeshModelingTools.AcceptButton.ComboButton",
+				FComboButtonStyle(FCoreStyle::Get().GetWidgetStyle<FComboButtonStyle>("ComboButton"))
+				.SetButtonStyle(
+					FButtonStyle(BaseButton)
+					.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Secondary, EndCorners))
+					.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Hover, EndCorners))
+					.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Header, EndCorners))
+					.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, EndCorners))
+					.SetNormalPadding(0.f)
+					.SetPressedPadding(0.f)
+				)
+				.SetDownArrowPadding(FMargin(2.0f))
+			);
+		}
+
+		// Cancel button — default button colors, fully rounded, no outline
+		{
+			Set("SkeletalMeshModelingTools.CancelButton",
+				FButtonStyle(BaseButton)
+				.SetNormal(FSlateRoundedBoxBrush(FStyleColors::Secondary, AllCorners))
+				.SetHovered(FSlateRoundedBoxBrush(FStyleColors::Hover, AllCorners))
+				.SetPressed(FSlateRoundedBoxBrush(FStyleColors::Header, AllCorners))
+				.SetDisabled(FSlateRoundedBoxBrush(FStyleColors::Dropdown, AllCorners))
+			);
+		}
+	}
 }
 
 FSkeletalMeshModelingToolsStyle& FSkeletalMeshModelingToolsStyle::Get()

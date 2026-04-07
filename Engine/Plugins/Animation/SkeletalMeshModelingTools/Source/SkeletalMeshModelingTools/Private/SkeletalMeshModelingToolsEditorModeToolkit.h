@@ -102,10 +102,6 @@ private:
 	TSharedPtr<STextBlock> AssetLODModeLabel;
 	TSharedPtr<STextComboBox> AssetLODMode;
 
-	TArray<USkeletalMeshModelingToolsEditorMode::EApplyMode> ApplyModeEnums;
-	TArray<TSharedPtr<FString>> ApplyModeStrings;
-	TSharedPtr<STextBlock> ApplyModeLabel;
-	TSharedPtr<STextComboBox> ApplyModeComboBox;
 	
 	TSharedPtr<SWidget> DefaultSkeletonWidget;
 	TSharedPtr<SBorder> DynamicMeshSkeletonWidget;

@@ -22,5 +22,4 @@ class ISkeletalMeshBackedDynamicMeshComponentProvider
 
 public:
 	virtual USkeletalMeshBackedDynamicMeshComponent* GetComponent(UObject* SourceObject) = 0;
-	virtual bool ShouldCommitToSkeletalMeshOnToolCommit() = 0;
 };

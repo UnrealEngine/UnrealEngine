@@ -27,6 +27,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Misc/MessageDialog.h"
 #include "HAL/ConsoleManager.h"
+#include "ScopedTransaction.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SkeletalMeshModelingToolsEditorMode)
 
@@ -397,8 +398,8 @@ void USkeletalMeshModelingToolsEditorMode::Enter()
 
 	// record switching behavior to restore on exit
 	ToolSwitchModeToRestoreOnExit = GetInteractiveToolsContext()->ToolManager->GetToolSwitchMode();
-	// default to NOT applying changes to skeletal meshes when switching between tools without accepting
-	GetInteractiveToolsContext()->ToolManager->SetToolSwitchMode(EToolManagerToolSwitchMode::CancelIfAble);
+	// tool switch always saves current change to the editing cache
+	GetInteractiveToolsContext()->ToolManager->SetToolSwitchMode(EToolManagerToolSwitchMode::AcceptIfAble);
 
 	GetInteractiveToolsContext()->ToolManager->OnToolPostBuild.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::OnToolPostBuild);
 	GetInteractiveToolsContext()->ToolManager->OnToolEndedWithStatus.AddUObject(this, &USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus);
@@ -783,7 +784,7 @@ void USkeletalMeshModelingToolsEditorMode::Exit()
 		{
 			EAppReturnType::Type YesNoReply = FMessageDialog::Open(EAppMsgType::YesNo,
 					FText::Format(
-						LOCTEXT("Prompt_SkeletalMeshModelingToolsClose", "Skeletal Mesh \"{Mesh}\" has {ChangeCount} unapplied changes. Would you like to apply them? (Selecting 'No' will cause all changes to be lost!)"),
+						LOCTEXT("Prompt_SkeletalMeshModelingToolsClose", "Skeletal Mesh \"{0}\" has {1} unapplied changes. Would you like to apply them? (Selecting 'No' will cause all changes to be lost!)"),
 						FText::FromString(GetSkeletalMesh()->GetPathName()),
 						ChangeCount));
 
@@ -1384,6 +1385,13 @@ void USkeletalMeshModelingToolsEditorMode::OnToolEndedWithStatus(UInteractiveToo
 	ToggleBoneManipulation(true);
 
 	bAllowGeometrySelection = true;
+
+	if (bApplyChangesToAssetOnToolEnd)
+	{
+		bApplyChangesToAssetOnToolEnd = false;
+		FScopedTransaction Transaction(LOCTEXT("ApplyChangesToAssetOnToolEnd","Apply Changes To Skeletal Mesh"));
+		ApplyChanges();
+	}
 }
 
 void USkeletalMeshModelingToolsEditorMode::OnToolContextRender(IToolsContextRenderAPI* ToolsContextRenderAPI)
@@ -1633,10 +1641,11 @@ USkeletalMeshBackedDynamicMeshComponent* USkeletalMeshModelingToolsEditorMode::G
 	return GetCurrentEditingCache()->GetEditingMeshComponent();
 }
 
-bool USkeletalMeshModelingToolsEditorMode::ShouldCommitToSkeletalMeshOnToolCommit()
+void USkeletalMeshModelingToolsEditorMode::RequestApplyChangesToAssetOnToolEnd()
 {
-	return ApplyMode == EApplyMode::ApplyOnToolExit;
+	bApplyChangesToAssetOnToolEnd = true;
 }
+
 
 bool USkeletalMeshModelingToolsEditorMode::BeginTransform(const FGizmoState& InState)
 {
@@ -1887,22 +1896,14 @@ void USkeletalMeshModelingToolsEditorMode::DiscardChanges()
 	GetCurrentEditingCache()->DiscardChanges();
 }
 
-USkeletalMeshModelingToolsEditorMode::EApplyMode USkeletalMeshModelingToolsEditorMode::GetApplyMode() const
+USkeletalMeshModelingToolsEditorMode::EToolAcceptAction USkeletalMeshModelingToolsEditorMode::GetToolAcceptAction() const
 {
-	return ApplyMode;
+	return ToolAcceptAction;
 }
 
-void USkeletalMeshModelingToolsEditorMode::SetApplyMode(EApplyMode InApplyMode)
+void USkeletalMeshModelingToolsEditorMode::SetToolAcceptAction(EToolAcceptAction InAction)
 {
-	ApplyMode = InApplyMode;
-	if (ApplyMode == EApplyMode::ApplyManually)
-	{
-		GetInteractiveToolsContext()->ToolManager->SetToolSwitchMode(EToolManagerToolSwitchMode::AcceptIfAble);
-	}
-	else
-	{
-		GetInteractiveToolsContext()->ToolManager->SetToolSwitchMode(EToolManagerToolSwitchMode::CancelIfAble);
-	}
+	ToolAcceptAction = InAction;
 }
 
 void USkeletalMeshModelingToolsEditorMode::HideSkeletonForTool()

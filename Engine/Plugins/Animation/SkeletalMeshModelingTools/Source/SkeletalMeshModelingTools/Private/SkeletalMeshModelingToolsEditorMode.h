@@ -116,7 +116,7 @@ public:
 
 	// ISkeletalMeshBackedDynamicMeshComponentProvider
 	virtual USkeletalMeshBackedDynamicMeshComponent* GetComponent(UObject* SourceObject) override;
-	bool ShouldCommitToSkeletalMeshOnToolCommit() override;
+
 
 	// IGizmoEdModeInterface
 	virtual bool BeginTransform(const FGizmoState& InState) override;
@@ -142,15 +142,16 @@ public:
 	void ApplyChanges();
 	void DiscardChanges();
 	
-	enum class EApplyMode: uint8
+	enum class EToolAcceptAction: uint8
 	{
-		ApplyOnToolExit,
-		ApplyManually,
+		ApplyToAsset,
+		ExitTool,
 	};
 	
-	EApplyMode GetApplyMode() const;
-	void SetApplyMode(EApplyMode InApplyMode);
+	EToolAcceptAction GetToolAcceptAction() const;
+	void SetToolAcceptAction(EToolAcceptAction InAction);
 
+	void RequestApplyChangesToAssetOnToolEnd();
 	
 	void HideSkeletonForTool();	
 	void ShowSkeletonForTool();
@@ -193,7 +194,8 @@ protected:
 	void OnToolContextRender(IToolsContextRenderAPI* ToolsContextRenderAPI);
 	void OnToolContextDrawHUD(FCanvas* Canvas, IToolsContextRenderAPI* ToolsContextRenderAPI);
 private:
-	EApplyMode ApplyMode = EApplyMode::ApplyOnToolExit;
+	EToolAcceptAction ToolAcceptAction = EToolAcceptAction::ApplyToAsset;
+	bool bApplyChangesToAssetOnToolEnd = false;
 	
 	TSharedPtr<FSkeletalMeshModelingToolsEditorModeBinding> ModeBinding;
 

@@ -33,8 +33,6 @@ protected:
 	USkeletalMeshBackedDynamicMeshComponent* GetComponent() const;
 
 	TWeakObjectPtr<USkeletalMesh> WeakSkeletalMesh;
-
-	bool bCommitToSkeletalMeshOnToolCommit = true;
 	
 	friend class USkeletalMeshBackedDynamicMeshComponentToolTargetFactory;
 };
