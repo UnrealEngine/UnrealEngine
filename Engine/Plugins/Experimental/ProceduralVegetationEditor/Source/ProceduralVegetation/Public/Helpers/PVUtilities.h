@@ -68,7 +68,16 @@ struct FLoopDebugStepper
 	}
 };
 
-struct FLoopDebuggerState
+struct FPVParamDebuggerState
+{
+	UPVData* Data = nullptr;
+	
+#if WITH_EDITORONLY_DATA
+	FPVDebugSettings DebugSettings;
+#endif
+};
+
+struct FPVLoopDebuggerState
 {
 	uint32 NumSteps = 0;
 	const FLoopDebugStepper* LoopDebugStepper = nullptr;
@@ -107,60 +116,115 @@ struct FLoopDebuggerState
 
 #if WITH_EDITORONLY_DATA
 
-inline TUniquePtr<FLoopDebuggerState> GlobalLoopDebuggerState;
+inline FCriticalSection GlobalPVDebuggerLock;
+inline TUniquePtr<FPVParamDebuggerState> GlobalPVDebuggerState;
+
+#define PVE_DEBUG_LOCK()																									\
+	{																														\
+		FScopeLock Lock(&GlobalPVDebuggerLock);
+#define PVE_DEBUG_UNLOCK()																									\
+	}
+
+#define PVE_PARAM_DEBUG_INIT(InputSettings, PVData)																			\
+	if (InputSettings->bDebug)																								\
+	{																														\
+		GlobalPVDebuggerState = MakeUnique<FPVParamDebuggerState>(PVData);													\
+		GlobalPVDebuggerState->DebugSettings = PVData->GetDebugSettings();													\
+	}
+
+#define PVE_PARAM_DEBUG_POINT_PARAM(InParamName, InPivot)																	\
+	if (GlobalPVDebuggerState)																								\
+		GlobalPVDebuggerState->DebugSettings.ParamDebugVisualizationSettings.Emplace(										\
+			EPVDebugValueVisualizationMode::Point,																			\
+			FText::FromString(TEXT(InParamName)),																			\
+			FPVParamDebugData(FVector(InPivot), NullOpt, NullOpt)															\
+		);
+
+#define PVE_PARAM_DEBUG_DIRECTION_PARAM(InParamName, InPivot, InDirection)													\
+	if (GlobalPVDebuggerState)																								\
+		GlobalPVDebuggerState->DebugSettings.ParamDebugVisualizationSettings.Emplace(										\
+			EPVDebugValueVisualizationMode::Direction,																		\
+			FText::FromString(TEXT(InParamName)),																			\
+			FPVParamDebugData(FVector(InPivot), FVector(InDirection), NullOpt)												\
+		);
+
+#define PVE_PARAM_DEBUG_VECTOR_PARAM(InParamName, InPivot, InVector)														\
+	if (GlobalPVDebuggerState)																								\
+		GlobalPVDebuggerState->DebugSettings.ParamDebugVisualizationSettings.Emplace(										\
+			EPVDebugValueVisualizationMode::Vector,																			\
+			FText::FromString(TEXT(InParamName)),																			\
+			FPVParamDebugData(FVector(InPivot), FVector(InVector), NullOpt)													\
+		);
+
+#define PVE_PARAM_DEBUG_TEXT_PARAM(InParamName, InPivot, InText)															\
+	if (GlobalPVDebuggerState)																								\
+		GlobalPVDebuggerState->DebugSettings.ParamDebugVisualizationSettings.Emplace(										\
+			EPVDebugValueVisualizationMode::Text,																			\
+			FText::FromString(TEXT(InParamName)),																			\
+			FPVParamDebugData(FVector(InPivot), NullOpt, InText)															\
+		);
+
+#define PVE_PARAM_DEBUG_END()																								\
+	if (GlobalPVDebuggerState)																								\
+	{																														\
+		GlobalPVDebuggerState->Data->SetDebugSettings(GlobalPVDebuggerState->DebugSettings);								\
+		GlobalPVDebuggerState.Reset();																						\
+	}
+
+inline TUniquePtr<FPVLoopDebuggerState> GlobalPVLoopDebuggerState;
 
 #define PVE_LOOP_DEBUG_INIT(InputSettings, LoopDebugStepperName, PVData)													\
 	if (InputSettings->bDebug && InputSettings->LoopDebugStepperName.bDebug)												\
 	{																														\
-		GlobalLoopDebuggerState = MakeUnique<FLoopDebuggerState>(0, &InputSettings->LoopDebugStepperName, PVData);			\
+		GlobalPVLoopDebuggerState = MakeUnique<FPVLoopDebuggerState>(0, &InputSettings->LoopDebugStepperName, PVData);		\
 	}
 
 #define PVE_LOOP_DEBUG_PARAMS_START()																						\
 	if (																													\
-		GlobalLoopDebuggerState &&																							\
-		GlobalLoopDebuggerState->IsLastLoopIteration() &&																	\
-		!GlobalLoopDebuggerState->bComplete																					\
+		GlobalPVLoopDebuggerState &&																						\
+		GlobalPVLoopDebuggerState->IsLastLoopIteration() &&																	\
+		!GlobalPVLoopDebuggerState->bComplete																				\
 	)																														\
 	{																														\
-		FPVDebugSettings __DebugSettings = GlobalLoopDebuggerState->GetDebugSettings();										\
-		__DebugSettings.bAutoFocusLoopDebug = GlobalLoopDebuggerState->LoopDebugStepper->bDebugFocus;
+		FPVDebugSettings __DebugSettings = GlobalPVLoopDebuggerState->GetDebugSettings();									\
+		__DebugSettings.bAutoFocusLoopDebug = GlobalPVLoopDebuggerState->LoopDebugStepper->bDebugFocus;
 
 #define PVE_LOOP_DEBUG_POINT_PARAM(InParamName, InPivot)																	\
-		__DebugSettings.LoopDebugVisualizationSettings.Emplace(																\
+		__DebugSettings.ParamDebugVisualizationSettings.Emplace(															\
 			EPVDebugValueVisualizationMode::Point,																			\
 			FText::FromString(TEXT(InParamName)),																			\
-			FLoopDebugData(FVector(InPivot), NullOpt, NullOpt)																\
+			FPVParamDebugData(FVector(InPivot), NullOpt, NullOpt)															\
 		);
 
 #define PVE_LOOP_DEBUG_DIRECTION_PARAM(InParamName, InPivot, InDirection)													\
-		__DebugSettings.LoopDebugVisualizationSettings.Emplace(																\
+		__DebugSettings.ParamDebugVisualizationSettings.Emplace(															\
 			EPVDebugValueVisualizationMode::Direction,																		\
 			FText::FromString(TEXT(InParamName)),																			\
-			FLoopDebugData(FVector(InPivot), FVector(InDirection), NullOpt)													\
+			FPVParamDebugData(FVector(InPivot), FVector(InDirection), NullOpt)												\
 		);
 
 #define PVE_LOOP_DEBUG_VECTOR_PARAM(InParamName, InPivot, InVector)															\
-		__DebugSettings.LoopDebugVisualizationSettings.Emplace(																\
+		__DebugSettings.ParamDebugVisualizationSettings.Emplace(															\
 			EPVDebugValueVisualizationMode::Vector,																			\
 			FText::FromString(TEXT(InParamName)),																			\
-			FLoopDebugData(FVector(InPivot), FVector(InVector), NullOpt)													\
+			FPVParamDebugData(FVector(InPivot), FVector(InVector), NullOpt)													\
 		);
 
 #define PVE_LOOP_DEBUG_TEXT_PARAM(InParamName, InPivot, InText)																\
-		__DebugSettings.LoopDebugVisualizationSettings.Emplace(																\
+		__DebugSettings.ParamDebugVisualizationSettings.Emplace(															\
 			EPVDebugValueVisualizationMode::Text,																			\
 			FText::FromString(TEXT(InParamName)),																			\
-			FLoopDebugData(FVector(InPivot), NullOpt, InText)																\
+			FPVParamDebugData(FVector(InPivot), NullOpt, InText)															\
 		);
 
 #define PVE_LOOP_DEBUG_PARAMS_END()																							\
-		if (GlobalLoopDebuggerState)																						\
-			GlobalLoopDebuggerState->SetDebugSettings(MoveTemp(__DebugSettings));											\
+		if (GlobalPVLoopDebuggerState)																						\
+			GlobalPVLoopDebuggerState->SetDebugSettings(MoveTemp(__DebugSettings));											\
 	}
 #define PVE_OUTER_LOOP_DEBUG_CHECK(ExitMethod)																				\
 	if (																													\
-		GlobalLoopDebuggerState &&																							\
-		GlobalLoopDebuggerState->bComplete																					\
+		GlobalPVLoopDebuggerState &&																						\
+		GlobalPVLoopDebuggerState->bComplete																				\
 	)																														\
 	{																														\
 		ExitMethod;																											\
@@ -168,26 +232,38 @@ inline TUniquePtr<FLoopDebuggerState> GlobalLoopDebuggerState;
 
 #define PVE_LOOP_DEBUG_CHECK(ExitMethod)																					\
 	if (																													\
-		GlobalLoopDebuggerState &&																							\
-		GlobalLoopDebuggerState->IsLastLoopIteration()																		\
+		GlobalPVLoopDebuggerState &&																						\
+		GlobalPVLoopDebuggerState->IsLastLoopIteration()																	\
 	)																														\
 	{																														\
-		GlobalLoopDebuggerState->NumSteps++;																				\
-		GlobalLoopDebuggerState->bComplete = true;																			\
+		GlobalPVLoopDebuggerState->NumSteps++;																				\
+		GlobalPVLoopDebuggerState->bComplete = true;																		\
 		ExitMethod;																											\
 	}
 
 #define PVE_LOOP_DEBUG_STEP(ExitMethod)																						\
-	if (GlobalLoopDebuggerState)																							\
+	if (GlobalPVLoopDebuggerState)																							\
 	{																														\
 		PVE_LOOP_DEBUG_CHECK(ExitMethod)																					\
-		GlobalLoopDebuggerState->NumSteps++;																				\
+		GlobalPVLoopDebuggerState->NumSteps++;																				\
 	}
 
 #define PVE_LOOP_DEBUG_END()																								\
-	GlobalLoopDebuggerState.Reset();																						\
+	GlobalPVLoopDebuggerState.Reset();
 
 #else
+
+#define PVE_DEBUG_LOCK()
+#define PVE_DEBUG_UNLOCK()
+
+#define PVE_PARAM_DEBUG_INIT(InputSettings, PVData)
+
+#define PVE_PARAM_DEBUG_POINT_PARAM(InParamName, InPivot)
+#define PVE_PARAM_DEBUG_DIRECTION_PARAM(InParamName, InPivot, InDirection)
+#define PVE_PARAM_DEBUG_VECTOR_PARAM(InParamName, InPivot, InVector)
+#define PVE_PARAM_DEBUG_TEXT_PARAM(InParamName, InPivot, InText)
+
+#define PVE_PARAM_DEBUG_END()
 
 #define PVE_LOOP_DEBUG_INIT(InputSettings, LoopDebugStepperName, PVData)
 

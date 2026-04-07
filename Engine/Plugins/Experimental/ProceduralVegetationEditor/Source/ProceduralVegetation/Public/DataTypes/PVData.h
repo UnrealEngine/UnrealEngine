@@ -132,7 +132,7 @@ struct FPVVisualizationSettings
 };
 
 USTRUCT()
-struct FLoopDebugData
+struct FPVParamDebugData
 {
 	GENERATED_BODY()
 	
@@ -147,7 +147,7 @@ struct FLoopDebugData
 };
 
 USTRUCT()
-struct FPVLoopDebugSettings
+struct FPVParamDebuggerSettings
 {
 	GENERATED_BODY()
 
@@ -158,7 +158,7 @@ struct FPVLoopDebugSettings
 	FText ParamName;
 
 	UPROPERTY(EditAnywhere, Category = LoopDebugSettings)
-	FLoopDebugData Data;
+	FPVParamDebugData Data;
 };
 
 USTRUCT()
@@ -170,8 +170,8 @@ struct FPVDebugSettings
 	TArray<FPVVisualizationSettings> VisualizationSettings;
 
 	UPROPERTY()
-	TArray<FPVLoopDebugSettings> LoopDebugVisualizationSettings;
-
+	TArray<FPVParamDebuggerSettings> ParamDebugVisualizationSettings;
+	
 	bool bAutoFocusLoopDebug = false;
 };
 

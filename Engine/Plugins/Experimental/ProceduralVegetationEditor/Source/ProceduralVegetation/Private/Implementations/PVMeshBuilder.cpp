@@ -1023,6 +1023,11 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 			UpVector = FVector3f(Axis1);
 		}
 
+		PVE_DEBUG_LOCK()
+			PVE_PARAM_DEBUG_DIRECTION_PARAM("UpVector", PointPosition, UpVector);
+			PVE_PARAM_DEBUG_VECTOR_PARAM("TangentVector", PointPosition, PointPosition + TangentVector);
+		PVE_DEBUG_UNLOCK()
+
 		PreviousUpVector = UpVector;
 
 		FVector2f UV1 = FVector2f(0, 1.0 - Displacement_UV_V);

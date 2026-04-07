@@ -24,13 +24,13 @@ struct FVisualizerDrawContext
 class FPVDebugVisualizer
 {
 public:
-	static void DrawDebugVisualizations(const TArray<FPVVisualizationSettings>& VisualizationSettings, const FManagedArrayCollection& Collection, FPCGSceneSetupParams& InOutParams);
-	static void DrawLoopDebug(const TArray<FPVLoopDebugSettings>& LoopDebugVisualizationSettings, bool bAutoFocusLoopDebug, FPCGSceneSetupParams& InOutParams);
+	static void Draw(const UPVData* InData, FPCGSceneSetupParams& InOutParams, bool bDrawVisualizationCollections = false);
+	static void DrawDebugParams(const UPVData* InData, FPCGSceneSetupParams& InOutParams);
 
 private:
-	static void VisualizeLoopDebuggerParam(
+	static void VisualizeDebuggerParam(
 		FPCGSceneSetupParams& InOutParams,
-		const FPVLoopDebugSettings& Settings,
+		const FPVParamDebuggerSettings& Settings,
 		UPVLineBatchComponent* LineBatcher,
 		FLinearColor Color,
 		FBox& BoundingBox

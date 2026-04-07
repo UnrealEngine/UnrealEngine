@@ -229,9 +229,13 @@ bool FPVMeshBuilderElement::ExecuteInternal(FPCGContext* InContext) const
 
 			UPVMeshData* OutManagedArrayCollectionData = FPCGContext::NewObject_AnyThread<UPVMeshData>(InContext);
 
+			PVE_PARAM_DEBUG_INIT(Settings, OutManagedArrayCollectionData);
+			
 			FGeometryCollection OutGeometryCollection;
 			FPVMeshBuilder::GenerateGeometryCollection(SkeletonCollection, PlantProfileCollection, Settings->MesherSettings, OutGeometryCollection);
 
+			PVE_PARAM_DEBUG_END()
+			
 			FManagedArrayCollection ManagedArrayCollection;
 			OutGeometryCollection.CopyTo(&ManagedArrayCollection);
 			OutManagedArrayCollectionData->Initialize(MoveTemp(ManagedArrayCollection));

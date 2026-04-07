@@ -25,41 +25,69 @@ FVisualizerDrawContext::FVisualizerDrawContext(
 	, SceneSetupParams(InSceneParams)
 {}
 
-void FPVDebugVisualizer::DrawDebugVisualizations(
-	const TArray<FPVVisualizationSettings>& VisualizationSettings, 
-	const FManagedArrayCollection& Collection, 
-	FPCGSceneSetupParams& InOutParams
-)
+void FPVDebugVisualizer::Draw(const UPVData* InData, FPCGSceneSetupParams& InOutParams, bool bDrawVisualizationCollections)
 {
+	check(InData);
+
+	const TArray<FPVVisualizationSettings>& VisualizationSettings = InData->GetDebugSettings().VisualizationSettings;
 	for (const FPVVisualizationSettings& VisualizationSetting : VisualizationSettings)
 	{
-		FVisualizerDrawContext Context(Collection, VisualizationSetting, InOutParams);
-		if (const FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(VisualizationSetting))
+		if (bDrawVisualizationCollections)
 		{
-			VisualizationPtr->Draw(Context);
+			for (const FPVVisualizationCollection& VisualizationCollection : InData->GetVisualizationCollections())
+			{
+				FVisualizerDrawContext Context(VisualizationCollection.Collection, VisualizationSetting, InOutParams);
+				if (const FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(VisualizationSetting))
+				{
+					VisualizationPtr->Draw(Context);
+				}
+			}
+		}
+		else
+		{
+			FVisualizerDrawContext Context(InData->GetCollection(), VisualizationSetting, InOutParams);
+			if (const FPVDebugVisualizationPtr VisualizationPtr = CreateVisualizer(VisualizationSetting))
+			{
+				VisualizationPtr->Draw(Context);
+			}
 		}
 	}
 }
 
-void FPVDebugVisualizer::DrawLoopDebug(
-	const TArray<FPVLoopDebugSettings>& LoopDebugVisualizationSettings, 
-	bool bAutoFocusLoopDebug, 
-	FPCGSceneSetupParams& InOutParams
-)
+void FPVDebugVisualizer::DrawDebugParams(const UPVData* InData, FPCGSceneSetupParams& InOutParams)
 {
+	check(InData);
+	
 	TArray<TPair<FColor, FText>> LegendItems;
+	const TArray<FPVParamDebuggerSettings>& ParamDebugVisualizationSettings = InData->GetDebugSettings().ParamDebugVisualizationSettings;
+
+	TArray<FString> UniqueNames;
+	for (const FPVParamDebuggerSettings& DebugVisualizationSetting : ParamDebugVisualizationSettings)
+	{
+		UniqueNames.AddUnique(DebugVisualizationSetting.ParamName.ToString());
+	}
 
 	float Alpha = 0.0f;
-	const float AlphaStep = 1.0f / static_cast<float>(LoopDebugVisualizationSettings.Num());
+	const float AlphaStep = 1.0f / static_cast<float>(UniqueNames.Num());
+	TArray<FLinearColor> UniqueColors;
+	for (const FString& UniqueName : UniqueNames) 
+	{
+		const FLinearColor Color = PV::Utilities::GetRandomHueColor(Alpha);
+		UniqueColors.Add(Color);
+		LegendItems.Emplace(Color.ToFColorSRGB(), FText::FromString(UniqueName));
+		Alpha += AlphaStep;
+	}
+	
 	UPVLineBatchComponent* LineBatchComponent = NewObject<UPVLineBatchComponent>();
 
 	FBox BoundingBox(ForceInit);
-	for (const FPVLoopDebugSettings& LoopDebugVisualizationSetting : LoopDebugVisualizationSettings)
+	for (const FPVParamDebuggerSettings& ParamDebugVisualizationSetting : ParamDebugVisualizationSettings)
 	{
-		const FLinearColor Color = PV::Utilities::GetRandomHueColor(Alpha);
-		VisualizeLoopDebuggerParam(InOutParams, LoopDebugVisualizationSetting, LineBatchComponent, Color, BoundingBox);
-		LegendItems.Emplace(Color.ToFColorSRGB(), LoopDebugVisualizationSetting.ParamName);
-		Alpha += AlphaStep;
+		if (const int32 ColorIndex = UniqueNames.Find(ParamDebugVisualizationSetting.ParamName.ToString()); ColorIndex != INDEX_NONE)
+		{
+			const FLinearColor Color = UniqueColors[ColorIndex];
+			VisualizeDebuggerParam(InOutParams, ParamDebugVisualizationSetting, LineBatchComponent, Color, BoundingBox);
+		}
 	}
 
 	InOutParams.ManagedResources.Add(LineBatchComponent);
@@ -75,7 +103,7 @@ void FPVDebugVisualizer::DrawLoopDebug(
 		return;
 	}
 
-	if (bAutoFocusLoopDebug)
+	if (InData->GetDebugSettings().bAutoFocusLoopDebug)
 	{
 		if (const TSharedPtr<FEditorViewportClient> ViewportClient = ViewportWidget->GetViewportClient())
 		{
@@ -84,19 +112,20 @@ void FPVDebugVisualizer::DrawLoopDebug(
 	}
 }
 
-void FPVDebugVisualizer::VisualizeLoopDebuggerParam(
+void FPVDebugVisualizer::VisualizeDebuggerParam(
 	FPCGSceneSetupParams& InOutParams,
-	const FPVLoopDebugSettings& Settings,
+	const FPVParamDebuggerSettings& Settings,
 	UPVLineBatchComponent* LineBatcher,
 	FLinearColor Color,
 	FBox& BoundingBox
 )
 {
 	constexpr float DefaultTextScale = 0.05f;
+	constexpr ESceneDepthPriorityGroup DepthGroup = SDPG_Foreground;
 
 	if (Settings.VisualizationMode == EPVDebugValueVisualizationMode::Point)
 	{
-		LineBatcher->AddPoint(Settings.Data.Pivot, 5, Color, SDPG_Foreground);
+		LineBatcher->AddPoint(Settings.Data.Pivot, 5, Color, DepthGroup);
 		BoundingBox += Settings.Data.Pivot;
 	}
 	else if (Settings.VisualizationMode == EPVDebugValueVisualizationMode::Direction && Settings.Data.Direction.IsSet())
@@ -120,9 +149,9 @@ void FPVDebugVisualizer::VisualizeLoopDebuggerParam(
 
 			const float ArrowSqrt = FMath::Sqrt(ArrowSize);
 
-			LineBatcher->AddLine(StartPoint, EndPoint, Color, SDPG_Foreground);
-			LineBatcher->AddLine(EndPoint, EndPoint + TM.TransformPosition(FVector(-ArrowSqrt, ArrowSqrt, 0)), Color, SDPG_Foreground);
-			LineBatcher->AddLine(EndPoint, EndPoint + TM.TransformPosition(FVector(-ArrowSqrt, -ArrowSqrt, 0)), Color, SDPG_Foreground);
+			LineBatcher->AddLine(StartPoint, EndPoint, Color, DepthGroup);
+			LineBatcher->AddLine(EndPoint, EndPoint + TM.TransformPosition(FVector(-ArrowSqrt, ArrowSqrt, 0)), Color, DepthGroup);
+			LineBatcher->AddLine(EndPoint, EndPoint + TM.TransformPosition(FVector(-ArrowSqrt, -ArrowSqrt, 0)), Color, DepthGroup);
 		}
 	}
 	else if (Settings.VisualizationMode == EPVDebugValueVisualizationMode::Vector && Settings.Data.Direction.IsSet())
@@ -131,7 +160,7 @@ void FPVDebugVisualizer::VisualizeLoopDebuggerParam(
 			Settings.Data.Pivot,
 			Settings.Data.Direction.GetValue(),
 			Color,
-			SDPG_Foreground
+			DepthGroup
 		);
 		BoundingBox += Settings.Data.Pivot;
 		// BoundingBox += Settings.Data.Direction.GetValue();
