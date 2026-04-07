@@ -17,6 +17,7 @@
 class FAsyncCompilationNotification;
 class FObjectCacheContextScope;
 class UStaticMesh;
+class FDistanceFieldVolumeData;
 struct FAppendToClassSchemaContext;
 struct FSignedDistanceFieldBuildSectionData;
 
@@ -243,6 +244,7 @@ public:
 	int32 MaxLumenMeshCards = 0;
 	UStaticMesh* StaticMesh = nullptr;
 	UStaticMesh* GenerateSource = nullptr;
+	FDistanceFieldVolumeData* DistanceFieldData = nullptr;
 	FString DDCKey;
 	FCardRepresentationData* GeneratedCardRepresentation;
 	TUniquePtr<FAsyncTask<FAsyncCardRepresentationTaskWorker>> AsyncTask = nullptr;

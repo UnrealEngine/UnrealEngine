@@ -139,7 +139,8 @@ FAsyncCardRepresentationTask* BeginCacheMeshCardRepresentationInternal(
 	FStaticMeshRenderData& RenderData,
 	const FString& DistanceFieldKey,
 	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
-	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData);
+	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData,
+	FDistanceFieldVolumeData* DistanceFieldData = nullptr);
 
 // DDC key for distance field data, must be changed when modifying the generation code or data format
 #define DISTANCEFIELD_DERIVEDDATA_VER TEXT("DC2427EE-AD20-4226-ADAD-15CAEB4FC9AB")
@@ -1051,7 +1052,8 @@ void FDistanceFieldAsyncQueue::Build(FAsyncDistanceFieldTask* Task)
 			*Task->StaticMesh->GetRenderData(),
 			Task->DDCKey,
 			MoveTemp(Task->SourceMeshData),
-			MoveTemp(Task->PartData));
+			MoveTemp(Task->PartData),
+			Task->GeneratedVolumeData);
 
 		if (CardTask)
 		{

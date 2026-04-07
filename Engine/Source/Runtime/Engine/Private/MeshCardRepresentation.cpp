@@ -85,6 +85,7 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 	const FString& InDDCKey,
 	UStaticMesh* Mesh,
 	UStaticMesh* GenerateSource,
+	FDistanceFieldVolumeData* DistanceFieldData,
 	int32 MaxLumenMeshCards,
 	bool bGenerateDistanceFieldAsIfTwoSided,
 	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
@@ -233,7 +234,8 @@ FAsyncCardRepresentationTask* BeginCacheMeshCardRepresentationInternal(
 	FStaticMeshRenderData& RenderData,
 	const FString& DistanceFieldKey,
 	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
-	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData)
+	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData,
+	FDistanceFieldVolumeData* DistanceFieldData = nullptr)
 {
 	static const auto CVarCards = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.MeshCardRepresentation"));
 
@@ -260,6 +262,7 @@ FAsyncCardRepresentationTask* BeginCacheMeshCardRepresentationInternal(
 					Key,
 					StaticMeshAsset,
 					MeshToGenerateFrom,
+					DistanceFieldData,
 					BuildSettings.MaxLumenMeshCards,
 					BuildSettings.bGenerateDistanceFieldAsIfTwoSided,
 					MoveTemp(OptionalSourceMeshData),
@@ -286,6 +289,7 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 	const FString& InDDCKey,
 	UStaticMesh* Mesh,
 	UStaticMesh* GenerateSource,
+	FDistanceFieldVolumeData* DistanceFieldData,
 	int32 MaxLumenMeshCards,
 	bool bGenerateDistanceFieldAsIfTwoSided,
 	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
@@ -324,6 +328,7 @@ FAsyncCardRepresentationTask* CreateCardRepresentationTask(
 		NewTask->DDCKey = InDDCKey;
 		NewTask->StaticMesh = Mesh;
 		NewTask->GenerateSource = GenerateSource;
+		NewTask->DistanceFieldData = DistanceFieldData;
 		NewTask->GeneratedCardRepresentation = new FCardRepresentationData();
 		NewTask->MaxLumenMeshCards = MaxLumenMeshCards;
 		NewTask->bGenerateDistanceFieldAsIfTwoSided = bGenerateDistanceFieldAsIfTwoSided;
@@ -423,7 +428,7 @@ void FCardRepresentationData::CacheDerivedData(
 	FSourceMeshDataForDerivedDataTask&& OptionalSourceMeshData,
 	TArray<FSignedDistanceFieldBuildPartData>&& OptionalPartData)
 {
-	FAsyncCardRepresentationTask* NewTask = CreateCardRepresentationTask(InDDCKey, Mesh, GenerateSource, MaxLumenMeshCards, bGenerateDistanceFieldAsIfTwoSided, MoveTemp(OptionalSourceMeshData), MoveTemp(OptionalPartData), *this);
+	FAsyncCardRepresentationTask* NewTask = CreateCardRepresentationTask(InDDCKey, Mesh, GenerateSource, nullptr, MaxLumenMeshCards, bGenerateDistanceFieldAsIfTwoSided, MoveTemp(OptionalSourceMeshData), MoveTemp(OptionalPartData), *this);
 
 	if (NewTask)
 	{
@@ -1012,7 +1017,7 @@ void FCardRepresentationAsyncQueue::Build(FAsyncCardRepresentationTask* Task)
 		Task->bSuccess = MeshUtilities->GenerateCardRepresentationData(
 			Task->StaticMesh->GetName(),
 			MeshData,
-			Task->GenerateSource->GetRenderData()->LODResources[0].DistanceFieldData,
+			Task->DistanceFieldData ? Task->DistanceFieldData : Task->GenerateSource->GetRenderData()->LODResources[0].DistanceFieldData,
 			Task->MaxLumenMeshCards,
 			Task->bGenerateDistanceFieldAsIfTwoSided,
 			*Task->GeneratedCardRepresentation);
