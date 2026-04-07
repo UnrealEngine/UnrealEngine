@@ -15,6 +15,16 @@
 
 #define UE_API ADVANCEDPREVIEWSCENE_API
 
+UENUM()
+enum class EProfileConfigVersion : uint8
+{
+	PreVersioning = 0,
+	/** New Material M_Grid applied on shared engine profiles */
+	ApplyNewGridMaterial,
+	VersionPlusOne,
+	LatestVersion = VersionPlusOne - 1
+};
+
 PRAGMA_DISABLE_DEPRECATION_WARNINGS // For bShowGrid
 /**
 * Preview scene profile settings structure.
@@ -44,6 +54,8 @@ struct FPreviewSceneProfile
 		EnvironmentCubeMapPath = TEXT("/Engine/EditorMaterials/AssetViewer/EpicQuadPanorama_CC+EV1.EpicQuadPanorama_CC+EV1");
 		EnvironmentFloorMesh = nullptr;
 		EnvironmentFloorMeshPath = TEXT("/Engine/EditorMeshes/AssetViewer/Floor_Mesh.Floor_Mesh");
+		EnvironmentFloorMaterial = nullptr;
+		EnvironmentFloorMaterialPath = TEXT("/Engine/EngineMaterials/M_Grid.M_Grid");
 		EnvironmentFloorScale = FVector(4.0f, 4.0f, 1.0f);
 		EnvironmentFloorRotation = FRotator();
 		bPostProcessingEnabled = true;
@@ -216,6 +228,9 @@ struct FPreviewSceneProfile
 	/** Loads and returns the environment floor material */
 	UE_API UMaterialInterface* GetEnvironmentFloorMaterial() const;
 	
+	/** Loads required objects for this profile */
+	UE_API void LoadProfileObjects();
+	
 	/** Called when a profile property has been changed */
 	void PostEditChangeProperty(FPropertyChangedEvent& InEvent);
 	
@@ -306,9 +321,17 @@ class USharedProfiles : public UObject
 {
 	GENERATED_BODY()
 public:
+	EProfileConfigVersion GetVersion() const;
+	void SetVersionToLatest();
+
 	/** Collection of shared scene profiles */
 	UPROPERTY(config)
 	TArray<FPreviewSceneProfile> Profiles;
+
+private:
+	/** Used for auto migrations when new changes are introduced */
+	UPROPERTY(Config)
+	EProfileConfigVersion Version = EProfileConfigVersion::PreVersioning;
 };
 
 /**
@@ -320,7 +343,7 @@ class UAssetViewerSettings : public UObject, public FEditorUndoClient
 	GENERATED_BODY()
 public:
 	UE_API UAssetViewerSettings();
-	UE_API virtual ~UAssetViewerSettings();
+	UE_API virtual ~UAssetViewerSettings() override;
 
 	static UE_API UAssetViewerSettings* Get();
 

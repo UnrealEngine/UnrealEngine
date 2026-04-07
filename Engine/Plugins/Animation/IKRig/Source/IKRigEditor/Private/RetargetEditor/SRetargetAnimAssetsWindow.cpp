@@ -589,7 +589,7 @@ FRetargetPoseViewportClient::FRetargetPoseViewportClient(FPreviewScene& InPrevie
 	// add a skylight so that models are visible from all angles
 	// TODO, why isn't this working?
 	FPreviewSceneProfile& DefaultProfile = UAssetViewerSettings::Get()->Profiles[GetMutableDefault<UEditorPerProjectUserSettings>()->AssetViewerProfileIndex];
-	DefaultProfile.LoadEnvironmentMap();
+	DefaultProfile.LoadProfileObjects();
 	UTextureCube* CubeMap = DefaultProfile.EnvironmentCubeMap.Get();
 	PreviewScene->SkyLight->SetVisibility(true, false);
 	PreviewScene->SetSkyCubemap(CubeMap);

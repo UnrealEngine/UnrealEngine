@@ -12,6 +12,16 @@ FName UDefaultEditorProfiles::DefaultProfileName = FName("Epic Headquarters");
 FName UDefaultEditorProfiles::EditingProfileName = FName("Grey Wireframe");
 FName UDefaultEditorProfiles::GreyAmbientProfileName = FName("Grey Ambient");
 
+EProfileConfigVersion USharedProfiles::GetVersion() const
+{
+	return Version;
+}
+
+void USharedProfiles::SetVersionToLatest()
+{
+	Version = EProfileConfigVersion::LatestVersion;
+}
+
 UStaticMesh* FPreviewSceneProfile::GetEnvironmentFloorMesh() const
 {
 	if (!EnvironmentFloorMesh && !EnvironmentFloorMeshPath.IsEmpty())
@@ -32,6 +42,13 @@ UMaterialInterface* FPreviewSceneProfile::GetEnvironmentFloorMaterial() const
 	}
 
 	return EnvironmentFloorMaterial.Get();
+}
+
+void FPreviewSceneProfile::LoadProfileObjects()
+{
+	LoadEnvironmentMap();
+	GetEnvironmentFloorMaterial();
+	GetEnvironmentFloorMesh();
 }
 
 void FPreviewSceneProfile::PostEditChangeProperty(FPropertyChangedEvent& InEvent)
@@ -80,7 +97,7 @@ UAssetViewerSettings* UAssetViewerSettings::Get()
 
 		for (FPreviewSceneProfile& Profile : DefaultSettings->Profiles)
 		{
-			Profile.LoadEnvironmentMap();
+			Profile.LoadProfileObjects();
 		}
 		bInitialized = true;
 
@@ -186,11 +203,25 @@ void UAssetViewerSettings::PostInitProperties()
 
 	Profiles.Empty();
 	
-	TArray<FPreviewSceneProfile>& SharedProfiles = GetMutableDefault<USharedProfiles>()->Profiles;
+	USharedProfiles* SharedProfilesDefault = GetMutableDefault<USharedProfiles>();
+	TArray<FPreviewSceneProfile>& SharedProfiles = SharedProfilesDefault->Profiles;
 	for (FPreviewSceneProfile& Profile : SharedProfiles)
 	{
+		// Handle migration here, this is done after config is loaded to update outdated properties
+		if (SharedProfilesDefault->GetVersion() < EProfileConfigVersion::ApplyNewGridMaterial)
+		{
+			// if it's an engine profile and material was not overriden
+			if (Profile.EnvironmentFloorMaterialPath.IsEmpty() && Profile.bIsEngineDefaultProfile)
+			{
+				// Apply new default floor material
+				Profile.EnvironmentFloorMaterialPath = TEXT("/Engine/EngineMaterials/M_Grid.M_Grid");
+			}
+		}
+
 		Profiles.Add(Profile);
 	}
+	// Set the new version to avoid triggering migration again
+	SharedProfilesDefault->SetVersionToLatest();
 
 	TArray<FPreviewSceneProfile>& LocalProfiles = GetMutableDefault<ULocalProfiles>()->Profiles;
 	for (FPreviewSceneProfile& Profile : LocalProfiles)

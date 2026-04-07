@@ -209,7 +209,8 @@ FReply SAdvancedPreviewDetailsTab::AddProfileButtonClick()
 	// Add new profile to settings instance
 	ProfileIndex = DefaultSettings->Profiles.AddDefaulted();
 	FPreviewSceneProfile& NewProfile = DefaultSettings->Profiles.Last();
-	
+	NewProfile.LoadProfileObjects();
+
 	// Try to create a valid profile name when one is added
 	bool bFoundValidName = false;
 	int32 ProfileAppendNum = FMath::Max(0, DefaultSettings->Profiles.Num() - 1);
@@ -327,6 +328,7 @@ FReply SAdvancedPreviewDetailsTab::RemoveOrResetProfileButtonClick()
 		{
 			// Reset currently selected profile 
 			DefaultSettings->Profiles[ProfileIndex] = *DefaultEditorProfile;
+			DefaultSettings->Profiles[ProfileIndex].LoadProfileObjects();
 			DefaultSettings->PostEditChange();
 			return FReply::Handled();
 		}

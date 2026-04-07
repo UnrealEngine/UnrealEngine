@@ -43,7 +43,7 @@ FAdvancedPreviewScene::FAdvancedPreviewScene(ConstructionValues CVS, float InFlo
 	CurrentProfileIndex = DefaultSettings->Profiles.IsValidIndex(SettingsProfileIndex) ? SettingsProfileIndex : 0;
 	ensureMsgf(DefaultSettings->Profiles.IsValidIndex(CurrentProfileIndex), TEXT("Invalid default settings pointer or current profile index"));
 	FPreviewSceneProfile& Profile = DefaultSettings->Profiles[CurrentProfileIndex];
-	Profile.LoadEnvironmentMap();
+	Profile.LoadProfileObjects();
 
 	const FTransform Transform(FRotator(0, 0, 0), FVector(0, 0, 0), FVector(1));
 
@@ -251,7 +251,7 @@ void FAdvancedPreviewScene::SetProfileIndex(const int32 InProfileIndex)
 	}
 
 	CurrentProfileIndex = InProfileIndex;
-	DefaultSettings->Profiles[CurrentProfileIndex].LoadEnvironmentMap();
+	DefaultSettings->Profiles[CurrentProfileIndex].LoadProfileObjects();
 	SetLightDirection(DefaultSettings->Profiles[CurrentProfileIndex].DirectionalLightRotation);
 	PreviousRotation = DefaultSettings->Profiles[CurrentProfileIndex].LightingRigRotation;
 	UILightingRigRotationDelta = 0.0f;
