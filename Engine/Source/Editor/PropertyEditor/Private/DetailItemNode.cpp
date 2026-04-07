@@ -172,11 +172,31 @@ void FDetailItemNode::InitPropertyEditor()
 
 	Customization.PropertyRow->OnItemNodeInitialized( ParentCategory.Pin().ToSharedRef(), IsParentEnabled, ParentGroup.IsValid() ? ParentGroup.Pin() : nullptr );
 
-	if (Customization.HasExternalPropertyRow()
-		|| CastField<FStructProperty>(NodeProperty))
+	if (Customization.HasExternalPropertyRow())
 	{
 		const bool bSaveState = false;
 		SetExpansionState(ParentCategory.Pin()->GetSavedExpansionState(*this), bSaveState);
+	}
+	else if (CastField<FStructProperty>(NodeProperty))
+	{
+		const bool bSaveState = false;
+
+		// Prefer the property node's own Expanded flag, which is restored per-element
+		// (with array indices) by RestoreAllExpandedItems() and avoids key collisions.
+		bool bExpanded = Customization.GetPropertyNode()->HasNodeFlags(EPropertyNodeFlags::Expanded);
+
+		// For non-array-element struct properties, fall back to ExpandedDetailNodes if the
+		// property node flag is not set. This is needed because some editor contexts (e.g. the
+		// Workspace Editor) may not have fully restored property node flags at this point.
+		// We skip this fallback for array elements because ExpandedDetailNodes uses
+		// Property->GetFName() as key, which is shared across all elements of a struct array,
+		// causing a key collision that corrupts individual element expansion states.
+		if (!bExpanded && Customization.GetPropertyNode()->GetArrayIndex() == INDEX_NONE)
+		{
+			bExpanded = ParentCategory.Pin()->GetSavedExpansionState(*this);
+		}
+
+		SetExpansionState(bExpanded, bSaveState);
 	}
 }
 
