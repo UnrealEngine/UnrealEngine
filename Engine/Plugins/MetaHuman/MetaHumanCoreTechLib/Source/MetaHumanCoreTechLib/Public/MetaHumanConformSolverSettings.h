@@ -6,6 +6,31 @@
 
 #include "MetaHumanConformSolverSettings.generated.h"
 
+UENUM()
+enum class EWeightScheduleCurve : uint8
+{
+	Static,
+	Linear,
+	Quadratic,
+	Log
+};
+
+USTRUCT()
+struct FWeightSchedule
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category = "Weights")
+	float Start = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Weights", meta = (EditCondition = "Curve != EWeightScheduleCurve::Static"))
+	float End = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Weights")
+	EWeightScheduleCurve Curve = EWeightScheduleCurve::Static;
+};
+
+
 USTRUCT()
 struct FBodyConformSolveSettings
 {
@@ -24,58 +49,86 @@ struct FBodyConformSolveSettings
 	bool bSymmetricalSolve = false;
 	
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	bool bApplyScaleToTarget = true;
+	bool bApplyScaleAlignToTarget = false;
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
 	bool bEnforceAnatomicalPose = false;
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	float IcpGeometryWeight = 0.001f;
-
-	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	float IcpKeyPointWeight = 1.0f;
-	
-	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	float IcpLandmarksWeight = 0.1f;
-
-	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	float IcpSearchTolerance = 20.0f;
-
-	UPROPERTY(EditAnywhere, Category = "Body Solve")	
-	float IcpNormalCompatibility = 0.92f;
-
-	UPROPERTY(EditAnywhere, Category = "Body Solve")
 	int Iterations = 9;
 
+	// ICP geometry weight schedule
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	int InnerIterations = 1;
+	FWeightSchedule IcpGeometryWeight = { 7.611f, 100.0f, EWeightScheduleCurve::Linear };
+
+	// ICP search tolerance schedule
+	UPROPERTY(EditAnywhere, Category = "Body Solve")
+	FWeightSchedule IcpSearchTolerance = { 30.0f, 10.0f, EWeightScheduleCurve::Linear };
+
+	// Normal compatibility schedule
+	UPROPERTY(EditAnywhere, Category = "Body Solve")
+	FWeightSchedule IcpNormalCompatibility = { 0.92f, 0.92f, EWeightScheduleCurve::Static };
+
+	// Keypoint weight schedule
+	UPROPERTY(EditAnywhere, Category = "Body Solve")
+	FWeightSchedule IcpKeyPointWeight = { 1.0f, 1.0f, EWeightScheduleCurve::Static };
+
+	// Landmark 2D weight schedule
+	UPROPERTY(EditAnywhere, Category = "Body Solve")
+	FWeightSchedule IcpLandmarksWeight = { 0.754f, 0.754f, EWeightScheduleCurve::Static };
+
+	// Regularization weight schedules
+	UPROPERTY(EditAnywhere, Category = "Body Solve")
+	FWeightSchedule RegularizationGlobalControls = { 0.682f, 0.671f, EWeightScheduleCurve::Quadratic };
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	int MinIterations = 3;
+	FWeightSchedule RegularizationLocalControls = { 0.517f, 0.299f, EWeightScheduleCurve::Quadratic };
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	float Epsilon1 = 1e-3f;
+	FWeightSchedule RegularizationProportions = { 0.517f, 0.517f, EWeightScheduleCurve::Static };
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	float Epsilon2 = 1e-3f;
+	FWeightSchedule RegularizationPose = { 2.238f, 0.895f, EWeightScheduleCurve::Quadratic };
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	float RegularizationGlobalControls = 0.086f;
+	int CurveResampling = 5;
 
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	float RegularizationLocalControls = 0.155f;
+	float AnchorUnmasked = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	float RegularizationPose = 0.301f;
+	// Face Solve parameters
+	UPROPERTY(EditAnywhere, Category = "Face Solve")
+	int FaceIterations = 3;
 	
 	UPROPERTY(EditAnywhere, Category = "Face Solve")
-	int FaceIterations = 1;
-	
+	FWeightSchedule FaceIcpWeight = { 0.008f, 0.008f, EWeightScheduleCurve::Static };
+
 	UPROPERTY(EditAnywhere, Category = "Face Solve")
-	float ModelRegularization = 0.01f;
-	
+	FWeightSchedule FaceIcpSearchTolerance = { 30.0f, 1.0f, EWeightScheduleCurve::Linear };
+
 	UPROPERTY(EditAnywhere, Category = "Face Solve")
-	float PatchSmoothness = 0.001f;
+	FWeightSchedule FaceNormalCompatibility = { 0.8f, 0.8f, EWeightScheduleCurve::Static };
+
+	UPROPERTY(EditAnywhere, Category = "Face Solve")
+	FWeightSchedule FaceKeypointWeight = { 100.0f, 100.0f, EWeightScheduleCurve::Static };
+
+	UPROPERTY(EditAnywhere, Category = "Face Solve")
+	FWeightSchedule FaceLandmark2DWeight = { 0.01f, 0.01f, EWeightScheduleCurve::Static };
+
+	UPROPERTY(EditAnywhere, Category = "Face Solve")
+	FWeightSchedule ModelRegularization = { 100.0f, 100.0f, EWeightScheduleCurve::Static };
+
+	UPROPERTY(EditAnywhere, Category = "Face Solve")
+	FWeightSchedule PatchSmoothness = { 1.0f, 1.0f, EWeightScheduleCurve::Static };
+
+	UPROPERTY(EditAnywhere, Category = "Face Solve")
+	float SeamLaplacian = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Face Solve")
+	float NeckSeam = 10.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Face Solve")
+	float LandmarkDamping = 0.01f;
 };
 
 USTRUCT()
@@ -84,7 +137,21 @@ struct FRefinementSettings
 	GENERATED_BODY();
 	
 	UPROPERTY(EditAnywhere, Category = "Refinement")
-	float Laplacian = 0.0f;
+	int Iterations = 2;
+
+	// Constraints
+	UPROPERTY(EditAnywhere, Category = "Refinement")
+	float VertexWeight = 0.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Refinement")
+	float KeypointWeight = 0.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Refinement")
+	float Landmark2DWeight = 0.0f;
+
+	// Regularization
+	UPROPERTY(EditAnywhere, Category = "Refinement")
+	float Laplacian = 0.8f;
 	
 	UPROPERTY(EditAnywhere, Category = "Refinement")
 	float Bending = 0.0f;
@@ -93,11 +160,11 @@ struct FRefinementSettings
 	float Strain = 0.053f;
 
 	UPROPERTY(EditAnywhere, Category = "Refinement")
-	int VertexIterations = 2;
-	
+	float VertexOffsetReg = 0.0f;
+
 	UPROPERTY(EditAnywhere, Category = "Refinement")
 	float VertexRegularization = 1e-4f;
-	
+
 	UPROPERTY(EditAnywhere, Category = "Refinement")
-	float VertexEpsilon = 1e-4f;
+	float AnchorUnmasked = 0.0f;
 };

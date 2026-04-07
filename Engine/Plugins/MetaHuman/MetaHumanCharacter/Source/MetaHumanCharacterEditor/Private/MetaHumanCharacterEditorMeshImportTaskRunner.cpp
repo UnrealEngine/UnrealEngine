@@ -97,20 +97,17 @@ void FMeshImportTaskRunner::StartRefineVertices(const TSharedRef<FMetaHumanChara
     {   
 		if (TSharedPtr<FMeshImportTaskRunner> ThisTaskRunner = WeakTaskRunnerPtr.Pin())
 		{
-			if (!InRefinementTargetParams.BodyVertices.IsEmpty())
-			{
-				ThisTaskRunner->bSuccess = ThisTaskRunner->BodyState->RefineVerticesToTarget(InRefinementTargetParams);
+			ThisTaskRunner->bSuccess = ThisTaskRunner->BodyState->RefineVerticesToTarget(InRefinementTargetParams);
 
-				if (ThisTaskRunner->bSuccess)
-				{
-					// Update face state from body
-					const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();
-					FFitToTargetOptions Options;
-					Options.AlignmentOptions = EAlignmentOptions::None;
-					ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
-					ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
-					ThisTaskRunner->FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
-				}
+			if (ThisTaskRunner->bSuccess)
+			{
+				const FMetaHumanRigEvaluatedState VerticesAndVertexNormals = ThisTaskRunner->BodyState->GetVerticesAndVertexNormals();
+				ThisTaskRunner->FaceState->SetBodyJointsAndBodyFaceVertices(ThisTaskRunner->BodyState->CopyComponentPose(), VerticesAndVertexNormals.Vertices);
+				ThisTaskRunner->FaceState->SetBodyVertexNormals(VerticesAndVertexNormals.VertexNormals, ThisTaskRunner->BodyState->GetNumVerticesPerLOD());
+					
+				FFitToTargetOptions Options;
+				Options.AlignmentOptions = EAlignmentOptions::None;
+				ThisTaskRunner->FaceState->FitFromBodyVertices(VerticesAndVertexNormals.Vertices, Options);
 			}
 		}
     },

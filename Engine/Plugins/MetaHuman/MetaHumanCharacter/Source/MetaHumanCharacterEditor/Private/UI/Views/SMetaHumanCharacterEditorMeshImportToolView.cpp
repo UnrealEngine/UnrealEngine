@@ -630,7 +630,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 	FProperty* ShowBodyModelMeshProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowBodyModelMesh));
 	FProperty* ShowBodyModelAPoseProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowBodyModelAPose));
 	FProperty* ShowMetaHumanAPoseProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowMetaHumanAPose));
-	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, GlobalDelta));
+	FProperty* BodyDeltaProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, BodyDelta));
+	FProperty* FaceDeltaProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, FaceDelta));
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
@@ -681,11 +682,18 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				CreatePropertyCheckBoxWidget(ShowMetaHumanAPoseProperty->GetDisplayNameText(), ShowMetaHumanAPoseProperty, MeshImportProperties)
 			]
 
-			// Global Delta
+			// Body Delta
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(GlobalDeltaProperty->GetDisplayNameText(), GlobalDeltaProperty, MeshImportProperties)
+				CreatePropertySpinBoxWidget(BodyDeltaProperty->GetDisplayNameText(), BodyDeltaProperty, MeshImportProperties)
+			]
+
+			// Face Delta
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertySpinBoxWidget(FaceDeltaProperty->GetDisplayNameText(), FaceDeltaProperty, MeshImportProperties)
 			]
 
 			// Body Solve Settings

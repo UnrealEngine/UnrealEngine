@@ -834,7 +834,7 @@ void AddLandmark2DConstraints(
     cost.Add(landmarkConstraints->Evaluate(vertices, normals), weight, true);
 }
 	
-void UpdateLandmarkConstraintsConfig(LandmarkConstraints2D<float>* landmarkConstraints, const BodyShapeEditor::SolveConfiguration& options)
+void UpdateLandmarkConstraintsConfig(LandmarkConstraints2D<float>* landmarkConstraints, const BodySolveConfiguration& options)
 {
 	if (landmarkConstraints)
 	{
@@ -1085,6 +1085,7 @@ struct BodyShapeEditor::State::Private
 {
     Eigen::VectorXf RawControls;
     Eigen::Matrix<float, 3, -1> VertexDeltas;
+    Eigen::Matrix<float, 3, -1> BodySeamDelta;
     Eigen::Matrix<float, 3, -1> JointDeltas;
     float VertexDeltaScale { 1.0f };
 
@@ -1174,6 +1175,8 @@ void BodyShapeEditor::State::SetFaceBlend(float blend) { m->faceBlend = std::cla
 
 const Eigen::Matrix<float, 3, -1>& BodyShapeEditor::State::GetVertexDeltas() const { return m->VertexDeltas; }
 void BodyShapeEditor::State::SetVertexDeltas(const Eigen::Matrix<float, 3, -1>& vertexDeltas) { m->VertexDeltas = vertexDeltas; }
+const Eigen::Matrix<float, 3, -1>& BodyShapeEditor::State::GetBodySeamDelta() const { return m->BodySeamDelta; }
+void BodyShapeEditor::State::SetBodySeamDelta(const Eigen::Matrix<float, 3, -1>& delta) { m->BodySeamDelta = delta; }
 
 const Mesh<float>& BodyShapeEditor::State::GetMesh(int lod) const
 {
@@ -1222,6 +1225,7 @@ void BodyShapeEditor::State::Reset()
 {
     m->RawControls.setZero();
     m->VertexDeltas.setZero();
+    m->BodySeamDelta.resize(0, 0);
     m->GuiControls.setZero();
     m->TargetMeasurements.clear();
     m->VertexDeltaScale = 1.0f;
@@ -1477,117 +1481,6 @@ void BodyShapeEditor::SetMaxSkinWeights(const std::vector<int>& maxSkinWeights) 
 
 
 void BodyShapeEditor::SetThreadPool(const std::shared_ptr<TaskThreadPool>& threadPool) { m->threadPool = threadPool; }
-
-BodyShapeEditor::SolveConfiguration::SolveConfiguration()
-    : body(CreateBodySolveConfig())
-    , face(CreateFaceSolveConfig())
-    , refinement(CreateRefinementConfig())
-{}
-
-BodyShapeEditor::SolveConfiguration::SolveConfiguration(Configuration b, Configuration f, Configuration r)
-    : body(std::move(b))
-    , face(std::move(f))
-    , refinement(std::move(r))
-{}
-
-Configuration BodyShapeEditor::CreateBodySolveConfig()
-{
-    return Configuration("BodySolve", {
-        {"iterations",       ConfigurationParameter(38, 1, 100)},
-        // ICP weight schedule
-        {"icp",              ConfigurationParameter(7.611f, 0.0f, 10.0f)},
-        {"icpEnd",           ConfigurationParameter(100.0f, 0.0f, 100.0f)},
-        {"icpCurve",         ConfigurationParameter(1, 0, 3)},
-        // ICP tolerance schedule
-        {"icpTol",           ConfigurationParameter(30.0f, 0.1f, 100.0f)},
-        {"icpTolEnd",        ConfigurationParameter(10.0f, 0.1f, 50.0f)},
-        {"icpTolCurve",      ConfigurationParameter(1, 0, 3)},
-        {"normalCompat",     ConfigurationParameter(0.92f, 0.0f, 1.0f)},
-        // Keypoint weight schedule
-        {"keypoint",         ConfigurationParameter(0.1f, 0.0f, 200.0f)},
-        {"keypointEnd",      ConfigurationParameter(0.1f, 0.0f, 200.0f)},
-        {"keypointCurve",    ConfigurationParameter(0, 0, 3)},
-        // Landmark2D weight schedule
-        {"landmark2D",       ConfigurationParameter(0.754f, 0.0f, 1.0f)},
-        {"landmark2DEnd",    ConfigurationParameter(0.754f, 0.0f, 1.0f)},
-        {"landmark2DCurve",  ConfigurationParameter(0, 0, 3)},
-        // Joint2D
-        {"joint2D",          ConfigurationParameter(0.01f, 0.0f, 1.0f)},
-        // Regularization weight schedules
-        {"regGlobal",        ConfigurationParameter(0.682f, 0.0f, 10.0f)},
-        {"regGlobalEnd",     ConfigurationParameter(0.671f, 0.0f, 10.0f)},
-        {"regGlobalCurve",   ConfigurationParameter(2, 0, 3)},
-        {"regLocal",         ConfigurationParameter(0.517f, 0.0f, 10.0f)},
-        {"regLocalEnd",      ConfigurationParameter(0.299f, 0.0f, 10.0f)},
-        {"regLocalCurve",    ConfigurationParameter(2, 0, 3)},
-        {"regProportions",   ConfigurationParameter(0.517f, 0.0f, 10.0f)},
-        {"regProportionsEnd",ConfigurationParameter(0.517f, 0.0f, 10.0f)},
-        {"regProportionsCurve", ConfigurationParameter(0, 0, 3)},
-        {"regPose",          ConfigurationParameter(2.238f, 0.0f, 10.0f)},
-        {"regPoseEnd",       ConfigurationParameter(0.895f, 0.0f, 10.0f)},
-        {"regPoseCurve",     ConfigurationParameter(2, 0, 3)},
-        {"curveResampling",  ConfigurationParameter(5, 1, 10)},
-        {"symmetry",         ConfigurationParameter(false)},
-        {"anchorUnmasked",   ConfigurationParameter(0.0f, 0.0f, 10.0f)},
-        {"logCostBreakdown", ConfigurationParameter(false)},
-    });
-}
-
-Configuration BodyShapeEditor::CreateFaceSolveConfig()
-{
-    return Configuration("FaceSolve", {
-        {"iterations",       ConfigurationParameter(3, 1, 20)},
-        // ICP weight schedule
-        {"icp",              ConfigurationParameter(0.008f, 0.0f, 10.0f)},
-        {"icpEnd",           ConfigurationParameter(0.008f, 0.0f, 10.0f)},
-        {"icpCurve",         ConfigurationParameter(0, 0, 3)},
-        // ICP tolerance schedule
-        {"icpTol",           ConfigurationParameter(30.0f, 0.1f, 100.0f)},
-        {"icpTolEnd",        ConfigurationParameter(1.0f,  0.1f, 50.0f)},
-        {"icpTolCurve",      ConfigurationParameter(1, 0, 3)},
-        {"normalCompat",     ConfigurationParameter(0.8f, 0.0f, 1.0f)},
-        // Keypoint weight schedule
-        {"keypoint",         ConfigurationParameter(100.0f, 0.0f, 200.0f)},
-        {"keypointEnd",      ConfigurationParameter(100.0f, 0.0f, 200.0f)},
-        {"keypointCurve",    ConfigurationParameter(0, 0, 3)},
-        // Landmark2D weight schedule
-        {"landmark2D",       ConfigurationParameter(0.01f, 0.0f, 1.0f)},
-        {"landmark2DEnd",    ConfigurationParameter(0.01f, 0.0f, 1.0f)},
-        {"landmark2DCurve",  ConfigurationParameter(0, 0, 3)},
-        // Regularization
-        {"modelRegularization",    ConfigurationParameter(100.0f, 0.001f, 1000.0f)},
-        {"modelRegularizationEnd", ConfigurationParameter(100.0f, 0.001f, 1000.0f)},
-        {"modelRegularizationCurve", ConfigurationParameter(0, 0, 3)},
-        {"patchSmoothness",        ConfigurationParameter(1.0f, 0.001f, 10.0f)},
-        {"patchSmoothnessEnd",     ConfigurationParameter(1.0f, 0.001f, 10.0f)},
-        {"patchSmoothnessCurve",   ConfigurationParameter(0, 0, 3)},
-        {"seamLaplacian",    ConfigurationParameter(0.0f, 0.0f, 10.0f)},
-        {"neckSeam",         ConfigurationParameter(10.0f, 0.0f, 100.0f)},
-        {"lmDamping",        ConfigurationParameter(0.01f, 0.001f, 10.0f)},
-        {"curveResampling",  ConfigurationParameter(5, 1, 10)},
-        {"anchorUnmasked",   ConfigurationParameter(0.0f, 0.0f, 10.0f)},
-        {"logCostBreakdown", ConfigurationParameter(false)},
-    });
-}
-
-Configuration BodyShapeEditor::CreateRefinementConfig()
-{
-    return Configuration("Refinement", {
-        {"iterations",       ConfigurationParameter(2, 0, 20)},
-        // Constraints
-        {"vertexWeight",     ConfigurationParameter(0.5f, 0.0f, 2.0f)},
-        {"keypoint",         ConfigurationParameter(0.0f, 0.0f, 200.0f)},
-        {"landmark2D",       ConfigurationParameter(0.0f, 0.0f, 1.0f)},
-        // Regularization
-        {"laplacian",        ConfigurationParameter(0.8f, 0.0f, 5.0f)},
-        {"bending",          ConfigurationParameter(0.0f, 0.0f, 2.0f)},
-        {"strain",           ConfigurationParameter(0.053f, 0.0f, 2.0f)},
-        {"vertexOffsetReg",  ConfigurationParameter(0.0f, 0.0f, 1.0f)},
-        {"vertexReg",        ConfigurationParameter(1e-4f, 1e-6f, 1e-1f)},
-        {"anchorUnmasked",   ConfigurationParameter(0.0f, 0.0f, 10.0f)},
-    });
-}
-
 int BodyShapeEditor::GetNumFaceVertices() const { return m->numFaceVertices; }
 
 Camera<float> BodyShapeEditor::ComputeOptimalLandmarkCamera(
@@ -1712,7 +1605,7 @@ BodyShapeEditor::FacePlaneResult BodyShapeEditor::ComputeOptimalLandmarkCameraEx
         const bool isLeft = name.size() >= 2 && name.substr(name.size() - 2) == "_l";
         const bool isRight = name.size() >= 2 && name.substr(name.size() - 2) == "_r";
 
-        const bool isEyeOrBrow = name.find("eye") != std::string::npos ||
+        const bool isEyeOrBrow = name.find("eye") != std::string::npos || // this check includes names with eyelid in
                                   name.find("brow") != std::string::npos ||
                                   name.find("pupil") != std::string::npos ||
                                   name.find("iris") != std::string::npos;
@@ -1892,6 +1785,10 @@ void BodyShapeEditor::EvaluateState(State& State) const
         {
             fullOffset = State.m->VertexDeltaScale * State.m->VertexDeltas;
         }
+        if (State.m->BodySeamDelta.cols() == totalVertices && State.m->faceBlend > 0.0f)
+        {
+            fullOffset += State.m->faceBlend * State.m->BodySeamDelta;
+        }
         if (hasFaceOffset && State.m->faceBlend > 0.0f)
         {
             fullOffset.leftCols(m->numFaceVertices) += State.m->faceBlend * faceOffset;
@@ -1938,6 +1835,10 @@ void BodyShapeEditor::EvaluateState(State& State) const
         if (hasFaceOffset && State.m->faceBlend > 0.0f)
         {
             vertices.leftCols(m->numFaceVertices) += State.m->faceBlend * faceOffset;
+        }
+        if (State.m->BodySeamDelta.cols() == numVertices && State.m->faceBlend > 0.0f)
+        {
+            vertices += State.m->faceBlend * State.m->BodySeamDelta;
         }
     }
     Eigen::VectorXf jointDeltas = m->identityJointEvaluationMatrix *  State.m->RawControls(m->rawLocalIndices);
@@ -2181,7 +2082,7 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
         }
     }
 
-    SolveConfiguration solveConfig;
+    BodySolveConfiguration solveConfig;
     solveConfig.body["icp"].Set(0.0f);
     solveConfig.body["keypoint"].Set(1.0f);
     solveConfig.body["iterations"].Set(options.iterations);
@@ -2263,7 +2164,194 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     return result;
 }
 
-bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Matrix<float, 3, -1>& targetVertices, const SolveConfiguration& options)
+void BodyShapeEditor::AdaptNeckSeam(State& state, float laplacianWeight, int rings, int iterations)
+{
+    LOG_INFO("AdaptNeckSeam: rings={}, iterations={}, laplacianWeight={}, neckSeamVerts={}", rings, iterations, laplacianWeight, m->neckSeamIndices.empty() ? 0 : (int)m->neckSeamIndices[0].size());
+    if (rings <= 0 || iterations <= 0 || m->neckSeamIndices.empty() || m->neckSeamIndices[0].empty())
+    {
+        LOG_WARNING("AdaptNeckSeam: skipped (rings={}, iters={}, neckSeamIndices={})", rings, iterations, m->neckSeamIndices.empty() ? 0 : (int)m->neckSeamIndices[0].size());
+        return;
+    }
+
+    const int numCombined = static_cast<int>(m->rigGeometry->GetMesh(0).Vertices().cols());
+    const int neckSeamSpace = m->combinedBodyArchetypeRigGeometry
+        ? static_cast<int>(m->combinedBodyArchetypeRigGeometry->GetMesh(0).Vertices().cols())
+        : numCombined;
+    LOG_INFO("AdaptNeckSeam: numCombined={}, neckSeamSpace={}", numCombined, neckSeamSpace);
+
+    // Build vertex adjacency from combined mesh triangles
+    std::vector<std::unordered_set<int>> adj(numCombined);
+    for (int t = 0; t < m->meshTriangles[0].cols(); ++t)
+    {
+        const int a = m->meshTriangles[0](0, t);
+        const int b = m->meshTriangles[0](1, t);
+        const int c = m->meshTriangles[0](2, t);
+        adj[a].insert(b); adj[a].insert(c);
+        adj[b].insert(a); adj[b].insert(c);
+        adj[c].insert(a); adj[c].insert(b);
+    }
+
+    // Set of body vertex combined indices
+    const auto& bodyToCombined = m->bodyToCombinedMapping[0];
+    std::unordered_set<int> bodySet(bodyToCombined.begin(), bodyToCombined.end());
+
+    // BFS from seam vertices — filter to valid combined indices
+    int filteredCount = 0;
+    std::unordered_set<int> frontier;
+    for (int idx : m->neckSeamIndices[0])
+    {
+        if (idx >= 0 && idx < numCombined)
+            frontier.insert(idx);
+        else
+            ++filteredCount;
+    }
+    if (filteredCount > 0)
+        LOG_WARNING("AdaptNeckSeam: filtered {} neck seam indices out of range [0, {})", filteredCount, numCombined);
+    LOG_INFO("AdaptNeckSeam: {} valid seam verts for BFS", static_cast<int>(frontier.size()));
+    if (frontier.empty())
+        return;
+    std::unordered_set<int> visited = frontier;
+    std::unordered_set<int> ringBandBodyVerts;
+
+    for (int r = 0; r < rings; ++r)
+    {
+        std::unordered_set<int> nextFrontier;
+        for (int v : frontier)
+        {
+            for (int nb : adj[v])
+            {
+                if (visited.count(nb) == 0)
+                {
+                    visited.insert(nb);
+                    nextFrontier.insert(nb);
+                    if (bodySet.count(nb) > 0)
+                        ringBandBodyVerts.insert(nb);
+                }
+            }
+        }
+        frontier = std::move(nextFrontier);
+    }
+
+    LOG_INFO("AdaptNeckSeam: {} body verts in ring band", static_cast<int>(ringBandBodyVerts.size()));
+
+    if (ringBandBodyVerts.empty())
+        return;
+
+    if (!m->facePatchBlendModel || !state.m->faceState)
+    {
+        LOG_WARNING("AdaptNeckSeam: no face state available, skipping");
+        return;
+    }
+
+    const Eigen::Matrix<float, 3, -1> faceVerts = m->facePatchBlendModel->DeformedVertices(*state.m->faceState);
+    const Eigen::Matrix<float, 3, -1>& baseVerts = m->facePatchBlendModel->BaseVertices();
+    const Eigen::Matrix<float, 3, -1> faceOffset = faceVerts - baseVerts;
+    const int numFace = static_cast<int>(faceVerts.cols());
+
+    if (state.m->BodySeamDelta.cols() != numCombined)
+        state.m->BodySeamDelta = Eigen::Matrix<float, 3, -1>::Zero(3, numCombined);
+
+    // One more BFS ring past the ring band — outer boundary (constant at 0)
+    std::unordered_set<int> outerBoundary;
+    for (int v : ringBandBodyVerts)
+        for (int nb : adj[v])
+            if (visited.count(nb) == 0)
+                outerBoundary.insert(nb);
+
+    // Collect face verts adjacent to seam (constant at faceOffset)
+    std::unordered_set<int> localFaceVerts;
+    for (int v : visited)
+        for (int nb : adj[v])
+            if (nb < numFace)
+                localFaceVerts.insert(nb);
+
+    // Build local vertex set: free = ring band, constant = seam + outer boundary + face boundary
+    std::unordered_map<int, int> globalToLocal;
+    std::vector<int> localToGlobal;
+    auto addLocal = [&](int v) {
+        if (globalToLocal.count(v) == 0) {
+            globalToLocal[v] = static_cast<int>(localToGlobal.size());
+            localToGlobal.push_back(v);
+        }
+    };
+    for (int v : ringBandBodyVerts) addLocal(v);         // local indices [0, nFree)
+    const int nFree = static_cast<int>(localToGlobal.size());
+    for (int v : visited)           addLocal(v);          // seam body verts — constant at 0
+    for (int v : outerBoundary)     addLocal(v);          // outer body boundary — constant at 0
+    for (int v : localFaceVerts)    addLocal(v);          // face boundary — constant at faceOffset
+    const int nLocal = static_cast<int>(localToGlobal.size());
+
+    // Extract sub-triangles (all 3 verts in local set)
+    std::vector<Eigen::Vector3i> localTris;
+    for (int t = 0; t < m->meshTriangles[0].cols(); ++t)
+    {
+        const int a = m->meshTriangles[0](0, t);
+        const int b = m->meshTriangles[0](1, t);
+        const int c = m->meshTriangles[0](2, t);
+        if (globalToLocal.count(a) && globalToLocal.count(b) && globalToLocal.count(c))
+            localTris.push_back({globalToLocal[a], globalToLocal[b], globalToLocal[c]});
+    }
+
+    // Build local mesh
+    Eigen::Matrix<float, 3, -1> localVerts(3, nLocal);
+    Eigen::Matrix<float, 3, -1> localDeltas = Eigen::Matrix<float, 3, -1>::Zero(3, nLocal);
+    const Eigen::Matrix<float, 3, -1>& baseVertices = m->rigGeometry->GetMesh(0).Vertices();
+    for (int li = 0; li < nLocal; ++li)
+    {
+        const int gi = localToGlobal[li];
+        localVerts.col(li) = baseVertices.col(gi);
+        if (gi < numFace)
+            localDeltas.col(li) = faceOffset.col(gi);
+    }
+
+    Eigen::Matrix<int, 3, -1> localTriMat(3, static_cast<int>(localTris.size()));
+    for (int i = 0; i < static_cast<int>(localTris.size()); ++i)
+        localTriMat.col(i) = localTris[i];
+
+    Mesh<float> localMesh;
+    localMesh.SetVertices(localVerts);
+    localMesh.SetTriangles(localTriMat);
+
+    // Constants = all non-free local verts
+    std::vector<int> constantLocalVerts;
+    for (int li = nFree; li < nLocal; ++li)
+        constantLocalVerts.push_back(li);
+
+    LOG_INFO("AdaptNeckSeam: local mesh verts={}, tris={}, free={}, constant={}", nLocal, (int)localTris.size(), nFree, (int)constantLocalVerts.size());
+
+    DeformationModelVertex<float> defModel;
+    auto cfg = defModel.GetConfiguration();
+    cfg["vertexOffsetRegularization"] = 0.0f;
+    cfg["vertexLaplacian"] = laplacianWeight;
+    defModel.SetConfiguration(cfg);
+    defModel.SetMeshTopology(localMesh);
+    defModel.SetRestVertices(localVerts);
+    defModel.MakeVerticesConstant(constantLocalVerts);
+    defModel.SetVertexOffsets(localDeltas);
+
+    std::function<Cost<float>(Context<float>*)> costFn = [&](Context<float>* context) -> Cost<float>
+    {
+        Cost<float> cost;
+        cost.Add(defModel.EvaluateModelConstraints(context));
+        return cost;
+    };
+
+    if (!GaussNewtonSolver<float>().Solve(costFn, iterations))
+        LOG_WARNING("AdaptNeckSeam: solver did not converge");
+
+    const Eigen::Matrix<float, 3, -1> localResult = defModel.DeformedVertices();
+
+    for (int li = 0; li < nFree; ++li)
+    {
+        const int gi = localToGlobal[li];
+        const Eigen::Vector3f delta = localResult.col(li) - baseVertices.col(gi);
+        state.m->BodySeamDelta.col(gi) = delta;
+    }
+
+    EvaluateState(state);
+}
+
+bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Matrix<float, 3, -1>& targetVertices, const BodySolveConfiguration& options)
 {
     if (targetVertices.cols() == 0)
     {
@@ -2426,7 +2514,7 @@ bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Mat
 Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     State& state,
     const SolveTarget& target,
-    const SolveConfiguration& options,
+    const BodySolveConfiguration& options,
     ConstArrayView<float> inJointRotations,
     const std::vector<int>& lockedControlIndices,
     IterationFunc iterationFunc)
@@ -2450,6 +2538,10 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     auto poseGeometry = m->rigGeometry->Clone();
     auto poseLogic = m->poseLogic->Clone();
     state.m->VertexDeltas.setZero();
+
+    WeightSchedule normalCompatSchedule = LoadWeightSchedule(options.body, "normalCompat");
+    WeightSchedule joint2DSchedule      = LoadWeightSchedule(options.body, "joint2D");
+
     std::unique_ptr<ICPConstraints<float>> icpConstraints;
     std::optional<Configuration> icpConfig;
     if ((options.body["icp"].Value<float>() > 0.0f))
@@ -2461,7 +2553,7 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         icpConfig = icpConstraints->GetConfiguration();
         (*icpConfig)["geometryWeight"] = options.body["icp"].Value<float>();
         (*icpConfig)["point2point"] = 0.0f;
-        (*icpConfig)["normalIncompatibilityThreshold"] = options.body["normalCompat"].Value<float>();
+        (*icpConfig)["normalIncompatibilityThreshold"] = normalCompatSchedule.start;
         (*icpConfig)["minimumDistanceThreshold"] = options.body["icpTol"].Value<float>();
 
         icpConstraints->SetConfiguration(*icpConfig);
@@ -2636,7 +2728,7 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                 if (c.isJoint) ++totalJoint2DConstraints;
         LOG_INFO("Body solve: proportionIndices={} joint2DConstraints={} joint2DWeight={} regProportions={}",
             m->localSkeletonIndices.size(), totalJoint2DConstraints,
-            options.body["joint2D"].Value<float>(), regProportionsSchedule.start);
+            joint2DSchedule.start, regProportionsSchedule.start);
     }
 
 
@@ -2656,14 +2748,15 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         LOG_INFO("Body iter {}/{}: icp={} kp={} lm2d={} joint2D={} regG={} regL={} regP={} regPose={}",
             icpIter + 1, totalIters,
             icpSchedule.Evaluate(icpIter, totalIters), keypointSchedule.Evaluate(icpIter, totalIters),
-            landmark2DSchedule.Evaluate(icpIter, totalIters), options.body["joint2D"].Value<float>(),
+            landmark2DSchedule.Evaluate(icpIter, totalIters), joint2DSchedule.Evaluate(icpIter, totalIters),
             wRegGlobal, wRegLocal, wRegProportions, wRegPose);
         gwm.setIdentity();
         gwm.diagonal() = guiWeight;
 
         if ((icpSchedule.start > 0.0f || icpSchedule.end > 0.0f) && icpConstraints)
         {
-            (*icpConfig)["minimumDistanceThreshold"] = toleranceSchedule.Evaluate(icpIter, totalIters);
+            (*icpConfig)["minimumDistanceThreshold"]      = toleranceSchedule.Evaluate(icpIter, totalIters);
+            (*icpConfig)["normalIncompatibilityThreshold"] = normalCompatSchedule.Evaluate(icpIter, totalIters);
             icpConstraints->SetConfiguration(*icpConfig);
 
             const DiffData<float> guiControls = useSymmetry
@@ -2768,7 +2861,7 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
 
             AddViewport2DConstraints(cost, scaledVertices,
                 &scaledWorldMatrices, &scaledJacobian,
-                viewportConstraints2D, options.vertexMask, options.jointMask, options.body["joint2D"].Value<float>());
+                viewportConstraints2D, options.vertexMask, options.jointMask, joint2DSchedule.Evaluate(icpIter, totalIters));
 
             const float landmark2DWeight = landmark2DSchedule.Evaluate(icpIter, totalIters);
             AddLandmark2DConstraints(cost, scaledVertices,
@@ -2878,13 +2971,16 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     EvaluateState(state);
 
     LOG_INFO("SolveForArbitraryMeshWithICP completed in {} ms", solveTimer.Current());
+
+    AdaptNeckSeam(state, 5.0f, 4, 3);
+
     return state.m->GuiControls;
 }
 
 void BodyShapeEditor::SolveFace(
     State& state,
     const SolveTarget& target,
-    const SolveConfiguration& options,
+    const BodySolveConfiguration& options,
     IterationFunc iterationFunc)
 {
     if (!m->facePatchBlendModel)
@@ -2921,6 +3017,8 @@ void BodyShapeEditor::SolveFace(
         landmarkConstraints2D->SetConfiguration(lmConfig);
     }
 
+    WeightSchedule faceNormalCompatSchedule = LoadWeightSchedule(options.face, "normalCompat");
+
     std::unique_ptr<ICPConstraints<float>> icpConstraints;
     std::optional<Configuration> faceIcpConfig;
     if ((options.face["icp"].Value<float>() > 0.0f))
@@ -2931,7 +3029,7 @@ void BodyShapeEditor::SolveFace(
         faceIcpConfig = icpConstraints->GetConfiguration();
         (*faceIcpConfig)["geometryWeight"] = options.face["icp"].Value<float>();
         (*faceIcpConfig)["point2point"] = 0.0f;
-        (*faceIcpConfig)["normalIncompatibilityThreshold"] = options.face["normalCompat"].Value<float>();
+        (*faceIcpConfig)["normalIncompatibilityThreshold"] = faceNormalCompatSchedule.start;
         (*faceIcpConfig)["minimumDistanceThreshold"] = options.face["icpTol"].Value<float>();
         icpConstraints->SetConfiguration(*faceIcpConfig);
 
@@ -2979,41 +3077,16 @@ void BodyShapeEditor::SolveFace(
     currentMesh.Triangulate();
     currentMesh.CalculateVertexNormals(false, VertexNormalComputationType::VoronoiAreaWeighted, true, m->threadPool.get());
 
-    const bool useSeamLaplacian = options.face["seamLaplacian"].Value<float>() > 0.0f;
-    VertexLaplacian<float> seamLaplacian;
-    if (useSeamLaplacian)
-    {
-        const auto& allTriangles = m->meshTriangles[0];
-        Mesh<float> fullMesh;
-        fullMesh.SetTriangles(allTriangles);
-        fullMesh.SetVertices(bodySkinnedVertices);
-        fullMesh.Triangulate();
-        seamLaplacian.SetRestPose(fullMesh);
-    }
-
-    const float faceAnchorWeight = options.face["anchorUnmasked"].Value<float>();
-    Eigen::Matrix<float, 3, -1> faceAnchorTargets;
-    Vector<float> faceAnchorWeights;
-    if (faceAnchorWeight > 0.0f && options.vertexMask.size() > 0)
-    {
-        faceAnchorTargets = scaledBodyVertices;
-        faceAnchorWeights.resize(totalVertices);
-        faceAnchorWeights.setZero();
-        const int nv = std::min(static_cast<int>(options.vertexMask.size()), totalVertices);
-        for (int i = 0; i < nv; ++i)
-            faceAnchorWeights[i] = 1.0f - options.vertexMask[i];
-        LOG_INFO("Face anchor: weight={}, anchored vertices={}", faceAnchorWeight, (faceAnchorWeights.array() > 0.0f).count());
-    }
 
     int iteration = 0;
     const int faceTotalIters = options.face["iterations"].Value<int>();
 
-    WeightSchedule faceModelRegSchedule   = LoadWeightSchedule(options.face, "modelRegularization");
+    WeightSchedule faceModelRegSchedule    = LoadWeightSchedule(options.face, "modelRegularization");
     WeightSchedule facePatchSmoothSchedule = LoadWeightSchedule(options.face, "patchSmoothness");
-    WeightSchedule faceIcpSchedule        = LoadWeightSchedule(options.face, "icp");
-    WeightSchedule faceKeypointSchedule   = LoadWeightSchedule(options.face, "keypoint");
-    WeightSchedule faceLandmark2DSchedule = LoadWeightSchedule(options.face, "landmark2D");
-    WeightSchedule faceToleranceSchedule  = LoadWeightSchedule(options.face, "icpTol");
+    WeightSchedule faceIcpSchedule         = LoadWeightSchedule(options.face, "icp");
+    WeightSchedule faceKeypointSchedule    = LoadWeightSchedule(options.face, "keypoint");
+    WeightSchedule faceLandmark2DSchedule  = LoadWeightSchedule(options.face, "landmark2D");
+    WeightSchedule faceToleranceSchedule   = LoadWeightSchedule(options.face, "icpTol");
 
     float iterModelReg    = faceModelRegSchedule.start;
     float iterPatchSmooth = facePatchSmoothSchedule.start;
@@ -3092,38 +3165,6 @@ void BodyShapeEditor::SolveFace(
         AddLandmark2DConstraints(cost, scaledFinalVertices,
             currentMesh.VertexNormals(), landmarkConstraints2D, faceLandmark2DWeight);
 
-        if (useSeamLaplacian)
-        {
-            Eigen::Matrix<float, 3, -1> fullOffsetMatrix = finalVertices - bodySkinnedVertices;
-            DiffDataMatrix<float, 3, -1> fullOffsets(fullOffsetMatrix, finalVerticesDiff.JacobianPtr());
-            cost.Add(seamLaplacian.EvaluateLaplacianOnOffsets(fullOffsets, options.face["seamLaplacian"].Value<float>()), 1.0f, "seam_laplacian");
-        }
-
-        if (faceAnchorWeight > 0.0f && faceAnchorTargets.cols() == scaledFinalVertices.Cols())
-        {
-            cost.Add(PointPointConstraintFunction<float, 3>::Evaluate(
-                scaledFinalVertices, faceAnchorTargets, faceAnchorWeights, faceAnchorWeight),
-                1.0f, "anchor_unmasked");
-        }
-
-        // Neck seam constraint - pins boundary vertices to body positions
-        const float neckSeamWeight = options.face["neckSeam"].Value<float>();
-        if (neckSeamWeight > 0.0f && !m->neckSeamIndices.empty() && !m->neckSeamIndices[0].empty())
-        {
-            const auto& seamIndices = m->neckSeamIndices[0];
-            const int numSeam = static_cast<int>(seamIndices.size());
-            Eigen::VectorXi seamIdx(numSeam);
-            Eigen::Matrix<float, 3, -1> seamTargets(3, numSeam);
-            for (int i = 0; i < numSeam; ++i)
-            {
-                seamIdx[i] = seamIndices[i];
-                seamTargets.col(i) = bodySkinnedVertices.col(seamIndices[i]);
-            }
-            cost.Add(PointPointConstraintFunction<float, 3>::Evaluate(
-                         finalVerticesDiff, seamIdx, seamTargets,
-                         Vector<float>::Ones(numSeam), neckSeamWeight),
-                1.0f, "neck_seam");
-        }
 
         cost.Add(std::move(faceCost), 1.0f, true);
         return cost;
@@ -3177,7 +3218,8 @@ void BodyShapeEditor::SolveFace(
 
         if (icpConstraints && faceIcpConfig)
         {
-            (*faceIcpConfig)["minimumDistanceThreshold"] = faceToleranceSchedule.Evaluate(faceOuterIter, faceTotalIters);
+            (*faceIcpConfig)["minimumDistanceThreshold"]      = faceToleranceSchedule.Evaluate(faceOuterIter, faceTotalIters);
+            (*faceIcpConfig)["normalIncompatibilityThreshold"] = faceNormalCompatSchedule.Evaluate(faceOuterIter, faceTotalIters);
             icpConstraints->SetConfiguration(*faceIcpConfig);
             icpConstraints->SetupCorrespondences(faceMesh.Vertices(), faceMesh.VertexNormals());
         }
@@ -3217,137 +3259,14 @@ void BodyShapeEditor::SolveFace(
     faceOptState.CopyToState(*state.m->faceState);
     EvaluateState(state);
 
+    AdaptNeckSeam(state, 5.0f, 4, 3);
 }
-
-JsonElement BodyShapeEditor::ControlGroupsToJson(const std::map<std::string, std::vector<int>>& groups)
-{
-    JsonElement result(JsonElement::JsonType::Object);
-    for (const auto& [name, indices] : groups)
-    {
-        JsonElement arr(JsonElement::JsonType::Array);
-        for (int idx : indices) arr.Append(JsonElement(idx));
-        result.Insert(name, std::move(arr));
-    }
-    return result;
-}
-
-bool BodyShapeEditor::ControlGroupsFromJson(std::map<std::string, std::vector<int>>& groups, const JsonElement& json)
-{
-    if (!json.IsObject()) return false;
-    for (const auto& [name, arr] : json.Map())
-    {
-        if (!arr.IsArray()) continue;
-        std::vector<int> indices;
-        for (const auto& idx : arr.Array())
-            indices.push_back(idx.Get<int>());
-        groups[name] = std::move(indices);
-    }
-    return true;
-}
-
-
-JsonElement BodyShapeEditor::SolveConfigurationToJson(const SolveConfiguration& cfg)
-{
-    JsonElement j(JsonElement::JsonType::Object);
-    j.Insert("body", cfg.body.ToJson());
-    j.Insert("face", cfg.face.ToJson());
-    j.Insert("refinement", cfg.refinement.ToJson());
-    return j;
-}
-
-bool BodyShapeEditor::SolveConfigurationFromJson(SolveConfiguration& cfg, const JsonElement& json)
-{
-    if (!json.IsObject()) return false;
-    std::vector<std::string> unused, unknown;
-    if (json.Contains("body")) cfg.body.FromJson(json["body"], unused, unknown);
-    if (json.Contains("face")) cfg.face.FromJson(json["face"], unused, unknown);
-    if (json.Contains("refinement")) cfg.refinement.FromJson(json["refinement"], unused, unknown);
-    return true;
-}
-
-JsonElement BodyShapeEditor::PipelineToJson(const std::vector<SolveStep>& steps)
-{
-    JsonElement arr(JsonElement::JsonType::Array);
-    for (const auto& step : steps)
-    {
-        JsonElement s(JsonElement::JsonType::Object);
-        s.Insert("name", JsonElement(step.name));
-        s.Insert("config", JsonElement(step.configPreset));
-        s.Insert("enabled", JsonElement(step.enabled));
-        s.Insert("runScale", JsonElement(step.runScale));
-        s.Insert("runBody", JsonElement(step.runBody));
-        s.Insert("runFace", JsonElement(step.runFace));
-        s.Insert("runRefine", JsonElement(step.runRefine));
-        JsonElement masks(JsonElement::JsonType::Array);
-        for (const auto& m : step.maskNames) masks.Append(JsonElement(m));
-        s.Insert("masks", std::move(masks));
-        JsonElement cgroups(JsonElement::JsonType::Array);
-        for (const auto& c : step.controlGroupNames) cgroups.Append(JsonElement(c));
-        s.Insert("controlGroups", std::move(cgroups));
-        if (!step.initialControls.empty())
-        {
-            JsonElement controls(JsonElement::JsonType::Object);
-            for (const auto& [name, value] : step.initialControls)
-                controls.Insert(name, JsonElement(static_cast<double>(value)));
-            s.Insert("initialControls", std::move(controls));
-        }
-        arr.Append(std::move(s));
-    }
-    return arr;
-}
-
-bool BodyShapeEditor::PipelineFromJson(std::vector<SolveStep>& steps, const JsonElement& json)
-{
-    if (!json.IsArray()) return false;
-    steps.clear();
-    for (const auto& s : json.Array())
-    {
-        SolveStep step;
-        if (s.Contains("name")) step.name = s["name"].String();
-        if (s.Contains("config")) step.configPreset = s["config"].String();
-        if (s.Contains("enabled")) step.enabled = s["enabled"].Boolean();
-        if (s.Contains("runScale")) step.runScale = s["runScale"].Boolean();
-        if (s.Contains("runBody")) step.runBody = s["runBody"].Boolean();
-        if (s.Contains("runFace")) step.runFace = s["runFace"].Boolean();
-        if (s.Contains("runRefine")) step.runRefine = s["runRefine"].Boolean();
-        if (s.Contains("masks") && s["masks"].IsArray())
-            for (const auto& m : s["masks"].Array()) step.maskNames.push_back(m.String());
-        if (s.Contains("controlGroups") && s["controlGroups"].IsArray())
-            for (const auto& c : s["controlGroups"].Array()) step.controlGroupNames.push_back(c.String());
-        if (s.Contains("initialControls") && s["initialControls"].IsObject())
-            for (const auto& [name, val] : s["initialControls"].Map())
-                step.initialControls[name] = val.Get<float>();
-        steps.push_back(std::move(step));
-    }
-    return true;
-}
-
-JsonElement BodyShapeEditor::PipelinePresetsToJson(const std::map<std::string, std::vector<SolveStep>>& pipelines)
-{
-    JsonElement result(JsonElement::JsonType::Object);
-    for (const auto& [name, steps] : pipelines)
-        result.Insert(name, PipelineToJson(steps));
-    return result;
-}
-
-bool BodyShapeEditor::PipelinePresetsFromJson(std::map<std::string, std::vector<SolveStep>>& pipelines, const JsonElement& json)
-{
-    if (!json.IsObject()) return false;
-    for (const auto& [name, stepsJson] : json.Map())
-    {
-        std::vector<SolveStep> steps;
-        if (PipelineFromJson(steps, stepsJson))
-            pipelines[name] = std::move(steps);
-    }
-    return true;
-}
-
 void BodyShapeEditor::RunPipeline(
     State& state,
     const SolveTarget& target,
-    const SolveConfiguration& defaultConfig,
+    const BodySolveConfiguration& defaultConfig,
     const std::vector<SolveStep>& steps,
-    const std::map<std::string, SolveConfiguration>& configPresets,
+    const std::map<std::string, BodySolveConfiguration>& configPresets,
     const std::map<std::string, VertexWeights<float>>& maskPresets,
     const std::map<std::string, std::vector<int>>& controlGroups,
     IterationFunc iterationFunc,
@@ -3361,24 +3280,12 @@ void BodyShapeEditor::RunPipeline(
         const auto& step = steps[stepIdx];
         if (!step.enabled) continue;
 
-        SolveConfiguration stepConfig = defaultConfig;
+        BodySolveConfiguration stepConfig = defaultConfig;
         if (!step.configPreset.empty() && configPresets.count(step.configPreset))
             stepConfig = configPresets.at(step.configPreset);
 
-        {
-            bool initialized = false;
-            for (const auto& maskName : step.maskNames)
-            {
-                if (maskPresets.count(maskName))
-                {
-                    const auto& w = maskPresets.at(maskName).Weights();
-                    if (!initialized) { stepConfig.vertexMask = w; initialized = true; }
-                    else stepConfig.vertexMask += w;
-                }
-            }
-            if (initialized)
-                stepConfig.vertexMask = stepConfig.vertexMask.cwiseMin(1.0f).cwiseMax(0.0f);
-        }
+        if (!step.maskName.empty() && maskPresets.count(step.maskName))
+            stepConfig.vertexMask = maskPresets.at(step.maskName).Weights();
 
         std::vector<int> lockedControls;
         if (!step.controlGroupNames.empty())
@@ -3451,7 +3358,7 @@ void BodyShapeEditor::RunPipeline(
 void BodyShapeEditor::RefineVertices(
     State& state,
     const SolveTarget& target,
-    const SolveConfiguration& solveConfig)
+    const BodySolveConfiguration& solveConfig)
 {
     const auto& refinementSettings = solveConfig.refinement;
     if (!target.HasTargetMesh())
@@ -3469,23 +3376,19 @@ void BodyShapeEditor::RefineVertices(
     const DiffData<float> rbfJoints = m->poseLogic->EvaluateRbfJoints(0, rbfPsd);
     const DiffData<float> twistedJoints = m->twistSwingLogic->EvaluateJointsFromJoints(joints + rbfJoints);
 
-    // Include face offset if face model is available
+    const int totalVertices = m->rigGeometry->GetMesh(0).NumVertices();
+    Eigen::Matrix<float, 3, -1> fullOffset = Eigen::Matrix<float, 3, -1>::Zero(3, totalVertices);
+
     if (m->facePatchBlendModel && state.m->faceState)
     {
-        Eigen::Matrix<float, 3, -1> faceVertices = m->facePatchBlendModel->DeformedVertices(*state.m->faceState);
-        const Eigen::Matrix<float, 3, -1>& baseVertices = m->facePatchBlendModel->BaseVertices();
-        Eigen::Matrix<float, 3, -1> faceOffset = faceVertices - baseVertices;
-
-        const int totalVertices = m->rigGeometry->GetMesh(0).NumVertices();
-        Eigen::Matrix<float, 3, -1> fullOffset = Eigen::Matrix<float, 3, -1>::Zero(3, totalVertices);
+        const Eigen::Matrix<float, 3, -1> faceOffset = m->facePatchBlendModel->DeformedVertices(*state.m->faceState) - m->facePatchBlendModel->BaseVertices();
         fullOffset.leftCols(m->numFaceVertices) = faceOffset;
+    }
 
-        m->rigGeometry->EvaluateBodyGeometryWithOffset(0, fullOffset, twistedJoints, rawControls, *geometryState);
-    }
-    else
-    {
-        m->rigGeometry->EvaluateBodyGeometry(0, twistedJoints, rawControls, *geometryState);
-    }
+    if (state.m->BodySeamDelta.cols() == totalVertices)
+        fullOffset += state.m->BodySeamDelta;
+
+    m->rigGeometry->EvaluateBodyGeometryWithOffset(0, fullOffset, twistedJoints, rawControls, *geometryState);
 
     Eigen::Matrix<float, 3, -1> scaledVertices = ScaleVertices(geometryState->Vertices().Matrix(), uniformScale);
 
@@ -4527,7 +4430,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         LOG_ERROR("stream does not contain a MHC body state");
         success = false;
     }
-    if ((Version < 1) || (Version > 12))
+    if ((Version < 1) || (Version > 14))
     {
         LOG_ERROR("version {} is not supported", Version);
         success = false;
@@ -4605,6 +4508,11 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
                 DeserializeEigenMatrix(archive, InputStream, CustomPose);
             }
         }
+        if (Version > 13)
+        {
+            DeserializeEigenMatrix(archive, InputStream, state->m->BodySeamDelta);
+        }
+
         Eigen::Matrix<float, 3, -1> vertices;
         DeserializeEigenMatrix(archive, InputStream, vertices);
         Eigen::Matrix<float, 3, -1> jointPositions;
@@ -4712,7 +4620,7 @@ void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* Outpu
 {
     MHCBinaryOutputArchive archive { OutputStream };
 
-    int32_t Version = 12;
+    int32_t Version = 14;
     archive(m->MagicNumber);
     archive(Version);
     archive(m->ModelVersion);
@@ -4729,6 +4637,7 @@ void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* Outpu
     // archive the vertex deltas
     SerializeEigenMatrix(archive, OutputStream, state.m->VertexDeltas);
     SerializeEigenMatrix(archive, OutputStream, state.m->JointDeltas);
+    SerializeEigenMatrix(archive, OutputStream, state.m->BodySeamDelta);
     // archive the actual body vertices (in order to be able to reconstruct the body in a future release)
     SerializeEigenMatrix(archive, OutputStream, state.m->RigMeshes[0].Vertices());
     // archive the joint positions
@@ -5264,10 +5173,15 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
     const int numRegions = (int)m->regionNames.size();
     Eigen::VectorXf rawControls = state.m->RawControls;
     Eigen::Matrix3Xf VertexDeltas = state.m->VertexDeltas;
+    Eigen::Matrix3Xf BodySeamDelta = state.m->BodySeamDelta;
     Eigen::Matrix3Xf JointDeltas = state.m->JointDeltas;
     if (VertexDeltas.size() == 0)
     {
         VertexDeltas = Eigen::Matrix3Xf::Zero(3, m->rigGeometry->GetMesh(0).NumVertices());
+    }
+    if (BodySeamDelta.size() == 0)
+    {
+        BodySeamDelta = Eigen::Matrix3Xf::Zero(3, m->rigGeometry->GetMesh(0).NumVertices());
     }
     if (JointDeltas.size() == 0)
     {
@@ -5316,25 +5230,28 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
                     rawControls(it->second) += alpha * (otherState->m->RawControls(it->second) - rawControls(it->second));
                 }
 
-                if ((otherState->m->VertexDeltas.size() > 0) || (state.m->VertexDeltas.size() > 0))
+                auto it2 = m->partWeights.find(m->regionNames[idx]);
+                if (it2 != m->partWeights.end())
                 {
-                    auto it2 = m->partWeights.find(m->regionNames[idx]);
-                    if (it2 != m->partWeights.end())
+                    for (const auto& [vID, weight] : it2->second.NonzeroVerticesAndWeights())
                     {
-                        for (const auto& [vID, weight] : it2->second.NonzeroVerticesAndWeights())
+                        if ((otherState->m->VertexDeltas.size() > 0) || (state.m->VertexDeltas.size() > 0))
                         {
                             if ((vID < otherState->m->VertexDeltas.cols()) && (vID < state.m->VertexDeltas.cols()))
-                            {
                                 VertexDeltas.col(vID) += weight * alpha * ((otherState->m->VertexDeltaScale * otherState->m->VertexDeltas.col(vID)) - state.m->VertexDeltas.col(vID));
-                            }
                             else if (vID < otherState->m->VertexDeltas.cols())
-                            {
                                 VertexDeltas.col(vID) += (weight * alpha * otherState->m->VertexDeltaScale) * (otherState->m->VertexDeltas.col(vID));
-                            }
-                            else
-                            {
+                            else if (vID < state.m->VertexDeltas.cols())
                                 VertexDeltas.col(vID) -= weight * alpha * (state.m->VertexDeltas.col(vID));
-                            }
+                        }
+                        if ((otherState->m->BodySeamDelta.size() > 0) || (state.m->BodySeamDelta.size() > 0))
+                        {
+                            if ((vID < otherState->m->BodySeamDelta.cols()) && (vID < state.m->BodySeamDelta.cols()))
+                                BodySeamDelta.col(vID) += weight * alpha * (otherState->m->BodySeamDelta.col(vID) - state.m->BodySeamDelta.col(vID));
+                            else if (vID < otherState->m->BodySeamDelta.cols())
+                                BodySeamDelta.col(vID) += weight * alpha * otherState->m->BodySeamDelta.col(vID);
+                            else if (vID < state.m->BodySeamDelta.cols())
+                                BodySeamDelta.col(vID) -= weight * alpha * state.m->BodySeamDelta.col(vID);
                         }
                     }
                 }
@@ -5374,6 +5291,14 @@ bool BodyShapeEditor::Blend(State& state, int RegionIndex, const std::vector<std
     else
     {
         state.m->VertexDeltas.resize(3, 0);
+    }
+    if (BodySeamDelta.squaredNorm() > 0)
+    {
+        state.m->BodySeamDelta = BodySeamDelta;
+    }
+    else
+    {
+        state.m->BodySeamDelta.resize(3, 0);
     }
 
     UpdateGuiFromRawControls(state);

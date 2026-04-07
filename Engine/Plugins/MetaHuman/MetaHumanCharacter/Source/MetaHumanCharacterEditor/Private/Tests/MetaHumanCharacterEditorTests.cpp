@@ -1250,12 +1250,10 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	}
 		
 	FConformTargetParams TargetParams;
-	TargetParams.BodyVertices = BodyVertices;
-	TargetParams.BodyVertexIndices = BodyVertexIndices;
+	TargetParams.ConformTargetMesh.BodyVertices = BodyVertices;
+	TargetParams.ConformTargetMesh.BodyVertexIndices = BodyVertexIndices;
 	TargetParams.BodyConformSolveSettings.Iterations = 1;
 	TargetParams.BodyConformSolveSettings.FaceIterations = 1;
-
-	UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->AlignCharacterBodyToTarget(Character, TargetParams));
 
 	bool bIterationCalled = false;
 	bool bCompleteCalled = false;

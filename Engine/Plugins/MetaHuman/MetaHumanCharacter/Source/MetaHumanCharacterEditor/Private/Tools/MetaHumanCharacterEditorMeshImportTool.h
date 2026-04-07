@@ -107,7 +107,10 @@ public:
 	FLinearColor MeshColor = FLinearColor(0.045, 0.045,0.045, 1);
 
 	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
-	float GlobalDelta = 1.0f;
+	float BodyDelta = 1.0f;
+	
+	UPROPERTY(EditAnywhere, Category = "Face Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float FaceDelta = 1.0f;
 	
 	UPROPERTY(EditAnywhere, Category = "Advanced")
 	FBodyConformSolveSettings BodySolveSettings;
@@ -186,6 +189,7 @@ private:
 	bool GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const;
 	void DisplayError(const FText& InErrorMessage) const;
 	void StartMeshConform(bool bIsAutoSolve, bool bAlignMesh, bool bDisableBodySolve, bool bDisableFaceSolve);
+	FConformTargetMesh GetConformTargetMesh() const;
 };
 
 UCLASS()

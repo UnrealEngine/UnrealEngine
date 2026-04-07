@@ -24,6 +24,8 @@
 
 #include <string>
 #include <vector>
+#include <bodyshapeeditor/BodySolveConfiguration.h>
+#include <bodyshapeeditor/WeightSchedule.h>
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCharacterBodyIdentity)
 
@@ -34,14 +36,6 @@ namespace UE::MetaHuman
 		TEXT("mh.Character.LoadSolvePipelineConfigFromDisk"),
 		false,
 		TEXT("Set to true to load the solve pipline config from dish each solve"),
-		ECVF_Default
-	};
-	
-	static TAutoConsoleVariable<bool> CVarMHCharacterAlignTargetToCharacter
-	{
-		TEXT("mh.Character.AlignTargetToCharacter"),
-		false,
-		TEXT("Set to true to align the target mesh to the character for solving"),
 		ECVF_Default
 	};
 	
@@ -60,12 +54,12 @@ namespace UE::MetaHuman
 	{
 		return Eigen::Map<const Eigen::Matrix3Xf>((const float*)InVertices.GetData(), 3, InVertices.Num());
 	}
-	
+
 	Eigen::Map<const Eigen::Matrix3Xi> GetEigenVertexIndices(const TArray<int32>& InVertexIndices)
 	{
 		return Eigen::Map<const Eigen::Matrix3Xi>((const int*)InVertexIndices.GetData(), 3, InVertexIndices.Num() / 3);
 	}
-	
+
 	TITAN_NAMESPACE::MetaShapeCamera<float> GetMetaShapeCamera(
 	  const FMinimalViewInfo& InViewInfo,
 	  const FIntPoint& InImageSize,
@@ -176,34 +170,92 @@ namespace UE::MetaHuman
 		return KeypointCorrespondences;
 	}
 	
-	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions GetMHCFitOptions(const FBodyConformSolveSettings& SolveSettings)
+	TITAN_NAMESPACE::ScheduleCurve ToScheduleCurve(EWeightScheduleCurve InCurve)
 	{
-		TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions options;
-		options.solveForPose = SolveSettings.bSolvePose;
-		options.solveSymmetry = SolveSettings.bSymmetricalSolve;
-		options.applyScale = SolveSettings.bApplyScaleToTarget;
-		options.enforceAnatomicalPose = SolveSettings.bEnforceAnatomicalPose;
-		options.icpGeometryWeight = SolveSettings.IcpGeometryWeight;
-		options.icpKeyPointWeight = SolveSettings.IcpKeyPointWeight;
-		options.icpLandmarksWeight = SolveSettings.IcpLandmarksWeight;
-		options.icpSearchTolerance = SolveSettings.IcpSearchTolerance;
-		options.icpNormalCompatibility = SolveSettings.IcpNormalCompatibility;
-		options.iterations = SolveSettings.Iterations;
-		options.innerIterations = SolveSettings.InnerIterations;
-		options.minIterations = SolveSettings.MinIterations;
-		options.epsilon1 = SolveSettings.Epsilon1;
-		options.epsilon2 = SolveSettings.Epsilon2;
-		options.regularizationGlobalControls = SolveSettings.RegularizationGlobalControls;
-		options.regularizationLocalControls = SolveSettings.RegularizationLocalControls;
-		options.regularizationPose = SolveSettings.RegularizationPose;
-		options.faceIterations = SolveSettings.FaceIterations;
-		options.faceModelRegularization = SolveSettings.ModelRegularization;
-		options.facePatchSmoothness = SolveSettings.PatchSmoothness;
-		options.bReloadSolveConfigurations = UE::MetaHuman::CVarMHCharacterReloadSolvePipelineConfig.GetValueOnAnyThread();
-		options.bAlignTargetToCharacter = UE::MetaHuman::CVarMHCharacterAlignTargetToCharacter.GetValueOnAnyThread();
-		return options;
+		switch (InCurve)
+		{
+			case EWeightScheduleCurve::Linear:    return TITAN_NAMESPACE::ScheduleCurve::Linear;
+			case EWeightScheduleCurve::Quadratic: return TITAN_NAMESPACE::ScheduleCurve::Quadratic;
+			case EWeightScheduleCurve::Log:       return TITAN_NAMESPACE::ScheduleCurve::Log;
+			default:                              return TITAN_NAMESPACE::ScheduleCurve::Static;
+		}
+	}
+
+	void SetWeightSchedule(TITAN_NAMESPACE::Configuration& Config, const FString& ParamName, const FWeightSchedule& Schedule)
+	{
+		Config[TCHAR_TO_UTF8(*ParamName)].Set(Schedule.Start);
+		Config[TCHAR_TO_UTF8(*(ParamName + TEXT("End")))].Set(Schedule.End);
+		Config[TCHAR_TO_UTF8(*(ParamName + TEXT("Curve")))].Set(static_cast<int>(ToScheduleCurve(Schedule.Curve)));
+	}
+
+	TITAN_NAMESPACE::BodySolveConfiguration GetBSESolveConfiguration(const FBodyConformSolveSettings& SolveSettings)
+	{
+		TITAN_NAMESPACE::BodySolveConfiguration c;
+		c.body = TITAN_NAMESPACE::CreateBodySolveConfig();
+		c.face = TITAN_NAMESPACE::CreateFaceSolveConfig();
+
+		// Body solve parameters
+		c.body["iterations"].Set(SolveSettings.Iterations);
+		SetWeightSchedule(c.body, TEXT("icp"), SolveSettings.IcpGeometryWeight);
+		SetWeightSchedule(c.body, TEXT("icpTol"), SolveSettings.IcpSearchTolerance);
+		SetWeightSchedule(c.body, TEXT("normalCompat"), SolveSettings.IcpNormalCompatibility);
+		SetWeightSchedule(c.body, TEXT("keypoint"), SolveSettings.IcpKeyPointWeight);
+		SetWeightSchedule(c.body, TEXT("landmark2D"), SolveSettings.IcpLandmarksWeight);
+		SetWeightSchedule(c.body, TEXT("regGlobal"), SolveSettings.RegularizationGlobalControls);
+		SetWeightSchedule(c.body, TEXT("regLocal"), SolveSettings.RegularizationLocalControls);
+		SetWeightSchedule(c.body, TEXT("regProportions"), SolveSettings.RegularizationProportions);
+		SetWeightSchedule(c.body, TEXT("regPose"), SolveSettings.RegularizationPose);
+		c.body["symmetry"].Set(SolveSettings.bSymmetricalSolve);
+		c.body["curveResampling"].Set(SolveSettings.CurveResampling);
+		c.body["anchorUnmasked"].Set(SolveSettings.AnchorUnmasked);
+
+		// Face solve parameters
+		c.face["iterations"].Set(SolveSettings.FaceIterations);
+		SetWeightSchedule(c.face, TEXT("icp"), SolveSettings.FaceIcpWeight);
+		SetWeightSchedule(c.face, TEXT("icpTol"), SolveSettings.FaceIcpSearchTolerance);
+		SetWeightSchedule(c.face, TEXT("normalCompat"), SolveSettings.FaceNormalCompatibility);
+		SetWeightSchedule(c.face, TEXT("keypoint"), SolveSettings.FaceKeypointWeight);
+		SetWeightSchedule(c.face, TEXT("landmark2D"), SolveSettings.FaceLandmark2DWeight);
+		SetWeightSchedule(c.face, TEXT("modelRegularization"), SolveSettings.ModelRegularization);
+		SetWeightSchedule(c.face, TEXT("patchSmoothness"), SolveSettings.PatchSmoothness);
+		c.face["seamLaplacian"].Set(SolveSettings.SeamLaplacian);
+		c.face["neckSeam"].Set(SolveSettings.NeckSeam);
+		c.face["lmDamping"].Set(SolveSettings.LandmarkDamping);
+
+		return c;
 	}
 	
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions GetFitSolveOptions(const FBodyConformSolveSettings& SolveSettings)
+	{
+		TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions FitSolveOptions;
+		FitSolveOptions.bodySolveConfiguration = GetBSESolveConfiguration(SolveSettings);
+		FitSolveOptions.bReloadSolveConfigurations = CVarMHCharacterReloadSolvePipelineConfig.GetValueOnAnyThread();
+		FitSolveOptions.bSolveForPose = SolveSettings.bSolvePose;
+		return FitSolveOptions;
+	}
+
+	bool ValidateConformTargetMesh(const FConformTargetMesh& InConformTargetMesh)
+	{
+		if (InConformTargetMesh.TargetPartsType == ETargetPartsType::HeadOnly || InConformTargetMesh.TargetPartsType == ETargetPartsType::HeadAndBody)
+		{
+			if (InConformTargetMesh.HeadVertices.IsEmpty() || InConformTargetMesh.HeadVertexIndices.IsEmpty())
+			{
+				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Conform failed. Target params must contain vertices and vertex indices"));
+				return false;	
+			}
+		}
+
+		if (InConformTargetMesh.TargetPartsType != ETargetPartsType::HeadOnly)
+		{
+			if (InConformTargetMesh.BodyVertices.IsEmpty() || InConformTargetMesh.BodyVertexIndices.IsEmpty())
+			{
+				UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Conform failed. Target params must contain vertices and vertex indices"));
+				return false;	
+			}
+		}
+
+		return true;
+	}
 }
 
 struct FMetaHumanCharacterBodyIdentity::FImpl
@@ -849,6 +901,14 @@ void FMetaHumanCharacterBodyIdentity::FState::Reset()
 	Impl->MetaHumanBodyType = EMetaHumanBodyType::BlendableBody;
 }
 
+void FMetaHumanCharacterBodyIdentity::FState::ResetFaceModel()
+{
+	check(Impl->MHCBodyState);
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyShapeState = Impl->MHCBodyState->Clone();
+	Impl->MHCBodyAPI->ResetFacePatchBlendModel(*NewBodyShapeState);
+	Impl->MHCBodyState = NewBodyShapeState;
+}
+
 EMetaHumanBodyType FMetaHumanCharacterBodyIdentity::FState::GetMetaHumanBodyType() const
 {
 	return Impl->MetaHumanBodyType;
@@ -1015,103 +1075,40 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	return true;
 }
 
-bool FMetaHumanCharacterBodyIdentity::FState::AlignMeshToTarget(const FConformTargetParams& InConformTargetParams)
+bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTargetParams& InConformTargetParams)
 {
-	if (InConformTargetParams.TargetPartsType == ETargetPartsType::HeadOnly || InConformTargetParams.TargetPartsType == ETargetPartsType::HeadAndBody)
-	{
-		if (InConformTargetParams.HeadVertices.IsEmpty() || InConformTargetParams.HeadVertexIndices.IsEmpty())
-		{
-			UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("AlignMeshToTarget failed. Target params must contain vertices and vertex indices"));
-			return false;	
-		}
-	}
-	
-	if (InConformTargetParams.TargetPartsType != ETargetPartsType::HeadOnly)
-	{
-		if (InConformTargetParams.BodyVertices.IsEmpty() || InConformTargetParams.BodyVertexIndices.IsEmpty())
-		{
-			UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("AlignMeshToTarget failed. Target params must contain vertices and vertex indices"));
-			return false;	
-		}
-	}
-
-	TArray<FVector3f> CombinedVerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(InConformTargetParams.BodyVertices);
-
-	// Append head to body vertices so bounding box alignment to use full extents
-	if ((InConformTargetParams.TargetPartsType == ETargetPartsType::HeadAndBody || InConformTargetParams.TargetPartsType == ETargetPartsType::HeadOnly) &&
-		!InConformTargetParams.HeadVertices.IsEmpty())
-	{
-		CombinedVerticesDNASpace.Append(UE::MetaHuman::GetVerticesDNASpace(InConformTargetParams.HeadVertices));
-	}
-	
-	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions options = UE::MetaHuman::GetMHCFitOptions(InConformTargetParams.BodyConformSolveSettings);
-
-	std::string vertexMashName = "";
-	if (InConformTargetParams.TargetPartsType == ETargetPartsType::HeadOnly)
-	{
-		vertexMashName = "head";
-	}
-	else if (InConformTargetParams.TargetPartsType == ETargetPartsType::BodyOnly)
-	{
-		vertexMashName = "full_body";
-	}
-	
-	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
-	NewBodyState->SetApplyFloorOffset(false);
-	
-	if (!Impl->MHCBodyAPI->SetTargetScaleAndRigidSolve(*NewBodyState, UE::MetaHuman::GetEigenVertices(CombinedVerticesDNASpace), options, vertexMashName))
+	if (!UE::MetaHuman::ValidateConformTargetMesh(InConformTargetParams.ConformTargetMesh))
 	{
 		return false;
 	}
 
-	Impl->MHCBodyState = NewBodyState;
-	return true;
-}
+	const FConformTargetMesh& TargetMesh = InConformTargetParams.ConformTargetMesh;
 
-bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTargetParams& ConformTargetParams)
-{
-	if (ConformTargetParams.TargetPartsType == ETargetPartsType::HeadOnly || ConformTargetParams.TargetPartsType == ETargetPartsType::HeadAndBody)
-	{
-		if (ConformTargetParams.HeadVertices.IsEmpty() || ConformTargetParams.HeadVertexIndices.IsEmpty())
-		{
-			UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Conform failed. Target params must contain vertices and vertex indices"));
-			return false;	
-		}
-	}
-	
-	if (ConformTargetParams.TargetPartsType != ETargetPartsType::HeadOnly)
-	{
-		if (ConformTargetParams.BodyVertices.IsEmpty() || ConformTargetParams.BodyVertexIndices.IsEmpty())
-		{
-			UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("Conform failed. Target params must contain vertices and vertex indices"));
-			return false;	
-		}
-	}
-
-	TArray<FVector3f> BodyVerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(ConformTargetParams.BodyVertices);
-	TArray<FVector3f> HeadVerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(ConformTargetParams.HeadVertices);
+	TArray<FVector3f> BodyVerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(TargetMesh.BodyVertices);
+	TArray<FVector3f> HeadVerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(TargetMesh.HeadVertices);
 
 	TArray<float> JointRotationsView;
-	if (ConformTargetParams.BodyJointRotations.Num() > 0)
+	if (TargetMesh.BodyJointRotations.Num() > 0)
 	{
-		JointRotationsView.SetNumUninitialized(ConformTargetParams.BodyJointRotations.Num() * 3);
-		for (int32 i = 0; i < ConformTargetParams.BodyJointRotations.Num(); ++i)
+		JointRotationsView.SetNumUninitialized(TargetMesh.BodyJointRotations.Num() * 3);
+		for (int32 i = 0; i < TargetMesh.BodyJointRotations.Num(); ++i)
 		{
-			JointRotationsView[i * 3 + 0] = ConformTargetParams.BodyJointRotations[i].X;
-			JointRotationsView[i * 3 + 1] = -ConformTargetParams.BodyJointRotations[i].Y;
-			JointRotationsView[i * 3 + 2] = -ConformTargetParams.BodyJointRotations[i].Z;
+			JointRotationsView[i * 3 + 0] = TargetMesh.BodyJointRotations[i].X;
+			JointRotationsView[i * 3 + 1] = -TargetMesh.BodyJointRotations[i].Y;
+			JointRotationsView[i * 3 + 2] = -TargetMesh.BodyJointRotations[i].Z;
 		}	
 	}
 
-	const FBodyConformSolveSettings& SolveSettings = ConformTargetParams.BodyConformSolveSettings;
-	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions options = UE::MetaHuman::GetMHCFitOptions(SolveSettings);
+	const FBodyConformSolveSettings& SolveSettings = InConformTargetParams.BodyConformSolveSettings;
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions SolveOptions = UE::MetaHuman::GetFitSolveOptions(SolveSettings);
 
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	NewBodyState->SetApplyFloorOffset(false);
+	NewBodyState->ClearVertexDeltas();
 	
-	if (ConformTargetParams.StartingHeadModelCoefficients.Num() > 0)
+	if (InConformTargetParams.StartingHeadModelCoefficients.Num() > 0)
 	{
-		const Eigen::Map<const Eigen::VectorXf> FaceModelParamsEigen((const float*)ConformTargetParams.StartingHeadModelCoefficients.GetData(), ConformTargetParams.StartingHeadModelCoefficients.Num());
+		const Eigen::Map<const Eigen::VectorXf> FaceModelParamsEigen((const float*)InConformTargetParams.StartingHeadModelCoefficients.GetData(), InConformTargetParams.StartingHeadModelCoefficients.Num());
 		Impl->MHCBodyAPI->SetFacePatchBlendModelParameters(*NewBodyState, FaceModelParamsEigen);
 	}
 
@@ -1135,27 +1132,53 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 	};
 
 	// Collect data from target params
-	std::vector<std::pair<int, Eigen::Vector3f>> KeyPointCorrespondences = UE::MetaHuman::GetKeypointCorrespondences(ConformTargetParams.KeyPointTargets);
+	std::vector<std::pair<int, Eigen::Vector3f>> KeyPointCorrespondences = UE::MetaHuman::GetKeypointCorrespondences(InConformTargetParams.KeyPointTargets);
 	TITAN_NAMESPACE::MetaShapeCamera<float> ViewportCamera;
-	if (ConformTargetParams.ImageSize.X > 0 && ConformTargetParams.ImageSize.Y > 0)
+	if (InConformTargetParams.ImageSize.X > 0 && InConformTargetParams.ImageSize.Y > 0)
 	{
-		ViewportCamera = UE::MetaHuman::GetMetaShapeCamera(ConformTargetParams.CameraViewInfo, ConformTargetParams.ImageSize, "Front");
+		ViewportCamera = UE::MetaHuman::GetMetaShapeCamera(InConformTargetParams.CameraViewInfo, InConformTargetParams.ImageSize, "Front");
 	}
-	std::map<std::string, TITAN_API_NAMESPACE::FaceTrackingLandmarkData> FaceLandmarks = UE::MetaHuman::GetFaceTrackingLandmarkData(ConformTargetParams.CurveTrackingPoints);
+	std::map<std::string, TITAN_API_NAMESPACE::FaceTrackingLandmarkData> FaceLandmarks = UE::MetaHuman::GetFaceTrackingLandmarkData(InConformTargetParams.CurveTrackingPoints);
 
-	if (ConformTargetParams.bAutoSolve)
+	// Run pre scale align step if enabled		
+	if (SolveSettings.bApplyScaleAlignToTarget)
 	{
-		if (ConformTargetParams.TargetPartsType == ETargetPartsType::HeadAndBody)
+		std::string vertexMaskName = "";
+		if (TargetMesh.TargetPartsType == ETargetPartsType::HeadOnly)
+		{
+			vertexMaskName = "head";
+		}
+		else if (TargetMesh.TargetPartsType == ETargetPartsType::BodyOnly)
+		{
+			vertexMaskName = "full_body";
+		}
+		
+		TArray<FVector3f> CombinedVerticesDNASpace = BodyVerticesDNASpace;
+		if ((TargetMesh.TargetPartsType == ETargetPartsType::HeadAndBody || TargetMesh.TargetPartsType == ETargetPartsType::HeadOnly) &&
+		!TargetMesh.HeadVertices.IsEmpty())
+		{
+			CombinedVerticesDNASpace.Append(UE::MetaHuman::GetVerticesDNASpace(TargetMesh.HeadVertices));
+		}
+		
+		if (!Impl->MHCBodyAPI->SetTargetScaleAndRigidSolve(*NewBodyState, UE::MetaHuman::GetEigenVertices(CombinedVerticesDNASpace), SolveOptions, vertexMaskName))
+		{
+			return false;
+		}
+	}
+
+	if (InConformTargetParams.bAutoSolve)
+	{
+		if (TargetMesh.TargetPartsType == ETargetPartsType::HeadAndBody)
 		{
 			// Body first then head if using character parts 
-			std::string pipelineName = TCHAR_TO_UTF8(*SolveSettings.PipelineName);
+			std::string PipelineName = TCHAR_TO_UTF8(*SolveSettings.PipelineName);
 		
 			if (!Impl->MHCBodyAPI->PipelineFitToArbitraryTarget(
 				*NewBodyState,
-				pipelineName,
-				options,
+				PipelineName,
+				SolveOptions,
 				UE::MetaHuman::GetEigenVertices(BodyVerticesDNASpace),
-				UE::MetaHuman::GetEigenVertexIndices(ConformTargetParams.BodyVertexIndices),
+				UE::MetaHuman::GetEigenVertexIndices(TargetMesh.BodyVertexIndices),
 				KeyPointCorrespondences,
 				FaceLandmarks,
 				ViewportCamera,
@@ -1165,13 +1188,13 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 				}
 			
 			// Head second
-			pipelineName = TCHAR_TO_UTF8(*SolveSettings.HeadPipelineName);
+			PipelineName = TCHAR_TO_UTF8(*SolveSettings.HeadPipelineName);
 			if (!Impl->MHCBodyAPI->PipelineFitToArbitraryTarget(
 				*NewBodyState,
-				pipelineName,
-				options,
+				PipelineName,
+				SolveOptions,
 				UE::MetaHuman::GetEigenVertices(HeadVerticesDNASpace),
-				UE::MetaHuman::GetEigenVertexIndices(ConformTargetParams.HeadVertexIndices),
+				UE::MetaHuman::GetEigenVertexIndices(TargetMesh.HeadVertexIndices),
 				KeyPointCorrespondences,
 				FaceLandmarks,
 				ViewportCamera,
@@ -1182,15 +1205,15 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		}
 		else
 		{
-			const bool bIsHeadOnly = ConformTargetParams.TargetPartsType == ETargetPartsType::HeadOnly;
-			std::string pipelineName = bIsHeadOnly ? TCHAR_TO_UTF8(*SolveSettings.HeadPipelineName) : TCHAR_TO_UTF8(*SolveSettings.PipelineName);
+			const bool bIsHeadOnly = TargetMesh.TargetPartsType == ETargetPartsType::HeadOnly;
+			std::string PipelineName = bIsHeadOnly ? TCHAR_TO_UTF8(*SolveSettings.HeadPipelineName) : TCHAR_TO_UTF8(*SolveSettings.PipelineName);
 	
 			if (!Impl->MHCBodyAPI->PipelineFitToArbitraryTarget(
 				*NewBodyState,
-				pipelineName,
-				options,
+				PipelineName,
+				SolveOptions,
 				UE::MetaHuman::GetEigenVertices(bIsHeadOnly ? HeadVerticesDNASpace : BodyVerticesDNASpace),
-				UE::MetaHuman::GetEigenVertexIndices(bIsHeadOnly ? ConformTargetParams.HeadVertexIndices : ConformTargetParams.BodyVertexIndices),
+				UE::MetaHuman::GetEigenVertexIndices(bIsHeadOnly ? TargetMesh.HeadVertexIndices : TargetMesh.BodyVertexIndices),
 				KeyPointCorrespondences,
 				FaceLandmarks,
 				ViewportCamera,
@@ -1203,12 +1226,12 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 	else
 	{
 		// if doing body solve step
-		if (options.iterations > 0)
+		if (SolveSettings.Iterations > 0)
 		{
 			if (!Impl->MHCBodyAPI->FitToArbitraryTarget(*NewBodyState, 
-											options, 
+											SolveOptions,
 											UE::MetaHuman::GetEigenVertices(BodyVerticesDNASpace),
-											UE::MetaHuman::GetEigenVertexIndices(ConformTargetParams.BodyVertexIndices),
+											UE::MetaHuman::GetEigenVertexIndices(TargetMesh.BodyVertexIndices),
 											{JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())},
 											KeyPointCorrespondences,
 											FaceLandmarks,
@@ -1220,16 +1243,16 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		}
 		
 		// if doing face solve step
-		if (options.faceIterations > 0)
+		if (SolveSettings.FaceIterations > 0)
 		{
-			if (ConformTargetParams.TargetPartsType != ETargetPartsType::BodyOnly) // Don't perform head fit if body only mesh
+			if (TargetMesh.TargetPartsType != ETargetPartsType::BodyOnly) // Don't perform head fit if body only mesh
 			{
-				const bool bIsCombined = ConformTargetParams.TargetPartsType == ETargetPartsType::Combined;
+				const bool bIsCombined = TargetMesh.TargetPartsType == ETargetPartsType::Combined;
 				if (!Impl->MHCBodyAPI->FitFaceToArbitraryTarget(
 													*NewBodyState, 
-													options, 
+													SolveOptions,
 													UE::MetaHuman::GetEigenVertices(bIsCombined ? BodyVerticesDNASpace :  HeadVerticesDNASpace),
-													UE::MetaHuman::GetEigenVertexIndices(bIsCombined ? ConformTargetParams.BodyVertexIndices : ConformTargetParams.HeadVertexIndices),
+													UE::MetaHuman::GetEigenVertexIndices(bIsCombined ? TargetMesh.BodyVertexIndices : TargetMesh.HeadVertexIndices),
 													KeyPointCorrespondences,
 													FaceLandmarks,
 													ViewportCamera,
@@ -1241,7 +1264,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		}
 	}
 
-	if (ConformTargetParams.bEstimateBodyJointsFromMesh)
+	if (InConformTargetParams.bEstimateBodyJointsFromMesh)
 	{
 		Impl->MHCBodyAPI->VolumetricallyFitHandAndFeetJoints(*NewBodyState);
 	}
@@ -1256,31 +1279,45 @@ FMeshConformIteration& FMetaHumanCharacterBodyIdentity::FState::OnMeshConformIte
 
 bool FMetaHumanCharacterBodyIdentity::FState::RefineVerticesToTarget(const FRefinementTargetParams& InRefinementTargetParams)
 {
-	if (InRefinementTargetParams.BodyVertices.IsEmpty())
+	if (!UE::MetaHuman::ValidateConformTargetMesh(InRefinementTargetParams.ConformTargetMesh))
 	{
 		return false;
 	}
-	
-	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(InRefinementTargetParams.BodyVertices);
+
+	const FConformTargetMesh& TargetMesh = InRefinementTargetParams.ConformTargetMesh;
+	const bool bIsHeadOnly = TargetMesh.TargetPartsType == ETargetPartsType::HeadOnly;
+	TArray<FVector3f> VerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(bIsHeadOnly ? TargetMesh.HeadVertices : TargetMesh.BodyVertices);
 	const Eigen::Map<const Eigen::Matrix<float, 3, -1>> VerticesEigen = UE::MetaHuman::GetEigenVertices(VerticesDNASpace);
-	const Eigen::Map<const Eigen::Matrix<int, 3, -1>> VertexIndicesEigen = UE::MetaHuman::GetEigenVertexIndices(InRefinementTargetParams.BodyVertexIndices);
-	
+	const Eigen::Map<const Eigen::Matrix<int, 3, -1>> VertexIndicesEigen = UE::MetaHuman::GetEigenVertexIndices(bIsHeadOnly ? TargetMesh.HeadVertexIndices : TargetMesh.BodyVertexIndices);
+
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 
-	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::RefinementSettings ApiRefinementSettings;
-	const FRefinementSettings& RefinementSettings = InRefinementTargetParams.RefinementSettings;	
-	ApiRefinementSettings.bending = RefinementSettings.Bending;
-	ApiRefinementSettings.laplacian = RefinementSettings.Laplacian;
-	ApiRefinementSettings.strain = RefinementSettings.Strain;
-	ApiRefinementSettings.vertexEpsilon = RefinementSettings.VertexEpsilon;
-	ApiRefinementSettings.vertexIterations = RefinementSettings.VertexIterations;
-	ApiRefinementSettings.vertexReg = RefinementSettings.VertexRegularization;
-	
-	if (!Impl->MHCBodyAPI->RefineVertices(*NewBodyState, ApiRefinementSettings, VerticesEigen, VertexIndicesEigen))
+	const FRefinementSettings& RS = InRefinementTargetParams.RefinementSettings;
+	TITAN_NAMESPACE::BodySolveConfiguration solveConfig;
+	solveConfig.refinement["iterations"].Set(RS.Iterations);
+	solveConfig.refinement["vertexWeight"].Set(RS.VertexWeight);
+	solveConfig.refinement["keypoint"].Set(RS.KeypointWeight);
+	solveConfig.refinement["landmark2D"].Set(RS.Landmark2DWeight);
+	solveConfig.refinement["laplacian"].Set(RS.Laplacian);
+	solveConfig.refinement["bending"].Set(RS.Bending);
+	solveConfig.refinement["strain"].Set(RS.Strain);
+	solveConfig.refinement["vertexOffsetReg"].Set(RS.VertexOffsetReg);
+	solveConfig.refinement["vertexReg"].Set(RS.VertexRegularization);
+	solveConfig.refinement["anchorUnmasked"].Set(RS.AnchorUnmasked);
+
+	TITAN_NAMESPACE::MetaShapeCamera<float> ViewportCamera;
+	if (InRefinementTargetParams.ImageSize.X > 0 && InRefinementTargetParams.ImageSize.Y > 0)
+	{
+		ViewportCamera = UE::MetaHuman::GetMetaShapeCamera(InRefinementTargetParams.CameraViewInfo, InRefinementTargetParams.ImageSize, "Front");
+	}
+	std::map<std::string, TITAN_API_NAMESPACE::FaceTrackingLandmarkData> FaceLandmarks = UE::MetaHuman::GetFaceTrackingLandmarkData(InRefinementTargetParams.CurveTrackingPoints);
+
+	std::string refinementMaskName = "full_refinement";
+	if (!Impl->MHCBodyAPI->RefineVertices(*NewBodyState, solveConfig, VerticesEigen, VertexIndicesEigen, FaceLandmarks, ViewportCamera, refinementMaskName))
 	{
 		return false;
 	}
-	
+
 	Impl->MHCBodyState = NewBodyState;
 	return true;
 }

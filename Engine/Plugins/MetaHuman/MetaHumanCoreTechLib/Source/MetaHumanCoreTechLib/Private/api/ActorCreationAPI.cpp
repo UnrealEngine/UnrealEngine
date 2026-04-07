@@ -909,12 +909,6 @@ bool ActorCreationAPI::ResetInputData()
     }
 }
 
-rt::PCARig ActorCreationAPI::GetPCARig() const
-{
-    CARBON_ASSERT(m->pcaRigFitting && m->pcaRigFitting->IsRigLoaded(), "PCA rig not loaded - ensure Init() was called with a valid config");
-    return m->pcaRigFitting->GetRig();
-}
-
 bool ActorCreationAPI::FitRigid(float* OutVertexPositions,
                                 float* OutStackedToScanTransforms,
                                 float* OutStackedToScanScales,

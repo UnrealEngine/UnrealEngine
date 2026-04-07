@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Defs.h"
+#include <bodyshapeeditor/BodySolveConfiguration.h>
 
 #include <LandmarkData.h>
 #include <arrayview/ArrayView.h>
@@ -183,48 +184,11 @@ public:
 	
 	struct ArbitraryFitSolveOptions
 	{
+	    TITAN_NAMESPACE::BodySolveConfiguration bodySolveConfiguration; 
+	    
 		bool bReloadSolveConfigurations = false;
-		bool bAlignTargetToCharacter = false;
-		
-		bool solveSymmetry = false;
-        bool applyScale = false;
-		bool solveForPose = true;
-		bool enforceAnatomicalPose = false;
-		
-		float icpGeometryWeight = 0.001f;
-		float icpKeyPointWeight = 1.0f;
-		float icpLandmarksWeight = 0.01f;
-				
-		float icpSearchTolerance = 20.0f;
-		float icpNormalCompatibility = 0.92f;
-		
-		int iterations = 9;
-		int innerIterations = 1;
-		int minIterations = 3;
-		float epsilon1 = 1e-3f;
-		float epsilon2 = 1e-3f;
-		
-		float regularizationGlobalControls = 0.086f;
-		float regularizationLocalControls = 0.155f;
-		float regularizationPose = 0.301f;
-
-        int faceIterations = 3;
-        float faceModelRegularization = 0.01f;
-        float facePatchSmoothness = 0.001f;
+		bool bSolveForPose = true;
 	};
-
-    struct RefinementSettings
-    {
-        float laplacian = 0.0f;
-        float bending = 0.0f;
-        float strain = 0.053f;
-
-        int vertexIterations = 2;
-        float vertexReg = 1e-4f;
-        float vertexEpsilon = 1e-4f;
-
-        Eigen::VectorXf vertexMask;
-    };
 	
     using IterationFunc = std::function<void(const av::ConstArrayView<float> /*vertices*/, const av::ConstArrayView<float> /*normals*/, av::ConstArrayView<float> /*bindpose*/, int, bool bIsFaceIteration)>;
 
@@ -261,11 +225,12 @@ public:
       IterationFunc iterationFunc = {}) const;
 	
     TITAN_API bool RefineVertices(State& state,
-        const RefinementSettings& refinementSettings,
+        const TITAN_NAMESPACE::BodySolveConfiguration& options,
         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
         const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
         const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks = {},
-		const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {}) const;
+		const TITAN_NAMESPACE::MetaShapeCamera<float>& cameraView = {},
+        const std::string& overrideVertexMaskName = "") const;
     
     TITAN_API bool PipelineFitToArbitraryTarget(State& state,
          const std::string& pipelineName,
@@ -292,6 +257,7 @@ public:
 
     TITAN_API void SetFacePatchBlendModel(std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> facePatchModel);
 	TITAN_API bool SetFacePatchBlendModelParameters(State& state, const Eigen::VectorXf& parameters) const;
+    TITAN_API bool ResetFacePatchBlendModel(State& state) const;
 
     struct Keypoint
     {
@@ -346,6 +312,7 @@ public:
     bool GetEvaluatePose() const;
 
     float VertexDeltaScale() const;
+    void ClearVertexDeltas();
 
 private:
     State();

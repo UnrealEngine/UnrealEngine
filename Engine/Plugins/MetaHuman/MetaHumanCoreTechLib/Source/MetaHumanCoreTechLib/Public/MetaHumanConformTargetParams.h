@@ -29,11 +29,8 @@ struct FTrackingPoints
 	TArray<FVector2D> TrackingPoints;
 };
 
-/**
-* Struct to contain parameters used to conform to a target
-*/
 USTRUCT()
-struct FConformTargetParams
+struct FConformTargetMesh
 {
 	GENERATED_BODY();
 	
@@ -50,41 +47,44 @@ struct FConformTargetParams
 	TArray<FVector3f> BodyJointRotations;
 
 	UPROPERTY()
-	TMap<int32, FVector3f> KeyPointTargets;
-	
-	UPROPERTY()
-	TMap<FString, FTrackingPoints> CurveTrackingPoints;
-	
-	UPROPERTY()
-	FMinimalViewInfo CameraViewInfo;
-	
-	UPROPERTY()
-	FIntPoint ImageSize = FIntPoint::ZeroValue;
-	
-	UPROPERTY()
-	bool bEstimateBodyJointsFromMesh = false;
-	
-	UPROPERTY()
 	TArray<FVector3f> HeadVertices;
 	
 	UPROPERTY()
 	TArray<int32> HeadVertexIndices;
+};
+
+/**
+* Struct to contain parameters used to conform to a target
+*/
+USTRUCT()
+struct FConformTargetParams
+{
+	GENERATED_BODY();
+
+	UPROPERTY()
+	FConformTargetMesh ConformTargetMesh;
+
+	UPROPERTY()
+	TMap<int32, FVector3f> KeyPointTargets;
+
+	UPROPERTY()
+	TMap<FString, FTrackingPoints> CurveTrackingPoints;
+
+	UPROPERTY()
+	FMinimalViewInfo CameraViewInfo;
+
+	UPROPERTY()
+	FIntPoint ImageSize = FIntPoint::ZeroValue;
+
+	UPROPERTY()
+	bool bEstimateBodyJointsFromMesh = false;
 	
 	UPROPERTY()
 	TArray<float> StartingHeadModelCoefficients;
-	
-	UPROPERTY()
-	TArray<FVector3f> LeftEyeVertices;
-	
-	UPROPERTY()
-	TArray<FVector3f> RightEyeVertices;
-	
-	UPROPERTY()
-	TArray<FVector3f> TeethVertices;
 
 	UPROPERTY()
 	bool bAutoSolve = false;
-	
+
 	UPROPERTY()
 	FBodyConformSolveSettings BodyConformSolveSettings;
 };
@@ -96,10 +96,16 @@ struct FRefinementTargetParams
 	GENERATED_BODY();
 
 	UPROPERTY()
-	TArray<FVector3f> BodyVertices;
-
+	FConformTargetMesh ConformTargetMesh;
+	
 	UPROPERTY()
-	TArray<int32> BodyVertexIndices;
+	TMap<FString, FTrackingPoints> CurveTrackingPoints;
+	
+	UPROPERTY()
+	FMinimalViewInfo CameraViewInfo;
+	
+	UPROPERTY()
+	FIntPoint ImageSize = FIntPoint::ZeroValue;
 	
 	UPROPERTY()
 	FRefinementSettings RefinementSettings;

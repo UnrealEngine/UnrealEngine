@@ -186,6 +186,9 @@ public:
 
 	/** Reset the body to the archetype */
 	UE_API void Reset();
+	
+	/** Reset the face model in body state */
+	UE_API void ResetFaceModel();
 
 	/** Get MetaHuman body type */
 	UE_API EMetaHumanBodyType GetMetaHumanBodyType() const;
@@ -208,9 +211,6 @@ public:
 	
 	/* Conforms the model to target parameters. Vertices can be any topology. */
 	UE_API bool ConformTarget(const FConformTargetParams& InConformTargetParams);
-
-	/* Aligns the model scale and rigid alignment to target parameters. Vertices can be any topology. */
-	UE_API bool AlignMeshToTarget(const FConformTargetParams& InConformTargetParams);
 	
 	/* Get delegate for updates from each iteration in conform process */
 	UE_API FMeshConformIteration& OnMeshConformIteration() const;

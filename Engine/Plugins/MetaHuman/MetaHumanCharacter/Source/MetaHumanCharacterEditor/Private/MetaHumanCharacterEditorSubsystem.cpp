@@ -7268,23 +7268,6 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 	return false;
 }
 
-bool UMetaHumanCharacterEditorSubsystem::AlignCharacterBodyToTarget(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FConformTargetParams& InConformTargetParams)
-{
-	if (!IsValid(InMetaHumanCharacter))
-	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "AlignCharacterToTarget called with invalid character");
-		return false;
-	}
-	
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
-	if (!CharacterData->BodyState->AlignMeshToTarget(InConformTargetParams))
-	{
-		return false;
-	}
-	CharacterData->OnBodyStateChangedDelegate.Broadcast();
-	return true;
-}
-
 bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter,
 	const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey,
 	const FConformTargetParams& InConformTargetParams,
@@ -7360,12 +7343,6 @@ bool UMetaHumanCharacterEditorSubsystem::RefineVerticesToTargeAsync(TNotNull<UMe
 	if (!IsValid(InMetaHumanCharacter))
 	{
 		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error conforming to target body: Invalid MetaHuman character");
-		return false;
-	}
-
-	if (InRefinementTargetParams.BodyVertices.IsEmpty())
-	{
-		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "Error conforming to target body: Input body vertices is empty");
 		return false;
 	}
 

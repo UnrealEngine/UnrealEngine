@@ -972,8 +972,8 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					}
 					
 					FConformTargetParams TargetParams;
-					TargetParams.BodyVertices = Vertices;
-					TargetParams.BodyVertexIndices = VertexIndices;
+					TargetParams.ConformTargetMesh.BodyVertices = Vertices;
+					TargetParams.ConformTargetMesh.BodyVertexIndices = VertexIndices;
 					
 					bool bIterationCalled = false;
 					State->OnMeshConformIteration().AddLambda([&](const FMetaHumanRigEvaluatedState& InRigEvaluatedState, const TArray<FMatrix44f>& InBindPoseMatrices, int32 InIterationCount, bool bIsFace)
@@ -981,13 +981,6 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 						bIterationCalled = true;
 					});
 					
-					// Run align mesh
-					if (!State->AlignMeshToTarget(TargetParams))
-					{
-						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Align mesh to target failed"));
-						bResult = false;
-					}
-
 					// Run conform
 					if (!State->ConformTarget(TargetParams))
 					{
@@ -1003,8 +996,8 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 					}
 					
 					FRefinementTargetParams Params;
-					Params.BodyVertices = Vertices;
-					Params.BodyVertexIndices = VertexIndices;
+					Params.ConformTargetMesh.BodyVertices = Vertices;
+					Params.ConformTargetMesh.BodyVertexIndices = VertexIndices;
 					if (!State->RefineVerticesToTarget(Params))
 					{
 						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Refine vertices failed"));

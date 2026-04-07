@@ -50,9 +50,9 @@ struct MetaHumanCreatorBodyAPI::Private
 	
 	// Arbitrary solve pipeline configuration
 	std::string pipelinePresetsJsonFilepath;
-	std::map<std::string, BodyShapeEditor::SolveConfiguration> solverConfigPresets;
+	std::map<std::string, BodySolveConfiguration> solverConfigPresets;
 	std::map<std::string, std::vector<int>> controlGroups;
-	std::map<std::string, std::vector<BodyShapeEditor::SolveStep>> pipelines;
+	std::map<std::string, std::vector<SolveStep>> pipelines;
 	std::map<std::string, VertexWeights<float>> maskPresets;
 
     std::map<std::string, std::vector<PhysicsVolumeDefinition>> physicsBodiesVolumes;
@@ -137,20 +137,20 @@ static bool LoadJsonMask(VertexWeights<float>& output, const JsonElement& masksJ
     return false;
 }
 	
-static bool LoadConfigPresetsFromJson(std::map<std::string, BodyShapeEditor::SolveConfiguration>& presets, const JsonElement& json);
+static bool LoadConfigPresetsFromJson(std::map<std::string, BodySolveConfiguration>& presets, const JsonElement& json);
 
 static bool LoadPipelinePresetsJson(
 	const JsonElement& pipelinePresetsJson, 
 	const std::vector<std::string>& partsNames,
 	const int numVertices,
-	std::map<std::string, BodyShapeEditor::SolveConfiguration>& outSolverConfigPresets,
+	std::map<std::string, BodySolveConfiguration>& outSolverConfigPresets,
 	std::map<std::string, std::vector<int>>& outControlGroups,
-	std::map<std::string, std::vector<BodyShapeEditor::SolveStep>>& outPipelines,
+	std::map<std::string, std::vector<SolveStep>>& outPipelines,
 	std::map<std::string, VertexWeights<float>>& outMaskPresets)
 {	
-	std::map<std::string, BodyShapeEditor::SolveConfiguration> solverConfigPresets;
+	std::map<std::string, BodySolveConfiguration> solverConfigPresets;
 	std::map<std::string, std::vector<int>> controlGroups;
-	std::map<std::string, std::vector<BodyShapeEditor::SolveStep>> pipelines;
+	std::map<std::string, std::vector<SolveStep>> pipelines;
 	std::map<std::string, VertexWeights<float>> maskPresets;
 
 	bool bPresetsLoaded = false;
@@ -166,7 +166,7 @@ static bool LoadPipelinePresetsJson(
 
 	if (pipelinePresetsJson.Contains("controlGroups") && pipelinePresetsJson["controlGroups"].IsObject())
 	{
-		BodyShapeEditor::ControlGroupsFromJson(controlGroups, pipelinePresetsJson["controlGroups"]);
+		ControlGroupsFromJson(controlGroups, pipelinePresetsJson["controlGroups"]);
 		bControlGroupsLoaded = true;
 	}
 	
@@ -175,7 +175,7 @@ static bool LoadPipelinePresetsJson(
 		const auto& pipelinesJson = pipelinePresetsJson["pipelines"];
 		if (pipelinesJson.Contains("presets") && pipelinesJson["presets"].IsObject())
 		{
-			BodyShapeEditor::PipelinePresetsFromJson(pipelines, pipelinesJson["presets"]);
+			PipelinePresetsFromJson(pipelines, pipelinesJson["presets"]);
 			bPipelinesLoaded = true;
 		}
 	}
@@ -520,6 +520,20 @@ bool MetaHumanCreatorBodyAPI::SetFacePatchBlendModelParameters(State& state, con
 	{
 		TITAN_HANDLE_EXCEPTION("failure to set state parameters: {}", e.what());
 	}
+}
+
+bool MetaHumanCreatorBodyAPI::ResetFacePatchBlendModel(State& state) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+        m->ptr.ResetFaceState(*state.m->ptr);
+        return true;
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to reset body shape face state: {}", e.what());
+    }
 }
 
 std::vector<MetaHumanCreatorBodyAPI::Keypoint> MetaHumanCreatorBodyAPI::GetDefaultKeypoints() const
@@ -963,71 +977,18 @@ TITAN_API bool MetaHumanCreatorBodyAPI::FitToTarget(State& state,
     }
 }
 
-static void AutoAlignTargetMesh(const Eigen::Vector3f& modelExtents, std::shared_ptr<Mesh<float>>& targetMesh)
-{
-    Eigen::Matrix3f targetRotation;
-    targetRotation.setIdentity();
-    float targetScale = 1.0f;
-    Eigen::Vector3f targetTranslation;
-    targetTranslation.setZero();
-    
-    Eigen::Matrix3Xf v = targetMesh->Vertices();
-    float meshext = modelExtents.maxCoeff();
-
-    // make an estimate of the model scale and orientation
-    // we expect the model to be in cm and z up
-    const Eigen::Vector3f extents = v.rowwise().maxCoeff() - v.rowwise().minCoeff();
-    float mext = extents.maxCoeff();
-    while (meshext / mext < 0.3f || meshext / mext > 3.0f) {
-        if (meshext / mext < 0.3f) {
-            mext *= 0.1f;
-            targetScale *= 0.1f;
-        }
-        else {
-            mext *= 10.0f;
-            targetScale *= 10.0f;
-        }
-    }
-
-    int heightAxis;
-    int depthAxis;
-    extents.maxCoeff(&heightAxis);
-    extents.minCoeff(&depthAxis);
-
-    // we want height to be 2 and depth 1
-    targetRotation = Eigen::Matrix3f::Identity();
-    targetRotation.row(2) = Eigen::Vector3f::Unit(depthAxis);
-    targetRotation.row(1) = Eigen::Vector3f::Unit(heightAxis);
-    targetRotation.row(0) = targetRotation.row(1).cross(targetRotation.row(2));
-
-    for (int i = 0; i < v.cols(); i++) {
-        v.col(i) = targetRotation * v.col(i);
-    }
-
-    // bring model into the correct scale/position
-    v *= targetScale;
-
-    targetTranslation = -v.rowwise().mean();
-    v.colwise() -= v.rowwise().mean();
-    targetTranslation[1] -= v.row(1).minCoeff();
-    v.row(1).array() -= v.row(1).minCoeff();
-
-    targetMesh->SetVertices(v);
-    targetMesh->CalculateVertexNormals();
-}
-
 // Loads config presets. New format uses BSE serialization; legacy format maps old field names.
-static bool LoadConfigPresetsFromJson(std::map<std::string, BodyShapeEditor::SolveConfiguration>& presets, const JsonElement& json)
+static bool LoadConfigPresetsFromJson(std::map<std::string, BodySolveConfiguration>& presets, const JsonElement& json)
 {
     if (!json.IsObject()) return false;
     for (const auto& [name, j] : json.Map())
     {
         if (!j.IsObject()) continue;
-        BodyShapeEditor::SolveConfiguration c;
-        // New format written by BodyShapeEditor::SolveConfigurationToJson
+        BodySolveConfiguration c;
+        // New format written by SolveConfigurationToJson
         if (j.Contains("body") || j.Contains("face") || j.Contains("refinement"))
         {
-            BodyShapeEditor::SolveConfigurationFromJson(c, j);
+            SolveConfigurationFromJson(c, j);
         }
         else
         {
@@ -1068,28 +1029,6 @@ static bool LoadConfigPresetsFromJson(std::map<std::string, BodyShapeEditor::Sol
     }
     return true;
 }
-
-BodyShapeEditor::SolveConfiguration SolveOptionToBSESolveConfig(const MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions& options)
-{
-    BodyShapeEditor::SolveConfiguration c(BodyShapeEditor::CreateBodySolveConfig(), BodyShapeEditor::CreateFaceSolveConfig(), BodyShapeEditor::CreateRefinementConfig());
-    c.body["icpTol"].Set(options.icpSearchTolerance);
-    c.body["icpTolEnd"].Set(options.icpSearchTolerance);
-    c.body["normalCompat"].Set(options.icpNormalCompatibility);
-    c.body["icp"].Set(options.icpGeometryWeight);
-    c.body["keypoint"].Set(options.icpKeyPointWeight);
-    c.body["regGlobal"].Set(options.regularizationGlobalControls);
-    c.body["regLocal"].Set(options.regularizationLocalControls);
-    c.body["regProportions"].Set(options.regularizationLocalControls);
-    c.body["regPose"].Set(options.regularizationPose);
-    c.body["landmark2D"].Set(options.icpLandmarksWeight);
-    c.body["iterations"].Set(options.iterations);
-    c.body["symmetry"].Set(options.solveSymmetry);
-    c.face["iterations"].Set(options.faceIterations);
-    c.face["modelRegularization"].Set(options.faceModelRegularization);
-    c.face["patchSmoothness"].Set(options.facePatchSmoothness);
-    return c;
-}
-
 std::shared_ptr<LandmarkConstraints2D<float>> CreateLandmarkConstraints2D(const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks, const MetaShapeCamera<float>& camera, const MeshLandmarks<float>* meshLandmarks)
 {
     if (meshLandmarks)
@@ -1117,8 +1056,8 @@ bool MetaHumanCreatorBodyAPI::SetTargetScaleAndRigidSolve(State& state,
     {
         TITAN_RESET_ERROR;
 
-        BodyShapeEditor::SolveConfiguration solveConfig = SolveOptionToBSESolveConfig(options);
-        if (!options.solveForPose)
+        BodySolveConfiguration solveConfig = options.bodySolveConfiguration;
+        if (!options.bSolveForPose)
         {
             const auto& cn = m->ptr.GetGuiControlNames();
             std::vector<int> pi;
@@ -1140,6 +1079,7 @@ bool MetaHumanCreatorBodyAPI::SetTargetScaleAndRigidSolve(State& state,
     {
         TITAN_HANDLE_EXCEPTION("failure to set target scale and rigid solve: {}", e.what());
     }
+    return false;
 }
 
 bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
@@ -1173,16 +1113,12 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
         TargetMesh->CalculateVertexNormals();
 
         SolveTarget solveTarget;
-    	if (options.bAlignTargetToCharacter)
-    	{
-    	    AutoAlignTargetMesh(m->ptr.GetModelMeshExtents(), TargetMesh);
-    	}
         solveTarget.targetMesh = TargetMesh;
         solveTarget.keypointCorrespondences = keyPointCorrespondences;
     	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
 
-        BodyShapeEditor::SolveConfiguration bseSolveConfiguration = SolveOptionToBSESolveConfig(options);
-        if (!options.solveForPose)
+        const BodySolveConfiguration& bseSolveConfiguration = options.bodySolveConfiguration;
+        if (!options.bSolveForPose)
         {
             const auto& cn = m->ptr.GetGuiControlNames();
             std::vector<int> pi;
@@ -1229,6 +1165,7 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
     {
         TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
     }
+    return false;
 }
 
 bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
@@ -1265,8 +1202,8 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
         solveTarget.keypointCorrespondences = keyPointCorrespondences;
     	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
 
-        BodyShapeEditor::SolveConfiguration bseSolveConfiguration = SolveOptionToBSESolveConfig(options);
-        if (!options.solveForPose)
+        const BodySolveConfiguration& bseSolveConfiguration = options.bodySolveConfiguration;
+        if (!options.bSolveForPose)
         {
             const auto& cn = m->ptr.GetGuiControlNames();
             std::vector<int> pi;
@@ -1311,28 +1248,21 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
     {
         TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
     }
+    return false;
 }
 
 bool MetaHumanCreatorBodyAPI::RefineVertices(State& state, 
-    const RefinementSettings& refinementSettings,
+    const TITAN_NAMESPACE::BodySolveConfiguration& options,
     const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, 
     const Eigen::Ref<const Eigen::Matrix<int, 3, -1>>& InTriangleIndices,
     const std::map<std::string, FaceTrackingLandmarkData>& faceLandmarks,
-	const MetaShapeCamera<float>& cameraView) const
+	const MetaShapeCamera<float>& cameraView,
+    const std::string& overrideVertexMaskName) const
 {
     try
     {
         TITAN_RESET_ERROR;
-
-        BodyShapeEditor::SolveConfiguration solveConfig;
-        solveConfig.refinement = BodyShapeEditor::CreateRefinementConfig();
-        solveConfig.refinement["laplacian"].Set(refinementSettings.laplacian);
-        solveConfig.refinement["bending"].Set(refinementSettings.bending);
-        solveConfig.refinement["strain"].Set(refinementSettings.strain);
-        solveConfig.refinement["iterations"].Set(refinementSettings.vertexIterations);
-        solveConfig.refinement["vertexReg"].Set(refinementSettings.vertexReg);
-        solveConfig.vertexMask = refinementSettings.vertexMask;
-
+        
         auto TargetMesh = std::make_shared<Mesh<float>>();
         TargetMesh->SetTriangles(InTriangleIndices);
         TargetMesh->SetVertices(InVertices);
@@ -1341,6 +1271,15 @@ bool MetaHumanCreatorBodyAPI::RefineVertices(State& state,
         SolveTarget solveTarget;
         solveTarget.targetMesh = TargetMesh;
     	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
+
+        BodySolveConfiguration solveConfig = options;
+        if (!overrideVertexMaskName.empty())
+        {
+        	if (auto maskItr = m->maskPresets.find(overrideVertexMaskName); maskItr != m->maskPresets.end())
+        	{
+        		solveConfig.vertexMask = maskItr->second.Weights();
+        	}
+        }
 
         auto newState = std::make_shared<BodyShapeEditor::State>(*state.m->ptr);
         m->ptr.RefineVertices(*newState, solveTarget, solveConfig);
@@ -1391,16 +1330,12 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
         TargetMesh->CalculateVertexNormals();
 
         SolveTarget solveTarget;
-    	if (options.bAlignTargetToCharacter)
-    	{
-    	    AutoAlignTargetMesh(m->ptr.GetModelMeshExtents(), TargetMesh);
-    	}
         solveTarget.targetMesh = TargetMesh;
         solveTarget.keypointCorrespondences = keyPointCorrespondences;
     	solveTarget.landmarkConstraints2D = CreateLandmarkConstraints2D(faceLandmarks, cameraView, m->faceTrackingLandmarks.get());
 
-        BodyShapeEditor::SolveConfiguration bseSolveConfiguration = SolveOptionToBSESolveConfig(options);
-        if (!options.solveForPose)
+        const BodySolveConfiguration& bseSolveConfiguration = options.bodySolveConfiguration;
+        if (!options.bSolveForPose)
         {
             const auto& cn = m->ptr.GetGuiControlNames();
             std::vector<int> pi;
@@ -1428,7 +1363,7 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
     		}
     	}
     	
-    	std::vector<BodyShapeEditor::SolveStep> pipelineToRun;    	
+    	std::vector<SolveStep> pipelineToRun;    	
     	if (m->pipelines.contains(pipelineName))
     	{
     		pipelineToRun = m->pipelines[pipelineName];
@@ -1461,6 +1396,7 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
     {
         TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
     }
+    return false;
 }
 
 bool MetaHumanCreatorBodyAPI::GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const
@@ -1660,6 +1596,12 @@ bool MetaHumanCreatorBodyAPI::State::GetEvaluatePose() const
 float MetaHumanCreatorBodyAPI::State::VertexDeltaScale() const
 {
     return m->ptr->VertexDeltaScale();
+}
+
+void MetaHumanCreatorBodyAPI::State::ClearVertexDeltas()
+{
+    const Eigen::Index numVerts = m->ptr->GetVertexDeltas().cols();
+    m->ptr->SetVertexDeltas(Eigen::Matrix<float, 3, -1>::Zero(3, numVerts));
 }
 
 } // namespace TITAN_API_NAMESPACE

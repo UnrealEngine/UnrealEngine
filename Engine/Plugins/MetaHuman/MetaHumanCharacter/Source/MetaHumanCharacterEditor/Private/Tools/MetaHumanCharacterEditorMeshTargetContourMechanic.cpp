@@ -566,7 +566,7 @@ void UMeshTargetContourMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
 						const FVector Curr = ContourSpline.Value->GetLocationAtDistanceAlongSpline(D, ESplineCoordinateSpace::World);
 
 						// Thickness is in screen space for PDI lines; keep it modest.
-						//PDI->DrawLine(Prev, Curr, FLinearColor::Transparent, SDPG_Foreground, /*Thickness=*/0.0f);
+						PDI->DrawLine(Prev, Curr, FLinearColor::Yellow, SDPG_Foreground, /*Thickness=*/0.0f);
 
 						Prev = Curr;
 					}
@@ -579,7 +579,7 @@ void UMeshTargetContourMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
 			{
 				for (const FVector& Point : TrackingContour.Value)
 				{
-					//PDI->DrawPoint(Point, FLinearColor::Transparent, 1.0f, SDPG_Foreground);
+					PDI->DrawPoint(Point, FLinearColor::Transparent, 1.0f, SDPG_Foreground);
 				}
 			}
 		}

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "bodyshapeeditor/BodyJointEstimator.h"
+#include <bodyshapeeditor/BodySolveConfiguration.h>
 #include <carbon/utils/TaskThreadPool.h>
 #include <bodyshapeeditor/BodyMeasurement.h>
 #include <trio/Stream.h>
@@ -141,24 +142,9 @@ public:
                         float,
                         std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
 
-    struct SolveConfiguration {
-        Configuration body;
-        Configuration face;
-        Configuration refinement;
-        Eigen::VectorXf vertexMask;
-        Eigen::VectorXf jointMask;
-        Eigen::VectorXf faceIcpMask;
+    void AdaptNeckSeam(State& state, float laplacianWeight, int rings, int iterations);
 
-        SolveConfiguration();
-        SolveConfiguration(Configuration body, Configuration face, Configuration refinement);
-    };
-
-
-    static Configuration CreateBodySolveConfig();
-    static Configuration CreateFaceSolveConfig();
-    static Configuration CreateRefinementConfig();
-
-	CARBON_SUPRESS_MS_WARNING(4324)
+    CARBON_SUPRESS_MS_WARNING(4324)
     struct FacePlaneResult
     {
         Camera<float> camera;
@@ -189,12 +175,12 @@ public:
 
     bool SetTargetScaleAndRigidSolve(State& state,
         const Eigen::Matrix<float, 3, -1>& targetVertices,
-        const SolveConfiguration& options);
+        const BodySolveConfiguration& options);
 
     Vector<float> SolveForArbitraryMeshWithICP(
         State& state,
         const SolveTarget& target,
-        const SolveConfiguration& options,
+        const BodySolveConfiguration& options,
         av::ConstArrayView<float> inJointRotations = {},
         const std::vector<int>& lockedControlIndices = {},
         IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
@@ -206,44 +192,19 @@ public:
     void SolveFace(
         State& state,
         const SolveTarget& target,
-        const SolveConfiguration& options,
+        const BodySolveConfiguration& options,
         IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
                                        const Eigen::Matrix<float, 3, -1>&,
                                        int,
                                        float,
                                        std::vector<Eigen::Transform<float, 3, Eigen::Affine>>) {} );
 
-    struct SolveStep {
-        std::string name;
-        std::string configPreset;
-        std::vector<std::string> maskNames;
-        std::vector<std::string> controlGroupNames;
-        std::map<std::string, float> initialControls;
-        bool runScale = false;
-        bool runBody = true;
-        bool runFace = false;
-        bool runRefine = false;
-        bool enabled = true;
-    };
-
-    static JsonElement SolveConfigurationToJson(const SolveConfiguration& cfg);
-    static bool SolveConfigurationFromJson(SolveConfiguration& cfg, const JsonElement& json);
-
-    static JsonElement ControlGroupsToJson(const std::map<std::string, std::vector<int>>& groups);
-    static bool ControlGroupsFromJson(std::map<std::string, std::vector<int>>& groups, const JsonElement& json);
-
-    static JsonElement PipelineToJson(const std::vector<SolveStep>& steps);
-    static bool PipelineFromJson(std::vector<SolveStep>& steps, const JsonElement& json);
-
-    static JsonElement PipelinePresetsToJson(const std::map<std::string, std::vector<SolveStep>>& pipelines);
-    static bool PipelinePresetsFromJson(std::map<std::string, std::vector<SolveStep>>& pipelines, const JsonElement& json);
-
     void RunPipeline(
         State& state,
         const SolveTarget& target,
-        const SolveConfiguration& defaultConfig,
+        const BodySolveConfiguration& defaultConfig,
         const std::vector<SolveStep>& steps,
-        const std::map<std::string, SolveConfiguration>& configPresets,
+        const std::map<std::string, BodySolveConfiguration>& configPresets,
         const std::map<std::string, VertexWeights<float>>& maskPresets,
         const std::map<std::string, std::vector<int>>& controlGroups,
         IterationFunc iterationFunc = [](const Eigen::Matrix<float, 3, -1>&,
@@ -254,7 +215,7 @@ public:
     void RefineVertices(
         State& state,
         const SolveTarget& target,
-        const SolveConfiguration& solveConfig);
+        const BodySolveConfiguration& solveConfig);
 
     void SetNeutralJointRotations(State& state, av::ConstArrayView<float> inJointRotations);
 
@@ -358,6 +319,8 @@ public:
 
     const Eigen::Matrix<float, 3, -1>& GetVertexDeltas() const;
     void SetVertexDeltas(const Eigen::Matrix<float, 3, -1>& vertexDeltas);
+    const Eigen::Matrix<float, 3, -1>& GetBodySeamDelta() const;
+    void SetBodySeamDelta(const Eigen::Matrix<float, 3, -1>& delta);
 
     void SetSymmetry(const bool sym);
     bool GetSymmetric() const;
