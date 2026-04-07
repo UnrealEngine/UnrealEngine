@@ -290,13 +290,14 @@ namespace UE::Editor::DataStorage
 
 			// Initialize default sorting with the primary column, if it exists
 			// Eventually there will be a use case to make this into a separate parameter, but for now this is sufficient for current user needs
-			const FMetaDataEntryView MetaDataEntryView = (*FoundPrimaryColumn)->GetMetaData().FindGeneric("bColumnInitialSortIsAscending");
+			const FMetaDataEntryView MetaDataEntryView = (*FoundPrimaryColumn)->GetMetaData().FindForColumnOrGeneric(PrimaryColumn, "bColumnInitialSortIsAscending");
 			const bool* bColumnInitialSortIsAscending = MetaDataEntryView.TryGetExact<bool>();
 			EColumnSortMode::Type SortMode = EColumnSortMode::Ascending;
 			if (bColumnInitialSortIsAscending)
 			{
 				SortMode = *bColumnInitialSortIsAscending ? EColumnSortMode::Ascending : EColumnSortMode::Descending;
 			}
+			(*FoundPrimaryColumn)->SetInitialSortMode(SortMode);
 			(*FoundPrimaryColumn)->OnSortCallback(EColumnSortPriority::Primary, PrimaryUIColumnName, SortMode);
 		}
 		else
@@ -331,30 +332,20 @@ namespace UE::Editor::DataStorage
 		{
 			if (Priority == EColumnSortPriority::Secondary)
 			{
-				if (Direction == EColumnSortMode::Type::Ascending)
+				if (RowSecondarySortingNode->GetColumnSorter() != ColumnSorter)
 				{
 					RowSecondarySortingNode->SetColumnSorter(ColumnSorter);
-					RowSecondaryInversionNode->Enable(false);
 				}
-				else
-				{
-					// Since sorting always happens in ascending first and then descending, use this knowledge to avoid resorting the current
-					// list to get the exact same result and just invert the current list instead.
-					RowSecondaryInversionNode->Enable(true);
-				}
+				RowSecondaryInversionNode->Enable(Direction != EColumnSortMode::Type::Ascending);
 				SecondarySortColumnName = ColumnName;
 			}
 			else
 			{
-				if (Direction == EColumnSortMode::Type::Ascending)
+				if (RowPrimarySortingNode->GetColumnSorter() != ColumnSorter)
 				{
 					RowPrimarySortingNode->SetColumnSorter(ColumnSorter);
-					RowPrimaryInversionNode->Enable(false);
 				}
-				else
-				{
-					RowPrimaryInversionNode->Enable(true);
-				}
+				RowPrimaryInversionNode->Enable(Direction != EColumnSortMode::Type::Ascending);
 				PrimarySortColumnName = ColumnName;
 				
 				// Reset the secondary sorter.

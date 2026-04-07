@@ -67,6 +67,7 @@ namespace UE::Editor::DataStorage
 			FIsSorting IsSortingHandler;
 		};
 
+		TEDSTABLEVIEWER_API void SetInitialSortMode(EColumnSortMode::Type InSortMode);
 		TEDSTABLEVIEWER_API void SetSortDelegates(FSortHandler InSortDelegates);
 		TEDSTABLEVIEWER_API bool HasSortInfo() const;
 		TEDSTABLEVIEWER_API void ClearSort();
@@ -120,6 +121,7 @@ namespace UE::Editor::DataStorage
 		FSortHandler SortDelegates;
 		FText SorterShortName;
 		uint32 ColumnSorterIndex = 0;
+		EColumnSortMode::Type InitialSortMode = EColumnSortMode::Ascending;
 		EColumnSortPriority::Type SortPriority = EColumnSortPriority::None;
 		bool bIsSorted = false;
 		
