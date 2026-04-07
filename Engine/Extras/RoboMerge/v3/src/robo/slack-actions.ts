@@ -27,7 +27,6 @@ export function extractHostFromSlackPayload(payload: SlackInteractivePayload): s
 }
 
 export async function dispatchSlackInteractivePayload(payload: SlackInteractivePayload, dispatchContext: SlackDispatchContext) {
-	dispatchContext.logger.info(`dispatchSlackInteractivePayload: type=${payload.type}, user=${payload.user?.name ?? 'unknown'}`)
 	if (payload.type === 'block_actions') {
 		return _handleSlackBlockAction(payload, dispatchContext)
 	}
@@ -67,7 +66,6 @@ async function _handleSlackBlockAction(payload: SlackInteractivePayload, dispatc
 			const result = edge
 				? await dispatchContext.sendMessage('doEdgeOp', [bot, branch, edge, 'acknowledge', { who, cl: clStr }])
 				: await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'acknowledge', { who, cl: clStr }])
-			dispatchContext.logger.info(`_handleSlackBlockAction: acknowledge IPC result: statusCode=${result?.statusCode}, message='${result?.message}'`)
 			return _slackActionResult(result, payload, `Acknowledged by ${who}`, dispatchContext)
 		}
 
@@ -96,7 +94,6 @@ async function _handleSlackBlockAction(payload: SlackInteractivePayload, dispatc
 				return { statusCode: 400, message: 'unlockchanges requires target param' }
 			}
 			const result = await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'unlockchanges', { who, cl: clStr, target }])
-			dispatchContext.logger.info(`_handleSlackBlockAction: unlockchanges IPC result: statusCode=${result?.statusCode}, message='${result?.message}'`)
 			return _slackActionResult(result, payload, `Unlock started by ${who}`, dispatchContext)
 		}
 
@@ -163,7 +160,6 @@ async function _handleCreateShelfSubmit(payload: SlackInteractivePayload, view: 
 		?.some((o: any) => o.value === 'acknowledge') ?? false
 
 	const result = await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'create_shelf', { who, cl: String(cl), target, workspace }])
-	dispatchContext.logger.info(`_handleCreateShelfSubmit: create_shelf IPC result: statusCode=${result?.statusCode}, message='${result?.message}'`)
 	if (result && result.statusCode === 200) {
 		if (acknowledgeSelected) {
 			// Mirror the web UI: acknowledge via edge op when an edge is present
@@ -215,7 +211,6 @@ async function _handleSkipReasonSubmit(payload: SlackInteractivePayload, view: N
 	const result = await dispatchContext.sendMessage('doEdgeOp', [bot, branch, edge, 'set_last_cl', {
 		who, cl: String(cl), reason: reasonText, unblock: 'true', isSkip: 'true'
 	}])
-	dispatchContext.logger.info(`_handleSkipReasonSubmit: set_last_cl IPC result: statusCode=${result?.statusCode}, message='${result?.message}'`)
 
 	if (result && result.statusCode === 200) {
 		if (payload.response_url && dispatchContext.botToken) {
@@ -243,7 +238,6 @@ async function _handleStompConfirmSubmit(payload: SlackInteractivePayload, view:
 	const who = payload.user.name
 
 	const result = await dispatchContext.sendMessage('doNodeOp', [bot, branch, 'stompchanges', { who, cl: String(cl), target }])
-	dispatchContext.logger.info(`_handleStompConfirmSubmit: stompchanges IPC result: statusCode=${result?.statusCode}, message='${result?.message}'`)
 
 	if (result && result.statusCode === 200) {
 		return { statusCode: 200, message: JSON.stringify({ response_action: 'clear' }), headers: [['Content-Type', 'application/json']] }

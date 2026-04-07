@@ -100,7 +100,6 @@ export class SlackSocket {
 
 		if (msg.type === 'interactive') {
 			const payload = msg.payload as SlackInteractivePayload
-			this.dispatchContext.logger.info(`Slack Socket Mode: interactive event (subtype=${payload?.type ?? 'unknown'}, envelope_id=${msg.envelope_id ?? 'none'})`)
 			if (payload?.type === 'view_submission') {
 				// For view_submission, the response_action must be included in the envelope ACK.
 				// Do NOT ACK immediately — wait for the dispatch result (within Slack's 3-second window).
@@ -132,8 +131,6 @@ export class SlackSocket {
 			return
 		}
 
-		const actionId = payload.actions?.[0]?.action_id ?? 'unknown'
-		this.dispatchContext.logger.info(`Slack Socket Mode: dispatching block_action '${actionId}' (host='${host ?? 'none'}')`)
 		dispatchSlackInteractivePayload(payload, this.dispatchContext).catch(err => {
 			this.dispatchContext.logger.error(`Slack Socket Mode: dispatch error: ${err}`)
 		})
@@ -153,9 +150,6 @@ export class SlackSocket {
 			if (envelopeId) this.ws?.send(JSON.stringify({ envelope_id: envelopeId }))
 			return
 		}
-
-		const callbackId = payload.view?.callback_id ?? 'unknown'
-		this.dispatchContext.logger.info(`Slack Socket Mode: dispatching view_submission '${callbackId}' (host='${host ?? 'none'}')`)
 
 		let ackPayload: any = {}
 		try {
