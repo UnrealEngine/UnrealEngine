@@ -3427,6 +3427,7 @@ void FSlateEditableTextLayout::UpdateTextChangedByVirtualKeyboard()
 	if (bTextChangedByVirtualKeyboard)
 	{
 		SetEditableText(VirtualKeyboardText);
+		TextLayout->UpdateIfNeeded();
 		// Let outsiders know that the text content has been changed
 		BroadcastOnTextChanged(GetEditableText());
 		bTextChangedByVirtualKeyboard = false;
