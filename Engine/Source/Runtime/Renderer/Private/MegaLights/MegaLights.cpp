@@ -431,6 +431,13 @@ static TAutoConsoleVariable<bool> CVarMegaLightsFrontLayerTranslucencySoftShadow
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarMegaLightsFrontLayerTranslucencyTexturedRectLights(
+	TEXT("r.MegaLights.FrontLayerTranslucency.TexturedRectLights"),
+	true,
+	TEXT("Whether the front layer translucency pass should support textured rect lights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsEnableHairStrands(
 	TEXT("r.MegaLights.HairStrands"),
 	1,
@@ -883,6 +890,17 @@ namespace MegaLights
 		};
 	}
 
+	bool UseTexturedRectLights(EMegaLightsInput InputType)
+	{
+		switch (InputType)
+		{
+		case EMegaLightsInput::GBuffer: return true;
+		case EMegaLightsInput::HairStrands: return true;
+		case EMegaLightsInput::FrontLayerTranslucency: return CVarMegaLightsFrontLayerTranslucencyTexturedRectLights.GetValueOnRenderThread();
+		default: checkf(false, TEXT("MegaLight::UseTexturedRectLights not implemented")); return false;
+		};
+	}
+
 	bool UseWaveOps(EShaderPlatform ShaderPlatform)
 	{
 		return CVarMegaLightsWaveOps.GetValueOnRenderThread() != 0
@@ -1095,6 +1113,7 @@ class FMegaLightsTileClassificationBuildListsCS : public FGlobalShader
 		SHADER_PARAMETER(FIntPoint, DownsampledViewSizeInTiles)
 		SHADER_PARAMETER(FIntPoint, DownsampledViewMinInTiles)
 		SHADER_PARAMETER(uint32, OutputTileDataStride)
+		SHADER_PARAMETER(uint32, UseTexturedRectLights)
 	END_SHADER_PARAMETER_STRUCT()
 
 	class FDownsampleFactorX : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_X", 1, 2);
@@ -1880,6 +1899,7 @@ void FMegaLightsViewContext::SetupStageTwo(
 			PassParameters->DownsampledViewSizeInTiles = DownsampledViewSizeInTiles;
 			PassParameters->DownsampledViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(MegaLightsParameters.DownsampledViewMin, MegaLights::TileSize);
 			PassParameters->OutputTileDataStride = TileDataStride;
+			PassParameters->UseTexturedRectLights = MegaLights::UseTexturedRectLights(InputType) ? 1 : 0;
 
 			FMegaLightsTileClassificationBuildListsCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FMegaLightsTileClassificationBuildListsCS::FDownsampleFactorX>(1);
@@ -1910,6 +1930,7 @@ void FMegaLightsViewContext::SetupStageTwo(
 			PassParameters->DownsampledViewSizeInTiles = DownsampledViewSizeInTiles;
 			PassParameters->DownsampledViewMinInTiles = FMath::DivideAndRoundUp<FIntPoint>(MegaLightsParameters.DownsampledViewMin, MegaLights::TileSize);
 			PassParameters->OutputTileDataStride = DownsampledTileDataStride;
+			PassParameters->UseTexturedRectLights = MegaLights::UseTexturedRectLights(InputType) ? 1 : 0;
 
 			FMegaLightsTileClassificationBuildListsCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FMegaLightsTileClassificationBuildListsCS::FDownsampleFactorX>(DownsampleFactor.X);

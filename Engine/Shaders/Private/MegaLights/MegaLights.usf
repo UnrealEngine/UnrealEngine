@@ -20,6 +20,7 @@ uint2 ViewMinInTiles;
 uint2 DownsampledViewMinInTiles;
 uint2 DownsampledViewSizeInTiles;
 uint OutputTileDataStride;
+uint UseTexturedRectLights;
 
 uint BuildTileMode(uint TileBitmask, uint InShading, uint InShadingRect, uint InShadingRectTextured)
 {
@@ -27,7 +28,7 @@ uint BuildTileMode(uint TileBitmask, uint InShading, uint InShadingRect, uint In
 	Out = InShading;
 	if (TileBitmask & MEGALIGHTS_TILE_BITMASK_RECT_LIGHT)
 	{
-		if (TileBitmask & MEGALIGHTS_TILE_BITMASK_TEXTURED_RECT_LIGHT)
+		if ((TileBitmask & MEGALIGHTS_TILE_BITMASK_TEXTURED_RECT_LIGHT) && (UseTexturedRectLights != 0))
 		{
 			Out = InShadingRectTextured;
 		}
