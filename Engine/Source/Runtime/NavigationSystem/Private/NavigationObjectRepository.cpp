@@ -115,21 +115,27 @@ TSharedPtr<const FNavigationElement> UNavigationObjectRepository::RegisterNavRel
 	if (const TSharedPtr<FNavigationElement> ExistingElement = GetMutableNavigationElementForUObject(&NavRelevantObject))
 	{
 		const FBox PreviousBounds = ExistingElement->GetBounds();
+		const FNavigationElementHandle Handle = ExistingElement->GetHandle();
+
+		// Create a new FNavigationElement instance rather than overwriting the existing one in-place.
+		// The old instance may still be referenced by the navigation octree or an in-flight tile generator
+		// (via FNavigationRelevantData::SourceElement) and must remain valid until those holders release it.
+		const TSharedRef<FNavigationElement> NewElement = MakeShared<FNavigationElement>(NavRelevantInterface);
 		{
 			UE_MT_SCOPED_WRITE_ACCESS(NavElementAccessDetector);
-			*ExistingElement = FNavigationElement(NavRelevantInterface);
+			NavRelevantElements.Emplace(Handle, NewElement);
 		}
 
 		if (NotifyOnSuccess == ENotifyOnSuccess::Yes)
 		{
-			(void)OnNavigationElementAddedDelegate.ExecuteIfBound(ExistingElement.ToSharedRef());
+			(void)OnNavigationElementAddedDelegate.ExecuteIfBound(NewElement);
 		}
 
 		UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs [already registered - updating] (%s:%s) Bounds: [%s]->[%s]"), __FUNCTION__,
 			*GetNameSafe(NavRelevantObject.GetOuter()), *GetNameSafe(&NavRelevantObject),
-			*PreviousBounds.ToString(), *ExistingElement->GetBounds().ToString());
+			*PreviousBounds.ToString(), *NewElement->GetBounds().ToString());
 
-		return ExistingElement;
+		return NewElement;
 	}
 
 	if (NavRelevantInterface.IsNavigationRelevant())

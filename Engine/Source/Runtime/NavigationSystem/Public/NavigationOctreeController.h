@@ -147,7 +147,17 @@ void FNavigationOctreeController::AddChild(const FNavigationElementHandle Parent
 
 void FNavigationOctreeController::RemoveChild(const FNavigationElementHandle Parent, const TSharedRef<const FNavigationElement>& Child)
 {
-	OctreeParentChildNodesMap.RemoveSingle(Parent, Child);
+	// Compare by handle rather than pointer identity so that callers can pass a
+	// newly-allocated element that represents the same navigation object.
+	const FNavigationElementHandle ChildHandle = Child->GetHandle();
+	for (auto It = OctreeParentChildNodesMap.CreateKeyIterator(Parent); It; ++It)
+	{
+		if (It.Value()->GetHandle() == ChildHandle)
+		{
+			It.RemoveCurrent();
+			return;
+		}
+	}
 }
 
 void FNavigationOctreeController::GetChildren(const FNavigationElementHandle Parent, TArray<const TSharedRef<const FNavigationElement>>& OutChildren) const
