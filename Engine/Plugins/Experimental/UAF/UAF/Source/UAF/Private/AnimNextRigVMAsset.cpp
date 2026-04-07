@@ -190,7 +190,7 @@ bool UUAFRigVMAsset::ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHan
 	}
 
 	// Copy the return value from the external variable to the caller's buffer.
-	// Handles float↔double coercion (RigVM stores floats as doubles internally).
+	// Handles float<->double coercion (RigVM stores floats as doubles internally).
 	const FProperty* ReturnProp = VM->GetExternalVariableDefs()[ReturnVarIndex].GetProperty();
 	check(ReturnProp);
 	void* SrcPtr = InContext.ExternalVariableRuntimeData[ReturnVarIndex].Memory;
@@ -198,14 +198,14 @@ bool UUAFRigVMAsset::ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHan
 	const int32 ReturnPropSize = ReturnProp->GetElementSize();
 	if (ReturnPropSize == ReturnValueSize)
 	{
-		// Exact size match — direct copy
+		// Exact size match -- direct copy
 		ReturnProp->CopyCompleteValue(OutReturnValue, SrcPtr);
 	}
 	else if (const FNumericProperty* NumProp = CastField<FNumericProperty>(ReturnProp))
 	{
 		if (NumProp->IsFloatingPoint())
 		{
-			// Float↔double coercion (RigVM stores floats as doubles internally)
+			// Float<->double coercion (RigVM stores floats as doubles internally)
 			const double Value = NumProp->GetFloatingPointPropertyValue(SrcPtr);
 			if (ReturnValueSize == sizeof(float))
 			{
@@ -225,7 +225,7 @@ bool UUAFRigVMAsset::ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHan
 		}
 		else if (NumProp->IsInteger() && ReturnPropSize <= ReturnValueSize)
 		{
-			// Integer promotion: source fits in destination (e.g. uint8 enum → int32).
+			// Integer promotion: source fits in destination (e.g. uint8 enum -> int32).
 			// Zero-init destination then copy source bytes into the low end.
 			FMemory::Memzero(OutReturnValue, ReturnValueSize);
 			FMemory::Memcpy(OutReturnValue, SrcPtr, ReturnPropSize);
@@ -241,7 +241,7 @@ bool UUAFRigVMAsset::ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHan
 	else if (ReturnPropSize < ReturnValueSize
 		&& (CastField<FEnumProperty>(ReturnProp) || CastField<FByteProperty>(ReturnProp)))
 	{
-		// Enum/byte promotion: source fits in destination (e.g. uint8 enum → int32).
+		// Enum/byte promotion: source fits in destination (e.g. uint8 enum -> int32).
 		// Zero-init destination then copy source bytes into the low end.
 		FMemory::Memzero(OutReturnValue, ReturnValueSize);
 		FMemory::Memcpy(OutReturnValue, SrcPtr, ReturnPropSize);
@@ -249,7 +249,7 @@ bool UUAFRigVMAsset::ExecuteParameterlessFunction(UE::UAF::FFunctionHandle InHan
 	else
 	{
 		UE_LOG(LogAnimation, Error,
-			TEXT("ExecuteParameterlessFunction: return type size mismatch for '%s' — expected %d bytes, got %d. Binding may be stale."),
+			TEXT("ExecuteParameterlessFunction: return type size mismatch for '%s' -- expected %d bytes, got %d. Binding may be stale."),
 			*Function.Name.ToString(), ReturnValueSize, ReturnPropSize);
 		return false;
 	}

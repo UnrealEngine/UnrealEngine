@@ -187,11 +187,11 @@ bool IsFunctionBindable(const FRigVMGraphFunctionHeader& InHeader)
 		{
 			continue;
 		}
-		if (Arg.Direction == ERigVMPinDirection::Input || Arg.Direction == ERigVMPinDirection::IO)
+		if (Arg.Direction == ERigVMPinDirection::Input)
 		{
 			InputCount++;
 		}
-		if (Arg.Direction == ERigVMPinDirection::Output || Arg.Direction == ERigVMPinDirection::IO)
+		if (Arg.Direction == ERigVMPinDirection::Output)
 		{
 			OutputCount++;
 		}
@@ -686,12 +686,12 @@ void FBindableValueCustomization::CustomizeHeader(
 		[&CachedFunctionStatus, &CachedFunctionDisplayName, TargetParamType, WeakAsset = CurrentRigVMAsset](const void* RawData, const int32, const int32) -> bool
 		{
 			const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
-			if (const FUAFPropertyBinding* B = Base->GetBinding())
+			if (const FUAFPropertyBinding* Binding = Base->GetBinding())
 			{
-				if (B->SourceType == EUAFBindingSourceType::Function && !B->SourceFunction.IsNone())
+				if (Binding->SourceType == EUAFBindingSourceType::Function && !Binding->SourceFunction.IsNone())
 				{
 					CachedFunctionStatus = ValidateFunctionBinding(
-						B->SourceFunction, TargetParamType, Cast<UUAFRigVMAsset>(WeakAsset.Get()),
+						Binding->SourceFunction, TargetParamType, Cast<UUAFRigVMAsset>(WeakAsset.Get()),
 						&CachedFunctionDisplayName);
 				}
 			}
@@ -737,15 +737,15 @@ void FBindableValueCustomization::CustomizeHeader(
 					[&Result](const void* RawData, const int32, const int32) -> bool
 					{
 						const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
-						if (const FUAFPropertyBinding* B = Base->GetBinding())
+						if (const FUAFPropertyBinding* PropertyBinding = Base->GetBinding())
 						{
-							if (B->SourceType == EUAFBindingSourceType::Function && !B->SourceFunction.IsNone())
+							if (PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->SourceFunction.IsNone())
 							{
-								Result = FText::FromName(B->SourceFunction.GetEventName());
+								Result = FText::FromName(PropertyBinding->SourceFunction.GetEventName());
 							}
-							else if (!B->SourceVariable.IsNone())
+							else if (!PropertyBinding->SourceVariable.IsNone())
 							{
-								Result = FText::FromName(B->SourceVariable.GetName());
+								Result = FText::FromName(PropertyBinding->SourceVariable.GetName());
 							}
 						}
 						return false;
@@ -769,9 +769,9 @@ void FBindableValueCustomization::CustomizeHeader(
 							[&bIsFunctionBinding](const void* RawData, const int32, const int32) -> bool
 							{
 								const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
-								if (const FUAFPropertyBinding* B = Base->GetBinding())
+								if (const FUAFPropertyBinding* PropertyBinding = Base->GetBinding())
 								{
-									bIsFunctionBinding = B->SourceType == EUAFBindingSourceType::Function && !B->SourceFunction.IsNone();
+									bIsFunctionBinding = PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->SourceFunction.IsNone();
 								}
 								return false;
 							});
@@ -793,9 +793,9 @@ void FBindableValueCustomization::CustomizeHeader(
 							[&bIsFunctionBinding](const void* RawData, const int32, const int32) -> bool
 							{
 								const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
-								if (const FUAFPropertyBinding* B = Base->GetBinding())
+								if (const FUAFPropertyBinding* PropertyBinding = Base->GetBinding())
 								{
-									bIsFunctionBinding = B->SourceType == EUAFBindingSourceType::Function && !B->SourceFunction.IsNone();
+									bIsFunctionBinding = PropertyBinding->SourceType == EUAFBindingSourceType::Function && !PropertyBinding->SourceFunction.IsNone();
 								}
 								return false;
 							});
@@ -822,9 +822,9 @@ void FBindableValueCustomization::CustomizeHeader(
 							[&Result, CachedFunctionStatus, CachedFunctionDisplayName](const void* RawData, const int32, const int32) -> bool
 							{
 								const FBindableValueBase* Base = static_cast<const FBindableValueBase*>(RawData);
-								if (const FUAFPropertyBinding* B = Base->GetBinding())
+								if (const FUAFPropertyBinding* Binding = Base->GetBinding())
 								{
-									if (B->SourceType == EUAFBindingSourceType::Function && !B->SourceFunction.IsNone())
+									if (Binding->SourceType == EUAFBindingSourceType::Function && !Binding->SourceFunction.IsNone())
 									{
 										// Use the resolved name from GUID lookup (handles renames).
 										// Fall back to parsing EventName for legacy data without GUID.
@@ -835,7 +835,7 @@ void FBindableValueCustomization::CustomizeHeader(
 										}
 										else
 										{
-											Name = B->SourceFunction.GetEventName().ToString();
+											Name = Binding->SourceFunction.GetEventName().ToString();
 											Name.RemoveFromStart(TEXT("__InternalCall_"));
 										}
 
@@ -849,13 +849,13 @@ void FBindableValueCustomization::CustomizeHeader(
 										}
 										Result = FText::FromString(Name);
 									}
-									else if (!B->SourceVariable.IsNone())
+									else if (!Binding->SourceVariable.IsNone())
 									{
-										FString DisplayName = B->SourceVariable.GetName().ToString();
-										if (B->SourceType == EUAFBindingSourceType::SubProperty
-											&& B->SubPropertyPath.NumSegments() > 0)
+										FString DisplayName = Binding->SourceVariable.GetName().ToString();
+										if (Binding->SourceType == EUAFBindingSourceType::SubProperty
+											&& Binding->SubPropertyPath.NumSegments() > 0)
 										{
-											DisplayName += TEXT(".") + B->SubPropertyPath.ToString();
+											DisplayName += TEXT(".") + Binding->SubPropertyPath.ToString();
 										}
 										Result = FText::FromString(DisplayName);
 									}

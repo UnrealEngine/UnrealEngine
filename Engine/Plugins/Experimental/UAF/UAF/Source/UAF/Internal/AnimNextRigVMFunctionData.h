@@ -9,7 +9,7 @@ struct FAnimNextRigVMFunctionData
 {
 	GENERATED_BODY()
 
-	// Stable GUID identifying the function (survives renames)
+	// Stable GUID identifying the function (survives renames). This corresponds to the RigVM function's GUID
 	UPROPERTY()
 	FGuid FunctionGuid;
 

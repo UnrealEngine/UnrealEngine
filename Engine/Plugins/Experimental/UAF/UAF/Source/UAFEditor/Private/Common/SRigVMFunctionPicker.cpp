@@ -323,7 +323,7 @@ void SRigVMFunctionPicker::RefreshEntries()
 	UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(AnimNextPublicGraphFunctionsExportsRegistryTag, FunctionExports);
 	// TODO: Ideally we can filter functions by schema or execute context, but right now we dont expose the schema and function execute contexts are
 	// all FRigVMExecuteContext, rather than the 'most derived' context in the function.
-//	UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
+	//	UncookedOnly::FUtils::GetExportedFunctionsFromAssetRegistry(ControlRigAssetPublicGraphFunctionsExportsRegistryTag, FunctionExports);
 
 	// Context sensitivity: remove assets not in FilterAssets
 	if (bIsContextSensitive && FilterAssets.Num() > 0)

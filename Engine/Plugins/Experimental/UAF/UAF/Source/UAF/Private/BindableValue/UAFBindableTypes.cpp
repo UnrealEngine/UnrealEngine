@@ -90,12 +90,12 @@ namespace UE::UAF::Private
 	}
 
 	static bool ResolveSubStructPropertyToMem(
-		const FUAFPropertyBinding& B,
+		const FUAFPropertyBinding& Binding,
 		const UScriptStruct*       ExpectedStruct,
 		void*                      OutMem,
 		FUAFAssetInstance&         Instance)
 	{
-		const FProperty*       SourceProp      = B.SourceVariable.ResolveProperty();
+		const FProperty*       SourceProp      = Binding.SourceVariable.ResolveProperty();
 		const FStructProperty* SourceStructProp = SourceProp ? CastField<FStructProperty>(SourceProp) : nullptr;
 		if (!SourceStructProp || !SourceStructProp->Struct)
 		{
@@ -112,7 +112,7 @@ namespace UE::UAF::Private
 			SourceStructProp->Struct);
 
 		const EPropertyBagResult GetResult = Instance.GetVariable(
-			B.SourceVariable, SourceParamType,
+			Binding.SourceVariable, SourceParamType,
 			TArrayView<uint8>(StructBuf.GetData(), StructSize));
 
 		if (GetResult != EPropertyBagResult::Success)
@@ -124,7 +124,7 @@ namespace UE::UAF::Private
 		TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
 		const FPropertyBindingDataView DataView(SourceStructProp->Struct, StructBuf.GetData());
 
-		if (!B.SubPropertyPath.ResolveIndirectionsWithValue(DataView, Indirections) || Indirections.IsEmpty())
+		if (!Binding.SubPropertyPath.ResolveIndirectionsWithValue(DataView, Indirections) || Indirections.IsEmpty())
 		{
 			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
 			return false;
@@ -180,7 +180,7 @@ namespace UE::UAF::Private
 			return false;
 		}
 
-		return Instance.CallFunction(Binding.SourceFunction, OutMem, OutMemSize);
+		return Instance.ExecuteParameterlessFunction(Binding.SourceFunction, OutMem, OutMemSize);
 	}
 
 	/**
@@ -320,13 +320,13 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 	{
 		return ConstantValue;
 	}
-	const FUAFPropertyBinding& B = *Binding;
+	const FUAFPropertyBinding& ResolvedBinding = *Binding;
 
-	switch (B.SourceType)
+	switch (ResolvedBinding.SourceType)
 	{
 	case EUAFBindingSourceType::Variable:
 		{
-			if (B.SourceVariable.IsNone())
+			if (ResolvedBinding.SourceVariable.IsNone())
 			{
 				return ConstantValue;
 			}
@@ -338,7 +338,7 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 			// Determine the source enum's actual underlying byte size.
 			// FByteProperty (uint8 enum) has ElementSize 1; FEnumProperty wraps a numeric property.
 			int32 ReadSize = sizeof(int32);
-			const FProperty* SourceProp = B.SourceVariable.ResolveProperty();
+			const FProperty* SourceProp = ResolvedBinding.SourceVariable.ResolveProperty();
 			if (const FEnumProperty* EnumProp = SourceProp ? CastField<FEnumProperty>(SourceProp) : nullptr)
 			{
 				if (!ensureMsgf(EnumProp->GetElementSize() <= sizeof(int32),
@@ -357,17 +357,17 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 			// Zero-init before writing — the source may be smaller than int32 (e.g. uint8 enum)
 			// and we must not leave upper bytes as garbage from ConstantValue.
 			int32 Out = 0;
-			UE::UAF::Private::ResolveVariableToMem(B.SourceVariable, ParamType, &Out, ReadSize, *Instance);
+			UE::UAF::Private::ResolveVariableToMem(ResolvedBinding.SourceVariable, ParamType, &Out, ReadSize, *Instance);
 			return Out;
 		}
 	case EUAFBindingSourceType::SubProperty:
 		{
-			if (B.SourceVariable.IsNone())
+			if (ResolvedBinding.SourceVariable.IsNone())
 			{
 				return ConstantValue;
 			}
 			int32 Out = 0;
-			if (!UE::UAF::Private::ResolveSubPropertyToMem(B, nullptr, &Out, *Instance))
+			if (!UE::UAF::Private::ResolveSubPropertyToMem(ResolvedBinding, nullptr, &Out, *Instance))
 			{
 				return ConstantValue;
 			}
@@ -375,12 +375,12 @@ int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
 		}
 	case EUAFBindingSourceType::Function:
 		{
-			if (B.SourceFunction.IsNone())
+			if (ResolvedBinding.SourceFunction.IsNone())
 			{
 				return ConstantValue;
 			}
 			int32 Out = 0;
-			if (!UE::UAF::Private::ResolveFunctionBindingToMem(B, &Out, sizeof(int32), *Instance))
+			if (!UE::UAF::Private::ResolveFunctionBindingToMem(ResolvedBinding, &Out, sizeof(int32), *Instance))
 			{
 				return ConstantValue;
 			}
@@ -422,7 +422,7 @@ void FBindableStruct::GetValueToMem(
 		return;
 	}
 
-	const FUAFPropertyBinding& B = *Binding;
+	const FUAFPropertyBinding& ResolvedBinding = *Binding;
 
 	// Helper: fall back to ConstantValue or zero-init
 	auto CopyConstantOrInit = [this, ExpectedStruct, OutMem]()
@@ -437,17 +437,17 @@ void FBindableStruct::GetValueToMem(
 		}
 	};
 
-	switch (B.SourceType)
+	switch (ResolvedBinding.SourceType)
 	{
 	case EUAFBindingSourceType::Variable:
 		{
-			if (B.SourceVariable.IsNone())
+			if (ResolvedBinding.SourceVariable.IsNone())
 			{
 				CopyConstantOrInit();
 				return;
 			}
 
-			const FProperty*       SourceProp      = B.SourceVariable.ResolveProperty();
+			const FProperty*       SourceProp      = ResolvedBinding.SourceVariable.ResolveProperty();
 			const FStructProperty* SourceStructProp = SourceProp ? CastField<FStructProperty>(SourceProp) : nullptr;
 			if (!SourceStructProp || !SourceStructProp->Struct)
 			{
@@ -463,24 +463,24 @@ void FBindableStruct::GetValueToMem(
 				SourceStructProp->Struct);
 
 			Instance->GetVariable(
-				B.SourceVariable, ParamType,
+				ResolvedBinding.SourceVariable, ParamType,
 				TArrayView<uint8>(static_cast<uint8*>(OutMem), ExpectedStruct->GetStructureSize()));
 			return;
 		}
 	case EUAFBindingSourceType::SubProperty:
 		{
-			if (B.SourceVariable.IsNone())
+			if (ResolvedBinding.SourceVariable.IsNone())
 			{
 				CopyConstantOrInit();
 				return;
 			}
-			UE::UAF::Private::ResolveSubStructPropertyToMem(B, ExpectedStruct, OutMem, *Instance);
+			UE::UAF::Private::ResolveSubStructPropertyToMem(ResolvedBinding, ExpectedStruct, OutMem, *Instance);
 			return;
 		}
 	case EUAFBindingSourceType::Function:
 		{
-			if (!B.SourceFunction.IsNone() &&
-				UE::UAF::Private::ResolveFunctionBindingToMem(B, OutMem, ExpectedStruct->GetStructureSize(), *Instance))
+			if (!ResolvedBinding.SourceFunction.IsNone() &&
+				UE::UAF::Private::ResolveFunctionBindingToMem(ResolvedBinding, OutMem, ExpectedStruct->GetStructureSize(), *Instance))
 			{
 				return;
 			}

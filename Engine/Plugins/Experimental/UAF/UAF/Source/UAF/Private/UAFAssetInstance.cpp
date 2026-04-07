@@ -47,7 +47,7 @@ void FUAFAssetInstance::ReleaseComponents()
 	Components.Empty();
 }
 
-bool FUAFAssetInstance::CallFunction(const FAnimNextFunctionReference& InFunction, void* OutReturnValue, int32 ReturnValueSize)
+bool FUAFAssetInstance::ExecuteParameterlessFunction(const FAnimNextFunctionReference& InFunction, void* OutReturnValue, int32 ReturnValueSize)
 {
 	// Find the instance whose asset matches the function reference's owning asset.
 	// The bindable value may live on a child graph instance, but the function is
