@@ -6,6 +6,36 @@
 #include "ChaosVDRecordingDetails.h"
 #include "ChaosVDGeneralSettings.generated.h"
 
+/** Controls how FChaosVDParticleExtraDataProcessor handles particle extra data at load time.
+ *
+ *  SerializeBin entries use property-tagged serialization: properties are matched by name at load
+ *  time against the *current* struct layout, so adds/removes/renames are handled gracefully
+ *  (missing props show defaults; added props are lost). No crash risk.
+ *
+ *  NativeSerialization entries invoke the struct's native Serialize function, which reads bytes
+ *  at fixed offsets. When the struct layout matches, values are exact. When it does not match,
+ *  the result is a crash or silently corrupt values — there is no graceful degradation.
+ */
+UENUM()
+enum class EChaosVDParticleExtraDataLoadingMode : uint8
+{
+	/** Skip the processor entirely — no extra data is loaded or displayed. The only mode that
+	 *  guarantees neither incorrect values nor crashes regardless of how much struct definitions
+	 *  have changed since recording. */
+	SkipAll          UMETA(DisplayName = "Skip All (Safe)"),
+
+	/** Load only SerializeBin entries; NativeSerialization entries are stripped in the processor
+	 *  before reaching memory. No crash risk, but displayed values may be inaccurate if struct
+	 *  definitions changed since recording. */
+	SerializeBinOnly UMETA(DisplayName = "SerializeBin Only"),
+
+	/** Load all entries including NativeSerialization. Displays exact recorded values when the
+	 *  struct layout matches the recording. If the layout has changed, NativeSerialization entries
+	 *  may crash or display corrupt values. Only use when the recording and viewer binaries are
+	 *  known to match. */
+	LoadAll          UMETA(DisplayName = "Load All (Unsafe)"),
+};
+
 /**
  * General settings that controls how CVD behaves
  */
@@ -75,6 +105,56 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	/** If True, playback will start automatically after a recording started, and we successfully connect to it */
 	UPROPERTY(Config, EditAnywhere, Category = Connection)
 	bool bAutoStartLiveSessionsPlayback = true;
+
+	/**
+	 * If true, CVD will skip data whose binary format is not guaranteed to be backwards compatible
+	 * (e.g. raw-serialized structs such as generic particle extra data).
+	 * This prevents crashes when opening a recording made with a different executable than the viewer.
+	 *
+	 * When enabled, any skipped data types are reported in a dialog after loading.
+	 * Disable this only when you are certain the recording was made with the same binary as the viewer.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Backwards Compatibility")
+	bool bSafeLoadingMode = true;
+
+	/**
+	 * Controls how particle extra data is loaded. Particle extra data is not backwards compatible
+	 * by design -- it accepts arbitrary UStructs without requiring dedicated data wrappers.
+	 *
+	 * SkipAll: processor is skipped entirely. No extra data is loaded or displayed. The only mode
+	 *   that guarantees neither crashes nor silently incorrect values, regardless of how much struct
+	 *   definitions have changed since recording.
+	 *
+	 * SerializeBinOnly (default): only property-tagged (SerializeBin) entries are loaded;
+	 *   NativeSerialization entries are filtered out in the processor and never stored in memory.
+	 *   No crash risk, but values may be inaccurate if struct properties were added, removed, or
+	 *   renamed since recording.
+	 *
+	 * LoadAll: all entries including NativeSerialization are loaded. Displays exact recorded values
+	 *   when the viewer binary matches the recording binary. If struct layouts have changed,
+	 *   NativeSerialization entries may crash or show corrupt values. Only use when recording and
+	 *   viewer are known to match.
+	 *
+	 * Note: bSafeLoadingMode applies to any other non-backwards-compatible processors; this enum
+	 * takes precedence for particle extra data specifically.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Backwards Compatibility")
+	EChaosVDParticleExtraDataLoadingMode ParticleExtraDataLoadingMode = EChaosVDParticleExtraDataLoadingMode::SerializeBinOnly;
+
+	/** If true, a warning dialog is shown after loading when non-backwards-compatible data was processed
+	 *  with Safe Loading Mode disabled. Uncheck to suppress the warning. */
+	UPROPERTY(Config, EditAnywhere, Category = "Backwards Compatibility")
+	bool bShowUnsafeDataWarning = true;
+
+	/** If true, an informational dialog is shown after loading when data types were skipped because
+	 *  Safe Loading Mode is enabled. Uncheck to suppress the warning. */
+	UPROPERTY(Config, EditAnywhere, Category = "Backwards Compatibility")
+	bool bShowSafeModeSkippedWarning = true;
+
+	/** If true, shows a warning dialog after loading when native-serialized extra data is
+	 *  present and ParticleExtraDataLoadingMode is LoadAll. */
+	UPROPERTY(Config, EditAnywhere, Category = "Backwards Compatibility")
+	bool bShowNativeSerializationWarning = true;
 
 private:
 	/** [DEBUG Setting] Default Data Transport for Game Servers - Used to change the transport mode for the trace data. This is not saved by design */
