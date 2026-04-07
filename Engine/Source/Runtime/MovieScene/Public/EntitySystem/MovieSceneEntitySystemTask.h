@@ -551,7 +551,7 @@ struct TEntityTaskComponents : TEntityTaskComponentsImpl<TMakeIntegerSequence<in
 	FTaskID Schedule_PerAllocation(FEntityManager* EntityManager, IEntitySystemScheduler* InScheduler, TaskConstructionArgs&&... InArgs) const
 	{
 		FTaskParams FinalParams = this->CommonParams.TaskParams;
-		FinalParams.bSerialTasks = false;
+		FinalParams.bSerialTasks = true;
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 		FinalParams.DebugName = GetGeneratedTypeName<TaskImpl>();
