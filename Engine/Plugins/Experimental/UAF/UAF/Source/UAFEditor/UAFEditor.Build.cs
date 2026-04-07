@@ -36,6 +36,8 @@ namespace UnrealBuildTool.Rules
 					"StructUtilsEditor",
 					"BlueprintGraph",	// For K2 Schema
 					"DesktopWidgets",
+					"ClassViewer",
+					"ContentBrowserAssetDataSource",
 					"ContentBrowserFileDataSource",
 					"SubobjectEditor",
 					"Settings",
@@ -68,7 +70,7 @@ namespace UnrealBuildTool.Rules
 					"HierarchyTableRuntime",
 					"HierarchyTableEditor",
 					"HierarchyTableAnimationRuntime",
-				"PropertyBindingUtils",
+					"PropertyBindingUtils",
 				}
 			);
 			
