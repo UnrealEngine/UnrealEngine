@@ -59,6 +59,7 @@ public class ToolsetRegistry : ModuleRules
 				"RHI",
 				"StatusBar",
 				"UnrealEd",
+				"FileSandboxCore",
 			}
 			);
 
