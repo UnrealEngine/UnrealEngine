@@ -204,6 +204,7 @@ public:
 	UE_API virtual bool MouseEnter( FEditorViewportClient* ViewportClient,FViewport* Viewport,int32 x, int32 y ) override;
 	UE_API virtual bool MouseLeave(FEditorViewportClient* ViewportClient, FViewport* Viewport) override;
 	UE_API virtual void PostUndo() override;
+	virtual EEditAction::Type GetActionEditDuplicate() override;
 
 	/* IPersonaEditMode interface */
 	virtual bool GetCameraTarget(FSphere& OutTarget) const override { return false; }
@@ -797,7 +798,6 @@ private:
 	TArray<TWeakObjectPtr<UControlRig>> NonInteractingRigs;
 	
 	FDelegateHandle BuildViewportInteractionsDelegate;
-	FDelegateHandle UnsupportedInteractionsDelegate;
 
 	// This structure is used to cache the last mouse screen position and last viewport in FControlRigEditMode::MouseMove
 	// to prevent synthesized mouse movements from triggering useless hover updates. 

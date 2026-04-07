@@ -544,21 +544,11 @@ void FControlRigEditMode::Enter()
 			{
 				if (!BuildViewportInteractionsDelegate.IsValid())
 				{
-					BuildViewportInteractionsDelegate = InteractiveToolsContext->OnBuildViewportInteractions().AddSPLambda(this, [&DelegateRef = UnsupportedInteractionsDelegate](UViewportInteractionsBehaviorSource* Source)
+					BuildViewportInteractionsDelegate = InteractiveToolsContext->OnBuildViewportInteractions().AddSPLambda(this, [](UViewportInteractionsBehaviorSource* Source)
 					{
 						// Add interactions specific to Control Rig
 						Source->AddInteraction<UControlRigFrustumSelectInteraction>();
 					});
-				}
-
-				if (!UnsupportedInteractionsDelegate.IsValid())
-				{
-					UnsupportedInteractionsDelegate = InteractiveToolsContext->OnGetUnsupportedInteractions().AddLambda([](TArray<FName>& OutInteractions)
-						{
-							// No Alt Duplicate for Control Rig
-							OutInteractions.Add(UE::Editor::ViewportInteractions::DuplicateDrag);
-						}
-					);
 				}
 			}
 		}
@@ -616,9 +606,7 @@ void FControlRigEditMode::Exit()
 			if (UModeManagerInteractiveToolsContext* const InteractiveToolsContext = LevelEditor->GetEditorModeManager().GetInteractiveToolsContext())
 			{
 				InteractiveToolsContext->OnBuildViewportInteractions().Remove(BuildViewportInteractionsDelegate);
-				InteractiveToolsContext->OnGetUnsupportedInteractions().Remove(UnsupportedInteractionsDelegate);
 				BuildViewportInteractionsDelegate.Reset();
-				UnsupportedInteractionsDelegate.Reset();
 			}
 		}
 	}
@@ -4538,6 +4526,13 @@ void FControlRigEditMode::PostUndo()
 		});
 	}
 
+}
+
+EEditAction::Type FControlRigEditMode::GetActionEditDuplicate()
+{
+	// Halt edit duplicate while tracking.
+	// e.g. Alt + Drag duplicate will not work with Control Rig Ed Mode, but Ctrl + D will
+	return bIsTracking ? EEditAction::Halt : EEditAction::Skip;
 }
 
 void FControlRigEditMode::ClearOutHidden(UControlRig* InControlRig)
