@@ -33,6 +33,7 @@
 #include "Tools/MetaHumanCharacterEditorSubTools.h"
 #include "Tools/MetaHumanCharacterEditorTextureMaterialOverrideTool.h"
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
+#include "Tools/MetaHumanCharacterEditorExportToolBase.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewport.h"
 #include "UI/Views/SMetaHumanCharacterEditorBlendToolView.h"
@@ -46,6 +47,7 @@
 #include "UI/Views/SMetaHumanCharacterEditorMakeupToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorMeshImportToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorPipelineToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorExportToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorPresetsToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorSkinToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorTextureMaterialOverrideToolView.h"
@@ -233,7 +235,7 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateWarningText()
 		bool bIsDownloadingTextures = MetaHumanCharacterSubsystem->IsRequestingHighResolutionTextures(Character);
 		bool bIsAsyncConformPending = MetaHumanCharacterSubsystem->IsAsyncConformPending(Character);
 
-		static const TArray<FName, TInlineAllocator<2>> PalettesToExclude = { "LoadHairAndClothingTools", "LoadPipelineTools" };
+		static const TArray<FName, TInlineAllocator<3>> PalettesToExclude = { "LoadHairAndClothingTools", "LoadPipelineTools", "LoadExportTools" };
 		const bool bIsPaletteToExclude = PalettesToExclude.Contains( ToolkitBuilder->GetActivePaletteName());
 
 		if (RiggingState == EMetaHumanCharacterRigState::Rigged && !bIsPaletteToExclude)
@@ -444,6 +446,10 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorPipelineToolView, PipelineTool);
 	}
+	else if (UMetaHumanCharacterEditorExportToolBase* ExportTool = Cast<UMetaHumanCharacterEditorExportToolBase>(Tool))
+	{
+		return SNew(SMetaHumanCharacterEditorExportToolView, ExportTool);
+	}
 	else
 	{
 		bHasToolView = false;
@@ -572,6 +578,15 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 		Commands.BeginPipelineTool
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPipelineTools, PipelineCommands));
+
+	const TArray<TSharedPtr<FUICommandInfo>> ExportCommands =
+	{
+		Commands.BeginDCCExportTool,
+		Commands.BeginDNAExportTool,
+		Commands.BeginGeometryExportTool,
+		Commands.BeginMaterialsExportTool,
+	};
+	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadExportTools, ExportCommands));
 
 
 	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadHeadAndBodyTools.Get());

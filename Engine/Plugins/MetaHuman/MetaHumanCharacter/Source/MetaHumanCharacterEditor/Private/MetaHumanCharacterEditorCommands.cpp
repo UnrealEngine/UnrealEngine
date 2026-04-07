@@ -13,6 +13,7 @@
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorTextureMaterialOverrideTool.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
+#include "Tools/MetaHumanCharacterEditorExportTools.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -125,6 +126,12 @@ void FMetaHumanCharacterEditorToolCommands::RegisterCommands()
 
 	UI_COMMAND(LoadPipelineTools, "Assembly", "Assembly, Creation of Runtime-Ready assets for UE, UEFN, and DCCs", EUserInterfaceActionType::RadioButton, FInputChord{});
 	UI_COMMAND(BeginPipelineTool, "Edit Assembly", "Assembly Tool", EUserInterfaceActionType::ToggleButton, FInputChord{});
+
+	UI_COMMAND(LoadExportTools, "Export", "Export, Tools to export character data to external formats", EUserInterfaceActionType::RadioButton, FInputChord{});
+	UI_COMMAND(BeginDCCExportTool, "DCC Export", "Export character data for DCC tools", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginDNAExportTool, "DNA Export", "Export character DNA data", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginGeometryExportTool, "Geometry Export", "Export character geometry data", EUserInterfaceActionType::ToggleButton, FInputChord{});
+	UI_COMMAND(BeginMaterialsExportTool, "Materials Export", "Export character materials data", EUserInterfaceActionType::ToggleButton, FInputChord{});
 }
 
 void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInteractiveTool*>& OutToolCDOs)
@@ -144,6 +151,10 @@ void FMetaHumanCharacterEditorToolCommands::GetToolDefaultObjectList(TArray<UInt
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorTextureMaterialOverrideTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorWardrobeTool>());
 	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorCostumeTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorDCCExportTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorDNAExportTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorGeometryExportTool>());
+	OutToolCDOs.Add(GetMutableDefault<UMetaHumanCharacterEditorMaterialsExportTool>());
 }
 
 FMetaHumanCharacterEditorViewportToolbarCommands::FMetaHumanCharacterEditorViewportToolbarCommands()

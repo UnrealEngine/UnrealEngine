@@ -110,6 +110,13 @@ public:
 	// Pipeline tools
 	TSharedPtr<FUICommandInfo> LoadPipelineTools;
 	TSharedPtr<FUICommandInfo> BeginPipelineTool;
+
+	// Export tools
+	TSharedPtr<FUICommandInfo> LoadExportTools;
+	TSharedPtr<FUICommandInfo> BeginDCCExportTool;
+	TSharedPtr<FUICommandInfo> BeginDNAExportTool;
+	TSharedPtr<FUICommandInfo> BeginGeometryExportTool;
+	TSharedPtr<FUICommandInfo> BeginMaterialsExportTool;
 };
 
 class FMetaHumanCharacterEditorViewportToolbarCommands : public TCommands<FMetaHumanCharacterEditorViewportToolbarCommands>

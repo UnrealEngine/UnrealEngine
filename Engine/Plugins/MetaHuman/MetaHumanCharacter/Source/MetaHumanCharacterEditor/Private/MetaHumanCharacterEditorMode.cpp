@@ -18,6 +18,7 @@
 #include "Tools/MetaHumanCharacterEditorSkinTool.h"
 #include "Tools/MetaHumanCharacterEditorTextureMaterialOverrideTool.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
+#include "Tools/MetaHumanCharacterEditorExportTools.h"
 #include "ToolTargetManager.h"
 #include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
@@ -325,6 +326,19 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	UMetaHumanCharacterEditorPipelineToolBuilder* PipelineToolBuilder = NewObject<UMetaHumanCharacterEditorPipelineToolBuilder>(this);
 	PipelineToolBuilder->ToolType = EMetaHumanCharacterPipelineEditingTool::Pipeline;
 	RegisterToolHelper(ToolCommands.BeginPipelineTool, PipelineToolBuilder);
+
+	// Export Tools
+	auto MakeExportBuilder = [this](TSubclassOf<UMetaHumanCharacterEditorExportToolBase> InToolClass)
+	{
+		UMetaHumanCharacterEditorExportToolBuilder* Builder = NewObject<UMetaHumanCharacterEditorExportToolBuilder>(this);
+		Builder->ToolClass = InToolClass;
+		return Builder;
+	};
+
+	RegisterToolHelper(ToolCommands.BeginDCCExportTool, MakeExportBuilder(UMetaHumanCharacterEditorDCCExportTool::StaticClass()));
+	RegisterToolHelper(ToolCommands.BeginDNAExportTool, MakeExportBuilder(UMetaHumanCharacterEditorDNAExportTool::StaticClass()));
+	RegisterToolHelper(ToolCommands.BeginGeometryExportTool, MakeExportBuilder(UMetaHumanCharacterEditorGeometryExportTool::StaticClass()));
+	RegisterToolHelper(ToolCommands.BeginMaterialsExportTool, MakeExportBuilder(UMetaHumanCharacterEditorMaterialsExportTool::StaticClass()));
 }
 
 void UMetaHumanCharacterEditorMode::RegisterModeToolTargetFactories()

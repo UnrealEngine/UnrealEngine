@@ -6,6 +6,7 @@
 #include "Styling/StyleColors.h"
 #include "Styling/SlateTypes.h"
 #include "Interfaces/IPluginManager.h"
+#include "Misc/Paths.h"
 
 #define EDITOR_IMAGE_BRUSH( RelativePath, ... ) FSlateImageBrush(FPaths::EngineContentDir() / "Editor/Slate" / RelativePath + TEXT(".png"), __VA_ARGS__ )
 
@@ -16,6 +17,7 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	check(Plugin.IsValid());
 
 	SetContentRoot(Plugin->GetContentDir());
+	SetCoreContentRoot(FPaths::EngineContentDir() / TEXT("Slate"));
 
 	const FVector2D Icon6{ 6.0, 6.0 };
 	const FVector2D Icon12{ 12.0, 12.0 };
@@ -131,6 +133,12 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginCostumeDetailsTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_HnC_Details", Icon16));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadPipelineTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Assembly", Icon16));
+
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadExportTools"), new CORE_IMAGE_BRUSH_SVG("Starship/Common/export", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginDCCExportTool"), new CORE_IMAGE_BRUSH_SVG("Starship/Common/export", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginDNAExportTool"), new CORE_IMAGE_BRUSH_SVG("Starship/Common/export", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginGeometryExportTool"), new CORE_IMAGE_BRUSH_SVG("Starship/Common/export", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginMaterialsExportTool"), new CORE_IMAGE_BRUSH_SVG("Starship/Common/export", Icon6));
 
 	//Toolbar
 	Set(TEXT("MetaHumanCharacterEditor.DownloadTextureSources"), new IMAGE_BRUSH_SVG("UI/Icons/Toolbar_DownloadTextureSources", Icon16));
