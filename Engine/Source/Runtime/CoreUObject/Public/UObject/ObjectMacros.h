@@ -2301,7 +2301,7 @@ private:
 				(TCHAR*)TEXT(#TClass) + 1 + ((TClass::StaticClassFlags & CLASS_Deprecated) ? 11 : 0), \
 				Z_Registration_Info_UClass_##TClass.InnerSingleton, \
 				TClass::StaticRegisterNatives##TClass, \
-				sizeof(TClass), \
+				DataSizeOf<TClass>(), \
 				alignof(TClass), \
 				TClass::StaticClassFlags, \
 				TClass::StaticClassCastFlags(), \
@@ -2394,7 +2394,7 @@ private:
 		UE::CodeGen::ConstInit::FStructParams{ \
 			.Super = &Z_ConstInit_UClass_##TSuperClass, \
 			.BaseChain = TIntrinsicClassBaseChain<TClass>::ToArrayView(), \
-			.PropertiesSize = sizeof(TClass), \
+			.PropertiesSize = DataSizeOf<TClass>(), \
 			.MinAlignment = alignof(TClass), \
 		}, \
 		UE::CodeGen::ConstInit::FClassParams{ \

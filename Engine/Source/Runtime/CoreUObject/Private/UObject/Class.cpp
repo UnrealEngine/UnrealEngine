@@ -3703,7 +3703,7 @@ void UScriptStruct::CopyScriptStruct(void* InDest, void const* InSrc, int32 Arra
 		check(!(StructFlags & STRUCT_IsPlainOldData)); // should not have both
 		UScriptStruct::ICppStructOps* TheCppStructOps = GetCppStructOps();
 		check(TheCppStructOps);
-		check(Stride == TheCppStructOps->GetSize() && PropertiesSize == Stride);
+		check(Stride == TheCppStructOps->GetSize() && PropertiesSize <= Stride);
 		if (TheCppStructOps->Copy(Dest, Src, ArrayDim))
 		{
 			return;
@@ -3796,7 +3796,7 @@ void UScriptStruct::InitializeStruct(void* InDest, int32 ArrayDim) const
 
 		InitializedSize = TheCppStructOps->GetSize();
 		// here we want to make sure C++ and the property system agree on the size
-		check(Stride == InitializedSize && PropertiesSize == InitializedSize);
+		check(Stride == InitializedSize && PropertiesSize <= InitializedSize);
 	}
 
 	if (PropertiesSize > InitializedSize)
@@ -3899,7 +3899,7 @@ void UScriptStruct::ClearScriptStruct(void* Dest, int32 ArrayDim) const
 		}
 		ClearedSize = TheCppStructOps->GetSize();
 		// here we want to make sure C++ and the property system agree on the size
-		check(Stride == ClearedSize && PropertiesSize == ClearedSize);
+		check(Stride == ClearedSize && PropertiesSize <= ClearedSize);
 	}
 	if ( PropertiesSize > ClearedSize )
 	{
@@ -3948,8 +3948,8 @@ void UScriptStruct::DestroyStruct(void* Dest, int32 ArrayDim) const
 		}
 		ClearedSize = TheCppStructOps->GetSize();
 		// here we want to make sure C++ and the property system agree on the size
-		checkf(Stride == ClearedSize && PropertiesSize == ClearedSize, TEXT("C++ and the property system struct size mismatch for %s (C++ Size: %d, Property Size: %d)"),
-			*GetPathName(), ClearedSize, Stride);
+		checkf(Stride == ClearedSize && PropertiesSize <= ClearedSize, TEXT("C++ and the property system struct size mismatch for %s (C++ Size: %d, Aligned Property Size: %d, Unaligned Property Size: %d)"),
+			*GetPathName(), ClearedSize, Stride, PropertiesSize);
 	}
 
 	if (PropertiesSize > ClearedSize)
