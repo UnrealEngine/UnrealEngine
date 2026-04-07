@@ -28,6 +28,12 @@ FOutlinerPinnedWidgetConstructor::FOutlinerPinnedWidgetConstructor()
 {
 }
 
+FText FOutlinerPinnedWidgetConstructor::CreateWidgetDisplayNameText(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle Row) const
+{
+	return LOCTEXT("SceneOutlinerPinnedColumn", "Pinned");
+}
+
 void UOutlinerPinnedFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {

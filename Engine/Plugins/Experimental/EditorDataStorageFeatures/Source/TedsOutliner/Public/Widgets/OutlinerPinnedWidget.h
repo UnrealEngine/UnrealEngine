@@ -39,6 +39,10 @@ public:
 	TEDSOUTLINER_API FOutlinerPinnedWidgetConstructor();
 	~FOutlinerPinnedWidgetConstructor() override = default;
 
+	TEDSOUTLINER_API virtual FText CreateWidgetDisplayNameText(
+		UE::Editor::DataStorage::ICoreProvider* DataStorage,
+		UE::Editor::DataStorage::RowHandle Row = UE::Editor::DataStorage::InvalidRowHandle) const override;
+
 	TEDSOUTLINER_API virtual TSharedPtr<SWidget> CreateWidget(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
