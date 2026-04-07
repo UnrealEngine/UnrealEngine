@@ -1042,10 +1042,16 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline:
 			Params.OuterForGeneratedObjects, 
 			SkelMeshName))
 		{
-			UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(CardSkelMesh);
+			{
+				FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(CardSkelMesh);
 
-			// Rebuild to recalculate bounds
-			CardSkelMesh->Build();
+				UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(CardSkelMesh);
+
+				if (GroomBuildInput.TargetSkeleton)
+				{
+					UE::MetaHuman::CrowdEditorUtilities::RebindToSkeleton(CardSkelMesh, GroomBuildInput.TargetSkeleton);
+				}
+			}
 
 			// Store materials in metadata
 			int32 MaterialIndex = 0;

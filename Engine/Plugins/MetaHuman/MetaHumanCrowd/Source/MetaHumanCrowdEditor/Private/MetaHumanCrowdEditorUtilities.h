@@ -5,6 +5,7 @@
 #include "Misc/NotNull.h"
 
 class USkeletalMesh;
+class USkeleton;
 
 namespace UE::MetaHuman::CrowdEditorUtilities
 {
@@ -18,4 +19,14 @@ namespace UE::MetaHuman::CrowdEditorUtilities
 
 	/** Set bOptimizeForInstancing on all LODs so the mesh works efficiently with ISMKs */
 	void SetOptimizeForInstancing(TNotNull<USkeletalMesh*> Mesh);
+
+	/**
+	 * Rebind a skeletal mesh to a different skeleton. For each LOD, skin weights on bones that do not
+	 * exist in the new skeleton are redistributed to the nearest surviving ancestor bone. The mesh's
+	 * reference skeleton is then rebuilt to match the new skeleton and the skeleton pointer is updated.
+	 *
+	 * @param Mesh			The skeletal mesh to rebind.
+	 * @param NewSkeleton	The target skeleton. Must share at least the root bone with the mesh.
+	 */
+	void RebindToSkeleton(TNotNull<USkeletalMesh*> Mesh, TNotNull<USkeleton*> NewSkeleton);
 };

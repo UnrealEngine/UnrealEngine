@@ -8,6 +8,7 @@
 
 class UMetaHumanCharacter;
 class USkeletalMesh;
+class USkeleton;
 class UMaterialInterface;
 
 USTRUCT()
@@ -30,6 +31,9 @@ struct FMetaHumanCrowdGroomBuildInput
 public:
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdGroomFitTarget> FitTargets;
+
+	UPROPERTY()
+	TObjectPtr<USkeleton> TargetSkeleton;
 
 	UPROPERTY()
 	TArray<int32> GroomLODsToUse;

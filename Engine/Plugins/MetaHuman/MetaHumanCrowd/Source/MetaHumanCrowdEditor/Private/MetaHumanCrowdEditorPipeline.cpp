@@ -49,6 +49,13 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 	TStrongObjectPtr<UMetaHumanStructHost> LocalsHost = TStrongObjectPtr(NewObject<UMetaHumanStructHost>());
 	FMetaHumanCrowdEditorPipelineLocals& Locals = LocalsHost->Struct.InitializeAs<FMetaHumanCrowdEditorPipelineLocals>();
 
+	if (!TargetSkeleton)
+	{
+		// TargetSkeleton is required
+		OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed, nullptr);
+		return;
+	}
+
 	for (const FMetaHumanCharacterPaletteItem& Item : Params.Collection->GetItems())
 	{
 		UObject* PrincipalAsset = Item.LoadPrincipalAssetSynchronous();
@@ -150,17 +157,13 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.BodyMesh, BodyLODsToKeep);
 
-				if (bRemoveUnusedBones)
-				{
-					UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(GeneratedAssets.BodyMesh);
-				}
-
 				if (bGenerateNaniteMeshes)
 				{
 					UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(GeneratedAssets.BodyMesh);
 				}
 
 				UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(GeneratedAssets.BodyMesh);
+				UE::MetaHuman::CrowdEditorUtilities::RebindToSkeleton(GeneratedAssets.BodyMesh, TargetSkeleton);
 			}
 
 			FInstancedStruct ItemBuildOutput;
@@ -238,7 +241,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdOutfitBuildInput& OutfitBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdOutfitBuildInput>();
 			OutfitBuildInput.FitTargets = Locals.OutfitFitTargets;
-			OutfitBuildInput.bRemoveUnusedBones = bRemoveUnusedBones;
+			OutfitBuildInput.TargetSkeleton = TargetSkeleton;
 			OutfitBuildInput.LODsToKeep = BodyLODsToKeep;
 			OutfitBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
 
@@ -288,6 +291,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdGroomBuildInput& GroomBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdGroomBuildInput>();
 			GroomBuildInput.FitTargets = Locals.HeadGroomFitTargets;
+			GroomBuildInput.TargetSkeleton = TargetSkeleton;
 			GroomBuildInput.GroomLODsToUse = FaceLODsToKeep;
 			GroomBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
 
@@ -320,17 +324,13 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			FMetaHumanCharacterEditorBuild::StripLODsFromMesh(HeadMesh, FaceLODsToKeep);
 
-			if (bRemoveUnusedBones)
-			{
-				UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(HeadMesh);
-			}
-
 			if (bGenerateNaniteMeshes)
 			{
 				UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(HeadMesh);
 			}
 
 			UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(HeadMesh);
+			UE::MetaHuman::CrowdEditorUtilities::RebindToSkeleton(HeadMesh, TargetSkeleton);
 		}
 	}
 

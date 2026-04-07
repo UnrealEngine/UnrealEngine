@@ -6,6 +6,8 @@
 
 #include "MetaHumanCrowdEditorPipeline.generated.h"
 
+class USkeleton;
+
 UCLASS(EditInlineNew)
 class UMetaHumanCrowdEditorPipeline : public UMetaHumanCollectionEditorPipeline
 {
@@ -50,18 +52,23 @@ public:
 	TArray<int32> BodyLODsToKeep = { 2 };
 
 	/**
-	 * Whether to remove bones that have no vertices weighted to them from generated skeletal meshes.
-	 * Enabling this reduces skeleton complexity and improves runtime performance for crowd characters
-	 * by eliminating unnecessary bone transforms.
-	 */
-	UPROPERTY(EditAnywhere, Category = "Crowd")
-	bool bRemoveUnusedBones = true;
-
-	/**
 	 * Whether to enable Nanite rendering on generated skeletal meshes.
 	 */
 	UPROPERTY(EditAnywhere, Category = "Crowd")
 	bool bGenerateNaniteMeshes = true;
+
+	/**
+	 * The skeleton to bind all meshes to.
+	 *
+	 * The Instanced Skinned Mesh Component requires meshes to use the same skeleton as the animation 
+	 * playing on them.
+	 *
+	 * This skeleton should be in the project or a project plugin, because some unrelated actions, such
+	 * as importing a new animation, can modify the skeleton and it's good practise to avoid modifying
+ 	 * assets provided with the engine.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Crowd")
+	TObjectPtr<USkeleton> TargetSkeleton;
 
 private:
 	UPROPERTY()

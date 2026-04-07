@@ -95,21 +95,23 @@ UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdOutfitEditorPipeline
 		{
 			OutfitMesh->SetSkeleton(Pair.Value.MergedHeadAndBodyMesh->GetSkeleton());
 
-			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(OutfitMesh);
-
-			FMetaHumanCharacterEditorBuild::StripLODsFromMesh(OutfitMesh, OutfitBuildInput.LODsToKeep);
-
-			if (OutfitBuildInput.bRemoveUnusedBones)
 			{
-				UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(OutfitMesh);
-			}
+				FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(OutfitMesh);
 
-			if (OutfitBuildInput.bGenerateNaniteMeshes)
-			{
-				UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(OutfitMesh);
-			}
+				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(OutfitMesh, OutfitBuildInput.LODsToKeep);
 
-			UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(OutfitMesh);
+				if (OutfitBuildInput.TargetSkeleton)
+				{
+					UE::MetaHuman::CrowdEditorUtilities::RebindToSkeleton(OutfitMesh, OutfitBuildInput.TargetSkeleton);
+				}
+
+				if (OutfitBuildInput.bGenerateNaniteMeshes)
+				{
+					UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(OutfitMesh);
+				}
+
+				UE::MetaHuman::CrowdEditorUtilities::SetOptimizeForInstancing(OutfitMesh);
+			}
 
 			OutfitBuildOutput.BodyToOutfitMeshMap.Add(Pair.Key, OutfitMesh);
 			// Try to keep the asset name short by leaving the outfit name out of it, since the 

@@ -9,6 +9,7 @@
 class UDataflow;
 class UMetaHumanCharacter;
 class USkeletalMesh;
+class USkeleton;
 
 USTRUCT()
 struct FMetaHumanCrowdOutfitFitTarget
@@ -33,10 +34,10 @@ public:
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdOutfitFitTarget> FitTargets;
 
 	UPROPERTY()
-	TArray<int32> LODsToKeep;
+	TObjectPtr<USkeleton> TargetSkeleton;
 
 	UPROPERTY()
-	bool bRemoveUnusedBones = false;
+	TArray<int32> LODsToKeep;
 
 	UPROPERTY()
 	bool bGenerateNaniteMeshes = false;
