@@ -92,6 +92,7 @@ struct dtTileCacheParams
 	int mergeRegionArea;
 	int regionChunkSize;
 	int regionPartitioning;
+	bool bMinimizeLinkPoolSize;
 //@UE END
 };
 

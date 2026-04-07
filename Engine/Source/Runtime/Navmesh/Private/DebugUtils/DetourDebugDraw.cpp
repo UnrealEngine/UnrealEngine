@@ -27,7 +27,7 @@
 
 inline const dtLink& getLinkHelper(const dtMeshTile* tile, unsigned int link)
 {
-	return (link < (unsigned int)tile->header->maxLinkCount) ? tile->links[link] : tile->dynamicLinksO[link - tile->header->maxLinkCount];
+	return (link < (unsigned int)tile->header->maxLinkCount) ? tile->links[link] : tile->dynamicLinks[link - tile->header->maxLinkCount]; //@UE
 }
 
 static dtReal distancePtLine2d(const dtReal* pt, const dtReal* p, const dtReal* q)

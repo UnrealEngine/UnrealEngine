@@ -505,8 +505,8 @@ struct dtMeshTile
 	dtChunkArray<dtClusterLink, DT_ALLOC_PERM_TILE_DYNLINK_CLUSTER> dynamicLinksC; ///< Dynamic links array (indices starting from DT_CLINK_FIRST)
 #endif // WITH_NAVMESH_CLUSTER_LINKS
 
-	dtChunkArray<dtLink, DT_ALLOC_PERM_TILE_DYNLINK_OFFMESH> dynamicLinksO; ///< Dynamic links array (indices starting from dtMeshHeader::maxLinkCount)
-	unsigned int dynamicFreeListO;				///< Index of the next free dynamic link
+	dtChunkArray<dtLink, DT_ALLOC_PERM_TILE_DYNLINK> dynamicLinks; ///< Dynamic links array (indices starting from dtMeshHeader::maxLinkCount)	//@UE
+	unsigned int dynamicFreeList;				///< Index of the next free dynamic link //@UE
 
 #if WITH_NAVMESH_CLUSTER_LINKS
 	unsigned int dynamicFreeListC;				///< Index of the next free dynamic link
@@ -868,12 +868,12 @@ public:
 	/// Helper for accessing links
 	inline dtLink& getLink(dtMeshTile* tile, unsigned int linkIdx)
 	{
-		return (linkIdx < (unsigned int)tile->header->maxLinkCount) ? tile->links[linkIdx] : tile->dynamicLinksO[linkIdx - tile->header->maxLinkCount];
+		return (linkIdx < (unsigned int)tile->header->maxLinkCount) ? tile->links[linkIdx] : tile->dynamicLinks[linkIdx - tile->header->maxLinkCount]; //@UE
 	}
 
 	inline const dtLink& getLink(const dtMeshTile* tile, unsigned int linkIdx) const
 	{
-		return (linkIdx < (unsigned int)tile->header->maxLinkCount) ? tile->links[linkIdx] : tile->dynamicLinksO[linkIdx - tile->header->maxLinkCount];
+		return (linkIdx < (unsigned int)tile->header->maxLinkCount) ? tile->links[linkIdx] : tile->dynamicLinks[linkIdx - tile->header->maxLinkCount]; //@UE
 	}
 
 #if WITH_NAVMESH_CLUSTER_LINKS

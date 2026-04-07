@@ -437,8 +437,23 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 		}
 	}
 
-//@UE BEGIN: offmesh links will be added in dynamic array
-	const int maxLinkCount = edgeCount + portalCount*2;
+//@UE BEGIN: Link pool sizing
+	// Compute the size of the base link pool.
+	// Offmesh links and extra preallocated links are added in a dynamic array.
+	int maxLinkCount;
+	if (params->bMinimizeLinkPoolSize)
+	{
+		// Minimized link pool size.
+		// Navigation meshes are primarily triangles/quads (3-4 edges per polygon).
+		// Each edge may connect to one or more neighbors, requiring links for each connection.
+		// The x4 multiplier provides enough capacity for typical connectivity patterns and
+		// tiles exceeding this capacity fall back to secondary storage.
+		maxLinkCount = dtMax(params->polyCount * 4, 16);
+	}
+	else
+	{
+		maxLinkCount = edgeCount + portalCount*2;
+	}
 //@UE END
 	
 	// Find unique detail vertices.

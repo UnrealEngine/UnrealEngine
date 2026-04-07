@@ -149,6 +149,11 @@ struct dtNavMeshCreateParams
 	/// @note The BVTree is not normally needed for layered navigation meshes.
 	bool buildBvTree;
 
+	//@UE BEGIN
+	/// If true, minimize base link pool size else use previous larger base pool.
+	bool bMinimizeLinkPoolSize;
+	//@UE END
+
 	/// @}
 };
 

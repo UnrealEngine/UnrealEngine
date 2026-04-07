@@ -4408,6 +4408,8 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 		const bool bShouldBuildBvTree = TileConfig.bGenerateBVTree && (Params.polyCount > PolyCountThreshold);
 		Params.buildBvTree = bShouldBuildBvTree;
 
+		Params.bMinimizeLinkPoolSize = TileConfig.bMinimizeLinkPoolSize;
+
 #if WITH_NAVMESH_CLUSTER_LINKS
 		Params.clusterCount = IntCastChecked<unsigned short>(GenerationContext.ClusterSet->nclusters);
 		Params.polyClusters = GenerationContext.ClusterSet->polyMap;
@@ -5345,6 +5347,7 @@ void FRecastNavMeshGenerator::ConfigureBuildProperties(FRecastBuildConfig& OutCo
 	OutConfig.bUseExtraTopCellWhenMarkingAreas = DestNavMesh->bUseExtraTopCellWhenMarkingAreas;
 	OutConfig.bFilterLowSpanSequences = DestNavMesh->bFilterLowSpanSequences;
 	OutConfig.bFilterLowSpanFromTileCache = DestNavMesh->bFilterLowSpanFromTileCache;
+	OutConfig.bMinimizeLinkPoolSize = DestNavMesh->bMinimizeLinkPoolSize;
 	if (DestNavMesh->bMarkLowHeightAreas)
 	{
 		OutConfig.walkableHeight = 1;

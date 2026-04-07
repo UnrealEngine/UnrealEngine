@@ -98,8 +98,8 @@ static void* DetourMalloc(int Size, dtAllocHint Hint)
 		INC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DATA, ActualSize);
 		break;
 
-	case DT_ALLOC_PERM_TILE_DYNLINK_OFFMESH:
-		INC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DYNLINK_OFFMESH, ActualSize);
+	case DT_ALLOC_PERM_TILE_DYNLINK:
+		INC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DYNLINK, ActualSize);
 		break;
 
 	case DT_ALLOC_PERM_TILE_DYNLINK_CLUSTER:
@@ -188,8 +188,8 @@ static void DetourFree(void* Original, dtAllocHint Hint)
 		DEC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DATA, Size);
 		break;
 
-	case DT_ALLOC_PERM_TILE_DYNLINK_OFFMESH:
-		DEC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DYNLINK_OFFMESH, Size);
+	case DT_ALLOC_PERM_TILE_DYNLINK:
+		DEC_MEMORY_STAT_BY(STAT_Navigation_DetourPERM_TILE_DYNLINK, Size);
 		break;
 
 	case DT_ALLOC_PERM_TILE_DYNLINK_CLUSTER:

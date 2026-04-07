@@ -696,6 +696,11 @@ class ARecastNavMesh : public ANavigationData
 	UPROPERTY(EditAnywhere, Category=Generation, config, meta=(ClampMin = "1.0"))
 	float AverageLayersPerTile;
 
+	/** If true (default), minimize base link pool size using optimized allocation, else use previous larger base link pool.
+	 *  Changing this property requires a navmesh rebuild to fully benefit from the change. */
+	UPROPERTY(EditAnywhere, Category=Generation, config, AdvancedDisplay)
+	uint32 bMinimizeLinkPoolSize:1;
+
 	/**
 	 * Note that we are not using _DEPRECATED on the following deprecated properties
 	 * since it prevents the property from being serialized back which can break the

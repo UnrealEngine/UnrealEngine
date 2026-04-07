@@ -65,6 +65,8 @@ struct FRecastBuildConfig : public rcConfig
 	uint32 bFilterLowSpanFromTileCache : 1;
 	/** if set, navigation links will be automatically generated */
 	uint32 bGenerateLinks : 1;
+	/** if set, minimize base link pool size, else use previous larger base link pool. */
+	uint32 bMinimizeLinkPoolSize : 1;
 
 	/** region partitioning method used by tile cache */
 	int32 TileCachePartitionType;
@@ -113,6 +115,7 @@ struct FRecastBuildConfig : public rcConfig
 		bFilterLowSpanSequences = false;
 		bFilterLowSpanFromTileCache = false;
 		bGenerateLinks = false;
+		bMinimizeLinkPoolSize = true;
 		MaxPolysPerTile = -1;
 		JumpConfigs.Empty();
 		AgentIndex = 0;

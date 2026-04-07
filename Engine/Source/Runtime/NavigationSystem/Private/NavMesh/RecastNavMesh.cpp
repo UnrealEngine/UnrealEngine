@@ -512,6 +512,7 @@ ARecastNavMesh::ARecastNavMesh(const FObjectInitializer& ObjectInitializer)
 	, DrawOffset(10.f)
 	, TilePoolSize(1024)
 	, AverageLayersPerTile(3)
+	, bMinimizeLinkPoolSize(true)
 	, MaxVerticalMergeError(INT_MAX) // By default, ignore vertical error
 	, MaxSimplificationError(1.3f)	// from RecastDemo
 	, SimplificationElevationRatio(0.f)	// By default, ignore contour simplification from elevation
@@ -3313,6 +3314,22 @@ void ARecastNavMesh::DumpDetailedMemoryStats() const
 	int32 MinPolysPerTile = MAX_int32;
 	int32 MaxPolysPerTile = 0;
 
+	// Link utilization tracking
+	uint64 TotalBaseLinksAllocated = 0;
+	uint64 TotalLinksUsed = 0;
+	int32 MaxPreAllocatedLinksInAnyTile = 0;
+	uint64 TotalLinksPerPolySum = 0;
+	int32 TotalPolyCountForAvg = 0;
+
+	// Link utilization distribution buckets (0-10%, 10-20%, ..., 90-100%)
+	static constexpr int32 UtilBuckets = 10;
+	int32 UtilBucketCount[UtilBuckets] = {0};
+
+	// Dynamic allocation tracking
+	int32 TilesWithDynamic = 0;
+	uint64 TotalDynamicLinks = 0;
+	int32 MaxDynamicInTile = 0;
+
 	// Histogram: poly count per tile
 	// Buckets: [1-2], [3-4], [5-8], [9-16], [17-32], [33-64], [65-128], [129-256], [257+]
 	static constexpr int32 NumBuckets = 9;
@@ -3359,6 +3376,51 @@ void ARecastNavMesh::DumpDetailedMemoryStats() const
 		TotalDetailVertCount += Header->detailVertCount;
 		TotalDetailTriCount += Header->detailTriCount;
 		TotalOffMeshConCount += Header->offMeshConCount;
+
+		// Count actually used links by traversing polygon link chains
+		int32 UsedBaseLinks = 0;
+		int32 UsedDynamicLinks = 0;
+		for (int32 PolyIdx = 0; PolyIdx < Header->polyCount; ++PolyIdx)
+		{
+			const dtPoly* Poly = &Tile->polys[PolyIdx];
+			unsigned int LinkIdx = Poly->firstLink;
+			while (LinkIdx != DT_NULL_LINK)
+			{
+				if (LinkIdx < (unsigned int)Header->maxLinkCount)
+				{
+					UsedBaseLinks++;
+				}
+				else
+				{
+					UsedDynamicLinks++;
+				}
+				const dtLink& Link = NavMesh->getLink(Tile, LinkIdx);
+				LinkIdx = Link.next;
+			}
+		}
+
+		const int32 UsedLinksInTile = UsedBaseLinks + UsedDynamicLinks;
+		TotalBaseLinksAllocated += Header->maxLinkCount;
+		TotalLinksUsed += UsedLinksInTile;
+		MaxPreAllocatedLinksInAnyTile = FMath::Max(MaxPreAllocatedLinksInAnyTile, (int32)Header->maxLinkCount);
+
+		// Track dynamic allocations
+		TotalDynamicLinks += UsedDynamicLinks;
+		if (UsedDynamicLinks > 0)
+		{
+			TilesWithDynamic++;
+			MaxDynamicInTile = FMath::Max(MaxDynamicInTile, UsedDynamicLinks);
+		}
+
+		// Links per polygon stats
+		TotalLinksPerPolySum += UsedLinksInTile;
+		TotalPolyCountForAvg += Header->polyCount;
+
+		// Utilization bucket (base pool only)
+		const float Utilization = Header->maxLinkCount > 0
+			? (float)UsedBaseLinks / Header->maxLinkCount : 0.0f;
+		const int32 BucketIdx = FMath::Clamp((int32)(Utilization * 10.0f), 0, UtilBuckets - 1);
+		UtilBucketCount[BucketIdx]++;
 
 		if (Header->bvNodeCount > 0)
 		{
@@ -3415,7 +3477,7 @@ void ARecastNavMesh::DumpDetailedMemoryStats() const
 	UE_LOGF(LogNavigation, Display, "--- Overall Memory ---");
 	UE_LOGF(LogNavigation, Display, "  Tile data total:     %10llu bytes  (%.2f MB)", TotalTileDataBytes, (float)TotalTileDataBytes * ToMB);
 	UE_LOGF(LogNavigation, Display, "  Tile pool structs:   %10llu bytes  (%.2f MB)", TilePoolBytes, (float)TilePoolBytes * ToMB);
-	UE_LOGF(LogNavigation, Display, "  Lookup table:        %10llu bytes  (%.2f KB)", LookupTableBytes, (float)LookupTableBytes * ToKB);
+	UE_LOGF(LogNavigation, Display, "  Lookup table:        %10llu bytes  (%.2f MB)", LookupTableBytes, (float)LookupTableBytes * ToMB);
 	UE_LOGF(LogNavigation, Display, "  TOTAL:               %10llu bytes  (%.2f MB)",
 		(TotalTileDataBytes + TilePoolBytes + LookupTableBytes),
 		(float)(TotalTileDataBytes + TilePoolBytes + LookupTableBytes) * ToMB);
@@ -3485,6 +3547,55 @@ void ARecastNavMesh::DumpDetailedMemoryStats() const
 			(float)BucketDetailBytes[Bucket] * ToKB,
 			(float)BucketDetailBytes[Bucket] * ToMB);
 	}
+	UE_LOGF(LogNavigation, Display, "");
+
+	// Link utilization analysis
+	const uint64 TotalAllocated = TotalBaseLinksAllocated + TotalDynamicLinks;
+	UE_LOGF(LogNavigation, Display, "--- Link Utilization Analysis ---");
+	UE_LOGF(LogNavigation, Display, "  Base pool allocated:   %llu links", TotalBaseLinksAllocated);
+	UE_LOGF(LogNavigation, Display, "  Dynamic used:        %llu links", TotalDynamicLinks);
+	UE_LOGF(LogNavigation, Display, "  Total allocated:       %llu links", TotalAllocated);
+	UE_LOGF(LogNavigation, Display, "  Links actually used:   %llu (%.1f%%)", TotalLinksUsed, 100.0f * (float)TotalLinksUsed / (float)FMath::Max((uint64)1, TotalAllocated));
+
+	const uint64 WastedLinks = TotalAllocated > TotalLinksUsed
+		? TotalAllocated - TotalLinksUsed : 0;
+
+	UE_LOGF(LogNavigation, Display, "  Wasted links:          %llu (%.2f MB)",
+		WastedLinks,
+		(float)WastedLinks * (float)sizeof(dtLink) * ToMB);
+	UE_LOGF(LogNavigation, Display, "  Max preallocated links in any tile: %d", MaxPreAllocatedLinksInAnyTile);
+
+	if (TotalPolyCountForAvg > 0)
+	{
+		UE_LOGF(LogNavigation, Display, "  Links per poly:        avg=%.2f",
+			(float)TotalLinksPerPolySum / (float)TotalPolyCountForAvg);
+	}
+
+	UE_LOGF(LogNavigation, Display, "");
+	UE_LOGF(LogNavigation, Display, "--- Tile Utilization Distribution ---");
+	UE_LOGF(LogNavigation, Display, "  Utilization    Tiles     %%");
+	for (int32 i = 0; i < UtilBuckets; ++i)
+	{
+		if (UtilBucketCount[i] > 0)
+		{
+			UE_LOGF(LogNavigation, Display, "  %3d%%-%3d%%     %6d   %5.1f%%",
+				i * 10, (i + 1) * 10,
+				UtilBucketCount[i],
+				100.0f * (float)UtilBucketCount[i] / (float)TotalActiveTiles);
+		}
+	}
+	UE_LOGF(LogNavigation, Display, "");
+
+	// Dynamic allocation statistics
+	UE_LOGF(LogNavigation, Display, "--- Dynamic Allocation Statistics ---");
+	UE_LOGF(LogNavigation, Display, "  Tiles using dynamic: %d (%.1f%%)",
+		TilesWithDynamic, 100.0f * (float)TilesWithDynamic / (float)FMath::Max(TotalActiveTiles, 1));
+	UE_LOGF(LogNavigation, Display, "  Total dynamic links: %llu (%.1f%% of used links)",
+		TotalDynamicLinks,
+		TotalLinksUsed > 0 ? 100.0f * (float)TotalDynamicLinks / (float)TotalLinksUsed : 0.0f);
+	UE_LOGF(LogNavigation, Display, "  Max dynamic in tile: %d links", MaxDynamicInTile);
+	UE_LOGF(LogNavigation, Display, "  Dynamic memory:      %.2f MB",
+		(float)TotalDynamicLinks * (float)sizeof(dtLink) * ToMB);
 
 	UE_LOGF(LogNavigation, Display, "=======================================================================================================");
 	UE_LOGF(LogNavigation, Display, "");

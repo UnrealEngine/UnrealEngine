@@ -208,15 +208,14 @@ inline int computeTileHash(int x, int y, const int mask)
 //@UE BEGIN
 enum ELinkAllocationType
 {
-	// allocated in linksFreeList from dtMeshTile (detour)
+	// allocated in linksFreeList from dtMeshTile (detour) first, then to dynamic array
 	CREATE_LINK_PREALLOCATED,
-	// offmesh links will be added in dynamic array (unreal specific)
+	// offmesh links are added in a dynamic array (sharing the space with extra reallocated links) 
 	CREATE_LINK_DYNAMIC_OFFMESH,
 #if WITH_NAVMESH_CLUSTER_LINKS
 	CREATE_LINK_DYNAMIC_CLUSTER,
-#endif // WITH_NAVMESH_SEGMENT_LINKS
+#endif // WITH_NAVMESH_CLUSTER_LINKS
 };
-//@UE END
 
 inline unsigned int allocLink(dtMeshTile* tile, char LinkAllocMode)
 {
@@ -224,29 +223,53 @@ inline unsigned int allocLink(dtMeshTile* tile, char LinkAllocMode)
 
 	if (LinkAllocMode == CREATE_LINK_PREALLOCATED)
 	{
+		// Preallocated links: prefer base pool, fall back to dynamic if exhausted
 		if (tile->linksFreeList != DT_NULL_LINK)
 		{
 			newLink = tile->linksFreeList;
 			tile->linksFreeList = tile->links[newLink].next;
 		}
+		else
+		{
+			// Base pool exhausted - fall back to secondary storage
+			if (tile->dynamicFreeList == DT_NULL_LINK)
+			{
+				// No free secondary links, grow the array
+				dtLink emptyLink;
+				memset(&emptyLink, 0, sizeof(dtLink));
+				emptyLink.next = DT_NULL_LINK;
+
+				tile->dynamicFreeList = tile->dynamicLinks.size();
+				tile->dynamicLinks.push(emptyLink);
+			}
+
+			newLink = tile->dynamicFreeList;
+			tile->dynamicFreeList = tile->dynamicLinks[newLink].next;
+
+			// Offset into secondary range
+			newLink += tile->header->maxLinkCount;
+		}
 	}
-//@UE BEGIN: offmesh links will be added in dynamic array. 
-	// Both Point to Point (stock detour) and Segment to Segment (unreal)
+	// Off-mesh links use secondary storage to preserve base pool for internal/external links
 	else if (LinkAllocMode == CREATE_LINK_DYNAMIC_OFFMESH)
 	{
-		if (tile->dynamicFreeListO == DT_NULL_LINK)
+		// Allocate from secondary storage only (never consume base pool)
+		// This ensures internal/external links (PREALLOCATED) get base pool priority
+		if (tile->dynamicFreeList == DT_NULL_LINK)
 		{
+			// No free secondary links, grow the array
 			dtLink emptyLink;
 			memset(&emptyLink, 0, sizeof(dtLink));
 			emptyLink.next = DT_NULL_LINK;
 
-			tile->dynamicFreeListO = tile->dynamicLinksO.size();
-			tile->dynamicLinksO.push(emptyLink);		
+			tile->dynamicFreeList = tile->dynamicLinks.size();
+			tile->dynamicLinks.push(emptyLink);
 		}
 
-		newLink = tile->dynamicFreeListO;
-		tile->dynamicFreeListO = tile->dynamicLinksO[newLink].next;
+		newLink = tile->dynamicFreeList;
+		tile->dynamicFreeList = tile->dynamicLinks[newLink].next;
 
+		// Offset into secondary range
 		newLink += tile->header->maxLinkCount;
 	}
 #if WITH_NAVMESH_CLUSTER_LINKS
@@ -290,8 +313,8 @@ inline void freeLink(dtMeshTile* tile, unsigned int link)
 	else if (link < firstClusterLinkIdx)
 	{
 		const unsigned int linkIdx = link - tile->header->maxLinkCount;
-		tile->dynamicLinksO[linkIdx].next = tile->dynamicFreeListO;
-		tile->dynamicFreeListO = linkIdx;
+		tile->dynamicLinks[linkIdx].next = tile->dynamicFreeList;	//@UE
+		tile->dynamicFreeList = linkIdx;							//@UE
 	}
 #if WITH_NAVMESH_CLUSTER_LINKS
 	else
@@ -325,7 +348,7 @@ void dtFreeNavMesh(dtNavMesh* navmesh)
 //@UE BEGIN
 void dtFreeNavMeshTileRuntimeData(dtMeshTile* tile)
 {
-	tile->dynamicLinksO.~dtChunkArray();
+	tile->dynamicLinks.~dtChunkArray();	//@UE
 #if WITH_NAVMESH_CLUSTER_LINKS
 	tile->dynamicLinksC.~dtChunkArray();
 #endif // WITH_NAVMESH_CLUSTER_LINKS
@@ -1214,8 +1237,6 @@ void dtNavMesh::connectExtLinks(dtMeshTile* tile, dtMeshTile* target, int side, 
 		dtPoly* poly = &tile->polys[i];
 
 		// Create new links.
-//		unsigned short m = DT_EXT_LINK | (unsigned short)side;
-		
 		const int nv = poly->vertCount;
 		for (int j = 0; j < nv; ++j)
 		{
@@ -1242,12 +1263,12 @@ void dtNavMesh::connectExtLinks(dtMeshTile* tile, dtMeshTile* target, int side, 
 				unsigned int idx = allocLink(tile, CREATE_LINK_PREALLOCATED);
 				if (idx != DT_NULL_LINK)
 				{
-					dtLink* link = &tile->links[idx];
-					link->ref = NeiData.ref;
-					link->edge = (unsigned char)j;
-					link->side = (unsigned char)dir;
-					
-					link->next = poly->firstLink;
+					dtLink& link = getLink(tile, idx);	//@UE
+					link.ref = NeiData.ref;				//@UE
+					link.edge = (unsigned char)j;		//@UE
+					link.side = (unsigned char)dir;		//@UE
+
+					link.next = poly->firstLink;		//@UE
 					poly->firstLink = idx;
 
 					// Compress portal limits to a byte value.
@@ -1257,8 +1278,8 @@ void dtNavMesh::connectExtLinks(dtMeshTile* tile, dtMeshTile* target, int side, 
 						dtReal tmax = (NeiData.max-va[2]) / (vb[2]-va[2]);
 						if (tmin > tmax)
 							dtSwap(tmin,tmax);
-						link->bmin = (unsigned char)(dtClamp(tmin, 0.0f, 1.0f)*255.0f);
-						link->bmax = (unsigned char)(dtClamp(tmax, 0.0f, 1.0f)*255.0f);
+						link.bmin = (unsigned char)(dtClamp(tmin, 0.0f, 1.0f)*255.0f);	//@UE
+						link.bmax = (unsigned char)(dtClamp(tmax, 0.0f, 1.0f)*255.0f);	//@UE
 					}
 					else if (dir == 2 || dir == 6)
 					{
@@ -1266,8 +1287,8 @@ void dtNavMesh::connectExtLinks(dtMeshTile* tile, dtMeshTile* target, int side, 
 						dtReal tmax = (NeiData.max-va[0]) / (vb[0]-va[0]);
 						if (tmin > tmax)
 							dtSwap(tmin,tmax);
-						link->bmin = (unsigned char)(dtClamp(tmin, 0.0f, 1.0f)*255.0f);
-						link->bmax = (unsigned char)(dtClamp(tmax, 0.0f, 1.0f)*255.0f);
+						link.bmin = (unsigned char)(dtClamp(tmin, 0.0f, 1.0f)*255.0f);	//@UE
+						link.bmax = (unsigned char)(dtClamp(tmax, 0.0f, 1.0f)*255.0f);	//@UE
 					}
 				}
 
@@ -1451,18 +1472,18 @@ void dtNavMesh::connectIntLinks(dtMeshTile* tile)
 			unsigned int idx = allocLink(tile, CREATE_LINK_PREALLOCATED);
 			if (idx != DT_NULL_LINK)
 			{
-				dtLink* link = &tile->links[idx];
-				link->ref = base | (dtPolyRef)(poly->neis[j]-1);
-				link->edge = (unsigned char)j;
-//@UE BEGIN 
-				link->side = DT_CONNECTION_INTERNAL;
-//@UE END
-				link->bmin = link->bmax = 0;
+				dtLink& link = getLink(tile, idx);				//@UE
+				link.ref = base | (dtPolyRef)(poly->neis[j]-1); //@UE
+				link.edge = (unsigned char)j;					//@UE
+
+				link.side = DT_CONNECTION_INTERNAL;				//@UE
+
+				link.bmin = link.bmax = 0;						//@UE
 				// Add to linked list.
-				link->next = poly->firstLink;
+				link.next = poly->firstLink;					//@UE
 				poly->firstLink = idx;
 			}
-		}			
+		}
 	}
 }
 
@@ -2047,8 +2068,8 @@ dtStatus dtNavMesh::addTile(unsigned char* data, int dataSize, int flags,
 		tile->links[i].next = i+1;
 
 	// Initialize dynamic links array
-	tile->dynamicFreeListO = DT_NULL_LINK;
-	tile->dynamicLinksO.resize(0);
+	tile->dynamicFreeList = DT_NULL_LINK;	//@UE
+	tile->dynamicLinks.resize(0);			//@UE
 
 #if WITH_NAVMESH_CLUSTER_LINKS
 	tile->dynamicFreeListC = DT_NULL_LINK;
