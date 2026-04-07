@@ -2070,7 +2070,7 @@ bool CanModifyAssetAccessSpecifier(IAssetTools* InAssetTools, const UContentBrow
 		FNameBuilder AssetPath;
 		FTopLevelAssetPath(AssetPayload->GetAssetData().PackageName, AssetPayload->GetAssetData().AssetName).AppendString(AssetPath);
 
-		return InAssetTools->CanAssetBePublic(AssetPath);
+		return InAssetTools->CanAssetBePublic(AssetPath, nullptr);
 	}
 
 	return false;

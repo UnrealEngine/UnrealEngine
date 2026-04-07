@@ -467,11 +467,11 @@ namespace UE::AssetTools::Private
 		TEXT("Enables the Experimental Public Asset Feature (False: disabled, True:enabled")
 	);
 
-	static bool bEnableEpicInternalAssetFeature = true;
+	static bool bEnableEpicInternalAssetFeature = false;
 	static FAutoConsoleVariableRef CVarEnableEpicInternalAssetFeature(
 		TEXT("AssetTools.EnableEpicInternalAssetFeature"),
 		bEnableEpicInternalAssetFeature,
-		TEXT("Enables the Experimental Epic Internal Asset Feature UI (False: disabled, True: enabled")
+		TEXT("Enables the Epic Internal Asset Feature UI (False: disabled, True: enabled")
 	);
 
 	/** 
@@ -7252,13 +7252,13 @@ void UAssetToolsImpl::UnregisterCanMigrateAsset(const FName OwnerName)
 	CanMigrateAssetDelegates.Remove(OwnerName);
 }
 
-bool UAssetToolsImpl::CanAssetBePublic(FStringView AssetPath) const
+bool UAssetToolsImpl::CanAssetBePublic(FStringView AssetPath, FText* DisallowReason) const
 {
 	for (const TPair<FName, UE::AssetTools::FCanAssetBePublic>& Pair : CanAssetBePublicDelegates)
 	{
 		if (Pair.Value.IsBound())
 		{
-			if (!Pair.Value.Execute(AssetPath))
+			if (!Pair.Value.Execute(AssetPath, DisallowReason))
 			{
 				return false;
 			}

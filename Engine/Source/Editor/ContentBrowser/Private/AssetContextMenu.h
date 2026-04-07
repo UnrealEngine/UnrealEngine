@@ -192,6 +192,8 @@ private:
 	/** Cached CanExecute vars */
 	bool bCanExecuteFindInExplorer = false;
 
+	bool bCanShowSetAssetAccessMenu = false;
+
 	bool bCanExecuteSetPublicAsset = false;
 	bool bCanExecuteSetEpicInternalAsset = false;
 	bool bCanExecuteSetPrivateAsset = false;
@@ -199,4 +201,6 @@ private:
 	bool bCanExecuteBulkSetPublicAsset = false;
 	bool bCanExecuteBulkSetEpicInternalAsset = false;
 	bool bCanExecuteBulkSetPrivateAsset = false;
+
+	FText DisallowSetPublicReason;
 };

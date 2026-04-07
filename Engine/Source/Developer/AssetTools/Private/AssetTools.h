@@ -184,7 +184,7 @@ public:
 	virtual void UnregisterDefaultAssetNameForClass(const UClass* Class) override;
 	virtual void RegisterCanMigrateAsset(const FName OwnerName, UE::AssetTools::FCanMigrateAsset Delegate) override;
 	virtual void UnregisterCanMigrateAsset(const FName OwnerName) override;
-	virtual bool CanAssetBePublic(FStringView AssetPath) const override;
+	virtual bool CanAssetBePublic(FStringView AssetPath, FText* DisallowReason = nullptr) const override;
 	virtual void RegisterCanAssetBePublic(const FName OwnerName, UE::AssetTools::FCanAssetBePublic Delegate) override;
 	virtual void UnregisterCanAssetBePublic(const FName OwnerName) override;
 

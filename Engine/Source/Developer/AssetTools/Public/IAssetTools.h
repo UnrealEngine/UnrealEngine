@@ -39,7 +39,7 @@ namespace UE::AssetTools
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FCanMigrateAsset, FName);
 
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FCanAssetBePublic, FStringView /*AssetPath*/);
+	DECLARE_DELEGATE_RetVal_TwoParams(bool, FCanAssetBePublic, FStringView /*AssetPath*/, FText* /*DisallowReason*/);
 
 	DECLARE_MULTICAST_DELEGATE_TwoParams(FShouldCreateAssetsAsExternallyReferenceableForPath, FStringView /*AssetPath*/, TOptional<bool>& /*ExternallyReferenceable*/);
 
@@ -873,7 +873,7 @@ public:
 	virtual void UnregisterCanMigrateAsset(const FName OwnerName) = 0;
 
 	/** Returns whether the specified asset can be public (referenceable from another mount point / plugin) */
-	virtual bool CanAssetBePublic(FStringView AssetPath) const = 0;
+	virtual bool CanAssetBePublic(FStringView AssetPath, FText* DisallowReason = nullptr) const = 0;
 
 	/**
 	 * Register/unregister delegates to specify whether an asset can be made public (referenceable from another mount point / plugin)

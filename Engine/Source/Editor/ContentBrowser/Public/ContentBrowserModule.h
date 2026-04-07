@@ -197,6 +197,7 @@ public:
 	FOnAssetPathChanged& GetOnAssetPathChanged() { return OnAssetPathChanged; }
 	FOnContentBrowserSettingChanged& GetOnContentBrowserSettingChanged() { return OnContentBrowserSettingChanged; }
 	FOnDeleteFolders& GetOnDeleteFolders() { return OnDeleteFolders; }
+	FOnContentBrowserCanShowSetAssetAccessMenu& GetOnContentBrowserCanShowSetAssetAccessMenu() { return OnContentBrowserCanShowSetAssetAccessMenu; }
 
 	/** Override list of paths to select by default */
 	FDefaultSelectedPathsDelegate& GetDefaultSelectedPathsDelegate() { return DefaultSelectedPathsDelegate; }
@@ -310,4 +311,7 @@ private:
 
 	/** The currently active asset search override, if any. Only one may be registered at a time. */
 	TUniquePtr<UE::Editor::ContentBrowser::Extension::IAssetSearchOverride> ActiveAssetSearchOverride = nullptr;
+
+	/** Override to selectively hide menu entries for viewing and setting asset as Public/Private */
+	FOnContentBrowserCanShowSetAssetAccessMenu OnContentBrowserCanShowSetAssetAccessMenu;
 };

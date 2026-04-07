@@ -1503,7 +1503,8 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 		if (!ReferencingAssetInDifferentMountPoint.IsNone())
 		{
 			const FString OldAssetPath = RenameData.OldObjectPath.GetAssetPathString();
-			if (AssetTools.CanAssetBePublic(OldAssetPath))
+			FText DisallowedSetPublicReason;
+			if (AssetTools.CanAssetBePublic(OldAssetPath, &DisallowedSetPublicReason))
 			{
 				PackagesToMakePublic.Add(Package);
 			}
@@ -1514,15 +1515,17 @@ void FAssetRenameManager::SetupPublicAssets(TArray<FAssetRenameDataWithReference
 				if (RenameData.bCreateRedirector)
 				{
 					RenameData.FailureReason = FText::Format(
-						LOCTEXT("AssetCannotBePublicForRedirector", "Cannot move asset to {0} because it cannot be made public in order to be referenced from a different plugin by its redirector"),
-						FText::FromStringView(AssetTools.GetUserFacingPluginName(NewPackageMountPoint)));
+						LOCTEXT("AssetCannotBePublicForRedirector", "Cannot move asset to {0} because it cannot be made public in order to be referenced from a different plugin by its redirector. Additional Reason: {1}"),
+						FText::FromStringView(AssetTools.GetUserFacingPluginName(NewPackageMountPoint)),
+						DisallowedSetPublicReason);
 				}
 				else
 				{
 					RenameData.FailureReason = FText::Format(
-						LOCTEXT("AssetCannotBePublic", "Cannot move asset to {0} because it cannot be made public in order to be referenced from a different plugin by {1}"),
+						LOCTEXT("AssetCannotBePublic", "Cannot move asset to {0} because it cannot be made public in order to be referenced from a different plugin by {1}. Additional Reason: {2}"),
 						FText::FromStringView(AssetTools.GetUserFacingPluginName(NewPackageMountPoint)),
-						FText::FromString(AssetTools.GetUserFacingLongPackageName(ReferencingAssetInDifferentMountPoint)));
+						FText::FromString(AssetTools.GetUserFacingLongPackageName(ReferencingAssetInDifferentMountPoint)),
+						DisallowedSetPublicReason);
 				}
 			}
 		}
