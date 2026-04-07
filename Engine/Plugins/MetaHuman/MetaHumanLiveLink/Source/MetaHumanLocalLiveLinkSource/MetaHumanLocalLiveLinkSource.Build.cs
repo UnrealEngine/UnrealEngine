@@ -44,6 +44,7 @@ public class MetaHumanLocalLiveLinkSource : ModuleRules
 		{
 			PrivateDependencyModuleNames.Add("EditorWidgets");
 			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateDependencyModuleNames.Add("PropertyEditor");
 		}
 	}
 }
