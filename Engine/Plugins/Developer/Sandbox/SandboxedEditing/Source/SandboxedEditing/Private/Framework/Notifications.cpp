@@ -69,15 +69,74 @@ void ShowLeftSandbox(const FString& InSandboxName)
 	{
 		return;
 	}
-	
+
 	FSlateNotificationManager& NotificationManager = FSlateNotificationManager::Get();
 	FNotificationInfo Args(
 		FText::Format(LOCTEXT("LeftFmt", "Left sandbox {0}"), FText::FromString(InSandboxName))
 		);
 	Args.bFireAndForget = true;
 	Args.ExpireDuration = 2.f;
-	
+
 	NotificationManager.AddNotification(Args);
+}
+
+TSharedPtr<SNotificationItem> ShowInMemoryChangesWarning(const FString& InSandboxName, TFunction<void()> OnDiscard, TFunction<void()> OnCancel)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return nullptr;
+	}
+
+	FSlateNotificationManager& NotificationManager = FSlateNotificationManager::Get();
+
+	// Create a shared pointer to hold the weak notification so lambdas can capture it by value
+	TSharedPtr<TWeakPtr<SNotificationItem>> WeakNotificationPtr = MakeShared<TWeakPtr<SNotificationItem>>();
+
+	FNotificationInfo Info(
+		FText::Format(LOCTEXT("LoadingSandbox", "Loading {0}"), FText::FromString(InSandboxName))
+	);
+	Info.SubText = LOCTEXT("InMemoryChanges.Body", "The project has in-memory changes. Continuing will discard changes.");
+	Info.bFireAndForget = false;
+	Info.ExpireDuration = 0.0f;
+	Info.ButtonDetails =
+	{
+		FNotificationButtonInfo(
+			LOCTEXT("Discard", "Discard"),
+			LOCTEXT("Discard.ToolTip", "Discard in-memory changes and load sandbox"),
+			FSimpleDelegate::CreateLambda([OnDiscard, WeakNotificationPtr]()
+			{
+				if (TSharedPtr<SNotificationItem> PinnedNotification = WeakNotificationPtr->Pin())
+				{
+					PinnedNotification->ExpireAndFadeout();
+				}
+				if (OnDiscard)
+				{
+					OnDiscard();
+				}
+			}),
+			SNotificationItem::CS_None
+		),
+		FNotificationButtonInfo(
+			LOCTEXT("Cancel", "Cancel"),
+			LOCTEXT("Cancel.ToolTip", "Cancel loading sandbox"),
+			FSimpleDelegate::CreateLambda([OnCancel, WeakNotificationPtr]()
+			{
+				if (TSharedPtr<SNotificationItem> PinnedNotification = WeakNotificationPtr->Pin())
+				{
+					PinnedNotification->ExpireAndFadeout();
+				}
+				if (OnCancel)
+				{
+					OnCancel();
+				}
+			}),
+			SNotificationItem::CS_None
+		)
+	};
+
+	TSharedPtr<SNotificationItem> Notification = NotificationManager.AddNotification(Info);
+	*WeakNotificationPtr = Notification;
+	return Notification;
 }
 }
 

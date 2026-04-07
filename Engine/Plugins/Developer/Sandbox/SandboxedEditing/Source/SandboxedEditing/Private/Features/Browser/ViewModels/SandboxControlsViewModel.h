@@ -6,10 +6,13 @@
 #include "Framework/Models/SandboxSystemModel.h"
 #include "RenameSandboxWorkflow.h"
 #include "SandboxCreationWorkflow.h"
+#include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTemplate.h"
 #include "Transfer/ExportWorkflow.h"
 #include "Transfer/ImportWorkflow.h"
+
+class SNotificationItem;
 
 namespace UE::SandboxedEditing
 {
@@ -20,7 +23,7 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FImportWorkflowDelegate, FImportWorkflow&);
 
 /**
  * Handles actions that can be performed with FSandboxListItems, such as deleting, renaming, loading.
- * 
+ *
  * These actions are primarily present on the controls widget in the form of buttons.
  * Some of them can be performed in the list view, such as deleting or renaming.
  */
@@ -44,7 +47,7 @@ public:
 	bool CanLoadSandbox(const FString& InSandboxRoot, FText* OutReason = nullptr) const;
 	/** Loads the sandbox. */
 	void LoadSandbox(const FString& InSandboxRoot);
-	
+
 	/** @return Whether the sandbox can be deleted. */
 	bool CanDeleteSandbox(const FString& InSandboxRoot, FText* OutReason = nullptr) const;
 	/** Deletes the sandbox. */
@@ -90,11 +93,17 @@ public:
 	FImportWorkflowDelegate& OnImportWorkflowStarted() { return OnImportWorkflowStartedDelegate; }
 	/** @return Delegate that is invoked when the import workflow ends. */
 	FSimpleMulticastDelegate& OnImportWorkflowEnded() { return OnImportWorkflowEndedDelegate; }
-	
+
 private:
-	
+
+	/** Loads the sandbox without checking for in-memory changes. */
+	void LoadSandboxInternal(const FString& InSandboxRoot);
+
 	/** The underlying model that performs the mutations. */
 	const TSharedRef<FSandboxSystemModel> Model;
+
+	/** Active notification for in-memory changes warning. Lifetime is not bound to this class and only used to make sure we do not have multiple notification to the user. */
+	TWeakPtr<SNotificationItem> InMemoryChangesNotification;
 	
 	/** Set if the user is currently in the process of creating a sandbox. */
 	TUniquePtr<FSandboxCreationWorkflow> CurrentCreationWorkflow;
@@ -124,7 +133,7 @@ private:
 	FImportWorkflowDelegate OnImportWorkflowStartedDelegate;
 	/** Invoked when the import workflow ends. */
 	FSimpleMulticastDelegate OnImportWorkflowEndedDelegate;
-	
+
 	/** Called by CurrentCreationWorkflow when the workflow ends. */
 	void HandleCreationWorkflowEnded();
 	/** Called by CurrentRenameWorkflow when the workflow ends. */

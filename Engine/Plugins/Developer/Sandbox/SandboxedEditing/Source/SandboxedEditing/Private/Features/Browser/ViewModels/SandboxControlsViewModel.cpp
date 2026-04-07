@@ -2,6 +2,10 @@
 
 #include "SandboxControlsViewModel.h"
 
+#include "Framework/Models/SandboxInfo.h"
+#include "Framework/Models/SandboxSystemModel.h"
+#include "Framework/Notifications.h"
+
 namespace UE::SandboxedEditing
 {
 FSandboxControlsViewModel::FSandboxControlsViewModel(const TSharedRef<FSandboxSystemModel>& InModel)
@@ -49,12 +53,58 @@ void FSandboxControlsViewModel::LoadSandbox(const FString& InSandboxRoot)
 	{
 		return;
 	}
+
+	if (InMemoryChangesNotification.IsValid())
+	{
+		// We are actively waiting for a user to make a decision on entry into the sandbox. 
+		return;
+	}
 	
+	// Check for in-memory changes before loading
+	const TArray<UPackage*> DirtyPackages = Model->GetInMemoryChanges();
+	if (!DirtyPackages.IsEmpty())
+	{
+		if (CurrentCreationWorkflow)
+		{
+			CurrentCreationWorkflow->Cancel();
+		}
+
+		// Get sandbox name for display
+		const TOptional<FSandboxInfo> SandboxInfo = Model->GetSandboxInfo(InSandboxRoot);
+		const FString SandboxName = SandboxInfo.IsSet() ? SandboxInfo->Name : TEXT("Sandbox");
+
+		TWeakPtr<FSandboxSystemModel> WeakModel = Model; 
+		// Show warning notification with Discard/Cancel options
+		InMemoryChangesNotification = ShowInMemoryChangesWarning(
+			SandboxName,
+			// OnDiscard: Discard changes and load sandbox
+			[WeakModel, InSandboxRoot]()
+			{
+				if (TSharedPtr<FSandboxSystemModel> Model = WeakModel.Pin())
+				{
+					Model->RevertDirtyPackages();
+					Model->LoadSandbox(InSandboxRoot);
+				}
+			},
+			// OnCancel: Do nothing
+			[]()
+			{
+				// User cancelled, do nothing
+			}
+		);
+		return;
+	}
+
+	LoadSandboxInternal(InSandboxRoot);
+}
+
+void FSandboxControlsViewModel::LoadSandboxInternal(const FString& InSandboxRoot)
+{
 	if (CurrentCreationWorkflow)
 	{
 		CurrentCreationWorkflow->Cancel();
 	}
-	
+
 	Model->LoadSandbox(InSandboxRoot);
 }
 
