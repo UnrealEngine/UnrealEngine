@@ -84,6 +84,7 @@ class FGenerateLightSamplesCS : public FGlobalShader
 		SHADER_PARAMETER(float, TransmissionSampleWeight)
 		SHADER_PARAMETER(uint32, bGuideByHistory)
 		SHADER_PARAMETER(uint32, bSkipDuplicateRays)
+		SHADER_PARAMETER(uint32, bSupportSoftShadows)
 		SHADER_PARAMETER(uint32, bVisualizeLightLoopIterations)
 		SHADER_PARAMETER(float, LightHiddenPDFWeight)
 		SHADER_PARAMETER(float, LightHiddenPDFWeightForHistoryMiss)
@@ -409,6 +410,7 @@ void FMegaLightsViewContext::GenerateSamples(
 			PassParameters->TransmissionSampleWeight = MegaLights::GetTransmissionSampleWeight();
 			PassParameters->bGuideByHistory = VisibleLightHashHistory != nullptr && SceneDepthHistory != nullptr;
 			PassParameters->bSkipDuplicateRays = CVarMegaLightsSkipDuplicateRays.GetValueOnRenderThread() ? 1u : 0u;
+			PassParameters->bSupportSoftShadows = MegaLights::UseSoftShadows(InputType) ? 1u : 0u;
 			PassParameters->bVisualizeLightLoopIterations = bVisualizeLightLoopIterations;
 			PassParameters->LightHiddenPDFWeight = CVarMegaLightsGuideByHistoryLightHiddenWeight.GetValueOnRenderThread();
 			PassParameters->LightHiddenPDFWeightForHistoryMiss = CVarMegaLightsGuideByHistoryLightHiddenWeightForHistoryMiss.GetValueOnRenderThread();

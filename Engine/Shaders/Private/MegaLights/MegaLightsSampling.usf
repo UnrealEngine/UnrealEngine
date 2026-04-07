@@ -68,6 +68,7 @@ int UseIESProfiles;
 int UseLightFunctionAtlas;
 uint bGuideByHistory;
 uint bSkipDuplicateRays;
+uint bSupportSoftShadows;
 uint bVisualizeLightLoopIterations;
 uint DebugVisualizeTraces;
 uint DebugVisualizeLight;
@@ -484,7 +485,7 @@ void GenerateLightSamplesCS(
 					FDeferredLightData LightData = ConvertToDeferredLight(ForwardLightData);
 
 					uint2 SampleCoord = GetSampleCoord(DownsampledScreenCoord, LightSampleIndex);
-					const bool bAreaLight = LightData.SourceRadius > 0.001f || LightData.SourceLength > 0.01f;
+					const bool bAreaLight = (LightData.SourceRadius > 0.001f || LightData.SourceLength > 0.01f) && bSupportSoftShadows;
 					if (bAreaLight)
 					{
 						#if REFERENCE_MODE

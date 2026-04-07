@@ -433,6 +433,13 @@ static TAutoConsoleVariable<bool> CVarMegaLightsFrontLayerTranslucencySpecularOn
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarMegaLightsFrontLayerTranslucencySoftShadows(
+	TEXT("r.MegaLights.FrontLayerTranslucency.SoftShadows"),
+	true,
+	TEXT("Whether the front layer translucency pass should support soft shadows from area lights."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<int32> CVarMegaLightsEnableHairStrands(
 	TEXT("r.MegaLights.HairStrands"),
 	1,
@@ -450,7 +457,7 @@ static TAutoConsoleVariable<int32> CVarMegaLightsHairStrandsDownsampleMode(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsNumSamplesPerPixelHairStrands(
+static TAutoConsoleVariable<int32> CVarMegaLightsHairStrandsNumSamplesPerPixel(
 	TEXT("r.MegaLights.HairStrands.NumSamplesPerPixel"),
 	4,
 	TEXT("Number of samples per downsampled pixel for the hair strands lighting pass.\n")
@@ -777,7 +784,7 @@ namespace MegaLights
 		switch (InputType)
 		{
 			case EMegaLightsInput::GBuffer: return GetNumSamplesPerPixel2d(CVarMegaLightsNumSamplesPerPixel.GetValueOnAnyThread());
-			case EMegaLightsInput::HairStrands: return GetNumSamplesPerPixel2d(CVarMegaLightsNumSamplesPerPixelHairStrands.GetValueOnAnyThread());
+			case EMegaLightsInput::HairStrands: return GetNumSamplesPerPixel2d(CVarMegaLightsHairStrandsNumSamplesPerPixel.GetValueOnAnyThread());
 			case EMegaLightsInput::FrontLayerTranslucency: return GetNumSamplesPerPixel2d(CVarMegaLightsNumSamplesPerPixel.GetValueOnAnyThread());
 			default: checkf(false, TEXT("MegaLight::GetNumSamplesPerPixel2d not implemented")); return false;
 		};
@@ -882,6 +889,17 @@ namespace MegaLights
 			case EMegaLightsInput::HairStrands: return false; // Disable for now due to lack of proper reconstruction filter
 			case EMegaLightsInput::FrontLayerTranslucency: return true;
 			default: checkf(false, TEXT("MegaLight::SupportsSpatialFilter not implemented")); return false;
+		};
+	}
+
+	bool UseSoftShadows(EMegaLightsInput InputType)
+	{
+		switch (InputType)
+		{
+		case EMegaLightsInput::GBuffer: return true;
+		case EMegaLightsInput::HairStrands: return true;
+		case EMegaLightsInput::FrontLayerTranslucency: return CVarMegaLightsFrontLayerTranslucencySoftShadows.GetValueOnRenderThread();
+		default: checkf(false, TEXT("MegaLight::UseSoftShadows not implemented")); return false;
 		};
 	}
 
