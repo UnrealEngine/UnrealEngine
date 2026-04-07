@@ -24,8 +24,11 @@ public:
 	{
 		Source = InSource;
 	}
+#endif
 
 protected:
+#if WITH_EDITOR
+	// Transient string used only during compilation.
 	FString Source;
 #endif
 };

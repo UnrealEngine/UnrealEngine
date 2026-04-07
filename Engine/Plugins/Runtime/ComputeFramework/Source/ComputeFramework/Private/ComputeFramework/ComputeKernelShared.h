@@ -308,6 +308,7 @@ public:
 	 */
 	bool CacheShaders(EShaderPlatform InPlatform, const ITargetPlatform* TargetPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
 	bool CacheShaders(const FComputeKernelShaderMapId& InShaderMapId, EShaderPlatform InPlatform, bool bApplyCompletedShaderMapForRendering, bool bSynchronous);
+	bool CacheInlineShaders(EShaderPlatform InPlatform);
 
 	/**
 	 * Should the shader for this kernel with the given platform and shader type combination be compiled

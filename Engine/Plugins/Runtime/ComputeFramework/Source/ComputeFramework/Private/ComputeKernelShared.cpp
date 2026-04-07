@@ -415,6 +415,11 @@ bool FComputeKernelResource::CacheShaders(const FComputeKernelShaderMapId& InSha
 	return bSucceeded;
 }
 
+bool FComputeKernelResource::CacheInlineShaders(EShaderPlatform InPlatform)
+{
+	return bContainsInlineShaders && CacheShaders(InPlatform, nullptr, true, true);
+}
+
 #if WITH_EDITOR
 void FComputeKernelResource::FinishCompilation()
 {

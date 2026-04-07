@@ -25,7 +25,7 @@
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/Package.h"
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 #include "Cooker/CookDependencyContext.h"
 #include "Cooker/CookEvents.h"
 #endif
@@ -93,7 +93,7 @@ void UComputeGraph::PostLoad()
 		}
 	}
 	
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	// PostLoad our kernel dependencies before any compiling.
 	for (UComputeKernel* Kernel : KernelInvocations)
 	{
@@ -117,7 +117,7 @@ void UComputeGraph::PostLoad()
 	}
 }
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 
 /** Shader dependency serialization code used for incremental cooking. */
 namespace ComputeFramework::Private
@@ -165,10 +165,10 @@ namespace ComputeFramework::Private
 
 UE_COOK_DEPENDENCY_FUNCTION(HashComputeGraphDependenciesForCook, ComputeFramework::Private::HashDependenciesForCook);
 
-#endif // WITH_EDITOR
+#endif // WITH_EDITORONLY_DATA
 
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 void UComputeGraph::OnCookEvent(UE::Cook::ECookEvent CookEvent, UE::Cook::FCookEventContext& CookContext)
 {
 	Super::OnCookEvent(CookEvent, CookContext);
@@ -513,7 +513,7 @@ enum class EComputeKernelCompilationFlags
 
 void UComputeGraph::UpdateResources(bool bSync)
 {
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 	uint32 CompilationFlags = (uint32)EComputeKernelCompilationFlags::ApplyCompletedShaderMapForRendering;
 
 	CompilationFlags |= bSync ? (uint32)EComputeKernelCompilationFlags::Synchronous : (uint32)EComputeKernelCompilationFlags::None;
@@ -756,7 +756,7 @@ void UComputeGraph::GetDataInterfaceInputOutputMasks(int32 InDataInterfaceIndex,
 	}
 }
 
-#if WITH_EDITOR
+#if WITH_EDITORONLY_DATA
 
 namespace
 {
@@ -1011,63 +1011,97 @@ FString UComputeGraph::BuildKernelSource(
 	return HLSL;
 }
 
+bool UComputeGraph::CacheCookedResourceShadersForRendering()
+{
+	for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
+	{
+		UComputeKernel const* Kernel = KernelInvocations[KernelIndex];
+		if (Kernel == nullptr || Kernel->KernelSource == nullptr)
+		{
+			// Skip kernels that would not have been cooked.
+			continue;
+		}
+		if (KernelResources.IsValidIndex(KernelIndex) && KernelResources[KernelIndex].CacheInlineShaders())
+		{
+			// Found and cached valid inline shader map.
+			continue;
+		}
+		// Some required resource or inline shaders not found.
+		return false;
+	}
+	return true;
+}
+
 void UComputeGraph::CacheResourceShadersForRendering(uint32 CompilationFlags)
 {
-	if (FApp::CanEverRender())
+	// Don't build shaders in non-rendering apps such as commandlets.
+	if (!FApp::CanEverRender())
 	{
-		KernelResources.SetNum(KernelInvocations.Num());
+		return;
+	}
 
-		KernelResourceIndicesPendingShaderCompilation.Reset();
-		for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
-		{
-			KernelResourceIndicesPendingShaderCompilation.Add(KernelIndex);
-		}
+	// Don't build shaders if we are working with cooked data that should contain built inline shader maps.
+	// Note that the ContentWorker is a special case that can have cooked resources which don't contain shaders.
+	// For that case CacheCookedResourceShadersForRendering() returns false and we will fall back to the compilation path below.
+	// Note that this fall back path depends on cooking with optional editor only data so that we can compile shaders using the cooked asset.
+	// UOptimusDeformer registers with AutomaticOptionalInclusionAssetType to make that happen. Other usages would need to do the same.
+	if (GetPackage()->HasAnyPackageFlags(PKG_Cooked) && CacheCookedResourceShadersForRendering())
+	{
+		return;
+	}
+
+	KernelResources.SetNum(KernelInvocations.Num());
+
+	KernelResourceIndicesPendingShaderCompilation.Reset();
+	for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
+	{
+		KernelResourceIndicesPendingShaderCompilation.Add(KernelIndex);
+	}
 		
-		for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
+	for (int32 KernelIndex = 0; KernelIndex < KernelInvocations.Num(); ++KernelIndex)
+	{
+		UComputeKernel* Kernel = KernelInvocations[KernelIndex];
+		if (Kernel == nullptr || Kernel->KernelSource == nullptr)
 		{
-			UComputeKernel* Kernel = KernelInvocations[KernelIndex];
-			if (Kernel == nullptr || Kernel->KernelSource == nullptr)
-			{
-				KernelResources[KernelIndex].Reset();
-				continue;
-			}
-
-			TMap<FString, FString> AdditionalSources = GatherAdditionalSources(Kernel->KernelSource->AdditionalSources);
-
-			FString ShaderHashKey;
-			TMap<FString, FString> GeneratedSources;
-			TSharedPtr<FComputeKernelDefinitionSet> ShaderDefinitionSet = MakeShared<FComputeKernelDefinitionSet>();
-			TSharedPtr<FComputeKernelPermutationVector> ShaderPermutationVector = MakeShared<FComputeKernelPermutationVector>();
-			TUniquePtr<FShaderParametersMetadataAllocations> ShaderParameterMetadataAllocations = MakeUnique<FShaderParametersMetadataAllocations>();
-
-			FString ShaderEntryPoint = Kernel->KernelSource->EntryPoint;
-			FString ShaderFriendlyName = GetOuter()->GetName() / GetFName().GetPlainNameString() / ShaderEntryPoint;
-			FString ShaderSource = BuildKernelSource(KernelIndex, *Kernel->KernelSource, AdditionalSources, ShaderHashKey, GeneratedSources, *ShaderDefinitionSet, *ShaderPermutationVector);
-			FShaderParametersMetadata* ShaderParameterMetadata = BuildKernelShaderMetadata(KernelIndex, *ShaderParameterMetadataAllocations);
-
-			const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
-			const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[CacheFeatureLevel];
-			FComputeKernelResource* KernelResource = KernelResources[KernelIndex].GetOrCreate();
-
-			// Now we have all the information that the KernelResource will need for compilation.
-			KernelResource->SetupResource(
-				CacheFeatureLevel, 
-				ShaderFriendlyName,
-				ShaderEntryPoint, 
-				ShaderHashKey,
-				ShaderSource,
-				AdditionalSources,
-				GeneratedSources,
-				ShaderDefinitionSet,
-				ShaderPermutationVector,
-				ShaderParameterMetadataAllocations,
-				ShaderParameterMetadata,
-				GetOutermost()->GetFName());
-
-			KernelResource->OnCompilationComplete().BindUObject(this, &UComputeGraph::ShaderCompileCompletionCallback);
-
-			CacheShadersForResource(ShaderPlatform, nullptr, CompilationFlags, KernelResource);
+			KernelResources[KernelIndex].Reset();
+			continue;
 		}
+
+		TMap<FString, FString> AdditionalSources = GatherAdditionalSources(Kernel->KernelSource->AdditionalSources);
+
+		FString ShaderHashKey;
+		TMap<FString, FString> GeneratedSources;
+		TSharedPtr<FComputeKernelDefinitionSet> ShaderDefinitionSet = MakeShared<FComputeKernelDefinitionSet>();
+		TSharedPtr<FComputeKernelPermutationVector> ShaderPermutationVector = MakeShared<FComputeKernelPermutationVector>();
+		TUniquePtr<FShaderParametersMetadataAllocations> ShaderParameterMetadataAllocations = MakeUnique<FShaderParametersMetadataAllocations>();
+
+		FString ShaderEntryPoint = Kernel->KernelSource->EntryPoint;
+		FString ShaderFriendlyName = GetOuter()->GetName() / GetFName().GetPlainNameString() / ShaderEntryPoint;
+		FString ShaderSource = BuildKernelSource(KernelIndex, *Kernel->KernelSource, AdditionalSources, ShaderHashKey, GeneratedSources, *ShaderDefinitionSet, *ShaderPermutationVector);
+		FShaderParametersMetadata* ShaderParameterMetadata = BuildKernelShaderMetadata(KernelIndex, *ShaderParameterMetadataAllocations);
+
+		const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
+		const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[CacheFeatureLevel];
+		FComputeKernelResource* KernelResource = KernelResources[KernelIndex].GetOrCreate();
+
+		// Now we have all the information that the KernelResource will need for compilation.
+		KernelResource->SetupResource(
+			CacheFeatureLevel, 
+			ShaderFriendlyName,
+			ShaderEntryPoint, 
+			ShaderHashKey,
+			ShaderSource,
+			AdditionalSources,
+			GeneratedSources,
+			ShaderDefinitionSet,
+			ShaderPermutationVector,
+			ShaderParameterMetadataAllocations,
+			ShaderParameterMetadata,
+			GetOutermost()->GetFName());
+
+		KernelResource->OnCompilationComplete().BindUObject(this, &UComputeGraph::ShaderCompileCompletionCallback);
+
+		CacheShadersForResource(ShaderPlatform, nullptr, CompilationFlags, KernelResource);
 	}
 }
 
@@ -1238,7 +1272,7 @@ void UComputeGraph::ClearAllCachedCookedPlatformData()
 	KernelResources.Reset();
 }
 
-#endif // WITH_EDITOR
+#endif // WITH_EDITORONLY_DATA
 
 void UComputeGraph::FComputeKernelResourceSet::Reset()
 {
@@ -1335,10 +1369,9 @@ void UComputeGraph::FComputeKernelResourceSet::Serialize(FArchive& Ar)
 		else
 #endif // WITH_EDITORONLY_DATA
 		{
-			int32 NumResources = 0;
-			Ar << NumResources;
-
-			for (int32 ResourceIndex = 0; ResourceIndex < NumResources; ++ResourceIndex)
+			int32 NumLoadedResources = 0;
+			Ar << NumLoadedResources;
+			for (int32 ResourceIndex = 0; ResourceIndex < NumLoadedResources; ++ResourceIndex)
 			{
 				TUniquePtr<FComputeKernelResource> Resource = MakeUnique<FComputeKernelResource>();
 				Resource->SerializeShaderMap(Ar);
@@ -1384,6 +1417,19 @@ void UComputeGraph::FComputeKernelResourceSet::ProcessSerializedShaderMaps()
 
 	LoadedKernelResources.Reset();
 #endif
+}
+
+bool UComputeGraph::FComputeKernelResourceSet::CacheInlineShaders()
+{
+#if WITH_EDITORONLY_DATA
+	const ERHIFeatureLevel::Type CacheFeatureLevel = GMaxRHIFeatureLevel;
+	if (FComputeKernelResource* KernelResource = KernelResourcesByFeatureLevel[CacheFeatureLevel].Get())
+	{
+		const EShaderPlatform ShaderPlatform = GShaderPlatformForFeatureLevel[CacheFeatureLevel];
+		return KernelResource->CacheInlineShaders(ShaderPlatform);
+	}
+#endif
+	return false;
 }
 
 #if WITH_EDITORONLY_DATA

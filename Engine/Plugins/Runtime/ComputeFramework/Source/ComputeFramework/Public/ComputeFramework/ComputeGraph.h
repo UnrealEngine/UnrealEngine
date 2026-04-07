@@ -157,19 +157,19 @@ protected:
 
 private:
 	/** Build the shader metadata which describes bindings for a kernel with its linked data interfaces.*/
-	COMPUTEFRAMEWORK_API FShaderParametersMetadata* BuildKernelShaderMetadata(int32 InKernelIndex, FShaderParametersMetadataAllocations& InOutAllocations) const;
+	FShaderParametersMetadata* BuildKernelShaderMetadata(int32 InKernelIndex, FShaderParametersMetadataAllocations& InOutAllocations) const;
 	/** Build the shader permutation vectors for all kernels in the graph. */
-	COMPUTEFRAMEWORK_API void BuildShaderPermutationVectors(TArray<FComputeKernelPermutationVector>& OutShaderPermutationVectors) const;
+	void BuildShaderPermutationVectors(TArray<FComputeKernelPermutationVector>& OutShaderPermutationVectors) const;
 	/** Create the render proxy. */
-	COMPUTEFRAMEWORK_API FComputeGraphRenderProxy* CreateRenderProxy() const;
+	FComputeGraphRenderProxy* CreateRenderProxy() const;
 	/** Release the render proxy. */
-	COMPUTEFRAMEWORK_API void ReleaseRenderProxy(FComputeGraphRenderProxy* InProxy) const;
+	void ReleaseRenderProxy(FComputeGraphRenderProxy* InProxy) const;
 	/** Returns input and output masks for the given data interface. */
-	COMPUTEFRAMEWORK_API void GetDataInterfaceInputOutputMasks(int32 InDataInterfaceIndex, uint64& OutInputMask, uint64& OutOutputMask) const;
+	void GetDataInterfaceInputOutputMasks(int32 InDataInterfaceIndex, uint64& OutInputMask, uint64& OutOutputMask) const;
 
 #if WITH_EDITOR
 	/** Build the HLSL source for a kernel with its linked data interfaces. */
-	COMPUTEFRAMEWORK_API FString BuildKernelSource(
+	FString BuildKernelSource(
 		int32 KernelIndex, 
 		UComputeKernelSource const& InKernelSource,
 		TMap<FString, FString> const& InAdditionalSources,
@@ -179,17 +179,20 @@ private:
 		FComputeKernelPermutationVector& OutPermutationVector) const;
 
 	/** Cache shader resources for all kernels in the graph. */
-	COMPUTEFRAMEWORK_API void CacheResourceShadersForRendering(uint32 CompilationFlags);
+	void CacheResourceShadersForRendering(uint32 CompilationFlags);
+	
+	/** For cooked packages, promote inline shader maps to the render thread. Returns false if any kernel was missing an inline shader map. */
+	bool CacheCookedResourceShadersForRendering();
 
 	/** Cache shader resources for a specific compute kernel. This will trigger any required shader compilation. */
-	static COMPUTEFRAMEWORK_API void CacheShadersForResource(
+	static void CacheShadersForResource(
 		EShaderPlatform ShaderPlatform,
 		ITargetPlatform const* TargetPlatform,
 		uint32 CompilationFlags,
 		FComputeKernelResource* Kernel);
 
 	/** Callback to handle result of kernel shader compilations. */
-	COMPUTEFRAMEWORK_API void ShaderCompileCompletionCallback(FComputeKernelResource const* KernelResource);
+	void ShaderCompileCompletionCallback(FComputeKernelResource const* KernelResource);
 #endif
 
 private:
@@ -225,6 +228,8 @@ private:
 		void Serialize(FArchive& Ar);
 		/** Apply shader maps found in Serialize(). Call this from PostLoad(). */
 		void ProcessSerializedShaderMaps();
+		/** Cache inline shader map for rendering. Returns false if no inline shader map was available. */
+		bool CacheInlineShaders();
 
 #if WITH_EDITORONLY_DATA
 		void CancelCompilation();
