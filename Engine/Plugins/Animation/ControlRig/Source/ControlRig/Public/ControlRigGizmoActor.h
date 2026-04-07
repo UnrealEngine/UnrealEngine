@@ -34,6 +34,9 @@ struct FControlShapeActorCreationParam
 		, ColorParameterName(NAME_None)
 		, Color(FLinearColor::Red)
 		, bSelectable(true)
+		, HoveredParameterName(NAME_None)
+		, HoveredColorParameterName(NAME_None)
+		, HoveredColor(1.f,1.f,0.f, 0.25f)
 	{
 	}
 
@@ -50,6 +53,9 @@ struct FControlShapeActorCreationParam
 	FName ColorParameterName;
 	FLinearColor Color;
 	bool bSelectable;
+	FName HoveredParameterName;
+	FName HoveredColorParameterName;
+	FLinearColor HoveredColor;
 	TFunction<void(AControlRigShapeActor*)> PostSetupFunction;
 };
 
@@ -133,6 +139,9 @@ public:
 	UFUNCTION(BlueprintGetter)
 	/** Get whether the control is hovered */
 	UE_API virtual bool IsHovered() const;
+	
+	/** changes the hovered color */
+	UE_API virtual void SetHoveredColor(const FLinearColor& InColor, const bool bForce = false);
 
 	/* Returns the key of the control element this shape actor represents */
 	FRigElementKey GetElementKey() const { return FRigElementKey(ControlName, ERigElementType::Control); }
@@ -182,6 +191,14 @@ public:
 	UPROPERTY()
 	FCachedRigElement CachedIndex;
 
+	// the name of the hovered parameter on the material
+	UPROPERTY()
+	FName HoveredParameterName = NAME_None;
+	
+	// the name of the hovered color parameter on the material
+	UPROPERTY()
+	FName HoveredColorParameterName = NAME_None;
+
 	// Returns the proxy component for the form proxy object provided.
 	// The component will be either created, updated, or removed depending on current component's type/state. (use OutUpdate to track changes)
 	template<typename ComponentType = UPrimitiveComponent>
@@ -211,6 +228,9 @@ private:
 	/** Current color used to avoid color updates when unnecessary */
 	FLinearColor CurrentColor;
 
+	/** Current hovered color used to avoid updates when unnecessary */
+	FLinearColor HoveredColor = FLinearColor(1.f,1.f,0.f, 0.25f);
+	
 	// Create or update a shape proxy component given the provided shape proxy object.
 	// If the shape proxy object is not supported, the current proxy component will be removed.
 	UE_API EProxyUpdateType EnsureProxyComponent(UObject* InShapeProxy);
@@ -223,6 +243,9 @@ private:
 	
 	// Updates the current shape proxy component.
 	EProxyUpdateType UpdateProxyComponent(UObject* InShapeProxy) const;
+	
+	// Returns the first material instance of the proxy component.
+	UMaterialInstanceDynamic* GetProxyMaterial() const;
 };
 
 /**

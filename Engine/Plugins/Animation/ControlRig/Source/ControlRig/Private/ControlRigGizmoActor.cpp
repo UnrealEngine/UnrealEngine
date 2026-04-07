@@ -106,6 +106,12 @@ EProxyUpdateType AControlRigShapeActor::UpdateProxyComponent(UObject* InShapePro
 	return EProxyUpdateType::None;
 }
 
+UMaterialInstanceDynamic* AControlRigShapeActor::GetProxyMaterial() const
+{
+	constexpr int32 MatIndex = 0;
+	return ProxyComponent ? Cast<UMaterialInstanceDynamic>(ProxyComponent->GetMaterial(MatIndex)) : nullptr;
+}
+
 //client should check to see if it's seletable based upon how the selection occurs (viewport or outliner,etc..)
 void AControlRigShapeActor::SetSelected(bool bInSelected)
 {
@@ -145,12 +151,15 @@ void AControlRigShapeActor::SetSelectable(bool bInSelectable)
 
 void AControlRigShapeActor::SetHovered(bool bInHovered)
 {
-	bool bOldHovered = bHovered;
-
-	bHovered = bInHovered;
-
-	if(bHovered != bOldHovered)
+	if (bInHovered != bHovered)
 	{
+		bHovered = bInHovered;
+		
+		if(UMaterialInstanceDynamic* Material = HoveredParameterName.IsNone() ? nullptr : GetProxyMaterial())
+		{
+			Material->SetScalarParameterValue(HoveredParameterName, bHovered ? 1.f : 0.f);
+		}
+		
 		FEditorScriptExecutionGuard Guard;
 		OnHoveredChanged(bHovered);
 	}
@@ -161,17 +170,25 @@ bool AControlRigShapeActor::IsHovered() const
 	return bHovered;
 }
 
+void AControlRigShapeActor::SetHoveredColor(const FLinearColor& InColor, const bool bForce)
+{
+	if (UMaterialInstanceDynamic* Material = HoveredColorParameterName.IsNone() ? nullptr : GetProxyMaterial())
+	{
+		if (bForce || InColor != HoveredColor)
+		{
+			Material->SetVectorParameterValue(HoveredColorParameterName, InColor);
+			HoveredColor = InColor;
+		}
+	}
+}
 
 void AControlRigShapeActor::SetShapeColor(const FLinearColor& InColor, const bool bForce)
 {
-	if (ProxyComponent && !ColorParameterName.IsNone())
+	if (UMaterialInstanceDynamic* Material = ColorParameterName.IsNone() ? nullptr : GetProxyMaterial())
 	{
 		if (bForce || InColor != CurrentColor)
 		{
-			if (UMaterialInstanceDynamic* MaterialInstance = Cast<UMaterialInstanceDynamic>(ProxyComponent->GetMaterial(0)))
-			{
-				MaterialInstance->SetVectorParameterValue(ColorParameterName, FVector(InColor));
-			}
+			Material->SetVectorParameterValue(ColorParameterName, FVector(InColor));
 			CurrentColor = InColor;
 		}
 	}
@@ -362,9 +379,22 @@ namespace FControlRigShapeHelper
 					
 					if (Material)
 					{
-						ShapeActor->ColorParameterName = CreationParam.ColorParameterName;
 						UMaterialInstanceDynamic* MaterialInstance = UMaterialInstanceDynamic::Create(Material, ShapeActor);
+						
+						ShapeActor->ColorParameterName = CreationParam.ColorParameterName;
 						MaterialInstance->SetVectorParameterValue(CreationParam.ColorParameterName, FVector(CreationParam.Color));
+						
+						if (!CreationParam.HoveredParameterName.IsNone())
+						{
+							ShapeActor->HoveredParameterName = CreationParam.HoveredParameterName;
+							MaterialInstance->SetScalarParameterValue(ShapeActor->HoveredParameterName, 0.f);
+						}
+						
+						if (!CreationParam.HoveredColorParameterName.IsNone())
+						{
+							ShapeActor->HoveredColorParameterName = CreationParam.HoveredColorParameterName;
+							MaterialInstance->SetVectorParameterValue(ShapeActor->HoveredColorParameterName, CreationParam.HoveredColor);
+						}
 		
 						for (int32 Index = 0; Index < Component->GetNumMaterials(); ++Index)
 						{
