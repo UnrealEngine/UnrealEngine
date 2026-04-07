@@ -6,6 +6,7 @@
 #include "MassExecutionContext.h"
 #include "MassProcessingPhaseManager.h"
 #include "MassCommands.h"
+#include "HAL/IConsoleManager.h"
 
 #define LOCTEXT_NAMESPACE "MassTest"
 
@@ -702,8 +703,6 @@ struct FComplex_CreateEntitiesDeferred : FProcessingPhasesTestBase
 	}
 };
 IMPLEMENT_AI_LATENT_TEST(FComplex_CreateEntitiesDeferred, "System.Mass.Complex.CreateEntitiesDeferred");
-
-#include "HAL/IConsoleManager.h"
 
 struct FComplex_DestroyEntitiesDuringQuery : FProcessingPhasesTestBase
 {
