@@ -930,8 +930,8 @@ bool FRepMovementNetSerializer::FNetSerializerRegistryDelegates::IsRepMovementLa
 {
 	const UStruct* RepMovementStruct = FRepMovement::StaticStruct();
 
-	constexpr int ExpectedPropertiesSize = 136;
-	if (!ensureMsgf(RepMovementStruct->GetPropertiesSize() == ExpectedPropertiesSize, TEXT("Unexpected FRepMovement properties size. %d != %d"), RepMovementStruct->GetPropertiesSize(), ExpectedPropertiesSize))
+	constexpr int ExpectedStructureSize = 136;
+	if (!ensureMsgf(RepMovementStruct->GetStructureSize() == ExpectedStructureSize, TEXT("Unexpected FRepMovement structure size. %d != %d"), RepMovementStruct->GetStructureSize(), ExpectedStructureSize))
 	{
 		return false;
 	}
