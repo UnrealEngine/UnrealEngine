@@ -5,9 +5,11 @@
 #include "ISemanticSearchModule.h"
 
 #include "CoreMinimal.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 #include "AssetRegistry/AssetData.h"
+#include "TimerManager.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSemanticSearch, Log, All);
 
@@ -35,10 +37,21 @@ private:
 	void OnAssetRenamed(const FAssetData& NewAssetData, const FString& OldObjectPath);
 	void OnAssetRemoved(const FAssetData& AssetData);
 
+	void OnIndexingStarted();
+	void OnIndexingFinished(bool bSuccess);
+	void UpdateProgressNotification();
+	void DismissProgressNotification();
+
 	TSharedPtr<IEmbeddingProvider> RegisteredEmbeddingProvider;
 	FDelegateHandle AssetAddedDelegateHandle;
 	FDelegateHandle AssetUpdatedOnDiskDelegateHandle;
 	FDelegateHandle AssetRenamedDelegateHandle;
 	FDelegateHandle AssetRemovedDelegateHandle;
+
+	FProgressNotificationHandle ProgressHandle;
+	int32 IndexingTotal = 0;
+	int32 IndexingCompleted = 0;
+	int32 IndexingFailed = 0;
+	FTimerHandle DismissTimerHandle;
 };
 }
