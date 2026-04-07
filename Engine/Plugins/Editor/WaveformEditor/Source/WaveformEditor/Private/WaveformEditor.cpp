@@ -1894,7 +1894,7 @@ void FWaveformEditor::UpdateTransportState()
 		case EAudioComponentPlayState::Stopped:
 			// Set TransportController and displayed TransportCoordinator to value clamped within TransformationChainConfig.
 
-			if (!TransportCoordinator->IsScrubbing())
+			if (!TransportCoordinator->IsScrubbing() && !TransportCoordinator->IsScrolling())
 			{
 				check(SoundWave->GetImportedSampleRate() > 0);
 				const float PlayheadTime = static_cast<float>(WaveformView.ViewWidget->GetPlayheadFramePosition()) / static_cast<float>(SoundWave->GetImportedSampleRate());
@@ -2192,7 +2192,7 @@ void FWaveformEditor::HandleAudioComponentPlayStateChanged(const UAudioComponent
 	default:
 		break;
 	case EAudioComponentPlayState::Stopped:
-		if (!TransportCoordinator->IsScrubbing())
+		if (!TransportCoordinator->IsScrubbing() && !TransportCoordinator->IsScrolling())
 		{
 			// USoundWave::PostEditChangeProperty calls USoundWave::UpdateAsset which frees the soundwave's resources,
 			// stopping the sound, calling this handler.  Avoiding this implicit state change is currently too risky and

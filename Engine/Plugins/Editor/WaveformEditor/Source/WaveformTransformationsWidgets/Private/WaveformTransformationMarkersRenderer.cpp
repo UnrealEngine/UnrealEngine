@@ -377,6 +377,11 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonDown(SWidget& OwnerWi
 
 FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
+	if (MarkersArray == nullptr || MarkerInteractionType == EMarkerInteractionType::None)
+	{
+		return FReply::Unhandled();
+	}
+
 	check(StrongMarkersTransformation);
 	bool bHasTransformationChanged = false;
 
@@ -388,11 +393,6 @@ FReply FWaveformTransformationMarkerRenderer::OnMouseButtonUp(SWidget& OwnerWidg
 	{
 		PreviewSelectedLoop();
 		bHasTransformationChanged = true;
-	}
-
-	if (MarkersArray == nullptr)
-	{
-		return FReply::Unhandled();
 	}
 
 	if (MarkerInteractionType != EMarkerInteractionType::None)
@@ -875,16 +875,10 @@ void FWaveformTransformationMarkerRenderer::ShowConvertToLoopAtMarker(const FGeo
 		FSlateApplication::Get().OnApplicationActivationStateChanged().Remove(ApplicationActivationStateHandle);
 	}
 
-	const float ContextMenuMaxSize = 750.0f;
-	const FVector2D ContexMenuMaxPosition(LocalWindowMaxPosition.X > ContextMenuMaxSize ? LocalWindowMaxPosition.X - ContextMenuMaxSize : 0.0f
-	                                     ,LocalWindowMaxPosition.Y > ContextMenuMaxSize ? LocalWindowMaxPosition.Y - ContextMenuMaxSize : 0.0f);
-	const FVector2D ContexMenuPosition( FMath::Min(LocalCursorPosition.X, ContexMenuMaxPosition.X),
-										FMath::Min(LocalCursorPosition.Y, ContexMenuMaxPosition.Y) );
-
 	TSharedRef<SWindow> MenuWindow = SNew(SWindow)
 		.AutoCenter(EAutoCenter::None)
 		.Type(EWindowType::Menu)
-		.ScreenPosition(ContexMenuPosition)
+		.ScreenPosition(LocalCursorPosition)
 		.SizingRule(ESizingRule::Autosized)
 		.SupportsTransparency(EWindowTransparency::None)
 		.IsPopupWindow(true)

@@ -61,13 +61,16 @@ float FWaveformEditorZoomController::GetZoomRatio() const
 
 void FWaveformEditorZoomController::CheckBounds(const FGeometry& AllottedGeometry)
 {
-	if (bIsPanning)
+	if (bIsScrolling)
 	{
 		FVector2D MouseAbsolutePosition = UWidgetLayoutLibrary::GetMousePositionOnPlatform();
 
 		if (!AllottedGeometry.IsUnderLocation(MouseAbsolutePosition))
 		{
-			bIsPanning = false;
+			bIsScrolling = false;
+
+			check(TransportController);
+			TransportController->SetScrolling(false);
 		}
 	}
 }
@@ -79,7 +82,12 @@ FReply FWaveformEditorZoomController::OnMouseButtonDown(const FGeometry& MyGeome
 		const FVector2D LocalCursorPosition = MyGeometry.AbsoluteToLocal(MouseEvent.GetScreenSpacePosition());
 		LocalCursorXPosition = FMath::Clamp(LocalCursorPosition.X, 0.f, MyGeometry.GetLocalSize().X);
 
-		bIsPanning = true;
+		bIsScrolling = true;
+
+		check(TransportController);
+		TransportController->SetScrolling(true);
+
+		return FReply::Handled();
 	}
 
 	return FReply::Unhandled();
@@ -89,7 +97,12 @@ FReply FWaveformEditorZoomController::OnMouseButtonUp(const FGeometry& MyGeometr
 {
 	if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 	{
-		bIsPanning = false;
+		bIsScrolling = false;
+
+		check(TransportController);
+		TransportController->SetScrolling(false);
+
+		return FReply::Handled();
 	}
 
 	return FReply::Unhandled();
@@ -97,7 +110,7 @@ FReply FWaveformEditorZoomController::OnMouseButtonUp(const FGeometry& MyGeometr
 
 FReply FWaveformEditorZoomController::OnMouseMove(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
 {
-	if (bIsPanning)
+	if (bIsScrolling)
 	{
 		check(TransportController);
 		check(MyGeometry.GetLocalSize().X > 0);

@@ -47,7 +47,7 @@ private:
 	float ZoomLevelStep = 2.f;
 	const uint32 LogRatioBase = 100;
 
-	bool bIsPanning = false;
+	bool bIsScrolling = false;
 	float LocalCursorXPosition = 0.0f;
 
 	TSharedPtr<FSparseSampledSequenceTransportCoordinator> TransportController = nullptr;

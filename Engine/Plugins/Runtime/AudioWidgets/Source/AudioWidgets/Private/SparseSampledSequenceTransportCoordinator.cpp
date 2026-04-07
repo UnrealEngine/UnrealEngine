@@ -35,6 +35,16 @@ const bool FSparseSampledSequenceTransportCoordinator::IsScrubbing() const
 	return bIsScrubbing;
 }
 
+const bool FSparseSampledSequenceTransportCoordinator::IsScrolling() const
+{
+	return bIsScrolling;
+}
+
+void FSparseSampledSequenceTransportCoordinator::SetScrolling(const bool bInIsScrolling)
+{
+	bIsScrolling = bInIsScrolling;
+}
+
 float FSparseSampledSequenceTransportCoordinator::ConvertAbsoluteRatioToZoomed(const float InAbsoluteRatio) const
 {
 	return (InAbsoluteRatio - DisplayRange.GetLowerBoundValue()) / ZoomRatio;
@@ -179,7 +189,7 @@ void FSparseSampledSequenceTransportCoordinator::ScrubFocusPoint(const float InT
 
 void FSparseSampledSequenceTransportCoordinator::SetProgressRatio(const float NewRatio)
 {	 
-	if (bIsScrubbing)
+	if (bIsScrubbing || bIsScrolling)
 	{
 		return;
 	}
@@ -191,34 +201,45 @@ void FSparseSampledSequenceTransportCoordinator::SetProgressRatio(const float Ne
 
 	const double NewPlayheadPosition = (ScaledPlaybackRatio - DisplayRange.GetLowerBoundValue()) / ZoomRatio;
 
-	MoveFocusPoint(NewPlayheadPosition);
-
-	if (FocusPoint < 0.f)
+	if (NewPlayheadPosition < 0.f)
 	{
-		//if sound is looping and we are zoomed, playhead position will be negative when new loop starts
-		//hence we reset the view to go back at the beginning of the file
+		// If the playhead is off-screen to the left (e.g. loop restarted or user scrolled away),
+		// recenter the display range with the playback position on the left edge
 
-		MoveFocusPoint(0.f);
-		UpdateDisplayRange(FocusPoint, ZoomRatio);
+		double NewDisplayLowBound = FMath::Clamp(ScaledPlaybackRatio, 0.0, 1.0 - ZoomRatio);
+		double NewDisplayUpBound = NewDisplayLowBound + ZoomRatio;
+
+		// Update DisplayRange first so the Playhead is placed correctly at the left edge
+		UpdateDisplayRange(NewDisplayLowBound, NewDisplayUpBound);
+		
+		constexpr float LeftBound = 0.f;
+		MoveFocusPoint(LeftBound);
 	}
-
-	else if (FocusPoint >= FocusPointLockPosition)
+	else if (NewPlayheadPosition >= FocusPointLockPosition)
 	{
-
 		const double NewDisplayUpBound = FMath::Clamp(ScaledPlaybackRatio + (ZoomRatio * (1.f - FocusPointLockPosition)), 0.f, 1.f);
 		double NewDisplayLowBound = NewDisplayUpBound < 1.f ? ScaledPlaybackRatio - (ZoomRatio * FocusPointLockPosition) : 1.f - ZoomRatio;
 
 		NewDisplayLowBound = FMath::Clamp(NewDisplayLowBound, 0, 1);
+		
+		UpdateDisplayRange(NewDisplayLowBound, NewDisplayUpBound);
 
 		if (NewDisplayUpBound < 1.f)
 		{
-			//we only lock the playhead if the display upper bound is before the end of the waveform
-			//otherwise we let the playhead go to the end
+			// We only lock the playhead if the display upper bound is before the end of the waveform
+			// otherwise we let the playhead go to the end
 
 			MoveFocusPoint(FocusPointLockPosition);
 		}
-
-		UpdateDisplayRange(NewDisplayLowBound, NewDisplayUpBound);
+		else
+		{
+			// If playhead is far off screen, the NewPlayheadPosition could be > 1.0
+			MoveFocusPoint(NewPlayheadPosition);
+		}
+	}
+	else
+	{
+		MoveFocusPoint(NewPlayheadPosition);
 	}
 }
 
