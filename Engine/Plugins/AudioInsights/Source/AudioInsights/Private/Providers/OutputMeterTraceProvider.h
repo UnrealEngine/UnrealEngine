@@ -25,7 +25,6 @@ namespace UE::Audio::Insights
 	private:
 		virtual bool ProcessMessages() override;
 		virtual void OnTimingViewTimeMarkerChanged(double TimeMarker) override;
-		void CollectParamsForTimestamp(const double InTimeMarker);
 
 		FOutputMeterMessages TraceMessages;
 	};
