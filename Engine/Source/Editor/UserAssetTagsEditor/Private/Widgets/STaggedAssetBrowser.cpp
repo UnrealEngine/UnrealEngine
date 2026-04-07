@@ -46,8 +46,6 @@ void STaggedAssetBrowser::Construct(const FArguments& InArgs, const UTaggedAsset
 	OnGetExtraFrontendFiltersDelegate = InArgs._OnGetExtraFrontendFilters;
 	OnExtendAddFilterMenuDelegate = InArgs._OnExtendAddFilterMenu;
 	OnOverrideAssetPickerConfigDelegate = InArgs._OnOverrideAssetPickerConfig;
-	OnActiveSectionChangedDelegate = InArgs._OnActiveSectionChanged;
-	OnPrimaryFilterSelectionChangedDelegate = InArgs._OnPrimaryFilterSelectionChanged;
 	InterfaceOverrideProfiles = InArgs._InterfaceOverrideProfiles;
 	OnGenerateAssetTooltipWidgetDelegate = InArgs._OnGenerateAssetTooltipWidget;
 	OnIsAssetValidForCustomToolTipDelegate = InArgs._OnIsAssetValidForCustomToolTip;
@@ -698,7 +696,7 @@ void STaggedAssetBrowser::InitializeFilters()
 	FTaggedAssetBrowserContext FilterContext;
 	FilterContext.TaggedAssetBrowser = SharedThis(this);
 	FilterContext.OnGetActiveSectionDelegate = FTaggedAssetBrowserContext::FOnGetActiveSection::CreateSP(this, &STaggedAssetBrowser::GetActiveSection);
-	FilterContext.OnGetSelectedFilters = FTaggedAssetBrowserContext::FOnGetSelectedFilters::CreateSP(this, &STaggedAssetBrowser::GetSelectedPrimaryFilters);
+	FilterContext.OnGetSelectedFilters = FTaggedAssetBrowserContext::FOnGetSelectedFilters::CreateSP(this, &STaggedAssetBrowser::GetSelectedFilters);
 	
 	TArray<UTaggedAssetBrowserFilterBase*> AllFilters;
 	FilterHierarchyRoot->GetChildrenOfType(AllFilters, true);
@@ -720,6 +718,14 @@ void STaggedAssetBrowser::InitializeFilters()
 			}
 		}
 	}
+}
+
+TArray<UTaggedAssetBrowserFilterBase*> STaggedAssetBrowser::GetAllFilters() const
+{
+	TArray<UTaggedAssetBrowserFilterBase*> AllFilters;
+	FilterHierarchyRoot->GetChildrenOfType(AllFilters, true);
+
+	return AllFilters;
 }
 
 void STaggedAssetBrowser::OnFilterChanged() const
@@ -808,7 +814,6 @@ void STaggedAssetBrowser::OnSectionSelected(const UTaggedAssetBrowserSection* In
 	
 	RefreshPrimaryFilterRootItems(true);
 	RefreshBackendFilter();
-	OnActiveSectionChangedDelegate.ExecuteIfBound(InTaggedAssetBrowserSection);
 }
 
 const UTaggedAssetBrowserSection* STaggedAssetBrowser::GetActiveSection() const
@@ -819,41 +824,6 @@ const UTaggedAssetBrowserSection* STaggedAssetBrowser::GetActiveSection() const
 	}
 
 	return nullptr;
-}
-
-TArray<const UTaggedAssetBrowserFilterBase*> STaggedAssetBrowser::GetSelectedPrimaryFilters() const
-{
-	TArray<const UTaggedAssetBrowserFilterBase*> Result;
-	
-	if(PrimaryFilterSelector.IsValid())
-	{
-		TArray<UHierarchyElement*> SelectedItems = PrimaryFilterSelector->GetSelectedItems();
-		Algo::TransformIf(SelectedItems, Result, [](const UHierarchyElement* Element) -> bool
-		{
-			return Element->IsA<UTaggedAssetBrowserFilterBase>();
-		},
-	[](const UHierarchyElement* Element) -> const UTaggedAssetBrowserFilterBase*
-		{
-			return CastChecked<UTaggedAssetBrowserFilterBase>(Element);
-		});		
-	}
-
-	return Result;
-}
-
-TArray<const UTaggedAssetBrowserFilterBase*> STaggedAssetBrowser::GetAllPrimaryFilters() const
-{
-	TArray<UTaggedAssetBrowserFilterBase*> AllFilters;
-	FilterHierarchyRoot->GetChildrenOfType(AllFilters, true);
-
-	// Second array for const
-	TArray<const UTaggedAssetBrowserFilterBase*> Result;
-	Result.Reserve(AllFilters.Num());
-	for (UTaggedAssetBrowserFilterBase* Filter : AllFilters)
-	{
-		Result.Add(Filter);
-	}
-	return Result;
 }
 
 void STaggedAssetBrowser::GenerateSearchItems(TWeakObjectPtr<UHierarchyElement> Root, TArray<TWeakObjectPtr<UHierarchyElement>> ParentChain, TArray<FFilterPath>& OutSearchItems) const
@@ -1078,9 +1048,28 @@ void STaggedAssetBrowser::OnPrimaryFilterSelected(TObjectPtr<UHierarchyElement> 
 	{
 		LastSelectedPrimaryFilterIdentifierFallback = Cast<UTaggedAssetBrowserFilterBase>(Filter)->GetIdentifier();
 	}
-
+	
 	SaveSettings();
-	OnPrimaryFilterSelectionChangedDelegate.ExecuteIfBound();
+}
+
+TArray<const UTaggedAssetBrowserFilterBase*> STaggedAssetBrowser::GetSelectedFilters() const
+{
+	TArray<const UTaggedAssetBrowserFilterBase*> Result;
+	
+	if(PrimaryFilterSelector.IsValid())
+	{
+		TArray<UHierarchyElement*> SelectedItems = PrimaryFilterSelector->GetSelectedItems();
+		Algo::TransformIf(SelectedItems, Result, [](const UHierarchyElement* Element) -> bool
+		{
+			return Element->IsA<UTaggedAssetBrowserFilterBase>();
+		},
+	[](const UHierarchyElement* Element) -> const UTaggedAssetBrowserFilterBase*
+		{
+			return CastChecked<UTaggedAssetBrowserFilterBase>(Element);
+		});		
+	}
+
+	return Result;
 }
 
 TArray<TSharedRef<FFrontendFilter>> STaggedAssetBrowser::OnGetExtraFrontendFilters() const
