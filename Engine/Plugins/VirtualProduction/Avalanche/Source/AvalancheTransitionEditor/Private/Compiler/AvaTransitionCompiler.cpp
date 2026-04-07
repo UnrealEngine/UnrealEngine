@@ -72,9 +72,6 @@ bool FAvaTransitionCompiler::Compile(EAvaTransitionEditorMode InCompileMode)
 
 	if (UAvaTransitionTreeEditorData* EditorData = Cast<UAvaTransitionTreeEditorData>(TransitionTree->EditorData))
 	{
-		// Update Tree's Transition Layer
-		TransitionTree->SetTransitionLayer(EditorData->GetTransitionLayer());
-
 		// Remove all invalid Sub Trees, if any
 		EditorData->SubTrees.RemoveAll(
 			[](const UStateTreeState* InState)

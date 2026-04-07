@@ -310,22 +310,36 @@ bool UAvaTransitionLibrary::AreScenesTransitioning(UObject* InContextObject
 	return false;
 }
 
-const UAvaTransitionTree* UAvaTransitionLibrary::GetTransitionTree(UObject* InContextObject)
+TScriptInterface<IAvaTransitionBehavior> UAvaTransitionLibrary::GetTransitionBehavior(UObject* InContextObject)
 {
 	using namespace UE::AvaTransition;
 
 	if (const IAvaTransitionNodeInterface* NodeInterface = Cast<IAvaTransitionNodeInterface>(InContextObject))
 	{
-		return NodeInterface->GetBehaviorInstanceCache().GetTransitionTree();
+		if (IAvaTransitionBehavior* TransitionBehavior = NodeInterface->GetBehaviorInstanceCache().GetTransitionBehavior())
+		{
+			return &TransitionBehavior->AsUObject();
+		}
 	}
 
 	if (ULevel* Level = Private::GetLevelFromContextObject(InContextObject))
 	{
 		if (UAvaTransitionSubsystem* const TransitionSubsystem = Private::GetSubsystemFromLevel(Level))
 		{
-			const IAvaTransitionBehavior* TransitionBehavior = TransitionSubsystem->GetTransitionBehavior(Level);
-			return TransitionBehavior ? TransitionBehavior->GetTransitionTree() : nullptr;
+			if (IAvaTransitionBehavior* TransitionBehavior = TransitionSubsystem->GetTransitionBehavior(Level))
+			{
+				return &TransitionBehavior->AsUObject();
+			}
 		}
+	}
+	return nullptr;
+}
+
+const UAvaTransitionTree* UAvaTransitionLibrary::GetTransitionTree(UObject* InContextObject)
+{
+	if (const IAvaTransitionBehavior* TransitionBehavior = UAvaTransitionLibrary::GetTransitionBehavior(InContextObject).GetInterface())
+	{
+		return TransitionBehavior->GetTransitionTree();
 	}
 	return nullptr;
 }

@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaTransitionTreeStatus.h"
-#include "AvaTransitionTree.h"
+#include "Behavior/IAvaTransitionBehavior.h"
 #include "ScopedTransaction.h"
 #include "Styling/AvaTransitionEditorStyle.h"
 #include "Widgets/Images/SImage.h"
@@ -24,9 +24,9 @@ namespace UE::AvaTransitionEditor::Private
 	};
 }
 
-void SAvaTransitionTreeStatus::Construct(const FArguments& InArgs, UAvaTransitionTree* InTransitionTree)
+void SAvaTransitionTreeStatus::Construct(const FArguments& InArgs, IAvaTransitionBehavior* InTransitionBehavior)
 {
-	TransitionTreeWeak = InTransitionTree;
+	TransitionBehaviorWeak = InTransitionBehavior;
 
 	ChildSlot
 		.HAlign(HAlign_Center)
@@ -53,31 +53,25 @@ bool SAvaTransitionTreeStatus::IsStatusButtonEnabled() const
 
 FReply SAvaTransitionTreeStatus::OnStatusButtonClicked()
 {
-	UAvaTransitionTree* TransitionTree = TransitionTreeWeak.Get();
-	if (TransitionTree && !TransitionTree->IsEnabled())
+	IAvaTransitionBehavior* const TransitionBehavior = TransitionBehaviorWeak.Get();
+	if (TransitionBehavior && !TransitionBehavior->IsEnabled())
 	{
 		FScopedTransaction Transaction(LOCTEXT("EnableTransitionTree", "Enable Transition Tree"));
-
-		FProperty* const EnabledProperty = FindFProperty<FBoolProperty>(UAvaTransitionTree::StaticClass(), UAvaTransitionTree::GetEnabledPropertyName());
-		TransitionTree->PreEditChange(EnabledProperty);
-
-		TransitionTree->SetEnabled(true);
-
-		FPropertyChangedEvent PropertyChangedEvent(EnabledProperty, EPropertyChangeType::ValueSet);
-		TransitionTree->PostEditChangeProperty(PropertyChangedEvent);
+		TransitionBehavior->AsUObject().Modify();
+		TransitionBehavior->SetEnabled(true);
 	}
 	return FReply::Handled();
 }
 
 SAvaTransitionTreeStatus::EStatus SAvaTransitionTreeStatus::GetStatus() const
 {
-	UAvaTransitionTree* TransitionTree = TransitionTreeWeak.Get();
-	if (!TransitionTree)
+	IAvaTransitionBehavior* const TransitionBehavior = TransitionBehaviorWeak.Get();
+	if (!TransitionBehavior)
 	{
 		return EStatus::Invalid;
 	}
 
-	return TransitionTree->IsEnabled()
+	return TransitionBehavior->IsEnabled()
 		? EStatus::Enabled
 		: EStatus::Disabled;
 }

@@ -119,22 +119,12 @@ void FAvaTransitionTreeActions::ImportTransitionTree(UAvaTransitionTree* InTempl
 		return;
 	}
 
-	FAvaTagHandle TransitionLayer;
-	if (UAvaTransitionTreeEditorData* CurrentEditorData = Cast<UAvaTransitionTreeEditorData>(TransitionTree->EditorData))
-	{
-		TransitionLayer = CurrentEditorData->GetTransitionLayer();
-	}
-
 	FScopedTransaction Transaction(LOCTEXT("ImportTransitionTree", "Import Tree"));
 	TransitionTree->Modify();
 
-	// Duplicate the Entire Tree, but keep the same Transition Layer
 	if (UAvaTransitionTreeEditorData* NewEditorData = DuplicateObject<UAvaTransitionTreeEditorData>(TemplateEditorData, TransitionTree))
 	{
-		NewEditorData->SetTransitionLayer(TransitionLayer);
-
 		TransitionTree->EditorData = NewEditorData;
-
 		Owner.UpdateEditorData();
 		Owner.Refresh();
 	}

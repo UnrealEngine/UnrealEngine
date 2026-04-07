@@ -164,18 +164,15 @@ void FAvaTransitionExtension::OnSceneObjectCreated(UObject* InSceneObject)
 		return;
 	}
 
-	const IAvaTransitionBehavior* const TransitionBehavior = TransitionSubsystem->GetOrCreateTransitionBehavior();
+	IAvaTransitionBehavior* const TransitionBehavior = TransitionSubsystem->GetOrCreateTransitionBehavior();
 	if (!TransitionBehavior)
 	{
 		return;
 	}
 
 	// Enable TL if creating the TL default scene
-	if (UAvaTransitionTree* const TransitionTree = TransitionBehavior->GetTransitionTree())
-	{
-		TransitionTree->SetEnabled(true);
-		TransitionTree->SetInstancingMode(EAvaTransitionInstancingMode::Reuse);
-	}
+	TransitionBehavior->SetEnabled(true);
+	TransitionBehavior->SetInstancingMode(EAvaTransitionInstancingMode::Reuse);
 
 	// Spawn Layer 1 Content null
 	FActorSpawnParameters SpawnParameters;
@@ -186,10 +183,10 @@ void FAvaTransitionExtension::OnSceneObjectCreated(UObject* InSceneObject)
 	UActorModifierCoreStack* ModifierStack;
 	if (UActorModifierCoreLibrary::FindModifierStack(Layer1Actor, ModifierStack, /*bCreateIfNone*/true))
 	{
-		constexpr const TCHAR* SubLayerModifierClassPath = TEXT("/Avalanche/TransitionLogic/SubLayer/BP_SubLayerModifier.BP_SubLayerModifier_C";
+		constexpr const TCHAR* SubLayerModifierClassPath = TEXT("/Avalanche/TransitionLogic/SubLayer/BP_SubLayerModifier.BP_SubLayerModifier_C");
 
 		FActorModifierCoreInsertOperation InsertOperation;
-		InsertOperation.ModifierClass = StaticLoadClass(UActorModifierCoreBase::StaticClass(), nullptr, SubLayerModifierClassPath));
+		InsertOperation.ModifierClass = StaticLoadClass(UActorModifierCoreBase::StaticClass(), nullptr, SubLayerModifierClassPath);
 
 		UActorModifierCoreBase* Modifier;
 		if (UActorModifierCoreLibrary::InsertModifier(ModifierStack, InsertOperation, Modifier))

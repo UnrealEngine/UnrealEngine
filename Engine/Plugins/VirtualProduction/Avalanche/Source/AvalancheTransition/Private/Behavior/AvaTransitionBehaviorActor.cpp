@@ -2,11 +2,13 @@
 
 #include "AvaTransitionBehaviorActor.h"
 #include "AvaTransitionContext.h"
+#include "AvaTransitionDefaultLayerTags.h"
 #include "AvaTransitionEnums.h"
 #include "AvaTransitionScene.h"
 #include "AvaTransitionSubsystem.h"
 #include "AvaTransitionTree.h"
 #include "AvaTransitionTreeSchema.h"
+#include "AvaTransitionVersion.h"
 #include "Engine/World.h"
 #include "IAvaTransitionModule.h"
 #include "StateTreeDelegates.h"
@@ -26,6 +28,46 @@ AAvaTransitionBehaviorActor::AAvaTransitionBehaviorActor()
 	StateTreeReference.SetStateTree(TransitionTree);
 }
 
+UAvaTransitionTree* AAvaTransitionBehaviorActor::GetTransitionTree() const
+{
+	return TransitionTree;
+}
+
+FAvaTagHandle AAvaTransitionBehaviorActor::GetTransitionLayer() const
+{
+	return TransitionLayer;
+}
+
+void AAvaTransitionBehaviorActor::SetTransitionLayer(FAvaTagHandle InTransitionLayer)
+{
+	TransitionLayer = InTransitionLayer;
+}
+
+bool AAvaTransitionBehaviorActor::IsEnabled() const
+{
+	return bEnabled;
+}
+
+void AAvaTransitionBehaviorActor::SetEnabled(bool bInEnabled)
+{
+	bEnabled = bInEnabled;
+}
+
+EAvaTransitionInstancingMode AAvaTransitionBehaviorActor::GetInstancingMode() const
+{
+	return InstancingMode;
+}
+
+void AAvaTransitionBehaviorActor::SetInstancingMode(EAvaTransitionInstancingMode InInstancingMode)
+{
+	InstancingMode = InInstancingMode;
+}
+
+const FStateTreeReference& AAvaTransitionBehaviorActor::GetStateTreeReference() const
+{
+	return StateTreeReference;
+}
+
 void AAvaTransitionBehaviorActor::PostActorCreated()
 {
 	Super::PostActorCreated();
@@ -38,9 +80,28 @@ void AAvaTransitionBehaviorActor::PostActorCreated()
 	}
 }
 
+void AAvaTransitionBehaviorActor::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar.UsingCustomVersion(UE::AvaTransition::FBehaviorVersion::Guid);
+}
+
 void AAvaTransitionBehaviorActor::PostLoad()
 {
 	Super::PostLoad();
+
+	if (GetLinkerCustomVersion(UE::AvaTransition::FBehaviorVersion::Guid) < UE::AvaTransition::FBehaviorVersion::InstanceProperties)
+	{
+		if (TransitionTree)
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			TransitionLayer = TransitionTree->GetTransitionLayer();
+			InstancingMode = TransitionTree->GetInstancingMode();
+			bEnabled = TransitionTree->IsEnabled();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		}
+	}
+
 	ValidateTransitionTree();
 }
 

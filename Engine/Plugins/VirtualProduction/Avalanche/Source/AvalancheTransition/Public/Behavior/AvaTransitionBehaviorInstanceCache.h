@@ -4,7 +4,7 @@
 
 #include "AvaTransitionScene.h"
 
-class UAvaTransitionTree;
+class IAvaTransitionBehavior;
 struct FAvaTransitionBehaviorInstance;
 struct FAvaTransitionContext;
 struct FStateTreeExecutionContext;
@@ -13,7 +13,7 @@ struct FAvaTransitionBehaviorInstanceCache
 {
 	AVALANCHETRANSITION_API const FAvaTransitionContext* GetTransitionContext() const;
 
-	const UAvaTransitionTree* GetTransitionTree() const;
+	IAvaTransitionBehavior* GetTransitionBehavior() const;
 
 	void SetCachedInstanceDataFromContext(const FStateTreeExecutionContext& InExecutionContext);
 

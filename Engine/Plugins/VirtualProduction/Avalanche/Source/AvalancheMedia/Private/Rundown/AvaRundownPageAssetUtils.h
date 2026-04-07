@@ -6,6 +6,7 @@
 
 class IAvaSceneInterface;
 class IAvaSequenceProvider;
+class IAvaTransitionBehavior;
 class UAvaTransitionTree;
 class UObject;
 struct FAvaTagHandle;
@@ -20,6 +21,5 @@ class FAvaRundownPageAssetUtils
 {
 public:
 	static const IAvaSceneInterface* GetSceneInterface(const UObject* InLoadedAsset);
-	static const UAvaTransitionTree* FindTransitionTree(const IAvaSceneInterface* InSceneInterface);
-	static FAvaTagHandle GetTransitionLayerTag(const UAvaTransitionTree* InTransitionTree);
+	static const IAvaTransitionBehavior* FindTransitionBehavior(const IAvaSceneInterface* InSceneInterface);
 };

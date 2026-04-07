@@ -20,18 +20,7 @@ FAvaTransitionBehaviorInstance& FAvaTransitionBehaviorInstance::SetBehavior(IAva
 bool FAvaTransitionBehaviorInstance::IsEnabled() const
 {
 	const IAvaTransitionBehavior* TransitionBehavior = GetBehavior();
-	if (!TransitionBehavior)
-	{
-		return false;
-	}
-
-	const UAvaTransitionTree* TransitionTree = TransitionBehavior->GetTransitionTree();
-	if (!TransitionTree)
-	{
-		return false;
-	}
-
-	return TransitionTree->IsEnabled();
+	return TransitionBehavior && TransitionBehavior->IsEnabled();
 }
 
 IAvaTransitionBehavior* FAvaTransitionBehaviorInstance::GetBehavior() const
@@ -213,16 +202,7 @@ bool FAvaTransitionBehaviorInstance::ValidateTransitionScene()
 void FAvaTransitionBehaviorInstance::UpdateTransitionLayers(const IAvaTransitionBehavior* InBehavior)
 {
 	FAvaTransitionScene& TransitionScene = *TransitionContext.GetTransitionScene();
-
-	const UAvaTransitionTree* TransitionTree = InBehavior ? InBehavior->GetTransitionTree() : nullptr;
-	if (TransitionTree)
-	{
-		TransitionContext.TransitionLayer = TransitionTree->GetTransitionLayer();
-	}
-	else
-	{
-		TransitionContext.TransitionLayer = FAvaTagHandle();
-	}
+	TransitionContext.TransitionLayer = InBehavior ? InBehavior->GetTransitionLayer() : FAvaTagHandle();
 
 	// Give opportunity for the Scene to override the layer (if not already overriden)
 	if (!OverrideLayer.IsSet())

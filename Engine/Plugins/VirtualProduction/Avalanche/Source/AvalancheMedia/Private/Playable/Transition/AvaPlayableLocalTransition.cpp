@@ -65,10 +65,7 @@ namespace UE::AvaPlayableTransition::Private
 	{
 		if (InBehavior)
 		{
-			if (const UAvaTransitionTree* TransitionTree = InBehavior->GetTransitionTree())
-			{
-				return TransitionTree->GetTransitionLayer();
-			}
+			return InBehavior->GetTransitionLayer();
 		}
 		return FAvaTagHandle();
 	}
@@ -163,15 +160,12 @@ namespace UE::AvaPlayableTransition::Private
 		{
 			if (IAvaTransitionBehavior* TransitionBehavior = GetTransitionBehavior(*InPlayable, *InTransitionSubsystem))
 			{
-				if (const UAvaTransitionTree* TransitionTree = TransitionBehavior->GetTransitionTree())
+				if (TransitionBehavior->IsEnabled() && TransitionBehavior->GetTransitionTree())
 				{
-					if (TransitionTree->IsEnabled())
-					{
-						OutBehaviorInstance = FAvaTransitionBehaviorInstance();
-						OutBehaviorInstance.SetBehavior(TransitionBehavior);
-						OutBehaviorInstance.CreateScene<FAvaPlayableTransitionScene>(InPlayable, InPlayable, PlayableTransition);
-						return true;
-					}
+					OutBehaviorInstance = FAvaTransitionBehaviorInstance();
+					OutBehaviorInstance.SetBehavior(TransitionBehavior);
+					OutBehaviorInstance.CreateScene<FAvaPlayableTransitionScene>(InPlayable, InPlayable, PlayableTransition);
+					return true;
 				}
 			}
 			return false;

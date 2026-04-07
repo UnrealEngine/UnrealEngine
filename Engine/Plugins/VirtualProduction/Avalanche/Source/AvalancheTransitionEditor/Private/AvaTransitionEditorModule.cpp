@@ -29,8 +29,6 @@ void FAvaTransitionEditorModule::StartupModule()
 	FAvaTransitionEditorCommands::Register();
 
 	IAvaTransitionModule::Get().GetOnValidateTransitionTree().BindRaw(this, &FAvaTransitionEditorModule::ValidateStateTree);
-
-	OnPostCompileHandle = UE::StateTree::Delegates::OnPostCompile.AddRaw(this, &FAvaTransitionEditorModule::OnPostCompile);
 }
 
 void FAvaTransitionEditorModule::ShutdownModule()
@@ -38,9 +36,6 @@ void FAvaTransitionEditorModule::ShutdownModule()
 	FAvaTransitionEditorCommands::Unregister();
 
 	IAvaTransitionModule::Get().GetOnValidateTransitionTree().Unbind();
-
-	UE::StateTree::Delegates::OnPostCompile.Remove(OnPostCompileHandle);
-	OnPostCompileHandle.Reset();
 }
 
 IAvaTransitionEditorModule::FOnBuildDefaultTransitionTree& FAvaTransitionEditorModule::GetOnBuildDefaultTransitionTree()
@@ -61,7 +56,7 @@ void FAvaTransitionEditorModule::GenerateTransitionTreeOptionsMenu(UToolMenu* In
 		return;
 	}
 
-	TWeakObjectPtr<UAvaTransitionTree> TransitionTreeWeak = TransitionTree;
+	TWeakInterfacePtr<IAvaTransitionBehavior> TransitionBehaviorWeak = InTransitionBehavior;
 
 	FToolMenuSection& GeneralSection = InMenu->FindOrAddSection(TEXT("GeneralSection"), LOCTEXT("GeneralSectionLabel", "General"));
 
@@ -69,12 +64,12 @@ void FAvaTransitionEditorModule::GenerateTransitionTreeOptionsMenu(UToolMenu* In
 		, LOCTEXT("TransitionTreeEnabledLabel", "Enabled")
 		, LOCTEXT("TransitionTreeEnabledTooltip", "Determines whether Transition Tree is Enabled")
 		, TAttribute<FSlateIcon>()
-		, FUIAction(FExecuteAction::CreateStatic(&UE::AvaTransitionEditor::ToggleTransitionTreeEnabled, TransitionTreeWeak)
+		, FUIAction(FExecuteAction::CreateStatic(&UE::AvaTransitionEditor::ToggleTransitionTreeEnabled, TransitionBehaviorWeak)
 			, FCanExecuteAction()
-			, FIsActionChecked::CreateStatic(&UE::AvaTransitionEditor::IsTransitionTreeEnabled, TransitionTreeWeak))
+			, FIsActionChecked::CreateStatic(&UE::AvaTransitionEditor::IsTransitionTreeEnabled, TransitionBehaviorWeak))
 		, EUserInterfaceActionType::ToggleButton);
 
-	if (const TSharedPtr<SWidget> ModeSelector = UE::AvaTransitionEditor::CreateTransitionInstancingModeSelector(TransitionTree))
+	if (const TSharedPtr<SWidget> ModeSelector = UE::AvaTransitionEditor::CreateTransitionInstancingModeSelector(InTransitionBehavior))
 	{
 		GeneralSection.AddEntry(FToolMenuEntry::InitWidget(TEXT("TransitionModeSelector")
 			, SNew(SBox)
@@ -87,7 +82,7 @@ void FAvaTransitionEditorModule::GenerateTransitionTreeOptionsMenu(UToolMenu* In
 			, /*bNoPadding*/true));
 	}
 
-	if (TSharedPtr<SWidget> LayerPicker = UE::AvaTransitionEditor::CreateTransitionLayerPicker(Cast<UAvaTransitionTreeEditorData>(TransitionTree->EditorData), /*bInCompileOnLayerPicked*/true))
+	if (TSharedPtr<SWidget> LayerPicker = UE::AvaTransitionEditor::CreateTransitionLayerPicker(InTransitionBehavior))
 	{
 		FToolMenuSection& LayerSection = InMenu->FindOrAddSection(TEXT("LayerSection"), LOCTEXT("LayerSectionLabel", "Layer"));
 
@@ -111,9 +106,6 @@ void FAvaTransitionEditorModule::ValidateStateTree(UAvaTransitionTree* InTransit
 	{
 		return;
 	}
-
-	// Disable Tree by default if being set up for the first time
-	InTransitionTree->SetEnabled(false);
 
 	UAvaTransitionTreeEditorData* EditorData;
 
@@ -148,20 +140,6 @@ void FAvaTransitionEditorModule::ValidateStateTree(UAvaTransitionTree* InTransit
 	FAvaTransitionCompiler Compiler;
 	Compiler.SetTransitionTree(InTransitionTree);
 	Compiler.Compile(EAvaTransitionEditorMode::Advanced);
-}
-
-void FAvaTransitionEditorModule::OnPostCompile(const UStateTree& InStateTree)
-{
-	// TODO: Currently State Tree Compiler does not have any hooks to compile additional data,
-	// so this is where we inject the additional properties
-	if (const UAvaTransitionTree* TransitionTree = Cast<UAvaTransitionTree>(&InStateTree))
-	{
-		UAvaTransitionTree* TransitionTreeMutable = const_cast<UAvaTransitionTree*>(TransitionTree);
-
-		const UAvaTransitionTreeEditorData* EditorData = CastChecked<UAvaTransitionTreeEditorData>(InStateTree.EditorData);
-
-		TransitionTreeMutable->SetTransitionLayer(EditorData->GetTransitionLayer());
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -129,15 +129,15 @@ void FAvaTransitionExecutor::Setup()
 			{
 				bool bSceneReused = false;
 
-				const UAvaTransitionTree* TransitionTree = ExitInstance.GetTransitionTree();
-				if (TransitionTree && TransitionTree->GetInstancingMode() == EAvaTransitionInstancingMode::Reuse)
+				const IAvaTransitionBehavior* TransitionBehavior = ExitInstance.GetBehavior();
+				if (TransitionBehavior && TransitionBehavior->GetInstancingMode() == EAvaTransitionInstancingMode::Reuse)
 				{
-					// Scene reused if the Tree Instancing Mode is set to reuse, and if there is an Enter Instance with matching Tree (i.e. Level)
+					// Scene reused if the Tree Instancing Mode is set to reuse, and if there is an Enter Instance with matching behavior (i.e. Level)
 					bSceneReused |= Pair.Value.EnterInstances.ContainsByPredicate(
-						[TransitionTree, &Instances = Instances](int32 InEnterInstanceIndex)
+						[TransitionBehavior, &Instances = Instances](int32 InEnterInstanceIndex)
 						{
 							const FAvaTransitionBehaviorInstance& EnterInstance = Instances[InEnterInstanceIndex];
-							return EnterInstance.GetTransitionTree() == TransitionTree;
+							return EnterInstance.GetBehavior() == TransitionBehavior;
 						});
 				}
 

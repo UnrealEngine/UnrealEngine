@@ -5,6 +5,7 @@
 #include "AssetRegistry/AssetData.h"
 #include "AvaScene.h"
 #include "AvaTransitionTree.h"
+#include "Behavior/IAvaTransitionBehavior.h"
 #include "Broadcast/AvaBroadcast.h"
 #include "IAvaMediaModule.h"
 #include "Playable/AvaPlayableRemoteControl.h"
@@ -198,12 +199,12 @@ bool FAvaRundownPage::UpdatePageSummary(const UAvaRundown* InRundown, const TArr
 		InitialDescription.Reserve(OrderedDescription.Num());
 
 		constexpr int32 FinishDescriptionWhenExceedLimit = 50;
-		int32 CurrentLenght = 0;
+		int32 CurrentLength = 0;
 		for (const TPair<int32, FText>& OrderedValue : OrderedDescription)
 		{
 			InitialDescription.Add(OrderedValue.Value);
-			CurrentLenght += OrderedValue.Value.ToString().Len();
-			if (CurrentLenght >= FinishDescriptionWhenExceedLimit)
+			CurrentLength += OrderedValue.Value.ToString().Len();
+			if (CurrentLength >= FinishDescriptionWhenExceedLimit)
 			{
 				InitialDescription.Add(LOCTEXT("EndOfDescription", "..."));
 				break;
@@ -224,10 +225,10 @@ bool FAvaRundownPage::UpdateTransitionLogic()
 	{
 		if (const IAvaSceneInterface* SceneInterface = FAvaRundownPageAssetUtils::GetSceneInterface(LoadedSourceAsset))
 		{
-			const UAvaTransitionTree* TransitionTree = FAvaRundownPageAssetUtils::FindTransitionTree(SceneInterface);
-			bHasTransitionLogic = TransitionTree ? TransitionTree->IsEnabled() : false;
-			TransitionLayerTag = FAvaRundownPageAssetUtils::GetTransitionLayerTag(TransitionTree);
-			TransitionMode = TransitionTree ? TransitionTree->GetInstancingMode() : EAvaTransitionInstancingMode::New;
+			const IAvaTransitionBehavior* TransitionBehavior = FAvaRundownPageAssetUtils::FindTransitionBehavior(SceneInterface);
+			bHasTransitionLogic = TransitionBehavior ? TransitionBehavior->IsEnabled() : false;
+			TransitionLayerTag = TransitionBehavior ? TransitionBehavior->GetTransitionLayer() : FAvaTagHandle();
+			TransitionMode = TransitionBehavior ? TransitionBehavior->GetInstancingMode() : EAvaTransitionInstancingMode::New;
 		}
 	}
 	return false;

@@ -10,6 +10,7 @@
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 #include "ISinglePropertyView.h"
+#include "Menu/Widgets/AvaTransitionTreeStatus.h"
 #include "Menu/Widgets/SAvaTransitionTreeInstancingModeSelector.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
@@ -24,10 +25,18 @@
 
 namespace UE::AvaTransitionEditor
 {
-
-TSharedPtr<SWidget> CreateTransitionLayerPicker(UAvaTransitionTreeEditorData* InEditorData, bool bInCompileOnLayerPicked)
+TSharedPtr<SWidget> CreateTransitionStatusWidget(IAvaTransitionBehavior* InTransitionBehavior)
 {
-	if (!InEditorData)
+	if (!InTransitionBehavior)
+	{
+		return nullptr;
+	}
+	return SNew(SAvaTransitionTreeStatus, InTransitionBehavior);
+}
+
+TSharedPtr<SWidget> CreateTransitionLayerPicker(IAvaTransitionBehavior* InTransitionBehavior)
+{
+	if (!InTransitionBehavior)
 	{
 		return nullptr;
 	}
@@ -37,26 +46,9 @@ TSharedPtr<SWidget> CreateTransitionLayerPicker(UAvaTransitionTreeEditorData* In
 	FSinglePropertyParams SinglePropertyParams;
 	SinglePropertyParams.NamePlacement = EPropertyNamePlacement::Hidden;
 
-	TSharedPtr<ISinglePropertyView> PropertyView = PropertyEditorModule.CreateSingleProperty(InEditorData
-		, UAvaTransitionTreeEditorData::GetTransitionLayerPropertyName()
+	TSharedPtr<ISinglePropertyView> PropertyView = PropertyEditorModule.CreateSingleProperty(&InTransitionBehavior->AsUObject()
+		, TEXT("TransitionLayer")
 		, SinglePropertyParams);
-
-	if (bInCompileOnLayerPicked)
-	{
-		if (UAvaTransitionTree* TransitionTree = InEditorData->GetTypedOuter<UAvaTransitionTree>())
-		{
-			FSimpleDelegate OnLayerPicked = FSimpleDelegate::CreateWeakLambda(TransitionTree,
-				[TransitionTree]
-				{
-					// Compile in Advanced Mode here so that no new nodes are generated from outside
-					FAvaTransitionCompiler Compiler;
-					Compiler.SetTransitionTree(TransitionTree);
-					Compiler.Compile(EAvaTransitionEditorMode::Advanced);
-				});
-
-			PropertyView->SetOnPropertyValueChanged(OnLayerPicked);
-		}		
-	}
 
 	if (PropertyView.IsValid())
 	{
@@ -80,7 +72,7 @@ TSharedPtr<SWidget> CreateTransitionLayerPicker(UAvaTransitionTreeEditorData* In
 	return nullptr;
 }
 
-TSharedPtr<SWidget> CreateTransitionInstancingModeSelector(UAvaTransitionTree* InTransitionTree)
+TSharedPtr<SWidget> CreateTransitionInstancingModeSelector(IAvaTransitionBehavior* InTransitionBehavior)
 {
 	const FMargin PropertyPadding(2.0f, 0.0f, 2.0f, 0.0f);
 	
@@ -99,7 +91,7 @@ TSharedPtr<SWidget> CreateTransitionInstancingModeSelector(UAvaTransitionTree* I
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Center)
 		[
-			SNew(SAvaTransitionTreeInstancingModeSelector, InTransitionTree)
+			SNew(SAvaTransitionTreeInstancingModeSelector, InTransitionBehavior)
 		];
 }
 
@@ -283,19 +275,20 @@ bool PickTransitionTreeAsset(const FText& InDialogTitle, UAvaTransitionTree*& Ou
 	return true;
 }
 
-void ToggleTransitionTreeEnabled(TWeakObjectPtr<UAvaTransitionTree> InTransitionTreeWeak)
+void ToggleTransitionTreeEnabled(TWeakInterfacePtr<IAvaTransitionBehavior> InTransitionBehaviorWeak)
 {
-	if (UAvaTransitionTree* TransitionTree = InTransitionTreeWeak.Get())
+	if (IAvaTransitionBehavior* const TransitionBehavior = InTransitionBehaviorWeak.Get())
 	{
 		FScopedTransaction Transaction(LOCTEXT("ToggleTransitionTreeEnabled", "Toggle Transition Tree Enabled"));
-		TransitionTree->Modify();
-		TransitionTree->SetEnabled(!TransitionTree->IsEnabled());
+		TransitionBehavior->AsUObject().Modify();
+		TransitionBehavior->SetEnabled(!TransitionBehavior->IsEnabled());
 	}
 }
 
-bool IsTransitionTreeEnabled(TWeakObjectPtr<UAvaTransitionTree> InTransitionTreeWeak)
+bool IsTransitionTreeEnabled(TWeakInterfacePtr<IAvaTransitionBehavior> InTransitionBehaviorWeak)
 {
-	return InTransitionTreeWeak.IsValid() && InTransitionTreeWeak->IsEnabled();
+	IAvaTransitionBehavior* const TransitionBehavior = InTransitionBehaviorWeak.Get();
+	return TransitionBehavior && TransitionBehavior->IsEnabled();
 }
 
 }

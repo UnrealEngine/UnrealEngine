@@ -5,8 +5,9 @@
 
 UAvaTransitionTreeEditorData::UAvaTransitionTreeEditorData()
 {
-	const UE::AvaTransition::FDefaultTags& DefaultTags = UE::AvaTransition::FDefaultTags::Get();
-	TransitionLayer = DefaultTags.DefaultLayer.MakeTagHandle();
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TransitionLayer_DEPRECATED = UE::AvaTransition::FDefaultTags::Get().DefaultLayer.MakeTagHandle();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FStateTreeEditorColor DefaultColor;
 	DefaultColor.ColorRef = FStateTreeEditorColorRef(UE::AvaTransitionEditor::ColorId_Default);
@@ -64,4 +65,23 @@ bool UAvaTransitionTreeEditorData::Compare(const UAvaTransitionTreeEditorData* I
 	// Root Parameters guids are unique per tree.
 	// When duplicating trees, even though the parameter itself isn't duplicate transient, it will assign a new guid in UStateTreeEditorData::DuplicateIDs
 	return InEditorData && (this == InEditorData || GetRootParametersGuid() == InEditorData->GetRootParametersGuid());
+}
+
+FAvaTagHandle UAvaTransitionTreeEditorData::GetTransitionLayer() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return TransitionLayer_DEPRECATED;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+void UAvaTransitionTreeEditorData::SetTransitionLayer(const FAvaTagHandle& InTransitionLayer)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TransitionLayer_DEPRECATED = InTransitionLayer;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FName UAvaTransitionTreeEditorData::GetTransitionLayerPropertyName()
+{
+	return NAME_None;
 }

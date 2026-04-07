@@ -13,11 +13,11 @@ const FAvaTransitionContext* FAvaTransitionBehaviorInstanceCache::GetTransitionC
 	return nullptr;
 }
 
-const UAvaTransitionTree* FAvaTransitionBehaviorInstanceCache::GetTransitionTree() const
+IAvaTransitionBehavior* FAvaTransitionBehaviorInstanceCache::GetTransitionBehavior() const
 {
 	if (CachedBehaviorInstance && CachedSceneOwner.IsValid())
 	{
-		return CachedBehaviorInstance->GetTransitionTree();
+		return CachedBehaviorInstance->GetBehavior();
 	}
 	return nullptr;
 }

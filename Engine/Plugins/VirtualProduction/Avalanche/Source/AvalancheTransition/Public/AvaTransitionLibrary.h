@@ -8,6 +8,7 @@
 
 #define UE_API AVALANCHETRANSITION_API
 
+class IAvaTransitionBehavior;
 class UAvaTransitionTree;
 struct FAvaTagHandleContainer;
 struct FAvaTransitionContext;
@@ -61,6 +62,12 @@ public:
 	static UE_API bool AreScenesTransitioning(UObject* InContextObject
 		, const FAvaTagHandleContainer& InLayers
 		, const TArray<TSoftObjectPtr<UWorld>>& InScenesToIgnore);
+
+	/**
+	 * Retrieves the transition behavior from this context
+	 */
+	UFUNCTION(BlueprintPure, Category="Transition Logic", meta=(DefaultToSelf="InContextObject"))
+	static UE_API TScriptInterface<IAvaTransitionBehavior> GetTransitionBehavior(UObject* InContextObject);
 
 	/**
 	 * Retrieves the transition tree from this context

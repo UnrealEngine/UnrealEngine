@@ -98,14 +98,18 @@ void AAvaTransitionPreviewManager::TakeOut()
 		return;
 	}
 
+	bTransitionInProgress = true;
+	NextLevelState.LevelStreaming = nullptr;
+	NextLevelState.bEnableOverrideTransitionLayer = true;
+	NextLevelState.OverrideTransitionLayer = TransitionBehavior->GetTransitionLayer();
+
 	if (UAvaTransitionTree* TransitionTree = TransitionBehavior->GetTransitionTree())
 	{
-		bTransitionInProgress = true;
-
-		NextLevelState.LevelStreaming = nullptr;
-		NextLevelState.bEnableOverrideTransitionLayer = true;
-		NextLevelState.OverrideTransitionLayer = TransitionTree->GetTransitionLayer();
 		StartTransition();
+	}
+	else
+	{
+		OnTransitionEnded();
 	}
 }
 

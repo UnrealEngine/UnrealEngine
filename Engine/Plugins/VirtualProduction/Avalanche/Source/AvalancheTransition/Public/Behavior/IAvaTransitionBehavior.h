@@ -17,7 +17,7 @@ enum class EStateTreeRunStatus : uint8;
 struct FAvaTransitionScene;
 struct FStateTreeReference;
 
-UINTERFACE(MinimalAPI, NotBlueprintType, meta = (CannotImplementInterfaceInBlueprint))
+UINTERFACE(MinimalAPI, BlueprintType, meta = (CannotImplementInterfaceInBlueprint))
 class UAvaTransitionBehavior : public UInterface
 {
 	GENERATED_BODY()
@@ -33,6 +33,26 @@ public:
 	/** Gets the underlying Transition Tree that this Transition Behavior runs */
 	virtual UAvaTransitionTree* GetTransitionTree() const = 0;
 
-	/** Gets the underlying State Tree Reference that this Transition Behavior runs */
+	/** Gets the transition layer that this transition behavior uses */
+	UFUNCTION(BlueprintCallable, Category = "Transition Logic")
+	virtual FAvaTagHandle GetTransitionLayer() const = 0;
+
+	/** Set the transition layer that this transition behavior will use */
+	virtual void SetTransitionLayer(FAvaTagHandle InTransitionLayer) = 0;
+
+	/** Sets whether this transition behavior is enabled */
+	virtual void SetEnabled(bool bInEnabled) = 0;
+
+	/** Determines whether the transition behavior is enabled */
+	virtual bool IsEnabled() const = 0;
+
+	/** Determines the instancing mode of the transition behavior */
+	UFUNCTION(BlueprintCallable, Category = "Transition Logic")
+	virtual EAvaTransitionInstancingMode GetInstancingMode() const = 0;
+
+	/** Sets the instancing mode for this transition behavior */
+	virtual void SetInstancingMode(EAvaTransitionInstancingMode InInstancingMode) = 0;
+
+	/** Gets the underlying State Tree reference that this transition behavior runs */
 	virtual const FStateTreeReference& GetStateTreeReference() const = 0;
 };

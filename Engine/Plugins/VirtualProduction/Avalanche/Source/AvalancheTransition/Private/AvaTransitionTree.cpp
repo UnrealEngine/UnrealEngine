@@ -1,27 +1,34 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AvaTransitionTree.h"
-
 #include "StateTreeTaskBase.h"
 
 FAvaTagHandle UAvaTransitionTree::GetTransitionLayer() const
 {
-	return TransitionLayer;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return TransitionLayer_DEPRECATED;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UAvaTransitionTree::SetTransitionLayer(FAvaTagHandle InTransitionLayer)
 {
-	TransitionLayer = InTransitionLayer;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	TransitionLayer_DEPRECATED = InTransitionLayer;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UAvaTransitionTree::IsEnabled() const
 {
-	return bEnabled;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return bEnabled_DEPRECATED;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UAvaTransitionTree::SetEnabled(bool bInEnabled)
 {
-	bEnabled = bInEnabled;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	bEnabled_DEPRECATED = bInEnabled;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UAvaTransitionTree::ContainsTask(const UScriptStruct* InTaskStruct) const
@@ -50,4 +57,25 @@ bool UAvaTransitionTree::ContainsTask(const UScriptStruct* InTaskStruct) const
 	}
 
 	return false;
+}
+
+void UAvaTransitionTree::SetInstancingMode(EAvaTransitionInstancingMode InInstancingMode)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	InstancingMode_DEPRECATED = InInstancingMode;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+EAvaTransitionInstancingMode UAvaTransitionTree::GetInstancingMode() const
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return InstancingMode_DEPRECATED;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+}
+
+FName UAvaTransitionTree::GetEnabledPropertyName()
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	return GET_MEMBER_NAME_CHECKED(UAvaTransitionTree, bEnabled_DEPRECATED);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
