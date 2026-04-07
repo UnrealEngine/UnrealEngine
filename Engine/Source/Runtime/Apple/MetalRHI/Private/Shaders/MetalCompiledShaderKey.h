@@ -11,9 +11,10 @@
 
 struct FMetalCompiledShaderKey
 {
-	FMetalCompiledShaderKey(uint32 CodeSize, uint32 CodeCRC, bool bIsExtendedBytecode = false)
+	FMetalCompiledShaderKey(uint32 CodeSize, uint32 CodeCRC, bool bIsExtendedBytecode = false, uint64 InLibrarySeed = 0)
 	{
-		Hash = HashCombine(HashCombine(GetTypeHash(CodeSize), GetTypeHash(CodeCRC)), bIsExtendedBytecode);
+		// Prevent multiple FRHIShaderLibrary from sharing MTLLibrary & MTLFunction by adding the LibrarySeed inside the hash
+		Hash = HashCombine(HashCombine(HashCombine(GetTypeHash(CodeSize), GetTypeHash(CodeCRC)), bIsExtendedBytecode), GetTypeHash(InLibrarySeed));
 	}
 
 	friend bool operator ==(const FMetalCompiledShaderKey& A, const FMetalCompiledShaderKey& B)

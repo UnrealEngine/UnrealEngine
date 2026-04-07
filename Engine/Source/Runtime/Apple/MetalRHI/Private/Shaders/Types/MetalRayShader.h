@@ -56,6 +56,9 @@ public:
 	FMetalRayShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, EShaderFrequency InFrequency, MTLLibraryPtr InLibrary = nullptr);
 	virtual ~FMetalRayShader();
 
+	// Releases MTLFunction and MTLLibrary references on all sub-shaders.
+	void ReleaseMetalObjects();
+
 	inline IRRootSignature *GetGlobalRootSignature() const { return GlobalRootSignature; }
 	inline IRRootSignature *GetLocalRootSignature() const { return LocalRootSignature; }
 

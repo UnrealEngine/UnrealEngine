@@ -419,12 +419,13 @@ public:
 	RENDERCORE_API bool FindOrAddShaderMapNonEditor(const FShaderHash& Hash, int32& OutIndex);
 #endif
 	RENDERCORE_API void RemoveLastAddedShader();
+	RENDERCORE_API void Finalize();
+#endif // !USE_MMAPPED_SHADERARCHIVE
+
 #if WITH_EDITORONLY_DATA
 	/** Sorts Shaders and ShaderMaps by their Hash values. Used to make cooked data deterministic. */
 	RENDERCORE_API void SortByHashes(TArray<FSharedBuffer>& InOutShaderCodeForShaderIndex);
 #endif
-	RENDERCORE_API void Finalize();
-#endif // !USE_MMAPPED_SHADERARCHIVE
 
 	RENDERCORE_API void DecompressShader(int32 Index, const TArray<FSharedBuffer>& ShaderCode, TArray<uint8>& OutDecompressedShader) const;
 	RENDERCORE_API static void DecompressShaderEntryAndAppend(const FShaderCodeEntry& Entry, const uint8* CompressedShaderCode, TArray<uint8>& OutDecompressedShader);
@@ -839,7 +840,6 @@ public:
 class FIoStoreShaderCodeArchive : public FRHIShaderLibrary
 {
 public:
-
 	UE_DEPRECATED(5.8, "GetShaderCodeArchiveChunkId is internal engine functionality and so is no longer publically exposed")
 	RENDERCORE_API static FIoChunkId GetShaderCodeArchiveChunkId(const FString& LibraryName, FName FormatName);
 	UE_DEPRECATED(5.8, "GetShaderCodeChunkId is internal engine functionality and so is no longer publically exposed")
@@ -847,9 +847,12 @@ public:
 	/** This function creates the archive header, including splitting shaders into groups. */
 	RENDERCORE_API static void CreateIoStoreShaderCodeArchiveHeader(const FName& Format, const FSerializedShaderArchive& SerializedShaders, FIoStoreShaderCodeArchiveHeader& OutHeader);
 	RENDERCORE_API static void SaveIoStoreShaderCodeArchive(const FIoStoreShaderCodeArchiveHeader& Header, FArchive& OutLibraryAr);
-	static FIoStoreShaderCodeArchive* Create(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher);
+	RENDERCORE_API static FIoStoreShaderCodeArchive* Create(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher);
 
-	virtual ~FIoStoreShaderCodeArchive();
+	using FCreateIoStoreShaderCodeArchiveDelegate = TFunction<FIoStoreShaderCodeArchive*(EShaderPlatform, const FString&, FIoDispatcher&)>;
+	RENDERCORE_API static void RegisterIoStoreShaderCodeArchiveFactory(FCreateIoStoreShaderCodeArchiveDelegate InFactory);
+
+	RENDERCORE_API virtual ~FIoStoreShaderCodeArchive();
 
 	virtual bool IsNativeLibrary() const override { return false; }
 
@@ -860,7 +863,7 @@ public:
 			PreloadedShaderGroups.GetAllocatedSize();
 	}
 
-	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const override;
+	RENDERCORE_API virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const override;
 
 	virtual int32 GetNumShaders() const override { return Header.ShaderEntries.Num(); }
 	virtual int32 GetNumShaderMaps() const override { return Header.ShaderMapEntries.Num(); }
@@ -881,8 +884,8 @@ public:
 		}
 	}
 
-	virtual int32 FindShaderMapIndex(const FShaderHash& Hash) override;
-	virtual int32 FindShaderIndex(const FShaderHash& Hash) override;
+	RENDERCORE_API virtual int32 FindShaderMapIndex(const FShaderHash& Hash) override;
+	RENDERCORE_API virtual int32 FindShaderIndex(const FShaderHash& Hash) override;
 	virtual FShaderHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) override
 	{
 		return Header.ShaderHashes[GetShaderIndex(ShaderMapIndex, ShaderIndex)];
@@ -893,10 +896,10 @@ public:
 		return Header.ShaderMapHashes[ShaderMapIndex];
 	}
 
-	virtual bool IsPreloading(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents) override;
-	virtual bool PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents) override;
-	virtual void AddRefPreloadedShaderGroup(int32 ShaderGroupIndex) override;
-	virtual void ReleasePreloadedShaderGroup(int32 ShaderGroupIndex) override;
+	RENDERCORE_API virtual bool IsPreloading(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents) override;
+	RENDERCORE_API virtual bool PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents) override;
+	RENDERCORE_API virtual void AddRefPreloadedShaderGroup(int32 ShaderGroupIndex) override;
+	RENDERCORE_API virtual void ReleasePreloadedShaderGroup(int32 ShaderGroupIndex) override;
 
 	/** Returns the index of shader group that a given shader belongs to. */
 	virtual int32 GetGroupIndexForShader(int32 ShaderIndex) const override
@@ -904,28 +907,27 @@ public:
 		return Header.ShaderEntries[ShaderIndex].ShaderGroupIndex;
 	}
 	
-	virtual bool ResolveShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const override;
-	virtual bool PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents) override;
-	virtual bool PreloadShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc) override;
-	virtual void ReleasePreloadedShader(int32 ShaderIndex) override;
+	RENDERCORE_API virtual bool ResolveShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const override;
+	RENDERCORE_API virtual bool PreloadShaderMap(int32 ShaderMapIndex, FGraphEventArray& OutCompletionEvents) override;
+	RENDERCORE_API virtual bool PreloadShaderMap(int32 ShaderMapIndex, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc) override;
+	RENDERCORE_API virtual void ReleasePreloadedShader(int32 ShaderIndex) override;
 
 	/** Returns true if all IoChunks associated with the specified shadermap have been resolved and are available for use without any further delay.
 	    Otherwise, at least one IoChunk is either unknown or has not been installed yet (when coming from an on-demand container). */
-	virtual bool IsShaderMapResolved(int32 ShaderMapIndex) const override;
+	RENDERCORE_API virtual bool IsShaderMapResolved(int32 ShaderMapIndex) const override;
 
-	virtual TRefCountPtr<FRHIShader> CreateShader(int32 Index, bool bRequired = true) override;
-	virtual void Teardown() override;
+	RENDERCORE_API virtual TRefCountPtr<FRHIShader> CreateShader(int32 Index, bool bRequired = true) override;
+	RENDERCORE_API virtual void Teardown() override;
+	RENDERCORE_API virtual void OnCloseShaderCode() override;
 
-private:
-	static constexpr uint32 CurrentVersion = 1;
-	
+protected:
 	struct FShaderGroupData
 	{
 		FIoRequest IoRequest;
 #if USE_MMAPPED_SHADERARCHIVE
 		TIoStatusOr<FIoMappedRegion> MappedRegionStatus;
 #endif
-		
+
 		~FShaderGroupData()
 		{
 			IoRequest.Cancel();
@@ -962,10 +964,36 @@ private:
 
 		~FShaderGroupPreloadEntry() = default;
 	};
+	RENDERCORE_API FIoStoreShaderCodeArchive(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher);
 
-	FIoStoreShaderCodeArchive(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher);
+	/** Called when a shader group data owner with a custom deleter is about to be created. */
+	virtual void OnShaderGroupDataOwnerCreated() {}
+
+	/** Called when a shader group data owner's deleter has been invoked (the data is no longer in use). */
+	virtual void OnShaderGroupDataOwnerReleased() {}
 
 	FIoDispatcher& IoDispatcher;
+
+	/** Archive header with all the metadata */
+	FIoStoreShaderCodeArchiveHeader Header;
+
+	/** Hash tables for faster searching for shader and shadermap hashes. */
+	FHashTable ShaderMapHashTable;
+	FHashTable ShaderHashTable;
+
+	/** Mapping between the group index and preloaded groups. Should be only modified when lock is taken. */
+	TMap<int32, FShaderGroupPreloadEntry*> PreloadedShaderGroups;
+	/** Lock guarding access to the book-keeping info above.*/
+	FRWLock PreloadedShaderGroupsLock;
+
+	/** debug visualizer - in Shipping compiles out to an empty struct with no-op functions */
+	FShaderUsageVisualizer DebugVisualizer;
+
+	static constexpr uint32 CurrentVersion = 1;
+
+private:
+
+	static FCreateIoStoreShaderCodeArchiveDelegate IoStoreShaderCodeArchiveFactory;
 
 	/** Preloads a given shader group. */
 	bool PreloadShaderGroup(int32 ShaderGroupIndex, FGraphEventArray& OutCompletionEvents, 
@@ -1012,21 +1040,6 @@ private:
 
 	/** Returns true if the group contains only RTX shaders. We can avoid preloading it when running with RTX off. */
 	bool GroupOnlyContainsRaytracingShaders(int32 ShaderGroupIndex) const;
-
-	/** Archive header with all the metadata */
-	FIoStoreShaderCodeArchiveHeader Header;
-
-	/** Hash tables for faster searching for shader and shadermap hashes. */
-	FHashTable ShaderMapHashTable;
-	FHashTable ShaderHashTable;
-
-	/** Mapping between the group index and preloaded groups. Should be only modified when lock is taken. */
-	TMap<int32, FShaderGroupPreloadEntry*> PreloadedShaderGroups;
-	/** Lock guarding access to the book-keeping info above.*/
-	FRWLock PreloadedShaderGroupsLock;
-
-	/** debug visualizer - in Shipping compiles out to an empty struct with no-op functions */
-	FShaderUsageVisualizer DebugVisualizer;
 };
 
 

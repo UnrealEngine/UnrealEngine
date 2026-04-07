@@ -158,6 +158,15 @@ FMetalRayShader::~FMetalRayShader()
 	}
 }
 
+void FMetalRayShader::ReleaseMetalObjects()
+{	
+	if (RayGen)       { RayGen->ReleaseMetalObjects(); }
+	if (Miss)         { Miss->ReleaseMetalObjects(); }
+	if (Callable)     { Callable->ReleaseMetalObjects(); }
+	if (ClosestHit)   { ClosestHit->ReleaseMetalObjects(); }
+	if (AnyHitAndIntersection) { AnyHitAndIntersection->ReleaseMetalObjects(); }
+}
+
 IRRootSignature *FMetalRayShader::CreateRootSignature(const TArray<IRRootParameter1> &InRootParams, bool bIsLocal)
 {
 	TArray<IRRootParameter1> RootParams;

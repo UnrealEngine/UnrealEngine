@@ -790,20 +790,24 @@ struct FRHICreateShaderDesc
 {
 	TConstArrayView<uint8> Code;
 	// Optional Owner of the memory backing the View
-	TSharedPtr<void> Owner;
-	
-	FRHICreateShaderDesc(TConstArrayView<uint8> InCode)
+	TSharedPtr<void> CodeOwner;
+	// Optional pointer to the shader library this shader is being created from
+	class FRHIShaderLibrary* Library;
+
+	FRHICreateShaderDesc(TConstArrayView<uint8> InCode, class FRHIShaderLibrary* InLibrary = nullptr)
 	: Code(InCode)
+	, Library(InLibrary)
 	{
 	}
-	
-	template<typename DeleterType>
-	FRHICreateShaderDesc(TConstArrayView<uint8> InCode, DeleterType&& InDeleter)
+
+	template<typename DeleterType, typename = std::enable_if_t<!std::is_pointer_v<std::decay_t<DeleterType>>>>
+	FRHICreateShaderDesc(TConstArrayView<uint8> InCode, DeleterType&& InDeleter, class FRHIShaderLibrary* InLibrary = nullptr)
 	 : Code(InCode)
 	// Giving the view data here serve two purposes:
 	// - Hints on the intent that this ownership correspond to the data behind the View
 	// - Make the Owner valid to differentiate between data that stay valid as long as we keep a reference to it versus temporary data
-	 , Owner(MakeShareable((void*)InCode.GetData(), Forward<DeleterType>(InDeleter)))
+	 , CodeOwner(MakeShareable((void*)InCode.GetData(), Forward<DeleterType>(InDeleter)))
+	 , Library(InLibrary)
 	{
 	}
 };

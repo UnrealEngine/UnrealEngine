@@ -55,7 +55,10 @@ public:
 	virtual int32 GetLibraryId() { return LibraryId; }
 	/*CreateShader can return a null shader when bRequired == false. Usefull to debug dynamic shader preloading or when shaders haven't finished loading.*/
 	virtual TRefCountPtr<FRHIShader> CreateShader(int32 ShaderIndex, bool bRequired = true) { return nullptr; }
-	virtual void Teardown() {};
+	virtual void Teardown() {}
+
+	/** Called prior to Teardown(), giving subclasses a chance to perform additional cleanup. */
+	virtual void OnCloseShaderCode() {}
 
 protected:
 	EShaderPlatform Platform;

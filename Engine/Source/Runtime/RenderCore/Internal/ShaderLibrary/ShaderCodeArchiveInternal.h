@@ -57,4 +57,13 @@ namespace ShaderCodeArchive
 		ChunkId.Set(Data, 12);
 		return ChunkId;
 	}
+	
+	inline FIoChunkId GetLibraryScopedShaderGroupChunkId(const FIoChunkId& ContentChunkId, const FIoChunkId& LibraryChunkId)
+	{
+		uint8 Input[24];
+		FMemory::Memcpy(Input,      ContentChunkId.GetData(), 12);
+		FMemory::Memcpy(Input + 12, LibraryChunkId.GetData(), 12);
+		const uint64 Hash = FShaderHash::HashBuffer(Input, sizeof(Input)).Hash;
+		return CreateIoChunkId(Hash, 0, EIoChunkType::ShaderCode);
+	}
 } // namespace ShaderCodeArchive

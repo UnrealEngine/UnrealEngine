@@ -16,6 +16,7 @@
 #include "Serialization/MemoryReader.h"
 #include "ShaderCodeArchive.h"
 #include "ShaderLibrary/EditorShaderCodeArchive.h"
+#include "ShaderLibrary/ShaderCodeArchiveInternal.h"
 
 #define IOSTORE_CPU_SCOPE(NAME) TRACE_CPUPROFILER_EVENT_SCOPE(IoStore##NAME);
 #define IOSTORE_CPU_SCOPE_DATA(NAME, DATA) TRACE_CPUPROFILER_EVENT_SCOPE(IoStore##NAME);
@@ -563,8 +564,12 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 	// Is shader group compression for this container target file enabled?
 	const bool bCompressShaderGroup = ShouldCompressShaderGroups(LibraryNameInfo.ChunkName);
 
+	// Compute the library's own ChunkId once so it can be captured by the parallel lambda below.
+	// This is the same value that will be assigned to TargetFile.ChunkId after the ParallelFor.
+	const FIoChunkId LibraryChunkId = ShaderCodeArchive::GetShaderCodeArchiveChunkId(LibraryNameInfo.ChunkName, FName(LibraryNameInfo.GetFormatAndPlatformName()));
+
 	ParallelFor(CodeIoChunks.Num(),
-		[this, &IoStoreLibraryHeader, &SerializedShaders, bCompressShaderGroup](int32 GroupIndex)
+		[this, &IoStoreLibraryHeader, &SerializedShaders, bCompressShaderGroup, &LibraryChunkId](int32 GroupIndex)
 		{
 			FIoStoreShaderGroupEntry& Group = IoStoreLibraryHeader.ShaderGroupEntries[GroupIndex];
 
@@ -584,7 +589,13 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 			// Write out IoChunk for current shader group
 			{
 				FShaderGroupIoChunk& OutCodeIoChunk = this->CodeIoChunks[GroupIndex];
-				OutCodeIoChunk.ChunkId = IoStoreLibraryHeader.ShaderGroupIoHashes[GroupIndex];
+				// Fuse the content-based group hash with the library's ChunkId so that the same
+				// shader group present in two different libraries produces distinct ChunkIds,
+				// preventing collisions in the IoStore container. Both the code chunk and the
+				// serialized header entry must use the same scoped id so the runtime can resolve them.
+				const FIoChunkId ScopedChunkId = ShaderCodeArchive::GetLibraryScopedShaderGroupChunkId(IoStoreLibraryHeader.ShaderGroupIoHashes[GroupIndex], LibraryChunkId);
+				OutCodeIoChunk.ChunkId = ScopedChunkId;
+				IoStoreLibraryHeader.ShaderGroupIoHashes[GroupIndex] = ScopedChunkId;
 				// This value is the load order factor for the group (the smaller, the more likely), that IoStore will use to sort the chunks.
 				// We calculate it as the smallest shader index in the group, which shouldn't be bad. Arguably a better way would be to get the lowest-numbered shadermap that references _any_ shader in the group, 
 				// but it's much, much slower to calculate and the resulting order would be likely the same/similar most of the time

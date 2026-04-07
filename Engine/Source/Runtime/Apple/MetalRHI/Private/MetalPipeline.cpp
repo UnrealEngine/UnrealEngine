@@ -1120,6 +1120,9 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 		}
 		
 #if METAL_DEBUG_OPTIONS
+		// Reset the pipeline descriptor to release MTLFunction/MTLLibrary references it retains.
+		Pipeline->RenderDesc.reset();
+
 		Pipeline->VertexSource = VertexShader->GetSourceCode();
         Pipeline->VertexSource->retain();
         
@@ -1221,8 +1224,11 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 			delete Pipeline;
 			return nullptr;
 		}
-        
+
 #if METAL_DEBUG_OPTIONS
+		// Reset the pipeline descriptor to release MTLFunction/MTLLibrary references it retains.
+		Pipeline->MeshRenderDesc.reset();
+
         Pipeline->MeshSource = MeshShader ? MeshShader->GetSourceCode() : GeometryShader->GetSourceCode();
         Pipeline->ObjectSource = AmplificationShader ? AmplificationShader->GetSourceCode() : nil;
         Pipeline->FragmentSource = PixelShader ? PixelShader->GetSourceCode() : nil;
@@ -1299,8 +1305,11 @@ static FMetalShaderPipelinePtr CreateMTLRenderPipeline(FMetalDevice& Device, boo
 			delete Pipeline;
             return nil;
         }
-        
+
 #if METAL_DEBUG_OPTIONS
+		// Reset the pipeline descriptor to release MTLFunction/MTLLibrary references it retains.
+		Pipeline->MeshRenderDesc.reset();
+
         Pipeline->MeshSource = MeshShader->GetSourceCode();
         Pipeline->ObjectSource = AmplificationShader ? AmplificationShader->GetSourceCode() : nil;
         Pipeline->FragmentSource = PixelShader ? PixelShader->GetSourceCode() : nil;

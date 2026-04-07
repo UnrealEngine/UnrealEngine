@@ -1745,7 +1745,7 @@ TRefCountPtr<FRHIShader> FShaderCodeArchive::CreateShader(int32 Index, bool bReq
 	// detect the breach of contract early
 	ensureAlwaysMsgf(IsInRenderingThread() || GRHISupportsMultithreadedShaderCreation, TEXT("More than one thread is creating shaders, but GRHISupportsMultithreadedShaderCreation is false."));
 
-	FRHICreateShaderDesc CreateShaderDesc = FRHICreateShaderDesc(MakeArrayView(ShaderCode, ShaderEntry.GetUncompressedSize()));
+	FRHICreateShaderDesc CreateShaderDesc = FRHICreateShaderDesc(MakeArrayView(ShaderCode, ShaderEntry.GetUncompressedSize()), this);
 
 	switch (ShaderEntry.GetFrequency())
 	{
@@ -2509,7 +2509,15 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 		Ar << Version;
 		if (Version == CurrentVersion)
 		{
-			FIoStoreShaderCodeArchive* Library = new FIoStoreShaderCodeArchive(InPlatform, InLibraryName, InIoDispatcher);
+			FIoStoreShaderCodeArchive* Library;
+			if (IoStoreShaderCodeArchiveFactory)
+			{
+				Library = IoStoreShaderCodeArchiveFactory(InPlatform, InLibraryName, InIoDispatcher);
+			}
+			else
+			{
+				Library = new FIoStoreShaderCodeArchive(InPlatform, InLibraryName, InIoDispatcher);
+			}
 			Ar << Library->Header;
 			{
 				const uint32 HashSize = FMath::Min<uint32>(0x10000, 1u << FMath::CeilLogTwo(Library->Header.ShaderMapHashes.Num()));
@@ -2563,6 +2571,13 @@ FIoStoreShaderCodeArchive* FIoStoreShaderCodeArchive::Create(EShaderPlatform InP
 	return nullptr;
 }
 
+FIoStoreShaderCodeArchive::FCreateIoStoreShaderCodeArchiveDelegate FIoStoreShaderCodeArchive::IoStoreShaderCodeArchiveFactory;
+
+void FIoStoreShaderCodeArchive::RegisterIoStoreShaderCodeArchiveFactory(FCreateIoStoreShaderCodeArchiveDelegate InFactory)
+{
+	IoStoreShaderCodeArchiveFactory = MoveTemp(InFactory);
+}
+
 FIoStoreShaderCodeArchive::FIoStoreShaderCodeArchive(EShaderPlatform InPlatform, const FString& InLibraryName, FIoDispatcher& InIoDispatcher)
 	: FRHIShaderLibrary(InPlatform, InLibraryName)
 	, IoDispatcher(InIoDispatcher)
@@ -2573,6 +2588,17 @@ FIoStoreShaderCodeArchive::~FIoStoreShaderCodeArchive()
 {
 	DEC_DWORD_STAT_BY(STAT_Shaders_ShaderResourceMemory, GetSizeBytes());
 	Teardown();
+}
+
+void FIoStoreShaderCodeArchive::OnCloseShaderCode()
+{
+	// Release shader group data now since the backing IoStore memory is about to be unmounted.
+	// The preload entries themselves are kept alive and will be cleaned up in Teardown().
+	FWriteScopeLock Lock(PreloadedShaderGroupsLock);
+	for (TMap<int32, FShaderGroupPreloadEntry*>::TIterator Iter(PreloadedShaderGroups); Iter; ++Iter)
+	{
+		Iter.Value()->ShaderGroupData.Reset();
+	}
 }
 
 void FIoStoreShaderCodeArchive::Teardown()
@@ -3152,15 +3178,23 @@ TRefCountPtr<FRHIShader> FIoStoreShaderCodeArchive::CreateShader(int32 ShaderInd
 	{
 		ShaderCode += ShaderEntry.UncompressedOffsetInGroup;
 	}
-	FRHICreateShaderDesc CreateShaderDesc = IsGroupCompressed
-		? FRHICreateShaderDesc(MakeArrayView(ShaderCode, Header.GetShaderUncompressedSize(ShaderIndex)))
-		: FRHICreateShaderDesc(
+	auto MakeCreateShaderDesc = [this, IsGroupCompressed, ShaderCode, ShaderIndex, PreloadEntryPtr]() -> FRHICreateShaderDesc
+	{
+		if (IsGroupCompressed)
+		{
+			return FRHICreateShaderDesc(MakeArrayView(ShaderCode, Header.GetShaderUncompressedSize(ShaderIndex)), this);
+		}
+		OnShaderGroupDataOwnerCreated();
+		return FRHICreateShaderDesc(
 			MakeArrayView(ShaderCode, Header.GetShaderUncompressedSize(ShaderIndex)),
-			[ShaderGroupDataSharedPtr = PreloadEntryPtr->ShaderGroupData](void*)
+			[this, ShaderGroupDataSharedPtr = PreloadEntryPtr->ShaderGroupData](void*)
 			{
 				// ShaderGroupDataSharedPtr will be released when this lambda is destroyed
-			}
-		);
+				OnShaderGroupDataOwnerReleased();
+			},
+			this);
+	};
+	FRHICreateShaderDesc CreateShaderDesc = MakeCreateShaderDesc();
 	
 	switch (ShaderEntry.Frequency)
 	{

@@ -63,6 +63,9 @@ struct FMetalShaderData
     /** CRC & Len for name disambiguation */
     uint32 SourceLen = 0;
     uint32 SourceCRC = 0;
+
+    /** Unique identifier for the owning FRHIShaderLibrary, used to scope the compiled shader cache per library. 0 if no library. */
+    uint64 LibrarySeed = 0;
     
     // this is the compiler shader
     MTLFunctionPtr Function;
@@ -97,6 +100,16 @@ public:
 
 	void Init(const FRHICreateShaderDesc& CreateShaderDesc, FMetalCodeHeader& Header, MTLLibraryPtr InLibrary, bool bBinaryCompiled = false, bool bUseExtendedCodeSection = false);
 	void Destroy();
+
+	/** Releases MTLFunction and MTLLibrary references. Called during shader library teardown to free Metal objects
+	 *  while the FRHIShader may still be alive (held by materials, PSO cache, etc.). */
+	virtual void ReleaseMetalObjects()
+	{
+		FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed);
+		GetMetalCompiledShaderCache().Remove(Key);
+		Library.reset();
+		Function.reset();
+	}
 
 	virtual FString GetFunctionName()
 	{
@@ -223,14 +236,17 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 
 	Library = InLibrary;
 
-	bool bNeedsCompiling = false;
-	
-	FMetalCompiledShaderKey Key(Header.SourceLen, Header.SourceCRC, bIsExtendedBytecode);
+	LibrarySeed = reinterpret_cast<uint64>(CreateShaderDesc.Library);
 
-	Function = GetMetalCompiledShaderCache().FindRef(Key);
+	bool bNeedsCompiling = false;
+
+	FMetalCompiledShaderKey Key(Header.SourceLen, Header.SourceCRC, bIsExtendedBytecode, LibrarySeed);
+
+	FCachedCompiledShader CachedShader = GetMetalCompiledShaderCache().Find(Key);
+	Function = CachedShader.Function;
 	if (!Library && Function)
 	{
-		Library = GetMetalCompiledShaderCache().FindLibrary(Function);
+		Library = CachedShader.Library;
 	}
 	else
 	{
@@ -251,13 +267,28 @@ void TMetalBaseShader<BaseResourceType, ShaderType>::Init(const FRHICreateShader
 				// Archived shaders should never get in here.
 				check(!(Header.CompileFlags & (1 << CFLAG_Archive)) || BufferSize > 0);
 				dispatch_data_t GCDBuffer;
-				if (CreateShaderDesc.Owner.IsValid())
+				if (CreateShaderDesc.CodeOwner.IsValid())
 				{
 					// Hold a reference until the MTLLibrary is done using it
-					__block auto OwnerCopy = CreateShaderDesc.Owner;
+					__block auto OwnerCopy = CreateShaderDesc.CodeOwner;
 					GCDBuffer = dispatch_data_create(SourceCode, BufferSize, nil, ^{
 						OwnerCopy.Reset();
 					});
+
+					// Append seed data after the metallib content to prevent Metal's
+					// newLibrary cache from returning a cached library. Metal's cache key appears
+					// to be based on the full dispatch_data bytes, so appending unique data
+					// ensures each library is treated as distinct.
+					if (LibrarySeed != 0)
+					{
+						uint64* SeedData = new uint64;
+						*SeedData = LibrarySeed;
+						dispatch_data_t SeedBuffer = dispatch_data_create(SeedData, sizeof(uint64), nil, ^{ delete SeedData; });
+						dispatch_data_t CombinedBuffer = dispatch_data_create_concat(GCDBuffer, SeedBuffer);
+						dispatch_release(GCDBuffer);
+						dispatch_release(SeedBuffer);
+						GCDBuffer = CombinedBuffer;
+					}
 				}
 				else
 				{
@@ -434,8 +465,8 @@ MTLFunctionPtr TMetalBaseShader<BaseResourceType, ShaderType>::GetCompiledFuncti
     if (!Func || bNeedToRecreateFunction)
 	{
 		// Find the existing compiled shader in the cache.
-		FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode);
-		Func = Function = GetMetalCompiledShaderCache().FindRef(Key);
+		FMetalCompiledShaderKey Key(SourceLen, SourceCRC, bIsExtendedBytecode, LibrarySeed);
+		Func = Function = GetMetalCompiledShaderCache().Find(Key).Function;
 
         if (bNeedToRecreateFunction)
         {

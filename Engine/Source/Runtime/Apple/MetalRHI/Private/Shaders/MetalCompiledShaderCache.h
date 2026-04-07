@@ -7,50 +7,35 @@
 #pragma once
 
 #include "MetalCompiledShaderKey.h"
-#include "Misc/ScopeRWLock.h"
+#include "Containers/StripedMap.h"
 #include "MetalRHIPrivate.h"
+
+struct FCachedCompiledShader
+{
+	MTLFunctionPtr Function;
+	MTLLibraryPtr Library;
+};
 
 struct FMetalCompiledShaderCache
 {
 public:
-	FMetalCompiledShaderCache()
+	FCachedCompiledShader Find(FMetalCompiledShaderKey const& Key)
 	{
-		// VOID
-	}
-
-	~FMetalCompiledShaderCache()
-	{
-		// VOID
-	}
-
-	MTLFunctionPtr FindRef(FMetalCompiledShaderKey const& Key)
-	{
-		FRWScopeLock ScopedLock(Lock, SLT_ReadOnly);
-        MTLFunctionPtr Func = Cache.FindRef(Key);
-		return Func;
-	}
-
-	MTLLibraryPtr FindLibrary(MTLFunctionPtr Function)
-	{
-		FRWScopeLock ScopedLock(Lock, SLT_ReadOnly);
-        MTLLibraryPtr Lib = LibCache.FindRef(Function->functionType());
-		return Lib;
+		return Cache.FindRef(Key);
 	}
 
 	void Add(FMetalCompiledShaderKey Key, MTLLibraryPtr Lib, MTLFunctionPtr Function)
 	{
-		FRWScopeLock ScopedLock(Lock, SLT_Write);
-		if (Cache.FindRef(Key).get() == nullptr)
-		{
-			Cache.Add(Key, Function);
-			LibCache.Add(Function->functionType(), Lib);
-		}
+		Cache.FindOrProduce(Key, [&]() { return FCachedCompiledShader{ Function, Lib }; });
+	}
+
+	void Remove(FMetalCompiledShaderKey const& Key)
+	{
+		Cache.Remove(Key);
 	}
 
 private:
-	FRWLock Lock;
-	TMap<FMetalCompiledShaderKey, MTLFunctionPtr> Cache;
-	TMap<MTL::FunctionType, MTLLibraryPtr> LibCache;
+	TStripedMap<32, FMetalCompiledShaderKey, FCachedCompiledShader> Cache;
 };
 
 extern FMetalCompiledShaderCache& GetMetalCompiledShaderCache();

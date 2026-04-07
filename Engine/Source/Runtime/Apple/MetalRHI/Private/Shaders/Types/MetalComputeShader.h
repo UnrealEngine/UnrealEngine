@@ -21,6 +21,9 @@ public:
 	FMetalComputeShader(FMetalDevice& Device, const FRHICreateShaderDesc& CreateShaderDesc, MTLLibraryPtr InLibrary);
 	virtual ~FMetalComputeShader();
 
+	// Release the Metal Pipeline.
+	virtual void ReleaseMetalObjects() override;
+
 	FMetalShaderPipelinePtr GetPipeline();
     MTLFunctionPtr GetFunction();
 

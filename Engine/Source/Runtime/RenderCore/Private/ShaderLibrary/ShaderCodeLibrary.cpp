@@ -82,7 +82,7 @@ namespace UE::ShaderLibrary::Private
 	using ESaveToDiskSortOrder = ShaderCodeArchive::ESaveToDiskSortOrder;
 
 	static FDelegateHandle OnPakFileMountedDelegateHandle;
-	static FDelegateHandle OnPakFileUnmountedDelegateHandle;
+	static FDelegateHandle OnPakFileUnmountingDelegateHandle;
 	static FDelegateHandle OnPluginMountedDelegateHandle;
 	static FDelegateHandle OnPluginUnmountedDelegateHandle;
 
@@ -242,7 +242,7 @@ namespace UE::ShaderLibrary::Private
 			}
 		}
 
-		void OnPakFileUnmounted(const FMountedPakFileInfo& MountInfo, const FString& Directory)
+		void OnPakFileUnmounting(const FMountedPakFileInfo& MountInfo, const FString& Directory)
 		{
 			FShaderLibraryChunkInfo ChunkInfo = GetLibraryChunkInfo(MountInfo);
 			if (GetPresentChunks().Contains(ChunkInfo.ChunkId))
@@ -1300,10 +1300,10 @@ public:
 		});
 	}
 
-	void OnPakFileUnmounted(const UE::ShaderLibrary::Private::FMountedPakFileInfo& MountInfo)
+	void OnPakFileUnmounting(const UE::ShaderLibrary::Private::FMountedPakFileInfo& MountInfo)
 	{
 		PakFileStateChangeInternal(FShaderPipelineCache::Closed, [&MountInfo](UE::ShaderLibrary::Private::FNamedShaderLibrary* InNamedShaderLibrary) {
-			InNamedShaderLibrary->OnPakFileUnmounted(MountInfo, InNamedShaderLibrary->BaseDirectory);
+			InNamedShaderLibrary->OnPakFileUnmounting(MountInfo, InNamedShaderLibrary->BaseDirectory);
 		});
 	}
 
@@ -2203,11 +2203,11 @@ static void FShaderLibraryPakFileMountedCallback(const IPakFile& PakFile)
 	}
 }
 
-static void FShaderLibraryPakFileUnmountedCallback(const IPakFile& PakFile)
+static void FShaderLibraryPakFileUnmountingCallback(const IPakFile& PakFile)
 {
 	using namespace UE::ShaderLibrary::Private;
 
-	UE_LOG(LogShaderLibrary, Verbose, TEXT("ShaderCodeLibraryPakFileUnmountedCallback: PakFile '%s' (chunk index %d, root '%s') unmounted"), *PakFile.PakGetPakFilename(), PakFile.PakGetPakchunkIndex(), *PakFile.PakGetMountPoint());
+	UE_LOG(LogShaderLibrary, Verbose, TEXT("ShaderCodeLibraryPakFileUnmountingCallback: PakFile '%s' (chunk index %d, root '%s') unmounting"), *PakFile.PakGetPakFilename(), PakFile.PakGetPakchunkIndex(), *PakFile.PakGetMountPoint());
 
 	FMountedPakFileInfo PakFileInfo(PakFile);
 	{
@@ -2218,7 +2218,7 @@ static void FShaderLibraryPakFileUnmountedCallback(const IPakFile& PakFile)
 	// If shaderlibrary has not yet been initialized, report the chunk as pending
 	if (FShaderLibrariesCollection::Impl)
 	{
-		FShaderLibrariesCollection::Impl->OnPakFileUnmounted(PakFileInfo);
+		FShaderLibrariesCollection::Impl->OnPakFileUnmounting(PakFileInfo);
 	}
 	else
 	{
@@ -2230,7 +2230,7 @@ void FShaderCodeLibrary::PreInit()
 {
 	// add a callback for opening later chunks
 	UE::ShaderLibrary::Private::OnPakFileMountedDelegateHandle = FCoreDelegates::GetOnPakFileMounted2().AddStatic(&FShaderLibraryPakFileMountedCallback);
-	UE::ShaderLibrary::Private::OnPakFileUnmountedDelegateHandle = FCoreDelegates::GetOnPakFileUnmounted().AddStatic(&FShaderLibraryPakFileUnmountedCallback);
+	UE::ShaderLibrary::Private::OnPakFileUnmountingDelegateHandle = FCoreDelegates::GetOnPakFileUnmounting().AddStatic(&FShaderLibraryPakFileUnmountingCallback);
 }
 
 void FShaderCodeLibrary::InitForRuntime(EShaderPlatform ShaderPlatform)
@@ -2304,10 +2304,10 @@ void FShaderCodeLibrary::Shutdown()
 		FCoreDelegates::GetOnPakFileMounted2().Remove(UE::ShaderLibrary::Private::OnPakFileMountedDelegateHandle);
 		UE::ShaderLibrary::Private::OnPakFileMountedDelegateHandle.Reset();
 	}
-	if (UE::ShaderLibrary::Private::OnPakFileUnmountedDelegateHandle.IsValid())
+	if (UE::ShaderLibrary::Private::OnPakFileUnmountingDelegateHandle.IsValid())
 	{
-		FCoreDelegates::GetOnPakFileUnmounted().Remove(UE::ShaderLibrary::Private::OnPakFileUnmountedDelegateHandle);
-		UE::ShaderLibrary::Private::OnPakFileUnmountedDelegateHandle.Reset();
+		FCoreDelegates::GetOnPakFileUnmounting().Remove(UE::ShaderLibrary::Private::OnPakFileUnmountingDelegateHandle);
+		UE::ShaderLibrary::Private::OnPakFileUnmountingDelegateHandle.Reset();
 	}
 	if (UE::ShaderLibrary::Private::OnPluginMountedDelegateHandle.IsValid())
 	{
@@ -3107,6 +3107,8 @@ void UE::ShaderLibrary::Private::FNamedShaderLibrary::CloseShaderCode(const FStr
 			{
 				LogShaderLibraryInstanceState(LibraryInstance, *Library, TEXT("Released"));
 
+				// Give the FRHIShaderLibrary an opportunity to do cleanup before we unmount the pak file at the end of the frame.
+				LibraryInstance->Library->OnCloseShaderCode();
 				// Defer the actual deletion of the shader library instance to the end of a frame, since some RHI resources might still hold on to their shaders in the current frame.
 				FDeferredShaderLibraryInstanceDeleter::Get().EnqueueRelease(MoveTemp(Components[Index]));
 

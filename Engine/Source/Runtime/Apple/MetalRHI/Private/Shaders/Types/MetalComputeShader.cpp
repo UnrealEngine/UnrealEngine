@@ -44,6 +44,12 @@ FMetalComputeShader::~FMetalComputeShader()
     }
 }
 
+void FMetalComputeShader::ReleaseMetalObjects()
+{
+	Pipeline.Reset();
+	TMetalBaseShader::ReleaseMetalObjects();
+}
+
 FMetalShaderPipelinePtr FMetalComputeShader::GetPipeline()
 {
 	FScopeLock Lock(&PipelineCS);
