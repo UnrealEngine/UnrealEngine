@@ -518,6 +518,8 @@ namespace UnrealBuildTool
 		{
 			CompileEnvironment.Definitions.Add("PLATFORM_LINUX=1");
 			CompileEnvironment.Definitions.Add("PLATFORM_UNIX=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_LINUX=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_UNIX=1");
 
 			CompileEnvironment.Definitions.Add("LINUX=1"); // For libOGG
 

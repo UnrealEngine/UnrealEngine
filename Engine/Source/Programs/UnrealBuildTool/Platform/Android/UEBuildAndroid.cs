@@ -487,6 +487,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("_UNICODE");
 
 			CompileEnvironment.Definitions.Add("PLATFORM_ANDROID=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_ANDROID=1");
 			CompileEnvironment.Definitions.Add("ANDROID=1");
 
 			CompileEnvironment.Definitions.Add("WITH_EDITOR=0");
@@ -531,6 +532,7 @@ namespace UnrealBuildTool
 			CompileEnvironment.Definitions.Add("_UNICODE");
 
 			CompileEnvironment.Definitions.Add("PLATFORM_ANDROID=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_ANDROID=1");
 			CompileEnvironment.Definitions.Add("ANDROID=1");
 
 			CompileEnvironment.Definitions.Add("WITH_EDITOR=0");

@@ -2014,6 +2014,8 @@ namespace UnrealBuildTool
 
 			CompileEnvironment.Definitions.Add("PLATFORM_WINDOWS=1");
 			CompileEnvironment.Definitions.Add("PLATFORM_MICROSOFT=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_WINDOWS=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_MICROSOFT=1");
 
 			string? OverridePlatformHeaderName = GetOverridePlatformHeaderName();
 			if (!String.IsNullOrEmpty(OverridePlatformHeaderName))

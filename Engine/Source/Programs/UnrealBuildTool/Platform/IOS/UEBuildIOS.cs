@@ -1074,6 +1074,7 @@ namespace UnrealBuildTool
 			}
 
 			CompileEnvironment.Definitions.Add("PLATFORM_IOS=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_IOS=1");
 			// set a define that is _only_ on iPhones, and not AppleTV, etc
 			if (Target.Platform == UnrealTargetPlatform.IOS)
 			{

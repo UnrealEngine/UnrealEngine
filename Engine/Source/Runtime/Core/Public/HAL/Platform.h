@@ -67,6 +67,34 @@
 	#define PLATFORM_MICROSOFT 0
 #endif
 
+#if !defined(UE_PLATFORM_WINDOWS)
+	#define UE_PLATFORM_WINDOWS 0
+#endif
+#if !defined(UE_PLATFORM_MAC)
+	#define UE_PLATFORM_MAC 0
+#endif
+#if !defined(UE_PLATFORM_IOS)
+	#define UE_PLATFORM_IOS 0
+#endif
+#if !defined(UE_PLATFORM_TVOS)
+	#define UE_PLATFORM_TVOS 0
+#endif
+#if !defined(UE_PLATFORM_ANDROID)
+	#define UE_PLATFORM_ANDROID 0
+#endif
+#if !defined(UE_PLATFORM_APPLE)
+	#define UE_PLATFORM_APPLE 0
+#endif
+#if !defined(UE_PLATFORM_LINUX)
+	#define UE_PLATFORM_LINUX 0
+#endif
+#if !defined(UE_PLATFORM_UNIX)
+	#define UE_PLATFORM_UNIX 0
+#endif
+#if !defined(UE_PLATFORM_MICROSOFT)
+	#define UE_PLATFORM_MICROSOFT 0
+#endif
+
 // Platform specific compiler pre-setup.
 #include "PreprocessorHelpers.h"
 #include COMPILED_PLATFORM_HEADER(PlatformCompilerPreSetup.h)

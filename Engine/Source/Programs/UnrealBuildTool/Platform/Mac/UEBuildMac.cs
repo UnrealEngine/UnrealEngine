@@ -462,6 +462,7 @@ namespace UnrealBuildTool
 			base.SetUpEnvironment(Target, CompileEnvironment, LinkEnvironment);
 
 			CompileEnvironment.Definitions.Add("PLATFORM_MAC=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_MAC=1");
 
 			if (Target.MacPlatform.bEnableRayTracing && Target.Type != TargetType.Server)
 			{
