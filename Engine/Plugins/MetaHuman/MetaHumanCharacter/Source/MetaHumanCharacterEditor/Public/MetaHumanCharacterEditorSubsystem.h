@@ -1681,9 +1681,12 @@ public:
 	/* Cancels any async mesh import process */
 	void CancelMeshAsyncProcess(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter);
 
-	/* Commit the target mesh keypoints to the character */
-	void CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints);
-	
+	/* Commit the target mesh keypoints to the character (filters out preset keypoints, only commits Custom) */
+	void CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints, const TMap<FName, EKeyPointType>& InKeyPointTypes);
+
+	/* Get preset keypoints from MetaHumanCreator API (body or head) without committing them */
+	TMap<FName, int32> GetPresetBodyKeyPoints(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
+
 	/**
 	 * @brief Blueprint exposed version of the ConformBody functions
 	 *

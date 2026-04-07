@@ -23,6 +23,7 @@
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
 #include "ToolTargetManager.h"
 #include "Utility/ScriptableToolContextObjects.h"
+#include "BaseBehaviors/ClickDragBehavior.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorMeshImportTool"
 
@@ -429,6 +430,17 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
 	OwnerTool->OnCharacterStateChanged(bRebuildKeyPoints);
 }
 
+void UMetaHumanCharacterEditorMeshImportToolProperties::UpdateKeyPointVisibility()
+{
+	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
+	if (OwnerTool && OwnerTool->KeyPointsMechanic3D)
+	{
+		OwnerTool->KeyPointsMechanic3D->bShowCustomKeyPoints = bShowCustomKeyPoints;
+		OwnerTool->KeyPointsMechanic3D->bShowPresetBodyKeyPoints = bShowPresetKeyPoints;
+		OwnerTool->KeyPointsMechanic3D->UpdateKeyPointManipulatorsVisibility();
+	}
+}
+
 bool UMetaHumanCharacterEditorMeshImportToolProperties::GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const
 {
 	switch (InErrorCode)
@@ -633,8 +645,6 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 	
 	KeyPointsMechanic3D = NewObject<UMeshTarget3DKeyPointMechanic>(this);
 	KeyPointsMechanic3D->Setup(this);
-	KeyPointsMechanic3D->SetCharacterManipulatorsVisibility(MeshImportProperties->bShowMHKeyPoints);
-	KeyPointsMechanic3D->SetTargetManipulatorsVisibility(MeshImportProperties->bShowCustomKeyPoints);
 	KeyPointsMechanic3D->SetManipulatorsScale(MeshImportProperties->KeyPointsScale);
 
 	ContourMechanic = NewObject<UMeshTargetContourMechanic>(this);
@@ -677,6 +687,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 	
 	OnTargetMeshChange();
 
+	MeshImportProperties->UpdateKeyPointVisibility();
+
 	// Update shortcuts in viewport client
 	FViewport* Viewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
 	FMetaHumanCharacterViewportClient* MetaHumanCharacterViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
@@ -694,8 +706,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 	// Update MH Materials
 	if(MeshImportProperties->bUseGrayMaterialOnMesh)
 	{
-		// if this bUseGrayMaterialOnMesh is true then we will already have material applied via OnTargetMeshChange() function
-		MeshTargetScene->SetMaterialTranslucency(MeshImportProperties->MeshTranslucency);
+		// Apply material settings on tool setup (also applied when mesh changes via OnTargetMeshChange())
+		MeshTargetScene->SetMaterialTranslucency(1.0f - MeshImportProperties->MeshOpacity);
 		MeshTargetScene->SetMaterialColor(MeshImportProperties->MeshColor);
 	}
 
@@ -705,8 +717,8 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 
 		LastUsedPreviewMaterial = MetaHumanCharacter->PreviewMaterialType;
 		Subsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, EMetaHumanCharacterSkinPreviewMaterial::Gray);
-			
-		Subsystem->UpdateTranslucencyOnActor(MetaHumanCharacter, MeshImportProperties->MetaHumanTranslucency);
+
+		Subsystem->UpdateTranslucencyOnActor(MetaHumanCharacter, 1.0f - MeshImportProperties->MetaHumanOpacity);
 		Subsystem->UpdateMatcapMaterialColorOnActor(MetaHumanCharacter, MeshImportProperties->MetaHumanMeshColor);
 		Subsystem->SetGuideTexturesOnActor(MetaHumanCharacter, MeshImportProperties->bUseGuidesTextureOnMetaHuman);
 	}
@@ -732,6 +744,40 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		}
 	}
 
+	// Register right-click drag behavior for keypoint interaction.
+    // Left-click (from base class) handles character mesh; both require Ctrl to create/remove keypoints.
+    ULocalClickDragInputBehavior* RightClickBehavior = NewObject<ULocalClickDragInputBehavior>(this);
+    RightClickBehavior->SetUseRightMouseButton();
+
+    RightClickBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos) -> FInputRayHit
+    {
+        FHitResult OutHit;
+        if (HitTest(PressPos.WorldRay, OutHit))
+        {
+            return FInputRayHit(OutHit.Distance);
+        }
+        return FInputRayHit();
+    };
+
+    RightClickBehavior->OnClickPressFunc = [this](const FInputDeviceRay& PressPos)
+    {
+        LastWorldRay = PressPos.WorldRay;
+        KeyPointsMechanic3D->OnBeginDrag(GetCtrlToggle(), /*bRightClick=*/true);
+    };
+
+    RightClickBehavior->OnClickDragFunc = [this](const FInputDeviceRay& DragPos)
+    {
+        LastWorldRay = DragPos.WorldRay;
+    };
+
+    RightClickBehavior->OnClickReleaseFunc = [this](const FInputDeviceRay& ReleasePos)
+    {
+        LastWorldRay = ReleasePos.WorldRay;
+        KeyPointsMechanic3D->OnEndDrag(LastHitResult);
+    };
+
+    RightClickBehavior->Initialize();
+    AddInputBehavior(RightClickBehavior);
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutdownType)
@@ -875,7 +921,8 @@ bool UMetaHumanCharacterEditorMeshImportTool::HitTest(const FRay& InRay, FHitRes
 
 void UMetaHumanCharacterEditorMeshImportTool::OnBeginDrag(const FRay& InRay)
 {
-	KeyPointsMechanic3D->OnBeginDrag(GetCtrlToggle());
+	// This function handles the left click only by default behavior
+	KeyPointsMechanic3D->OnBeginDrag(GetCtrlToggle(), /*bIsRightClick*/false);
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::OnUpdateDrag(const FRay& InRay)
@@ -911,7 +958,7 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 		if (MeshImportProperties->bUseGrayMaterialOnMesh)
 		{
 			MeshTargetScene->SetTargetTranslucentMaterial();
-			MeshTargetScene->SetMaterialTranslucency(MeshImportProperties->MeshTranslucency);
+			MeshTargetScene->SetMaterialTranslucency(1.0f - MeshImportProperties->MeshOpacity);
 			MeshTargetScene->SetMaterialColor(MeshImportProperties->MeshColor);
 		}
 		else
@@ -936,7 +983,7 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 			LastUsedPreviewMaterial = MetaHumanCharacter->PreviewMaterialType;
 			Subsystem->UpdateCharacterPreviewMaterial(MetaHumanCharacter, EMetaHumanCharacterSkinPreviewMaterial::Gray);
 
-			Subsystem->UpdateTranslucencyOnActor(MetaHumanCharacter, MeshImportProperties->MetaHumanTranslucency);
+			Subsystem->UpdateTranslucencyOnActor(MetaHumanCharacter, 1.0f - MeshImportProperties->MetaHumanOpacity);
 			Subsystem->UpdateMatcapMaterialColorOnActor(MetaHumanCharacter, MeshImportProperties->MetaHumanMeshColor);
 			Subsystem->SetGuideTexturesOnActor(MetaHumanCharacter, MeshImportProperties->bUseGuidesTextureOnMetaHuman);
 		}
@@ -948,13 +995,13 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 			}
 		}
 	}
-	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshTranslucency))
+	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshOpacity))
 	{
-		MeshTargetScene->SetMaterialTranslucency(MeshImportProperties->MeshTranslucency);
+		MeshTargetScene->SetMaterialTranslucency(1.0f - MeshImportProperties->MeshOpacity);
 	}
-	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanTranslucency))
+	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanOpacity))
 	{
-		Subsystem->UpdateTranslucencyOnActor(MetaHumanCharacter, MeshImportProperties->MetaHumanTranslucency);
+		UMetaHumanCharacterEditorSubsystem::Get()->UpdateTranslucencyOnActor(MetaHumanCharacter, 1.0f - MeshImportProperties->MetaHumanOpacity);
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshColor))
 	{
@@ -1015,15 +1062,7 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 		const bool bEvaluatePose = !MeshImportProperties->bShowBodyModelAPose;
 		BodyState->SetEvaluatePose(bEvaluatePose);
 		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->GetFaceState(MetaHumanCharacter);
-		MeshTargetScene->BuildCharacterDynamicMeshes(BodyState->GetVerticesAndVertexNormals().Vertices, FaceState->Evaluate().Vertices, MeshImportProperties->bShowBodyModelMesh);	
-	}
-	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowMHKeyPoints))
-	{
-		KeyPointsMechanic3D->SetCharacterManipulatorsVisibility(MeshImportProperties->bShowMHKeyPoints);
-	}
-	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowCustomKeyPoints))
-	{
-		KeyPointsMechanic3D->SetTargetManipulatorsVisibility(MeshImportProperties->bShowCustomKeyPoints);
+		MeshTargetScene->BuildCharacterDynamicMeshes(BodyState->GetVerticesAndVertexNormals().Vertices, FaceState->Evaluate().Vertices, MeshImportProperties->bShowBodyModelMesh);
 	}
 	else if(InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowMetaHumanAPose))
 	{
@@ -1048,6 +1087,11 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 	else if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MHKeyPointsColor))
 	{
 		KeyPointsMechanic3D->SetCharacterManipulatorsColor(MeshImportProperties->MHKeyPointsColor);
+	}
+	else if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowCustomKeyPoints) ||
+			 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowPresetKeyPoints))
+	{
+		MeshImportProperties->UpdateKeyPointVisibility();
 	}
 
 	UpdateMeshLocationFromOffset();
@@ -1154,11 +1198,20 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshChange()
 	}
 	
 	SlowTask.EnterProgressFrame(1.0f, LOCTEXT("InitializingKeyPoints", "Initializing key points..."));
+
 	if (bTargetMeshesBuilt)
 	{
+		// Apply material settings when mesh is changed
+		if (MeshImportProperties->bUseGrayMaterialOnMesh)
+		{
+			MeshTargetScene->SetMaterialTranslucency(1.0f - MeshImportProperties->MeshOpacity);
+			MeshTargetScene->SetMaterialColor(MeshImportProperties->MeshColor);
+		}
+
 		Initialize3DKeyPoints();
 		
 		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SettingTargetPose", "Setting target pose..."));
+
 		FMetaHumanCharacterTargetMeshKey TargetMeshKey = MeshImportProperties->GetTargetMeshKey();
 		UMetaHumanCharacterEditorSubsystem::Get()->SetToTargetPosedState(MetaHumanCharacter, TargetMeshKey);
 	}

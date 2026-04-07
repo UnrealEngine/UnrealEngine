@@ -4,6 +4,14 @@
 
 #include "MetaHumanCharacterTargetKeyPoints.generated.h"
 
+UENUM()
+enum class EKeyPointType : uint8
+{
+	Custom,    
+	PresetMH, 
+	PresetTarget  
+};
+
 USTRUCT()
 struct FMetaHumanCharacterTargetKeyPoints
 {

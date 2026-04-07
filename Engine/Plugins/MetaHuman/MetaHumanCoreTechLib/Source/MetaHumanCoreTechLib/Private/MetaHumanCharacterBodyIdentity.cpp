@@ -1595,6 +1595,27 @@ TArray<PhysicsBodyVolume> FMetaHumanCharacterBodyIdentity::FState::GetPhysicsBod
 	return OutPhysicsBodyVolumes;
 }
 
+TMap<FName, int32> FMetaHumanCharacterBodyIdentity::FState::GetPresetBodyKeyPoints() const
+{
+	check(Impl);
+	check(Impl->MHCBodyAPI);
+	
+	TMap<FName, int32> PresetKeyPoints;
+
+	// Get preset keypoints from the BodyShapeEditor API
+	const std::vector<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::Keypoint>& ApiKeypoints = Impl->MHCBodyAPI->GetDefaultKeypoints();
+
+	// Convert to UE format, and use new names for UE purposes
+	int32 KeypointCounter = 1;
+	for (const auto& Keypoint : ApiKeypoints)
+	{
+		FName KeypointName = FName(*FString::Printf(TEXT("P%d"), KeypointCounter++));
+		PresetKeyPoints.Add(KeypointName, Keypoint.index);
+	}
+
+	return PresetKeyPoints;
+}
+
 int32 FMetaHumanCharacterBodyIdentity::GetNumLOD0MeshVertices(bool bInCombined) const
 {
 	check(Impl);

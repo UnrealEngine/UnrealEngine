@@ -1225,7 +1225,8 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
 	TargetMeshKey.BodyMesh = TSoftObjectPtr<UObject>(BodyArchetypeMesh);
 	FMetaHumanCharacterTargetKeyPoints KeyPoints;
-	MetaHumanCharacterSubsystem->CommitTargetMeshKeypoints(Character, TargetMeshKey, KeyPoints);
+	TMap<FName, EKeyPointType> KeyPointTypes;
+	MetaHumanCharacterSubsystem->CommitTargetMeshKeypoints(Character, TargetMeshKey, KeyPoints, KeyPointTypes);
 	
 	TArray<FVector3f> BodyVertices;
 	TArray<int32> BodyVertexIndices;

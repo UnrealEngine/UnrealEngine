@@ -248,6 +248,9 @@ public:
 	/* Get the list of physics volumes for a joint */
 	UE_API TArray<PhysicsBodyVolume> GetPhysicsBodyVolumes(const FName& InJointName) const;
 
+	/* Get preset body keypoints from the body archetype */
+	UE_API TMap<FName, int32> GetPresetBodyKeyPoints() const;
+
 	friend class FMetaHumanCharacterBodyIdentity;
 	friend class FMetaHumanCharacterIdentity;
 

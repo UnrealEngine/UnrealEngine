@@ -29,7 +29,11 @@ struct FKeyPointData
 	
 	UPROPERTY()
 	TArray<FVector> ManipulatorPositions;
-	
+
+	// Track type for each keypoint
+	UPROPERTY()
+	TMap<FName, EKeyPointType> KeyPointTypes;
+
 	void Initialize(const FMetaHumanCharacterTargetKeyPoints& InCharacterTargetKeyPoints);
 		
 	bool KeyPointIndexExists(const FName& InName) const;
@@ -41,6 +45,7 @@ struct FKeyPointData
 	void AddTargetKeyPoint(const FName& InName, bool bInIsHead, const FVector& InTargetWorldPosition, const FTransform& InWorldToLocalTransform);
 	void AddCharacterKeyPoint(const FName& InName, int32 InCharacterVertexID, bool bInIsHead, const FVector& InCharacterPointPosition);
 	void RemoveKeyPoint(int32 InManipulatorIndex);
+	void RemoveAllCustomKeyPoints();
 
 	void CopyToKeyPointCorrespondences(TMap<int32, FVector3f>& OutKeyPointCorrespondences) const;	
 	bool GetKeyPointNameForManipulatorIndex(int32 InManipulatorIndex, FName& OutKeyPointName) const;
@@ -79,14 +84,12 @@ public:
 
 	void DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI);
 	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
-	void SetCharacterManipulatorsVisibility(bool bVisible);
-	void SetTargetManipulatorsVisibility(bool bVisible);
 	void SetCharacterManipulatorsColor(FLinearColor InColor);
 	void SetTargetManipulatorsColor(FLinearColor InColor);
 	void SetManipulatorsScale(float Scale);
 
 	virtual bool HitTest(const FRay& InRay, FHitResult& OutHit);	
-	virtual void OnBeginDrag(bool bCtrlModifier);
+	virtual void OnBeginDrag(bool bCtrlModifier, bool bIsRightClick);
 	virtual bool OnEndDrag(const FMetaHumanTargetHitResult& InHitResult);
 	
 	bool IsDraggingManipulator() const;
@@ -94,17 +97,25 @@ public:
 	void UpdateDraggingManipulatorPosition(const FMetaHumanTargetHitResult& InHitResult);
 
 	void UpdateComponentTransform();
-	void UpdateCharacterManipulatorPositions(const TArray<FVector3f>& InBodyVertices, 
+	void UpdateCharacterManipulatorPositions(const TArray<FVector3f>& InBodyVertices,
 		const TArray<FVector3f>& InFaceVertices,
 		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState);
 
+	// Visibility control
+	void UpdateKeyPointManipulatorsVisibility();
+
+	// Visibility flags
+	bool bShowCustomKeyPoints = true;
+	bool bShowPresetBodyKeyPoints = false;
+
 protected:
+	bool ShouldShowKeyPoint(const FName& KeyPointName) const;
+
 	virtual void CreateManipulator(const FVector& InPosition, bool bInIsCharacter);
 	virtual UStaticMesh* GetManipulatorMesh(bool bInIsCharacterMesh) const;
 	virtual UMaterialInterface* GetManipulatorMaterial(bool bInIsCharacterMaterial) const;
 	virtual float GetManipulatorScale() const;
 	
-	bool IsManipulatorVisible(const FSceneView* InSceneView, int32 InManipulatorIndex) const;
 	void SelectManipulator(int32 InManipulatorIndex);
 	void SetHoveredManipulator(int32 InManipulatorIndex);
 	void SetDraggingManipulator(int32 InManipulatorIndex);
@@ -139,7 +150,9 @@ protected:
 	
 	bool bIsInitialized = false;
 	bool bCtrlToggledOnBeginDrag = false;
+	bool bIsRightClick = false;
 	FMetaHumanCharacterTargetKeyPoints BeginDragTargetKeyPoints;
+	TMap<FName, EKeyPointType> BeginDragKeyPointTypes;
 
 	// Index of the manipulator hovering
 	int32 HoveredManipulator = INDEX_NONE;
@@ -152,7 +165,6 @@ protected:
 	
 	FTransform TargetBodyComponentTransform;
 	FTransform TargetHeadComponentTransform;
-	
-	bool bCharacterManipulatorsVisible = true;
-	bool bTargetManipulatorsVisible = true;
+
+	float CurrentManipulatorScale = 1.f;
  };

@@ -229,18 +229,18 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 		[
 			SNew(SVerticalBox)
 
-			// Body Mesh 
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				CreatePropertyDefaultWidget(BodyMeshProperty->GetDisplayNameText(), BodyMeshProperty, MeshImportProperties, this)
-			]
-
-			// Head Mesh 
+			// Head Mesh
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
 				CreatePropertyDefaultWidget(HeadMeshProperty->GetDisplayNameText(), HeadMeshProperty, MeshImportProperties, this)
+			]
+
+			// Body Mesh
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertyDefaultWidget(BodyMeshProperty->GetDisplayNameText(), BodyMeshProperty, MeshImportProperties, this)
 			]
 		];
 
@@ -256,12 +256,12 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 	}
 
 	FProperty* UseGrayMaterialProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGrayMaterialOnMesh));
-	FProperty* TranslucencyProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshTranslucency));
+	FProperty* OpacityProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshOpacity));
 	FProperty* MeshOffsetProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshOffset));
 	FProperty* MeshColorProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshColor));
 
-	TSharedRef<SWidget> TranslucencyWidget = CreatePropertySpinBoxWidget(TranslucencyProperty->GetDisplayNameText(), TranslucencyProperty, MeshImportProperties);
-	TranslucencyWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]()
+	TSharedRef<SWidget> OpacityWidget = CreatePropertySpinBoxWidget(OpacityProperty->GetDisplayNameText(), OpacityProperty, MeshImportProperties);
+	OpacityWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]()
     {
 		return MeshImportProperties && MeshImportProperties->bUseGrayMaterialOnMesh;
 	}));
@@ -294,11 +294,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				CreatePropertyCheckBoxWidget(UseGrayMaterialProperty->GetDisplayNameText(), UseGrayMaterialProperty, MeshImportProperties)
 			]
 
-			// Mesh Translucency
+			// Mesh Opacity
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				TranslucencyWidget
+				OpacityWidget
 			]
 
 			// Mesh Color
@@ -322,12 +322,12 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 
 	FProperty* UseGrayMaterialProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGrayMaterialOnMetaHuman));
 	FProperty* ShowGuidesProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGuidesTextureOnMetaHuman));
-	FProperty* TranslucencyProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanTranslucency));
+	FProperty* OpacityProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanOpacity));
 	FProperty* MeshColorProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanMeshColor));
 	FProperty* OverlayProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, Overlay));
 
-	TSharedRef<SWidget> MetaHumanTranslucencyWidget = CreatePropertySpinBoxWidget(TranslucencyProperty->GetDisplayNameText(), TranslucencyProperty, MeshImportProperties);
-	MetaHumanTranslucencyWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]()
+	TSharedRef<SWidget> MetaHumanOpacityWidget = CreatePropertySpinBoxWidget(OpacityProperty->GetDisplayNameText(), OpacityProperty, MeshImportProperties);
+	MetaHumanOpacityWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]()
 	{
 		return MeshImportProperties && MeshImportProperties->bUseGrayMaterialOnMetaHuman;
 	}));
@@ -372,11 +372,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				ShowGuidesWidget
 			]
 
-			// MetaHuman Translucency
+			// MetaHuman Opacity
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				MetaHumanTranslucencyWidget
+				MetaHumanOpacityWidget
 			]
 
 			// Mesh Color
@@ -462,9 +462,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 		return SNullWidget::NullWidget;
 	}
 
-	FProperty* ShowPresetKeyPointsProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowPresetKeyPoints));
 	FProperty* ShowCustomKeyPointsProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowCustomKeyPoints));
-	FProperty* ShowMHKeyPointsProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowMHKeyPoints));
+	FProperty* ShowPresetBodyKeyPointsProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowPresetKeyPoints));
 	FProperty* CustomKeyPointsColorProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, CustomKeyPointsColor));
 	FProperty* MHKeyPointsColorProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MHKeyPointsColor));
 	FProperty* KeyPointsScaleProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, KeyPointsScale));
@@ -477,13 +476,6 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 		[
 			SNew(SVerticalBox)
 
-			// Show Preset Key Points
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				CreatePropertyCheckBoxWidget(ShowPresetKeyPointsProperty->GetDisplayNameText(), ShowPresetKeyPointsProperty, MeshImportProperties)
-			]
-
 			// Show Custom Key Points
 			+ SVerticalBox::Slot()
 			.AutoHeight()
@@ -491,11 +483,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				CreatePropertyCheckBoxWidget(ShowCustomKeyPointsProperty->GetDisplayNameText(), ShowCustomKeyPointsProperty, MeshImportProperties)
 			]
 
-			// Show MetaHuman Key Points
+			// Show Preset Body Key Points
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertyCheckBoxWidget(ShowMHKeyPointsProperty->GetDisplayNameText(), ShowMHKeyPointsProperty, MeshImportProperties)
+				CreatePropertyCheckBoxWidget(ShowPresetBodyKeyPointsProperty->GetDisplayNameText(), ShowPresetBodyKeyPointsProperty, MeshImportProperties)
 			]
 
 			// Custom Key Points Color

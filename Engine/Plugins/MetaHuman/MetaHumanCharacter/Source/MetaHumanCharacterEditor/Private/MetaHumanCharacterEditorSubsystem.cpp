@@ -7394,14 +7394,58 @@ void UMetaHumanCharacterEditorSubsystem::CancelMeshAsyncProcess(TNotNull<UMetaHu
 	}
 }
 
-void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints)
+void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints, const TMap<FName, EKeyPointType>& InKeyPointTypes)
 {
+	// We only commit Custom type keypoints which are user defined
+	FMetaHumanCharacterTargetKeyPoints UserKeyPointsOnly;
+
+	// Filter character body keypoints - only keep Custom
+	for (const TPair<FName, int32>& Pair : InTargetMeshKeyPoints.CharacterBodyVertexIndexes)
+	{
+		const EKeyPointType* Type = InKeyPointTypes.Find(Pair.Key);
+		if (Type && *Type == EKeyPointType::Custom)
+		{
+			UserKeyPointsOnly.CharacterBodyVertexIndexes.Add(Pair);
+		}
+	}
+
+	// Filter character head keypoints - only keep Custom
+	for (const TPair<FName, int32>& Pair : InTargetMeshKeyPoints.CharacterHeadVertexIndexes)
+	{
+		const EKeyPointType* Type = InKeyPointTypes.Find(Pair.Key);
+		if (Type && *Type == EKeyPointType::Custom)
+		{
+			UserKeyPointsOnly.CharacterHeadVertexIndexes.Add(Pair);
+		}
+	}
+
+	// We should always commit all target positions because these are user created
+	UserKeyPointsOnly.TargetBodyPositions = InTargetMeshKeyPoints.TargetBodyPositions;
+	UserKeyPointsOnly.TargetHeadPositions = InTargetMeshKeyPoints.TargetHeadPositions;
+
 	FMetaHumanCharacterTargetKeyPoints& TargetKeyPoints = InMetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.FindOrAdd(InTargetMeshKey);
-	TargetKeyPoints = InTargetMeshKeyPoints;
+	TargetKeyPoints = UserKeyPointsOnly;
 	InMetaHumanCharacter->MarkPackageDirty();
-	
+
 	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
-	CharacterData->OnBodyStateChangedDelegate.Broadcast();
+}
+
+TMap<FName, int32> UMetaHumanCharacterEditorSubsystem::GetPresetBodyKeyPoints(TNotNull<const UMetaHumanCharacter*> InCharacter) const
+{
+	TMap<FName, int32> PresetKeyPoints;
+
+	// Get character data from map
+	const TSharedRef<FMetaHumanCharacterEditorData>* CharacterDataPtr = CharacterDataMap.Find(InCharacter);
+	if (!CharacterDataPtr)
+	{
+		UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("GetPresetKeyPoints: Character data not found"));
+		return PresetKeyPoints;
+	}
+
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> BodyState = (*CharacterDataPtr)->BodyState;
+	PresetKeyPoints = BodyState->GetPresetBodyKeyPoints();
+
+	return PresetKeyPoints;
 }
 
 bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)

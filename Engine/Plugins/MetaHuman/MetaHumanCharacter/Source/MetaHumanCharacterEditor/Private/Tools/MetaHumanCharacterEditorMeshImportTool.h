@@ -83,7 +83,7 @@ public:
 	FVector MeshOffset = {0.0, 0.0, 0.0};
 
 	UPROPERTY(EditAnywhere, DisplayName = "Matcap", Category = "Visualization | Custom Mesh")
-	bool bUseGrayMaterialOnMesh = false;
+	bool bUseGrayMaterialOnMesh = true;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Facial Tracking")
 	bool bShowFacialTracking = false;
@@ -101,10 +101,10 @@ public:
 	float TrackingPointsSize = 4.f;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
-	float MeshTranslucency = 0.6f;
+	float MeshOpacity = 1.f;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
-	FLinearColor MeshColor = FLinearColor(0.045, 0.045,0.045, 1);
+	FLinearColor MeshColor = FLinearColor(0.25f, 0.325f, 1.0f, 1.0f);
 
 	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float BodyDelta = 1.0f;
@@ -119,16 +119,16 @@ public:
 	FRefinementSettings RefinementSettings;
 
 	UPROPERTY(EditAnywhere, DisplayName = "Matcap", Category = "Visualization | MetaHuman")
-	bool bUseGrayMaterialOnMetaHuman = false;
+	bool bUseGrayMaterialOnMetaHuman = true;
 
 	UPROPERTY(EditAnywhere, DisplayName = "Guides Texture", Category = "Visualization | MetaHuman")
-	bool bUseGuidesTextureOnMetaHuman = false;
+	bool bUseGuidesTextureOnMetaHuman = true;
 
 	UPROPERTY(EditAnywhere, DisplayName = "Mesh Color", Category = "Visualization | MetaHuman")
 	FLinearColor MetaHumanMeshColor = FLinearColor(0.045, 0.045, 0.045, 1);
 
-	UPROPERTY(EditAnywhere, DisplayName = "Translucency", Category = "Visualization | MetaHuman", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
-	float MetaHumanTranslucency = 0.0f;
+	UPROPERTY(EditAnywhere, DisplayName = "Opacity", Category = "Visualization | MetaHuman", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
+	float MetaHumanOpacity = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | MetaHuman")
 	EMetaHumanCharacterOverlay Overlay = EMetaHumanCharacterOverlay::NoOverlay;
@@ -143,13 +143,11 @@ public:
 	bool bShowMetaHumanAPose = false;
 
 	UPROPERTY(EditAnywhere, Category = "Key Points")
-	bool bShowPresetKeyPoints = true;
-
-	UPROPERTY(EditAnywhere, Category = "Key Points")
 	bool bShowCustomKeyPoints = true;
 
-	UPROPERTY(EditAnywhere, DisplayName = "Show MH Key Points", Category = "Key Points")
-	bool bShowMHKeyPoints = true;
+	UPROPERTY(EditAnywhere, Category = "Key Points")
+	bool bShowPresetKeyPoints = false;
+
 
 	UPROPERTY(EditAnywhere, Category = "Key Points")
 	FLinearColor CustomKeyPointsColor = FLinearColor::White;
@@ -184,7 +182,9 @@ public:
 	bool CanTrackFace() const;
 	void ResetBody();
 	void ResetHead();
-	
+
+	void UpdateKeyPointVisibility();
+
 private:
 	bool GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const;
 	void DisplayError(const FText& InErrorMessage) const;
@@ -258,7 +258,6 @@ private:
 	FDelegateHandle OnAsyncConformCompleteDelegateHandle;
 	FDelegateHandle OnBodyStateChangedDelegateHandle;
 	FDelegateHandle OnPreviewMaterialChangedFromGrayDelagateHandle;
-	FDelegateHandle OnScaleAndAlignmentCompletedDelegateHandle;
 
 	TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState> PreConformBodyState;
 	TSharedPtr<const FMetaHumanCharacterIdentity::FState> PreConformFaceState;
