@@ -21,6 +21,6 @@ class UDNAAssetUserData: public UAssetUserData
 	GENERATED_BODY()
 public:
 
-	UPROPERTY(EditAnywhere, Category = "Asset", meta = (DisplayName = "DNA"))
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Asset", meta = (DisplayName = "DNA"))
 	TObjectPtr<UDNA> DNAAsset;
 };

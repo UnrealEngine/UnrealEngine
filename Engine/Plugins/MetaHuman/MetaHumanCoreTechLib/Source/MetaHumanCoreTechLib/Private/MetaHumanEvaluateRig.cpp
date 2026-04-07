@@ -20,9 +20,15 @@ namespace Wrappers
 		Impl = MakePimpl<Private>();
 	}
 
+	bool FMetaHumanEvaluateRig::SetRigDNA(UDNA* InDNA)
+	{
+		// UDNA stores IDNAReader as TSharedPtr, get it and unwrap to dna::Reader*
+		return Impl->API.LoadDNA(InDNA->GetDNAReader()->Unwrap());
+	}
 
 	bool FMetaHumanEvaluateRig::SetRigDNA(UDNAAsset* InDNAAsset)
 	{
+		// Legacy path - still supported but deprecated
 		dna::FReader Reader(InDNAAsset);
 		return Impl->API.LoadDNA(&Reader);
 	}

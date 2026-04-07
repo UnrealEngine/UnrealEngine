@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "DNA.h"
 #include "DNAAsset.h"
 
 #define UE_API METAHUMANCORETECHLIB_API
@@ -26,11 +27,19 @@ namespace UE
 
 			/**
 			 * Set the DNA of the rig to be evaluated
-			 * @param[in] InDNAAsset: the DNAAsset containing the rig to be evaluated
-			 * @returns true if the DNAAsset is set successfully, false otherwise
+			 * @param[in] InDNA: the UDNA asset containing the rig to be evaluated
+			 * @returns true if the DNA is set successfully, false otherwise
 			 */
-            UE_API bool SetRigDNA(UDNAAsset* InDNAAsset);
+			UE_API bool SetRigDNA(UDNA* InDNA);
 
+			/**
+			 * Set the DNA of the rig to be evaluated (deprecated - use UDNA instead)
+			 * @param[in] InDNAAsset: the legacy DNAAsset containing the rig to be evaluated
+			 * @returns true if the DNAAsset is set successfully, false otherwise
+			 * @deprecated Use SetRigDNA(UDNA*) instead
+			 */
+			UE_DEPRECATED(5.8, "Use SetRigDNA(UDNA*) instead")
+			UE_API bool SetRigDNA(UDNAAsset* InDNAAsset);
 
 			/**
 			 * Return whether the rig DNA has been set for the class

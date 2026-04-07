@@ -32,11 +32,21 @@ class UE_API UEvaluateRig : public UObject
 
 public:
 
-	// set the rig DNA
+	// Set the rig DNA from UDNA asset
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|EvaluateRig")
+	bool SetRigDNAFromAsset(UDNA* InDNA)
+	{
+		return EvaluateRig.SetRigDNA(InDNA);
+	}
+
+	// Set the rig DNA from legacy DNAAsset (deprecated - use UDNA instead)
+	UE_DEPRECATED(5.8, "Use SetRigDNAFromAsset(UDNA*) instead")
+	UFUNCTION(BlueprintCallable, Category = "MetaHuman|EvaluateRig", meta = (DeprecatedFunction, DeprecationMessage = "Use SetRigDNAFromAsset with UDNA asset instead"))
 	bool SetRigDNA(UDNAAsset* InDNAAsset)
 	{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		return EvaluateRig.SetRigDNA(InDNAAsset);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	// evaluate the passed in raw controls for the specified mesh indices and lod, returning the evaluated vertices for each mesh in OutMeshVertices. Note that only valid raw control names will be set in the rig
