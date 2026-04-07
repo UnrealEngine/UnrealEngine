@@ -277,8 +277,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FInnerLUTParameters, )
 	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb0)
 	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb1)
 	SHADER_PARAMETER(FVector3f, LimitingXYZToRgb2)
-	SHADER_PARAMETER(float, HDRPaperWhiteRatio)
-	SHADER_PARAMETER(float, InvHDRPaperWhiteRatio)
+	SHADER_PARAMETER(float, TotalSceneColorMultiplier)
 	SHADER_PARAMETER(uint32, TonemappingMethod)
 	SHADER_PARAMETER_STRUCT_INCLUDE(FTonemapperOutputDeviceParameters, OutputDevice)
 END_SHADER_PARAMETER_STRUCT()
@@ -626,8 +625,7 @@ struct FCachedInnerLUTSettings
 		);
 
 		const float HDRPaperWhiteRatio = ViewFamily.RenderTarget->GetHDRPaperWhiteInNits() / 203.f;
-		UPDATE_CACHE_SETTINGS(Parameters.HDRPaperWhiteRatio, HDRPaperWhiteRatio, bHasChanged);
-		UPDATE_CACHE_SETTINGS(Parameters.InvHDRPaperWhiteRatio, 1.f / HDRPaperWhiteRatio, bHasChanged);
+		UPDATE_CACHE_SETTINGS(Parameters.TotalSceneColorMultiplier, HDRPaperWhiteRatio * TonemapperParams.ACESSceneColorMultiplier, bHasChanged);
 
 		UPDATE_CACHE_SETTINGS(Parameters.TonemappingMethod, static_cast<uint32>(GetTonemappingMethod(Settings)), bHasChanged);
 	}
@@ -788,24 +786,25 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 
 	check(OutputTexture);
 
+	const bool bOutputDeviceSRGB = (CachedLUTSettings.Parameters.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
+	FRDGTextureRef InnerTexture;
+
 	const ETonemappingMethod TonemappingMethod = static_cast<ETonemappingMethod>(CachedInnerLUTSettings.Parameters.TonemappingMethod);
 	const bool bNeedsInnerTonemappingLUT =
 		(TonemappingMethod == ETonemappingMethod::StandardACES) ||
 		((TonemappingMethod == ETonemappingMethod::Filmic) && CachedInnerLUTSettings.Parameters.OutputDevice.OutputMaxLuminance > 100.f);
-	const int32 InnerLUTTextureSize = bNeedsInnerTonemappingLUT ? InnerLUTSize : 1;
-	FRDGTextureRef InnerTexture = TryRegisterExternalTexture(GraphBuilder,
-		View.GetInnerTonemappingLUT(GraphBuilder.RHICmdList, InnerLUTTextureSize, bUseFloatOutput));
-
-	const bool bOutputDeviceSRGB = (CachedLUTSettings.Parameters.OutputDevice.OutputDevice == (uint32)EDisplayOutputFormat::SDR_sRGB);
-	if (bHasInnerChanged || !InnerTexture || CVarLUTInnerUpdateEveryFrame.GetValueOnRenderThread())
+	if (bNeedsInnerTonemappingLUT)
 	{
-		if (bNeedsInnerTonemappingLUT)
+		InnerTexture = TryRegisterExternalTexture(GraphBuilder,
+			View.GetInnerTonemappingLUT(GraphBuilder.RHICmdList, InnerLUTSize, bUseFloatOutput));
+
+		if (bHasInnerChanged || !InnerTexture || CVarLUTInnerUpdateEveryFrame.GetValueOnRenderThread())
 		{
 			// View doesn't support a persistent LUT, so create a temporary one.
 			if (!InnerTexture)
 			{
 				InnerTexture = GraphBuilder.CreateTexture(
-					Translate(FSceneViewState::CreateLUTRenderTarget(InnerLUTTextureSize, bUseFloatOutput, TEXT("CombineLUTs_Inner"))),
+					Translate(FSceneViewState::CreateLUTRenderTarget(InnerLUTSize, bUseFloatOutput, TEXT("CombineLUTs_Inner"))),
 					TEXT("CombineLUTs_Inner"));
 			}
 
@@ -832,6 +831,11 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 				FIntVector(GroupSize, GroupSize, GroupSize));
 		}
 	}
+	else
+	{
+		View.ClearInnerTonemappingLUT();
+		InnerTexture = RegisterExternalTexture(GraphBuilder, GBlackVolumeTexture->GetTextureRHI(), TEXT("CombineLUTs_Inner_Fallback"));
+	}
 
 	FLUTBlenderCS::FPermutationDomain PermutationVector;
 	PermutationVector.Set<FLUTBlenderCS::FBlendCount>(LocalCount);
@@ -839,9 +843,7 @@ FRDGTextureRef AddCombineLUTPass(FRDGBuilder& GraphBuilder, const FViewInfo& Vie
 
 	FLUTBlenderCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FLUTBlenderCS::FParameters>();
 	PassParameters->CombineLUT = CachedLUTSettings.Parameters;
-	PassParameters->InnerLUT = bNeedsInnerTonemappingLUT
-		? InnerTexture
-		: RegisterExternalTexture(GraphBuilder, GBlackVolumeTexture->GetTextureRHI(), TEXT("CombineLUTs_Inner_Fallback"));
+	PassParameters->InnerLUT = InnerTexture;
 	PassParameters->InnerLUTSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 	PassParameters->InvLUTSizeMinusOne = 1.f / (LUTSize - 1);
 	PassParameters->RWOutputTexture = GraphBuilder.CreateUAV(OutputTexture);

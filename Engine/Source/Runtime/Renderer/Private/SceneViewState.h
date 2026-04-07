@@ -681,6 +681,11 @@ public:
 		return CombinedLUTRenderTarget.GetReference();
 	}
 
+	void ClearInnerTonemappingLUT()
+	{
+		InnerLUTRenderTarget.SafeRelease();
+	}
+
 	FSubstrateViewDebugData& GetSubstrateViewDebugData()
 	{
 		return SubstrateViewDebugData;

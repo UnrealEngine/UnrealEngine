@@ -27,8 +27,7 @@ uint OutputDevice;
 uint OutputGamut;
 float OutputMaxLuminance;
 
-float HDRPaperWhiteRatio;
-float InvHDRPaperWhiteRatio;
+float TotalSceneColorMultiplier;
 
 float4 ACESMinMaxData;
 float4 ACESMidData;
@@ -113,9 +112,9 @@ float4 DeviceEncodingOnlyCommonPS(
 		// TODO: The display limiting color space should be user-exposed as part of display characterization.
 		FColorSpace LimitingColorSpace = GetColorSpace(TONEMAPPER_GAMUT_Rec2020_D65);
 		float3 ODTColor = ACESOutputTransform(
-			FilmColor * ACESSceneColorMultiplier,
+			FilmColor * TotalSceneColorMultiplier,
 			(float3x3)WorkingColorSpace.ToAP0,
-			OutputMaxLuminance * InvHDRPaperWhiteRatio,
+			OutputMaxLuminance,
 			ACESReachTable,
 			ACESGamutTable,
 			ACESGammaTable,
@@ -123,7 +122,6 @@ float4 DeviceEncodingOnlyCommonPS(
 			LimitingColorSpace.RGBtoXYZ,
 			LimitingColorSpace.XYZtoRGB,
 			EncodingColorSpace);
-		ODTColor *= HDRPaperWhiteRatio;
 #else
 		FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);
 		float3 ODTColor = ACESOutputTransform( FilmColor, (float3x3)WorkingColorSpace.ToAP0, AcesParams);
@@ -141,9 +139,9 @@ float4 DeviceEncodingOnlyCommonPS(
 		// TODO: The display limiting color space should be user-exposed as part of display characterization.
 		FColorSpace LimitingColorSpace = GetColorSpace(TONEMAPPER_GAMUT_Rec2020_D65);
 		float3 ODTColor = ACESOutputTransform(
-			FilmColor * ACESSceneColorMultiplier,
+			FilmColor * TotalSceneColorMultiplier,
 			(float3x3)WorkingColorSpace.ToAP0,
-			OutputMaxLuminance * InvHDRPaperWhiteRatio,
+			OutputMaxLuminance,
 			ACESReachTable,
 			ACESGamutTable,
 			ACESGammaTable,
@@ -151,7 +149,6 @@ float4 DeviceEncodingOnlyCommonPS(
 			LimitingColorSpace.RGBtoXYZ,
 			LimitingColorSpace.XYZtoRGB,
 			GetColorSpace(TONEMAPPER_GAMUT_sRGB_D65));
-		ODTColor *= HDRPaperWhiteRatio;
 		OutDeviceColor = ODTColor / UE_SCRGB_WHITE_NITS;
 #else
 		FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);

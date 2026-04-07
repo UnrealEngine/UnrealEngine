@@ -1835,6 +1835,8 @@ public:
 	/** Gets the other rendertarget that will be populated by CombineLUTS post process */
 	IPooledRenderTarget* GetInnerTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput) const;
 
+	void ClearInnerTonemappingLUT() const;
+
 	bool IsFirstInFamily() const
 	{
 		return Family->Views[0] == this;

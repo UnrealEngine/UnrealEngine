@@ -45,8 +45,7 @@ uint OutputDevice;
 uint OutputGamut;
 float OutputMaxLuminance;
 
-float HDRPaperWhiteRatio;
-float InvHDRPaperWhiteRatio;
+float TotalSceneColorMultiplier;
 
 uint GetOutputDevice()
 {
@@ -61,15 +60,13 @@ float3 ComputeOutputACES(
 	float3 GradedColor,
 	float3x3 LimitingRgbToXYZ,
 	float3x3 LimitingXYZToRgb,
-	float3x3 AP1_2_Output,
-	float bSDR)
+	float3x3 AP1_2_Output)
 {
 #if USE_ACES_2
-	float PaperMaxLuminance = lerp(OutputMaxLuminance * InvHDRPaperWhiteRatio, OutputMaxLuminance, bSDR);
 	float3 ODTColor = ACESOutputTransform(
-		GradedColor * ACESSceneColorMultiplier,
+		GradedColor * TotalSceneColorMultiplier,
 		(float3x3)WorkingColorSpace.ToAP0,
-		PaperMaxLuminance,
+		OutputMaxLuminance,
 		ACESReachTable,
 		ACESGamutTable,
 		ACESGammaTable,
@@ -77,7 +74,6 @@ float3 ComputeOutputACES(
 		LimitingRgbToXYZ,
 		LimitingXYZToRgb,
 		GetColorSpace(OutputGamut));
-	ODTColor = lerp(ODTColor * HDRPaperWhiteRatio, ODTColor, bSDR);
 	return ODTColor;
 #else
 	FACESTonemapParams AcesParams = ComputeACESTonemapParams(ACESMinMaxData, ACESMidData, ACESCoefsLow_0, ACESCoefsHigh_0, ACESCoefsLow_4, ACESCoefsHigh_4, ACESSceneColorMultiplier, ACESGamutCompression);
@@ -126,19 +122,18 @@ float4 MethodLUTsCommon(float3 LUTEncodedColor)
 	}
 
 	const float3x3 AP1_2_Output = OutputGamutMappingMatrix(OutputGamut);
-	float bSDR = step(OutputMaxLuminance, LinearToNitsScale);
-	float3 OutputGamutColor = ComputeOutputACES(GradedColor, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output, bSDR);
+	float3 OutputGamutColor = ComputeOutputACES(GradedColor, GetLimitingRgbToXYZ(), GetLimitingXYZToRgb(), AP1_2_Output);
 
 	BRANCH
-	if (bSDR)
+	if (OutputMaxLuminance > LinearToNitsScale)
 	{
-		OutputGamutColor = saturate(OutputGamutColor * LinearToNitsScaleInverse);
-		OutputGamutColor = LinearToSrgb(OutputGamutColor);
+		OutputGamutColor = clamp(OutputGamutColor, 0., UE_PQ_WHITE_NITS);
+		OutputGamutColor = LinearToST2084(OutputGamutColor);
 	}
 	else
 	{
-		OutputGamutColor = clamp(OutputGamutColor, 0., 10000.);
-		OutputGamutColor = LinearToST2084(OutputGamutColor);
+		OutputGamutColor = saturate(OutputGamutColor * LinearToNitsScaleInverse);
+		OutputGamutColor = LinearToSrgb(OutputGamutColor);
 	}
 
 	return float4(OutputGamutColor, 0.);
