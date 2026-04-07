@@ -4,7 +4,6 @@
 
 #include "DesktopPlatformModule.h"
 #include "Framework/Application/SlateApplication.h"
-#include "Framework/MultiBox/MultiBoxBuilder.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
@@ -15,23 +14,6 @@
 
 namespace UE::Insights::LoadingProfiler
 {
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// FLoadingProfilerMenuBuilder
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FLoadingProfilerMenuBuilder::AddMenuEntry(FMenuBuilder& MenuBuilder, const TSharedPtr< FUICommandInfo >& UICommandInfo, const FUIAction& UIAction)
-{
-	MenuBuilder.AddMenuEntry
-	(
-		UICommandInfo->GetLabel(),
-		UICommandInfo->GetDescription(),
-		UICommandInfo->GetIcon(),
-		UIAction,
-		NAME_None,
-		UICommandInfo->GetUserInterfaceType()
-	);
-}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // FLoadingProfilerCommands
@@ -94,47 +76,12 @@ UE_ENABLE_OPTIMIZATION_SHIP
 // Toggle Commands
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#define IMPLEMENT_TOGGLE_COMMAND(CmdName, IsEnabled, SetIsEnabled) \
-	\
-	void FLoadingProfilerActionManager::Map_##CmdName##_Global()\
-	{\
-		This->CommandList->MapAction(This->GetCommands().CmdName, CmdName##_Custom());\
-	}\
-	\
-	const FUIAction FLoadingProfilerActionManager::CmdName##_Custom() \
-	{\
-		FUIAction UIAction;\
-		UIAction.ExecuteAction = FExecuteAction::CreateRaw(this, &FLoadingProfilerActionManager::CmdName##_Execute);\
-		UIAction.CanExecuteAction = FCanExecuteAction::CreateRaw(this, &FLoadingProfilerActionManager::CmdName##_CanExecute);\
-		UIAction.GetActionCheckState = FGetActionCheckState::CreateRaw(this, &FLoadingProfilerActionManager::CmdName##_GetCheckState);\
-		return UIAction;\
-	}\
-	\
-	void FLoadingProfilerActionManager::CmdName##_Execute()\
-	{\
-		const bool b##IsEnabled = !This->IsEnabled();\
-		This->SetIsEnabled(b##IsEnabled);\
-	}\
-	\
-	bool FLoadingProfilerActionManager::CmdName##_CanExecute() const\
-	{\
-		return FInsightsManager::Get()->GetSession().IsValid();\
-	}\
-	\
-	ECheckBoxState FLoadingProfilerActionManager::CmdName##_GetCheckState() const\
-	{\
-		const bool b##IsEnabled = This->IsEnabled();\
-		return b##IsEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;\
-	}
-
-IMPLEMENT_TOGGLE_COMMAND(ToggleTimingViewVisibility, IsTimingViewVisible, ShowHideTimingView)
-IMPLEMENT_TOGGLE_COMMAND(ToggleEventAggregationTreeViewVisibility, IsEventAggregationTreeViewVisible, ShowHideEventAggregationTreeView)
-IMPLEMENT_TOGGLE_COMMAND(ToggleObjectTypeAggregationTreeViewVisibility, IsObjectTypeAggregationTreeViewVisible, ShowHideObjectTypeAggregationTreeView)
-IMPLEMENT_TOGGLE_COMMAND(TogglePackageDetailsTreeViewVisibility, IsPackageDetailsTreeViewVisible, ShowHidePackageDetailsTreeView)
-IMPLEMENT_TOGGLE_COMMAND(ToggleExportDetailsTreeViewVisibility, IsExportDetailsTreeViewVisible, ShowHideExportDetailsTreeView)
-IMPLEMENT_TOGGLE_COMMAND(ToggleRequestsTreeViewVisibility, IsRequestsTreeViewVisible, ShowHideRequestsTreeView)
-
-#undef IMPLEMENT_TOGGLE_COMMAND
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FLoadingProfilerActionManager, This, ToggleTimingViewVisibility, IsTimingViewVisible, ShowHideTimingView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FLoadingProfilerActionManager, This, ToggleEventAggregationTreeViewVisibility, IsEventAggregationTreeViewVisible, ShowHideEventAggregationTreeView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FLoadingProfilerActionManager, This, ToggleObjectTypeAggregationTreeViewVisibility, IsObjectTypeAggregationTreeViewVisible, ShowHideObjectTypeAggregationTreeView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FLoadingProfilerActionManager, This, TogglePackageDetailsTreeViewVisibility, IsPackageDetailsTreeViewVisible, ShowHidePackageDetailsTreeView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FLoadingProfilerActionManager, This, ToggleExportDetailsTreeViewVisibility, IsExportDetailsTreeViewVisible, ShowHideExportDetailsTreeView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FLoadingProfilerActionManager, This, ToggleRequestsTreeViewVisibility, IsRequestsTreeViewVisible, ShowHideRequestsTreeView)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

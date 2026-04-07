@@ -142,8 +142,8 @@ FObjectProfilerManager::~FObjectProfilerManager()
 
 void FObjectProfilerManager::BindCommands()
 {
-	ActionManager.Map_ToggleObjectTableTreeViewVisibility_Global();
-	ActionManager.Map_ToggleObjectDetailsViewVisibility_Global();
+	ActionManager.Map_ToggleObjectTableTreeViewVisibility();
+	ActionManager.Map_ToggleObjectDetailsViewVisibility();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

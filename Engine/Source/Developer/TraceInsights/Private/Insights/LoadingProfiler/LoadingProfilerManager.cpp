@@ -129,12 +129,12 @@ FLoadingProfilerManager::~FLoadingProfilerManager()
 
 void FLoadingProfilerManager::BindCommands()
 {
-	ActionManager.Map_ToggleTimingViewVisibility_Global();
-	ActionManager.Map_ToggleEventAggregationTreeViewVisibility_Global();
-	ActionManager.Map_ToggleObjectTypeAggregationTreeViewVisibility_Global();
-	ActionManager.Map_TogglePackageDetailsTreeViewVisibility_Global();
-	ActionManager.Map_ToggleExportDetailsTreeViewVisibility_Global();
-	ActionManager.Map_ToggleRequestsTreeViewVisibility_Global();
+	ActionManager.Map_ToggleTimingViewVisibility();
+	ActionManager.Map_ToggleEventAggregationTreeViewVisibility();
+	ActionManager.Map_ToggleObjectTypeAggregationTreeViewVisibility();
+	ActionManager.Map_TogglePackageDetailsTreeViewVisibility();
+	ActionManager.Map_ToggleExportDetailsTreeViewVisibility();
+	ActionManager.Map_ToggleRequestsTreeViewVisibility();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

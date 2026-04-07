@@ -60,43 +60,8 @@ UE_ENABLE_OPTIMIZATION_SHIP
 // Toggle Commands
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#define IMPLEMENT_TOGGLE_COMMAND(CmdName, IsEnabled, SetIsEnabled) \
-	\
-	void FObjectProfilerActionManager::Map_##CmdName##_Global()\
-	{\
-		This->CommandList->MapAction(This->GetCommands().CmdName, CmdName##_Custom());\
-	}\
-	\
-	const FUIAction FObjectProfilerActionManager::CmdName##_Custom() \
-	{\
-		FUIAction UIAction;\
-		UIAction.ExecuteAction = FExecuteAction::CreateRaw(this, &FObjectProfilerActionManager::CmdName##_Execute);\
-		UIAction.CanExecuteAction = FCanExecuteAction::CreateRaw(this, &FObjectProfilerActionManager::CmdName##_CanExecute);\
-		UIAction.GetActionCheckState = FGetActionCheckState::CreateRaw(this, &FObjectProfilerActionManager::CmdName##_GetCheckState);\
-		return UIAction;\
-	}\
-	\
-	void FObjectProfilerActionManager::CmdName##_Execute()\
-	{\
-		const bool b##IsEnabled = !This->IsEnabled();\
-		This->SetIsEnabled(b##IsEnabled);\
-	}\
-	\
-	bool FObjectProfilerActionManager::CmdName##_CanExecute() const\
-	{\
-		return FInsightsManager::Get()->GetSession().IsValid();\
-	}\
-	\
-	ECheckBoxState FObjectProfilerActionManager::CmdName##_GetCheckState() const\
-	{\
-		const bool b##IsEnabled = This->IsEnabled();\
-		return b##IsEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;\
-	}
-
-IMPLEMENT_TOGGLE_COMMAND(ToggleObjectTableTreeViewVisibility, IsObjectTableTreeViewVisible, ShowHideObjectTableTreeView)
-IMPLEMENT_TOGGLE_COMMAND(ToggleObjectDetailsViewVisibility, IsObjectDetailsViewVisible, ShowHideObjectDetailsView)
-
-#undef IMPLEMENT_TOGGLE_COMMAND
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FObjectProfilerActionManager, This, ToggleObjectTableTreeViewVisibility, IsObjectTableTreeViewVisible, ShowHideObjectTableTreeView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FObjectProfilerActionManager, This, ToggleObjectDetailsViewVisibility, IsObjectDetailsViewVisible, ShowHideObjectDetailsView)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

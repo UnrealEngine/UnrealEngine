@@ -158,14 +158,14 @@ FTimingProfilerManager::~FTimingProfilerManager()
 
 void FTimingProfilerManager::BindCommands()
 {
-	ActionManager.Map_ToggleFramesTrackVisibility_Global();
-	ActionManager.Map_ToggleTimingViewVisibility_Global();
-	ActionManager.Map_ToggleTimersViewVisibility_Global();
-	ActionManager.Map_ToggleCallersTreeViewVisibility_Global();
-	ActionManager.Map_ToggleCalleesTreeViewVisibility_Global();
-	ActionManager.Map_ToggleStatsCountersViewVisibility_Global();
-	ActionManager.Map_ToggleLogViewVisibility_Global();
-	ActionManager.Map_ToggleModulesViewVisibility_Global();
+	ActionManager.Map_ToggleFramesTrackVisibility();
+	ActionManager.Map_ToggleTimingViewVisibility();
+	ActionManager.Map_ToggleTimersViewVisibility();
+	ActionManager.Map_ToggleCallersTreeViewVisibility();
+	ActionManager.Map_ToggleCalleesTreeViewVisibility();
+	ActionManager.Map_ToggleStatsCountersViewVisibility();
+	ActionManager.Map_ToggleLogViewVisibility();
+	ActionManager.Map_ToggleModulesViewVisibility();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

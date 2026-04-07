@@ -7,6 +7,9 @@
 #include "Framework/Commands/UIAction.h"
 #include "Framework/Commands/Commands.h"
 
+// TraceInsights
+#include "Insights/Common/CommandUtils.h"
+
 namespace UE::Insights::ObjectProfiler
 {
 
@@ -22,17 +25,10 @@ public:
 	virtual void RegisterCommands() override;
 
 public:
-	//////////////////////////////////////////////////
-	// Global commands need to implement following method:
-	//     void Map_<CommandName>_Global();
-	// Custom commands needs to implement also the following method:
-	//     const FUIAction <CommandName>_Custom(...) const;
-	//////////////////////////////////////////////////
-
-	/** Toggles visibility for the Objects table/tree view. Global and custom command. */
+	/** Toggles visibility for the Objects table/tree view. */
 	TSharedPtr<FUICommandInfo> ToggleObjectTableTreeViewVisibility;
 
-	/** Toggles visibility for the Object Details view. Global and custom command. */
+	/** Toggles visibility for the Object Details view. */
 	TSharedPtr<FUICommandInfo> ToggleObjectDetailsViewVisibility;
 };
 
@@ -54,18 +50,8 @@ private:
 	//////////////////////////////////////////////////
 	// Toggle Commands
 
-#define DECLARE_TOGGLE_COMMAND(CmdName)\
-public:\
-	void Map_##CmdName##_Global(); /**< Maps UI command info CmdName with the specified UI command list. */\
-	const FUIAction CmdName##_Custom(); /**< UI action for CmdName command. */\
-protected:\
-	void CmdName##_Execute(); /**< Handles FExecuteAction for CmdName. */\
-	bool CmdName##_CanExecute() const; /**< Handles FCanExecuteAction for CmdName. */\
-	ECheckBoxState CmdName##_GetCheckState() const; /**< Handles FGetActionCheckState for CmdName. */
-
-	DECLARE_TOGGLE_COMMAND(ToggleObjectTableTreeViewVisibility)
-	DECLARE_TOGGLE_COMMAND(ToggleObjectDetailsViewVisibility)
-#undef DECLARE_TOGGLE_COMMAND
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleObjectTableTreeViewVisibility)
+	INSIGHTS_DECLARE_TOGGLE_COMMAND(ToggleObjectDetailsViewVisibility)
 
 	//////////////////////////////////////////////////
 

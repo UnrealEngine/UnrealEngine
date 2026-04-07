@@ -305,7 +305,7 @@ TSharedRef<FTabManager::FLayout> SNetworkingProfilerWindow::CreateDefaultTabLayo
 				->Split
 				(
 					FTabManager::NewStack()
-					->SetSizeCoefficient(0.35f)					
+					->SetSizeCoefficient(0.35f)
 					->AddTab(FNetworkingProfilerTabs::PacketViewID, ETabState::OpenedTab)
 					->SetHideTabWell(true)
 				)
@@ -342,6 +342,13 @@ TSharedRef<SWidget> SNetworkingProfilerWindow::CreateToolbar(TSharedPtr<FExtende
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+const FNetworkingProfilerCommands& SNetworkingProfilerWindow::GetCommands() const
+{
+	return FNetworkingProfilerManager::GetCommands();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SNetworkingProfilerWindow::BindCommands()
 {
 	check(GetCommandList().IsValid());
@@ -351,50 +358,17 @@ void SNetworkingProfilerWindow::BindCommands()
 	Map_ToggleNetStatsViewVisibility();
 	Map_ToggleNetStatsCountersViewVisibility();
 
-	GetCommandList()->MapAction(FInsightsCommands::Get().ToggleDebugInfo, FInsightsManager::GetActionManager().ToggleDebugInfo_Custom());
+	GetCommandList()->MapAction(FInsightsCommands::Get().ToggleDebugInfo, FInsightsManager::GetActionManager().GetAction_ToggleDebugInfo());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Toggle Commands
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-#define IMPLEMENT_TOGGLE_COMMAND(CmdName, IsEnabled, SetEnabled) \
-	\
-	void SNetworkingProfilerWindow::Map_##CmdName()\
-	{\
-		GetCommandList()->MapAction(FNetworkingProfilerManager::GetCommands().CmdName, CmdName##_Custom());\
-	}\
-	\
-	const FUIAction SNetworkingProfilerWindow::CmdName##_Custom() \
-	{\
-		FUIAction UIAction;\
-		UIAction.ExecuteAction = FExecuteAction::CreateRaw(this, &SNetworkingProfilerWindow::CmdName##_Execute);\
-		UIAction.CanExecuteAction = FCanExecuteAction::CreateRaw(this, &SNetworkingProfilerWindow::CmdName##_CanExecute);\
-		UIAction.GetActionCheckState = FGetActionCheckState::CreateRaw(this, &SNetworkingProfilerWindow::CmdName##_GetCheckState);\
-		return UIAction;\
-	}\
-	\
-	void SNetworkingProfilerWindow::CmdName##_Execute()\
-	{\
-		SetEnabled(!IsEnabled());\
-	}\
-	\
-	bool SNetworkingProfilerWindow::CmdName##_CanExecute() const\
-	{\
-		return FInsightsManager::Get()->GetSession().IsValid();\
-	}\
-	\
-	ECheckBoxState SNetworkingProfilerWindow::CmdName##_GetCheckState() const\
-	{\
-		return IsEnabled() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;\
-	}
-
-IMPLEMENT_TOGGLE_COMMAND(TogglePacketViewVisibility, IsPacketViewVisible, ShowOrHidePacketView)
-IMPLEMENT_TOGGLE_COMMAND(TogglePacketContentViewVisibility, IsPacketContentViewVisible, ShowOrHidePacketContentView)
-IMPLEMENT_TOGGLE_COMMAND(ToggleNetStatsViewVisibility, IsNetStatsViewVisible, ShowOrHideNetStatsView)
-IMPLEMENT_TOGGLE_COMMAND(ToggleNetStatsCountersViewVisibility, IsNetStatsCountersViewVisible, ShowOrHideNetStatsCountersView)
-
-#undef IMPLEMENT_TOGGLE_COMMAND
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(SNetworkingProfilerWindow, this, TogglePacketViewVisibility, IsPacketViewVisible, ShowOrHidePacketView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(SNetworkingProfilerWindow, this, TogglePacketContentViewVisibility, IsPacketContentViewVisible, ShowOrHidePacketContentView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(SNetworkingProfilerWindow, this, ToggleNetStatsViewVisibility, IsNetStatsViewVisible, ShowOrHideNetStatsView)
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(SNetworkingProfilerWindow, this, ToggleNetStatsCountersViewVisibility, IsNetStatsCountersViewVisible, ShowOrHideNetStatsCountersView)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 

@@ -37,7 +37,7 @@ FInsightsCommands::FInsightsCommands()
 UE_DISABLE_OPTIMIZATION_SHIP
 void FInsightsCommands::RegisterCommands()
 {
-	UI_COMMAND(InsightsManager_Load,
+	UI_COMMAND(LoadTraceFile,
 		"Load...",
 		"Loads profiler data from a trace file.",
 		EUserInterfaceActionType::Button,
@@ -58,56 +58,27 @@ void FInsightsCommands::RegisterCommands()
 UE_ENABLE_OPTIMIZATION_SHIP
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
-// ToggleDebugInfo
+// Toggle Commands
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FInsightsActionManager::Map_ToggleDebugInfo_Global()
-{
-	This->CommandList->MapAction(This->GetCommands().ToggleDebugInfo, ToggleDebugInfo_Custom());
-}
+INSIGHTS_IMPLEMENT_TOGGLE_COMMAND(FInsightsActionManager, This, ToggleDebugInfo, IsDebugInfoEnabled, SetDebugInfo)
 
-const FUIAction FInsightsActionManager::ToggleDebugInfo_Custom()
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// LoadTraceFile
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FInsightsActionManager::Map_LoadTraceFile()
 {
 	FUIAction UIAction;
-	UIAction.ExecuteAction = FExecuteAction::CreateRaw(this, &FInsightsActionManager::ToggleDebugInfo_Execute);
-	UIAction.CanExecuteAction = FCanExecuteAction::CreateRaw(this, &FInsightsActionManager::ToggleDebugInfo_CanExecute);
-	UIAction.GetActionCheckState = FGetActionCheckState::CreateRaw(this, &FInsightsActionManager::ToggleDebugInfo_GetCheckState);
-	return UIAction;
-}
+	UIAction.ExecuteAction = FExecuteAction::CreateRaw(this, &FInsightsActionManager::LoadTraceFile_Execute);
+	UIAction.CanExecuteAction = FCanExecuteAction::CreateRaw(this, &FInsightsActionManager::LoadTraceFile_CanExecute);
 
-void FInsightsActionManager::ToggleDebugInfo_Execute()
-{
-	const bool bIsDebugInfoEnabled = !This->IsDebugInfoEnabled();
-	This->SetDebugInfo(bIsDebugInfoEnabled);
-}
-
-bool FInsightsActionManager::ToggleDebugInfo_CanExecute() const
-{
-	return FInsightsManager::Get()->GetSession().IsValid();
-}
-
-ECheckBoxState FInsightsActionManager::ToggleDebugInfo_GetCheckState() const
-{
-	const bool bIsDebugInfoEnabled = This->IsDebugInfoEnabled();
-	return bIsDebugInfoEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-// InsightsManager_Load
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void FInsightsActionManager::Map_InsightsManager_Load()
-{
-	FUIAction UIAction;
-	UIAction.ExecuteAction = FExecuteAction::CreateRaw(this, &FInsightsActionManager::InsightsManager_Load_Execute);
-	UIAction.CanExecuteAction = FCanExecuteAction::CreateRaw(this, &FInsightsActionManager::InsightsManager_Load_CanExecute);
-
-	This->CommandList->MapAction(This->GetCommands().InsightsManager_Load, UIAction);
+	This->CommandList->MapAction(This->GetCommands().LoadTraceFile, UIAction);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FInsightsActionManager::InsightsManager_Load_Execute()
+void FInsightsActionManager::LoadTraceFile_Execute()
 {
 	//const FString ProfilingDirectory(FPaths::ConvertRelativePathToFull(*FPaths::ProfilingDir()));
 	const FString ProfilingDirectory(This->GetStoreDir());
@@ -144,7 +115,7 @@ void FInsightsActionManager::InsightsManager_Load_Execute()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-bool FInsightsActionManager::InsightsManager_Load_CanExecute() const
+bool FInsightsActionManager::LoadTraceFile_CanExecute() const
 {
 	return true;
 }
@@ -153,19 +124,13 @@ bool FInsightsActionManager::InsightsManager_Load_CanExecute() const
 // OpenSettings
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FInsightsActionManager::Map_OpenSettings_Global()
-{
-	This->CommandList->MapAction(This->GetCommands().OpenSettings, OpenSettings_Custom());
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-const FUIAction FInsightsActionManager::OpenSettings_Custom()
+void FInsightsActionManager::Map_OpenSettings()
 {
 	FUIAction UIAction;
 	UIAction.ExecuteAction = FExecuteAction::CreateRaw(this, &FInsightsActionManager::OpenSettings_Execute);
 	UIAction.CanExecuteAction = FCanExecuteAction::CreateRaw(this, &FInsightsActionManager::OpenSettings_CanExecute);
-	return UIAction;
+
+	This->CommandList->MapAction(This->GetCommands().OpenSettings, UIAction);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

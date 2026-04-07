@@ -175,9 +175,9 @@ FInsightsManager::~FInsightsManager()
 
 void FInsightsManager::BindCommands()
 {
-	ActionManager.Map_InsightsManager_Load();
-	ActionManager.Map_ToggleDebugInfo_Global();
-	ActionManager.Map_OpenSettings_Global();
+	ActionManager.Map_LoadTraceFile();
+	ActionManager.Map_ToggleDebugInfo();
+	ActionManager.Map_OpenSettings();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

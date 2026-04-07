@@ -144,10 +144,10 @@ FMemoryProfilerManager::~FMemoryProfilerManager()
 
 void FMemoryProfilerManager::BindCommands()
 {
-	ActionManager.Map_ToggleTimingViewVisibility_Global();
-	ActionManager.Map_ToggleMemInvestigationViewVisibility_Global();
-	ActionManager.Map_ToggleMemTagTreeViewVisibility_Global();
-	ActionManager.Map_ToggleModulesViewVisibility_Global();
+	ActionManager.Map_ToggleTimingViewVisibility();
+	ActionManager.Map_ToggleMemInvestigationViewVisibility();
+	ActionManager.Map_ToggleMemTagTreeViewVisibility();
+	ActionManager.Map_ToggleModulesViewVisibility();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
