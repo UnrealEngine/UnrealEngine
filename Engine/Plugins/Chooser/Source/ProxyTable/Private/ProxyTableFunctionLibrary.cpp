@@ -63,3 +63,35 @@ FInstancedStruct UProxyTableFunctionLibrary::MakeLookupProxyWithOverrideTable(UP
  	return Struct;
 }
 
+#if WITH_EDITORONLY_DATA
+TMap<UProxyAsset*, UObject*> UProxyTableFunctionLibrary::GetProxyTableEntries(const UProxyTable* ProxyTable)
+{
+	TMap<UProxyAsset*, UObject*> Result;
+	if (ProxyTable == nullptr)
+	{
+		return Result;
+	}
+
+	const int32 NumEntries = FMath::Min(ProxyTable->Keys.Num(), ProxyTable->RuntimeValues.Num());
+	for (int32 Index = 0; Index < NumEntries; Index++)
+	{
+		const FRuntimeProxyValue& RuntimeValue = ProxyTable->RuntimeValues[Index];
+		UProxyAsset* ProxyAsset = RuntimeValue.ProxyAsset.Get();
+		if (ProxyAsset == nullptr)
+		{
+			continue;
+		}
+
+		UObject* Value = nullptr;
+		if (const FObjectChooserBase* Chooser = RuntimeValue.Value.GetPtr<FObjectChooserBase>())
+		{
+			Value = Chooser->GetReferencedObject();
+		}
+
+		Result.Add(ProxyAsset, Value);
+	}
+
+	return Result;
+}
+#endif
+

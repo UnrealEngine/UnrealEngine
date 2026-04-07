@@ -48,6 +48,17 @@ public:
 	
 	UFUNCTION(BlueprintPure, Category = "Animation", meta = (BlueprintThreadSafe, BlueprintInternalUseOnly="true"))
 	static UE_API FInstancedStruct MakeLookupProxyWithOverrideTable(UProxyAsset* Proxy, UProxyTable* ProxyTable);
+
+#if WITH_EDITORONLY_DATA
+	/**
+	* Get all entries in a ProxyTable as a map from ProxyAsset to its resolved UObject value.
+	*
+	* @param ProxyTable				(in) The ProxyTable asset to read entries from
+	* @return Map of ProxyAsset to resolved UObject value
+	*/
+	UFUNCTION(BlueprintCallable, Category = "Animation", meta = (DevelopmentOnly))
+	static UE_API TMap<UProxyAsset*, UObject*> GetProxyTableEntries(const UProxyTable* ProxyTable);
+#endif
 };
 
 #undef UE_API
