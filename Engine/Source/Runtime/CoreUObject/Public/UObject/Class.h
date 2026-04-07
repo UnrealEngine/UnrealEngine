@@ -474,6 +474,9 @@ enum class EStructPropertyLinkFlags : uint8
 
 	/** If set, add the property to the destructor link list */
 	LinkDestructor = 1 << 1,
+
+	/** INTERNAL USE ONLY - If set, never respect the LinkDestructor flag.  This is needed for VNI native classes and can be removed once VNI is deprecated */
+	NeverLinkDestructor_Internal = 1 << 2,
 };
 ENUM_CLASS_FLAGS(EStructPropertyLinkFlags)
 

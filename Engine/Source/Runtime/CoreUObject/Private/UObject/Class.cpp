@@ -1076,7 +1076,7 @@ void UStruct::Link(FArchive& Ar, bool bRelinkExistingProperties)
 
 		// These properties will be destructed via the property implementation.  Things in a struct that need a destructor will still be in here,
 		// even though in many cases they will also be destroyed by a native destructor on the whole struct
-		if (EnumHasAnyFlags(PropertyLinkFlags, EStructPropertyLinkFlags::LinkDestructor))
+		if ((PropertyLinkFlags & (EStructPropertyLinkFlags::LinkDestructor | EStructPropertyLinkFlags::NeverLinkDestructor_Internal)) == EStructPropertyLinkFlags::LinkDestructor)
 		{
 			DestructorLinkBuilder.AppendNoTerminate(*Property);
 		}

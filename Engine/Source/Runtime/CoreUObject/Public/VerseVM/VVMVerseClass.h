@@ -219,6 +219,7 @@ private:
 	AUTORTFM_DISABLE COREUOBJECT_API virtual void Link(FArchive& Ar, bool bRelinkExistingProperties) override;
 	COREUOBJECT_API virtual void PreloadChildren(FArchive& Ar) override;
 	COREUOBJECT_API virtual FString GetAuthoredNameForField(const FField* Field) const override;
+	UE_INTERNAL COREUOBJECT_API virtual EStructPropertyLinkFlags GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const override;
 	//~ End UStruct interface
 
 	//~ Begin UClass interface

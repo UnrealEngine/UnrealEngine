@@ -109,6 +109,16 @@ UE::Core::FVersePath UVerseClass::GetVersePath() const
 	return Result;
 }
 
+EStructPropertyLinkFlags UVerseClass::GetPropertyLinkFlags(UStruct* ContainerStruct, FProperty* Property) const
+{
+	EStructPropertyLinkFlags OutFlags = Super::GetPropertyLinkFlags(ContainerStruct, Property);
+	if (IsNativeBound() && ContainerStruct->IsA<UClass>())
+	{
+		OutFlags |= EStructPropertyLinkFlags::NeverLinkDestructor_Internal;
+	}
+	return OutFlags;
+}
+
 void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 {
 	Super::Link(Ar, bRelinkExistingProperties);
@@ -139,14 +149,6 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 		FCoreRedirects::AddRedirectList(Redirects, FullName.ToString());
 	}
 #endif
-
-	// Properties which represent native C++ members need to be removed from the
-	// destruct chain, as they will be destructed by the native C++ destructor.
-	UEProperty_Private::FPropertyListBuilderDestructorLink DestructorLinkBuilder(&DestructorLink);
-	bool bPropertiesChanged = DestructorLinkBuilder.RemoveAll([](FProperty* Prop) {
-		const UVerseClass* SolOwnerClass = Cast<UVerseClass>(Prop->GetOwnerClass());
-		return SolOwnerClass && SolOwnerClass->IsNativeBound();
-	}) != 0;
 
 #if WITH_VERSE_BPVM
 	if (Ar.IsLoading())
@@ -202,7 +204,7 @@ void UVerseClass::Link(FArchive& Ar, bool bRelinkExistingProperties)
 	// FAssembleClassOrStructTask as we want to make sure all dependencies are properly set up first
 	if (Ar.IsLoading() || HasAnyClassFlags(CLASS_NewerVersionExists))
 	{
-		AssembleReferenceTokenStream(bPropertiesChanged || bRelinkExistingProperties);
+		AssembleReferenceTokenStream(bRelinkExistingProperties);
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
