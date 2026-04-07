@@ -35,6 +35,15 @@ namespace UE::Editor::DataStorage
 		FString TypeInfoName = TypeInfoPtr ? TypeInfoPtr->GetName() : TEXT("NULL");
 		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseInsensitive{}, TypeInfoName));
 	}
+
+	void FTypeInfoWidgetSearcher::GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, const FTypedElementClassTypeInfoColumn& Column) const
+	{
+		if (const TWeakObjectPtr<const UClass> TypeInfo = Column.TypeInfo; TypeInfo.IsValid())
+		{
+			SearchableString = TypeInfo->GetName();
+		}
+	}
+
 }
 
 
@@ -104,6 +113,18 @@ TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FTypeI
 	return TArray<TSharedPtr<const FColumnSorterInterface>>(
 		{
 			MakeShared<FTypeInfoWidgetSorter>()
+		});
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> FTypeInfoWidgetConstructor::ConstructColumnSearchers(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSearcherInterface>>(
+		{
+			MakeShared<FTypeInfoWidgetSearcher>()
 		});
 }
 

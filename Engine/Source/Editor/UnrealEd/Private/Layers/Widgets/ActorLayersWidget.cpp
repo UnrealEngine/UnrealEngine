@@ -3,9 +3,27 @@
 #include "ActorLayersWidget.h"
 
 #include "Elements/Framework/TypedElementAttributeBinding.h"
-#include "Layers/Columns/LayersColumns.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
+
+namespace UE::Editor::DataStorage
+{
+	void FActorLayersWidgetSearcher::GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, const Layers::FActorLayersColumn& Column) const
+	{
+		for (const RowHandle LayerRow : Column.Layers.GetRows())
+		{
+			if (const Layers::FLayerNameColumn* LayerNameColumn = Storage.GetColumn<Layers::FLayerNameColumn>(LayerRow))
+			{
+				if (SearchableString.Len())
+				{
+					SearchableString += TEXT(", ");
+				}
+
+				SearchableString += LayerNameColumn->LayerName.ToString();
+			}
+		}
+	}
+}
 
 FActorLayersWidgetConstructor::FActorLayersWidgetConstructor()
 	: FSimpleWidgetConstructor(StaticStruct())
@@ -48,4 +66,16 @@ TSharedPtr<SWidget> FActorLayersWidgetConstructor::CreateWidget(UE::Editor::Data
 					return FText::FromString(Result);
 				}))
 		];
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> FActorLayersWidgetConstructor::ConstructColumnSearchers(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSearcherInterface>>(
+		{
+			MakeShared<FActorLayersWidgetSearcher>()
+		});
 }

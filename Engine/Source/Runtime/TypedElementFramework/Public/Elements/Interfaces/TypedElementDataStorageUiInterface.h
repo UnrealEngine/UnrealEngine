@@ -10,6 +10,7 @@
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Elements/Framework/TypedElementMetaData.h"
 #include "Elements/Framework/TypedElementQueryBuilder.h"
+#include "Elements/Framework/TypedElementSearcher.h"
 #include "Elements/Framework/TypedElementSorter.h"
 #include "Features/IModularFeature.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -154,6 +155,16 @@ public:
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments);
+		
+	/**
+     * Constructs a list of classes that are used to convert the column data into a searchable string on the rows with the column(s)
+     * associated with this widget constructor. A widget constructor can provide multiple searching constructors which will
+     * allow the same list of rows to be searched in different ways.
+     */
+    TYPEDELEMENTFRAMEWORK_API virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> ConstructColumnSearchers(
+        UE::Editor::DataStorage::ICoreProvider* DataStorage,
+        UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+        const UE::Editor::DataStorage::FMetaDataView& Arguments);
 
 	/**
 	 * Helper function to get the row containing the widget factory this constructor was factoried from
@@ -222,6 +233,11 @@ protected:
 	 */
 	TYPEDELEMENTFRAMEWORK_API UE::Editor::DataStorage::RowHandle GetTargetRow(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage, UE::Editor::DataStorage::RowHandle WidgetRow) const;
+
+	/**
+	 * Helper function to perform a function on all column types for this widget (includes matched dynamic templates) 
+	 */
+	TYPEDELEMENTFRAMEWORK_API void ForAllColumnTypes(TFunctionRef<void(TNotNull<const UScriptStruct*>)> Function) const;
 };
 
 /**
@@ -302,6 +318,9 @@ struct TStructOpsTypeTraits<FTypedElementWidgetConstructor> : public TStructOpsT
 
 namespace UE::Editor::DataStorage
 {
+	template<typename PropertyClass> 
+	concept PropertyClassType = std::is_base_of_v<FProperty, PropertyClass>;
+	
 	class IUiProvider : public IModularFeature
 	{
 	public:
@@ -387,6 +406,8 @@ namespace UE::Editor::DataStorage
 		using WidgetPurposeCallback = TFunctionRef<void(FName, EPurposeType, const FText&)>;
 		using PropertySorterConstructorCallback = 
 			TFunction<TSharedPtr<const FColumnSorterInterface>(TWeakObjectPtr<const UScriptStruct> ColumnType, const FProperty& Property)>;
+		using PropertySearcherConstructorCallback = 
+			TFunction<TSharedPtr<const FColumnSearcherInterface>(TWeakObjectPtr<const UScriptStruct> ColumnType, const FProperty& Property)>;
 
 		/**
 		 * @section Widget purposes
@@ -552,6 +573,35 @@ namespace UE::Editor::DataStorage
 		virtual TableHandle GetWidgetTable() const = 0;
 
 		/**
+		 * @section Searcher generation
+		 * Widget constructors can provide a custom searcher object that will allow Slate columns to convert Column data to an FString
+		 * that the searcher supports. If none is provided however, TEDS UI will generate one based on the properties in a column that
+		 * are marked with the meta data "Searchable". Out of the box TEDS UI supports string property types (FName, FString, FText), but
+		 * additional properties can be registered with the functions below as well. Note that this is mechanic is exclusively for properties
+		 * that are used in the dynamic generation of searchers. For complex searching that involves data specific knowledge or combines
+		 * multiple values it's highly recommended to create a custom searcher and attach it to the appropriate widget constructor.
+		 */
+
+		/** Build searchers for the provided list of columns */
+		virtual void GeneratePropertySearchers(TArray<TSharedPtr<const FColumnSearcherInterface>>& Results,
+			TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const = 0;
+
+		/** Register a function to handle converting a property into a searcher. */
+		virtual void RegisterSearcherGeneratorForProperty(const FFieldClass* PropertyType, 
+			PropertySearcherConstructorCallback PropertySearcherConstructor) = 0;
+
+		/** Register a function to handle converting a property into a searcher. */
+		template<PropertyClassType PropertyClass>
+		void RegisterSearcherGeneratorForProperty(PropertySearcherConstructorCallback PropertySearcherConstructor);
+
+		/** Unregister a function to handle converting a property into a searcher. */
+		virtual void UnregisterSearcherGeneratorForProperty(const FFieldClass* PropertyType) = 0;
+
+		/** Unregister a function to handle converting a property into a searcher. */
+		template<PropertyClassType PropertyClass>
+		void UnregisterSearcherGeneratorForProperty();
+		
+		/**
 		 * @section Sorter generation
 		 * Widget constructors can provide a custom sorter object that will allows Slate columns to sort by the data that the sorter
 		 * supports. If none is provided however, TEDS UI will generate one based on the properties in a column that are marked with
@@ -570,15 +620,15 @@ namespace UE::Editor::DataStorage
 			PropertySorterConstructorCallback PropertySorterConstructor) = 0;
 
 		/** Register a function to handle converting a property into a sorter. */
-		template<typename PropertyClassType> requires(std::is_base_of_v<FProperty, PropertyClassType>)
-			void RegisterSorterGeneratorForProperty(PropertySorterConstructorCallback PropertySorterConstructor);
+		template<PropertyClassType PropertyClass>
+		void RegisterSorterGeneratorForProperty(PropertySorterConstructorCallback PropertySorterConstructor);
 
 		/** Unregister a function to handle converting a property into a sorter. */
 		virtual void UnregisterSorterGeneratorForProperty(const FFieldClass* PropertyType) = 0;
 
 		/** Unregister a function to handle converting a property into a sorter. */
-		template<typename PropertyClassType> requires(std::is_base_of_v<FProperty, PropertyClassType>)
-			void UnregisterSorterGeneratorForProperty();
+		template<PropertyClassType PropertyClass>
+		void UnregisterSorterGeneratorForProperty();
 
 		/**
 		 * @section Miscellaneous
@@ -693,15 +743,27 @@ namespace UE::Editor::DataStorage
 		return this->RegisterDecoratorWidgetFactory(PurposeRow, Constructor, ColumnType::StaticStruct());
 	}
 
-	template<typename PropertyClassType> requires(std::is_base_of_v<FProperty, PropertyClassType>)
-		void IUiProvider::RegisterSorterGeneratorForProperty(PropertySorterConstructorCallback PropertySorterConstructor)
+	template<PropertyClassType PropertyClass>
+	void IUiProvider::RegisterSearcherGeneratorForProperty(PropertySearcherConstructorCallback PropertySearcherConstructor)
 	{
-		RegisterSorterGeneratorForProperty(PropertyClassType::StaticClass(), PropertySorterConstructor);
+		RegisterSearcherGeneratorForProperty(PropertyClass::StaticClass(), PropertySearcherConstructor);
 	}
 
-	template<typename PropertyClassType> requires(std::is_base_of_v<FProperty, PropertyClassType>)
-		void IUiProvider::UnregisterSorterGeneratorForProperty()
+	template<PropertyClassType PropertyClass>
+	void IUiProvider::UnregisterSearcherGeneratorForProperty()
 	{
-		UnregisterSorterGeneratorForProperty(PropertyClassType::StaticClass());
+		UnregisterSearcherGeneratorForProperty(PropertyClass::StaticClass());
+	}
+
+	template<PropertyClassType PropertyClass>
+	void IUiProvider::RegisterSorterGeneratorForProperty(PropertySorterConstructorCallback PropertySorterConstructor)
+	{
+		RegisterSorterGeneratorForProperty(PropertyClass::StaticClass(), PropertySorterConstructor);
+	}
+
+	template<PropertyClassType PropertyClass>
+	void IUiProvider::UnregisterSorterGeneratorForProperty()
+	{
+		UnregisterSorterGeneratorForProperty(PropertyClass::StaticClass());
 	}
 }

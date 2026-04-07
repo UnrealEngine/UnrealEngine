@@ -67,6 +67,7 @@ namespace UE::Editor::DataStorage
 			FIsSorting IsSortingHandler;
 		};
 
+		TEDSTABLEVIEWER_API void OnGetSearchStringCallback(const RowHandle& InRowHandle, TArray< FString >& OutSearchStrings);
 		TEDSTABLEVIEWER_API void SetInitialSortMode(EColumnSortMode::Type InSortMode);
 		TEDSTABLEVIEWER_API void SetSortDelegates(FSortHandler InSortDelegates);
 		TEDSTABLEVIEWER_API bool HasSortInfo() const;
@@ -115,6 +116,8 @@ namespace UE::Editor::DataStorage
 		TArray<QueryHandle> InternalObserverQueries;
 		QueryHandle WidgetQuery;
 		TMap<RowHandle, bool> RowsToUpdate;
+
+		TArray<TSharedPtr<const FColumnSearcherInterface>> ColumnSearchers;
 
 		// Sorting information
 		TArray<TSharedPtr<const FColumnSorterInterface>> ColumnSorters;

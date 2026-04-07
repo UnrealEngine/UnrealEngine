@@ -100,6 +100,14 @@ public:
 	/** Get the table where TEDS UI widgets are stored */
 	UE_API virtual UE::Editor::DataStorage::TableHandle GetWidgetTable() const override;
 
+	UE_API virtual void GeneratePropertySearchers(TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>>& Results,
+		TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const override;
+
+	UE_API virtual void RegisterSearcherGeneratorForProperty(const FFieldClass* PropertyType, 
+		PropertySearcherConstructorCallback PropertySearcherConstructor) override;
+
+	UE_API virtual void UnregisterSearcherGeneratorForProperty(const FFieldClass* PropertyType) override;
+
 	UE_API virtual void GeneratePropertySorters(TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>>& Results,
 		TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const override;
 
@@ -185,6 +193,7 @@ private:
 	UE_API void RegisterDecoratorWidgetObservers(UE::Editor::DataStorage::RowHandle PurposeRowHandle, const UScriptStruct* DecoratorColumn);
 
 	TMap<const FFieldClass*, PropertySorterConstructorCallback> PropertySorterConstructors;
+	TMap<const FFieldClass*, PropertySearcherConstructorCallback> PropertySearcherConstructors;
 
 	UE::Editor::DataStorage::TableHandle WidgetTable{ UE::Editor::DataStorage::InvalidTableHandle };
 	UE::Editor::DataStorage::TableHandle WidgetPurposeTable{ UE::Editor::DataStorage::InvalidTableHandle };

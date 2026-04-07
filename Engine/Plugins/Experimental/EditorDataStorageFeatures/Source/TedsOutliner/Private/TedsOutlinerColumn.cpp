@@ -167,8 +167,17 @@ namespace UE::Editor::Outliner
 
 	void FTedsOutlinerUiColumn::PopulateSearchStrings( const ISceneOutlinerTreeItem& Item, TArray< FString >& OutSearchStrings ) const
 	{
-		// TODO: We don't currently have a way to convert TEDS widgets into searchable strings, but we can rely on the fallback column if it exists
-		if (FallbackColumn)
+		using namespace UE::Editor::DataStorage;
+		
+		if (!bHybridMode)
+		{
+			if(const FTedsOutlinerTreeItem* OutlinerTreeItem = Item.CastTo<FTedsOutlinerTreeItem>())
+			{
+				const RowHandle RowHandle = OutlinerTreeItem->GetRowHandle();
+				TableViewerColumnImpl->OnGetSearchStringCallback(RowHandle, OutSearchStrings);
+			}
+		}
+		else if (FallbackColumn)
 		{
 			FallbackColumn->PopulateSearchStrings(Item, OutSearchStrings);
 		}

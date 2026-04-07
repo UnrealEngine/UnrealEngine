@@ -147,6 +147,7 @@ void FEditorDataStorageModule::StartupModule()
 					Factory->RegisterDealiaser(*DataStorageCompatibility);
 					
 					Factory->RegisterWidgetPurposes(*DataStorageUi);
+					Factory->RegisterPropertySearchers(*DataStorageUi);
 					Factory->RegisterPropertySorters(*DataStorageUi);
 				}
 

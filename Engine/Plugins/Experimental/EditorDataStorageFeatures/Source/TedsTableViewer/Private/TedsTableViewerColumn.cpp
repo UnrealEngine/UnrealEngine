@@ -45,11 +45,19 @@ namespace UE::Editor::DataStorage
 		if (HeaderWidgetConstructor)
 		{
 			ColumnSorters = HeaderWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, GetMetaData());
+			ColumnSearchers = HeaderWidgetConstructor->ConstructColumnSearchers(Storage, StorageUi, GetMetaData());
 		}
 		// Prefer to use the sort function in the header, but if it doesn't exist, use the one from the cell.
 		if (CellWidgetConstructor && ColumnSorters.IsEmpty())
 		{
-			ColumnSorters = CellWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, GetMetaData());
+			if (ColumnSorters.IsEmpty())
+			{
+				ColumnSorters = CellWidgetConstructor->ConstructColumnSorters(Storage, StorageUi, GetMetaData());
+			}
+			if (ColumnSearchers.IsEmpty())
+			{
+				ColumnSearchers = CellWidgetConstructor->ConstructColumnSearchers(Storage, StorageUi, GetMetaData());
+			}
 		}
 
 		RegisterQueries();
@@ -232,6 +240,23 @@ namespace UE::Editor::DataStorage
 	void FTedsTableViewerColumn::SetIsRowVisibleDelegate(FIsRowVisible InIsRowVisibleDelegate)
 	{
 		IsRowVisibleDelegate = MoveTemp(InIsRowVisibleDelegate);
+	}
+
+	void FTedsTableViewerColumn::OnGetSearchStringCallback(const RowHandle& InRowHandle, TArray< FString >& OutSearchStrings)
+	{
+		if (Storage)
+		{
+			FString OutString;
+			for (const TSharedPtr<const FColumnSearcherInterface>& Searcher : ColumnSearchers )
+			{
+				OutString.Reset(FName::StringBufferSize);
+				Searcher->GetSearchableString(OutString, *Storage, InRowHandle);
+				if (!OutString.IsEmpty())
+				{
+					OutSearchStrings.Add(OutString);
+				}
+			}
+		}
 	}
 
 	bool FTedsTableViewerColumn::HasSortInfo() const

@@ -669,6 +669,55 @@ UE::Editor::DataStorage::TableHandle UEditorDataStorageUi::GetWidgetTable() cons
 	return WidgetTable;
 }
 
+void UEditorDataStorageUi::GeneratePropertySearchers(TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>>& Results,
+		TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const
+{
+	using namespace UE::Editor::DataStorage;
+
+	TArray<const PropertySearcherConstructorCallback*, TInlineAllocator<8>> UsedConstructors;
+
+	for (TWeakObjectPtr<const UScriptStruct>& ColumnTypePointer : Columns)
+	{
+		if (const UScriptStruct* ColumnType = ColumnTypePointer.Get())
+		{
+			for (TFieldIterator<FProperty> PropIt(ColumnType); PropIt; ++PropIt)
+			{
+				FProperty* Property = *PropIt;
+				if (Property->HasMetaData(TEXT("Searchable")))
+				{
+					if (const PropertySearcherConstructorCallback* Callback = PropertySearcherConstructors.Find(Property->GetClass()))
+					{
+						if (!UsedConstructors.Contains(Callback))
+						{
+							UsedConstructors.Add(Callback);
+							Results.Add((*Callback)(ColumnTypePointer, *Property));
+						}
+					}
+					else
+					{
+						UE_LOG(LogEditorDataStorageUI, Warning, 
+							TEXT("Property '%s' in class '%s' is marked as searchable, but no property searcher for type '%s' was registered."),
+							*Property->GetName(), *Property->GetFullGroupName(true), *Property->GetClass()->GetName());
+					}
+				}
+			}
+		}
+	}
+}
+
+void UEditorDataStorageUi::RegisterSearcherGeneratorForProperty(const FFieldClass* PropertyType, 
+	PropertySearcherConstructorCallback PropertySearcherConstructor)
+{
+	checkf(!PropertySearcherConstructors.Contains(PropertyType), 
+		TEXT("Double registration of property searcher for type '%s'."), *PropertyType->GetName());
+	PropertySearcherConstructors.Add(PropertyType, MoveTemp(PropertySearcherConstructor));
+}
+
+void UEditorDataStorageUi::UnregisterSearcherGeneratorForProperty(const FFieldClass* PropertyType)
+{
+	PropertySearcherConstructors.Remove(PropertyType);
+}
+
 void UEditorDataStorageUi::GeneratePropertySorters(TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>>& Results,
 	TArrayView<TWeakObjectPtr<const UScriptStruct>> Columns) const
 {

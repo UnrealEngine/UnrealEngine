@@ -13,6 +13,29 @@
 
 #define LOCTEXT_NAMESPACE "OutlinerMobilityWidget"
 
+FText GetComponentMobility(const EComponentMobility::Type InMobility)
+{
+	switch(InMobility)
+	{
+	case EComponentMobility::Movable:
+		return LOCTEXT("OutlinerMobilityTypeMovable", "Movable");
+	case EComponentMobility::Static:
+		return LOCTEXT("OutlinerMobilityTypeStatic", "Static");
+	case EComponentMobility::Stationary:
+		return LOCTEXT("OutlinerMobilityTypeStationary", "Stationary");
+	default:
+		return LOCTEXT("OutlinerMobilityTypeUnknown", "<unknown>");
+	}
+}
+
+namespace UE::Editor::DataStorage
+{
+	void FMobilityWidgetSearcher::GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, const FTedsActorMobilityColumn& Column) const
+	{
+		SearchableString = GetComponentMobility(Column.Mobility).ToString();
+	}
+}
+
 void UOutlinerMobilityWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
 	UE::Editor::DataStorage::IUiProvider& DataStorageUi) const
 {
@@ -54,19 +77,21 @@ TSharedPtr<SWidget> FOutlinerMobilityWidgetConstructor::CreateWidget(
 					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 					.Text(Binder.BindData(&FTedsActorMobilityColumn::Mobility, [](EComponentMobility::Type InMobility)
 						{
-							switch(InMobility)
-							{
-								case EComponentMobility::Movable:
-									return LOCTEXT("OutlinerMobilityTypeMovable", "Movable");
-								case EComponentMobility::Static:
-									return LOCTEXT("OutlinerMobilityTypeStatic", "Static");
-								case EComponentMobility::Stationary:
-									return LOCTEXT("OutlinerMobilityTypeStationary", "Stationary");
-								default:
-									return LOCTEXT("OutlinerMobilityTypeUnknown", "<unknown>");
-							}
+							return GetComponentMobility(InMobility);
 						}))
 			];
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> FOutlinerMobilityWidgetConstructor::ConstructColumnSearchers(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSearcherInterface>>(
+		{
+			MakeShared<FMobilityWidgetSearcher>()
+		});
 }
 
 #undef LOCTEXT_NAMESPACE

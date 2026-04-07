@@ -28,6 +28,14 @@ namespace UE::Editor::DataStorage
 	{
 		return CreateSortPrefix(ByteIndex, TSortStringView(FSortCaseSensitive{}, Column.Level->GetOuter()->GetName()));
 	}
+	
+	void FLevelWidgetSearcher::GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, const FLevelColumn& Column) const
+	{
+		if (const TWeakObjectPtr<ULevel> Level = Column.Level; Level.IsValid())
+		{
+			SearchableString = Level->GetOuter()->GetName();
+		}
+	}
 }
 
 void UOutlinerLevelWidgetFactory::RegisterWidgetConstructors(UE::Editor::DataStorage::ICoreProvider& DataStorage,
@@ -95,6 +103,18 @@ TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> FOutli
 	return TArray<TSharedPtr<const FColumnSorterInterface>>(
 		{
 			MakeShared<FLevelWidgetSorter>()
+		});
+}
+
+TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> FOutlinerLevelWidgetConstructor::ConstructColumnSearchers(
+	UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+	const UE::Editor::DataStorage::FMetaDataView& Arguments)
+{
+	using namespace UE::Editor::DataStorage;
+	return TArray<TSharedPtr<const FColumnSearcherInterface>>(
+		{
+			MakeShared<FLevelWidgetSearcher>()
 		});
 }
 

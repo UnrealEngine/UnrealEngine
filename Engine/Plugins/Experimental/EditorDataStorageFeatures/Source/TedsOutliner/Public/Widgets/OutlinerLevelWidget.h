@@ -21,6 +21,12 @@ namespace UE::Editor::DataStorage
 		virtual int32 Compare(const FLevelColumn& Left, const FLevelColumn& Right) const override;
 		virtual FPrefixInfo CalculatePrefix(const FLevelColumn& Column, uint32 ByteIndex) const override;
 	};
+	
+	class FLevelWidgetSearcher final : public TColumnSearcherInterface<FLevelColumn>
+    {
+    protected:
+    	virtual void GetSearchableString(FString& SearchableString, const ICoreProvider& Storage, const FLevelColumn& Column) const override;
+    };
 }
 
 UCLASS()
@@ -50,10 +56,16 @@ public:
 		UE::Editor::DataStorage::RowHandle TargetRow,
 		UE::Editor::DataStorage::RowHandle WidgetRow,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+		
 	UE_API virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSorterInterface>> ConstructColumnSorters(
 		UE::Editor::DataStorage::ICoreProvider* DataStorage,
 		UE::Editor::DataStorage::IUiProvider* DataStorageUi,
 		const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
+		
+	UE_API virtual TArray<TSharedPtr<const UE::Editor::DataStorage::FColumnSearcherInterface>> ConstructColumnSearchers(
+			UE::Editor::DataStorage::ICoreProvider* DataStorage,
+			UE::Editor::DataStorage::IUiProvider* DataStorageUi,
+			const UE::Editor::DataStorage::FMetaDataView& Arguments) override;
 };
 
 #undef UE_API
