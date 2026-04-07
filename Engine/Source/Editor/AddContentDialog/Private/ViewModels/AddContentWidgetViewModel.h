@@ -103,6 +103,9 @@ private:
 	/** The current search text. */
 	FText SearchText;
 
+	/** True while building context source view models. */
+	bool bBuildingContentSourceViewModels = false;
+
 	/** The delegate which is executed when the available categories change. */
 	FOnCategoriesChanged OnCategoriesChanged;
 
