@@ -89,7 +89,7 @@ void FChaosStanceModifier::UpdateStance(const FMovementModifierParams_Async& Asy
 	}
 
 	FPhysScene* Scene = SimInputs->World ? SimInputs->World->GetPhysicsScene() : nullptr;
-	Chaos::FPhysicsSolver* Solver = Solver = Scene ? Scene->GetSolver() : nullptr;
+	Chaos::FPhysicsSolver* Solver = Scene ? Scene->GetSolver() : nullptr;
 	if (!Solver)
 	{
 		UE_LOG(LogChaosMover, Warning, TEXT("ChaosStanceModifier requires FPhysicsSolver"));
