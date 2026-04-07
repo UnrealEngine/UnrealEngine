@@ -767,7 +767,7 @@ void FLandscapeTextureResource::ReleaseRHI()
 	PhysMatTexture.Release();
 
 #if STATS
-	INC_MEMORY_STAT_BY(STAT_NiagaraGPUDataInterfaceMemory, GpuMemoryUsage);
+	DEC_MEMORY_STAT_BY(STAT_NiagaraGPUDataInterfaceMemory, GpuMemoryUsage);
 	GpuMemoryUsage = 0;
 #endif
 }
