@@ -1871,10 +1871,7 @@ void FStateTreeEditorNodeDetails::HandleNameCommitted(const FText& NewText, ETex
 				// Set Name
 				if (FStateTreeEditorNode* Node = static_cast<FStateTreeEditorNode*>(Data))
 				{
-					if (FStateTreeNodeBase* BaseNode = Node->GetNode().GetPtr<FStateTreeNodeBase>())
-					{
-						BaseNode->Name = FName(NewName);
-					}
+					Node->SetNodeName(FName(NewName));
 				}
 			}
 

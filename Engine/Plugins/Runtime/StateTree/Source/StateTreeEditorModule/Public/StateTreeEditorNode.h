@@ -83,6 +83,12 @@ public:
 	UE_API FName GetName() const;
 
 	/**
+	 * Sets the name of the node. Resets the cached node name if the name changed.
+	 * @param NewName Name to set on the node.
+	 */
+	UE_API void SetNodeName(FName NewName);
+
+	/**
 	 * Get DataView for the node template.
 	 * @return DataView for the node template
 	 */

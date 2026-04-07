@@ -184,8 +184,20 @@ bool FStateTreeEditorNode::FixObjectInstances(TSet<UObject*>& SeenObjects, TNotN
 	return bDirty;
 }
 
+void FStateTreeEditorNode::SetNodeName(FName NewName)
+{
+	FStateTreeNodeBase* NodePtr = Node.GetMutablePtr<FStateTreeNodeBase>();
+	if (NodePtr && NodePtr->Name != NewName)
+	{
+		NodePtr->Name = NewName;
+		CachedNodeName.Reset();
+	}
+}
+
 FName FStateTreeEditorNode::GetName() const
 {
+	if (!CachedNodeName.IsSet())
+	{
 		auto MakeName = [this]() -> FName
 			{
 				const UScriptStruct* NodeType = Node.GetScriptStruct();
@@ -212,5 +224,7 @@ FName FStateTreeEditorNode::GetName() const
 				}
 				return FName();
 			};
-	return MakeName();
+		CachedNodeName = MakeName();
+	}
+	return CachedNodeName.GetValue();
 }
