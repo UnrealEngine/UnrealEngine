@@ -95,6 +95,7 @@ namespace UnrealBuildTool
 		{
 			base.SetUpEnvironment(Target, CompileEnvironment, LinkEnvironment);
 			CompileEnvironment.Definitions.Add("PLATFORM_VISIONOS=1");
+			CompileEnvironment.Definitions.Add("UE_PLATFORM_VISIONOS=1");
 
 			if (SDKVersionFloat < 2.0)
 			{
