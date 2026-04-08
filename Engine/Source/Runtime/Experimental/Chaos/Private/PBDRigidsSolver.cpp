@@ -1397,14 +1397,14 @@ namespace Chaos
 		{
 			FPendingProxyDestroyInfo<FGeometryCollectionPhysicsProxy>& Info = PendingDestroyGeometryCollectionPhysicsProxy[Idx];
 
-			GetEvolution()->GetRigidClustering().CleanupInternalClustersForProxies(MakeArrayView(reinterpret_cast<IPhysicsProxyBase**>(&Info.Proxy), 1));
-
 			// Are we on or after the frame where we want to destroy the proxy
 			// Note: GetCurrentFrame() - 1 because this happens at the end of the physics frame after frame number has been incremented already
 			if (Info.DestroyOnStep <= (GetCurrentFrame() - 1) || IsShuttingDown())
 			{
 				if (Info.Proxy != nullptr)
 				{
+					GetEvolution()->GetRigidClustering().CleanupInternalClustersForProxies(MakeArrayView(reinterpret_cast<IPhysicsProxyBase**>(&Info.Proxy), 1));
+
 					// Callback for Unregister PhysicsObject
 					if (PhysicsObjectUnregistrationWatchers.Num() > 0)
 					{

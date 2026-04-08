@@ -1773,6 +1773,8 @@ public:
 	void RemoveObject(const FGeometryParticleHandle* Particle, const EAllowShrinking AllowShrinking=EAllowShrinking::Default)
 	{
 		DirtyParticles.Remove(Particle, AllowShrinking);
+		DirtyParticlePreResimState.Remove(Particle, AllowShrinking);
+		DirtyParticleErrors.Remove(Particle, AllowShrinking);
 	}
 
 	void RemoveObject(const FPBDJointConstraintHandle* Joint, const EAllowShrinking AllowShrinking = EAllowShrinking::Default)
