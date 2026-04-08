@@ -149,11 +149,11 @@ public:
 	bool bShowPresetKeyPoints = false;
 
 
-	UPROPERTY(EditAnywhere, Category = "Key Points")
+	UPROPERTY(EditAnywhere, DisplayName = "Custom Mesh KeyPoint Color", Category = "Key Points")
 	FLinearColor CustomKeyPointsColor = FLinearColor::White;
 
-	UPROPERTY(EditAnywhere, DisplayName = "MH Key Points Color", Category = "Key Points")
-	FLinearColor MHKeyPointsColor = FLinearColor::White;
+	UPROPERTY(EditAnywhere, DisplayName = "MetaHuman KeyPoint Color", Category = "Key Points")
+	FLinearColor MHKeyPointsColor = FLinearColor(0.451f, 0.745f, 0.980f, 1.0f);
 
 	UPROPERTY(EditAnywhere, Category = "Key Points", meta = (UIMin = "0.0", UIMax = "5.0", ClampMin = "0.0", ClampMax = "5.0"))
 	float KeyPointsScale = 1.0f;
@@ -206,6 +206,7 @@ public:
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
 	
 	virtual bool HitTest(const FRay& InRay, FHitResult& OutHit) override;
+	virtual FInputRayHit CanBeginClickDragSequence(const FInputDeviceRay& PressPos) override;
 	virtual void OnBeginDrag(const FRay& InRay) override;
 	virtual void OnUpdateDrag(const FRay& InRay) override;
 	virtual void OnEndDrag(const FRay& InRay) override;
@@ -267,6 +268,8 @@ private:
 	TOptional<EMetaHumanCharacterSkinPreviewMaterial> LastUsedPreviewMaterial;
 	
 	bool bNeedsFullUpdate = false;
+
+	bool bRightClickActive = false;
 
 	friend class UMetaHumanCharacterEditorMeshImportToolProperties;
 };

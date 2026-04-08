@@ -697,8 +697,10 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		MetaHumanCharacterViewportClient->SetShortcuts
 		(
 			{
-				{ LOCTEXT("AddKeyPointMH_ShortcutKey", "Add Key Point (MH)"), LOCTEXT("AddKeyPointMH_ShortcutValue", "CTRL + LMB Click") },
-				{ LOCTEXT("AddKeyPointMesh_ShortcutKey", "Add Key Point (Mesh)"), LOCTEXT("AddKeyPointMesh_ShortcutValue", "CTRL + RMB Click") },
+				{ LOCTEXT("AddKeyPointMH_ShortcutKey", "Add Key Point (MetaHuman)"), LOCTEXT("AddKeyPointMH_ShortcutValue", "CTRL + LMB Click") },
+				{ LOCTEXT("AddKeyPointMesh_ShortcutKey", "Add Key Point (TargetMesh)"), LOCTEXT("AddKeyPointMesh_ShortcutValue", "CTRL + RMB Click") },
+				{ LOCTEXT("RemoveKeyPointMH_ShortcutKey", "Remove Key Point (MetaHuman)"), LOCTEXT("RemoveKeyPointMH_ShortcutValue", "CTRL + SHIFT + LMB Click") },
+				{ LOCTEXT("RemoveKeyPointMesh_ShortcutKey", "Remove Key Point (TargetMesh)"), LOCTEXT("RemoveKeyPointMesh_ShortcutValue", "CTRL + SHIFT + RMB Click") }
 			}
 		);
 	}
@@ -749,20 +751,35 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
     ULocalClickDragInputBehavior* RightClickBehavior = NewObject<ULocalClickDragInputBehavior>(this);
     RightClickBehavior->SetUseRightMouseButton();
 
-    RightClickBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos) -> FInputRayHit
-    {
-        FHitResult OutHit;
-        if (HitTest(PressPos.WorldRay, OutHit))
-        {
-            return FInputRayHit(OutHit.Distance);
-        }
-        return FInputRayHit();
-    };
+	RightClickBehavior->CanBeginClickDragFunc = [this](const FInputDeviceRay& PressPos) -> FInputRayHit
+	{
+		FHitResult OutHit;
+
+		// Check manipulators first
+		if (KeyPointsMechanic3D->HitTest(PressPos.WorldRay, OutHit))
+		{
+			return FInputRayHit(OutHit.Distance);
+		}
+
+		constexpr bool bTestTarget = true;   
+		constexpr bool bTestChar = false;   
+		constexpr bool bSelectVertexId = true;
+
+		FMetaHumanTargetHitResult HitResult;
+		if (MeshTargetScene->HitTestMesh(PressPos.WorldRay, bTestTarget, bTestChar, bSelectVertexId, HitResult))
+		{
+			LastHitResult = HitResult;
+			return FInputRayHit(HitResult.HitResult.Distance);
+		}
+
+		return FInputRayHit();
+	};
 
     RightClickBehavior->OnClickPressFunc = [this](const FInputDeviceRay& PressPos)
     {
+		bRightClickActive = true;
         LastWorldRay = PressPos.WorldRay;
-        KeyPointsMechanic3D->OnBeginDrag(GetCtrlToggle(), /*bRightClick=*/true);
+        KeyPointsMechanic3D->OnBeginDrag(GetCtrlToggle(), /*bRightClick=*/true, GetShiftToggle());
     };
 
     RightClickBehavior->OnClickDragFunc = [this](const FInputDeviceRay& DragPos)
@@ -774,6 +791,7 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
     {
         LastWorldRay = ReleasePos.WorldRay;
         KeyPointsMechanic3D->OnEndDrag(LastHitResult);
+		bRightClickActive = false;
     };
 
     RightClickBehavior->Initialize();
@@ -905,8 +923,8 @@ bool UMetaHumanCharacterEditorMeshImportTool::HitTest(const FRay& InRay, FHitRes
 		return true;
 	}
 
-	constexpr bool bTestTarget = true;
-	constexpr bool bTestChar = true;
+	bool bTestTarget = true;
+	bool bTestChar = !bRightClickActive;
 	constexpr bool bSelectVertexId = true;
 	FMetaHumanTargetHitResult HitResult;
 	if (MeshTargetScene->HitTestMesh(InRay, bTestTarget, bTestChar, bSelectVertexId,HitResult))
@@ -919,10 +937,34 @@ bool UMetaHumanCharacterEditorMeshImportTool::HitTest(const FRay& InRay, FHitRes
 	return false;
 }
 
+FInputRayHit UMetaHumanCharacterEditorMeshImportTool::CanBeginClickDragSequence(const FInputDeviceRay& PressPos)
+{
+	FHitResult OutHit;
+
+      // Check manipulators first
+      if (KeyPointsMechanic3D->HitTest(PressPos.WorldRay, OutHit))
+      {
+          return FInputRayHit(OutHit.Distance);
+      }
+
+      constexpr bool bTestTarget = false;  
+      constexpr bool bTestChar = true;
+      constexpr bool bSelectVertexId = true;
+
+      FMetaHumanTargetHitResult HitResult;
+      if (MeshTargetScene->HitTestMesh(PressPos.WorldRay, bTestTarget, bTestChar, bSelectVertexId, HitResult))
+      {
+          LastHitResult = HitResult;
+          return FInputRayHit(HitResult.HitResult.Distance);
+      }
+
+      return FInputRayHit();
+}
+
 void UMetaHumanCharacterEditorMeshImportTool::OnBeginDrag(const FRay& InRay)
 {
 	// This function handles the left click only by default behavior
-	KeyPointsMechanic3D->OnBeginDrag(GetCtrlToggle(), /*bIsRightClick*/false);
+	KeyPointsMechanic3D->OnBeginDrag(GetCtrlToggle(), /*bIsRightClick*/false, GetShiftToggle());
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::OnUpdateDrag(const FRay& InRay)

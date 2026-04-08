@@ -793,7 +793,7 @@ bool UMeshTarget3DKeyPointMechanic::HitTest(const FRay& InRay, FHitResult& OutHi
 	return NewHoveredManipulatorIndex != INDEX_NONE;
 }
 
-void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier, bool bRightClickModifier)
+void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier, bool bRightClickModifier, bool bShiftModifier)
 {
 	if (!bIsInitialized)
 	{
@@ -825,6 +825,7 @@ void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier, bool bRightC
 
 	bCtrlToggledOnBeginDrag = bCtrlModifier;
 	bIsRightClick = bRightClickModifier;
+	bShiftToggledOnBeginDrag = bShiftModifier;
 	SetDraggingManipulator(HoveredManipulator);
 	BeginDragTargetKeyPoints = KeyPointData.TargetKeyPoints;
 	BeginDragKeyPointTypes = KeyPointData.KeyPointTypes;
@@ -848,35 +849,55 @@ bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& I
 	
 	if (bCtrlToggledOnBeginDrag)
 	{
-		if (DraggingManipulator != INDEX_NONE)
+		if (bShiftToggledOnBeginDrag && DraggingManipulator != INDEX_NONE)
 		{
 			KeyPointName = KeyPointData.ManipulatorIDToKeyPointName[DraggingManipulator];
-			if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::TargetBody)
+			bool bKeypointRemoved = false;
+
+			if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::TargetBody && bIsRightClick)
 			{
 				KeyPointData.TargetKeyPoints.TargetBodyPositions.Remove(KeyPointName);
+				bKeypointRemoved = true;
 			}
-			else if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::TargetHead)
+			else if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::TargetHead && bIsRightClick)
 			{
 				KeyPointData.TargetKeyPoints.TargetHeadPositions.Remove(KeyPointName);
+				bKeypointRemoved = true;
 			}
-			else if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::CharacterBody)
+			else if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::CharacterBody && !bIsRightClick)
 			{
-				KeyPointData.TargetKeyPoints.CharacterBodyVertexIndexes.Remove(KeyPointName);		
+				KeyPointData.TargetKeyPoints.CharacterBodyVertexIndexes.Remove(KeyPointName);
+				bKeypointRemoved = true;
 			}
-			else if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::CharacterHead)
+			else if (KeyPointData.ManipulatorIDHitType[DraggingManipulator] == EHitMeshType::CharacterHead && !bIsRightClick)
 			{
-				KeyPointData.TargetKeyPoints.CharacterHeadVertexIndexes.Remove(KeyPointName);		
+				KeyPointData.TargetKeyPoints.CharacterHeadVertexIndexes.Remove(KeyPointName);	
+				bKeypointRemoved = true;
 			}
 			
-			KeyPointData.ManipulatorIDToKeyPointName.RemoveAt(DraggingManipulator);
-			KeyPointData.ManipulatorIDHitType.RemoveAt(DraggingManipulator);
-			KeyPointData.ManipulatorPositions.RemoveAt(DraggingManipulator);
+			if(bKeypointRemoved)
+			{
+				KeyPointData.ManipulatorIDToKeyPointName.RemoveAt(DraggingManipulator);
+				KeyPointData.ManipulatorIDHitType.RemoveAt(DraggingManipulator);
+				KeyPointData.ManipulatorPositions.RemoveAt(DraggingManipulator);
+
+				bool bStillExists = KeyPointData.TargetKeyPoints.TargetBodyPositions.Contains(KeyPointName) ||
+                          KeyPointData.TargetKeyPoints.TargetHeadPositions.Contains(KeyPointName) ||
+                          KeyPointData.TargetKeyPoints.CharacterBodyVertexIndexes.Contains(KeyPointName) ||
+                          KeyPointData.TargetKeyPoints.CharacterHeadVertexIndexes.Contains(KeyPointName);
+
+				if (!bStillExists)
+				{
+					KeyPointData.KeyPointTypes.Remove(KeyPointName);
+				}
 			
-			RecreateManipulators();
+				RecreateManipulators();
 			
-			//Remove key point command change
-			CommandChangeDescription = LOCTEXT("RemoveTargetKeyPointCommandChange", "Remove Key Point");
-			bCommitCommandChange = true;
+				//Remove key point command change
+				CommandChangeDescription = LOCTEXT("RemoveTargetKeyPointCommandChange", "Remove Key Point");
+				bCommitCommandChange = true;
+			}
+
 		}
 		else
 		{
@@ -884,9 +905,29 @@ bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& I
 			{
 				bool SelectedIsCharacter = KeyPointData.ManipulatorIDHitType[SelectedManipulator] == EHitMeshType::CharacterBody || KeyPointData.ManipulatorIDHitType[SelectedManipulator] == EHitMeshType::CharacterHead;
 				bool HitMeshIsCharacter = InHitResult.HitMeshType == EHitMeshType::CharacterBody || InHitResult.HitMeshType == EHitMeshType::CharacterHead;
-				if (SelectedIsCharacter != HitMeshIsCharacter)
+				FName SelectedKeyPointName = KeyPointData.ManipulatorIDToKeyPointName[SelectedManipulator];
+
+				if(SelectedIsCharacter == HitMeshIsCharacter)
 				{
-					KeyPointName = KeyPointData.ManipulatorIDToKeyPointName[SelectedManipulator];	
+					KeyPointName = KeyPointData.ManipulatorIDToKeyPointName[SelectedManipulator];
+				}
+				else
+				{
+				    bool bCorrespondenceExists = false;
+					if (HitMeshIsCharacter)
+					{
+						bCorrespondenceExists = (KeyPointData.GetCharacterManipulatorIndex(SelectedKeyPointName) != INDEX_NONE);
+					}
+					else
+					{
+						bCorrespondenceExists = (KeyPointData.GetTargetManipulatorIndex(SelectedKeyPointName) != INDEX_NONE);
+					}
+
+					if (!bCorrespondenceExists)
+					{
+						// No correspondence
+						KeyPointName = SelectedKeyPointName;
+					}
 				}
 			}
 			if (KeyPointName.IsNone())
@@ -928,7 +969,8 @@ bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& I
 				}
 			}
 			else if (bHitCharacter && !bIsRightClick)
-			{
+			{	
+				// If selected manipulator and selected manipulator on character and corespo
 				if (int32 ManipulatorIndex = KeyPointData.GetCharacterManipulatorIndex(KeyPointName); ManipulatorIndex != INDEX_NONE)
 				{
 					UpdateManipulatorPosition(InHitResult, ManipulatorIndex);

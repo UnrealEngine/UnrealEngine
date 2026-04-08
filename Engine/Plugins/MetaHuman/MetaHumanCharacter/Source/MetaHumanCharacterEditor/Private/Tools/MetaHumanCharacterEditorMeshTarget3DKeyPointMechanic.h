@@ -89,7 +89,7 @@ public:
 	void SetManipulatorsScale(float Scale);
 
 	virtual bool HitTest(const FRay& InRay, FHitResult& OutHit);	
-	virtual void OnBeginDrag(bool bCtrlModifier, bool bIsRightClick);
+	virtual void OnBeginDrag(bool bCtrlModifier, bool bIsRightClick, bool bShiftModifier);
 	virtual bool OnEndDrag(const FMetaHumanTargetHitResult& InHitResult);
 	
 	bool IsDraggingManipulator() const;
@@ -151,6 +151,8 @@ protected:
 	bool bIsInitialized = false;
 	bool bCtrlToggledOnBeginDrag = false;
 	bool bIsRightClick = false;
+	bool bShiftToggledOnBeginDrag = false;
+
 	FMetaHumanCharacterTargetKeyPoints BeginDragTargetKeyPoints;
 	TMap<FName, EKeyPointType> BeginDragKeyPointTypes;
 
