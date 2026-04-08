@@ -4,11 +4,22 @@
 
 // Include
 #include "Net/Core/Analytics/NetAnalytics.h"
+#include "AnalyticsEventAttribute.h"
 
 
-// Forward declarations
-struct FAnalyticsEventAttribute;
-struct FRPCDoSAnalyticsData;
+// Forward Declarations
+
+class UWorld;
+
+
+// Typedefs
+
+/**
+ * Callback passed in by the NetConnection, for getting the current World for analytics referencing.
+ *
+ * @return		Returns the current World the NetConnection inhabits
+ */
+using FGetWorld = TUniqueFunction<UWorld*()>;
 
 
 // Delegates
@@ -19,16 +30,16 @@ struct FRPCDoSAnalyticsData;
  * @param World			The World the RPC DoS Analytics and NetConnection is active in.
  * @param InOutAttrs	Specifies the analytics attributes array for performing modifications/additions
  */
-DECLARE_MULTICAST_DELEGATE_TwoParams(FModifyRPCDoSAnalytics, UObject* /*World*/, TArray<FAnalyticsEventAttribute>& /*InOutAttrs*/);
+DECLARE_MULTICAST_DELEGATE_TwoParams(FModifyRPCDoSAnalytics, UWorld* /*World*/, TArray<FAnalyticsEventAttribute>& /*InOutAttrs*/);
 
 
 // Globals
 
 /** Globally accessible multicast delegate, for modifying/adding-to the RPC DoS analytics event */
-NETCORE_API extern FModifyRPCDoSAnalytics GModifyRPCDoSAnalytics;
+ENGINE_API extern FModifyRPCDoSAnalytics GModifyRPCDoSAnalytics;
 
 /** Globally accessible multicast delegate, for modifying/adding-to the RPC DoS escalation analytics event */
-NETCORE_API extern FModifyRPCDoSAnalytics GModifyRPCDoSEscalationAnalytics;
+ENGINE_API extern FModifyRPCDoSAnalytics GModifyRPCDoSEscalationAnalytics;
 
 
 // Structs
@@ -142,9 +153,9 @@ struct FRPCDoSAnalyticsVars
 public:
 
 	/** Default constructor */
-	NETCORE_API FRPCDoSAnalyticsVars();
+	FRPCDoSAnalyticsVars();
 
-	NETCORE_API bool operator == (const FRPCDoSAnalyticsVars& A) const;
+	bool operator == (const FRPCDoSAnalyticsVars& A) const;
 
 	void CommitAnalytics(FRPCDoSAnalyticsVars& AggregatedData);
 
@@ -184,38 +195,18 @@ public:
 
 
 /**
- * Class which is responsible for sending the actual analytics events (for implementation outside of NetCore, to avoid Analytics dependency)
- */
-class FRPCDoSAnalyticsSender
-{
-public:
-	virtual void SendAnalytics(FNetAnalyticsAggregator* Aggregator, FRPCDoSAnalyticsData* Data) {}
-
-	virtual void FireEvent_ServerRPCDoSEscalation(FNetAnalyticsAggregator* Aggregator, FRPCDoSAnalyticsData* Data, int32 SeverityIndex,
-													const FString& SeverityCategory, int32 WorstCountPerSec, double WorstTimePerSec,
-													const FString& InPlayerIP, const FString& InPlayerUID, const TArray<FName>& InRPCGroup,
-													double InRPCGroupTime=0.0) {}
-};
-
-/**
  * RPC DoS Detection implementation for basic aggregated net analytics data
  */
 struct FRPCDoSAnalyticsData : public TBasicNetAnalyticsData<FRPCDoSAnalyticsVars>
 {
-	/** Implementation responsible for the analytics send event */
-	TSharedPtr<FRPCDoSAnalyticsSender> AnalyticsSender;
+	/** Callback used for getting the current World the NetDriver and RPC DoS Detection is associated with */
+	FGetWorld WorldFunc;
 
 	/** The worst RPC DoS severity state that has been active and passed confirmation thresholds - mirrors RPCDosDetection.WorstAnalyticsState */
 	int8 WorstAnalyticsState = 0;
 
 
 public:
-	using FRPCDoSAnalyticsVars::operator ==;
-
-	void SetAnalyticsSender(TSharedPtr<FRPCDoSAnalyticsSender> InSender);
-
-	NETCORE_API FRPCDoSAnalyticsVars* GetVars();
-
 	virtual void SendAnalytics() override;
 
 	/**

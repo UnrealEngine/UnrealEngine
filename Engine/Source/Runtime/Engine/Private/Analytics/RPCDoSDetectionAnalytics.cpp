@@ -1,13 +1,29 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 // Includes
-#include "RPCDoSDetectionAnalyticsImpl.h"
-#include "Net/Core/Connection/RPCDoSDetectionConfig.h"
+
+#include "Analytics/RPCDoSDetectionAnalytics.h"
+#include "Net/RPCDoSDetectionConfig.h"
 #include "Interfaces/IAnalyticsProvider.h"
+#include "EngineLogs.h"
 #include "Serialization/JsonWriter.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
-#include "EngineLogs.h"
-#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+
+
+// Globals
+
+FModifyRPCDoSAnalytics GModifyRPCDoSAnalytics;
+FModifyRPCDoSAnalytics GModifyRPCDoSEscalationAnalytics;
+
+
+/**
+ * CVars
+ */
+
+TAutoConsoleVariable<int32> CVarRPCDoSAnalyticsMaxRPCs(
+	TEXT("net.RPCDoSAnalyticsMaxRPCs"), 20,
+	TEXT("The top 'x' number of RPC's to include in RPC DoS analytics, ranked by RPC rate per Second."));
 
 
 namespace UE
@@ -37,22 +53,87 @@ namespace UE
 
 
 /**
- * FRPCDoSAnalyticsSenderImpl
+ * FRPCDoSAnalyticsVars
  */
 
-void FRPCDoSAnalyticsSenderImpl::Init(FGetWorld&& InWorldFunc)
+FRPCDoSAnalyticsVars::FRPCDoSAnalyticsVars()
+	: RPCTrackingAnalytics()
+	, MaxRPCAnalytics(CVarRPCDoSAnalyticsMaxRPCs.GetValueOnAnyThread())
 {
-	WorldFunc = MoveTemp(InWorldFunc);
 }
 
-void FRPCDoSAnalyticsSenderImpl::SendAnalytics(FNetAnalyticsAggregator* Aggregator, FRPCDoSAnalyticsData* Data)
+bool FRPCDoSAnalyticsVars::operator == (const FRPCDoSAnalyticsVars& A) const
+{
+	return PlayerIP == A.PlayerIP && PlayerUID == A.PlayerUID && MaxSeverityIndex == A.MaxSeverityIndex &&
+			MaxSeverityCategory == A.MaxSeverityCategory && MaxAnalyticsSeverityIndex == A.MaxAnalyticsSeverityIndex &&
+			MaxAnalyticsSeverityCategory == A.MaxAnalyticsSeverityCategory && RPCTrackingAnalytics == A.RPCTrackingAnalytics &&
+			MaxPlayerSeverity == A.MaxPlayerSeverity;
+}
+
+void FRPCDoSAnalyticsVars::CommitAnalytics(FRPCDoSAnalyticsVars& AggregatedData)
+{
+	if (MaxSeverityIndex > AggregatedData.MaxSeverityIndex)
+	{
+		AggregatedData.MaxSeverityIndex = MaxSeverityIndex;
+		AggregatedData.MaxSeverityCategory = MaxSeverityCategory;
+	}
+
+	if (MaxAnalyticsSeverityIndex > AggregatedData.MaxAnalyticsSeverityIndex)
+	{
+		AggregatedData.MaxAnalyticsSeverityIndex = MaxAnalyticsSeverityIndex;
+		AggregatedData.MaxAnalyticsSeverityCategory = MaxAnalyticsSeverityCategory;
+	}
+
+
+	TArray<TSharedPtr<FRPCAnalytics>>& AggRPCTrackingAnalytics = AggregatedData.RPCTrackingAnalytics;
+	AggRPCTrackingAnalytics.Append(RPCTrackingAnalytics);
+
+	AggRPCTrackingAnalytics.Sort(
+		[](const TSharedPtr<FRPCAnalytics>& A, const TSharedPtr<FRPCAnalytics>& B)
+		{
+			return A->MaxTimePerSec > B->MaxTimePerSec;
+		});
+
+	const int32 MaxSize = AggregatedData.MaxRPCAnalytics;
+
+	if (AggRPCTrackingAnalytics.Num() > MaxSize)
+	{
+		AggRPCTrackingAnalytics.SetNum(MaxSize);
+	}
+
+
+	if (MaxAnalyticsSeverityIndex != 0)
+	{
+		TArray<FMaxRPCDoSEscalation>& AggMaxPlayerSeverity = AggregatedData.MaxPlayerSeverity;
+		int32 SeverityInsertIdx = 0;
+
+		for (; SeverityInsertIdx<AggMaxPlayerSeverity.Num(); SeverityInsertIdx++)
+		{
+			if (AggMaxPlayerSeverity[SeverityInsertIdx].MaxAnalyticsSeverityIndex < MaxAnalyticsSeverityIndex)
+			{
+				break;
+			}
+		}
+
+		AggMaxPlayerSeverity.Insert({PlayerIP, PlayerUID, MaxSeverityIndex, MaxSeverityCategory, MaxAnalyticsSeverityIndex,
+										MaxAnalyticsSeverityCategory},
+										SeverityInsertIdx);
+	}
+}
+
+
+/**
+ * FRPCDoSAnalyticsData
+ */
+
+void FRPCDoSAnalyticsData::SendAnalytics()
 {
 	using namespace UE::Net;
 
 	FRPCDoSAnalyticsVars NullVars;
 	const TSharedPtr<IAnalyticsProvider>& AnalyticsProvider = Aggregator->GetAnalyticsProvider();
 
-	if (!(*Data == NullVars) && AnalyticsProvider.IsValid())
+	if (!(*this == NullVars) && AnalyticsProvider.IsValid())
 	{
 		URPCDoSDetectionConfig* CurConfigObj = URPCDoSDetectionConfig::Get(Aggregator->GetNetDriverName());
 		const bool bOverrideRPCThresholds = (CurConfigObj != nullptr && FMath::FRand() < CurConfigObj->RPCAnalyticsOverrideChance);
@@ -82,12 +163,8 @@ void FRPCDoSAnalyticsSenderImpl::SendAnalytics(FNetAnalyticsAggregator* Aggregat
 				return bReturnVal;
 			};
 
-
-		FRPCDoSAnalyticsVars* DataVars = Data->GetVars();
-
 		// Remove RPC's from main analytics, which don't meet minimum thresholds
 		TArray<TSharedPtr<FRPCAnalytics>> FilteredRPCs;
-		TArray<TSharedPtr<FRPCAnalytics>>& RPCTrackingAnalytics = DataVars->RPCTrackingAnalytics;
 
 		for (int32 RPCIdx=RPCTrackingAnalytics.Num()-1; RPCIdx>=0; RPCIdx--)
 		{
@@ -106,10 +183,10 @@ void FRPCDoSAnalyticsSenderImpl::SendAnalytics(FNetAnalyticsAggregator* Aggregat
 
 		UE_LOGF(LogNet, Log, "RPCDosDetection Analytics:");
 
-		UE_LOGF(LogNet, Log, " - MaxSeverityIndex: %i", DataVars->MaxSeverityIndex);
-		UE_LOGF(LogNet, Log, " - MaxSeverityCategory: %ls", ToCStr(DataVars->MaxSeverityCategory));
-		UE_LOGF(LogNet, Log, " - MaxAnalyticsSeverityIndex: %i", DataVars->MaxAnalyticsSeverityIndex);
-		UE_LOGF(LogNet, Log, " - MaxAnalyticsSeverityCategory: %ls", ToCStr(DataVars->MaxAnalyticsSeverityCategory));
+		UE_LOGF(LogNet, Log, " - MaxSeverityIndex: %i", MaxSeverityIndex);
+		UE_LOGF(LogNet, Log, " - MaxSeverityCategory: %ls", *MaxSeverityCategory);
+		UE_LOGF(LogNet, Log, " - MaxAnalyticsSeverityIndex: %i", MaxAnalyticsSeverityIndex);
+		UE_LOGF(LogNet, Log, " - MaxAnalyticsSeverityCategory: %ls", *MaxAnalyticsSeverityCategory);
 		UE_LOGF(LogNet, Log, " - RPCs: %i", RPCTrackingAnalytics.Num());
 
 		// NOTE: Game thread CPU must be in analytics, even if GTrackGameThreadCPUUsage == 0, as it's used for filtering.
@@ -148,8 +225,6 @@ void FRPCDoSAnalyticsSenderImpl::SendAnalytics(FNetAnalyticsAggregator* Aggregat
 			UE_LOGF(LogNet, Log, "   - PlayerIP: %ls", *CurRPC.PlayerIP);
 			UE_LOGF(LogNet, Log, "   - PlayerUID: %ls", *CurRPC.PlayerUID);
 		}
-
-		TArray<FMaxRPCDoSEscalation>& MaxPlayerSeverity = DataVars->MaxPlayerSeverity;
 
 		UE_LOGF(LogNet, Log, " - MaxPlayerSeverity: %i", MaxPlayerSeverity.Num());
 
@@ -289,10 +364,10 @@ void FRPCDoSAnalyticsSenderImpl::SendAnalytics(FNetAnalyticsAggregator* Aggregat
 
 		UWorld* World = WorldFunc ? WorldFunc() : nullptr;
 		TArray<FAnalyticsEventAttribute> RPCDoSAttrs = MakeAnalyticsEventAttributeArray(
-				EZAttrib_MaxSeverityIndex, DataVars->MaxSeverityIndex,
-				EZAttrib_MaxSeverityCategory, DataVars->MaxSeverityCategory,
-				EZAttrib_MaxAnalyticsSeverityIndex, DataVars->MaxAnalyticsSeverityIndex,
-				EZAttrib_MaxAnalyticsSeverityCategory, DataVars->MaxAnalyticsSeverityCategory,
+				EZAttrib_MaxSeverityIndex, MaxSeverityIndex,
+				EZAttrib_MaxSeverityCategory, MaxSeverityCategory,
+				EZAttrib_MaxAnalyticsSeverityIndex, MaxAnalyticsSeverityIndex,
+				EZAttrib_MaxAnalyticsSeverityCategory, MaxAnalyticsSeverityCategory,
 				EZAttrib_RPCs, FJsonFragment(MoveTemp(RPCsJsonStr)),
 				EZAttrib_FilteredRPCs, FJsonFragment(MoveTemp(FilteredRPCsJsonStr)),
 				EZAttrib_MaxPlayerSeverity, FJsonFragment(MoveTemp(SevJsonStr)));
@@ -303,11 +378,9 @@ void FRPCDoSAnalyticsSenderImpl::SendAnalytics(FNetAnalyticsAggregator* Aggregat
 	}
 }
 
-void FRPCDoSAnalyticsSenderImpl::FireEvent_ServerRPCDoSEscalation(FNetAnalyticsAggregator* Aggregator, FRPCDoSAnalyticsData* Data,
-																	int32 SeverityIndex, const FString& SeverityCategory,
-																	int32 WorstCountPerSec, double WorstTimePerSec,
-																	const FString& InPlayerIP, const FString& InPlayerUID,
-																	const TArray<FName>& InRPCGroup, double InRPCGroupTime/*=0.0*/)
+void FRPCDoSAnalyticsData::FireEvent_ServerRPCDoSEscalation(int32 SeverityIndex, const FString& SeverityCategory, int32 WorstCountPerSec,
+															double WorstTimePerSec, const FString& InPlayerIP, const FString& InPlayerUID,
+															const TArray<FName>& InRPCGroup, double InRPCGroupTime/*=0.0*/)
 {
 	using namespace UE::Net;
 
@@ -363,5 +436,4 @@ void FRPCDoSAnalyticsSenderImpl::FireEvent_ServerRPCDoSEscalation(FNetAnalyticsA
 		AnalyticsProvider->RecordEvent(EZEventName, RPCDoSEscalationAttrs);
 	}
 }
-
 

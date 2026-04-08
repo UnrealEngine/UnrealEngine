@@ -1373,7 +1373,7 @@ bool FObjectReplicator::ReceivedRPC(FNetBitReader& Reader, TSet<FNetworkGUID>& U
 
 			if (UNLIKELY(Result == ERPCNotifyResult::BlockRPC))
 			{
-				UE_LOG(LogRepTraffic, Log, TEXT("      Blocked RPC: %s"), *FunctionName.ToString());
+				UE_LOGF(LogRepTraffic, Log, "      Blocked RPC: %ls", *FunctionName.ToString());
 
 				return true;
 			}

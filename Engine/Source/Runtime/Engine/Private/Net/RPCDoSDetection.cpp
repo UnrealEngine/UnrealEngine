@@ -2,11 +2,11 @@
 
 // Includes
 
-#include "Net/Core/Connection/RPCDoSDetection.h"
-#include "Net/Core/Connection/RPCDoSDetectionConfig.h"
-#include "Net/Core/Misc/NetCoreLog.h"
+#include "Net/RPCDoSDetection.h"
+#include "Net/RPCDoSDetectionConfig.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/ConfigCacheIni.h"
+#include "EngineLogs.h"
 #include "UObject/UnrealType.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RPCDoSDetection)
@@ -65,13 +65,6 @@ FAutoConsoleVariableRef CVarAllowRPCDoSDetectionBlocking(
 TAutoConsoleVariable<int32> CVarAllowRPCDoSDetectionKicking(
 	TEXT("net.AllowRPCDoSDetectionKicking"), 1,
 	TEXT("Overrides whether or not RPC DoS Detection kicking is enabled. 0 = disabled, 1 = enabled."));
-
-int32 GMaxBlockedRPCLogs = 16;
-
-FAutoConsoleVariableRef CVarMaxBlockedRPCLogs(
-	TEXT("net.MaxBlockedRPCLogs"),
-	GMaxBlockedRPCLogs,
-	TEXT("The maximum number of individual blocked RPC log messages per tick, before switching to aggregated per-tick logging."));
 
 TAutoConsoleVariable<FString> CVarRPCDoSForcedRPCTracking(
 	TEXT("net.RPCDoSForcedRPCTracking"), TEXT(""),
@@ -146,7 +139,7 @@ bool FRPCDoSState::HasHitQuota_Count(const FRPCDoSCounters(&PerPeriodHistory)[16
 	bool bReturnVal = EscalateQuotaRPCsPerFrame > 0 && InFrameCounter.RPCCounter >= EscalateQuotaRPCsPerFrame;
 
 #if RPC_QUOTA_DEBUG
-	UE_CLOGF(bReturnVal, LogNetCore, Log, "HasHitQuota_Count: Hit Frame Quota: RPCCounter: %i, Limit: %i",
+	UE_CLOGF(bReturnVal, LogNet, Log, "HasHitQuota_Count: Hit Frame Quota: RPCCounter: %i, Limit: %i",
 			InFrameCounter.RPCCounter, EscalateQuotaRPCsPerFrame);
 #endif
 
@@ -157,7 +150,7 @@ bool FRPCDoSState::HasHitQuota_Count(const FRPCDoSCounters(&PerPeriodHistory)[16
 		bReturnVal = PeriodCounter.RPCCounter + InFrameCounter.RPCCounter >= EscalateQuotaRPCsPerPeriod;
 
 #if RPC_QUOTA_DEBUG
-		UE_CLOGF(bReturnVal, LogNetCore, Log, "HasHitQuota_Count: Hit Period Quota: RPCsPerPeriodCounter: %i, Limit: %i",
+		UE_CLOGF(bReturnVal, LogNet, Log, "HasHitQuota_Count: Hit Period Quota: RPCsPerPeriodCounter: %i, Limit: %i",
 				(PeriodCounter.RPCCounter + InFrameCounter.RPCCounter), EscalateQuotaRPCsPerPeriod);
 #endif
 	}
@@ -172,7 +165,7 @@ bool FRPCDoSState::HasHitQuota_Time(const FRPCDoSCounters(&PerPeriodHistory)[16]
 #if RPC_QUOTA_DEBUG
 	bool bDebugReturnVal = EscalateTimeQuotaMSPerFrame > 0 && InFrameCounter.DebugAccumRPCTime >= EscalateTimeQuotaSecsPerFrame;
 
-	UE_CLOGF(bReturnVal, LogNetCore, Log,
+	UE_CLOGF(bReturnVal, LogNet, Log,
 			"HasHitQuota_Time: Hit Frame Quota: AccumRPCTime: %f, DebugAccumRPCTime: %f, Limit: %f (%i ms)",
 			InFrameCounter.AccumRPCTime, InFrameCounter.DebugAccumRPCTime, EscalateTimeQuotaSecsPerFrame,
 			EscalateTimeQuotaMSPerFrame);
@@ -193,13 +186,13 @@ bool FRPCDoSState::HasHitQuota_Time(const FRPCDoSCounters(&PerPeriodHistory)[16]
 		bDebugReturnVal = (PeriodCounter.DebugAccumRPCTime + InFrameCounter.DebugAccumRPCTime) >=
 							EscalateTimeQuotaSecsPerPeriod;
 
-		UE_CLOGF(bReturnVal, LogNetCore, Log,
+		UE_CLOGF(bReturnVal, LogNet, Log,
 				"HasHitQuota_Time: Hit Period Quota: AccumPerPeriodRPCTime: %f, DebugAccumPerPeriodRPCTime: %f, Limit: %f (%i ms)",
 				(PeriodCounter.AccumRPCTime + InFrameCounter.AccumRPCTime),
 				(PeriodCounter.DebugAccumRPCTime + InFrameCounter.DebugAccumRPCTime),
 				EscalateTimeQuotaSecsPerPeriod, EscalateTimeQuotaMSPerPeriod);
 
-		UE_CLOGF(bReturnVal ^ bDebugReturnVal, LogNetCore, Warning,
+		UE_CLOGF(bReturnVal ^ bDebugReturnVal, LogNet, Warning,
 				"HasHitQuota_Time: Approximate vs Debug Period Quota mismatch: " "AccumPerPeriodRPCTime: %f, DebugAccumPerPeriodRPCTime: %f, Limit: %f (%i ms)",
 				(PeriodCounter.AccumRPCTime + InFrameCounter.AccumRPCTime),
 				(PeriodCounter.DebugAccumRPCTime + InFrameCounter.DebugAccumRPCTime),
@@ -260,12 +253,12 @@ bool FRPCDoSStateConfig::LoadStructConfig(const TCHAR* SectionName, const TCHAR*
 					}
 					else
 					{
-						UE_LOGF(LogNetCore, Error, "FRPCDoSStateConfig: Ini property '%ls' is not a config property.", *Var);
+						UE_LOGF(LogNet, Error, "FRPCDoSStateConfig: Ini property '%ls' is not a config property.", *Var);
 					}
 				}
 				else
 				{
-					UE_LOGF(LogNetCore, Error, "FRPCDoSStateConfig: Ini property '%ls' not found.", *Var);
+					UE_LOGF(LogNet, Error, "FRPCDoSStateConfig: Ini property '%ls' not found.", *Var);
 				}
 			}
 		}
@@ -284,10 +277,10 @@ void FRPCDoSStateConfig::ValidateConfig()
 
 			if (Value < BaseValue || Value > 16)
 			{
-				UE_LOGF(LogNetCore, Warning, "FRPCDoSStateConfig: %ls '%i' must be between %i and 16. Clamping.",
+				UE_LOGF(LogNet, Warning, "FRPCDoSStateConfig: %ls '%i' must be between %i and 16. Clamping.",
 						PropertyName, Value, BaseValue);
 
-				Value = static_cast<int8>(FMath::Clamp((int32)Value, BaseValue, 16));
+				Value = FMath::Clamp((int32)Value, BaseValue, 16);
 			}
 		};
 
@@ -299,7 +292,7 @@ void FRPCDoSStateConfig::ValidateConfig()
 
 	if (AutoEscalateTime > 0 && AutoEscalateTime < CooloffTime)
 	{
-		UE_LOGF(LogNetCore, Warning, "FRPCDoSStateConfig: AutoEscalateTime must be larger than CooloffTime.");
+		UE_LOGF(LogNet, Warning, "FRPCDoSStateConfig: AutoEscalateTime must be larger than CooloffTime.");
 	}
 }
 
@@ -338,9 +331,8 @@ void FRPCDoSStateConfig::ApplyState(FRPCDoSState& Target)
  * RPC DoS Detection
  */
 
-void FRPCDoSDetection::Init(FName NetDriverName, TSharedPtr<FNetAnalyticsAggregator>& AnalyticsAggregator,
-							TSharedPtr<FRPCDoSAnalyticsSender> AnalyticsSender, FGetRPCDoSAddress&& InAddressFunc,
-							FGetRPCDoSPlayerUID&& InPlayerUIDFunc, FRPCDoSKickPlayer&& InKickPlayerFunc)
+void FRPCDoSDetection::Init(FName NetDriverName, TSharedPtr<FNetAnalyticsAggregator>& AnalyticsAggregator, FGetWorld&& InWorldFunc,
+							FGetRPCDoSAddress&& InAddressFunc, FGetRPCDoSPlayerUID&& InPlayerUIDFunc, FRPCDoSKickPlayer&& InKickPlayerFunc)
 {
 	AddressFunc = MoveTemp(InAddressFunc);
 	PlayerUIDFunc = MoveTemp(InPlayerUIDFunc);
@@ -354,7 +346,7 @@ void FRPCDoSDetection::Init(FName NetDriverName, TSharedPtr<FNetAnalyticsAggrega
 
 		if (RPCDoSAnalyticsData.IsValid())
 		{
-			RPCDoSAnalyticsData->SetAnalyticsSender(AnalyticsSender);
+			RPCDoSAnalyticsData->WorldFunc = MoveTemp(InWorldFunc);
 		}
 	}
 
@@ -463,12 +455,12 @@ void FRPCDoSDetection::InitConfig(FName NetDriverName)
 					}
 					else
 					{
-						UE_LOGF(LogNetCore, Warning, "RPC DoS Detection failed to load ini section: %ls", *CurSection);
+						UE_LOGF(LogNet, Warning, "RPC DoS Detection failed to load ini section: %ls", *CurSection);
 					}
 				}
 				else
 				{
-					UE_LOGF(LogNetCore, Warning, "RPC DoS detection could not find ini section: %ls", *CurSection);
+					UE_LOGF(LogNet, Warning, "RPC DoS detection could not find ini section: %ls", *CurSection);
 				}
 			}
 		}
@@ -481,7 +473,7 @@ void FRPCDoSDetection::InitConfig(FName NetDriverName)
 		}
 		else
 		{
-			UE_LOGF(LogNetCore, Warning, "RPC DoS detection enabled, but no DetectionSeverity states specified! Disabling.");
+			UE_LOGF(LogNet, Warning, "RPC DoS detection enabled, but no DetectionSeverity states specified! Disabling.");
 
 			bRPCDoSDetection = false;
 		}
@@ -590,7 +582,7 @@ void FRPCDoSDetection::UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPC
 		{
 			FRPCDoSStateConfig& CurState = DetectionSeverity[NewStateIdx];
 
-			ActiveState = static_cast<int8>(NewStateIdx);
+			ActiveState = NewStateIdx;
 
 			CurState.ApplyState(*this);
 
@@ -627,7 +619,7 @@ void FRPCDoSDetection::UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPC
 
 		if (bLogEscalate)
 		{
-			UE_LOGF(LogNetCore, Warning, "Updated RPC DoS detection severity for '%ls' from '%ls' to '%ls' (Reason: %ls)",
+			UE_LOGF(LogNet, Warning, "Updated RPC DoS detection severity for '%ls' from '%ls' to '%ls' (Reason: %ls)",
 					*GetPlayerAddress(), *OldState.SeverityCategory, *NewState.SeverityCategory, LexToString(Reason));
 		}
 
@@ -720,7 +712,7 @@ void FRPCDoSDetection::UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPC
 
 					if (bLogEscalate)
 					{
-						UE_LOGF(LogNetCore, Warning, "Updated analytics RPC DoS detection severity from '%ls' to '%ls'.",
+						UE_LOGF(LogNet, Warning, "Updated analytics RPC DoS detection severity from '%ls' to '%ls'.",
 								*DetectionSeverity[OldWorstState].SeverityCategory, *NewState.SeverityCategory);
 
 						// Log RPC's which could not be timed individually (as they won't display in analytics)
@@ -738,7 +730,7 @@ void FRPCDoSDetection::UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPC
 								RPCGroupStr.Append(*CurRPC.ToString());
 							}
 
-							UE_LOGF(LogNetCore, Log, "RPC DoS escalation Untimed RPC's: Time: %f, RPC's: %ls",
+							UE_LOGF(LogNet, Log, "RPC DoS escalation Untimed RPC's: Time: %f, RPC's: %ls",
 									RPCGroupTime, ToCStr(RPCGroupStr.ToString()))
 						}
 					}
@@ -750,7 +742,7 @@ void FRPCDoSDetection::UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPC
 
 			if (bKickPlayer && KickPlayerFunc)
 			{
-				UE_LOGF(LogNetCore, Warning, "RPC DoS detection kicking player IP '%ls', UID '%ls'.", *GetPlayerAddress(),
+				UE_LOGF(LogNet, Warning, "RPC DoS detection kicking player IP '%ls', UID '%ls'.", *GetPlayerAddress(),
 						*GetPlayerUID());
 
 				KickPlayerFunc();
@@ -1028,66 +1020,6 @@ void FRPCDoSDetection::PostReceivedRPCPacket(double TimeSeconds)
 	SequentialRPCScopePrivate.SetActive(false);
 }
 
-void FRPCDoSDetection::TrackBlockedRPC(FName RPCName)
-{
-	if (RPCName != CachedBlockedRPCName)
-	{
-		CachedBlockedRPCName = RPCName;
-		CachedBlockedRPCCount = &BlockedRPCCounts.FindOrAdd(RPCName, 0);
-	}
-
-	(*CachedBlockedRPCCount)++;
-
-	if (BlockedRPCLogCounter < GMaxBlockedRPCLogs)
-	{
-		BlockedRPCLogCounter++;
-
-		UE_LOGF(LogNetCore, Log, "Blocked RPC: %ls", ToCStr(RPCName.ToString()));
-	}
-}
-
-void FRPCDoSDetection::FlushBlockedRPCLogs()
-{
-	if (BlockedRPCLogCounter >= GMaxBlockedRPCLogs && BlockedRPCCounts.Num() > 0)
-	{
-		TStringBuilder<2048> AggregateStr;
-
-		AggregateStr.Append(TEXT("Blocked RPCs: "));
-
-		bool bFirst = true;
-
-		for (TPair<FName, int32>& Pair : BlockedRPCCounts)
-		{
-			if (Pair.Value > 0)
-			{
-				if (!bFirst)
-				{
-					AggregateStr.Append(TEXT(", "));
-				}
-
-				AggregateStr.Append(ToCStr(Pair.Key.ToString()));
-				AggregateStr.Appendf(TEXT(" (%i)"), Pair.Value);
-
-				Pair.Value = 0;
-
-				bFirst = false;
-			}
-		}
-
-		UE_LOGF(LogNetCore, Log, "%ls", ToCStr(AggregateStr.ToString()));
-	}
-
-	BlockedRPCLogCounter = 0;
-}
-
-void FRPCDoSDetection::ResetBlockedRPCTracking()
-{
-	BlockedRPCCounts.Empty();
-	CachedBlockedRPCName = NAME_None;
-	CachedBlockedRPCCount = nullptr;
-	BlockedRPCLogCounter = 0;
-}
-
 void FRPCDoSDetection::PostTickDispatch()
 {
 #if RPC_DOS_DEV_STATS
@@ -1101,8 +1033,6 @@ void FRPCDoSDetection::PostTickDispatch()
 	{
 		SecondCounter.AccumulateCounter(FrameCounter);
 	}
-
-	FlushBlockedRPCLogs();
 
 	TickScopePrivate.SetActive(false);
 }
@@ -1136,7 +1066,7 @@ void FRPCDoSDetection::InitState(double TimeSeconds)
 	}
 }
 
-ERPCNotifyResult FRPCDoSDetection::CheckRPCTracking(const UFunction* Function, FName FunctionName)
+ERPCNotifyResult FRPCDoSDetection::CheckRPCTracking(UFunction* Function, FName FunctionName)
 {
 	ERPCNotifyResult Result = ERPCNotifyResult::ExecuteRPC;
 	bool bNewTracking = false;
@@ -1318,7 +1248,7 @@ void FRPCDoSDetection::EnableRPCTracking(double TimeSeconds)
 		// If lightweight tracking has entries, see if we can retroactively add this to full RPC tracking (only possible with single RPC)
 		// NOTE: Lightweight tracking UFunction's are valid, here.
 		bool bUniqueLightweightRPC = LightweightRPCTracking.Count > 0;
-		const UFunction* FirstFunc = LightweightRPCTracking.RPC[0].Function;
+		UFunction* FirstFunc = LightweightRPCTracking.RPC[0].Function;
 
 		for (int32 LWIdx=1; LWIdx<LightweightRPCTracking.Count; LWIdx++)
 		{
@@ -1348,7 +1278,7 @@ void FRPCDoSDetection::EnableRPCTracking(double TimeSeconds)
 	}
 }
 
-void FRPCDoSDetection::EnableForcedRPCTracking(const UFunction* Function, FName FunctionName, double TimeSeconds)
+void FRPCDoSDetection::EnableForcedRPCTracking(UFunction* Function, FName FunctionName, double TimeSeconds)
 {
 	ForcedRPCTrackingEndTime = TimeSeconds + ForcedRPCTrackingLength;
 
@@ -1367,8 +1297,6 @@ void FRPCDoSDetection::DisableRPCTracking(double TimeSeconds)
 {
 	// NOTE: Stale RPC tracking cleaning will still occur after RPC tracking is disabled, until tracking info empties out
 	bRPCTrackingEnabled = false;
-
-	ResetBlockedRPCTracking();
 }
 
 void FRPCDoSDetection::ClearStaleRPCTracking(double TimeSeconds)
