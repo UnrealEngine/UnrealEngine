@@ -188,6 +188,7 @@ private:
 	TArray<uint32> CurrentPushConstants;
 
 	void ResetCurrentState();
+	void ResetBoundShaderObject();
 
 	TArray<VkEvent> EndedBarrierEvents;
 

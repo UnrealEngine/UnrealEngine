@@ -299,6 +299,8 @@ void FVulkanCommandBuffer::Begin(FVulkanQueryPool* OptionalQueryPool, VkRenderPa
 		VulkanRHI::vkCmdWriteTimestamp(GetHandle(), VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, OptionalQueryPool->GetHandle(), IndexInPool);
 	}
 
+	ResetBoundShaderObject();
+
 	bNeedsFullDynamicStateUpdate = true;
 }
 
@@ -322,10 +324,45 @@ void FVulkanCommandBuffer::SetUnusedGraphicsDynamicStates()
 
 		const VkSampleMask SampleMask = MAX_uint32;
 		VulkanRHI::vkCmdSetSampleMaskEXT(CommandBufferHandle, VK_SAMPLE_COUNT_1_BIT, &SampleMask);
+	}
+}
 
-		// Clear unused stages
-		const VkShaderStageFlagBits ShaderStages[] = { VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT, VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT };
-		VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, UE_ARRAY_COUNT(ShaderStages), ShaderStages, nullptr);
+void FVulkanCommandBuffer::ResetBoundShaderObject()
+{
+	if (Device.SupportsShaderObjects())
+	{
+		CurrentComputeShaderObject = VK_NULL_HANDLE;
+
+		// Clear all graphics stages, including the unused tess stages
+		if (CommandBufferPool.GetQueue().GetQueueType() == EVulkanQueueType::Graphics)
+		{
+			FMemory::Memzero(CurrentGraphicsShaderObjects);
+
+			uint32 StageCount = 0;
+			TStaticArray<VkShaderStageFlagBits, ShaderStage::NumGraphicsStages + 2> ShaderStages;
+
+			ShaderStages[StageCount++] = VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT; // unused
+			ShaderStages[StageCount++] = VK_SHADER_STAGE_TESSELLATION_EVALUATION_BIT; // unused
+
+			ShaderStages[StageCount++] = VK_SHADER_STAGE_VERTEX_BIT;
+			ShaderStages[StageCount++] = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+#if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
+			if (Device.GetPhysicalDeviceFeatures().Core_1_0.geometryShader)
+			{
+				ShaderStages[StageCount++] = VK_SHADER_STAGE_GEOMETRY_BIT;
+			}
+#endif
+
+#if PLATFORM_SUPPORTS_MESH_SHADERS
+			if (Device.GetOptionalExtensions().HasEXTMeshShader)
+			{
+				ShaderStages[StageCount++] = VK_SHADER_STAGE_MESH_BIT_EXT;
+				ShaderStages[StageCount++] = VK_SHADER_STAGE_TASK_BIT_EXT;
+			}
+#endif
+			VulkanRHI::vkCmdBindShadersEXT(CommandBufferHandle, StageCount, ShaderStages.GetData(), nullptr);
+		}
 	}
 }
 
@@ -336,8 +373,6 @@ void FVulkanCommandBuffer::ResetCurrentState()
 	CurrentStencilRef = 0;
 
 	CurrentPipelineHandle = VK_NULL_HANDLE;
-	CurrentComputeShaderObject = VK_NULL_HANDLE;
-	FMemory::Memzero(CurrentGraphicsShaderObjects);
 
 	CurrentPushConstants.SetNumUninitialized(FVulkanBindlessDescriptorManager::RequiredPushDataSize / sizeof(uint32));
 	FMemory::Memset(CurrentPushConstants.GetData(), 0xFF, CurrentPushConstants.NumBytes());

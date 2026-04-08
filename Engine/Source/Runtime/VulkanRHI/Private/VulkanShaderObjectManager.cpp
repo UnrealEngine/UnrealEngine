@@ -91,6 +91,40 @@ void FVulkanShaderObjectManager::InternalCreateShaderObject(FVulkanShader& Vulka
 		.pSpecializationInfo = nullptr
 	};
 
+	VkShaderDescriptorSetAndBindingMappingInfoEXT BindingMappingInfo;
+	if (Device.GetBindlessDescriptorManager()->UseDescriptorHeaps())
+	{
+		ShaderCreateInfo.flags |= VK_SHADER_CREATE_DESCRIPTOR_HEAP_BIT_EXT;
+
+		TConstArrayView<VkDescriptorSetAndBindingMappingEXT> BindingMappings = Device.GetBindlessDescriptorManager()->GetBindingMappings(VulkanShader.Frequency, (VulkanShader.GetCodeHeader().PackedGlobalsSize > 0));
+		BindingMappingInfo = {
+			.sType = VK_STRUCTURE_TYPE_SHADER_DESCRIPTOR_SET_AND_BINDING_MAPPING_INFO_EXT,
+			.pNext = nullptr,
+			.mappingCount = (uint32)BindingMappings.Num(),
+			.pMappings = BindingMappings.GetData()
+		};
+		AddToPNext(ShaderCreateInfo, BindingMappingInfo);
+	}
+
+	const uint32 WaveSize = VulkanShader.GetCodeHeader().WaveSize;
+	VkPipelineShaderStageRequiredSubgroupSizeCreateInfo RequiredSubgroupSizeCreateInfo;
+	if ((WaveSize > 0) && Device.GetOptionalExtensions().HasEXTSubgroupSizeControl)
+	{
+		const VkPhysicalDeviceSubgroupSizeControlPropertiesEXT& SubgroupSizeControlProperties = Device.GetOptionalExtensionProperties().SubgroupSizeControlProperties;
+		const bool bSupportedStage = (VKHasAllFlags(SubgroupSizeControlProperties.requiredSubgroupSizeStages, Stage));
+		const bool bSupportedSize = ((WaveSize >= SubgroupSizeControlProperties.minSubgroupSize) && (WaveSize <= SubgroupSizeControlProperties.maxSubgroupSize));
+		if (bSupportedStage && bSupportedSize)
+		{
+			RequiredSubgroupSizeCreateInfo = {
+				.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_REQUIRED_SUBGROUP_SIZE_CREATE_INFO,
+				.pNext = nullptr,
+				.requiredSubgroupSize = WaveSize
+			};
+
+			AddToPNext(ShaderCreateInfo, RequiredSubgroupSizeCreateInfo);
+		}
+	}
+
 	// :todo-jn: Task shaders never used at the moment
 	if (Stage == VK_SHADER_STAGE_MESH_BIT_EXT)
 	{
