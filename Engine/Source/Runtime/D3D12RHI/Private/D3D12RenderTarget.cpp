@@ -476,7 +476,8 @@ TRefCountPtr<FD3D12Resource> FD3D12DynamicRHI::GetStagingTexture(FRHITexture* Te
 				&SourceCopyLocation,
 				RectPtr,
 				Texture->GetFormat(),
-				Texture->GetName()
+				TempTexture2D->GetName(),		// DestName
+				Texture->GetName()				// SourceName
 			);
 
 			Context.UpdateResidency(Texture->GetResource());
@@ -810,7 +811,8 @@ void FD3D12DynamicRHI::ReadSurfaceDataMSAARaw(FRHITexture* TextureRHI, FIntRect 
 				&SourceCopyLocation,
 				&Rect,
 				Texture->GetFormat(),
-				Texture->GetName()
+				StagingTexture2D->GetName(),		// DestName
+				Texture->GetName()					// SourceName
 			);
 
 			Context.UpdateResidency(StagingTexture2D);
@@ -994,7 +996,8 @@ void FD3D12DynamicRHI::RHIReadSurfaceFloatData(FRHITexture* TextureRHI, FIntRect
 			&SourceCopyLocation,
 			&Rect,
 			Texture->GetFormat(),
-			Texture->GetName()
+			TempTexture2D->GetName(),		// DestName
+			Texture->GetName()				// SourceName
 		);
 
 		Context.UpdateResidency(Texture->GetResource());
@@ -1115,7 +1118,8 @@ void FD3D12DynamicRHI::RHIRead3DSurfaceFloatData(FRHITexture* TextureRHI, FIntRe
 			&SourceCopyLocation,
 			&Rect,
 			Texture->GetFormat(),
-			Texture->GetName()
+			TempTexture3D->GetName(),		// DestName
+			Texture->GetName()				// SourceName
 		);
 
 		Context.UpdateResidency(Texture->GetResource());

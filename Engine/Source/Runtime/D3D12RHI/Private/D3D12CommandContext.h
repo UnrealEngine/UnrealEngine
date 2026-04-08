@@ -857,7 +857,7 @@ public:
 	FORCENOINLINE void CopyTextureRegionChecked(
 		const D3D12_TEXTURE_COPY_LOCATION* DestCopyLocation, int DestX, int DestY, int DestZ, EPixelFormat DestPixelFormat,
 		const D3D12_TEXTURE_COPY_LOCATION* SourceCopyLocation, const D3D12_BOX* SourceBox, EPixelFormat SourcePixelFormat,
-		const FName& DebugName
+		const FName& DestName, const FName& SourceName
 	);
 
 protected:
