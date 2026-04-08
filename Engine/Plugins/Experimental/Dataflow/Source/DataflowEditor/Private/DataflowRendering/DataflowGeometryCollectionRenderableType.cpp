@@ -34,6 +34,8 @@
 #include "PlanarCut.h" // for ConvertGeometryCollectionToDynamicMesh
 #include "Dataflow/DataflowEditorStyle.h"
 
+#define LOCTEXT_NAMESPACE "DataflowGeometryCollectionRenderableType"
+
 namespace GeometryCollectionSurfaceRenderableType::Private
 {
 	bool bFastDynamicMeshGeneration = false;
@@ -817,5 +819,15 @@ namespace UE::Dataflow::Private
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FGeometryCollectionSurfaceRenderableType);
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FGeometryCollectionUvsRenderableType);
 		UE_DATAFLOW_REGISTER_RENDERABLE_TYPE(FGeometryCollectionAssetRenderableType);
+
+		static const FName SurfaceCategoryName(TEXT("Surface"));
+
+		UDataflowRenderableTypeSettings::RegisterSection(
+			UDataflowGeometryCollectionSurfaceRenderSettings::StaticClass(),
+			"Collection", LOCTEXT("Collection", "Collection"),
+			{ SurfaceCategoryName }
+		);
 	}
 }
+
+#undef LOCTEXT_NAMESPACE 

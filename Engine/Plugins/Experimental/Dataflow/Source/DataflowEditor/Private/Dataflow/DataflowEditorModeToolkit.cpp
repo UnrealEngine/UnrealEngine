@@ -346,6 +346,7 @@ UEditorInteractiveToolsContext* FDataflowEditorModeToolkit::GetCurrentToolsConte
 	// this should not happen, but don't crash if it does
 	return GetEditorModeManager().GetInteractiveToolsContext();
 }
+
 void FDataflowEditorModeToolkit::OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool)
 {
 	ensure(Tool == Manager->GetActiveTool(EToolSide::Left));
@@ -394,6 +395,14 @@ void FDataflowEditorModeToolkit::OnToolEnded(UInteractiveToolManager* Manager, U
 	}
 
 	RefreshConstructionScene();
+}
+
+void FDataflowEditorModeToolkit::CustomizeModeDetailsViewArgs(FDetailsViewArgs& ArgsInOut)
+{
+	FBaseCharacterFXEditorModeToolkit::CustomizeModeDetailsViewArgs(ArgsInOut);
+	ArgsInOut.bAllowSearch = true;
+	ArgsInOut.bAllowFavoriteSystem = true;
+	ArgsInOut.bShowSectionSelector = true;
 }
 
 void FDataflowEditorModeToolkit::RefreshConstructionScene()

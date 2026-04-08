@@ -47,6 +47,7 @@ public:
 	//~ Begin FModeToolkit interface
 	UE_API virtual void OnToolStarted(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
 	UE_API virtual void OnToolEnded(UInteractiveToolManager* Manager, UInteractiveTool* Tool) override;
+	UE_API virtual void CustomizeModeDetailsViewArgs(FDetailsViewArgs& ArgsInOut) override;
 	//~ End FModeToolkit interface
 
 	//~ Begin IToolkit interface

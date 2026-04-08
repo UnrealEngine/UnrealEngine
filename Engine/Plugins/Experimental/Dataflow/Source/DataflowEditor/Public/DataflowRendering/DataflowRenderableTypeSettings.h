@@ -10,6 +10,8 @@ UCLASS(MinimalAPI)
 class UDataflowRenderableTypeSettings : public UObject
 {
 	GENERATED_BODY()
+public:
+	static void RegisterSection(UClass* Class, FName Name, const FText& DisplayName, TConstArrayView<FName> Categories);
 };
 
 // Common types
