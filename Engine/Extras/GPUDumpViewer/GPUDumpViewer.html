@@ -24,6 +24,7 @@ var g_dump_service = {};
 var g_infos = {};
 var g_dump_cvars = {};
 var g_passes = [];
+var g_referenced_structs = {};
 var g_descs = {};
 
 var g_view = null;
@@ -4185,6 +4186,10 @@ class GenericBufferView extends ResourceView
 				{
 					column_format = 'float';
 				}
+				else if (it.base_type == 'UBMT_REFERENCED_STRUCT')
+				{
+					column_format = 'referenced_struct';
+				}
 				else
 				{
 					return;
@@ -4391,7 +4396,15 @@ class GenericBufferView extends ResourceView
 
 					if (this.display_elem_using_rows && i == 1 && this.structure_metadata)
 					{
-						display = `hex(${display})`;
+						if (display != 'referenced_struct') {
+							display = `hex(${display})`;
+						}
+						else
+						{
+							value = '-';
+							resource_content += `<td>${value}</td>`;
+							continue;
+						}
 					}
 
 					if (display == 'float')
@@ -4449,6 +4462,40 @@ class GenericBufferView extends ResourceView
 					else if (display == 'bin(char)' || display == 'bin(uchar)')
 					{
 						value = '0b' + (new Uint8Array(this.raw_buffer_data, byte_offset, 1))[0].toString(2).padStart(8, 0);
+					}
+					else if (display == 'referenced_struct')
+					{
+						// Check if this pass has referenced struct data for this member
+						var pass_pointer = this.subresource_version_info['pass'];
+						var ref_structs = g_referenced_structs[pass_pointer];
+						if (ref_structs && ref_structs[member_names[member_id]])
+						{
+							// Find the pass_id from the pass pointer
+							var link_pass_id = -1;
+							for (var pid = 0; pid < g_passes.length; pid++)
+							{
+								if (g_passes[pid]['Pointer'] == pass_pointer)
+								{
+									link_pass_id = pid;
+									break;
+								}
+							}
+
+							if (link_pass_id >= 0)
+							{
+								var ref_meta = ref_structs[member_names[member_id]];
+								var ref_struct_metadata = load_structure_metadata(ref_meta['Metadata']);
+								value = `<a href="#display_referenced_struct;${link_pass_id};${encodeURIComponent(member_names[member_id])}" title="Click to view ${ref_struct_metadata['StructTypeName']} uniform buffer contents">${ref_struct_metadata['StructTypeName']}</a>`;
+							}
+							else
+							{
+								value = '(referenced struct)';
+							}
+						}
+						else
+						{
+								value = '(not available. Enable r.RHI.UniformBufferContentMap.Enable)';
+						}
 					}
 					else
 					{
@@ -4550,6 +4597,48 @@ function display_pass_parameters(pass_id)
 	g_view.set_resource_view(new ParameterStructureView(subresource_version_info, resource_desc, structure_metadata));
 }
 
+// -------------------------------------------------------------------- REFERENCED STRUCT DISPLAY
+
+function display_referenced_struct(pass_id, member_name) {
+
+	display_pass_internal(pass_id);
+
+	var pass_data = g_passes[pass_id];
+	var pass_pointer = pass_data['Pointer'];
+
+	var ref_structs = g_referenced_structs[pass_pointer];
+	if (!ref_structs || !ref_structs[member_name]) {
+		set_main_view(null);
+		return;
+	}
+
+	var ref_entry = ref_structs[member_name];
+
+	if (!does_file_exists(`Structures/${ref_entry['Content']}.bin`))
+	{
+		add_console_event('error', `Referenced struct "${member_name}" binary not found. Set r.RHI.UniformBufferContentMap.Enable=true and dump again.`);
+		return;
+	}
+
+	var structure_metadata = load_structure_metadata(ref_entry['Metadata']);
+
+	var subresource_version_info = {};
+	subresource_version_info['subresource'] = null;
+	subresource_version_info['resource'] = ref_entry['Content'];
+	subresource_version_info['pass'] = pass_data['Pointer'];
+	subresource_version_info['draw'] = -1;
+
+	var resource_desc = {};
+	resource_desc['Name'] = member_name;
+	resource_desc['ByteSize'] = structure_metadata['Size'];
+	resource_desc['Desc'] = 'FRDGParameterStruct';
+	resource_desc['BytesPerElement'] = resource_desc['ByteSize'];
+	resource_desc['NumElements'] = 1;
+	resource_desc['Metadata'] = ref_entry['Metadata'];
+	resource_desc['Usage'] = [];
+
+	g_view.set_resource_view(new ParameterStructureView(subresource_version_info, resource_desc, structure_metadata));
+}
 
 // -------------------------------------------------------------------- GENERIC 3D STRUCTURE VIEW
 
@@ -5833,6 +5922,21 @@ function init_page()
 		}
 	}
 
+	// Load referenced struct mapping.
+	g_referenced_structs = {};
+	if (does_file_exists('Base/ReferencedStructs.json'))
+	{
+		try {
+			var ref_structs_list = load_json_dict_sequence('Base/ReferencedStructs.json');
+			for (var entry of ref_structs_list) {
+				g_referenced_structs[entry['Pass']] = entry['ReferencedStructs'];
+			}
+		}
+		catch (e) {
+			add_console_event('log', 'ReferencedStructs.json found but could not be parsed.');
+		}	
+	}
+
 	// Load all the resource descriptors
 	{
 		g_descs = {};
@@ -5995,6 +6099,7 @@ function dispatch_navigation(hash_str)
 	{
 		case 'display_pass':                  display_pass(args[0]); break;
 		case 'display_pass_parameters':       display_pass_parameters(args[0]); break;
+		case 'display_referenced_struct':     display_referenced_struct(args[0], args[1]); break;
 		case 'display_tip':                   display_tip(args[0]); break;
 		case 'display_infos':                 display_infos(); break;
 		case 'display_cvars':                 display_cvars(); break;
@@ -6665,6 +6770,18 @@ input::placeholder
 #buffer_outter #buffer_viewport #buffer_content_table tr.highlighted
 {
 	color: var(--button-txt-color-selected);
+}
+
+#buffer_outter #buffer_viewport #buffer_content_table tr td a[href]
+{
+	color: var(--button-txt-color-selected);
+	cursor: pointer;
+	display: inline;
+}
+
+#buffer_outter #buffer_viewport #buffer_content_table tr td a[href]:hover
+{
+	color: var(--button-txt-color-hover);
 }
 
 </style>

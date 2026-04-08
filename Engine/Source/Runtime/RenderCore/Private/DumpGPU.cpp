@@ -2504,7 +2504,7 @@ static const TCHAR* GetPassEventNameWithGPUMask(const FRDGPass* Pass, FString& O
 }
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-void DumpReferencedStructs(const FShaderParametersMetadata* Metadata, const uint8* Content, uint32 ParentOffset)
+void DumpReferencedStructs(const FShaderParametersMetadata* Metadata, const uint8* Content, uint32 ParentOffset,const FString& Prefix, TSharedPtr<FJsonObject> OutReferencedStructs)
 {
 	check(Metadata);
 	check(Content);
@@ -2520,10 +2520,12 @@ void DumpReferencedStructs(const FShaderParametersMetadata* Metadata, const uint
 			continue;
 		}
 
+		FString MemberName = Prefix + Member.GetName();
+
 		if (Member.GetBaseType() != EUniformBufferBaseType::UBMT_REFERENCED_STRUCT)
 		{
 			// Inlined structs can be skipped as they are contained in the pass content but since they can contain referenced structs we recursively call DumpReferencedStructs
-			DumpReferencedStructs(MemberMetadata, Content, ParentOffset + Member.GetOffset());
+			DumpReferencedStructs(MemberMetadata, Content, ParentOffset + Member.GetOffset(), MemberName + TEXT("."), OutReferencedStructs);
 			continue;
 		}
 
@@ -2540,16 +2542,28 @@ void DumpReferencedStructs(const FShaderParametersMetadata* Metadata, const uint
 			// Skip referenced structs without a valid buffer
 			continue;
 		}
-		
+
+		const uint8* ReferencedStructContent = (const uint8*)UE::RHI::UniformBufferContentMap::Get(UniformBuffer);
+		// Record the mapping so the GPU dump viewer can link to this referenced struct's content
+		if (ReferencedStructContent)
+		{
+			if (OutReferencedStructs)
+			{
+				TSharedPtr<FJsonObject> RefStructEntry = MakeShareable(new FJsonObject);
+				RefStructEntry->SetStringField(TEXT("Content"), ResourceDumpContext->PtrToString(UniformBuffer));
+				RefStructEntry->SetStringField(TEXT("Metadata"), ResourceDumpContext->PtrToString(MemberMetadata));
+				OutReferencedStructs->SetObjectField(MemberName, RefStructEntry);
+			}
+		}
+
 		if (!ResourceDumpContext->IsDumped(UniformBuffer))
 		{
 			ResourceDumpContext->SetDumped(UniformBuffer);
 			ResourceDumpContext->Dump(MemberMetadata);
 
-			const uint8* ReferencedStructContent = (const uint8*)UE::RHI::UniformBufferContentMap::Get(UniformBuffer);
 			if (ReferencedStructContent)
 			{
-				DumpReferencedStructs(MemberMetadata, ReferencedStructContent, 0);
+				DumpReferencedStructs(MemberMetadata, ReferencedStructContent, 0, MemberName + TEXT("."), OutReferencedStructs);
 
 				uint32 PassParametersByteSize = MemberMetadata->GetSize();
 				if (PassParametersByteSize > 0)
@@ -2824,6 +2838,9 @@ void FRDGBuilder::DumpResourcePassOutputs(const FRDGPass* Pass)
 	// Dump the pass' parameters
 	if (GDumpGPUPassParameters.GetValueOnRenderThread() != 0)
 	{
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		TSharedPtr<FJsonObject> ReferencedStructsJson = MakeShareable(new FJsonObject);
+#endif
 		int32 PassParametersByteSize = 0;
 		{
 			const FShaderParametersMetadata* Metadata = Pass->GetParameters().GetMetadata();
@@ -2834,7 +2851,7 @@ void FRDGBuilder::DumpResourcePassOutputs(const FRDGPass* Pass)
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 				if (const uint8* Content = Pass->GetParameters().GetContents())
 				{
-					DumpReferencedStructs(Metadata, Content, 0);
+					DumpReferencedStructs(Metadata, Content, 0, TEXT(""), ReferencedStructsJson);
 				}
 #endif
 			}
@@ -2853,6 +2870,18 @@ void FRDGBuilder::DumpResourcePassOutputs(const FRDGPass* Pass)
 			ResourceDumpContext->DumpBinaryToFile(ArrayView, DumpFilePath, FRDGResourceDumpContext::ETimingBucket::ParametersFileWrite);
 			ResourceDumpContext->SetDumped(PassParametersContent);
 		}
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+		// Write referenced struct mapping for the viewer if any were found
+		if (ReferencedStructsJson->Values.Num() > 0)
+		{
+			TSharedPtr<FJsonObject> ReferencedStructsFile = MakeShareable(new FJsonObject);
+			ReferencedStructsFile->SetStringField(TEXT("Pass"), ResourceDumpContext->PtrToString(Pass));
+			ReferencedStructsFile->SetObjectField(TEXT("ReferencedStructs"), ReferencedStructsJson);
+			FString RefStructsPath = FString(FRDGResourceDumpContext::kBaseDir) / TEXT("ReferencedStructs.json");
+			ResourceDumpContext->DumpJsonToFile(ReferencedStructsFile, RefStructsPath, FILEWRITE_Append);
+		}
+#endif
+
 	}
 
 	ResourceDumpContext->PassesCount++;
