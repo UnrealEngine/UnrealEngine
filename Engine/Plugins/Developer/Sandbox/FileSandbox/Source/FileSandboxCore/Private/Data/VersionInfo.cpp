@@ -27,9 +27,46 @@ void FFileSandboxCore_EngineVersionInfo::Initialize(const FEngineVersion& InVers
 
 FString FFileSandboxCore_EngineVersionInfo::ToString(bool bIncludeChangelist) const
 {
-	return bIncludeChangelist 
+	return bIncludeChangelist
 		? FString::Printf(TEXT("%u.%u.%u-%u"), Major, Minor, Patch, Changelist)
 		: FString::Printf(TEXT("%u.%u.%u"), Major, Minor, Patch);
+}
+
+bool FFileSandboxCore_EngineVersionInfo::IsCompatibleWith(const FFileSandboxCore_EngineVersionInfo& InCurrentVersion) const
+{
+	// Check major version
+	if (Major > InCurrentVersion.Major)
+	{
+		return false;
+	}
+	if (Major < InCurrentVersion.Major)
+	{
+		return true;
+	}
+
+	// Major versions match, check minor
+	if (Minor > InCurrentVersion.Minor)
+	{
+		return false;
+	}
+	if (Minor < InCurrentVersion.Minor)
+	{
+		return true;
+	}
+
+	// Major and minor match, check patch
+	if (Patch > InCurrentVersion.Patch)
+	{
+		return false;
+	}
+	if (Patch < InCurrentVersion.Patch)
+	{
+		return true;
+	}
+
+	// Major, minor, and patch match - check changelist
+	// A sandbox with a higher changelist cannot be loaded in a lower changelist build
+	return Changelist <= InCurrentVersion.Changelist;
 }
 
 void FFileSandboxCore_CustomVersionInfo::Initialize(const FCustomVersion& InVersion)

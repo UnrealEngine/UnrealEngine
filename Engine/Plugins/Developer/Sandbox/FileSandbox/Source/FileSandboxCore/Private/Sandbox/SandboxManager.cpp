@@ -2,12 +2,14 @@
 
 #include "SandboxManager.h"
 
+#include "Data/VersionInfo.h"
 #include "IFileSandboxCoreModule.h"
 #include "ISandboxRepository.h"
 #include "GenericPlatform/GenericPlatformFile.h"
 #include "HAL/PlatformFileManager.h"
 #include "LogFileSandbox.h"
 #include "Misc/CoreDelegates.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
 #include "Persist/DiffUtils.h"
 #include "Platform/SanboxedFilePathUtils.h"
@@ -21,6 +23,7 @@
 #include "Types/Manager/NewSandboxArgs.h"
 #include "Types/Manager/NewSandboxError.h"
 #include "Types/Manager/SandboxCreationResult.h"
+#include "Utils/SandboxDirectoryUtils.h"
 #include "Utils/SandboxFileUtils.h"
 
 namespace UE::FileSandboxCore
@@ -73,18 +76,36 @@ FLoadSandboxResult FSandboxManager::LoadSandbox(const FLoadSandboxByDirectoryArg
 	}
 
 	// This could happen if the sandbox is placed in the root e.g. "D:/".
-	// It means that the sandbox was not created in GetBaseSandboxDirectory. 
+	// It means that the sandbox was not created in GetBaseSandboxDirectory.
 	// Names are just a simplified concept for managing sandboxes that are placed in this default folder.
 	// This is a custom sandbox so it's beyond the default workflow.
 	const FString LastDirectoryName = FPaths::GetPathLeaf(AbsoluteRoot);
 	UE_CLOG(LastDirectoryName.IsEmpty(), LogFileSandbox, Warning, TEXT("Sandbox placed %s will not have any name."), *AbsoluteRoot);
 	const TOptional<FString> SandboxName = LastDirectoryName.IsEmpty() ? LastDirectoryName : TOptional<FString>{};
-	
+
+	// Check version compatibility BEFORE leaving current sandbox (UE-356522)
+	// If the version is incompatible, we want to fail early without disrupting the user's current state
+	const FFileSandboxCore_VersionInfo SandboxVersionInfo = LoadVersionInfo(AbsoluteRoot);
+	if (SandboxVersionInfo.IsInitialized())
+	{
+		FFileSandboxCore_EngineVersionInfo CurrentVersion;
+		CurrentVersion.Initialize(FEngineVersion::Current());
+
+		if (!SandboxVersionInfo.EngineVersion.IsCompatibleWith(CurrentVersion))
+		{
+			UE_LOG(LogFileSandbox, Error, TEXT("Cannot load sandbox at %s: Sandbox was created with version %s but current version is %s"),
+				*AbsoluteRoot,
+				*SandboxVersionInfo.EngineVersion.ToString(),
+				*CurrentVersion.ToString());
+			return { MakeError(FLoadSandboxError{ ELoadSandboxLoadErrorReason::IncompatibleVersion }) };
+		}
+	}
+
 	if (!LeaveSandbox())
 	{
 		return { MakeError(FLoadSandboxError{ ELoadSandboxLoadErrorReason::CannotLeaveSandbox }) };
 	}
-	
+
 	TUniquePtr<FSandboxInstance> NewSandbox = FSandboxInstance::LoadSandbox(AbsoluteRoot, InLoadArgs.InitArgs);
 	ISandboxInstance* SandboxRaw = NewSandbox.Get();
 	if (!SandboxRaw)

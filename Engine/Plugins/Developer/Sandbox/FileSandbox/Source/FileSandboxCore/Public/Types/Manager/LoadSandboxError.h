@@ -26,12 +26,19 @@ enum class ELoadSandboxLoadErrorReason : uint8
 	 */
 	CannotLeaveSandbox,
 
+	/**
+	 * The sandbox was created with a newer version of Unreal Engine and cannot be loaded.
+	 * For example, a 5.8 sandbox cannot be loaded in 5.7, or a sandbox with CL 5819811
+	 * cannot be loaded in CL 5719181.
+	 */
+	IncompatibleVersion,
+
 	/** Dummy error code for initializing to a deterministic value. */
 	Unspecified,
-	
-	/** 
-	 * ADD NEW MEMBERS ABOVE. 
-	 * Not a real reason. 
+
+	/**
+	 * ADD NEW MEMBERS ABOVE.
+	 * Not a real reason.
 	 */
 	Count
 };

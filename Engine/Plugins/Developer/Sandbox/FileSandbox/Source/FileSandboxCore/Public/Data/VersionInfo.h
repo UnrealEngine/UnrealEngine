@@ -54,6 +54,15 @@ struct FFileSandboxCore_EngineVersionInfo
 
 	/** @return Engine version info as string, e.g. "5.7.1-48893048" */
 	FILESANDBOXCORE_API FString ToString(bool bIncludeChangelist = true) const;
+
+	/**
+	 * Check if this version is compatible with the given version.
+	 * A sandbox version is compatible if it's not newer than the current version.
+	 * Comparison order: Major > Minor > Patch > Changelist
+	 * @param InCurrentVersion The current engine version to check against
+	 * @return true if this version can be loaded in the current version
+	 */
+	FILESANDBOXCORE_API bool IsCompatibleWith(const FFileSandboxCore_EngineVersionInfo& InCurrentVersion) const;
 };
 
 /** Holds custom version information */

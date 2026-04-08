@@ -5,13 +5,16 @@
 #include "AssetViewUtils.h"
 #include "Containers/UnrealString.h"
 #include "Data/SandboxMetaData.h"
+#include "Data/VersionInfo.h"
 #include "Framework/Models/CreateSandboxArgs.h"
 #include "Framework/Models/SandboxInfo.h"
+#include "Framework/Notifications.h"
 #include "IFileSandboxCoreModule.h"
 #include "ISandboxInstance.h"
 #include "ISandboxManager.h"
 #include "ISandboxRepository.h"
 #include "Interface/ISandboxLock.h"
+#include "Misc/EngineVersion.h"
 #include "Misc/Paths.h"
 #include "SandboxedEditingSettings.h"
 #include "SandboxTagging.h"
@@ -20,6 +23,7 @@
 #include "Types/Manager/DeleteSandboxByDirectoryArgs.h"
 #include "Types/Manager/DeleteSandboxResult.h"
 #include "Types/Manager/LoadSandboxByDirectoryArgs.h"
+#include "Types/Manager/LoadSandboxError.h"
 #include "Types/Manager/NewSandboxArgs.h"
 #include "Types/Sandbox/RevertResult.h"
 #include "Types/SandboxMetaInfo.h"
@@ -128,7 +132,36 @@ bool FSandboxSystemModel::LoadSandbox(const FString& InRootDirectory)
 		using namespace FileSandboxCore;
 		IFileSandboxCoreModule& Module = IFileSandboxCoreModule::Get();
 		ISandboxManager& SandboxManager = Module.GetSandboxManager();
-		return SandboxManager.LoadSandbox(FLoadSandboxByDirectoryArgs{ InRootDirectory }).HasValue();
+
+		FLoadSandboxResult Result = SandboxManager.LoadSandbox(FLoadSandboxByDirectoryArgs{ InRootDirectory });
+		if (Result.HasValue())
+		{
+			return true;
+		}
+
+		// Handle specific error cases (UE-356522)
+		if (Result.HasError())
+		{
+			const FLoadSandboxError& Error = Result.GetError();
+			if (Error.Reason == ELoadSandboxLoadErrorReason::IncompatibleVersion)
+			{
+				// Get sandbox name and version info for the error message
+				const FString SandboxName = FPaths::GetPathLeaf(InRootDirectory);
+				const FFileSandboxCore_VersionInfo SandboxVersion = LoadVersionInfo(InRootDirectory);
+
+				FFileSandboxCore_EngineVersionInfo CurrentVersion;
+				CurrentVersion.Initialize(FEngineVersion::Current());
+
+				ShowIncompatibleVersionError(
+					SandboxName,
+					SandboxVersion.EngineVersion.ToString(),
+					CurrentVersion.ToString()
+				);
+				return false;
+			}
+		}
+
+		// Fall through to generic failure for other errors
 	}
 	return false;
 }

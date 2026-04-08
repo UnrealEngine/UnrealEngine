@@ -17,6 +17,8 @@ void ShowCreatedSandbox(const FString& InSandboxName);
 void ShowLoadedSandbox(const FString& InSandboxName);
 /** Show that the sandbox could not be loaded. */
 void ShowFailedToLoadSandbox(const FString& InSandboxName);
+/** Show that the sandbox could not be loaded due to incompatible version. */
+void ShowIncompatibleVersionError(const FString& InSandboxName, const FString& InSandboxVersion, const FString& InCurrentVersion);
 
 /** Shows notification that the user left a sandbox. */
 void ShowLeftSandbox(const FString& InSandboxName);

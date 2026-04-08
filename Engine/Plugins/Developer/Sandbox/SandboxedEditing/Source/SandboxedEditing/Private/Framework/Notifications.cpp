@@ -50,17 +50,42 @@ void ShowFailedToLoadSandbox(const FString& InSandboxName)
 	{
 		return;
 	}
-	
+
 	FSlateNotificationManager& NotificationManager = FSlateNotificationManager::Get();
 	FNotificationInfo Args(
 		FText::Format(LOCTEXT("FailedToLoadFmt.Title", "Failed to load sandbox {0}"), FText::FromString(InSandboxName))
 		);
 	Args.bFireAndForget = true;
 	Args.ExpireDuration = 2.f;
-	
+
 	const TSharedPtr<SNotificationItem> Item = NotificationManager.AddNotification(Args);
 	Item->SetCompletionState(SNotificationItem::CS_Fail);
 	Item->SetSubText(LOCTEXT("FailedToLoadFmt.Description", "See log for more info."));
+}
+
+void ShowIncompatibleVersionError(const FString& InSandboxName, const FString& InSandboxVersion, const FString& InCurrentVersion)
+{
+	if (!FSlateApplication::IsInitialized())
+	{
+		return;
+	}
+
+	FSlateNotificationManager& NotificationManager = FSlateNotificationManager::Get();
+	FNotificationInfo Args(
+		FText::Format(LOCTEXT("IncompatibleVersionFmt.Title", "Cannot load sandbox {0}"), FText::FromString(InSandboxName))
+		);
+	Args.bFireAndForget = true;
+	Args.ExpireDuration = 5.f;
+
+	const TSharedPtr<SNotificationItem> Item = NotificationManager.AddNotification(Args);
+	Item->SetCompletionState(SNotificationItem::CS_Fail);
+	Item->SetSubText(
+		FText::Format(
+			LOCTEXT("IncompatibleVersionFmt.Description", "Sandbox was created with version {0}, but you are running version {1}. You cannot load a sandbox created with a newer version."),
+			FText::FromString(InSandboxVersion),
+			FText::FromString(InCurrentVersion)
+		)
+	);
 }
 
 void ShowLeftSandbox(const FString& InSandboxName)
