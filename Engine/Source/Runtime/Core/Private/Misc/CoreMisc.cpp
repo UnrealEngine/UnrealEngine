@@ -174,7 +174,7 @@ class ITargetPlatformManagerModule* GetTargetPlatformManager(bool bFailOnInitErr
 		{
 			check(IsInGameThread());
 			bInitialized = true;
-			SingletonInterface = FModuleManager::LoadModulePtr<ITargetPlatformManagerModule>("TargetPlatform");
+			SingletonInterface = ITargetPlatformManagerModule::Get();
 
 			FString InitErrors;
 			if (bFailOnInitErrors && SingletonInterface && SingletonInterface->HasInitErrors(&InitErrors))

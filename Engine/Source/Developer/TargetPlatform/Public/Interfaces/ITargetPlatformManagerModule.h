@@ -3,10 +3,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Containers/StringView.h"
 #include "Delegates/Delegate.h"
 #include "Interfaces/ITargetDevice.h"
 #include "Modules/ModuleInterface.h"
+#include "Modules/ModuleManager.h"
 
 class ITargetPlatform;
 class ITargetPlatformControls;
@@ -21,6 +21,16 @@ class ITargetPlatformManagerModule
 	: public IModuleInterface
 {
 public:
+
+	static FORCEINLINE ITargetPlatformManagerModule* Get()
+	{
+		ITargetPlatformManagerModule* Module = FModuleManager::LoadModulePtr<ITargetPlatformManagerModule>("TargetPlatform");
+		if (Module)
+		{
+			Module->Initialize();
+		}
+		return Module;
+	}
 
 	/**
 	 * Finds an audio format with the specified name.
@@ -206,8 +216,16 @@ public:
 	 */
 	virtual bool UpdateAfterSDKInstall(FName TargetPlatformName) = 0;
 
-public:
 
 	/** Virtual destructor. */
 	~ITargetPlatformManagerModule() = default;
+
+private:
+	/**
+	 * Performs all module setup (SDK validation, platform discovery, format loading), called after the module is 
+	 * loaded and before any other methods are used.
+	 * Separating this from construction allows the async UBT process (kicked off via FDelayedAutoRegisterHelper)
+	 * more time to finish before we block waiting for it.
+	 */
+	virtual void Initialize() = 0;
 };

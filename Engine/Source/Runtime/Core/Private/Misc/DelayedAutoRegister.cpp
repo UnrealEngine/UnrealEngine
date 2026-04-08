@@ -4,10 +4,9 @@
 
 #include "Containers/Set.h"
 #include "Delegates/Delegate.h"
-#include "Delegates/DelegateBase.h"
-#include "Delegates/DelegateInstancesImpl.h"
-#include "Delegates/IDelegateInstance.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/AssertionMacros.h"
+#include "Modules/ModuleManager.h"
 #include "Templates/Function.h"
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FDelayedAutoRegisterDelegate, EDelayedRegisterRunPhase);
@@ -52,13 +51,73 @@ FDelayedAutoRegisterHelper::FDelayedAutoRegisterHelper(
 	}
 }
 
+namespace
+{
+	const TCHAR* LexToString(EDelayedRegisterRunPhase Phase)
+	{
+		switch (Phase)
+		{
+		case EDelayedRegisterRunPhase::StartOfEnginePreInit: return TEXT("StartOfEnginePreInit");
+		case EDelayedRegisterRunPhase::FileSystemReady: return TEXT("FileSystemReady");
+		case EDelayedRegisterRunPhase::TaskGraphSystemReady: return TEXT("TaskGraphSystemReady");
+		case EDelayedRegisterRunPhase::StatSystemReady: return TEXT("StatSystemReady");
+		case EDelayedRegisterRunPhase::IniSystemReady: return TEXT("IniSystemReady");
+		case EDelayedRegisterRunPhase::EarliestPossiblePluginsLoaded: return TEXT("EarliestPossiblePluginsLoaded");
+		case EDelayedRegisterRunPhase::PreRHIInit: return TEXT("PreRHIInit");
+		case EDelayedRegisterRunPhase::ShaderTypesReady: return TEXT("ShaderTypesReady");
+		case EDelayedRegisterRunPhase::PreObjectSystemReady: return TEXT("PreObjectSystemReady");
+		case EDelayedRegisterRunPhase::ObjectSystemReady: return TEXT("ObjectSystemReady");
+		case EDelayedRegisterRunPhase::DeviceProfileManagerReady: return TEXT("DeviceProfileManagerReady");
+		case EDelayedRegisterRunPhase::EndOfEngineInit: return TEXT("EndOfEngineInit");
+		case EDelayedRegisterRunPhase::LiveCodingReload: return TEXT("LiveCodingReload");
+
+		case EDelayedRegisterRunPhase::NumRunOncePhases:
+		case EDelayedRegisterRunPhase::NumPhases: return TEXT("UnprintableValue");
+
+		default: checkf(false, TEXT("Add Phase to LexToString(EDelayedRegisterRunPhase) [int value: %d]"), (int)Phase); break;
+		}
+
+		return TEXT("Unknown");
+	}
+}
+
 void FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelayedRegisterRunPhase RunPhase)
 {
 	const bool bIsRunOncePhase = RunPhase < EDelayedRegisterRunPhase::NumRunOncePhases;
 	if (bIsRunOncePhase)
 	{
-		checkf(!GPhasesAlreadyRun.Contains(RunPhase), TEXT("Delayed Startup phase %d has already run - it is not expected to be run again!"), (int32)RunPhase);
+		checkf(!GPhasesAlreadyRun.Contains(RunPhase), TEXT("Delayed Startup phase %s has already run - it is not expected to be run again!"), LexToString(RunPhase));
 	}
+
+	UE_LOGF(LogInit, Display, "Running DelayedAutoRegister Phase %ls", LexToString(RunPhase));
+
+	// look in .ini for modules to load at this phase (only after ini system is ready!)
+	if (RunPhase >= EDelayedRegisterRunPhase::IniSystemReady)
+	{
+		EDelayedRegisterRunPhase FirstPhase = RunPhase;
+		EDelayedRegisterRunPhase LastPhase = RunPhase;
+
+		// this phase needs to catch up
+		if (RunPhase == EDelayedRegisterRunPhase::IniSystemReady)
+		{
+			FirstPhase = EDelayedRegisterRunPhase::StartOfEnginePreInit;
+		}
+
+		for (EDelayedRegisterRunPhase IniPhase = FirstPhase; IniPhase <= LastPhase; IniPhase = (EDelayedRegisterRunPhase)((int)IniPhase + 1))
+		{
+			TArray<FString> ModuleNames;
+			GConfig->GetArray(TEXT("AutoLoadModulesByPhase"), LexToString(IniPhase), ModuleNames, GEngineIni);
+			for (const FString& ModuleName : ModuleNames)
+			{
+				UE_LOGF(LogInit, Verbose, "Auto-loading module %ls during startup phase %ls", *ModuleName, LexToString(RunPhase));
+				if (FModuleManager::Get().LoadModule(*ModuleName) == nullptr)
+				{
+					UE_LOGF(LogInit, Warning, "Failed to auto-load module %ls during startup phase %ls", *ModuleName, LexToString(RunPhase));
+				}
+			}
+		}
+	}
+
 
 	// run all the delayed functions!
 	GetDelayedAutoRegisterDelegate(RunPhase).Broadcast(RunPhase);

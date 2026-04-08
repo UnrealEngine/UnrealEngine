@@ -596,8 +596,28 @@ public:
 		, bHasInitErrors(false)
 		, bIgnoreFirstDelegateCall(true)
 	{
-#if WITH_EDITOR && UE_WITH_TURNKEY_SUPPORT
+	}
 
+	/** Destructor. */
+	virtual ~FTargetPlatformManagerModule()
+	{
+		if (bIsInitialized)
+		{
+			FModuleManager::Get().OnModulesChanged().RemoveAll(this);
+		}
+	}
+
+
+	virtual void Initialize()
+	{
+		if (bIsInitialized)
+		{
+			return;
+		}
+
+		bIsInitialized = true;
+
+#if WITH_EDITOR && UE_WITH_TURNKEY_SUPPORT
 		ITurnkeySupportModule::Get().UpdateSdkInfo();
 #endif
 
@@ -605,17 +625,9 @@ public:
 
 		TextureFormatManager = FModuleManager::LoadModulePtr<ITextureFormatManagerModule>("TextureFormat");
 
-		// Calling a virtual function from a constructor, but with no expectation that a derived implementation of this
-		// method would be called.  This is solely to avoid duplicating code in this implementation, not for polymorphism.
-		FTargetPlatformManagerModule::Invalidate();
+		Invalidate();
 
 		FModuleManager::Get().OnModulesChanged().AddRaw(this, &FTargetPlatformManagerModule::ModulesChangesCallback);
-	}
-
-	/** Destructor. */
-	virtual ~FTargetPlatformManagerModule()
-	{
-		FModuleManager::Get().OnModulesChanged().RemoveAll(this);
 	}
 
 public:
@@ -1757,6 +1769,8 @@ private:
 	// This happens for an ordinary editor run and more specifically whenever there is no
 	// TargetPlatform= on the command line.
 	bool bRestrictFormatsToRuntimeOnly;
+
+	bool bIsInitialized = false;
 
 	// Flag to force reinitialization of all cached data. This is needed to have up-to-date caches
 	// in case of a module reload of a TargetPlatform-Module.
