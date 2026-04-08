@@ -288,6 +288,7 @@ public:
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual void PostEditImport() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual bool IsCapturingAsRootObjectForTransaction() const override { return true; }
 	//~ End UObject Interface
 #endif // WITH_EDITOR
 

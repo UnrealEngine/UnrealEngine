@@ -381,6 +381,7 @@ public:
 	virtual void PostDuplicate(bool bDuplicateForPIE) override;
 	virtual void PostEditImport() override;
 	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+	virtual bool IsCapturingAsRootObjectForTransaction() const override { return true; }
 #endif // WITH_EDITOR
 protected:
 	virtual void PostInitProperties() override;
