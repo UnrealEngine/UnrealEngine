@@ -15,13 +15,48 @@ class UMetaHumanCharacterEditorImportFromIdentityTool;
 class UMetaHumanCharacterEditorImportFromTemplateTool;
 class UStreamableRenderAsset;
 
-/** View for displaying the Import Tools in the MetaHuman Character editor */
+/**
+ * Abstract base for import tool views in the MetaHuman Character editor.
+ * Provides shared layout helpers and the virtual button/warning interface.
+ * Does not assume anything about property sets or undo mechanics.
+ */
 class SMetaHumanCharacterEditorImportToolView
 	: public SMetaHumanCharacterEditorToolView
+{
+protected:
+	/** Creates the section widget for showing the Warning panel. */
+	TSharedRef<SWidget> CreateImportToolViewWarningSection();
+
+	/** Creates the section widget for showing the Import button. */
+	TSharedRef<SWidget> CreateImportToolViewButtonSection();
+
+	/** True if the Import button is enabled. */
+	virtual bool IsImportButtonEnabled() const = 0;
+
+	/** Called when the Import button is clicked.*/
+	virtual FReply OnImportButtonClicked() = 0;
+
+	/** Gets the displayed text of the Import button. Defaults to "Apply". */
+	virtual FText GetImportButtonText() const;
+
+	/** Gets the text for the warning panel. Defaults to empty (hidden). */
+	virtual FText GetWarningText() const;
+
+	/** Gets the visibility of the warning panel */
+	EVisibility GetWarningVisibility() const;
+};
+
+/**
+ * Intermediate base for the built-in import tool views.
+ * Adds FNotifyHook for property-change undo tracking and provides
+ * implementations driven by UMetaHumanCharacterEditorImportTool.
+ */
+class SMetaHumanCharacterEditorInternalImportToolView
+	: public SMetaHumanCharacterEditorImportToolView
 	, public FNotifyHook
 {
 public:
-	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorToolView)
+	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorInternalImportToolView)
 		{}
 
 	SLATE_END_ARGS()
@@ -43,39 +78,24 @@ protected:
 	/** Creates the section widget for showing the toolbar */
 	TSharedRef<SWidget> CreateImportToolToolbarSection();
 
-	/** Creates the section widget for showing the Warning panel. */
-	TSharedRef<SWidget> CreateImportToolViewWarningSection();
-
-	/** Creates the section widget for showing the Import button. */
-	TSharedRef<SWidget> CreateImportToolViewButtonSection();
-
 	/** Gets the current import tool mode from the tool properties. */
 	EMetaHumanImportToolMode GetImportToolMode() const;
 
 	/** Called when the import tool mode is changed by the user. */
 	void OnImportToolModeChanged(EMetaHumanImportToolMode Mode);
 
-	/** True if the Import button is enabled. */
-	virtual bool IsImportButtonEnabled() const;
-
-	/** Called when the Import button is clicked. */
-	virtual FReply OnImportButtonClicked();
-
-	/** Gets the displayed text of the Import button. */
-	virtual FText GetImportButtonText() const;
-
-	/** Gets the text for the warning panel */
-	virtual FText GetWarningText() const;
-
-	/** Gets the visibility of the warning panel */
-	EVisibility GetWarningVisibility() const;
-
 	/** Gets the visibility of the Import Tool properties sections based on the current tool mode. */
 	EVisibility GetImportToolModeVisibility(EMetaHumanImportToolMode Mode) const;
+
+	//~ Begin SMetaHumanCharacterEditorImportToolView interface
+	virtual bool IsImportButtonEnabled() const override;
+	virtual FReply OnImportButtonClicked() override;
+	virtual FText GetWarningText() const override;
+	//~ End of SMetaHumanCharacterEditorImportToolView interface
 };
 
 class SMetaHumanCharacterEditorImportFromDNAToolView
-	: public SMetaHumanCharacterEditorImportToolView
+	: public SMetaHumanCharacterEditorInternalImportToolView
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorImportFromDNAToolView)
@@ -116,7 +136,7 @@ private:
 };
 
 class SMetaHumanCharacterEditorImportFromIdentityToolView
-	: public SMetaHumanCharacterEditorImportToolView
+	: public SMetaHumanCharacterEditorInternalImportToolView
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorImportFromIdentityToolView)
@@ -143,7 +163,7 @@ private:
 };
 
 class SMetaHumanCharacterEditorImportFromTemplateToolView
-	: public SMetaHumanCharacterEditorImportToolView
+	: public SMetaHumanCharacterEditorInternalImportToolView
 {
 public:
 	SLATE_BEGIN_ARGS(SMetaHumanCharacterEditorImportFromTemplateToolView)

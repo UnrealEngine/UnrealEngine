@@ -16,7 +16,8 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MetaHumanSDKEditor",
 			"MetaHumanCoreTech",
 			"MetaHumanCharacter",
-			"ScriptableToolsFramework"
+			"ScriptableToolsFramework",
+			"InteractiveToolsFramework"
 		});
 
 
@@ -40,7 +41,6 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"DataflowEngine",
 			"BlueprintGraph",
 			"EditorFramework",
-			"InteractiveToolsFramework",
 			"EditorInteractiveToolsFramework",
 			"ToolMenus",
 			"ToolWidgets",

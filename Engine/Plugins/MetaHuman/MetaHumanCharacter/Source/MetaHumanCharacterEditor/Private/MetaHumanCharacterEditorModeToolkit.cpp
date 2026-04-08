@@ -6,15 +6,15 @@
 #include "EditorModeManager.h"
 #include "EdMode.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Features/IModularFeatures.h"
 #include "IDetailsView.h"
-#include "Framework/Application/SlateApplication.h"
+#include "MetaHumanCharacterEditorModule.h"
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorStyle.h"
 #include "MetaHumanCharacterEditorToolkitBuilder.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "ScopedTransaction.h"
 #include "SMetaHumanOverlayWidget.h"
 #include "SPrimaryButton.h"
 #include "STrackerImageViewer.h"
@@ -35,10 +35,12 @@
 #include "Tools/MetaHumanCharacterEditorPipelineTools.h"
 #include "Tools/MetaHumanCharacterEditorExportToolBase.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
+#include "Tools/MetaHumanImportToolFeature.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewport.h"
 #include "UI/Views/SMetaHumanCharacterEditorBlendToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorBodyModelToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorImportToolView.h"
+#include "UI/Views/SMetaHumanCharacterEditorExternalImportToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorCostumeToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorEyesToolView.h"
 #include "UI/Views/SMetaHumanCharacterEditorFaceToolView.h"
@@ -55,8 +57,6 @@
 #include "UI/Views/SMetaHumanCharacterEditorWardrobeToolView.h"
 #include "MetaHumanCharacterAnalytics.h"
 #include "MetaHumanCharacterEditorMode.h"
-#include "Widgets/Images/SImage.h"
-#include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
 #include "Widgets/Layout/SSpacer.h"
@@ -450,11 +450,23 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorExportToolView, ExportTool);
 	}
-	else
+	else if (UMetaHumanCharacterExternalImportTool* ExtTool = Cast<UMetaHumanCharacterExternalImportTool>(Tool))
 	{
-		bHasToolView = false;
-		return CreateToolDetailsView(Tool);
+		// Check externally-contributed import tools before falling back to the generic details view
+		for (IMetaHumanImportToolFeature* Feature :
+			IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanImportToolFeature>(
+				IMetaHumanImportToolFeature::GetModularFeatureName()))
+		{
+			if (Feature->GetToolClass() && ExtTool->IsA(Feature->GetToolClass()))
+			{
+				TSharedRef<SWidget> Content = Feature->CreateContent(ExtTool);
+				return SNew(SMetaHumanCharacterEditorExternalImportToolView, Content, ExtTool);
+			}
+		}
 	}
+
+	bHasToolView = false;
+	return CreateToolDetailsView(Tool);
 }
 
 TSharedRef<IDetailsView> FMetaHumanCharacterEditorModeToolkit::CreateToolDetailsView(UInteractiveTool* Tool) const
@@ -537,14 +549,38 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	};
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPresetsTools, PresetsCommands));
 
-	const TArray<TSharedPtr<FUICommandInfo>> MeshImportCommands =
+	TArray<TSharedPtr<FUICommandInfo>> MeshImportCommands =
 	{
 		Commands.BeginImportFromDNATool,
 		Commands.BeginImportFromTemplateTool,
 		Commands.BeginImportFromIdentityTool,
 		Commands.BeginImportFromCustomMeshTool
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadMeshImportTools, MeshImportCommands));
+
+	TArray<IMetaHumanImportToolFeature*> ImportToolFeatures = IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanImportToolFeature>(IMetaHumanImportToolFeature::GetModularFeatureName());
+	for (IMetaHumanImportToolFeature* Feature : ImportToolFeatures)
+	{
+		if (TSharedPtr<FUICommandInfo> Cmd = Feature->GetCommand())
+		{
+			MeshImportCommands.Add(Cmd);
+		}
+	}
+	TSharedRef<FToolPalette> ImportPalette = MakeShared<FToolPalette>(Commands.LoadMeshImportTools, MeshImportCommands);
+	for (IMetaHumanImportToolFeature* Feature : ImportToolFeatures)
+	{
+		TSharedPtr<FUICommandInfo> Cmd = Feature->GetCommand();
+		FSlateIcon Icon = Feature->GetIcon();
+		if (Cmd && Icon.IsSet())
+		{
+			TSharedRef<FButtonArgs>* Button = ImportPalette->PaletteActions.FindByPredicate(
+				[&Cmd](const TSharedRef<FButtonArgs>& B) { return B->Command == Cmd; });
+			if (Button)
+			{
+				(*Button)->IconOverride = Icon;
+			}
+		}
+	}
+	ToolkitBuilder->AddPalette(ImportPalette);
 	
 	const TArray<TSharedPtr<FUICommandInfo>> BodyCommands =
 	{

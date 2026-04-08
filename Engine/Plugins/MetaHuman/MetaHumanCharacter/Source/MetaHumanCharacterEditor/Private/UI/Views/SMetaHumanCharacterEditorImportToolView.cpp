@@ -15,111 +15,8 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
-#include "Widgets/Layout/SSeparator.h"
-#include "SWarningOrErrorBox.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorConformToolView"
-
-void SMetaHumanCharacterEditorImportToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorImportTool* InTool)
-{
-	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
-}
-
-UInteractiveToolPropertySet* SMetaHumanCharacterEditorImportToolView::GetToolProperties() const
-{
-	const UMetaHumanCharacterEditorImportTool* ImportTool = Cast<UMetaHumanCharacterEditorImportTool>(Tool);
-	return IsValid(ImportTool) ? ImportTool->GetImportToolProperties() : nullptr;
-}
-
-void SMetaHumanCharacterEditorImportToolView::MakeToolView()
-{
-	if(ToolViewScrollBox.IsValid())
-	{
-		ToolViewScrollBox->AddSlot()
-			.VAlign(VAlign_Top)
-			[
-				SNew(SVerticalBox)
-
-				+ SVerticalBox::Slot()
-				.Padding(4.f)
-				.AutoHeight()
-				[
-					CreateImportToolViewWarningSection()
-				]
-			];
-	}
-
-	if (ToolViewMainBox.IsValid())
-	{
-		ToolViewMainBox->AddSlot()
-			.Padding(0.f, 4.f, 0.f, 0.f)
-			.AutoHeight()
-			[
-				CreateImportToolViewButtonSection()
-			];
-	}
-}
-
-void SMetaHumanCharacterEditorImportToolView::NotifyPreChange(FProperty* PropertyAboutToChange)
-{
-	if (PropertyAboutToChange)
-	{
-		OnPreEditChangeProperty(PropertyAboutToChange, PropertyAboutToChange->GetName());
-	}
-}
-
-void SMetaHumanCharacterEditorImportToolView::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
-{
-	if (PropertyThatChanged)
-	{
-		const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
-		OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
-	}
-}
-
-TSharedRef<SWidget> SMetaHumanCharacterEditorImportToolView::CreateImportToolToolbarSection()
-{
-	UMetaHumanCharacterImportSubToolBase* ImportToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
-	if (!ImportToolProperties)
-	{
-		return SNullWidget::NullWidget;
-	}
-
-	TSharedRef<SSegmentedControl<EMetaHumanImportToolMode>> ModeSelectionWidget =
-		SNew(SSegmentedControl<EMetaHumanImportToolMode>)
-		.Value(this, &SMetaHumanCharacterEditorImportToolView::GetImportToolMode)
-		.OnValueChanged(this, &SMetaHumanCharacterEditorImportToolView::OnImportToolModeChanged);
-
-	for (const EMetaHumanImportToolMode Mode : TEnumRange<EMetaHumanImportToolMode>())
-	{
-		FText SectionLabelText = FText::GetEmpty();
-		switch (Mode)
-		{
-		default:
-		case EMetaHumanImportToolMode::MeshFit:
-			SectionLabelText = LOCTEXT("ImportToolMode_MeshFitLabel", "Mesh Fit");
-			break;
-		case EMetaHumanImportToolMode::Replace:
-			SectionLabelText = LOCTEXT("ImportToolMode_ReplaceLabel", "Replace");
-			break;
-		}
-
-		ModeSelectionWidget->AddSlot(Mode)
-			.Text(SectionLabelText);
-	}
-
-	const TSharedRef<SWidget> ToolbarSectionWidget =
-		SNew(SVerticalBox)
-
-		+ SVerticalBox::Slot()
-		.Padding(4.f)
-		.AutoHeight()
-		[
-			ModeSelectionWidget
-		];
-
-	return ToolbarSectionWidget;
-}
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorImportToolView::CreateImportToolViewWarningSection()
 {
@@ -174,7 +71,123 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorImportToolView::CreateImportToolVie
 	return ImportSectionWidget;
 }
 
-EMetaHumanImportToolMode SMetaHumanCharacterEditorImportToolView::GetImportToolMode() const
+FText SMetaHumanCharacterEditorImportToolView::GetImportButtonText() const
+{
+	return LOCTEXT("ImportButtonText", "Apply");
+}
+
+FText SMetaHumanCharacterEditorImportToolView::GetWarningText() const
+{
+	return FText::GetEmpty();
+}
+
+EVisibility SMetaHumanCharacterEditorImportToolView::GetWarningVisibility() const
+{
+	return GetWarningText().IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible;
+}
+
+void SMetaHumanCharacterEditorInternalImportToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorImportTool* InTool)
+{
+	SMetaHumanCharacterEditorToolView::Construct(SMetaHumanCharacterEditorToolView::FArguments(), InTool);
+}
+
+UInteractiveToolPropertySet* SMetaHumanCharacterEditorInternalImportToolView::GetToolProperties() const
+{
+	const UMetaHumanCharacterEditorImportTool* ImportTool = Cast<UMetaHumanCharacterEditorImportTool>(Tool);
+	return IsValid(ImportTool) ? ImportTool->GetImportToolProperties() : nullptr;
+}
+
+void SMetaHumanCharacterEditorInternalImportToolView::MakeToolView()
+{
+	if(ToolViewScrollBox.IsValid())
+	{
+		ToolViewScrollBox->AddSlot()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SVerticalBox)
+
+				+ SVerticalBox::Slot()
+				.Padding(4.f)
+				.AutoHeight()
+				[
+					CreateImportToolViewWarningSection()
+				]
+			];
+	}
+
+	if (ToolViewMainBox.IsValid())
+	{
+		ToolViewMainBox->AddSlot()
+			.Padding(0.f, 4.f, 0.f, 0.f)
+			.AutoHeight()
+			[
+				CreateImportToolViewButtonSection()
+			];
+	}
+}
+
+void SMetaHumanCharacterEditorInternalImportToolView::NotifyPreChange(FProperty* PropertyAboutToChange)
+{
+	if (PropertyAboutToChange)
+	{
+		OnPreEditChangeProperty(PropertyAboutToChange, PropertyAboutToChange->GetName());
+	}
+}
+
+void SMetaHumanCharacterEditorInternalImportToolView::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
+{
+	if (PropertyThatChanged)
+	{
+		const bool bIsInteractive = PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive;
+		OnPostEditChangeProperty(PropertyThatChanged, bIsInteractive);
+	}
+}
+
+TSharedRef<SWidget> SMetaHumanCharacterEditorInternalImportToolView::CreateImportToolToolbarSection()
+{
+	UMetaHumanCharacterImportSubToolBase* ImportToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
+	if (!ImportToolProperties)
+	{
+		return SNullWidget::NullWidget;
+	}
+
+	TSharedRef<SSegmentedControl<EMetaHumanImportToolMode>> ModeSelectionWidget =
+		SNew(SSegmentedControl<EMetaHumanImportToolMode>)
+		.Value(this, &SMetaHumanCharacterEditorInternalImportToolView::GetImportToolMode)
+		.OnValueChanged(this, &SMetaHumanCharacterEditorInternalImportToolView::OnImportToolModeChanged);
+
+	for (const EMetaHumanImportToolMode Mode : TEnumRange<EMetaHumanImportToolMode>())
+	{
+		FText SectionLabelText = FText::GetEmpty();
+		switch (Mode)
+		{
+		default:
+		case EMetaHumanImportToolMode::MeshFit:
+			SectionLabelText = LOCTEXT("ImportToolMode_MeshFitLabel", "Mesh Fit");
+			break;
+		case EMetaHumanImportToolMode::Replace:
+			SectionLabelText = LOCTEXT("ImportToolMode_ReplaceLabel", "Replace");
+			break;
+		}
+
+		ModeSelectionWidget->AddSlot(Mode)
+			.Text(SectionLabelText);
+	}
+
+	const TSharedRef<SWidget> ToolbarSectionWidget =
+		SNew(SVerticalBox)
+
+		+ SVerticalBox::Slot()
+		.Padding(4.f)
+		.AutoHeight()
+		[
+			ModeSelectionWidget
+		];
+
+	return ToolbarSectionWidget;
+}
+
+EMetaHumanImportToolMode SMetaHumanCharacterEditorInternalImportToolView::GetImportToolMode() const
 {
 	if (const UMetaHumanCharacterImportSubToolBase* ImportToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties()))
 	{
@@ -184,7 +197,7 @@ EMetaHumanImportToolMode SMetaHumanCharacterEditorImportToolView::GetImportToolM
 	return EMetaHumanImportToolMode::MeshFit;
 }
 
-void SMetaHumanCharacterEditorImportToolView::OnImportToolModeChanged(EMetaHumanImportToolMode Mode)
+void SMetaHumanCharacterEditorInternalImportToolView::OnImportToolModeChanged(EMetaHumanImportToolMode Mode)
 {
 	if (UMetaHumanCharacterImportSubToolBase* ImportToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties()))
 	{
@@ -192,13 +205,13 @@ void SMetaHumanCharacterEditorImportToolView::OnImportToolModeChanged(EMetaHuman
 	}
 }
 
-bool SMetaHumanCharacterEditorImportToolView::IsImportButtonEnabled() const
+bool SMetaHumanCharacterEditorInternalImportToolView::IsImportButtonEnabled() const
 {
 	UMetaHumanCharacterImportSubToolBase* ImportToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
 	return ImportToolProperties && ImportToolProperties->CanImportMesh();
 }
 
-FReply SMetaHumanCharacterEditorImportToolView::OnImportButtonClicked()
+FReply SMetaHumanCharacterEditorInternalImportToolView::OnImportButtonClicked()
 {
 	UMetaHumanCharacterImportSubToolBase* ImportToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
 	if (IsValid(ImportToolProperties))
@@ -209,23 +222,12 @@ FReply SMetaHumanCharacterEditorImportToolView::OnImportButtonClicked()
 	return FReply::Handled();
 }
 
-FText SMetaHumanCharacterEditorImportToolView::GetImportButtonText() const
-{
-	return LOCTEXT("ImportButtonText", "Apply");
-}
-
-FText SMetaHumanCharacterEditorImportToolView::GetWarningText() const
+FText SMetaHumanCharacterEditorInternalImportToolView::GetWarningText() const
 {
 	return LOCTEXT("HeadImportWarning", "Conforming will reposition Head joints and vertices to best align Head and Body.\n\nThe originating File or Asset won’t be modified.");
 }
 
-EVisibility SMetaHumanCharacterEditorImportToolView::GetWarningVisibility() const
-{
-	const UMetaHumanCharacterImportSubToolBase* ImportToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
-	return ImportToolProperties ? EVisibility::Visible : EVisibility::Hidden;;
-}
-
-EVisibility SMetaHumanCharacterEditorImportToolView::GetImportToolModeVisibility(EMetaHumanImportToolMode Mode) const
+EVisibility SMetaHumanCharacterEditorInternalImportToolView::GetImportToolModeVisibility(EMetaHumanImportToolMode Mode) const
 {
 	const UMetaHumanCharacterImportSubToolBase* ImportToolProperties = Cast<UMetaHumanCharacterImportSubToolBase>(GetToolProperties());
 	const bool bIsVisible = ImportToolProperties && ImportToolProperties->Mode == Mode;
@@ -234,7 +236,7 @@ EVisibility SMetaHumanCharacterEditorImportToolView::GetImportToolModeVisibility
 
 void SMetaHumanCharacterEditorImportFromDNAToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorImportTool* InTool)
 {
-	SMetaHumanCharacterEditorImportToolView::Construct(SMetaHumanCharacterEditorImportToolView::FArguments(), InTool);
+	SMetaHumanCharacterEditorInternalImportToolView::Construct(SMetaHumanCharacterEditorInternalImportToolView::FArguments(), InTool);
 }
 
 void SMetaHumanCharacterEditorImportFromDNAToolView::MakeToolView()
@@ -571,7 +573,7 @@ bool SMetaHumanCharacterEditorImportFromDNAToolView::IsImportHelperJointsEnabled
 
 void SMetaHumanCharacterEditorImportFromIdentityToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorImportTool* InTool)
 {
-	SMetaHumanCharacterEditorImportToolView::Construct(SMetaHumanCharacterEditorImportToolView::FArguments(), InTool);
+	SMetaHumanCharacterEditorInternalImportToolView::Construct(SMetaHumanCharacterEditorInternalImportToolView::FArguments(), InTool);
 }
 
 void SMetaHumanCharacterEditorImportFromIdentityToolView::MakeToolView()
@@ -699,7 +701,7 @@ FText SMetaHumanCharacterEditorImportFromIdentityToolView::GetWarningText() cons
 
 void SMetaHumanCharacterEditorImportFromTemplateToolView::Construct(const FArguments& InArgs, UMetaHumanCharacterEditorImportTool* InTool)
 {
-	SMetaHumanCharacterEditorImportToolView::Construct(SMetaHumanCharacterEditorImportToolView::FArguments(), InTool);
+	SMetaHumanCharacterEditorInternalImportToolView::Construct(SMetaHumanCharacterEditorInternalImportToolView::FArguments(), InTool);
 }
 
 void SMetaHumanCharacterEditorImportFromTemplateToolView::MakeToolView()

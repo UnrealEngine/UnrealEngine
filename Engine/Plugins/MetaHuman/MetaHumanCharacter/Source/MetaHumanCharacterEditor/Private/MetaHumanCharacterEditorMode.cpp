@@ -2,6 +2,7 @@
 
 #include "MetaHumanCharacterEditorMode.h"
 
+#include "Features/IModularFeatures.h"
 #include "MetaHumanCharacterEditorCommands.h"
 #include "MetaHumanCharacterEditorModeToolkit.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
@@ -19,8 +20,8 @@
 #include "Tools/MetaHumanCharacterEditorTextureMaterialOverrideTool.h"
 #include "Tools/MetaHumanCharacterEditorWardrobeTools.h"
 #include "Tools/MetaHumanCharacterEditorExportTools.h"
+#include "Tools/MetaHumanImportToolFeature.h"
 #include "ToolTargetManager.h"
-#include "ToolTargets/PrimitiveComponentToolTarget.h"
 #include "ToolTargets/SkeletalMeshComponentToolTarget.h"
 #include "MetaHumanCharacter.h"
 
@@ -339,6 +340,18 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	RegisterToolHelper(ToolCommands.BeginDNAExportTool, MakeExportBuilder(UMetaHumanCharacterEditorDNAExportTool::StaticClass()));
 	RegisterToolHelper(ToolCommands.BeginGeometryExportTool, MakeExportBuilder(UMetaHumanCharacterEditorGeometryExportTool::StaticClass()));
 	RegisterToolHelper(ToolCommands.BeginMaterialsExportTool, MakeExportBuilder(UMetaHumanCharacterEditorMaterialsExportTool::StaticClass()));
+	
+    // Externally-contributed import tools
+	for (IMetaHumanImportToolFeature* Feature :
+		IModularFeatures::Get().GetModularFeatureImplementations<IMetaHumanImportToolFeature>(
+			IMetaHumanImportToolFeature::GetModularFeatureName()))
+	{
+		if (TSharedPtr<FUICommandInfo> Cmd = Feature->GetCommand())
+		{
+			UInteractiveToolBuilder* ExternalBuilder = Feature->CreateBuilder(this);
+			RegisterToolHelper(Cmd, ExternalBuilder);
+		}
+	}
 }
 
 void UMetaHumanCharacterEditorMode::RegisterModeToolTargetFactories()
