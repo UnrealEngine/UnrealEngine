@@ -11,6 +11,7 @@
 #include "Experimental/ContentBrowserSearchOverride.h"
 #include "HybridSearchIndex.h"
 #include "ISemanticSearchModule.h"
+#include "Settings/SemanticSearchSettings.h"
 #include "Input/Reply.h"
 #include "Interfaces/IEmbeddingProvider.h"
 #include "Misc/DelayedAutoRegister.h"
@@ -60,6 +61,16 @@ namespace Private
 		virtual void OnItemsAvailable(TArrayView<const TSharedPtr<FAssetViewItem>> Items) override
 		{
 			CurrentItems.Append(Items);
+
+			// When the search completed with zero matches, PublishScores left
+			// bHasInFlightRequest true so the CB keeps ticking.  Finalize here
+			// so the amortization counter can reset on this tick.
+			if (bHasActiveResults && bHasInFlightRequest)
+			{
+				bHasInFlightRequest = false;
+				PublishMatchingItems();
+				return;
+			}
 
 			if (Items.IsEmpty())
 			{
@@ -183,12 +194,24 @@ namespace Private
 				FHybridSearchIndex::Get().Search(
 					ActiveQuery.ToString(), QueryEmbedding, K, IDFilter);
 
-			// Map results back to FAssetViewItems
+			// Map results back to FAssetViewItems, filtering out low-relevance noise
+			const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+			const float DistanceCutoff = Settings ? Settings->VectorDistanceCutoff : 1.25f;
+
 			using FScoreEntry = TPair<TSharedPtr<FAssetViewItem>, float>;
 			TArray<FScoreEntry> Scores;
 			Scores.Reserve(Results.Num());
 			for (const FHybridSearchResult& Result : Results)
 			{
+				const bool bHasKeywordMatch = Result.BM25Score > 0.0f;
+				const bool bHasSemanticMatch = Result.VectorDistance >= 0.0f
+					&& Result.VectorDistance < DistanceCutoff;
+
+				if (!bHasKeywordMatch && !bHasSemanticMatch)
+				{
+					continue;
+				}
+
 				if (TSharedPtr<FAssetViewItem>* ItemPtr = IDToItem.Find(Result.ID))
 				{
 					Scores.Add({*ItemPtr, Result.RRFScore});
@@ -212,8 +235,18 @@ namespace Private
 				LastMatchedItems.Add(MoveTemp(Item));
 			}
 
-			bHasInFlightRequest = false;
 			bHasActiveResults = true;
+
+			if (LastMatchedItems.IsEmpty())
+			{
+				// Keep bHasInFlightRequest true so the CB's HasItemsPendingFilter()
+				// returns true for one more ProcessItemsPendingFilter tick — that lets
+				// the amortization counter (InitialNumAmortizedTasks) reach the reset
+				// path.  OnItemsAvailable() will finalize on the next tick.
+				return;
+			}
+
+			bHasInFlightRequest = false;
 			PublishMatchingItems();
 		}
 

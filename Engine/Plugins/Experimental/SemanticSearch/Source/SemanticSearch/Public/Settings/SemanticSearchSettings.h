@@ -56,4 +56,9 @@ public:
 			ClampMin = "1", ClampMax = "10",
 			ToolTip = "Oversample multiplier for RRF. Each source fetches K * this many candidates before fusion."))
 	int32 RRFOversample = 3;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Search",
+		meta = (ClampMin = "0.1", ClampMax = "3.0",
+			ToolTip = "Maximum L2 distance for a result to be considered a semantic match. Lower values are stricter. Results must pass this threshold OR have a BM25 keyword match to appear."))
+	float VectorDistanceCutoff = 1.25f;
 };
