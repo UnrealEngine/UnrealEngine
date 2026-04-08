@@ -61,12 +61,13 @@ namespace Chaos::VisualDebugger
 	private:
 		void SerializeObjectRef(UObject* Obj)
 		{
-			const bool bIsScriptStruct = Obj && Obj->IsA<UScriptStruct>();
-			*this << const_cast<bool&>(bIsScriptStruct);
-			if (bIsScriptStruct)
+			UScriptStruct* ScriptStruct = Obj ? Cast<UScriptStruct>(Obj) : nullptr;
+			bool bIsScriptStruct = (ScriptStruct != nullptr);
+			*this << bIsScriptStruct;
+			if (ScriptStruct)
 			{
-				// Strip the "ScriptStruct " prefix (13 chars) — same convention as FSkipObjectRefsMemoryWriter.
-				FString StructName = Obj->GetFullName(nullptr).RightChop(13);
+				// Strip the "ScriptStruct " prefix (13 chars) - same convention as FSkipObjectRefsMemoryWriter.
+				FString StructName = ScriptStruct->GetFullName(nullptr).RightChop(13);
 				*this << StructName;
 			}
 		}
