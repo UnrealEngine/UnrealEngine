@@ -112,7 +112,7 @@ void FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelaye
 				UE_LOGF(LogInit, Verbose, "Auto-loading module %ls during startup phase %ls", *ModuleName, LexToString(RunPhase));
 				if (FModuleManager::Get().LoadModule(*ModuleName) == nullptr)
 				{
-					UE_LOGF(LogInit, Warning, "Failed to auto-load module %ls during startup phase %ls", *ModuleName, LexToString(RunPhase));
+					UE_LOGF(LogInit, Log, "Failed to auto-load module %ls during startup phase %ls", *ModuleName, LexToString(RunPhase));
 				}
 			}
 		}
