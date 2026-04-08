@@ -300,9 +300,10 @@ LOCALIZATION_API ELoadLocalizationResult LoadLocalization(const FString& Localiz
  * @param DestLocalizationTargetName		The name of the dest localization target (@see GetLocalizationTargetName).
  * @param DestLocalizationTargetDirectory	The directory of the dest localization target (@see GetLocalizationTargetDirectory).
  * @param MergeMode							When should an existing translation from source be applied to dest?
+ * @param bOnlyIfSourceFileNewer			True if we should only merge from source -> dest if the source file is newer than the dest file.
  * @param bUseSourceControl					Pass false as an optimization if you knew for certain that DestLocalizationTargetDirectory is outside of source control, otherwise pass true.
  */
-LOCALIZATION_API bool MergeLocalization(const FString& SourceLocalizationTargetName, const FString& SourceLocalizationTargetDirectory, const FString& DestLocalizationTargetName, const FString& DestLocalizationTargetDirectory, const EMergeLocalizationMode MergeMode, const bool bUseSourceControl = true);
+LOCALIZATION_API bool MergeLocalization(const FString& SourceLocalizationTargetName, const FString& SourceLocalizationTargetDirectory, const FString& DestLocalizationTargetName, const FString& DestLocalizationTargetDirectory, const EMergeLocalizationMode MergeMode, const bool bOnlyIfSourceFileNewer, const bool bUseSourceControl = true);
 
 /**
  * Cleanup UGC localization that is no longer relevant based on the given descriptor.
