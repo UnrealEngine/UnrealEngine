@@ -1930,22 +1930,31 @@ void FMetaHumanPerformanceEditorToolkit::UpdateSequencerAnimationData(int32 InFr
 		ReferenceTransform = Performance->AnimationData[Performance->HeadMovementReferenceFrameCalculated].Pose;
 	}
 
-	TArray<TPair<FGuid, TObjectPtr<UControlRig>>> PerformerRigs;
+	TArray<TTuple<FGuid, TObjectPtr<UControlRig>, EFrameAnimationDataType>> PerformerRigs;
 
-	PerformerRigs.Add(TPair<FGuid, TObjectPtr<UControlRig>>(PerformerFaceBindingId, RecordControlRigFace));
-	PerformerRigs.Add(TPair<FGuid, TObjectPtr<UControlRig>>(PerformerBodyBindingId, RecordControlRigBody));
+	PerformerRigs.Add(TTuple<FGuid, TObjectPtr<UControlRig>, EFrameAnimationDataType>(PerformerFaceBindingId, RecordControlRigFace, EFrameAnimationDataType::Face));
+	PerformerRigs.Add(TTuple<FGuid, TObjectPtr<UControlRig>, EFrameAnimationDataType>(PerformerBodyBindingId, RecordControlRigBody, EFrameAnimationDataType::Body));
 
-	for (const TPair<FGuid, TObjectPtr<UControlRig>>& PerformerRigPair : PerformerRigs)
+	for (const TTuple<FGuid, TObjectPtr<UControlRig>, EFrameAnimationDataType>& Item : PerformerRigs)
 	{
-		if (PerformerRigPair.Key.IsValid())
+		const FGuid PerformerBindingId = Item.Get<0>();
+		TObjectPtr<UControlRig> ControlRig = Item.Get<1>();
+		EFrameAnimationDataType AnimationDataType = Item.Get<2>();
+
+		if (PerformerBindingId.IsValid())
 		{
-			if (UMovieSceneControlRigParameterTrack* ControlRigTrack = MovieScene->FindTrack<UMovieSceneControlRigParameterTrack>(PerformerRigPair.Key))
+			if (UMovieSceneControlRigParameterTrack* ControlRigTrack = MovieScene->FindTrack<UMovieSceneControlRigParameterTrack>(PerformerBindingId))
 			{
 				check(!ControlRigTrack->GetAllSections().IsEmpty());
 				if (UMovieSceneControlRigParameterSection* ControlRigSection = Cast<UMovieSceneControlRigParameterSection>(ControlRigTrack->GetAllSections()[0]))
 				{
-					ControlRigSection->Modify();
-					UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, InFrameNumber, ControlRigSection, ReferenceTransform, GetInterpolationMode(InFrameNumber), PerformerRigPair.Value, VisualizationObjectOffset);
+					const TArray64<FFrameAnimationData>& AnimationData = Performance->AnimationData;
+
+					if (AnimationData[InFrameNumber - Performance->GetProcessingLimitFrameRange().GetLowerBoundValue().Value].ContainsData(AnimationDataType))
+					{
+						ControlRigSection->Modify();
+						UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(Performance, Sequence, InFrameNumber, ControlRigSection, ReferenceTransform, GetInterpolationMode(InFrameNumber), ControlRig, VisualizationObjectOffset);
+					}
 				}
 			}
 		}
