@@ -3,8 +3,10 @@
 #pragma once
 #include "ISequencerTrackEditor.h"
 #include "OutlinerItemModel.h"
+#include "MVVM/Extensions/IDeactivatableExtension.h"
 #include "MVVM/Extensions/IDeletableExtension.h"
 #include "MVVM/Extensions/ILockableExtension.h"
+#include "MVVM/Extensions/IMutableExtension.h"
 #include "MVVM/Extensions/ISectionOwnerExtension.h"
 #include "MVVM/Extensions/ITopLevelChannelHolderExtension.h"
 #include "MVVM/Extensions/ITrackAreaExtension.h"
@@ -29,6 +31,8 @@ class FDecorationOutlinerModel
 	, public ILockableExtension
 	, public IDeletableExtension
 	, public ITopLevelChannelHolderExtension
+	, public IMutableExtension
+	, public IDeactivatableExtension
 {
 public:
 	UE_SEQUENCER_DECLARE_CASTABLE_API(SEQUENCER_API, FDecorationOutlinerModel
@@ -37,7 +41,9 @@ public:
 		, ITrackAreaExtension
 		, ILockableExtension
 		, IDeletableExtension
-		, ITopLevelChannelHolderExtension)
+		, ITopLevelChannelHolderExtension
+		, IMutableExtension
+		, IDeactivatableExtension)
 
 	UE_API explicit FDecorationOutlinerModel(UMovieSceneTrack* InParentTrack, UMovieSceneDecorationContainerObject* InDecorationContainer, UObject* InDecoration);
 	UE_API virtual ~FDecorationOutlinerModel() override;
@@ -74,6 +80,17 @@ public:
 	/* ILockableExtension */
 	UE_API virtual ELockableLockState GetLockState() const override;
 	UE_API virtual void SetIsLocked(bool bIsLocked) override;
+
+	/* IMutableExtension */
+	UE_API virtual bool IsMuted() const override;
+	UE_API virtual void SetIsMuted(bool bIsMuted) override;
+
+	/* IDeactivatableExtension */
+	UE_API virtual bool IsDeactivated() const override;
+	UE_API virtual void SetIsDeactivated(bool bInIsDeactivated) override;
+
+	/* IOutlinerExtension */
+	UE_API virtual bool IsDimmed() const override;
 
 	TWeakObjectPtr<UMovieSceneDecorationContainerObject> GetDecorationContainer() const { return WeakDecorationContainer; }
 

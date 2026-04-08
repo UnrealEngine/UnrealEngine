@@ -11,6 +11,8 @@
 #include "Channels/MovieSceneChannelProxy.h"
 #include "Decorations/IMovieSceneChannelDecoration.h"
 #include "Decorations/IMovieSceneSectionProviderDecoration.h"
+#include "Decorations/MovieSceneDecorationContainer.h"
+#include "MVVM/SharedViewModelData.h"
 #include "MVVM/SectionModelStorageExtension.h"
 #include "MVVM/ViewModels/CategoryModel.h"
 #include "MVVM/ViewModels/ChannelModel.h"
@@ -60,20 +62,21 @@ bool FDecorationOutlinerModel::NeedsReconstruct() const
 		return false;
 	}
 
+	// Consume all dirty flags in a single pass to avoid leaving stale flags
+	// when a decoration implements both interfaces.
+	bool bNeedsReconstruct = false;
+
 	if (IMovieSceneChannelDecoration* ChannelDecoration = Cast<IMovieSceneChannelDecoration>(Decoration))
 	{
-		if (ChannelDecoration->ConsumeDecorationChannelProxyDirty())
-		{
-			return true;
-		}
+		bNeedsReconstruct |= ChannelDecoration->ConsumeDecorationChannelProxyDirty();
 	}
 
 	if (IMovieSceneSectionProviderDecoration* SectionProviderDecoration = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
 	{
-		return SectionProviderDecoration->ConsumeStructureChanged();
+		bNeedsReconstruct |= SectionProviderDecoration->ConsumeStructureChanged();
 	}
 
-	return false;
+	return bNeedsReconstruct;
 }
 
 void FDecorationOutlinerModel::OnConstruct()
@@ -573,6 +576,117 @@ void FDecorationOutlinerModel::SetIsLocked(bool bIsLocked)
 UObject* FDecorationOutlinerModel::GetDecoration() const
 {
 	return WeakDecoration.Get();
+}
+
+bool FDecorationOutlinerModel::IsMuted() const
+{
+	UMovieSceneDecorationContainerObject* Container = WeakDecorationContainer.Get();
+	UObject* Decoration = WeakDecoration.Get();
+	if (Container && Decoration)
+	{
+		return Container->IsDecorationMuted(Decoration);
+	}
+	return false;
+}
+
+void FDecorationOutlinerModel::SetIsMuted(bool bIsMuted)
+{
+	UMovieSceneDecorationContainerObject* Container = WeakDecorationContainer.Get();
+	UObject* Decoration = WeakDecoration.Get();
+	if (!Container || !Decoration)
+	{
+		return;
+	}
+
+	Container->SetDecorationMuted(Decoration, bIsMuted);
+
+	if (IMovieSceneChannelDecoration* ChannelDecoration = Cast<IMovieSceneChannelDecoration>(Decoration))
+	{
+		ChannelDecoration->InvalidateDecorationChannelProxy();
+	}
+
+	if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+	{
+		SectionProvider->MarkStructureChanged();
+	}
+
+	// Update the hierarchical caches so mute/deactive dimming is reflected immediately
+	if (TSharedPtr<FSharedViewModelData> CachedSharedData = GetSharedData())
+	{
+		if (FOutlinerCacheExtension* OutlinerCache = CachedSharedData->CastThis<FOutlinerCacheExtension>())
+		{
+			OutlinerCache->UpdateCachedFlags();
+		}
+	}
+
+	if (TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor())
+	{
+		if (TSharedPtr<ISequencer> Sequencer = EditorViewModel->GetSequencer())
+		{
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		}
+	}
+}
+
+bool FDecorationOutlinerModel::IsDeactivated() const
+{
+	UMovieSceneDecorationContainerObject* Container = WeakDecorationContainer.Get();
+	UObject* Decoration = WeakDecoration.Get();
+	if (Container && Decoration)
+	{
+		return Container->IsDecorationDisabled(Decoration);
+	}
+	return false;
+}
+
+void FDecorationOutlinerModel::SetIsDeactivated(bool bInIsDeactivated)
+{
+	UMovieSceneDecorationContainerObject* Container = WeakDecorationContainer.Get();
+	UObject* Decoration = WeakDecoration.Get();
+	if (!Container || !Decoration)
+	{
+		return;
+	}
+
+	Container->SetDecorationDisabled(Decoration, bInIsDeactivated);
+
+	if (IMovieSceneChannelDecoration* ChannelDecoration = Cast<IMovieSceneChannelDecoration>(Decoration))
+	{
+		ChannelDecoration->InvalidateDecorationChannelProxy();
+	}
+
+	if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
+	{
+		SectionProvider->MarkStructureChanged();
+	}
+
+	// Update the hierarchical caches so mute/deactive dimming is reflected immediately
+	if (TSharedPtr<FSharedViewModelData> CachedSharedData = GetSharedData())
+	{
+		if (FOutlinerCacheExtension* OutlinerCache = CachedSharedData->CastThis<FOutlinerCacheExtension>())
+		{
+			OutlinerCache->UpdateCachedFlags();
+		}
+	}
+
+	if (TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor())
+	{
+		if (TSharedPtr<ISequencer> Sequencer = EditorViewModel->GetSequencer())
+		{
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::TrackValueChanged);
+		}
+	}
+}
+
+bool FDecorationOutlinerModel::IsDimmed() const
+{
+	UMovieSceneDecorationContainerObject* Container = WeakDecorationContainer.Get();
+	UObject* Decoration = WeakDecoration.Get();
+	if (Container && Decoration)
+	{
+		return !Container->IsDecorationActive(Decoration);
+	}
+	return false;
 }
 
 }

@@ -81,6 +81,12 @@ void UMovieSceneDecorationContainerObject::Serialize(FArchive& Ar)
 
 	// Remove null decorations for safety
 	Decorations.RemoveNulls();
+
+	// Clean up disabled set- remove entries for decorations that no longer exist
+	if (Ar.IsLoading())
+	{
+		DisabledDecorations.Remove(nullptr);
+	}
 }
 
 void UMovieSceneDecorationContainerObject::AddDecoration(UObject* InDecoration)
@@ -103,7 +109,77 @@ UObject* UMovieSceneDecorationContainerObject::GetOrCreateDecoration(const TSubc
 void UMovieSceneDecorationContainerObject::RemoveDecoration(const TSubclassOf<UObject>& InClass)
 {
 	Decorations.RemoveDecoration(InClass, [this](UObject* Decoration){
+		MutedDecorations.Remove(Decoration);
+		DisabledDecorations.Remove(Decoration);
 		this->OnDecorationRemoved(Decoration);
 	});
 	MarkAsChanged();
+}
+
+bool UMovieSceneDecorationContainerObject::IsDecorationMuted(const UObject* Decoration) const
+{
+	return MutedDecorations.Contains(Decoration);
+}
+
+void UMovieSceneDecorationContainerObject::SetDecorationMuted(UObject* Decoration, bool bMuted)
+{
+	if (bMuted)
+	{
+		if (MutedDecorations.Add(Decoration).IsValidId())
+		{
+			MarkAsChanged();
+		}
+	}
+	else
+	{
+		if (MutedDecorations.Remove(Decoration) > 0)
+		{
+			MarkAsChanged();
+		}
+	}
+}
+
+bool UMovieSceneDecorationContainerObject::IsDecorationDisabled(const UObject* Decoration) const
+{
+	return DisabledDecorations.Contains(Decoration);
+}
+
+void UMovieSceneDecorationContainerObject::SetDecorationDisabled(UObject* Decoration, bool bDisabled)
+{
+	const bool bCurrentlyDisabled = DisabledDecorations.Contains(Decoration);
+	if (bDisabled == bCurrentlyDisabled)
+	{
+		return;
+	}
+
+	Modify();
+
+	if (bDisabled)
+	{
+		DisabledDecorations.Add(Decoration);
+	}
+	else
+	{
+		DisabledDecorations.Remove(Decoration);
+	}
+
+	MarkAsChanged();
+}
+
+bool UMovieSceneDecorationContainerObject::IsDecorationActive(const UObject* Decoration) const
+{
+	return !IsDecorationMuted(Decoration) && !IsDecorationDisabled(Decoration);
+}
+
+TArray<UObject*> UMovieSceneDecorationContainerObject::GetActiveDecorations() const
+{
+	TArray<UObject*> Result;
+	for (const TObjectPtr<UObject>& Decoration : Decorations.GetDecorations())
+	{
+		if (Decoration && IsDecorationActive(Decoration))
+		{
+			Result.Add(Decoration);
+		}
+	}
+	return Result;
 }

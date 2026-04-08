@@ -2726,8 +2726,8 @@ void SSequencer::UpdateLayoutTree()
 				}
 			}
 
-			// Pass 3: Section owners that are not tracks or track rows (e.g. FSectionOutlinerModel).
-			// These own individual sections and need per-section eval-disable for mute/solo.
+			// Pass 3: Section owners that are not tracks or track rows (e.g. FSectionOutlinerModel, FDecorationOutlinerModel).
+			// These own individual sections and need per-section eval-disable for mute/solo/deactivate.
 			for (TViewModelPtr<ISectionOwnerExtension> SectionOwner : Sequencer->GetNodeTree()->GetRootNode()->GetDescendantsOfType<ISectionOwnerExtension>())
 			{
 				// Skip nodes already handled by the track or track row loops above
@@ -2738,11 +2738,13 @@ void SSequencer::UpdateLayoutTree()
 
 				const ECachedMuteState MuteFlags = MuteState->GetCachedFlags(SectionOwner);
 				const ECachedSoloState SoloFlags = SoloState->GetCachedFlags(SectionOwner);
+				const ECachedDeactiveState DeactiveFlags = DeactiveState->GetCachedFlags(SectionOwner);
 
 				const bool bIsMuted = EnumHasAnyFlags(MuteFlags, ECachedMuteState::Muted | ECachedMuteState::ImplicitlyMutedByParent);
 				const bool bIsSoloed = EnumHasAnyFlags(SoloFlags, ECachedSoloState::Soloed | ECachedSoloState::ImplicitlySoloedByParent);
+				const bool bIsDeactivated = EnumHasAnyFlags(DeactiveFlags, ECachedDeactiveState::Deactivated | ECachedDeactiveState::ImplicitlyDeactivatedByParent);
 
-				const bool bLocalEvalDisabled = bIsSoloed ? false : (bIsMuted || (bAnySoloNodes && !bIsSoloed));
+				const bool bLocalEvalDisabled = bIsDeactivated || (bIsSoloed ? false : (bIsMuted || (bAnySoloNodes && !bIsSoloed)));
 
 				for (UMovieSceneSection* Section : SectionOwner->GetSections())
 				{

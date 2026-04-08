@@ -775,7 +775,7 @@ namespace UE::MovieScene
 		UMovieSceneEntitySystemLinker* Linker;
 		UMovieSceneAnimMixerSystem* MixerSystem;
 
-		// Layer blend task builders grouped by BoundObjectKey → {MixerLayer → Builder}
+		// Layer blend task builders grouped by BoundObjectKey -> {MixerLayer -> Builder}
 		TMap<FObjectKey, TMap<TWeakObjectPtr<UMovieSceneAnimationMixerLayer>, FLayerBlendTaskBuilder>> LayerBlendBuilders;
 
 		FEvaluateAnimMixers(TMap<FMovieSceneAnimMixerKey, TSharedPtr<FMovieSceneAnimMixer>>* InMixers, TMap<FObjectKey, TWeakPtr<FMovieSceneMixerRootMotionComponentData>>* InRootMotions, UMovieSceneEntitySystemLinker* InLinker, UMovieSceneAnimMixerSystem* InMixerSystem)

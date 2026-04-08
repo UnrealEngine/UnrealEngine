@@ -411,7 +411,7 @@ bool UMovieSceneAnimationMixerTrack::PopulateEvaluationTree(TMovieSceneEvaluatio
 
 	for (const UMovieSceneAnimationMixerLayer* Layer : GetLayers())
 	{
-		for (UObject* Decoration : Layer->GetDecorations())
+		for (UObject* Decoration : Layer->GetActiveDecorations())
 		{
 			if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
 			{
@@ -1102,7 +1102,7 @@ void UMovieSceneAnimationMixerTrack::UpdateEasing()
 		{
 			continue;
 		}
-		for (TObjectPtr<UObject> Decoration : Layer.Get()->GetDecorations())
+		for (UObject* Decoration : Layer.Get()->GetActiveDecorations())
 		{
 			if (IMovieSceneSectionProviderDecoration* SectionProvider = Cast<IMovieSceneSectionProviderDecoration>(Decoration))
 			{

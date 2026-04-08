@@ -1525,7 +1525,7 @@ void UMovieSceneCompiledDataManager::GatherTrack(const FMovieSceneBinding* Objec
 			FieldBuilder.GetSharedMetaData().ObjectBindingID = ObjectBinding->GetObjectGuid();
 		}
 
-		for (UObject* Decoration : Track->GetDecorations())
+		for (UObject* Decoration : Track->GetActiveDecorations())
 		{
 			if (IMovieSceneEntityProvider* Provider = Cast<IMovieSceneEntityProvider>(Decoration))
 			{
