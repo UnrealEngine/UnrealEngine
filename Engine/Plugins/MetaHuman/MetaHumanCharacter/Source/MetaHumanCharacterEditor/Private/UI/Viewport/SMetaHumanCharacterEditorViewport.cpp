@@ -78,18 +78,16 @@ TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> SMetaHumanCharacterEdit
 	return TrackerImageViewer.ToSharedRef();
 }
 
-void SMetaHumanCharacterEditorViewport::SetTrackerImageTexture(UTextureRenderTarget2D* InTexture)
+void SMetaHumanCharacterEditorViewport::SetTrackerImageTexture(UTexture* InTexture, const FIntPoint& InImageSize)
 {
 	if (TrackerImageViewer.IsValid() && TrackerImageViewerBrush.IsValid() && InTexture)
 	{
-		const FIntPoint TextureSize(InTexture->SizeX, InTexture->SizeY);
-
 		TrackerImageViewerBrush->SetResourceObject(InTexture);
-		TrackerImageViewerBrush->ImageSize = FVector2D(InTexture->SizeX, InTexture->SizeY);
+		TrackerImageViewerBrush->ImageSize = InImageSize;
 		TrackerImageViewerBrush->DrawAs = ESlateBrushDrawType::Image;
 
 		TrackerImageViewer->SetTextures(InTexture, nullptr);
-		TrackerImageViewer->SetTrackerImageSize(TextureSize);
+		TrackerImageViewer->SetTrackerImageSize(InImageSize);
 	}
 }
 

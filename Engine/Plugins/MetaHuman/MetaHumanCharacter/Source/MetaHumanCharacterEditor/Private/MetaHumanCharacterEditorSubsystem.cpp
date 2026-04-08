@@ -7413,8 +7413,6 @@ void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshKeypoints(TNotNull<UMet
 	FMetaHumanCharacterTargetKeyPoints& TargetKeyPoints = InMetaHumanCharacter->TargetMeshKeyPointsCollection.PerMeshTargetKeyPoints.FindOrAdd(InTargetMeshKey);
 	TargetKeyPoints = UserKeyPointsOnly;
 	InMetaHumanCharacter->MarkPackageDirty();
-
-	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
 }
 
 TMap<FName, int32> UMetaHumanCharacterEditorSubsystem::GetPresetBodyKeyPoints(TNotNull<const UMetaHumanCharacter*> InCharacter) const
@@ -7433,6 +7431,13 @@ TMap<FName, int32> UMetaHumanCharacterEditorSubsystem::GetPresetBodyKeyPoints(TN
 	PresetKeyPoints = BodyState->GetPresetBodyKeyPoints();
 
 	return PresetKeyPoints;
+}
+
+void UMetaHumanCharacterEditorSubsystem::CommitTargetMeshTrackingResults(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetTrackingResults& InTrackingResults)
+{
+	FMetaHumanCharacterTargetTrackingResults& TrackingResults = InMetaHumanCharacter->TargetMeshTrackingResultsCollection.PerMeshTrackingResults.FindOrAdd(InTargetMeshKey);
+	TrackingResults = InTrackingResults;
+	InMetaHumanCharacter->MarkPackageDirty();
 }
 
 bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector>& InVertices, const TArray<FVector>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh)

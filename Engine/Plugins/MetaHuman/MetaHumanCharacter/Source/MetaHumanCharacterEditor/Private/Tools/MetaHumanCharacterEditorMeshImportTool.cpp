@@ -83,6 +83,18 @@ namespace UE::MetaHuman
 		
 		return VertexIndices;
 	}
+	
+	static TMap<FString, FTrackingPoints> GetSolverTrackingPoints(const TMap<FString, FMetaHumanCharacterCurveTrackingPoints>& InCharacterCurveTrackingPoints)
+	{
+		TMap<FString, FTrackingPoints> CurveTrackingPoints;
+		for (const TPair<FString, FMetaHumanCharacterCurveTrackingPoints>& Pair : InCharacterCurveTrackingPoints)
+		{
+			FTrackingPoints Points;
+			Points.TrackingPoints = Pair.Value.Points;
+			CurveTrackingPoints.Add(Pair.Key, Points);
+		}
+		return CurveTrackingPoints;
+	}
 }
 
 class FMeshImportConformCommandChange : public FMetaHumanCharacterEditorToolCommandChange
@@ -230,17 +242,14 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::RefineVertices()
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	check(MetaHumanCharacter);
 	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
-
-	FMinimalViewInfo CameraViewInfo;
-	FIntPoint ImageSize;
-	TMap<FString, FTrackingPoints> CurveTrackingPoints;
-	OwnerTool->ContourMechanic->GetTrackingResults(CameraViewInfo, ImageSize, CurveTrackingPoints);
+	
+	FMetaHumanCharacterTargetTrackingResults TrackingResults = GetFaceTrackingFromCharacter();
 	
 	FRefinementTargetParams RefinementParams;
 	RefinementParams.ConformTargetMesh = GetConformTargetMesh();
-	RefinementParams.CurveTrackingPoints = CurveTrackingPoints;
-	RefinementParams.CameraViewInfo = CameraViewInfo;
-	RefinementParams.ImageSize = ImageSize;
+	RefinementParams.CurveTrackingPoints = UE::MetaHuman::GetSolverTrackingPoints(TrackingResults.CurveTrackingPoints);
+	RefinementParams.CameraViewInfo = TrackingResults.CameraViewInfo;
+	RefinementParams.ImageSize = TrackingResults.ImageSize;
 	RefinementParams.RefinementSettings = RefinementSettings;
 
 	FMetaHumanCharacterTargetMeshKey TargetMeshKey = GetTargetMeshKey();
@@ -328,6 +337,25 @@ TMap<int32, FVector3f> UMetaHumanCharacterEditorMeshImportToolProperties::GetKey
 	
 	return KeyPointCorrespondences;
 }
+
+FMetaHumanCharacterTargetTrackingResults UMetaHumanCharacterEditorMeshImportToolProperties::GetFaceTrackingFromCharacter() const
+{
+	FMetaHumanCharacterTargetTrackingResults OutTargetTrackingResults;
+	if (UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>())
+	{
+		if (UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget()))
+		{
+			FMetaHumanCharacterTargetMeshKey TrackingMeshKey = GetTargetMeshKey();
+			if (const FMetaHumanCharacterTargetTrackingResults* TrackingResults = MetaHumanCharacter->TargetMeshTrackingResultsCollection.PerMeshTrackingResults.Find(TrackingMeshKey))
+			{
+				OutTargetTrackingResults = *TrackingResults;
+			}
+		}
+	}
+
+	return OutTargetTrackingResults;
+}
+
 
 FMetaHumanCharacterTargetMeshKey UMetaHumanCharacterEditorMeshImportToolProperties::GetTargetMeshKey() const
 {
@@ -482,7 +510,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 	OwnerTool->GetToolManager()->DisplayMessage(FText(), EToolMessageLevel::UserError);
 	
 	// Auto-track face if no manual tracking has been done yet
-	if (!bDisableFaceSolve && !OwnerTool->ContourMechanic->HasManualTrackingResults())
+	if (!bDisableFaceSolve && !OwnerTool->ContourMechanic->HasTrackingResults())
 	{
 		if (!OwnerTool->ContourMechanic->TrackFaceWithAutoFraming(MeshOffset))
 		{
@@ -492,24 +520,17 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 	
 	FConformTargetMesh ConformTargetMesh = GetConformTargetMesh();
 	constexpr bool bEstimateJointsFromMesh = false;
-	TArray<float> StartingHeadModelCoefficients;
-	UMetaHumanCharacterEditorSubsystem::Get()->GetFaceModelCoefficients(MetaHumanCharacter, StartingHeadModelCoefficients);
-
-	FMinimalViewInfo CameraViewInfo;
-	FIntPoint ImageSize;
-	TMap<FString, FTrackingPoints> CurveTrackingPoints;
-	OwnerTool->ContourMechanic->GetTrackingResults(CameraViewInfo, ImageSize, CurveTrackingPoints);
-		
+	
 	TMap<int32, FVector3f> KeyPointCorrespondences = GetKeyPointCorrespondencesFromCharacter();
+	FMetaHumanCharacterTargetTrackingResults TrackingResults = GetFaceTrackingFromCharacter();
 	
 	FConformTargetParams ConformTargetParams{
 		.ConformTargetMesh = ConformTargetMesh,
 		.KeyPointTargets = KeyPointCorrespondences,
-		.CurveTrackingPoints = CurveTrackingPoints,
-		.CameraViewInfo = CameraViewInfo,
-		.ImageSize = ImageSize,
+		.CurveTrackingPoints = UE::MetaHuman::GetSolverTrackingPoints(TrackingResults.CurveTrackingPoints),
+		.CameraViewInfo = TrackingResults.CameraViewInfo,
+		.ImageSize = TrackingResults.ImageSize,
 		.bEstimateBodyJointsFromMesh = bEstimateJointsFromMesh,
-		.StartingHeadModelCoefficients = StartingHeadModelCoefficients,
 		.bAutoSolve = bIsAutoSolve,
 		.BodyConformSolveSettings = BodySolveSettings
 	};
@@ -683,7 +704,6 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		TSharedRef<const FMetaHumanCharacterIdentity::FState> FaceState = UMetaHumanCharacterEditorSubsystem::Get()->GetFaceState(MetaHumanCharacter);
 		MeshTargetScene->BuildCharacterDynamicMeshes(BodyState->GetVerticesAndVertexNormals().Vertices, FaceState->Evaluate().Vertices, MeshImportProperties->bShowBodyModelMesh);
 	}
-	ContourMechanic->Initialize(MetaHumanCharacter, MeshTargetScene);
 	
 	OnTargetMeshChange();
 
@@ -1144,9 +1164,19 @@ TSharedPtr<FMetaHumanCurveDataController> UMetaHumanCharacterEditorMeshImportToo
 	return ContourMechanic ? ContourMechanic->GetCurveDataController() : nullptr;
 }
 
-UTextureRenderTarget2D* UMetaHumanCharacterEditorMeshImportTool::GetRenderTarget() const
+UTexture* UMetaHumanCharacterEditorMeshImportTool::GetTrackingImageTexture() const
 {
-	return ContourMechanic ? ContourMechanic->GetRenderTarget() : nullptr;
+	return ContourMechanic ? ContourMechanic->GetTrackingImageTexture() : nullptr;
+}
+
+FIntPoint UMetaHumanCharacterEditorMeshImportTool::GetTrackingImageSize() const
+{
+	FIntPoint OutImageSize = FIntPoint::ZeroValue;
+	if (ContourMechanic)
+	{
+		OutImageSize = ContourMechanic->GetTrackingImageSize();
+	}
+	return OutImageSize;
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::RemoveAllKeyPoints()
@@ -1250,11 +1280,11 @@ void UMetaHumanCharacterEditorMeshImportTool::OnTargetMeshChange()
 			MeshTargetScene->SetMaterialColor(MeshImportProperties->MeshColor);
 		}
 
+		FMetaHumanCharacterTargetMeshKey TargetMeshKey = MeshImportProperties->GetTargetMeshKey();
+		ContourMechanic->Initialize(MetaHumanCharacter, MeshTargetScene, TargetMeshKey);
 		Initialize3DKeyPoints();
 		
 		SlowTask.EnterProgressFrame(1.0f, LOCTEXT("SettingTargetPose", "Setting target pose..."));
-
-		FMetaHumanCharacterTargetMeshKey TargetMeshKey = MeshImportProperties->GetTargetMeshKey();
 		UMetaHumanCharacterEditorSubsystem::Get()->SetToTargetPosedState(MetaHumanCharacter, TargetMeshKey);
 	}
 	else

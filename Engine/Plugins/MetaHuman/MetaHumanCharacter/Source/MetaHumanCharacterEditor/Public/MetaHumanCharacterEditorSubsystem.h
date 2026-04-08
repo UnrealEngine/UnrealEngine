@@ -1683,10 +1683,13 @@ public:
 
 	/* Commit the target mesh keypoints to the character (filters out preset keypoints, only commits Custom) */
 	void CommitTargetMeshKeypoints(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetKeyPoints& InTargetMeshKeyPoints, const TMap<FName, EKeyPointType>& InKeyPointTypes);
-
+	
 	/* Get preset keypoints from MetaHumanCreator API (body or head) without committing them */
 	TMap<FName, int32> GetPresetBodyKeyPoints(TNotNull<const UMetaHumanCharacter*> InCharacter) const;
 
+	/* Commit the target mesh tracking results to the character */
+	void CommitTargetMeshTrackingResults(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FMetaHumanCharacterTargetTrackingResults& InTrackingResults);
+	
 	/**
 	 * @brief Blueprint exposed version of the ConformBody functions
 	 *

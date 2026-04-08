@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "CoreMinimal.h"
+#include "Camera/CameraTypes.h"
 #include "MetaHumanCharacterTargetKeyPoints.generated.h"
 
 UENUM()
@@ -102,4 +104,40 @@ struct FMetaHumanCharacterTargetKeyPointCollection
 	
 	UPROPERTY(EditAnywhere, Category = "Key Points")
 	TMap<FMetaHumanCharacterTargetMeshKey, FMetaHumanCharacterTargetKeyPoints> PerMeshTargetKeyPoints;	
+};
+
+USTRUCT()
+struct FMetaHumanCharacterCurveTrackingPoints
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<FVector2D> Points;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterTargetTrackingResults
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FMinimalViewInfo CameraViewInfo;
+
+	UPROPERTY()
+	FIntPoint ImageSize = FIntPoint::ZeroValue;
+
+	UPROPERTY()
+	TMap<FString, FMetaHumanCharacterCurveTrackingPoints> CurveTrackingPoints;
+
+	UPROPERTY()
+	TArray<FColor> TrackedImage;
+};
+
+USTRUCT()
+struct FMetaHumanCharacterTargetTrackingResultsCollection
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TMap<FMetaHumanCharacterTargetMeshKey, FMetaHumanCharacterTargetTrackingResults> PerMeshTrackingResults;
 };

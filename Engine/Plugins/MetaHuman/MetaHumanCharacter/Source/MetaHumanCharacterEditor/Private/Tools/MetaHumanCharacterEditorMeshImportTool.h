@@ -175,6 +175,7 @@ public:
 	void OnAsyncConformComplete(bool bInSuccess);
 
 	TMap<int32, FVector3f> GetKeyPointCorrespondencesFromCharacter() const;
+	FMetaHumanCharacterTargetTrackingResults GetFaceTrackingFromCharacter() const;
 	
 	FMetaHumanCharacterTargetMeshKey GetTargetMeshKey() const;
 	
@@ -220,7 +221,8 @@ public:
 	
 	UMetaHumanCharacterEditorMeshImportToolProperties* GetMeshImportProperties() const { return MeshImportProperties; }
 	TSharedPtr<FMetaHumanCurveDataController> GetCurveDataController() const;
-	UTextureRenderTarget2D* GetRenderTarget() const;
+	UTexture* GetTrackingImageTexture() const;
+	FIntPoint GetTrackingImageSize() const;
 	void RemoveAllKeyPoints();
 
 	FSimpleMulticastDelegate OnUpdateFacialTrackingCurvesDelegate;

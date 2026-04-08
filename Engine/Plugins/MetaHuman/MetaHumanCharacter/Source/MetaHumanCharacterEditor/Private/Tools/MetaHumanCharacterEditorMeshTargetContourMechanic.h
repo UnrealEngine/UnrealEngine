@@ -21,15 +21,15 @@ public:
 	virtual void Setup(UInteractiveTool* InParentTool) override;
 	virtual void Shutdown() override;
 	
-	void Initialize(TObjectPtr<UMetaHumanCharacter> InMetaHumanCharacter, TObjectPtr<UMetaHumanCharacterEditorMeshImportTargetScene> InMeshTargetScene);
+	void Initialize(TObjectPtr<UMetaHumanCharacter> InMetaHumanCharacter, TObjectPtr<UMetaHumanCharacterEditorMeshImportTargetScene> InMeshTargetScene, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey);
 	TSharedPtr<FMetaHumanCurveDataController> GetCurveDataController() const;
-	UTextureRenderTarget2D* GetRenderTarget() const;
-
+	UTexture* GetTrackingImageTexture() const;
+	FIntPoint GetTrackingImageSize() const;
+	
 	bool TrackFaceInCurrentView(const FVector& InMeshOffset);
 	bool TrackFaceWithAutoFraming(const FVector& InMeshOffset);
-	void GetTrackingResults(FMinimalViewInfo& OutCameraTransform, FIntPoint& OutImageSize, TMap<FString, FTrackingPoints>& OutCurvePoints) const;
 
-	bool HasManualTrackingResults() const { return bHasManualTrackingResults; }
+	bool HasTrackingResults() const;
 
 	void Clear();
 	
@@ -38,9 +38,12 @@ public:
 	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
 	
 protected:
-	FVector2D GetImageSize() const;
-	void Set2DContourData(const FFrameTrackingContourData& InTrackingContours);
+	FIntPoint GetImageSize() const;
+	bool TrackFaceFromSceneComponent(const FVector& InMeshOffset);
+	
 	void ProjectTo3DPoints();
+	void OnCurveDataControllerUpdated();
+	void SubscribeToCurveDataController();
 
 protected:
 	UPROPERTY()
@@ -51,12 +54,6 @@ protected:
 	
 	UPROPERTY()
 	TObjectPtr<USceneCaptureComponent2D> SceneCaptureComponent;
-	
-	UPROPERTY()
-	int32 DefaultTrackingImageWidth = 2048;
-	
-	UPROPERTY()
-	int32 DefaultTrackingImageHeight = 2048;
 	
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorLandmarkTracker> LandmarkTracker;
@@ -70,18 +67,20 @@ protected:
 	UPROPERTY()
 	TMap<FString, TObjectPtr<USplineComponent>> ContourSplines;
 	
-	UPROPERTY()
-	FMinimalViewInfo CapturedViewInfo;
-	
-	UPROPERTY()
+	FMinimalViewInfo CapturedViewInfo;	
 	FVector CapturedMeshOffset;
-
+	
+	int32 DefaultTrackingImageWidth = 2048;
+	int32 DefaultTrackingImageHeight = 2048;
+	
+	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
 	TMap<FString, TArray<FVector2D>> TrackingContours;
 	TMap<FString, TArray<FVector>> TrackingContours3D;
 	FTransform TargetComponentTransform;
 
-	// Potentially user may want to have access to this variable, maybe to compare manual and auto results in one tool session
-	bool bHasManualTrackingResults = false;
+	UPROPERTY()
+	TObjectPtr<UTexture2D> RestoredTrackerImage;
+	FIntPoint RestoredTrackerImageSize;
 
 	FBox CalculateHeadBounds() const;
 };

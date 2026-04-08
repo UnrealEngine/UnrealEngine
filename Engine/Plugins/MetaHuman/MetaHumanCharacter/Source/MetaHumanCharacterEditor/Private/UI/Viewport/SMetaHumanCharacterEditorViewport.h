@@ -26,7 +26,7 @@ public:
 	TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> GetTrackerImageViewer() const;
 
 	/** Sets the texture to be displayed in the tracker image viewer overlay */
-	void SetTrackerImageTexture(class UTextureRenderTarget2D* InTexture);
+	void SetTrackerImageTexture(UTexture* InTexture, const FIntPoint& InImageSize);
 
 	/** Returns the current geometry of the viewport widget */
 	FGeometry GetCurrentViewportGeometry() const { return CurrentViewportGeometry; }

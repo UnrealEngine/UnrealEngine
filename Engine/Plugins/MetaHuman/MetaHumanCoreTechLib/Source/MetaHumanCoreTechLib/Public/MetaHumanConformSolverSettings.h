@@ -75,7 +75,7 @@ struct FBodyConformSolveSettings
 
 	// Landmark 2D weight schedule
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
-	FWeightSchedule IcpLandmarksWeight = { 0.754f, 0.754f, EWeightScheduleCurve::Static };
+	FWeightSchedule IcpLandmarksWeight = { 0.2f, 0.01f, EWeightScheduleCurve::Quadratic };
 
 	// Regularization weight schedules
 	UPROPERTY(EditAnywhere, Category = "Body Solve")
@@ -101,7 +101,7 @@ struct FBodyConformSolveSettings
 	int FaceIterations = 3;
 	
 	UPROPERTY(EditAnywhere, Category = "Face Solve")
-	FWeightSchedule FaceIcpWeight = { 0.008f, 0.008f, EWeightScheduleCurve::Static };
+	FWeightSchedule FaceIcpWeight = { 10.0f, 20.0f, EWeightScheduleCurve::Linear };
 
 	UPROPERTY(EditAnywhere, Category = "Face Solve")
 	FWeightSchedule FaceIcpSearchTolerance = { 30.0f, 1.0f, EWeightScheduleCurve::Linear };
@@ -110,10 +110,10 @@ struct FBodyConformSolveSettings
 	FWeightSchedule FaceNormalCompatibility = { 0.8f, 0.8f, EWeightScheduleCurve::Static };
 
 	UPROPERTY(EditAnywhere, Category = "Face Solve")
-	FWeightSchedule FaceKeypointWeight = { 100.0f, 100.0f, EWeightScheduleCurve::Static };
+	FWeightSchedule FaceKeypointWeight = { 1.0f, 1.0f, EWeightScheduleCurve::Static };
 
 	UPROPERTY(EditAnywhere, Category = "Face Solve")
-	FWeightSchedule FaceLandmark2DWeight = { 0.01f, 0.01f, EWeightScheduleCurve::Static };
+	FWeightSchedule FaceLandmark2DWeight = { 0.1f, 0.1f, EWeightScheduleCurve::Static };
 
 	UPROPERTY(EditAnywhere, Category = "Face Solve")
 	FWeightSchedule ModelRegularization = { 100.0f, 100.0f, EWeightScheduleCurve::Static };

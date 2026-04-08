@@ -446,6 +446,9 @@ public:
 	
 	UPROPERTY(VisibleAnywhere, Category = "Target Mesh")
 	FMetaHumanCharacterTargetKeyPointCollection TargetMeshKeyPointsCollection;
+
+	UPROPERTY(VisibleAnywhere, Category = "Target Mesh")
+	FMetaHumanCharacterTargetTrackingResultsCollection TargetMeshTrackingResultsCollection;
 #endif
 
 #if WITH_EDITOR
