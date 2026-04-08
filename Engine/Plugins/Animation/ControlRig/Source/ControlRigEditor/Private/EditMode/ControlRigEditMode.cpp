@@ -758,6 +758,31 @@ void FControlRigEditMode::Tick(FEditorViewportClient* ViewportClient, float Delt
 		OnControlRigShapeActorsRecreatedDelegate.Broadcast();
 	}
 
+	// Ensure transient control shape actors are selected while DM is active.
+	// RecreateControlShapeActors() may be called from paths outside this Tick
+	// (e.g. OnPostConstruction_AnyThread), which resets RecreateControlShapesRequired
+	// before the selection loop above can run, leaving the shape actor unselected.
+	// ComputePivotFromShapeActors gates entirely on IsSelected(), so an unselected
+	// shape actor causes the gizmo to fall back to the world origin.
+	for (TWeakObjectPtr<UControlRig>& RuntimeRigPtr : RuntimeControlRigs)
+	{
+		if (UControlRig* ControlRig = RuntimeRigPtr.Get())
+		{
+			TArray<FRigElementKey> SelectedRigElements = GetSelectedRigElements(ControlRig);
+			for (const FRigElementKey& SelectedKey : SelectedRigElements)
+			{
+				if (SelectedKey.Type == ERigElementType::Control)
+				{
+					AControlRigShapeActor* ShapeActor = GetControlShapeFromControlName(ControlRig, SelectedKey.Name);
+					if (ShapeActor && !ShapeActor->IsSelected())
+					{
+						ShapeActor->SetSelected(true);
+					}
+				}
+			}
+		}
+	}
+
 	{
 		// We need to tick here since changing a bone for example
 		// might have changed the transform of the Control

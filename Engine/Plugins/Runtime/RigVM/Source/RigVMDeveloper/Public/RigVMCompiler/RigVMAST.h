@@ -1135,6 +1135,13 @@ struct FRigVMParserASTSettings
 	UPROPERTY()
 	TArray<TObjectPtr<URigVMLink>> LinksToSkip;
 
+	// nodes whose input literals must not be shared with other nodes' literals.
+	// used by Direct Manipulation to keep per-node registers during interactive editing
+	// so that writing to one node's literal register does not affect other nodes.
+	// stored as FObjectKey rather than FName to correctly handle duplicate node names
+	// inside collapsed graphs. not a UPROPERTY — session-only, intentionally not serialized.
+	TSet<FObjectKey> InteractiveNodes;
+
 	FRigVMReportDelegate ReportDelegate;
 
 	UPROPERTY(VisibleAnywhere, Category = "AST", transient)

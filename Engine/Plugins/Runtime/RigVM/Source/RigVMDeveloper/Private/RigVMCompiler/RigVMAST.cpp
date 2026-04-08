@@ -2550,6 +2550,24 @@ void FRigVMParserAST::FoldLiterals()
 	TMap<FString, FRigVMLiteralExprAST*> ValueToLiteral;
 	TArray<FRigVMExprAST*> ExpressionsToRemove;
 
+	// Returns true if the literal's owning node is marked as interactive (e.g. has DM active).
+	// Interactive nodes must not share literal registers with other nodes.
+	auto IsInteractive = [this](const FRigVMLiteralExprAST* InLiteral) -> bool
+	{
+		if (Settings.InteractiveNodes.IsEmpty())
+		{
+			return false;
+		}
+		if (const URigVMPin* Pin = InLiteral->GetPin())
+		{
+			if (const URigVMNode* Node = Pin->GetNode())
+			{
+				return Settings.InteractiveNodes.Contains(FObjectKey(Node));
+			}
+		}
+		return false;
+	};
+
 	for (int32 ExpressionIndex = 0; ExpressionIndex < Expressions.Num(); ExpressionIndex++)
 	{
 		FRigVMExprAST* Expression = Expressions[ExpressionIndex];
@@ -2593,16 +2611,26 @@ void FRigVMParserAST::FoldLiterals()
 			FRigVMLiteralExprAST* const* MappedExpr = ValueToLiteral.Find(Hash);
 			if (MappedExpr)
 			{
-				TArray<FRigVMExprAST*> Parents = Expression->Parents;
-				for (FRigVMExprAST* Parent : Parents)
+				// Skip folding if either this literal or the canonical belongs to an
+				// interactive node — each interactive node must keep its own register.
+				if (!IsInteractive(LiteralExpr) && !IsInteractive(*MappedExpr))
 				{
-					Parent->ReplaceChild(Expression, *MappedExpr);
+					TArray<FRigVMExprAST*> Parents = Expression->Parents;
+					for (FRigVMExprAST* Parent : Parents)
+					{
+						Parent->ReplaceChild(Expression, *MappedExpr);
+					}
+					ExpressionsToRemove.AddUnique(Expression);
 				}
-				ExpressionsToRemove.AddUnique(Expression);
 			}
 			else
 			{
-				ValueToLiteral.Add(Hash, LiteralExpr);
+				// Don't use an interactive node's literal as the canonical for a value —
+				// doing so would allow non-interactive nodes to share its register.
+				if (!IsInteractive(LiteralExpr))
+				{
+					ValueToLiteral.Add(Hash, LiteralExpr);
+				}
 			}
 		}
 	}

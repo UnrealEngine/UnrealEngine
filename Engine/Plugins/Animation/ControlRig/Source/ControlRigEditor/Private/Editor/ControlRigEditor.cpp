@@ -4168,6 +4168,18 @@ bool FControlRigBaseEditor::HandleRequestDirectManipulation(ERigControlType InCo
 
 			if(FControlRigAssetInterfacePtr Blueprint = GetControlRigAssetInterface())
 			{
+				// Mark this node as interactive so the compiler gives it its own literal
+				// registers rather than sharing them with other nodes that have the same
+				// default values. Only recompile if the node is not already in the set.
+				if(DirectManipulationSubject.IsValid())
+				{
+					auto& ASTSettings = Blueprint->GetRigVMAssetInterface()->GetVMCompileSettings().ASTSettings;
+					if(!ASTSettings.InteractiveNodes.Contains(FObjectKey(DirectManipulationSubject.Get())))
+					{
+						ASTSettings.InteractiveNodes.Add(FObjectKey(DirectManipulationSubject.Get()));
+						Blueprint->GetRigVMAssetInterface()->RecompileVM();
+					}
+				}
 				Blueprint->AddTransientControl(DirectManipulationSubject.Get(), Target);
 			}
 			return true;
@@ -4243,11 +4255,16 @@ void FControlRigBaseEditor::OnDirectManipulationChanged(TSharedPtr<FString> NewV
 		return;
 	}
 
-	// disable literal folding for the moment
-	if(ControlRigBlueprint->GetRigVMAssetInterface()->GetVMCompileSettings().ASTSettings.bFoldLiterals)
+	// Mark this node as interactive so the compiler gives it its own literal
+	// registers rather than sharing them with other nodes that have the same
+	// default values. Only recompile if the node is not already in the set.
 	{
-		ControlRigBlueprint->GetRigVMAssetInterface()->GetVMCompileSettings().ASTSettings.bFoldLiterals = false;
-		ControlRigBlueprint->GetRigVMAssetInterface()->RecompileVM();
+		auto& ASTSettings = ControlRigBlueprint->GetRigVMAssetInterface()->GetVMCompileSettings().ASTSettings;
+		if(!ASTSettings.InteractiveNodes.Contains(FObjectKey(UnitNode)))
+		{
+			ASTSettings.InteractiveNodes.Add(FObjectKey(UnitNode));
+			ControlRigBlueprint->GetRigVMAssetInterface()->RecompileVM();
+		}
 	}
 
 	const FString& DesiredTarget = *NewValue.Get();

@@ -199,6 +199,12 @@ public:
 	TMap<ERigVMMemoryType, TArray<FRigVMPropertyPathDescription>> PropertyPathDescriptions;
 	TMap<ERigVMMemoryType, TArray<FRigVMPropertyDescription>> PropertyDescriptions;
 
+	// literal register indices that belong to interactive nodes (e.g. nodes with DM active).
+	// the FindOrAddProperty sharing scan skips these so that non-interactive nodes cannot
+	// be mapped to an interactive node's register, which would cause DM writes to bleed
+	// into nodes that are not being manipulated.
+	TSet<int32> InteractiveLiteralIndices;
+
 	UE_API FRigVMOperand AddProperty(ERigVMMemoryType InMemoryType, const FName& InName, const FString& InCPPType, UObject* InCPPTypeObject, const FString& InDefaultValue = FString());
 	UE_API FRigVMOperand FindProperty(ERigVMMemoryType InMemoryType, const FName& InName) const;
 	UE_API FRigVMOperand FindOrAddProperty(const ERigVMMemoryType InMemoryType, const FRigVMFunctionCompilationPropertyDescription& InProperty, const FString& InNewName, const bool bMakeUniqueProperty);

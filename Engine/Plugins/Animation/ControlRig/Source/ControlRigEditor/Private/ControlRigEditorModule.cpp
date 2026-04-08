@@ -1012,10 +1012,13 @@ void FControlRigEditorModule::GetDirectManipulationMenuActions(IRigVMClientHost*
 							FSlateIcon(),
 							FUIAction(FExecuteAction::CreateLambda([ControlRigBlueprint, UnitNode, Target]() {
 
-								// disable literal folding for the moment
-								if(ControlRigBlueprint->VMCompileSettings.ASTSettings.bFoldLiterals)
+								// Mark this node as interactive so the compiler gives it its own literal
+								// registers rather than sharing them with other nodes that have the same
+								// default values. Only recompile if the node is not already in the set.
+								auto& ASTSettings = ControlRigBlueprint->VMCompileSettings.ASTSettings;
+								if(!ASTSettings.InteractiveNodes.Contains(FObjectKey(UnitNode)))
 								{
-									ControlRigBlueprint->VMCompileSettings.ASTSettings.bFoldLiterals = false;
+									ASTSettings.InteractiveNodes.Add(FObjectKey(UnitNode));
 									ControlRigBlueprint->RecompileVM();
 								}
 

@@ -185,12 +185,18 @@ FRigVMOperand FRigVMCompilerWorkData::FindOrAddProperty(const ERigVMMemoryType I
 	FString NewName = InNewName;
 	int32 Suffix = 0;
 
-	// share literals only when literal folding is enabled (disabled during direct manipulation to keep per-node registers separate)
+	// share literals only when literal folding is globally enabled
 	if(Settings.ASTSettings.bFoldLiterals && InMemoryType == ERigVMMemoryType::Literal && !bMakeUniqueProperty && PropertyDescriptions.Contains(ERigVMMemoryType::Literal))
 	{
-		const TArray<FRigVMPropertyDescription>& LiteralDescriptions = PropertyDescriptions[ERigVMMemoryType::Literal]; 
+		const TArray<FRigVMPropertyDescription>& LiteralDescriptions = PropertyDescriptions[ERigVMMemoryType::Literal];
 		for(int32 Index = 0; Index < LiteralDescriptions.Num(); Index++)
 		{
+			// skip registers owned by interactive nodes — sharing with them would cause DM
+			// writes to bleed into nodes that are not currently being manipulated.
+			if(InteractiveLiteralIndices.Contains(Index))
+			{
+				continue;
+			}
 			const FRigVMPropertyDescription& ExistingProperty = LiteralDescriptions[Index];
 			if(ExistingProperty.CPPType.Equals(InProperty.CPPType, ESearchCase::IgnoreCase))
 			{
@@ -5575,8 +5581,21 @@ FRigVMOperand URigVMCompiler::FindOrAddRegister(const FRigVMVarExprAST* InVarExp
 			}
 		}
 
-		const bool bMakeUniqueProperty = MemoryType == ERigVMMemoryType::Work;
+		// Force a unique literal register for interactive nodes (e.g. nodes with DM active) so
+		// that writing to the register during manipulation does not affect other nodes that
+		// would otherwise share the same literal register due to having the same default value.
+		const bool bIsInteractiveLiteral = bIsLiteral
+			&& !WorkData.Settings.ASTSettings.InteractiveNodes.IsEmpty()
+			&& WorkData.Settings.ASTSettings.InteractiveNodes.Contains(FObjectKey(Pin->GetNode()));
+		const bool bMakeUniqueProperty = (MemoryType == ERigVMMemoryType::Work) || bIsInteractiveLiteral;
 		Operand = WorkData.FindOrAddProperty(MemoryType, RegisterName, CPPType, Pin->GetCPPTypeObject(), JoinedDefaultValue, bMakeUniqueProperty);
+
+		// Record the index so FindOrAddProperty's sharing scan skips it for non-interactive
+		// callers — preventing other nodes from being mapped to this node's register.
+		if(bIsInteractiveLiteral && Operand.IsValid())
+		{
+			WorkData.InteractiveLiteralIndices.Add(Operand.GetRegisterIndex());
+		}
 	}
 	ensure(Operand.IsValid());
 
