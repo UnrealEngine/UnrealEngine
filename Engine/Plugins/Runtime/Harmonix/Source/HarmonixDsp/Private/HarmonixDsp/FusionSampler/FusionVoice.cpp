@@ -728,6 +728,14 @@ uint32 FFusionVoice::Process(uint32 InSliceIndex, uint32 InSubsliceIndex, float*
 
 	OutputBuffer.SetAliasedChannelData(OutData, InNumChannels);
 
+	// we should loop (if possible) as long as we are not currently releasing the voice
+	// (This seem hinky to me. Often looping samples DO NOT have a nice exit 
+	// portion after the loop end. In these cases the sample will just stop short. - Buzz)
+	bool IsInReleaseStage = (AdsrVolume.GetStage() == EAdsrStage::Release);
+
+	// Forcing this to true so that Adsr release actually has samples to work on!
+	bool ShouldHonorLoopPoints = true; // !IsInReleaseStage; 
+
 	//--------------------------------
 	// update filter coefs
 	//--------------------------------
@@ -885,6 +893,7 @@ uint32 FFusionVoice::Process(uint32 InSliceIndex, uint32 InSubsliceIndex, float*
 					PitchThisSlice,
 					static_cast<double>(RenderSpeed),
 					MaintainPitchWhenSpeedChanges,
+					ShouldHonorLoopPoints,
 					WorkingGain);
 
 				ActiveRenderer->SetFrame((uint32)SamplePos);
