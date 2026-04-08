@@ -1029,18 +1029,22 @@ void UNetworkPhysicsComponent::PreReplication(IRepChangedPropertyTracker& Change
 {
 	Super::PreReplication(ChangedPropertyTracker);
 
-	// RepGraph / Legacy
-	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedDeltaSourceInput, bIsUsingLegacyData);
-	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedDeltaSourceState, bIsUsingLegacyData);
-	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedOwnerInputs, bIsUsingLegacyData);
-	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputs, bIsUsingLegacyData);
-	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedStates, bIsUsingLegacyData);
+	// Legacy - only active when input/state is registered AND using legacy
+	const bool bLegacyActive = bIsUsingLegacyData && bHasRegisteredInputState;
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedDeltaSourceInput, bLegacyActive);
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedDeltaSourceState, bLegacyActive);
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedOwnerInputs, bLegacyActive);
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputs, bLegacyActive);
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedStates, bLegacyActive);
 
-	// Iris
-	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedInputCollection, !bIsUsingLegacyData);
-	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputCollection, !bIsUsingLegacyData);
-	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedStateCollection, !bIsUsingLegacyData);
-	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedActionsCollection, true);
+	// Iris - only active when input/state is registered AND not using legacy
+	const bool bIrisActive = !bIsUsingLegacyData && bHasRegisteredInputState;
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedInputCollection, bIrisActive);
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputCollection, bIrisActive);
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedStateCollection, bIrisActive);
+
+	// Actions - only active when there are pending actions to replicate
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedActionsCollection, bHasPendingActionsToReplicate);
 }
 
 // Called every Game Thread frame
@@ -1064,6 +1068,9 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 	{
 		return;
 	}
+
+	// Reset pending actions flag, will be set if any actions are produced this frame
+	bHasPendingActionsToReplicate = false;
 
 	const bool bIsServer = HasServerWorld();
 	if (!bIsServer && !IsNetworkPhysicsTickOffsetAssigned())
@@ -1296,14 +1303,11 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 		}
 
 		// Unreliable Actions
-		if (AsyncOutput->ActionData.Num() > 0)
+		if (AsyncOutput->UnreliableActionData.Num() > 0)
 		{
-			ReplicatedActionsCollection.DataArray.SetNum(AsyncOutput->ActionData.Num(), EAllowShrinking::Yes);
-			int32 Idx = 0;
-			for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : AsyncOutput->ActionData)
-			{
-				ReplicatedActionsCollection.DataArray[Idx++] = ActionInstance;
-			}
+			bHasPendingActionsToReplicate = true;
+
+			ReplicatedActionsCollection.DataArray = MoveTemp(AsyncOutput->UnreliableActionData);
 
 			if (bIsServer)
 			{
@@ -1311,7 +1315,23 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 			}
 			else
 			{
-				ServerReceiveActionCollection(ReplicatedActionsCollection);
+				ServerReceiveUnreliableActionCollection(ReplicatedActionsCollection);
+			}
+		}
+
+		// Reliable Actions (always enabled, not gated by bEnableReliableFlow)
+		if (AsyncOutput->ReliableActionData.Num() > 0)
+		{
+			FNetworkPhysicsActionCollection ReliableActionsToSend;
+			ReliableActionsToSend.DataArray = MoveTemp(AsyncOutput->ReliableActionData);
+
+			if (bIsServer)
+			{
+				MulticastReceiveReliableActionCollection(ReliableActionsToSend);
+			}
+			else
+			{
+				ServerReceiveReliableActionCollection(ReliableActionsToSend);
 			}
 		}
 
@@ -1825,16 +1845,16 @@ void UNetworkPhysicsComponent::ServerReceiveInputCollection_Implementation(const
 	}
 }
 
-void UNetworkPhysicsComponent::ServerReceiveActionCollection_Implementation(const FNetworkPhysicsActionCollection& ClientActionCollection)
+void UNetworkPhysicsComponent::ReceiveActionCollectionData(const FNetworkPhysicsActionCollection& ActionCollection)
 {
-	if (!NetworkPhysicsComponent_Internal || ClientActionCollection.DataArray.Num() <= 0)
+	if (!NetworkPhysicsComponent_Internal || ActionCollection.DataArray.Num() <= 0)
 	{
 		return;
 	}
 
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
-		for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : ClientActionCollection.DataArray)
+		for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : ActionCollection.DataArray)
 		{
 			if (ActionInstance.IsValid())
 			{
@@ -1842,6 +1862,26 @@ void UNetworkPhysicsComponent::ServerReceiveActionCollection_Implementation(cons
 			}
 		}
 	}
+}
+
+void UNetworkPhysicsComponent::ServerReceiveUnreliableActionCollection_Implementation(const FNetworkPhysicsActionCollection& ClientActionCollection)
+{
+	ReceiveActionCollectionData(ClientActionCollection);
+}
+
+void UNetworkPhysicsComponent::ServerReceiveReliableActionCollection_Implementation(const FNetworkPhysicsActionCollection& ClientActionCollection)
+{
+	ReceiveActionCollectionData(ClientActionCollection);
+}
+
+void UNetworkPhysicsComponent::MulticastReceiveReliableActionCollection_Implementation(const FNetworkPhysicsActionCollection& ServerActionCollection)
+{
+	// NetMulticast executes on the server too - skip re-ingesting our own actions, the server already has them in ConfirmedActions.
+	if (HasServerWorld())
+	{
+		return;
+	}
+	ReceiveActionCollectionData(ServerActionCollection);
 }
 
 // repnotify for inputs on owner client
@@ -1915,49 +1955,35 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedStateCollection()
 
 void UNetworkPhysicsComponent::OnRep_SetReplicatedActionsCollection()
 {
-	if (!NetworkPhysicsComponent_Internal || ReplicatedActionsCollection.DataArray.Num() <= 0)
-	{
-		return;
-	}
-
-	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
-	{
-		for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : ReplicatedActionsCollection.DataArray)
-		{
-			if (ActionInstance.IsValid())
-			{
-				AsyncInput->ReplicatedActionData.Add(ActionInstance);
-			}
-		}
-	}
+	ReceiveActionCollectionData(ReplicatedActionsCollection);
 }
 
-void UNetworkPhysicsComponent::EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject)
+void UNetworkPhysicsComponent::EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject, const bool bReliable)
 {
 	const uint32 SourceId = UE::NetworkPhysicsUtils::GetNetworkStableHash_External(SourceObject);
 	ensureMsgf(SourceId > 0u, TEXT("EnqueueImmediateActionInstance_External could not find a network stable source to base an ID from, the object needs to either be replicated or baked in the level. Else it's recommended to pass in a custom unique SourceId as a parameter instead of the source object. Action: %ls  ---  Source: %ls")
 		, ActionInstance.GetScriptStruct() ? *ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION")
-		, SourceObject ? *SourceObject->GetName() : TEXT("UNKNOWN SORUCE OBJECT"));
+		, SourceObject ? *SourceObject->GetName() : TEXT("UNKNOWN SOURCE OBJECT"));
 
-	EnqueueImmediateActionInstance_External(MoveTemp(ActionInstance), SourceId);
+	EnqueueImmediateActionInstance_External(MoveTemp(ActionInstance), SourceId, bReliable);
 }
 
-void UNetworkPhysicsComponent::EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId)
+void UNetworkPhysicsComponent::EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const bool bReliable)
 {
-	EnqueueScheduledActionInstanceAtFrame_External(MoveTemp(ActionInstance), SourceId, -1);
+	EnqueueScheduledActionInstanceAtFrame_External(MoveTemp(ActionInstance), SourceId, -1, bReliable);
 }
 
-void UNetworkPhysicsComponent::EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject, const float DelaySeconds)
+void UNetworkPhysicsComponent::EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject, const float DelaySeconds, const bool bReliable)
 {
 	const uint32 SourceId = UE::NetworkPhysicsUtils::GetNetworkStableHash_External(SourceObject);
 	ensureMsgf(SourceId > 0u, TEXT("EnqueueScheduledActionInstance_External could not find a network stable source to base an ID from, the object needs to either be replicated or baked in the level. Else it's recommended to pass in a custom unique SourceId as a parameter instead of the source object. Action: %ls  ---  Source: %ls")
 		, ActionInstance.GetScriptStruct() ? *ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION")
-		, SourceObject ? *SourceObject->GetName() : TEXT("UNKNOWN SORUCE OBJECT"));
+		, SourceObject ? *SourceObject->GetName() : TEXT("UNKNOWN SOURCE OBJECT"));
 
-	EnqueueScheduledActionInstance_External(MoveTemp(ActionInstance), SourceId, DelaySeconds);
+	EnqueueScheduledActionInstance_External(MoveTemp(ActionInstance), SourceId, DelaySeconds, bReliable);
 }
 
-void UNetworkPhysicsComponent::EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const float DelaySeconds)
+void UNetworkPhysicsComponent::EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const float DelaySeconds, const bool bReliable)
 {
 	int32 LocalFrame = INDEX_NONE;
 	if (UWorld* World = GetWorld())
@@ -1978,20 +2004,20 @@ void UNetworkPhysicsComponent::EnqueueScheduledActionInstance_External(TInstance
 			}
 		}
 	}
-	EnqueueScheduledActionInstanceAtFrame_External(MoveTemp(ActionInstance), SourceId, LocalFrame);
+	EnqueueScheduledActionInstanceAtFrame_External(MoveTemp(ActionInstance), SourceId, LocalFrame, bReliable);
 }
 
-void UNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject, const int32 LocalFrame)
+void UNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject, const int32 LocalFrame, const bool bReliable)
 {
 	const uint32 SourceId = UE::NetworkPhysicsUtils::GetNetworkStableHash_External(SourceObject);
 	ensureMsgf(SourceId > 0u, TEXT("EnqueueScheduledActionInstanceAtFrame_External could not find a network stable source to base an ID from, the object needs to either be replicated or baked in the level. Else it's recommended to pass in a custom unique SourceId as a parameter instead of the source object. Action: %ls  ---  Source: %ls")
 		, ActionInstance.GetScriptStruct() ? *ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION")
-		, SourceObject ? *SourceObject->GetName() : TEXT("UNKNOWN SORUCE OBJECT"));
+		, SourceObject ? *SourceObject->GetName() : TEXT("UNKNOWN SOURCE OBJECT"));
 
-	EnqueueScheduledActionInstanceAtFrame_External(MoveTemp(ActionInstance), SourceId, LocalFrame);
+	EnqueueScheduledActionInstanceAtFrame_External(MoveTemp(ActionInstance), SourceId, LocalFrame, bReliable);
 }
 
-void UNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const int32 LocalFrame)
+void UNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const int32 LocalFrame, const bool bReliable)
 {
 	if (!NetworkPhysicsComponent_Internal)
 	{
@@ -2016,6 +2042,7 @@ void UNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_External(TI
 	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 	{
 		AsyncInput->LocalActionData.Add(MoveTemp(ActionInstance));
+		AsyncInput->LocalActionDataReliable.Add(bReliable);
 	}
 }
 
@@ -2123,6 +2150,17 @@ void UNetworkPhysicsComponent::SetPhysicsObject(Chaos::FConstPhysicsObjectHandle
 		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
 		{
 			AsyncInput->PhysicsObject = InPhysicsObject;
+		}
+	}
+}
+
+void UNetworkPhysicsComponent::SetActionHandler(INetworkPhysicsActionHandler_Internal* InActionHandler)
+{
+	if (NetworkPhysicsComponent_Internal)
+	{
+		if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+		{
+			AsyncInput->ActionHandler_Internal = InActionHandler;
 		}
 	}
 }
@@ -2377,6 +2415,10 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 			{
 				ImplementationInterface_Internal = *AsyncInput->ImplementationInterface_Internal;
 			}
+			if (AsyncInput->ActionHandler_Internal.IsSet())
+			{
+				ActionHandler_Internal = *AsyncInput->ActionHandler_Internal;
+			}
 			if (AsyncInput->PhysicsObject.IsSet())
 			{
 				if (PhysicsObject == nullptr || PhysicsObject != *AsyncInput->PhysicsObject)
@@ -2584,9 +2626,10 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 			// Receive Local Actions
 			if (AsyncInput->LocalActionData.Num() > 0 && !bTriggerResim) // bTriggerResim TEMPORARY, this function gets called twice, remove when we can add multiple of the same actions without duplication
 			{
-				for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : AsyncInput->LocalActionData)
+				for (int32 ActionIdx = 0; ActionIdx < AsyncInput->LocalActionData.Num(); ++ActionIdx)
 				{
-					RegisterAction_Internal(ActionInstance, /*bWasReceivedFromReplication*/ false);
+					const bool bActionReliable = AsyncInput->LocalActionDataReliable.IsValidIndex(ActionIdx) ? AsyncInput->LocalActionDataReliable[ActionIdx] : false;
+					RegisterAction_Internal(AsyncInput->LocalActionData[ActionIdx], /*bWasReceivedFromReplication*/ false, bActionReliable);
 				}
 			}
 		}
@@ -2595,7 +2638,8 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 
 void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 	const TInstancedStruct<FNetworkPhysicsActionPayload>& NewActionInstance,
-	const bool bWasReceivedFromReplication)
+	const bool bWasReceivedFromReplication,
+	const bool bReliable)
 {
 	using EActionAuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle;
 
@@ -2678,7 +2722,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 			}
 
 			// Store the proposal exactly as received.
-			PendingProposedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset);
+			PendingProposedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2693,7 +2737,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 			// Incoming replicated actions on the client from the server are authoritative confirmed actions.
 
 			// Store the confirmed action exactly as received.
-			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset);
+			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
 
 			// Retire the predicted actions equivalent to the received confirmed action
 			const bool bPredictedActionDeactivated = PredictedActions.DeactivateEquivalentActionsInRange(NewActionInstance, (ActionLocalFrame - PredictionFrameWindow), (ActionLocalFrame + PredictionFrameWindow));
@@ -2751,7 +2795,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 						if (bRejectedProposal)
 						{
 							// Override proposal but keep ActionId
-							ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, ProposedActionInstance->Get().ActionId);
+							ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, ProposedActionInstance->Get().ActionId, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 							if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2765,7 +2809,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 							const int32 ProposedLocalFrame = PendingProposedActions.GetLocalFrame(MatchingProposalLocation);
 
 							// Store the confirmed proposed action exactly as received from client (keeping the ActionId that the client set)
-							ConfirmedActions.AddAction(*ProposedActionInstance, ProposedLocalFrame, TickOffset);
+							ConfirmedActions.AddAction(*ProposedActionInstance, ProposedLocalFrame, TickOffset, /*OverrideActionId*/0u, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 							if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2790,7 +2834,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 
 			// Store the confirmed action and set a unique ActionId
 			const uint32 NewActionId = GetUniqueActionId_Internal();
-			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId);
+			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
 			
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2849,7 +2893,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 
 				const uint32 NewActionId = GetUniqueActionId_Internal();
 				// Store the proposal action and set a unique ActionId
-				PendingProposedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId);
+				PendingProposedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId, /*bClearActionId=*/false, /*bCheckDuplicateInSameFrame=*/false, bReliable);
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 				if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
@@ -2876,7 +2920,7 @@ void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
 
 void FAsyncNetworkPhysicsComponent::ApplyActionsForFrame(const int32 LocalFrame)
 {
-	if (!ImplementationInterface_Internal || !GetRigidSolver() || !GetEvolution())
+	if (!ActionHandler_Internal || !GetRigidSolver() || !GetEvolution())
 	{
 		return;
 	}
@@ -2912,7 +2956,7 @@ void FAsyncNetworkPhysicsComponent::ApplyActionsForFrame(const int32 LocalFrame)
 			}
 #endif
 
-			ImplementationInterface_Internal->ApplyAction(ConfirmedActionEntry.ActionInstance);
+			ActionHandler_Internal->ApplyAction_Internal(ConfirmedActionEntry.ActionInstance);
 
 			ConfirmedActionEntry.bApplied = true;
 		}
@@ -2939,7 +2983,7 @@ void FAsyncNetworkPhysicsComponent::ApplyActionsForFrame(const int32 LocalFrame)
 			}
 #endif
 
-			ImplementationInterface_Internal->ApplyAction(PredictedActionEntry.ActionInstance);
+			ActionHandler_Internal->ApplyAction_Internal(PredictedActionEntry.ActionInstance);
 
 			PredictedActionEntry.bApplied = true;
 			PredictedActionEntry.bActive = false;
@@ -3397,12 +3441,25 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 
 	if (bIsSolverResim == false && PhysicsReplicationCVars::ResimulationCVars::bRecordStatePostSolve == false)
 	{
-		// Marshal inputs and states from PT to GT for networking
-		FAsyncNetworkPhysicsComponentOutput& AsyncOutput = GetAsyncOutput_Internal();
-		SendInputData_Internal(AsyncOutput, PhysicsStep);
-		SendStateData_Internal(AsyncOutput, PhysicsStep);
-		SendActionData_Internal(AsyncOutput, PhysicsStep);
-		FinalizeOutputData_Internal();
+		const bool bHasInputOrState = (InputHistory != nullptr) || (StateHistory != nullptr);
+		const bool bHasActions = ConfirmedActions.IsInitialized() || PendingProposedActions.IsInitialized();
+
+		if (bHasInputOrState || bHasActions)
+		{
+			FAsyncNetworkPhysicsComponentOutput& AsyncOutput = GetAsyncOutput_Internal();
+
+			if (bHasInputOrState)
+			{
+				SendInputData_Internal(AsyncOutput, PhysicsStep);
+				SendStateData_Internal(AsyncOutput, PhysicsStep);
+			}
+			if (bHasActions)
+			{
+				SendActionData_Internal(AsyncOutput, PhysicsStep);
+			}
+
+			FinalizeOutputData_Internal();
+		}
 	}
 }
 
@@ -3542,12 +3599,25 @@ void FAsyncNetworkPhysicsComponent::OnPostSolve_Internal()
 
 	if (bIsSolverResim == false && PhysicsReplicationCVars::ResimulationCVars::bRecordStatePostSolve == true)
 	{
-		// Marshal inputs and states from PT to GT for networking
-		FAsyncNetworkPhysicsComponentOutput& AsyncOutput = GetAsyncOutput_Internal();
-		SendInputData_Internal(AsyncOutput, PhysicsStep);
-		SendStateData_Internal(AsyncOutput, NextPhysicsStep); // We cache state at the end of the solve which is the state that next frame starts with
-		SendActionData_Internal(AsyncOutput, PhysicsStep);
-		FinalizeOutputData_Internal();
+		const bool bHasInputOrState = (InputHistory != nullptr) || (StateHistory != nullptr);
+		const bool bHasActions = ConfirmedActions.IsInitialized() || PendingProposedActions.IsInitialized();
+
+		if (bHasInputOrState || bHasActions)
+		{
+			FAsyncNetworkPhysicsComponentOutput& AsyncOutput = GetAsyncOutput_Internal();
+
+			if (bHasInputOrState)
+			{
+				SendInputData_Internal(AsyncOutput, PhysicsStep);
+				SendStateData_Internal(AsyncOutput, NextPhysicsStep); // We cache state at the end of the solve which is the state that next frame starts with
+			}
+			if (bHasActions)
+			{
+				SendActionData_Internal(AsyncOutput, PhysicsStep);
+			}
+
+			FinalizeOutputData_Internal();
+		}
 	}
 }
 
@@ -3696,11 +3766,11 @@ void FAsyncNetworkPhysicsComponent::SendActionData_Internal(FAsyncNetworkPhysics
 {
 	if (IsServer())
 	{
-		ConfirmedActions.GetActionsToReplicate(AsyncOutput.ActionData);
+		ConfirmedActions.GetActionsToReplicate(AsyncOutput.UnreliableActionData, AsyncOutput.ReliableActionData);
 	}
 	else if (IsLocallyControlled()) // Autonomous Proxy Client
 	{
-		PendingProposedActions.GetActionsToReplicate(AsyncOutput.ActionData);
+		PendingProposedActions.GetActionsToReplicate(AsyncOutput.UnreliableActionData, AsyncOutput.ReliableActionData);
 	}
 }
 
@@ -4148,12 +4218,12 @@ int32 FAsyncNetworkPhysicsComponent::GetLatestReceivedStateFrame() const
 	return INDEX_NONE;
 }
 
-void FAsyncNetworkPhysicsComponent::EnqueueImmediateActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId)
+void FAsyncNetworkPhysicsComponent::EnqueueImmediateActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const bool bReliable)
 {
-	EnqueueScheduledActionInstanceAtFrame_Internal(MoveTemp(ActionInstance), SourceId, -1);
+	EnqueueScheduledActionInstanceAtFrame_Internal(MoveTemp(ActionInstance), SourceId, -1, bReliable);
 }
 
-void FAsyncNetworkPhysicsComponent::EnqueueScheduledActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const float DelaySeconds)
+void FAsyncNetworkPhysicsComponent::EnqueueScheduledActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const float DelaySeconds, const bool bReliable)
 {
 	int32 LocalFrame = INDEX_NONE;
 	if (Chaos::FPBDRigidsSolver* RigidSolver = GetRigidSolver())
@@ -4168,10 +4238,10 @@ void FAsyncNetworkPhysicsComponent::EnqueueScheduledActionInstance_Internal(TIns
 			}
 		}
 	}
-	EnqueueScheduledActionInstanceAtFrame_Internal(MoveTemp(ActionInstance), SourceId, LocalFrame);
+	EnqueueScheduledActionInstanceAtFrame_Internal(MoveTemp(ActionInstance), SourceId, LocalFrame, bReliable);
 }
 
-void FAsyncNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const int32 LocalFrame)
+void FAsyncNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const int32 LocalFrame, const bool bReliable)
 {
 	FNetworkPhysicsActionPayload& Action = ActionInstance.GetMutable<FNetworkPhysicsActionPayload>();
 	Action.SourceId = SourceId;
@@ -4190,7 +4260,7 @@ void FAsyncNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_Intern
 	}
 #endif
 
-	RegisterAction_Internal(ActionInstance, /*bWasReceivedFromReplication*/ false);
+	RegisterAction_Internal(ActionInstance, /*bWasReceivedFromReplication*/ false, bReliable);
 }
 
 namespace UE::NetworkPhysicsUtils
