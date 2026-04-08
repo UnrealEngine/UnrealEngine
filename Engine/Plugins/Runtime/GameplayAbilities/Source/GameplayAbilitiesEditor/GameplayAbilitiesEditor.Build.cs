@@ -12,9 +12,11 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					// ... add private dependencies that you statically link with here ...
+					"AssetDefinition",
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"EngineAssetDefinitions",
 					"AssetTools",
 					"ClassViewer",
 					"GameplayTags",
@@ -44,7 +46,7 @@ namespace UnrealBuildTool.Rules
 					"DataRegistry",
 					"DataRegistryEditor",
 					"ToolMenus",
-					"ApplicationCore"
+					"ApplicationCore",
 				}
 			);
 		}
