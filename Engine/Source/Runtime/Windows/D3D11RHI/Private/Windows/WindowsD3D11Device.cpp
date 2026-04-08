@@ -278,9 +278,9 @@ inline bool IsDeviceUMA(ID3D11Device* device)
  * Attempts to create a D3D11 device for the adapter using at most MaxFeatureLevel or find an existing one.
  * If creation is successful, true is returned.
  */
-static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, D3D_FEATURE_LEVEL MinFeatureLevel, D3D_FEATURE_LEVEL MaxFeatureLevel, FD3D11DeviceBasicInfo& OutInfo)
+static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_DESC& AdapterDesc, D3D_FEATURE_LEVEL MinFeatureLevel, D3D_FEATURE_LEVEL MaxFeatureLevel, FD3D11DeviceBasicInfo& OutInfo)
 {
-	const uint64 Luid = BitCast<uint64>(AdapterLuid);
+	const uint64 Luid = BitCast<uint64>(AdapterDesc.AdapterLuid);
 	int32 CachedFeatureLevel;
 	ID3D11Device* D3DDevice = FWindowsD3D::FindCachedD3D11AdapterDevice(Luid, CachedFeatureLevel);
 	TRefCountPtr<ID3D11Device> DevicePtr;
@@ -367,7 +367,7 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, D
 		}
 
 		D3DDevice = DevicePtr.GetReference();
-		if (FWindowsD3D::ShouldCacheAdapterDevices())
+		if (FWindowsD3D::ShouldCacheAdapterDevices(AdapterDesc.VendorId))
 		{
 			FWindowsD3D::CacheD3D11AdapterDevice(Luid, MoveTemp(DevicePtr), DeviceFeatureLevel);
 		}
@@ -726,7 +726,7 @@ void FD3D11DynamicRHIModule::FindAdapter()
 				LogDXGIAdapterDesc(AdapterDesc);
 
 				FD3D11DeviceBasicInfo DeviceInfo;
-				if(SafeTestD3D11CreateDevice(TempAdapter, AdapterDesc.AdapterLuid, MinAllowedFeatureLevel, MaxAllowedFeatureLevel, DeviceInfo))
+				if(SafeTestD3D11CreateDevice(TempAdapter, AdapterDesc, MinAllowedFeatureLevel, MaxAllowedFeatureLevel, DeviceInfo))
 				{
 					// Log some information about the available D3D11 adapters.
 

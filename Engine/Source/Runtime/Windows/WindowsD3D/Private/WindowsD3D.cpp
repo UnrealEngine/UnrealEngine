@@ -15,10 +15,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogD3D, Log, All);
 static TMap<uint64, TPair<TRefCountPtr<ID3D11Device>, int32>> D3D11AdapterDevices;
 static TMap<uint64, TRefCountPtr<ID3D12Device>> D3D12AdapterDevices;
 
-// Some vendors are seeing initializing issues with this optimization enabled.
-// Default to off until those problems are resolved.
-static bool GCacheD3DDevices = false;
-
 enum class ED3DGpuVendorId : uint32
 {
 	Unknown = 0xffffffff,
@@ -190,13 +186,13 @@ static HRESULT EnumAdapters(int32 AdapterIndex, DXGI_GPU_PREFERENCE GpuPreferenc
  * Attempts to create a D3D12 device for the adapter or find an existing one.
  * If creation is successful, true is returned.
  */
-static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, bool& bOutUMA)
+static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_DESC& AdapterDesc, bool& bOutUMA)
 {
 	bOutUMA = false;
 
 	constexpr D3D_FEATURE_LEVEL MinFeatureLevel = D3D_FEATURE_LEVEL_11_0;
 
-	const uint64 Luid = BitCast<uint64>(AdapterLuid);
+	const uint64 Luid = BitCast<uint64>(AdapterDesc.AdapterLuid);
 	ID3D12Device* Device = FWindowsD3D::FindCachedD3D12AdapterDevice(Luid);
 	TRefCountPtr<ID3D12Device> DevicePtr;
 	if (!Device)
@@ -209,7 +205,7 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, b
 		}
 
 		Device = DevicePtr.GetReference();
-		if (FWindowsD3D::ShouldCacheAdapterDevices())
+		if (FWindowsD3D::ShouldCacheAdapterDevices(AdapterDesc.VendorId))
 		{
 			FWindowsD3D::CacheD3D12AdapterDevice(Luid, MoveTemp(DevicePtr));
 		}
@@ -224,7 +220,7 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, b
  * Attempts to create a D3D11 device for the adapter using at most MaxFeatureLevel or find an existing one.
  * If creation is successful, true is returned.
  */
-static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, D3D_FEATURE_LEVEL MinFeatureLevel, D3D_FEATURE_LEVEL MaxFeatureLevel, bool& bOutUMA)
+static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_DESC& AdapterDesc, D3D_FEATURE_LEVEL MinFeatureLevel, D3D_FEATURE_LEVEL MaxFeatureLevel, bool& bOutUMA)
 {
 	uint32 DeviceFlags = D3D11_CREATE_DEVICE_SINGLETHREADED;
 	// Use a debug device if specified on the command line.
@@ -277,7 +273,7 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, D
 		return false;
 	}
 
-	const uint64 Luid = BitCast<uint64>(AdapterLuid);
+	const uint64 Luid = BitCast<uint64>(AdapterDesc.AdapterLuid);
 	int32 Unused;
 	ID3D11Device* D3DDevice = FWindowsD3D::FindCachedD3D11AdapterDevice(Luid, Unused);
 	TRefCountPtr<ID3D11Device> DevicePtr;
@@ -314,7 +310,7 @@ static bool SafeTestD3D11CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, D
 		}
 
 		D3DDevice = DevicePtr.GetReference();
-		if (FWindowsD3D::ShouldCacheAdapterDevices())
+		if (FWindowsD3D::ShouldCacheAdapterDevices(AdapterDesc.VendorId))
 		{
 			FWindowsD3D::CacheD3D11AdapterDevice(Luid, MoveTemp(DevicePtr), DeviceFeatureLevel);
 		}
@@ -393,7 +389,7 @@ uint64 FWindowsD3D::ChooseD3D11Adapter(uint64 DesiredAdapterLuid)
 		{
 			DXGI_ADAPTER_DESC AdapterDesc{};
 			bool bUMA;
-			if (SUCCEEDED(TempAdapter->GetDesc(&AdapterDesc)) && SafeTestD3D11CreateDevice(TempAdapter, AdapterDesc.AdapterLuid, MinAllowedFeatureLevel, MaxAllowedFeatureLevel, bUMA))
+			if (SUCCEEDED(TempAdapter->GetDesc(&AdapterDesc)) && SafeTestD3D11CreateDevice(TempAdapter, AdapterDesc, MinAllowedFeatureLevel, MaxAllowedFeatureLevel, bUMA))
 			{
 				const bool bIsWARP = ConvertToGpuVendorId(AdapterDesc.VendorId) == ED3DGpuVendorId::Microsoft;
 
@@ -548,7 +544,7 @@ uint64 FWindowsD3D::ChooseD3D12Adapter(uint64 DesiredAdapterLuid)
 		{
 			bool bUMA;
 			DXGI_ADAPTER_DESC AdapterDesc{};
-			if (SUCCEEDED(TempAdapter->GetDesc(&AdapterDesc)) && SafeTestD3D12CreateDevice(TempAdapter, AdapterDesc.AdapterLuid, bUMA))
+			if (SUCCEEDED(TempAdapter->GetDesc(&AdapterDesc)) && SafeTestD3D12CreateDevice(TempAdapter, AdapterDesc, bUMA))
 			{
 				const bool bIsWARP = ConvertToGpuVendorId(AdapterDesc.VendorId) == ED3DGpuVendorId::Microsoft;
 
@@ -639,9 +635,10 @@ uint64 FWindowsD3D::ChooseD3D12Adapter(uint64 DesiredAdapterLuid)
 	return Luid;
 }
 
-bool FWindowsD3D::ShouldCacheAdapterDevices()
+bool FWindowsD3D::ShouldCacheAdapterDevices(uint32 GPUVendorId)
 {
-	return GCacheD3DDevices;
+	// Do not cache Intel devices until order initialization issue with Intel App Discovery is resolved.
+	return GPUVendorId != static_cast<uint32>(ED3DGpuVendorId::Intel);
 }
 
 ID3D11Device* FWindowsD3D::FindCachedD3D11AdapterDevice(uint64 AdapterLuid, int32& OutFeatureLevel)

@@ -488,11 +488,11 @@ inline bool GetSupportGPUUploadHeaps(ID3D12Device* device)
  * Attempts to create a D3D12 device for the adapter or find an existing one.
  * If creation is successful, true is returned.
  */
-static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, FD3D12DeviceBasicInfo& OutInfo)
+static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, const DXGI_ADAPTER_DESC& AdapterDesc, FD3D12DeviceBasicInfo& OutInfo)
 {
 	constexpr D3D_FEATURE_LEVEL MinFeatureLevel = D3D_FEATURE_LEVEL_11_0;
 
-	const uint64 Luid = BitCast<uint64>(AdapterLuid);
+	const uint64 Luid = BitCast<uint64>(AdapterDesc.AdapterLuid);
 	ID3D12Device* Device = FWindowsD3D::FindCachedD3D12AdapterDevice(Luid);
 	TRefCountPtr<ID3D12Device> DevicePtr;
 	if (!Device)
@@ -505,7 +505,7 @@ static bool SafeTestD3D12CreateDevice(IDXGIAdapter* Adapter, LUID AdapterLuid, F
 		}
 
 		Device = DevicePtr.GetReference();
-		if (FWindowsD3D::ShouldCacheAdapterDevices())
+		if (FWindowsD3D::ShouldCacheAdapterDevices(AdapterDesc.VendorId))
 		{
 			FWindowsD3D::CacheD3D12AdapterDevice(Luid, MoveTemp(DevicePtr));
 		}
@@ -885,7 +885,7 @@ void FD3D12DynamicRHIModule::FindAdapter()
 			}
 #endif
 
-			if (SafeTestD3D12CreateDevice(TempAdapter, AdapterDesc.AdapterLuid, DeviceInfo))
+			if (SafeTestD3D12CreateDevice(TempAdapter, AdapterDesc, DeviceInfo))
 			{
 				check(DeviceInfo.NumDeviceNodes > 0);
 
