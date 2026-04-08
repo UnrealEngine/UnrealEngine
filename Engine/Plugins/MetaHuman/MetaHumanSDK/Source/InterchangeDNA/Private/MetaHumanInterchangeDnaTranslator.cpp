@@ -789,6 +789,7 @@ bool FDnaMorphTargetPayloadContext::FetchMeshPayloadInternal(TSharedPtr<IDNARead
 		return false;
 	}
 
+	OutMorphTargetMeshDescription.Empty();
 	const FString MorphTargetName = InDNAReader->GetBlendShapeChannelName(DnaChannelIndex);
 
 	//Import the MorphTarget
