@@ -10,7 +10,6 @@ public class SlateNullRenderer : ModuleRules
 			new string[] {
 				"Core",
 				"CoreUObject",
-				"SlateBaseRenderer",
 				"SlateCore"
 			}
 		);
