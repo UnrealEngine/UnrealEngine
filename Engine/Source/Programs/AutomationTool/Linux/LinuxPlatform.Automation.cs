@@ -467,3 +467,76 @@ public class GenericLinuxPlatformArm64 : BaseLinuxPlatform
 	{
 	}
 }
+
+public class LinuxPlatformArm64DXT : GenericLinuxPlatformArm64
+{
+	public LinuxPlatformArm64DXT()
+		: base()
+	{
+	}
+
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "DXT");
+	}
+
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return base.GetCookPlatform(bDedicatedServer, bIsClientOnly) + "_DXT";
+	}
+}
+
+public class LinuxPlatformArm64ASTC : GenericLinuxPlatformArm64
+{
+	public LinuxPlatformArm64ASTC()
+		: base()
+	{
+	}
+	
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "ASTC");
+	}
+
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return base.GetCookPlatform(bDedicatedServer, bIsClientOnly) + "_ASTC";
+	}
+}
+
+public class LinuxPlatformArm64ETC2 : GenericLinuxPlatformArm64
+{
+	public LinuxPlatformArm64ETC2()
+		: base()
+	{
+	}
+
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "ETC2");
+	}
+
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return base.GetCookPlatform(bDedicatedServer, bIsClientOnly) + "_ETC2";
+	}
+}
+
+public class LinuxPlatformArm64Multi : GenericLinuxPlatformArm64
+{
+	public LinuxPlatformArm64Multi()
+		: base()
+	{
+	}
+
+	public override TargetPlatformDescriptor GetTargetPlatformDescriptor()
+	{
+		return new TargetPlatformDescriptor(TargetPlatformType, "Multi");
+	}
+
+	public override string GetCookPlatform(bool bDedicatedServer, bool bIsClientOnly)
+	{
+		return base.GetCookPlatform(bDedicatedServer, bIsClientOnly) + "_Multi";
+	}
+}
+

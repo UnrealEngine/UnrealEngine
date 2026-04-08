@@ -50,6 +50,9 @@ public:
 
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_CLOCK_MONOTONIC_KHR; }
 
+	static bool SupportsASTCTextureFormats() { return PLATFORM_LINUXARM64; }
+	static bool SupportsETC2TextureFormats() { return PLATFORM_LINUXARM64; }
+
 protected:
 	static void* VulkanLib;
 	static bool bLoadedSDLVulkanLibrary;

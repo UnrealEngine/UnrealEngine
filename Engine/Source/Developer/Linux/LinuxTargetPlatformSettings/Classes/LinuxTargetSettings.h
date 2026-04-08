@@ -65,6 +65,39 @@ public:
 	UPROPERTY(config, EditAnywhere, Category = "Renderer", meta = (DisplayName = "Hardware Ray Tracing Mode"))
 	ETargetSettingsRayTracingRuntimeMode RayTracingMode;
 
+	// --- Linux ARM64 Multi texture format cook targets ---
+	// These ARM64-specific settings are intentionally stored in ULinuxTargetSettings because both the Linux (x86-64)
+	// and LinuxArm64 modules share the same ini section (/Script/LinuxTargetPlatform.LinuxTargetSettings).
+	// The LinuxArm64 controls module reads these values from GEngineIni using LINUX_SECTION_TEXT.
+
+	/** Include DXT textures when packaging with the Linux ARM64 (Multi) cook target. */
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = "LinuxArm64 Multi Texture Formats", meta = (DisplayName = "Include DXT textures"))
+	bool bMultiTargetFormat_DXT;
+
+	/** Include ASTC textures when packaging with the Linux ARM64 (Multi) cook target. */
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = "LinuxArm64 Multi Texture Formats", meta = (DisplayName = "Include ASTC textures"))
+	bool bMultiTargetFormat_ASTC;
+
+	/** Include ETC2 textures when packaging with the Linux ARM64 (Multi) cook target. */
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = "LinuxArm64 Multi Texture Formats", meta = (DisplayName = "Include ETC2 textures"))
+	bool bMultiTargetFormat_ETC2;
+
+	/** Priority for the ETC2 texture format when packaging using Linux ARM64 (Multi). The highest priority format supported by the device will be used. Default value is 0.2. */
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = "LinuxArm64 Multi Texture Formats", meta = (DisplayName = "ETC2 texture format priority"))
+	float TextureFormatPriority_ETC2;
+
+	/** Priority for the DXT texture format when packaging using Linux ARM64 (Multi). The highest priority format supported by the device will be used. Default value is 0.6. */
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = "LinuxArm64 Multi Texture Formats", meta = (DisplayName = "DXT texture format priority"))
+	float TextureFormatPriority_DXT;
+
+	/** Priority for the ASTC texture format when packaging using Linux ARM64 (Multi). The highest priority format supported by the device will be used. Default value is 0.9. */
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = "LinuxArm64 Multi Texture Formats", meta = (DisplayName = "ASTC texture format priority"))
+	float TextureFormatPriority_ASTC;
+
+#if WITH_EDITOR
+	LINUXTARGETPLATFORMSETTINGS_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
+
 	void virtual OverrideConfigSection(FString& InOutSectionName) override
 	{
 		InOutSectionName = TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings");
