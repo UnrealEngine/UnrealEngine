@@ -3,6 +3,7 @@
 #include "SkeletalMeshModelingToolsEditorMode.h"
 
 #include "AttributeEditorTool.h"
+#include "ToolInterfaces/IMorphTargetEditingToolInterface.h"
 #include "SkeletalMeshModelingToolsEditorModeToolkit.h"
 #include "SkeletalMeshModelingToolsCommands.h"
 #include "SkeletalMeshGizmoUtils.h"
@@ -645,6 +646,21 @@ void USkeletalMeshModelingToolsEditorMode::HandleSetEditingMorphTarget(FName InM
 	// Such that EditingMorphTarget is recorded for undo/redo 
 	Modify();
 	EditingMorphTarget = InMorphTarget;
+
+	// Restart active morph target editing tool so it picks up the new editing target
+	UInteractiveToolManager* ToolManager = GetInteractiveToolsContext()->ToolManager;
+	if (ToolManager->HasActiveTool(EToolSide::Left))
+	{
+		UInteractiveTool* ActiveTool = ToolManager->GetActiveTool(EToolSide::Left);
+		if (Cast<IMorphTargetEditingToolInterface>(ActiveTool))
+		{
+			EToolShutdownType ShutdownType = ToolManager->CanAcceptActiveTool(EToolSide::Left)
+				? EToolShutdownType::Accept
+				: EToolShutdownType::Completed;
+			ToolManager->DeactivateTool(EToolSide::Left, ShutdownType);
+			ToolManager->ActivateTool(EToolSide::Left);
+		}
+	}
 }
 
 

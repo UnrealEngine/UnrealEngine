@@ -2,11 +2,10 @@
 
 #pragma once
 
-#include "IMorphTargetEditingToolInterface.h"
+#include "ToolInterfaces/IMorphTargetEditingToolInterface.h"
 #include "MeshVertexSculptTool.h"
 #include "SkeletalMesh/SkeletalMeshEditingInterface.h"
 #include "BaseTools/MultiSelectionMeshEditingTool.h"
-#include "MorphTargetEditingToolProperties.h"
 #include "MeshDescription.h"
 #include "ReferenceSkeleton.h"
 #include "SkeletalMesh/SkeletalMeshToolsHelper.h"
@@ -78,6 +77,8 @@ protected:
 
 	TFunction<const FDynamicMesh3*()> GetMeshWithoutCurrentMorphFunc;
 	FDynamicMesh3 MeshWithoutEditingMorph;
+	bool bMeshWithoutEditingMorphDirty = true;
+	void UpdateMeshWithoutEditingMorph();
 	
 	SkeletalMeshToolsHelper::FPoseChangeDetector PoseChangeDetector;
 

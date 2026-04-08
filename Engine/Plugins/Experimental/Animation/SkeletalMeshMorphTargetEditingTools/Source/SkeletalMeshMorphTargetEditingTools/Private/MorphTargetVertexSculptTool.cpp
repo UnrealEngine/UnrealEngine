@@ -175,7 +175,14 @@ void UMorphTargetVertexSculptTool::RegisterBrushes()
 {
 	Super::RegisterBrushes();
 	
-	GetMeshWithoutCurrentMorphFunc = [this](){return &MeshWithoutEditingMorph;};
+	GetMeshWithoutCurrentMorphFunc = [this]()
+	{
+		if (bMeshWithoutEditingMorphDirty)
+		{
+			UpdateMeshWithoutEditingMorph();
+		}
+		return &MeshWithoutEditingMorph;
+	};
 
 	// Had to hijack the EraseSculptLayer identifier from base mesh vertex sculpt tool for our erase morph target tool since it is the simplest way to get an icon for the tool.
 	RegisterBrushType(
@@ -183,13 +190,6 @@ void UMorphTargetVertexSculptTool::RegisterBrushes()
 		LOCTEXT("EraseSculptLayerBrushTypeName", "EraseSculptLayer"),
 		MakeUnique<FLambdaMeshSculptBrushOpFactory>([this]() { return MakeUnique<FEraseMorphTargetBrushOp>(GetMeshWithoutCurrentMorphFunc);}),
 		NewObject<UEraseMorphTargetBrushOpProps>(this));
-	
-	USecondarySmoothBrushOpProps* SecondarySmoothProps = Cast<USecondarySmoothBrushOpProps>(SecondaryBrushOpPropSets.FindChecked(0));
-	SecondarySmoothProps->bPreserveUVFlow = true;
-	USmoothBrushOpProps* SmoothProps = Cast<USmoothBrushOpProps>(BrushOpPropSets.FindChecked((int32)EMeshVertexSculptBrushType::Smooth));
-	SmoothProps->bPreserveUVFlow = true;
-	USmoothFillBrushOpProps* SmoothFillProps = Cast<USmoothFillBrushOpProps>(BrushOpPropSets.FindChecked((int32)EMeshVertexSculptBrushType::SmoothFill));
-	SmoothFillProps->bPreserveUVFlow = true;
 }
 
 void UMorphTargetVertexSculptTool::Shutdown(EToolShutdownType ShutdownType)
@@ -333,70 +333,79 @@ void UMorphTargetVertexSculptTool::OnEndStroke()
 	float EditingMorphTargetWeight = MorphTargetWeights[ToolMorphTargetName];
 	
 	// Don't update the cache if the morph cannot be extracted from the mesh
-	if (!FMath::IsNearlyZero(EditingMorphTargetWeight) && !ActiveVertexChange->Change->Vertices.IsEmpty())
+	if (FMath::IsNearlyZero(EditingMorphTargetWeight))
 	{
-		FMeshMorphTargetChange* MorphTargetChange = new FMeshMorphTargetChange(); 
-		MorphTargetChange->MorphTargetName = ToolMorphTargetName;
-		MorphTargetChange->Vertices = MoveTemp(ActiveVertexChange->Change->Vertices);
-		MorphTargetChange->OldDeltas.SetNumUninitialized(MorphTargetChange->Vertices.Num());
-		MorphTargetChange->NewDeltas.SetNumUninitialized(MorphTargetChange->Vertices.Num());
-		
-		// Exclude the morph target we are trying to extract
-		MorphTargetWeights.Remove(ToolMorphTargetName);
-		
-		using namespace SkeletalMeshToolsHelper;
-		TArray<FMatrix> BoneMatrices = ComputeBoneMatrices(
+		bFastDeformSculptMesh = true;
+		bFullRefreshSculptMesh = true;
+	}
+	else
+	{
+		// Extract morph delta if possible
+		if (!ActiveVertexChange->Change->Vertices.IsEmpty())
+		{
+			FMeshMorphTargetChange* MorphTargetChange = new FMeshMorphTargetChange();
+			MorphTargetChange->MorphTargetName = ToolMorphTargetName;
+			MorphTargetChange->Vertices = MoveTemp(ActiveVertexChange->Change->Vertices);
+			MorphTargetChange->OldDeltas.SetNumUninitialized(MorphTargetChange->Vertices.Num());
+			MorphTargetChange->NewDeltas.SetNumUninitialized(MorphTargetChange->Vertices.Num());
+
+			// Exclude the morph target we are trying to extract
+			MorphTargetWeights.Remove(ToolMorphTargetName);
+
+			using namespace SkeletalMeshToolsHelper;
+			TArray<FMatrix> BoneMatrices = ComputeBoneMatrices(
 				ComponentSpaceTransformsRefPose,
 				ComponentSpaceTransforms
-				);
+			);
 
-		ToolDynamicMesh->EditMesh([&](FDynamicMesh3& Mesh)
+			ToolDynamicMesh->EditMesh([&](FDynamicMesh3& Mesh)
+				{
+					FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(ToolMorphTargetName);
+
+					auto WriteFunction = [&](FVertInfo VertInfo, const FVector& UnposedVertPos)
+						{
+							int32 VertID = VertInfo.VertID;
+							FVector NewDelta = UnposedVertPos - FVector(Mesh.GetVertex(VertID));
+							NewDelta /= EditingMorphTargetWeight;
+
+							FVector OldDelta;
+							MorphTargetAttribute->GetValue(VertID, OldDelta);
+							MorphTargetAttribute->SetValue(VertID, NewDelta);
+
+							MorphTargetChange->OldDeltas[VertInfo.VertArrayIndex] = OldDelta;
+							MorphTargetChange->NewDeltas[VertInfo.VertArrayIndex] = NewDelta;
+						};
+
+					GetUnposedMesh(WriteFunction, *GetSculptMesh(), Mesh, BoneMatrices, NAME_None, MorphTargetWeights, MorphTargetChange->Vertices);
+				});
+
+
+			TUniquePtr<TWrappedToolCommandChange<FMeshMorphTargetChange>> NewChange = MakeUnique<TWrappedToolCommandChange<FMeshMorphTargetChange>>();
+
+			NewChange->WrappedChange.Reset(MorphTargetChange);
+			NewChange->BeforeModify = [this](bool bRevert)
+				{
+					WaitForPendingUndoRedoUpdate();
+				};
+
+
+			NewChange->AfterModify = [this](bool bRevert)
+				{
+					bFastDeformSculptMesh = true;
+					bFullRefreshSculptMesh = true;
+				};
+
+			GetToolManager()->EmitObjectChange(ToolDynamicMesh, MoveTemp(NewChange), LOCTEXT("VertexSculptChange", "Brush Stroke"));
+			if (bMeshSymmetryIsValid && bApplySymmetry == false)
 			{
-				FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = Mesh.Attributes()->GetMorphTargetAttribute(ToolMorphTargetName);
-				
-				auto WriteFunction = [&](FVertInfo VertInfo, const FVector& UnposedVertPos)
-					{
-						int32 VertID = VertInfo.VertID;
-						FVector NewDelta = UnposedVertPos - FVector(Mesh.GetVertex(VertID));
-						NewDelta /= EditingMorphTargetWeight;
-						
-						FVector OldDelta;
-						MorphTargetAttribute->GetValue(VertID, OldDelta);
-						MorphTargetAttribute->SetValue(VertID, NewDelta);
-
-						MorphTargetChange->OldDeltas[VertInfo.VertArrayIndex] = OldDelta;
-						MorphTargetChange->NewDeltas[VertInfo.VertArrayIndex] = NewDelta;
-					};
-
-				GetUnposedMesh(WriteFunction, *GetSculptMesh(), Mesh, BoneMatrices, NAME_None, MorphTargetWeights, MorphTargetChange->Vertices);
-			});
-		
-		
-		TUniquePtr<TWrappedToolCommandChange<FMeshMorphTargetChange>> NewChange = MakeUnique<TWrappedToolCommandChange<FMeshMorphTargetChange>>();
-		
-		NewChange->WrappedChange.Reset(MorphTargetChange);
-		NewChange->BeforeModify = [this](bool bRevert)
-		{
-			WaitForPendingUndoRedoUpdate();
-		};
-
-		
-		NewChange->AfterModify = [this](bool bRevert)
-		{
-			bFastDeformSculptMesh = true;
-			bFullRefreshSculptMesh = true;
-		};
-
-		GetToolManager()->EmitObjectChange(ToolDynamicMesh, MoveTemp(NewChange), LOCTEXT("VertexSculptChange", "Brush Stroke"));
-		if (bMeshSymmetryIsValid && bApplySymmetry == false)
-		{
-			// if we end a stroke while symmetry is possible but disabled, we now have to assume that symmetry is no longer possible
-			GetToolManager()->EmitObjectChange(this, MakeUnique<FMorphTargetVertexSculptNonSymmetricChange>(), LOCTEXT("DisableSymmetryChange", "Disable Symmetry"));
-			bMeshSymmetryIsValid = false;
-			SymmetryProperties->bSymmetryCanBeEnabled = bMeshSymmetryIsValid;
+				// if we end a stroke while symmetry is possible but disabled, we now have to assume that symmetry is no longer possible
+				GetToolManager()->EmitObjectChange(this, MakeUnique<FMorphTargetVertexSculptNonSymmetricChange>(),
+					LOCTEXT("DisableSymmetryChange", "Disable Symmetry"));
+				bMeshSymmetryIsValid = false;
+				SymmetryProperties->bSymmetryCanBeEnabled = bMeshSymmetryIsValid;
+			}
 		}
 	}
-	
 	
 	LongTransactions.Close(GetToolManager());
 
@@ -432,18 +441,9 @@ void UMorphTargetVertexSculptTool::PoseSculptMesh(const TArray<FTransform>& Comp
 
 	ToolDynamicMesh->ProcessMesh([&](const FDynamicMesh3& InMesh)
 		{
-			FDynamicMeshMorphTargetAttribute* MorphTargetAttribute = InMesh.Attributes()->GetMorphTargetAttribute(ToolMorphTargetName);
-
-			float EditingMorphTargetWeight = MorphTargetWeights[ToolMorphTargetName];
-	
 			auto WriteFunc = [&](FVertInfo VertInfo, const FVector& PosedVertPos)
 				{
 					SculptMesh.SetVertex(VertInfo.VertID, PosedVertPos);
-
-					FVector Delta;
-					MorphTargetAttribute->GetValue(VertInfo.VertID, Delta);
-			
-					MeshWithoutEditingMorph.SetVertex(VertInfo.VertID,  PosedVertPos - (Delta * EditingMorphTargetWeight));
 				};
 
 			GetPosedMesh(WriteFunc, InMesh, BoneMatrices, NAME_None, MorphTargetWeights);
@@ -451,9 +451,9 @@ void UMorphTargetVertexSculptTool::PoseSculptMesh(const TArray<FTransform>& Comp
 			
 			ComponentSpaceTransformsForPosedMesh = ComponentSpaceTransforms;
 			MorphTargetWeightsForPosedMesh = MorphTargetWeights;
-		
-
 		});
+
+	bMeshWithoutEditingMorphDirty = true;
 
 	constexpr bool bNormal = true;
 	DynamicMeshComponent->FastNotifyPositionsUpdated(bNormal);
@@ -461,6 +461,32 @@ void UMorphTargetVertexSculptTool::PoseSculptMesh(const TArray<FTransform>& Comp
 
 }
 
+
+void UMorphTargetVertexSculptTool::UpdateMeshWithoutEditingMorph()
+{
+	using namespace SkeletalMeshToolsHelper;
+
+	WaitForPendingStampUpdateConst();
+	WaitForPendingUndoRedoUpdate();
+
+	TArray<FMatrix> BoneMatrices = ComputeBoneMatrices(ComponentSpaceTransformsRefPose, ComponentSpaceTransformsForPosedMesh);
+
+	// Build weights excluding the editing morph target
+	TMap<FName, float> WeightsWithoutEditingMorph = MorphTargetWeightsForPosedMesh;
+	WeightsWithoutEditingMorph.Remove(ToolMorphTargetName);
+
+	ToolDynamicMesh->ProcessMesh([&](const FDynamicMesh3& InMesh)
+		{
+			auto WriteFunc = [&](FVertInfo VertInfo, const FVector& PosedVertPos)
+				{
+					MeshWithoutEditingMorph.SetVertex(VertInfo.VertID, PosedVertPos);
+				};
+
+			GetPosedMesh(WriteFunc, InMesh, BoneMatrices, NAME_None, WeightsWithoutEditingMorph);
+		});
+
+	bMeshWithoutEditingMorphDirty = false;
+}
 
 #undef LOCTEXT_NAMESPACE
 
