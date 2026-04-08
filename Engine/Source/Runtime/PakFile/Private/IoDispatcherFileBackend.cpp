@@ -40,7 +40,7 @@ static FAutoConsoleVariableRef CVar_FileIoStoreUnmountTimeoutSeconds(
 	ECVF_Default
 );
 
-bool GFileIoStoreAsyncUnmountEnabled = false;
+bool GFileIoStoreAsyncUnmountEnabled = true;
 static FAutoConsoleVariableRef CVar_FileIoStoreAsyncUnmountEnabled(
 	TEXT("iostore.AsyncUnmountEnabled"),
 	GFileIoStoreAsyncUnmountEnabled,
