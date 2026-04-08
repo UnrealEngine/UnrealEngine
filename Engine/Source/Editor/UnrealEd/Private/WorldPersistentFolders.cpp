@@ -122,8 +122,7 @@ void FWorldPersistentFolders::ModifyFolderAndDetectChanges(ULevel* InLevel, cons
 		FFolder NewFolder(InRootObject, ChangedFolder.Value);
 		FActorFolderProps* OldFolderProperties = Owner.FoldersProperties.Find(OldFolder);
 		FActorFolderProps FolderProperties = OldFolderProperties ? *OldFolderProperties : DefaultFolderProperties;
-		Owner.FoldersProperties.Remove(OldFolder);
-		Owner.FoldersProperties.Add(NewFolder, FolderProperties);
+		Owner.ReAddFolder_Internal(OldFolder, NewFolder, FolderProperties);
 			
 		Owner.BroadcastOnActorFolderMoved(OldFolder, NewFolder);
 	}

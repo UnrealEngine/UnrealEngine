@@ -41,7 +41,7 @@ FActorFolders::FActorFolders()
 	check(GEngine);
 	GEngine->OnLevelActorFolderChanged().AddRaw(this, &FActorFolders::OnActorFolderChanged);
 	GEngine->OnActorFolderAdded().AddRaw(this, &FActorFolders::OnActorFolderAdded);
-
+	
 	FEditorDelegates::PostSaveWorldWithContext.AddRaw(this, &FActorFolders::OnWorldSaved);
 	FEditorDelegates::PostSaveExternalActors.AddRaw(this, &FActorFolders::SaveWorldFoldersState);
 
@@ -87,6 +87,7 @@ void FActorFolders::Housekeeping()
 	{
 		if (!It.Key().Get())
 		{
+			It.Value()->OnRemoved();
 			It.RemoveCurrent();
 		}
 	}
@@ -131,6 +132,11 @@ void FActorFolders::SaveWorldFoldersState(UWorld* World)
 bool FActorFolders::IsInitializedForWorld(UWorld& InWorld) const
 {
 	return !!WorldFolders.Find(&InWorld);
+}
+
+void FActorFolders::InitializeForWorld(UWorld& InWorld)
+{
+	GetOrCreateWorldFolders(InWorld);
 }
 
 UWorldFolders& FActorFolders::GetOrCreateWorldFolders(UWorld& InWorld)

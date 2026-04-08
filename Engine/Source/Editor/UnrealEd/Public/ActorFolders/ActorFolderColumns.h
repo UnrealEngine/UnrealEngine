@@ -7,26 +7,13 @@
 
 #include "ActorFolderColumns.generated.h"
 
-namespace UE::Editor::DataStorage::ActorFolders
-{
-	inline static const FName MappingDomain = "ActorFolders";
-}
-
 /**
  * Column that stores a constructed FFolder
  */
+UE_EXPERIMENTAL(5.8, "The TEDS+Folders integration is experimental and the API subject to change.")
 USTRUCT(meta = (DisplayName = "FFolder compatibility"))
 struct FFolderCompatibilityColumn final : public FEditorDataStorageColumn
 {
 	GENERATED_BODY()
 	FFolder Folder;
-};
-
-/**
- * Tag that specifies if a folder is expanded in the UI (child items visible)
- */
-USTRUCT(meta = (DisplayName = "Is Folder Expanded"))
-struct FFolderExpandedTag final : public FEditorDataStorageTag
-{
-	GENERATED_BODY()
 };

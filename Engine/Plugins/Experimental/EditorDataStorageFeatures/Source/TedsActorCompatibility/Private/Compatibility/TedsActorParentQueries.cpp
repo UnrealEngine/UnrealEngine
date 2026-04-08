@@ -2,6 +2,7 @@
 
 #include "Compatibility/TedsActorParentQueries.h"
 
+#include "ActorFolders/TedsActorFolderUtils.h"
 #include "DataStorage/MapKey.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementHiearchyColumns.h"
@@ -11,6 +12,7 @@
 #include "Engine/Level.h"
 #include "Factories/TedsEditorHierarchyFactory.h"
 #include "GameFramework/Actor.h"
+#include "LevelInstance/LevelInstanceInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsActorParentQueries)
 
@@ -24,24 +26,50 @@ namespace UE::Editor::DataStorage::ActorParentQueries::Private
 		bAddParentColumnToActors,
 		TEXT("Mirror parent information for actors to TEDS (only works when set on startup)"));
 	
-	// Helper to get the first viable parent for an actor in the editor
-	const UObject* GetEditorParentForActor(const AActor* InActor)
+	// Helper to get the mapping domain and key for the first viable parent for an actor in the editor
+	bool GetEditorParentForActor(const AActor* InActor, FName& OutParentMappingDomain, FMapKey& OutParentMappingKey)
 	{
-		// For the editor hierarchy, the order to check is Parent Actor -> Owning Level -> Owning World
-		if (const AActor* ParentActor = InActor->GetAttachParentActor())
+		// For the editor hierarchy, the order to check is Parent Actor -> Folder -> Level Instance -> Owning Level -> Owning World
+		if (const AActor* ParentActor = InActor->GetSceneOutlinerParent())
 		{
-			return ParentActor;
+			OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
+			OutParentMappingKey = FMapKey(ParentActor);
+			return true;
 		}
-		else if (const ULevel* ParentLevel = InActor->GetLevel())
+
+		FFolder Folder = InActor->GetFolder();
+
+		if (!Folder.IsNone())
 		{
-			return ParentLevel;
+			OutParentMappingDomain = ActorFolders::GetFolderMappingDomain(Folder);
+			OutParentMappingKey = ActorFolders::GetFolderIndex(Folder);
+			return true;
 		}
-		else if (const UWorld* ParentWorld = InActor->GetWorld())
+
+		// Check level instance through the folder's root object
+		if (ILevelInstanceInterface* OwningLevelInstance = Cast<ILevelInstanceInterface>(Folder.GetRootObjectPtr()))
 		{
-			return ParentWorld;
+			AActor* OwningActor = CastChecked<AActor>(OwningLevelInstance);
+			OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
+			OutParentMappingKey = FMapKey(OwningActor);
+			return true;
+		}
+
+		if (const ULevel* ParentLevel = InActor->GetLevel())
+		{
+			OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
+			OutParentMappingKey = FMapKey(ParentLevel);
+			return true;
+		}
+
+		if (const UWorld* ParentWorld = InActor->GetWorld())
+		{
+			OutParentMappingDomain = ICompatibilityProvider::ObjectMappingDomain;
+			OutParentMappingKey = FMapKey(ParentWorld);
+			return true;
 		}
 		
-		return nullptr;
+		return false;
 	}
 };
 
@@ -80,19 +108,23 @@ void UActorParentDataStorageFactory::RegisterActorParentQueries(UE::Editor::Data
 			{
 				if (const AActor* ActorInstance = Cast<AActor>(Actor.Object))
 				{
-					if (const UObject* Parent = ActorParentQueries::Private::GetEditorParentForActor(ActorInstance))
+					FMapKey IdKey;
+					FName MappingDomain;
+					
+					if (ActorParentQueries::Private::GetEditorParentForActor(ActorInstance, MappingDomain, IdKey))
 					{
-						FMapKeyView IdKey = FMapKeyView(Parent);
-						RowHandle ParentRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, IdKey);
+						RowHandle ParentRow = Context.LookupMappedRow(MappingDomain, IdKey);
+					
 						if (Context.IsRowAvailable(ParentRow))
 						{
 							Context.SetParentRow(Row, ParentRow);
 						}
 						else
 						{
-							Context.SetUnresolvedParent(Row, FMapKey(Parent), ICompatibilityProvider::ObjectMappingDomain);
+							Context.SetUnresolvedParent(Row, IdKey, MappingDomain);
 						}
 					}
+					
 				}
 			})
 		.AccessesHierarchy(UTedsEditorHierarchyFactory::EditorObjectHierarchyName)
@@ -110,10 +142,12 @@ void UActorParentDataStorageFactory::RegisterActorParentQueries(UE::Editor::Data
 			{
 				if (const AActor* ActorInstance = Cast<AActor>(Actor.Object))
 				{
-					if (const UObject* Parent = ActorParentQueries::Private::GetEditorParentForActor(ActorInstance))
+					FMapKey IdKey;
+					FName MappingDomain;
+					
+					if (ActorParentQueries::Private::GetEditorParentForActor(ActorInstance, MappingDomain, IdKey))
 					{
-						FMapKeyView IdKey = FMapKeyView(Parent);
-						RowHandle NewParentRow = Context.LookupMappedRow(ICompatibilityProvider::ObjectMappingDomain, IdKey);
+						RowHandle NewParentRow = Context.LookupMappedRow(MappingDomain, IdKey);
 						RowHandle CurrentParentRow = Context.GetParentRow(TargetRow);
 
 						if (CurrentParentRow != NewParentRow)
@@ -124,7 +158,7 @@ void UActorParentDataStorageFactory::RegisterActorParentQueries(UE::Editor::Data
 							}
 							else
 							{
-								Context.SetUnresolvedParent(TargetRow, FMapKey(Parent), ICompatibilityProvider::ObjectMappingDomain);
+								Context.SetUnresolvedParent(TargetRow, IdKey, MappingDomain);
 							}
 						}
 						return;

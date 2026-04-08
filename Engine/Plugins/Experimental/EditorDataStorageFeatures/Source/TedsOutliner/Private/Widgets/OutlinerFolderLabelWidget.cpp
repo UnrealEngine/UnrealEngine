@@ -2,7 +2,7 @@
 
 #include "Widgets/OutlinerFolderLabelWidget.h"
 
-#include "Columns/ActorFolderColumns.h"
+#include "ActorFolders/ActorFolderColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
@@ -12,6 +12,7 @@
 #include "Elements/Columns/TypedElementMiscColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
 #include "Elements/Framework/TypedElementAttributeBinding.h"
+#include "Elements/Columns/TypedElementUIColumns.h"
 #include "ISceneOutliner.h"
 #include "SceneOutlinerHelpers.h"
 #include "TedsOutlinerHelpers.h"
@@ -61,7 +62,7 @@ TSharedPtr<SWidget> FOutlinerFolderLabelWidgetConstructor::CreateWidget(UE::Edit
 					SNew(SImage)
 						.Image_Lambda([DataStorage, TargetRow, WidgetRow]()
 						{
-							bool bIsExpanded = DataStorage->HasColumns<FFolderExpandedTag>(TargetRow);
+							bool bIsExpanded = DataStorage->HasColumns<FExpandedInUITag>(TargetRow);
 
 							TWeakPtr<ISceneOutlinerTreeItem> OutlinerTreeItem = GetTreeItemForRow(DataStorage, TargetRow, WidgetRow);
 							

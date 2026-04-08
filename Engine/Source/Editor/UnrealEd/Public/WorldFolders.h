@@ -12,6 +12,11 @@
 #include "WorldTransientFolders.h"
 #include "WorldFolders.generated.h"
 
+namespace UE::Editor::DataStorage
+{
+	class ICoreProvider;
+}
+
 DECLARE_LOG_CATEGORY_EXTERN(LogWorldFolders, Log, All)
 
 USTRUCT()
@@ -80,9 +85,14 @@ public:
 	UE_INTERNAL UNREALED_API void ForEachFolderWithRootObject(const FFolder::FRootObject& InFolderRootObject, TFunctionRef<bool(const FFolder&)> Operation);
 	UE_INTERNAL UNREALED_API void SaveState();
 	UE_INTERNAL UNREALED_API UWorld* GetWorld() const;
+	
+	// Internal function called when this object is removed from the FActorFolders bookkeeping (when the owning world is destroyed)
+	UE_INTERNAL UNREALED_API void OnRemoved();
 
 	//~ Begin UObject
 	UE_INTERNAL UNREALED_API virtual void Serialize(FArchive& Ar) override;
+	UE_INTERNAL UNREALED_API virtual void PreEditUndo() override;
+	UE_INTERNAL UNREALED_API virtual void PostEditUndo() override;
 	//~ End UObject
 
 	//~ Begin Deprecated
@@ -102,6 +112,13 @@ private:
 	UNREALED_API void LoadState();
 
 	void RebuildListInternal();
+	
+	// Internal function for adding a folder to ensure all code paths go through a common place
+	void AddFolder_Internal(const FFolder& InFolder, const FActorFolderProps& FolderProperties = FActorFolderProps());
+	// Internal function for removing a folder to ensure all code paths go through a common place
+	void RemoveFolder_Internal(const FFolder& InFolder);
+	// Internal function for re-adding a folder (remove and add in one shot)  to ensure all code paths go through a common place
+	void ReAddFolder_Internal(const FFolder& InOldFolder, const FFolder& InNewFolder, const FActorFolderProps& InNewFolderProperties = FActorFolderProps());
 
 	TUniquePtr<FWorldPersistentFolders> PersistentFolders;
 	TUniquePtr<FWorldTransientFolders> TransientFolders;
@@ -109,6 +126,9 @@ private:
 	TWeakObjectPtr<UWorld> World;
 	TMap<FFolder, FActorFolderProps> FoldersProperties;
 	TMap<FFolder, FActorFolderProps> LoadedStateFoldersProperties;
+	
+	// Cached list of folders before an undo/redo operation
+	TSet<FFolder> PreUndoFolders;
 
 	UPROPERTY()
 	FActorPlacementFolder CurrentFolder;
@@ -116,6 +136,9 @@ private:
 	TArray<FActorPlacementFolder> CurrentFolderStack;
 
 	bool bQueuedRebuild;
+	
+	// Cache the editor data storage ptr to avoid having to grab it for every operation
+	UE::Editor::DataStorage::ICoreProvider* DataStorage = nullptr;
 
 	friend class FWorldFoldersImplementation;
 	friend class FWorldPersistentFolders;

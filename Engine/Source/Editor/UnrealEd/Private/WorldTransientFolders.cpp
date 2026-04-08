@@ -52,12 +52,12 @@ bool FWorldTransientFolders::RenameFolder(const FFolder& OldPath, const FFolder&
 				// Use the existing properties for the folder if we have them
 				if (FActorFolderProps* ExistingProperties = Owner.FoldersProperties.Find(Path))
 				{
-					Owner.FoldersProperties.Add(NewFolder, *ExistingProperties);
+					Owner.AddFolder_Internal(NewFolder, *ExistingProperties);
 				}
 				else
 				{
 					// Otherwise use default properties
-					Owner.FoldersProperties.Add(NewFolder);
+					Owner.AddFolder_Internal(NewFolder);
 				}
 				Owner.BroadcastOnActorFolderMoved(Path, NewFolder);
 				Owner.BroadcastOnActorFolderCreated(NewFolder);
@@ -107,7 +107,7 @@ bool FWorldTransientFolders::RenameFolder(const FFolder& OldPath, const FFolder&
 	// Cleanup any old folders
 	for (const FFolder& Folder : RenamedFolders)
 	{
-		Owner.FoldersProperties.Remove(Folder);
+		Owner.RemoveFolder_Internal(Folder);
 		Owner.BroadcastOnActorFolderDeleted(Folder);
 	}
 

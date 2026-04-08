@@ -30,7 +30,6 @@ DECLARE_MULTICAST_DELEGATE_TwoParams(FOnActorFolderCreated, UWorld&, const FFold
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnActorFolderDeleted, UWorld&, const FFolder&);
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnActorFolderMoved, UWorld&, const FFolder& /* src */, const FFolder& /* dst */);
 
-
 UCLASS()
 class UActorEditorContextActorFolderState : public UActorEditorContextClientState
 {
@@ -83,6 +82,9 @@ struct FActorFolders : public FGCObject, public IActorEditorContextClient
 
 	/** Tests whether a folder container exists for the specified world */
 	UNREALED_API bool IsInitializedForWorld(UWorld& InWorld) const;
+	
+	/** Initialize a folder container for the specified world */
+	UNREALED_API void InitializeForWorld(UWorld& InWorld);
 
 	/** Get a default folder name under the specified parent path */
 	UNREALED_API FFolder GetDefaultFolderName(UWorld& InWorld, const FFolder& InParentFolder);

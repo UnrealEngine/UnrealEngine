@@ -2,6 +2,7 @@
 
 #include "Widgets/SceneOutlinerWidget.h"
 
+#include "ActorFolders/ActorFolderColumns.h"
 #include "Columns/SceneOutlinerColumns.h"
 #include "Elements/Columns/TypedElementUIColumns.h"
 #include "ILevelEditor.h"
@@ -146,9 +147,12 @@ UE::Editor::DataStorage::FQueryDescription FTedsSceneOutlinerWidgetConstructor::
 {
 	using namespace UE::Editor::DataStorage::Queries;
 	
-	return Select()
+	// Show all rows with a label and world that are either a UObject or a folder
+	return
+		Select()
 		.Where()
-			.All<FTypedElementUObjectColumn, FTypedElementLabelColumn, FTypedElementWorldColumn>()
+			.All<FTypedElementLabelColumn, FTypedElementWorldColumn>()
+			.Any<FTypedElementUObjectColumn, FFolderCompatibilityColumn>()
 			.None<FHideRowFromUITag>()
 		.Compile();
 }

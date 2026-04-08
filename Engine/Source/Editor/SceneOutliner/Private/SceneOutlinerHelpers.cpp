@@ -7,6 +7,7 @@
 #include "ComponentTreeItem.h"
 #include "EditorActorFolders.h"
 #include "EditorClassUtils.h"
+#include "EditorFolderUtils.h"
 #include "EditorModeManager.h"
 #include "Engine/Blueprint.h"
 #include "Engine/Engine.h"
@@ -219,23 +220,7 @@ namespace SceneOutliner
 
 	void FSceneOutlinerHelpers::RenameFolder(const FFolder& InFolder, const FText& NewFolderName, UWorld* World)
 	{
-		if (!World)
-		{
-			return;
-		}
-		
-		FName NewPath = InFolder.GetParent().GetPath();
-		if (NewPath.IsNone())
-		{
-			NewPath = FName(*NewFolderName.ToString());
-		}
-		else
-		{
-			NewPath = FName(*(NewPath.ToString() / NewFolderName.ToString()));
-		}
-		
-		const FFolder TreeItemNewFolder(InFolder.GetRootObject(), NewPath);
-		FActorFolders::Get().RenameFolderInWorld(*World, InFolder, TreeItemNewFolder);
+		FEditorFolderUtils::RenameFolder(InFolder, NewFolderName, World);
 	}
 
 	bool FSceneOutlinerHelpers::ValidateFolderName(const FFolder& InFolder, UWorld* World, const FText& InLabel, FText& OutErrorMessage)
