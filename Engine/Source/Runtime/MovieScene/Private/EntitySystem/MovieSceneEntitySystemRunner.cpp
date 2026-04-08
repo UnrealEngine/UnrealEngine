@@ -1088,6 +1088,7 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Spa
 			// The spawn phase can queue events to trigger from the event tracks.
 			bCanQueueEventTriggers = true;
 			{
+				Linker->EntityManager.UpdateThreadingModel();
 				Linker->SystemGraph.ExecutePhase(ESystemPhase::Spawn, Linker, AllTasks);
 			}
 			bCanQueueEventTriggers = false;
@@ -1137,6 +1138,8 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Ins
 	check(GameThread == ENamedThreads::GameThread || GameThread == ENamedThreads::GameThread_Local);
 
 	CurrentPhase = ESystemPhase::Instantiation;
+
+	Linker->EntityManager.UpdateThreadingModel();
 
 	FGraphEventArray AllTasks;
 	Linker->SystemGraph.ExecutePhase(ESystemPhase::Instantiation, Linker, AllTasks);
@@ -1205,6 +1208,8 @@ UE::MovieScene::ERunnerFlushResult FMovieSceneEntitySystemRunner::GameThread_Eva
 
 	checkf(!Linker->EntityManager.ContainsComponent(FBuiltInComponentTypes::Get()->Tags.NeedsUnlink), TEXT("Stale entities remain in the entity manager during evaluation - these should have been destroyed during the instantiation phase. Did it run?"));
 
+	Linker->EntityManager.UpdateThreadingModel();
+
 	if (FEntitySystemScheduler::IsCustomSchedulingEnabled())
 	{
 		Linker->SystemGraph.ScheduleTasks(&Linker->EntityManager);
@@ -1263,6 +1268,8 @@ void FMovieSceneEntitySystemRunner::GameThread_EvaluationFinalizationPhase(UMovi
 				}
 			}
 		}
+
+		Linker->EntityManager.UpdateThreadingModel();
 
 		FGraphEventArray Tasks;
 		Linker->SystemGraph.ExecutePhase(ESystemPhase::Finalization, Linker, Tasks);
@@ -1449,6 +1456,8 @@ bool FMovieSceneEntitySystemRunner::FlushSingleEvaluationPhase()
 	TGuardValue<ESystemPhase> PhaseGuard(CurrentPhase, ESystemPhase::Evaluation);
 
 	Linker->EntityManager.LockDown();
+
+	Linker->EntityManager.UpdateThreadingModel();
 
 	if (FEntitySystemScheduler::IsCustomSchedulingEnabled())
 	{

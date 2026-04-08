@@ -420,8 +420,6 @@ void FMovieSceneEntitySystemGraph::ExecutePhase(UE::MovieScene::ESystemPhase Pha
 
 	const bool bCustomSchedulingEnabled = FEntitySystemScheduler::IsCustomSchedulingEnabled();
 
-	Linker->EntityManager.UpdateThreadingModel();
-
 	const EEntityThreadingModel ThreadingModel = Linker->EntityManager.GetThreadingModel();
 
 	// In a transaction we can only support the no-threading mode.
