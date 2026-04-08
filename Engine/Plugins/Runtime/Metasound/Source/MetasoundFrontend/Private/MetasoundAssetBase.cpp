@@ -88,13 +88,13 @@ namespace Metasound
 				{
 					// Copy FrontendClass to preserve original document.
 					FrontendClass.Metadata.SetType(EMetasoundFrontendClassType::External);
+					CachedClassInterface = FClassInterface(CreateDefaultVertexInterfaceFromClassNoProxy(FrontendClass));
 				}
 
 				FDocumentNodeRegistryEntryForSerialization(const FDocumentNodeRegistryEntryForSerialization& InOther) = default;
 
 				virtual ~FDocumentNodeRegistryEntryForSerialization() = default;
 
-				virtual TUniquePtr<INode> CreateNode(const FNodeInitData&) const override { return nullptr; }
 				virtual TUniquePtr<INode> CreateNode(FNodeData) const override { return nullptr; }
 
 				virtual const FMetasoundFrontendClass& GetFrontendClass() const override
@@ -113,6 +113,11 @@ namespace Metasound
 					return CreateDefaultVertexInterfaceFromClassNoProxy(FrontendClass);
 				}
 
+				virtual const FClassInterface& GetClassInterface() const override
+				{
+					return CachedClassInterface;
+				}
+
 				virtual TInstancedStruct<FMetaSoundFrontendNodeConfiguration> CreateFrontendNodeConfiguration() const override
 				{
 					// Document nodes do not currently support node configuration.
@@ -129,6 +134,7 @@ namespace Metasound
 				TSet<FMetasoundFrontendVersion> Interfaces;
 				FMetasoundFrontendClass FrontendClass;
 				FTopLevelAssetPath AssetPath;
+				FClassInterface CachedClassInterface;
 			};
 		} // namespace AssetBasePrivate
 

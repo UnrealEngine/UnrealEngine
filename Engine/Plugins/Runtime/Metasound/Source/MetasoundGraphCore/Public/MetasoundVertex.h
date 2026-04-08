@@ -20,7 +20,6 @@ namespace Metasound
 
 	
 	/** Describes a variant on a ClassInterface */
-	struct UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") FVariantDescription;
 	struct FVariantDescription
 	{
 		FName VariantName; 
@@ -28,7 +27,6 @@ namespace Metasound
 	};
 
 	/** Configures a variant to be a specific data type. */
-	struct UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") FVariantConfiguration;
 	struct FVariantConfiguration
 	{
 		FName VariantName;
@@ -841,7 +839,6 @@ namespace Metasound
 	};
 
 	/** A description of a sub interface which is used when declaring a FClassInterface */
-	struct UE_EXPERIMENTAL(5.6, "Sub interfaces are experimental") FSubInterfaceDescription;
 	struct FSubInterfaceDescription
 	{
 		FName SubInterfaceName;
@@ -852,7 +849,6 @@ namespace Metasound
 
 	/** A sub interface configuration is used to create a FVertexInterface from 
 	 * a FClassInterface. */
-	struct UE_EXPERIMENTAL(5.6, "Sub interfaces are experimental") FSubInterfaceConfiguration;
 	struct FSubInterfaceConfiguration
 	{
 		FName SubInterfaceName;
@@ -867,7 +863,6 @@ namespace Metasound
 	/** A variant vertex represents a vertex that has a variant data type. Vertices
 	 * are associated with a variant by using the VariantName. Multiple vertices
 	 * may share the same variant. */
-	class UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") FVariantVertex;
 	class FVariantVertex
 	{
 	protected:
@@ -900,8 +895,6 @@ namespace Metasound
 	/** An input variant vertex represents an input vertex that has a variant data 
 	 * type. Vertices are associated with a variant by using the VariantName. 
 	 * Multiple vertices may share the same variant. */
-	class UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") FInputVariantVertex;
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	class FInputVariantVertex : public FVariantVertex
 	{
 	protected:
@@ -922,7 +915,6 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	/** An output variant vertex represents an output vertex that has a variant data 
 	 * type. Vertices are associated with a variant by using the VariantName. 
 	 * Multiple vertices may share the same variant. */
-	class UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") FOutputVariantVertex;
 	class FOutputVariantVertex : public FVariantVertex
 	{
 	public:
@@ -932,7 +924,6 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		friend bool METASOUNDGRAPHCORE_API operator!=(const FOutputVariantVertex& InLHS, const FOutputVariantVertex& InRHS);
 		friend bool METASOUNDGRAPHCORE_API operator<(const FOutputVariantVertex& InLHS, const FOutputVariantVertex& InRHS);
 	};
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	namespace VertexPrivate
 	{
@@ -965,9 +956,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			}
 		}
 	}
-
-	template<typename ... DataTypes>
-	class UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") TInputVariantVertex;
 
 	/** An input variant vertex represents an input vertex that has a variant data 
 	 * type. Vertices are associated with a variant by using the VariantName. 
@@ -1002,10 +990,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		}
 	};
 
-	template<typename ... DataTypes>
-	class UE_EXPERIMENTAL(5.8, "MetaSound Variants are experimental") TOutputVariantVertex;
-
-
 	/** An output variant vertex represents an output vertex that has a variant data 
 	 * type. Vertices are associated with a variant by using the VariantName. 
 	 * Multiple vertices may share the same variant. The supported data types of
@@ -1036,9 +1020,9 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		}
 	};
 
-	/** FClassInterface describes the interface of a node class. It is an 
-	 * immutable factory for FVertexInterfaces. */
-	class UE_EXPERIMENTAL(5.6, "FClassInterfaces are experimental") FClassInterface;
+	/** FClassInterface describes the interface of a node class. It is a
+	 * factory for FVertexInterfaces. */
+	class FClassInterface;
 
 	class FSubInterface;
 
@@ -1049,7 +1033,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		// duration of a function call. 
 		struct FClassInterfaceData
 		{
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 			TArray<FSubInterfaceDescription, TInlineAllocator<4>> SubInterfaces;
 			TArray<FSubInterfaceClassLayout, TInlineAllocator<2>> InputSubInterfaceLayouts;
 			TArray<FSubInterfaceClassLayout, TInlineAllocator<2>> OutputSubInterfaceLayouts;
@@ -1057,14 +1040,12 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 			TSortedMap<FVertexKey, uint8, TInlineAllocator<4>> VertexKeyToVariantIndex;
 			TArray<FVariantDescription, TInlineAllocator<4>> Variants;
 			TSortedVertexNameMap<TArray<FLiteral, TInlineAllocator<4>>, TInlineAllocator<4>> VariantLiterals;
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 			TArray<FInputDataVertex, TInlineAllocator<8>> Inputs;
 			TArray<FOutputDataVertex, TInlineAllocator<8>> Outputs;
 			TArray<FEnvironmentVertex, TInlineAllocator<4>> EnvironmentVariables;
 		};
 
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		// Stores information to describe variants on a class interface
 		struct FVariantSchema
 		{
@@ -1084,7 +1065,6 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 
 			UE_API static FSubInterfaceSchema FromClassInterfaceData(const VertexPrivate::FClassInterfaceData& InClassInterfaceData);
 		};
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 		/** The FClassInterfaceDataBuilder assembles declared inputs, outputs,
 		 * variants and subinterfaces into a FClassInterfaceData object. This is
@@ -1120,7 +1100,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 			UE_API void Add(const FOutputDataVertex* InOutputVertex);
 			UE_API void Add(const FEnvironmentVertex* InEnvironmentVertex);
 
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 			UE_API void Add(const FSubInterfaceDescription* InSubInterfaceDescription);
 			UE_API void Add(const FSubInterface* InSubInterface);
 			UE_API void Add(const FInputVariantVertex* InInputVariantVertex);
@@ -1132,7 +1111,6 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 
 			uint8 FindOrAddVariant(const FVariantVertex& InVariantVertex);
 			int32 IndexOfVariant(const FName& InName) const;
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 			FClassInterfaceData ClassInterfaceData;
 		};
@@ -1160,8 +1138,6 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	} // namespace VertexPrivate;
 
 	
-	class UE_EXPERIMENTAL(5.8, "MetaSound SubInterfaces are experimental") FSubInterface;
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	class FSubInterface : public VertexPrivate::FBuildableInterface
 	{
 	public:
@@ -1177,10 +1153,7 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 
 		FName SubInterfaceName;
 	};
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
-	class UE_EXPERIMENTAL(5.8, "MetaSound ClassInterfaces are experimental") FClassInterface;
-PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	/** An FClassInterface defines the class interface of a MetaSound C++ node class. This
 	 * interface may contain basic vertices, but also subinterfaces and variants. 
 	 *
@@ -1192,6 +1165,26 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	public:
 		FClassInterface() = default;
 		~FClassInterface() = default;
+
+		/** Copy constructor (deep-copies schema data). */
+		UE_API FClassInterface(const FClassInterface& Other);
+
+		/** Copy assignment (deep-copies schema data). */
+		UE_API FClassInterface& operator=(const FClassInterface& Other);
+
+		/** Move constructor. */
+		FClassInterface(FClassInterface&&) = default;
+
+		/** Move assignment. */
+		FClassInterface& operator=(FClassInterface&&) = default;
+
+		/** Construct from a FVertexInterface. The resulting FClassInterface has
+		 * no sub-interfaces or variants — it simply wraps the flat vertex lists. */
+		UE_API FClassInterface(const FVertexInterface& InVertexInterface);
+
+		/** Conversion to FVertexInterface. Returns the default-configured
+		 * interface (no sub-interface or variant configurations). */
+		UE_API operator FVertexInterface() const;
 
 		UE_INTERNAL
 		UE_API FClassInterface(const VertexPrivate::FClassInterfaceData& InClassInterfaceData);
@@ -1213,10 +1206,17 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		 * is associated with a variant. */
 		UE_API const FVariantDescription* FindVariantDescriptionForOutput(const FVertexName& InVertexName) const;
 
+		/** Returns true if this class interface contains sub-interface definitions. */
+		bool ContainsSubInterfaces() const { return SubInterfaceSchema && !SubInterfaceSchema->SubInterfaces.IsEmpty(); }
+
+		/** Returns true if this class interface contains variant definitions. */
+		bool ContainsVariants() const { return VariantSchema && !VariantSchema->Variants.IsEmpty(); }
+
 	private:
-		
+
 		// Many nodes do not need this extra configurable information. Save on memory
-		// storage by offloading this extra functionality behind a unique ptr. 
+		// storage by offloading this extra functionality behind a unique ptr.
+		// Deep-copied in copy constructor/assignment to preserve value semantics.
 		TUniquePtr<VertexPrivate::FVariantSchema> VariantSchema;
 		TUniquePtr<VertexPrivate::FSubInterfaceSchema> SubInterfaceSchema;
 
@@ -1238,12 +1238,10 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	 * );
 	 */
 	template<typename ... ArgTypes>
-	UE_EXPERIMENTAL(5.7, "FClassInterface is experimental")
 	FClassInterface CreateClassInterface(ArgTypes&& ... InArgs)
 	{
 		return FClassInterface{VertexPrivate::FClassInterfaceDataBuilder().Build(Forward<ArgTypes>(InArgs)...).GetClassInterfaceData()};
 	}
-PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	/**
 	 * This struct is used to pass in any arguments required for constructing a single node instance.

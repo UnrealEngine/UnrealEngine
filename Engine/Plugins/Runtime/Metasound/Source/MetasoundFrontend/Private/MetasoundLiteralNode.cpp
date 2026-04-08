@@ -57,16 +57,6 @@ namespace Metasound
 		return Interface;
 	}
 
-	bool FLiteralNode::SetVertexInterface(const FVertexInterface& InInterface)
-	{
-		return Interface == InInterface;
-	}
-
-	bool FLiteralNode::IsVertexInterfaceSupported(const FVertexInterface& InInterface) const
-	{
-		return Interface == InInterface;
-	}
-
 	TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> FLiteralNode::GetDefaultOperatorFactory() const
 	{
 		return Factory;
