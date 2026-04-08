@@ -244,5 +244,10 @@ void FAutomationRHITest::Define()
 			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_DescriptorRange_MixedResourceTypes);
 			TestEqual("Descriptor Range Mixed Resource Types failed", bResult, 1);
 		});
+		It("RHI Bindless Accessible Uniform Buffer", [this]()
+		{
+			bool bResult = RunOnRenderThreadSynchronous(RHIBindlessTests::Test_BindlessAccessibleUniformBuffer);
+			TestEqual("Bindless Accessible Uniform Buffer failed", bResult, 1);
+		});
 	});
 }

@@ -12,4 +12,5 @@ namespace RHIBindlessTests
 	bool Test_DescriptorRange_UAV(FRHICommandListImmediate& RHICmdList);
 	bool Test_DescriptorRange_SRV_And_UAV(FRHICommandListImmediate& RHICmdList);
 	bool Test_DescriptorRange_MixedResourceTypes(FRHICommandListImmediate& RHICmdList);
+	bool Test_BindlessAccessibleUniformBuffer(FRHICommandListImmediate& RHICmdList);
 }
