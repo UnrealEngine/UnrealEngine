@@ -102,23 +102,7 @@ bool URCSetAssetByPathActionNew::UpdateInternal()
 			return FText::FromString(FString("Path Behavior attempts to set Asset to %s") + *MainObjectRef.GetAssetPathString());
 		});
 
-#if !WITH_EDITOR
 	return SetInternalAsset(Object);
-#else
-	FEditPropertyChain PropertyChain;
-	PropertyChain.AddHead(Property);
-	RemoteControlProperty->GetBoundObject()->PreEditChange(PropertyChain);
-
-	if (SetInternalAsset(Object))
-	{
-		FPropertyChangedEvent ChangedEvent(Property, EPropertyChangeType::ValueSet);
-		RemoteControlProperty->GetBoundObject()->PostEditChangeProperty(ChangedEvent);
-
-		return true;
-	}
-
-	return false;
-#endif
 }
 
 bool URCSetAssetByPathActionNew::UpdateExternal()

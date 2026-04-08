@@ -1878,11 +1878,6 @@ bool FRemoteControlPropertyHandleObject::SetValue(UObject* InValue)
 	{
 		return false;
 	}
-	
-	if (InValue->IsA(UStaticMesh::StaticClass()))
-	{
-		return SetStaticMeshValue(InValue);
-	}
 	return SetPropertyValue(*this, InValue);
 }
 
@@ -1928,34 +1923,6 @@ bool FRemoteControlPropertyHandleObject::GetValueInArray(UObject*& OutValue, int
 	}
 
 	return false;
-}
-
-bool FRemoteControlPropertyHandleObject::SetStaticMeshValue(UObject* InValue) const
-{
-	if (!InValue)
-	{
-		return false;
-	}
-
-	if (!InValue->IsA(UStaticMesh::StaticClass()))
-	{
-		return false;
-	}
-	
-	bool bSuccess = false;
-	
-	if (const TSharedPtr<FRemoteControlProperty>& RemoteControlPropertyPtr = GetRCProperty())
-	{
-		for (UObject* Object : RemoteControlPropertyPtr->GetBoundObjects())
-		{							
-			if (UStaticMeshComponent* StaticMeshComponent = Cast<UStaticMeshComponent>(Object))
-			{
-				bSuccess = StaticMeshComponent->SetStaticMesh(Cast<UStaticMesh>(InValue));
-			}			
-		}
-	}
-
-	return bSuccess;
 }
 
 bool FRemoteControlPropertyHandleObject::SetMaterialValue(UObject* InValue, int32 InIndex) const
