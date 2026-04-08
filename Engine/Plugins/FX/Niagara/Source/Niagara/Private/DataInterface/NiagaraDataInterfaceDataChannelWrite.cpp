@@ -1629,11 +1629,11 @@ void UNiagaraDataInterfaceDataChannelWrite::Append(FVectorVMExternalFunctionCont
 bool UNiagaraDataInterfaceDataChannelWrite::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const
 { 
 	bool bSuccess = Super::AppendCompileHash(InVisitor);
- 	bSuccess &= InVisitor->UpdateString(TEXT("UNiagaraDataInterfaceDataChannelCommon"), GetShaderFileHash(NDIDataChannelWriteLocal::CommonShaderFile, EShaderPlatform::SP_PCD3D_SM5).ToString());
-	bSuccess &= InVisitor->UpdateString(TEXT("UNiagaraDataInterfaceDataChannelTemplateCommon"), GetShaderFileHash(NDIDataChannelWriteLocal::TemplateShaderFile_Common, EShaderPlatform::SP_PCD3D_SM5).ToString());
-	bSuccess &= InVisitor->UpdateString(TEXT("UNiagaraDataInterfaceDataChannelWrite_WriteCommon"), GetShaderFileHash(NDIDataChannelWriteLocal::TemplateShaderFile_WriteCommon, EShaderPlatform::SP_PCD3D_SM5).ToString());
- 	//bSuccess &= InVisitor->UpdateString(TEXT("UNiagaraDataInterfaceDataChannelWrite_Write"), GetShaderFileHash(NDIDataChannelWriteLocal::TemplateShaderFile_Write, EShaderPlatform::SP_PCD3D_SM5).ToString());
- 	bSuccess &= InVisitor->UpdateString(TEXT("UNiagaraDataInterfaceDataChannelWrite_Append"), GetShaderFileHash(NDIDataChannelWriteLocal::TemplateShaderFile_Append, EShaderPlatform::SP_PCD3D_SM5).ToString());
+	bSuccess &= InVisitor->UpdateShaderFile(NDIDataChannelWriteLocal::CommonShaderFile);
+	bSuccess &= InVisitor->UpdateShaderFile(NDIDataChannelWriteLocal::TemplateShaderFile_Common);
+	bSuccess &= InVisitor->UpdateShaderFile(NDIDataChannelWriteLocal::TemplateShaderFile_WriteCommon);
+	//bSuccess &= InVisitor->UpdateShaderFile(NDIDataChannelWriteLocal::TemplateShaderFile_Write);
+	bSuccess &= InVisitor->UpdateShaderFile(NDIDataChannelWriteLocal::TemplateShaderFile_Append);
  
  	bSuccess &= InVisitor->UpdateShaderParameters<NDIDataChannelWriteLocal::FShaderParameters>();
  	return bSuccess;

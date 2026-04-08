@@ -402,9 +402,8 @@ bool UNiagaraDataInterfaceRenderTargetVolume::ShouldCompile(EShaderPlatform Shad
 bool UNiagaraDataInterfaceRenderTargetVolume::AppendCompileHash(FNiagaraCompileHashVisitor* InVisitor) const
 {
 	bool bSuccess = Super::AppendCompileHash(InVisitor);
-	FSHAHash Hash = GetShaderFileHash(NDIRenderTargetVolumeLocal::TemplateShaderFile, EShaderPlatform::SP_PCD3D_SM5);
-	InVisitor->UpdateString(TEXT("UNiagaraDataInterfaceRenderTargetVolumeTemplateHLSLSource"), Hash.ToString());
-	InVisitor->UpdateShaderParameters<NDIRenderTargetVolumeLocal::FShaderParameters>();
+	bSuccess &= InVisitor->UpdateShaderFile(NDIRenderTargetVolumeLocal::TemplateShaderFile);
+	bSuccess &= InVisitor->UpdateShaderParameters<NDIRenderTargetVolumeLocal::FShaderParameters>();
 	return bSuccess;
 }
 
