@@ -68,6 +68,12 @@ struct FValidatorDefinition
 	UPROPERTY()
 	bool bCanBeDisabledByUser = true;
 
+	///
+	///	If false, this validator won't have the Stop button available
+	/// 
+	UPROPERTY()
+	bool bCanBeStoppedByUser = true;
+
 	/// 
 	/// Whether the validator is required to allow submission or not, a failing required validation will always block submission
 	/// 
