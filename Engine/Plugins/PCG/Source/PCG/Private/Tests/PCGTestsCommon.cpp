@@ -424,6 +424,12 @@ namespace PCGTestsCommon
 			return false;
 		}
 
+		// Explicit null guard to satisfy static analysis (C6011). The TestNotNull calls above already return false on null.
+		if (!ExpMeta || !ActMeta)
+		{
+			return false;
+		}
+
 		TArray<FName> ExpNames, ActNames;
 		TArray<EPCGMetadataTypes> ExpTypes, ActTypes;
 		ExpMeta->GetAttributes(ExpNames, ExpTypes);
