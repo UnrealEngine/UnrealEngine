@@ -859,7 +859,7 @@ FScreenPassTexture FLightFunctionAtlas::AddDebugVisualizationPasses(FRDGBuilder&
 	const uint32 AtlasResolution		= AtlasSlotResolution * AtlasEdgeSize;
 
 	const FIntPoint SrcPoint			= FIntPoint::ZeroValue;
-	const FIntPoint SrcSize				= RDGAtlasTexture2D->Desc.Extent;
+	const FIntPoint SrcSize				= FIntPoint(1, 1);			// Size of MidGreyDummy, used for initial clear of the atlas to grey
 	const FIntPoint DstPoint			= FIntPoint(100, 100);
 	const FIntPoint DstSize				= FIntPoint(512, 512);
 
