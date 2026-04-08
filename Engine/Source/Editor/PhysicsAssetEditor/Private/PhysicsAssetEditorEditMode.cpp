@@ -27,6 +27,9 @@
 
 #include "SceneView.h"
 #include "SnappingUtils.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+#include "ViewportInteractions/PhysicsAssetSimInteraction.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 #define LOCTEXT_NAMESPACE "PhysicsAssetEditorEditMode"
 
@@ -48,6 +51,31 @@ FPhysicsAssetEditorEditMode::FPhysicsAssetEditorEditMode()
 
 	PhysicsAssetEditorFont = GEngine->GetSmallFont();
 	check(PhysicsAssetEditorFont);
+}
+
+void FPhysicsAssetEditorEditMode::Enter()
+{
+	IPersonaEditMode::Enter();
+
+	if (UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext())
+	{
+		Context->SetViewportInteractionsEnabled(true);
+		Context->OnBuildViewportInteractions().AddSPLambda(this, [this](UViewportInteractionsBehaviorSource* Source)
+		{
+			UPhysicsAssetSimInteraction* NewSimInteraction = Source->AddInteraction<UPhysicsAssetSimInteraction>(true);
+			NewSimInteraction->SetEditMode(this);
+		});
+	}
+}
+
+void FPhysicsAssetEditorEditMode::Exit()
+{
+	if (UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext())
+	{
+		Context->OnBuildViewportInteractions().RemoveAll(this);
+	}
+
+	IPersonaEditMode::Exit();
 }
 
 bool FPhysicsAssetEditorEditMode::GetCameraTarget(FSphere& OutTarget) const
@@ -317,17 +345,22 @@ bool FPhysicsAssetEditorEditMode::InputAxis(FEditorViewportClient* InViewportCli
 	// If we are 'manipulating' don't move the camera but do something else with mouse input.
 	if (SharedData->IsManipulating())
 	{
-		bool bCtrlDown = InViewport->KeyState(EKeys::LeftControl) || InViewport->KeyState(EKeys::RightControl);
-
+		// Simulation mouse movement is handled by UPhysicsAssetSimInteraction::OnDragDelta
+		// when viewport interactions are active (Gizmos.Version > 0). Fall back to the
+		// legacy path when ITF is not available.
 		if (SharedData->bRunningSimulation)
 		{
-			if (Key == EKeys::MouseX)
+			const UModeManagerInteractiveToolsContext* Context = GetModeManager()->GetInteractiveToolsContext();
+			if (!Context || !Context->UsesViewportInteractions())
 			{
-				SimMouseMove(InViewportClient, Delta, 0.0f);
-			}
-			else if (Key == EKeys::MouseY)
-			{
-				SimMouseMove(InViewportClient, 0.0f, Delta);
+				if (Key == EKeys::MouseX)
+				{
+					SimMouseMove(InViewportClient, Delta, 0.0f);
+				}
+				else if (Key == EKeys::MouseY)
+				{
+					SimMouseMove(InViewportClient, 0.0f, Delta);
+				}
 			}
 			bHandled = true;
 		}

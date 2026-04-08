@@ -1413,16 +1413,6 @@ void UEditorTRSGizmo::SetupBehaviors()
 		)
 	);
 
-	MouseBehavior->ModifierCheckFunc = [this](const FInputDeviceState& InputDeviceState)
-	{
-		// Filter out Alt unless we need it for duplication
-		if (FInputDeviceState::IsAltKeyDown(InputDeviceState))
-		{
-			return AllowsDragDuplicate();
-		}
-
-		return true;
-	};
 	AddInputBehavior(MouseBehavior);
 	ClickAndDragBehaviorWeak = MouseBehavior;
 

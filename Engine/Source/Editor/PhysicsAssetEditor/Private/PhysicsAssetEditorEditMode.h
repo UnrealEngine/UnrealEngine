@@ -52,13 +52,18 @@ public:
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override { return true; }
 	virtual bool ReceivedFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
 	virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
-	virtual bool RequiresLegacyViewportInteractions() const override { return true; }
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
+	virtual void Enter() override;
+	virtual void Exit() override;
 
 	// Start IGizmoEdModeInterface overrides
 	virtual bool BeginTransform(const FGizmoState& InState) override;
 	virtual bool EndTransform(const FGizmoState& InState) override;
 	// End IGizmoEdModeInterface overrides
 	
+	/** Accessor for shared data, used by UPhysicsAssetSimInteraction. */
+	FPhysicsAssetEditorSharedData* GetSharedData() const { return SharedData; }
+
 private:
 	/** Simulation mouse forces */
 	bool SimMousePress(FEditorViewportClient* InViewportClient, FKey Key);
