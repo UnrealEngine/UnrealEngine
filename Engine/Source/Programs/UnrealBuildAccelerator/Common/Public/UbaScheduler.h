@@ -41,7 +41,7 @@ namespace uba
 		bool writeTrackedInputs = false; // Set to true to write out log files with tracked inputs
 		bool deferRemoteCapableProcesses = false; // Set to true to have local session first pick local-only processes
 		bool enableSpeculativeCacheTest = false; // Set to true to allow cache testing of a process before its dependencies have finished downloading. Requires CacheClient support for speculative CAS keys to be correct.
-		bool traceSchedulerQueues = false; // Show in visualizer how many processes that are queued up for state change
+		bool traceDetails = false; // Show details of scheduler states in visualizer 
 		u32 maxRacingPercent = 0u; // If processor weights go below this percent, then we will start filling up with racing processes
 		u8 memTracingLevel = 0;
 		u8 memStartWaitPercent = 85; // When memory usage goes above this percent, no new processes will be spawned until back below
@@ -83,6 +83,39 @@ namespace uba
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
+	#define UBA_PROCESS_CATEGORIES \
+		UBA_PROCESS_CATEGORY(Local) \
+		UBA_PROCESS_CATEGORY(Remote) \
+		UBA_PROCESS_CATEGORY(RemoteCrossArch) \
+		UBA_PROCESS_CATEGORY(RemoteCrossPlatform) \
+		UBA_PROCESS_CATEGORY(RemoteCrossArchAndPlatform) \
+
+	// SchedulerStats contains following variables. Count is number of processes, weight is the accumulated weight of same processes
+	//
+	//   active   - Processes currently executing. Note: categorised by capability, not where they are actually running.
+	//   ready    - Cache miss confirmed (or no cache); available to run immediately if a slot is free.
+	//   pending  - Not yet confirmed as needing a worker: either blocked on dependencies or somewhere in the cache pipeline.
+	//   running  - Where processes are actually executing (by helper location, not capability).
+
+	struct SchedulerStats
+	{
+		#define UBA_PROCESS_CATEGORY(cat) \
+			u32 active##cat##Count = 0; \
+			float active##cat##Weight = 0; \
+			u32 ready##cat##Count = 0; \
+			float ready##cat##Weight = 0; \
+			u32 pending##cat##Count = 0; \
+			float pending##cat##Weight = 0; \
+			u32 running##cat##Count = 0; \
+			float running##cat##Weight = 0;
+		UBA_PROCESS_CATEGORIES
+		#undef UBA_PROCESS_CATEGORY
+		u32 activeCacheQueries = 0;
+		u32 activeCacheDownloads = 0;
+	};
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
 	class Scheduler
 	{
 	public:
@@ -101,7 +134,8 @@ namespace uba
 		void ResumeQueuedProcess(u32 index, const EnqueueProcessInfo& info); // Resume process queued with EnqueueSuspended
 
 		u32 GetTotalProcesses();
-		void GetStats(u32& outQueued, u32& outActiveLocal, u32& outActiveRemote, u32& outFinished); // This is not "threadsafe".. which means that you are not guaranteed to get the exact correct state.
+		void GetStats(u32& outQueued, u32& outActiveLocal, u32& outActiveRemote, u32& outFinished);
+		void GetStats(SchedulerStats& outStats);
 		void GetResults(u32& outSucceeded, u32& outFailed, u32& outSkipped);
 
 		bool IsEmpty(); // Returns true if scheduler is entirely empty.. as in no processes are left in the system
@@ -133,6 +167,8 @@ namespace uba
 			RunStatus_Skipped,
 		};
 
+		enum StatsState : u8 { StatsState_None, StatsState_Pending, StatsState_Ready, StatsState_Active };
+
 		enum CacheStatus : u8
 		{
 			CacheStatus_Suspended,
@@ -144,6 +180,13 @@ namespace uba
 			CacheStatus_PendingCompletion,         // download done; deps still pending (will fire when last dep completes)
 			CacheStatus_Success,
 			CacheStatus_Failed,
+		};
+
+		enum Category : u8
+		{
+			#define UBA_PROCESS_CATEGORY(cat) Category_##cat,
+			UBA_PROCESS_CATEGORIES
+			#undef UBA_PROCESS_CATEGORY
 		};
 
 		UBA_NOINLINE void ThreadLoop();
@@ -177,15 +220,19 @@ namespace uba
 		void ExitProcess(ExitProcessInfo& info, Process& process, u32 exitCode, bool fromCache, bool forReuse);
 		void SkipProcess(ProcessStartInfo2& info);
 		void UpdateStatusHitMissCount();
-		void UpdateQueueCounter(int offset, bool canRunRemotely);
-		void UpdateActiveProcessCounter(bool isLocal, int offset);
+		void UpdateQueueCounter();
+		void StatsActive(SchedulerStats& s, Category cat, int d, float w);
+		void StatsReady(SchedulerStats& s, Category cat, int d, float w);
+		void StatsPending(SchedulerStats& s, Category cat, int d, float w);
+		void StatsRunning(SchedulerStats& s, Category cat, int d, float w);
+		void TransitionStats(ProcessEntry& entry, StatsState newState, float weight);
 		void FinishProcess(const ProcessHandle& handle);
 		void CreateCacheInputsAndOutputs(Vector<u8>& outInputs, Vector<u8>& outOutputs, ProcessStartInfo2& info, Process& process);
 		void WriteTrackedInputs(const Vector<u8>& inputs, const Vector<u8>& outputs, Process& process);
 		void KillNewestLocalProcess(StringView reason);
 		void NativeProcessCreated(ProcessImpl& process);
 		void LocalProcessStart(ProcessStartInfo2& info);
-		bool LocalProcessOkToSpawn();
+		bool LocalProcessOkToSpawn(u32 runningLocalCount);
 		void LocalProcessExit(ProcessStartInfo2& info, const ProcessHandle& handle);
 		void LoadMemTrackTable();
 		void SaveMemTrackTable();
@@ -199,11 +246,10 @@ namespace uba
 			u32 speculativeDependencyCount;
 			CacheStatus cacheStatus;
 			RunStatus runStatus;
+			StatsState statsState;
+			Category category;
 			bool shouldSkip;
 			bool canDetour;
-			bool canExecuteRemotely;
-			bool canCrossArchitecture;
-			bool canCrossPlatform;
 		};
 
 		struct ProcessQueue : Set<u32> {};
@@ -220,8 +266,9 @@ namespace uba
 		ProcessQueue m_readyToDownloadCache;
 		ProcessQueue m_readyToRunLocal; // Can only run locally
 		ProcessQueue m_readyToRunRemote; // Can run remotely on same architecture
-		ProcessQueue m_readyToRunCrossArchitecture; // Can run remotely and also cross architecture
-		ProcessQueue m_readyToRunCrossPlatform; // Can run remotely and also cross platform
+		ProcessQueue m_readyToRunCrossArchitecture;    // Can run remotely on a different architecture
+		ProcessQueue m_readyToRunCrossPlatform;        // Can run remotely on a different platform
+		ProcessQueue m_readyToRunCrossArchAndPlatform; // Can run remotely on a different architecture AND platform
 		ProcessQueue m_readyToSkip;
 		ProcessQueue m_readyToCompleteFromCache; // Cache download done but deps were still pending; fired when last dep completes
 
@@ -239,7 +286,7 @@ namespace uba
 		bool m_writeTrackedInputs = false;
 		bool m_deferRemoteCapableProcesses = false;
 		bool m_enableSpeculativeCacheTest = false;
-		bool m_traceSchedulerQueues = false;
+		bool m_traceDetails = false;
 		bool m_cancelled = false;
 		bool m_hadRemoteRequest = false;
 		bool m_hadCrossSystemRequest = false;
@@ -247,16 +294,12 @@ namespace uba
 
 		Atomic<float> m_activeLocalProcessWeight = 0.0f;
 		Atomic<float> m_activeRacingProcessWeight = 0.0f;
-		u32 m_activeCacheQueries = 0;
-		u32 m_activeCacheDownloads = 0;
 		Atomic<u32> m_getNextQueueCount = 0;
 
-		Atomic<u32> m_totalProcesses = 0; // Process count registed in to scheduler
-		Atomic<u32> m_queuedProcesses = 0; // Number of processes that has not started yet
-		Atomic<u32> m_activeLocalProcesses = 0; // Number of processes active on local machine
-		Atomic<u32> m_activeRemoteProcesses = 0; // Number of processes active on remote helpers
+		SchedulerStats m_stats;
+
+		Atomic<u32> m_totalProcesses = 0; // Process count registered in to scheduler
 		Atomic<u32> m_finishedProcesses = 0; // Processes finished (includes skipped)
-		Atomic<u32> m_queuedProcessesCanExecuteRemotely = 0; 
 		Atomic<u32> m_errorCount = 0;
 		Atomic<u32> m_cacheHitCount = 0;
 		Atomic<u32> m_cacheMissCount = 0;
