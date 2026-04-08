@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UbaFileAccessor.h"
+#include "UbaDefinitions.h"
 #include "UbaEvent.h"
 #include "UbaFile.h"
 #include "UbaLogger.h"
