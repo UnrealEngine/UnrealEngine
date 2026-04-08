@@ -64,7 +64,7 @@ void SetComponentTransform(USceneComponent* SceneComponent, const FIntermediate3
 		return;
 	}
 
-	const bool bFlipped = NewTransform.GetDeterminant() * SceneComponent->GetComponentTransform().GetDeterminant() <= 0;
+	const bool bFlipped = FMath::Sign(NewTransform.GetDeterminant()) != FMath::Sign(SceneComponent->GetComponentTransform().GetDeterminant());
 
 	SceneComponent->SetRelativeTransform(NewTransform, false, nullptr, bIsSimulatingPhysics ? ETeleportType::ResetPhysics : ETeleportType::None);
 
