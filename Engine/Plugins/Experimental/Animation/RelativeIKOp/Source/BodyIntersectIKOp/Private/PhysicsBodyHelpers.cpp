@@ -468,6 +468,12 @@ double FPhysShapeUtils::CalcShapeSmallRadius(const FKShapeElem* ShapeElem)
 
 double FPhysShapeUtils::CalcShapeAvgRadius(const FKShapeElem* ShapeElem)
 {
+	const double DefaultRadius = 0.0;
+	if (!ShapeElem)
+	{
+		return DefaultRadius;
+	}
+	
 	switch (ShapeElem->GetShapeType())
 	{
 	case EAggCollisionShape::Sphere:
