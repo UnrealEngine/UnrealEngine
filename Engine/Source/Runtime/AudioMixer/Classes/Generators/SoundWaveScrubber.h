@@ -8,12 +8,13 @@
 #include "Sound/SoundBase.h"
 #include "Sound/SoundGenerator.h"
 #include "Sound/SoundWave.h"
-#include "Sound/SoundWaveProxyReader.h"
 #include "AudioDynamicParameter.h"
 
 #include "SoundWaveScrubber.generated.h"
 
 #define UE_API AUDIOMIXER_API
+
+class FSoundWaveProxyPlayer;
 
 namespace Audio
 {
@@ -87,8 +88,8 @@ private:
 
 	// Sound wave proxy to safely query and use the referenced sound wave asset
 	FSoundWaveProxyPtr SoundWaveProxyPtr;
-	// Sound wave proxy reader is a decoder we can use to decode audio into chunks
-	TUniquePtr<FSoundWaveProxyReader> SoundWaveProxyReaderPtr;
+	// Sound wave proxy player is a decoder we can use to decode audio into chunks
+	TUniquePtr<FSoundWaveProxyPlayer> SoundWaveProxyPlayerPtr;
 	// Simple SRC interface. Decoded audio is SRC'd to match the audio mixer sample rate
 	TUniquePtr<Audio::ISampleRateConverter> SRC;
 

@@ -20,6 +20,8 @@
 #include "MetasoundWavePlayerNodeV2.h"
 #include "Sound/SoundWaveProxyReader.h"
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 #define LOCTEXT_NAMESPACE "MetasoundWaveNode"
 
 namespace Metasound
@@ -1377,5 +1379,7 @@ namespace Metasound
 } // namespace Metasound
 
 #undef LOCTEXT_NAMESPACE // MetasoundWaveNode
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 

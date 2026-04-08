@@ -14,7 +14,7 @@
 #include "MetasoundWave.h"
 #include "DSP/Vbap.h"
 #include "Sound/SoundWave.h"
-#include "Sound/SoundWaveProxyReader.h"
+#include "Sound/SoundWaveProxyPlayer.h"
 #include "TypeFamily/ChannelTypeFamily.h"
 #include "MetasoundCatPannerNode.h"
 
@@ -288,13 +288,12 @@ namespace Metasound
 			SourceFileNumFrames = SoundWaveProxyPtr->GetNumFrames();
 			SourceFileNumChannels = SoundWaveProxyPtr->GetNumChannels();
 
-			FSoundWaveProxyReader::FSettings ProxyReaderSettings;
-			ProxyReaderSettings.MaxDecodeSizeInFrames = DecodedAudioSizeInSeconds * SourceFileSampleRate;
-			ProxyReaderSettings.StartTimeInSeconds = 0.0f;
-			ProxyReaderSettings.bIsLooping = true;
-			ProxyReaderSettings.LoopDurationInSeconds = SourceFileDurationSeconds;
-			SoundWaveProxyReaderPtr = FSoundWaveProxyReader::Create(SoundWaveProxyPtr.ToSharedRef(), ProxyReaderSettings);
-
+			FSoundWaveProxyPlayer::FSettings ProxyPlayerSettings(SourceFileSampleRate, SourceFileNumChannels);
+			ProxyPlayerSettings.MaxDecodeSizeFrames = DecodedAudioSizeInSeconds * SourceFileSampleRate;
+			SoundWaveProxyPlayerPtr = FSoundWaveProxyPlayer::Create(ProxyPlayerSettings);
+			SoundWaveProxyPlayerPtr->SetSoundWave(SoundWaveProxyPtr);
+			SoundWaveProxyPlayerPtr->SetLoop(true);
+			
 			DecodedChunks.Reset();
 			DecodedChunks.AddDefaulted(3);
 
@@ -344,10 +343,10 @@ namespace Metasound
 			check(SourceFileNumChannels > 0);
 			check(SoundWaveProxyPtr.IsValid());
 
-			check(SoundWaveProxyReaderPtr.IsValid());
+			check(SoundWaveProxyPlayerPtr.IsValid());
 			float DecoderSeekTimeSeconds = FMath::Max(InDecoderSeekTimeSeconds - 0.5f * DecodedAudioSizeInSeconds, 0.0f);
-			// If proxy reader already exists, then simply seek the decoder to the desired location
-			SoundWaveProxyReaderPtr->SeekToTime(DecoderSeekTimeSeconds);
+			// If proxy player already exists, then simply seek the decoder to the desired location
+			SoundWaveProxyPlayerPtr->SeekToTime(DecoderSeekTimeSeconds);
 
 			float AudioMixerSampleRate = Settings.GetSampleRate();
 
@@ -360,7 +359,7 @@ namespace Metasound
 			InOutDataChunk.PCMAudio.AddUninitialized(DecodedAudioSize);
 
 			// This does the actual decoding of the audio to match the size of the input buffer
-			SoundWaveProxyReaderPtr->PopAudio(InOutDataChunk.PCMAudio);
+			SoundWaveProxyPlayerPtr->GenerateSourceAudio(InOutDataChunk.PCMAudio);
 
 			// Check if we need to do SRC. If we do, this will change the allocated 
 			// size (potentially expanding or shrinking) to match 
@@ -931,7 +930,7 @@ namespace Metasound
 
 		FWaveAsset CurrentWaveAsset;
 		FSoundWaveProxyPtr SoundWaveProxyPtr;
-		TUniquePtr<FSoundWaveProxyReader> SoundWaveProxyReaderPtr;
+		TUniquePtr<FSoundWaveProxyPlayer> SoundWaveProxyPlayerPtr;
 		TUniquePtr<Audio::ISampleRateConverter> SRC;
 		EGranularEnvelope GranularEnvelopeType = EGranularEnvelope::Hann;
 		TArray<Audio::Grain::FEnvelope> GrainEnvelopeData;

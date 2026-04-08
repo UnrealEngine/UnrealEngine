@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Generators/SoundWaveScrubber.h"
+#include "Sound/SoundWaveProxyPlayer.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SoundWaveScrubber)
@@ -108,30 +109,33 @@ void FSoundWaveScrubber::DecodeToDataChunk(FDecodedDataChunk& InOutDataChunk, fl
 	check(NumChannels > 0);
 	check(SoundWaveProxyPtr.IsValid());
 
-	if (!SoundWaveProxyReaderPtr.IsValid())
+	if (!SoundWaveProxyPlayerPtr.IsValid())
 	{
 		// Make sure we haven't already tried to create a proxy reader (decoder)
 		check(!bHasErrorWithDecoder);
 
-		// Create the proxy reader, which is our decoder. Initialize it at the initial playhead time
-		FSoundWaveProxyReader::FSettings ProxyReaderSettings;
-		ProxyReaderSettings.MaxDecodeSizeInFrames = DecodedAudioSizeInSeconds * SourceFileSampleRate;
-		ProxyReaderSettings.StartTimeInSeconds = InDecoderSeekTimeSeconds;
-		SoundWaveProxyReaderPtr = FSoundWaveProxyReader::Create(SoundWaveProxyPtr.ToSharedRef(), ProxyReaderSettings);
+		// Create the proxy player, which is our decoder. Initialize it at the initial playhead time
+		int32 SourceFileNumChanels = SoundWaveProxyPtr->GetNumChannels();
+		FSoundWaveProxyPlayer::FSettings ProxyPlayerSettings(SourceFileSampleRate, SourceFileNumChanels);
+		ProxyPlayerSettings.MaxDecodeSizeFrames = DecodedAudioSizeInSeconds * SourceFileSampleRate;
+		SoundWaveProxyPlayerPtr = FSoundWaveProxyPlayer::Create(ProxyPlayerSettings);
+		SoundWaveProxyPlayerPtr->SetSoundWave(SoundWaveProxyPtr);
 
-		if (!SoundWaveProxyReaderPtr.IsValid())
+		if (!SoundWaveProxyPlayerPtr->IsPlayerValid())
 		{
 			bHasErrorWithDecoder = true;
-			UE_LOG(LogAudioMixer, Warning, TEXT("Unable to make a sound wave proxy reader for sound wave '%s' in the sound wave scrubber."), *SoundWaveProxyPtr->GetFName().ToString());
+			UE_LOGF(LogAudioMixer, Warning, "Unable to make a Sound Wave Proxy Player for sound wave '%ls' in the sound wave scrubber.", *SoundWaveProxyPtr->GetFName().ToString());
 			return;
 		}
+
+		SoundWaveProxyPlayerPtr->SeekToTime(InDecoderSeekTimeSeconds);
 	}
 	else
 	{
-		check(SoundWaveProxyReaderPtr.IsValid());
+		check(SoundWaveProxyPlayerPtr.IsValid());
 		float DecoderSeekTimeSeconds = InDecoderSeekTimeSeconds;
-		// If proxy reader already exists, then simply seek the decoder to the desired location
-		SoundWaveProxyReaderPtr->SeekToTime(DecoderSeekTimeSeconds);
+		// If proxy player already exists, then simply seek the decoder to the desired location
+		SoundWaveProxyPlayerPtr->SeekToTime(DecoderSeekTimeSeconds);
 	}
 
 	InOutDataChunk.FrameStart = InDecoderSeekTimeSeconds * AudioMixerSampleRate;
@@ -143,7 +147,7 @@ void FSoundWaveScrubber::DecodeToDataChunk(FDecodedDataChunk& InOutDataChunk, fl
 	InOutDataChunk.PCMAudio.AddUninitialized(DecodedAudioSize);
 
 	// This does the actual decoding of the audio to match the size of the input buffer
-	SoundWaveProxyReaderPtr->PopAudio(InOutDataChunk.PCMAudio);
+	SoundWaveProxyPlayerPtr->GenerateSourceAudio(InOutDataChunk.PCMAudio);
 
 	// Check if we need to do SRC. If we do, this will change the allocated 
 	// size (potentially expanding or shrinking) to match 

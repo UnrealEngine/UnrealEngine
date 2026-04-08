@@ -30,6 +30,8 @@ FAutoConsoleVariableRef CVarSoundWaveProxyReaderSimulateSeekOnNonSeekable(
 	TEXT("0: Do not simulate seek, !0: Simulate seek"),
 	ECVF_Default);
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 uint32 FSoundWaveProxyReader::ConformDecodeSize(uint32 InMaxDesiredDecodeSizeInFrames)
 {
 	static_assert(DefaultMinDecodeSizeInFrames >= DecodeSizeQuantizationInFrames, "Min decode size less than decode size quantization");
@@ -619,3 +621,5 @@ FSoundWaveProxyReader::EDecodeResult FSoundWaveProxyReader::Decode()
 
 	return EDecodeResult::Finished;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS

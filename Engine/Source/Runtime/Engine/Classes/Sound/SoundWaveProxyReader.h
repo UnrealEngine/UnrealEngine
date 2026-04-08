@@ -16,7 +16,7 @@ class FSoundWaveProxy;
 * FSoundWaveProxyReader provides controls for looping and relevant frame index
 * values.
 */
-class FSoundWaveProxyReader
+class UE_DEPRECATED(5.8, "Use FSoundWaveProxyPlayer instead.") FSoundWaveProxyReader
 {
 
 public:
@@ -210,5 +210,8 @@ private:
 
 	bool bIsFirstDecode = true;
 	bool bPreviousIsStreaming = true;
+	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	uint32 NumFramesPerDecode = MinNumFramesPerDecode;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 };
