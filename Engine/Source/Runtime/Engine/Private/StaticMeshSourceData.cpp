@@ -223,9 +223,9 @@ bool FStaticMeshSourceModel::LoadMeshDescription(FMeshDescription& OutMeshDescri
 	// If we have valid MeshDescriptionBulkData, unpack it and return it...
 	if (StaticMeshDescriptionBulkData->IsBulkDataValid())
 	{
-		// Unpack MeshDescription from the bulk data which was deserialized
+		// Unpack MeshDescription from the bulk data which was deserialized. If there is an error deserializing, then the mesh description will be empty.
 		StaticMeshDescriptionBulkData->GetBulkData().LoadMeshDescription(OutMeshDescription);
-		return true;
+		return !OutMeshDescription.IsEmpty();
 	}
 
 	// RawMeshBulkData should always be empty now (soon to be deprecated)

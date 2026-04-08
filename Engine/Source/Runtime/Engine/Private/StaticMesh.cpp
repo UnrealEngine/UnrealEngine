@@ -7173,7 +7173,7 @@ int32 UStaticMesh::GetNumUVChannels(int32 LODIndex) const
 	int32 NumUVChannels = 0;
 #if WITH_EDITORONLY_DATA
 	FMeshDescription* MeshDescription = GetMeshDescription(LODIndex);
-	if (MeshDescription)
+	if (MeshDescription && !MeshDescription->IsEmpty())
 	{
 		FStaticMeshConstAttributes Attributes(*MeshDescription);
 		NumUVChannels = Attributes.GetVertexInstanceUVs().GetNumChannels();

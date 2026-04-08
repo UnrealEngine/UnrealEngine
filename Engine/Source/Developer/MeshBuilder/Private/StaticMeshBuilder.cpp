@@ -1425,7 +1425,6 @@ bool FStaticMeshBuilder::BuildMeshVertexPositions(
 
 	FMeshDescription MeshDescription;
 	const bool bIsMeshDescriptionValid = SourceModel.CloneMeshDescription(MeshDescription);
-	check(bIsMeshDescriptionValid);
 
 	if (MeshDescription.IsEmpty())
 	{
