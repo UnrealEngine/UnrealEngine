@@ -116,6 +116,13 @@ namespace UE::GameFeatures
 		ECVF_Default);
 #endif // !UE_BUILD_SHIPPING
 
+	static bool bSkipBuiltInGameFeatures = false;
+	static FAutoConsoleVariableRef CVarSkipBuiltInGameFeatures(
+		TEXT("GameFeaturePlugin.SkipBuiltInGameFeatures"),
+		bSkipBuiltInGameFeatures,
+		TEXT("Skip loading built-in game feature plugins."),
+		ECVF_Default);
+
 	static bool bTrimNonStartupEnabledPlugins = true;
 	static FAutoConsoleVariableRef CVarTrimNonBuiltInPlugins(
 		TEXT("GameFeaturePlugin.TrimNonStartupEnabledPlugins"),
@@ -3055,6 +3062,13 @@ void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins_Amortized(const TArra
 void UGameFeaturesSubsystem::LoadBuiltInGameFeaturePluginsInternal(TArray<TSharedRef<IPlugin>> Plugins, FBuiltInPluginAdditionalFilters AdditionalFilter, const FBuiltInPluginAdditionalFilters_Copyable& AdditionalFilter_Copyable, int32 AmortizeRate, const FBuiltInGameFeaturePluginsLoaded& InCompleteDelegate /*= FBuiltInGameFeaturePluginsLoaded()*/)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE_STR("UGameFeaturesSubsystem::LoadBuiltInGameFeaturePlugins");
+
+	if (UE::GameFeatures::bSkipBuiltInGameFeatures)
+	{
+		UE_LOG(LogGameFeatures, Log, TEXT("Skipping built-in GFP loading (GameFeaturePlugin.SkipBuiltInGameFeatures)"));
+		InCompleteDelegate.ExecuteIfBound(TMap<FString, UE::GameFeatures::FResult>());
+		return;
+	}
 
 	TSharedRef<FAmmortizedLoadContext> LoadContext = MakeShared<FAmmortizedLoadContext>();
 	FGuid ReferenceGuid = FGuid::NewGuid();
