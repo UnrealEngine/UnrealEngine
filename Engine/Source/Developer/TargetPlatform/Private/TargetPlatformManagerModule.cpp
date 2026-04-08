@@ -1544,9 +1544,16 @@ private:
 
 	void ModulesChangesCallback(FName ModuleName, EModuleChangeReason ReasonForChange)
 	{
+		if (bIsInDelegateCall)
+		{
+			return;
+		}
+		
 		if (!bIgnoreFirstDelegateCall && ModuleName.ToString().Contains(TEXT("TargetPlatform")) && !ModuleName.ToString().Contains(TEXT("ProjectTargetPlatformEditor")))
 		{
+			bIsInDelegateCall = true;
 			Invalidate();
+			bIsInDelegateCall = false;
 		}
 		bIgnoreFirstDelegateCall = false;
 	}
@@ -1779,8 +1786,11 @@ private:
 	// Flag to indicate that there were errors during initialization
 	bool bHasInitErrors;
 
-	// Flag to avoid redunant reloads
+	// Flag to avoid redundant reloads
 	bool bIgnoreFirstDelegateCall;
+	
+	// Flag to avoid recursive reloads
+	bool bIsInDelegateCall = false;
 	
 	// Holds the list of discovered platforms.
 	TArray<ITargetPlatform*> Platforms;
