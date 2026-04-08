@@ -37,6 +37,15 @@ public:
 	/** Clears all rows from the active mirror data table. */
 	static void ExecuteMenuAction_ClearSheet(const FToolMenuContext& Context);
 
+	/** Toggles the enabled state of the selected row in the active mirror data table. */
+	static void ExecuteMenuAction_ToggleRowEnabled(const FToolMenuContext& Context);
+
+	/** Swaps the Name and MirroredName of the selected row. */
+	static void ExecuteMenuAction_SwapPair(const FToolMenuContext& Context);
+
+	/** Applies find/replace expressions to the selected row to derive its mirrored name. */
+	static void ExecuteMenuAction_AutoPairRow(const FToolMenuContext& Context);
+
 	/** Returns the status icon for the given mirror data table. */
     static FSlateIcon GetStatusIcon(UMirrorDataTable* InMirrorDataTable);
 
