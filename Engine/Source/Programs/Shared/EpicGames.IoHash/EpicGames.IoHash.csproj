@@ -6,7 +6,6 @@
   <ItemGroup>
     <!-- Blake3 2.0.0 has a massive performance regression on Windows x64 - takes 2.25x as long for large (1MB) inputs -->
     <PackageReference Include="Blake3" Version="1.1.0" />
-    <PackageReference Include="System.Memory" Version="4.6.3" />
   </ItemGroup>
 
   <ItemGroup>

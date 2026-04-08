@@ -1352,7 +1352,7 @@ namespace UnrealBuildTool
 				X509Certificate2 Certificate;
 				try
 				{
-					Certificate = new X509Certificate2(Target.RemoteImportCertificate, Target.RemoteImportCertificatePassword ?? "");
+					Certificate = X509CertificateLoader.LoadPkcs12FromFile(Target.RemoteImportCertificate, Target.RemoteImportCertificatePassword ?? "");
 				}
 				catch (Exception Ex)
 				{

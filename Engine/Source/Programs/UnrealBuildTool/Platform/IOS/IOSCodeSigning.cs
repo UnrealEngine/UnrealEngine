@@ -153,7 +153,7 @@ namespace UnrealBuildTool
 							int end = CertToolData.IndexOf(footer, start, StringComparison.Ordinal);
 							string base64 = CertToolData.Substring(start, (end - start));
 							byte[] certData = Convert.FromBase64String(base64);
-							X509Certificate2 cert = new X509Certificate2(certData);
+							X509Certificate2 cert = X509CertificateLoader.LoadCertificate(certData);
 							FoundCerts.Add(cert);
 							start = CertToolData.IndexOf(header, start, StringComparison.Ordinal);
 						}
@@ -1212,7 +1212,7 @@ namespace UnrealBuildTool
 			foreach (string EncodedCert in CertificateList)
 			{
 				byte[] RawCert = Convert.FromBase64String(EncodedCert);
-				DeveloperCertificates.Add(new X509Certificate2(RawCert, CertificatePassword));
+				DeveloperCertificates.Add(X509CertificateLoader.LoadPkcs12(RawCert, CertificatePassword));
 			}
 
 			// Key: Name, String
@@ -1362,7 +1362,7 @@ namespace UnrealBuildTool
 			// Read in the entire file
 			int NumBytes = (int)InputStream.Length;
 			byte[] RawData = new byte[NumBytes];
-			InputStream.Read(RawData, 0, NumBytes);
+			InputStream.ReadExactly(RawData, 0, NumBytes);
 
 			return ParseFile(RawData);
 		}
