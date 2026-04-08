@@ -2578,6 +2578,9 @@ public:
 	 */
 	FSceneLightSceneInfoUpdateDelegate OnPostLightSceneInfoUpdate;
 
+	/** Returns the mobile directional light in the given channel index, if enabled for the given view */
+	FLightSceneInfo* GetMobileDirectionalLightForView(int32 ChannelIdx, const FViewInfo& View) const;
+
 	/**
 	 * Retrieves the lights interacting with the passed in primitive and adds them to the out array.
 	 * Render thread version of function.

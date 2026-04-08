@@ -420,7 +420,7 @@ void SetupMobileDirectionalLightUniformParameters(
 	FMobileDirectionalLightShaderParameters& Params)
 {
 	ERHIFeatureLevel::Type FeatureLevel = Scene.GetFeatureLevel();
-	FLightSceneInfo* Light = Scene.MobileDirectionalLights[ChannelIdx];
+	FLightSceneInfo* Light = Scene.GetMobileDirectionalLightForView(ChannelIdx, SceneView);
 	if (Light)
 	{
 		Params.DirectionalLightColor = Light->Proxy->GetSunIlluminanceAccountingForSkyAtmospherePerPixelTransmittance();

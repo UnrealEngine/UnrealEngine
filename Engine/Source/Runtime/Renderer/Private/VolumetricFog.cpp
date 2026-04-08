@@ -1866,7 +1866,7 @@ void FSceneRenderer::ComputeVolumetricFog(FRDGBuilder& GraphBuilder,
 			PassParameters->MobileHasDirectionalLight		= 0;
 			for (uint32 ChannelIdx = 0; ChannelIdx < UE_ARRAY_COUNT(Scene->MobileDirectionalLights); ChannelIdx++)
 			{
-				FLightSceneInfo* Light = Scene->MobileDirectionalLights[ChannelIdx];
+				FLightSceneInfo* Light = Scene->GetMobileDirectionalLightForView(ChannelIdx, View);
 				if (Light != nullptr)
 				{
 					PassParameters->MobileDirectionalLightColor		= FVector3f(Light->Proxy->GetSunIlluminanceAccountingForSkyAtmospherePerPixelTransmittance() * Light->Proxy->GetVolumetricScatteringIntensity());

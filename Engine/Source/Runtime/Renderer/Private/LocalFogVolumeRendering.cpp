@@ -606,7 +606,7 @@ void CreateViewLocalFogVolumeBufferSRV(const FScene* Scene, FViewInfo& View, FRD
 		View.LocalFogVolumeViewData.UniformParametersStruct.LocalFogVolumeCommon.DirectionalLightDirection				= FVector3f::Zero();
 		for (uint32 ChannelIdx = 0; ChannelIdx < UE_ARRAY_COUNT(Scene->MobileDirectionalLights); ChannelIdx++)
 		{
-			FLightSceneInfo* Light = Scene->MobileDirectionalLights[ChannelIdx];
+			FLightSceneInfo* Light = Scene->GetMobileDirectionalLightForView(ChannelIdx, View);
 			if (Light != nullptr)
 			{
 				ApproximatePerPixelTransmittanceProxy = Light->Proxy;

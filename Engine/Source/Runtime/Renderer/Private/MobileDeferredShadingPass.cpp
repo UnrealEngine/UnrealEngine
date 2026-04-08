@@ -810,7 +810,7 @@ static int RenderDirectionalLights(
 	uint32 NumLights = 0;
 	for (uint32 ChannelIdx = 0; ChannelIdx < UE_ARRAY_COUNT(Scene.MobileDirectionalLights); ChannelIdx++)
 	{
-		NumLights += (Scene.MobileDirectionalLights[ChannelIdx] ? 1 : 0);
+		NumLights += (Scene.GetMobileDirectionalLightForView(ChannelIdx, View) ? 1 : 0);
 	}
 	// We can merge reflection and skylight pass with a sole directional light pass and if all primitives and the directional light use the default lighting channel
 	bool bPrimitivesUseLightingChannels = (View.bUsesLightingChannels && GMobileIgnoreDeferredShadingSkyLightChannels == 0);
@@ -818,7 +818,7 @@ static int RenderDirectionalLights(
 	bool bClusteredReflection = (View.NumBoxReflectionCaptures + View.NumSphereReflectionCaptures) > 0;
 	bool bSSR = MobileSSRQuality != EMobileSSRQuality::Disabled;
 
-	bool bInlineReflectionAndSky = (NumLights == 1) && !bPrimitivesUseLightingChannels && (Scene.MobileDirectionalLights[0] != nullptr) && !(bPlanarReflection || bClusteredReflection || bSSR);
+	bool bInlineReflectionAndSky = (NumLights == 1) && !bPrimitivesUseLightingChannels && (Scene.GetMobileDirectionalLightForView(0, View) != nullptr) && !(bPlanarReflection || bClusteredReflection || bSSR);
 	if (!bInlineReflectionAndSky)
 	{
 		RenderReflectionEnvironmentSkyLighting(RHICmdList, Scene, View, MobileSSRQuality, DynamicBentNormalAOTexture);
@@ -826,7 +826,7 @@ static int RenderDirectionalLights(
 
 	for (uint32 ChannelIdx = 0; ChannelIdx < UE_ARRAY_COUNT(Scene.MobileDirectionalLights); ChannelIdx++)
 	{
-		FLightSceneInfo* DirectionalLight = Scene.MobileDirectionalLights[ChannelIdx];
+		FLightSceneInfo* DirectionalLight = Scene.GetMobileDirectionalLightForView(ChannelIdx, View);
 		if (DirectionalLight)
 		{
 			RenderDirectionalLight(RHICmdList, Scene, View, DefaultLightMaterial, *DirectionalLight, ChannelIdx, bInlineReflectionAndSky, DynamicBentNormalAOTexture);

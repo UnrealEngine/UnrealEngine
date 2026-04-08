@@ -299,8 +299,12 @@ FDynamicShadowsTaskData* FMobileSceneRenderer::InitDynamicShadows(FRDGBuilder& G
 			int32 PrimitiveCount = Scene->Primitives.Num();
 			for (auto& View : Views)
 			{
-				FMobileCSMSubjectPrimitives& MobileCSMSubjectPrimitives = View.VisibleLightInfos[MobileDirectionalLightSceneInfo->Id].MobileCSMSubjectPrimitives;
-				MobileCSMSubjectPrimitives.InitShadowSubjectPrimitives(PrimitiveCount);
+				// Mirrors logic from FScene::GetMobileDirectionalLightForView, see comment there for more info
+				if (MobileDirectionalLightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask)
+				{
+					FMobileCSMSubjectPrimitives& MobileCSMSubjectPrimitives = View.VisibleLightInfos[MobileDirectionalLightSceneInfo->Id].MobileCSMSubjectPrimitives;
+					MobileCSMSubjectPrimitives.InitShadowSubjectPrimitives(PrimitiveCount);
+				}
 			}
 		}
 	}
@@ -422,6 +426,12 @@ void FMobileSceneRenderer::BuildCSMVisibilityState(FLightSceneInfo* LightSceneIn
 		{
 			bool bStaticCSMReceiversFound = false;
 			FViewInfo& View = Views[ViewIndex];
+
+			// Mirrors logic from FScene::GetMobileDirectionalLightForView, see comment there for more info
+			if (!(LightSceneInfo->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask))
+			{
+				continue;
+			}
 
 			FProjectedShadowInfo SingleCascadeInfo;
 			if (BuildSingleCascadeShadowInfo(View, VisibleLightInfos, LightSceneInfo, SingleCascadeInfo) == false)

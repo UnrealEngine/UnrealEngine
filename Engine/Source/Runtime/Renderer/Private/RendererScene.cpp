@@ -4062,6 +4062,23 @@ FRHIUniformBuffer* FScene::GetSpeedTreeUniformBuffer(const FVertexFactory* Verte
 	return nullptr;
 }
 
+FLightSceneInfo* FScene::GetMobileDirectionalLightForView(int32 ChannelIdx, const FViewInfo& View) const
+{
+	// TODO:  Should this call "ShouldRenderLight(View)" instead of just checking the view lighting channel mask?  Main
+	// difference is that ShouldRenderLight filters out dynamic lights when the view is set to render static only, typically
+	// for sky and reflection captures.  The immediate goal of this function is to make the view lighting channel mask work
+	// on mobile, and otherwise avoid changes to existing behavior, so we'll err on the side of caution for now.  If this
+	// gets changed, the other view lighting channel mask checks in FMobileSceneRenderer::InitDynamicShadows and
+	// FMobileSceneRenderer::BuildCSMVisibilityState should also be updated to use "ShouldRenderLight"!
+	if (MobileDirectionalLights[ChannelIdx] &&
+		MobileDirectionalLights[ChannelIdx]->Proxy &&
+		(MobileDirectionalLights[ChannelIdx]->Proxy->GetViewLightingChannelMask() & View.ViewLightingChannelMask))
+	{
+		return MobileDirectionalLights[ChannelIdx];
+	}
+	return nullptr;
+}
+
 /**
  * Retrieves the lights interacting with the passed in primitive and adds them to the out array.
  *
