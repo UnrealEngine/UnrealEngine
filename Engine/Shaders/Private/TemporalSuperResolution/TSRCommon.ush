@@ -133,6 +133,27 @@
 
 #endif
 
+// On platforms that compile via SPIRV (PLATFORM_USES_SPIRV_RESOURCE_TYPES), Vulkan SPIRV requires 32-bit sampled types for OpTypeImage
+#if CONFIG_COMPILE_FP16 && PLATFORM_USES_SPIRV_RESOURCE_TYPES
+	#define tsr_half_resource   float
+	#define tsr_half2_resource  float2
+	#define tsr_half3_resource  float3
+	#define tsr_half4_resource  float4
+	#define tsr_ushort_resource uint
+#else
+	#define tsr_half_resource   tsr_half
+	#define tsr_half2_resource  tsr_half2
+	#define tsr_half3_resource  tsr_half3
+	#define tsr_half4_resource  tsr_half4
+	#define tsr_ushort_resource tsr_ushort
+#endif
+
+#if CONFIG_SCENE_COLOR_ALPHA
+	#define tsr_halfC_resource tsr_half4_resource
+#else
+	#define tsr_halfC_resource tsr_half3_resource
+#endif
+
 
 // Largest encodable normal number in a half used on console.
 static const tsr_half LargestNormalNumber = tsr_half(65504.0);
