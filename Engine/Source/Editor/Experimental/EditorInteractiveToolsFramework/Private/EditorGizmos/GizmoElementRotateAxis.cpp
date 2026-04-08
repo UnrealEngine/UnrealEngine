@@ -93,13 +93,6 @@ void UGizmoElementRotateAxis::Render(IToolsContextRenderAPI* RenderAPI, const FR
 				DebugData.LastDeltaTransform = DeltaRenderState.LocalToWorldTransform;
 			}
 
-			FRenderTraversalState UnrotatedDeltaRenderState = DeltaRenderState;
-			UnrotatedDeltaRenderState.LocalToWorldTransform.SetRotation(FQuat::Identity);
-
-			FRenderTraversalState UnrotatedUnscaledDeltaRenderState = DeltaRenderState;
-			UnrotatedUnscaledDeltaRenderState.LocalToWorldTransform.SetRotation(FQuat::Identity);
-			UnrotatedUnscaledDeltaRenderState.LocalToWorldTransform.RemoveScaling();
-
 			ApplyUniformConstantScaleToTransform(DeltaRenderState.PixelToWorldScale, DeltaRenderState.LocalToWorldTransform);
 
 			auto RenderDeltaElementWithState = [&](UGizmoElementBase* InElement, const FRenderTraversalState& InRenderState)
@@ -119,7 +112,12 @@ void UGizmoElementRotateAxis::Render(IToolsContextRenderAPI* RenderAPI, const FR
 
 			if (CurrentState.bShowCursor)
 			{
-				RenderDeltaElementWithState(OriginToCursorLineElement, UnrotatedDeltaRenderState);
+				// Match PixelToWorldScale to the transform scale so the dashed line's
+				// Length (world space) converts to local space and back without distortion.
+				FRenderTraversalState CursorLineRenderState = DeltaRenderState;
+				CursorLineRenderState.LocalToWorldTransform.SetRotation(FQuat::Identity);
+				CursorLineRenderState.PixelToWorldScale = CursorLineRenderState.LocalToWorldTransform.GetScale3D().X;
+				RenderDeltaElementWithState(OriginToCursorLineElement, CursorLineRenderState);
 			}
 
 			RenderDeltaElement(OriginElement);
@@ -316,7 +314,7 @@ void UGizmoElementRotateAxis::DrawDebug(IToolsContextRenderAPI* RenderAPI, const
 		if (InSettings.bDrawCursorRay)
 		{
 			Draw.DrawPoint(DebugData.HitPointStart, FLinearColor::Red, 15.0f, false);
-			Draw.DrawPoint(DebugData.HitPointCurrent, FLinearColor::Yellow, 15.0f, false);
+			Draw.DrawPoint(DebugData.HitPointCurrent, FLinearColor::Blue, 17.0f, false);
 		}
 
 		constexpr bool bDrawCursorLocal = false;
@@ -735,7 +733,6 @@ void UGizmoElementRotateAxis::UpdateDelta(const FDeltaParameters& InParameters)
 
 	// Origin to Cursor Line Element
 	{
-		// @TODO: the incoming CursorLocation2D is in plane space, so need to convert here relative to the Delta Transform!
 		OriginToCursorLineElement->SetDirection(DirectionToCursor);
 		OriginToCursorLineElement->SetLength(static_cast<float>(DistanceToCursor));
 		OriginToCursorLineElement->SetViewDepthOffset(0.0f);

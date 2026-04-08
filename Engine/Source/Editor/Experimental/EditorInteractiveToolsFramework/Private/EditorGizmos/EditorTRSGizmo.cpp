@@ -4319,13 +4319,12 @@ void UEditorTRSGizmo::UpdateRotateAxisDelta(UGizmoElementRotateAxis* InElement) 
 	}
 
 	using namespace UE::Editor::InteractiveToolsFramework::Private::TransformGizmoLocals;
-	const FVector WorldCursorPos = ScreenPointToWorldPoint(InteractionScreenCurrPos, GizmoViewContext);
 
 	UGizmoElementRotateAxis::FDeltaParameters DeltaParameters;
 	DeltaParameters.bIsIndirectManipulation = bIndirectManipulation;
 	DeltaParameters.Transform = GetActiveTransform();
 	DeltaParameters.Angle = (InteractionStartAngle + InteractionDelta.X) - AlignedInteractionAngleOffset;
-	DeltaParameters.CursorLocation = WorldCursorPos;
+	DeltaParameters.CursorLocation = InteractionPlanarCurrPoint;
 	DeltaParameters.CursorLocation2D = InteractionPlanarCurrPoint2D;
 	DeltaParameters.RotateMode = RotateMode;
 
