@@ -19,7 +19,7 @@
 UENUM()
 enum class EMassCommandOperationType : uint8
 {
-	None,				// default value. Commands marked this way will be always executed last. Programmers are encouraged to instead use one of the meaningful values below.
+	None,				// default value. Commands marked this way will always be executed last. Programmers are encouraged to instead use one of the meaningful values below.
 	Create,				// signifies commands performing entity creation
 	Add,				// signifies commands adding fragments or tags to entities
 	Remove,				// signifies commands removing fragments or tags from entities
@@ -247,6 +247,215 @@ protected:
 };
 
 //-----------------------------------------------------------------------------
+// Mixed element types
+//-----------------------------------------------------------------------------
+/**
+ * Command adds any element type to entities, be it a fragment or a tag, including sparse element types
+ * Note that this type of command can only be added via PushUniqueCommand
+ */
+struct FMassCommandAddElement : public FMassBatchedEntityCommand
+{
+	using Super = FMassBatchedEntityCommand;
+
+	FMassCommandAddElement(const TNotNull<const UScriptStruct*> InElementType)
+		: Super(EMassCommandOperationType::Add DEBUG_NAME("AddElement"))
+		, ElementType(InElementType)
+	{}
+
+protected:
+	virtual void Run(FMassEntityManager& EntityManager) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddElement_Execute);
+		EntityManager.BatchAddElementToEntities(TargetEntities, ElementType);
+	}
+
+	TNotNull<const UScriptStruct*> ElementType;
+};
+
+template<>
+struct UE::Mass::Command::TCommandTraits<FMassCommandAddElement> final
+{
+	enum
+	{
+		RequiresUniqueHandling = true
+	};
+};
+
+/**
+ * Command removes any element type from entities, be it a fragment or a tag, including sparse element types
+ * Note that this type of command can only be added via PushUniqueCommand
+ */
+struct FMassCommandRemoveElement : public FMassBatchedEntityCommand
+{
+	using Super = FMassBatchedEntityCommand;
+
+	FMassCommandRemoveElement(const TNotNull<const UScriptStruct*> InElementType)
+		: Super(EMassCommandOperationType::Remove DEBUG_NAME("RemoveElement"))
+		, ElementType(InElementType)
+	{}
+
+protected:
+	virtual void Run(FMassEntityManager& EntityManager) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandRemoveElement_Execute);
+		EntityManager.BatchRemoveElementFromEntities(TargetEntities, ElementType);
+	}
+
+	TNotNull<const UScriptStruct*> ElementType;
+};
+
+template<>
+struct UE::Mass::Command::TCommandTraits<FMassCommandRemoveElement> final
+{
+	enum
+	{
+		RequiresUniqueHandling = true
+	};
+};
+
+/**
+ * Runtime command that removes any mix of element types from entities.
+ * Element types are provided as UScriptStruct* at construction time.
+ * Uses PushUniqueCommand (no cross-call batching, but entities batch via Add()).
+ */
+struct FMassCommandRemoveElementList : public FMassBatchedEntityCommand
+{
+	using Super = FMassBatchedEntityCommand;
+
+	FMassCommandRemoveElementList(TConstArrayView<const UScriptStruct*> InElementTypes)
+		: Super(EMassCommandOperationType::Remove DEBUG_NAME("RemoveElementList"))
+	{
+		for (const UScriptStruct* ElementType : InElementTypes)
+		{
+			if (UE::Mass::IsSparse(ElementType))
+			{
+				SparseTypes.Add(ElementType);
+			}
+			else
+			{
+				NonSparseTypes.Add(ElementType);
+			}
+		}
+	}
+
+protected:
+	virtual void Run(FMassEntityManager& EntityManager) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandRemoveElementList_Execute);
+
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+		UE::Mass::Utils::CreateEntityCollections(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, EntityCollections);
+
+		// Sparse removal is always in-place (no entity move)
+		// Process first before changing the composition of the entities that will invalidate
+		// the entity collection
+		for (const UScriptStruct* SparseType : SparseTypes)
+		{
+			EntityManager.BatchRemoveSparseElementFromEntities(EntityCollections, SparseType);
+		}
+
+		if (!NonSparseTypes.IsEmpty())
+		{
+			EntityManager.BatchChangeCompositionForEntities(EntityCollections, FMassElementBitSet(), NonSparseTypes);
+		}
+	}
+
+	virtual SIZE_T GetAllocatedSize() const override
+	{
+		return Super::GetAllocatedSize() + NonSparseTypes.GetAllocatedSize() + SparseTypes.GetAllocatedSize();
+	}
+
+#if CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
+	virtual int32 GetNumOperationsStat() const override
+	{
+		return TargetEntities.Num();
+	}
+#endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
+
+	FMassElementBitSet NonSparseTypes;
+	TArray<const UScriptStruct*> SparseTypes;
+};
+
+template<>
+struct UE::Mass::Command::TCommandTraits<FMassCommandRemoveElementList> final
+{
+	enum
+	{
+		RequiresUniqueHandling = true
+	};
+};
+
+/**
+ * Templated command that removes any mix of element types (fragments, tags, shared, const shared, sparse)
+ * from entities. Uses PushCommand for efficient batching across chunks.
+ */
+template<typename... TTypes>
+struct FMassCommandRemoveElements : public FMassBatchedEntityCommand
+{
+	using Super = FMassBatchedEntityCommand;
+
+	FMassCommandRemoveElements()
+		: Super(EMassCommandOperationType::Remove DEBUG_NAME("RemoveElements"))
+	{
+		(CategorizeElementType<TTypes>(), ...);
+	}
+
+#if WITH_MASSENTITY_DEBUG
+	template<typename T>
+	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
+	{
+		return UE::Mass::Debug::FBreakpoint::CheckFragmentRemoveBreakpoints(Entity, Forward<TTypes>(InFragments)...);
+	}
+#endif // WITH_MASSENTITY_DEBUG
+
+private:
+	template<typename T>
+	void CategorizeElementType()
+	{
+		using FClean = UE::Mass::Clean<T>;
+		if constexpr (UE::Mass::CSparse<FClean>)
+		{
+			SparseTypes.Add(FClean::StaticStruct());
+		}
+		else
+		{
+			NonSparseTypes.Add(FClean::StaticStruct());
+		}
+	}
+
+protected:
+	virtual void Run(FMassEntityManager& EntityManager) override
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandRemoveElements_Execute);
+
+		TArray<FMassArchetypeEntityCollection> EntityCollections;
+		UE::Mass::Utils::CreateEntityCollections(EntityManager, TargetEntities, FMassArchetypeEntityCollection::FoldDuplicates, EntityCollections);
+
+		// Sparse removal is always in-place (no entity move)
+		// Process first before changing the composition of the entities that will invalidate
+		// the entity collection
+		for (const UScriptStruct* SparseType : SparseTypes)
+		{
+			EntityManager.BatchRemoveSparseElementFromEntities(EntityCollections, SparseType);
+		}
+
+		// Single entity move for all non-sparse element types
+		if (!NonSparseTypes.IsEmpty())
+		{
+			EntityManager.BatchChangeCompositionForEntities(EntityCollections, FMassElementBitSet(), NonSparseTypes);
+		}
+	}
+
+	virtual SIZE_T GetAllocatedSize() const override
+	{
+		return Super::GetAllocatedSize() + NonSparseTypes.GetAllocatedSize() + SparseTypes.GetAllocatedSize();
+	}
+
+	FMassElementBitSet NonSparseTypes;
+	TArray<const UScriptStruct*> SparseTypes;
+};
+
+//-----------------------------------------------------------------------------
 // Simple fragment composition change
 //-----------------------------------------------------------------------------
 template<EMassCommandCheckTime CheckTime, typename... TTypes>
@@ -283,7 +492,7 @@ template<typename... TTypes>
 using FMassCommandAddFragments = FMassCommandAddFragmentsInternal<EMassCommandCheckTime::CompileTimeCheck, TTypes...>;
 
 template<EMassCommandCheckTime CheckTime, typename... TTypes>
-struct FMassCommandRemoveFragmentsInternal : public FMassBatchedEntityCommand
+struct UE_DEPRECATED(5.8, "Use FMassCommandRemoveElements instead — supports any mix of element types and performs a single entity move.") FMassCommandRemoveFragmentsInternal : public FMassBatchedEntityCommand
 {
 	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassFragment>::Value && ...), "All types passed to FMassCommandRemoveFragments must derive from FMassFragment.");
 
@@ -313,7 +522,7 @@ protected:
 };
 
 template<typename... TTypes>
-using FMassCommandRemoveFragments = FMassCommandRemoveFragmentsInternal<EMassCommandCheckTime::CompileTimeCheck, TTypes...>;
+using FMassCommandRemoveFragments = FMassCommandRemoveElements<TTypes...>;
 
 //-----------------------------------------------------------------------------
 // Simple tag composition change
@@ -372,7 +581,7 @@ template<typename... TTypes>
 using FMassCommandAddTags = FMassCommandAddTagsInternal<EMassCommandCheckTime::CompileTimeCheck, TTypes...>;
 
 template<EMassCommandCheckTime CheckTime, typename... TTypes>
-struct FMassCommandRemoveTagsInternal : public FMassCommandChangeTags
+struct UE_DEPRECATED(5.8, "Use FMassCommandRemoveElements instead — supports any mix of element types and performs a single entity move.") FMassCommandRemoveTagsInternal : public FMassCommandChangeTags
 {
 	static_assert((TIsDerivedFrom<UE::Mass::Clean<TTypes>, FMassTag>::Value && ...), "All types passed to FMassCommandRemoveTags must derive from FMassTag.");
 
@@ -389,16 +598,16 @@ struct FMassCommandRemoveTagsInternal : public FMassCommandChangeTags
 	template<typename T>
 	static bool CheckBreakpoints(T Entity, TTypes... InFragments)
 	{
-		return UE::Mass::Debug::FBreakpoint::CheckFragmentAddBreakpoints(Entity, Forward<TTypes>(InFragments)...);
+		return UE::Mass::Debug::FBreakpoint::CheckFragmentRemoveBreakpoints(Entity, Forward<TTypes>(InFragments)...);
 	}
 #endif // WITH_MASSENTITY_DEBUG
 };
 
 template<typename T>
-using FMassCommandRemoveTag = FMassCommandRemoveTagsInternal<EMassCommandCheckTime::CompileTimeCheck, T>;
+using FMassCommandRemoveTag = FMassCommandRemoveElements<T>;
 
 template<typename... TTypes>
-using FMassCommandRemoveTags = FMassCommandRemoveTagsInternal<EMassCommandCheckTime::CompileTimeCheck, TTypes...>;
+using FMassCommandRemoveTags = FMassCommandRemoveElements<TTypes...>;
 
 template<EMassCommandCheckTime CheckTime, typename TOld, typename TNew>
 struct FMassCommandSwapTagsInternal : public FMassCommandChangeTags
@@ -476,70 +685,6 @@ protected:
 
 	mutable UE::Mass::TMultiArray<TOthers...> Fragments;
 	const FMassFragmentBitSet FragmentsAffected;
-};
-
-/**
- * Command adds any element type to entities, be it a fragment or a tag, including sparse element types
- * Note that this type of command can only be added via PushUniqueCommand
- */
-struct FMassCommandAddElement : public FMassBatchedEntityCommand
-{
-	using Super = FMassBatchedEntityCommand;
-
-	FMassCommandAddElement(const TNotNull<const UScriptStruct*> InElementType)
-		: Super(EMassCommandOperationType::Add DEBUG_NAME("AddElement"))
-		, ElementType(InElementType)
-	{}
-
-protected:
-	virtual void Run(FMassEntityManager& EntityManager) override
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddElement_Execute);
-		EntityManager.BatchAddElementToEntities(TargetEntities, ElementType);
-	}
-
-	TNotNull<const UScriptStruct*> ElementType;
-};
-
-template<>
-struct UE::Mass::Command::TCommandTraits<FMassCommandAddElement> final
-{
-	enum
-	{
-		RequiresUniqueHandling = true
-	};
-};
-
-/**
- * Command removes any element type from entities, be it a fragment or a tag, including sparse element types
- * Note that this type of command can only be added via PushUniqueCommand
- */
-struct FMassCommandRemoveElement : public FMassBatchedEntityCommand
-{
-	using Super = FMassBatchedEntityCommand;
-
-	FMassCommandRemoveElement(const TNotNull<const UScriptStruct*> InElementType)
-		: Super(EMassCommandOperationType::Remove DEBUG_NAME("RemoveElement"))
-		, ElementType(InElementType)
-	{}
-
-protected:
-	virtual void Run(FMassEntityManager& EntityManager) override
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(MassCommandAddElement_Execute);
-		EntityManager.BatchRemoveElementFromEntities(TargetEntities, ElementType);
-	}
-
-	TNotNull<const UScriptStruct*> ElementType;
-};
-
-template<>
-struct UE::Mass::Command::TCommandTraits<FMassCommandRemoveElement> final
-{
-	enum
-	{
-		RequiresUniqueHandling = true
-	};
 };
 
 template<typename... TOthers>

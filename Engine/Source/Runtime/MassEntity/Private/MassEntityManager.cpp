@@ -1888,6 +1888,11 @@ void FMassEntityManager::BatchChangeCompositionForEntities(TConstArrayView<FMass
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(Mass_BatchChangeCompositionForEntities);
 
+	// Extract shared fragment removal bitsets for BatchMoveEntitiesToAnotherArchetype
+	const FMassSharedFragmentBitSet SharedToRemove = ElementsToRemove.Get<FMassSharedFragmentBitSet>();
+	const FMassConstSharedFragmentBitSet ConstSharedToRemove = ElementsToRemove.Get<FMassConstSharedFragmentBitSet>();
+	const bool bRemoveSharedFragments = !SharedToRemove.IsEmpty() || !ConstSharedToRemove.IsEmpty();
+
 	const bool bElementsAddedAreObserved = ObserverManager.HasObserversForBitSet(ElementsToAdd, EMassObservedOperation::AddElement);
 	const bool bElementsRemovedAreObserved = ObserverManager.HasObserversForBitSet(ElementsToRemove, EMassObservedOperation::RemoveElement);
 
@@ -1916,20 +1921,23 @@ void FMassEntityManager::BatchChangeCompositionForEntities(TConstArrayView<FMass
 					ObserverManager.OnCompositionChanged(Collection, MoveTemp(ElementsRemoved), EMassObservedOperation::RemoveElement);
 				}
 			}
-			
+
 			FMassArchetypeHandle NewArchetypeHandle = InternalCreateSimilarArchetype(Collection.GetArchetype().DataPtr, MoveTemp(NewComposition));
 			checkSlow(NewArchetypeHandle.IsValid());
 
-			// Move the entity over
+			// Move the entity over; single move handles fragment/tag changes + shared fragment removal
 			FMassArchetypeEntityCollection::FEntityRangeArray NewArchetypeEntityRanges;
 			TArray<FMassEntityHandle> EntitiesBeingMoved;
 			CurrentArchetype->BatchMoveEntitiesToAnotherArchetype(Collection, *NewArchetypeHandle.DataPtr.Get(), EntitiesBeingMoved
-				, bElementsAddedAreObserved && (ElementsAdded.IsEmpty() == false) ? &NewArchetypeEntityRanges : nullptr);
+				, bElementsAddedAreObserved && (ElementsAdded.IsEmpty() == false) ? &NewArchetypeEntityRanges : nullptr
+				, /*SharedFragmentValuesToAdd=*/nullptr
+				, bRemoveSharedFragments ? &SharedToRemove : nullptr
+				, bRemoveSharedFragments ? &ConstSharedToRemove : nullptr);
 
 			for (const FMassEntityHandle& Entity : EntitiesBeingMoved)
 			{
 				check(GetEntityStorageInterface().IsValidIndex(Entity.Index));
-				
+
 				GetEntityStorageInterface().SetArchetypeFromShared(Entity.Index, NewArchetypeHandle.DataPtr);
 			}
 

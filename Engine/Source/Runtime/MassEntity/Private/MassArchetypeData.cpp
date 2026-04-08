@@ -265,11 +265,9 @@ void FMassArchetypeData::InitializeWithSimilar(const FMassEntityManager& EntityM
 {
 	checkf(IsInitialized() == false, TEXT("Trying to InitializeWithSimilar but this archetype has already been initialized"));
 
-	// InCompositionBitSet - BaseArchetype.GetCompositionBitSet() -> should contain only tags and fragments
-	// BaseArchetype.GetCompositionBitSet() - InCompositionBitSet -> should contain only tags and fragments
-	bool bAddsOnlyTagsAndElements = FMassElementBitSet(InCompositionBitSet - BaseArchetype.GetCompositionBitSet()).ContainsOnlyTagsAndFragments();
-	bool bNothingElse = FMassElementBitSet(BaseArchetype.GetCompositionBitSet() - InCompositionBitSet).ContainsOnlyTagsAndFragments();
-	checkf(bAddsOnlyTagsAndElements && bNothingElse, TEXT("NewComposition is expected to differ from the BaseArchetype's composition just by tags and fragments"))
+	// The composition delta between InCompositionBitSet and BaseArchetype may include tags, fragments,
+	// and shared fragments. Shared fragment changes don't affect fragment configs or chunk data layout,
+	// so the similar-archetype optimization (copying fragment configs from base) is still valid.
 
 	CreatedArchetypeDataVersion = ArchetypeDataVersion;
 	SparseElementsStorage = &InSparseElementsStorage;

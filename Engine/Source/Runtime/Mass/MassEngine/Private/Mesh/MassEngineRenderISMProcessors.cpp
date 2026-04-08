@@ -479,19 +479,7 @@ void UMassISMDestroyRenderStateProcessor::Execute(FMassEntityManager& EntityMana
 				FMassEntityHandle EntityHandle = Context.GetEntity(*EntityIt);
 
 				ISMInfoFragments[*EntityIt].InstanceIndex = INDEX_NONE;
-				// @Todo to reenable once we allow to remove shared fragments through this command
-				Context.Defer().PushCommand<FMassCommandRemoveFragments<FMassRenderISMInstanceFragment/*, FMassRenderISMLinkFragment*/>>(EntityHandle);
-				Context.Defer().PushCommand<FMassDeferredRemoveCommand>([EntityHandle](FMassEntityManager& InEntityManager)
-					{
-						if (InEntityManager.IsEntityValid(EntityHandle))
-						{
-							InEntityManager.RemoveConstSharedFragmentFromEntity<FMassRenderISMLinkFragment>(EntityHandle);
-						}
-						else
-						{
-							UE_LOGF(LogMassEngine, Log, "FMassRenderISMLinkFragment not removed: Entity is no longer valid");
-						}
-					});
+				Context.Defer().PushCommand<FMassCommandRemoveElements<FMassRenderISMInstanceFragment, FMassRenderISMLinkFragment>>(EntityHandle);
 			}
 		});
 

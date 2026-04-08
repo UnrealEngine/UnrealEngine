@@ -187,6 +187,7 @@ struct FMassCommandBuffer
 	}
 
 	template<typename T>
+	UE_DEPRECATED(5.8, "Use AddFragment instead")
 	void AddFragment_RuntimeCheck(FMassEntityHandle Entity)
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(T::StaticStruct()), TEXT(MASS_INVALID_FRAGMENT_MSG_F), *T::StaticStruct()->GetName());
@@ -197,14 +198,15 @@ struct FMassCommandBuffer
 	void RemoveFragment(FMassEntityHandle Entity)
 	{
 		MASS_STATIC_CHECK_FRAGMENT(T);
-		PushCommand<FMassCommandRemoveFragmentsInternal<EMassCommandCheckTime::CompileTimeCheck, T>>(Entity);
+		PushCommand<FMassCommandRemoveElements<T>>(Entity);
 	}
 
 	template<typename T>
+	UE_DEPRECATED(5.8, "Use RemoveFragment instead")
 	void RemoveFragment_RuntimeCheck(FMassEntityHandle Entity)
 	{
 		checkf(UE::Mass::IsA<FMassFragment>(T::StaticStruct()), TEXT(MASS_INVALID_FRAGMENT_MSG_F), *T::StaticStruct()->GetName());
-		PushCommand<FMassCommandRemoveFragmentsInternal<EMassCommandCheckTime::RuntimeCheck, T>>(Entity);
+		PushCommand<FMassCommandRemoveElements<T>>(Entity);
 	}
 
 	/** the convenience function equivalent to calling PushCommand<FMassCommandAddTag<T>>(Entity) */
@@ -223,6 +225,7 @@ struct FMassCommandBuffer
 	}
 
 	template<typename T>
+	UE_DEPRECATED(5.8, "Use AddTag instead")
 	void AddTag_RuntimeCheck(FMassEntityHandle Entity)
 	{
 		checkf(UE::Mass::IsA<FMassTag>(T::StaticStruct()), TEXT("Given struct type is not a valid tag type."));
@@ -234,21 +237,22 @@ struct FMassCommandBuffer
 	void RemoveTag(FMassEntityHandle Entity)
 	{
 		static_assert(UE::Mass::CTag<T>, "Given struct type is not a valid tag type.");
-		PushCommand<FMassCommandRemoveTagsInternal<EMassCommandCheckTime::CompileTimeCheck, T>>(Entity);
+		PushCommand<FMassCommandRemoveElements<T>>(Entity);
 	}
 
 	template<typename T>
 	void RemoveTag(TConstArrayView<FMassEntityHandle> Entities)
 	{
 		static_assert(UE::Mass::CTag<T>, "Given struct type is not a valid tag type.");
-		PushCommand<FMassCommandRemoveTagsInternal<EMassCommandCheckTime::CompileTimeCheck, T>>(Entities);
+		PushCommand<FMassCommandRemoveElements<T>>(Entities);
 	}
 
 	template<typename T>
+	UE_DEPRECATED(5.8, "Use RemoveTag instead")
 	void RemoveTag_RuntimeCheck(FMassEntityHandle Entity)
 	{
 		checkf(UE::Mass::IsA<FMassTag>(T::StaticStruct()), TEXT("Given struct type is not a valid tag type."));
-		PushCommand<FMassCommandRemoveTagsInternal<EMassCommandCheckTime::RuntimeCheck, T>>(Entity);
+		PushCommand<FMassCommandRemoveElements<T>>(Entity);
 	}
 
 	/** the convenience function equivalent to calling PushCommand<FMassCommandSwapTags<TOld, TNew>>(Entity)  */
@@ -261,11 +265,38 @@ struct FMassCommandBuffer
 	}
 
 	template<typename TOld, typename TNew>
+	UE_DEPRECATED(5.8, "Use SwapTags instead")
 	void SwapTags_RuntimeCheck(FMassEntityHandle Entity)
 	{
 		checkf(UE::Mass::IsA<FMassTag>(TOld::StaticStruct()), TEXT("Given struct type is not a valid tag type."));
 		checkf(UE::Mass::IsA<FMassTag>(TNew::StaticStruct()), TEXT("Given struct type is not a valid tag type."));
 		PushCommand<FMassCommandSwapTagsInternal<EMassCommandCheckTime::RuntimeCheck, TOld, TNew>>(Entity);
+	}
+
+	/** Removes any mix of element types (fragments, tags, shared, const shared, sparse) from an entity. Batches via PushCommand. */
+	template<typename... TTypes>
+	void RemoveElements(FMassEntityHandle Entity)
+	{
+		PushCommand<FMassCommandRemoveElements<TTypes...>>(Entity);
+	}
+
+	/** Removes any mix of element types (fragments, tags, shared, const shared, sparse) from entities. Batches via PushCommand. */
+	template<typename... TTypes>
+	void RemoveElements(TConstArrayView<FMassEntityHandle> Entities)
+	{
+		PushCommand<FMassCommandRemoveElements<TTypes...>>(Entities);
+	}
+
+	/** Removes any mix of element types from an entity. Types provided at runtime. Uses PushUniqueCommand. */
+	void RemoveElements(FMassEntityHandle Entity, TConstArrayView<const UScriptStruct*> ElementTypes)
+	{
+		PushUniqueCommand<FMassCommandRemoveElementList>(ElementTypes).Add(Entity);
+	}
+
+	/** Removes any mix of element types from entities. Types provided at runtime. Uses PushUniqueCommand. */
+	void RemoveElements(TConstArrayView<FMassEntityHandle> Entities, TConstArrayView<const UScriptStruct*> ElementTypes)
+	{
+		PushUniqueCommand<FMassCommandRemoveElementList>(ElementTypes).Add(Entities);
 	}
 
 	void DestroyEntity(FMassEntityHandle Entity)
