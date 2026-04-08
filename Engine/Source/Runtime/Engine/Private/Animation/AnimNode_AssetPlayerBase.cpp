@@ -46,7 +46,10 @@ void FAnimNode_AssetPlayerBase::CreateTickRecordForNode(const FAnimationUpdateCo
 	TickRecord.RootMotionWeightModifier = Context.GetRootMotionWeightModifier();
 	TickRecord.DeltaTimeRecord = &DeltaTimeRecord;
 	TickRecord.bRequestedInertialization = Context.GetMessage<UE::Anim::FAnimInertializationSyncScope>() != nullptr;
-
+#if ANIM_TRACE_ENABLED
+	TickRecord.SourceProxy = Context.AnimInstanceProxy;
+#endif
+	
 	if (bHasValidAssetPlayerInstanceID)
 	{
 		TickRecord.MakeContextData<UE::Anim::FAnimNotifyAssetPlayerInstanceContext>(AssetPlayerInstanceID);

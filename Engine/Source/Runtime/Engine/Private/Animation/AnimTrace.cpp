@@ -469,9 +469,12 @@ void FAnimTrace::OutputAnimTickRecord(const FAnimationBaseContext& InContext, co
 		return;
 	}
 
-	if(InTickRecord.SourceAsset)
+	if (InTickRecord.SourceAsset)
 	{
-		UObject* AnimInstance = InContext.AnimInstanceProxy->GetAnimInstanceObject();
+		// Use the source proxy for attribution if the tick record originated from a different proxy (e.g. a linked anim graph), 
+		// while keeping the context proxy for sync group lookup since tick records always live in the main proxy's sync regardless of which linked graph created them.
+		FAnimInstanceProxy* AttributionProxy = (InTickRecord.SourceProxy && InTickRecord.SourceProxy != InContext.AnimInstanceProxy) ? InTickRecord.SourceProxy : InContext.AnimInstanceProxy;
+		UObject* AnimInstance = AttributionProxy->GetAnimInstanceObject();
 		TRACE_OBJECT(AnimInstance);
 
 		TRACE_OBJECT(InTickRecord.SourceAsset);

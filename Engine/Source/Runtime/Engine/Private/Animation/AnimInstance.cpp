@@ -606,7 +606,9 @@ void UAnimInstance::UpdateMontageSyncGroup()
 					MontageInstance->MarkerTickRecord
 				);
 				TickRecord.DeltaTimeRecord = &MontageInstance->DeltaTimeRecord;
-
+#if ANIM_TRACE_ENABLED
+				TickRecord.SourceProxy = &GetProxyOnAnyThread<FAnimInstanceProxy>();
+#endif
 				UE::Anim::FAnimSyncParams Params(GroupNameToUse);
 				GetProxyOnGameThread<FAnimInstanceProxy>().AddTickRecord(TickRecord, Params);
 

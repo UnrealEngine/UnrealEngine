@@ -16,6 +16,7 @@
 #include "Interfaces/Interface_AssetUserData.h"
 #include "AnimInterpFilter.h"
 #include "AnimEnums.h"
+#include "Animation/AnimTraceDefines.h"
 #include "Interfaces/Interface_PreviewMeshProvider.h"
 #if WITH_EDITOR
 #include "IO/IoHash.h"
@@ -34,6 +35,8 @@ class UMirrorDataTable;
 class USkeletalMesh;
 class ITargetPlatform;
 struct FAnimationUpdateContext;
+struct FAnimInstanceProxy;
+
 namespace SmartName
 {
 typedef uint16 UID_Type;
@@ -458,7 +461,14 @@ struct FAnimTickRecord
 	FMarkerTickRecord* MarkerTickRecord = nullptr;
 	bool bCanUseMarkerSync = false;
 	float LeaderScore = 0.0f;
-
+	
+#if ANIM_TRACE_ENABLED
+	// Source proxy for deferred tracing - captures the originating anim instance proxy at tick record
+	// creation time so that linked graph tick records are correctly attributed during the deferred trace loop.
+	// Raw pointer is safe here: proxy lifetime is tied to its UAnimInstance which outlives the tick record.
+	FAnimInstanceProxy* SourceProxy = nullptr;
+#endif
+	
 	// Return the root motion weight for this tick record
 	float GetRootMotionWeight() const { return EffectiveBlendWeight * RootMotionWeightModifier; }
 

@@ -1249,7 +1249,7 @@ void FAnimInstanceProxy::UpdateAnimation()
 				TRACE_ANIM_TICK_RECORD(Context, TickRecord)
 			}
 		}
-	
+
 		for (const FAnimTickRecord& TickRecord : Sync.GetUngroupedActivePlayersRead())
 		{
 			TRACE_ANIM_TICK_RECORD(Context, TickRecord)
@@ -1993,6 +1993,8 @@ void FAnimInstanceProxy::SlotEvaluatePose(const FName& SlotNodeName, const FAnim
 					TickRecord.TimeAccumulator = &CurrentTime;
 					TickRecord.DeltaTimeRecord = &ExtractionContext.DeltaTimeRecord;
 					TickRecord.EffectiveBlendWeight = MontageWeight;
+					TickRecord.SourceProxy = Context.AnimInstanceProxy;
+					
 					TRACE_ANIM_TICK_RECORD(Context, TickRecord);
 				}
 			}
