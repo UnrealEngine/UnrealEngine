@@ -55,6 +55,8 @@ static void ReadShaderOptionalData(FShaderCodeReader& ShaderCode, ShaderType* RH
 	RHIShader->Debug.ShaderName = ShaderCode.FindOptionalData(FShaderCodeName::Key);
 	UE::RHICore::SetupShaderCodeValidationData(RHIShader, ShaderCode);
 #endif
+
+	UE::RHICore::SetupSpecializationConstantData(RHIShader, ShaderCode);
 }
 
 static VkPipeline CreatePreRasterShaderLibrary(FVulkanDevice* Device, FVulkanShader* Shader, VkShaderStageFlagBits StageFlag)

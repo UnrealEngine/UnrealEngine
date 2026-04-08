@@ -621,9 +621,9 @@ void ValidateShaderParameterResourcesRHI(const void* Contents, const FRHIUniform
 
 #endif // DO_CHECK
 
-#if RHI_INCLUDE_SHADER_DEBUG_DATA
 FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FShader>& Shader)
 {
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 	FRHIShader* RHIShader = Shader.GetRHIShaderBase(Shader->GetFrequency());
 	if (RHIShader->HasSpecializationConstants())
 	{
@@ -651,10 +651,9 @@ FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FSh
 
 		return ResourceExclusions;
 	}
-
+#endif // PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 	return FResourceExclusionArray();
 }
-#endif // RHI_INCLUDE_SHADER_DEBUG_DATA
 
 template<typename BindingParameterType>
 FRHIShaderParameterResource ExtractShaderParameterResource(FShaderParameterReader Reader, const BindingParameterType& Parameter)

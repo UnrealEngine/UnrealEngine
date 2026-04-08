@@ -417,13 +417,12 @@ TArray<uint32> FVulkanComputePipelineDescriptorState::GetExcludedResources(uint3
 	check(SetIndex == 0);
 
 	TArray<uint32> ExcludedResources;
-#if RHI_INCLUDE_SHADER_DEBUG_DATA
 	FRHIShader* RHIShader = ComputePipeline->GetComputeShader();
 	if (RHIShader && RHIShader->HasSpecializationConstants())
 	{
 		const uint32 SpecializationHash = GetTypeHash(ComputePipeline->GetSpecializationConstants());
 
-		for (auto& Pair : RHIShader->DebugSpecializationExclusions)
+		for (auto& Pair : RHIShader->GetSpecializationExclusions())
 		{
 			if (Pair.Value.Contains(SpecializationHash))
 			{
@@ -431,7 +430,6 @@ TArray<uint32> FVulkanComputePipelineDescriptorState::GetExcludedResources(uint3
 			}
 		}
 	}
-#endif
 	return ExcludedResources;
 }
 
@@ -766,13 +764,12 @@ TArray<uint32> FVulkanGraphicsPipelineDescriptorState::GetExcludedResources(uint
 	check(SetIndex < ShaderStage::NumGraphicsStages);
 
 	TArray<uint32> ExcludedResources;
-#if RHI_INCLUDE_SHADER_DEBUG_DATA
 	FRHIShader* RHIShader = GfxPipeline->GetShader(GetFrequencyForGfxStage((ShaderStage::EStage)SetIndex));
 	if (RHIShader && RHIShader->HasSpecializationConstants())
 	{
 		const uint32 SpecializationHash = GetTypeHash(GfxPipeline->SpecializationConstants[SetIndex]);
 
-		for (auto& Pair : RHIShader->DebugSpecializationExclusions)
+		for (auto& Pair : RHIShader->GetSpecializationExclusions())
 		{
 			if (Pair.Value.Contains(SpecializationHash))
 			{
@@ -780,7 +777,6 @@ TArray<uint32> FVulkanGraphicsPipelineDescriptorState::GetExcludedResources(uint
 			}
 		}
 	}
-#endif
 	return ExcludedResources;
 }
 

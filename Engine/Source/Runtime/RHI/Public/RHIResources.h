@@ -875,25 +875,11 @@ public:
 	TArray<FShaderCodeValidationType> DebugUAVTypeValidationData;
 	TArray<FShaderCodeValidationUBSize> DebugUBSizeValidationData;
 
-	TMap<uint32, TArray<uint32>> DebugSpecializationExclusions;
-	bool IsExcludedFromSpecialization(uint32 BindPoint, uint32 SpecializationHash) const
-	{
-		if (bHasSpecializationConstants)
-		{
-			if (const TArray<uint32>* Array = DebugSpecializationExclusions.Find(BindPoint))
-			{
-				return Array->Find(SpecializationHash) != INDEX_NONE;
-			}
-		}
-		return false;
-	}
-
 #else
 
 	bool HasShaderName() const { return false; }
 	const TCHAR* GetShaderName() const { return TEXT("<unknown>"); }
 	FString GetUniformBufferName(uint32 Index) const { return TEXT("<unknown>"); }
-	bool IsExcludedFromSpecialization(uint32 BindPoint, uint32 SpecializationHash) const { return false; }
 
 #endif
 
@@ -903,7 +889,9 @@ public:
 		, Frequency(InFrequency)
 		, bNoDerivativeOps(false)
 		, bHasShaderBundleUsage(false)
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 		, bHasSpecializationConstants(false)
+#endif
 	{
 	}
 
@@ -937,6 +925,7 @@ public:
 		return bHasShaderBundleUsage;
 	}
 
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 	inline void SetSpecializationConstants(bool bValue)
 	{
 		bHasSpecializationConstants = bValue;
@@ -947,12 +936,42 @@ public:
 		return bHasSpecializationConstants;
 	}
 
+	const TMap<uint32, TArray<uint32>>& GetSpecializationExclusions() const
+	{
+		return SpecializationExclusions;
+	}
+
+	void SetSpecializationExclusions(TMap<uint32, TArray<uint32>>&& Exclusions)
+	{
+		SpecializationExclusions = Exclusions;
+	}
+
+	bool IsExcludedFromSpecialization(uint32 BindPoint, uint32 SpecializationHash) const
+	{
+		if (bHasSpecializationConstants)
+		{
+			if (const TArray<uint32>* Array = SpecializationExclusions.Find(BindPoint))
+			{
+				return Array->Find(SpecializationHash) != INDEX_NONE;
+			}
+		}
+		return false;
+	}
+#else
+	constexpr bool HasSpecializationConstants() const { return false; }
+#endif // PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+
 private:
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
+	TMap<uint32, TArray<uint32>> SpecializationExclusions;
+#endif // PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 	FShaderHash Hash;
 	EShaderFrequency Frequency;
 	uint8 bNoDerivativeOps : 1;
 	uint8 bHasShaderBundleUsage : 1;
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 	uint8 bHasSpecializationConstants : 1;
+#endif // PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 #if PLATFORM_WINDOWS
 	volatile int16 InUseByPSOCompilation = 0;
 #endif // PLATFORM_WINDOWS

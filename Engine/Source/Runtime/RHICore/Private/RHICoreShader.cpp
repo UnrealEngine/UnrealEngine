@@ -76,7 +76,12 @@ void UE::RHICore::SetupShaderCodeValidationData(FRHIShader* RHIShader, FShaderCo
 			RHIShader->DebugUBSizeValidationData.Append(ShaderCodeValidationExtension.ShaderCodeValidationUBSize);
 		}
 	}
+#endif
+}
 
+void UE::RHICore::SetupSpecializationConstantData(FRHIShader* RHIShader, FShaderCodeReader& ShaderCodeReader)
+{
+#if PLATFORM_SUPPORTS_SPECIALIZATION_CONSTANTS
 	if (RHIShader)
 	{
 		int32 SpecializationConstantValidationSize = 0;
@@ -86,7 +91,7 @@ void UE::RHICore::SetupShaderCodeValidationData(FRHIShader* RHIShader, FShaderCo
 			FBufferReader ArValidationExtensionData((void*)SpecializationConstantValidationData, SpecializationConstantValidationSize, false);
 			FSpecializationConstantData SpecializationConstantData;
 			ArValidationExtensionData << SpecializationConstantData;
-			RHIShader->DebugSpecializationExclusions = SpecializationConstantData.SpecializationConstantExclusions;
+			RHIShader->SetSpecializationExclusions(MoveTemp(SpecializationConstantData.SpecializationConstantExclusions));
 		}
 	}
 #endif

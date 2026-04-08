@@ -190,9 +190,9 @@ FAutoConsoleVariableRef CVarLightCullingMaxDistanceOverride(
 // Experimental version of FLightGridInjectionCS that uses specialization constants
 static TAutoConsoleVariable<int32> CVarLightGridInjectionUseSpecializationConstants(
 	TEXT("r.LightGridInjection.UseSpecializationConstants"),
-	0,
-	TEXT("Experimental: Selects whether LightGridInjection should use specialization constant. (default: 0)"),
-	ECVF_ReadOnly);
+	1,
+	TEXT("Experimental: Selects whether LightGridInjection should use specialization constant. (default: 1)"),
+	ECVF_RenderThreadSafe);
 
 static inline bool UseSpecializationConstants(EShaderPlatform ShaderPlatform)
 {

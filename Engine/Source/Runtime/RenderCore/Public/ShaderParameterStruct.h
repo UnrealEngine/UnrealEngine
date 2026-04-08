@@ -121,11 +121,7 @@ extern RENDERCORE_API void EmitNullShaderParameterFatalError(const TShaderRef<FS
 /** Generate a list of excluded resources from the specialization constants. */
 using FResourceExclusionArray = TArray<uint16>;
 using FResourceExclusionArrayView = TArrayView<uint16>;
-#if RHI_INCLUDE_SHADER_DEBUG_DATA
 extern RENDERCORE_API FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FShader>& Shader);
-#else
-inline FResourceExclusionArray GetSpecializationResourceExclusions(const TShaderRef<FShader>& Shader) { return FResourceExclusionArray();  }
-#endif
 
 /** Validates that all resource parameters of a shader are set. */
 #if DO_CHECK

@@ -211,7 +211,7 @@ public:
 	template<typename ShaderType>
 	TShaderRef<ShaderType> GetShader(const typename ShaderType::FPermutationDomain& PermutationVector) const
 	{
-		return GetShader<ShaderType>(UE::ShaderPermutationUtils::ConvertToUnspecializedId(GetPlatform(), PermutationVector));
+		return GetShader<ShaderType>(PermutationVector.ToDimensionValueId());
 	}
 
 	bool HasShader(FShaderType* Type, int32 PermutationId) const
