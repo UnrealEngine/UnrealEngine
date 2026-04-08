@@ -6,15 +6,15 @@
 #include "CommonRenderResources.h"
 #include "GenerateMips.h"
 #include "HDRHelper.h"
-#include "OculusShaders.h"
+#include "Modules/ModuleManager.h"
+#include "RHIStaticStates.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphEvent.h"
 #include "RenderGraphResources.h"
+#include "RenderUtils.h"
 #include "ScreenRendering.h"
 #include "StereoRenderTargetManager.h"
-#include "RHIStaticStates.h"
-#include "Modules/ModuleManager.h"
-#include "RenderUtils.h"
+#include "XRShaders.h"
 
 class FDisplayMappingPS : public FGlobalShader
 {
@@ -321,14 +321,14 @@ void XRCopyTexture_InRenderPass(
 	TShaderRef<FDisplayMappingPS> DisplayMappingPS;
 	TShaderRef<FScreenPS> ScreenPS;
 	TShaderRef<FScreenPSArraySlice> ScreenPSArraySlice;
-	TShaderRef<FOculusOpenXRCubemapPS> CubemapPS;
+	TShaderRef<FXRCubemapPS> CubemapPS;
 
 	bool bIsArraySource = SrcTexture->GetDesc().Dimension == ETextureDimension::Texture2DArray;
 	bool bIsCubeSource = SrcTexture->GetDesc().Dimension == ETextureDimension::TextureCube;
 
 	if (bIsCubeSource)
 	{
-		TShaderMapRef<FOculusOpenXRCubemapPS> ScreenPSRef(ShaderMap);
+		TShaderMapRef<FXRCubemapPS> ScreenPSRef(ShaderMap);
 		CubemapPS = ScreenPSRef;
 		PixelShader = ScreenPSRef;
 	}

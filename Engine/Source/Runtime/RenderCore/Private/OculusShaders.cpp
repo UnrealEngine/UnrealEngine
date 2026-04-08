@@ -10,4 +10,3 @@ IMPLEMENT_SHADER_TYPE(, FOculusAlphaInverseShader, TEXT("/Engine/Private/OculusS
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 IMPLEMENT_SHADER_TYPE(, FOculusCubemapPS, TEXT("/Engine/Private/OculusShaders.usf"), TEXT("MainForCubemap"), SF_Pixel);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-IMPLEMENT_SHADER_TYPE(, FOculusOpenXRCubemapPS, TEXT("/Engine/Private/OculusShaders.usf"), TEXT("MainForOpenXRCubemap"), SF_Pixel);
