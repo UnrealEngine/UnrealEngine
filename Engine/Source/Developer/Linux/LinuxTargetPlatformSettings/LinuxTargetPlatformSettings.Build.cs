@@ -33,10 +33,5 @@ public class LinuxTargetPlatformSettings : ModuleRules
 			PrivateDependencyModuleNames.Add("Engine");
 			PrivateIncludePathModuleNames.Add("TextureCompressor");
 		}
-
-		if (Target.bBuildTargetDeveloperTools)
-		{
-			PrivateIncludePathModuleNames.Add("LinuxArm64TargetPlatformControls");
-		}
 	}
 }
