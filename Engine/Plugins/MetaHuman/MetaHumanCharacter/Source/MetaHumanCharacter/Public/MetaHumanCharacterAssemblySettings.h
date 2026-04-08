@@ -16,7 +16,6 @@ enum class EMetaHumanDefaultPipelineType : uint8
 	Cinematic UMETA(DisplayName = "UE Cine (Complete)"),
 	Optimized UMETA(DisplayName = "UE Optimized"),
 	UEFN UMETA(DisplayName = "UEFN Export"),
-	DCC UMETA(DisplayName = "DCC Export")
 };
 
 USTRUCT(BlueprintType)

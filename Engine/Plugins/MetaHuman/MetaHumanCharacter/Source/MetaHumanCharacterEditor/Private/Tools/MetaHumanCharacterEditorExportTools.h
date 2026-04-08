@@ -33,12 +33,15 @@ class UMetaHumanCharacterEditorDCCExportTool : public UMetaHumanCharacterEditorE
 {
 	GENERATED_BODY()
 
-protected:
-
 	//~Begin UMetaHumanCharacterEditorExportToolBase interface
+protected:
 	virtual UInteractiveToolPropertySet* CreateExportProperties() override;
 	virtual FText GetExportToolDisplayName() const override;
+
+public:
 	virtual FText GetExportButtonText() const override;
+	virtual bool CanExport(FText& OutErrorMsg) const override;
+	virtual void Export() const override;
 	//~End UMetaHumanCharacterEditorExportToolBase interface
 };
 

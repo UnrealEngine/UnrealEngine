@@ -166,15 +166,10 @@ void UMetaHumanCharacterEditorPipelineToolProperties::CopyFrom(const FMetaHumanC
 
 	DefaultAnimationSystemNameAnimBP = InAssemblySettings.AnimationSystemNameAnimBP;
 	AnimationSystemName = InAssemblySettings.AnimationSystemName;
-	ArchiveName = InAssemblySettings.ArchiveName;
 	NameOverride = InAssemblySettings.NameOverride;
 
 	CommonDirectory = InAssemblySettings.CommonDirectory;
 	RootDirectory = InAssemblySettings.RootDirectory;
-	OutputFolder = InAssemblySettings.OutputFolder;
-
-	bBakeMakeup = InAssemblySettings.bBakeMakeup;
-	bExportZipFile = InAssemblySettings.bExportZipFile;
 }
 
 void UMetaHumanCharacterEditorPipelineToolProperties::CopyTo(FMetaHumanCharacterAssemblySettings& OutAssemblySettings)
@@ -183,15 +178,10 @@ void UMetaHumanCharacterEditorPipelineToolProperties::CopyTo(FMetaHumanCharacter
 	OutAssemblySettings.PipelineType = PipelineType;
 
 	OutAssemblySettings.AnimationSystemName = AnimationSystemName;
-	OutAssemblySettings.ArchiveName = ArchiveName;
 	OutAssemblySettings.NameOverride = NameOverride;
 
 	OutAssemblySettings.CommonDirectory = CommonDirectory;
 	OutAssemblySettings.RootDirectory = RootDirectory;
-	OutAssemblySettings.OutputFolder = OutputFolder;
-
-	OutAssemblySettings.bBakeMakeup = bBakeMakeup;
-	OutAssemblySettings.bExportZipFile = bExportZipFile;
 }
 
 void UMetaHumanCharacterEditorPipelineToolProperties::UpdateSelectedPipeline()
@@ -277,13 +267,6 @@ FMetaHumanCharacterEditorBuildParameters UMetaHumanCharacterEditorPipelineToolPr
 	else if (PipelineType == EMetaHumanDefaultPipelineType::UEFN)
 	{
 		BuildParams.NameOverride = NameOverride;
-	}
-	else if (PipelineType == EMetaHumanDefaultPipelineType::DCC)
-	{
-		BuildParams.AbsoluteBuildPath = OutputFolder.Path;
-		BuildParams.NameOverride = ArchiveName;
-		BuildParams.bBakeMakeup = bBakeMakeup;
-		BuildParams.bExportZipFile = bExportZipFile;
 	}
 
 	return BuildParams;
@@ -410,37 +393,33 @@ bool UMetaHumanCharacterEditorPipelineTool::CanBuild(FText& OutErrorMsg) const
 		return false;
 	}
 
-	if (PropertyObject->PipelineType != EMetaHumanDefaultPipelineType::DCC)
+	UMetaHumanCollectionEditorPipeline* SelectedPipeline = PropertyObject->GetSelectedEditorPipeline();
+
+	if (!SelectedPipeline)
 	{
-		UMetaHumanCollectionEditorPipeline* SelectedPipeline = PropertyObject->GetSelectedEditorPipeline();
+		OutErrorMsg = LOCTEXT("NoSelectedPipeline", "Select a pipeline to assemble MetaHuman");
 
-		if (!SelectedPipeline)
+		return false;
+	}
+
+	if (!SelectedPipeline->CanBuild())
+	{
+		OutErrorMsg = LOCTEXT("CantBuildPipeline", "Selected pipeline can't be built. Please check that all values are correct and valid");
+
+		return false;
+	}
+
+	// Check if character override name is valid.
+	{
+		FName CharacterName = FName(*PropertyObject->NameOverride);
+		FText CharacterNameErrors;
+
+		if (!CharacterName.IsValidXName(CharacterNameErrors, INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS))
 		{
-			OutErrorMsg = LOCTEXT("NoSelectedPipeline", "Select a pipeline to assemble MetaHuman");
-
+			OutErrorMsg = FText::Format(LOCTEXT("CantUseCharacterNameOverride", "Invalid character name. {0}"), { CharacterNameErrors });
 			return false;
-		}
-
-		if (!SelectedPipeline->CanBuild())
-		{
-			OutErrorMsg = LOCTEXT("CantBuildPipeline", "Selected pipeline can't be built. Please check that all values are correct and valid");
-
-			return false;
-		}
-
-		// Check if character override name is valid.
-		{
-			FName CharacterName = FName(*PropertyObject->NameOverride);
-			FText CharacterNameErrors;
-
-			if (!CharacterName.IsValidXName(CharacterNameErrors, INVALID_OBJECTNAME_CHARACTERS INVALID_LONGPACKAGE_CHARACTERS))
-			{
-				OutErrorMsg = FText::Format(LOCTEXT("CantUseCharacterNameOverride", "Invalid character name. {0}"), { CharacterNameErrors });
-				return false;
-			}
 		}
 	}
-	
 
 	return true;
 }

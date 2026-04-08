@@ -47,14 +47,14 @@ struct UE_API FMetaHumanCharacterEditorBuildParameters
 	 * Absolute location where the built assets will end up in. If empty, build will unpack
 	 * assets in respect to the options set by the palette.
 	 * 
-	 * Only relevant when Pipeline type is Cinematic, Optimized or DCC
+	 * Only relevant when Pipeline type is Cinematic, Optimized
 	 */
 	UPROPERTY(BlueprintReadWrite, Category = "Build")
 	FString AbsoluteBuildPath;
 
 	/**
 	 * Optional string to be used instead of the character name for the final unpacking folder.
-	 * Only relevant when Pipeline type is Cinematic, Optimized or DCC with bExportZipFile set to true
+	 * Only relevant when Pipeline type is Cinematic, Optimized
 	 */
 	UPROPERTY(BlueprintReadWrite, Category = "Build")
 	FString NameOverride;
@@ -65,19 +65,6 @@ struct UE_API FMetaHumanCharacterEditorBuildParameters
 	 */
 	UPROPERTY(BlueprintReadWrite, Category = "Build|Default")
 	FString CommonFolderPath;
-
-	/**
-	 * Whether or not to bake makeup in the face textures when exporting to DCC
-	 */
-	UPROPERTY(BlueprintReadWrite, Category = "Build|DCC")
-	bool bBakeMakeup = true;
-
-	/**
-	 * When PipelineType is DCC, export a zip file instead of a folder.
-	 * Use NameOverride to change the name of the zip file. By default, it will use the character name.
-	 */
-	UPROPERTY(BlueprintReadWrite, Category = "Build|DCC")
-	bool bExportZipFile = false;
 
 	/**
 	 * If disabled, won't run validation of wardrobe items, allowing potentially incompatible items

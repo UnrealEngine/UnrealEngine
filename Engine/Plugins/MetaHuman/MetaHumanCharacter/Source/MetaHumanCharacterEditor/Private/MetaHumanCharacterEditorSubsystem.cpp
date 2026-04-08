@@ -2134,54 +2134,41 @@ void UMetaHumanCharacterEditorSubsystem::BuildMetaHuman(UMetaHumanCharacter* InC
 		return;
 	}
 
-	if (InParams.PipelineType == EMetaHumanDefaultPipelineType::DCC)
+	FMetaHumanCharacterEditorBuildParameters DefaultBuildParams = InParams;
+
+	if (DefaultBuildParams.PipelineOverride == nullptr)
 	{
-		FMetaHumanCharacterEditorDCCExportParameters DDCExportParams;
-		DDCExportParams.OutputFolderPath = InParams.AbsoluteBuildPath;
-		DDCExportParams.bBakeFaceMakeup = InParams.bBakeMakeup;
-		DDCExportParams.bExportZipFile = InParams.bExportZipFile;
-		DDCExportParams.ArchiveName = InParams.NameOverride;
-
-		FMetaHumanCharacterEditorDCCExport::ExportCharacterForDCC(InCharacter, DDCExportParams);
-	}
-	else
-	{	
-		FMetaHumanCharacterEditorBuildParameters DefaultBuildParams = InParams;
-
-		if (DefaultBuildParams.PipelineOverride == nullptr)
+		TSoftClassPtr<UMetaHumanCollectionPipeline> PipelineClass = FMetaHumanCharacterEditorBuild::GetDefaultPipelineClass(InParams.PipelineType, InParams.PipelineQuality);
+		if (!PipelineClass.IsNull())
 		{
-			TSoftClassPtr<UMetaHumanCollectionPipeline> PipelineClass = FMetaHumanCharacterEditorBuild::GetDefaultPipelineClass(InParams.PipelineType, InParams.PipelineQuality);
-			if (!PipelineClass.IsNull())
-			{
-				DefaultBuildParams.PipelineOverride = NewObject<UMetaHumanCollectionPipeline>(InCharacter, PipelineClass.LoadSynchronous());
-			}
-			else
-			{
-				const FString PipelineTypeStr = StaticEnum<EMetaHumanDefaultPipelineType>()->GetAuthoredNameStringByValue((int64) InParams.PipelineType);
-				const FString QualityStr = StaticEnum<EMetaHumanQualityLevel>()->GetAuthoredNameStringByValue((int64) InParams.PipelineQuality);
-				UE_LOGFMT(LogMetaHumanCharacterEditor,
-						  Error,
-						  "Failed to build MetaHuman Character '{Character}: Default pipeline not found for type '{Pipeline}' and quality '{Quality}'",
-						  InCharacter->GetName(),
-						  PipelineTypeStr,
-						  QualityStr);
-				return;
-			}
+			DefaultBuildParams.PipelineOverride = NewObject<UMetaHumanCollectionPipeline>(InCharacter, PipelineClass.LoadSynchronous());
 		}
-
-		FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(InCharacter, DefaultBuildParams);
-
-		// Reinit Animation for MH Actor
-		if (AMetaHumanInvisibleDrivingActor* InvisibleActor = GetInvisibleDrivingActor(InCharacter))
+		else
 		{
-			if (USkeletalMeshComponent* SkelMeshComponent = InvisibleActor->GetSkeletalMeshComponent())
-			{
-				ForEachCharacterActor(CharacterDataMap[InCharacter], [SkelMeshComponent](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
-									  {
-										  Actor->SetDrivingSkeletalMesh(SkelMeshComponent);
-										  Actor->ReinitAnimation();
-									  });
-			}
+			const FString PipelineTypeStr = StaticEnum<EMetaHumanDefaultPipelineType>()->GetAuthoredNameStringByValue((int64) InParams.PipelineType);
+			const FString QualityStr = StaticEnum<EMetaHumanQualityLevel>()->GetAuthoredNameStringByValue((int64) InParams.PipelineQuality);
+			UE_LOGFMT(LogMetaHumanCharacterEditor,
+					  Error,
+					  "Failed to build MetaHuman Character '{Character}: Default pipeline not found for type '{Pipeline}' and quality '{Quality}'",
+					  InCharacter->GetName(),
+					  PipelineTypeStr,
+					  QualityStr);
+			return;
+		}
+	}
+
+	FMetaHumanCharacterEditorBuild::BuildMetaHumanCharacter(InCharacter, DefaultBuildParams);
+
+	// Reinit Animation for MH Actor
+	if (AMetaHumanInvisibleDrivingActor* InvisibleActor = GetInvisibleDrivingActor(InCharacter))
+	{
+		if (USkeletalMeshComponent* SkelMeshComponent = InvisibleActor->GetSkeletalMeshComponent())
+		{
+			ForEachCharacterActor(CharacterDataMap[InCharacter], [SkelMeshComponent](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
+								  {
+									  Actor->SetDrivingSkeletalMesh(SkelMeshComponent);
+									  Actor->ReinitAnimation();
+								  });
 		}
 	}
 }
