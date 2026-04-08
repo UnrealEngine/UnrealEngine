@@ -48,6 +48,15 @@ public:
 	virtual UTakeRecorderSources* CopySources(ULevelSequence* FromSequence, ULevelSequence* ToSequence) = 0;
 
 	/**
+	 * Copies the given sources onto the given sequence. This will replace any sources already on ToSequence.
+	 *
+	 * @param InSources     The sources to copy.
+	 * @param ToSequence    The sequence to copy sources to.
+	 * @return Pointer to the newly copied Sources object, or nullptr if nothing was copied.
+	 */
+	virtual UTakeRecorderSources* CopySources(UTakeRecorderSources* InSources, ULevelSequence* ToSequence) = 0;
+
+	/**
 	 * Returns the UTakeRecorderSources associated with the given level sequence, or nullptr if none exist.
 	 *
 	 * @param InSequence  The sequence to look up.

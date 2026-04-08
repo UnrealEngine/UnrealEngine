@@ -37,6 +37,23 @@ UTakeRecorderSources* UTakeRecorderSourcesManagerImpl::CopySources(ULevelSequenc
 	return nullptr;
 }
 
+UTakeRecorderSources* UTakeRecorderSourcesManagerImpl::CopySources(UTakeRecorderSources* InSources, ULevelSequence* ToSequence)
+{
+	if (!IsValid(ToSequence))
+	{
+		return nullptr;
+	}
+
+#if WITH_EDITOR
+	// when in Editor, ensure they are added to the metadata, overwriting anything thats already there.
+	return ToSequence->CopyMetaData<UTakeRecorderSources>(InSources);
+#else // WITH_EDITOR
+	UTakeRecorderSources* CopiedSources = DuplicateObject(InSources, ToSequence);
+	RuntimeSources.Add(ToSequence, CopiedSources);
+	return CopiedSources;
+#endif // WITH_EDITOR
+}
+
 UTakeRecorderSources* UTakeRecorderSourcesManagerImpl::FindSources(const ULevelSequence* InSequence) const
 {
 	if (!IsValid(InSequence))

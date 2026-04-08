@@ -30,6 +30,7 @@ public:
 
 	//~ Begin ITakeRecorderSourcesManager
 	virtual UTakeRecorderSources* CopySources(ULevelSequence* FromSequence, ULevelSequence* ToSequence) override;
+	virtual UTakeRecorderSources* CopySources(UTakeRecorderSources* InSources, ULevelSequence* ToSequence) override;
 	virtual UTakeRecorderSources* FindSources(const ULevelSequence* InSequence) const override;
 	virtual UTakeRecorderSources* FindOrAddSources(ULevelSequence* InSequence) override;
 	virtual bool HasSources(const ULevelSequence* InSequence) const override;
