@@ -73,6 +73,11 @@ namespace Private
 
 		}
 
+		virtual void OnAllKnownItemsAvailableImplementation() override
+		{
+
+		}
+
 	protected:
 
 		// Incrementing the epoch silently invalidates all in-flight callbacks:

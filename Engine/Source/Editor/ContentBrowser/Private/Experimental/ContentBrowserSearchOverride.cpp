@@ -51,7 +51,17 @@ FInternalApiWrapper& ICBSearchOverrideInstance::GetInternalApi()
 void FInternalApiWrapper::OnFilteringReset()
 {
 	PublishedResults.Reset();
+	bAllKnownItemsAvailableNotified = false;
 	Instance.OnFilteringResetImplementation();
+}
+
+void FInternalApiWrapper::OnAllKnownItemsAvailable()
+{
+	if (!bAllKnownItemsAvailableNotified)
+	{
+		bAllKnownItemsAvailableNotified = true;
+		Instance.OnAllKnownItemsAvailableImplementation();
+	}
 }
 
 } // namespace UE::Editor::ContentBrowser::Extension

@@ -2701,6 +2701,11 @@ void SAssetView::ProcessItemsPendingFilter(const double TickStartTime)
 
 			FilterResults.Append(MoveTemp(AssetSearchOverride->GetInternalApi().PublishedResults));
 			AssetSearchOverride->GetInternalApi().PublishedResults.Reset();
+
+			if (!Items->HasItemsPendingFilter())
+			{
+				AssetSearchOverride->GetInternalApi().OnAllKnownItemsAvailable();
+			}
 		}
 	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
@@ -4434,7 +4439,7 @@ void SAssetView::SortList(bool bSyncToSelection)
 		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 		if (AssetSearchOverride.IsValid() && AssetSearchOverride->IsOverrideActive())
 		{
-			// Do nothing a the moment
+			AssetSearchOverride->SortItemList(FilteredAssetItems);
 		}
 		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 		else

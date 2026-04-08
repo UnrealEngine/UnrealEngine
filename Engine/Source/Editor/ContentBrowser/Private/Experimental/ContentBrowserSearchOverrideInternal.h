@@ -18,6 +18,7 @@ namespace UE::Editor::ContentBrowser::Extension
 		{}
 
 		void OnFilteringReset();
+		void OnAllKnownItemsAvailable();
 
 		/** Fires when the override is toggled on or off. */
 		FSimpleMulticastDelegate OnOverrideActiveChanged;
@@ -30,6 +31,8 @@ namespace UE::Editor::ContentBrowser::Extension
 
 		/** Results set by PublishResults(); consumed by the asset view on the next tick. */
 		TArray<TSharedPtr<FAssetViewItem>> PublishedResults;
+
+		bool bAllKnownItemsAvailableNotified = false;
 
 	private:
 		ICBSearchOverrideInstance& Instance;

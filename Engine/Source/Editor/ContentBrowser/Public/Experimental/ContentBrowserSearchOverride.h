@@ -54,7 +54,6 @@ namespace UE::Editor::ContentBrowser::Extension
 		 */
 		virtual void OnItemsAvailable(TArrayView<const TSharedPtr<FAssetViewItem>> Items) = 0;
 
-
 		virtual void SortItemList(TArrayView<TSharedPtr<FAssetViewItem>> Items) = 0;
 
 		/**
@@ -81,6 +80,11 @@ namespace UE::Editor::ContentBrowser::Extension
 		 * Override to reset any pending state before new items start arriving.
 		 */
 		virtual void OnFilteringResetImplementation() = 0;
+
+		/**
+		 * Called when the extension has received all the known items that it has to process.
+		 */
+		virtual void OnAllKnownItemsAvailableImplementation() = 0;
 
 	private:
 		bool bIsOverrideActive = false;
