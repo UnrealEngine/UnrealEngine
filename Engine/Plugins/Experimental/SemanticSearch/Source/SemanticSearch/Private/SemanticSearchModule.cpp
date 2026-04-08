@@ -150,11 +150,9 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 		--IndexingTotal;
 		UpdateProgressNotification();
 
-		if (IndexingCompleted + IndexingFailed >= IndexingTotal && GEditor)
+		if (IndexingCompleted + IndexingFailed >= IndexingTotal)
 		{
-			GEditor->GetTimerManager()->SetTimer(DismissTimerHandle,
-				FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::DismissProgressNotification),
-				5.0f, /*bLoop=*/false);
+			DismissProgressNotification();
 		}
 	}
 }
