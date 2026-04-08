@@ -1812,10 +1812,8 @@ template<typename ElementType, typename KeyFuncs, typename Allocator>
 	return !TSETPRIVATEFRIEND::LegacyCompareEqual(A, B);
 }
 
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<               UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<const          UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<      volatile UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
-template <typename ElementType, typename KeyFuncs, typename Allocator> struct TIsTSet<const volatile UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>> { enum { Value = true }; };
+template <typename ElementType, typename KeyFuncs, typename Allocator>
+inline constexpr bool TIsTSet_V<UE_TCOMPACT_SET<ElementType, KeyFuncs, Allocator>> = true;
 
 #undef TSETPRIVATEFRIEND
 #undef UE_TCOMPACT_SET_ARRAY_VIEW_ENABLED

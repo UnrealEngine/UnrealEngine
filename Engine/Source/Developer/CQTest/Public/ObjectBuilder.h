@@ -73,11 +73,11 @@ public:
 		{
 			TrySet(FindFProperty<FArrayProperty>(Object->GetClass(), InPropertyName));
 		}
-		else if constexpr (TIsTMap<Raw>::Value)
+		else if constexpr (TIsTMap_V<Raw>)
 		{
 			TrySet(FindFProperty<FMapProperty>(Object->GetClass(), InPropertyName));
 		}
-		else if constexpr (TIsTSet<Raw>::Value)
+		else if constexpr (TIsTSet_V<Raw>)
 		{
 			TrySet(FindFProperty<FSetProperty>(Object->GetClass(), InPropertyName));
 		}
@@ -194,14 +194,14 @@ private:
 				return IsCompatibleWith<typename Raw::ElementType>(*AsProperty->Inner);
 			}
 		}
-		else if constexpr (TIsTSet<Raw>::Value)
+		else if constexpr (TIsTSet_V<Raw>)
 		{
 			if (auto AsProperty = CastField<FSetProperty>(&Prop))
 			{
 				return IsCompatibleWith<typename Raw::ElementType>(*AsProperty->ElementProp);
 			}
 		}
-		else if constexpr (TIsTMap<Raw>::Value)
+		else if constexpr (TIsTMap_V<Raw>)
 		{
 			if (auto AsProperty = CastField<FMapProperty>(&Prop))
 			{

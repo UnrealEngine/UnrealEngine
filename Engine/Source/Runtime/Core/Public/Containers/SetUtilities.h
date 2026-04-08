@@ -14,9 +14,20 @@
 #define UE_SET_UNHASH_THRESHOLD_CALCULATE_KEY 32
 
 /**
- * Traits class which determines whether or not a type is a TSet.
+ * Traits which determine whether or not a type is a TSet.
  */
-template <typename T> struct TIsTSet { enum { Value = false }; };
+template <typename T>
+inline constexpr bool TIsTSet_V = false;
+
+template <typename T> inline constexpr bool TIsTSet_V<const          T> = TIsTSet_V<T>;
+template <typename T> inline constexpr bool TIsTSet_V<      volatile T> = TIsTSet_V<T>;
+template <typename T> inline constexpr bool TIsTSet_V<const volatile T> = TIsTSet_V<T>;
+
+template <typename T>
+struct TIsTSet
+{
+	static inline constexpr bool Value = TIsTSet_V<T>;
+};
 
 /**
  * The base KeyFuncs type with some useful definitions for all KeyFuncs; meant to be derived from instead of used directly.

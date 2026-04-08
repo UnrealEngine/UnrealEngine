@@ -210,7 +210,7 @@ namespace PCG
 			return TypedDesc;
 		}
 
-		template <typename Container> requires (TIsTSet<Container>::Value == true)
+		template <typename Container> requires (TIsTSet_V<Container>)
 		const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc()
 		{
 			using T = typename Container::ElementType;
@@ -225,7 +225,7 @@ namespace PCG
 			return TypedDesc;
 		}
 
-		template<typename Container> requires (TIsTMap<Container>::Value == true)
+		template<typename Container> requires (TIsTMap_V<Container>)
 		const FPCGMetadataAttributeDesc& GetDefaultAttributeDesc()
 		{
 			using KeyType = typename TMapTypeExtractor<Container>::KeyType;
@@ -293,7 +293,7 @@ namespace PCG
 				&& IsSameType<T>(Desc.ValueType, Desc.ValueTypeObject);
 		}
 
-		template <typename Container> requires (TIsTSet<Container>::Value == true)
+		template <typename Container> requires (TIsTSet_V<Container>)
 		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
 		{
 			using T = typename Container::ElementType;
@@ -302,7 +302,7 @@ namespace PCG
 				&& IsSameType<T>(Desc.ValueType, Desc.ValueTypeObject);
 		}
 
-		template<typename Container> requires (TIsTMap<Container>::Value == true)
+		template<typename Container> requires (TIsTMap_V<Container>)
 		bool IsEquivalentDesc(const FPCGMetadataAttributeDesc& Desc)
 		{
 			using KeyType = typename TMapTypeExtractor<Container>::KeyType;
