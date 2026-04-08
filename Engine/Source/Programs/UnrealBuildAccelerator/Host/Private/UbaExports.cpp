@@ -1241,11 +1241,8 @@ extern "C"
 						cinfo.workDir = coordinatorWorkDir.data;
 						cinfo.binariesDir = binariesDir.data;
 
-						coordinatorTable->GetValueAsString(cinfo.pool, TC("Pool"));
-						UBA_ASSERT(cinfo.pool);
-
-						cinfo.maxCoreCount = 500;
-						coordinatorTable->GetValueAsU32(cinfo.maxCoreCount, TC("MaxCoreCount"));
+						u32 maxCoreCount = 0;
+						coordinatorTable->GetValueAsU32(maxCoreCount, TC("MaxCoreCount"));
 
 						cinfo.logging = false;
 						coordinatorTable->GetValueAsBool(cinfo.logging, TC("Log"));
@@ -1254,8 +1251,10 @@ extern "C"
 						if (coordinatorTable->GetValueAsString(uri, TC("Uri")))
 							uba::SetEnvironmentVariableW(TC("UE_HORDE_URL"), uri);
 
-						if (!ubaInstance->coordinator.Create(logger, coordinatorName, cinfo, *networkServer->backend, *networkServer, scheduler))
+						if (!ubaInstance->coordinator.Create(logger, coordinatorName, cinfo, *networkServer->backend, *networkServer, sessionServer->GetTrace(), 0))
 							return;
+						ubaInstance->coordinator.SetScheduler(scheduler);
+						ubaInstance->coordinator.RequestHelpers(maxCoreCount);
 					}
 				}
 			};

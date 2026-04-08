@@ -8,11 +8,7 @@ namespace uba
 	{
 		const tchar* workDir = nullptr;
 		const tchar* binariesDir = nullptr;
-
-		// TODO: This is very horde specific.. maybe all these parameters should be a string or something
-		const tchar* pool = nullptr;
 		u32 maxCoreCount = 0;
-
 		bool logging = false;
 	};
 
@@ -25,6 +21,9 @@ namespace uba
 
 		using UpdateStatusCallback = void(void* userData, const tchar* status);
 		virtual void SetUpdateStatusCallback(UpdateStatusCallback* callback, void* userData) {}
+
+		virtual bool RequestCacheServer(tchar* outEndpoint, u32 outEndpointCapacity, Guid& outSessionKey, bool& outWriteAccess) { return false; }
+
 	};
 
 	// This is how the function signatures creating/destroying the coordinator module needs to exported

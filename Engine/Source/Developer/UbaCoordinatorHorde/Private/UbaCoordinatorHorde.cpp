@@ -56,6 +56,23 @@ public:
 		#endif
 	}
 
+	virtual bool RequestCacheServer(uba::tchar* outEndpoint, uba::u32 outEndpointCapacity, uba::Guid& outSessionKey, bool& outWriteAccess) override
+	{
+		#if PLATFORM_WINDOWS
+		FString Endpoint;
+		FString SessionKey;
+		bool bWriteAccess;
+		if (!m_manager.RequestCacheServer(Endpoint, SessionKey, bWriteAccess))
+			return false;
+		memcpy(outEndpoint, *Endpoint, (Endpoint.Len()+1)*sizeof(uba::tchar));
+		FString::ToHexBlob(SessionKey, (uint8*)&outSessionKey, sizeof(uba::Guid));
+		outWriteAccess = bWriteAccess;
+		return true;
+		#else
+		return false;
+		#endif
+	}
+
 	FUbaHordeAgentManager m_manager;
 };
 
@@ -87,12 +104,7 @@ extern "C"
 		FHttpModule::Get();
 		FDesktopPlatformModule::TryGet();
 
-		auto coordinator = new CoordinatorHorde(info.workDir, info.binariesDir);
-		auto& m = coordinator->m_manager;
-		//m.SetPool(info.pool);
-		m.SetTargetCoreCount(info.maxCoreCount);
-
-		return coordinator;
+		return new CoordinatorHorde(info.workDir, info.binariesDir);
 	}
 
 	UBA_EXPORT void UbaDestroyCoordinator(uba::Coordinator* coordinator)

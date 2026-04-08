@@ -24,7 +24,7 @@ namespace uba
 	class CoordinatorWrapper
 	{
 	public:
-		bool Create(Logger& logger, const tchar* coordinatorType, const CoordinatorCreateInfo& info, NetworkBackend& networkBackend, NetworkServer& networkServer, Scheduler* scheduler = nullptr)
+		bool Create(Logger& logger, const tchar* coordinatorType, const CoordinatorCreateInfo& info, NetworkBackend& networkBackend, NetworkServer& networkServer, Trace& trace, u32 traceRow = 10)
 		{
 			UbaCreateCoordinatorFunc* createCoordinator = nullptr;
 
@@ -59,26 +59,11 @@ namespace uba
 			if (!m_coordinator)
 				return false;
 
-			m_loopCoordinator.Create(EventResetType_Manual);
-			m_networkBackend = &networkBackend;
-			m_networkServer = &networkServer;
-			m_scheduler = scheduler;
-
-			if (m_scheduler)
-				m_scheduler->GetSession().GetTrace().StatusUpdate(0, 1, ToView(coordinatorType), LogEntryType_Info, {});
-
-			m_coordinatorThread.Start([this, mcc = info.maxCoreCount]() { ThreadUpdate(mcc); return 0; }, TC("UbaCoordWrap"));
-
-			return true;
-		}
-
-		void ThreadUpdate(u32 maxCoreCount)
-		{
+			m_traceRow = traceRow;
 			m_coordinator->SetUpdateStatusCallback([](void* userData, const tchar* status)
 				{
 					auto& cw = *(CoordinatorWrapper*)userData;
-					if (cw.m_scheduler)
-						cw.m_scheduler->GetSession().GetTrace().StatusUpdate(0, 6, ToView(status), LogEntryType_Info, {});
+					cw.m_trace->StatusUpdate(cw.m_traceRow, 6, ToView(status), LogEntryType_Info, {});
 				}, this);
 
 			m_coordinator->SetAddClientCallback([](void* userData, const tchar* ip, u16 port, const tchar* crypto)
@@ -87,23 +72,66 @@ namespace uba
 					return cw.m_networkServer->AddClient(*cw.m_networkBackend, ip, port);
 				}, this);
 
+			m_networkBackend = &networkBackend;
+			m_networkServer = &networkServer;
+			m_trace = &trace;
+			m_trace->StatusUpdate(m_traceRow, 1, ToView(coordinatorType), LogEntryType_Info, {});
+
+			if (info.maxCoreCount)
+				RequestHelpers(info.maxCoreCount);
+			return true;
+		}
+
+		bool IsCreated()
+		{
+			return m_coordinator != nullptr;
+		}
+
+		void SetScheduler(Scheduler* scheduler)
+		{
+			m_scheduler = scheduler;
+		}
+
+		bool RequestCacheServer(StringBufferBase& outEndpoint, Guid& outSessionKey, bool& outWriteAccess)
+		{
+			UBA_ASSERT(m_coordinator);
+			if (!m_coordinator->RequestCacheServer(outEndpoint.data, outEndpoint.capacity, outSessionKey, outWriteAccess))
+				return false;
+			outEndpoint.count = TStrlen(outEndpoint.data);
+			return true;
+		}
+
+		bool RequestHelpers(u32 maxCoreCount)
+		{
+			if (m_loopCoordinator.IsCreated())
+				return false;
+			m_loopCoordinator.Create(EventResetType_Manual);
+			m_coordinatorThread.Start([this, mcc = maxCoreCount]() { ThreadUpdate(mcc); return 0; }, TC("UbaCoordWrap"));
+			return true;
+		}
+
+		void ThreadUpdate(u32 maxCoreCount)
+		{
 			do
 			{
 				u32 coreCount = maxCoreCount;
 				if (m_scheduler)
 					coreCount = Min(m_scheduler->GetProcessCountThatCanRunRemotelyNow(), maxCoreCount);
 
-				m_coordinator->SetTargetCoreCount(coreCount);
+				m_coordinator->SetTargetCoreCount(coreCount); // Need to be called all the time to request more helpers
 			}
-			while (!m_loopCoordinator.IsSet(3000));
+			while (!m_loopCoordinator.IsSet(2000));
 		}
 
 		void Destroy()
 		{
 			if (!m_coordinator)
 				return;
-			m_loopCoordinator.Set();
-			m_coordinatorThread.Wait();
+			if (m_loopCoordinator.IsCreated())
+			{
+				m_loopCoordinator.Set();
+				m_coordinatorThread.Wait();
+			}
 			m_destroyCoordinator(m_coordinator);
 			m_coordinator = nullptr;
 		}
@@ -111,9 +139,11 @@ namespace uba
 		Coordinator* m_coordinator = nullptr;
 		NetworkBackend* m_networkBackend = nullptr;
 		NetworkServer* m_networkServer = nullptr;
+		Trace* m_trace;
 		Scheduler* m_scheduler = nullptr;
 		UbaDestroyCoordinatorFunc* m_destroyCoordinator = nullptr;
 		Event m_loopCoordinator;
 		Thread m_coordinatorThread;
+		u32 m_traceRow = 0;
 	};
 }

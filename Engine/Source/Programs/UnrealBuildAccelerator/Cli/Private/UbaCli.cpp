@@ -1464,12 +1464,11 @@ namespace uba
 					cinfo.workDir = coordinatorWorkDir.data;
 					cinfo.binariesDir = binariesDir.data;
 
-					// TODO: This is very horde specific.. maybe all these parameters should be a string or something
-					cinfo.pool = coordinatorPool.c_str();
-					cinfo.maxCoreCount = 1;
 					cinfo.logging = false;
-					if (!coordinator.Create(logger, coordinatorName.c_str(), cinfo, networkBackend, networkServer, scheduler))
+					if (!coordinator.Create(logger, coordinatorName.c_str(), cinfo, networkBackend, networkServer, sessionServer.GetTrace()))
 						return false;
+					coordinator.SetScheduler(scheduler);
+					coordinator.RequestHelpers(1);
 					return true;
 				};
 			destroyCoordinator = [&]() { coordinator.Destroy(); };
