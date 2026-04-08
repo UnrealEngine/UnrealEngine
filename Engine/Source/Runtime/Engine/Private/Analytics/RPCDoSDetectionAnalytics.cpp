@@ -181,64 +181,64 @@ void FRPCDoSAnalyticsData::SendAnalytics()
 			}
 		}
 
-		UE_LOGF(LogNet, Log, "RPCDosDetection Analytics:");
+		UE_LOG(LogNet, Log, TEXT("RPCDosDetection Analytics:"));
 
-		UE_LOGF(LogNet, Log, " - MaxSeverityIndex: %i", MaxSeverityIndex);
-		UE_LOGF(LogNet, Log, " - MaxSeverityCategory: %ls", *MaxSeverityCategory);
-		UE_LOGF(LogNet, Log, " - MaxAnalyticsSeverityIndex: %i", MaxAnalyticsSeverityIndex);
-		UE_LOGF(LogNet, Log, " - MaxAnalyticsSeverityCategory: %ls", *MaxAnalyticsSeverityCategory);
-		UE_LOGF(LogNet, Log, " - RPCs: %i", RPCTrackingAnalytics.Num());
+		UE_LOG(LogNet, Log, TEXT(" - MaxSeverityIndex: %i"), MaxSeverityIndex);
+		UE_LOG(LogNet, Log, TEXT(" - MaxSeverityCategory: %s"), *MaxSeverityCategory);
+		UE_LOG(LogNet, Log, TEXT(" - MaxAnalyticsSeverityIndex: %i"), MaxAnalyticsSeverityIndex);
+		UE_LOG(LogNet, Log, TEXT(" - MaxAnalyticsSeverityCategory: %s"), *MaxAnalyticsSeverityCategory);
+		UE_LOG(LogNet, Log, TEXT(" - RPCs: %i"), RPCTrackingAnalytics.Num());
 
 		// NOTE: Game thread CPU must be in analytics, even if GTrackGameThreadCPUUsage == 0, as it's used for filtering.
 		for (int32 RPCIdx=0; RPCIdx<RPCTrackingAnalytics.Num(); RPCIdx++)
 		{
 			const FRPCAnalytics& CurRPC = *RPCTrackingAnalytics[RPCIdx].Get();
 
-			UE_LOGF(LogNet, Log, "  - RPC[%i]:", RPCIdx);
-			UE_LOGF(LogNet, Log, "   - Name: %ls", *CurRPC.RPCName.ToString());
-			UE_LOGF(LogNet, Log, "   - MaxCountPerSec: %i", CurRPC.MaxCountPerSec);
-			UE_LOGF(LogNet, Log, "   - MaxTimePerSec: %f", CurRPC.MaxTimePerSec);
-			UE_LOGF(LogNet, Log, "   - MaxTimeGameThreadCPU: %i", CurRPC.MaxTimeGameThreadCPU);
-			UE_LOGF(LogNet, Log, "   - MaxSinglePacketRPCTime: %f", CurRPC.MaxSinglePacketRPCTime);
-			UE_LOGF(LogNet, Log, "   - SinglePacketRPCCount: %i", CurRPC.SinglePacketRPCCount);
-			UE_LOGF(LogNet, Log, "   - SinglePacketGameThreadCPU: %i", CurRPC.SinglePacketGameThreadCPU);
-			UE_LOGF(LogNet, Log, "   - BlockedCount: %i", CurRPC.BlockedCount);
-			UE_LOGF(LogNet, Log, "   - PlayerIP: %ls", *CurRPC.PlayerIP);
-			UE_LOGF(LogNet, Log, "   - PlayerUID: %ls", *CurRPC.PlayerUID);
+			UE_LOG(LogNet, Log, TEXT("  - RPC[%i]:"), RPCIdx);
+			UE_LOG(LogNet, Log, TEXT("   - Name: %s"), *CurRPC.RPCName.ToString());
+			UE_LOG(LogNet, Log, TEXT("   - MaxCountPerSec: %i"), CurRPC.MaxCountPerSec);
+			UE_LOG(LogNet, Log, TEXT("   - MaxTimePerSec: %f"), CurRPC.MaxTimePerSec);
+			UE_LOG(LogNet, Log, TEXT("   - MaxTimeGameThreadCPU: %i"), CurRPC.MaxTimeGameThreadCPU);
+			UE_LOG(LogNet, Log, TEXT("   - MaxSinglePacketRPCTime: %f"), CurRPC.MaxSinglePacketRPCTime);
+			UE_LOG(LogNet, Log, TEXT("   - SinglePacketRPCCount: %i"), CurRPC.SinglePacketRPCCount);
+			UE_LOG(LogNet, Log, TEXT("   - SinglePacketGameThreadCPU: %i"), CurRPC.SinglePacketGameThreadCPU);
+			UE_LOG(LogNet, Log, TEXT("   - BlockedCount: %i"), CurRPC.BlockedCount);
+			UE_LOG(LogNet, Log, TEXT("   - PlayerIP: %s"), *CurRPC.PlayerIP);
+			UE_LOG(LogNet, Log, TEXT("   - PlayerUID: %s"), *CurRPC.PlayerUID);
 		}
 
-		UE_LOGF(LogNet, Log, " - FilteredRPCs: %i (bOverrideRPCThresholds: %i)", FilteredRPCs.Num(), (int32)bOverrideRPCThresholds);
+		UE_LOG(LogNet, Log, TEXT(" - FilteredRPCs: %i (bOverrideRPCThresholds: %i)"), FilteredRPCs.Num(), (int32)bOverrideRPCThresholds);
 
 		for (int32 RPCIdx=0; RPCIdx<FilteredRPCs.Num(); RPCIdx++)
 		{
 			const FRPCAnalytics& CurRPC = *FilteredRPCs[RPCIdx].Get();
 
-			UE_LOGF(LogNet, Log, "  - FilteredRPC[%i]:", RPCIdx);
-			UE_LOGF(LogNet, Log, "   - Name: (*) %ls", *CurRPC.RPCName.ToString());
-			UE_LOGF(LogNet, Log, "   - MaxCountPerSec: %i", CurRPC.MaxCountPerSec);
-			UE_LOGF(LogNet, Log, "   - MaxTimePerSec: %f", CurRPC.MaxTimePerSec);
-			UE_LOGF(LogNet, Log, "   - MaxTimeGameThreadCPU: %i", CurRPC.MaxTimeGameThreadCPU);
-			UE_LOGF(LogNet, Log, "   - MaxSinglePacketRPCTime: %f", CurRPC.MaxSinglePacketRPCTime);
-			UE_LOGF(LogNet, Log, "   - SinglePacketRPCCount: %i", CurRPC.SinglePacketRPCCount);
-			UE_LOGF(LogNet, Log, "   - SinglePacketGameThreadCPU: %i", CurRPC.SinglePacketGameThreadCPU);
-			UE_LOGF(LogNet, Log, "   - BlockedCount: %i", CurRPC.BlockedCount);
-			UE_LOGF(LogNet, Log, "   - PlayerIP: %ls", *CurRPC.PlayerIP);
-			UE_LOGF(LogNet, Log, "   - PlayerUID: %ls", *CurRPC.PlayerUID);
+			UE_LOG(LogNet, Log, TEXT("  - FilteredRPC[%i]:"), RPCIdx);
+			UE_LOG(LogNet, Log, TEXT("   - Name: (*) %s"), *CurRPC.RPCName.ToString());
+			UE_LOG(LogNet, Log, TEXT("   - MaxCountPerSec: %i"), CurRPC.MaxCountPerSec);
+			UE_LOG(LogNet, Log, TEXT("   - MaxTimePerSec: %f"), CurRPC.MaxTimePerSec);
+			UE_LOG(LogNet, Log, TEXT("   - MaxTimeGameThreadCPU: %i"), CurRPC.MaxTimeGameThreadCPU);
+			UE_LOG(LogNet, Log, TEXT("   - MaxSinglePacketRPCTime: %f"), CurRPC.MaxSinglePacketRPCTime);
+			UE_LOG(LogNet, Log, TEXT("   - SinglePacketRPCCount: %i"), CurRPC.SinglePacketRPCCount);
+			UE_LOG(LogNet, Log, TEXT("   - SinglePacketGameThreadCPU: %i"), CurRPC.SinglePacketGameThreadCPU);
+			UE_LOG(LogNet, Log, TEXT("   - BlockedCount: %i"), CurRPC.BlockedCount);
+			UE_LOG(LogNet, Log, TEXT("   - PlayerIP: %s"), *CurRPC.PlayerIP);
+			UE_LOG(LogNet, Log, TEXT("   - PlayerUID: %s"), *CurRPC.PlayerUID);
 		}
 
-		UE_LOGF(LogNet, Log, " - MaxPlayerSeverity: %i", MaxPlayerSeverity.Num());
+		UE_LOG(LogNet, Log, TEXT(" - MaxPlayerSeverity: %i"), MaxPlayerSeverity.Num());
 
 		for (int32 SevIdx=0; SevIdx<MaxPlayerSeverity.Num(); SevIdx++)
 		{
 			const FMaxRPCDoSEscalation& CurSev = MaxPlayerSeverity[SevIdx];
 
-			UE_LOGF(LogNet, Log, "  - MaxPlayerSeverity[%i]:", SevIdx);
-			UE_LOGF(LogNet, Log, "   - PlayerIP: %ls", *CurSev.PlayerIP);
-			UE_LOGF(LogNet, Log, "   - PlayerUID: %ls", *CurSev.PlayerUID);
-			UE_LOGF(LogNet, Log, "   - MaxSeverityIndex: %i", CurSev.MaxSeverityIndex);
-			UE_LOGF(LogNet, Log, "   - MaxSeverityCategory: %ls", *CurSev.MaxSeverityCategory);
-			UE_LOGF(LogNet, Log, "   - MaxAnalyticsSeverityIndex: %i", CurSev.MaxAnalyticsSeverityIndex);
-			UE_LOGF(LogNet, Log, "   - MaxAnalyticsSeverityCategory: %ls", *CurSev.MaxAnalyticsSeverityCategory);
+			UE_LOG(LogNet, Log, TEXT("  - MaxPlayerSeverity[%i]:"), SevIdx);
+			UE_LOG(LogNet, Log, TEXT("   - PlayerIP: %s"), *CurSev.PlayerIP);
+			UE_LOG(LogNet, Log, TEXT("   - PlayerUID: %s"), *CurSev.PlayerUID);
+			UE_LOG(LogNet, Log, TEXT("   - MaxSeverityIndex: %i"), CurSev.MaxSeverityIndex);
+			UE_LOG(LogNet, Log, TEXT("   - MaxSeverityCategory: %s"), *CurSev.MaxSeverityCategory);
+			UE_LOG(LogNet, Log, TEXT("   - MaxAnalyticsSeverityIndex: %i"), CurSev.MaxAnalyticsSeverityIndex);
+			UE_LOG(LogNet, Log, TEXT("   - MaxAnalyticsSeverityCategory: %s"), *CurSev.MaxAnalyticsSeverityCategory);
 		}
 
 

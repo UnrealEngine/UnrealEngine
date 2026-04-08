@@ -139,7 +139,7 @@ bool FRPCDoSState::HasHitQuota_Count(const FRPCDoSCounters(&PerPeriodHistory)[16
 	bool bReturnVal = EscalateQuotaRPCsPerFrame > 0 && InFrameCounter.RPCCounter >= EscalateQuotaRPCsPerFrame;
 
 #if RPC_QUOTA_DEBUG
-	UE_CLOGF(bReturnVal, LogNet, Log, "HasHitQuota_Count: Hit Frame Quota: RPCCounter: %i, Limit: %i",
+	UE_CLOG(bReturnVal, LogNet, Log, TEXT("HasHitQuota_Count: Hit Frame Quota: RPCCounter: %i, Limit: %i"),
 			InFrameCounter.RPCCounter, EscalateQuotaRPCsPerFrame);
 #endif
 
@@ -150,7 +150,7 @@ bool FRPCDoSState::HasHitQuota_Count(const FRPCDoSCounters(&PerPeriodHistory)[16
 		bReturnVal = PeriodCounter.RPCCounter + InFrameCounter.RPCCounter >= EscalateQuotaRPCsPerPeriod;
 
 #if RPC_QUOTA_DEBUG
-		UE_CLOGF(bReturnVal, LogNet, Log, "HasHitQuota_Count: Hit Period Quota: RPCsPerPeriodCounter: %i, Limit: %i",
+		UE_CLOG(bReturnVal, LogNet, Log, TEXT("HasHitQuota_Count: Hit Period Quota: RPCsPerPeriodCounter: %i, Limit: %i"),
 				(PeriodCounter.RPCCounter + InFrameCounter.RPCCounter), EscalateQuotaRPCsPerPeriod);
 #endif
 	}
@@ -165,8 +165,8 @@ bool FRPCDoSState::HasHitQuota_Time(const FRPCDoSCounters(&PerPeriodHistory)[16]
 #if RPC_QUOTA_DEBUG
 	bool bDebugReturnVal = EscalateTimeQuotaMSPerFrame > 0 && InFrameCounter.DebugAccumRPCTime >= EscalateTimeQuotaSecsPerFrame;
 
-	UE_CLOGF(bReturnVal, LogNet, Log,
-			"HasHitQuota_Time: Hit Frame Quota: AccumRPCTime: %f, DebugAccumRPCTime: %f, Limit: %f (%i ms)",
+	UE_CLOG(bReturnVal, LogNet, Log,
+			TEXT("HasHitQuota_Time: Hit Frame Quota: AccumRPCTime: %f, DebugAccumRPCTime: %f, Limit: %f (%i ms)"),
 			InFrameCounter.AccumRPCTime, InFrameCounter.DebugAccumRPCTime, EscalateTimeQuotaSecsPerFrame,
 			EscalateTimeQuotaMSPerFrame);
 
@@ -186,14 +186,15 @@ bool FRPCDoSState::HasHitQuota_Time(const FRPCDoSCounters(&PerPeriodHistory)[16]
 		bDebugReturnVal = (PeriodCounter.DebugAccumRPCTime + InFrameCounter.DebugAccumRPCTime) >=
 							EscalateTimeQuotaSecsPerPeriod;
 
-		UE_CLOGF(bReturnVal, LogNet, Log,
-				"HasHitQuota_Time: Hit Period Quota: AccumPerPeriodRPCTime: %f, DebugAccumPerPeriodRPCTime: %f, Limit: %f (%i ms)",
+		UE_CLOG(bReturnVal, LogNet, Log,
+				TEXT("HasHitQuota_Time: Hit Period Quota: AccumPerPeriodRPCTime: %f, DebugAccumPerPeriodRPCTime: %f, Limit: %f (%i ms)"),
 				(PeriodCounter.AccumRPCTime + InFrameCounter.AccumRPCTime),
 				(PeriodCounter.DebugAccumRPCTime + InFrameCounter.DebugAccumRPCTime),
 				EscalateTimeQuotaSecsPerPeriod, EscalateTimeQuotaMSPerPeriod);
 
-		UE_CLOGF(bReturnVal ^ bDebugReturnVal, LogNet, Warning,
-				"HasHitQuota_Time: Approximate vs Debug Period Quota mismatch: " "AccumPerPeriodRPCTime: %f, DebugAccumPerPeriodRPCTime: %f, Limit: %f (%i ms)",
+		UE_CLOG(bReturnVal ^ bDebugReturnVal, LogNet, Warning,
+				TEXT("HasHitQuota_Time: Approximate vs Debug Period Quota mismatch: ")
+				TEXT("AccumPerPeriodRPCTime: %f, DebugAccumPerPeriodRPCTime: %f, Limit: %f (%i ms)"),
 				(PeriodCounter.AccumRPCTime + InFrameCounter.AccumRPCTime),
 				(PeriodCounter.DebugAccumRPCTime + InFrameCounter.DebugAccumRPCTime),
 				EscalateTimeQuotaSecsPerPeriod, EscalateTimeQuotaMSPerPeriod);
@@ -253,12 +254,12 @@ bool FRPCDoSStateConfig::LoadStructConfig(const TCHAR* SectionName, const TCHAR*
 					}
 					else
 					{
-						UE_LOGF(LogNet, Error, "FRPCDoSStateConfig: Ini property '%ls' is not a config property.", *Var);
+						UE_LOG(LogNet, Error, TEXT("FRPCDoSStateConfig: Ini property '%s' is not a config property."), *Var);
 					}
 				}
 				else
 				{
-					UE_LOGF(LogNet, Error, "FRPCDoSStateConfig: Ini property '%ls' not found.", *Var);
+					UE_LOG(LogNet, Error, TEXT("FRPCDoSStateConfig: Ini property '%s' not found."), *Var);
 				}
 			}
 		}
@@ -277,7 +278,7 @@ void FRPCDoSStateConfig::ValidateConfig()
 
 			if (Value < BaseValue || Value > 16)
 			{
-				UE_LOGF(LogNet, Warning, "FRPCDoSStateConfig: %ls '%i' must be between %i and 16. Clamping.",
+				UE_LOG(LogNet, Warning, TEXT("FRPCDoSStateConfig: %s '%i' must be between %i and 16. Clamping."),
 						PropertyName, Value, BaseValue);
 
 				Value = FMath::Clamp((int32)Value, BaseValue, 16);
@@ -292,7 +293,7 @@ void FRPCDoSStateConfig::ValidateConfig()
 
 	if (AutoEscalateTime > 0 && AutoEscalateTime < CooloffTime)
 	{
-		UE_LOGF(LogNet, Warning, "FRPCDoSStateConfig: AutoEscalateTime must be larger than CooloffTime.");
+		UE_LOG(LogNet, Warning, TEXT("FRPCDoSStateConfig: AutoEscalateTime must be larger than CooloffTime."));
 	}
 }
 
@@ -455,12 +456,12 @@ void FRPCDoSDetection::InitConfig(FName NetDriverName)
 					}
 					else
 					{
-						UE_LOGF(LogNet, Warning, "RPC DoS Detection failed to load ini section: %ls", *CurSection);
+						UE_LOG(LogNet, Warning, TEXT("RPC DoS Detection failed to load ini section: %s"), *CurSection);
 					}
 				}
 				else
 				{
-					UE_LOGF(LogNet, Warning, "RPC DoS detection could not find ini section: %ls", *CurSection);
+					UE_LOG(LogNet, Warning, TEXT("RPC DoS detection could not find ini section: %s"), *CurSection);
 				}
 			}
 		}
@@ -473,7 +474,7 @@ void FRPCDoSDetection::InitConfig(FName NetDriverName)
 		}
 		else
 		{
-			UE_LOGF(LogNet, Warning, "RPC DoS detection enabled, but no DetectionSeverity states specified! Disabling.");
+			UE_LOG(LogNet, Warning, TEXT("RPC DoS detection enabled, but no DetectionSeverity states specified! Disabling."));
 
 			bRPCDoSDetection = false;
 		}
@@ -619,7 +620,7 @@ void FRPCDoSDetection::UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPC
 
 		if (bLogEscalate)
 		{
-			UE_LOGF(LogNet, Warning, "Updated RPC DoS detection severity for '%ls' from '%ls' to '%ls' (Reason: %ls)",
+			UE_LOG(LogNet, Warning, TEXT("Updated RPC DoS detection severity for '%s' from '%s' to '%s' (Reason: %s)"),
 					*GetPlayerAddress(), *OldState.SeverityCategory, *NewState.SeverityCategory, LexToString(Reason));
 		}
 
@@ -712,7 +713,7 @@ void FRPCDoSDetection::UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPC
 
 					if (bLogEscalate)
 					{
-						UE_LOGF(LogNet, Warning, "Updated analytics RPC DoS detection severity from '%ls' to '%ls'.",
+						UE_LOG(LogNet, Warning, TEXT("Updated analytics RPC DoS detection severity from '%s' to '%s'."),
 								*DetectionSeverity[OldWorstState].SeverityCategory, *NewState.SeverityCategory);
 
 						// Log RPC's which could not be timed individually (as they won't display in analytics)
@@ -730,7 +731,7 @@ void FRPCDoSDetection::UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPC
 								RPCGroupStr.Append(*CurRPC.ToString());
 							}
 
-							UE_LOGF(LogNet, Log, "RPC DoS escalation Untimed RPC's: Time: %f, RPC's: %ls",
+							UE_LOG(LogNet, Log, TEXT("RPC DoS escalation Untimed RPC's: Time: %f, RPC's: %s"),
 									RPCGroupTime, ToCStr(RPCGroupStr.ToString()))
 						}
 					}
@@ -742,7 +743,7 @@ void FRPCDoSDetection::UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPC
 
 			if (bKickPlayer && KickPlayerFunc)
 			{
-				UE_LOGF(LogNet, Warning, "RPC DoS detection kicking player IP '%ls', UID '%ls'.", *GetPlayerAddress(),
+				UE_LOG(LogNet, Warning, TEXT("RPC DoS detection kicking player IP '%s', UID '%s'."), *GetPlayerAddress(),
 						*GetPlayerUID());
 
 				KickPlayerFunc();
