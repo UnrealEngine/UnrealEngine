@@ -2151,10 +2151,15 @@ namespace UnrealBuildTool
 		static CPPOutput CompileAdaptiveNonUnityFilesWithDedicatedPCH(UEToolChain ToolChain, CppCompileEnvironment CompileEnvironment, List<FileItem> Files, DirectoryReference IntermediateDirectory, string ModuleName, IActionGraphBuilder Graph)
 		{
 			CPPOutput Output = new CPPOutput();
+			// Pre-allocate as much space as we're likely to need for a single include directive, to save reallocations.
+			// The default capacity of 16 chars is too small for many includes.
+			StringBuilder TempStorageForCopyIncludes = new StringBuilder(512);
+			// 16KB of headers is a reasonable estimate to save reallocation.
+			StringBuilder WrapperContents = new StringBuilder(1024 * 16);
 			foreach (FileItem File in Files)
 			{
+				WrapperContents.Clear();
 				// Build the contents of the wrapper file
-				StringBuilder WrapperContents = new StringBuilder();
 				{
 					string FileString = File.AbsolutePath;
 					if (File.Location.IsUnderDirectory(Unreal.RootDirectory))
@@ -2162,11 +2167,11 @@ namespace UnrealBuildTool
 						FileString = File.Location.MakeRelativeTo(Unreal.EngineSourceDirectory);
 					}
 					FileString = FileString.Replace('\\', '/');
-					WriteDefinitions($"Dedicated PCH for {FileString}", Array.Empty<string>(), CompileEnvironment.Definitions, Array.Empty<string>(), WrapperContents);
+					WriteDefinitions($"Dedicated PCH for {FileString}", [], CompileEnvironment.Definitions, [], WrapperContents);
 					WrapperContents.AppendLine();
 					using (StreamReader Reader = new StreamReader(File.Location.FullName))
 					{
-						CppIncludeParser.CopyIncludeDirectives(Reader, WrapperContents);
+						CppIncludeParser.CopyIncludeDirectives(Reader, WrapperContents, TempStorageForCopyIncludes);
 					}
 				}
 
