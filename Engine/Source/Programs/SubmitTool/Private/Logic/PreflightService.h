@@ -4,12 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "Containers/Ticker.h"
-#include "ChangelistService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "Logic/ProcessWrapper.h"
 #include "Logic/DialogFactory.h"
 #include "Parameters/SubmitToolParameters.h"
 #include "Models/PreflightData.h"
-#include "Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/ISubmitToolService.h"
 
 class FSubmitToolServiceProvider;
 class FModelInterface;

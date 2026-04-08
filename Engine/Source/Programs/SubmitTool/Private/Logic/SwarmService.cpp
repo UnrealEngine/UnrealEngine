@@ -5,8 +5,8 @@
 #include "Interfaces/IHttpResponse.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
-#include "Logic/TagService.h"
-#include "Logic/ChangelistService.h"
+#include "Logic/Services/Interfaces/ITagService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "Serialization/JsonSerializer.h"
 #include "JsonObjectConverter.h"
 
@@ -24,7 +24,7 @@ FSwarmService::FSwarmService(TWeakPtr<FSubmitToolServiceProvider> InServiceProvi
 
 void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 {
-	FString Changelist = ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID();
+	FString Changelist = ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID();
 
 	if (Changelist.IsEmpty())
 	{
@@ -85,7 +85,7 @@ void FSwarmService::FetchReview(const OnGetReviewComplete& OnComplete)
 
 void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCreateReviewComplete& OnComplete)
 {
-	FString Changelist = ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID();
+	FString Changelist = ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID();
 
 	if (Changelist.IsEmpty())
 	{
@@ -145,7 +145,7 @@ void FSwarmService::CreateReview(const TArray<FString>& InReviewers, const OnCre
 		RequestJson->SetArrayField(TEXT("reviewerGroups"), GroupsObject);
 	}
 
-	RequestJson->SetStringField(TEXT("description"), ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLDescription());
+	RequestJson->SetStringField(TEXT("description"), ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLDescription());
 
 	FString BodyString;
 	TSharedRef<TJsonWriter<TCHAR>> JsonWriter = TJsonWriterFactory<>::Create(&BodyString);
@@ -299,7 +299,7 @@ const TArray<FString> FSwarmService::GetUsersInSwarmTag() const
 {
 	TArray<FString> Reviewers;
 	
-	for (const FTag* Tag : ServiceProvider.Pin()->GetService<FTagService>()->GetTagsArray())
+	for (const FTag* Tag : ServiceProvider.Pin()->GetService<ITagService>()->GetTagsArray())
 	{
 		if (Tag->Definition.InputSubType.Equals(TEXT("Swarm"), ESearchCase::IgnoreCase))
 		{

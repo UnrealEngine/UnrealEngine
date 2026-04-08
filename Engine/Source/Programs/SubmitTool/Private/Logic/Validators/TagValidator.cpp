@@ -4,7 +4,7 @@
 #include "Models/Tag.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
-#include "Logic/ChangelistService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Internationalization/Regex.h"
 
@@ -73,7 +73,7 @@ bool FTagValidator::ValidateTag(const FTag* InTag, const TArray<TSharedPtr<FUser
 {
 	bool bIsTagValid = true;
 
-	FTagValidationConfig ValidationConfig = InTag->GetCurrentValidationConfig(ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesInCL());
+	FTagValidationConfig ValidationConfig = InTag->GetCurrentValidationConfig(ServiceProvider.Pin()->GetService<IChangelistService>()->GetFilesInCL());
 
 	if(ValidationConfig.bIsMandatory && !InTag->IsEnabled())
 	{

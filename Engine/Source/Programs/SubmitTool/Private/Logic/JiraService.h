@@ -8,7 +8,7 @@
 #include "Models/IntegrationOptions.h"
 #include "Interfaces/IHttpRequest.h"
 #include "Framework/SlateDelegates.h"
-#include "Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/ISubmitToolService.h"
 
 DECLARE_DELEGATE_OneParam(FOnJiraIssuesRetrieved, bool /*bValidResponse*/)
 

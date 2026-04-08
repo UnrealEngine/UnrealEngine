@@ -3,16 +3,16 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Logic/ChangelistService.h"
 #include "Logic/TasksService.h"
-#include "Logic/TagService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
+#include "Logic/Services/Interfaces/ITagService.h"
+#include "Logic/Services/Interfaces/ILockdownService.h"
+#include "Logic/Services/Interfaces/ICredentialsService.h"
 #include "Logic/JiraService.h"
 #include "Logic/IntegrationService.h"
 #include "Logic/SwarmService.h"
 #include "Logic/PreflightService.h"
-#include "Logic/P4LockdownService.h"
-#include "Logic/CredentialsService.h"
 #include "Logic/UpdateService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Models/Tag.h"
@@ -279,9 +279,9 @@ private:
 	FString GeneratedDescription;
 
 	TSharedPtr<ISTSourceControlService> SourceControlService;
-	TSharedPtr<FChangelistService> ChangelistService;
-	TSharedPtr<FP4LockdownService> P4LockdownService;
-	TSharedPtr<FTagService> TagService;
+	TSharedPtr<IChangelistService> ChangelistService;
+	TSharedPtr<ILockdownService> P4LockdownService;
+	TSharedPtr<ITagService> TagService;
 	TSharedPtr<FTasksService> ValidationService;
 	TSharedPtr<FJiraService> JiraService;
 	TSharedPtr<FPreflightService> PreflightService;
@@ -290,7 +290,7 @@ private:
 	TSharedPtr<FTasksService> PresubmitOperationsService;
 	TSharedPtr<FIntegrationService> IntegrationService;
 	TSharedPtr<FSwarmService> SwarmService;
-	TSharedPtr<FCredentialsService> CredentialsService;
+	TSharedPtr<ICredentialsService> CredentialsService;
 	TSharedPtr<FUpdateService> UpdateService;
 	TSharedPtr<FSubmitToolServiceProvider> ServiceProvider;
 	bool bPreflightQueued = false;

@@ -10,7 +10,7 @@
 #include "CommandLine/CmdLineParameters.h"
 #include "Configuration/Configuration.h"
 #include "Logic/DialogFactory.h"
-#include "Logic/TagService.h"
+#include "Logic/Services/Interfaces/ITagService.h"
 #include "Logic/PreflightService.h"
 #include "Logic/Services/Interfaces/ICacheDataService.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
@@ -80,8 +80,8 @@ void FValidatorBase::StartValidation()
 	WarningListCache.Reset();
 	CorrelationId = FGuid::NewGuid();
 
-	const TSharedPtr<FChangelistService>& ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
-	const TSharedPtr<FTagService>& TagService = ServiceProvider.Pin()->GetService<FTagService>();
+	const TSharedPtr<IChangelistService>& ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
+	const TSharedPtr<ITagService>& TagService = ServiceProvider.Pin()->GetService<ITagService>();
 
 	FilteredFiles.RemoveAt(0, FilteredFiles.Num(), EAllowShrinking::No);
 
@@ -248,7 +248,7 @@ void FValidatorBase::Tick(float InDeltaTime)
 
 	if (Definition->TimeoutLimit > 0 && RunTime >= Definition->TimeoutLimit)
 	{
-		LogFailure(FString::Printf(TEXT("[%s] %s"), *GetValidatorName(), TEXT("Timeout limit has been reached, cancelling task.")));
+		LogFailure(FString::Printf(TEXT("[%s] Timeout limit has been reached (%.0f seconds), cancelling task."), *GetValidatorName(), Definition->TimeoutLimit));
 
 		StopInternalValidations();
 		SetValidationFinished(EValidationStates::Timeout);
@@ -277,7 +277,7 @@ bool FValidatorBase::CanStartTask() const
 	bool bCanRun = true;
 	if (Definition->bRequireShelveOperation)
 	{		
-		bCanRun &= ServiceProvider.Pin()->GetService<FChangelistService>()->IsShelfReady();
+		bCanRun &= ServiceProvider.Pin()->GetService<IChangelistService>()->IsShelfReady();
 	}
 
 	if (!Definition->PreflightTemplate.IsEmpty())
@@ -313,7 +313,7 @@ void FValidatorBase::InvalidateLocalFileModifications()
 	if ((Definition->TaskArea & ETaskArea::LocalFiles) == ETaskArea::LocalFiles && (State == EValidationStates::Valid || State == EValidationStates::Running || State == EValidationStates::Skipped || State == EValidationStates::Not_Applicable))
 	{
 		FFileManagerGeneric FileManager;
-		for (const FSCFileRef& File : ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesInCL())
+		for (const FSCFileRef& File : ServiceProvider.Pin()->GetService<IChangelistService>()->GetFilesInCL())
 		{
 			bool bIncrementallySkipped;
 
@@ -351,7 +351,7 @@ const FString FValidatorBase::GetStatusText() const
 
 	if (State == EValidationStates::Queued)
 	{
-		if (Definition->bRequireShelveOperation && !ServiceProvider.Pin()->GetService<FChangelistService>()->IsShelfReady())
+		if (Definition->bRequireShelveOperation && !ServiceProvider.Pin()->GetService<IChangelistService>()->IsShelfReady())
 		{
 			AdditionalInformation = TEXT("Waiting Shelf");
 		}
@@ -384,7 +384,7 @@ const FString FValidatorBase::GetStatusText() const
 
 const TArray<FAnalyticsEventAttribute> FValidatorBase::GetTelemetryAttributes() const
 {
-	const TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+	const TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 
 	FString StealthStateStr = TEXT("No Stealth Mode");
 
@@ -449,7 +449,7 @@ TArray<FAnalyticsEventAttribute> FValidatorBase::GetSingleMessageTelemetryAttrib
 		TEXT("IsStealthValidator"), Definition->bIsStealthMode,
 		TEXT("Runtime"), RunTime,
 		TEXT("Stream"), ServiceProvider.Pin()->GetService<ISTSourceControlService>()->GetCurrentStreamName(),
-		TEXT("PendingChangelist"), ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID(),
+		TEXT("PendingChangelist"), ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID(),
 		TEXT("FromEditor"), FCmdLineParameters::Get().Contains(FSubmitToolCmdLine::EditorFlag),
 		TEXT("Message"), InMessage
 	);
@@ -484,7 +484,7 @@ void FValidatorBase::ValidationFinished(const bool bPassed)
 
 	if (bPassed && Definition->bUsesIncrementalCache)
 	{
-		ServiceProvider.Pin()->GetService<ICacheDataService>()->UpdateLastValidationForFiles(ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID(), GetValidatorNameId(), GetValidationConfigId(), FilteredFiles, FDateTime::UtcNow());
+		ServiceProvider.Pin()->GetService<ICacheDataService>()->UpdateLastValidationForFiles(ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID(), GetValidatorNameId(), GetValidationConfigId(), FilteredFiles, FDateTime::UtcNow());
 	}
 
 	EValidationStates NewState = bPassed ? EValidationStates::Valid : EValidationStates::Failed;
@@ -563,7 +563,7 @@ void FValidatorBase::SetValidationFinished(EValidationStates NewState)
 
 bool FValidatorBase::EvaluateTagSkip()
 {
-	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 	if (Definition->SkipForbiddenFiles.Num() > 0)
 	{
 		for (const FString& File : Definition->SkipForbiddenFiles)
@@ -638,11 +638,11 @@ void FValidatorBase::Skip()
 
 bool FValidatorBase::IsRelevantToCL() const
 {
-	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 
 	TArray<FSCFileRef> IncrementallySkippedFiles;
 	TArray<FSCFileRef> OutFiles;
-	return AppliesToCL(ChangelistService->GetCLDescription(), ChangelistService->GetFilesInCL(), ServiceProvider.Pin()->GetService<FTagService>()->GetTagsArray(), OutFiles, IncrementallySkippedFiles, false);
+	return AppliesToCL(ChangelistService->GetCLDescription(), ChangelistService->GetFilesInCL(), ServiceProvider.Pin()->GetService<ITagService>()->GetTagsArray(), OutFiles, IncrementallySkippedFiles, false);
 }
 
 void FValidatorBase::SetSelectedOption(const FString& InOptionName, const FString& InOptionValue)
@@ -828,7 +828,7 @@ bool FValidatorBase::AppliesToFile(const FSCFileRef InFile, bool InbAllowIncreme
 	if (InbAllowIncremental && bIncluded)
 	{
 		FFileManagerGeneric FileManager;
-		FDateTime LastValidation = ServiceProvider.Pin()->GetService<ICacheDataService>()->GetLastValidationDate(ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID(), GetValidatorNameId(), GetValidationConfigId(), Filename);
+		FDateTime LastValidation = ServiceProvider.Pin()->GetService<ICacheDataService>()->GetLastValidationDate(ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID(), GetValidatorNameId(), GetValidationConfigId(), Filename);
 		FFileStatData FileModifiedDate = FileManager.GetStatData(*Filename);
 		if (LastValidation != FDateTime::MinValue() && FileModifiedDate.ModificationTime < LastValidation)
 		{

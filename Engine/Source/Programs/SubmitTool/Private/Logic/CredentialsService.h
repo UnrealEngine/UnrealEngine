@@ -6,9 +6,8 @@
 #include "HttpServerRequest.h"
 #include "Parameters/SubmitToolParameters.h"
 #include "Tasks/Task.h"
-#include "Services/Interfaces/ISubmitToolService.h"
-
-#include "CredentialsService.generated.h"
+#include "Logic/Services/Interfaces/ICredentialsService.h"
+#include "Models/JiraToken.h"
 
 class FProcessWrapper;
 
@@ -39,55 +38,42 @@ private:
 	FHttpRequestHandler Callback;
 };
 
-USTRUCT()
-struct FJiraToken
-{
-	GENERATED_BODY()
-
-	UPROPERTY()
-	FString Access_Token;
-	UPROPERTY()
-	int32 Expires_In;
-	UPROPERTY()
-	FString Refresh_Token;
-};
-
-class FCredentialsService : public ISubmitToolService
+class FCredentialsService : public ICredentialsService
 {
 public:
 	FCredentialsService(const FSubmitToolParameters& InParameters);
 	virtual ~FCredentialsService();
 
-	bool HasJiraCredentials() const
+	virtual bool HasJiraCredentials() const override
 	{
 		return Parameters.JiraParameters.OAuthClientId.IsEmpty() ? !LoginString.IsEmpty() : JiraOAuthToken != nullptr;
 	}
 
-	void InvalidateCredentials()
+	virtual void InvalidateCredentials() override
 	{
 		LoginString.Empty();
 		JiraOAuthToken = nullptr;
 	}
 
-	const FString& GetEncodedLoginString() const
+	virtual const FString& GetEncodedLoginString() const override
 	{
 		return LoginString;
 	}
 
-	FString GetUsername() const;
-	void SetLogin(const FString& InUsername, const FString& InPassword);
+	virtual FString GetUsername() const override;
+	virtual void SetLogin(const FString& InUsername, const FString& InPassword) override;
 
-	bool IsOIDCTokenEnabled()
+	virtual bool IsOIDCTokenEnabled() override
 	{
 		return !Parameters.OAuthParameters.OAuthTokenTool.IsEmpty();
 	}
 
-	bool IsTokenReady() const
+	virtual bool IsTokenReady() const override
 	{
 		return !OIDCToken.IsEmpty();
 	}
 
-	const FString& GetToken() const
+	virtual const FString& GetToken() const override
 	{
 		return OIDCToken;
 	}
@@ -102,15 +88,15 @@ public:
 		return Key;
 	}
 
-	UE::Tasks::TTask<void> QueueWorkForToken(TFunction<void(const FString&)> InFunction);
+	virtual UE::Tasks::TTask<void> QueueWorkForToken(TFunction<void(const FString&)> InFunction) override;
 
-	void SetJiraToken(FJiraToken&& InJiraToken)
+	virtual void SetJiraToken(FJiraToken&& InJiraToken) override
 	{
 		JiraOAuthToken = MakeUnique<FJiraToken>(MoveTemp(InJiraToken));
 		SaveCredentials();
 	}
 
-	const TUniquePtr<FJiraToken>& GetJiraToken() const
+	virtual const TUniquePtr<FJiraToken>& GetJiraToken() const override
 	{
 		return JiraOAuthToken;
 	}

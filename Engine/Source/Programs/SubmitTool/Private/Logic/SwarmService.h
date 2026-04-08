@@ -5,8 +5,8 @@
 #include "CoreMinimal.h"
 
 #include "Models/SwarmReview.h"
-#include "Services/Interfaces/ISubmitToolService.h"
-#include "Services/Interfaces/ISTSourceControlService.h"
+#include "Logic/Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/ISTSourceControlService.h"
 
 #include "HttpModule.h"
 

@@ -225,6 +225,9 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	// Tell the module manager it may now process newly-loaded UObjects when new C++ modules are loaded
 	FModuleManager::Get().StartProcessingNewlyLoadedObjects();
 
+	// Load optional restricted module if present — silently no-ops if not found
+	FModuleManager::Get().LoadModule(TEXT("SubmitToolRestricted"));
+
 	// initialize the configuration system
 	FConfiguration::Init();
 

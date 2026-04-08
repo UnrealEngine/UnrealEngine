@@ -4,7 +4,7 @@
 #include "Misc/Paths.h"
 #include "Misc/PathViews.h"
 #include "Logging/SubmitToolLog.h"
-#include "Logic/ChangelistService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "CommandLine/CmdLineParameters.h"
 #include "Serialization/JsonSerializer.h"
 #include "SubmitToolCoreUtils.h"
@@ -74,7 +74,7 @@ bool FCrossChangelistValidator::CheckHeaderAndCppInDifferentChangelist()
 		return EExtension::Unknown;
 	};
 
-	TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+	TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 	const TArray<FSCFileRef>& FilesInChangelist = ChangelistService->GetFilesInCL();
 	TMap<FString, FString> OpenFilesInChangelists = ChangelistService->GetOpenFilesInChangelists();
 	FString CLID = ChangelistService->GetCLID();

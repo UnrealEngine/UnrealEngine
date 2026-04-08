@@ -6,7 +6,7 @@
 
 #include "Parameters/SubmitToolParameters.h"
 #include "Framework/SlateDelegates.h"
-#include "Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/ISubmitToolService.h"
 
 class FTasksService;
 class FChangelistService;

@@ -5,27 +5,27 @@
 #include "CoreMinimal.h"
 #include "Models/Tag.h"
 #include "Parameters/SubmitToolParameters.h"
-#include "ChangelistService.h"
-#include "Services/Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
+#include "Logic/Services/Interfaces/ITagService.h"
 
-class FTagService : public ISubmitToolService
+class FTagService : public ITagService
 {
 public:
-	FTagService(const FSubmitToolParameters& InParameters, TSharedPtr<FChangelistService> clService);
+	FTagService(const FSubmitToolParameters& InParameters, TSharedPtr<IChangelistService> clService);
 
-	void ParseCLDescription();
-	void ReApplyTags();
+	virtual void ParseCLDescription() override;
+	virtual void ReApplyTags() override;
 
-	void ApplyTag(const FString& tagID);
-	void ApplyTag(FTag& tag);
-	void UpdateTagsInCL();
-	void RemoveTag(const FString& tagID);
-	void RemoveTag(FTag& tag);
-	void SetTagValues(const FString& tagID, const FString& values);
-	void SetTagValues(FTag& tag, const FString& values);
-	void SetTagValues(FTag& tag, const TArray<FString>& values);
+	virtual void ApplyTag(const FString& tagID) override;
+	virtual void ApplyTag(FTag& tag) override;
+	virtual void UpdateTagsInCL() override;
+	virtual void RemoveTag(const FString& tagID) override;
+	virtual void RemoveTag(FTag& tag) override;
+	virtual void SetTagValues(const FString& tagID, const FString& values) override;
+	virtual void SetTagValues(FTag& tag, const FString& values) override;
+	virtual void SetTagValues(FTag& tag, const TArray<FString>& values) override;
 
-	FTag* GetTag(const FString& tagID)
+	virtual FTag* GetTag(const FString& tagID) override
 	{
 		if(RegisteredTags.Contains(tagID))
 		{
@@ -35,7 +35,7 @@ public:
 		return nullptr;
 	};
 
-	FTag* GetTagOfType(const FString& InType)
+	virtual FTag* GetTagOfType(const FString& InType) override
 	{
 		for (const TPair<FString, FTag>& Tag : RegisteredTags)
 		{
@@ -48,8 +48,7 @@ public:
 		return nullptr;
 	}
 
-
-	FTag* GetTagOfSubtype(const FString& InTagSubtype)
+	virtual FTag* GetTagOfSubtype(const FString& InTagSubtype) override
 	{
 		for (const TPair<FString, FTag>& Tag : RegisteredTags)
 		{
@@ -62,9 +61,7 @@ public:
 		return nullptr;
 	}
 
-	FTagUpdated OnTagUpdated;
-
-	const TArray<const FTag*>& GetTagsArray() const;
+	virtual const TArray<const FTag*>& GetTagsArray() const override;
 
 private:
 	FString& GetCLDescription() { return const_cast<FString&>(ChangelistService->GetCLDescription()); }
@@ -73,7 +70,7 @@ private:
 
 	const FSubmitToolParameters& Parameters;
 	TMap<FString, FTag> RegisteredTags;
-	TSharedPtr<FChangelistService> ChangelistService;
+	TSharedPtr<IChangelistService> ChangelistService;
 
 	void RegisterTags();
 	void UpdateTagsPositions(size_t changePos, int32 delta);

@@ -16,7 +16,7 @@
 #include "Models/HordeDeploymentData.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
-#include "Logic/ChangelistService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 
 FUpdateService::FUpdateService(const FHordeParameters& InHordeParameters, const FAutoUpdateParameters& InAutoUpdateParameters, TWeakPtr<FSubmitToolServiceProvider> InServiceProvider) :
 	HordeParameters(InHordeParameters),
@@ -425,7 +425,7 @@ FString FUpdateService::GetSubmitToolArgs() const
 
 	if (Commandline.Contains(TEXT("-cl default")))
 	{
-		Commandline.ReplaceInline(TEXT("-cl default"), *FString::Printf(TEXT("-cl %s"), *ServiceProvider.Pin()->GetService<FChangelistService>()->GetCLID()));
+		Commandline.ReplaceInline(TEXT("-cl default"), *FString::Printf(TEXT("-cl %s"), *ServiceProvider.Pin()->GetService<IChangelistService>()->GetCLID()));
 	}
 
 	return Commandline;

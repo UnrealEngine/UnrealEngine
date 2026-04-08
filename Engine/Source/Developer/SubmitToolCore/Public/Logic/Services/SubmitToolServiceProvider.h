@@ -3,15 +3,25 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Interfaces/ISubmitToolService.h"
+#include "Logic/Services/Interfaces/ISubmitToolService.h"
 
 template<class E>
 concept DerivedFromISubmitToolService = std::is_base_of<ISubmitToolService, E>::value;
+
+class FSubmitToolServiceProvider;
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnProviderReady, FSubmitToolServiceProvider& /*ServiceProvider*/)
 
 class FSubmitToolServiceProvider final
 {
 
 public:
+	FSubmitToolServiceProvider()
+	{
+		OnProviderReady.Broadcast(*this);
+	}
+
+	inline static FOnProviderReady OnProviderReady;
+
 	template<DerivedFromISubmitToolService T>
 	TSharedPtr<T> GetService()
 	{
@@ -21,7 +31,13 @@ public:
 			return StaticCastSharedPtr<T>(Services[TypeIdx]);
 		}
 
-		return nullptr; 
+		return nullptr;
+	}
+
+	template<DerivedFromISubmitToolService T>
+	bool HasService() const
+	{
+		return Services.Contains(TNameOf<T>::GetName());
 	}
 
 	template<DerivedFromISubmitToolService T>

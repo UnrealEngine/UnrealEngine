@@ -5,4 +5,7 @@
 #include "CoreMinimal.h"
 
 class ISubmitToolService
-{};
+{
+public:
+	virtual ~ISubmitToolService() = default;
+};

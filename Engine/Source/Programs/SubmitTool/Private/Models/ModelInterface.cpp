@@ -1,6 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ModelInterface.h"
+#include "Logic/ChangelistService.h"
+#include "Logic/TagService.h"
+#include "Logic/P4LockdownService.h"
+#include "Logic/CredentialsService.h"
 #include "Algo/Compare.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "Logic/JiraService.h"
@@ -61,13 +65,13 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	PresubmitOperationsService = MakeShared<FTasksService>(Parameters.PresubmitOperations, TEXT("SubmitTool.StandAlone.PresubmitOperation"));
 	ServiceProvider->RegisterService<FTasksService>(PresubmitOperationsService.ToSharedRef(), TEXT("PresubmitOperationsService"));
 	CredentialsService = MakeShared<FCredentialsService>(Parameters);
-	ServiceProvider->RegisterService<FCredentialsService>(CredentialsService.ToSharedRef());
+	ServiceProvider->RegisterService<ICredentialsService>(CredentialsService.ToSharedRef());
 	ChangelistService = MakeShared<FChangelistService>(Parameters.GeneralParameters, ServiceProvider, CLReadyCallback, CLRefreshCallback);
-	ServiceProvider->RegisterService<FChangelistService>(ChangelistService.ToSharedRef());
+	ServiceProvider->RegisterService<IChangelistService>(ChangelistService.ToSharedRef());
 	P4LockdownService = MakeShared<FP4LockdownService>(Parameters.P4LockdownParameters, ServiceProvider);
-	ServiceProvider->RegisterService<FP4LockdownService>(P4LockdownService.ToSharedRef());
+	ServiceProvider->RegisterService<ILockdownService>(P4LockdownService.ToSharedRef());
 	TagService = MakeShared<FTagService>(Parameters, ChangelistService);
-	ServiceProvider->RegisterService<FTagService>(TagService.ToSharedRef());
+	ServiceProvider->RegisterService<ITagService>(TagService.ToSharedRef());
 	SwarmService = MakeShared<FSwarmService>(ServiceProvider);
 	ServiceProvider->RegisterService<FSwarmService>(SwarmService.ToSharedRef());
 	PreflightService = MakeShared<FPreflightService>(Parameters.HordeParameters, this, ServiceProvider);

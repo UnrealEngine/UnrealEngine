@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "Containers/ObservableArray.h"
 #include "PreflightData.generated.h"
 
 UENUM()

@@ -7,9 +7,9 @@
 
 #include "CommandLine/CmdLineParameters.h"
 #include "Logging/SubmitToolLog.h"
-#include "Logic/ChangelistService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "Logic/TasksService.h"
-#include "Logic/TagService.h"
+#include "Logic/Services/Interfaces/ITagService.h"
 #include "Logic/JiraService.h"
 #include "Logic/SwarmService.h"
 #include "Logic/Services/Interfaces/ICacheDataService.h"
@@ -84,10 +84,10 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 	SwarmService->FetchReview(OnGetReviewComplete::CreateLambda(
 	[this, SwarmService, OnComplete](const TUniquePtr<FSwarmReview>& InReview, const FString& InErrorMessage)
 	{
-		TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+		TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 		TSharedPtr<ISTSourceControlService> SourceControlService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
 		TSharedPtr<FJiraService> JiraService = ServiceProvider.Pin()->GetService<FJiraService>();
-		TSharedPtr<FTagService> TagService = ServiceProvider.Pin()->GetService<FTagService>();
+		TSharedPtr<ITagService> TagService = ServiceProvider.Pin()->GetService<ITagService>();
 
 		UE_LOG(LogSubmitTool, Log, TEXT("Requesting Integration..."));
 		const FTag* JiraTag = TagService->GetTag(TEXT("#jira"));
@@ -102,7 +102,7 @@ void FIntegrationService::RequestIntegration(const FOnBooleanValueChanged OnComp
 		{
 			TFunction<void()> CreateSwarm = [this, JiraTagValue, OnComplete]() {
 				TSharedPtr<FSwarmService> SwarmService = ServiceProvider.Pin()->GetService<FSwarmService>();
-				TSharedPtr<FChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<FChangelistService>();
+				TSharedPtr<IChangelistService> ChangelistService = ServiceProvider.Pin()->GetService<IChangelistService>();
 				TSharedPtr<ISTSourceControlService> SourceControlService = ServiceProvider.Pin()->GetService<ISTSourceControlService>();
 				TSharedPtr<FJiraService> JiraService = ServiceProvider.Pin()->GetService<FJiraService>();
 				FString SwarmUrl;
@@ -203,7 +203,7 @@ bool FIntegrationService::ValidateIntegrationOptions(bool bSilent) const
 {
 	bool bGlobalValidation = true;
 
-	const FTag* JiraTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTag(TEXT("#jira"));
+	const FTag* JiraTag = ServiceProvider.Pin()->GetService<ITagService>()->GetTag(TEXT("#jira"));
 	if(JiraTag != nullptr && JiraTag->GetValues().Num() > 0)
 	{
 		bool bPassesRegex = true;

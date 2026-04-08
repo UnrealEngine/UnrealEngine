@@ -5,7 +5,7 @@
 #include "Logic/DialogFactory.h"
 #include "Logging/SubmitToolLog.h"
 #include "SubmitToolCoreUtils.h"
-#include "Logic/TagService.h"
+#include "Logic/Services/Interfaces/ITagService.h"
 #include "Logic/PreflightService.h"
 #include "Logic/Services/SubmitToolServiceProvider.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
@@ -27,7 +27,7 @@ FJiraService::FJiraService(const FJiraParameters& InJiraSettings, const int32 In
 	if(!Definition.ServerAddress.IsEmpty())
 	{
 		LoadJiraIssues();
-		if (ServiceProvider.Pin()->GetService<FCredentialsService>()->HasJiraCredentials())
+		if (ServiceProvider.Pin()->GetService<ICredentialsService>()->HasJiraCredentials())
 		{
 			FetchJiraTickets(true, true);
 		}
@@ -108,7 +108,7 @@ void FJiraService::ObtainOAuth(TFunction<void(bool)> InCallback)
 
 bool FJiraService::FetchJiraTickets(bool InForce, bool bInFailSilently)
 {
-	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
+	TSharedPtr<ICredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<ICredentialsService>();
 	if(CredentialsService->HasJiraCredentials() && !Definition.ServerAddress.IsEmpty() && !Definition.bDisableJira)
 	{
 		if (InForce || JiraIssues.Num() == 0)
@@ -128,7 +128,7 @@ void FJiraService::Reset()
 
 void FJiraService::QueryIssues(bool bInFailSilently, bool bAllowTokenRefresh)
 {
-	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
+	TSharedPtr<ICredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<ICredentialsService>();
 	if(JiraRequest.IsValid() || Definition.bDisableJira || !CredentialsService->HasJiraCredentials())
 	{
 		return;
@@ -162,7 +162,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 {
 	JiraRequest = nullptr;
 	bOngoingRequest = false;
-	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
+	TSharedPtr<ICredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<ICredentialsService>();
 
 	if (!bSucceeded)
 	{
@@ -239,7 +239,7 @@ void FJiraService::QueryIssues_HttpRequestComplete(FHttpRequestPtr HttpRequest, 
 					else
 					{
 						UE_LOG(LogSubmitTool, Error, TEXT("Jira token refresh failed, re-authentication required."));
-						ServiceProvider.Pin()->GetService<FCredentialsService>()->InvalidateCredentials();
+						ServiceProvider.Pin()->GetService<ICredentialsService>()->InvalidateCredentials();
 						OnJiraIssuesRetrievedCallback.ExecuteIfBound(false);
 					}
 				});
@@ -359,7 +359,7 @@ void FJiraService::SaveJiraIssues() const
 void FJiraService::LoadJiraIssues()
 {
 	// do not load the issues if there is no credentials
-	if (!ServiceProvider.Pin()->GetService<FCredentialsService>()->HasJiraCredentials())
+	if (!ServiceProvider.Pin()->GetService<ICredentialsService>()->HasJiraCredentials())
 	{
 		return;
 	}
@@ -457,7 +457,7 @@ void FJiraService::ExchangeOAuthCode(TFunction<void(bool)> InCallback)
 				FJiraToken Token;
 				if (FJsonObjectConverter::JsonObjectStringToUStruct<FJiraToken>(*ResponseStr, &Token))
 				{
-					ServiceProvider.Pin()->GetService<FCredentialsService>()->SetJiraToken(MoveTemp(Token));
+					ServiceProvider.Pin()->GetService<ICredentialsService>()->SetJiraToken(MoveTemp(Token));
 					UE_LOG(LogSubmitToolDebug, Log, TEXT("Obtained Jira Access Token correctly."));
 					InCallback(true);
 					return;
@@ -488,7 +488,7 @@ void FJiraService::ExchangeOAuthCode(TFunction<void(bool)> InCallback)
 
 void FJiraService::RefreshOAuthToken(TFunction<void(bool)> InCallback)
 {
-	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
+	TSharedPtr<ICredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<ICredentialsService>();
 	const TUniquePtr<FJiraToken>& Token = CredentialsService->GetJiraToken();
 
 	if (!Token.IsValid() || Token->Refresh_Token.IsEmpty())
@@ -532,7 +532,7 @@ void FJiraService::RefreshOAuthToken(TFunction<void(bool)> InCallback)
 					FJiraToken NewToken;
 					if (FJsonObjectConverter::JsonObjectStringToUStruct<FJiraToken>(*HttpResponse->GetContentAsString(), &NewToken))
 					{
-						ServiceProvider.Pin()->GetService<FCredentialsService>()->SetJiraToken(MoveTemp(NewToken));
+						ServiceProvider.Pin()->GetService<ICredentialsService>()->SetJiraToken(MoveTemp(NewToken));
 						UE_LOG(LogSubmitTool, Log, TEXT("Jira access token refreshed successfully."));
 						bSuccess = true;
 					}
@@ -563,7 +563,7 @@ const FString FJiraService::GetJiraIssuesFilepath() const
 
 void FJiraService::GetIssueAndCreateServiceDeskRequest(const FString& Key, const FString& Description, const FString& SwarmURL, const FString& InCurrentStream, const TMap<FString, TSharedPtr<FIntegrationOptionBase>>& InIntegrationOptions, const FOnBooleanValueChanged OnComplete)
 {
-	TSharedPtr<FCredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<FCredentialsService>();
+	TSharedPtr<ICredentialsService> CredentialsService = ServiceProvider.Pin()->GetService<ICredentialsService>();
 
 	if(Key.IsEmpty() || Key.Equals(TEXT("none"), ESearchCase::IgnoreCase) || !CredentialsService->HasJiraCredentials())
 	{
@@ -589,7 +589,7 @@ void FJiraService::GetIssueAndCreateServiceDeskRequest(const FString& Key, const
 		Url = FString::Format(TEXT("https://api.atlassian.com/ex/jira/{0}/rest/api/2/issue/{1}"), { Definition.CloudID, Key });
 		if (CredentialsService->GetJiraToken().IsValid())
 		{
-			HttpRequest->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + ServiceProvider.Pin()->GetService<FCredentialsService>()->GetJiraToken()->Access_Token);
+			HttpRequest->SetHeader(TEXT("Authorization"), TEXT("Bearer ") + ServiceProvider.Pin()->GetService<ICredentialsService>()->GetJiraToken()->Access_Token);
 		}
 	}
 
@@ -687,7 +687,7 @@ void FJiraService::CreateServiceDeskRequest(TSharedPtr<FJsonObject> InBaseJiraJs
 
 	if(!Definition.PreflightField.IsEmpty())
 	{		
-		const FTag* PreflightTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTagOfSubtype(TEXT("preflight"));
+		const FTag* PreflightTag = ServiceProvider.Pin()->GetService<ITagService>()->GetTagOfSubtype(TEXT("preflight"));
 		if (PreflightTag != nullptr && PreflightTag->GetValues().Num() > 0)
 		{
 			FString PreflightTagValue = PreflightTag->GetValues()[0];
@@ -708,7 +708,7 @@ void FJiraService::CreateServiceDeskRequest(TSharedPtr<FJsonObject> InBaseJiraJs
 
 	if (!Definition.JiraField.IsEmpty())
 	{
-		const FTag* JiraTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTagOfType(TEXT("JiraIssue"));
+		const FTag* JiraTag = ServiceProvider.Pin()->GetService<ITagService>()->GetTagOfType(TEXT("JiraIssue"));
 		if (JiraTag != nullptr && JiraTag->GetValues().Num() > 0)
 		{
 			TArray<FString> URLs;

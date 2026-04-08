@@ -5,7 +5,7 @@
 #include "Logging/SubmitToolLog.h"
 
 
-FTagService::FTagService(const FSubmitToolParameters& InParameters, TSharedPtr<FChangelistService> CLService) :
+FTagService::FTagService(const FSubmitToolParameters& InParameters, TSharedPtr<IChangelistService> CLService) :
 	Parameters(InParameters),
 	ChangelistService(CLService)
 {

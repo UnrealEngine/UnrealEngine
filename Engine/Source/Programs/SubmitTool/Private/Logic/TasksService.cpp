@@ -10,8 +10,6 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 
-#include "ChangelistService.h"
-#include "TagService.h"
 
 
 FTasksService::FTasksService(const TMap<FString, FString>& InTasks, const FString& InTelemetryEventsId) :

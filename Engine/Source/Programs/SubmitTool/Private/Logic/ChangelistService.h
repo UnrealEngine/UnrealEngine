@@ -4,9 +4,9 @@
 
 #include "CoreMinimal.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
+#include "Logic/Services/Interfaces/IChangelistService.h"
 #include "Containers/Ticker.h"
 #include "Parameters/SubmitToolParameters.h"
-#include "Services/Interfaces/ISubmitToolService.h"
 #include "Tasks/Task.h"
 
 class FSubmitToolServiceProvider;
@@ -14,9 +14,6 @@ using FSourceControlOperationRef = TSharedRef<class ISourceControlOperation, ESP
 
 
 DECLARE_DELEGATE(FOnP4OperationCompleteDelegate)
-DECLARE_DELEGATE_OneParam(FOnChangeListReadyDelegate, bool /*bValidState*/)
-DECLARE_DELEGATE_OneParam(FOnChangelistRefreshDelegate, ETaskArea /*ChangedValue*/)
-DECLARE_MULTICAST_DELEGATE(FOnCLDescriptionUpdated)
 
 struct FChangelistData
 {
@@ -34,14 +31,14 @@ struct FChangelistData
 		const TMap<FString, FString>& DepotFileToLocalFile);
 };
 
-class FChangelistService final : public ISubmitToolService
+class FChangelistService final : public IChangelistService
 {
 public:
 
 	FChangelistService(const FGeneralParameters& InParameters, const TSharedPtr<FSubmitToolServiceProvider> InServiceProvider, const FOnChangeListReadyDelegate& InCLReadyCallback, const FOnChangelistRefreshDelegate& InCLRefreshCallback);
 	~FChangelistService();
 
-	const FString GetCLID() const
+	virtual const FString GetCLID() const override
 	{
 		check(IsInGameThread());
 		if(!CLID.IsEmpty())
@@ -52,13 +49,13 @@ public:
 		return TEXT("Invalid");
 	}
 
-	const FString& GetCLDescription()
+	virtual const FString& GetCLDescription() override
 	{
 		check(IsInGameThread());
 		return CLDescription;
 	}
 
-	bool SetCLDescription(const FString& newDescription, bool bNotifyEvent = false)
+	virtual bool SetCLDescription(const FString& newDescription, bool bNotifyEvent = false) override
 	{
 		check(IsInGameThread());
 		FString lineEndReplaced = newDescription.Replace(TEXT("\r\n"), TEXT("\n"));
@@ -78,68 +75,66 @@ public:
 		return true;
 	}
 
-	const TArray<FSCFileRef>& GetFilesInCL() const
+	virtual const TArray<FSCFileRef>& GetFilesInCL() const override
 	{
 		check(IsInGameThread());
 		return Changelist.Files;
 	}
 
-	const TArray<FSCFileRef>& GetShelvedFilesInCL() const
+	virtual const TArray<FSCFileRef>& GetShelvedFilesInCL() const override
 	{
 		check(IsInGameThread());
 		return Changelist.ShelvedFiles;
 	}
 
-	bool HasShelvedFiles() const
+	virtual bool HasShelvedFiles() const override
 	{
 		check(IsInGameThread());
 		return Changelist.ShelvedFiles.Num() > 0;
 	}
 
-	bool IsShelfComplete() const
+	virtual bool IsShelfComplete() const override
 	{
 		check(IsInGameThread());
 		return Changelist.bIsShelfComplete;
 	}
 
-	const TMap<FString, FString>& GetOpenFilesInChangelists() const
+	virtual const TMap<FString, FString>& GetOpenFilesInChangelists() const override
 	{
 		check(IsInGameThread());
 		return Changelist.AllOpenFiles;
 	}
 
-	bool HasP4OperationsRunning() const
+	virtual bool HasP4OperationsRunning() const override
 	{
 		check(IsInGameThread());
 		return !UpdateChangelistTask.IsCompleted() || SourceControlService->IsBusy();
 	}
 
-	bool IsShelfReady() const
+	virtual bool IsShelfReady() const override
 	{
 		return bIsShelfReady;
 	}
 
-	void Init();
-	void Submit(const FString& InDescriptionAddendum = TEXT(""), TFunction<void(const FSCCommand&)> OnComplete = nullptr);
+	virtual void Init() override;
+	virtual void Submit(const FString& InDescriptionAddendum = TEXT(""), TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
 
 	//void Submit(const FString& InDescriptionAddendum = TEXT(""), const FSourceControlOperationComplete& OnSubmitComplete = FSourceControlOperationComplete());
-	void CreateCLFromDefaultCL();
-	void FetchChangelistDataAsync();
-	void RevertUnchangedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr);
-	
-	void UpdateP4CLDescription();
-	void UpdateP4CLDescriptionSynchronously();
-	void DeleteShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr);
-	void ReplaceShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr);
-	void CreateShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr);
-	void UpdateShelvedFiles(TArray<FString> InFiles, TFunction<void(const FSCCommand&)> OnComplete = nullptr);
-	void CheckShelfIsUpToDate(TFunction<void(bool, TArray<FString>)> OnComplete);
-	void EnsureShelfIsCurrent();
+	virtual void CreateCLFromDefaultCL() override;
+	virtual void FetchChangelistDataAsync() override;
+	virtual void RevertUnchangedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
+
+	virtual void UpdateP4CLDescription() override;
+	virtual void UpdateP4CLDescriptionSynchronously() override;
+	virtual void DeleteShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
+	virtual void ReplaceShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
+	virtual void CreateShelvedFiles(TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
+	virtual void UpdateShelvedFiles(TArray<FString> InFiles, TFunction<void(const FSCCommand&)> OnComplete = nullptr) override;
+	virtual void CheckShelfIsUpToDate(TFunction<void(bool, TArray<FString>)> OnComplete) override;
+	virtual void EnsureShelfIsCurrent() override;
 	bool P4Tick(float DeltaTime);
 
-	void CancelP4Operations();
-
-	FOnCLDescriptionUpdated OnCLDescriptionUpdated;
+	virtual void CancelP4Operations() override;
 
 private:
 	mutable FCriticalSection Mutex;

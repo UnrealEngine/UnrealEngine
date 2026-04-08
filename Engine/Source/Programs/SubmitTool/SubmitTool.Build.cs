@@ -67,6 +67,14 @@ public class SubmitTool : ModuleRules
 			PublicDependencyModuleNames.Add("RPCBase");
 		}
 
+		// Include the restricted module if it exists
+		string RestrictedModulePath = Path.Combine(EngineDirectory,
+			"Restricted", "NotForLicensees", "Source", "Programs", "SubmitToolRestricted", "SubmitToolRestricted.Build.cs");
+		if (File.Exists(RestrictedModulePath))
+		{
+			PrivateDependencyModuleNames.Add("SubmitToolRestricted");
+		}
+
 		AddEngineThirdPartyPrivateStaticDependencies(Target, "Perforce");
 
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Linux))

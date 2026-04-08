@@ -4,7 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Models/CacheData.h"
-#include "Interfaces/ICacheDataService.h"
+#include "Logic/Services/Interfaces/ICacheDataService.h"
 
 struct FGeneralParameters;
 

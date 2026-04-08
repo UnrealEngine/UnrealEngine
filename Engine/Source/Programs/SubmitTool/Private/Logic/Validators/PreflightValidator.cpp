@@ -3,7 +3,7 @@
 #include "PreflightValidator.h"
 
 #include "Logic/PreflightService.h"
-#include "Logic/TagService.h"
+#include "Logic/Services/Interfaces/ITagService.h"
 #include "Logic/Validators/ValidatorFactory.h"
 #include "Logging/SubmitToolLog.h"
 #include "Internationalization/Regex.h"
@@ -23,7 +23,7 @@ FPreflightValidator::FPreflightValidator(const FName& InNameId, const FSubmitToo
 bool FPreflightValidator::Activate()
 {
 	bIsValidSetup = FValidatorBase::Activate();
-	PreflightTag = ServiceProvider.Pin()->GetService<FTagService>()->GetTagOfSubtype(TEXT("preflight"));
+	PreflightTag = ServiceProvider.Pin()->GetService<ITagService>()->GetTagOfSubtype(TEXT("preflight"));
 
 	bIsValidSetup = bIsValidSetup && PreflightTag != nullptr;
 
@@ -180,7 +180,7 @@ const FString FPreflightValidator::GetPopupMessageWhenFailedText() const
 					if(Definition->bInvalidatesWhenOutOfDate)
 					{
 						IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
-						for(const FSCFileRef& file : ServiceProvider.Pin()->GetService<FChangelistService>()->GetFilesInCL())
+						for(const FSCFileRef& file : ServiceProvider.Pin()->GetService<IChangelistService>()->GetFilesInCL())
 						{
 							const FDateTime FileTimestampUTC = PlatformFile.GetTimeStamp(*file->GetFilename());
 							if(FileTimestampUTC > FoundData->CreateTime)
