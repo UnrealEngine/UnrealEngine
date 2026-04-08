@@ -15,6 +15,7 @@
 #include "Filters/SBasicFilterBar.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "CompositeAnalytics.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "Misc/StringOutputDevice.h"
 #include "Passes/CompositePassDistortion.h"
@@ -1701,8 +1702,10 @@ void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 	{
 		TArray<TObjectPtr<UCompositePassBase>>& Passes = PassListOwner->GetPassesForGroup(GroupIndex);
 		const FString UniqueName = UCompositePassBase::MakeUniqueDisplayName(NewPass->GetDisplayName(), MakeArrayView(Passes), NewPass);
-		
+
 		NewPass->SetDisplayName(UniqueName);
+
+		Composite::Analytics::RecordPassAdded(*NewPass);
 	}
 
 	if (Toolbar.IsValid())

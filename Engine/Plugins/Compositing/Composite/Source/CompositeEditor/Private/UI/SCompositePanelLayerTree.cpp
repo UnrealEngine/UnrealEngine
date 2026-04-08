@@ -18,6 +18,7 @@
 #include "Filters/SBasicFilterBar.h"
 #include "Framework/Commands/GenericCommands.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "CompositeAnalytics.h"
 #include "Layers/CompositeLayerBase.h"
 #include "SLevelViewport.h"
 #include "Styling/SlateIconFinder.h"
@@ -2087,7 +2088,9 @@ void SCompositePanelLayerTree::OnLayerAdded(const UClass* InLayerClass)
 	FPropertyChangedEvent ChangeEvent(CompositeLayersProperty, EPropertyChangeType::ArrayAdd);
 	FPropertyChangedChainEvent ChainEvent(EditChain, ChangeEvent);
 	CompositeActor->PostEditChangeChainProperty(ChainEvent);
-	
+
+	Composite::Analytics::RecordLayerAdded(*NewLayer);
+
 	RefreshCompositeActorLayers(CompositeActor.Get());
 }
 

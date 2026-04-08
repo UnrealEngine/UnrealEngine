@@ -3,7 +3,7 @@
 #include "CompositeActorFactory.h"
 
 #include "CompositeActor.h"
-#include "EngineAnalytics.h"
+#include "CompositeAnalytics.h"
 #include "Layers/CompositeLayerMainRender.h"
 #include "Layers/CompositeLayerShadowReflection.h"
 #include "Layers/CompositeLayerPlate.h"
@@ -47,10 +47,7 @@ void UCompositeActorFactory::PostSpawnActor(UObject* Asset, AActor* NewActor)
 		FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(NewActor, LayersChangedEvent);
 
 		// Record analytics
-		if (FEngineAnalytics::IsAvailable())
-		{
-			FEngineAnalytics::GetProvider().RecordEvent(TEXT("Editor.Usage.Composite.PostSpawnActor"));
-		}
+		Composite::Analytics::RecordActorAdded(*CompositeActor);
 	}
 }
 
