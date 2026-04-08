@@ -56,6 +56,10 @@ FUbaHordeAgentManager::~FUbaHordeAgentManager()
 	for (TUniquePtr<FHordeAgentWrapper>& Agent : Agents)
 	{
 		Agent->ShouldExit->Trigger();
+	}
+
+	for (TUniquePtr<FHordeAgentWrapper>& Agent : Agents)
+	{
 		Agent->Thread.Join();
 		FGenericPlatformProcess::ReturnSynchEventToPool(Agent->ShouldExit);
 	}
@@ -110,6 +114,73 @@ int32 FUbaHordeAgentManager::GetAgentCount() const
 uint32 FUbaHordeAgentManager::GetActiveCoreCount() const
 {
 	return ActiveCoreCount;
+}
+
+bool FUbaHordeAgentManager::RequestCacheServer(FString& OutCacheEndpoint, FString& OutCacheSessionKey, bool& bOutWriteAccess)
+{
+	FScopeLock ScopeLock(&BundleRefPathsLock);
+	if (!HordeMetaClient)
+	{
+		HordeMetaClient = MakeUnique<FUbaHordeMetaClient>();
+		if (!HordeMetaClient->RefreshHttpClient())
+		{
+			UE_LOG(LogUbaHorde, Warning, TEXT("Failed to create HttpClient for cache server request"));
+			HordeMetaClient.Reset();
+			return false;
+		}
+	}
+	ScopeLock.Unlock();
+
+	const FUbaHordeConfig& Config = FUbaHordeConfig::Get();
+
+	// Resolve cluster ID if set to auto
+	FHordeClusterInfo ClusterInfo;
+	if (Config.HordeCluster == FUbaHordeConfig::ClusterAuto)
+	{
+		const FString HordeRequestJsonBody = FUbaHordeMetaClient::BuildHordeRequestJsonBody(
+			Config.HordeConnectionMode == EUbaHordeConnectionMode::Direct ? Config.GetHordePool() : TEXT(""),
+			Config.HordeConnectionMode,
+			Config.HordeEncryption,
+			*Config.HordeCondition,
+			false, // not exclusive for cache lookup
+			Config.bHordeAllowWine
+		);
+		TSharedPtr<FUbaHordeMetaClient::HordeClusterPromise, ESPMode::ThreadSafe> ClusterPromise = HordeMetaClient->RequestClusterId(HordeRequestJsonBody);
+		if (!ClusterPromise)
+		{
+			UE_LOG(LogUbaHorde, Warning, TEXT("Failed to resolve Horde cluster ID for cache server request"));
+			return false;
+		}
+		TFuture<TTuple<FHttpResponsePtr, FHordeClusterInfo>> ClusterFuture = ClusterPromise->GetFuture();
+		ClusterFuture.Wait();
+		ClusterInfo = ClusterFuture.Get().Value;
+	}
+	else
+	{
+		ClusterInfo.ClusterId = Config.HordeCluster;
+	}
+
+	TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> Promise = HordeMetaClient->RequestCacheServer(*ClusterInfo.ClusterId);
+	if (!Promise)
+	{
+		UE_LOG(LogUbaHorde, Warning, TEXT("Failed to request Horde cache server from cluster: %s"), *ClusterInfo.ClusterId);
+		return false;
+	}
+
+	TFuture<TTuple<FHttpResponsePtr, FHordeCacheServerInfo>> Future = Promise->GetFuture();
+	Future.Wait();
+	FHordeCacheServerInfo CacheInfo = Future.Get().Value;
+
+	if (CacheInfo.CacheEndpoint.IsEmpty())
+	{
+		UE_LOG(LogUbaHorde, Display, TEXT("No cache server available from Horde cluster: %s"), *ClusterInfo.ClusterId);
+		return false;
+	}
+
+	OutCacheEndpoint = CacheInfo.CacheEndpoint;
+	OutCacheSessionKey = CacheInfo.CacheSessionKey;
+	bOutWriteAccess = CacheInfo.bWriteAccess;
+	return true;
 }
 
 // Creates a bundle blob (one of several chunks of a file) to be uploaded to Horde

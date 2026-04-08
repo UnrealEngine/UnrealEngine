@@ -69,6 +69,13 @@ struct FHordeClusterInfo
 	FString ClusterId = TEXT("default");
 };
 
+struct FHordeCacheServerInfo
+{
+	FString CacheEndpoint;    // "ip:port" format, empty if unavailable
+	FString CacheSessionKey;  // AES encryption key for cache communication
+	bool bWriteAccess = false;
+};
+
 // This encapsulates the mechanism of talking to the Horde "meta server". The server which
 // can grant us access to remote machines.
 class FUbaHordeMetaClient final
@@ -77,6 +84,7 @@ public:
 	// We return the HttpResponse in case more information could be used out of it later.
 	using HordeMachinePromise = TPromise<TTuple<FHttpResponsePtr, FHordeRemoteMachineInfo>>;
 	using HordeClusterPromise = TPromise<TTuple<FHttpResponsePtr, FHordeClusterInfo>>;
+	using HordeCacheServerPromise = TPromise<TTuple<FHttpResponsePtr, FHordeCacheServerInfo>>;
 
 	FUbaHordeMetaClient() = default;
 
@@ -95,6 +103,8 @@ public:
 	// auto Future.Wait(); // Wait for the response to arrive
 	// FHordeRemoteMachineInfo MachineInfo = Future.Get().Value;
 	TSharedPtr<HordeMachinePromise, ESPMode::ThreadSafe> RequestMachine(const FString& HordeRequestJsonBody, const TCHAR* ClusterId = nullptr);
+
+	TSharedPtr<HordeCacheServerPromise, ESPMode::ThreadSafe> RequestCacheServer(const TCHAR* ClusterId = nullptr);
 
 private:
 	FString ServerUrl;

@@ -374,3 +374,86 @@ TSharedPtr<FUbaHordeMetaClient::HordeMachinePromise, ESPMode::ThreadSafe> FUbaHo
 
 	return Promise;
 }
+
+TSharedPtr<FUbaHordeMetaClient::HordeCacheServerPromise, ESPMode::ThreadSafe> FUbaHordeMetaClient::RequestCacheServer(const TCHAR* ClusterId)
+{
+	TSharedPtr<HordeCacheServerPromise> Promise = MakeShared<HordeCacheServerPromise, ESPMode::ThreadSafe>();
+
+	if (bClientNeedsRefresh)
+	{
+		RefreshHttpClient();
+	}
+
+	const FString ResourcePath = FString::Format(TEXT("api/v2/compute/{0}/uba-cache"), { ClusterId != nullptr && *ClusterId != TEXT('\0') ? ClusterId : TEXT("default") });
+	FHttpRequestRef Request = HttpClient->CreateRequest(TEXT("POST"), *ResourcePath);
+
+	Request->SetDelegateThreadPolicy(EHttpRequestDelegateThreadPolicy::CompleteOnHttpThread);
+	Request->SetContentAsString(TEXT("{}"));
+	Request->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+
+	Request->OnProcessRequestComplete().BindLambda(
+		[Promise](FHttpRequestPtr /*Request*/, FHttpResponsePtr HttpResponse, bool bConnectedSuccessfully)
+		{
+			FHordeCacheServerInfo Info;
+
+			ON_SCOPE_EXIT
+			{
+				Promise->SetValue(MakeTuple(HttpResponse, Info));
+			};
+
+			if (!bConnectedSuccessfully || !HttpResponse.IsValid())
+			{
+				UE_LOG(LogUbaHorde, Display, TEXT("No response from Horde for cache server request"));
+				return;
+			}
+
+			const EHttpServerResponseCodes ResponseCode = (EHttpServerResponseCodes)HttpResponse->GetResponseCode();
+			const FString ResponseStr = HttpResponse->GetContentAsString();
+
+			if (ResponseCode == EHttpServerResponseCodes::ServiceUnavail || ResponseCode == EHttpServerResponseCodes::TooManyRequests)
+			{
+				UE_LOG(LogUbaHorde, Display, TEXT("Horde cache server request returned with HTTP/%d: %s"), (int32)ResponseCode, *ResponseStr);
+				return;
+			}
+
+			if (ResponseCode == EHttpServerResponseCodes::Denied)
+			{
+				UE_LOG(LogUbaHorde, Display, TEXT("Token expired during cache server request"));
+				return;
+			}
+
+			TSharedPtr<FJsonValue> OutJson;
+			TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(ResponseStr);
+
+			if (!FJsonSerializer::Deserialize(Reader, OutJson, FJsonSerializer::EFlags::None))
+			{
+				UE_LOG(LogUbaHorde, Display, TEXT("Invalid response body for cache server request (HTTP/%d): %s"), (int32)ResponseCode, *ResponseStr);
+				return;
+			}
+
+			TSharedPtr<FJsonValue> CacheEndpointValue = OutJson->AsObject()->TryGetField(TEXT("cacheEndpoint"));
+			if (!CacheEndpointValue.Get())
+			{
+				UE_LOG(LogUbaHorde, Display, TEXT("Missing \"cacheEndpoint\" in cache server response (HTTP/%d): %s"), (int32)ResponseCode, *ResponseStr);
+				return;
+			}
+
+			Info.CacheEndpoint = CacheEndpointValue->AsString();
+
+			if (TSharedPtr<FJsonValue> KeyValue = OutJson->AsObject()->TryGetField(TEXT("cacheSessionKey")))
+			{
+				Info.CacheSessionKey = KeyValue->AsString();
+			}
+
+			if (TSharedPtr<FJsonValue> WriteAccessValue = OutJson->AsObject()->TryGetField(TEXT("writeAccess")))
+			{
+				Info.bWriteAccess = WriteAccessValue->AsBool();
+			}
+
+			UE_LOG(LogUbaHorde, Display, TEXT("Horde cache server assigned: %s (WriteAccess: %s)"), *Info.CacheEndpoint, Info.bWriteAccess ? TEXT("true") : TEXT("false"));
+		});
+
+	Request->ProcessRequest();
+
+	return Promise;
+}

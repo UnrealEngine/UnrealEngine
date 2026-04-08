@@ -31,6 +31,10 @@ public:
 	// Returns the active number of cores allocated across all agents.
 	UBACOORDINATORHORDE_API uint32 GetActiveCoreCount() const;
 
+	// Requests a UBA cache server from Horde. Returns true if a cache server was assigned.
+	// OutCacheEndpoint will be in "ip:port" format. OutCacheSessionKey is the AES encryption key.
+	UBACOORDINATORHORDE_API bool RequestCacheServer(FString& OutCacheEndpoint, FString& OutCacheSessionKey, bool& bOutWriteAccess);
+
 private:
 	struct FHordeAgentWrapper
 	{
