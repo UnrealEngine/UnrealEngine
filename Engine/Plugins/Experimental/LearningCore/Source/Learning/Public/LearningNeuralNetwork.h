@@ -85,6 +85,9 @@ public:
 	// Gets the content hash
 	UE_API int32 GetContentHash() const;
 
+	// Gets the update number which is incremented each time the network is loaded from a snapshot
+	UE_API int32 GetUpdateNumber() const;
+
 private:
 
 	// Calls UpdateNetwork to update the internal representation.
@@ -112,6 +115,10 @@ private:
 	// File data used by NNE
 	UPROPERTY()
 	TArray<uint8> FileData;
+
+	// Number which is incremented each time the network is loaded from a snapshot
+	UPROPERTY(VisibleAnywhere, Category = "Network Properties")
+	int32 UpdateNumber = 0;
 
 	// Model Data used by NNE
 	UPROPERTY()

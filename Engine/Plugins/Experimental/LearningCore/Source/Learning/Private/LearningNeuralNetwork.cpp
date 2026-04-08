@@ -26,6 +26,7 @@ void ULearningNeuralNetworkData::Init(const int32 InInputSize, const int32 InOut
 	OutputSize = InOutputSize;
 	CompatibilityHash = InCompatibilityHash;
 	FileData = InFileData;
+	UpdateNumber = 0;
 	UpdateNetwork();
 }
 
@@ -35,6 +36,7 @@ void ULearningNeuralNetworkData::InitFrom(const ULearningNeuralNetworkData* Othe
 	OutputSize = OtherNetworkData->OutputSize;
 	CompatibilityHash = OtherNetworkData->CompatibilityHash;
 	FileData = OtherNetworkData->FileData;
+	UpdateNumber = 0;
 	UpdateNetwork();
 }
 
@@ -74,6 +76,7 @@ bool ULearningNeuralNetworkData::LoadFromSnapshot(const TArrayView<const uint8> 
 	int32 FileDataSize = 0;
 	UE::Learning::DeserializeFromBytes(Offset, InBytes, FileDataSize);
 	FileData = InBytes.Slice(Offset, FileDataSize);
+	UpdateNumber++;
 
 	UpdateNetwork();
 	return true;
@@ -131,6 +134,11 @@ int32 ULearningNeuralNetworkData::GetCompatibilityHash() const
 int32 ULearningNeuralNetworkData::GetContentHash() const
 {
 	return ContentHash;
+}
+
+int32 ULearningNeuralNetworkData::GetUpdateNumber() const
+{
+	return UpdateNumber;
 }
 
 void ULearningNeuralNetworkData::UpdateNetwork()
