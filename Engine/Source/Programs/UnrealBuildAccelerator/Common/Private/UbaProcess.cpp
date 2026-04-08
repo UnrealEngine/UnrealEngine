@@ -2296,6 +2296,16 @@ namespace uba
 			sigemptyset(&emptymask);
 			res = posix_spawnattr_setsigmask(&attr, &emptymask);
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setsigmask (%s)"), strerror(errno));
+			short spawnFlags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK;
+			
+			#if PLATFORM_MAC
+			// POSIX_SPAWN_CLOEXEC_DEFAULT closes all fds in the child that aren't explicitly
+			// set up via fileActions. This prevents a race on Mac where another thread can fork
+			// between pipe() and fcntl(FD_CLOEXEC), causing the child to inherit stray pipe fds
+			// and the parent to hang forever in poll() waiting for an EOF that never comes.
+			spawnFlags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
+			#endif
+			
 			res = posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK);
 			UBA_ASSERTF(res == 0, TC("posix_spawnattr_setflags (%s)"), strerror(errno));
 			res = posix_spawnattr_setpgroup(&attr, getpgrp());
@@ -2427,12 +2437,6 @@ namespace uba
 					return UBA_EXIT_CODE(18);
 				}
 				
-				#if PLATFORM_MAC
-				auto set_cloexec = [](int fd){ int f = fcntl(fd, F_GETFD); if (f != -1) fcntl(fd, F_SETFD, f | FD_CLOEXEC); };
-				set_cloexec(outPipe[0]); set_cloexec(outPipe[1]);
-				set_cloexec(errPipe[0]); set_cloexec(errPipe[1]);
-				#endif
-
 				res = posix_spawn_file_actions_addclose(&fileActions, outPipe[0]);
 				UBA_ASSERTF(!res, "posix_spawn_file_actions_addclose outPipe[0] failed: %i", res);
 

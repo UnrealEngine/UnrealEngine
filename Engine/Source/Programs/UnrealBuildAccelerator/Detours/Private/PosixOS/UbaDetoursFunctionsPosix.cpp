@@ -1287,10 +1287,25 @@ UBA_EXPORT ssize_t UBA_WRAPPER(write)(int fd, const void* buf, size_t count)
 //	return -1;
 //}
 
+void DuplicateFd(int oldFd, int newFd)
+{
+	SCOPED_WRITE_LOCK(g_fileHandlesLock, lock);
+	auto findIt = g_fileHandles.find(oldFd);
+	if (findIt == g_fileHandles.end())
+		return;
+	DetouredHandle& h = findIt->second;
+	FileObject* fo = h.fileObject;
+	++fo->refCount;
+	g_fileHandles[newFd].fileObject = fo;
+}
+
+
 UBA_EXPORT int UBA_WRAPPER(dup)(int oldfd)
 {
 	UBA_INIT_DETOUR(dup, oldfd);
 	auto res = TRUE_WRAPPER(dup)(oldfd);
+	if (res != -1)
+		DuplicateFd(oldfd, res);
 	DEBUG_LOG_TRUE("dup", "(%i) -> %i", oldfd, res);
 	return res;
 }
@@ -1299,20 +1314,8 @@ UBA_EXPORT int UBA_WRAPPER(dup2)(int oldfd, int newfd)
 {
 	UBA_INIT_DETOUR(dup2, oldfd, newfd);
 	auto res = TRUE_WRAPPER(dup2)(oldfd, newfd);
-
 	if (res != -1)
-	{
-		SCOPED_WRITE_LOCK(g_fileHandlesLock, lock);
-		auto findIt = g_fileHandles.find(oldfd);
-		if (findIt != g_fileHandles.end())
-		{
-			DetouredHandle& h = findIt->second;
-			FileObject* fo = h.fileObject;
-			++fo->refCount;
-			g_fileHandles[newfd].fileObject = fo;
-		}
-	}
-
+		DuplicateFd(oldfd, newfd);
 	DEBUG_LOG_TRUE("dup2", "(%i, %i) -> %i", oldfd, newfd, res);
 	return res;
 }

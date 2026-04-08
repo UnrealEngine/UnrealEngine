@@ -8,6 +8,8 @@ Socket SocketCreate(int family, int type, int protocol)
 {
 #if PLATFORM_WINDOWS
 	return FromPlatformSocket(WSASocketW(family, type, protocol, NULL, 0, WSA_FLAG_OVERLAPPED));
+#elif PLATFORM_LINUX
+	return FromPlatformSocket(::socket(family, type | SOCK_CLOEXEC, protocol));
 #else
 	return FromPlatformSocket(::socket(family, type, protocol));
 #endif
@@ -222,7 +224,11 @@ int SocketPoll(Socket s, int events, int timeoutMs, int* outRevents)
 Socket SocketAccept(Socket s, sockaddr* outAddr, int addrLen)
 {
 	socklen_t remoteSockAddrLen = addrLen;
+#if PLATFORM_LINUX
+	return FromPlatformSocket(accept4(ToPlatformSocket(s), outAddr, &remoteSockAddrLen, SOCK_CLOEXEC));
+#else
 	return FromPlatformSocket(accept(ToPlatformSocket(s), outAddr, &remoteSockAddrLen));
+#endif
 }
 
 int SocketRecv(Socket s, void* data, int len)

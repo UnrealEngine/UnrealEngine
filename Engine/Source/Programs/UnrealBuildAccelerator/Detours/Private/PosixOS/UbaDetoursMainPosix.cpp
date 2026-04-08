@@ -79,6 +79,7 @@ static void __attribute__((constructor(102))) PreInitCtor()
 		printf("UbaDetours: Failed to mmap fd: %u\n", g_comFd);
 		return;
 	}
+	fcntl(g_comFd, F_SETFD, FD_CLOEXEC); // Don't let grandchild processes inherit this fd
 
 	g_messageMappingMem = rptr;
 
