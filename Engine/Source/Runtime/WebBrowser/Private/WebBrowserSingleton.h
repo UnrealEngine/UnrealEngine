@@ -169,6 +169,11 @@ public:
 #endif
 private:
 
+	/** Critical section for thread safe modification of WindowInterfaces array. */
+	FCriticalSection WindowInterfacesCS;
+
+	TSharedRef<IWebBrowserWindowFactory> WebBrowserWindowFactory;
+
 	TSharedPtr<IWebBrowserCookieManager> DefaultCookieManager;
 
 #if WITH_CEF3
@@ -177,29 +182,22 @@ private:
 	/** Helper function that blocks until the CEF task queue has processed a posted task, flushing the queue */
 	void WaitForTaskQueueFlush();
 
+	bool bCEFInitialized;
+	bool bTaskQueueFlushed;
+
 	/** Pointer to the CEF App implementation */
 	CefRefPtr<FCEFBrowserApp>			CEFBrowserApp;
 
 	TMap<FString, CefRefPtr<CefRequestContext>> RequestContexts;
 	TMap<FString, CefRefPtr<FCEFResourceContextHandler>> RequestResourceHandlers;
 	FCefSchemeHandlerFactories SchemeHandlerFactories;
-	bool bAllowCEF;
-	bool bTaskFinished;
-#endif
 
 	/** List of currently existing browser windows */
-#if WITH_CEF3
 	TArray<TWeakPtr<FCEFWebBrowserWindow>> WindowInterfaces;
 #elif PLATFORM_IOS || PLATFORM_MAC || PLATFORM_SPECIFIC_WEB_BROWSER || (PLATFORM_ANDROID && USE_ANDROID_JNI)
+	/** List of currently existing browser windows */
 	TArray<TWeakPtr<IWebBrowserWindow>>	WindowInterfaces;
-#endif
-
-	/** Critical section for thread safe modification of WindowInterfaces array. */
-	FCriticalSection WindowInterfacesCS;
-
-	TSharedRef<IWebBrowserWindowFactory> WebBrowserWindowFactory;
-
-#if !WITH_CEF3 && (PLATFORM_IOS || PLATFORM_MAC || (PLATFORM_ANDROID && USE_ANDROID_JNI))
+	/** Application part of user agent string passed to HTTP requests*/
 	FString UserAgentApplication;
 #endif
 
@@ -208,11 +206,6 @@ private:
 	bool bJSBindingsToLoweringEnabled;
 
 	bool bAppIsFocused;
-
-#if WITH_CEF3
-	/** Did CEF successfully initialize itself */
-	bool bCEFInitialized;
-#endif
 
 #if WITH_ENGINE
 	/** Reference to UWebBrowser's default material*/

@@ -38,6 +38,7 @@ public:
 private:
 #if WITH_CEF3
 	bool bLoadedCEFModule = false;
+	bool bMatchingCEFVersion = false;
 #if PLATFORM_MAC
 	// Dynamically load the CEF framework library.
 	CefScopedLibraryLoader *CEFLibraryLoader = nullptr;
@@ -78,6 +79,10 @@ void FWebBrowserModule::StartupModule()
 	{
 		UE_LOG(LogWebBrowser, Warning, TEXT("CEF3 loaded version mismatch! Module was built against %i.%i.%i.%i, check if library loading path is correct"), CEF_VERSION_MAJOR, CEF_VERSION_MINOR, CEF_VERSION_PATCH, CEF_COMMIT_NUMBER);
 	}
+	else
+	{
+		bMatchingCEFVersion = true;
+	}
 #endif
 }
 
@@ -91,6 +96,8 @@ void FWebBrowserModule::ShutdownModule()
 
 #if WITH_CEF3
 	CEF3Utils::UnloadCEF3Modules();
+	bLoadedCEFModule = false;
+	bMatchingCEFVersion = false;
 #if PLATFORM_MAC
 	delete CEFLibraryLoader;
 	CEFLibraryLoader = nullptr;
@@ -121,7 +128,7 @@ IWebBrowserSingleton* FWebBrowserModule::GetSingleton()
 bool FWebBrowserModule::IsWebModuleAvailable() const
 {
 #if WITH_CEF3
-	return bLoadedCEFModule;
+	return bLoadedCEFModule && bMatchingCEFVersion;
 #else
 	return true;
 #endif
