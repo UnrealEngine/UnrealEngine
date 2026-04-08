@@ -366,10 +366,7 @@ namespace AutomationToolDriver
 			}
 		}
 
-
 		static ParsedCommandLine AutomationToolCommandLine;
-		static StartupTraceListener StartupListener = new StartupTraceListener();
-
 
 		/// <summary>
 		/// Main entry point
@@ -380,7 +377,7 @@ namespace AutomationToolDriver
 			ILogger Logger = Log.Logger;
 
 			// Initialize the log system, buffering the output until we can create the log file
-			Log.AddTraceListener(StartupListener);
+			Log.AddStartupTraceListener();
 			Logger.LogInformation("Starting AutomationTool...");
 
 			// Populate AutomationToolCommandLine and CommandsToExecute
@@ -395,7 +392,7 @@ namespace AutomationToolDriver
 			}
 
 			// Wait for a debugger to be attached
-			if (AutomationToolCommandLine.IsSetGlobal("-WaitForDebugger"))	
+			if (AutomationToolCommandLine.IsSetGlobal("-WaitForDebugger"))
 			{
 				Console.WriteLine("Waiting for debugger to be attached...");
 				while (Debugger.IsAttached == false)
@@ -406,12 +403,12 @@ namespace AutomationToolDriver
 			}
 
 			Stopwatch Timer = Stopwatch.StartNew();
-			
+
 			// Ensure UTF8Output flag is respected, since we are initializing logging early in the program.
 			if (AutomationToolCommandLine.IsSetGlobal("-UTF8Output"))
-            {
-                Console.OutputEncoding = new System.Text.UTF8Encoding(false, false);
-            }
+			{
+				Console.OutputEncoding = new System.Text.UTF8Encoding(false, false);
+			}
 
 			// Parse the log level argument
 			if (AutomationToolCommandLine.IsSetGlobal("-Verbose"))
@@ -471,11 +468,11 @@ namespace AutomationToolDriver
 				ReturnCode = await ProcessSingleton.RunSingleInstanceAsync(MainProc, bWaitForUATMutex, Log.Logger);
 			}
 			catch (Exception Ex)
-            {
+			{
 				Logger.LogError(Ex, "Unhandled exception: {Message}", ExceptionUtils.FormatException(Ex));
-            }
-            finally
-            {
+			}
+			finally
+			{
 				// If there was an error before a log writer was attached, do so now
 				if (!Log.HasFileWriter() && ReturnCode != ExitCode.Success)
 				{
@@ -485,14 +482,14 @@ namespace AutomationToolDriver
 				}
 
 				// Write the exit code
-                Logger.LogInformation("AutomationTool executed for {Time}", Timer.Elapsed.ToString("h'h 'm'm 's's'"));
-                Logger.LogInformation("AutomationTool exiting with ExitCode={ExitCode} ({ExitReason})", (int)ReturnCode, ReturnCode);
+				Logger.LogInformation("AutomationTool executed for {Time}", Timer.Elapsed.ToString("h'h 'm'm 's's'"));
+				Logger.LogInformation("AutomationTool exiting with ExitCode={ExitCode} ({ExitReason})", (int)ReturnCode, ReturnCode);
 
-                // Can't use NoThrow here because the code logs exceptions. We're shutting down logging!
-                Trace.Close();
-            }
-            return (int)ReturnCode;
-        }
+				// Can't use NoThrow here because the code logs exceptions. We're shutting down logging!
+				Trace.Close();
+			}
+			return (int)ReturnCode;
+		}
 
 		static async Task<ExitCode> MainProc()
 		{
@@ -545,8 +542,7 @@ namespace AutomationToolDriver
 			Type AutomationTools_Automation = AutomationUtilsAssembly.GetType("AutomationTool.Automation");
 			MethodInfo Automation_Process = AutomationTools_Automation.GetMethod("ProcessAsync");
 			Logger.LogInformation("Total script module initialization time: {InitTime:0.00} s.", Timer.Elapsed.TotalSeconds);
-			return await (Task<ExitCode>) Automation_Process.Invoke(null,
-				new object[] {AutomationToolCommandLine, StartupListener, ScriptModuleAssemblyPaths});
+			return await (Task<ExitCode>) Automation_Process.Invoke(null, [AutomationToolCommandLine, ScriptModuleAssemblyPaths]);
 		}
 	}
 }

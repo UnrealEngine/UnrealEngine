@@ -57,9 +57,8 @@ namespace AutomationTool
 		/// Main method.
 		/// </summary>
 		/// <param name="AutomationToolCommandLine">Command line</param>
-		/// <param name="StartupListener"></param>
 		/// <param name="ScriptModuleAssemblies"></param>
-		public static async Task<ExitCode> ProcessAsync(ParsedCommandLine AutomationToolCommandLine, StartupTraceListener StartupListener, HashSet<FileReference> ScriptModuleAssemblies)
+		public static async Task<ExitCode> ProcessAsync(ParsedCommandLine AutomationToolCommandLine, HashSet<FileReference> ScriptModuleAssemblies)
 		{
 			GlobalCommandLine.Initialize(AutomationToolCommandLine);
 

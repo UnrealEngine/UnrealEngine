@@ -8,7 +8,7 @@ namespace EpicGames.Core
 	/// <summary>
 	/// Captures all log output during startup until a log file writer has been created
 	/// </summary>
-	public class StartupTraceListener : TraceListener
+	internal class StartupTraceListener : TraceListener
 	{
 		readonly StringBuilder _buffer = new();
 

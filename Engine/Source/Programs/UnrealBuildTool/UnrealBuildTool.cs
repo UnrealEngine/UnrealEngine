@@ -277,8 +277,7 @@ namespace UnrealBuildTool
 				}
 
 				// Always start capturing logs as early as possible to later copy to a log file if the ToolMode desires it (we have to start capturing before we get the ToolModeOptions below)
-				StartupTraceListener StartupTrace = new StartupTraceListener();
-				Log.AddTraceListener(StartupTrace);
+				Log.AddStartupTraceListener();
 
 				// Enable threading on logger since it can stall quite a lot when logging happens from multiple threads
 				Log.EnableThreaded();
@@ -323,7 +322,7 @@ namespace UnrealBuildTool
 				// if we don't care about the trace listener, toss it now
 				if ((ModeOptions & ToolModeOptions.UseStartupTraceListener) == 0)
 				{
-					Log.RemoveTraceListener(StartupTrace);
+					Log.RemoveStartupTraceListener();
 				}
 
 				// Read the XML configuration files

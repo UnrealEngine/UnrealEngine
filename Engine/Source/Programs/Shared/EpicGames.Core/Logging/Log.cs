@@ -3,6 +3,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -165,7 +166,7 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// When true, create a backup of any log file that would be overwritten by a new log
+		/// When true, create a backup of any text log file that would be overwritten by a new log
 		/// Log.txt will be backed up with its UTC creation time in the name e.g.
 		/// Log-backup-2021.10.29-19.53.17.txt
 		/// </summary>
@@ -222,7 +223,7 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Backup an existing log file if it already exists at the outputpath
+		/// Backup an existing log file if it already exists at the output path
 		/// </summary>
 		/// <param name="outputFile">The file to back up</param>
 		public static void BackupLogFile(FileReference outputFile)
@@ -282,10 +283,7 @@ namespace EpicGames.Core
 		/// <param name="outputFile">The file to write to</param>
 		public static void AddFileWriter(string name, FileReference outputFile)
 		{
-			Logger.LogInformation("Log file: {OutputFile}", outputFile);
-
-			BackupLogFile(outputFile);
-			AddFileWriterWithoutBackup(name, outputFile);
+			s_defaultLogger.AddFileWriter(name, outputFile);
 		}
 
 		/// <summary>
@@ -301,21 +299,11 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Adds a <see cref="TraceListener"/> to the collection in a safe manner.
+		/// Adds a <see cref="StartupTraceListener"/> to the collection in a safe manner.
 		/// </summary>
-		/// <param name="traceListener">The <see cref="TraceListener"/> to add.</param>
-		public static void AddTraceListener(TraceListener traceListener)
+		public static void AddStartupTraceListener()
 		{
-			s_defaultLogger.AddTraceListener(traceListener);
-		}
-
-		/// <summary>
-		/// Removes a <see cref="TraceListener"/> from the collection in a safe manner.
-		/// </summary>
-		/// <param name="traceListener">The <see cref="TraceListener"/> to remove.</param>
-		public static void RemoveTraceListener(TraceListener traceListener)
-		{
-			s_defaultLogger.RemoveTraceListener(traceListener);
+			s_defaultLogger.AddStartupTraceListener();
 		}
 
 		/// <summary>
@@ -1038,7 +1026,7 @@ namespace EpicGames.Core
 		/// <summary>
 		/// Output streams for structured log data
 		/// </summary>
-		private IReadOnlyList<FileStream> _jsonStreams = [];
+		private ImmutableArray<FileStream> _jsonStreams = [];
 
 		/// <summary>
 		/// Constructor
@@ -1050,7 +1038,7 @@ namespace EpicGames.Core
 			IncludeStartingTimestamp = true;
 			EventParser = new LogEventParser(this);
 
-			bool bJsonStdOut = Environment.CommandLine.Contains("JsonStdOut", StringComparison.InvariantCulture);
+			bool bJsonStdOut = Environment.CommandLine.Contains("JsonStdOut", StringComparison.Ordinal);
 			string? envVar = Environment.GetEnvironmentVariable("UE_LOG_JSON_TO_STDOUT");
 			if (bJsonStdOut || envVar != null && Int32.TryParse(envVar, out int value) && value != 0)
 			{
@@ -1117,7 +1105,7 @@ namespace EpicGames.Core
 		/// <param name="name">Listener name</param>
 		/// <param name="outputFile">The file to write to</param>
 		/// <returns>The created trace listener</returns>
-		public TextWriterTraceListener AddFileWriter(string name, FileReference outputFile)
+		private TextWriterTraceListener AddTextWriter(string name, FileReference outputFile)
 		{
 			try
 			{
@@ -1128,30 +1116,48 @@ namespace EpicGames.Core
 				{
 					Trace.Listeners.Add(logTraceListener);
 					WriteInitialTimestamp();
-
-					List<FileStream> newJsonStreams = [.. _jsonStreams];
-					newJsonStreams.Add(FileReference.Open(outputFile.ChangeExtension(".json"), FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete));
-					_jsonStreams = newJsonStreams;
 				}
 				return logTraceListener;
 			}
 			catch (Exception ex)
 			{
-				throw new Exception($"Error while creating log file \"{outputFile}\"", ex);
+				ex.Data["LogFile"] = outputFile;
+				throw;
 			}
 		}
 
 		/// <summary>
-		/// Adds a <see cref="TraceListener"/> to the collection in a safe manner.
+		/// Adds a JSON stream to the collection
 		/// </summary>
-		/// <param name="traceListener">The <see cref="TraceListener"/> to add.</param>
-		public void AddTraceListener(TraceListener traceListener)
+		/// <param name="outputFile">The file to write to</param>
+		private void AddJsonWriter(FileReference outputFile)
+		{
+			try
+			{
+				DirectoryReference.CreateDirectory(outputFile.Directory);
+				lock (_syncObject)
+				{
+					FileStream jsonStream = FileReference.Open(outputFile, FileMode.Create, FileAccess.Write, FileShare.Read | FileShare.Delete);
+					_jsonStreams = _jsonStreams.Add(jsonStream);
+				}
+			}
+			catch (Exception ex)
+			{
+				ex.Data["LogFile"] = outputFile;
+				throw;
+			}
+		}
+
+		/// <summary>
+		/// Adds a <see cref="StartupTraceListener"/> to the collection in a safe manner.
+		/// </summary>
+		public void AddStartupTraceListener()
 		{
 			lock (_syncObject)
 			{
-				if (!Trace.Listeners.Contains(traceListener))
+				if (!Trace.Listeners.OfType<StartupTraceListener>().Any())
 				{
-					Trace.Listeners.Add(traceListener);
+					Trace.Listeners.Add(new StartupTraceListener());
 					WriteInitialTimestamp();
 				}
 			}
@@ -1171,33 +1177,28 @@ namespace EpicGames.Core
 		}
 
 		/// <summary>
-		/// Removes a <see cref="TraceListener"/> from the collection in a safe manner.
+		/// Removes a <see cref="StartupTraceListener"/> from the collection in a safe manner.
 		/// </summary>
-		/// <param name="traceListener">The <see cref="TraceListener"/> to remove.</param>
-		public void RemoveTraceListener(TraceListener traceListener)
+		public StartupTraceListener? RemoveStartupTraceListener()
 		{
 			lock (_syncObject)
 			{
-				if (Trace.Listeners.Contains(traceListener))
+				StartupTraceListener? startupListener = Trace.Listeners.OfType<StartupTraceListener>().SingleOrDefault();
+				if (startupListener is not null)
 				{
-					Trace.Listeners.Remove(traceListener);
+					Trace.Listeners.Remove(startupListener);
 				}
+
+				return startupListener;
 			}
 		}
 
-		/// <summary>
-		/// Removes <see cref="StartupTraceListener"/> from the collection in a safe manner.
-		/// </summary>
-		public void RemoveStartupTraceListener()
+		public void AddFileWriter(string name, FileReference outputFile)
 		{
-			lock (_syncObject)
-			{
-				List<StartupTraceListener> startupListeners = [.. Trace.Listeners.OfType<StartupTraceListener>()];
-				if (startupListeners.Count != 0)
-				{
-					Trace.Listeners.Remove(startupListeners.First());
-				}
-			}
+			this.LogInformation("Log file: {OutputFile}", outputFile);
+			Core.Log.BackupLogFile(outputFile);
+			Core.Log.BackupLogFile(outputFile.ChangeExtension(".json"));
+			AddFileWriterWithoutBackup(name, outputFile);
 		}
 
 		/// <summary>
@@ -1209,18 +1210,14 @@ namespace EpicGames.Core
 		/// <param name="outputFile">The file to write to</param>
 		public void AddFileWriterWithoutBackup(string name, FileReference outputFile)
 		{
-			TextWriterTraceListener firstTextWriter = AddFileWriter(name, outputFile);
+			TextWriterTraceListener textWriter = AddTextWriter(name, outputFile);
+			// Note that we can't correctly copy the startup listener to the JSON writer as the output has already been formatted.
+			AddJsonWriter(outputFile.ChangeExtension(".json"));
 
 			lock (_syncObject)
 			{
-				// find the StartupTraceListener in the listeners that was added early on
-				List<StartupTraceListener> startupListeners = [.. Trace.Listeners.OfType<StartupTraceListener>()];
-				if (startupListeners.Count != 0)
-				{
-					StartupTraceListener startupListener = startupListeners.First();
-					startupListener.CopyTo(firstTextWriter);
-					Trace.Listeners.Remove(startupListeners.First());
-				}
+				StartupTraceListener? startupListener = RemoveStartupTraceListener();
+				startupListener?.CopyTo(textWriter);
 			}
 		}
 
