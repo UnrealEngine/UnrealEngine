@@ -305,6 +305,7 @@ void FPVMeshBuilder::AddPointsToSkeleton(FManagedArrayCollection& OutCollection)
 				const float Alpha = (SectionLength * (j + 1)) / DistanceBetweenPoints;
 				const int32 NewPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
 					OutCollection,
+					BranchIndex,
 					CurrentPointIndex,
 					NextPointIndex,
 					Alpha,

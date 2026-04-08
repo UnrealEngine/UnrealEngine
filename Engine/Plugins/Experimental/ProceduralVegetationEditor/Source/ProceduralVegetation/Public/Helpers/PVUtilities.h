@@ -39,7 +39,7 @@ namespace PV::Utilities
 	template <typename T>
 	TArray<T> LerpArrayElements(const TArray<T>& InArray1, const TArray<T>& InArray2, const float Alpha);
 
-	int32 AddInterpolatedPointToCollection(FManagedArrayCollection& OutCollection, const int32 CurrentPointIndex, const int32 NextPointIndex,
+	int32 AddInterpolatedPointToCollection(FManagedArrayCollection& OutCollection, int32 BranchIndex, const int32 CurrentPointIndex, const int32 NextPointIndex,
 	                                  const float Alpha, const int32 BudNumber, float NjordPixelIdx=-1.0f);
 }
 

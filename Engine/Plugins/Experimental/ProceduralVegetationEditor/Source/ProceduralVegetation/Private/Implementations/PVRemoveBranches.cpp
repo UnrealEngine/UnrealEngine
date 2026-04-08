@@ -5,6 +5,7 @@
 #include "Facades/PVPlantFacade.h"
 #include "Facades/PVPointFacade.h"
 #include "Facades/PVTreeFacade.h"
+#include "Helpers/PVAttributesHelper.h"
 
 namespace PV::Facades
 {
@@ -12,9 +13,13 @@ namespace PV::Facades
 	static constexpr int BudDevelopmentGenerationIndex = 0;
 	static constexpr int BudDevelopmentAgeIndex = 2;
 
-	void GatherBranchRemovalData(const FBranchFacade& InBranchFacade, const FPointFacade& InPointFacade, const FPlantFacade& InPlantFacade,
+	void GatherBranchRemovalData(const FManagedArrayCollection& Collection, const FBranchFacade& InBranchFacade, const FPointFacade& InPointFacade, const FPlantFacade& InPlantFacade,
 	                             const ERemoveBranchesBasis InBasis, TArray<float>& OutRemovalData)
 	{
+		const auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(Collection);
+		const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
+		const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
+
 		const int32 TotalNumberOfBranches = InBranchFacade.GetElementCount();
 		OutRemovalData.Init(-1.0f, TotalNumberOfBranches);
 
@@ -66,7 +71,7 @@ namespace PV::Facades
 				}
 				else if (InBasis == ERemoveBranchesBasis::Radius)
 				{
-					OutRemovalData[BranchIndex] = InPointFacade.GetPointScale(BranchPoints[0]);
+					OutRemovalData[BranchIndex] = PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, 0);
 				}
 				else if (InBasis == ERemoveBranchesBasis::Light)
 				{
@@ -143,7 +148,7 @@ void FPVRemoveBranches::ApplyRemoveBranches(const ERemoveBranchesBasis InBasis, 
 	}
 
 	TArray<float> OutRemovalData;
-	GatherBranchRemovalData(BranchFacade, PointFacade, PlantFacade, InBasis, OutRemovalData);
+	GatherBranchRemovalData(OutCollection, BranchFacade, PointFacade, PlantFacade, InBasis, OutRemovalData);
 
 	TArray<int> OutBranchesToRemove;
 	FindBranchesToRemove(BranchFacade, OutRemovalData, InThreshold, OutBranchesToRemove);

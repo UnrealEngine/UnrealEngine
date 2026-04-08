@@ -843,14 +843,15 @@ void FPVGrafter::DistributeGraftWithHormoneBasedSettings(
 		{
 			AttachmentPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
 				OutCollection,
+				AttachmentPoint.BranchIndex,
 				AttachmentPoint.PointIndexA,
 				AttachmentPoint.PointIndexB,
 				AttachmentPoint.PointAlpha,
 				CurrentBudNumber,
 				CurrentBudNumber);
-			
+
 			CurrentBudNumber++;
-			
+
 			auto& Points = BranchPointsAttribute[AttachmentPoint.BranchIndex];
 			Points.Add(AttachmentPointIndex);
 			Points.Sort([PointLengthFromRootAttribute](const int32& A, const int32& B)
@@ -991,14 +992,15 @@ void FPVGrafter::DistributeGraftWithParametricSettings(FManagedArrayCollection& 
 		{
 			AttachmentPointIndex = PV::Utilities::AddInterpolatedPointToCollection(
 				OutCollection,
+				AttachmentPoint.BranchIndex,
 				AttachmentPoint.PointIndexA,
 				AttachmentPoint.PointIndexB,
 				AttachmentPoint.PointAlpha,
 				CurrentBudNumber,
 				CurrentBudNumber);
-			
+
 			CurrentBudNumber++;
-			
+
 			auto& Points = BranchPointsAttribute[AttachmentPoint.BranchIndex];
 			Points.Add(AttachmentPointIndex);
 			Points.Sort([PointLengthFromRootAttribute](const int32& A, const int32& B)

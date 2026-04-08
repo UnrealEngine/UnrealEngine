@@ -1,6 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
  
 #include "Helpers/PVUtilities.h"
+#include "Helpers/PVAttributesHelper.h"
 #include "ProceduralVegetationModule.h"
 #include "ProceduralVegetationPreset.h"
 #include "Helpers/PVFoliageHelper.h"
@@ -335,7 +336,7 @@ namespace PV::Utilities
 		return OutArray;
 	}
 
-	int32 AddInterpolatedPointToCollection(FManagedArrayCollection& OutCollection, const int32 CurrentPointIndex, const int32 NextPointIndex,
+	int32 AddInterpolatedPointToCollection(FManagedArrayCollection& OutCollection, int32 BranchIndex, const int32 CurrentPointIndex, const int32 NextPointIndex,
 	                           const float Alpha, const int32 BudNumber, float NjordPixelIdx)
 	{
 		Facades::FPointFacade PointFacade(OutCollection);
@@ -348,7 +349,20 @@ namespace PV::Utilities
 		const float NextPointLengthFromRoot = PointFacade.GetLengthFromRoot(NextPointIndex);
 		const float LengthFromRoot = FMath::Lerp(CurrentPointLengthFromRoot, NextPointLengthFromRoot, Alpha);
 
-		const float CurrentPointScale = PointFacade.GetPointScale(CurrentPointIndex);
+		const auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutCollection);
+		const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
+		const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(OutCollection);
+		
+		const int32 CurrentBranchPointIndex = BranchPointsAttribute.IsValidIndex(BranchIndex)
+			? BranchPointsAttribute[BranchIndex].IndexOfByKey(CurrentPointIndex)
+			: INDEX_NONE;
+		
+		ensure(CurrentBranchPointIndex != INDEX_NONE);
+		
+		const float CurrentPointScale = CurrentBranchPointIndex != INDEX_NONE
+			? PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, CurrentBranchPointIndex)
+			: PointFacade.GetPointScale(CurrentPointIndex);
+		
 		const float NextPointScale = PointFacade.GetPointScale(NextPointIndex);
 		const float PointScale = FMath::Lerp(CurrentPointScale, NextPointScale, Alpha);
 		
