@@ -836,7 +836,6 @@ void FMaterialCachedExpressionData::DoPostAnalyzeChecks(const UMaterial& BaseMat
 
 	for (const FParsedExpressionData& ParameterData : ParsedExpressions)
 	{
-#if 0
 		// Legacy materials may have a static switch with MaterialAttributes on one branch
 		// and a non-MaterialAttributes value (e.g. scalar constant) on the other.
 		// During translation, the non-MaterialAttributes branch gets broadcast to ALL material properties, causing
@@ -844,26 +843,38 @@ void FMaterialCachedExpressionData::DoPostAnalyzeChecks(const UMaterial& BaseMat
 		// To fix this, detect the mismatch here and conservatively mark all properties as connected for those legacy materials.
 		{
 			auto MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch = [&](const FExpressionInput& InputA, const FExpressionInput& InputB)
+			{
+				const FExpressionInput TracedA = InputA.GetTracedInput();
+				const FExpressionInput TracedB = InputB.GetTracedInput();
+
+				if (!TracedA.IsConnected() || !TracedB.IsConnected())
 				{
-					const FExpressionInput TracedA = InputA.GetTracedInput();
-					const FExpressionInput TracedB = InputB.GetTracedInput();
+					return;
+				}
 
-					if (!TracedA.IsConnected() || !TracedB.IsConnected())
+				const bool bAIsMaterialAttributes = TracedA.Expression->IsResultMaterialAttributes(TracedA.OutputIndex);
+				const bool bBIsMaterialAttributes = TracedB.Expression->IsResultMaterialAttributes(TracedB.OutputIndex);
+
+				if (bAIsMaterialAttributes != bBIsMaterialAttributes)
+				{
+					for (int32 PropertyIndex = 0; PropertyIndex < MP_MaterialAttributes; ++PropertyIndex)
 					{
-						return;
-					}
-
-					const bool bAIsMaterialAttributes = TracedA.Expression->IsResultMaterialAttributes(TracedA.OutputIndex);
-					const bool bBIsMaterialAttributes = TracedB.Expression->IsResultMaterialAttributes(TracedB.OutputIndex);
-
-					if (bAIsMaterialAttributes != bBIsMaterialAttributes)
-					{
-						for (int32 PropertyIndex = 0; PropertyIndex < MP_MaterialAttributes; ++PropertyIndex)
+						// Substrate specific property handled separately.
+						if (PropertyIndex != MP_FrontMaterial)
 						{
 							SetPropertyConnected((EMaterialProperty)PropertyIndex);
 						}
 					}
-				};
+				}
+
+				const bool bAIsSubstrateAttributes = TracedA.Expression->IsResultSubstrateMaterial(TracedA.OutputIndex);
+				const bool bBIsSubstrateAttributes = TracedB.Expression->IsResultSubstrateMaterial(TracedB.OutputIndex);
+
+				if (bAIsSubstrateAttributes != bBIsSubstrateAttributes)
+				{
+					SetPropertyConnected(MP_FrontMaterial);
+				}
+			};
 
 			if (UMaterialExpressionStaticSwitch* StaticSwitch = Cast<UMaterialExpressionStaticSwitch>(ParameterData.Expression))
 			{
@@ -874,7 +885,6 @@ void FMaterialCachedExpressionData::DoPostAnalyzeChecks(const UMaterial& BaseMat
 				MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch(StaticSwitchParam->A, StaticSwitchParam->B);
 			}
 		}
-#endif
 
 		if (bPedanticErrorChecksEnabled)
 		{
