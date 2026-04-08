@@ -60,11 +60,11 @@ FRuntimeValidationInstanceData::~FRuntimeValidationInstanceData()
 {
 	if (Private::bRuntimeValidationEnterExitState && UObjectInitialized() && !IsEngineExitRequested())
 	{
-		for (const FNodeStatePair& Pair : NodeStates)
+		if (NodeStates.Num() > 0)
 		{
+			const FNodeStatePair& Pair = NodeStates[0];
 			ensureAlwaysMsgf(false, TEXT("Tree exited. Missing ExitState on %s."), *Private::NodeToString(StateTree.Get(), Pair.NodeID));
 			Private::bRuntimeValidationEnterExitState = false;
-			break;
 		}
 	}
 }

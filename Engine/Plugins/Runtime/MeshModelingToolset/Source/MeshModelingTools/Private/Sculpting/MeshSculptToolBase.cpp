@@ -1002,7 +1002,6 @@ void UMeshSculptToolBase::UpdateStampPendingState()
 		bIsStampPending = bFlowStampPending;
 		return;
 	}
-		break;
 	case EMeshSculptStrokeType::Spacing:
 	{
 		// We do two things in this mode: we upsample any input rays that are too far apart, and we filter
@@ -1183,7 +1182,6 @@ void UMeshSculptToolBase::UpdateStampPendingState()
 		PendingStampRays.SetNum(DestIndex);
 		return;
 	}
-		break;
 
 	case EMeshSculptStrokeType::Dots:
 	{
@@ -1191,7 +1189,6 @@ void UMeshSculptToolBase::UpdateStampPendingState()
 		bIsStampPending = true;
 		return;
 	}
-		break;
 
 	default:
 		break;

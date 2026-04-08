@@ -207,8 +207,9 @@ EGoogleARCoreAvailability FGoogleARCoreAPKManager::CheckARCoreAPKAvailability()
 	
 	// Use static_cast here since we already make sure the enum has the same value.
 	return static_cast<EGoogleARCoreAvailability>(OutAvailability);
-#endif
+#else
 	return EGoogleARCoreAvailability::UnsupportedDeviceNotCapable;
+#endif
 }
 
 EGoogleARCoreAPIStatus FGoogleARCoreAPKManager::RequestInstall(bool bUserRequestedInstall, EGoogleARCoreInstallStatus& OutInstallStatus)
@@ -319,9 +320,9 @@ bool FGoogleARCoreSession::IsConfigSupported(const UARSessionConfig& Config)
 #if PLATFORM_ANDROID
 	// Always return true for now since all configuration is supported on all ARCore supported phones.
 	return true;
-
-#endif
+#else
 	return false;
+#endif
 }
 
 EGoogleARCoreAPIStatus FGoogleARCoreSession::ConfigSession(const UARSessionConfig& Config)
@@ -570,8 +571,9 @@ EGoogleARCoreAPIStatus FGoogleARCoreSession::SetCameraConfig(FGoogleARCoreCamera
 	}
 
 	return ToARCoreAPIStatus(Status);
-#endif
+#else
 	return EGoogleARCoreAPIStatus::AR_SUCCESS;
+#endif
 }
 
 void FGoogleARCoreSession::GetARCameraConfig(FGoogleARCoreCameraConfig& OutCurrentCameraConfig)
@@ -675,8 +677,9 @@ bool FGoogleARCoreSession::AddRuntimeCandidateImage(UARSessionConfig* TargetSess
 		return false;
 	}
 	return true;
-#endif
+#else
 	return false;
+#endif
 }
 
 EGoogleARCoreAPIStatus FGoogleARCoreSession::Resume()
@@ -1312,8 +1315,9 @@ bool FGoogleARCoreFrame::IsDisplayRotationChanged() const
 	int Result = 0;
 	ArFrame_getDisplayGeometryChanged(SessionHandle, FrameHandle, &Result);
 	return Result == 0 ? false : true;
-#endif
+#else
 	return false;
+#endif
 }
 
 FMatrix FGoogleARCoreFrame::GetProjectionMatrix() const
@@ -1771,8 +1775,9 @@ void* FGoogleARCoreSession::GetLatestFrameRawPointer()
 {
 #if PLATFORM_ANDROID
 	return reinterpret_cast<void*>(LatestFrame->GetHandle());
-#endif
+#else
 	return nullptr;
+#endif
 }
 
 bool FGoogleARCoreSession::IsSceneDepthEnabled() const

@@ -834,9 +834,9 @@ namespace UE::RHI::GPUProfiler
 		switch (Type)
 		{
 		default: checkNoEntry(); [[fallthrough]];
-		case EType::Busy: return Instance.Busy; break;
-		case EType::Wait: return Instance.Wait; break;
-		case EType::Idle: return Instance.Idle; break;
+		case EType::Busy: return Instance.Busy;
+		case EType::Wait: return Instance.Wait;
+		case EType::Idle: return Instance.Idle;
 		}
 	}
 

@@ -108,8 +108,7 @@ namespace AndroidVKQuality
 
 		#define ENUM_VKQUALITY_RECOMMENDATION_CASE(r) \
 			case kRecommendation##r: \
-				return TEXT(#r); \
-				break;
+				return TEXT(#r);
 
 		switch (Recommendation)
 		{
@@ -117,7 +116,6 @@ namespace AndroidVKQuality
 			default:
 				UE_LOG(LogAndroid, Warning, TEXT("VKQuality: unrecognized recommendation %d"), Recommendation);
 				return TEXT("");
-				break;
 		}
 	}
 

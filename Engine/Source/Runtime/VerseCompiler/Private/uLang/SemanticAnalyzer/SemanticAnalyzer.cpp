@@ -18034,7 +18034,6 @@ private:
             return;
         default:
             ULANG_UNREACHABLE();
-            break;
         }
     }
 

@@ -30,8 +30,9 @@ namespace CommonUIUtils
 	{
 #if PLATFORM_ANDROID || PLATFORM_IOS
 		return true;
-#endif
+#else
 		return EnableMobileUITextScaling->GetInt() == 1;
+#endif
 	}
 
 	bool ShouldScaleText()

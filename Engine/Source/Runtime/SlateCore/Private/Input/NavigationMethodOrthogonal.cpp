@@ -231,7 +231,6 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindNextFocusableWidget(const F
 			[](FSlateRect SourceRect) { return SourceRect.Left; }, // Source side function
 			[](FSlateRect DestRect) { return DestRect.Right; }, // Dest side function
 			UserIndex);
-		break;
 	case EUINavigation::Right:
 		SweptWidgetRect.Left = BoundingRuleRect.Left;
 		SweptWidgetRect.Right = BoundingRuleRect.Right;
@@ -242,7 +241,6 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindNextFocusableWidget(const F
 			[](FSlateRect SourceRect) { return SourceRect.Right; }, // Source side function
 			[](FSlateRect DestRect) { return DestRect.Left; }, // Dest side function
 			UserIndex);
-		break;
 	case EUINavigation::Up:
 		SweptWidgetRect.Top = BoundingRuleRect.Top;
 		SweptWidgetRect.Bottom = BoundingRuleRect.Bottom;
@@ -253,7 +251,6 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindNextFocusableWidget(const F
 			[](FSlateRect SourceRect) { return SourceRect.Top; }, // Source side function
 			[](FSlateRect DestRect) { return DestRect.Bottom; }, // Dest side function
 			UserIndex);
-		break;
 	case EUINavigation::Down:
 		SweptWidgetRect.Top = BoundingRuleRect.Top;
 		SweptWidgetRect.Bottom = BoundingRuleRect.Bottom;
@@ -264,7 +261,6 @@ TSharedPtr<SWidget> FNavigationMethodOrthogonal::FindNextFocusableWidget(const F
 			[](FSlateRect SourceRect) { return SourceRect.Bottom; }, // Source side function
 			[](FSlateRect DestRect) { return DestRect.Top; }, // Dest side function
 			UserIndex);
-		break;
 
 	default:
 		break;

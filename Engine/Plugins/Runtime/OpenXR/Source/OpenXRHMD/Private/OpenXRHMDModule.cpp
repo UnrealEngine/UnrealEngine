@@ -393,6 +393,7 @@ bool FOpenXRHMDModule::InitRenderBridge()
 	if (RHIType == ERHIInterfaceType::D3D11 && IsExtensionEnabled(XR_KHR_D3D11_ENABLE_EXTENSION_NAME))
 	{
 		RenderBridge = CreateRenderBridge_D3D11(Instance);
+		return true;
 	}
 	else
 #endif
@@ -400,6 +401,7 @@ bool FOpenXRHMDModule::InitRenderBridge()
 	if (RHIType == ERHIInterfaceType::D3D12 && IsExtensionEnabled(XR_KHR_D3D12_ENABLE_EXTENSION_NAME))
 	{
 		RenderBridge = CreateRenderBridge_D3D12(Instance);
+		return true;
 	}
 	else
 #endif
@@ -407,6 +409,7 @@ bool FOpenXRHMDModule::InitRenderBridge()
 	if (RHIType == ERHIInterfaceType::OpenGL && IsExtensionEnabled(XR_KHR_OPENGL_ES_ENABLE_EXTENSION_NAME))
 	{
 		RenderBridge = CreateRenderBridge_OpenGLES(Instance);
+		return true;
 	}
 	else
 #endif
@@ -414,6 +417,7 @@ bool FOpenXRHMDModule::InitRenderBridge()
 	if (RHIType == ERHIInterfaceType::OpenGL && IsExtensionEnabled(XR_KHR_OPENGL_ENABLE_EXTENSION_NAME))
 	{
 		RenderBridge = CreateRenderBridge_OpenGL(Instance);
+		return true;
 	}
 	else
 #endif
@@ -421,6 +425,7 @@ bool FOpenXRHMDModule::InitRenderBridge()
 	if (RHIType == ERHIInterfaceType::Vulkan && IsExtensionEnabled(XR_KHR_VULKAN_ENABLE_EXTENSION_NAME))
 	{
 		RenderBridge = CreateRenderBridge_Vulkan(Instance);
+		return true;
 	}
 	else
 #endif
@@ -429,7 +434,6 @@ bool FOpenXRHMDModule::InitRenderBridge()
 		UE_LOG(LogHMD, Warning, TEXT("%s is not currently supported by the OpenXR runtime"), *RHIString);
 		return false;
 	}
-	return true;
 }
 
 PFN_xrGetInstanceProcAddr FOpenXRHMDModule::GetDefaultLoader()

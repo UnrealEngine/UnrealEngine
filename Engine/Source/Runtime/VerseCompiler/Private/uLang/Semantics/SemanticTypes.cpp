@@ -4798,6 +4798,7 @@ void SemanticTypeUtils::ForEachType(
     {
         return;
     }
+    const CLogicalScope* LogicalScope;
     const CNormalType& NormalType = Type->GetNormalType();
     switch (NormalType.GetKind())
     {
@@ -4843,7 +4844,6 @@ void SemanticTypeUtils::ForEachType(
         return;
     }
 
-    const CLogicalScope* LogicalScope;
     case ETypeKind::Class:
         LogicalScope = &NormalType.AsChecked<CClass>();
         goto case_LogicalScope;
@@ -5157,6 +5157,7 @@ void SemanticTypeUtils::VisitAllDefinitions(const CTypeBase* Type, const CAstPac
 
 void SemanticTypeUtils::ForEachDataType(const CTypeBase* Type, const TFunction<void(const CTypeBase*)>& F)
 {
+    const CLogicalScope* LogicalScope;
     const CNormalType& NormalType = Type->GetNormalType();
     switch (NormalType.GetKind())
     {
@@ -5181,7 +5182,6 @@ void SemanticTypeUtils::ForEachDataType(const CTypeBase* Type, const TFunction<v
     case ETypeKind::Persistable:
         return;
 
-    const CLogicalScope* LogicalScope;
     case ETypeKind::Class:
         LogicalScope = &NormalType.AsChecked<CClass>();
         goto case_LogicalScope;

@@ -184,27 +184,28 @@ public:
 			{
 				return Push(Item);
 			};
-			return;
 		}
-
-		FThreadLocalCache& TLS = GetTLS();
-		if (TLS.NumPartial >= NUM_PER_BUNDLE)
+		else
 		{
-			if (TLS.FullBundle)
+			FThreadLocalCache& TLS = GetTLS();
+			if (TLS.NumPartial >= NUM_PER_BUNDLE)
 			{
-				GlobalFreeListBundles.Push(TLS.FullBundle);
-				//TLS.FullBundle = nullptr;
+				if (TLS.FullBundle)
+				{
+					GlobalFreeListBundles.Push(TLS.FullBundle);
+					//TLS.FullBundle = nullptr;
+				}
+				TLS.FullBundle = TLS.PartialBundle;
+				TLS.PartialBundle = 0;
+				TLS.NumPartial = 0;
 			}
-			TLS.FullBundle = TLS.PartialBundle;
-			TLS.PartialBundle = 0;
-			TLS.NumPartial = 0;
+			TLink* ItemP = FLockFreeLinkPolicy::DerefLink(Item);
+			ItemP->DoubleNext.SetPtr(0);
+			ItemP->SingleNext.store(0, std::memory_order_relaxed);
+			ItemP->Payload.store((void*)UPTRINT(TLS.PartialBundle), std::memory_order_relaxed);
+			TLS.PartialBundle = Item;
+			TLS.NumPartial++;
 		}
-		TLink* ItemP = FLockFreeLinkPolicy::DerefLink(Item);
-		ItemP->DoubleNext.SetPtr(0);
-		ItemP->SingleNext.store(0, std::memory_order_relaxed);
-		ItemP->Payload.store((void*)UPTRINT(TLS.PartialBundle), std::memory_order_relaxed);
-		TLS.PartialBundle = Item;
-		TLS.NumPartial++;
 	}
 
 private:

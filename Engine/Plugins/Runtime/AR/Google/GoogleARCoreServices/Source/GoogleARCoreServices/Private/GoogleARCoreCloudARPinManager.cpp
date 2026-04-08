@@ -277,8 +277,9 @@ FGoogleARCoreCloudARPinManager* FGoogleARCoreCloudARPinManager::CreateCloudARPin
 	return reinterpret_cast<FGoogleARCoreCloudARPinManager*>(new FGoogleARCoreCloudARPinManagerAndroid(InArSystem));
 #elif PLATFORM_IOS
 	return reinterpret_cast<FGoogleARCoreCloudARPinManager*>(new FGoogleARCoreCloudARPinManageriOS(InArSystem));
-#endif
+#else
 	return nullptr;
+#endif
 }
 
 #if ARCORE_SERVICE_SUPPORTED_PLATFORM

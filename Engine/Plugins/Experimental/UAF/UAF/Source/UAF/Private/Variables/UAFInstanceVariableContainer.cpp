@@ -664,17 +664,14 @@ FName FUAFInstanceVariableContainer::GetFName() const
 			{
 				return AssetOrStructData.Get<FAssetType>().GetFName();
 			}
-		break;
 		case FAssetOrStructType::IndexOfType<FRigVMAssetType>():
 			{
 				return AssetOrStructData.Get<FRigVMAssetType>().GetObject()->GetFName();
 			}
-		break;
 	case FAssetOrStructType::IndexOfType<FStructType>():
 		{
 			return AssetOrStructData.Get<FStructType>().GetFName();
 		}
-		break;
 	default:
 		checkNoEntry();
 		break;
@@ -997,7 +994,6 @@ void FUAFInstanceVariableContainer::ResolveOverrides()
 			}
 			break;
 		}
-		break;
 	default:
 		checkNoEntry();
 		break;

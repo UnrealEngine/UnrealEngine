@@ -99,7 +99,6 @@ void* FPooledVirtualMemoryAllocator::Allocate(SIZE_T Size, uint32 AllocationHint
 		{
 			FPlatformMemory::OnOutOfMemory(Size, 65536);
 			// unreachable
-			return nullptr;
 		}
 
 		// add to the list, making it the new head

@@ -831,7 +831,6 @@ bool FElectraVideoDecoderH264_Android::InternalHandleDecoderCreate()
 		// Create a request to get a surface and request one.
 		CurrentSurfaceRequest = MakeShared<FSurfaceRequestCallback, ESPMode::ThreadSafe>();
 		ResourceInstance->RequestSurface(CurrentSurfaceRequest);
-		return true;
 	}
 	return true;
 }

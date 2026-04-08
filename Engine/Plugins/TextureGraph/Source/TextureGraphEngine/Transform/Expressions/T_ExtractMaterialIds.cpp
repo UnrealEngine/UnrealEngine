@@ -505,7 +505,7 @@ cti::continuable<int32> Job_ExtractMaterialIds::ExecAsync(ENamedThreads::Type Ex
 			return Blob->Raw();
 
 			// TODO: Combined Source should have raw data 
-        	return SourceTexture->Raw();
+        	//return SourceTexture->Raw();
         })
 		.then([this](RawBufferPtr BufferPtr)
 		{

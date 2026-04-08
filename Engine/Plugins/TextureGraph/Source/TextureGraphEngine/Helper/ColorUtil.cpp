@@ -8,40 +8,28 @@ const FLinearColor ColorUtil::DefaultColor(TextureType Type)
 	{
 	case TextureType::Diffuse:
 		return DefaultDiffuse();
-		break;
 	case TextureType::Specular:
 		return DefaultSpecular();
-		break;
 	case TextureType::Albedo:
 		return DefaultAlbedo();
-		break;
 	case TextureType::Metalness:
 		return DefaultMetalness();
-		break;
 	case TextureType::Normal:
 		return DefaultNormal();
-		break;
 	case TextureType::Displacement:
 		return DefaultDisplacement();
-		break;
 	case TextureType::Opacity:
 		return DefaultOpacity();
-		break;	
 	case TextureType::Roughness:
 		return DefaultRoughness();
-		break;
 	case TextureType::AO:
 		return DefaultAO();
-		break;
 	case TextureType::Curvature:
 		return DefaultCurvature();
-		break;
 	case TextureType::Preview:
 		return DefaultPreview();
-		break;
 	default:
 		return FLinearColor::Black;
-		break;
 	}
 }
 

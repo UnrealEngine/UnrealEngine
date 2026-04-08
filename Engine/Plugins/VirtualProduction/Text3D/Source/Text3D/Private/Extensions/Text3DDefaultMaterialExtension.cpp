@@ -479,16 +479,12 @@ UMaterialInterface* UText3DDefaultMaterialExtension::GetMaterial(const UE::Text3
 	{
 	case EText3DGroupType::Front:
 		return FrontMaterial;
-		break;
 	case EText3DGroupType::Bevel:
 		return BevelMaterial;
-		break;
 	case EText3DGroupType::Extrude:
 		return ExtrudeMaterial;
-		break;
 	case EText3DGroupType::Back:
 		return BackMaterial;
-		break;
 	default:
 		return nullptr;
 	}

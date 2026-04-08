@@ -123,20 +123,16 @@ int FAndroidPlatformBackgroundHttpRequest::GetPriorityAsAndroidPriority() const
 	{
 		case EBackgroundHTTPPriority::High:
 			return 1;
-			break;
 
 		case EBackgroundHTTPPriority::Low:
 			return -1;
-			break;
 
 		case EBackgroundHTTPPriority::Normal:
 			return 0;
-			break;
 
 		default:
 			ensureAlwaysMsgf(false, TEXT("Missing EBackgroundHTTPPriority in GetPriorityAsAndroidPriority!"));
 			return 0;
-			break;
 	}
 }
 

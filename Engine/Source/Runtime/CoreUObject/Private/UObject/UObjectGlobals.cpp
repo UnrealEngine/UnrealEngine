@@ -6471,8 +6471,8 @@ namespace UECodeGen_Private
 				NewProp = NewFProperty<FVRestValueProperty, FVerseValuePropertyParams>(Outer, *PropBase);
 				ReadMore = 1; // Next property is the legacy value
 			}
-#endif
 			break;
+#endif
 
 		}
 

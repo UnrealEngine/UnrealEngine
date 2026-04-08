@@ -67,7 +67,7 @@ const TCHAR* LexToString(EInternalDetachReason DetachReason)
 		{
 			ensureMsgf(false, TEXT("Max entry should never be used except for calculating the bits needed"));
 			return TEXT("Max");
-		} break;
+		}
 		default:
 		{
 			ensure(false);

@@ -788,8 +788,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			return bNodeUnregistered;
 		}
-
-		return false;
 	}
 
 	bool FNodeClassRegistry::UnregisterGraph(const FGraphRegistryKey& InRegistryKey, const TScriptInterface<IMetaSoundDocumentInterface>& InDocumentInterface)

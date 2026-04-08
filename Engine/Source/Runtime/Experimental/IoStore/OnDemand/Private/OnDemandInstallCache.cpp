@@ -2997,7 +2997,7 @@ TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId&
 
 #if UE_ONDEMANDINSTALLCACHE_EXCLUSIVE_WRITE
 	return FIoStatus(EIoErrorCode::Unknown, TEXT("OpenMapped is not supported with EXCLUSIVE_WRITE"));
-#endif
+#else
 
 	if (Options.GetTargetVa() != nullptr)
 	{
@@ -3158,6 +3158,7 @@ TIoStatusOr<FIoMappedRegion> FOnDemandInstallCache::OpenMapped(const FIoChunkId&
 		.MappedFileHandle = new FSharedMappedFileHandleProxy(CacheState.Cas.GetType(), MappedHandle.ToSharedRef()),
 		.MappedFileRegion = MappedRegion
 	};
+#endif
 }
 
 const TCHAR* FOnDemandInstallCache::GetName() const

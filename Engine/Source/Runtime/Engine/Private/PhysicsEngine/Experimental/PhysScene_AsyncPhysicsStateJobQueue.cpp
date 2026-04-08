@@ -408,13 +408,11 @@ bool FPhysScene_AsyncPhysicsStateJobQueue::FJob::Execute(UE::FTimeout& Timeout) 
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncPhysicsStateJobQueue::CreatePhysicsState);
 			return Processor->OnAsyncCreatePhysicsState(Timeout);
 		}
-		break;
 		case EJobType::DestroyPhysicsState:
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(FPhysScene_AsyncPhysicsStateJobQueue::DestroyPhysicsState);
 			return Processor->OnAsyncDestroyPhysicsState(Timeout);
 		}
-		break;
 		}
 	}
 	return true;

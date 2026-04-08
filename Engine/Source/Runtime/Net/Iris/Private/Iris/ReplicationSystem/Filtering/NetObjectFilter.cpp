@@ -16,18 +16,18 @@ namespace UE::Net
 			case ENetFilterStatus::Disallow:
 			{
 				return TEXT("Disallow");
-			} break;
+			}
 		
 			case ENetFilterStatus::Allow:
 			{
 				return TEXT("Allow");
-			} break;
+			}
 
 			default:
 			{
 				ensure(false);
 				return TEXT("Missing");
-			} break;
+			}
 		}
 	}
 }

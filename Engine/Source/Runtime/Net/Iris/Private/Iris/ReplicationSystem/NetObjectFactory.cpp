@@ -173,32 +173,32 @@ const TCHAR* LexToString(UE::Net::EDetachReason Reason)
 		case EDetachReason::Stopped:
 		{
 			return TEXT("Stopped");
-		} break;
+		}
 
 		case EDetachReason::NoLongerRelevant:
 		{
 			return TEXT("NoLongerRelevant");
-		} break;
+		}
 
 		case EDetachReason::StaticDestroyed:
 		{
 			return TEXT("StaticDestroyed");
-		} break;
+		}
 
 		case EDetachReason::TornOff:
 		{
 			return TEXT("TornOff");
-		} break;
+		}
 
 		case EDetachReason::RootObjectStillRelevant:
 		{
 			return TEXT("RootObjectStillRelevant");
-		} break;
+		}
 
 		default:
 		{
 			ensure(false);
 			return TEXT("Missing");
-		} break;
+		}
 	}
 }

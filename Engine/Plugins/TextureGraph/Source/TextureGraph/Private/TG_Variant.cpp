@@ -271,16 +271,12 @@ bool FTG_Variant::operator==(const FTG_Variant& RHS) const
 		default:
 		case EType::Scalar:
 			return Data.Get<float>() == RHS.Data.Get<float>();
-			break;
 		case EType::Color:
 			return Data.Get<FLinearColor>() == RHS.Data.Get<FLinearColor>();
-			break;
 		case EType::Vector:
 			return Data.Get<FVector4f>() == RHS.Data.Get<FVector4f>();
-			break;
 		case EType::Texture:
 			return Data.Get<FTG_Texture>() == RHS.Data.Get<FTG_Texture>();
-			break;
 		}
 	}
 	return false;
@@ -303,16 +299,12 @@ template <> FString TG_Var_LogValue(FTG_Variant& Value)
 	{
 	case FTG_Variant::EType::Scalar:
 		return FString::Printf(TEXT("%s %f"), *TypeName, Value.GetScalar());
-		break;
 	case FTG_Variant::EType::Color:
 		return FString::Printf(TEXT("%s %s"), *TypeName, *Value.Data.Get<FLinearColor>().ToString());
-		break;
 	case FTG_Variant::EType::Vector:
 		return FString::Printf(TEXT("%s %s"), *TypeName, *Value.Data.Get<FVector4f>().ToString());
-		break;
 	case FTG_Variant::EType::Texture:
 		return FString::Printf(TEXT("%s"), *TypeName);
-		break;
 	default:
 		return FString::Printf(TEXT("%s"), *TypeName);
 	}

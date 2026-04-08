@@ -140,32 +140,26 @@ const TCHAR* LexToString(UE::Net::EStopReplicatingReason Reason)
 		case EStopReplicatingReason::Destroyed:
 		{
 			return TEXT("Destroyed");
-			break;
 		}
 		case EStopReplicatingReason::LevelTransition:
 		{
 			return TEXT("LevelTransition");
-			break;
 		}
 		case EStopReplicatingReason::EndPlayInEditor:
 		{
 			return TEXT("EndPlayInEditor");
-			break;
 		}
 		case EStopReplicatingReason::RemovedFromWorld:
 		{
 			return TEXT("RemovedFromWorld");
-			break;
 		}
 		case EStopReplicatingReason::Quit:
 		{
 			return TEXT("Quit");
-			break;
 		}
 		default:
 		{
 			return TEXT("Invalid");
-			break;
 		}
 	}
 }

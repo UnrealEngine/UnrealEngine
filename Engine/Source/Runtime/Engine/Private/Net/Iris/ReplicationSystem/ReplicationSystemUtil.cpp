@@ -40,23 +40,23 @@ namespace UE::Net::Private
 			case FReplicationSystemUtil::EType::Any:
 			{
 				return true;
-			} break;
+			}
 
 			case FReplicationSystemUtil::EType::Server:
 			{
 				return System->IsServer();
-			} break;
+			}
 
 			case FReplicationSystemUtil::EType::Client:
 			{
 				return !System->IsServer();
-			} break;
+			}
 
 			default:
 			{
 				ensureMsgf(false, TEXT("EType entry not handled"));
 				return false;
-			} break;
+			}
 		}
 	}
 }

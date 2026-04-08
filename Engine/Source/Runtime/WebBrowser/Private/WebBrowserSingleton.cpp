@@ -774,6 +774,7 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 			return NewBrowserWindow;
 		}
 	}
+	return nullptr;
 #elif PLATFORM_ANDROID && USE_ANDROID_JNI
 	// Create new window
 	TSharedPtr<FAndroidWebBrowserWindow> NewBrowserWindow = MakeShareable(new FAndroidWebBrowserWindow(
@@ -822,8 +823,9 @@ TSharedPtr<IWebBrowserWindow> FWebBrowserSingleton::CreateBrowserWindow(const FC
 		WindowInterfaces.Add(NewBrowserWindow);
 	}
 	return NewBrowserWindow;
-#endif
+#else
 	return nullptr;
+#endif
 }
 
 #if BUILD_EMBEDDED_APP

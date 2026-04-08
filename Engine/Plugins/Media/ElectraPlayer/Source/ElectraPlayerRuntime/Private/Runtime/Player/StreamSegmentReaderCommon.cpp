@@ -5150,7 +5150,6 @@ int64 FStreamSegmentReaderCommon::FStreamHandler::ReadData(void* IntoBuffer, int
 			}
 		}
 	}
-	return -1;
 }
 
 /**

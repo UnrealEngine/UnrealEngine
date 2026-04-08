@@ -57,7 +57,7 @@ TiledBlobPtr T_ShapeMask::Create(MixUpdateCyclePtr Cycle, BufferDescriptor Desir
 		ShaderParams.Rounding = 0;
 		break;
 
-	break;	case EShapeMaskType::Segment:
+	case EShapeMaskType::Segment:
 		ShaderParams.Rounding = std::max(0.001f, Params.Rounding);
 		break;
 

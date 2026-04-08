@@ -1079,7 +1079,6 @@ bool MetaHumanCreatorBodyAPI::SetTargetScaleAndRigidSolve(State& state,
     {
         TITAN_HANDLE_EXCEPTION("failure to set target scale and rigid solve: {}", e.what());
     }
-    return false;
 }
 
 bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
@@ -1165,7 +1164,6 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
     {
         TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
     }
-    return false;
 }
 
 bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
@@ -1248,7 +1246,6 @@ bool MetaHumanCreatorBodyAPI::FitFaceToArbitraryTarget(State& state,
     {
         TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
     }
-    return false;
 }
 
 bool MetaHumanCreatorBodyAPI::RefineVertices(State& state, 
@@ -1396,7 +1393,6 @@ bool MetaHumanCreatorBodyAPI::PipelineFitToArbitraryTarget(State& state,
     {
         TITAN_HANDLE_EXCEPTION("failure to fit body to target: {}", e.what());
     }
-    return false;
 }
 
 bool MetaHumanCreatorBodyAPI::GetMeasurements(Eigen::Ref<const Eigen::Matrix<float, 3, -1>> combinedBodyAndFaceVertices, Eigen::VectorXf& measurements, std::vector<std::string>& measurementNames) const

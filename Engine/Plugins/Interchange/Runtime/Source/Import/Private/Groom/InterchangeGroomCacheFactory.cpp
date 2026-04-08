@@ -99,12 +99,10 @@ UInterchangeFactoryBase::FImportAssetResult UInterchangeGroomCacheFactory::Begin
 		// Otherwise, the user wanted to import the groom asset
 		bool bSuccess = false;
 		TSet<FString> Dependencies = GroomCacheFactoryNode->GetFactoryDependencies();
-		for (const FString& Dependency : Dependencies)
+		if (const FString* Dependency = Dependencies.FindArbitraryElement())
 		{
-			const UInterchangeGroomFactoryNode* GroomFactoryNode = Cast<UInterchangeGroomFactoryNode>(Arguments.NodeContainer->GetNode(Dependency));
+			const UInterchangeGroomFactoryNode* GroomFactoryNode = Cast<UInterchangeGroomFactoryNode>(Arguments.NodeContainer->GetNode(*Dependency));
 			bSuccess = GroomFactoryNode && GroomFactoryNode->GetCustomReferenceObject(GroomAssetPath);
-
-			break; // GroomCacheFactoryNode is supposed to have one UInterchangeGroomFactoryNode dependency
 		}
 
 		if (!bSuccess)

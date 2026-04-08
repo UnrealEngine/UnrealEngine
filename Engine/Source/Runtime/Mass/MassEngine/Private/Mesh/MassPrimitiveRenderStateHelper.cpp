@@ -429,11 +429,11 @@ void FMassPrimitiveRenderStateHelper::RequestRecreateRenderStateWhenPSOPrecacheF
 void FMassPrimitiveRenderStateHelper::SetupPrecachePSOParams(FPSOPrecacheParams& Params)
 {
 	const FPrimitiveSceneProxyDesc& SceneProxyDesc = GetSceneProxyDesc();
-	auto IsPrecomputedLightingValid = []() { return false; };
+	//auto IsPrecomputedLightingValid = []() { return false; };
 	Params.bRenderInMainPass = SceneProxyDesc.bRenderInMainPass;
 	Params.bRenderInDepthPass = SceneProxyDesc.bRenderInDepthPass;
 	Params.bStaticLighting = SceneProxyDesc.bHasStaticLighting;
-	Params.bUsesIndirectLightingCache = Params.bStaticLighting && SceneProxyDesc.IndirectLightingCacheQuality != ILCQ_Off && (!IsPrecomputedLightingValid() || SceneProxyDesc.LightmapType == ELightmapType::ForceVolumetric);
+	Params.bUsesIndirectLightingCache = Params.bStaticLighting && SceneProxyDesc.IndirectLightingCacheQuality != ILCQ_Off;// && (!IsPrecomputedLightingValid() || SceneProxyDesc.LightmapType == ELightmapType::ForceVolumetric);
 	Params.bAffectDynamicIndirectLighting = SceneProxyDesc.bAffectDynamicIndirectLighting;
 	Params.bCastShadow = SceneProxyDesc.CastShadow;
 	// Custom depth can be toggled at runtime with PSO precache call so assume it might be needed when depth pass is needed

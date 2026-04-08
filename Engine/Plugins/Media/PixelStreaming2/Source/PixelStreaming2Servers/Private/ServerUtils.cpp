@@ -153,15 +153,13 @@ namespace UE::PixelStreaming2Servers::Utils
 			return false;
 		}
 
+#if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
 		// Now add the {ServerDirectoryName}/plaform_script/{os_specific_path}/{run_local.bat|sh}
 		OutAbsPath = OutAbsPath / ServerDirectoryName / TEXT("platform_scripts");
 #if PLATFORM_WINDOWS
 		OutAbsPath = OutAbsPath / TEXT("cmd") / TEXT("run_local.bat");
-#elif PLATFORM_LINUX || PLATFORM_MAC
-		OutAbsPath = OutAbsPath / TEXT("bash") / TEXT("run_local.sh");
 #else
-		UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Unsupported platform for Pixel Streaming scripts."));
-		return false;
+		OutAbsPath = OutAbsPath / TEXT("bash") / TEXT("run_local.sh");
 #endif
 
 		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -169,6 +167,9 @@ namespace UE::PixelStreaming2Servers::Utils
 		{
 			return true;
 		}
+#else
+		UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Unsupported platform for Pixel Streaming scripts."));
+#endif
 		return false;
 	}
 
@@ -189,19 +190,20 @@ namespace UE::PixelStreaming2Servers::Utils
 			UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Could not download ps servers, no PixelStreaming2/Resources/WebServers directory found."));
 		}
 
+#if PLATFORM_WINDOWS || PLATFORM_LINUX || PLATFORM_MAC
 		FString Args = TEXT("");
 
 #if PLATFORM_WINDOWS
 		OutScriptPath = OutScriptPath / TEXT("get_ps_servers.bat");
-#elif PLATFORM_LINUX || PLATFORM_MAC
+#else
 		OutScriptPath = OutScriptPath / TEXT("get_ps_servers.sh");
+#endif
+		return LaunchChildProcess(OutScriptPath, Args, FString(TEXT("Download ps servers")), true /*bRunAsScript*/);
 #else
 		UE_LOG(LogPixelStreaming2Servers, Error, TEXT("Unsupported platform for Pixel Streaming scripts."));
 		// empty process
 		return TSharedPtr<FMonitoredProcess>();
 #endif
-
-		return LaunchChildProcess(OutScriptPath, Args, FString(TEXT("Download ps servers")), true /*bRunAsScript*/);
 	}
 
 	bool PopulateCirrusEndPoints(FLaunchArgs& InLaunchArgs, TMap<EEndpoint, FURL>& OutEndPoints)

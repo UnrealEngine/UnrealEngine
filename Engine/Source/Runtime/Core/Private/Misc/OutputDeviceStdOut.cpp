@@ -199,7 +199,9 @@ FOutputDeviceStdOutput::FOutputDeviceStdOutput()
 
 	if (stdout == nullptr)
 	{
+		PRAGMA_DISABLE_UNREACHABLE_CODE_WARNINGS
 		AllowedLogVerbosity = ELogVerbosity::NoLogging;
+		PRAGMA_RESTORE_UNREACHABLE_CODE_WARNINGS
 	}
 }
 

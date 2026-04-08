@@ -227,18 +227,15 @@ const FTG_Argument& FTG_Signature::FindArgumentFromHash(FTG_Hash Hash) const
 		case ETG_Access::InSetting:
 		case ETG_Access::InParamSetting:
 			return InArgs.Get(i.Index);
-			break;
 
 		case ETG_Access::Out:
 		case ETG_Access::OutParam:
 		case ETG_Access::OutSetting:
 		case ETG_Access::OutParamSetting:
 			return OutArgs.Get(i.Index);
-			break;
 
 		case ETG_Access::Private:
 			return PrivateArgs.Get(i.Index);
-			break;
 		}
 	}
 	return FTG_Argument::Invalid;
@@ -273,18 +270,15 @@ const FTG_Argument& FTG_Signature::FindArgumentFromName(FTG_Name& InName) const
 		case ETG_Access::InSetting:
 		case ETG_Access::InParamSetting:
 			return InArgs.Get(i.Index);
-			break;
 
 		case ETG_Access::Out:
 		case ETG_Access::OutParam:
 		case ETG_Access::OutSetting:
 		case ETG_Access::OutParamSetting:
 			return OutArgs.Get(i.Index);
-			break;
 
 		case ETG_Access::Private:
 			return PrivateArgs.Get(i.Index);
-			break;
 		}
 	}
 	return FTG_Argument::Invalid;

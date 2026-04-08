@@ -120,8 +120,6 @@ bool FPluginManifest::Load(const FString& FileName, FText& OutFailReason)
 
 		return true;
 	}
-
-	return false;
 }
 
 bool FPluginManifest::Read(const FJsonObject& Object, FText& OutFailReason)

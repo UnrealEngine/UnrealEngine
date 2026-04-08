@@ -79,7 +79,6 @@ const TCHAR* LexToString(EThreadPriority Priority)
 		case EThreadPriority::TPri_Num:
 		default:
 			return TEXT("TPri_Undefined");
-			break;
 	};
 }
 

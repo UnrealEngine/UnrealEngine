@@ -394,7 +394,6 @@ double UCelestialMaths::GetPlanetaryBodyMagnitude(EVSOP87BodyType VSOP87BodyType
 		break;
 	case EVSOP87BodyType::Sun:
 		return -26.74;
-		break;
 	default: ;
 	}
 

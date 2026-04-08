@@ -2358,7 +2358,6 @@ namespace Verse
             }
 
             ULANG_UNREACHABLE();
-            return nullptr;
         }
 
         TSRef<Module> Package::FindOrAddModule(const CUTF8StringView& ModuleName, const CUTF8StringView& ParentModuleName)

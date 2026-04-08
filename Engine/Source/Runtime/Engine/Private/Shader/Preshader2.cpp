@@ -1612,7 +1612,6 @@ void FixupAndCompress(UE::Shader::FPreshaderData& PreshaderOut, const UE::Shader
 		default:
 			check(!"Invalid in-place or reuse opcode variant passed to UE::Preshader2::FixupAndCompress!");
 			UE_ASSUME(false);
-			break;
 		}
 
 		PreviousType = Type;

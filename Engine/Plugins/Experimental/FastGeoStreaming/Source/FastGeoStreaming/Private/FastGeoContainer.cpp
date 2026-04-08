@@ -629,8 +629,9 @@ bool UFastGeoContainer::TickPrecachePSO_Sync(const UE::FTimeout& Timeout)
 		}
 	}
 	return bProcessedPSOPrecaching;
-#endif
+#else
 	return true;
+#endif
 }
 
 bool UFastGeoContainer::TickCreateRenderState_Sync(const UE::FTimeout& Timeout)

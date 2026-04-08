@@ -654,16 +654,18 @@ void* FGoogleARCoreDevice::GetARSessionRawPointer()
 {
 #if PLATFORM_ANDROID
 	return reinterpret_cast<void*>(ARCoreSession->GetHandle());
-#endif
+#else
 	return nullptr;
+#endif
 }
 
 void* FGoogleARCoreDevice::GetGameThreadARFrameRawPointer()
 {
 #if PLATFORM_ANDROID
 	return reinterpret_cast<void*>(ARCoreSession->GetLatestFrameRawPointer());
-#endif
+#else
 	return nullptr;
+#endif
 }
 
 TSharedPtr<FARSupportInterface , ESPMode::ThreadSafe> FGoogleARCoreDevice::GetARSystem()

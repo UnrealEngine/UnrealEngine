@@ -1038,17 +1038,17 @@ UE::Net::EDetachReason ConvertDetachReasonFromInternalToPublic(UE::Net::Private:
 		case EInternalDetachReason::Normal:
 		{
 			return EDetachReason::Stopped;
-		} break;
+		}
 
 		case EInternalDetachReason::NotRelevant:
 		{
 			return EDetachReason::NoLongerRelevant;
-		} break;
+		}
 
 		case EInternalDetachReason::StaticDestroyed:
 		{
 			return EDetachReason::StaticDestroyed;
-		} break;
+		}
 
 		case EInternalDetachReason::ProxyReuse:
 		{
@@ -1059,7 +1059,7 @@ UE::Net::EDetachReason ConvertDetachReasonFromInternalToPublic(UE::Net::Private:
 		case EInternalDetachReason::TornOff:
 		{
 			return EDetachReason::TornOff;
-		} break;
+		}
 
 		default:
 		{

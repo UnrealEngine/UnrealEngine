@@ -884,8 +884,9 @@ FString FAndroidMisc::GetBillingConfigCountryCode()
 #if USE_ANDROID_JNI
 	extern FString AndroidThunkJava_IapGetBillingCountryCode();
 	return AndroidThunkJava_IapGetBillingCountryCode(); 
-#endif
+#else
 	return FString();
+#endif
 }
 
 bool FAndroidMisc::GetIsAlternativeBillingOnlyAvailable()
@@ -893,8 +894,9 @@ bool FAndroidMisc::GetIsAlternativeBillingOnlyAvailable()
 #if USE_ANDROID_JNI
 	extern bool AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable();
 	return AndroidThunkJava_IapGetIsAlternativeBillingOnlyAvailable();
-#endif
+#else
 	return true;
+#endif
 }
 
 bool FAndroidMisc::UseRenderThread()

@@ -550,11 +550,12 @@ TIoStatusOr<FOnDemandInstallCacheConfig> TryParseInstallCacheConfig(const TCHAR*
 	GConfig->GetBool(TEXT("OnDemandInstall"), TEXT("MMapCache.Enabled"), bUseMMapCache, GEngineIni);
 	if (bUseMMapCache)
 	{
-		const bool bPlatformSupportsMmap = FPlatformProperties::SupportsMemoryMappedFiles();
+		constexpr bool bPlatformSupportsMmap = FPlatformProperties::SupportsMemoryMappedFiles();
 		UE_CLOGF(!bPlatformSupportsMmap, LogIoStoreOnDemand, Error, "MMap cache cannot be enabled on a platform that does not support memory mapping!");
 
-		if (ensure(bPlatformSupportsMmap))
+		if constexpr (bPlatformSupportsMmap)
 		{
+			ensure(bPlatformSupportsMmap);
 			FOnDemandInstallCasConfig& CasConfig = OutConfig.CasConfig.Emplace_GetRef();
 			CasConfig.Type = EOnDemandInstallCasType::MMap;
 			CasConfig.CasSubdirectory = TEXT("mmap");
