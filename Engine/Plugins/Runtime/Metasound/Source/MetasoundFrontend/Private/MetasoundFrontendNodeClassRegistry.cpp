@@ -129,6 +129,21 @@ namespace Metasound::Frontend
 
 			virtual ~FDocumentNodeClassRegistryEntry() = default;
 
+			virtual TUniquePtr<INode> CreateNode(const FNodeInitData& InNodeInitData) const override
+			{
+				if (Graph.IsValid())
+				{
+					return MakeUnique<FGraphNode>(InNodeInitData, Graph.ToSharedRef());
+				}
+				else
+				{
+					UE_LOG(LogMetaSound, Error,
+						TEXT("Cannot create MetaSound node from class %s due to prior failure to build graph"),
+						*FrontendClass.Metadata.GetClassName().ToString());
+					return TUniquePtr<INode>();
+				}
+			}
+
 			virtual TUniquePtr<INode> CreateNode(FNodeData InNodeData) const override
 			{
 				if (Graph.IsValid())
@@ -156,24 +171,11 @@ namespace Metasound::Frontend
 			{
 				if (ensure(Graph.IsValid()))
 				{
-					return FVertexInterface(Graph->GetMetadata().DefaultInterface);
-				}
-				else
-				{
-					return FVertexInterface();
-				}
-			}
-
-			virtual const FClassInterface& GetClassInterface() const override
-			{
-				if (ensure(Graph.IsValid()))
-				{
 					return Graph->GetMetadata().DefaultInterface;
 				}
 				else
 				{
-					static const FClassInterface EmptyClassInterface;
-					return EmptyClassInterface;
+					return FVertexInterface();
 				}
 			}
 
@@ -203,6 +205,26 @@ namespace Metasound::Frontend
 	const FNodeClassInfo& INodeTemplateRegistryEntry::GetClassInfo() const
 	{
 		return FNodeClassInfo::GetInvalid();
+	}
+
+	TUniquePtr<INode> INodeClassRegistryEntry::CreateNode(FNodeData InNodeData) const
+	{
+#if !UE_METASOUND_DISABLE_5_6_NODE_REGISTRATION_DEPRECATION_WARNINGS
+		static bool bDidLogError = false;
+
+		if (!bDidLogError)
+		{
+			bDidLogError = true;
+			UE_LOG(LogMetaSound, Warning,
+				TEXT("Use of deprecated code path for node registration. First occurrence on node %s. "
+					"Please implement INodeClassRegistryEntry::CreateNode(FNodeData) const"),
+				*GetFrontendClass().Metadata.GetClassName().ToString());
+		}
+#endif
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		// Use old path for node creation. 
+		return CreateNode(FNodeInitData{InNodeData.Name, InNodeData.ID});
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 #if !UE_METASOUND_PURE_VIRTUAL_CREATE_FRONTEND_NODE_EXTENSION
@@ -463,6 +485,33 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		UE::TScopeLock LockActiveReg(ActiveRegistrationTasksCriticalSection);
 		checkf(ActiveRegistrationTasks.IsEmpty(), TEXT("Object Referencer cannot be set while registry is actively being manipulated"));
 		ObjectReferencer = MoveTemp(InReferencer);
+	}
+
+	TUniquePtr<Metasound::INode> FNodeClassRegistry::CreateNode(const FNodeClassRegistryKey& InKey, const Metasound::FNodeInitData& InInitData) const
+	{
+		TUniquePtr<INode> Node;
+
+		auto CreateNodeLambda = [&Node, &InInitData](const INodeClassRegistryEntry& Entry) mutable
+		{ 
+			const FMetasoundFrontendClass& FrontendClass = Entry.GetFrontendClass();
+
+			FNodeData NodeData
+			{
+				InInitData.InstanceName,
+				InInitData.InstanceID,
+				Entry.GetDefaultVertexInterface()
+			};
+			Node = Entry.CreateNode(MoveTemp(NodeData)); 
+		};
+
+		if (!AccessNodeEntryThreadSafe(InKey, CreateNodeLambda))
+		{
+			// Creation of external nodes can rely on assets being unavailable due to errors in loading order, asset(s)
+			// missing, etc. 
+			UE_LOG(LogMetaSound, Error, TEXT("Could not find node [RegistryKey:%s]"), *InKey.ToString());
+		}
+
+		return MoveTemp(Node);
 	}
 
 	TUniquePtr<Metasound::INode> FNodeClassRegistry::CreateNode(const FNodeClassRegistryKey& InKey, Metasound::FNodeData InNodeData) const
@@ -1231,21 +1280,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		};
 
 		if (AccessNodeEntryThreadSafe(InKey, GetDefaultVertexInterface))
-		{
-			return true;
-		}
-
-		return false;
-	}
-
-	bool FNodeClassRegistry::FindClassInterface(const FNodeClassRegistryKey& InKey, FClassInterface& OutClassInterface) const
-	{
-		auto GetClassInterface = [&OutClassInterface](const INodeClassRegistryEntry& Entry)
-		{
-			OutClassInterface = Entry.GetClassInterface();
-		};
-
-		if (AccessNodeEntryThreadSafe(InKey, GetClassInterface))
 		{
 			return true;
 		}

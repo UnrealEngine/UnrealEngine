@@ -39,11 +39,6 @@ namespace Metasound
 			FVertexName InstanceName;
 			FGuid InstanceID;
 			FNodeClassMetadata Info;
-
-			// Mutable vertex interface for SetDefaultInput. Initialized from
-			// Info.DefaultInterface (implicit conversion from FClassInterface).
-			FVertexInterface VertexInterface;
-
 			TSharedPtr<const IOperatorData> OperatorData;
 	};
 }

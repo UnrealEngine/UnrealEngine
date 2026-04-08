@@ -660,6 +660,18 @@ namespace Metasound
 				return TUniquePtr<INode>(nullptr);
 			}
 
+			virtual TUniquePtr<INode> CreateVariableAccessorNode(const FNodeInitData& InParams) const override
+			{
+				if (Info.bIsParsable)
+				{
+					return MakeUnique<TVariableAccessorNode<TDataType>>(InParams);
+				}
+				else
+				{
+					return TUniquePtr<INode>(nullptr);
+				}
+			}
+
 			virtual TUniquePtr<INode> CreateVariableAccessorNode(FNodeData InNodeData) const override
 			{
 				if (Info.bIsParsable)
@@ -676,9 +688,9 @@ namespace Metasound
 			{
 				if (Info.bIsParsable)
 				{
-					if (VariableDeferredAccessorClassMetadata)
+					if (VariableAccessorClassMetadata)
 					{
-						return MakeUnique<TVariableDeferredAccessorNode<TDataType>>(MoveTemp(InNodeData), VariableDeferredAccessorClassMetadata.ToSharedRef());
+						return MakeUnique<TVariableDeferredAccessorNode<TDataType>>(MoveTemp(InNodeData), VariableAccessorClassMetadata.ToSharedRef());
 					}
 				}
 				return TUniquePtr<INode>(nullptr);
@@ -703,9 +715,51 @@ namespace Metasound
 			virtual TSharedPtr<Audio::IProxyData> CreateProxy(UObject* InObject) const override { return {}; }
 			virtual TSharedPtr<IDataChannel, ESPMode::ThreadSafe> CreateDataChannel(const Metasound::FOperatorSettings&) const override { return {}; }
 
-			// Stubbed deprecated methods still required by interface
-			virtual TUniquePtr<INode> CreateLiteralNode(Metasound::FLiteralNodeConstructorParams&&) const override { return {}; }
-			virtual TUniquePtr<INode> CreateReceiveNode(const Metasound::FNodeInitData&) const override { return {}; }
+			// stubbed.
+			virtual TUniquePtr<INode> CreateVariableNode(Metasound::FVariableNodeConstructorParams&& InInitParams) const override
+			{
+				return {};
+			}
+
+			virtual TUniquePtr<INode> CreateLiteralNode(Metasound::FLiteralNodeConstructorParams&&) const override
+			{
+				return {};
+			}
+
+			virtual TUniquePtr<INode> CreateReceiveNode(const Metasound::FNodeInitData&) const override
+			{
+				return {};
+			}
+
+			virtual TUniquePtr<INode> CreateConstructorOutputNode(Metasound::FOutputNodeConstructorParams&&) const override
+			{
+				return {};
+			}
+
+			virtual TUniquePtr<INode> CreateOutputNode(Metasound::FOutputNodeConstructorParams&&) const override
+			{
+				return {};
+			}
+
+			virtual TUniquePtr<INode> CreateVariableMutatorNode(const Metasound::FNodeInitData&) const override
+			{
+				return {};
+			}
+
+			virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(const Metasound::FNodeInitData&) const override
+			{
+				return {};
+			}
+
+			virtual TUniquePtr<INode> CreateInputNode(Metasound::FInputNodeConstructorParams&&) const override
+			{
+				return {};
+			}
+
+			virtual TUniquePtr<INode> CreateConstructorInputNode(Metasound::FInputNodeConstructorParams&&) const override
+			{
+				return {};
+			}
 
 			FDataTypeRegistryInfo Info;
 			FMetasoundFrontendClass InputClass;

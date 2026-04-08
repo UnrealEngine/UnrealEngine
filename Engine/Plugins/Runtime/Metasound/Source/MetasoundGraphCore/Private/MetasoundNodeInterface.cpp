@@ -161,7 +161,7 @@ namespace Metasound
 		FText InDescription,
 		FString InAuthor,
 		FText InPromptIfMissing,
-		FClassInterface InDefaultInterface,
+		FVertexInterface InDefaultInterface,
 		TArray<FText> InCategoryHierarchy,
 		TArray<FText> InKeywords,
 		FNodeDisplayStyle InDisplayStyle)

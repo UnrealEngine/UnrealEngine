@@ -206,6 +206,16 @@ namespace Metasound
 			return VertexInterface;
 		}
 
+		bool SetVertexInterface(const FVertexInterface& InInterface) override
+		{
+			return VertexInterface == InInterface;
+		}
+
+		bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const 
+		{
+			return VertexInterface == InInterface;
+		}
+
 		virtual TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> GetDefaultOperatorFactory() const override
 		{
 			return Factory;
@@ -434,6 +444,16 @@ namespace Metasound
 		const FVertexInterface& GetVertexInterface() const override
 		{
 			return VertexInterface;
+		}
+
+		bool SetVertexInterface(const FVertexInterface& InInterface) override
+		{
+			return VertexInterface == InInterface;
+		}
+
+		bool IsVertexInterfaceSupported(const FVertexInterface& InInterface) const 
+		{
+			return VertexInterface == InInterface;
 		}
 
 		TSharedRef<IOperatorFactory, ESPMode::ThreadSafe> GetDefaultOperatorFactory() const override

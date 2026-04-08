@@ -212,18 +212,34 @@ namespace Metasound
 			virtual TSharedPtr<const FNodeClassMetadata> GetVariableDeferredAccessorClassMetadata() const = 0;
 
 			/** Create an input node */
+			UE_DEPRECATED(5.6, "Create input nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateInputNode(FInputNodeConstructorParams&&) const = 0;
+
+			/** Create an input node */
 			virtual TUniquePtr<INode> CreateInputNode(FNodeData InNodeData) const = 0;
+
+			/** Create an constructor input node */
+			UE_DEPRECATED(5.6, "Create constructor input nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateConstructorInputNode(FInputNodeConstructorParams&&) const = 0;
 
 			/** Create a constructor input node */
 			virtual TUniquePtr<INode> CreateConstructorInputNode(FNodeData InNodeData) const = 0;
 
 			/** Create an output node */
+			UE_DEPRECATED(5.6, "Create output nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateOutputNode(FOutputNodeConstructorParams&&) const = 0;
+
+			/** Create an output node */
 			virtual TUniquePtr<INode> CreateOutputNode(FNodeData InNodeData) const = 0;
+
+			/** Create an output node */
+			UE_DEPRECATED(5.6, "Create constructor output nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateConstructorOutputNode(FOutputNodeConstructorParams&&) const = 0;
 
 			/** Create a constructor output node */
 			virtual TUniquePtr<INode> CreateConstructorOutputNode(FNodeData InNodeData) const = 0;
 
-			/** Create a literal node (deprecated — literal values should be set on the connected node directly). */
+			/** Create a variable node */
 			UE_DEPRECATED(5.6, "Direct creation of literal nodes will no longer be supported")
 			virtual TUniquePtr<INode> CreateLiteralNode(FLiteralNodeConstructorParams&&) const = 0;
 
@@ -231,23 +247,42 @@ namespace Metasound
 			UE_DEPRECATED(5.6, "Direct creation of receive nodes will no longer be supported")
 			virtual TUniquePtr<INode> CreateReceiveNode(const FNodeInitData&) const = 0;
 
-			/* Get function that should be used when a parameter pack contains a setting this data type. */
+			/* Get function that should be used when a parameter pack contains a setting this data type. */ 
 			virtual const IParameterAssignmentFunction& GetRawAssignmentFunction() const = 0;
 
 			/* Get a function that can be used to assign a FLiteral to a FAnyDataReference. */
 			virtual FLiteralAssignmentFunction GetLiteralAssignmentFunction() const = 0;
 
-			/** Create a init variable node for this data type.
+			/** Create a init variable node for this data type. 
+			 *
+			 *  @param InInitParams - Contains a literal used to create the variable.
+			 */
+			UE_DEPRECATED(5.6, "Create variable nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateVariableNode(FVariableNodeConstructorParams&& InInitParams) const = 0;
+
+			/** Create a init variable node for this data type. 
 			 *
 			 *  @param InInitValue - A literal used to create the variable.
 			 */
 			virtual TUniquePtr<INode> CreateVariableNode(FLiteral InInitValue, FNodeData) const = 0;
 
 			/** Create a set variable node for this data type. */
+			UE_DEPRECATED(5.6, "Create variable mutator nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateVariableMutatorNode(const FNodeInitData&) const = 0;
+
+			/** Create a set variable node for this data type. */
 			virtual TUniquePtr<INode> CreateVariableMutatorNode(FNodeData) const = 0;
 
 			/** Create a get variable node for this data type. */
+			UE_DEPRECATED(5.6, "Create variable accessor nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateVariableAccessorNode(const FNodeInitData&) const = 0;
+
+			/** Create a get variable node for this data type. */
 			virtual TUniquePtr<INode> CreateVariableAccessorNode(FNodeData) const = 0;
+
+			/** Create a get delayed variable node for this data type. */
+			UE_DEPRECATED(5.6, "Create variable deferred accessor nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(const FNodeInitData&) const = 0;
 
 			/** Create a get delayed variable node for this data type. */
 			virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(FNodeData) const = 0;
@@ -381,20 +416,42 @@ namespace Metasound
 			 * such as Inputs, Outputs, and Variables. 
 			 */
 
+			UE_DEPRECATED(5.6, "Create input nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateInputNode(const FName& InInputType, FInputNodeConstructorParams&& InParams) const = 0;
 			virtual TUniquePtr<INode> CreateInputNode(const FName& InInputType, FNodeData InNodeData) const = 0;
+
+			UE_DEPRECATED(5.6, "Create constructor input nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateConstructorInputNode(const FName& InInputType, FInputNodeConstructorParams&& InParams) const = 0;
 			virtual TUniquePtr<INode> CreateConstructorInputNode(const FName& InInputType, FNodeData InNodeData) const = 0;
 
 			UE_DEPRECATED(5.6, "Direct creation of literal nodes will no longer be supported")
 			virtual TUniquePtr<INode> CreateLiteralNode(const FName& InLiteralType, FLiteralNodeConstructorParams&& InParams) const = 0;
 
+			UE_DEPRECATED(5.6, "Create output nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateOutputNode(const FName& InDataTypeName, FOutputNodeConstructorParams&& InParams) const = 0;
+			virtual TUniquePtr<INode> CreateOutputNode(const FName& InDataTypeName, FNodeData InNodeData) const = 0;
+
+			UE_DEPRECATED(5.6, "Create output nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateConstructorOutputNode(const FName& InDataTypeName, FOutputNodeConstructorParams&& InParams) const = 0;
+			virtual TUniquePtr<INode> CreateConstructorOutputNode(const FName& InDataTypeName, FNodeData InNodeData) const = 0;
+
 			UE_DEPRECATED(5.6, "Direct creation of receive nodes will no longer be supported")
 			virtual TUniquePtr<INode> CreateReceiveNode(const FName& InDataType, const FNodeInitData&) const = 0;
 
-			virtual TUniquePtr<INode> CreateOutputNode(const FName& InDataTypeName, FNodeData InNodeData) const = 0;
-			virtual TUniquePtr<INode> CreateConstructorOutputNode(const FName& InDataTypeName, FNodeData InNodeData) const = 0;
+			UE_DEPRECATED(5.6, "Create Variable Node with FNodeData")
+			virtual TUniquePtr<INode> CreateVariableNode(const FName& InDataType, FVariableNodeConstructorParams&& InParams) const = 0;
 			virtual TUniquePtr<INode> CreateVariableNode(const FName& InDataType, FLiteral InLiteral, FNodeData InNodeData) const = 0;
+
+			UE_DEPRECATED(5.6, "Create variable mutator nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateVariableMutatorNode(const FName& InDataType, const FNodeInitData& InParams) const = 0;
 			virtual TUniquePtr<INode> CreateVariableMutatorNode(const FName& InDataType, FNodeData InNodeData) const = 0;
+
+			UE_DEPRECATED(5.6, "Create variable accessor nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateVariableAccessorNode(const FName& InDataType, const FNodeInitData& InParams) const = 0;
 			virtual TUniquePtr<INode> CreateVariableAccessorNode(const FName& InDataType, FNodeData InNodeData) const = 0;
+
+			UE_DEPRECATED(5.6, "Create variable deferred accessor nodes with FNodeData")
+			virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(const FName& InDataType, const FNodeInitData& InParams) const = 0;
 			virtual TUniquePtr<INode> CreateVariableDeferredAccessorNode(const FName& InDataType, FNodeData InNodeData) const = 0;
 		};
 

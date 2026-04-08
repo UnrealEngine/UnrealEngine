@@ -848,49 +848,7 @@ namespace Metasound
 
 
 
-	FClassInterface::FClassInterface(const FVertexInterface& InVertexInterface)
-	{
-		for (const FInputDataVertex& Vertex : InVertexInterface.GetInputInterface())
-		{
-			Inputs.Add(Vertex);
-		}
-		for (const FOutputDataVertex& Vertex : InVertexInterface.GetOutputInterface())
-		{
-			Outputs.Add(Vertex);
-		}
-		for (const FEnvironmentVertex& Vertex : InVertexInterface.GetEnvironmentInterface())
-		{
-			EnvironmentVariables.Add(Vertex);
-		}
-	}
-
-	FClassInterface::FClassInterface(const FClassInterface& Other)
-	: VariantSchema(Other.VariantSchema ? MakeUnique<VertexPrivate::FVariantSchema>(*Other.VariantSchema) : nullptr)
-	, SubInterfaceSchema(Other.SubInterfaceSchema ? MakeUnique<VertexPrivate::FSubInterfaceSchema>(*Other.SubInterfaceSchema) : nullptr)
-	, Inputs(Other.Inputs)
-	, Outputs(Other.Outputs)
-	, EnvironmentVariables(Other.EnvironmentVariables)
-	{
-	}
-
-	FClassInterface& FClassInterface::operator=(const FClassInterface& Other)
-	{
-		if (this != &Other)
-		{
-			VariantSchema = Other.VariantSchema ? MakeUnique<VertexPrivate::FVariantSchema>(*Other.VariantSchema) : nullptr;
-			SubInterfaceSchema = Other.SubInterfaceSchema ? MakeUnique<VertexPrivate::FSubInterfaceSchema>(*Other.SubInterfaceSchema) : nullptr;
-			Inputs = Other.Inputs;
-			Outputs = Other.Outputs;
-			EnvironmentVariables = Other.EnvironmentVariables;
-		}
-		return *this;
-	}
-
-	FClassInterface::operator FVertexInterface() const
-	{
-		return CreateVertexInterface({}, {});
-	}
-
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	FClassInterface::FClassInterface(const VertexPrivate::FClassInterfaceData& InClassInterfaceData)
 	: Inputs(InClassInterfaceData.Inputs)
 	, Outputs(InClassInterfaceData.Outputs)
@@ -900,7 +858,7 @@ namespace Metasound
 
 		AssertSubInterfacesAreWellFormed(InClassInterfaceData);
 		AssertVariantsAreWellFormed(InClassInterfaceData);
-
+		
 		if (InClassInterfaceData.SubInterfaces.Num())
 		{
 			SubInterfaceSchema = MakeUnique<FSubInterfaceSchema>(FSubInterfaceSchema::FromClassInterfaceData(InClassInterfaceData));
@@ -997,6 +955,8 @@ namespace Metasound
 		}
 		return nullptr;
 	}
+
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	namespace VertexPrivate
 	{

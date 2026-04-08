@@ -45,8 +45,44 @@ namespace Metasound::Frontend
 		UE_DEPRECATED(5.8, "NodeClassInfo is actively being deprecated. Use FNodeClassRegistryKey instead (which can be generated from the frontend class)")
 		virtual const FNodeClassInfo& GetClassInfo() const { return FNodeClassInfo::GetInvalid(); }
 
-		/** Create a node given FNodeData. */
-		virtual TUniquePtr<INode> CreateNode(FNodeData) const = 0;
+		/** Create a node given FDefaultNamedVertexNodeConstructorParams.
+			*
+			* If a node can be created with FDefaultNamedVertexNodeConstructorParams, this function
+			* should return a valid node pointer.
+			*/
+		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
+		virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexNodeConstructorParams&&) const { return nullptr; }
+
+		/** Create a node given FDefaultNamedVertexWithLiteralNodeConstructorParams.
+			*
+			* If a node can be created with FDefaultNamedVertexWithLiteralNodeConstructorParams, this function
+			* should return a valid node pointer.
+			*/
+		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
+		virtual TUniquePtr<INode> CreateNode(FDefaultNamedVertexWithLiteralNodeConstructorParams&&) const { return nullptr; }
+
+		/** Create a node given FDefaultLiteralNodeConstructorParams.
+			*
+			* If a node can be created with FDefaultLiteralNodeConstructorParams, this function
+			* should return a valid node pointer.
+			*/
+		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
+		virtual TUniquePtr<INode> CreateNode(FDefaultLiteralNodeConstructorParams&&) const { return nullptr; }
+
+		/** Create a node given FNodeInitData.
+			*
+			* If a node can be created with FNodeInitData, this function
+			* should return a valid node pointer.
+			*/
+		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
+		virtual TUniquePtr<INode> CreateNode(const FNodeInitData&) const = 0;
+
+		/** Create a node given FNodeData.
+			*
+			* If a node can be created with FNodeData, this function
+			* should return a valid node pointer.
+			*/
+		UE_API virtual TUniquePtr<INode> CreateNode(FNodeData) const;
 
 		/** Return a FMetasoundFrontendClass which describes the node. */
 		virtual const FMetasoundFrontendClass& GetFrontendClass() const = 0;
@@ -62,10 +98,6 @@ namespace Metasound::Frontend
 		virtual const TSet<FMetasoundFrontendVersion>* GetImplementedInterfaces() const = 0;
 
 		virtual FVertexInterface GetDefaultVertexInterface() const = 0;
-
-		/** Return the FClassInterface for this node class, which includes
-		 * sub-interface and variant schema information. */
-		virtual const FClassInterface& GetClassInterface() const = 0;
 
 		UE_DEPRECATED(5.6, "Node class registry no longer tracks nature of implementation (i.e. if was registered "
 			"from an asset or c++. Use the MetaSoundAssetManager to determine if the class has been defined within an asset(s).")
@@ -339,10 +371,6 @@ namespace Metasound::Frontend
 		// returning true on success, false otherwise 
 		virtual bool FindDefaultVertexInterface(const FNodeClassRegistryKey& InKey, FVertexInterface& OutVertexInterface) const = 0;
 
-		/** Get the FClassInterface (with sub-interface/variant schema) for the given key.
-		 * Returns true on success, false if the key is not found. */
-		virtual bool FindClassInterface(const FNodeClassRegistryKey& InKey, FClassInterface& OutClassInterface) const = 0;
-
 		virtual bool FindFrontendClassFromRegistered(const FNodeClassRegistryKey& InKey, FMetasoundFrontendClass& OutClass) const = 0;
 
 		/** Returns true if the provided node configuration is compatible (same derived class) with the registered configuration for the node represented by the registry key. */
@@ -368,6 +396,18 @@ namespace Metasound::Frontend
 		 * 
 		 * Returns an invalid TUniquePtr<> if the key is not in the registry. 
 		 */
+		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
+		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, const Metasound::FNodeInitData&) const = 0;
+
+		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
+		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, Metasound::FDefaultLiteralNodeConstructorParams&&) const { return nullptr; }
+
+		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
+		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, Metasound::FDefaultNamedVertexNodeConstructorParams&&) const { return nullptr; }
+
+		UE_DEPRECATED(5.6, "Node classes should be constructed with FNodeData")
+		virtual TUniquePtr<Metasound::INode> CreateNode(const FNodeClassRegistryKey& InKey, Metasound::FDefaultNamedVertexWithLiteralNodeConstructorParams&&) const { return nullptr; }
+
 		/** Registers a node as a converter node */
 		virtual bool RegisterConversionNode(const FConverterNodeClassRegistryKey& InConversionKey, const FConverterNodeClassInfo& InNodeInfo) = 0;
 		

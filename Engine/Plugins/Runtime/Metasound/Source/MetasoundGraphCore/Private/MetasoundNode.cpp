@@ -10,7 +10,6 @@ namespace Metasound
 	: InstanceName(InInstanceName)
 	, InstanceID(InInstanceID)
 	, Info(InInfo)
-	, VertexInterface(InInfo.DefaultInterface)
 	, OperatorData(MoveTemp(InOperatorData))
 	{
 	}
@@ -35,12 +34,12 @@ namespace Metasound
 
 	const FVertexInterface& FNode::GetVertexInterface() const
 	{
-		return VertexInterface;
+		return Info.DefaultInterface;
 	}
 
 	void FNode::SetDefaultInput(const FVertexName& InVertexName, const FLiteral& InLiteral)
 	{
-		if (FInputDataVertex* Vertex = VertexInterface.GetInputInterface().Find(InVertexName))
+		if (FInputDataVertex* Vertex = Info.DefaultInterface.GetInputInterface().Find(InVertexName))
 		{
 			Vertex->SetDefaultLiteral(InLiteral);
 		}
