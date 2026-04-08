@@ -4,8 +4,10 @@
 
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "Interfaces/IVectorIndex.h"
+#include "IO/IoHash.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "HAL/CriticalSection.h"
@@ -67,6 +69,9 @@ public:
 	/** Remove by path string (for when the asset has already been deleted). */
 	SEMANTICSEARCH_API void Remove(FStringView AssetPath);
 
+	/** Remove by pre-computed ID. */
+	SEMANTICSEARCH_API void Remove(int64 AssetID);
+
 	/** Check if an asset is in the vector index. */
 	SEMANTICSEARCH_API bool Contains(const FAssetData& Asset) const;
 
@@ -90,6 +95,19 @@ public:
 
 	/** Number of assets that failed to index. */
 	SEMANTICSEARCH_API int32 GetFailedCount() const;
+
+	/**
+	 * Save the full index (vector + BM25 + package hashes) to a file.
+	 * @param FilePath		Destination file path.
+	 * @param PackageHashes	Per-asset PackageSavedHash for staleness detection on next load.
+	 */
+	SEMANTICSEARCH_API bool SaveToFile(const FString& FilePath, TMap<int64, FIoHash>& PackageHashes) const;
+
+	/**
+	 * Load a previously saved index from a file. Replaces current index state.
+	 * @param OutPackageHashes	Filled with per-asset PackageSavedHash from save time (for staleness checks).
+	 */
+	SEMANTICSEARCH_API bool LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes);
 
 private:
 	FHybridSearchIndex();

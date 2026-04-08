@@ -5,6 +5,7 @@
 #include "AssetProcessorManager.h"
 #include "AssetProcessors/AssetProcessorUtils.h"
 #include "HybridSearchIndex.h"
+#include "TextIndex/BM25Index.h"
 
 #include "Modules/ModuleManager.h"
 #include "RemoteEmbeddingProvider.h"
@@ -12,6 +13,8 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor.h"
 #include "Settings/SemanticSearchSettings.h"
+#include "HAL/ConsoleManager.h"
+#include "Misc/Paths.h"
 
 DEFINE_LOG_CATEGORY(LogSemanticSearch);
 
@@ -34,6 +37,18 @@ namespace UE::SemanticSearch::Private
 {
 IMPLEMENT_MODULE(FSemanticSearchModule, SemanticSearch)
 
+static FIoHash GetPackageSavedHash(const FAssetData& AssetData)
+{
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	TOptional<FAssetPackageData> PkgData = AssetRegistry.GetAssetPackageDataCopy(AssetData.PackageName);
+	return PkgData ? PkgData->GetPackageSavedHash() : FIoHash();
+}
+
+FString FSemanticSearchModule::GetSavedIndexPath()
+{
+	return FPaths::EngineSavedDir() / TEXT("SemanticSearch") / TEXT("SearchIndex.bin");
+}
+
 FSemanticSearchModule& FSemanticSearchModule::Get()
 {
 	static const FName ModuleName(TEXT("SemanticSearch"));
@@ -46,6 +61,17 @@ void FSemanticSearchModule::StartupModule()
 	RegisteredEmbeddingProvider = MakeShared<FRemoteEmbeddingProvider>();
 	RegisterDefaultAssetProcessors();
 
+	// Try to load saved index from disk
+	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+	const FString IndexPath = GetSavedIndexPath();
+	if (Index.LoadFromFile(IndexPath, LoadedPackageHashes))
+	{
+		int64 VectorCount = Index.GetVectorIndex() ? Index.GetVectorIndex()->GetCount() : 0;
+		int64 BM25Count = Index.GetBM25Index().GetCount();
+		UE_LOG(LogSemanticSearch, Log, TEXT("Loaded saved index from %s (vector: %lld, BM25: %lld, hashes: %d)"),
+			*IndexPath, VectorCount, BM25Count, LoadedPackageHashes.Num());
+	}
+
 	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
 	AssetAddedDelegateHandle = AssetRegistry.OnAssetAdded().AddRaw(
 		this, &FSemanticSearchModule::OnAssetAdded);
@@ -55,6 +81,11 @@ void FSemanticSearchModule::StartupModule()
 		this, &FSemanticSearchModule::OnAssetRenamed);
 	AssetRemovedDelegateHandle = AssetRegistry.OnAssetRemoved().AddRaw(
 		this, &FSemanticSearchModule::OnAssetRemoved);
+	FilesLoadedDelegateHandle = AssetRegistry.OnFilesLoaded().AddRaw(
+		this, &FSemanticSearchModule::OnFilesLoaded);
+
+	PreExitDelegateHandle = FCoreDelegates::OnEnginePreExit.AddRaw(
+		this, &FSemanticSearchModule::SaveIndex);
 }
 
 void FSemanticSearchModule::ShutdownModule()
@@ -64,7 +95,10 @@ void FSemanticSearchModule::ShutdownModule()
 	if (GEditor)
 	{
 		GEditor->GetTimerManager()->ClearTimer(DismissTimerHandle);
+		GEditor->GetTimerManager()->ClearTimer(PeriodicSaveTimerHandle);
 	}
+
+	FCoreDelegates::OnEnginePreExit.Remove(PreExitDelegateHandle);
 
 	if (FAssetRegistryModule* AssetRegistryModule = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
 	{
@@ -73,6 +107,7 @@ void FSemanticSearchModule::ShutdownModule()
 		AssetRegistry.OnAssetUpdatedOnDisk().Remove(AssetUpdatedOnDiskDelegateHandle);
 		AssetRegistry.OnAssetRenamed().Remove(AssetRenamedDelegateHandle);
 		AssetRegistry.OnAssetRemoved().Remove(AssetRemovedDelegateHandle);
+		AssetRegistry.OnFilesLoaded().Remove(FilesLoadedDelegateHandle);
 	}
 }
 
@@ -126,13 +161,27 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 
 void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 {
-	if (AssetData.IsRedirector()) { return; }
-	if (ISemanticSearchModule::IsInIndexedFolder(AssetData))
+	if (AssetData.IsRedirector() || !IsInIndexedFolder(AssetData)) { return; }
+
+	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+	if (!LoadedPackageHashes.IsEmpty() && Index.Contains(AssetData))
 	{
-		const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
-		UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetAdded: %s"), *AssetData.GetObjectPathString());
-		TriggerIndexing(AssetData, Settings && Settings->bBuildUncachedOnStartup);
+		// Already in index (loaded from disk) — check staleness via loaded hashes
+		const int64 ID = GetAssetIndexID(AssetData);
+		FIoHash StoredHash;
+		if (LoadedPackageHashes.RemoveAndCopyValue(ID, StoredHash))
+		{
+			FIoHash CurrentHash = GetPackageSavedHash(AssetData);
+			if (StoredHash == CurrentHash)
+			{
+				return; // Up to date, skip
+			}
+		}
 	}
+
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetAdded: %s"), *AssetData.GetObjectPathString());
+	TriggerIndexing(AssetData, Settings && Settings->bBuildUncachedOnStartup);
 }
 
 void FSemanticSearchModule::OnAssetUpdatedOnDisk(const FAssetData& AssetData)
@@ -303,6 +352,70 @@ void FSemanticSearchModule::DismissProgressNotification()
 	IndexingTotal = 0;
 	IndexingCompleted = 0;
 	IndexingFailed = 0;
+}
+
+void FSemanticSearchModule::OnFilesLoaded()
+{
+	// Anything left in LoadedPackageHashes was not seen during OnAssetAdded — the asset was deleted
+	if (!LoadedPackageHashes.IsEmpty())
+	{
+		FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+		for (const auto& [ID, Hash] : LoadedPackageHashes)
+		{
+			Index.Remove(ID);
+		}
+		UE_LOG(LogSemanticSearch, Log, TEXT("Removed %d orphaned entries from loaded index"), LoadedPackageHashes.Num());
+		LoadedPackageHashes.Empty();
+	}
+
+	SaveIndex();
+	// Start periodic save timer
+	if (GEditor)
+	{
+		static constexpr float PeriodicSaveIntervalSeconds = 300.0f; // 5 minutes
+		GEditor->GetTimerManager()->SetTimer(PeriodicSaveTimerHandle,
+			FTimerDelegate::CreateRaw(this, &FSemanticSearchModule::SaveIndex),
+			PeriodicSaveIntervalSeconds, /*bLoop=*/true);
+	}
+}
+
+void FSemanticSearchModule::SaveIndex()
+{
+	FHybridSearchIndex& Index = FHybridSearchIndex::Get();
+	if (!Index.IsInitialized())
+	{
+		return;
+	}
+
+	// Generate package hashes for all currently indexed assets
+	TMap<int64, FIoHash> PackageHashes;
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	AssetRegistry.EnumerateAllAssets([&Index, &PackageHashes, &AssetRegistry](const FAssetData& AssetData)
+	{
+		if (Index.Contains(AssetData))
+		{
+			TOptional<FAssetPackageData> PkgData = AssetRegistry.GetAssetPackageDataCopy(AssetData.PackageName);
+			if (PkgData)
+			{
+				const int64 ID = GetAssetIndexID(AssetData);
+				PackageHashes.Add(ID, PkgData->GetPackageSavedHash());
+			}
+		}
+		return true;
+	});
+
+	const FString IndexPath = GetSavedIndexPath();
+	if (Index.SaveToFile(IndexPath, PackageHashes))
+	{
+		int64 VectorCount = Index.GetVectorIndex() ? Index.GetVectorIndex()->GetCount() : 0;
+		int64 BM25Count = Index.GetBM25Index().GetCount();
+		UE_LOG(LogSemanticSearch, Log, TEXT("Saved index to %s (vector: %lld, BM25: %lld, hashes: %d)"),
+			*IndexPath, VectorCount, BM25Count, PackageHashes.Num());
+	}
+	else
+	{
+		UE_LOG(LogSemanticSearch, Warning, TEXT("Failed to save index to %s"), *IndexPath);
+	}
 }
 
 }

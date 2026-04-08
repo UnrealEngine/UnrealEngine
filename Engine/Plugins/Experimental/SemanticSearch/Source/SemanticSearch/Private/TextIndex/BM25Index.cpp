@@ -9,6 +9,12 @@
 namespace UE::SemanticSearch
 {
 
+struct FBM25IndexHeader
+{
+	static constexpr uint32 Magic = 0x424D3235; // "BM25"
+	static constexpr uint32 Version = 1;
+};
+
 namespace Tokenizer
 {
 
@@ -442,6 +448,43 @@ bool FBM25Index::Update(int64 ID, FStringView OldPath, FStringView NewPath)
 	TotalTokenCount += LenDelta;
 
 	return true;
+}
+
+void FBM25Index::Serialize(FArchive& Ar)
+{
+	FReadScopeLock ReadLock(IndexLock);
+
+	uint32 WriteMagic = FBM25IndexHeader::Magic;
+	uint32 WriteVersion = FBM25IndexHeader::Version;
+	Ar << WriteMagic << WriteVersion;
+
+	Ar << PostingLists;
+	Ar << DocLengths;
+	Ar << DocTokens;
+	Ar << TotalTokenCount;
+}
+
+TUniquePtr<FBM25Index> FBM25Index::Deserialize(FArchive& Ar)
+{
+	uint32 Magic = 0;
+	uint32 Version = 0;
+	Ar << Magic << Version;
+	if (Magic != FBM25IndexHeader::Magic || Version != FBM25IndexHeader::Version)
+	{
+		return nullptr;
+	}
+
+	TUniquePtr<FBM25Index> Index = MakeUnique<FBM25Index>();
+	Ar << Index->PostingLists;
+	Ar << Index->DocLengths;
+	Ar << Index->DocTokens;
+	Ar << Index->TotalTokenCount;
+
+	if (Ar.IsError())
+	{
+		return nullptr;
+	}
+	return Index;
 }
 
 } // namespace UE::SemanticSearch

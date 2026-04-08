@@ -2,17 +2,27 @@
 
 #include "HybridSearchIndex.h"
 
+#include "SemanticSearchModule.h"
 #include "AssetRegistry/AssetData.h"
 #include "Hash/Blake3.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Misc/ScopeRWLock.h"
+#include "Serialization/MemoryReader.h"
+#include "Serialization/MemoryWriter.h"
 #include "Settings/SemanticSearchSettings.h"
 #include "TextIndex/BM25Index.h"
 #include "VectorIndex/FlatVectorIndex.h"
 #include "VectorIndex/PQVectorIndex.h"
 
-#include "Misc/ScopeRWLock.h"
-
 namespace UE::SemanticSearch
 {
+
+struct FHybridIndexHeader
+{
+	static constexpr uint32 Magic = 0x48594258;   // "HYBX"
+	static constexpr uint32 Version = 1;
+};
 
 FHybridSearchIndex& FHybridSearchIndex::Get()
 {
@@ -150,13 +160,16 @@ void FHybridSearchIndex::Remove(const FAssetData& Asset)
 
 void FHybridSearchIndex::Remove(FStringView AssetPath)
 {
-	const int64 ID = GetAssetIndexID(AssetPath);
+	Remove(GetAssetIndexID(AssetPath));
+}
 
+void FHybridSearchIndex::Remove(int64 AssetID)
+{
 	if (VectorIndex)
 	{
-		VectorIndex->Remove(ID);
+		VectorIndex->Remove(AssetID);
 	}
-	BM25Index->Remove(ID);
+	BM25Index->Remove(AssetID);
 }
 
 bool FHybridSearchIndex::Contains(const FAssetData& Asset) const
@@ -290,6 +303,148 @@ TArray<FHybridSearchResult> FHybridSearchIndex::Search(
 	}
 
 	return Results;
+}
+
+bool FHybridSearchIndex::SaveToFile(const FString& FilePath, TMap<int64, FIoHash>& PackageHashes) const
+{
+	FReadScopeLock ReadLock(IndexLock);
+
+	TArray<uint8> FileData;
+	FMemoryWriter Ar(FileData);
+
+	uint32 WriteMagic = FHybridIndexHeader::Magic;
+	uint32 WriteVersion = FHybridIndexHeader::Version;
+	Ar << WriteMagic << WriteVersion;
+
+	bool bWriteInitialized = bInitialized;
+	Ar << bWriteInitialized;
+
+	// Vector index type + data
+	{
+		const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+		uint8 IndexType = (bInitialized && VectorIndex && Settings)
+			? static_cast<uint8>(Settings->IndexType)
+			: static_cast<uint8>(ESemanticSearchIndexType::Flat);
+		Ar << IndexType;
+	}
+
+	if (bInitialized && VectorIndex)
+	{
+		int32 VectorDim = VectorIndex->GetDimension();
+		TArray<uint8> VectorData = VectorIndex->Serialize();
+		Ar << VectorDim;
+		Ar << VectorData;
+	}
+	else
+	{
+		int32 VectorDim = 0;
+		TArray<uint8> VectorData;
+		Ar << VectorDim;
+		Ar << VectorData;
+	}
+
+	// BM25 index
+	BM25Index->Serialize(Ar);
+
+	// Staleness manifest
+	Ar << PackageHashes;
+
+	// Ensure directory exists
+	FString Directory = FPaths::GetPath(FilePath);
+	IFileManager::Get().MakeDirectory(*Directory, /*bTree=*/true);
+
+	return FFileHelper::SaveArrayToFile(FileData, *FilePath);
+}
+
+bool FHybridSearchIndex::LoadFromFile(const FString& FilePath, TMap<int64, FIoHash>& OutPackageHashes)
+{
+	TArray<uint8> FileData;
+	if (!FFileHelper::LoadFileToArray(FileData, *FilePath))
+	{
+		return false;
+	}
+
+	FWriteScopeLock WriteLock(IndexLock);
+
+	FMemoryReader Ar(FileData);
+
+	uint32 Magic = 0;
+	uint32 Version = 0;
+	Ar << Magic << Version;
+	if (Magic != FHybridIndexHeader::Magic || Version != FHybridIndexHeader::Version)
+	{
+		return false;
+	}
+
+	// Deserialize into temporaries — only swap into members on full success
+	bool LoadedInitialized = false;
+	Ar << LoadedInitialized;
+
+	uint8 IndexType = 0;
+	Ar << IndexType;
+
+	int32 VectorDim = 0;
+	TArray<uint8> VectorData;
+	Ar << VectorDim;
+	Ar << VectorData;
+
+	if (Ar.IsError())
+	{
+		return false;
+	}
+
+	TSharedPtr<IVectorIndex> LoadedVectorIndex;
+	if (LoadedInitialized && VectorDim > 0 && VectorData.Num() > 0)
+	{
+		const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+		const ESemanticSearchIndexType SavedType = static_cast<ESemanticSearchIndexType>(IndexType);
+		const ESemanticSearchIndexType CurrentType = Settings ? Settings->IndexType : ESemanticSearchIndexType::Flat;
+
+		if (SavedType != CurrentType)
+		{
+			UE_LOG(LogSemanticSearch, Warning, TEXT("Saved index type (%d) does not match current settings (%d), discarding"),
+				IndexType, static_cast<uint8>(CurrentType));
+			return false;
+		}
+
+		if (SavedType == ESemanticSearchIndexType::PQ)
+		{
+			LoadedVectorIndex = TSharedPtr<IVectorIndex>(FPQVectorIndex::Deserialize(VectorData, VectorDim).Release());
+		}
+		else
+		{
+			LoadedVectorIndex = TSharedPtr<IVectorIndex>(FFlatVectorIndex::Deserialize(VectorData, VectorDim).Release());
+		}
+
+		if (!LoadedVectorIndex)
+		{
+			return false;
+		}
+	}
+
+	// BM25 index
+	TUniquePtr<FBM25Index> LoadedBM25 = FBM25Index::Deserialize(Ar);
+	if (!LoadedBM25)
+	{
+		return false;
+	}
+
+	// Staleness manifest
+	TMap<int64, FIoHash> LoadedHashes;
+	Ar << LoadedHashes;
+
+	if (Ar.IsError())
+	{
+		return false;
+	}
+
+	// All deserialization succeeded — swap into members atomically
+	bInitialized = LoadedInitialized;
+	VectorIndex = MoveTemp(LoadedVectorIndex);
+	BM25Index = MoveTemp(LoadedBM25);
+	OutPackageHashes = MoveTemp(LoadedHashes);
+
+	return true;
 }
 
 } // namespace UE::SemanticSearch

@@ -7,6 +7,7 @@
 #include "Containers/Map.h"
 #include "Containers/StringView.h"
 #include "HAL/CriticalSection.h"
+#include "Serialization/Archive.h"
 
 namespace UE::SemanticSearch
 {
@@ -44,11 +45,22 @@ public:
 	/** Update a document's path tokens without touching caption/keyword tokens. */
 	bool Update(int64 ID, FStringView OldPath, FStringView NewPath);
 
+	/** Serialize the index to an archive. */
+	void Serialize(FArchive& Ar);
+
+	/** Deserialize a BM25 index from an archive. Returns null on version mismatch or corrupt data. */
+	static TUniquePtr<FBM25Index> Deserialize(FArchive& Ar);
+
 private:
 	struct FPostingEntry
 	{
 		int64 DocID;
 		uint8 TermFreq;  // capped at 255
+
+		friend FArchive& operator<<(FArchive& Ar, FPostingEntry& Entry)
+		{
+			return Ar << Entry.DocID << Entry.TermFreq;
+		}
 	};
 
 	/** Score a single document against query tokens. */

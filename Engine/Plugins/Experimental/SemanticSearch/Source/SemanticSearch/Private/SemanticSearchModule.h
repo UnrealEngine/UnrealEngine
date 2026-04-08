@@ -9,6 +9,7 @@
 #include "Modules/ModuleInterface.h"
 #include "Templates/SharedPointer.h"
 #include "AssetRegistry/AssetData.h"
+#include "IO/IoHash.h"
 #include "TimerManager.h"
 
 DECLARE_LOG_CATEGORY_EXTERN(LogSemanticSearch, Log, All);
@@ -35,22 +36,32 @@ private:
 	void OnAssetUpdatedOnDisk(const FAssetData& AssetData);
 	void OnAssetRenamed(const FAssetData& NewAssetData, const FString& OldObjectPath);
 	void OnAssetRemoved(const FAssetData& AssetData);
+	void OnFilesLoaded();
 
 	void OnIndexingStarted();
 	void OnIndexingFinished(bool bSuccess);
 	void UpdateProgressNotification();
 	void DismissProgressNotification();
+	void SaveIndex();
+
+	static FString GetSavedIndexPath();
 
 	TSharedPtr<IEmbeddingProvider> RegisteredEmbeddingProvider;
 	FDelegateHandle AssetAddedDelegateHandle;
 	FDelegateHandle AssetUpdatedOnDiskDelegateHandle;
 	FDelegateHandle AssetRenamedDelegateHandle;
 	FDelegateHandle AssetRemovedDelegateHandle;
+	FDelegateHandle FilesLoadedDelegateHandle;
+	FDelegateHandle PreExitDelegateHandle;
 
 	FProgressNotificationHandle ProgressHandle;
 	int32 IndexingTotal = 0;
 	int32 IndexingCompleted = 0;
 	int32 IndexingFailed = 0;
 	FTimerHandle DismissTimerHandle;
+	FTimerHandle PeriodicSaveTimerHandle;
+
+	/** Package hashes loaded from saved index, used for staleness checks during startup. */
+	TMap<int64, FIoHash> LoadedPackageHashes;
 };
 }
