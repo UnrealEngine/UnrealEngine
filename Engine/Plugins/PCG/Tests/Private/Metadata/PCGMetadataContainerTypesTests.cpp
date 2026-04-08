@@ -29,7 +29,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 	
 	SECTION("TScriptSetWrapper")
 	{
-		FPCGMetadataAttributeGeneric* SetGenericAttribute = Domain->CreateGenericAttribute<TSet<double>>("SetAttr", TSet<double>{});
+		FPCGMetadataAttributeBase* SetGenericAttribute = Domain->CreateAttribute<TSet<double>>("SetAttr", TSet<double>{});
 		REQUIRE_NOT_EQUAL(SetGenericAttribute, nullptr);
 		
 		const TSet<double> Values = {1.0, 2.0, 5.0, 3.0};
@@ -103,7 +103,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::MetadataContainer
 	
 	SECTION("TScriptMapWrapper")
 	{
-		FPCGMetadataAttributeGeneric* MapGenericAttribute = Domain->CreateGenericAttribute<TMap<FString, double>>("MapAttr", TMap<FString, double>{});
+		FPCGMetadataAttributeBase* MapGenericAttribute = Domain->CreateAttribute<TMap<FString, double>>("MapAttr", TMap<FString, double>{});
 		REQUIRE_NOT_EQUAL(MapGenericAttribute, nullptr);
 		
 		TMap<FString, double> Values = 

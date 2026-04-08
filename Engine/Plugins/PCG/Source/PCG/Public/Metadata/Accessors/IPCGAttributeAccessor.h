@@ -150,7 +150,8 @@ public:
 
 	virtual void Prepare(IPCGAttributeAccessorKeys& Keys, int32 Count, const bool bCanReuseEntryKeys) {}
 
-	int16 GetUnderlyingType() const { return UnderlyingType; }
+	// Since underlying type was only working for Single Values (and not arrays or other containers), make sure we never return a valid value if this is not a single value.
+	int16 GetUnderlyingType() const { return UnderlyingDesc.IsSingleValue() ? UnderlyingType : static_cast<int16>(EPCGMetadataTypes::Unknown); }
 	const FPCGMetadataAttributeDesc& GetUnderlyingDesc() const { return UnderlyingDesc; }
 	bool IsReadOnly() const { return bReadOnly; }
 

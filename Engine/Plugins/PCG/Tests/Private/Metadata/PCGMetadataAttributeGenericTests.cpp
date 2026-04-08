@@ -52,17 +52,17 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		
 		FRandomStream RandomStream(Seed);
 		
-		FPCGMetadataAttributeGeneric* GenericAttribute = nullptr;
+		FPCGMetadataAttributeBase* GenericAttribute = nullptr;
 	
 		if (AttributeTester.OverrideDesc.IsSet())
 		{
-			GenericAttribute = Domain->CreateGenericAttribute(*AttributeTester.OverrideDesc);
+			GenericAttribute = Domain->CreateAttribute(*AttributeTester.OverrideDesc);
 			REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 			GenericAttribute->SetDefaultValue<T>(AttributeTester.DefaultValue);
 		}
 		else
 		{
-			GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
+			GenericAttribute = Domain->CreateAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
 			REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 		}
 		
@@ -105,7 +105,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 
 			TPCGValueRange<int64> ChildPointArrayDataMetadataEntryRange = ChildPointArrayData->GetMetadataEntryValueRange(/*bAllocate=*/false);
 
-			FPCGMetadataAttributeGeneric* ChildGenericAttribute = ChildDomain->GetMutableGenericAttribute(PCGAttributeTestsCommonHelper::AttributeName);
+			FPCGMetadataAttributeBase* ChildGenericAttribute = ChildDomain->GetMutableAttribute(PCGAttributeTestsCommonHelper::AttributeName);
 			REQUIRE_NOT_EQUAL(ChildGenericAttribute, nullptr);
 			
 			SECTION("Expected attribute descriptor")
@@ -222,17 +222,17 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		
 		FRandomStream RandomStream(Seed);
 		
-		FPCGMetadataAttributeGeneric* GenericAttribute = nullptr;
+		FPCGMetadataAttributeBase* GenericAttribute = nullptr;
 	
 		if (AttributeTester.OverrideDesc.IsSet())
 		{
-			GenericAttribute = Domain->CreateGenericAttribute(*AttributeTester.OverrideDesc);
+			GenericAttribute = Domain->CreateAttribute(*AttributeTester.OverrideDesc);
 			REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 			GenericAttribute->SetDefaultValue<T>(AttributeTester.DefaultValue);
 		}
 		else
 		{
-			GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
+			GenericAttribute = Domain->CreateAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
 			REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 		}
 		
@@ -262,7 +262,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 
 			FPCGMetadataDomain* ChildDomain = ChildParamData->MutableMetadata()->GetDefaultMetadataDomain();
 
-			FPCGMetadataAttributeGeneric* ChildGenericAttribute = ChildDomain->GetMutableGenericAttribute(PCGAttributeTestsCommonHelper::AttributeName);
+			FPCGMetadataAttributeBase* ChildGenericAttribute = ChildDomain->GetMutableAttribute(PCGAttributeTestsCommonHelper::AttributeName);
 			REQUIRE_NOT_EQUAL(ChildGenericAttribute, nullptr);
 			
 			SECTION("Expected attribute descriptor")
@@ -373,7 +373,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		UPCGParamData* ParamData = CreateData<UPCGParamData>();
 		FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
 		
-		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<RealType>(PCGAttributeTestsCommonHelper::AttributeName, InValue);
+		FPCGMetadataAttributeBase* GenericAttribute = Domain->CreateAttribute<RealType>(PCGAttributeTestsCommonHelper::AttributeName, InValue);
 		
 		SECTION("Get Value with wrong type")
 		{
@@ -523,9 +523,9 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 	};
 	
 	// Initialize the default value to a value we will add later on.
-	FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<FString>(PCGAttributeTestsCommonHelper::AttributeName, TEXT("Value: 0"));
-	FPCGMetadataAttributeGeneric* GenericAttributePath = Domain->CreateGenericAttribute<FSoftObjectPath>(PCGAttributeTestsCommonHelper::AttributeName2, FSoftObjectPath(FString::Format(*BasePathFormat, { 0 })));
-	FPCGMetadataAttributeGeneric* GenericAttributeClass = Domain->CreateGenericAttribute<FSoftClassPath>(PCGAttributeTestsCommonHelper::AttributeName3, UClassesPool[0]);
+	FPCGMetadataAttributeBase* GenericAttribute = Domain->CreateAttribute<FString>(PCGAttributeTestsCommonHelper::AttributeName, TEXT("Value: 0"));
+	FPCGMetadataAttributeBase* GenericAttributePath = Domain->CreateAttribute<FSoftObjectPath>(PCGAttributeTestsCommonHelper::AttributeName2, FSoftObjectPath(FString::Format(*BasePathFormat, { 0 })));
+	FPCGMetadataAttributeBase* GenericAttributeClass = Domain->CreateAttribute<FSoftClassPath>(PCGAttributeTestsCommonHelper::AttributeName3, UClassesPool[0]);
 	REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 	REQUIRE_NOT_EQUAL(GenericAttributePath, nullptr);
 	REQUIRE_NOT_EQUAL(GenericAttributeClass, nullptr);
@@ -617,7 +617,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 	
 		FRandomStream RandomStream(Seed);
 	
-		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
+		FPCGMetadataAttributeBase* GenericAttribute = Domain->CreateAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
 		REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 	
 		TStaticArray<T, NumEntries> Values{};
@@ -857,7 +857,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 
 		FRandomStream RandomStream(42);
 
-		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
+		FPCGMetadataAttributeBase* GenericAttribute = Domain->CreateAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
 		REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 
 		// Populate initial entries with random values.
@@ -932,9 +932,9 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 
 		FRandomStream RandomStream(42);
 
-		FPCGMetadataAttributeGeneric* GenericAttribute = nullptr;
+		FPCGMetadataAttributeBase* GenericAttribute = nullptr;
 
-		GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
+		GenericAttribute = Domain->CreateAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
 		REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 
 		TStaticArray<T, NumPoints> Values{};
@@ -966,7 +966,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 
 			TPCGValueRange<int64> ChildPointArrayDataMetadataEntryRange = ChildPointArrayData->GetMetadataEntryValueRange(/*bAllocate=*/false);
 
-			FPCGMetadataAttributeGeneric* ChildGenericAttribute = ChildDomain->GetMutableGenericAttribute(PCGAttributeTestsCommonHelper::AttributeName);
+			FPCGMetadataAttributeBase* ChildGenericAttribute = ChildDomain->GetMutableAttribute(PCGAttributeTestsCommonHelper::AttributeName);
 			REQUIRE_NOT_EQUAL(ChildGenericAttribute, nullptr);
 
 			// Add more values

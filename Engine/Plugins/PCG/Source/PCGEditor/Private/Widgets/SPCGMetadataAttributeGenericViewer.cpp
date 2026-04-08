@@ -2,14 +2,14 @@
 
 #include "Widgets/SPCGMetadataAttributeGenericViewer.h"
 
+#include "PCGData.h"
+#include "Metadata/PCGMetadataAttribute.h"
+
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
-#include "PCGData.h"
-
 #include "DetailsViewArgs.h"
 #include "InstancedPropertyBagStructureDataProvider.h"
 #include "PropertyEditorModule.h"
-#include "Metadata/PCGMetadataAttributeGeneric.h"
 #include "Modules/ModuleManager.h"
 
 TSharedRef<IDetailCustomization> FPCGMetadataAttributeGenericViewerDetailCustomization::MakeInstance(TSharedPtr<SPCGMetadataAttributeGenericViewer> Viewer)
@@ -97,7 +97,7 @@ void SPCGMetadataAttributeGenericViewer::Refresh()
 	}
 }
 
-void SPCGMetadataAttributeGenericViewer::Setup(TWeakObjectPtr<const UPCGData> InData, const FPCGMetadataAttributeGeneric* InAttr, PCGMetadataEntryKey InEntryKey)
+void SPCGMetadataAttributeGenericViewer::Setup(TWeakObjectPtr<const UPCGData> InData, const FPCGMetadataAttributeBase* InAttr, PCGMetadataEntryKey InEntryKey)
 {
 	Data = InData;
 	Attr = InAttr;

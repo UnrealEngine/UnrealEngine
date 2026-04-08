@@ -57,8 +57,7 @@ struct FPCGColumnData
 {
 	TSharedPtr<const IPCGAttributeAccessor> DataAccessor;
 	TSharedPtr<const IPCGAttributeAccessorKeys> DataKeys;
-	// @todo_pcg: To be removed when we do not make the distinction between typed and generic.
-	const FPCGMetadataAttributeGeneric* GenericAttribute = nullptr;
+	const FPCGMetadataAttributeBase* UnderlyingAttribute = nullptr;
 };
 
 typedef TSharedPtr<FPCGListViewItem> PCGListViewItemPtr;

@@ -3,7 +3,6 @@
 #pragma once
 
 #include "PCGCommon.h"
-#include "PCGMetadataAttributeGeneric.h"
 #include "Metadata/PCGMetadataCommon.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Utils/PCGValueRange.h"
@@ -252,24 +251,23 @@ public:
 	*/
 	UE_API FPCGMetadataAttributeBase* CreateAttribute(const FPCGMetadataAttributeDesc& AttributeDesc, bool bAllowsInterpolation = true, bool bOverrideParent = true);
 
-	// @todo_pcg All generic methods to be removed in a follow-up CL. Will ease the refactor review.
 	template<typename T>
-	FPCGMetadataAttributeGeneric* CreateGenericAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation = true, bool bOverrideParent = false)
+	FPCGMetadataAttributeBase* CreateGenericAttribute(FName AttributeName, const T& DefaultValue, bool bAllowsInterpolation = true, bool bOverrideParent = false)
 	{
 		return CreateAttribute<T>(AttributeName, DefaultValue, bAllowsInterpolation, bOverrideParent);
 	}
 	
-	FPCGMetadataAttributeGeneric* CreateGenericAttribute(const FPCGMetadataAttributeDesc& Desc, bool bAllowsInterpolation = true, bool bOverrideParent = false)
+	FPCGMetadataAttributeBase* CreateGenericAttribute(const FPCGMetadataAttributeDesc& Desc, bool bAllowsInterpolation = true, bool bOverrideParent = false)
 	{
 		return CreateAttribute(Desc, bAllowsInterpolation, bOverrideParent);
 	}
 	
-	FPCGMetadataAttributeGeneric* GetMutableGenericAttribute(FName AttributeName)
+	FPCGMetadataAttributeBase* GetMutableGenericAttribute(FName AttributeName)
 	{
 		return GetMutableAttribute(AttributeName);
 	}
 	
-	const FPCGMetadataAttributeGeneric* GetConstGenericAttribute(FName AttributeName) const
+	const FPCGMetadataAttributeBase* GetConstGenericAttribute(FName AttributeName) const
 	{
 		return GetConstAttribute(AttributeName);
 	}

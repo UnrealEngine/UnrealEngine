@@ -358,13 +358,13 @@ TUniquePtr<const IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateConst
 
 TUniquePtr<const IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateConstAccessor(const FPCGMetadataAttributeBase* InAttribute, const FPCGMetadataDomain* InMetadata, bool bQuiet)
 {
-	if (!InMetadata || !InAttribute || !InAttribute->IsGeneric())
+	if (!InMetadata || !InAttribute)
 	{
 		return {};
 	}
 	else
 	{
-		return MakeUnique<const FPCGAttributeGenericAccessor>(static_cast<const FPCGMetadataAttributeGeneric*>(InAttribute), InMetadata);
+		return MakeUnique<const FPCGAttributeGenericAccessor>(InAttribute, InMetadata);
 	}
 }
 
@@ -430,13 +430,13 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessor(FP
 
 TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessor(FPCGMetadataAttributeBase* InAttribute, FPCGMetadataDomain* InMetadata, bool bQuiet)
 {
-	if (!InMetadata || !InAttribute || !InAttribute->IsGeneric())
+	if (!InMetadata || !InAttribute)
 	{
 		return {};
 	}
 	else
 	{
-		return MakeUnique<FPCGAttributeGenericAccessor>(static_cast<FPCGMetadataAttributeGeneric*>(InAttribute), InMetadata);
+		return MakeUnique<FPCGAttributeGenericAccessor>(InAttribute, InMetadata);
 	}
 }
 

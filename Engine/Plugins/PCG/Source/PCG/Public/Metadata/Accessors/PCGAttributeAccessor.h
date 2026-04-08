@@ -5,7 +5,7 @@
 #include "IPCGAttributeAccessorTpl.h"
 
 #include "Metadata/PCGMetadata.h"
-#include "Metadata/PCGMetadataAttributeGeneric.h"
+#include "Metadata/PCGMetadataAttribute.h"
 #include "Metadata/PCGMetadataAttributeTpl.h"
 #include "Metadata/PCGMetadataDomain.h"
 
@@ -21,7 +21,7 @@ public:
 	using Super = IPCGAttributeAccessor;
 
 	// Can't write if metadata is null
-	FPCGAttributeGenericAccessor(FPCGMetadataAttributeGeneric* InAttribute, FPCGMetadataDomain* InMetadataDomain, bool bForceReadOnly = false)
+	FPCGAttributeGenericAccessor(FPCGMetadataAttributeBase* InAttribute, FPCGMetadataDomain* InMetadataDomain, bool bForceReadOnly = false)
 		: Super(/*bInReadOnly=*/ InMetadataDomain == nullptr || bForceReadOnly, static_cast<int16>(InAttribute->GetAttributeDesc().ValueType))
 		, Attribute(InAttribute)
 		, MetadataDomain(InMetadataDomain)
@@ -30,9 +30,9 @@ public:
 		UnderlyingDesc = InAttribute->GetAttributeDesc();
 	}
 
-	FPCGAttributeGenericAccessor(const FPCGMetadataAttributeGeneric* InAttribute, const FPCGMetadataDomain* InMetadataDomain, bool bForceReadOnly = false)
+	FPCGAttributeGenericAccessor(const FPCGMetadataAttributeBase* InAttribute, const FPCGMetadataDomain* InMetadataDomain, bool bForceReadOnly = false)
 		: Super(/*bInReadOnly=*/ true, static_cast<int16>(InAttribute->GetAttributeDesc().ValueType))
-		, Attribute(const_cast<FPCGMetadataAttributeGeneric*>(InAttribute))
+		, Attribute(const_cast<FPCGMetadataAttributeBase*>(InAttribute))
 		, MetadataDomain(const_cast<FPCGMetadataDomain*>(InMetadataDomain))
 	{
 		check(InAttribute && (!InMetadataDomain || InAttribute->GetMetadataDomain() == InMetadataDomain));
@@ -190,7 +190,7 @@ public:
 	}
 
 protected:
-	FPCGMetadataAttributeGeneric* Attribute = nullptr;
+	FPCGMetadataAttributeBase* Attribute = nullptr;
 	FPCGMetadataDomain* MetadataDomain = nullptr;
 	bool bWasPrepared = false;
 	int32 StartIndex = INDEX_NONE;

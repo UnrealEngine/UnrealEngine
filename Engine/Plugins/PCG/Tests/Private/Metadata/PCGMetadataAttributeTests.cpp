@@ -146,7 +146,7 @@ namespace PCGAttributeTypedTests
 	template <typename T>
 	bool IsOfType(const FPCGMetadataAttributeBase* Attribute)
 	{
-		return Attribute && Attribute->IsGeneric() && static_cast<const FPCGMetadataAttributeGeneric*>(Attribute)->IsOfType<T>();
+		return Attribute && Attribute->IsOfType<T>();
 	}
 	
 }
@@ -685,13 +685,13 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::G
 	FPCGMetadataAttribute<double>* TypedAttr = Domain->CreateAttribute<double>(AttributeName, 3.14, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
 	REQUIRE_NOT_EQUAL(TypedAttr, nullptr);
 
-	SECTION("GetMutableGenericAttribute returns the same attribute")
+	SECTION("GetMutableAttribute returns the same attribute")
 	{
-		FPCGMetadataAttributeGeneric* GenericAttr = Domain->GetMutableGenericAttribute(AttributeName);
+		FPCGMetadataAttributeBase* GenericAttr = Domain->GetMutableAttribute(AttributeName);
 		REQUIRE_NOT_EQUAL(GenericAttr, nullptr);
 		REQUIRE(IsOfType<double>(GenericAttr));
 	
-		REQUIRE_EQUAL(static_cast<FPCGMetadataAttributeGeneric*>(TypedAttr), GenericAttr);
+		REQUIRE_EQUAL(static_cast<FPCGMetadataAttributeBase*>(TypedAttr), GenericAttr);
 	}
 
 	SECTION("GetMutableTypedAttribute returns typed attribute")
@@ -709,7 +709,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::G
 	SECTION("Setting via generic, reading via typed")
 	{
 		PCGMetadataEntryKey EntryKey = Domain->AddEntry();
-		FPCGMetadataAttributeGeneric* GenericAttr = Domain->GetMutableGenericAttribute(AttributeName);
+		FPCGMetadataAttributeBase* GenericAttr = Domain->GetMutableAttribute(AttributeName);
 		GenericAttr->SetValue<double>(EntryKey, 2.718);
 
 		double ReadValue = TypedAttr->GetValueFromItemKey(EntryKey);
@@ -721,7 +721,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::G
 	 	PCGMetadataEntryKey EntryKey = Domain->AddEntry();
 	 	TypedAttr->SetValue(EntryKey, 1.618);
 	
-	 	FPCGMetadataAttributeGeneric* GenericAttr = Domain->GetMutableGenericAttribute(AttributeName);
+	 	FPCGMetadataAttributeBase* GenericAttr = Domain->GetMutableAttribute(AttributeName);
 	 	double ReadValue = GenericAttr->GetValueFromItemKey<double>(EntryKey);
 	 	REQUIRE_EQUAL(ReadValue, 1.618);
 	 }
@@ -1200,23 +1200,6 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::B
 	{
 		REQUIRE_EQUAL(ReadValues[i], ValuesBatch[i]);
 	}
-}
-
-/**
-* Test that the typed attribute inherits IsGeneric() == true from FPCGMetadataAttributeGeneric.
-*/
-TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeTyped::IsGenericFlag", "[PCG][AttributeTyped]")
-{
-	using namespace PCGAttributeTypedTests;
-
-	UPCGParamData* ParamData = CreateData<UPCGParamData>();
-	FPCGMetadataDomain* Domain = ParamData->MutableMetadata()->GetDefaultMetadataDomain();
-
-	FPCGMetadataAttribute<float>* Attr = Domain->CreateAttribute<float>(AttributeName, 0.0f, true, false);
-	REQUIRE_NOT_EQUAL(Attr, nullptr);
-
-	// FPCGMetadataAttribute<T> inherits from FPCGMetadataAttributeGeneric, so IsGeneric should be true
-	REQUIRE(Attr->IsGeneric());
 }
 
 /**

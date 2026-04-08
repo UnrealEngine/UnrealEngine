@@ -106,9 +106,6 @@ public:
 		return PCG::Private::IsEquivalentDesc<T>(CachedDesc);
 	}
 
-	// @todo_pcg All generic methods to be removed in a follow-up CL. Will ease the refactor review.
-	bool IsGeneric() const { return true; }
-
 	/** Unparents current attribute by flattening the values, entries, etc. */
 	UE_API virtual void Flatten();
 	/** Unparents current attribute by flattening the values, entries, etc while only keeping the entries referenced in InEntryKeysToKeep. There must be NO invalid entry keys. */

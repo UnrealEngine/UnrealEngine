@@ -197,8 +197,8 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 	RootPointData->AllocateProperties(EPCGPointNativeProperties::MetadataEntry);
 	RootPointData->SetNumPoints(NumPoints);
 	
-	FPCGMetadataAttributeGeneric* Attribute1 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateGenericAttribute<float>(Attribute1Name, -0.1f);
-	FPCGMetadataAttributeGeneric* Attribute2 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateGenericAttribute<FString>(Attribute2Name, TEXT("Default"));
+	FPCGMetadataAttributeBase* Attribute1 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateAttribute<float>(Attribute1Name, -0.1f);
+	FPCGMetadataAttributeBase* Attribute2 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateAttribute<FString>(Attribute2Name, TEXT("Default"));
 
 	check(Attribute1 && Attribute2);
 
@@ -223,8 +223,8 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 	}
 
 	UPCGBasePointData* FirstChildPointData = Cast<UPCGBasePointData>(RootPointData->DuplicateData(nullptr));
-	Attribute1 = FirstChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute1Name);
-	Attribute2 = FirstChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute2Name);
+	Attribute1 = FirstChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableAttribute(Attribute1Name);
+	Attribute2 = FirstChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableAttribute(Attribute2Name);
 
 	SECTION("Attributes exists in first child")
 	{
@@ -236,7 +236,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 
 	// Override all the values for Attribute 1, and replace all "1" by "0" in attribute 2
 	// Also add a third attribute
-	FPCGMetadataAttributeGeneric* Attribute3 = FirstChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateGenericAttribute<int>(Attribute3Name, -1);
+	FPCGMetadataAttributeBase* Attribute3 = FirstChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateAttribute<int>(Attribute3Name, -1);
 	check(Attribute3);
 
 	SECTION("First child has right number of points")
@@ -275,7 +275,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 	InitializeFromDataParams.bInheritSpatialData = false;
 	SecondChildPointData->InitializeFromDataWithParams(InitializeFromDataParams);
 	
-	Attribute3 = SecondChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute3Name);
+	Attribute3 = SecondChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableAttribute(Attribute3Name);
 	SECTION("Attributes exists in second child")
 	{
 		REQUIRE_NOT_EQUAL(Attribute3, nullptr);
@@ -314,9 +314,9 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 	UPCGBasePointData* FinalPointData = Cast<UPCGBasePointData>(SecondChildPointData->DuplicateData(nullptr));
 	FinalPointData->Flatten();
 
-	Attribute1 = FinalPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute1Name);
-	Attribute2 = FinalPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute2Name);
-	Attribute3 = FinalPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute3Name);
+	Attribute1 = FinalPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableAttribute(Attribute1Name);
+	Attribute2 = FinalPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableAttribute(Attribute2Name);
+	Attribute3 = FinalPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableAttribute(Attribute3Name);
 
 	SECTION("Attributes exists in final child")
 	{
@@ -426,8 +426,8 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 	RootPointData->AllocateProperties(EPCGPointNativeProperties::MetadataEntry);
 	RootPointData->SetNumPoints(NumPoints);
 	
-	FPCGMetadataAttributeGeneric* Attribute1 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateGenericAttribute<float>(Attribute1Name, -0.1f);
-	FPCGMetadataAttributeGeneric* Attribute2 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateGenericAttribute<FString>(Attribute2Name, TEXT("Default"));
+	FPCGMetadataAttributeBase* Attribute1 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateAttribute<float>(Attribute1Name, -0.1f);
+	FPCGMetadataAttributeBase* Attribute2 = RootPointData->MutableMetadata()->GetDefaultMetadataDomain()->CreateAttribute<FString>(Attribute2Name, TEXT("Default"));
 	
 	REQUIRE_NOT_EQUAL(Attribute1, nullptr);
 	REQUIRE_NOT_EQUAL(Attribute2, nullptr);
@@ -453,8 +453,8 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Flatten
 	ChildPointData->InitializeFromDataWithParams(FPCGInitializeFromDataParams{RootPointData});
 	ChildPointData->SetNumPoints(NumPoints * 2);
 	
-	Attribute1 = ChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute1Name);
-	Attribute2 = ChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableGenericAttribute(Attribute2Name);
+	Attribute1 = ChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableAttribute(Attribute1Name);
+	Attribute2 = ChildPointData->MutableMetadata()->GetDefaultMetadataDomain()->GetMutableAttribute(Attribute2Name);
 	
 	REQUIRE_NOT_EQUAL(Attribute1, nullptr);
 	REQUIRE_NOT_EQUAL(Attribute2, nullptr);

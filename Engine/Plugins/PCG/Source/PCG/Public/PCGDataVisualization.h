@@ -64,7 +64,7 @@ struct FPCGTableVisualizerColumnInfo
 	EPCGTableVisualizerCellAlignment CellAlignment = EPCGTableVisualizerCellAlignment::Right;
 	TSharedPtr<const IPCGAttributeAccessor> Accessor;
 	TSharedPtr<const IPCGAttributeAccessorKeys> AccessorKeys;
-	const FPCGMetadataAttributeBase* GenericAttribute = nullptr;
+	const FPCGMetadataAttributeBase* UnderlyingAttribute = nullptr;
 };
 
 struct FPCGTableVisualizerInfo

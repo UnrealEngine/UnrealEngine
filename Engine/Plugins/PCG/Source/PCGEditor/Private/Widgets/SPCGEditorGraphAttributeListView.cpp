@@ -143,19 +143,23 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 	// Make the text clickable for soft object paths
 	bool bIsClickable = false;
 	
-	// @todo_pcg: To be removed when we do not make the distinction between typed and generic.
-	bool bDataRetrievedWithAccessors = false;
-	TTuple<const FPCGMetadataAttributeGeneric*, PCGMetadataEntryKey> AttrAndKey{nullptr, PCGInvalidEntryKey};
+	TOptional<TTuple<const FPCGMetadataAttributeBase*, PCGMetadataEntryKey>> AttrAndKey{};
 
 	ETextOverflowPolicy OverflowPolicy = GetDefault<UPCGEditorSettings>()->AttributeListViewSettings.GeneralOverflowPolicy;
 
 	if (FPCGColumnData* PCGColumnData = SharedAttributeListView->PCGColumnData.Find(ColumnId))
 	{
-		const bool bShouldUseGenericAttributeViewer = PCGColumnData->GenericAttribute != nullptr;
-		// We have to make sure the data is still valid otherwise this will crash.
-		if (ensure(SharedAttributeListView->DataPtr) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid() && !bShouldUseGenericAttributeViewer)
+		if (PCGColumnData->DataKeys.IsValid() && PCGColumnData->UnderlyingAttribute)
 		{
-			bDataRetrievedWithAccessors = true;
+			const PCGMetadataEntryKey* Key = nullptr;
+			if (PCGColumnData->DataKeys->GetKey<PCGMetadataEntryKey>(Key))
+			{
+				AttrAndKey = MakeTuple(PCGColumnData->UnderlyingAttribute, *Key);
+			}
+		}
+		// We have to make sure the data is still valid otherwise this will crash.
+		else if (ensure(SharedAttributeListView->DataPtr) && PCGColumnData->DataAccessor.IsValid() && PCGColumnData->DataKeys.IsValid() && !PCGColumnData->UnderlyingAttribute)
+		{
 			const int32 Index = InternalItem->Index;
 			auto Callback = [&PCGColumnData, Index, &RowText, &bShouldComputeCellWidth, &bIsClickable, &OverflowPolicy, ColumnId] (auto Dummy)
 			{
@@ -208,15 +212,6 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 
 			PCGMetadataAttribute::CallbackWithRightType(PCGColumnData->DataAccessor->GetUnderlyingType(), Callback);
 		}
-		else if (PCGColumnData->DataKeys.IsValid() && PCGColumnData->GenericAttribute)
-		{
-			const PCGMetadataEntryKey* Key = nullptr;
-			if (PCGColumnData->DataKeys->GetKey<PCGMetadataEntryKey>(Key))
-			{
-				AttrAndKey.Get<0>() = PCGColumnData->GenericAttribute;
-				AttrAndKey.Get<1>() = *Key;
-			}
-		}
 	}
 
 	if (bShouldComputeCellWidth)
@@ -253,7 +248,7 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 
 		return Hyperlink.ToSharedRef();
 	}
-	else if (bDataRetrievedWithAccessors)
+	else if (!AttrAndKey.IsSet())
 	{
 		return SNew(STextBlock)
 			.Text(RowText)
@@ -261,7 +256,7 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 			.Margin(Margin)
 			.TextStyle(TextStyle);
 	}
-	else if (AttrAndKey.Get<0>() && SharedAttributeListView->DataPtr)
+	else if (AttrAndKey.IsSet() && AttrAndKey->Get<0>() && SharedAttributeListView->DataPtr)
 	{
 		return SNew(SButton)
 			.Text(INVTEXT("..."))
@@ -272,7 +267,7 @@ TSharedRef<SWidget> SPCGListViewItemRow::GenerateWidgetForColumn(const FName& Co
 						.ClientSize(FVector2D(700, 700));
 
 					TSharedRef<SPCGMetadataAttributeGenericViewer> Viewer = SNew(SPCGMetadataAttributeGenericViewer);
-					Viewer->Setup(WeakData, AttrAndKey.Get<0>(), AttrAndKey.Get<1>());
+					Viewer->Setup(WeakData, AttrAndKey->Get<0>(), AttrAndKey->Get<1>());
 
 					ModalWindow->SetContent(Viewer);
 
@@ -1835,7 +1830,7 @@ void SPCGEditorGraphAttributeListView::AddColumn(const FPCGTableVisualizerColumn
 	FPCGColumnData& ColumnData = PCGColumnData.Add(InColumnInfo.Id);
 	ColumnData.DataAccessor = InColumnInfo.Accessor;
 	ColumnData.DataKeys = InColumnInfo.AccessorKeys;
-	ColumnData.GenericAttribute = InColumnInfo.GenericAttribute;
+	ColumnData.UnderlyingAttribute = InColumnInfo.UnderlyingAttribute;
 
 	const float ColumnWidth = InColumnInfo.Width < 0.0f ? PCGEditorGraphAttributeListView::CalculateColumnWidth(InColumnInfo.Label) : InColumnInfo.Width;
 	ColumnsMaxWidthMapping.FindOrAdd(InColumnInfo.Id) = ColumnWidth;

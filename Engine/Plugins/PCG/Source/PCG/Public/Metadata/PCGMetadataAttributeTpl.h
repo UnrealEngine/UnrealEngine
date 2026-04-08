@@ -6,7 +6,7 @@
 
 #include "PCGModule.h"
 #include "Helpers/PCGMetadataHelpers.h"
-#include "Metadata/PCGMetadataAttributeGeneric.h"
+#include "Metadata/PCGMetadataAttribute.h"
 #include "Metadata/PCGMetadataAttributeTraits.h"
 #include "Metadata/PCGMetadataCommon.h"
 
@@ -142,7 +142,7 @@ protected:
 			}
 		};
 		
-		FPCGMetadataAttributeGeneric::CopyInternal(AttributeCopy, bKeepParent, bCopyEntries, bCopyValues, CopyFunctor);
+		FPCGMetadataAttributeBase::CopyInternal(AttributeCopy, bKeepParent, bCopyEntries, bCopyValues, CopyFunctor);
 
 		return AttributeCopy;
 	}
@@ -160,19 +160,12 @@ public:
 		{
 			check(ItemKey != PCGInvalidEntryKey);
 
-			if (InAttribute && !InAttribute->IsGeneric())
+			if (InAttribute && !InAttribute->IsOfType<T>())
 			{
 				return;
 			}
 
-			const FPCGMetadataAttributeGeneric* Attribute = static_cast<const FPCGMetadataAttributeGeneric*>(InAttribute);
-		
-			if (Attribute && !Attribute->IsOfType<T>())
-			{
-				return;
-			}
-		
-			Accumulate(ItemKey, Attribute, InEntryKey, Weight);
+			Accumulate(ItemKey, InAttribute, InEntryKey, Weight);
 		}
 	}
 
@@ -182,19 +175,12 @@ public:
 		{
 			check(ItemKey != PCGInvalidEntryKey);
 
-			if (InAttribute && !InAttribute->IsGeneric())
+			if (InAttribute && !InAttribute->IsOfType<T>())
 			{
 				return;
 			}
 
-			const FPCGMetadataAttributeGeneric* Attribute = static_cast<const FPCGMetadataAttributeGeneric*>(InAttribute);
-		
-			if (Attribute && !Attribute->IsOfType<T>())
-			{
-				return;
-			}
-		
-			Accumulate(ItemKey, Attribute, InWeightedKeys);
+			Accumulate(ItemKey, InAttribute, InWeightedKeys);
 		}
 	}
 	
@@ -210,76 +196,68 @@ public:
 		check(ItemKey != PCGInvalidEntryKey);
 		bool bAppliedValue = false;
 
-		if ((InAttributeA && !InAttributeA->IsGeneric()) || (InAttributeB && !InAttributeB->IsGeneric()))
+		if ((InAttributeA && !InAttributeA->IsOfType<T>()) || (InAttributeB && !InAttributeB->IsOfType<T>()))
 		{
 			return;
 		}
 
-		const FPCGMetadataAttributeGeneric* AttributeA = static_cast<const FPCGMetadataAttributeGeneric*>(InAttributeA);
-		const FPCGMetadataAttributeGeneric* AttributeB = static_cast<const FPCGMetadataAttributeGeneric*>(InAttributeB);
-		
-		if ((AttributeA && !AttributeA->IsOfType<T>()) || (AttributeB && !AttributeB->IsOfType<T>()))
-		{
-			return;
-		}
-		
-		if (Op == EPCGMetadataOp::TargetValue && AttributeB)
+		if (Op == EPCGMetadataOp::TargetValue && InAttributeB)
 		{
 			// Take value of second attribute.
-			if (AttributeB == this)
+			if (InAttributeB == this)
 			{
 				SetValueFromValueKey(ItemKey, GetValueKey(InEntryKeyB));
 			}
 			else
 			{
-				SetValue(ItemKey, AttributeB->GetValueFromItemKey<T>(InEntryKeyB));
+				SetValue(ItemKey, InAttributeB->GetValueFromItemKey<T>(InEntryKeyB));
 			}
 
 			bAppliedValue = true;
 		}
-		else if (Op == EPCGMetadataOp::SourceValue && AttributeA)
+		else if (Op == EPCGMetadataOp::SourceValue && InAttributeA)
 		{
 			// Take value of first attribute.
-			if (AttributeA == this)
+			if (InAttributeA == this)
 			{
 				SetValueFromValueKey(ItemKey, GetValueKey(InEntryKeyA));
 			}
 			else
 			{
-				SetValue(ItemKey, AttributeA->GetValueFromItemKey<T>(InEntryKeyA));
+				SetValue(ItemKey, InAttributeA->GetValueFromItemKey<T>(InEntryKeyA));
 			}
 
 			bAppliedValue = true;
 		}
-		else if (AttributeA && AttributeB && bAllowsInterpolation)
+		else if (InAttributeA && InAttributeB && bAllowsInterpolation)
 		{
 			// Combine attributes using specified operation.
 			if (Op == EPCGMetadataOp::Min)
 			{
-				bAppliedValue = SetMin(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
+				bAppliedValue = SetMin(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
 			}
 			else if (Op == EPCGMetadataOp::Max)
 			{
-				bAppliedValue = SetMax(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
+				bAppliedValue = SetMax(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
 			}
 			else if (Op == EPCGMetadataOp::Sub)
 			{
-				bAppliedValue = SetSub(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
+				bAppliedValue = SetSub(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
 			}
 			else if (Op == EPCGMetadataOp::Add)
 			{
-				bAppliedValue = SetAdd(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
+				bAppliedValue = SetAdd(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
 			}
 			else if (Op == EPCGMetadataOp::Mul)
 			{
-				bAppliedValue = SetMul(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
+				bAppliedValue = SetMul(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
 			}
 			else if (Op == EPCGMetadataOp::Div)
 			{
-				bAppliedValue = SetDiv(ItemKey, AttributeA, InEntryKeyA, AttributeB, InEntryKeyB);
+				bAppliedValue = SetDiv(ItemKey, InAttributeA, InEntryKeyA, InAttributeB, InEntryKeyB);
 			}
 		}
-		else if (AttributeA && AttributeB && HasNonDefaultValue(ItemKey))
+		else if (InAttributeA && InAttributeB && HasNonDefaultValue(ItemKey))
 		{
 			// In this case, the current already has a value, in which case we should not update it
 			bAppliedValue = true;
@@ -289,26 +267,26 @@ public:
 		{
 			// Nothing to do
 		}
-		else if (AttributeA)
+		else if (InAttributeA)
 		{
-			if (AttributeA == this)
+			if (InAttributeA == this)
 			{
 				SetValueFromValueKey(ItemKey, GetValueKey(InEntryKeyA));
 			}
 			else
 			{
-				SetValue(ItemKey, AttributeA->GetValueFromItemKey<T>(InEntryKeyA));
+				SetValue(ItemKey, InAttributeA->GetValueFromItemKey<T>(InEntryKeyA));
 			}
 		}
-		else if (AttributeB)
+		else if (InAttributeB)
 		{
-			if (AttributeB == this)
+			if (InAttributeB == this)
 			{
 				SetValueFromValueKey(ItemKey, GetValueKey(InEntryKeyB));
 			}
 			else
 			{
-				SetValue(ItemKey, AttributeB->GetValueFromItemKey<T>(InEntryKeyB));
+				SetValue(ItemKey, InAttributeB->GetValueFromItemKey<T>(InEntryKeyB));
 			}
 		}
 	}
@@ -316,38 +294,38 @@ public:
 	/** Adds the value, returns the value key for the given value */
 	PCGMetadataValueKey AddValue(const T& InValue)
 	{
-		TArray<PCGMetadataValueKey> Result = FPCGMetadataAttributeGeneric::AddValues<T>(MakeArrayView<const T>(&InValue, 1));
+		TArray<PCGMetadataValueKey> Result = FPCGMetadataAttributeBase::AddValues<T>(MakeArrayView<const T>(&InValue, 1));
 		return !Result.IsEmpty() ? Result[0] : PCGDefaultValueKey; 
 	}
 
 	TArray<PCGMetadataValueKey> AddValues(const TArrayView<const T>& InValues)
 	{
-		return FPCGMetadataAttributeGeneric::AddValues<T>(InValues);
+		return FPCGMetadataAttributeBase::AddValues<T>(InValues);
 	}
 
 	void SetValue(PCGMetadataEntryKey ItemKey, const T& InValue)
 	{
-		FPCGMetadataAttributeGeneric::SetValue<T>(ItemKey, InValue);
+		FPCGMetadataAttributeBase::SetValue<T>(ItemKey, InValue);
 	}
 
 	void SetValues(const TArrayView<const PCGMetadataEntryKey>& ItemKeys, const TArrayView<const T>& InValues)
 	{
-		FPCGMetadataAttributeGeneric::SetValues<T>(ItemKeys, InValues);
+		FPCGMetadataAttributeBase::SetValues<T>(ItemKeys, InValues);
 	}
 
 	void SetValues(const TArrayView<const PCGMetadataEntryKey * const>& ItemKeys, const TArrayView<const T>& InValues)
 	{
-		FPCGMetadataAttributeGeneric::SetValues<T>(ItemKeys, InValues);
+		FPCGMetadataAttributeBase::SetValues<T>(ItemKeys, InValues);
 	}
 	
 	void SetValues(TConstPCGValueRange<PCGMetadataEntryKey> ItemKeys, const TArrayView<const T>& InValues)
 	{
-		FPCGMetadataAttributeGeneric::SetValues<T>(ItemKeys, InValues);
+		FPCGMetadataAttributeBase::SetValues<T>(ItemKeys, InValues);
 	}
 	
 	void SetValues(TPCGValueRange<PCGMetadataEntryKey> ItemKeys, const TArrayView<const T>& InValues)
 	{
-		FPCGMetadataAttributeGeneric::SetValues<T>(ItemKeys, InValues);
+		FPCGMetadataAttributeBase::SetValues<T>(ItemKeys, InValues);
 	}
 
 	template<typename U> requires (!std::is_same_v<T, U> && PCG::Private::IsBroadcastableOrConstructible<U, T>())
@@ -355,25 +333,25 @@ public:
 	{
 		T Value{};
 		PCG::Private::GetValueWithBroadcastAndConstructible(InValue, Value);
-		FPCGMetadataAttributeGeneric::SetValue<T>(ItemKey, Value);
+		FPCGMetadataAttributeBase::SetValue<T>(ItemKey, Value);
 	}
 	
 	// Special version for enum classes, as enums are not directly constructible
 	template<typename U> requires (!std::is_same_v<T, U> && !PCG::Private::IsBroadcastableOrConstructible<U, T>() && std::is_enum_v<U> && std::is_convertible_v<std::underlying_type_t<U>, T>)
 	void SetValue(PCGMetadataEntryKey ItemKey, const U& InValue)
 	{
-		FPCGMetadataAttributeGeneric::SetValue<T>(ItemKey, static_cast<T>(InValue));
+		FPCGMetadataAttributeBase::SetValue<T>(ItemKey, static_cast<T>(InValue));
 	}
 
 	T GetValueFromItemKey(PCGMetadataEntryKey ItemKey) const
 	{
-		return FPCGMetadataAttributeGeneric::GetValueFromItemKey<T>(ItemKey);
+		return FPCGMetadataAttributeBase::GetValueFromItemKey<T>(ItemKey);
 	}
 
 	T GetValue(PCGMetadataValueKey ValueKey) const
 	{
 		T Value{};
-		FPCGMetadataAttributeGeneric::GetValues<T>(MakeConstArrayView(&ValueKey, 1), MakeArrayView(&Value, 1));
+		FPCGMetadataAttributeBase::GetValues<T>(MakeConstArrayView(&ValueKey, 1), MakeArrayView(&Value, 1));
 		return Value;
 	}
 
@@ -383,7 +361,7 @@ public:
 	*/
 	void GetValues(const TArrayView<const PCGMetadataValueKey> ValueKeys, TArrayView<T> OutValues) const
 	{
-		return FPCGMetadataAttributeGeneric::GetValues<T>(ValueKeys, OutValues);
+		return FPCGMetadataAttributeBase::GetValues<T>(ValueKeys, OutValues);
 	}
 
 	/** 
@@ -394,12 +372,12 @@ public:
 	*/
 	void GetValuesFromItemKeys(TConstArrayView<PCGMetadataEntryKey> EntryKeys, TArrayView<T> OutValues) const
 	{
-		FPCGMetadataAttributeGeneric::GetValuesFromItemKeys<T>(EntryKeys, OutValues);
+		FPCGMetadataAttributeBase::GetValuesFromItemKeys<T>(EntryKeys, OutValues);
 	}
 	
 	void GetValuesFromItemKeys(TConstPCGValueRange<PCGMetadataEntryKey> EntryKeys, TArrayView<T> OutValues) const
 	{
-		FPCGMetadataAttributeGeneric::GetValuesFromItemKeys<T>(EntryKeys, OutValues);
+		FPCGMetadataAttributeBase::GetValuesFromItemKeys<T>(EntryKeys, OutValues);
 	}
 
 	/** 
@@ -409,7 +387,7 @@ public:
 	*/
 	void GetValuesFromItemKeys(TArrayView<PCGMetadataEntryKey> EntryKeys, TArrayView<T> OutValues) const
 	{
-		FPCGMetadataAttributeGeneric::GetValuesFromItemKeys<T>(EntryKeys, OutValues);
+		FPCGMetadataAttributeBase::GetValuesFromItemKeys<T>(EntryKeys, OutValues);
 	}
 	
 	PCGMetadataValueKey FindValue(const T& InValue) const 
@@ -430,7 +408,7 @@ public:
 	{
 		if constexpr (PCG::Private::MetadataTraits<T>::CompressData)
 		{
-			return FPCGMetadataAttributeGeneric::FindValues(OutValueKeys, PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num()}, InValues.Num());
+			return FPCGMetadataAttributeBase::FindValues(OutValueKeys, PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num()}, InValues.Num());
 		}
 		else
 		{
@@ -441,12 +419,12 @@ public:
 
 	void SetValues_TryLockless(TArrayView<PCGMetadataEntryKey*> EntryKeys, TArrayView<const T> InValues, int32 StartIndex)
 	{
-		FPCGMetadataAttributeGeneric::SetValues_TryLockless<T>(EntryKeys, InValues, StartIndex);
+		FPCGMetadataAttributeBase::SetValues_TryLockless<T>(EntryKeys, InValues, StartIndex);
 	}
 
 protected:
 	/** Code related to computing compared values (min, max, sub, add) */
-	bool SetMin(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	bool SetMin(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
 		if constexpr (PCG::Private::MetadataTraits<T>::CanMinMax)
 		{
@@ -463,7 +441,7 @@ protected:
 		}
 	}
 	
-	bool SetMax(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	bool SetMax(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
 		if constexpr (PCG::Private::MetadataTraits<T>::CanMinMax)
 		{
@@ -479,7 +457,7 @@ protected:
 		}
 	}
 	
-	bool SetAdd(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	bool SetAdd(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
 		if constexpr (PCG::Private::MetadataTraits<T>::CanSubAdd)
 		{
@@ -495,7 +473,7 @@ protected:
 		}
 	}
 	
-	bool SetSub(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	bool SetSub(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
 		if constexpr (PCG::Private::MetadataTraits<T>::CanSubAdd)
 		{
@@ -511,7 +489,7 @@ protected:
 		}
 	}
 	
-	bool SetMul(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	bool SetMul(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
 		if constexpr (PCG::Private::MetadataTraits<T>::CanMulDiv)
 		{
@@ -527,7 +505,7 @@ protected:
 		}
 	}
 	
-	bool SetDiv(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeGeneric* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
+	bool SetDiv(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttributeA, PCGMetadataEntryKey InEntryKeyA, const FPCGMetadataAttributeBase* InAttributeB, PCGMetadataEntryKey InEntryKeyB)
 	{
 		if constexpr (PCG::Private::MetadataTraits<T>::CanMulDiv)
 		{
@@ -552,7 +530,7 @@ protected:
 		}
 	}
 
-	void Accumulate(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttribute, PCGMetadataEntryKey InEntryKey, float Weight)
+	void Accumulate(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey, float Weight)
 	{
 		if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
 		{
@@ -573,7 +551,7 @@ protected:
 		}
 	}
 	
-	void Accumulate(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeGeneric* InAttribute, const TArrayView<const TPair<PCGMetadataEntryKey, float>>& InWeightedKeys)
+	void Accumulate(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, const TArrayView<const TPair<PCGMetadataEntryKey, float>>& InWeightedKeys)
 	{
 		if constexpr (PCG::Private::MetadataTraits<T>::CanInterpolate)
 		{

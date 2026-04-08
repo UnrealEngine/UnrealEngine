@@ -53,17 +53,17 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Accesso
 		
 		FRandomStream RandomStream(Seed);
 		
-		FPCGMetadataAttributeGeneric* GenericAttribute = nullptr;
+		FPCGMetadataAttributeBase* GenericAttribute = nullptr;
 	
 		if (AttributeTester.OverrideDesc.IsSet())
 		{
-			GenericAttribute = Domain->CreateGenericAttribute(*AttributeTester.OverrideDesc);
+			GenericAttribute = Domain->CreateAttribute(*AttributeTester.OverrideDesc);
 			REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 			GenericAttribute->SetDefaultValue<T>(AttributeTester.DefaultValue);
 		}
 		else
 		{
-			GenericAttribute = Domain->CreateGenericAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
+			GenericAttribute = Domain->CreateAttribute<T>(PCGAttributeTestsCommonHelper::AttributeName, AttributeTester.DefaultValue);
 			REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 		}
 		
@@ -187,7 +187,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Accesso
 		
 	FRandomStream RandomStream(Seed);
 		
-	FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<double>(DoubleAttributeName, -1.0);
+	FPCGMetadataAttributeBase* GenericAttribute = Domain->CreateAttribute<double>(DoubleAttributeName, -1.0);
 	REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 	
 	TUniquePtr<IPCGAttributeAccessor> DoubleAttributeAccessor = PCGAttributeAccessorHelpers::CreateAccessor(PointArrayData, FPCGAttributePropertySelector::CreateAttributeSelector(DoubleAttributeName));
@@ -242,8 +242,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Metadata::Accesso
 		
 	FRandomStream RandomStream(Seed);
 		
-	FPCGMetadataAttributeGeneric* GenericAttribute = nullptr;
-	GenericAttribute = Domain->CreateGenericAttribute<FString>(PCGAttributeTestsCommonHelper::AttributeName, FString{});
+	FPCGMetadataAttributeBase* GenericAttribute = Domain->CreateAttribute<FString>(PCGAttributeTestsCommonHelper::AttributeName, FString{});
 	REQUIRE_NOT_EQUAL(GenericAttribute, nullptr);
 		
 	TUniquePtr<IPCGAttributeAccessor> AttributeAccessor = PCGAttributeAccessorHelpers::CreateAccessor(PointArrayData, FPCGAttributePropertySelector::CreateAttributeSelector(PCGAttributeTestsCommonHelper::AttributeName));

@@ -35,7 +35,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		TPCGValueRange<int64> PointArrayDataMetadataEntryRange = PointArrayData->GetMetadataEntryValueRange(/*bAllocate=*/false);
 
 		FPCGMetadataDomain* Domain = PointArrayData->MutableMetadata()->GetDefaultMetadataDomain();
-		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<double>(DoubleGenericAttributeName, 0.);
+		FPCGMetadataAttributeBase* GenericAttribute = Domain->CreateAttribute<double>(DoubleGenericAttributeName, 0.);
 		FPCGMetadataAttribute<double>* TypedAttribute = Domain->CreateAttribute<double>(DoubleAttributeName, 0., /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
 		
 		// Allocate entry keys and values
@@ -114,7 +114,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		TPCGValueRange<int64> ChildPointArrayDataMetadataEntryRange = ChildPointArrayData->GetMetadataEntryValueRange(/*bAllocate=*/false);
 
 		FPCGMetadataDomain* ChildDomain = ChildPointArrayData->MutableMetadata()->GetDefaultMetadataDomain();
-		FPCGMetadataAttributeGeneric* ChildGenericAttribute = ChildDomain->GetMutableGenericAttribute(DoubleGenericAttributeName);
+		FPCGMetadataAttributeBase* ChildGenericAttribute = ChildDomain->GetMutableAttribute(DoubleGenericAttributeName);
 		FPCGMetadataAttribute<double>* ChildTypedAttribute = ChildDomain->GetMutableTypedAttribute<double>(DoubleAttributeName);
 		
 		CHECK_NOT_EQUAL(ChildGenericAttribute, nullptr);
@@ -162,7 +162,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		TPCGValueRange<int64> PointArrayDataMetadataEntryRange = PointArrayData->GetMetadataEntryValueRange(/*bAllocate=*/false);
 
 		FPCGMetadataDomain* Domain = PointArrayData->MutableMetadata()->GetDefaultMetadataDomain();
-		FPCGMetadataAttributeGeneric* GenericAttribute = Domain->CreateGenericAttribute<FString>(StringGenericAttributeName, FString{});
+		FPCGMetadataAttributeBase* GenericAttribute = Domain->CreateAttribute<FString>(StringGenericAttributeName, FString{});
 		FPCGMetadataAttribute<FString>* TypedAttribute = Domain->CreateAttribute<FString>(StringAttributeName, FString{}, /*bAllowsInterpolation=*/true, /*bOverrideParent=*/false);
 
 		// Allocate entry keys and values
@@ -241,7 +241,7 @@ TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::AttributeGeneric:
 		TPCGValueRange<int64> ChildPointArrayDataMetadataEntryRange = ChildPointArrayData->GetMetadataEntryValueRange(/*bAllocate=*/false);
 
 		FPCGMetadataDomain* ChildDomain = ChildPointArrayData->MutableMetadata()->GetDefaultMetadataDomain();
-		FPCGMetadataAttributeGeneric* ChildGenericAttribute = ChildDomain->GetMutableGenericAttribute(StringGenericAttributeName);
+		FPCGMetadataAttributeBase* ChildGenericAttribute = ChildDomain->GetMutableAttribute(StringGenericAttributeName);
 		FPCGMetadataAttribute<FString>* ChildTypedAttribute = ChildDomain->GetMutableTypedAttribute<FString>(StringAttributeName);
 		
 		CHECK_NOT_EQUAL(ChildGenericAttribute, nullptr);
