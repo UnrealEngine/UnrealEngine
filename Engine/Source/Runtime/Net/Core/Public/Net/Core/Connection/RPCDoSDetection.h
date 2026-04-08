@@ -5,7 +5,7 @@
 #include "CoreMinimal.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/CoreNet.h"
-#include "Analytics/RPCDoSDetectionAnalytics.h"
+#include "Net/Core/Analytics/RPCDoSDetectionAnalytics.h"
 
 #include "RPCDoSDetection.generated.h"
 
@@ -50,7 +50,7 @@ using FRPCDoSKickPlayer = TUniqueFunction<void()>;
 namespace UE::Net
 {
 	/** Whether or not debugging/ensures for RPC DoS Tick/Packet scopes should be enabled */
-	extern int32 GRPCDoSScopeDebugging;
+	extern NETCORE_API int32 GRPCDoSScopeDebugging;
 }
 #endif
 
@@ -156,7 +156,7 @@ public:
 struct FActiveRPCTrackingInfo
 {
 	/** The 'RPCTracking' map key for this entry (UFunction pointer, which may not point to a valid UFunction, hence void*) */
-	void* Key								= nullptr;
+	const void* Key							= nullptr;
 
 	/** Direct pointer to the RPC tracking info, for checking if it's expired */
 	const FRPCTrackingInfo* TrackingInfo	= nullptr;
@@ -267,7 +267,7 @@ public:
 	/**
 	 * Some configuration values are implicitly enabled by other configuration values - this function applies them
 	 */
-	ENGINE_API virtual void ApplyImpliedValues();
+	NETCORE_API virtual void ApplyImpliedValues();
 
 	/**
 	 * Whether or not the specified per-period counters have hit count escalation quota's specified by this state.
@@ -276,7 +276,7 @@ public:
 	 * @param InFrameCounter		The current frames counter for factoring-in to comparisons
 	 * @return						Whether or not the count escalation quota has been hit
 	 */
-	bool HasHitQuota_Count(const FRPCDoSCounters(&PerPeriodHistory)[16], FRPCDoSCounters& InFrameCounter) const;
+	NETCORE_API bool HasHitQuota_Count(const FRPCDoSCounters(&PerPeriodHistory)[16], FRPCDoSCounters& InFrameCounter) const;
 
 	/**
 	 * Whether or not the specified per-period counters have hit time escalation quota's specified by this state.
@@ -321,7 +321,7 @@ public:
 
 
 public:
-	ENGINE_API virtual void ApplyImpliedValues() override;
+	NETCORE_API virtual void ApplyImpliedValues() override;
 
 	/**
 	 * Uses reflection to load all struct config variables from the specified ini section.
@@ -428,7 +428,7 @@ class FRPCDoSDetection : protected FRPCDoSState
 		struct FLightweightRPCEntry
 		{
 			/** The function being tracked */
-			UFunction* Function;
+			const UFunction* Function;
 
 			/** Name of the function being tracked */
 			FName Name;
@@ -448,12 +448,12 @@ public:
 	 *
 	 * @param NetDriverName			The name of the NetDriver which RPC DoS Detection belongs to (e.g. GameNetDriver)
 	 * @param AnalyticsAggregator	Reference to the NetDriver analytics aggregator
-	 * @param InWorldFunc			Callback for getting the current NetConnection World.
+	 * @param AnalyticsSender		Reference to the Engine implementation of RPC DoS Analytics sending
 	 * @param InAddressFunc			Callback for getting the current NetConnection address.
 	 * @param InPlayerUIDFunc		Callback for getting the current NetConnection player UID.
 	 * @param InKickPlayerFunc		Callback for kicking the player after a bad enough RPC DoS.
 	 */
-	void Init(FName NetDriverName, TSharedPtr<FNetAnalyticsAggregator>& AnalyticsAggregator, FGetWorld&& InWorldFunc,
+	NETCORE_API void Init(FName NetDriverName, TSharedPtr<FNetAnalyticsAggregator>& AnalyticsAggregator, TSharedPtr<FRPCDoSAnalyticsSender> AnalyticsSender,
 				FGetRPCDoSAddress&& InAddressFunc, FGetRPCDoSPlayerUID&& InPlayerUIDFunc, FRPCDoSKickPlayer&& InKickPlayerFunc);
 
 	/**
@@ -463,25 +463,13 @@ public:
 	 */
 	void InitConfig(FName NetDriverName);
 
-	/**
-	 * Updates the current RPC DoS detection severity state
-	 *
-	 * @param Update	Whether or not we are escalating or de-escalating the severity state
-	 * @param Reason	The reason for the escalation change
-	 */
-	UE_DEPRECATED(5.1, "UpdateSeverity will be made private soon.")
-	void UpdateSeverity(ERPCDoSSeverityUpdate Update, ERPCDoSEscalateReason Reason)
-	{
-		UpdateSeverity_Private(Update, Reason);
-	}
-
 
 	/**
 	 * Called prior to the packet-loop TickDispatch
 	 *
 	 * @param TimeSeconds	Cached/approximate timestamp, to save grabbing a new timestamp
 	 */
-	void PreTickDispatch(double TimeSeconds);
+	NETCORE_API void PreTickDispatch(double TimeSeconds);
 
 	/**
 	 * Called prior to the current NetConnection receiving a packet.
@@ -516,15 +504,12 @@ public:
 	/**
 	 * If RPC monitoring is enabled, provides a notification for every RPC that is received, with the ability to block it.
 	 *
-	 * @param Reader			The net bit reader containing the packet data, in case parsing of RPC parameters is desired
-	 * @param UnmappedGuids		Reference to the set of unmapped Guid's - in case it's necessary for parsing RPC parameters
 	 * @param Object			The UObject the RPC will be called on
 	 * @param Function			The UFunction representing the RPC
 	 * @param FunctionName		The cached name of the function
 	 * @return					Whether or not to block the RPC
 	 */
-	ERPCNotifyResult NotifyReceivedRPC(FNetBitReader& Reader, TSet<FNetworkGUID>& UnmappedGuids, UObject* Object, UFunction* Function,
-										FName FunctionName)
+	ERPCNotifyResult NotifyReceivedRPC(UObject* Object, const UFunction* Function, FName FunctionName)
 	{
 		ERPCNotifyResult Result = ERPCNotifyResult::ExecuteRPC;
 
@@ -565,7 +550,7 @@ public:
 	 * @param Function			The UFunction representing the RPC
 	 * @param FunctionName		The cached name of the function
 	 */
-	void LightweightReceivedRPC(UFunction* Function, FName FunctionName)
+	void LightweightReceivedRPC(const UFunction* Function, FName FunctionName)
 	{
 #if RPC_DOS_DEV_STATS
 		CSV_SCOPED_TIMING_STAT_EXCLUSIVE(RPCDoS_Checks);
@@ -673,17 +658,26 @@ public:
 	 *
 	 * @param TimeSeconds	Cached/approximate timestamp, to save grabbing a new timestamp
 	 */
-	void PostReceivedRPCPacket(double TimeSeconds);
+	NETCORE_API void PostReceivedRPCPacket(double TimeSeconds);
 
 	/**
 	 * Called after the packet-loop TickDispatch
 	 */
-	void PostTickDispatch();
+	NETCORE_API void PostTickDispatch();
 
 	/**
 	 * Triggered upon NetConnection Close (for committing analytics)
 	 */
-	void NotifyClose();
+	NETCORE_API void NotifyClose();
+
+
+	/**
+	 * Tracks a blocked RPC for aggregated logging. Below the log threshold, logs individually.
+	 * Above the threshold, accumulates counts for per-tick aggregated logging.
+	 *
+	 * @param RPCName	The name of the RPC that was blocked
+	 */
+	NETCORE_API void TrackBlockedRPC(FName RPCName);
 
 
 	/**
@@ -752,7 +746,7 @@ private:
 	 * @param Update	Whether or not we are escalating or de-escalating the severity state
 	 * @param Reason	The reason for the escalation change
 	 */
-	void UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPCDoSEscalateReason Reason);
+	NETCORE_API void UpdateSeverity_Private(ERPCDoSSeverityUpdate Update, ERPCDoSEscalateReason Reason);
 
 	/**
 	 * Initializes a newly active escalation state
@@ -806,7 +800,7 @@ private:
 	 * @param FunctionName		The cached name of the function
 	 * @return					Whether or not to block the RPC
 	 */
-	ERPCNotifyResult CheckRPCTracking(UFunction* Function, FName FunctionName);
+	NETCORE_API ERPCNotifyResult CheckRPCTracking(const UFunction* Function, FName FunctionName);
 
 	/**
 	 * Recalculates cached RPC counter history information, after an interval or state change which affects time period tracking.
@@ -833,7 +827,7 @@ private:
 	 * @param FunctionName	The name of the function which triggered forced RPC tracking
 	 * @param TimeSeconds	Cached/approximate timestamp, to save grabbing a new timestamp
 	 */
-	void EnableForcedRPCTracking(UFunction* Function, FName FunctionName, double TimeSeconds);
+	NETCORE_API void EnableForcedRPCTracking(const UFunction* Function, FName FunctionName, double TimeSeconds);
 
 	/**
 	 * Disables tracking of individual RPC's.
@@ -849,7 +843,7 @@ private:
 	 * @param bOutNewTracking	Whether or not the RPC was newly added to tracking
 	 * @return					Returns the RPC tracking info
 	 */
-	FRPCTrackingInfo& FindOrAddRPCTracking(UFunction* InFunc, bool& bOutNewTracking)
+	FRPCTrackingInfo& FindOrAddRPCTracking(const UFunction* InFunc, bool& bOutNewTracking)
 	{
 		TSharedPtr<FRPCTrackingInfo>& SharedResult = RPCTracking.FindOrAdd(InFunc);
 
@@ -1042,13 +1036,13 @@ private:
 		}
 
 		/** Wrapper for CheckRPCTracking which forces FSequentialRPCScope acquisition */
-		inline ERPCNotifyResult CheckRPCTracking(FRPCDoSDetection& This, UFunction* Function, FName FunctionName)
+		inline ERPCNotifyResult CheckRPCTracking(FRPCDoSDetection& This, const UFunction* Function, FName FunctionName)
 		{
 			return This.CheckRPCTracking(Function, FunctionName);
 		}
 
 		/** Wrapper for FindOrAddRPCTracking which forces FSequentialRPCScope acquisition */
-		inline FRPCTrackingInfo& FindOrAddRPCTracking(FRPCDoSDetection& This, UFunction* InFunc, bool& bOutNewTracking)
+		inline FRPCTrackingInfo& FindOrAddRPCTracking(FRPCDoSDetection& This, const UFunction* InFunc, bool& bOutNewTracking)
 		{
 			return This.FindOrAddRPCTracking(InFunc, bOutNewTracking);
 		}
@@ -1230,7 +1224,7 @@ private:
 	int8 MaxRPCTrackingPeriod										= 0;
 
 	/** Maps UFunction pointers to live function tracking structs (NOTE: Treats the UFunction's as potentially invalid/GC'd, hence void*) */
-	TMap<void*, TSharedPtr<FRPCTrackingInfo>> RPCTracking;
+	TMap<const void*, TSharedPtr<FRPCTrackingInfo>> RPCTracking;
 
 	/** Stores a reference to active/valid RPCTracking entries, for faster cleanup - as the above map stores values sparsely. */
 	TArray<FActiveRPCTrackingInfo> ActiveRPCTracking;
@@ -1253,5 +1247,30 @@ private:
 
 	/** The last time the 'AnalyticsMinTimePerSecThreshold' was recalculated */
 	double LastAnalyticsThresholdRecalc								= 0.0;
+
+
+	/**
+	 * Flushes aggregated blocked RPC log data. Called once per tick from PostTickDispatch.
+	 * If the per-tick log threshold was reached, prints one aggregated log line and resets counts (not map keys).
+	 */
+	void FlushBlockedRPCLogs();
+
+	/**
+	 * Fully resets blocked RPC tracking state, including wiping the map. Called on cooldown/de-escalation.
+	 */
+	void ResetBlockedRPCTracking();
+
+
+	/** Accumulated blocked RPC counts, keyed by RPC name. Counts reset per-tick on flush; map wiped on de-escalation. */
+	TMap<FName, int32> BlockedRPCCounts;
+
+	/** Cached RPC name for fast-path blocked RPC tracking (avoids map lookup when the same RPC is blocked repeatedly) */
+	FName CachedBlockedRPCName;
+
+	/** Cached pointer to the count in BlockedRPCCounts for CachedBlockedRPCName */
+	int32* CachedBlockedRPCCount									= nullptr;
+
+	/** Number of individual blocked RPC log messages emitted this tick */
+	int32 BlockedRPCLogCounter										= 0;
 };
 

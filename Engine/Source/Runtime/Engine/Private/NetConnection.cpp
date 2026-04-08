@@ -40,7 +40,8 @@
 #include "HAL/LowLevelMemStats.h"
 #include "Net/NetPing.h"
 #include "LevelUtils.h"
-#include "Net/RPCDoSDetection.h"
+#include "Net/Core/Connection/RPCDoSDetection.h"
+#include "Net/RPCDoSDetectionAnalyticsImpl.h"
 #include "Net/NetConnectionFaultRecovery.h"
 #include "Net/NetSubObjectRegistryGetter.h"
 #include "Net/RepLayout.h"
@@ -615,13 +616,17 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 
 	if (bIsServer && !bIsReplay)
 	{
-		RPCDoS = MakeUnique<FRPCDoSDetection>();
+		TSharedPtr<FRPCDoSAnalyticsSenderImpl> RPCDoSAnalyticsSender = MakeShared<FRPCDoSAnalyticsSenderImpl>();
 
-		RPCDoS->Init(Driver->GetNetDriverDefinition(), AnalyticsAggregator,
+		RPCDoSAnalyticsSender->Init(
 			[WorldPtr = TWeakObjectPtr<UWorld>(InDriver->GetWorld())]() -> UWorld*
 			{
 				return WorldPtr.IsValid() ? WorldPtr.Get() : nullptr;
-			},
+			});
+
+		RPCDoS = MakeUnique<FRPCDoSDetection>();
+
+		RPCDoS->Init(Driver->GetNetDriverDefinition(), AnalyticsAggregator, RPCDoSAnalyticsSender,
 			[this]() -> FString
 			{
 				return LowLevelGetRemoteAddress(true);
@@ -647,6 +652,11 @@ void UNetConnection::InitBase(UNetDriver* InDriver,class FSocket* InSocket, cons
 	{
 		ReplicationSystem->AddConnection(GetConnectionHandle().GetParentConnectionId());
 		ReplicationSystem->SetConnectionUserData(GetConnectionHandle().GetParentConnectionId(), this);
+
+		if (RPCDoS.IsValid())
+		{
+			ReplicationSystem->SetConnectionRPCDoS(GetConnectionHandle().GetParentConnectionId(), RPCDoS.Get());
+		}
 	}
 }
 
