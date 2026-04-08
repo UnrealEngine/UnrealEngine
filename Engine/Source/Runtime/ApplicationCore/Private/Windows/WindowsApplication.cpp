@@ -1488,24 +1488,13 @@ FWindowsApplication::~FWindowsApplication()
 		TextInputMethodSystem->Terminate();
 	}
 
-	if (bAsyncCursorTaskActive)
-	{
-		const UE::FEventCountToken Token = AsyncCursorEventCount.PrepareWait();
-		if (bAsyncCursorTaskActive)
-		{
-			AsyncCursorEventCount.Wait(Token);
-		}
-	}
-
-	AsyncCursorTask.Wait();
-
 	::CoUninitialize();
 	OleUninitialize();
 }
 
 TSharedRef< FGenericWindow > FWindowsApplication::MakeWindow() 
 { 
-	return FWindowsWindow::Make(); 
+	return FWindowsWindow::Make();
 }
 
 void FWindowsApplication::InitializeWindow( const TSharedRef< FGenericWindow >& InWindow, const TSharedRef< FGenericWindowDefinition >& InDefinition, const TSharedPtr< FGenericWindow >& InParent, const bool bShowImmediately )
@@ -1611,52 +1600,15 @@ bool FWindowsApplication::IsCursorDirectlyOverSlateWindow() const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_IsCursorDirectlyOverSlateWindow);
 
-	FRWScopeLock Lock(AsyncCursorRWLock, SLT_ReadOnly);
-	if (bAsyncCursorPosValid)
+	POINT CursorPos;
+	if (::GetCursorPos(&CursorPos))
 	{
-		TSharedPtr< FWindowsWindow > SlateWindowUnderCursor = FindWindowByHWND(Windows, AsyncCursorWindowHandle);
+		const HWND hWnd = ::WindowFromPoint(CursorPos);
+		const TSharedPtr<FWindowsWindow> SlateWindowUnderCursor = FindWindowByHWND(Windows, hWnd);
 		return SlateWindowUnderCursor.IsValid();
 	}
 
 	return false;
-}
-
-bool FWindowsApplication::StaticGetCursorPosition(POINT& OutCursorPos)
-{
-	return WindowsApplication ? WindowsApplication->GetCursorPosition(OutCursorPos) : false;
-}
-
-bool FWindowsApplication::GetCursorPosition(POINT& OutCursorPos)
-{
-	FRWScopeLock Lock(AsyncCursorRWLock, SLT_ReadOnly);
-	OutCursorPos = AsyncCursorPos;
-	return bAsyncCursorPosValid;
-}
-
-void FWindowsApplication::StaticForceUpdateAsyncCursor()
-{
-	if (WindowsApplication)
-	{
-		WindowsApplication->ForceUpdateAsyncCursor();
-	}
-}
-
-void FWindowsApplication::ForceUpdateAsyncCursor()
-{
-	// Querying outside of the lock can cause reordering:
-	// - Query for cursor info here
-	// - Async task queries for cursor info and updates members under lock
-	// - Members are updated here under lock with stale info
-	// The reason we don't query under lock here is that Win32 calls from the game thread can enter our WndProc and access AsyncCursorRWLock recursively and hang.
-	// We could add lock tracking to avoid grabbing the recursive lock if allowing a little reordering turns out to be fatal.
-	POINT CursorPos;
-	const BOOL bCursorPosValid = ::GetCursorPos(&CursorPos);
-	const HWND CursorWindowHandle = bCursorPosValid ? ::WindowFromPoint(CursorPos) : NULL;
-
-	FRWScopeLock Lock(AsyncCursorRWLock, SLT_Write);
-	bAsyncCursorPosValid = bCursorPosValid;
-	AsyncCursorPos = CursorPos;
-	AsyncCursorWindowHandle = CursorWindowHandle;
 }
 
 void FWindowsApplication::SetCapture( const TSharedPtr< FGenericWindow >& InWindow )
@@ -4719,7 +4671,6 @@ void FWindowsApplication::PostPumpMessages()
 {
 	WindowsApplication->UpdateHighPrecisionMouseMode();
 	WindowsApplication->ProcessWorkerInputs();
-	WindowsApplication->CacheCursorInfo();
 }
 
 void FWindowsApplication::ProcessRawMouseInput(const RAWMOUSE& Mouse, RawMouseInputResult& OutResult)
@@ -4910,22 +4861,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			TSharedPtr< FWindowsWindow > Window;
 
 			POINT ButtonCursorPoint;
-
+			if (::GetCursorPos(&ButtonCursorPoint))
 			{
-				FRWScopeLock Lock(AsyncCursorRWLock, SLT_ReadOnly);
-				if (bAsyncCursorPosValid)
+				const HWND hWnd = ::WindowFromPoint(ButtonCursorPoint);
+				if (hWnd)
 				{
-					ButtonCursorPoint = AsyncCursorPos;
-					if (AsyncCursorWindowHandle)
-					{
-						Window = FindWindowByHWND(Windows, AsyncCursorWindowHandle);
-					}
+					Window = FindWindowByHWND(Windows, hWnd);
 				}
-				else
-				{
-					ButtonCursorPoint.x = 0;
-					ButtonCursorPoint.y = 0;
-				}
+			}
+			else
+			{
+				UE_LOG(LogWindowsDesktop, Error, TEXT("Could not GetCursorPos for raw input. Error code: %u"), GetLastError());
+				ButtonCursorPoint.x = 0;
+				ButtonCursorPoint.y = 0;
 			}
 
 			const FVector2D ButtonCursorPos = FVector2D(ButtonCursorPoint.x, ButtonCursorPoint.y);
@@ -4971,43 +4919,6 @@ void FWindowsApplication::ProcessMouseButton(double CurrentTime, const TSharedPt
 	{
 		MessageHandler->OnMouseUp(MouseButton);
 	}
-}
-
-void FWindowsApplication::CacheCursorInfo()
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(CacheCursorInfo);
-
-	if (bAsyncCursorTaskActive)
-	{
-		const UE::FEventCountToken Token = AsyncCursorEventCount.PrepareWait();
-		if (bAsyncCursorTaskActive)
-		{
-			AsyncCursorEventCount.Wait(Token);
-		}
-	}
-
-	bAsyncCursorTaskActive = true;
-
-	AsyncCursorTask = UE::Tasks::Launch(UE_SOURCE_LOCATION,
-		[&CursorRWLock = AsyncCursorRWLock,
-		&bCursorPosValid = bAsyncCursorPosValid,
-		&CursorPos = AsyncCursorPos,
-		&CursorWindowHandle = AsyncCursorWindowHandle,
-		&bCursorTaskActive = bAsyncCursorTaskActive,
-		&CursorEventCount = AsyncCursorEventCount]
-		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(AsyncCursorTask);
-
-			{
-				FRWScopeLock Lock(CursorRWLock, SLT_Write);
-				bCursorPosValid = ::GetCursorPos(&CursorPos);
-				CursorWindowHandle = bCursorPosValid ? ::WindowFromPoint(CursorPos) : NULL;
-			}
-
-			bCursorTaskActive = false;
-			CursorEventCount.Notify();
-		}
-	);
 }
 
 // Restore the windowsx.h macro for IsMaximized
