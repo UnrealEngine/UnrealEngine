@@ -270,7 +270,7 @@ void FPVMeshBuilder::AddPointsToSkeleton(FManagedArrayCollection& OutCollection)
 		return;
 	}
 	
-	const float DivisionUnitLength = LongestBranchLength / 500.0f;
+	const float DivisionUnitLength = LongestBranchLength / 50.0f;
 	
 	for (int32 BranchIndex = 0; BranchIndex < NumOfBranches; BranchIndex++)
 	{
@@ -911,9 +911,6 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		ProfilePoints = PlantProfileFacade.GetProfilePoints(0);
 	}
 
-	const TManagedArray<FVector3f>& PointPositions = PointFacade.GetPositions();
-	const TManagedArray<TArray<FVector3f>>& PointBudDirections = BudVectorFacade.GetBudDirections();
-
 	const auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(Collection);
 	const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(Collection);
 	const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(Collection);
@@ -930,10 +927,18 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		&& DisplacementData.TextureHeight > 0
 		&& GenerationNumber <= MeshBuilderParams.DisplacementGenerationUpperLimit;
 
-	FVector3f PreviousUpVector = PointBudDirections[PrimitivePoints[0]][5].GetUnsafeNormal();
+	const PV::FBudDirectionAttributeConstView BudDirectionAttribute = PV::FBudDirectionAttribute::FindAttribute(Collection);
+	const PV::FPointPositionAttributeConstView PointPositionAttribute = PV::FPointPositionAttribute::FindAttribute(Collection);
+
+	const TArray<FVector3f> RootBudDirectionData = PV::AttributesHelper::GetBudDirection(
+		BudDirectionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, PointPositionAttribute, BranchIndex, 0);
+	
+	const PV::FBudDirectionConstView RootBudDirection(RootBudDirectionData);
+
+	FVector3f PreviousUpVector = RootBudDirection.UpVector.GetUnsafeNormal();
 
 	float Displacement_UV_V = 0.0f;
-	FVector3f PreviousPosition = PointPositions[PrimitivePoints[0]];
+	FVector3f PreviousPosition = PointPositionAttribute[PrimitivePoints[0]];
 
 	auto SafeDivide = [](const double InNumerator, const double InDenominator)
 	{
@@ -948,12 +953,12 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 	{
 		const int32& PointIndex = PrimitivePoints[BranchPointIndex];
 		const float LengthFromRoot = PointFacade.GetLengthFromRoot(PointIndex);
-		const FVector3f& PointPosition = PointPositions[PointIndex];
+		const FVector3f& PointPosition = PointPositionAttribute[PointIndex];
 
 		const float PointScale = PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, BranchPointIndex);
 		
 		const auto [TextureCoordV, TextureCoordUOffset, NewRange] =
-			ComputePointUVData(PointIndex, BranchPointIndex, bPrimitiveIsTrunk, PrimitivePoints, PointFacade, PointPositions, PointScale);
+			ComputePointUVData(PointIndex, BranchPointIndex, bPrimitiveIsTrunk, PrimitivePoints, PointFacade, PointPositionAttribute.ManagedArray->GetConstArray(), PointScale);
 		
 		const FVector2f OldRange = FVector2f(0, 1.0f);
 		
@@ -962,22 +967,22 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		if (PrimitivePoints.IsValidIndex(BranchPointIndex - 1) && PrimitivePoints.IsValidIndex(BranchPointIndex + 1))
 		[[likely]]
 		{
-			const FVector3f PreviousTangent = (PointPosition - PointPositions[PrimitivePoints[BranchPointIndex - 1]]).GetSafeNormal();
-			const FVector3f NextTangent = (PointPositions[PrimitivePoints[BranchPointIndex + 1]] - PointPosition).GetSafeNormal();
+			const FVector3f PreviousTangent = (PointPosition - PointPositionAttribute[PrimitivePoints[BranchPointIndex - 1]]).GetSafeNormal();
+			const FVector3f NextTangent = (PointPositionAttribute[PrimitivePoints[BranchPointIndex + 1]] - PointPosition).GetSafeNormal();
 			TangentVector = FVector3f::SlerpNormals(PreviousTangent, NextTangent, 0.5f);
 		}
 		else if (BranchPointIndex == PrimitivePoints.Num() - 1)
 		[[unlikely]]
 		{
 			const int32 PreviousPointIndex = PrimitivePoints[BranchPointIndex - 1];
-			const FVector3f& PreviousPointPosition = PointPositions[PreviousPointIndex];
+			const FVector3f& PreviousPointPosition = PointPositionAttribute[PreviousPointIndex];
 			TangentVector = (PointPosition - PreviousPointPosition).GetSafeNormal();
 		}
 		else if (BranchPointIndex == 0)
 		[[unlikely]]
 		{
 			const int32 NextPointIndex = PrimitivePoints[BranchPointIndex + 1];
-			const FVector3f& NextPointPosition = PointPositions[NextPointIndex];
+			const FVector3f& NextPointPosition = PointPositionAttribute[NextPointIndex];
 			TangentVector = (NextPointPosition - PointPosition).GetSafeNormal();
 		}
 		
@@ -986,7 +991,7 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 		{
 			for (int32 SearchIndex = BranchPointIndex + 1; SearchIndex < PrimitivePoints.Num(); ++SearchIndex)
 			{
-				TangentVector = (PointPositions[PrimitivePoints[SearchIndex]] - PointPosition).GetSafeNormal();
+				TangentVector = (PointPositionAttribute[PrimitivePoints[SearchIndex]] - PointPosition).GetSafeNormal();
 				if (!TangentVector.IsNearlyZero())
 				{
 					break;
@@ -994,7 +999,9 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 			}
 			if (TangentVector.IsNearlyZero())
 			{
-				TangentVector = PointBudDirections[PointIndex][0].GetSafeNormal(); // apical bud direction
+				const TArray<FVector3f> FallbackBudDirData = PV::AttributesHelper::GetBudDirection(
+					BudDirectionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, PointPositionAttribute, BranchIndex, BranchPointIndex);
+				TangentVector = PV::FBudDirectionConstView(FallbackBudDirData).Apical.GetSafeNormal();
 			}
 			if (TangentVector.IsNearlyZero())
 			{
@@ -1023,10 +1030,11 @@ void FPVMeshBuilder::GenerateBranchMeshData(const bool bPrimitiveIsTrunk, const 
 			FVector(TangentVector).FindBestAxisVectors(Axis1, Axis2);
 			UpVector = FVector3f(Axis1);
 		}
-
+		
 		PVE_DEBUG_LOCK()
 			PVE_PARAM_DEBUG_DIRECTION_PARAM("UpVector", PointPosition, UpVector);
 			PVE_PARAM_DEBUG_VECTOR_PARAM("TangentVector", PointPosition, PointPosition + TangentVector);
+			PVE_PARAM_DEBUG_TEXT_PARAM("PointScale", PointPosition, FText::FromString(FString::Printf(TEXT("%f"), PointScale)));
 		PVE_DEBUG_UNLOCK()
 
 		PreviousUpVector = UpVector;

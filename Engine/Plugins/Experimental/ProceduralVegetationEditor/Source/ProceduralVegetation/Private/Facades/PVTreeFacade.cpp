@@ -192,7 +192,7 @@ namespace PV::Facades
 						{
 							continue;
 						}
-
+						
 						const FVector3f FirstBudDirection  = BudDirectionAttribute[BranchPoints[0]].Apical;
 						const FVector3f SecondBudDirection = BudDirectionAttribute[BranchPoints[1]].Apical;
 						const float BirthParentChildDot    = BudLateralMeristemAttribute[BranchPoints[1]].ParentDot;

@@ -352,18 +352,26 @@ namespace PV::Utilities
 		const auto PointScaleAttribute = PV::FPointScaleAttribute::GetAttribute(OutCollection);
 		const auto BranchPointsAttribute = PV::FBranchPointsAttribute::GetAttribute(OutCollection);
 		const auto BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::GetAttribute(OutCollection);
+		const auto BudDirectionAttribute = PV::FBudDirectionAttribute::GetAttribute(OutCollection);
+		const auto PointPositionAttribute = PV::FPointPositionAttribute::GetAttribute(OutCollection);
 		
 		const int32 CurrentBranchPointIndex = BranchPointsAttribute.IsValidIndex(BranchIndex)
 			? BranchPointsAttribute[BranchIndex].IndexOfByKey(CurrentPointIndex)
 			: INDEX_NONE;
 		
-		ensure(CurrentBranchPointIndex != INDEX_NONE);
+		const int32 NextBranchPointIndex = BranchPointsAttribute.IsValidIndex(BranchIndex)
+			? BranchPointsAttribute[BranchIndex].IndexOfByKey(NextPointIndex)
+			: INDEX_NONE;
 		
-		const float CurrentPointScale = CurrentBranchPointIndex != INDEX_NONE
-			? PV::AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchIndex, CurrentBranchPointIndex)
-			: PointFacade.GetPointScale(CurrentPointIndex);
+		check(CurrentBranchPointIndex != INDEX_NONE);
+		check(NextBranchPointIndex != INDEX_NONE);
+
+		const float CurrentPointScale = AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, 
+				BranchIndex, CurrentBranchPointIndex);
 		
-		const float NextPointScale = PointFacade.GetPointScale(NextPointIndex);
+		const float NextPointScale = AttributesHelper::GetBranchPointScale(PointScaleAttribute, BranchPointsAttribute, BranchParentNumberAttribute, 
+			BranchIndex, NextBranchPointIndex);
+		
 		const float PointScale = FMath::Lerp(CurrentPointScale, NextPointScale, Alpha);
 		
 		float CurrentSeedPScale = 0.f;
@@ -405,8 +413,12 @@ namespace PV::Utilities
 		const TArray<float>& NextPointBudHormoneLevels = PointFacade.GetBudHormoneLevels(NextPointIndex);
 		const TArray<float> BudHormoneLevels = LerpArrayElements(CurrentPointBudHormoneLevels, NextPointBudHormoneLevels, Alpha);
 
-		const TArray<FVector3f>& CurrentPointBudDirections = PointFacade.GetBudDirection(CurrentPointIndex);
-		const TArray<FVector3f>& NextPointBudDirections = PointFacade.GetBudDirection(NextPointIndex);
+		const TArray<FVector3f> CurrentPointBudDirections = AttributesHelper::GetBudDirection(BudDirectionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, 
+			PointPositionAttribute, BranchIndex, CurrentBranchPointIndex);
+		
+		const TArray<FVector3f>& NextPointBudDirections = AttributesHelper::GetBudDirection(BudDirectionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, 
+			PointPositionAttribute, BranchIndex, NextBranchPointIndex);
+		
 		const TArray<FVector3f> BudDirections = LerpArrayElements(CurrentPointBudDirections, NextPointBudDirections, Alpha);
 
 		TArray<int> CurrentPointBudStatus;

@@ -112,8 +112,8 @@ namespace PV::ParametricDistributionHelper
 		FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
 		const float LFRofRoot,
 		const float LFRofTip,
-		int32& PreviousPointIndex,
-		int32& NextPointIndex,
+		int32& PreviousBranchPointIndex,
+		int32& NextBranchPointIndex,
 		float& OutAlpha);
 
 	void ComputeRotationAnglesForAttachment(

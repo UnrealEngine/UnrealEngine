@@ -76,6 +76,56 @@ float PV::AttributesHelper::GetBranchPointScale(
 	return PointScaleAttribute[PointIndex];
 }
 
+TArray<FVector3f> PV::AttributesHelper::GetBudDirection(
+	PV::FBudDirectionAttributeConstView BudDirectionAttribute,
+	PV::FBranchPointsAttributeConstView BranchPointsAttribute,
+	PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute,
+	PV::FPointPositionAttributeConstView PointPositionAttribute,
+	const int32 BranchIndex,
+	const int32 BranchPointIndex)
+{
+	if (!BranchPointsAttribute.IsValidIndex(BranchIndex))
+	{
+		return TBudDirectionView<FVector3f>::DefaultData;
+	}
+
+	const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+	const bool bIsTrunk = BranchParentNumberAttribute.IsValidIndex(BranchIndex) && BranchParentNumberAttribute[BranchIndex] == 0;
+	const bool bBranchFusedPoint = !bIsTrunk && BranchPointIndex == 0;
+
+	if (bBranchFusedPoint && BranchPoints.IsValidIndex(1))
+	{
+		const int32 CurrentPointIndex = BranchPoints[0];
+		const int32 NextPointIndex = BranchPoints[1];
+		
+		if (ensure(PointPositionAttribute.IsValidIndex(CurrentPointIndex) && PointPositionAttribute.IsValidIndex(NextPointIndex) && BudDirectionAttribute.IsValidIndex(NextPointIndex)))
+		{
+			const FVector3f Dir = (PointPositionAttribute[NextPointIndex] - PointPositionAttribute[CurrentPointIndex]).GetSafeNormal();
+			const FBudDirectionConstView NextBudDirection = BudDirectionAttribute[NextPointIndex];
+			const FQuat4f Rotation = FQuat4f::FindBetweenNormals(NextBudDirection.Apical, Dir);
+
+			TArray<FVector3f> Result = NextBudDirection.Array;
+			FBudDirectionView ResultView(Result);
+			ResultView.Apical = Dir;
+			ResultView.Axillary = Rotation.RotateVector(NextBudDirection.Axillary);
+			ResultView.UpVector = Rotation.RotateVector(NextBudDirection.UpVector);
+			return Result;
+		}
+		else
+		{
+			return TBudDirectionView<FVector3f>::DefaultData;
+		}
+	}
+	
+	if (!BranchPoints.IsValidIndex(BranchPointIndex))
+	{
+		return TBudDirectionView<FVector3f>::DefaultData;
+	}
+
+	const int32 PointIndex = BranchPoints[BranchPointIndex];
+	return BudDirectionAttribute.IsValidIndex(PointIndex) ? BudDirectionAttribute[PointIndex].Array : TBudDirectionView<FVector3f>::DefaultData;
+}
+
 void PV::AttributesHelper::ComputeBudNumbers(const FComputeBudNumbersAttributes& InAttributes)
 {
 	for (int32 PointIndex = 0; PointIndex < InAttributes.PointBudNumber.Num(); ++PointIndex)

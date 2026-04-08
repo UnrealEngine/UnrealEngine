@@ -177,11 +177,20 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 		{
 			continue;
 		}
+		
+		TArray<TArray<FVector3f>> BranchBudDirPerPoint;                                                                                                            
+		BranchBudDirPerPoint.Reserve(BranchPoints.Num());                                                                                                          
+		
+		for (int32 i = 0; i < BranchPoints.Num(); ++i)                                                                                                      
+		{                                                                                                                                                          
+			BranchBudDirPerPoint.Add(PV::AttributesHelper::GetBudDirection(BudDirectionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, PointPositionAttribute, BranchIndex, i));                                                                                                              
+		}
 
 #if DO_ENSURE
 		for (int32 i = 0; i < BranchPoints.Num() - 1; ++i)
 		{
-			ensureMsgf(PointLengthFromRootAttribute[BranchPoints[i]] <= PointLengthFromRootAttribute[BranchPoints[i + 1]],
+			ensureMsgf(
+				PointLengthFromRootAttribute[BranchPoints[i]] <= PointLengthFromRootAttribute[BranchPoints[i + 1]],
 				TEXT("BranchPoints are not ordered root-to-tip at index %d for BranchIndex %d"), i, BranchIndex);
 		}
 #endif
@@ -194,10 +203,11 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 
 		FVector3f PreviousAcceptedPosition = PointPositionAttribute[FirstPointIndex];
 
-		const FVector3f InitialApicalDirection = BudDirectionAttribute[FirstPointIndex].Apical.GetSafeNormal();
-		const FVector3f InitialUpVector = BudDirectionAttribute[FirstPointIndex].UpVector.GetSafeNormal();
+		const PV::FBudDirectionConstView InitialBudDirection(BranchBudDirPerPoint[0]);
+		const FVector3f InitialApicalDirection = InitialBudDirection.Apical.GetSafeNormal();
+		const FVector3f InitialUpVector = InitialBudDirection.UpVector.GetSafeNormal();
 
-		FVector3f InitialAxillaryDirection = BudDirectionAttribute[FirstPointIndex].UpVector.GetSafeNormal();
+		FVector3f InitialAxillaryDirection = InitialBudDirection.Axillary.GetSafeNormal();
 		if (bResetPhyllotaxyLeaf)
 		{
 			InitialAxillaryDirection = FVector3f::CrossProduct(InitialApicalDirection, InitialUpVector).GetSafeNormal();
@@ -217,7 +227,7 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 		}
 
 		int32 AxillaryRotationIteration = 0;
-
+		
 		for (int32 j = 0; j < LoopNumber; j++)
 		{
 			float BaseValue = static_cast<float>(j) / FMath::Max(LoopNumber - 1, 1);
@@ -227,6 +237,9 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 			FVector3f Pos(0.0f, 0.0f, 0.0f);
 			int32 PointIndexA = INDEX_NONE;
 			int32 PointIndexB = INDEX_NONE;
+			int32 PreviousBranchPointIndex = INDEX_NONE;
+			int32 NextBranchPointIndex = INDEX_NONE;
+			
 			float PointAlpha = 0.0f;
 
 			if (SpacingSettings.SpacingBasis == FParametricSettings::EDistributionBasis::Plant)
@@ -260,15 +273,18 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 					FVector2f(0.0f, 1.0f),
 					AttachmentPointLengthFromRoot);
 
+				
 				FindPointByNormalizedLengthFromRoot(
 					BranchGradient,
 					BranchPoints,
 					PointLengthFromRootAttribute,
 					LFRofRoot,
 					LFRofTip,
-					PointIndexA,
-					PointIndexB,
+					PreviousBranchPointIndex,
+					NextBranchPointIndex,
 					PointAlpha);
+				
+				
 			}
 			else // SpacingBasis is Branch
 			{
@@ -290,12 +306,14 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 					PointLengthFromRootAttribute,
 					LFRofRoot,
 					LFRofTip,
-					PointIndexA,
-					PointIndexB,
+					PreviousBranchPointIndex,
+					NextBranchPointIndex,
 					PointAlpha))
 				{
 					continue;
 				}
+				PointIndexA = BranchPoints[PreviousBranchPointIndex];
+				PointIndexB = BranchPoints[NextBranchPointIndex];
 
 				const FVector3f P0 = PointPositionAttribute[PointIndexA];
 				const FVector3f P1 = PointPositionAttribute[PointIndexB];
@@ -306,11 +324,14 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 					FVector2f(LFRofRoot, LFRofTip),
 					BranchGradient);
 			}
-
-			if (PointIndexA == INDEX_NONE || PointIndexB == INDEX_NONE)
+			
+			if (PreviousBranchPointIndex == INDEX_NONE || NextBranchPointIndex == INDEX_NONE)
 			{
 				continue;
 			}
+			
+			PointIndexA = BranchPoints[PreviousBranchPointIndex];
+			PointIndexB = BranchPoints[NextBranchPointIndex];
 
 			const float PlantGradient0 = 1.0f - PointPlantGradientAttribute[PointIndexA];
 			const float PlantGradient1 = 1.0f - PointPlantGradientAttribute[PointIndexB];
@@ -339,13 +360,11 @@ void PV::ParametricDistributionHelper::ComputeAttachmentPoints(
 				NumBuds = 1;
 			}
 
-			const FVector3f BudDirectionApicalA = BudDirectionAttribute[PointIndexA].Apical;
-			const FVector3f BudDirectionApicalB = BudDirectionAttribute[PointIndexB].Apical;
-			const FVector3f BudDirectionUpA = BudDirectionAttribute[PointIndexA].UpVector;
-			const FVector3f BudDirectionUpB = BudDirectionAttribute[PointIndexB].UpVector;
+			const FBudDirectionConstView BudDirA(BranchBudDirPerPoint[PreviousBranchPointIndex]);
+			const FBudDirectionConstView BudDirB(BranchBudDirPerPoint[NextBranchPointIndex]);
 
-			const FVector3f ApicalDirection = FMath::Lerp(BudDirectionApicalA, BudDirectionApicalB, PointAlpha);
-			const FVector3f BudDirectionUp = FMath::Lerp(BudDirectionUpA, BudDirectionUpB, PointAlpha);
+			const FVector3f ApicalDirection = FMath::Lerp(BudDirA.Apical, BudDirB.Apical, PointAlpha);
+			const FVector3f BudDirectionUp = FMath::Lerp(BudDirA.UpVector, BudDirB.UpVector, PointAlpha);
 
 			float SitePhaseDegrees = 0.0f;
 			if (j > 0)
@@ -596,8 +615,8 @@ float PV::ParametricDistributionHelper::SampleFloatByFloat(const float SampleVal
 
 bool PV::ParametricDistributionHelper::FindPointByNormalizedLengthFromRoot(float SampleValue, const TArray<int32>& BranchPoints,
                                                                            FPointLengthFromRootAttributeConstView PointLengthFromRootAttribute,
-                                                                           const float LFRofRoot, const float LFRofTip, int32& PreviousPointIndex,
-                                                                           int32& NextPointIndex, float& OutAlpha)
+                                                                           const float LFRofRoot, const float LFRofTip,
+                                                                           int32& PreviousBranchPointIndex, int32& NextBranchPointIndex, float& OutAlpha)
 {
 	if (BranchPoints.Num() < 2)
 	{
@@ -626,15 +645,15 @@ bool PV::ParametricDistributionHelper::FindPointByNormalizedLengthFromRoot(float
 				? 0.0f
 				: ((SampleLengthFromRoot - LFR0) / Denominator);
 			OutAlpha = FMath::Clamp(OutAlpha, 0.0f, 1.0f);
-			PreviousPointIndex = P;
-			NextPointIndex = N;
+			PreviousBranchPointIndex = i;
+			NextBranchPointIndex = i + 1;
 
 			return true;
 		}
 	}
 
-	PreviousPointIndex = BranchPoints[0];
-	NextPointIndex = BranchPoints.Last();
+	PreviousBranchPointIndex = 0;
+	NextBranchPointIndex = BranchPoints.Num() - 1;
 	OutAlpha = (SampleValue < 0.5f)
 		? 0.0f
 		: 1.0f;
