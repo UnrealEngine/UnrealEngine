@@ -48,7 +48,7 @@ struct FNavLinkGenerationJumpConfig
 	
 	/** Horizontal length of the jump.
 	 * How far from the starting point we will look for ground. */ 
-	UPROPERTY(EditAnywhere, Config, Category = Settings, meta=(UIMin=0, ClampMin=0))
+	UPROPERTY(EditAnywhere, Config, Category = Settings, meta=(UIMin=0, ClampMin=0, UIMax=10000))
 	float JumpLength = 150.f; 
 
 	/** How far from the navmesh edge is the jump started. */
