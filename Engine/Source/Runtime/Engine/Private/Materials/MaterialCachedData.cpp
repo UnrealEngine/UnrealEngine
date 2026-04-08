@@ -836,6 +836,7 @@ void FMaterialCachedExpressionData::DoPostAnalyzeChecks(const UMaterial& BaseMat
 
 	for (const FParsedExpressionData& ParameterData : ParsedExpressions)
 	{
+#if 0
 		// Legacy materials may have a static switch with MaterialAttributes on one branch
 		// and a non-MaterialAttributes value (e.g. scalar constant) on the other.
 		// During translation, the non-MaterialAttributes branch gets broadcast to ALL material properties, causing
@@ -873,7 +874,7 @@ void FMaterialCachedExpressionData::DoPostAnalyzeChecks(const UMaterial& BaseMat
 				MarkAllPropertiesConnectedForMismatchedMaterialAttributesSwitch(StaticSwitchParam->A, StaticSwitchParam->B);
 			}
 		}
-
+#endif
 
 		if (bPedanticErrorChecksEnabled)
 		{
