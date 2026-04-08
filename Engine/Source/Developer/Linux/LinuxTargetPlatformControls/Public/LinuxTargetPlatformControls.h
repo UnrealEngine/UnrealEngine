@@ -7,18 +7,19 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Interfaces/TargetDeviceId.h"
 #include "Common/TargetPlatformControlsBase.h"
 #include "SteamDeck/SteamDeckDevice.h"
 #include "AnalyticsEventAttribute.h"
 #include "InstalledPlatformInfo.h"
 #include "LinuxTargetDevice.h"
-#include "Linux/LinuxPlatformProperties.h" // IWYU pragma: export
+#include "LinuxTargetPlatformSettings.h"
+#include "Linux/LinuxPlatformProperties.h"
 #if WITH_ENGINE
 #include "TextureResource.h"
 #endif // WITH_ENGINE
 #define LOCTEXT_NAMESPACE "TLinuxTargetPlatformControls"
-
 
 /**
  * Template for Linux target platforms controls
@@ -34,8 +35,14 @@ public:
 	/**
 	 * Default constructor.
 	 */
-	TLinuxTargetPlatformControls(ITargetPlatformSettings* TargetPlatformSettings)
-		: TSuper(TargetPlatformSettings)
+	TLinuxTargetPlatformControls(const PlatformInfo::FTargetPlatformInfo* const InPlatformInfo, ITargetPlatformSettings* TargetPlatformSettings)
+		: TSuper(InPlatformInfo ? InPlatformInfo : new PlatformInfo::FTargetPlatformInfo(
+			TProperties::IniPlatformName(),
+			TProperties::HasEditorOnlyData() ? EBuildTargetType::Editor :
+			TProperties::IsServerOnly() ? EBuildTargetType::Server :
+			TProperties::IsClientOnly() ? EBuildTargetType::Client :
+			EBuildTargetType::Game,
+			TEXT("")), TargetPlatformSettings)
 #if WITH_ENGINE
 		, bChangingDeviceConfig(false)
 #endif // WITH_ENGINE
@@ -60,12 +67,30 @@ public:
 #endif // WITH_ENGINE
 	}
 
+	// Forward this one on to the version that can create a new PlatformInfo for us.  This allows us to specify a PlatformInfo with a CookFlavor in derived
+	// templates, but not have to specify the nullptr manually to keep the code compact
+	TLinuxTargetPlatformControls(ITargetPlatformSettings* TargetPlatformSettings)
+		: TLinuxTargetPlatformControls(nullptr, TargetPlatformSettings)
+	{
+	}
 
 public:
 
 	//~ Begin ITargetPlatform Interface
 
+	virtual FString PlatformName() const override
+	{
+		// instead of TPlatformProperties (which won't have Client for non-desktop platforms), use the Info's name, which is programmatically made
+		return this->PlatformInfo->Name.ToString();
+	}
+
 	virtual void EnableDeviceCheck(bool OnOff) override {}
+
+	virtual FString CookingDeviceProfileName() const override
+	{
+		// when cooking for non-desktop platforms, always use the base platform name as the DP to cook with
+		return TEXT("Linux");
+	}
 
 	virtual bool AddDevice(const FString& DeviceName, bool bDefault) override
 	{
@@ -237,6 +262,23 @@ public:
 			// just use the standard texture format name for this texture
 			GetDefaultTextureFormatNamePerLayer(OutFormats.AddDefaulted_GetRef(), this->GetTargetPlatformSettings(), this, InTexture, true, 4, true);
 		}
+
+		// Apply GLES compatibility remaps (e.g. G16->R16F, A1RGB555->RGB555A1)
+		if (!OutFormats.IsEmpty())
+		{
+			TArray<FName>& LayerFormats = OutFormats.Last();
+			for (FName& TextureFormatName : LayerFormats)
+			{
+				for (int32 RemapIndex = 0; RemapIndex < UE_ARRAY_COUNT(LinuxTexFormat::GenericRemap); ++RemapIndex)
+				{
+					if (TextureFormatName == LinuxTexFormat::GenericRemap[RemapIndex][0])
+					{
+						TextureFormatName = LinuxTexFormat::GenericRemap[RemapIndex][1];
+						break;
+					}
+				}
+			}
+		}
 	}
 
 #endif //WITH_ENGINE
@@ -272,7 +314,7 @@ protected:
 		{
 			FString DeviceName, DeviceUser, DevicePass;
 
-			FString DeviceBaseKey(FString::Printf(TEXT("LinuxTargetPlatfrom_%s_Device_%d"), *TSuper::PlatformName(), NumDevices));
+			FString DeviceBaseKey(FString::Printf(TEXT("LinuxTargetPlatfrom_%s_Device_%d"), *PlatformName(), NumDevices));
 			FString DeviceNameKey = DeviceBaseKey + TEXT("_Name");
 			if (!GConfig->GetString(TEXT("/Script/LinuxTargetPlatform.LinuxTargetSettings"), *DeviceNameKey, DeviceName, GEngineIni))
 			{
@@ -357,7 +399,257 @@ protected:
 	// Holds a map of valid devices.
 	TMap<FString, FLinuxTargetDevicePtr> Devices;
 	TArray<ITargetDevicePtr> SteamDevices;
+};
 
+template<typename TProperties>
+class TLinuxDXTTargetPlatformControls
+	: public TLinuxTargetPlatformControls<TProperties>
+{
+public:
+	TLinuxDXTTargetPlatformControls(ITargetPlatformSettings* TargetPlatformSettings)
+		: TLinuxTargetPlatformControls<TProperties>(new PlatformInfo::FTargetPlatformInfo(
+			TProperties::IniPlatformName(),
+			TProperties::HasEditorOnlyData() ? EBuildTargetType::Editor :
+			TProperties::IsServerOnly() ? EBuildTargetType::Server :
+			TProperties::IsClientOnly() ? EBuildTargetType::Client :
+			EBuildTargetType::Game,
+			TEXT("DXT")),
+			TargetPlatformSettings)
+	{
+	}
+
+	virtual float GetVariantPriority() const override
+	{
+		float Priority;
+		return (FConfigCacheIni::ForPlatform(TEXT("Linux"))->GetFloat(LINUX_SECTION_TEXT, TEXT("TextureFormatPriority_DXT"), Priority, GEngineIni) ?
+			Priority : 0.6f) * 10.0f + (TProperties::IsClientOnly() ? 0.25f : 0.5f);
+	}
+};
+
+template<typename TProperties>
+class TLinuxASTCTargetPlatformControls
+	: public TLinuxTargetPlatformControls<TProperties>
+{
+public:
+	TLinuxASTCTargetPlatformControls(ITargetPlatformSettings* TargetPlatformSettings)
+		: TLinuxTargetPlatformControls<TProperties>(new PlatformInfo::FTargetPlatformInfo(
+			TProperties::IniPlatformName(),
+			TProperties::HasEditorOnlyData() ? EBuildTargetType::Editor :
+			TProperties::IsServerOnly() ? EBuildTargetType::Server :
+			TProperties::IsClientOnly() ? EBuildTargetType::Client :
+			EBuildTargetType::Game,
+			TEXT("ASTC")),
+			TargetPlatformSettings)
+	{
+	}
+
+	virtual float GetVariantPriority() const override
+	{
+		float Priority;
+		return (FConfigCacheIni::ForPlatform(TEXT("Linux"))->GetFloat(LINUX_SECTION_TEXT, TEXT("TextureFormatPriority_ASTC"), Priority, GEngineIni) ?
+			Priority : 0.9f) * 10.0f + (TProperties::IsClientOnly() ? 0.25f : 0.5f);
+	}
+
+#if WITH_ENGINE
+	virtual void GetTextureFormats(const UTexture* InTexture, TArray< TArray<FName> >& OutFormats) const override
+	{
+		// call base to populate formats and apply GenericRemap
+		TLinuxTargetPlatformControls<TProperties>::GetTextureFormats(InTexture, OutFormats);
+
+		// perform any remapping away from defaults
+		if (!OutFormats.IsEmpty())
+		{
+			TArray<FName>& LayerFormats = OutFormats.Last();
+			for (FName& TextureFormatName : LayerFormats)
+			{
+				for (int32 RemapIndex = 0; RemapIndex < UE_ARRAY_COUNT(LinuxTexFormat::ASTCRemap); ++RemapIndex)
+				{
+					if (TextureFormatName == LinuxTexFormat::ASTCRemap[RemapIndex][0])
+					{
+						TextureFormatName = LinuxTexFormat::ASTCRemap[RemapIndex][1];
+						break;
+					}
+				}
+			}
+
+			bool bSupportASTCHDR = this->GetTargetPlatformSettings()->UsesASTCHDR();
+
+			if (!bSupportASTCHDR)
+			{
+				for (FName& TextureFormatName : LayerFormats)
+				{
+					if (TextureFormatName == LinuxTexFormat::NameASTC_RGB_HDR)
+					{
+						TextureFormatName = LinuxTexFormat::NameRGBA16F;
+					}
+				}
+			}
+		}
+	}
+
+#endif //WITH_ENGINE
+};
+
+template<typename TProperties>
+class TLinuxETC2TargetPlatformControls
+	: public TLinuxTargetPlatformControls<TProperties>
+{
+public:
+	TLinuxETC2TargetPlatformControls(ITargetPlatformSettings* TargetPlatformSettings)
+		: TLinuxTargetPlatformControls<TProperties>(new PlatformInfo::FTargetPlatformInfo(
+			TProperties::IniPlatformName(),
+			TProperties::HasEditorOnlyData() ? EBuildTargetType::Editor :
+			TProperties::IsServerOnly() ? EBuildTargetType::Server :
+			TProperties::IsClientOnly() ? EBuildTargetType::Client :
+			EBuildTargetType::Game,
+			TEXT("ETC2")),
+			TargetPlatformSettings)
+	{
+	}
+
+	virtual float GetVariantPriority() const override
+	{
+		float Priority;
+		return (FConfigCacheIni::ForPlatform(TEXT("Linux"))->GetFloat(LINUX_SECTION_TEXT, TEXT("TextureFormatPriority_ETC2"), Priority, GEngineIni) ?
+			Priority : 0.2f) * 10.0f + (TProperties::IsClientOnly() ? 0.25f : 0.5f);
+	}
+
+#if WITH_ENGINE
+	virtual void GetTextureFormats(const UTexture* InTexture, TArray< TArray<FName> >& OutFormats) const override
+	{
+		// call base to populate formats and apply GenericRemap
+		TLinuxTargetPlatformControls<TProperties>::GetTextureFormats(InTexture, OutFormats);
+
+		// perform any remapping away from defaults
+		if (!OutFormats.IsEmpty())
+		{
+			TArray<FName>& LayerFormats = OutFormats.Last();
+			for (FName& TextureFormatName : LayerFormats)
+			{
+				for (int32 RemapIndex = 0; RemapIndex < UE_ARRAY_COUNT(LinuxTexFormat::ETCRemap); ++RemapIndex)
+				{
+					if (TextureFormatName == LinuxTexFormat::ETCRemap[RemapIndex][0])
+					{
+						TextureFormatName = LinuxTexFormat::ETCRemap[RemapIndex][1];
+						break;
+					}
+				}
+			}
+		}
+	}
+
+#endif // WITH_ENGINE
+};
+
+template<typename TProperties>
+class TLinuxMultiTargetPlatformControls
+	: public TLinuxTargetPlatformControls<TProperties>
+{
+	TArray<ITargetPlatformControls*> FormatTargetPlatforms;
+	FString FormatTargetString;
+
+public:
+	TLinuxMultiTargetPlatformControls(ITargetPlatformSettings* InTargetPlatformSettings)
+		: TLinuxTargetPlatformControls<TProperties>(new PlatformInfo::FTargetPlatformInfo(
+			TProperties::IniPlatformName(),
+			TProperties::HasEditorOnlyData() ? EBuildTargetType::Editor :
+			TProperties::IsServerOnly() ? EBuildTargetType::Server :
+			TProperties::IsClientOnly() ? EBuildTargetType::Client :
+			EBuildTargetType::Game,
+			TEXT("Multi")),
+			InTargetPlatformSettings)
+	{
+	}
+
+	// Set up which formats to include based on bMultiTargetFormat_* config keys.
+	// Pass all single-format target platform controls; this will filter and deduplicate them.
+	void LoadFormats(TArray<ITargetPlatformControls*> SingleFormatTPs)
+	{
+		// sort formats by priority so higher priority formats are packaged (and thus used by the device) first
+		// use GetVariantPriority() which has hardcoded defaults when the config key is absent
+		SingleFormatTPs.Sort([](const ITargetPlatformControls& A, const ITargetPlatformControls& B)
+			{
+				return A.GetVariantPriority() > B.GetVariantPriority();
+			});
+
+		FormatTargetPlatforms.Empty();
+		FormatTargetString = TEXT("");
+
+		// Server multi-targets don't cook visual texture data; nothing to populate.
+		if (TProperties::IsServerOnly())
+		{
+			return;
+		}
+
+		TSet<FString> SeenFormats;
+
+		// Only pick up single-format platforms that match our own type (Game/Client), so that
+		// e.g. MultiClientTP uses Client texture settings rather than the higher-priority Game variants.
+		const EBuildTargetType MyType = TProperties::IsClientOnly() ? EBuildTargetType::Client : EBuildTargetType::Game;
+
+		for (ITargetPlatformControls* SingleFormatTP : SingleFormatTPs)
+		{
+			FString FlavorName = SingleFormatTP->GetTargetPlatformInfo().PlatformFlavor.ToString();
+			if (FlavorName.IsEmpty())
+			{
+				continue;
+			}
+
+			const EBuildTargetType TPType = SingleFormatTP->GetTargetPlatformInfo().PlatformType;
+			// only use each flavor once, match our platform type, and skip server platforms (servers don't cook visual data)
+			if (SeenFormats.Contains(FlavorName) || TPType == EBuildTargetType::Server || TPType != MyType)
+			{
+				continue;
+			}
+			SeenFormats.Add(FlavorName);
+
+			bool bEnabled = false;
+			FString SettingsName = FString(TEXT("bMultiTargetFormat_")) + FlavorName;
+			FConfigCacheIni::ForPlatform(TEXT("Linux"))->GetBool(LINUX_SECTION_TEXT, *SettingsName, bEnabled, GEngineIni);
+			if (bEnabled)
+			{
+				if (FormatTargetPlatforms.Num())
+				{
+					FormatTargetString += TEXT(",");
+				}
+				FormatTargetString += FlavorName;
+				FormatTargetPlatforms.Add(SingleFormatTP);
+			}
+		}
+
+		PlatformInfo::UpdatePlatformDisplayName(
+			FString(TProperties::IniPlatformName()) + TEXT("_Multi"), DisplayName());
+	}
+
+	virtual float GetVariantPriority() const override
+	{
+		// lowest priority so specific variants are chosen first
+		return 0.5f;
+	}
+
+#if WITH_ENGINE
+	virtual void GetTextureFormats(const UTexture* InTexture, TArray< TArray<FName> >& OutFormats) const override
+	{
+		// Ask each enabled single-format variant to choose texture formats
+		for (ITargetPlatformControls* Platform : FormatTargetPlatforms)
+		{
+			TArray< TArray<FName> > PlatformFormats;
+			Platform->GetTextureFormats(InTexture, PlatformFormats);
+			for (TArray<FName>& FormatPerLayer : PlatformFormats)
+			{
+				OutFormats.AddUnique(FormatPerLayer);
+			}
+		}
+	}
+#endif // WITH_ENGINE
+
+	virtual FText DisplayName() const override
+	{
+		return FText::Format(
+			LOCTEXT("Linux_Multi", "{0} (Multi:{1})"),
+			FText::FromString(TProperties::IniPlatformName()),
+			FText::FromString(FormatTargetString));
+	}
 };
 
 #undef LOCTEXT_NAMESPACE
