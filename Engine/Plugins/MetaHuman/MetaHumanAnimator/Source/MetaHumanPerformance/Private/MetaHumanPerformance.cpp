@@ -1020,7 +1020,6 @@ void UMetaHumanPerformance::StartPipelineStage()
 			AnimationResultsPinName = RealtimeMonoSolver->Name + ".Animation Out";
 
 			AnimationResultsNode = RealtimeMonoSolver;
-			AddTongueSolveToPipeline(Pipeline, TongueSolver, RealtimeMonoSolver, DropFrame, AnimationResultsNode, AnimationResultsPinName);
 
 			if (MonoSmoothingParams)
 			{
@@ -1033,6 +1032,8 @@ void UMetaHumanPerformance::StartPipelineStage()
 				AnimationResultsNode = Smoothing;
 				AnimationResultsPinName = Smoothing->Name + ".Animation Out";
 			}
+
+			AddTongueSolveToPipeline(Pipeline, TongueSolver, AnimationResultsNode, DropFrame, AnimationResultsNode, AnimationResultsPinName);
 		}
 
 		if (BodyTrackerMode != EMetaHumanBodyTrackerMode::None && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
@@ -1970,6 +1971,9 @@ void UMetaHumanPerformance::AddTongueSolveToPipeline(UE::MetaHuman::Pipeline::FP
 		InPipeline.MakeConnection(InDropFrameNode, InTongueSolveNode);
 
 		TSharedPtr<UE::MetaHuman::Pipeline::FAnimationMergeNode> AnimationMerge = InPipeline.MakeNode<UE::MetaHuman::Pipeline::FAnimationMergeNode>("AnimationMerge");
+
+		AnimationMerge->Animation0Name = "face";
+		AnimationMerge->Animation1Name = "tongue";
 
 		InPipeline.MakeConnection(InInputNode, AnimationMerge, 0, 0);
 		InPipeline.MakeConnection(InTongueSolveNode, AnimationMerge, 0, 1);

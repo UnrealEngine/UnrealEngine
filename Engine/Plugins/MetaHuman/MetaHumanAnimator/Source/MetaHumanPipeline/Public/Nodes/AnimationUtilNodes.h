@@ -24,6 +24,9 @@ public:
 
 	UE_API virtual bool Process(const TSharedPtr<FPipelineData>& InPipelineData) override;
 
+	FString Animation0Name = "animation0"; // User friendly name of animation inputs used for logging
+	FString Animation1Name = "animation1";
+
 	enum ErrorCode
 	{
 		UnknownControlValue = 0

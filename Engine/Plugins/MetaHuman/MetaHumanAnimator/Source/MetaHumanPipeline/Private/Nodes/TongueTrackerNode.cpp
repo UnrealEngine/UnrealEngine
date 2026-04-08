@@ -64,7 +64,8 @@ bool FTongueTrackerNode::Process(const TSharedPtr<FPipelineData>& InPipelineData
 		FFrameAnimationData AnimationData;
 		AnimationData.AudioProcessingMode = EAudioProcessingMode::TongueTracking;
 		AnimationData.AnimationData = MoveTemp(Animation[InternalFrameIndex]);
-		
+		AnimationData.AnimationQuality = EFrameAnimationQuality::PostFiltered;
+
 		InPipelineData->SetData<FFrameAnimationData>(Pins[0], MoveTemp(AnimationData));
 
 		return true;
