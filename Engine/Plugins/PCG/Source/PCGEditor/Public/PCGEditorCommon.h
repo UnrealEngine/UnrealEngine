@@ -54,7 +54,8 @@ namespace FPCGEditorCommon
 
 	extern TAutoConsoleVariable<bool> CVarShowAdvancedAttributesFields;
 
-	const FAssetCategoryPath PCGAssetCategoryPath(LOCTEXT("PCGCategory", "PCG"));
+	const FAssetCategoryPath PCGAssetCategoryPath(LOCTEXT("PCGCategory", "Procedural"));
+	const FAssetCategoryPath PCGAssetSubCategoryPath(FPCGEditorCommon::PCGAssetCategoryPath, LOCTEXT("PCGSubCategory", "PCG"), ECategoryMenuType::Section);
 	const FAssetCategoryPath PCGAdvancedAssetCategoryPath(FPCGEditorCommon::PCGAssetCategoryPath, LOCTEXT("PCGAvancedCategory", "Advanced"));
 
 	namespace Helpers
