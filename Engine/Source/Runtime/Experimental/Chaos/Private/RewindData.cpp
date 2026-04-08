@@ -2890,10 +2890,17 @@ void FRewindData::CacheCurrentDirtyData(const FFrameAndPhase::EParticleHistoryPh
 		return;
 	}
 
+	const bool bIsResim = IsResim();
 	for (FDirtyParticleInfo& DirtyParticleInfo : DirtyParticles)
 	{
 		if (FGeometryParticleHandle* Geometry = DirtyParticleInfo.GetObjectPtr())
 		{
+			// During resim, only FullResim particles need caching skip ResimAsFollower and FrozenDuringResim
+			// to avoid unnecessary function calls and FindOrAddDirtyObj hash lookups
+			if (bIsResim && Geometry->ResimType() != EResimType::FullResim)
+			{
+				continue;
+			}
 			CacheDirtyParticleData(Geometry, CurrentPhase, /*bDirty*/false);
 		}
 	}
