@@ -16,7 +16,7 @@ enum class EMarketplaceType : int32
 	NotAvailable = 5,
 };
 
-const TCHAR* LexToString(EMarketplaceType Value);
+const FString LexToString(EMarketplaceType Value);
 void LexFromString(EMarketplaceType& OutValue, const TCHAR* InValue);
 
 class FMarketplaceKitModule : public IModuleInterface
@@ -28,6 +28,7 @@ public:
 
 	void GetCurrentTypeAsync(TFunction<void(EMarketplaceType Type, const FString& Name)> Callback);
 	static void RequestCTTokenAsync(TDelegate<void(bool Success, FString Output)> Callback);
+	static void GetEligibilityRegionAsync(TDelegate<void(bool Success, FString Output)> Callback);
 
 	/* Returns the MarketplaceType, and BundleId */
 	void GetCurrentType(EMarketplaceType& OutType, FString& OutName);
