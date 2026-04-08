@@ -45,6 +45,14 @@ void FUIComponentUtils::OnWidgetRenamed(const TSharedRef<FWidgetBlueprintEditor>
 	}	
 }
 
+void FUIComponentUtils::ReplaceComponentVariableReferences(UWidgetBlueprint* WidgetBlueprint, const FName& OldWidgetName, const FName& NewWidgetName)
+{
+	if (UUIComponentWidgetBlueprintExtension* Extension = UWidgetBlueprintExtension::GetExtension<UUIComponentWidgetBlueprintExtension>(WidgetBlueprint))
+	{
+		Extension->ReplaceComponentVariableReferences(OldWidgetName, NewWidgetName);
+	}
+}
+
 void FUIComponentUtils::AddComponent(const TSharedRef<FWidgetBlueprintEditor>& BlueprintEditor, const UClass* ComponentClass, const FName WidgetName)
 {	
 	UWidgetBlueprint* WidgetBlueprint = BlueprintEditor->GetWidgetBlueprintObj();

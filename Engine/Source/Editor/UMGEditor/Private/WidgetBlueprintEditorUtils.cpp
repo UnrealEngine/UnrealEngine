@@ -460,6 +460,10 @@ bool FWidgetBlueprintEditorUtils::RenameWidget(TSharedRef<FWidgetBlueprintEditor
 		// Update Event References to member variables
 		FBlueprintEditorUtils::ReplaceVariableReferences(Blueprint, OldObjectName, NewFName);
 
+		// Update graph references of omponent variable names ("ComponentName_WidgetName").
+		// Must run after MarkBlueprintAsStructurallyModified to avoid BroadcastChanged() reverting changes.
+		FUIComponentUtils::ReplaceComponentVariableReferences(Blueprint, OldObjectName, NewFName);
+
 		bRenamed = true;
 	}
 

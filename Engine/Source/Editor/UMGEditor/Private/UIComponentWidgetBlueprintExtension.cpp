@@ -84,6 +84,29 @@ void UUIComponentWidgetBlueprintExtension::RenameWidget(const FName& OldVarName,
 	}
 }
 
+void UUIComponentWidgetBlueprintExtension::ReplaceComponentVariableReferences(const FName& OldWidgetName, const FName& NewWidgetName)
+{
+	// Component variables are generated at compile time with a derived name "ComponentName_WidgetName".
+	// When a widget is renamed, the generated variable name changes, but graph node references still use
+	// the old compound name. This must be called after MarkBlueprintAsStructurallyModified to avoid
+	// BroadcastChanged() reverting the graph fixup.
+	if (ensure(ComponentContainer))
+	{
+		if (UWidgetBlueprint* WidgetBlueprint = GetWidgetBlueprint())
+		{
+			ComponentContainer->ForEachComponentTarget([&](const FUIComponentTarget& ComponentTarget)
+			{
+				if (ComponentTarget.GetTargetName() == NewWidgetName && ComponentTarget.GetComponent())
+				{
+					const FName OldCompVarName = UUIComponentContainer::GetPropertyNameForComponent(ComponentTarget.GetComponent(), OldWidgetName);
+					const FName NewCompVarName = UUIComponentContainer::GetPropertyNameForComponent(ComponentTarget.GetComponent(), NewWidgetName);
+					FBlueprintEditorUtils::ReplaceVariableReferences(WidgetBlueprint, OldCompVarName, NewCompVarName);
+				}
+			});
+		}
+	}
+}
+
 bool UUIComponentWidgetBlueprintExtension::VerifyContainer(UUserWidget* UserWidget) const
 {
 	UUIComponentUserWidgetExtension* UserWidgetExtension = UserWidget->GetExtension<UUIComponentUserWidgetExtension>();

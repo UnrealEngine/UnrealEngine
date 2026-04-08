@@ -36,8 +36,9 @@ public:
 	UE_API TArray<UUIComponent*> GetComponentsFor(const UWidget* Target) const;
 	UE_API UUIComponent* GetComponent(const UClass* ComponentClass, FName OwnerName) const;
 
-	UE_API UUIComponentUserWidgetExtension* GetOrCreateExtension(UUserWidget* PreviewWidget);	
+	UE_API UUIComponentUserWidgetExtension* GetOrCreateExtension(UUserWidget* PreviewWidget);
 	UE_API void RenameWidget(const FName& OldVarName, const FName& NewVarName);
+	UE_API void ReplaceComponentVariableReferences(const FName& OldWidgetName, const FName& NewWidgetName);
 
 	UE_API bool VerifyContainer(UUserWidget* UserWidget) const;
 
