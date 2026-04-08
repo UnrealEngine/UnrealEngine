@@ -1244,32 +1244,45 @@ UEdGraph_ReferenceViewer::RecursivelyPopulateNodeInfos(bool bInReferencers, cons
 	FAssetData* AssetData = PackageToAssetDataMap.Find(InAssetId.PackageName);
 	if (!bInReferencers && AssetData && AssetData->IsRedirector())
 	{
-		if (UObjectRedirector* Redirector = Cast<UObjectRedirector>(AssetData->GetAsset()))
+		bIsRedirector = true;
+
+		IAssetRegistry* AssetRegistry = IAssetRegistry::Get();
+		check(AssetRegistry);
+
+		// We are dealing with a redirector. Let's manually retrieve its Destination Object, and set up its set of nodes explicitly
+		FAssetData DestinationObjectAssetData = *AssetData;
+		TSet<FString> AllVisitedObjectPaths;
+		while (DestinationObjectAssetData.IsRedirector())
 		{
-			bIsRedirector = true;
-
-			// We are dealing with a redirector. Let's manually retrieve its Destination Object, and set up its set of nodes explicitly
-			if (const UObject* const DestinationObject = Redirector->DestinationObject)
+			FString DestinationObject = FPackageName::ExportTextPathToObjectPath(DestinationObjectAssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UObjectRedirector, DestinationObject)));
+			if (DestinationObject.IsEmpty() || AllVisitedObjectPaths.Contains(DestinationObject))
 			{
-				if (const UPackage* const DestinationObjectPackage = DestinationObject->GetPackage())
-				{
-					const FName& DestinationPackageName = DestinationObjectPackage->GetFName();
-					const FAssetIdentifier DestinationAssetId = FAssetIdentifier::FromString(DestinationPackageName.ToString());
-
-					FReferenceNodeInfo& DestinationReferenceNodeInfo = InNodeInfos.FindOrAdd(DestinationAssetId, FReferenceNodeInfo(DestinationAssetId, bInReferencers));
-
-					// The Destination Node parent is the Redirector one
-					DestinationReferenceNodeInfo.Parents.Emplace(InAssetId);
-
-					// Remove Children from Redirector Node, and just add the Destination Node
-					InNodeInfos[InAssetId].Children.Empty();
-					InNodeInfos[InAssetId].Children.Emplace(DestinationAssetId, EDependencyPinCategory::LinkTypeHard);
-					InNodeInfos[InAssetId].bIsRedirector = true;
-
-					// Populate Info, without increasing current depth - we ignore the Redirector
-					RecursivelyPopulateNodeInfos(bInReferencers, { DestinationAssetId }, InNodeInfos, 0, InMaxDepth - InCurrentDepth);
-				}
+				// No destination or a loop
+				DestinationObjectAssetData = FAssetData();
+				break;
 			}
+
+			AllVisitedObjectPaths.Add(DestinationObject);
+			DestinationObjectAssetData = AssetRegistry->GetAssetByObjectPath(DestinationObject, true);
+		}
+
+		if (DestinationObjectAssetData.IsValid())
+		{
+			const FName DestinationPackageName = DestinationObjectAssetData.PackageName;
+			const FAssetIdentifier DestinationAssetId = FAssetIdentifier::FromString(DestinationPackageName.ToString());
+
+			FReferenceNodeInfo& DestinationReferenceNodeInfo = InNodeInfos.FindOrAdd(DestinationAssetId, FReferenceNodeInfo(DestinationAssetId, bInReferencers));
+
+			// The Destination Node parent is the Redirector one
+			DestinationReferenceNodeInfo.Parents.Emplace(InAssetId);
+
+			// Remove Children from Redirector Node, and just add the Destination Node
+			InNodeInfos[InAssetId].Children.Empty();
+			InNodeInfos[InAssetId].Children.Emplace(DestinationAssetId, EDependencyPinCategory::LinkTypeHard);
+			InNodeInfos[InAssetId].bIsRedirector = true;
+
+			// Populate Info, without increasing current depth - we ignore the Redirector
+			RecursivelyPopulateNodeInfos(bInReferencers, { DestinationAssetId }, InNodeInfos, 0, InMaxDepth - InCurrentDepth);
 		}
 	}
 
