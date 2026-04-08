@@ -95,6 +95,13 @@ private:
 	FText GetCurrentPluginName() const;
 
 	/**
+	 * Get the actual name of the plugin that will be created, derived from the selected template's
+	 * .uplugin filename (replacing the PLUGIN_NAME token with the user-entered name). Falls back to
+	 * the user-entered name if the template does not use the token.
+	 */
+	FString GetActualPluginName() const;
+
+	/**
 	 * Whether we will create a plugin in the engine directory
 	 */
 	ECheckBoxState IsEnginePlugin() const;

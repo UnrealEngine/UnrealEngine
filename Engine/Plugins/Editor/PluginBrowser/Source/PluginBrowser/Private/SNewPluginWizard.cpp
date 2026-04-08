@@ -600,7 +600,7 @@ void SNewPluginWizard::ValidateFullPluginPath()
 
 	// Check for issues with name. Fail silently if text is empty
 	FText PluginNameError;
-	bIsPluginNameValid = !GetCurrentPluginName().IsEmpty() && FPluginUtils::ValidateNewPluginNameAndLocation(GetCurrentPluginName().ToString(), PluginFolderPath, &PluginNameError);
+	bIsPluginNameValid = !GetCurrentPluginName().IsEmpty() && FPluginUtils::ValidateNewPluginNameAndLocation(GetActualPluginName(), PluginFolderPath, &PluginNameError);
 	FilePathBlock->SetNameError(PluginNameError);
 }
 
@@ -617,6 +617,25 @@ FText SNewPluginWizard::GetPluginDestinationPath() const
 FText SNewPluginWizard::GetCurrentPluginName() const
 {
 	return PluginNameText;
+}
+
+FString SNewPluginWizard::GetActualPluginName() const
+{
+	TSharedPtr<FPluginTemplateDescription> Template = PluginWizardDefinition->GetSelectedTemplate();
+	if (Template.IsValid())
+	{
+		TArray<FString> UPluginFiles;
+		IFileManager::Get().FindFiles(UPluginFiles, *Template->OnDiskPath, TEXT("*.uplugin"));
+		for (FString File : UPluginFiles)
+		{
+			File.RemoveFromEnd(TEXT(".uplugin"));
+			if (File.Contains(TEXT("PLUGIN_NAME")))
+			{
+				return File.Replace(TEXT("PLUGIN_NAME"), *GetCurrentPluginName().ToString(), ESearchCase::CaseSensitive);
+			}
+		}
+	}
+	return GetCurrentPluginName().ToString();
 }
 
 ECheckBoxState SNewPluginWizard::IsEnginePlugin() const
@@ -665,21 +684,7 @@ FReply SNewPluginWizard::OnCreatePluginClicked()
 		return FReply::Unhandled();
 	}
 
-	FString PluginName;
-	TArray<FString> UPluginFiles;
-	IFileManager::Get().FindFiles(UPluginFiles, *Template->OnDiskPath, TEXT("*.uplugin"));
-	for (FString& File : UPluginFiles)
-	{
-		File.RemoveFromEnd(TEXT(".uplugin"));
-		if (File.Contains(TEXT("PLUGIN_NAME")))
-		{
-			PluginName = File.Replace(TEXT("PLUGIN_NAME"), *GetCurrentPluginName().ToString(), ESearchCase::CaseSensitive);
-		}
-	}
-	if (PluginName.IsEmpty())
-	{
-		PluginName = GetCurrentPluginName().ToString();
-	}
+	FString PluginName = GetActualPluginName();
 	const bool bHasModules = PluginWizardDefinition->HasModules();
 	
 	FPluginUtils::FNewPluginParamsWithDescriptor CreationParams;
