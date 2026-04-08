@@ -1372,6 +1372,12 @@ namespace UE::AnimGen::Editor
 					Controller->LOD1Network->GetSnapshotByteNum() + 
 					Controller->LOD2Network->GetSnapshotByteNum()) / 1000;
 
+                // Update UI
+
+				Controller->TrainingSettings->Update();
+				ToolkitPtr->TrainingSettingsWidget->ForceRefresh();
+				ToolkitPtr->EditingAssetWidget->ForceRefresh();
+
 				// Allocate Control Data
 
 				// We allocate another array of "controls" which we use to synchronize various events between the python training process and the C++ side.

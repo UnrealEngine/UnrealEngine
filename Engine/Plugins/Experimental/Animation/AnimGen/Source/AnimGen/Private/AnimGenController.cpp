@@ -197,6 +197,15 @@ bool UAnimGenControllerTrainingSettings::Update()
 				if (ControlSchema.ObservationSchema->Schema.IsValid(ControlSchemaElement.SchemaElement))
 				{
 					Behavior->MakeControlSets(ControlSets, ControlObject, DatabaseObject, QueryRanges);
+					const int32 ControlSetNum = ControlSets.Num();
+					for (int32 ControlSetIdx = 0; ControlSetIdx < ControlSetNum; ControlSetIdx++)
+					{
+						if (!ControlSets[ControlSetIdx].IsValid())
+						{
+							ControlSets.Empty();
+							break;
+						}
+					}
 				}
 				else
 				{

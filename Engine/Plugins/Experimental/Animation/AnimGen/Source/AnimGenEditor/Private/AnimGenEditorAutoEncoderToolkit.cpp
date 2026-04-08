@@ -850,8 +850,6 @@ namespace UE::AnimGen::Editor
 
 				AutoEncoder->TrainedContentHash = UAnimDatabaseFrameRangesLibrary::FrameRangesContentHash(TrainingDatabase, TrainingFrameRanges);
 
-				ToolkitPtr->EditingAssetWidget->ForceRefresh();
-
 				// Extract Animation Data
 
 				TrainingDatabase->WaitForCompressionOnAnimSequencesFromArrayView(RangeSequenceIndices);
@@ -1164,6 +1162,12 @@ namespace UE::AnimGen::Editor
 				DecoderNetworkData = Learning::SharedMemory::Allocate<1, uint8>({ DecoderByteNum });
 				AutoEncoder->DecoderNetwork->SaveToSnapshot(MakeArrayView<uint8>(DecoderNetworkData.View.GetData(), DecoderNetworkData.View.Num()));
 				AutoEncoder->DecoderSize = AutoEncoder->DecoderNetwork->GetSnapshotByteNum() / 1000;
+
+				// Refresh UI
+
+				AutoEncoder->TrainingSettings->Update();
+				ToolkitPtr->TrainingSettingsWidget->ForceRefresh();
+				ToolkitPtr->EditingAssetWidget->ForceRefresh();
 
 				// Write Config File
 
