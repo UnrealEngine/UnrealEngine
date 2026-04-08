@@ -89,7 +89,7 @@ void FDelayedAutoRegisterHelper::RunAndClearDelayedAutoRegisterDelegates(EDelaye
 		checkf(!GPhasesAlreadyRun.Contains(RunPhase), TEXT("Delayed Startup phase %s has already run - it is not expected to be run again!"), LexToString(RunPhase));
 	}
 
-	UE_LOGF(LogInit, Display, "Running DelayedAutoRegister Phase %ls", LexToString(RunPhase));
+	UE_LOGF(LogInit, Log, "Running DelayedAutoRegister Phase %ls", LexToString(RunPhase));
 
 	// look in .ini for modules to load at this phase (only after ini system is ready!)
 	if (RunPhase >= EDelayedRegisterRunPhase::IniSystemReady)
