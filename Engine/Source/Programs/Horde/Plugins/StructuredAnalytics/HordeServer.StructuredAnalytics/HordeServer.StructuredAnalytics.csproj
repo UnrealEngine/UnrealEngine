@@ -1,28 +1,24 @@
 <Project Sdk="Microsoft.NET.Sdk">
-
   <PropertyGroup>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>HordeServer</RootNamespace>
   </PropertyGroup>
-
   <ItemGroup>
     <PackageReference Include="Polly" Version="8.2.1" />
     <PackageReference Include="System.Data.Odbc" Version="9.0.10" />
   </ItemGroup>
-
   <ItemGroup>
-    <ProjectReference Include="..\..\..\..\..\..\..\..\Source\Programs\Horde\Plugins\Build\HordeServer.Build\HordeServer.Build.csproj" />
-    <ProjectReference Include="..\..\..\..\..\..\..\..\Source\Programs\Shared\EpicGames.Build\EpicGames.Build.csproj" />
-    <ProjectReference Include="..\..\..\..\..\..\..\..\Source\Programs\Shared\EpicGames.Core\EpicGames.Core.csproj" />
-    <ProjectReference Include="..\..\..\..\..\..\..\..\Source\Programs\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
-    <ProjectReference Include="..\..\..\..\..\..\..\..\Source\Programs\Horde\HordeServer.Shared\HordeServer.Shared.csproj" />
-  </ItemGroup>
+    <ProjectReference Include="..\..\..\..\Shared\EpicGames.Build\EpicGames.Build.csproj" />
+    <ProjectReference Include="..\..\..\..\Shared\EpicGames.Core\EpicGames.Core.csproj" />
+    <ProjectReference Include="..\..\..\..\Shared\EpicGames.Horde\EpicGames.Horde.csproj" />
+    <ProjectReference Include="..\..\..\HordeServer.Shared\HordeServer.Shared.csproj" />
 
+  </ItemGroup>
   <PropertyGroup>
     <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\..\..\..\..\..\..\Source\Programs\Shared\EpicGames.Analytics.Generators\EpicGames.Analytics.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\..\..\Shared\EpicGames.Analytics.Generators\EpicGames.Analytics.Generators.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\Build\HordeServer.Build\HordeServer.Build.csproj" />
   </ItemGroup>
-
 </Project>
