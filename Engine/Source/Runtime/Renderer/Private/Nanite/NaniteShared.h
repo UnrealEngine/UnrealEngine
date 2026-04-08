@@ -531,6 +531,7 @@ public:
 		return
 			DoesPlatformSupportNanite(Parameters.Platform) &&
 			Parameters.MaterialParameters.MaterialDomain == MD_Surface &&
+			DoesMaterialQualitySupportNanite(Parameters.Platform, Parameters.MaterialParameters.QualityLevel) &&
 			bValidMaterial;
 	}
 

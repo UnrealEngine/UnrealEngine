@@ -237,6 +237,15 @@ FAutoConsoleVariableRef CVarNaniteProxyRenderMode(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<int32> CVarNaniteMaterialQualityDisableMask(
+	TEXT("r.Nanite.MinMaterialQuality"),
+	0,
+	TEXT("Setting material quality below this value disables nanite support.\n")
+	TEXT("Note that EMaterialQualityLevel isn't ordered by quality (High=1, Medium=2).\n")
+	TEXT("But but for interpreting this cvar we will rearrage so that Medium=1 and High=2."),
+	ECVF_ReadOnly | ECVF_RenderThreadSafe
+);
+
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 
 extern TAutoConsoleVariable<int32> CVarDebugDrawSimpleBones;

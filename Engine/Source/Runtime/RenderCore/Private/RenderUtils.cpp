@@ -1483,11 +1483,34 @@ bool DoesTargetPlatformSupportNanite(const ITargetPlatform* TargetPlatform)
 	return false;
 }
 
+bool DoesMaterialQualitySupportNanite(EShaderPlatform ShaderPlatform, int32 MaterialQualityLevel)
+{
+	// Fix ordering of EMaterialQualityLevel Medium/High.
+	if (MaterialQualityLevel == 1) 
+	{
+		MaterialQualityLevel = 2;
+	}
+	else if (MaterialQualityLevel == 2) 
+	{
+		MaterialQualityLevel = 1;
+	}
+	static FShaderPlatformCachedIniValue<int32> CVarPlatform(TEXT("r.Nanite.MinMaterialQuality"));
+	const int32 MinNaniteMaterialQuality = CVarPlatform.Get(ShaderPlatform);
+	return MaterialQualityLevel >= MinNaniteMaterialQuality;
+}
+
+bool DoesMaterialQualitySupportNanite(EShaderPlatform ShaderPlatform)
+{
+	static const auto MaterialQualityLevelCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MaterialQualityLevel"));
+	const int32 MaterialQualityLevel = MaterialQualityLevelCVar ? MaterialQualityLevelCVar->GetInt() : 4/**EMaterialQualityLevel::Num*/;
+	return DoesMaterialQualitySupportNanite(ShaderPlatform, MaterialQualityLevel);
+}
+
 bool UseNanite(EShaderPlatform ShaderPlatform, bool bCheckForAtomicSupport /*= true*/, bool bCheckForProjectSetting /*= true*/)
 {
 	static const auto EnableNaniteCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Nanite"));
 	const bool bNaniteEnabled = (EnableNaniteCVar != nullptr) ? (EnableNaniteCVar->GetInt() != 0) : true;
-	return bNaniteEnabled && DoesRuntimeSupportNanite(ShaderPlatform, bCheckForAtomicSupport, bCheckForProjectSetting);
+	return bNaniteEnabled && DoesMaterialQualitySupportNanite(ShaderPlatform) && DoesRuntimeSupportNanite(ShaderPlatform, bCheckForAtomicSupport, bCheckForProjectSetting);
 }
 
 bool AreNaniteFallbackMeshesEnabledForPlatform(const FStaticShaderPlatform Platform)
