@@ -3,6 +3,7 @@
 #pragma once
 
 #include "AutoRTFM.h"
+#include "HAL/Platform.h"
 
 #if UE_AUTORTFM
 #include "Async/TransactionallySafeSharedMutex.h"
@@ -21,32 +22,32 @@ private:
 	using Super = ::UE::FTransactionallySafeSharedMutex;
 
 public:
-	void ReadLock()
+	UE_REWRITE void ReadLock()
 	{
 		Super::LockShared();
 	}
 
-	void ReadUnlock()
+	UE_REWRITE void ReadUnlock()
 	{
 		Super::UnlockShared();
 	}
 
-	void WriteLock()
+	UE_REWRITE void WriteLock()
 	{
 		Super::Lock();
 	}
 
-	void WriteUnlock()
+	UE_REWRITE void WriteUnlock()
 	{
 		Super::Unlock();
 	}
 
-	bool TryReadLock()
+	UE_REWRITE bool TryReadLock()
 	{
 		return Super::TryLockShared();
 	}
 
-	bool TryWriteLock()
+	UE_REWRITE bool TryWriteLock()
 	{
 		return Super::TryLock();
 	}
