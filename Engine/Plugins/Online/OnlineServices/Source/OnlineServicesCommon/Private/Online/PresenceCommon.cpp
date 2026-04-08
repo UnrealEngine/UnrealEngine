@@ -143,34 +143,8 @@ TOnlineAsyncOpHandle<FPartialUpdatePresence> FPresenceCommon::PartialUpdatePrese
 	TOnlineResult<FGetCachedPresence> CachedPresence = GetCachedPresence({Params.LocalAccountId, Params.LocalAccountId});
 	if (CachedPresence.IsOk())
 	{
-		TSharedRef<FUserPresence> NewPresence = MakeShared<FUserPresence>();
 		TSharedRef<const FUserPresence> ExistingPresence = CachedPresence.GetOkValue().Presence;
-		*NewPresence = *ExistingPresence;
-
-		if (Params.Mutations.Status.IsSet())
-		{
-			NewPresence->Status = Params.Mutations.Status.GetValue();
-		}
-
-		if (Params.Mutations.GameStatus.IsSet())
-		{
-			NewPresence->GameStatus = Params.Mutations.GameStatus.GetValue();
-		}
-
-		if (Params.Mutations.Joinability.IsSet())
-		{
-			NewPresence->Joinability = Params.Mutations.Joinability.GetValue();
-		}
-
-		for (const TPair<FString, FPresenceProperty>& UpdatedProperty : Params.Mutations.UpdatedProperties)
-		{
-			NewPresence->Properties.Add(UpdatedProperty.Key, UpdatedProperty.Value);
-		}
-
-		for (const FString& RemovedProperty : Params.Mutations.RemovedProperties)
-		{
-			NewPresence->Properties.Remove(RemovedProperty);
-		}
+		TSharedRef<FUserPresence> NewPresence = ApplyPresenceMutations(*ExistingPresence, Params.Mutations);
 
 		TOnlineAsyncOpRef<FPartialUpdatePresence> Op = GetOp<FPartialUpdatePresence>(MoveTemp(Params));
 		TOnlineAsyncOpHandle<FUpdatePresence> UpdatePresenceResult = UpdatePresence({Op->GetParams().LocalAccountId, NewPresence});

@@ -249,6 +249,11 @@ inline FPartialUpdatePresence::Params::FMutations& FPartialUpdatePresence::Param
 		StatusString = MoveTemp(NewParams.StatusString);
 	}
 
+	if (NewParams.RichPresenceString.IsSet())
+	{
+		RichPresenceString = MoveTemp(NewParams.RichPresenceString);
+	}
+
 	// Insert any updated keys / remove from removed
 	for (TPair<FString, FPresenceProperty>& NewUpdatedProperty : NewParams.UpdatedProperties)
 	{
