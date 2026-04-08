@@ -912,6 +912,7 @@ TMap<FName, FGuid> FCustomizableObjectEditorModule::GetParticipatingObjects(cons
 
 		FARFilter Filter;
 		Filter.bRecursivePaths = bRecursively;
+		Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// When cooking, only enumerate on-disk assets- avoids indeterministic results
 		
 		for (const FName& PackageName : PackageDependencies)
 		{

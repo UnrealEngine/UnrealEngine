@@ -558,6 +558,8 @@ void ProcessChildObjectsRecursively(const UCustomizableObject* ParentObject, FMu
 	FARFilter Filter;
 	Filter.PackageNames = MoveTemp(ReferencedObjectNames);
 	Filter.ClassPaths = { UCustomizableObject::StaticClass()->GetClassPathName() };
+	Filter.bIncludeOnlyOnDiskAssets = IsRunningCookCommandlet();	// When cooking, only enumerate on-disk assets- avoids indeterministic results
+
 	AssetRegistryModule.Get().GetAssets(Filter, AssetDataArray);
 
 	// Required to be deterministic.
