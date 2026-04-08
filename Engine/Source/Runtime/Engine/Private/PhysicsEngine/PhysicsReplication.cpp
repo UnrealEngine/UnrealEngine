@@ -996,7 +996,7 @@ void FPhysicsReplicationAsync::AddResimulationRequest_Internal(const float Delta
 				// Create RewindData if we use resim and not yet created
 				if (!RewindData && EffectiveRepMode == EPhysicsReplicationMode::Resimulation)
 				{
-					if (ensure(Chaos::FPBDRigidsSolver::IsNetworkPhysicsPredictionEnabled() && RigidsSolver->IsUsingFixedDt()))
+					if (Chaos::FPBDRigidsSolver::IsNetworkPhysicsPredictionEnabled() && RigidsSolver->IsUsingFixedDt())
 					{
 						RigidsSolver->EnableRewindCapture();
 						RewindData = RigidsSolver->GetRewindData();
@@ -1112,7 +1112,7 @@ void FPhysicsReplicationAsync::OnPreSimulate_Internal()
 				{
 					if (!bRewindDataExist)
 					{
-						if (ensure(Chaos::FPBDRigidsSolver::IsNetworkPhysicsPredictionEnabled() && RigidsSolver->IsUsingFixedDt()))
+						if (Chaos::FPBDRigidsSolver::IsNetworkPhysicsPredictionEnabled() && RigidsSolver->IsUsingFixedDt())
 						{
 							RigidsSolver->EnableRewindCapture();
 							RewindData = RigidsSolver->GetRewindData();
@@ -1592,6 +1592,8 @@ void FPhysicsReplicationAsync::CheckTargetResimValidity(FReplicatedPhysicsTarget
 	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
 	if (RewindData == nullptr)
 	{
+		// Can't perform resimulation without RewindData, revert to PredictiveInterpolation
+		Target.RepMode = EPhysicsReplicationMode::PredictiveInterpolation;
 		return;
 	}
 
@@ -2605,7 +2607,7 @@ bool FPhysicsReplicationAsync::ResimulationReplication(Chaos::FPBDRigidParticleH
 	Chaos::FRewindData* RewindData = RigidsSolver->GetRewindData();
 	if (!RewindData)
 	{
-		if (ensure(Chaos::FPBDRigidsSolver::IsNetworkPhysicsPredictionEnabled() && RigidsSolver->IsUsingFixedDt()))
+		if (Chaos::FPBDRigidsSolver::IsNetworkPhysicsPredictionEnabled() && RigidsSolver->IsUsingFixedDt())
 		{
 			RigidsSolver->EnableRewindCapture();
 			RewindData = RigidsSolver->GetRewindData();

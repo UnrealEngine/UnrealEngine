@@ -411,23 +411,19 @@ namespace Chaos
 	
 	void FPhysicsSolverBase::AddResimulationRequest_Internal(FPushPhysicsData& PushData)
 	{
-		if(!MRewindData)
-		{
-			return;
-		}
-
-		// Set all the input on the matching callbacks for future use (PhysicsReplication, RewindCallbacks...)
-		for (FSimCallbackInputAndObject& InputAndCallbackObj : PushData.SimCallbackInputs)
-		{
-			if(InputAndCallbackObj.CallbackObject)
-			{
-				InputAndCallbackObj.CallbackObject->SetCurrentInput_Internal(InputAndCallbackObj.Input);
-			}
-		}
-
 		// Add resimulation request from rewind callbacks inputs
 		if (!IsShuttingDown() && !bGameThreadFrozen && MRewindCallback)
 		{
+			// Set all the input on the matching callbacks so they are available for the resimulation request below.
+			// Note: ProcessPushData_Internal also calls SetCurrentInput_Internal for the general sim callback flow.
+			for (FSimCallbackInputAndObject& InputAndCallbackObj : PushData.SimCallbackInputs)
+			{
+				if(InputAndCallbackObj.CallbackObject)
+				{
+					InputAndCallbackObj.CallbackObject->SetCurrentInput_Internal(InputAndCallbackObj.Input);
+				}
+			}
+
 			QUICK_SCOPE_CYCLE_COUNTER(Chaos_RewindCallback_ProcessInputs_Internal);
 			MRewindCallback->AddResimulationRequest_Internal(PushData.InternalStep, (float)MLastDt);
 		}
