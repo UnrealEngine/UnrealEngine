@@ -8,6 +8,10 @@
 #include "Modules/ModuleManager.h"
 #include "RemoteSessionClient.h"
 
+#if WITH_NETWORK_SERVICE_DISCOVERY
+#include "INetworkServiceDiscovery.h"
+#endif
+
 #if WITH_EDITOR
 	#include "Editor.h"
 	#include "ISettingsModule.h"
@@ -257,6 +261,18 @@ void FRemoteSessionModule::InitHost(const int16 Port /*= 0*/)
 	{
 		Host = NewHost;
 		UE_LOG(LogRemoteSession, Log, TEXT("Started listening on port %d"), SelectedPort);
+
+#if WITH_NETWORK_SERVICE_DISCOVERY
+		// Advertise via mDNS so mobile clients can discover this host
+		if (INetworkServiceDiscoveryModule* Discovery = FModuleManager::GetModulePtr<INetworkServiceDiscoveryModule>("NetworkServiceDiscovery"))
+		{
+			TMap<FString, FString> TxtRecord;
+			TxtRecord.Add(TEXT("version"), IRemoteSessionModule::GetLocalVersion());
+			TxtRecord.Add(TEXT("project"), FApp::GetProjectName());
+			FString ServiceName = FString::Printf(TEXT("%s on %s"), FApp::GetProjectName(), FPlatformProcess::ComputerName());
+			Discovery->RegisterService(ServiceName, TEXT("_unrealremote._tcp."), SelectedPort, TxtRecord);
+		}
+#endif
 	}
 	else
 	{
@@ -266,6 +282,14 @@ void FRemoteSessionModule::InitHost(const int16 Port /*= 0*/)
 
 void FRemoteSessionModule::StopHost(const FString& InReason)
 { 
+#if WITH_NETWORK_SERVICE_DISCOVERY
+	// Stop mDNS advertisement
+	if (INetworkServiceDiscoveryModule* Discovery = FModuleManager::GetModulePtr<INetworkServiceDiscoveryModule>("NetworkServiceDiscovery"))
+	{
+		Discovery->UnregisterService();
+	}
+#endif
+
 	if (IsHostConnected())
 	{
 		Host->Close(InReason);

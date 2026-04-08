@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 
 public class RemoteSession : ModuleRules
@@ -47,6 +48,22 @@ public class RemoteSession : ModuleRules
 				"AppleImageUtils"
 			}
 		);
+
+		// NetworkServiceDiscovery is optional - used for mDNS host advertisement.
+		// We add the include path directly (not via PrivateIncludePathModuleNames)
+		// to avoid UBT enforcing a plugin dependency, since this is a soft/runtime dependency.
+		{
+			string NSDPublicPath = Path.Combine(PluginDirectory, "..", "NetworkServiceDiscovery", "Source", "NetworkServiceDiscovery", "Public");
+			if (Directory.Exists(NSDPublicPath))
+			{
+				PrivateIncludePaths.Add(NSDPublicPath);
+				PrivateDefinitions.Add("WITH_NETWORK_SERVICE_DISCOVERY=1");
+			}
+			else
+			{
+				PrivateDefinitions.Add("WITH_NETWORK_SERVICE_DISCOVERY=0");
+			}
+		}
 
 		if (Target.bBuildEditor == true)
 		{

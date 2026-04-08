@@ -1,0 +1,57 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreMinimal.h"
+
+/**
+ * Represents a network service discovered or registered via mDNS/DNS-SD.
+ */
+struct FNetworkServiceInfo
+{
+	/** Human-readable service name, e.g. "MyProject on DESKTOP-ABC" */
+	FString ServiceName;
+
+	/** DNS-SD service type, e.g. "_unrealremote._tcp." */
+	FString ServiceType;
+
+	/** Resolved hostname of the service provider */
+	FString HostName;
+
+	/** Resolved IP address (IPv4 string) */
+	FString Address;
+
+	/** Resolved port number */
+	int32 Port = 0;
+
+	/** TXT record key-value pairs carrying service metadata */
+	TMap<FString, FString> TxtRecord;
+
+	/** Whether this service has been resolved (Address and Port are valid) */
+	bool bIsResolved = false;
+
+	bool operator==(const FNetworkServiceInfo& Other) const
+	{
+		return ServiceName == Other.ServiceName && ServiceType == Other.ServiceType;
+	}
+
+	friend uint32 GetTypeHash(const FNetworkServiceInfo& Info)
+	{
+		return HashCombine(GetTypeHash(Info.ServiceName), GetTypeHash(Info.ServiceType));
+	}
+};
+
+/** Fired when a new service is found during discovery (not yet resolved). */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnServiceFound, const FNetworkServiceInfo& /*Service*/);
+
+/** Fired when a previously discovered service is no longer available. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnServiceLost, const FNetworkServiceInfo& /*Service*/);
+
+/** Fired when a discovered service has been resolved to an address and port. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnServiceResolved, const FNetworkServiceInfo& /*Service*/);
+
+/** Fired when a service has been successfully registered/advertised. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnServiceRegistered, const FNetworkServiceInfo& /*Service*/);
+
+/** Fired when a discovery or registration error occurs. */
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnDiscoveryError, const FString& /*ErrorMessage*/);
