@@ -26,6 +26,7 @@
 #include "Engine/Engine.h"
 #include "Engine/LevelStreaming.h"
 #include "Components/RuntimeVirtualTextureComponent.h"
+#include "Net/UnrealNetwork.h"
 #include "Streaming/LevelStreamingDelegates.h"
 #include "UObject/UObjectGlobals.h"
 #include "VT/RuntimeVirtualTexture.h"
@@ -269,6 +270,8 @@ FPCGRuntimeGenScheduler::FPCGRuntimeGenScheduler(UWorld* InWorld, FPCGTrackingMa
 	RefreshContext();
 
 	FLevelStreamingDelegates::OnLevelStreamingStateChanged.AddRaw(this, &FPCGRuntimeGenScheduler::OnLevelStreamingStateChanged);
+	FNetworkReplayDelegates::OnPreScrub.AddRaw(this, &FPCGRuntimeGenScheduler::OnNetworkReplayScrub);
+	FNetworkReplayDelegates::OnReplayScrubComplete.AddRaw(this, &FPCGRuntimeGenScheduler::OnNetworkReplayScrubComplete);
 
 #if WITH_EDITOR
 	// Handle UWorld::ReInitWorld
@@ -310,6 +313,8 @@ FPCGRuntimeGenScheduler::~FPCGRuntimeGenScheduler()
 	GenSourceManager = nullptr;
 
 	FLevelStreamingDelegates::OnLevelStreamingStateChanged.RemoveAll(this);
+	FNetworkReplayDelegates::OnPreScrub.RemoveAll(this);
+	FNetworkReplayDelegates::OnReplayScrubComplete.RemoveAll(this);
 }
 
 void FPCGRuntimeGenScheduler::Tick(APCGWorldActor* InPCGWorldActor, double InDeltaTime, double InEndTime)
@@ -417,6 +422,11 @@ bool FPCGRuntimeGenScheduler::ShouldTick(double InDeltaTime)
 	check(Context.World);
 
 	if (!PCGRuntimeGenSchedulerHelpers::CVarRuntimeGenerationEnable.GetValueOnGameThread())
+	{
+		return false;
+	}
+
+	if (bSuspendedForReplayScrub)
 	{
 		return false;
 	}
@@ -1778,6 +1788,42 @@ void FPCGRuntimeGenScheduler::OnLevelStreamingStateChanged(UWorld* InWorld, cons
 	{
 		// todo_pcg: Fine-grained invalidation based on bounds overlap tests did not trivially work on first attempt, improve debug tools/vis and retry.
 		CachedStreamingQueryResults.Empty(CachedStreamingQueryResults.Num());
+	}
+}
+
+void FPCGRuntimeGenScheduler::OnNetworkReplayScrub(UWorld* InWorld)
+{
+	if (Context.World != InWorld || !Subsystem)
+	{
+		return;
+	}
+
+	bSuspendedForReplayScrub = true;
+
+	UE_LOG(LogPCG, Verbose, TEXT("RuntimeGen scheduler suspended for network replay scrub."));
+
+	// During a network replay scrub, all partition actors will be destroyed. Walk the proper unregistration
+	// path for every runtime-gen execution source so that the scheduler's internal state is fully cleaned up.
+	for (IPCGGraphExecutionSource* ExecutionSource : Subsystem->GetAllRegisteredExecutionSources())
+	{
+		if (ExecutionSource && ExecutionSource->GetExecutionState().IsManagedByRuntimeGenSystem())
+		{
+			Subsystem->OnOriginalExecutionSourceUnregistered(ExecutionSource);
+		}
+	}
+
+	// The scrub will destroy all transient actors including pooled PAs. Clear our references so we don't hold stale pointers.
+	// The pool will be re-created on the next tick after the scrub completes. 
+	ResetPartitionActorPoolToSize(0);
+}
+
+void FPCGRuntimeGenScheduler::OnNetworkReplayScrubComplete(UWorld* InWorld)
+{
+	if (Context.World == InWorld)
+	{
+		bSuspendedForReplayScrub = false;
+	
+		UE_LOG(LogPCG, Verbose, TEXT("RuntimeGen scheduler resumed after network replay scrub."));
 	}
 }
 

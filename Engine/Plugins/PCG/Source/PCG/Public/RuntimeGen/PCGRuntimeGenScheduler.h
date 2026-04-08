@@ -224,6 +224,12 @@ private:
 	/** Called on world streaming events. */
 	void OnLevelStreamingStateChanged(UWorld* InWorld, const ULevelStreaming* InLevelStreaming, ULevel* InLevelIfLoaded, ELevelStreamingState InPreviousState, ELevelStreamingState InNewState);
 
+	/** Called before network replay scrub. Unregisters all runtime-gen execution sources and suspends ticking. */
+	void OnNetworkReplayScrub(UWorld* InWorld);
+
+	/** Called after network replay scrub completes. Resumes ticking so sources can re-register naturally. */
+	void OnNetworkReplayScrubComplete(UWorld* InWorld);
+
 	/** Cleanup a local execution source along with its partition actor if it exists. */
 	void CleanupLocalSource(APCGPartitionActor* InPartitionActor, IPCGGraphExecutionSource* InLocalSource);
 
@@ -286,6 +292,9 @@ private:
 
 	/** Requests to flush all actors are deferred so they can be handled at a known time during tick. */
 	bool bActorFlushRequested = false;
+
+	/** True while a network replay scrub is in progress. Prevents ticking until scrub completes. */
+	bool bSuspendedForReplayScrub = false;
 
 	/** Setting up a PA calls APCGPartitionActor::AddGraphInstance which later calls RefreshComponent, which can create
 	* an infinite refresh loop. To break this loop we write the OC pointer to this variable, and if Refresh gets called for
