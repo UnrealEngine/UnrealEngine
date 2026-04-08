@@ -2,15 +2,15 @@
 
 #include "Modifiers/AvaTranslucentPriorityModifier.h"
 
-#include "EngineUtils.h"
 #include "Camera/CameraActor.h"
 #include "Camera/CameraComponent.h"
 #include "Components/PrimitiveComponent.h"
-#include "EngineUtils.h"
 #include "Engine/RendererSettings.h"
+#include "EngineUtils.h"
 #include "Framework/AvaGameInstance.h"
 #include "GameFramework/Actor.h"
 #include "Modifiers/ActorModifierCoreBase.h"
+#include "Modifiers/ActorModifierRenderStateDirtyEvent.h"
 #include "Shared/AvaTranslucentPriorityModifierShared.h"
 
 #if WITH_EDITOR
@@ -163,6 +163,8 @@ void UAvaTranslucentPriorityModifier::Apply()
 				if (UPrimitiveComponent* const Component = SortedComponentState.PrimitiveComponent)
 				{
 					LastSortPriorities.Add(Component, TranslucentSortPriority);
+					
+					UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::TranslucencyPriority);
 					Component->SetTranslucentSortPriority(TranslucentSortPriority);
 
 					TranslucentSortPriority += GlobalStep;
@@ -198,6 +200,8 @@ void UAvaTranslucentPriorityModifier::Apply()
 			if (SortedComponentState.Modifier == this)
 			{
 				LastSortPriorities.Add(Component, TranslucentSortPriority);
+
+				UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::TranslucencyPriority);
 				Component->SetTranslucentSortPriority(TranslucentSortPriority);
 			}
 			// Another modifier handles this component
@@ -401,6 +405,12 @@ void UAvaTranslucentPriorityModifier::OnSceneTreeTrackedActorRearranged(int32 In
 	{
 		MarkModifierDirty();
 	}
+}
+
+UE::ActorModifierCore::ERenderStateDirtyReason UAvaTranslucentPriorityModifier::GetRenderStateDirtyEventTypes() const
+{
+	return UE::ActorModifierCore::ERenderStateDirtyReason::TranslucencyPriority
+		| UE::ActorModifierCore::ERenderStateDirtyReason::SceneTree;
 }
 
 void UAvaTranslucentPriorityModifier::OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent)

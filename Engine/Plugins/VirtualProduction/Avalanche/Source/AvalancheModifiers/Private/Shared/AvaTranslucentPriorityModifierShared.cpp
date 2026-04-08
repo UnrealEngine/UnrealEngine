@@ -9,6 +9,7 @@
 #include "Camera/CameraComponent.h"
 #include "Framework/AvaGameInstance.h"
 #include "IAvaSceneInterface.h"
+#include "Modifiers/ActorModifierRenderStateDirtyEvent.h"
 #include "Modifiers/AvaTranslucentPriorityModifier.h"
 #include "Version/AvaTranslucentPriorityModifierVersion.h"
 
@@ -352,6 +353,7 @@ void FAvaTranslucentPriorityModifierComponentState::Restore() const
 {
 	if (PrimitiveComponent)
 	{
+		UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::TranslucencyPriority);
 		PrimitiveComponent->SetTranslucentSortPriority(SortPriority);
 	}
 }

@@ -25,6 +25,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Modifiers/ActorModifierCoreStack.h"
+#include "Modifiers/ActorModifierRenderStateDirtyEvent.h"
 #include "Modifiers/Utilities/ActorModifierCoreUtilities.h"
 
 #if WITH_EDITOR
@@ -254,6 +255,8 @@ bool UAvaMask2DReadModifier::ApplyRead(TNotNull<UObject*> InMaterialContainer, T
 
 void UAvaMask2DReadModifier::ApplyMaskState(const UE::Ava::FMaterialBridgeWriteSlotContext& InContext, UE::Ava::FMaterialBridgeWriteSlot& InSlot, const FAvaMask2DMaskState& InMaskState)
 {
+	UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Material);
+
 	// Request the container to support the current blend mode.
 	// Do this first as the slot material could change from this request.
 	FAvaMaterialBridgeBlendModeFeature BlendModeFeature;
@@ -403,6 +406,7 @@ void UAvaMask2DReadModifier::RestorePreState()
 		// Actors have a built-in bridge so there should always be a valid material bridge found
 		if (ensureMsgf(MaterialBridge, TEXT("Could not find a valid material bridge for actor of type '%s'!"), *GetNameSafe(Pair.Key->GetClass())))
 		{
+			UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Material);
 			MaterialBridge->ApplyState(UE::Ava::FMaterialBridgeApplyStateContext(Pair.Key), Pair.Value, /*Options*/{});
 		}
 	}

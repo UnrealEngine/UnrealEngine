@@ -1,0 +1,31 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Delegates/Delegate.h"
+#include "Text3DTypes.h"
+
+#define UE_API TEXT3D_API
+
+namespace UE::Text3D
+{
+
+struct UE_INTERNAL FText3DBuildContext
+{
+	/** The current flag to update in the renderer */
+	EText3DRendererFlags CurrentFlag = EText3DRendererFlags::None;
+};
+
+/** Called before the Text3D renderer update */
+void BroadcastPreRendererUpdate(const FText3DBuildContext& InBuildContext);
+/** Called after the Text3D renderer update */
+void BroadcastPostRendererUpdate(const FText3DBuildContext& InBuildContext);
+
+/** Delegate called before the Text3D renderer update */
+UE_INTERNAL UE_API TMulticastDelegateRegistration<void(const FText3DBuildContext&)>& OnText3DPreRendererUpdate();
+/** Delegate called after the Text3D renderer update */
+UE_INTERNAL UE_API TMulticastDelegateRegistration<void(const FText3DBuildContext&)>& OnText3DPostRendererUpdate();
+
+} // UE::Text3D
+
+#undef UE_API

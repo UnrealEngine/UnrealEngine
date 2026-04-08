@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Modifiers/ActorModifierCoreExtension.h"
+#include "Modifiers/ActorModifierRenderStateDirtyEvent.h"
 #include "UObject/WeakInterfacePtr.h"
 #include "ActorModifierRenderStateUpdateExtension.generated.h"
 
@@ -21,6 +22,15 @@ class IActorModifierRenderStateUpdateHandler
 	GENERATED_BODY()
 
 public:
+	/** 
+	 * Returns the relevant render state dirty event types relevant to this handler 
+	 * Defaults to all for legacy
+	 */
+	virtual UE::ActorModifierCore::ERenderStateDirtyReason GetRenderStateDirtyEventTypes() const
+	{
+		return UE::ActorModifierCore::ERenderStateDirtyReason::All;
+	}
+
 	/** Callback when a render state actor in this world changes */
 	virtual void OnRenderStateUpdated(AActor* InActor, UActorComponent* InComponent) = 0;
 
@@ -36,7 +46,7 @@ class FActorModifierRenderStateUpdateExtension : public FActorModifierCoreExtens
 {
 
 public:
-	ACTORMODIFIER_API explicit FActorModifierRenderStateUpdateExtension(IActorModifierRenderStateUpdateHandler* InExtensionHandler);
+	ACTORMODIFIER_API explicit FActorModifierRenderStateUpdateExtension(TNotNull<IActorModifierRenderStateUpdateHandler*> InExtensionHandler);
 
 	/** Adds an actor to track for visibility */
 	ACTORMODIFIER_API void TrackActorVisibility(AActor* InActor);
@@ -68,4 +78,7 @@ private:
 	TWeakInterfacePtr<IActorModifierRenderStateUpdateHandler> ExtensionHandlerWeak;
 
 	TMap<TWeakObjectPtr<AActor>, bool> TrackedActorsVisibility;
+
+	/** The render state dirty reasons that are relevant to this extension */
+	UE::ActorModifierCore::ERenderStateDirtyReason RelevantReasons;
 };

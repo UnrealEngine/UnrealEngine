@@ -24,7 +24,8 @@ public class AvalancheText : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
-				"Avalanche"
+				"ActorModifierCore",
+				"Avalanche",
 			}
 		);
 

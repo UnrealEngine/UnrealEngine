@@ -6,6 +6,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Modifiers/ActorModifierRenderStateDirtyEvent.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Utilities/ActorModifierActorUtils.h"
 
@@ -151,6 +152,15 @@ void FActorModifierSceneTreeUpdateExtension::OnRefreshTrackedActors(AActor* InAc
 
 void FActorModifierSceneTreeUpdateExtension::OnRenderStateDirty(UActorComponent& InComponent)
 {
+	// Scene tree update is only concerned with scene tree / visibility changes
+	constexpr UE::ActorModifierCore::ERenderStateDirtyReason RelevantReasons = UE::ActorModifierCore::ERenderStateDirtyReason::Visibility 
+		| UE::ActorModifierCore::ERenderStateDirtyReason::SceneTree;
+
+	if (!UE::ActorModifierCore::IsRenderStateDirtyReasonPresent(RelevantReasons))
+	{
+		return;
+	}
+
 	AActor* OwningActor = InComponent.GetOwner();
 	if (!IsValid(OwningActor))
 	{

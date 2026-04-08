@@ -14,6 +14,7 @@
 #include "Logs/Text3DLogs.h"
 #include "Settings/Text3DProjectSettings.h"
 #include "Text3DComponent.h"
+#include "Text3DDelegates.h"
 
 #if WITH_EDITOR
 void UText3DRendererBase::BindDebugDelegate()
@@ -96,7 +97,14 @@ void UText3DRendererBase::Update(const UE::Text3D::Renderer::FUpdateParameters& 
 {
 	if (bInitialized)
 	{
+		const UE::Text3D::FText3DBuildContext BuildContext
+			{
+				.CurrentFlag = InParameters.CurrentFlag
+			};
+
+		UE::Text3D::BroadcastPreRendererUpdate(BuildContext);
 		OnUpdate(InParameters);
+		UE::Text3D::BroadcastPostRendererUpdate(BuildContext);
 	}
 }
 

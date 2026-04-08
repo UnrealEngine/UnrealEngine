@@ -5,13 +5,14 @@
 #include "Components/PrimitiveComponent.h"
 #include "Containers/Ticker.h"
 #include "Modifiers/ActorModifierCoreBase.h"
+#include "Modifiers/ActorModifierRenderStateDirtyEvent.h"
 #include "Subsystems/ActorModifierCoreSubsystem.h"
 #include "Utilities/ActorModifierActorUtils.h"
 
-FActorModifierRenderStateUpdateExtension::FActorModifierRenderStateUpdateExtension(IActorModifierRenderStateUpdateHandler* InExtensionHandler)
+FActorModifierRenderStateUpdateExtension::FActorModifierRenderStateUpdateExtension(TNotNull<IActorModifierRenderStateUpdateHandler*> InExtensionHandler)
 	: ExtensionHandlerWeak(InExtensionHandler)
+	, RelevantReasons(InExtensionHandler->GetRenderStateDirtyEventTypes())
 {
-	check(InExtensionHandler);
 }
 
 void FActorModifierRenderStateUpdateExtension::TrackActorVisibility(AActor* InActor)
@@ -96,6 +97,11 @@ void FActorModifierRenderStateUpdateExtension::OnExtensionDisabled(EActorModifie
 
 void FActorModifierRenderStateUpdateExtension::OnRenderStateDirty(UActorComponent& InComponent)
 {
+	if (!UE::ActorModifierCore::IsRenderStateDirtyReasonPresent(RelevantReasons))
+	{
+		return;
+	}
+
 	const AActor* ModifierActor = GetModifierActor();
 	AActor* ActorDirty = InComponent.GetOwner();
 
@@ -120,7 +126,9 @@ void FActorModifierRenderStateUpdateExtension::OnRenderStateDirty(UActorComponen
 		HandlerInterface->OnRenderStateUpdated(ActorDirty, &InComponent);
 	}
 
-	if (!TrackedActorsVisibility.Contains(ActorDirty))
+	// Skip if render state is not relevant or not tracking the actor
+	if (!UE::ActorModifierCore::IsRenderStateDirtyReasonPresent(UE::ActorModifierCore::ERenderStateDirtyReason::Visibility)
+		|| !TrackedActorsVisibility.Contains(ActorDirty))
 	{
 		return;
 	}

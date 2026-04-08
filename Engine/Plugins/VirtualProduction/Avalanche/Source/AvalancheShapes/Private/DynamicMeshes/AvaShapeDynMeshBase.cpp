@@ -7,12 +7,12 @@
 #include "AvaSceneSubsystem.h"
 #include "AvaShapeActor.h"
 #include "AvaShapeBuildSystem.h"
-#include "DynamicMeshMikkTWrapper.h"
 #include "Components/DynamicMeshComponent.h"
 #include "Containers/Ticker.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/MeshTransforms.h"
+#include "DynamicMeshMikkTWrapper.h"
 #include "DynamicMeshes/AvaShape2DDynMeshBase.h"
 #include "Engine/StaticMesh.h"
 #include "Framework/AvaGizmoComponent.h"
@@ -26,6 +26,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Modifiers/ActorModifierCoreStack.h"
+#include "Modifiers/ActorModifierRenderStateDirtyEvent.h"
 #include "Modules/ModuleManager.h"
 #include "Parameterization/DynamicMeshUVEditor.h"
 #include "PhysicsEngine/AggregateGeom.h"
@@ -417,6 +418,8 @@ void UAvaShapeDynamicMeshBase::PostUpdateMesh()
 			MeshMaterial = GetMaterial(ShapeMesh.GetMeshIndex());
 			UpdateBaseMaterial();
 		}
+
+		UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Material | UE::ActorModifierCore::ERenderStateDirtyReason::Geometry);
 
 		if (MeshIndex != INDEX_NONE)
 		{
@@ -2708,6 +2711,7 @@ void UAvaShapeDynamicMeshBase::MarkMeshRenderStateDirty() const
 {
 	if (UDynamicMeshComponent* MeshComponent = GetShapeMeshComponent())
 	{
+		UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Material);
 		MeshComponent->MarkRenderStateDirty();
 	}
 }

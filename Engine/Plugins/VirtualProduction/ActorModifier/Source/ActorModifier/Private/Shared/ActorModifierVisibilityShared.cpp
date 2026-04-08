@@ -3,6 +3,7 @@
 #include "Shared/ActorModifierVisibilityShared.h"
 
 #include "GameFramework/Actor.h"
+#include "Modifiers/ActorModifierRenderStateDirtyEvent.h"
 
 void FActorModifierVisibilitySharedModifierState::Save(const AActor* InActor)
 {
@@ -10,6 +11,7 @@ void FActorModifierVisibilitySharedModifierState::Save(const AActor* InActor)
 	{
 		if (InActor)
 		{
+			UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Visibility);
 #if WITH_EDITOR
 			bActorHiddenInEditor = InActor->IsTemporarilyHiddenInEditor();
 #endif
@@ -24,6 +26,7 @@ void FActorModifierVisibilitySharedModifierState::Restore(AActor* InActor) const
 	{
 		if (InActor)
 		{
+			UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Visibility);
 #if WITH_EDITOR
 			InActor->SetIsTemporarilyHiddenInEditor(bActorHiddenInEditor);
 #endif
@@ -47,6 +50,7 @@ void FActorModifierVisibilitySharedActorState::Restore() const
 {
 	if (AActor* Actor = ActorWeak.Get())
 	{
+		UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Visibility);
 #if WITH_EDITOR
 		Actor->SetIsTemporarilyHiddenInEditor(bActorHiddenInEditor);
 #endif
@@ -140,6 +144,8 @@ void UActorModifierVisibilityShared::SetActorsVisibility(UActorModifierCoreBase*
 		}
 		
 		SaveActorState(InModifierContext, Actor);
+
+		UE::ActorModifierCore::FRenderStateDirtyReasonScope Scope(UE::ActorModifierCore::ERenderStateDirtyReason::Visibility);
 
 #if WITH_EDITOR
 		if (EnumHasAnyFlags(InActorVisibility, EActorModifierVisibilityActor::Editor))
