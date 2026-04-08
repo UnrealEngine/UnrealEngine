@@ -5,6 +5,7 @@
 #include "Dataflow/DataflowNodeFactory.h"
 #include "Dataflow/DataflowNodeColorsRegistry.h"
 #include "Dataflow/Interfaces/DataflowPhysicsSolver.h"
+#include "Dataflow/RigidPhysicsDataflowNodes.h"
 
 #include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidScene.h"
@@ -32,6 +33,7 @@ namespace UE::Dataflow
 
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FAdvanceRigidPhysicsSolverDataflowNode);
 		DATAFLOW_NODE_REGISTER_CREATION_FACTORY(FSceneSimulationTerminalDataflowNode);
+		RegisterRigidPhysicsDataflowSimulationNodes();
 #endif
 		
 		static constexpr FLinearColor CDefaultNodeBodyTintColor = FLinearColor(0.f, 0.f, 0.0f, 0.5f);

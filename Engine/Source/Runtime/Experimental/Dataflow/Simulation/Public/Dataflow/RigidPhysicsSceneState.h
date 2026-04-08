@@ -17,7 +17,6 @@ struct FRigidPhysicsSceneDataflowState
 	GENERATED_BODY()
 public:
 #if UE_RIGIDPHYSICS_API_ENABLED
-	TSharedPtr<UE::Physics::IRigidFactory> Factory;
 	UE::Physics::FRigidSceneHandle Handle;
 #endif
 };

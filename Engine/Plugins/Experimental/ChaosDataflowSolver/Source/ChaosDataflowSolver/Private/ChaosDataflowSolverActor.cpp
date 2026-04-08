@@ -19,6 +19,7 @@
 #include "RigidPhysics/RigidBody.h"
 #include "RigidPhysics/RigidContext.h"
 #include "RigidPhysics/RigidModifier.h"
+#include "RigidPhysics/RigidPhysicsService.h"
 #include "RigidPhysics/RigidScene.h"
 #include "RigidAssetUserData.h"
 
@@ -74,10 +75,8 @@ void AChaosDataflowSolverActor::EndPlay(const EEndPlayReason::Type ReasonEnd)
 				RegisteredComponents.Empty();
 			}
 
-			if (State->Factory)
-			{
-				State->Factory->DestroyScene(State->Handle);
-			}
+			UE::Physics::FRigidPhysicsService& Service = UE::Physics::FRigidPhysicsService::GetInstance();
+			Service.DestroyScene(State->Handle);
 		}
 	}
 #endif
