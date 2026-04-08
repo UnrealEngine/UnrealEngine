@@ -125,6 +125,14 @@ private:
 
 	Chaos::FPBDJointSettings JointSettings;
 
+	// Whether the physics simulation runs asynchronously with a fixed timestep.
+	// Cached from the simulation at registration time; used only when recording LastChangeTime reference points.
+	bool bIsUsingAsyncPhysics = true;
+
+	// Builds the FMoverTime reference point to store when a change occurs (start of the current frame).
+	// Sets FrameCount in fixed-dt (async) mode, leaves it INDEX_NONE in variable-dt (non-async) mode.
+	FMoverTime MakeChangeTime(const FMoverTimeStep& TimeStep) const;
+
 	/** True to draw debug lines for the aggregate path resulting from all the patterns in the path (i.e. the path that will actually be followed in game) */
 	UPROPERTY(EditAnywhere, Category = "Pathed Movement Mode|Debug")
 	bool bDebugDrawAggregatePath = true;

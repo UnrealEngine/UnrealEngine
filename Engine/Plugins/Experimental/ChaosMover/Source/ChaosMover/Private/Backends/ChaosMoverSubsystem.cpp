@@ -213,7 +213,7 @@ FMoverTimeStep UChaosMoverSubsystem::GetMoverTimeStep() const
 					TimeStep.StepMs = FMath::Clamp(World->GetDeltaSeconds(), Solver->GetMinDeltaTime_External(), Solver->GetMaxDeltaTime_External()) * 1000.0f;
 				}
 
-				TimeStep.ServerFrame += GetNetworkPhysicsTickOffset();;
+				TimeStep.ServerFrame += GetNetworkPhysicsTickOffset();
 			}
 		}
 	}

@@ -97,6 +97,7 @@ public:
 	CHAOSMOVER_API bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
 
 	ENetRole GetLocalRole() const { return OwnerLocalRole; }
+	bool IsUsingAsyncPhysics() const { return bIsUsingAsyncPhysics; }
 
 	CHAOSMOVER_API bool ShouldResim() const;
 
@@ -116,6 +117,7 @@ public:
 		Chaos::FConstPhysicsObjectHandle PhysicsObject = nullptr;
 		Chaos::FPhysicsSolver* Solver = nullptr;
 		UWorld* World = nullptr;
+		bool bIsUsingAsyncPhysics = true;
 	};
 
 	CHAOSMOVER_API void Init(const FInitParams& InitParams);
@@ -256,6 +258,7 @@ private:
 
 	bool bInputCmdOverridden = false;
 	bool bSyncStateOverridden = false;
+	bool bIsUsingAsyncPhysics = true;
 
 	int32 InternalServerFrame = 0;
 

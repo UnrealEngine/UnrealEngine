@@ -62,6 +62,12 @@ struct FChaosMutablePathedMovementProperties
  * Frame inputs for all pathed movement
  * Any property that can change during game time must be delivered in this way, only immutable properties can be safely
  * referenced directly on the object they come from (usually the movement mode)
+ *
+ * NOTE: MovementStartFrame and LastChangeFrame use integer frame numbers for scheduling and ordering.
+ * This is correct in async (fixed-dt) mode, where both server and client share the same synchronized frame counter.
+ * In non-async (variable-dt) mode, frame numbers are a local monotonic counter and are NOT synchronized across
+ * endpoints. The current implicit assumption is: networked => fixed-dt, variable-dt => standalone only.
+ * To support variable-dt networking properly, these fields would need to become FMoverTime.
  */
 USTRUCT()
 struct FChaosPathedMovementInputs : public FMoverDataStructBase
@@ -103,11 +109,14 @@ struct FChaosPathedMovementState : public FMoverDataStructBase
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
 	float LastChangePathProgress = 0.0f;
 
-	// The frame at which the last change in movement properties has occurred. @see LastChangePathProgress
+	// The time at which the last change in movement properties occurred (set to the start of that frame).
+	// FrameCount is valid in fixed-dt (async) mode; TimeMs is valid in variable-dt (non-async) mode.
+	// @see LastChangePathProgress, FMoverTime::ElapsedSecondsTo
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
-	int32 LastChangeFrame = INDEX_NONE;
+	FMoverTime LastChangeTime;
 
-	/** The frame at which we last started playing, or INDEX_NONE if we were never playing */
+	/** The frame at which we last started playing, or INDEX_NONE if we were never playing.
+	 *  Used to order start requests against MovementStartFrame from inputs. See note on FChaosPathedMovementInputs. */
 	UPROPERTY(VisibleAnywhere, Category = ChaosMover)
 	int32 LatestMovementStartFrame = INDEX_NONE;
 

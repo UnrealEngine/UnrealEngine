@@ -122,6 +122,7 @@ void UChaosMoverSimulation::Init(const FInitParams& InitParams)
 	PhysicsObject = InitParams.PhysicsObject;
 	Solver = InitParams.Solver;
 	World = InitParams.World;
+	bIsUsingAsyncPhysics = InitParams.bIsUsingAsyncPhysics;
 
 	CurrentSyncState = InitParams.InitialSyncState;
 
@@ -471,7 +472,6 @@ void UChaosMoverSimulation::SimulationTick(const FMoverSimContext& SimContext, c
 
 		RollbackBlackboard->EndSimulationFrame();
 	}
-
 }
 
 bool UChaosMoverSimulation::ShouldResim() const

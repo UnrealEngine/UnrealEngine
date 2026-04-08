@@ -36,9 +36,22 @@ void UChaosPathedMovementMode::OnRegistered(const FName ModeName, const FMoverSi
 
 	Super::OnRegistered(ModeName, SimContext);
 
+	if (const UChaosMoverSimulation* Sim = GetSimulation())
+	{
+		bIsUsingAsyncPhysics = Sim->IsUsingAsyncPhysics();
+	}
+
 	InitializePath();
 
 	ImmediatePhysics::UpdateJointSettingsFromConstraintProfile(JointConstraintProperties, JointSettings);
+}
+
+FMoverTime UChaosPathedMovementMode::MakeChangeTime(const FMoverTimeStep& TimeStep) const
+{
+	FMoverTime T;
+	T.FrameCount = bIsUsingAsyncPhysics ? TimeStep.ServerFrame : INDEX_NONE;
+	T.TimeMs = TimeStep.BaseSimTimeMs;
+	return T;
 }
 
 bool UChaosPathedMovementMode::ShouldUseConstraint() const
@@ -79,16 +92,15 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 	// We initialize the output movement state from the previous movement state
 	OutputPathedMovemenState = PreviousMoveState;
 
-	// Compute the current path progress before we modify movement properties or update LastChangeFrame 
+	// Compute the current path progress before we modify movement properties or update LastChangeTime
 	float CurrentPathProgress = PreviousMoveState.LastChangePathProgress;
 	if (PreviousProperties.bWantsToPlay && !PreviousMoveState.bHasFinished)
 	{
-		const float FrameDuration = Params.TimeStep.StepMs * 0.001f;
-		const int32 PreviousLastChangeFrame = (PreviousMoveState.LastChangeFrame != INDEX_NONE) ? PreviousMoveState.LastChangeFrame : 0;
-		const int32 FramesSinceLastChange = Params.TimeStep.ServerFrame - PreviousMoveState.LastChangeFrame;
 		const float PlaybackSpeed = (OneWayPlaybackDuration >= 0.0f) ? (1.0f / OneWayPlaybackDuration) : 0.0f;
 		const float PreviousDirection = PreviousMoveState.bIsPathProgressionIncreasing ? 1.0f : -1.0f;
-		CurrentPathProgress += FramesSinceLastChange * (PreviousDirection * FrameDuration * PlaybackSpeed);
+		const double FrameDt = Params.TimeStep.StepMs * 0.001;
+		const double Elapsed = PreviousMoveState.LastChangeTime.ElapsedSecondsTo(Params.TimeStep.ToStartTime(), FrameDt);
+		CurrentPathProgress += (float)(Elapsed * PreviousDirection * PlaybackSpeed);
 	}
 	
 	bool bReceivedNewStartRequest = false;
@@ -109,7 +121,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 		// This is all that should be needed to be able to compute path progress for future frames, until movement properties change again
 		// From now on all frame differences should be using these values and not the ones in PreviousMoveState
 		OutputPathedMovemenState.LastChangePathProgress = CurrentPathProgress;
-		OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
+		OutputPathedMovemenState.LastChangeTime = MakeChangeTime(Params.TimeStep);
 
 		bReceivedNewStartRequest = OutputPathedMovemenState.PropertiesInEffect.bWantsToPlay
 			&& (!PreviousProperties.bWantsToPlay
@@ -158,11 +170,11 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 	float NewPathProgress = CurrentPathProgress;
 	if (CurrentProperties.bWantsToPlay && (!PreviousMoveState.bHasFinished || bReceivedNewStartRequest))
 	{
-		const float FrameDuration = Params.TimeStep.StepMs * 0.001f;
 		const float PlaybackSpeed = (OneWayPlaybackDuration >= 0.0f) ? (1.0f / FMath::Max(OneWayPlaybackDuration, SMALL_NUMBER)) : 0.0f;
 		const float Direction = OutputPathedMovemenState.bIsPathProgressionIncreasing ? 1.0f : -1.0f;
-		const int32 NumFramesSinceLastChange = (Params.TimeStep.ServerFrame - OutputPathedMovemenState.LastChangeFrame) + 1;
-		NewPathProgress = OutputPathedMovemenState.LastChangePathProgress + NumFramesSinceLastChange * (Direction * PlaybackSpeed * FrameDuration);
+		const double FrameDt = Params.TimeStep.StepMs * 0.001;
+		const double Elapsed = OutputPathedMovemenState.LastChangeTime.ElapsedSecondsTo(Params.TimeStep.ToNextTime(), FrameDt);
+		NewPathProgress = OutputPathedMovemenState.LastChangePathProgress + (float)(Elapsed * Direction * PlaybackSpeed);
 
 		if (CurrentProperties.bWantsOneWayPlayback)
 		{
@@ -176,7 +188,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 						NewPathProgress = FMath::Fmod(NewPathProgress, 1.0f);
 						bJustRestarted = true;
 						OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
-						OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
+						OutputPathedMovemenState.LastChangeTime = MakeChangeTime(Params.TimeStep);
 					}
 					else
 					{
@@ -184,7 +196,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 						bHasJustFinished = true;
 						OutputPathedMovemenState.bHasFinished = true;
 						OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
-						OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
+						OutputPathedMovemenState.LastChangeTime = MakeChangeTime(Params.TimeStep);
 					}
 				}
 			}
@@ -197,7 +209,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 						NewPathProgress = 1.0f - FMath::Fmod(-NewPathProgress, 1.0f);
 						bJustRestarted = true;
 						OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
-						OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
+						OutputPathedMovemenState.LastChangeTime = MakeChangeTime(Params.TimeStep);
 					}
 					else
 					{
@@ -205,7 +217,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 						bHasJustFinished = true;
 						OutputPathedMovemenState.bHasFinished = true;
 						OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
-						OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
+						OutputPathedMovemenState.LastChangeTime = MakeChangeTime(Params.TimeStep);
 					}
 				}
 			}
@@ -221,7 +233,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 					NewPathProgress = 1.0f - FMath::Fmod(NewPathProgress, 1.0f);
 					bHasJustBounced = true;
 					OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
-					OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
+					OutputPathedMovemenState.LastChangeTime = MakeChangeTime(Params.TimeStep);
 				}
 				else
 				{
@@ -229,7 +241,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 					bHasJustFinished = true;
 					OutputPathedMovemenState.bHasFinished = true;
 					OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
-					OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
+					OutputPathedMovemenState.LastChangeTime = MakeChangeTime(Params.TimeStep);
 				}
 			}
 			else if (!OutputPathedMovemenState.bIsPathProgressionIncreasing && NewPathProgress <= 0.0f)
@@ -240,7 +252,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 					bHasJustBounced = true;
 					OutputPathedMovemenState.bIsPathProgressionIncreasing = true;
 					OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
-					OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
+					OutputPathedMovemenState.LastChangeTime = MakeChangeTime(Params.TimeStep);
 				}
 				else
 				{
@@ -248,7 +260,7 @@ void UChaosPathedMovementMode::SimulationTick_Implementation(const FSimulationTi
 					bHasJustFinished = true;
 					OutputPathedMovemenState.bHasFinished = true;
 					OutputPathedMovemenState.LastChangePathProgress = NewPathProgress;
-					OutputPathedMovemenState.LastChangeFrame = Params.TimeStep.ServerFrame;
+					OutputPathedMovemenState.LastChangeTime = MakeChangeTime(Params.TimeStep);
 				}
 			}
 		}

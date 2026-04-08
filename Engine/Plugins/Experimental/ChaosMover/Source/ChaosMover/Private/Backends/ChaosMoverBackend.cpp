@@ -65,6 +65,11 @@ void UChaosMoverBackendComponent::InitializeComponent()
 
 	if (UWorld* World = GetWorld(); World && World->IsGameWorld())
 	{
+		if (const Chaos::FPhysicsSolver* Solver = GetPhysicsSolver())
+		{
+			bIsUsingAsyncPhysics = Solver->IsUsingAsyncResults();
+		}
+
 		UMoverComponent& MoverComp = GetMoverComponent();
 
 		Simulation = NewObject<UChaosMoverSimulation>(GetOwner(), SimulationClass, TEXT("ChaosMoverSimulation"), RF_Transient);
@@ -88,7 +93,7 @@ void UChaosMoverBackendComponent::InitializeComponent()
 			{
 				NetworkPhysicsComponent->InitializeComponent();
 			}
-			NetworkPhysicsComponent->Activate(true);
+			NetworkPhysicsComponent->Activate(/* bReset = */ true);
 
 			// Register network data for recording and rewind/resim
 			NetworkPhysicsComponent->CreateDataHistory<UE::ChaosMover::FNetworkDataTraits>(this);
@@ -333,6 +338,7 @@ void UChaosMoverBackendComponent::InitSimulation()
 	Params.PhysicsObject = GetPhysicsObject();
 	Params.Solver = GetPhysicsSolver();
 	Params.World = GetWorld();
+	Params.bIsUsingAsyncPhysics = bIsUsingAsyncPhysics;
 	
 	SimOutputRecord.Clear();
 
@@ -477,12 +483,12 @@ FMoverTime UChaosMoverBackendComponent::GetScheduledNetworkTime(const FMoverTime
 
 bool UChaosMoverBackendComponent::IsAsync() const
 {
-	return true;
+	return bIsUsingAsyncPhysics;
 }
 
 bool UChaosMoverBackendComponent::IsFixedDt() const
 {
-	return true;
+	return bIsUsingAsyncPhysics;
 }
 
 bool UChaosMoverBackendComponent::ShouldResim() const
