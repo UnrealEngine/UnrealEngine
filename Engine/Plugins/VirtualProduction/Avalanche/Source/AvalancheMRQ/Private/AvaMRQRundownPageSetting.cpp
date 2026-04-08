@@ -111,7 +111,7 @@ void UAvaMRQRundownPageSetting::SetupForPipelineImpl(UMoviePipeline* InPipeline)
 	URemoteControlPreset* RemoteControlPreset = Scene->GetRemoteControlPreset();
 	if (!RemoteControlPreset)
 	{
-		UE_LOG(LogAvaMRQSequenceData, Error
+		UE_CLOG(Scene->IsRemoteControlPresetExpectedToBePresent(), LogAvaMRQSequenceData, Error
 			, TEXT("A Remote Control Preset was not found in the provided World '%s'.")
 			, *World->GetFullName());
 		return;

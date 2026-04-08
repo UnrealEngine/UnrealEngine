@@ -279,15 +279,19 @@ EAvaPlayableCommandResult UAvaPlayable::UpdateRemoteControlCommand(const TShared
 	{
 		return EAvaPlayableCommandResult::ErrorDiscard;
 	}
-	
-	URemoteControlPreset* RemoteControlPreset = Scene->GetRemoteControlPreset();
-	
-	if (!IsValid(RemoteControlPreset))
+
+	URemoteControlPreset* const RemoteControlPreset = Scene->GetRemoteControlPreset();
+	if (!RemoteControlPreset)
 	{
-		UE_LOG(LogAvaPlayable, Error,
+		const bool bIsRemoteControlPresetExpectedToBePresent = Scene->IsRemoteControlPresetExpectedToBePresent();
+
+		UE_CLOG(bIsRemoteControlPresetExpectedToBePresent, LogAvaPlayable, Error,
 			TEXT("Remote Control command for asset \"%s\": Remote Control Preset is null."),
 			*GetSourceAssetPath().ToString());
-		return EAvaPlayableCommandResult::ErrorDiscard;
+
+		return bIsRemoteControlPresetExpectedToBePresent
+			? EAvaPlayableCommandResult::ErrorDiscard
+			: EAvaPlayableCommandResult::Executed;
 	}
 
 	using namespace UE::AvaPlayable::Private;

@@ -91,8 +91,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif
 
-	RemoteControlPreset = CreateDefaultSubobject<URemoteControlPreset>(TEXT("RemoteControlPreset"));
-
 #if WITH_EDITOR
 	if (!HasAnyFlags(EObjectFlags::RF_ClassDefaultObject))
 	{
@@ -170,6 +168,45 @@ ULevel* AAvaScene::GetSceneLevel() const
 IAvaSequencePlaybackObject* AAvaScene::GetPlaybackObject() const
 {
 	return GetScenePlayback();
+}
+
+URemoteControlPreset* AAvaScene::GetOrCreateRemoteControlPreset(bool bInCallModify)
+{
+	if (!RemoteControlPreset)
+	{
+		if (bInCallModify)
+		{
+			Modify();
+		}
+		RemoteControlPreset = NewObject<URemoteControlPreset>(this);
+		bRemoteControlPresetPresent = true;
+		FAvaRemoteControlUtils::RegisterRemoteControlPreset(RemoteControlPreset, /*bInEnsureUniqueId*/ true);
+	}
+	return RemoteControlPreset;
+}
+
+URemoteControlPreset* AAvaScene::GetRemoteControlPreset() const
+{
+	return RemoteControlPreset;
+}
+
+void AAvaScene::DestroyRemoteControlPreset(bool bInCallModify)
+{
+	if (RemoteControlPreset)
+	{
+		if (bInCallModify)
+		{
+			Modify();
+		}
+		FAvaRemoteControlUtils::UnregisterRemoteControlPreset(RemoteControlPreset);
+		RemoteControlPreset = nullptr;
+		bRemoteControlPresetPresent = false;
+	}
+}
+
+bool AAvaScene::IsRemoteControlPresetExpectedToBePresent() const
+{
+	return bRemoteControlPresetPresent;
 }
 
 UObject* AAvaScene::ToUObject()
@@ -312,6 +349,10 @@ void AAvaScene::OnValuesApplied_Implementation()
 void AAvaScene::PostActorCreated()
 {
 	Super::PostActorCreated();
+
+	// by default create an RC preset.
+	GetOrCreateRemoteControlPreset();
+
 	RegisterObjects();
 }
 
@@ -349,6 +390,12 @@ void AAvaScene::EndPlay(const EEndPlayReason::Type InEndPlayReason)
 void AAvaScene::PostLoad()
 {
 	Super::PostLoad();
+
+	if (RemoteControlPreset)
+	{
+		RemoteControlPreset->ClearFlags(RF_DefaultSubObject);
+	}
+
 	RegisterObjects();
 
 	if (AttributeContainer)
@@ -377,6 +424,16 @@ void AAvaScene::PostEditImport()
 	Super::PostEditImport();
 	RegisterObjects();
 }
+
+#if WITH_EDITOR
+void AAvaScene::PostEditUndo()
+{
+	Super::PostEditUndo();
+
+	// Ensure RC is registered
+	FAvaRemoteControlUtils::RegisterRemoteControlPreset(RemoteControlPreset, /*bInEnsureUniqueId*/ true);
+}
+#endif
 
 void AAvaScene::BeginDestroy()
 {

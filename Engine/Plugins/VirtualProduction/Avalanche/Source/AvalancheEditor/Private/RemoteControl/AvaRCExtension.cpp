@@ -7,6 +7,7 @@
 #include "IAvaSceneInterface.h"
 #include "IRemoteControlUIModule.h"
 #include "LevelEditor.h"
+#include "Misc/MessageDialog.h"
 #include "RemoteControlPreset.h"
 #include "RemoteControlTrackerComponent.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -24,7 +25,7 @@ URemoteControlPreset* FAvaRCExtension::GetRemoteControlPreset() const
 void FAvaRCExtension::Activate()
 {
 	RegisterSignatureCustomization();
-	OpenRemoteControlTab();
+	OpenRemoteControlTab(/*bCreateIfNotFound*/false);
 }
 
 void FAvaRCExtension::Deactivate()
@@ -46,13 +47,23 @@ void FAvaRCExtension::ExtendToolbarMenu(UToolMenu& InMenu)
 {
 	FToolMenuSection& Section = InMenu.FindOrAddSection(DefaultSectionName);
 
+	const FSlateIcon RemoteControlIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details");
+
 	FToolMenuEntry& Entry = Section.AddEntry(FToolMenuEntry::InitToolBarButton(TEXT("RemoteControlButton")
-		,  FExecuteAction::CreateSP(this, &FAvaRCExtension::OpenRemoteControlTab)
+		,  FExecuteAction::CreateSP(this, &FAvaRCExtension::OpenRemoteControlTab, /*bCreateIfNotFound*/true)
 		, LOCTEXT("RemoteControlLabel"  , "Remote Control")
 		, LOCTEXT("RemoteControlTooltip", "Opens the Remote Control Editor for the given Scene")
-		, FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Details")));
+		, RemoteControlIcon));
 
 	Entry.StyleNameOverride = "CalloutToolbar";
+
+	Section.AddEntry(FToolMenuEntry::InitComboButton(TEXT("RemoteControlComboButton")
+		, FUIAction()
+		, FNewToolMenuDelegate::CreateSP(this, &FAvaRCExtension::GenerateRemoteControlOptions)
+		, LOCTEXT("RemoteControlOptionsLabel", "Remote Control Options")
+		, LOCTEXT("RemoteControlOptionsTooltip", "Remote Control Options")
+		, RemoteControlIcon
+		, /*bSimpleComboBox*/true));
 }
 
 void FAvaRCExtension::OnSceneObjectChanged(UObject* InOldSceneObject, UObject* InNewSceneObject)
@@ -95,8 +106,38 @@ void FAvaRCExtension::OnSceneObjectChanged(UObject* InOldSceneObject, UObject* I
 	}
 }
 
-void FAvaRCExtension::OpenRemoteControlTab() const
+void FAvaRCExtension::OpenRemoteControlTab(bool bInCreateIfNotFound) const
 {
+	IAvaSceneInterface* const Scene = GetSceneObject<IAvaSceneInterface>();
+	if (!Scene)
+	{
+		return;
+	}
+
+	URemoteControlPreset* RemoteControlPreset = Scene->GetRemoteControlPreset();
+	if (!RemoteControlPreset)
+	{
+		if (!bInCreateIfNotFound)
+		{
+			return;
+		}
+
+		const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo
+			, LOCTEXT("CreateRCPresetMessage", "Remote Control Preset is not present in this level. Do you wish to create it?")
+			, LOCTEXT("CreateRCPresetTitle", "Create Remote Control Preset"));
+
+		if (Response != EAppReturnType::Yes)
+		{
+			return;
+		}
+
+		RemoteControlPreset = Scene->GetOrCreateRemoteControlPreset();
+		if (!RemoteControlPreset)
+		{
+			return;
+		}
+	}
+
 	TSharedPtr<IAvaEditor> Editor = GetEditor();
 	if (!Editor.IsValid())
 	{
@@ -109,12 +150,9 @@ void FAvaRCExtension::OpenRemoteControlTab() const
 		return;
 	}
 
-	if (URemoteControlPreset* const RemoteControlPreset = GetRemoteControlPreset())
-	{
-		UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
-		check(AssetEditorSubsystem);
-		AssetEditorSubsystem->OpenEditorForAsset(RemoteControlPreset, EToolkitMode::WorldCentric, ToolkitHost);
-	}
+	UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	check(AssetEditorSubsystem);
+	AssetEditorSubsystem->OpenEditorForAsset(RemoteControlPreset, EToolkitMode::WorldCentric, ToolkitHost);
 }
 
 void FAvaRCExtension::CloseRemoteControlTab() const
@@ -149,6 +187,46 @@ void FAvaRCExtension::UnregisterSignatureCustomization()
 	}
 
 	SignatureCustomization.Reset();
+}
+
+bool FAvaRCExtension::CanDeleteRemoteControlPreset() const
+{
+	return !!GetRemoteControlPreset();
+}
+
+void FAvaRCExtension::DeleteRemoteControlPreset()
+{
+	const EAppReturnType::Type Response = FMessageDialog::Open(EAppMsgType::YesNo
+		, LOCTEXT("DeleteRemoteControlMessage", "Do you wish to delete the Remote Control Preset? (experimental)")
+		, LOCTEXT("DeleteRemoteControlTitle", "Delete Remote Control Preset"));
+
+	if (Response != EAppReturnType::Yes)
+	{
+		return;
+	}
+
+	CloseRemoteControlTab();
+
+	if (IAvaSceneInterface* const Scene = GetSceneObject<IAvaSceneInterface>())
+	{
+		constexpr bool bCallModify = true;
+PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		Scene->DestroyRemoteControlPreset(bCallModify);
+PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	}
+}
+
+void FAvaRCExtension::GenerateRemoteControlOptions(UToolMenu* InMenu)
+{
+	FToolMenuSection& GeneralSection = InMenu->FindOrAddSection(TEXT("GeneralSection"), LOCTEXT("GeneralSectionLabel", "General"));
+
+	GeneralSection.AddMenuEntry(TEXT("DeleteRemoteControl")
+		, LOCTEXT("DeleteRemoteControlLabel", "Delete Remote Control (experimental)")
+		, LOCTEXT("DeleteRemoteControlTooltip", "Deletes the existing embedded Remote Control.")
+		, TAttribute<FSlateIcon>()
+		, FUIAction(FExecuteAction::CreateSP(this, &FAvaRCExtension::DeleteRemoteControlPreset)
+			, FCanExecuteAction::CreateSP(this, &FAvaRCExtension::CanDeleteRemoteControlPreset))
+		, EUserInterfaceActionType::Button);
 }
 
 #undef LOCTEXT_NAMESPACE
