@@ -283,7 +283,7 @@ private:
 	UPROPERTY(NonTransactional)
 	TObjectPtr<USkeletalMeshGeometrySelectionTransformTweaker> SelectionTransformTweaker;
 
-	bool bAllowGeometrySelection = true;
+	bool bSuspendGeometrySelection = false;
 
 	void InitializeGeometrySelectionSystems();
 
