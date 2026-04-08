@@ -234,8 +234,8 @@ namespace uba
 
 		if (IsRunningWine())
 		{
-			if (HMODULE wineDll = GetUbaWineModule())
-				SocketInitWine(logger, wineDll);
+			if (void* wineDll = GetUbaWineModule())
+				SocketInitWine(logger, (HMODULE)wineDll);
 			else
 				logger.Warning(TC("Failed to load UbaWine.dll.so (%s)"), LastErrorToText().data);
 
@@ -1690,7 +1690,7 @@ namespace uba
 
 		#if PLATFORM_WINDOWS
 		if (!GetTcpAutoTuning && IsRunningWine())
-			GetTcpAutoTuning = (decltype(GetTcpAutoTuning))GetProcAddress(GetUbaWineModule(), "GetTcpAutoTuning");
+			GetTcpAutoTuning = (decltype(GetTcpAutoTuning))GetProcAddress((HMODULE)GetUbaWineModule(), "GetTcpAutoTuning");
 		#else
 		GetTcpAutoTuning = UnixGetTcpAutoTuning;
 		#endif
@@ -2197,7 +2197,7 @@ namespace uba
 		#if 0
 		if (IsRunningWine())
 		{
-			static HMODULE wineDll = GetUbaWineModule();
+			static HMODULE wineDll = (HMODULE)GetUbaWineModule();
 			if (!wineDll)
 				return false;
 			using GetLinuxTcpInfoFunc = int WINAPI(Socket, void*, int*);

@@ -35,6 +35,6 @@ namespace uba
 
 	#if PLATFORM_WINDOWS
 	StringView GetUbaWineModulePath();
-	HMODULE GetUbaWineModule();
+	void* GetUbaWineModule();
 	#endif
 }

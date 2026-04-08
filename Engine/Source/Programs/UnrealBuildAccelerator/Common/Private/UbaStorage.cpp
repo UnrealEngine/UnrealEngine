@@ -1047,8 +1047,8 @@ namespace uba
 		if (info.sideStepWineForSharedMemory && IsRunningWine())
 		{
 			static FileMappingBackend wineBackend;
-			if (HMODULE h = GetUbaWineModule())
-				if (FileMapping_GetWineBackend(wineBackend, logger, h))
+			if (void* h = GetUbaWineModule())
+				if (FileMapping_GetWineBackend(wineBackend, logger, (HMODULE)h))
 				{
 					logger.Debug(TC("Using wine filemapping backend"));
 					return wineBackend;

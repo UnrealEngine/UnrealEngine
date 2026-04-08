@@ -613,7 +613,7 @@ namespace uba
 			}();
 		return sv;
 	}
-	HMODULE GetUbaWineModule()
+	void* GetUbaWineModule()
 	{
 		static HMODULE ubaWineModule = []()
 			{
