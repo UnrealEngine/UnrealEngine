@@ -527,7 +527,7 @@ void UEditorInteractiveToolsContext::Tick(FEditorViewportClient* ViewportClient,
 	
 	// This Tick() is called for every ViewportClient, however we only want to Tick the ToolManager and GizmoManager
 	// once, for the 'Active'/Focused Viewport, so early-out here
-	if (ViewportClient != EditorModeManager->GetFocusedViewportClient())
+	if (EditorModeManager && EditorModeManager->GetFocusedViewportClient() != ViewportClient)
 	{
 		return;
 	}
