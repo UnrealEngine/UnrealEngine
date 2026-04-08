@@ -6,48 +6,118 @@
 
 #include "PCGComponent.h"
 #include "PCGGraph.h"
+#include "PCGSettings.h"
 #include "Compute/Data/PCGProxyForGPUData.h"
 #include "Graph/PCGGraphExecutor.h"
 
 #include "ComputeWorkerInterface.h"
+#include "EngineUtils.h"
 #include "RenderingThread.h"
 #include "Components/BoxComponent.h"
 #include "ComputeFramework/ComputeFramework.h"
 #include "Containers/Ticker.h"
+#include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "HAL/PlatformProcess.h"
 #include "Misc/AutomationTest.h"
 
-bool PCGGPUTestCommon::ValidateSingleTaggedData(FAutomationTestBase* Test, const FPCGDataCollection& DataCollection, TFunctionRef<bool(const FPCGTaggedData&)> Validator)
+bool PCGGPUTestCommon::RunCPUGPUParityTest(FAutomationTestBase* Test, FBuildGraphFunc BuildGraph, FValidateFunc Validate, const FPCGGPUGraphTestRunnerConfig& RunnerConfig)
 {
-	if (!Test->TestEqual(TEXT("Data collection contains a single data item"), DataCollection.TaggedData.Num(), 1))
+	// CPU execution
+	FPCGGPUGraphTestRunner CPURunner(RunnerConfig);
+	FParityBuildResult CPUSetup = BuildGraph(CPURunner.Graph, CPURunner.TestWorld);
+
+	for (UPCGSettings* Settings : CPUSetup.GPUSettings)
+	{
+		// Explicitly disable GPU mode on the settings.
+		Settings->SetExecuteOnGPU(false);
+	}
+
+	TArray<FPCGDataCollection> CPUOutput;
+	if (!CPURunner.Execute({ Test, { CPUSetup.CollectNode } }, CPUOutput))
 	{
 		return false;
 	}
-	return Validator(DataCollection.TaggedData[0]);
-}
 
-FPCGGPUGraphTestRunner::FPCGGPUGraphTestRunner()
-{
-	// The test actor has no geometry, so GetActorBounds() returns an invalid FBox, which
-	// causes CreateGenerateTask to abort. Add a UBoxComponent to give the actor valid bounds.
-	UBoxComponent* BoundsBox = NewObject<UBoxComponent>(TestData.TestActor, FName(TEXT("BoundsBox")), RF_Transient);
-	BoundsBox->SetBoxExtent(FVector(100.f, 100.f, 100.f));
-	BoundsBox->RegisterComponent();
-	TestData.TestActor->AddInstanceComponent(BoundsBox);
-	if (!TestData.TestActor->GetRootComponent())
+	// GPU execution
+	FPCGGPUGraphTestRunner GPURunner(RunnerConfig);
+	FParityBuildResult GPUSetup = BuildGraph(GPURunner.Graph, GPURunner.TestWorld);
+
+	for (UPCGSettings* Settings : GPUSetup.GPUSettings)
 	{
-		TestData.TestActor->SetRootComponent(BoundsBox);
+		Settings->SetExecuteOnGPU(true);
 	}
 
+	TArray<FPCGDataCollection> GPUOutput;
+	if (!GPURunner.Execute({ Test, { GPUSetup.CollectNode } }, GPUOutput))
+	{
+		return false;
+	}
+
+	return Validate(Test, CPUOutput[0], GPUOutput[0]);
+}
+
+FPCGGPUGraphTestRunner::FPCGGPUGraphTestRunner(const FPCGGPUGraphTestRunnerConfig& InConfig)
+{
+	// Create an isolated game world so test artifacts (actors, landscapes, etc.) don't pollute
+	// the editor world. The world gets a renderer Scene (needed for ComputeFramework::FlushWork).
+	const FName WorldName = MakeUniqueObjectName(GetTransientPackage(), UWorld::StaticClass(), FName(TEXT("PCGGPUTestWorld")));
+	FWorldContext& WorldContext = GEngine->CreateNewWorldContext(EWorldType::Game);
+	TestWorld = UWorld::CreateWorld(EWorldType::Game, /*bInformEngineOfWorld=*/false, WorldName, GetTransientPackage());
+	check(TestWorld);
+	TestWorld->AddToRoot();
+	WorldContext.SetCurrentWorld(TestWorld);
+
+	// Spawn test actor with valid bounds. The bounds box must exist before the PCG component
+	// registers, because registration queries actor bounds to set up the execution source.
+	FActorSpawnParameters SpawnParams;
+	SpawnParams.ObjectFlags = RF_Transient;
+	TestActor = TestWorld->SpawnActor<AActor>(SpawnParams);
+	check(TestActor);
+	TestActor->SetActorLocation(InConfig.ActorLocation);
+
+	UBoxComponent* BoundsBox = NewObject<UBoxComponent>(TestActor, FName(TEXT("BoundsBox")), RF_Transient);
+	BoundsBox->SetBoxExtent(InConfig.BoundsExtent);
+	BoundsBox->RegisterComponent();
+	TestActor->AddInstanceComponent(BoundsBox);
+	TestActor->SetRootComponent(BoundsBox);
+
+	TestPCGComponent = NewObject<UPCGComponent>(TestActor, FName(TEXT("TestPCGComponent")), RF_Transient);
+	check(TestPCGComponent);
+	TestActor->AddInstanceComponent(TestPCGComponent);
+	TestPCGComponent->RegisterComponent();
+	TestPCGComponent->SetIsPartitioned(false);
+
 	Graph = NewObject<UPCGGraph>(GetTransientPackage(), NAME_None, RF_Transient);
+}
+
+FPCGGPUGraphTestRunner::~FPCGGPUGraphTestRunner()
+{
+	if (TestWorld)
+	{
+		// End-play all actors so components unregister cleanly.
+		for (AActor* Actor : FActorRange(TestWorld))
+		{
+			if (Actor)
+			{
+				Actor->RouteEndPlay(EEndPlayReason::LevelTransition);
+			}
+		}
+
+		GEngine->ShutdownWorldNetDriver(TestWorld);
+		TestWorld->DestroyWorld(/*bInformEngineOfWorld=*/true);
+		TestWorld->SetPhysicsScene(nullptr);
+		GEngine->DestroyWorldContext(TestWorld);
+		TestWorld->RemoveFromRoot();
+		TestWorld = nullptr;
+	}
 }
 
 bool FPCGGPUGraphTestRunner::Execute(const FPCGGPUGraphTestRunnerParams& Params, TArray<FPCGDataCollection>& OutNodeData)
 {
 	check(Params.Test);
 
-	TestData.TestPCGComponent->SetGraph(Graph);
+	TestPCGComponent->SetGraph(Graph);
 
 	TSharedPtr<FPCGGraphExecutor> Executor = MakeShared<FPCGGraphExecutor>();
 	Executor->SetKeepIntermediateResults(true);
@@ -59,7 +129,7 @@ bool FPCGGPUGraphTestRunner::Execute(const FPCGGPUGraphTestRunnerParams& Params,
 
 	// This will execute the graph and run the lambda on each node, which we use to capture output data.
 	const FPCGTaskId FinalTaskId = Executor->ScheduleDebugWithTaskCallback(
-		TestData.TestPCGComponent,
+		TestPCGComponent,
 		[&](FPCGTaskId /*TaskId*/, const UPCGNode* Node, const FPCGDataCollection& Output)
 		{
 			for (int32 i = 0; i < Params.CollectOutputDataForNodes.Num(); ++i)
@@ -78,13 +148,12 @@ bool FPCGGPUGraphTestRunner::Execute(const FPCGGPUGraphTestRunnerParams& Params,
 	volatile bool bExecutionComplete = false;
 	Executor->ScheduleGeneric(
 		[&bExecutionComplete]() { bExecutionComplete = true; return true; },
-		TestData.TestPCGComponent,
+		TestPCGComponent,
 		{ FinalTaskId }
 	);
 
 	constexpr float FakeDeltaTime = 1.f / 30.f;
 	constexpr int32 MaxExecuteIterations = 10000;
-	UWorld* TestWorld = TestData.TestActor->GetWorld();
 	for (int32 i = 0; i < MaxExecuteIterations && !bExecutionComplete; ++i)
 	{
 		// Fires FPCGModule::Tick (flushing SleepUntilNextFrame unpause callbacks) AND any ExecuteOnGameThread

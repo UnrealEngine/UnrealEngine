@@ -61,7 +61,7 @@ bool FPCGCustomHLSLAttributeSetDoubleValueTest::RunTest(const FString& Parameter
         return false;
     }
 
-    return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
     {
         const UPCGParamData* OutParams = Cast<UPCGParamData>(TaggedData.Data);
         if (!TestNotNull(TEXT("Readback data is attribute set data"), OutParams))
@@ -132,7 +132,7 @@ bool FPCGCustomHLSLAttributeSetStringAttributeTest::RunTest(const FString& Param
         return false;
     }
 
-    return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
     {
         const UPCGParamData* OutParams = Cast<UPCGParamData>(TaggedData.Data);
         if (!TestNotNull(TEXT("Readback data is attribute set data"), OutParams))
@@ -215,7 +215,7 @@ bool FPCGCustomHLSLInferredAttributeTypesTest::RunTest(const FString& Parameters
         return false;
     }
 
-    return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
     {
         const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
         if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
@@ -297,7 +297,7 @@ bool FPCGCustomHLSLPerPinAttributeSettingsEnabledTest::RunTest(const FString& Pa
         return false;
     }
 
-    return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
     {
         const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
         if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
@@ -374,7 +374,7 @@ bool FPCGCustomHLSLPerPinAttributeSettingsDisabledTest::RunTest(const FString& P
         return false;
     }
 
-    return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
     {
         const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
         if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
@@ -452,7 +452,7 @@ bool FPCGCustomHLSLAttributeCreationOverlapTest::RunTest(const FString& Paramete
         return false;
     }
 
-    return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
     {
         const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
         if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
@@ -529,7 +529,7 @@ bool FPCGCustomHLSLAuthoredAndInferredCoexistTest::RunTest(const FString& Parame
         return false;
     }
 
-    return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+    return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
     {
         const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
         if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))

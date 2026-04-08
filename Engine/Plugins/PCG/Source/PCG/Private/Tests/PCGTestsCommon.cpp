@@ -9,6 +9,7 @@
 #include "PCGGraph.h"
 #include "PCGParamData.h"
 #include "PCGPin.h"
+#include "Elements/PCGCreatePoints.h"
 #include "Data/PCGPointData.h"
 #include "Data/PCGPolyLineData.h" // IWYU pragma: keep
 #include "Data/PCGPrimitiveData.h" // IWYU pragma: keep
@@ -16,12 +17,116 @@
 #include "Data/PCGVolumeData.h"
 
 #if WITH_EDITOR
+#include "Engine/World.h"
 #include "Editor.h"
 #include "Components/SceneComponent.h"
-#endif
+#include "Landscape.h"
+#include "LandscapeComponent.h"
+#include "LandscapeDataAccess.h"
+#include "LandscapeHeightfieldCollisionComponent.h"
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
+namespace
+{
+	constexpr int32 LandscapeNumSubsections = 1;
+	constexpr int32 LandscapeSubsectionSizeQuads = 63;
+	constexpr int32 LandscapeSizeVerts = LandscapeSubsectionSizeQuads * LandscapeNumSubsections + 1;
+	constexpr int32 LandscapeTotalVerts = LandscapeSizeVerts * LandscapeSizeVerts;
+
+	ALandscape* CreateLandscapeFromHeightData(UWorld* World, const FTransform& Transform, TArray<uint16>&& HeightData)
+	{
+		check(World);
+		check(HeightData.Num() == LandscapeTotalVerts);
+
+		FActorSpawnParameters SpawnParams;
+		SpawnParams.ObjectFlags = RF_Transient;
+		ALandscape* Landscape = World->SpawnActor<ALandscape>(Transform.GetLocation(), Transform.GetRotation().Rotator(), SpawnParams);
+		check(Landscape);
+
+		TMap<FGuid, TArray<uint16>> HeightDataPerLayer;
+		HeightDataPerLayer.Add(FGuid(), MoveTemp(HeightData));
+
+		TMap<FGuid, TArray<FLandscapeImportLayerInfo>> MaterialLayerDataPerLayer;
+		MaterialLayerDataPerLayer.Add(FGuid(), TArray<FLandscapeImportLayerInfo>());
+
+		Landscape->Import(
+			FGuid::NewGuid(),
+			0, 0, LandscapeSizeVerts - 1, LandscapeSizeVerts - 1,
+			LandscapeNumSubsections, LandscapeSubsectionSizeQuads,
+			HeightDataPerLayer,
+			nullptr,
+			MaterialLayerDataPerLayer,
+			ELandscapeImportAlphamapType::Additive,
+			MakeArrayView<const FLandscapeLayer>({})
+		);
+
+		Landscape->CreateLandscapeInfo();
+
+		return Landscape;
+	}
+}
+#endif // WITH_EDITOR
 
 namespace PCGTestsCommon
 {
+#if WITH_EDITOR
+	ALandscape* CreateFlatLandscape(UWorld* World, const FTransform& Transform)
+	{
+		TArray<uint16> HeightData;
+		HeightData.SetNum(LandscapeTotalVerts);
+		for (uint16& H : HeightData)
+		{
+			H = LandscapeDataAccess::GetTexHeight(0.0f);
+		}
+
+		return CreateLandscapeFromHeightData(World, Transform, MoveTemp(HeightData));
+	}
+
+	ALandscape* CreatePerlinLandscape(UWorld* World, const FTransform& Transform, int32 Seed)
+	{
+		TArray<uint16> HeightData;
+		HeightData.SetNum(LandscapeTotalVerts);
+
+		// Offset the noise domain by seed so different seeds produce different terrain.
+		const float SeedOffset = Seed * 17.31f;
+
+		for (int32 Y = 0; Y < LandscapeSizeVerts; ++Y)
+		{
+			for (int32 X = 0; X < LandscapeSizeVerts; ++X)
+			{
+				const float NX = X / static_cast<float>(LandscapeSizeVerts) + SeedOffset;
+				const float NY = Y / static_cast<float>(LandscapeSizeVerts) + SeedOffset;
+
+				// Three octaves: broad hills, medium ridges, fine bumps.
+				float H = 0.0f;
+				H += 200.0f * FMath::PerlinNoise2D(FVector2D(NX * 2.0f, NY * 2.0f));
+				H +=  50.0f * FMath::PerlinNoise2D(FVector2D(NX * 8.0f, NY * 8.0f));
+				H +=  10.0f * FMath::PerlinNoise2D(FVector2D(NX * 20.0f, NY * 20.0f));
+
+				HeightData[Y * LandscapeSizeVerts + X] = LandscapeDataAccess::GetTexHeight(H);
+			}
+		}
+
+		return CreateLandscapeFromHeightData(World, Transform, MoveTemp(HeightData));
+	}
+#endif // WITH_EDITOR
+
+#if WITH_EDITOR
+	UPCGNode* AddCreatePointsNode(UPCGGraph* Graph, TArrayView<const FTransform> Transforms)
+	{
+		UPCGCreatePointsSettings* Settings = nullptr;
+		UPCGNode* Node = Graph->AddNodeOfType<UPCGCreatePointsSettings>(Settings);
+		Settings->PointsToCreate.Empty();
+		Settings->CoordinateSpace = EPCGCoordinateSpace::World;
+		for (const FTransform& Transform : Transforms)
+		{
+			Settings->PointsToCreate.AddDefaulted_GetRef().Transform = Transform;
+		}
+		return Node;
+	}
+#endif // WITH_EDITOR
+
 	FTestData::FTestData(int32 RandomSeed, UPCGSettings* DefaultSettings, TSubclassOf<AActor> ActorClass)
 		: Settings(DefaultSettings)
 		, Seed(RandomSeed)
@@ -295,6 +400,208 @@ namespace PCGTestsCommon
 		// Transform checks with epsilon
 		return FirstPoint.Transform.Equals(SecondPoint.Transform);
 	}
+
+#if WITH_EDITOR
+	bool ValidateSingleTaggedData(FAutomationTestBase* Test, const FPCGDataCollection& DataCollection, TFunctionRef<bool(const FPCGTaggedData&)> Validator)
+	{
+		if (!Test->TestEqual(TEXT("Data collection contains a single data item"), DataCollection.TaggedData.Num(), 1))
+		{
+			return false;
+		}
+		return Validator(DataCollection.TaggedData[0]);
+	}
+
+	bool CompareMetadata(FAutomationTestBase* Test, const UPCGMetadata* ExpMeta, const UPCGMetadata* ActMeta, int32 NumEntries)
+	{
+		// Both null is fine — no metadata to compare.
+		if (!ExpMeta && !ActMeta)
+		{
+			return true;
+		}
+
+		if (!Test->TestNotNull(TEXT("Expected metadata"), ExpMeta) || !Test->TestNotNull(TEXT("Actual metadata"), ActMeta))
+		{
+			return false;
+		}
+
+		TArray<FName> ExpNames, ActNames;
+		TArray<EPCGMetadataTypes> ExpTypes, ActTypes;
+		ExpMeta->GetAttributes(ExpNames, ExpTypes);
+		ActMeta->GetAttributes(ActNames, ActTypes);
+
+		if (!Test->TestEqual(TEXT("Metadata attribute count"), ActNames.Num(), ExpNames.Num()))
+		{
+			return false;
+		}
+
+		bool bPassed = true;
+
+		for (int32 AttrIdx = 0; AttrIdx < ExpNames.Num(); ++AttrIdx)
+		{
+			const FName& AttrName = ExpNames[AttrIdx];
+			const int32 ActIdx = ActNames.IndexOfByKey(AttrName);
+
+			if (!Test->TestTrue(*FString::Printf(TEXT("Attribute '%s' exists in actual"), *AttrName.ToString()), ActIdx != INDEX_NONE))
+			{
+				bPassed = false;
+				continue;
+			}
+
+			if (!Test->TestEqual(*FString::Printf(TEXT("Attribute '%s' type"), *AttrName.ToString()), static_cast<uint8>(ActTypes[ActIdx]), static_cast<uint8>(ExpTypes[AttrIdx])))
+			{
+				bPassed = false;
+				continue;
+			}
+
+			const FPCGMetadataAttributeBase* ExpAttr = ExpMeta->GetConstAttribute(AttrName);
+			const FPCGMetadataAttributeBase* ActAttr = ActMeta->GetConstAttribute(AttrName);
+
+			if (!Test->TestNotNull(*FString::Printf(TEXT("Attribute '%s' expected base"), *AttrName.ToString()), ExpAttr)
+				|| !Test->TestNotNull(*FString::Printf(TEXT("Attribute '%s' actual base"), *AttrName.ToString()), ActAttr))
+			{
+				bPassed = false;
+				continue;
+			}
+
+			// Type-dispatch to compare values per entry.
+			bPassed &= PCGMetadataAttribute::CallbackWithRightType(ExpAttr->GetTypeId(),
+				[&](auto Dummy) -> bool
+				{
+					using T = decltype(Dummy);
+					const auto* TypedExp = static_cast<const FPCGMetadataAttribute<T>*>(ExpAttr);
+					const auto* TypedAct = static_cast<const FPCGMetadataAttribute<T>*>(ActAttr);
+					bool bAttrPassed = true;
+
+					for (int32 Entry = 0; Entry < NumEntries; ++Entry)
+					{
+						const T ExpVal = TypedExp->GetValueFromItemKey(static_cast<PCGMetadataEntryKey>(Entry));
+						const T ActVal = TypedAct->GetValueFromItemKey(static_cast<PCGMetadataEntryKey>(Entry));
+
+						if (!PCG::Private::MetadataTraits<T>::Equal(ExpVal, ActVal))
+						{
+							Test->AddError(FString::Printf(TEXT("[%d] Attribute '%s' value mismatch"), Entry, *AttrName.ToString()));
+							bAttrPassed = false;
+						}
+					}
+
+					return bAttrPassed;
+				});
+		}
+
+		return bPassed;
+	}
+
+	bool CompareBasePointData(FAutomationTestBase* Test, const UPCGBasePointData* Expected, const UPCGBasePointData* Actual)
+	{
+		if (!Test->TestNotNull(TEXT("Expected point data"), Expected) || !Test->TestNotNull(TEXT("Actual point data"), Actual))
+		{
+			return false;
+		}
+
+		const int32 NumPoints = Expected->GetNumPoints();
+		if (!Test->TestEqual(TEXT("Point count"), Actual->GetNumPoints(), NumPoints))
+		{
+			return false;
+		}
+
+		if (NumPoints == 0)
+		{
+			return true;
+		}
+
+		bool bPassed = true;
+		const FConstPCGPointValueRanges E(Expected);
+		const FConstPCGPointValueRanges A(Actual);
+
+		for (int32 i = 0; i < NumPoints; ++i)
+		{
+			// Position: world units (cm), float vs double precision loss
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Position"), i), A.TransformRange[i].GetLocation(), E.TransformRange[i].GetLocation(), 1.0);
+
+			// Rotation: quaternion dot product (1.0 = identical, 0.001 tolerance ≈ 2.6 degrees)
+			const FQuat ERot = E.TransformRange[i].GetRotation();
+			const FQuat ARot = A.TransformRange[i].GetRotation();
+			const double RotDiff = 1.0 - FMath::Abs(ERot | ARot);
+			bPassed &= Test->TestTrue(*FString::Printf(TEXT("[%d] Rotation (dot diff %.6f)"), i, RotDiff), RotDiff < 0.001);
+
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Scale"), i), A.TransformRange[i].GetScale3D(), E.TransformRange[i].GetScale3D(), 0.01);
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Density"), i), static_cast<double>(A.DensityRange[i]), static_cast<double>(E.DensityRange[i]), 0.01);
+			bPassed &= Test->TestEqual(*FString::Printf(TEXT("[%d] Seed"), i), A.SeedRange[i], E.SeedRange[i]);
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] BoundsMin"), i), A.BoundsMinRange[i], E.BoundsMinRange[i], 0.01);
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] BoundsMax"), i), A.BoundsMaxRange[i], E.BoundsMaxRange[i], 0.01);
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Steepness"), i), static_cast<double>(A.SteepnessRange[i]), static_cast<double>(E.SteepnessRange[i]), 0.01);
+
+			const FVector4& EColor = E.ColorRange[i];
+			const FVector4& AColor = A.ColorRange[i];
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Color R"), i), AColor.X, EColor.X, 0.01);
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Color G"), i), AColor.Y, EColor.Y, 0.01);
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Color B"), i), AColor.Z, EColor.Z, 0.01);
+			bPassed &= Test->TestNearlyEqual(*FString::Printf(TEXT("[%d] Color A"), i), AColor.W, EColor.W, 0.01);
+		}
+
+		// Metadata attributes
+		bPassed &= CompareMetadata(Test, Expected->Metadata.Get(), Actual->Metadata.Get(), NumPoints);
+
+		return bPassed;
+	}
+
+	bool CompareDataCollections(FAutomationTestBase* Test, const FPCGDataCollection& Expected, const FPCGDataCollection& Actual, FTaggedDataComparator InComparator)
+	{
+		if (!Test->TestEqual(TEXT("Tagged data count"), Actual.TaggedData.Num(), Expected.TaggedData.Num()))
+		{
+			return false;
+		}
+
+		bool bPassed = true;
+
+		for (int32 i = 0; i < Expected.TaggedData.Num(); ++i)
+		{
+			const FPCGTaggedData& ExpectedEntry = Expected.TaggedData[i];
+			const FPCGTaggedData& ActualEntry = Actual.TaggedData[i];
+
+			if (!Test->TestNotNull(*FString::Printf(TEXT("Data[%d] expected"), i), ExpectedEntry.Data.Get()))
+			{
+				bPassed = false;
+				continue;
+			}
+			if (!Test->TestNotNull(*FString::Printf(TEXT("Data[%d] actual"), i), ActualEntry.Data.Get()))
+			{
+				bPassed = false;
+				continue;
+			}
+
+			if (!Test->TestEqual(*FString::Printf(TEXT("Data[%d] type"), i), ActualEntry.Data->GetClass()->GetName(), ExpectedEntry.Data->GetClass()->GetName()))
+			{
+				bPassed = false;
+				continue;
+			}
+
+			bPassed &= InComparator(Test, i, ExpectedEntry, ActualEntry);
+		}
+
+		return bPassed;
+	}
+
+	bool ComparePointDataCollections(FAutomationTestBase* Test, const FPCGDataCollection& Expected, const FPCGDataCollection& Actual)
+	{
+		return CompareDataCollections(Test, Expected, Actual, [](FAutomationTestBase* Test, int32 Index, const FPCGTaggedData& ExpectedEntry, const FPCGTaggedData& ActualEntry)
+		{
+			const UPCGBasePointData* ExpectedPoints = Cast<UPCGBasePointData>(ExpectedEntry.Data);
+			const UPCGBasePointData* ActualPoints = Cast<UPCGBasePointData>(ActualEntry.Data);
+
+			if (!Test->TestNotNull(*FString::Printf(TEXT("Data[%d] expected is point data"), Index), ExpectedPoints))
+			{
+				return false;
+			}
+			if (!Test->TestNotNull(*FString::Printf(TEXT("Data[%d] actual is point data"), Index), ActualPoints))
+			{
+				return false;
+			}
+
+			return CompareBasePointData(Test, ExpectedPoints, ActualPoints);
+		});
+	}
+#endif // WITH_EDITOR
 }
 
 bool FPCGTestBaseClass::SmokeTestAnyValidInput(UPCGSettings* InSettings, TFunction<bool(const FPCGDataCollection&, const FPCGDataCollection&)> ValidationFn)

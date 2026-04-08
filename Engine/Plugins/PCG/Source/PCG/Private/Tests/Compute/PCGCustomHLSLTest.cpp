@@ -74,7 +74,7 @@ bool FPCGCustomHLSLPointTranslateTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
 	{
 		const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
 		if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
@@ -162,7 +162,7 @@ bool FPCGCustomHLSLChainedPointProcessorsTest::RunTest(const FString& Parameters
 		return false;
 	}
 
-	return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
 	{
 		const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
 		if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
@@ -272,7 +272,7 @@ bool FPCGCustomHLSLSanitizedPinLabelsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
 	{
 		const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
 		if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))

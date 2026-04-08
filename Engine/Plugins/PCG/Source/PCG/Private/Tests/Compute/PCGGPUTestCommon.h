@@ -7,21 +7,65 @@
 #include "Tests/PCGTestsCommon.h"
 
 #include "PCGData.h"
+#include "Compute/Elements/PCGCustomHLSL.h"
 
 #include "Templates/Function.h"
 
+class AActor;
 class FAutomationTestBase;
+class UPCGComponent;
 class UPCGGraph;
 class UPCGNode;
+class UPCGSettings;
+class UWorld;
+
+struct FPCGGPUGraphTestRunnerConfig
+{
+	/** World-space location of the test actor. */
+	FVector ActorLocation = FVector::ZeroVector;
+
+	/** Extent of the box component attached to the test actor. Controls the PCG component's grid bounds. */
+	FVector BoundsExtent = FVector(2500.f);
+};
 
 namespace PCGGPUTestCommon
 {
+	/** Add a CreateAttributeSet override node and wire it to a target node's override pin. */
+	template <typename T>
+	void AddOverride(UPCGGraph* Graph, UPCGNode* TargetNode, FName PinName, const T& Value)
+	{
+		UPCGNode* Node = PCGTestsCommon::AddCreateAttributeSetNode(Graph, PinName, Value);
+		Graph->AddEdge(Node, PCGPinConstants::DefaultOutputLabel, TargetNode, PinName);
+	}
+
+	/** Add a CreateAttributeSet -> empty CustomHLSL ASP chain (forces GPU execution) and wire to a target node's override pin. */
+	template <typename T>
+	void AddGPUOverride(UPCGGraph* Graph, UPCGNode* TargetNode, FName PinName, const T& Value)
+	{
+		UPCGNode* CreateNode = PCGTestsCommon::AddCreateAttributeSetNode(Graph, PinName, Value);
+
+		UPCGCustomHLSLSettings* HLSLSettings = nullptr;
+		UPCGNode* HLSLNode = Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
+		HLSLSettings->SetKernelType(EPCGKernelType::AttributeSetProcessor);
+
+		Graph->AddEdge(CreateNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, PCGPinConstants::DefaultInputLabel);
+		Graph->AddEdge(HLSLNode, PCGPinConstants::DefaultOutputLabel, TargetNode, PinName);
+	}
+
 	/**
-	 * Verifies DataCollection contains exactly one item, then calls Validator on it.
-	 * Returns false (with a logged failure) if the count check fails, otherwise returns
-	 * whatever Validator returns.
+	 * Run the same graph on CPU and GPU (separate runners) and validate the outputs.
+	 * BuildGraph is called twice — it should build the graph and return the node to collect output from
+	 * plus the settings whose bExecuteOnGPU flag should be toggled for the GPU run.
+	 * Validate receives the two output collections and should return true if they match.
 	 */
-	bool ValidateSingleTaggedData(FAutomationTestBase* Test, const FPCGDataCollection& DataCollection, TFunctionRef<bool(const FPCGTaggedData&)> Validator);
+	struct FParityBuildResult
+	{
+		UPCGNode* CollectNode = nullptr;
+		TArray<UPCGSettings*> GPUSettings;
+	};
+	using FBuildGraphFunc = TFunctionRef<FParityBuildResult(UPCGGraph* Graph, UWorld* World)>;
+	using FValidateFunc = TFunctionRef<bool(FAutomationTestBase* Test, const FPCGDataCollection& CPUOutput, const FPCGDataCollection& GPUOutput)>;
+	bool RunCPUGPUParityTest(FAutomationTestBase* Test, FBuildGraphFunc BuildGraph, FValidateFunc Validate, const FPCGGPUGraphTestRunnerConfig& RunnerConfig = {});
 }
 
 /** Parameters for FPCGGPUGraphTestRunner::Execute(). */
@@ -49,11 +93,19 @@ struct FPCGGPUGraphTestRunnerParams
  */
 struct FPCGGPUGraphTestRunner
 {
-	PCGTestsCommon::FTestData TestData;
+	UWorld* TestWorld = nullptr;
+	AActor* TestActor = nullptr;
+	UPCGComponent* TestPCGComponent = nullptr;
 	UPCGGraph* Graph = nullptr;
 
-	/** Sets up the test actor (with valid bounds), PCG component, and graph. */
-	FPCGGPUGraphTestRunner();
+	/** Creates an isolated game world with a test actor, PCG component, and graph. */
+	explicit FPCGGPUGraphTestRunner(const FPCGGPUGraphTestRunnerConfig& InConfig = {});
+
+	/** Tears down the isolated world and all actors within it. */
+	~FPCGGPUGraphTestRunner();
+
+	FPCGGPUGraphTestRunner(const FPCGGPUGraphTestRunner&) = delete;
+	FPCGGPUGraphTestRunner& operator=(const FPCGGPUGraphTestRunner&) = delete;
 
 	/**
 	 * Runs the graph to completion, reads back (if Params.bReadbackGPUData) all

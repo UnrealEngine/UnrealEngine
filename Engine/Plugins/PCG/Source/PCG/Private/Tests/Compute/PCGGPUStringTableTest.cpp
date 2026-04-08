@@ -59,7 +59,7 @@ bool FPCGStringTableFNamePassthroughTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
 	{
 		const UPCGParamData* OutParams = Cast<UPCGParamData>(TaggedData.Data);
 		if (!TestNotNull(TEXT("Readback data is attribute set data"), OutParams))
@@ -142,7 +142,7 @@ bool FPCGStringTableChainedGPUKernelsTest::RunTest(const FString& Parameters)
 		return false;
 	}
 
-	return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
 	{
 		const UPCGParamData* OutParams = Cast<UPCGParamData>(TaggedData.Data);
 		if (!TestNotNull(TEXT("Readback data is attribute set data"), OutParams))
@@ -225,7 +225,7 @@ bool FPCGStringTableMultipleStringAttributesTest::RunTest(const FString& Paramet
 		return false;
 	}
 
-	return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	return PCGTestsCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
 	{
 		const UPCGParamData* OutParams = Cast<UPCGParamData>(TaggedData.Data);
 		if (!TestNotNull(TEXT("Readback data is attribute set data"), OutParams))

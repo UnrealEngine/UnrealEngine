@@ -613,6 +613,9 @@ public:
 	UE_API virtual bool ShouldExecuteOnGPU() const;
 
 #if WITH_EDITOR
+	/** Set whether this node should be executed on the GPU. */
+	void SetExecuteOnGPU(bool bValue) { bExecuteOnGPU = bValue; }
+
 	/** Create the GPU kernels and kernel edges that should execute for this node. */
 	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const {};
 
