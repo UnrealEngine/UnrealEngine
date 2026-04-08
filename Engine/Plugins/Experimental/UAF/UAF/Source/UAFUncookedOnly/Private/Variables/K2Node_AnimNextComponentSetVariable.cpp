@@ -112,13 +112,12 @@ void UK2Node_AnimNextComponentSetVariable::ValidateNodeDuringCompilation(FCompil
 	UEdGraphPin* VariablePin = SourceNode->FindPinChecked(TEXT("Variable"));
 	UEdGraphPin* ValuePin = SourceNode->FindPinChecked(TEXT("Value"));
 
-	FAnimNextVariableReference VariableReference;
-	FAnimNextVariableReference::StaticStruct()->ImportText(*VariablePin->DefaultValue, &VariableReference, nullptr, PPF_None, nullptr, FAnimNextVariableReference::StaticStruct()->GetName());
+	const FAnimNextVariableReference VariableReference = UE::UAF::UncookedOnly::FUtils::ParseVariableReferenceFromPin(VariablePin);
 	if (VariableReference.IsValid())
 	{
-		FAnimNextParamType Type = UE::UAF::UncookedOnly::FUtils::FindVariableType(VariableReference);				// The variable from the UAF Module
-		FAnimNextParamType PinType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(ValuePin->PinType);	// The variable from BP pin
-		UE::UAF::FParamCompatibility Compatibility = UE::UAF::FParamUtils::GetCompatibility(Type, PinType);
+		const FAnimNextParamType Type = UE::UAF::UncookedOnly::FUtils::FindVariableType(VariableReference);				// The variable from the UAF Module
+		const FAnimNextParamType PinType = UE::UAF::UncookedOnly::FUtils::GetParamTypeFromPinType(ValuePin->PinType);	// The variable from BP pin
+		const UE::UAF::FParamCompatibility Compatibility = UE::UAF::FParamUtils::GetCompatibility(Type, PinType);
 		if (Compatibility == UE::UAF::EParamCompatibility::Incompatible || Compatibility == UE::UAF::EParamCompatibility::Incompatible_DataLoss)
 		{
 			MessageLog.Error(*FString::Printf(TEXT("@@ mismatched type, setting '%s' type, but variable is '%s' type"), *PinType.ToString(), *Type.ToString()), this);
@@ -149,15 +148,7 @@ void UK2Node_AnimNextComponentSetVariable::GetMenuActions(FBlueprintActionDataba
 void UK2Node_AnimNextComponentSetVariable::PreloadRequiredAssets()
 {
 	Super::PreloadRequiredAssets();
-
-	UEdGraphPin* VariablePin = FindPinChecked(TEXT("Variable"));
-	FAnimNextVariableReference VariableReference;
-	FAnimNextVariableReference::StaticStruct()->ImportText(*VariablePin->DefaultValue, &VariableReference, nullptr, PPF_None, nullptr, FAnimNextVariableReference::StaticStruct()->GetName());
-	if (!VariableReference.IsNone() && VariableReference.GetObject())
-	{
-		UObject* Object = const_cast<UObject*>(VariableReference.GetObject().Get());
-		PreloadObject(Object);
-	}
+	UE::UAF::UncookedOnly::FUtils::PreloadVariableReferenceAssets(FindPinChecked(TEXT("Variable")));
 }
 
 #undef LOCTEXT_NAMESPACE

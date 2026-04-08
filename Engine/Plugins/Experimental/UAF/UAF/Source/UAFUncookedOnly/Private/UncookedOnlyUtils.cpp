@@ -28,6 +28,8 @@
 #include "Entries/AnimNextSharedVariablesEntry.h"
 #include "Variables/AnimNextSharedVariables.h"
 #include "Variables/AnimNextSharedVariables_EditorData.h"
+#include "Variables/AnimNextVariableReference.h"
+#include "EdGraph/EdGraphPin.h"
 #include "Logging/MessageLog.h"
 #include "RigVMFunctions/Execution/RigVMFunction_UserDefinedEvent.h"
 #include "UObject/AssetRegistryTagsContext.h"
@@ -2380,6 +2382,31 @@ FGuid FUtils::GenerateScriptStructPropertyGUID(const FProperty* Property)
 	checkf(Property->GetOwnerChecked<UStruct>(), TEXT("Expected valid owning UStruct for GUID generation"));
 	return FGuid::NewDeterministicGuid(Property->GetPathName(), FCrc::StrCrc32<TCHAR>(TEXT("StructBasedSharedVariableEntry")));
 }
+
+FAnimNextVariableReference FUtils::ParseVariableReferenceFromPin(const UEdGraphPin* InPin)
+{
+	FAnimNextVariableReference VariableReference;
+
+	if (InPin)
+	{
+		FAnimNextVariableReference::StaticStruct()->ImportText(*InPin->DefaultValue, &VariableReference, nullptr, PPF_None, nullptr, FAnimNextVariableReference::StaticStruct()->GetName());
+	}
+	
+	return VariableReference;
+}
+
+void FUtils::PreloadVariableReferenceAssets(const UEdGraphPin* InVariablePin)
+{
+	const FAnimNextVariableReference VariableReference = ParseVariableReferenceFromPin(InVariablePin);
+	if (!VariableReference.IsNone() && VariableReference.GetObject())
+	{
+		if (UObject* Object = const_cast<UObject*>(VariableReference.GetObject().Get()))
+		{
+			Object->ConditionalPreload();
+		}
+	}
+}
+
 }
 
 #undef LOCTEXT_NAMESPACE

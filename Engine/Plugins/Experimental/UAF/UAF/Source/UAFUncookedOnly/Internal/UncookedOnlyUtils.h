@@ -30,6 +30,7 @@ struct FRigVMCompileSettings;
 struct FRigVMGraphFunctionHeaderArray;
 struct FGraphContextMenuBuilder;
 struct FRigVMFunction;
+class UEdGraphPin;
 class UUAFSystem;
 class UUAFSystem_EditorData;
 class UAnimNextEdGraph;
@@ -242,6 +243,13 @@ struct FUtils
 	static UE_API FWorkspaceOutlinerItemExport MakeAssetReferenceExport(const FSoftObjectPath& ReferencedAssetPath, const FWorkspaceOutlinerItemExport& ParentExport, bool bShouldExpand = true);
 
 	static UE_API void GetExternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables);
+
+	/** Parse a FAnimNextVariableReference from a pin's default value. Returns the parsed reference (may be None/invalid). */
+	static UE_API FAnimNextVariableReference ParseVariableReferenceFromPin(const UEdGraphPin* InPin);
+
+	/** Preload assets referenced by a variable reference pin. Call from PreloadRequiredAssets. */
+	static UE_API void PreloadVariableReferenceAssets(const UEdGraphPin* InVariablePin);
+
 private:
 	static void GetInternalVariables(const UUAFRigVMAssetEditorData* EditorData, TArray<FRigVMExternalVariable>& OutVariables);
 

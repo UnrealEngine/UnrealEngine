@@ -52,7 +52,7 @@ struct FUAFComponentInputDesc
 	GENERATED_BODY()
 
 	// The component that this input uses for its input pose
-	UPROPERTY(EditAnywhere, Category="Input", meta = (UseComponentPicker, AllowedClasses = "/Script/UAF.UAFComponent"))
+	UPROPERTY(EditAnywhere, Category="Input", meta = (UseComponentPicker, AllowedClasses = "/Script/UAF.UAFComponent,/Script/Engine.SkeletalMeshComponent"))
 	FComponentReference Component;
 
 	// The input pose variable that this input maps to
@@ -112,6 +112,12 @@ public:
 	// @param    Value    The return value of the variable
 	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "UAF", DisplayName = "Get Variable", CustomThunk, meta = (CustomStructureParam = Value, AutoCreateRefTerm = "Variable, Value", UnsafeDuringActorConstruction))
 	UAF_API void BlueprintGetVariableReference(const FAnimNextVariableReference& Variable, int32& Value);
+	
+	// Sets a system's (of FValueBundle type) variable.
+	// @param    Variable The variable to set
+	// @param    Component    The component to use as input source
+	UFUNCTION(BlueprintCallable, BlueprintInternalUseOnly, Category = "UAF", DisplayName = "Set Input Binding", meta = (AutoCreateRefTerm = "Variable, Component", UnsafeDuringActorConstruction))
+	UAF_API void BlueprintSetInputBinding(const FAnimNextVariableReference& Variable, UActorComponent* Component);
 	
 	// Set a variable.
 	// @param    InVariable         The variable to set
@@ -333,6 +339,10 @@ private:
 
 	// Owning reference to the registered system
 	UE::UAF::FSystemReference SystemReference;
+	
+	// Cached mapping between publicly exposed FValueBundle variables and their currently bound actor-components
+	UPROPERTY(transient)
+	TMap<FAnimNextVariableReference, TWeakObjectPtr<UActorComponent>> InputToComponentMappings;
 
 	// Serial number, updated on worker threads when output is written
 	uint32 SerialNumber = 0;

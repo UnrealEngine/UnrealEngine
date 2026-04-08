@@ -3,6 +3,7 @@
 #include "Component/AnimNextComponent.h"
 
 #include "Blueprint/BlueprintExceptionInfo.h"
+#include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
 #include "Graph/RigUnit_AnimNextWriteSkeletalMeshComponentPose.h"
 #include "Graph/UAFSystemOutputComponent.h"
@@ -15,6 +16,7 @@
 #include "Module/UAFWeakSystemReference.h"
 #include "UAF/UAFAssetFactory.h"
 #include "UAF/ValueRuntime/ValueBundle.h"
+#include "UAF/ValueRuntime/VirtualValueBundle_ComponentOutput.h"
 #include "UAF/ValueRuntime/VirtualValueBundle_SystemOutput.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AnimNextComponent)
@@ -657,6 +659,158 @@ void UUAFComponent::SetAsset(TInstancedStruct<FUAFSystemFactoryAsset>&& InAssetD
 	}
 }
 
+namespace UE::UAF::Private
+{
+struct FSystemInputBinding
+{
+	FAnimNextVariableReference Variable;
+	TWeakObjectPtr<UUAFComponent> Component;
+};
+
+struct FComponentInputBinding
+{
+	FAnimNextVariableReference Variable;
+	TWeakObjectPtr<USkeletalMeshComponent> Component;
+};
+} // namespace UE::UAF::Private
+
+void UUAFComponent::BlueprintSetInputBinding(const FAnimNextVariableReference& InVariable, UActorComponent* InComponent)
+{
+	using namespace UE::UAF::Private;
+
+	check(IsInGameThread());
+	AActor* Owner = GetOwner();
+	check(Owner);
+	
+	if (InVariable.IsValid())
+	{
+		if (SystemReference.IsValid())
+		{
+			// Fetch the current value
+			FUAFValueBundle ExistingBundleValue;
+			SystemReference.ReadVariable(InVariable,  FAnimNextParamType::GetType<FUAFValueBundle>(),  [&](TConstArrayView<uint8> VariableValue)
+			{
+				check(sizeof(ExistingBundleValue) == VariableValue.Num());
+				FUAFValueBundle::StaticStruct()->CopyScriptStruct(&ExistingBundleValue, VariableValue.GetData());
+			});
+			
+			// Handle any previously bound inputs
+			TWeakObjectPtr<UActorComponent>* PreviouslyBoundActorComponentPtr = InputToComponentMappings.Find(InVariable);
+			if (PreviouslyBoundActorComponentPtr)
+			{
+				// Cache old value
+				const TWeakObjectPtr<UActorComponent> PreviouslyBoundActorComponent = *PreviouslyBoundActorComponentPtr;
+				
+				// Update cached binding component (if valid)
+				if (InComponent)
+				{
+					*PreviouslyBoundActorComponentPtr = InComponent;
+				}
+				else
+				{
+					InputToComponentMappings.Remove(InVariable);
+				}				
+				
+				TArray<TWeakObjectPtr<UActorComponent>> ValueArray;
+				InputToComponentMappings.GenerateValueArray(ValueArray);
+				
+                if (!ValueArray.Contains(PreviouslyBoundActorComponent))
+                {
+                    // There are _no_ other bindings against this actor component, so we should remove tick dependencies accordingly
+                    if (UActorComponent* Component = PreviouslyBoundActorComponent.Get())
+                    {
+	                    if (UUAFComponent* UAFComponent = Cast<UUAFComponent>(Component))
+	                    {
+		                    const UE::UAF::FSystemReference& OtherSystemRef = UAFComponent->SystemReference;
+		                    RemoveModuleEventPrerequisite(SystemReference.GetFirstUserEventName(), UAFComponent, OtherSystemRef.GetLastUserEventName());
+	                    }
+	                    else if (USkeletalMeshComponent* SkelMeshComponent = Cast<USkeletalMeshComponent>(Component))
+	                    {
+		                    RemoveComponentPrerequisite(SkelMeshComponent, SystemReference.GetFirstUserEventName());
+	                    }
+                    }
+                }
+			}
+			
+			if (UUAFComponent* UAFComponent = Cast<UUAFComponent>(InComponent))
+			{
+				const FSystemInputBinding SystemInputBinding = { .Variable = InVariable, .Component = UAFComponent };
+				
+				InputToComponentMappings.Add(InVariable, UAFComponent);
+				
+				// Allocate the prerequisite system in case it has not been registered yet
+				SystemInputBinding.Component->AllocateSystem();
+
+				UE::UAF::FSystemReference& InputSystem = SystemInputBinding.Component->SystemReference;
+				SystemReference.AddSystemEventDependency(SystemReference.GetFirstUserEventName(), FUAFWeakSystemReference(InputSystem), InputSystem.GetLastUserEventName(), UE::UAF::ESystemDependency::Prerequisite);
+				
+				// Queue up task to run after last user event
+				SystemReference.QueueTask(SystemReference.GetLastUserEventName(), [WeakThis = TWeakObjectPtr<UUAFComponent>(this), SystemInputBinding](const UE::UAF::FModuleTaskContext& InContext)
+				{
+					if (UUAFComponent* This = WeakThis.Get())
+					{
+						if (UUAFComponent* Component = SystemInputBinding.Component.Get())
+						{
+							if (!InContext.AccessVariable<FUAFValueBundle>(SystemInputBinding.Variable, [Component](FUAFValueBundle& InValueBundle)
+							{
+								InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_SystemOutput>(FUAFWeakSystemReference(Component->SystemReference));
+							}))
+							{
+								UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind input pose variable: '{0}'", SystemInputBinding.Variable.GetName());
+							}
+						}
+					}
+				}, UE::UAF::ETaskRunLocation::After);
+			}
+			else if (USkeletalMeshComponent* SkelMeshComponent = Cast<USkeletalMeshComponent>(InComponent))
+			{
+				const FComponentInputBinding ComponentInputBinding = { .Variable = InVariable, .Component = SkelMeshComponent };
+				AddComponentPrerequisite(SkelMeshComponent, SystemReference.GetFirstUserEventName());
+				
+				InputToComponentMappings.Add(InVariable, SkelMeshComponent);
+
+				SystemReference.QueueTask([WeakThis = TWeakObjectPtr<UUAFComponent>(this), ComponentInputBinding](const UE::UAF::FModuleTaskContext& InContext)
+				{
+					if (UUAFComponent* This = WeakThis.Get())
+					{
+						if (USkeletalMeshComponent* Component = ComponentInputBinding.Component.Get())
+						{
+							if (!InContext.AccessVariable<FUAFValueBundle>(ComponentInputBinding.Variable, [Component, This](FUAFValueBundle& InValueBundle)
+							{
+								InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_ComponentOutput>(TWeakObjectPtr<USkeletalMeshComponent>(Component));
+							}))
+							{
+								UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind input component pose variable: '{0}'", ComponentInputBinding.Variable.GetName());
+							}
+						}
+					}
+				});
+			}
+			else if (InComponent)
+			{
+				ensureAlwaysMsgf(false, TEXT("UUAFComponent::BlueprintSetInputBinding, Unexpected component type %s"), InComponent->GetClass() ? *InComponent->GetClass()->GetName() : TEXT("None"));
+			}
+			else
+			{
+				// Reset to ref-pose if null component
+				SystemReference.QueueTask([WeakThis = TWeakObjectPtr<UUAFComponent>(this), Variable=InVariable](const UE::UAF::FModuleTaskContext& InContext)
+				{
+					if (UUAFComponent* This = WeakThis.Get())
+					{
+						if (!InContext.AccessVariable<FUAFValueBundle>(Variable, [This](FUAFValueBundle& InValueBundle)
+						{
+							InValueBundle.SetAsRefPose();
+						}))
+						{
+							UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Failed to reset value bundle to ref-pose variable: '{0}'", Variable.GetName());
+						}
+					}
+				});
+			}
+		}
+	}
+}
+
 void UUAFComponent::SetAssetFromObject(const UObject* InObject)
 {
 	TInstancedStruct<FUAFSystemFactoryAsset> AssetDataFromFactory = UE::UAF::FAssetDataFactory::CreateUAFAssetDataFromObject<FUAFSystemFactoryAsset>(InObject);
@@ -699,6 +853,8 @@ bool UUAFComponent::IsModuleValid()
 
 void UUAFComponent::SetupInputOutput()
 {
+	using namespace UE::UAF::Private;
+
 	check(IsInGameThread());
 
 	CachedSkeletalMeshComponent = DetermineSkeletalMeshComponent();
@@ -708,16 +864,10 @@ void UUAFComponent::SetupInputOutput()
 		UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Could not find a valid mesh component to use for system output");
 	}
 
-	struct FInputBinding
-	{
-		FAnimNextVariableReference Variable;
-		TWeakObjectPtr<UUAFComponent> Component;
-	};
-
 	AActor* Owner = GetOwner();
 	check(Owner);
-	TArray<FInputBinding> InputBindings;
-	InputBindings.Reserve(Inputs.Num());
+	TArray<FSystemInputBinding> SystemInputBindings;
+	SystemInputBindings.Reserve(Inputs.Num());
 	for (const FUAFComponentInputDesc& InputDesc : Inputs)
 	{
 		if (InputDesc.Input.IsValid())
@@ -730,7 +880,8 @@ void UUAFComponent::SetupInputOutput()
 					continue;
 				}
 
-				InputBindings.Add({ .Variable = InputDesc.Input, .Component = InputComponent });
+				SystemInputBindings.Add({ .Variable = InputDesc.Input, .Component = InputComponent });
+				InputToComponentMappings.Add(InputDesc.Input, InputComponent);
 			}
 			else
 			{
@@ -746,7 +897,7 @@ void UUAFComponent::SetupInputOutput()
 	// Set up tick dependencies for valid inputs
 	// By default we link [Input Last Event] -> [Our First Event].
 	// TODO: Allow user-specified dependencies here
-	for (const FInputBinding& InputBinding : InputBindings)
+	for (const FSystemInputBinding& InputBinding : SystemInputBindings)
 	{
 		// Allocate the prerequisite system in case it has not been registered yet
 		InputBinding.Component->AllocateSystem();
@@ -761,7 +912,32 @@ void UUAFComponent::SetupInputOutput()
 		AddComponentSubsequent(CachedSkeletalMeshComponent, SystemReference.GetLastUserEventName());
 	}
 
-	SystemReference.QueueTask([WeakThis = TWeakObjectPtr<UUAFComponent>(this), bValidOutputComponent, InputBindings = MoveTemp(InputBindings)](const UE::UAF::FModuleTaskContext& InContext)
+	TArray<FComponentInputBinding> ComponentInputBindings;
+	ComponentInputBindings.Reserve(Inputs.Num());
+	
+	for (const FUAFComponentInputDesc& InputDesc : Inputs)
+	{
+		if (InputDesc.Input.IsValid())
+		{
+			if (USkeletalMeshComponent* InputComponent = Cast<USkeletalMeshComponent>(InputDesc.Component.GetComponent(Owner)))
+			{
+				ComponentInputBindings.Add({ .Variable = InputDesc.Input, .Component = InputComponent });
+				InputToComponentMappings.Add(InputDesc.Input, InputComponent);
+			}
+		}
+		else
+		{
+			UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Invalid input pose variable specified");
+		}
+	}
+	
+	for (const FComponentInputBinding& InputBinding : ComponentInputBindings)
+	{
+		USkeletalMeshComponent* Component = InputBinding.Component.Get();
+		AddComponentPrerequisite(Component, SystemReference.GetFirstUserEventName());
+	}
+
+	SystemReference.QueueTask([WeakThis = TWeakObjectPtr<UUAFComponent>(this), bValidOutputComponent, SystemInputBindings = MoveTemp(SystemInputBindings), ComponentInputBindings = MoveTemp(ComponentInputBindings)](const UE::UAF::FModuleTaskContext& InContext)
 	{
 		if (UUAFComponent* This = WeakThis.Get())
 		{
@@ -773,7 +949,7 @@ void UUAFComponent::SetupInputOutput()
 				});
 			}
 
-			for (const FInputBinding& InputBinding : InputBindings)
+			for (const FSystemInputBinding& InputBinding : SystemInputBindings)
 			{
 				if (UUAFComponent* Component = InputBinding.Component.Get())
 				{
@@ -782,7 +958,21 @@ void UUAFComponent::SetupInputOutput()
 						InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_SystemOutput>(FUAFWeakSystemReference(Component->SystemReference));
 					}))
 					{
-						UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind input pose variable: '{0}'", InputBinding.Variable.GetName());
+						UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind system input pose variable: '{0}'", InputBinding.Variable.GetName());
+					}
+				}
+			}
+
+			for (const FComponentInputBinding& InputBinding : ComponentInputBindings)
+			{
+				if (USkeletalMeshComponent* Component = InputBinding.Component.Get())
+				{
+					if (!InContext.AccessVariable<FUAFValueBundle>(InputBinding.Variable, [Component, This](FUAFValueBundle& InValueBundle)
+					{
+						InValueBundle.SetAs<UE::UAF::FVirtualValueBundle_ComponentOutput>(TWeakObjectPtr<USkeletalMeshComponent>(Component));
+					}))
+					{
+						UE_LOGFMT(LogAnimation, Warning, "UUAFComponent::SetupInputOutput: Cannot bind component input pose variable: '{0}'", InputBinding.Variable.GetName());
 					}
 				}
 			}
