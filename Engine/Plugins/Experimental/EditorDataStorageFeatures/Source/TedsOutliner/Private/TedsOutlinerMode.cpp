@@ -2,6 +2,7 @@
 
 #include "TedsOutlinerMode.h"
 
+#include "Editor.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementSelectionColumns.h"
 #include "FolderTreeItem.h"
@@ -15,6 +16,8 @@
 #include "ToolMenus.h"
 #include "DragAndDrop/Widgets/WidgetDropHandler.h"
 #include "Elements/Columns/TypedElementHandleColumn.h"
+#include "Elements/Framework/TypedElementRegistry.h"
+#include "LevelEditorViewport.h"
 #include "SceneOutlinerFilters.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TedsOutlinerMode)
@@ -135,6 +138,18 @@ void FTedsOutlinerMode::OnSelectionChanged()
 void FTedsOutlinerMode::SynchronizeSelection()
 {
 	OnSelectionChanged();
+}
+
+void FTedsOutlinerMode::OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item)
+{
+	if (Item->CanInteract())
+	{
+		if (UTypedElementSelectionSet* SelectionSet = TedsOutlinerImpl->GetSelectionSet())
+		{
+			constexpr bool bActiveViewportOnly = false;
+			GEditor->MoveViewportCamerasToElement(SelectionSet, bActiveViewportOnly);
+		}
+	}
 }
 
 void FTedsOutlinerMode::OnItemSelectionChanged(FSceneOutlinerTreeItemPtr Item, ESelectInfo::Type SelectionType, const FSceneOutlinerItemSelection& Selection)

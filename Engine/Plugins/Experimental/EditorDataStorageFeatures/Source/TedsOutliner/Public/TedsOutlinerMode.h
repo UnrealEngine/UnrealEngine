@@ -36,6 +36,7 @@ public:
 	UE_API virtual FSceneOutlinerDragValidationInfo ValidateDrop(const ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload) const override;
 	UE_API virtual void OnDrop(ISceneOutlinerTreeItem& DropTarget, const FSceneOutlinerDragDropPayload& Payload, const FSceneOutlinerDragValidationInfo& ValidationInfo) const override;
 	UE_API virtual TSharedPtr<SWidget> CreateContextMenu() override;
+	UE_API virtual void OnItemDoubleClick(FSceneOutlinerTreeItemPtr Item) override;
 	UE_API virtual void Tick() override;
 	UE_API virtual bool ShowViewButton() const override;
 	UE_API virtual void InitializeViewMenuExtender(TSharedPtr<FExtender> Extender) override;
