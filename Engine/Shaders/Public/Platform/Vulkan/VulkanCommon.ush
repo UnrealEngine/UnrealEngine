@@ -136,6 +136,11 @@ void ImageInterlockedOrUInt64(RWTexture2D<UlongType> Dest, uint2 Coord, UlongTyp
 	#define MESH_SHADER_WRITE_PRIMITIVE(InPrimitiveIndex, Value) OutPrimitives[InPrimitiveIndex] = Value;
 #endif
 
+// Pixel shaders fed by a mesh shaders must have matching PerPrimitiveEXT (5271) decoration, which requires adding the MeshShadingEXT (5283) capability
+#if PIXELSHADER
+	#define MESH_SHADING_PER_PRIMITIVE_ATTRIBUTE [[vk::ext_decorate(5271)]]
+	#define MESH_SHADING_COMPATIBLE_PS_ENTRY_POINT [[vk::ext_extension("SPV_EXT_mesh_shader")]] [[vk::ext_capability(5283)]]
+#endif
 
 // Types of Global Samplers (see Common.ush for types)
 // Must match GetGlobalSamplerType() in SpirVShaderCompiler.inl

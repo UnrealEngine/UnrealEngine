@@ -1781,13 +1781,19 @@ struct PrimitiveAttributes
 	uint MaterialCBIndex;
 };
 
+#if NANITE_MESH_SHADER
+#define NANITE_MESH_SHADING_PER_PRIMITIVE_ATTRIBUTE MESH_SHADING_PER_PRIMITIVE_ATTRIBUTE
+#else
+#define NANITE_MESH_SHADING_PER_PRIMITIVE_ATTRIBUTE
+#endif
+
 struct PrimitiveAttributesPacked
 {
 	// Use uint4 to prevent compiler from erroneously packing per-vertex and per-prim attributes together
-	nointerpolation uint4 PackedData : TEXCOORD1;
+	NANITE_MESH_SHADING_PER_PRIMITIVE_ATTRIBUTE nointerpolation uint4 PackedData : TEXCOORD1;
 
 #if NANITE_BINDLESS_EXPORT
-	nointerpolation uint4 MaterialCBIndex : TEXCOORD2; // TODO: Would it make more sense to pack this into PackedData, even if that means spilling something else?
+	NANITE_MESH_SHADING_PER_PRIMITIVE_ATTRIBUTE nointerpolation uint4 MaterialCBIndex : TEXCOORD2; // TODO: Would it make more sense to pack this into PackedData, even if that means spilling something else?
 #endif
 };
 
@@ -2556,6 +2562,9 @@ bool QuadActiveAnyTrue(bool Expr)
 	return Result != 0u;
 }
 
+#if NANITE_MESH_SHADER	
+MESH_SHADING_COMPATIBLE_PS_ENTRY_POINT
+#endif
 void HWRasterizePS(VSOut In
 #if NANITE_MESH_SHADER	
 	, PrimitiveAttributesPacked PrimitivePacked

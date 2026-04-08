@@ -1524,3 +1524,11 @@ uint WaveGetActiveLaneIndexLast()
 		#define UE_EVAL(Name) Name
 	#endif
 #endif
+
+// Used by platforms that need extra decorations in pixel shaders when used with mesh shaders in pipelines
+#ifndef MESH_SHADING_PER_PRIMITIVE_ATTRIBUTE
+	#define MESH_SHADING_PER_PRIMITIVE_ATTRIBUTE
+#endif
+#ifndef MESH_SHADING_COMPATIBLE_PS_ENTRY_POINT
+	#define MESH_SHADING_COMPATIBLE_PS_ENTRY_POINT
+#endif
