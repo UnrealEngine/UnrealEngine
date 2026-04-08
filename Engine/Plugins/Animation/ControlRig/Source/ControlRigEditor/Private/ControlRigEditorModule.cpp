@@ -114,6 +114,7 @@
 #include "Editor/ControlRigNewEditor.h"
 #include "Graph/ControlRigGraphSchema.h"
 #include "Misc/LevelSequencePlaybackContext.h"
+#include "Sequencer/SequencerSimpleViewExtension.h"
 
 #if WITH_RIGVMLEGACYEDITOR
 #include "SKismetInspector.h"
@@ -361,10 +362,13 @@ void FControlRigEditorModule::StartupModule()
 		}
 	}
 
+	UE::ControlRig::SimpleView::FSequencerSimpleViewExtension::Register();
 }
 
 void FControlRigEditorModule::ShutdownModule()
 {
+	UE::ControlRig::SimpleView::FSequencerSimpleViewExtension::Unregister();
+
 	if (ICurveEditorModule* CurveEditorModule = FModuleManager::GetModulePtr<ICurveEditorModule>("CurveEditor"))
 	{
 		CurveEditorModule->UnregisterView(FControlRigSpaceChannelCurveModel::ViewID);

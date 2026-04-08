@@ -502,7 +502,7 @@ FReply FGeometryCacheTimeSlideController::OnMouseWheel(SWidget& WidgetOwner, con
 	return FReply::Unhandled();
 }
 
-FCursorReply FGeometryCacheTimeSlideController::OnCursorQuery(TSharedRef<const SWidget> WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
+FCursorReply FGeometryCacheTimeSlideController::OnCursorQuery(const SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
 	const FScrubRangeToScreen RangeToScreen(TimeSliderArgs.ViewRange.Get(), MyGeometry.Size);
 

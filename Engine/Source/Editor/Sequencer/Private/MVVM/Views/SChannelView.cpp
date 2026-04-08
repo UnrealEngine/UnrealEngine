@@ -550,7 +550,7 @@ int32 SChannelView::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeo
 	PaintArgs.DrawElements = &OutDrawElements;
 	PaintArgs.KeyThrobValue = SSequencerSection::GetKeySelectionThrobValue();
 	PaintArgs.DrawEffects = bParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
-	PaintArgs.SelectionColor = FAppStyle::GetSlateColor(SelectionColorName).GetColor(InWidgetStyle);
+	PaintArgs.KeySelectionFillColor = FAppStyle::GetSlateColor(SelectionColorName).GetColor(InWidgetStyle);
 	if (KeyBarColor.IsSet())
 	{
 		PaintArgs.KeyBarColor = KeyBarColor.Get();

@@ -32,6 +32,15 @@ enum class EKeySelectionPreviewState : uint8
 	NotSelected
 };
 
+/** The style to draw a key */
+enum class EKeyRendererStyle : uint8
+{
+	Circle,
+	Diamond,
+	Line,
+	FrameBlock
+};
+
 /**
  * Paint arguments required for painting keys on a sequencer track
  */
@@ -52,14 +61,32 @@ struct FKeyRendererPaintArgs
 	/** Default draw effect */
 	ESlateDrawEffect DrawEffects;
 
-	/** Selection color to use for selected keys */
-	FLinearColor SelectionColor;
-
 	/** Curve color to paint underlying curves with */
 	FLinearColor CurveColor = FLinearColor(0.8f, 0.8f, 0.f, 0.7);
 
 	/** Key bar color */
 	FLinearColor KeyBarColor = FColor(160, 160, 160);
+
+	/** Style used to draw each key */
+	EKeyRendererStyle KeyStyle = EKeyRendererStyle::Circle;
+
+	/** Key draw offset */
+	FVector2D KeyOffset = FVector2D::ZeroVector;
+
+	/** The fill color to use to display keys on the timeline */
+	FLinearColor KeyFillColor = FLinearColor(.83f, .12f, .12f, 1.f);
+
+	/** The fill color to use to display hovered keys on the timeline */
+	FLinearColor HoveredKeyFillColor = FLinearColor::White;
+
+	/** The fill color to use to display selected keys on the timeline */
+	FLinearColor KeySelectionFillColor = HoveredKeyFillColor;
+
+	/** The fill color to use to display partial keys on the timeline */
+	FLinearColor PartialKeyFillColor = FLinearColor::White;
+
+	/** The fill color to use to display selected partial keys on the timeline */
+	FLinearColor PartialKeySelectionFillColor = KeySelectionFillColor;
 };
 
 /** Flag enum signifying how the cache has changed since it was last generated */
@@ -74,7 +101,6 @@ enum class EViewDependentCacheFlags : uint8
 	Empty            = 1 << 4,  // The view range is empty and there is nothing to show
 
 	All = DataChanged | KeyStateChanged | ViewChanged | ViewZoomed,
-
 };
 
 /** Interface for defining selection states for keys */
@@ -152,6 +178,7 @@ struct FKeyRenderer
 		Hovered            = 1 << 5,  // Only if NumKeys == NumHovered
 		Overlaps           = 1 << 6,  // If NumKeys > 1
 		OutOfRange         = 1 << 7,  // If any of the keys fall outside of the valid range
+		SubFrame           = 1 << 8,  // If the key is on a sub frame or a whole frame
 	};
 
 	enum class EKeyBarRenderingFlags
@@ -185,6 +212,11 @@ struct FKeyRenderer
 	UE_API void Initialize(const FViewModelPtr& InViewModel);
 
 	/**
+	 * Initialize this renderer with multiple generic models
+	 */
+	UE_API void Initialize(const TSet<FWeakViewModelPtr>& InViewModels);
+
+	/**
 	 * Update any invalidated data required for drawing keys
 	 */
 	UE_API void Update(const FKeyBatchParameters& Params, const FGeometry& AllottedGeometry) const;
@@ -202,7 +234,7 @@ struct FKeyRenderer
 	/**
 	 * Retrieve keys at the specified position
 	 */
-	UE_API void HitTestKeys(const FFrameTime& Time, TArray<FKeysForModel>& OutAllKeys) const;
+	UE_API void HitTestKeys(const FFrameTime& Time, TArray<FKeysForModel>& OutAllKeys, const bool bInLeftAlignCollision = false) const;
 
 	/**
 	 * Retrieve keys at the specified position
@@ -328,8 +360,8 @@ private:
 
 private:
 
-	/** The model that we are drawing keys for */
-	FWeakViewModelPtr WeakViewModel;
+	/** The models that we are drawing keys for */
+	TSet<FWeakViewModelPtr> WeakViewModels;
 
 	/** Array of cached draw info for each of the key areas that comprise this batch */
 	mutable TArray<FCachedKeyDrawInformation, TInlineAllocator<1>> KeyDrawInfo;

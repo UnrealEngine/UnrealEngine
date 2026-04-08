@@ -1,0 +1,102 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MVVM/Views/KeyRenderer.h"
+#include "SequencerSelectedKey.h"
+#include "SequencerSelectionPreview.h"
+
+struct FFrameNumber;
+
+namespace UE::Sequencer::ToolableTimeline
+{
+
+class FToolableTimeline;
+struct FMouseInputData;
+
+/**  */
+class FToolableTimelineKeySelection : public IKeyRendererInterface
+{
+public:
+	explicit FToolableTimelineKeySelection(FToolableTimeline& InTimeline);
+	virtual ~FToolableTimelineKeySelection() override;
+
+	/**  */
+	void Initialize();
+
+	/**  */
+	void Shutdown();
+
+	TSet<FSequencerSelectedKey> GetSelectedKeys() const;
+	bool ClearSelectedKeys(const bool bInSync = true);
+	bool SetSelectedKeys(const TSet<FSequencerSelectedKey>& InKeys, const bool bInSync = true);
+	bool AddSelectedKeys(const TSet<FSequencerSelectedKey>& InKeys, const bool bInSync = true);
+
+	TSet<FSequencerSelectedKey> GetHoveredKeys() const;
+	bool ClearHoveredKeys(const bool bInSync = true);
+	bool SetHoveredKeys(const TSet<FSequencerSelectedKey>& InKeys);
+
+	bool ClearSelectedAndHoveredKeys(const bool bInSync = true);
+	bool SetSelectedAndHoveredKeys(const TSet<FSequencerSelectedKey>& InSelectedKeys, const bool bInSync = true);
+
+	bool ClearSelectionPreview();
+	bool SetSelectionPreview(const TMap<FKeyHandle, ESelectionPreviewState>& InPreview);
+
+	bool ResetHoveredKeysAndSelectionPreview();
+
+	bool IsKeySelected(const FSequencerSelectedKey& InKey) const;
+	bool IsKeyHovered(const FSequencerSelectedKey& InKey) const;
+
+	ESelectionPreviewState GetKeyPreviewSelectionState(const FKeyHandle InKey) const;
+
+	bool SelectKeys(const TSet<FSequencerSelectedKey>& InKeys, const bool bInAddToSelection = false);
+	bool SelectKeysUnderMouse(const FMouseInputData& InMouseInput, const bool bInAddToSelection = false);
+
+	void SyncSelectionToSequencerAndCurveEditor();
+
+	//~ Begin IKeyRendererInterface
+
+	virtual bool HasAnySelectedKeys() const override;
+	virtual bool HasAnyPreviewSelectedKeys() const override;
+	virtual bool HasAnyHoveredKeys() const override;
+
+	virtual bool IsKeySelected(const TViewModelPtr<IKeyExtension>& InOwner, const FKeyHandle InKey) const override;
+	virtual bool IsKeyHovered(const TViewModelPtr<IKeyExtension>& InOwner, const FKeyHandle InKey) const override;
+
+	virtual EKeySelectionPreviewState GetPreviewSelectionState(const TViewModelPtr<IKeyExtension>& InOwner, const FKeyHandle InKey) const override;
+
+	//~ End IKeyRendererInterface
+
+private:
+	void HandleSequencerKeySelectionChanged();
+	void HandleCurveEditorKeySelectionChanged();
+
+	TSet<FSequencerSelectedKey> BuildSelectedKeysFromSequencer() const;
+	TSet<FSequencerSelectedKey> BuildSelectedKeysFromCurveEditor() const;
+
+	bool IsSequencerSelectionEqualToSelectedKeys() const;
+	bool IsCurveEditorSelectionEqualToSelectedKeys() const;
+
+	bool IsSelectionPreviewEqual(const TMap<FKeyHandle, ESelectionPreviewState>& InPreview) const;
+
+	void ClearCurveEditorSelection() const;
+
+	void SyncKeySelectionToSequencer();
+	void SyncKeySelectionToCurveEditor();
+	//void SyncRangeSelectionToCurveEditor(const TRange<FFrameNumber>& InRange);
+
+	bool IsSimpleView() const;
+
+	FToolableTimeline& Timeline;
+
+	bool bSyncDisabled = false;
+
+	TSet<FSequencerSelectedKey> SelectedKeys;
+	TSet<FSequencerSelectedKey> HoveredKeys;
+	TMap<FKeyHandle, ESelectionPreviewState> SelectionPreview;
+	
+	FDelegateHandle CurveEditorKeySelectionChangedDelegate;
+	FDelegateHandle SequencerKeySelectionChangedDelegate;
+};
+
+} // namespace UE::Sequencer::ToolableTimeline

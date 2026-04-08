@@ -1,0 +1,216 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "ISequencerSection.h"
+#include "Engine/DeveloperSettings.h"
+#include "Styling/StyleColors.h"
+#include "ToolableTimeline/Caches/ToolableTimelineChannelCache.h"
+#include "ToolableTimelineSettings.generated.h"
+
+/** The style to draw a key. This needs to map exactly to UE::Sequencer::EKeyRendererStyle values. */
+UENUM()
+enum class EKeyRendererStyleConfig : uint8
+{
+	Circle,
+	Diamond,
+	Line,
+	FrameBlock
+};
+
+USTRUCT()
+struct FToolableTimelineInstanceSettings 
+{
+	GENERATED_BODY()
+
+	/** Determines what keys are displayed on the timeline */
+	UPROPERTY(Config)
+	ETimelineKeyDisplay KeyDisplay = ETimelineKeyDisplay::SelectedAndPinned;
+
+	/** Draw the frame labels on the bottom of the timeline instead of the top */
+	UPROPERTY(Config, EditAnywhere, Category = "General")
+	TEnumAsByte<EVerticalAlignment> LabelVerticalAlignment = VAlign_Top;
+
+	/** Draw the scrubber over the whole frame instead of just a line at the beginning of the frame */
+	UPROPERTY(Config, EditAnywhere, Category = "General")
+	bool bDrawWholeFrameScrubber = true;
+
+	/** Draws a frame number bubble of the current scrubber frame instead of the default scrub text */
+	UPROPERTY(Config, EditAnywhere, Category = "General")
+	bool bDrawScrubFrameNumberBubble = true;
+
+	/** Style to draw the timeline keys */
+	UPROPERTY(Config, EditAnywhere, Category = "General")
+	EKeyRendererStyleConfig KeyDrawStyle = EKeyRendererStyleConfig::FrameBlock;
+
+	/** Padding in seconds to apply to the min and max range when framing all keys */
+	UPROPERTY(Config, EditAnywhere, Category = "General", meta = (ClampMin = "0", UIMin = "0"))
+	double FrameKeysSecondsPadding = .25;
+
+	/** Uses virtual mouse deltas to continue scrubbing outside the view area when the mouse cursor
+	 * is no longer visually moving on the screen. If false, locks the scrub position to always stay
+	 * within the visible view range. */
+	UPROPERTY(Config, EditAnywhere, Category = "Behavior")
+	bool bUseVirtualScrub = true;
+
+	/** Speed multiplier for virtual scrubbing when the mouse cursor is no longer visually moving on the screen */
+	UPROPERTY(Config, EditAnywhere, Category = "Behavior", meta = (ClampMin = "0.1", ClampMax = "1.5", UIMin = "0.1", UIMax = "1.5"))
+	float VirtualScrubSpeed = 0.5f;
+
+	/**  */
+	UPROPERTY(Config, EditAnywhere, Category = "Behavior")
+	bool bSelectScrubFrameKeys = false;
+
+	/**  */
+	UPROPERTY(Config, EditAnywhere, Category = "Behavior")
+	bool bClearSelectionOnScrub = true;
+
+	/**  */
+	UPROPERTY(Config, EditAnywhere, Category = "Behavior")
+	bool bUseThrottledUpdates = true;
+
+	/** Show the drag range indicator on the timeline */
+	UPROPERTY(Config, EditAnywhere, Category = "Visibility", meta = (DisplayName = "Drag Range Indicator"))
+	bool bShowDragRangeIndicator = true;
+
+	/** If true, draw grid color blocks */
+	UPROPERTY(Config, EditAnywhere, Category = "Color Block Grid")
+	bool bUseGridColorBlocks = false;
+
+	/** Size in frames to use for each grid color block. Every GridColorBlockSize frames, the color will alternate. */
+	UPROPERTY(Config, EditAnywhere, Category = "Color Block Grid", meta = (ClampMin = "1", ClampMax = "1000", UIMin = "1", UIMax = "1000"))
+	int32 GridColorBlockSize = 10;
+
+	/** Color to use for grid blocks */
+	UPROPERTY(Config, EditAnywhere, Category = "Color Block Grid")
+	FLinearColor GridBlockColor = FLinearColor(.01f, .02f, .06f, .4f);
+
+	/** Alternate color to use for grid blocks */
+	UPROPERTY(Config, EditAnywhere, Category = "Color Block Grid")
+	FLinearColor GridBlockAlternateColor = FLinearColor(.01f, .06f, .02f, .4f);
+
+	/** Height of the timeline (not including the toolbar above and time range slider below) */
+	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "28", ClampMax = "48", UIMin = "28", UIMax = "48"))
+	int32 Height = 40;
+
+	/** Font size to use for major ticks */
+	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "5", ClampMax = "10", UIMin = "5", UIMax = "10"))
+	float MajorTickFontSize = 8.f;
+
+	/** Font size to use for the current scrubbing frame */
+	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "5", ClampMax = "16", UIMin = "5", UIMax = "16"))
+	float ScrubFontSize = 11.f;
+
+	/** Font size to use for the frame number bubble text */
+	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "5", ClampMax = "16", UIMin = "5", UIMax = "16"))
+	float FrameNumberBubbleFontSize = 9.f;
+
+	/** Padding to use for the frame number bubble text */
+	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "0", ClampMax = "16", UIMin = "0", UIMax = "16"))
+	FMargin FrameNumberBubblePadding = FMargin(3.f, 2.f);
+
+	/** Mimimum tick size to use for a minor tick before the minor ticks are hidden */
+	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "3", ClampMax = "100", UIMin = "3", UIMax = "100"))
+	float MinMinorTickSize = 30.f;
+
+	/** Desired major tick size */
+	UPROPERTY(Config, EditAnywhere, Category = "Sizes", meta = (ClampMin = "5", ClampMax = "1000", UIMin = "5", UIMax = "1000"))
+	float DesiredMajorTickSize = 120.f;
+
+	/** Color used for the background area where keys are drawn */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor FrameBackgroundColor = FStyleColors::Panel.GetSpecifiedColor();
+
+	/** Color used for the label area where tick marks are drawn */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor LabelBackgroundColor = FStyleColors::Background.GetSpecifiedColor();
+
+	/** Color used for the scrub handle */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor ScrubColor = FLinearColor(.27f, .27f, .27f, .3f);
+
+	/** Color used for the scrub handle text */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor ScrubTextColor = FLinearColor(.0f, .0f, .0f, 1.f);
+
+	/** Color used for the scrub text bubble background */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor ScrubTextBackgroundColor = FStyleColors::AccentRed.GetSpecifiedColor();
+
+	/** Default frame tick color */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor TickColor = FLinearColor(1.f, 1.f, 1.f, 1.f);
+
+	/** Default frame tick text color */
+    UPROPERTY(Config, EditAnywhere, Category = "Colors")
+    FLinearColor TickTextColor = FLinearColor(.6f, .6f, .6f, 1.f);
+
+	/** Playback range start color */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors", meta = (HiddenConfig))
+	FLinearColor PlaybackRangeStartColor = FLinearColor(.1f, .5f, .1f, 1.f);
+
+	/** Playback range end color */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors", meta = (HiddenConfig))
+	FLinearColor PlaybackRangeEndColor = FLinearColor(.5f, .01f, .01f, 1.f);
+
+	/** Fill color to use to display keys on the timeline */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor KeyColor = FLinearColor(.83f, .12f, .12f, 1.f);
+
+	/** Fill color to use to display hovered keys on the timeline */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor HoveredKeyColor = FLinearColor(.3f, .6f, 1.f, 1.f);
+
+	/** Fill color to use to display selected keys on the timeline */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor KeySelectionColor = FStyleColors::Select.GetSpecifiedColor();
+
+	/** Fill color to use to display partial keys on the timeline */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor PartialKeyColor = FLinearColor(.83f, .42f, .42f, 1.f);
+
+	/** Fill color to use to display selected partial keys on the timeline */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor PartialKeySelectionColor = FLinearColor(.7f, .5f, 1.f, 1.f);
+
+	/** Color used for the tool handles */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor ToolHandleColor = FStyleColors::Select.GetSpecifiedColor();
+
+	/** Color used to display the area the tool operates on */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor ToolRangeColor = FStyleColors::Select.GetSpecifiedColor().CopyWithNewOpacity(.2f);
+
+	/** Color used for the frame number bubble */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor FrameNumberBubbleColor = FLinearColor::White;
+
+	/** Color used for the frame number bubble text */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor FrameNumberBubbleTextColor = FLinearColor::Black;
+
+	/** Color used for the drag indicator lines */
+	UPROPERTY(Config, EditAnywhere, Category = "Colors")
+	FLinearColor DragRangeIndicatorLineColor = FLinearColor(1.0f, .0f, .0f, .5f);
+};
+
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, DefaultConfig)
+class UToolableTimelineDefaultSettings : public UDeveloperSettings
+{
+public:
+	GENERATED_BODY()
+
+	/** Saved defaults for new timeline tool instances */
+	UPROPERTY()
+	FToolableTimelineInstanceSettings Settings;
+};
+
+UCLASS(MinimalAPI, config=EditorPerProjectUserSettings, DefaultConfig)
+class UToolableTimelineSettings : public UDeveloperSettings
+{
+public:
+	GENERATED_BODY()
+
+	UPROPERTY(Config, EditAnywhere, Category="Timeline Settings", meta = (ShowOnlyInnerProperties))
+	FToolableTimelineInstanceSettings Settings;
+};

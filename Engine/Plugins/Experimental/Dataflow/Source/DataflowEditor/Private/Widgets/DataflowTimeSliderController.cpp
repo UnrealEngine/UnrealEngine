@@ -510,7 +510,7 @@ FReply FDataflowTimeSliderController::OnMouseWheel(SWidget& WidgetOwner, const F
 	return FReply::Unhandled();
 }
 
-FCursorReply FDataflowTimeSliderController::OnCursorQuery(TSharedRef<const SWidget> WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
+FCursorReply FDataflowTimeSliderController::OnCursorQuery(const SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
 	const FScrubRangeToScreen RangeToScreen(TimeSliderArgs.ViewRange.Get(), MyGeometry.Size);
 

@@ -26,6 +26,16 @@ int32 SSequencerTimeSlider::OnPaint( const FPaintArgs& Args, const FGeometry& Al
 	return FMath::Max( NewLayer, SCompoundWidget::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, NewLayer, InWidgetStyle, ShouldBeEnabled( bParentEnabled ) ) );
 }
 
+void SSequencerTimeSlider::OnMouseEnter(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	TimeSliderController->OnMouseEnter( *this, MyGeometry, MouseEvent );
+}
+
+void SSequencerTimeSlider::OnMouseLeave(const FPointerEvent& MouseEvent)
+{
+	TimeSliderController->OnMouseLeave( *this, MouseEvent );
+}
+
 FReply SSequencerTimeSlider::OnMouseButtonDown( const FGeometry& MyGeometry, const FPointerEvent& MouseEvent )
 {
 	TimeSliderController->OnTimeSliderMouseButtonDown( *this, MyGeometry, MouseEvent );
@@ -59,7 +69,12 @@ FReply SSequencerTimeSlider::OnMouseWheel( const FGeometry& MyGeometry, const FP
 
 FCursorReply SSequencerTimeSlider::OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 {
-	return TimeSliderController->OnCursorQuery( SharedThis(this), MyGeometry, CursorEvent );
+	return TimeSliderController->OnCursorQuery( *this, MyGeometry, CursorEvent );
+}
+
+void SSequencerTimeSlider::OnFocusLost(const FFocusEvent& InFocusEvent)
+{
+	TimeSliderController->OnFocusLost( *this, InFocusEvent );
 }
 
 #undef LOCTEXT_NAMESPACE

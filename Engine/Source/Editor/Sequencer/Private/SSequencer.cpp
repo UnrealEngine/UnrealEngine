@@ -56,6 +56,7 @@
 #include "Widgets/Input/SComboButton.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Docking/SDockTab.h"
@@ -153,9 +154,12 @@
 #include "MVVM/Extensions/ITopTimeSliderOverlayExtension.h"
 #include "MVVM/Extensions/ITrackAreaOverlayExtension.h"
 #include "Settings/EditorExperimentalSettings.h"
+#include "SimpleView/SimpleViewTimeline.h"
+#include "SimpleView/SimpleViewUtils.h"
 #include "SPopoutTabInlineContent.h"
+#include "ToolableTimeline/ToolableTimeline.h"
 #include "Widgets/Docking/SDockTab.h"
-#include "Widgets/Layout/SScaleBox.h"
+#include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Sidebar/SequencerSelectionDrawer.h"
 #include "WorkspaceMenuStructure.h"
 #include "WorkspaceMenuStructureModule.h"
@@ -165,8 +169,21 @@
 #include "Filters/Widgets/Linking/SFilterBarSwitcher.h"
 #include "MVVM/ViewModels/OutlinerFilterAreaManager.h"
 #include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
+#include "SimpleView/SequencerSimpleViewSettings.h"
+#include "ToolableTimeline/Menus/ToolableTimelineMenuContext.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"
+
+namespace UE::Sequencer::Private
+{
+	static const TCHAR* const EnableSimpleViewCVarName = TEXT("Sequencer.SimpleView.Enabled");
+	static TAutoConsoleVariable<bool> CVarSequencerSimpleViewEnabled(
+		EnableSimpleViewCVarName,
+		false,
+		TEXT("When true, enables the Sequencer simple view for Sequencer. When false, Sequencer simple view is always disabled.\n")
+		TEXT("0: Disabled (default), 1: Enabled"),
+		ECVF_Default);
+}
 
 FSequencerOutlinerColumnVisibility::FSequencerOutlinerColumnVisibility(TSharedPtr<UE::Sequencer::IOutlinerColumn> InColumn)
 	: Column(InColumn)
@@ -346,7 +363,7 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 	TopTimeSlider = SequencerWidgets.CreateTimeSlider(TimeSliderControllerRef, bMirrorLabels);
 	bMirrorLabels = true;
 	BottomTimeSlider = SequencerWidgets.CreateTimeSlider(TimeSliderControllerRef, TAttribute<EVisibility>(this, &SSequencer::GetBottomTimeSliderVisibility), bMirrorLabels);
-	
+
 	// Create bottom time range slider
 	EShowRange Ranges = EShowRange(EShowRange::WorkingRange | EShowRange::ViewRange);
 	if(InArgs._ShowPlaybackRangeInTimeSlider)
@@ -354,15 +371,17 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		Ranges |= EShowRange::PlaybackRange;
 	}
 
+	const FTimeRangeArgs BottomTimeRangeArgs = FTimeRangeArgs(
+		Ranges,
+		TimeSliderControllerRef,
+		TAttribute<EVisibility>(this, &SSequencer::GetTimeRangeVisibility),
+		MakeAttributeSP(SequencerRef, &FSequencer::GetNumericTypeInterface, UE::Sequencer::ENumericIntent::Position),
+		GetSequencerSettings()->GetPlaybackRangeStartColor(),
+		GetSequencerSettings()->GetPlaybackRangeEndColor()
+	);
+
 	BottomTimeRange = SequencerWidgets.CreateTimeRange(
-		FTimeRangeArgs(
-			Ranges,
-			TimeSliderControllerRef,
-			TAttribute<EVisibility>(this, &SSequencer::GetTimeRangeVisibility),
-			MakeAttributeSP(SequencerRef, &FSequencer::GetNumericTypeInterface, ENumericIntent::Position),
-			SequencerSettings->GetPlaybackRangeStartColor(),
-			SequencerSettings->GetPlaybackRangeEndColor()
-		),
+		BottomTimeRangeArgs,
 		SequencerWidgets.CreateTimeRangeSlider(TimeSliderControllerRef)
 	);
 
@@ -389,6 +408,13 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		.FilterToggleButtonVisibility_Lambda(IsLinkedToggleButtonVisible)
 		.Sequencer(SequencerPtr);
 
+	if (SequencerRef->GetHostCapabilities().bSupportsSimpleView)
+	{
+		SimpleViewTimeline = StaticCastSharedRef<SimpleView::FSimpleViewTimeline>(
+			ToolableTimeline::FToolableTimeline::MakeInstance<SimpleView::FSimpleViewTimeline>(SequencerRef, TimeSliderArgs, BottomTimeRangeArgs)
+		);
+	}
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -397,162 +423,7 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		[
-			SNew(SBox)
-			.Visibility(this, &SSequencer::GetShowSequencerToolbar)
-			.Padding(FMargin(CommonPadding,0.0f,0.0f,0.f))
-			[
-				SNew(SWrapBox)
-				.UseAllottedSize(true)
-				.InnerSlotPadding(FVector2D(5, 0))
-				+ SWrapBox::Slot()
-				.FillEmptySpace(true)
-				.FillLineWhenSizeLessThan(600)
-				[
-					SAssignNew(ToolbarContainer, SBox)
-				]
-
-				+ SWrapBox::Slot()
-				.FillEmptySpace(true)
-				[
-					SNew(SHorizontalBox)
-					// Right Aligned Breadcrumbs
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					[
-						SNew(SSpacer)
-					]
-
-					// History Back Button
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						SNew(SVerticalBox)
-
-						+ SVerticalBox::Slot()
-						.FillHeight(1.0f)
-						[
-							SNew(SButton)
-							.Visibility_Lambda([this] { return CanNavigateBreadcrumbs() ? EVisibility::Visible : EVisibility::Collapsed; } )
-							.VAlign(EVerticalAlignment::VAlign_Center)
-							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-							.ToolTipText_Lambda([this] { return SequencerPtr.Pin()->GetNavigateBackwardTooltip(); })
-							.ContentPadding(FMargin(1, 0))
-							.OnClicked_Lambda([this] { return SequencerPtr.Pin()->NavigateBackward(); })
-							.IsEnabled_Lambda([this] { return SequencerPtr.Pin()->CanNavigateBackward(); })
-							[
-								SNew(SBox) // scale up since the default icons are 16x16
-								.WidthOverride(20)
-								.HeightOverride(20)
-								[
-									SNew(SImage)
-									.ColorAndOpacity(FSlateColor::UseForeground())
-									.Image(FAppStyle::Get().GetBrush("Icons.ArrowLeft"))
-								]
-							]
-						]
-					]
-
-					// History Forward Button
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						SNew(SVerticalBox)
-
-						+ SVerticalBox::Slot()
-						.FillHeight(1.0f)
-						[
-							SNew(SButton)
-							.Visibility_Lambda([this] { return CanNavigateBreadcrumbs() ? EVisibility::Visible : EVisibility::Collapsed; } )
-							.VAlign(EVerticalAlignment::VAlign_Center)
-							.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-							.ToolTipText_Lambda([this] { return SequencerPtr.Pin()->GetNavigateForwardTooltip(); })
-							.ContentPadding(FMargin(1, 0))
-							.OnClicked_Lambda([this] { return SequencerPtr.Pin()->NavigateForward(); })
-							.IsEnabled_Lambda([this] { return SequencerPtr.Pin()->CanNavigateForward(); })
-							[
-								SNew(SBox) // scale up since the default icons are 16x16
-								.WidthOverride(20)
-								.HeightOverride(20)
-								[
-									SNew(SImage)
-									.ColorAndOpacity(FSlateColor::UseForeground())
-									.Image(FAppStyle::Get().GetBrush("Icons.ArrowRight"))
-								]
-							]
-						]
-					]
-
-					// Separator
-					+ SHorizontalBox::Slot()
-					.AutoWidth()
-					.Padding(3, 0)
-					[
-						SNew(SSeparator)
-						.Visibility_Lambda([this] { return CanNavigateBreadcrumbs() ? EVisibility::Visible : EVisibility::Collapsed; } )
-						.Orientation(Orient_Vertical)
-					]
-							
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						SAssignNew(BreadcrumbPickerButton, SComboButton)
-						.Visibility_Lambda([this] { return CanNavigateBreadcrumbs() ? EVisibility::Visible : EVisibility::Collapsed; } )
-						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-						.OnGetMenuContent_Lambda([this] { return SNew(SSequencerHierarchyBrowser, SequencerPtr); })
-						.HasDownArrow(false)
-						.ContentPadding(FMargin(3, 3))
-						.ButtonContent()
-						[
-							SNew(SImage)
-							.ColorAndOpacity(FSlateColor::UseForeground())
-							.Image(FAppStyle::Get().GetBrush("Icons.FolderOpen"))
-						]
-					]
-
-					// Right Aligned Breadcrumbs
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						SAssignNew(BreadcrumbTrail, SBreadcrumbTrail<FSequencerBreadcrumb>)
-						.Visibility(this, &SSequencer::GetBreadcrumbTrailVisibility)
-						.OnCrumbClicked(this, &SSequencer::OnCrumbClicked)
-						.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-						.DelimiterImage(FAppStyle::Get().GetBrush("Sequencer.BreadcrumbIcon"))
-						.TextStyle(FAppStyle::Get(), "Sequencer.BreadcrumbText")
-					]
-
-					// Sequence Locking symbol
-					+ SHorizontalBox::Slot()
-					.HAlign(HAlign_Right)
-					.VAlign(VAlign_Center)
-					.AutoWidth()
-					[
-						SNew(SCheckBox)
-						.Style(FAppStyle::Get(),"ToggleButtonCheckBoxAlt")
-						.Type(ESlateCheckBoxType::CheckBox) // Use CheckBox instead of ToggleType since we're not putting ohter widget inside
-						.Padding(FMargin(0.f))
-						.IsFocusable(false)
-						.IsChecked_Lambda([this] { return GetIsSequenceReadOnly() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked; } )
-						.OnCheckStateChanged(this, &SSequencer::OnSetSequenceReadOnly)
-						.ToolTipText_Lambda([this] { return GetIsSequenceReadOnly() ? LOCTEXT("UnlockSequence", "Unlock the animation so that it is editable") : LOCTEXT("LockSequence", "Lock the animation so that it is not editable"); } )
-						.CheckedImage(FAppStyle::Get().GetBrush("Icons.Lock"))
-						.CheckedHoveredImage(FAppStyle::Get().GetBrush("Icons.Lock"))
-						.CheckedPressedImage(FAppStyle::Get().GetBrush("Icons.Lock"))
-						.UncheckedImage(FAppStyle::Get().GetBrush("Icons.Unlock"))
-						.UncheckedHoveredImage(FAppStyle::Get().GetBrush("Icons.Unlock"))
-						.UncheckedPressedImage(FAppStyle::Get().GetBrush("Icons.Unlock"))
-					]
-				]
-			]
+			ConstructToolBar()
 		]
 
 		// Main content body
@@ -563,7 +434,7 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		]
 	];
 
-	RebuildForSidebar();
+	RebuildMainContent();
 
 	if (InSequencer->GetHostCapabilities().bSupportsCurveEditor)
 	{
@@ -577,11 +448,284 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 	InSequencer->GetViewModel()->GetSelection()->Outliner.OnChanged.AddSP(this, &SSequencer::HandleOutlinerNodeSelectionChanged);
 
 	ResetBreadcrumbs();
+
+	// Make sure the saved state (full or simplified view) is restored correctly.
+	// This needs to be done after the geometry is constructed, so we do it next tick.
+	if (GEditor)
+	{
+		const TWeakPtr<SSequencer> ThisWeak = SharedThis(this);
+		GEditor->GetTimerManager()->SetTimerForNextTick([ThisWeak]()
+			{
+				if (const TSharedPtr<SSequencer> This = ThisWeak.Pin())
+				{
+					This->EnableSimpleView(This->IsSimpleView());
+				}
+			});
+	}
+
+	if (IConsoleVariable* const EnableSimpleViewCVar = IConsoleManager::Get().FindConsoleVariable(Private::EnableSimpleViewCVarName))
+	{
+		EnableSimpleViewCVarDelegateHandle = EnableSimpleViewCVar->OnChangedDelegate().AddLambda([this](IConsoleVariable* const InConsoleVariable)
+			{
+				// Return to full Sequencer view when the cvar is disabled
+				if (!Private::CVarSequencerSimpleViewEnabled.GetValueOnAnyThread() && IsSimpleView())
+				{
+					EnableSimpleView(false);
+				}
+			});
+	}
 }
 
-void SSequencer::RebuildForSidebar()
+void SSequencer::RebuildMainContent()
 {
-	MainContentContainer->SetContent(ConstructSidebarContent());
+	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	check(Sequencer.IsValid());
+
+	TSharedPtr<SWidget> MainContent;
+
+	if (Sequencer->GetHostCapabilities().bSupportsSimpleView)
+	{
+		MainContent = SNew(SWidgetSwitcher)
+			.WidgetIndex_Lambda([this]()
+				{
+					return GetSequencerSettings()->IsSimpleView() ? 1 : 0;
+				})
+			+ SWidgetSwitcher::Slot()
+			.VAlign(VAlign_Fill)
+			[
+				ConstructSidebarContent()
+			]
+			+ SWidgetSwitcher::Slot()
+			.VAlign(VAlign_Top)
+			[
+				SNew(SBox)
+				.HAlign(HAlign_Fill)
+				.VAlign(VAlign_Top)
+				[
+					SimpleViewTimeline->GenerateWidget()
+				]
+			];
+	}
+	else
+	{
+		MainContent = ConstructSidebarContent();
+	}
+
+	MainContentContainer->SetContent(MainContent.ToSharedRef());
+}
+
+TSharedRef<SWidget> SSequencer::ConstructToolBar()
+{
+	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+
+	const TSharedRef<SHorizontalBox> Content = SNew(SHorizontalBox)
+		// Right Aligned Breadcrumbs
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SSpacer)
+		]
+		// History Back Button
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		[
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SNew(SButton)
+				.Visibility(this, &SSequencer::GetBreadcrumbNavigateVisibility)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText_Lambda([this] { return SequencerPtr.Pin()->GetNavigateBackwardTooltip(); })
+				.ContentPadding(FMargin(1, 0))
+				.OnClicked_Lambda([this] { return SequencerPtr.Pin()->NavigateBackward(); })
+				.IsEnabled_Lambda([this] { return SequencerPtr.Pin()->CanNavigateBackward(); })
+				[
+					SNew(SBox) // scale up since the default icons are 16x16
+					.WidthOverride(20)
+					.HeightOverride(20)
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.Image(FAppStyle::Get().GetBrush("Icons.ArrowLeft"))
+					]
+				]
+			]
+		]
+		// History Forward Button
+		+ SHorizontalBox::Slot()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		.AutoWidth()
+		[
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SNew(SButton)
+				.Visibility(this, &SSequencer::GetBreadcrumbNavigateVisibility)
+				.VAlign(EVerticalAlignment::VAlign_Center)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText_Lambda([this] { return SequencerPtr.Pin()->GetNavigateForwardTooltip(); })
+				.ContentPadding(FMargin(1, 0))
+				.OnClicked_Lambda([this] { return SequencerPtr.Pin()->NavigateForward(); })
+				.IsEnabled_Lambda([this] { return SequencerPtr.Pin()->CanNavigateForward(); })
+				[
+					SNew(SBox) // scale up since the default icons are 16x16
+					.WidthOverride(20)
+					.HeightOverride(20)
+					[
+						SNew(SImage)
+						.ColorAndOpacity(FSlateColor::UseForeground())
+						.Image(FAppStyle::Get().GetBrush("Icons.ArrowRight"))
+					]
+				]
+			]
+		]
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.HAlign(HAlign_Right)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SHorizontalBox)
+			// Separator
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(3, 0)
+			[
+				SNew(SSeparator)
+				.Visibility(this, &SSequencer::GetBreadcrumbNavigateVisibility)
+				.Orientation(Orient_Vertical)
+			]
+			// Breadcrumb Picker
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SAssignNew(BreadcrumbPickerButton, SComboButton)
+				.Visibility(this, &SSequencer::GetBreadcrumbNavigateVisibility)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.OnGetMenuContent_Lambda([this]
+					{
+						return SNew(SSequencerHierarchyBrowser, SequencerPtr);
+					})
+				.HasDownArrow(false)
+				.ContentPadding(FMargin(3, 3))
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.ColorAndOpacity(FSlateColor::UseForeground())
+					.Image(FAppStyle::Get().GetBrush("Icons.FolderOpen"))
+				]
+			]
+			// Right Aligned Breadcrumbs
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			[
+				SAssignNew(BreadcrumbTrail, SBreadcrumbTrail<FSequencerBreadcrumb>)
+				.Visibility(this, &SSequencer::GetBreadcrumbTrailVisibility)
+				.OnCrumbClicked(this, &SSequencer::OnCrumbClicked)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.DelimiterImage(FAppStyle::Get().GetBrush("Sequencer.BreadcrumbIcon"))
+				.TextStyle(FAppStyle::Get(), "Sequencer.BreadcrumbText")
+			]
+			// Sequence Locking symbol
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.AutoWidth()
+			.Padding(0, 0, 6, 0)
+			[
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(),"ToggleButtonCheckBoxAlt")
+				.ForegroundColor_Lambda([this]()
+					{
+						return IsReadOnly() ? FStyleColors::AccentRed : FStyleColors::Foreground;
+					})
+				.Type(ESlateCheckBoxType::CheckBox) // Use CheckBox instead of ToggleType since we're not putting ohter widget inside
+				.Padding(FMargin(0.f))
+				.IsFocusable(false)
+				.IsChecked_Lambda([this]
+					{
+						return IsReadOnly() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+					})
+				.OnCheckStateChanged_Lambda([this](const ECheckBoxState InNewState)
+					{
+						SetReadOnly(InNewState == ECheckBoxState::Checked);
+					})
+				.ToolTipText_Lambda([this]
+					{
+						return IsReadOnly()
+							? LOCTEXT("UnlockSequence", "Unlock the animation so that it is editable")
+							: LOCTEXT("LockSequence", "Lock the animation so that it is not editable");
+					})
+				.CheckedImage(FAppStyle::Get().GetBrush("Icons.Lock"))
+				.CheckedHoveredImage(FAppStyle::Get().GetBrush("Icons.Lock"))
+				.CheckedPressedImage(FAppStyle::Get().GetBrush("Icons.Lock"))
+				.UncheckedImage(FAppStyle::Get().GetBrush("Icons.Unlock"))
+				.UncheckedHoveredImage(FAppStyle::Get().GetBrush("Icons.Unlock"))
+				.UncheckedPressedImage(FAppStyle::Get().GetBrush("Icons.Unlock"))
+			]
+		];
+
+	// Toggle button to switch between full and simplified views
+	if (SimpleViewTimeline.IsValid())
+	{
+		Content->AddSlot()
+			.AutoWidth()
+			[
+				SNew(SHorizontalBox)
+				.Visibility_Lambda([]()
+					{
+						return UE::Sequencer::Private::CVarSequencerSimpleViewEnabled.GetValueOnAnyThread()
+							? EVisibility::Visible : EVisibility::Collapsed;
+					})
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0, 0, 3, 0)
+				[
+					SNew(SSeparator)
+					.Orientation(Orient_Vertical)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.HAlign(HAlign_Right)
+				.VAlign(VAlign_Center)
+				.Padding(3, 0, 6, 0)
+				[
+					UE::Sequencer::SimpleView::Utils::CreateToggleButton(SimpleViewTimeline)
+				]
+			];
+	}
+
+	return SNew(SBox)
+		.Visibility(this, &SSequencer::GetShowSequencerToolbar)
+		.Padding(FMargin(CommonPadding,0.0f,0.0f,0.f))
+		[
+			SNew(SWrapBox)
+			.UseAllottedSize(true)
+			.InnerSlotPadding(FVector2D(5, 0))
+			+ SWrapBox::Slot()
+			.FillEmptySpace(true)
+			.FillLineWhenSizeLessThan(600)
+			[
+				SAssignNew(ToolbarContainer, SBox)
+			]
+			+ SWrapBox::Slot()
+			.FillEmptySpace(true)
+			[
+				Content
+			]
+		];
 }
 
 TSharedRef<SWidget> SSequencer::ConstructSidebarContent()
@@ -1199,6 +1343,16 @@ void SSequencer::BindCommands(TSharedRef<FUICommandList> SequencerCommandBinding
 		FSequencerCommands::Get().OpenNodeGroupsManager,
 		FExecuteAction::CreateSP(this, &SSequencer::OpenNodeGroupsManager)
 	);
+
+	SequencerCommandBindings->MapAction(
+		FSequencerCommands::Get().ToggleToolBarVisible,
+		FExecuteAction::CreateSP(this, &SSequencer::ToggleToolBarVisible)
+	);
+
+	SequencerCommandBindings->MapAction(
+		FSequencerCommands::Get().ToggleSimpleView,
+		FExecuteAction::CreateSP(this, &SSequencer::ToggleSimpleView)
+	);
 }
 
 void SSequencer::OpenTickResolutionOptions()
@@ -1230,7 +1384,6 @@ void SSequencer::OpenTickResolutionOptions()
 
 	WeakTickResolutionOptionsWindow = TickResolutionOptionsWindow;
 }
-
 
 void SSequencer::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FEditPropertyChain* PropertyThatChanged)
 {
@@ -1373,12 +1526,13 @@ const FLazyName ViewOptionsMenuName("Sequencer.MainToolBar.ViewOptions");
 TSharedRef<SWidget> SSequencer::MakeToolBar()
 {
 	using namespace UE::Sequencer::ToolMenus;
-	
+
 	if (!UToolMenus::Get()->IsMenuRegistered(ToolbarMenuName))
 	{
 		UToolMenu* Toolbar = UToolMenus::Get()->RegisterMenu(ToolbarMenuName, NAME_None, EMultiBoxType::ToolBar);
 		Toolbar->AddDynamicSection("PopulateToolBar", FNewToolMenuDelegate::CreateStatic(&SSequencer::PopulateToolBar));
 	}
+
 	RegisterViewOptionsToolMenu();
 
 	TArray<TSharedPtr<FExtender>> AllExtenders;
@@ -1394,6 +1548,13 @@ TSharedRef<SWidget> SSequencer::MakeToolBar()
 	ContextObject->WeakSequencer = SequencerPtr;
 
 	FToolMenuContext Context(SequencerPtr.Pin()->GetCommandBindings(), Extender, ContextObject);
+
+	if (Sequencer.IsValid() && Sequencer->GetHostCapabilities().bSupportsSimpleView)
+	{
+		UToolableTimelineMenuContext* const SimpleViewContext = NewObject<UToolableTimelineMenuContext>();
+		SimpleViewContext->WeakTimeline = SimpleViewTimeline;
+		Context.AddObject(SimpleViewContext);
+	}
 
 	// Allow any toolkits to initialize their menu context
 	OnInitToolMenuContext.ExecuteIfBound(Context);
@@ -1419,6 +1580,12 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 	}
 
 	const TSharedRef<SSequencer> SequencerWidget = Sequencer->GetUnderlyingSequencerWidget();
+
+	const TAttribute<EVisibility> FullViewVisibility = TAttribute<EVisibility>::CreateLambda([WeakSequencer]()
+		{
+			const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+			return (Sequencer.IsValid() && !Sequencer->IsSimpleView()) ? EVisibility::Visible : EVisibility::Collapsed;
+		});
 
 	{
 		FToolMenuSection& Section = InMenu->AddSection("BaseCommands");
@@ -1459,16 +1626,19 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 
 			FToolMenuEntry FindInContentBrowserEntry = FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().FindInContentBrowser, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::Get().GetStyleSetName(), "SystemWideCommands.FindInContentBrowser"));
 			FindInContentBrowserEntry.StyleNameOverride = SequencerToolbarStyleName;
+			FindInContentBrowserEntry.Visibility = FullViewVisibility;
 			Section.AddEntry(FindInContentBrowserEntry);
 
 			FToolMenuEntry CreateCameraEntry = FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().CreateCamera);
 			CreateCameraEntry.StyleNameOverride = SequencerToolbarStyleName;
+			CreateCameraEntry.Visibility = FullViewVisibility;
 			Section.AddEntry(CreateCameraEntry);
 
 			if (Sequencer->GetHostCapabilities().bSupportsRenderMovie)
 			{
 				FToolMenuEntry RenderMovieEntry = FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().RenderMovie, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.OpenCinematic"));
 				RenderMovieEntry.StyleNameOverride = SequencerToolbarStyleName;
+				RenderMovieEntry.Visibility = FullViewVisibility;
 				Section.AddEntry(RenderMovieEntry);
 			
 				FToolMenuEntry RenderMovieOptionsEntry = FToolMenuEntry::InitComboButton(
@@ -1481,6 +1651,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 					true
 				);
 				RenderMovieOptionsEntry.StyleNameOverride = SequencerToolbarStyleName;
+				RenderMovieOptionsEntry.Visibility = FullViewVisibility;
 				Section.AddEntry(RenderMovieOptionsEntry);
 			}
 
@@ -1490,6 +1661,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 				// Only show this button where it makes sense (ie, if the sequence is not contained within a blueprint already)
 				FToolMenuEntry OpenDirectorBlueprintEntry = FToolMenuEntry::InitToolBarButton(FSequencerCommands::Get().OpenDirectorBlueprint, TAttribute<FText>(), TAttribute<FText>(), FSlateIcon(FAppStyle::Get().GetStyleSetName(), "LevelEditor.OpenLevelBlueprint"));
 				OpenDirectorBlueprintEntry.StyleNameOverride = SequencerToolbarStyleName;
+				OpenDirectorBlueprintEntry.Visibility = FullViewVisibility;
 				Section.AddEntry(OpenDirectorBlueprintEntry);
 			}
 
@@ -1505,6 +1677,7 @@ void SSequencer::PopulateToolBar(UToolMenu* InMenu)
 			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.Actions")
 		);
 		ActionsEntry.StyleNameOverride = SequencerToolbarStyleName;
+		ActionsEntry.Visibility = FullViewVisibility;
 		Section.AddEntry(ActionsEntry);
 
 		FToolMenuEntry ViewOptionsEntry = FToolMenuEntry::InitComboButton(
@@ -2527,6 +2700,14 @@ SSequencer::~SSequencer()
 {
 	using namespace UE::Sequencer;
 
+	if (EnableSimpleViewCVarDelegateHandle.IsValid())
+	{
+		if (IConsoleVariable* const EnableSimpleViewCVar = IConsoleManager::Get().FindConsoleVariable(Private::EnableSimpleViewCVarName))
+		{
+			EnableSimpleViewCVar->OnChangedDelegate().Remove(EnableSimpleViewCVarDelegateHandle);
+		}
+	}
+
 	USelection::SelectionChangedEvent.RemoveAll(this);
 
 	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
@@ -2804,7 +2985,6 @@ void SSequencer::UpdateBreadcrumbs()
 	}
 }
 
-
 void SSequencer::ResetBreadcrumbs()
 {
 	BreadcrumbTrail->ClearCrumbs();
@@ -2946,17 +3126,24 @@ FReply SSequencer::OnDrop( const FGeometry& MyGeometry, const FDragDropEvent& Dr
 	return bWasDropHandled ? FReply::Handled() : FReply::Unhandled();
 }
 
-
 FReply SSequencer::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) 
 {
 	// A toolkit tab is active, so direct all command processing to it
-	const TSharedPtr<FSequencer> SequencerPin = SequencerPtr.Pin();
-	if (!SequencerPin)
+	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	if (!Sequencer.IsValid())
 	{
 		return FReply::Unhandled();
 	}
-	
-	if (SequencerPin->GetCommandBindings()->ProcessCommandBindings(InKeyEvent))
+
+	// Give the independent timeline commands a chance to process before Sequencer
+	if (SimpleViewTimeline.IsValid()
+		&& SimpleViewTimeline->IsInSimpleView()
+		&& SimpleViewTimeline->GetCommandList()->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+
+	if (Sequencer->GetCommandBindings()->ProcessCommandBindings(InKeyEvent))
 	{
 		return FReply::Handled();
 	}
@@ -3357,6 +3544,10 @@ FText SSequencer::GetBreadcrumbTextForSequence(TWeakObjectPtr<UMovieSceneSequenc
 	}
 }
 
+EVisibility SSequencer::GetBreadcrumbNavigateVisibility() const
+{
+	return CanNavigateBreadcrumbs() ? EVisibility::Visible : EVisibility::Collapsed;
+}
 
 EVisibility SSequencer::GetBreadcrumbTrailVisibility() const
 {
@@ -3408,7 +3599,15 @@ EVisibility SSequencer::GetShowTickLines() const
 
 EVisibility SSequencer::GetShowSequencerToolbar() const
 {
-	return GetSequencerSettings()->GetShowSequencerToolbar() ? EVisibility::Visible : EVisibility::Collapsed;
+	if (SimpleViewTimeline.IsValid() && IsSimpleView())
+	{
+		const USequencerSimpleViewSettings* const SimpleViewSettings = GetDefault<USequencerSimpleViewSettings>();
+		const bool bShowToolbar = SimpleViewSettings->bShowToolBar;
+		return bShowToolbar ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+	}
+
+	return GetSequencerSettings()->GetShowSequencerToolbar()
+		? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 }
 
 EFrameNumberDisplayFormats SSequencer::GetTimeDisplayFormat() const
@@ -3697,35 +3896,36 @@ double SSequencer::GetSpinboxDelta() const
 	return Sequencer->GetDisplayRateDeltaFrameCount();
 }
 
-bool SSequencer::GetIsSequenceReadOnly() const
+bool SSequencer::IsReadOnly() const
 {
-	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
-	return Sequencer->GetFocusedMovieSceneSequence() ? Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->IsReadOnly() : false;
+	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	return Sequencer.IsValid() ? Sequencer->IsReadOnly() : false;
 }
 
-void SSequencer::OnSetSequenceReadOnly(ECheckBoxState CheckBoxState)
+void SSequencer::SetReadOnly(const bool bInReadOnly)
 {
 	TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
-	
-	bool bReadOnly = CheckBoxState == ECheckBoxState::Checked;
 
 	if (Sequencer->GetFocusedMovieSceneSequence())
 	{
-		UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
-		const FScopedTransaction Transaction(CheckBoxState == ECheckBoxState::Checked ? LOCTEXT("LockMovieScene", "Lock Movie Scene") : LOCTEXT("UnlockMovieScene", "Unlock Movie Scene") );
+		const FText TransactionText = bInReadOnly
+			? LOCTEXT("LockMovieScene", "Lock Movie Scene")
+			: LOCTEXT("UnlockMovieScene", "Unlock Movie Scene");
+		const FScopedTransaction Transaction(TransactionText);
 
+		UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 		MovieScene->Modify();
-		MovieScene->SetReadOnly(bReadOnly);
+		MovieScene->SetReadOnly(bInReadOnly);
 
 		TArray<UMovieScene*> DescendantMovieScenes;
 		MovieSceneHelpers::GetDescendantMovieScenes(Sequencer->GetFocusedMovieSceneSequence(), DescendantMovieScenes);
 
 		for (UMovieScene* DescendantMovieScene : DescendantMovieScenes)
 		{
-			if (DescendantMovieScene && bReadOnly != DescendantMovieScene->IsReadOnly())
+			if (DescendantMovieScene && bInReadOnly != DescendantMovieScene->IsReadOnly())
 			{
 				DescendantMovieScene->Modify();
-				DescendantMovieScene->SetReadOnly(bReadOnly);
+				DescendantMovieScene->SetReadOnly(bInReadOnly);
 			}
 		}
 
@@ -3942,7 +4142,7 @@ void SSequencer::SetSidebarVisible(const bool bInVisible)
 	SidebarState.SetVisible(bInVisible);
 	SequencerSettings->SetSidebarState(SidebarState);
 
-	RebuildForSidebar();
+	RebuildMainContent();
 }
 
 void SSequencer::ToggleSidebarVisible()
@@ -4302,12 +4502,6 @@ EVisibility SSequencer::GetPopoutTransportControlsVisibility() const
 		return EVisibility::Collapsed;
 	}
 
-	const UMovieSceneSequence* const RootSequence = Sequencer->GetRootMovieSceneSequence();
-	if (!RootSequence || !RootSequence->IsA<ULevelSequence>())
-	{
-		return EVisibility::Visible;
-	}
-
 	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
 	if (!SequencerSettings)
 	{
@@ -4315,8 +4509,41 @@ EVisibility SSequencer::GetPopoutTransportControlsVisibility() const
 	}
 
 	const bool ShowTransportControls = SequencerSettings->ShouldShowTransportControls();
-	const bool TransportControlsPoppedOut = SequencerSettings->AreTransportControlsPoppedOut();
-	return (!ShowTransportControls || TransportControlsPoppedOut) ? EVisibility::Collapsed : EVisibility::Visible;
+
+	return UE::Sequencer::IsPopoutTransportControlsVisible(Sequencer.ToSharedRef(), ShowTransportControls)
+		? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+bool SSequencer::IsSimpleView() const
+{
+	return SimpleViewTimeline.IsValid() ? SimpleViewTimeline->IsInSimpleView() : false;
+}
+
+void SSequencer::EnableSimpleView(const bool bInEnable)
+{
+	if (SimpleViewTimeline.IsValid())
+	{
+		const bool bEnableSimpleView = UE::Sequencer::Private::CVarSequencerSimpleViewEnabled.GetValueOnAnyThread()
+			? bInEnable : false;
+		SimpleViewTimeline->EnableSimpleView(bEnableSimpleView);
+
+		RebuildMainContent();
+	}
+}
+
+void SSequencer::ToggleSimpleView()
+{
+	EnableSimpleView(!IsSimpleView());
+}
+
+void SSequencer::ToggleToolBarVisible()
+{
+	const TSharedPtr<FSequencer> Sequencer = SequencerPtr.Pin();
+	USequencerSettings* const SequencerSettings = Sequencer.IsValid() ? Sequencer->GetSequencerSettings() : nullptr;
+	if (SequencerSettings)
+	{
+		SequencerSettings->SetShowSequencerToolbar(!SequencerSettings->GetShowSequencerToolbar());
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

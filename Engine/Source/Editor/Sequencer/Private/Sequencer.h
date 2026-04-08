@@ -1279,6 +1279,12 @@ public:
 	 */
 	virtual bool UnregisterDrawerSection(const FName InDrawerId, const FName InSectionId) override;
 
+	/** @return True if the sequencer is in the simplified view */
+	virtual bool IsSimpleView() const override;
+
+	/** Enables or disables the Sequencer simplified view */
+	virtual void EnableSimpleView(const bool bInEnable) override;
+
 	/** Toggles the visibility of the Sequencer sidebar. */
 	void ToggleSidebar();
 

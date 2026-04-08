@@ -38,7 +38,7 @@ void FSequencerCommands::RegisterCommands()
 	UI_COMMAND( SetStartPlaybackRange, "Set Start Playback Range", "Set the start playback range", EUserInterfaceActionType::Button, FInputChord(EKeys::LeftBracket) );
 	UI_COMMAND( SetEndPlaybackRange, "Set End Playback Range", "Set the end playback range", EUserInterfaceActionType::Button, FInputChord(EKeys::RightBracket) );
 	UI_COMMAND( FocusPlaybackTime, "Focus Playback Time", "Focus the view range on the current playback time without changing zoom level", EUserInterfaceActionType::Button, FInputChord());
-	UI_COMMAND( ResetViewRange, "Reset View Range", "Reset view range to the playback range", EUserInterfaceActionType::Button, FInputChord(EKeys::Home) );
+	UI_COMMAND( ResetViewRange, "Reset View Range", "Reset view range to the playback range", EUserInterfaceActionType::Button, FInputChord(EKeys::A) );
 	UI_COMMAND( ZoomToFit, "Zoom to Fit", "Zoom to Fit", EUserInterfaceActionType::Button, FInputChord(EKeys::F) );
 	UI_COMMAND( ZoomToFitSelectionRange, "Focus Selection Range", "Zoom the view to fit the selection range, or the full time bounds if no selection range is set.", EUserInterfaceActionType::Button, FInputChord() );
 	UI_COMMAND( ZoomInViewRange, "Zoom into the View Range", "Zoom into the view range", EUserInterfaceActionType::Button, FInputChord(EKeys::Equals) );
@@ -223,6 +223,12 @@ void FSequencerCommands::RegisterCommands()
 	UI_COMMAND(ToggleTrackSelectionDeactive, "Toggle Track Deactive", "Toggle the deactive state of Sequencer track selection", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ToggleTrackSelectionMute, "Toggle Track Mute", "Toggle the muted state of Sequencer track selection", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ToggleTrackSelectionSolo, "Toggle Track Solo", "Toggle the soloed state of Sequencer track selection", EUserInterfaceActionType::Button, FInputChord());
+
+	UI_COMMAND(ToggleToolBarVisible, "Toggle Tool Bar Visible", "Toggle between the toolbar panel being visible and hidden", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ToggleTransportPanelVisible, "Toggle Transport Panel Visible", "Toggle between the transport controls panel being visible and hidden", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(ToggleTransportPanelDocked, "Toggle Transport Panel Docked", "Toggle between the transport controls panel being docked within its inline content or undocked in its own tab window", EUserInterfaceActionType::Button, FInputChord());
+
+	UI_COMMAND(ToggleSimpleView, "Toggle Simple/Full View", "Toggle between Sequencer simplified view and full views", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::BackSpace))
 }
 
 #undef LOCTEXT_NAMESPACE

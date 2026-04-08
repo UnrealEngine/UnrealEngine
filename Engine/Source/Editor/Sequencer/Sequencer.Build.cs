@@ -25,6 +25,7 @@ public class Sequencer : ModuleRules
 				"Core", 
 				"CoreUObject", 
 				"CurveEditor",
+				"DeveloperSettings",
 				"InputCore",
 				"Engine", 
 				"EditorInteractiveToolsFramework",
@@ -56,7 +57,8 @@ public class Sequencer : ModuleRules
 				"UniversalObjectLocator",
 				"UniversalObjectLocatorEditor",
 				"RenderCore",
-				}
+				"WorkspaceMenuStructure"
+			}
 			);
 
 		if (Target.bBuildEditor)

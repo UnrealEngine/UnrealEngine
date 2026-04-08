@@ -63,13 +63,17 @@ namespace UE
 namespace Sequencer
 {
 class SFilterBarSwitcher;
-class SSequencerSearchAndFilterRow;
-
 class SOutlinerView;
-	class STrackAreaView;
-	class FVirtualTrackArea;
-	class IOutlinerColumn;
-	struct FSequencerSelectionCurveFilter;
+class SSequencerSearchAndFilterRow;
+class STrackAreaView;
+class FVirtualTrackArea;
+class IOutlinerColumn;
+struct FSequencerSelectionCurveFilter;
+
+namespace SimpleView
+{
+	class FSimpleViewTimeline;
+}
 
 } // namespace Sequencer
 } // namespace UE
@@ -380,6 +384,7 @@ private:
 
 	static constexpr float CommonPadding = 3.f;
 
+	TSharedRef<SWidget> ConstructToolBar();
 	TSharedRef<SWidget> ConstructSidebarContent();
 	TSharedRef<SWidget> ConstructFilterBarContent();
 	TSharedRef<SSplitter> ConstructOutlinerAndTrackArea(const FArguments& InArgs, const FTimeSliderArgs& InTimeSliderArgs);
@@ -387,8 +392,11 @@ private:
 	TSharedRef<SWidget> ConstructTransportPanel(const TSharedRef<ISequencer>& InSequencer);
 	TSharedRef<SWidget> ConstructTransportControls(const TSharedRef<ISequencer>& InSequencer);
 
-	/** Can be called anytime after Construct() to rebuild most of the main content (except for the toolbar). */
-	void RebuildForSidebar();
+	/** Can be called anytime after Construct() to rebuild most of the main content (except for the toolbar).
+	 * If the sidebar visibility, sidebar layout orientation, or host capabilities for simple view change, this function must be called. */
+	void RebuildMainContent();
+
+	/** Can be called anytime after Construct() to rebuild most of the main content */
 	void RebuildFilterBarContent();
 	void RebuildSearchAndFilterRow();
 
@@ -471,6 +479,9 @@ public:
 	/** Gets the top time sliders widget. */
 	TSharedPtr<ITimeSlider> GetTopTimeSliderWidget() const;
 
+	bool IsReadOnly() const;
+	void SetReadOnly(const bool bInReadOnly);
+
 private:
 
 	TRange<FFrameNumber> GetViewSpacePlaybackRange(TAttribute<TRange<FFrameNumber>> Range) const;
@@ -547,12 +558,17 @@ private:
 	FText GetBreadcrumbTextForSection(TWeakObjectPtr<UMovieSceneSubSection> SubSection) const;
 	FText GetBreadcrumbTextForSequence(TWeakObjectPtr<UMovieSceneSequence> Sequence, bool bIsActive) const;
 
+	/** @return Visibility of the breadcrumb navigation widgets */
+	EVisibility GetBreadcrumbNavigateVisibility() const;
+
 	/** Gets whether or not the breadcrumb trail should be visible. */
 	EVisibility GetBreadcrumbTrailVisibility() const;
 
+public:
 	/** Return whether there are breadcrumbs to navigate. */
 	bool CanNavigateBreadcrumbs() const;
 
+private:
 	/** Gets whether or not the bottom time slider should be visible. */
 	EVisibility GetBottomTimeSliderVisibility() const;
 
@@ -575,18 +591,12 @@ private:
 	FPaintPlaybackRangeArgs GetSectionPlaybackRangeArgs() const;
 
 	EVisibility GetDebugVisualizerVisibility() const;
-	
-	void SetPlaybackSpeed(float InPlaybackSpeed);
-	float GetPlaybackSpeed() const;
 
 	/** Controls how fast Spinboxes change values. */
 	double GetSpinboxDelta() const;
 
-	bool GetIsSequenceReadOnly() const;
-	void OnSetSequenceReadOnly(ECheckBoxState CheckBoxState);
-
 	/** Returns whether or not the Curve Editor is enabled. Allows us to bind to the Slate Enabled attribute. */
-	bool GetIsCurveEditorEnabled() const { return !GetIsSequenceReadOnly(); }
+	bool GetIsCurveEditorEnabled() const { return !IsReadOnly(); }
 
 public:
 	/** On Paste Command */
@@ -691,6 +701,14 @@ public:
 	void SetTransportControlsPoppedOut(const bool bInPoppedOut);
 	void ToggleTransportControlsPoppedOut();
 
+	TSharedPtr<FTabManager> GetTabManager() const;
+
+	bool IsSimpleView() const;
+	void EnableSimpleView(const bool bInEnable);
+	void ToggleSimpleView();
+
+	void ToggleToolBarVisible();
+
 private:
 
 	/** Pending focus handler */
@@ -703,8 +721,6 @@ private:
 	void ApplySequencerCustomization(const FSequencerCustomizationInfo& Customization);
 
 	void OnSidebarStateChanged(const FSidebarState& InNewState);
-
-	TSharedPtr<FTabManager> GetTabManager() const;
 
 	void RegisterSelectionDetailsTab();
 	void UnregisterSelectionDetailsTab();
@@ -788,7 +804,7 @@ private:
 	SVerticalBox::FSlot* OutlinerPinnedSlot = nullptr;
 
 	/** Width of the outliner tree. Mainly used while sizing so we don't need to SaveConfig() and query settings, which causes a performance hit */
-	float TreeViewWidth = 0.f;
+	mutable float TreeViewWidth = 0.f;
 
 	/** List of registered outliner columns with their visibility states */
 	TArray<FSequencerOutlinerColumnVisibility> OutlinerColumnVisibilities;
@@ -895,4 +911,10 @@ private:
 
 	/** Widget that manages popped out state (tab window registration) of the transport controls */
 	TSharedPtr<SPopoutTabInlineContent> TransportControlsPopoutTab;
+
+	/** Toolable timeline used for the Sequencer simple view */
+	TSharedPtr<UE::Sequencer::SimpleView::FSimpleViewTimeline> SimpleViewTimeline;
+
+	/** Handle to callback to toggle simple view off when CVarSequencerSimpleViewEnabled is disabled */
+	FDelegateHandle EnableSimpleViewCVarDelegateHandle;
 };

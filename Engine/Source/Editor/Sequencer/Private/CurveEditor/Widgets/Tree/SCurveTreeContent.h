@@ -83,5 +83,7 @@ private:
 	TSet<TWeakViewModelPtr<IOutlinerExtension>> GetAllItems() const;
 	/** @return All items selected in the tree view. */
 	TSet<TWeakViewModelPtr<IOutlinerExtension>> GetSelectedItems() const;
+
+	EVisibility GetTransportControlsVisibility() const;
 };
 } // namespace UE::Sequencer

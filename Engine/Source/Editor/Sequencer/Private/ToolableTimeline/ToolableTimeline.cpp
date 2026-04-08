@@ -1,0 +1,710 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ToolableTimeline.h"
+#include "Algo/Unique.h"
+#include "CurveEditor.h"
+#include "CurveEditorCommands.h"
+#include "Filters/SequencerFilterBar.h"
+#include "Filters/SequencerFilterData.h"
+#include "Framework/Commands/GenericCommands.h"
+#include "Framework/Docking/TabManager.h"
+#include "HAL/PlatformApplicationMisc.h"
+#include "IKeyArea.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/ViewModels/ChannelModel.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "Sequencer.h"
+#include "SequencerSettings.h"
+#include "ToolableTimeline/Menus/ToolableTimelineMenu.h"
+#include "ToolableTimeline/ToolableTimelineCommands.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
+#include "ToolableTimeline/ToolableTimeSliderController.h"
+#include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
+#include "ToolableTimeline/Widgets/SToolableTimeline.h"
+
+#define LOCTEXT_NAMESPACE "ToolableTimeline"
+
+namespace UE::Sequencer::ToolableTimeline
+{
+
+const FName FToolableTimeline::SequencerTabId = TEXT("Sequencer");
+
+FToolableTimeline::FToolableTimeline(const FPrivateToken& InToken)
+	: WeakSequencer(InToken.WeakSequencer)
+	, TimeRangeArgs(InToken.TimeRangeArgs)
+	, CommandList(MakeShared<FUICommandList>())
+	, TimelineSettings(GetMutableDefault<UToolableTimelineSettings>())
+	, TimeSliderController(MakeShared<FToolableTimeSliderController>(InToken.TimeSliderArgs, *this))
+	, TrackAreaViewModel(MakeShared<FTrackAreaViewModel>())
+	, KeySelection(*this)
+{
+	FToolableTimelineCommands::Register();
+	FToolableTimelineMenu::RegisterMenu();
+}
+
+FToolableTimeline::~FToolableTimeline()
+{
+	Shutdown();
+}
+
+void FToolableTimeline::Initialize()
+{
+	BindCommands();
+	
+	const TSharedRef<FSequencer> Sequencer = GetSequencerChecked();
+
+	Sequencer->OnMovieSceneDataChanged().AddSP(this, &FToolableTimeline::HandleMovieSceneDataChanged);
+
+	Sequencer->GetFilterBar()->OnFiltersChanged().AddLambda([this](const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter)
+		{
+			RecacheChannelModels();
+		});
+
+	const TSharedRef<ISequencerTrackFilters> FilterInterface = Sequencer->GetFilterInterface();
+	FilterInterface->OnRequestUpdate().AddSP(this, &FToolableTimeline::RecacheChannelModels);
+	FilterInterface->OnTextFilterTextChanged().AddSP(this, &FToolableTimeline::RecacheChannelModels);
+	FilterInterface->OnMuteFiltersChanged().AddLambda([this](const bool bInMuted)
+		{
+			RecacheChannelModels();
+		});
+
+	if (const TSharedPtr<FSequencerEditorViewModel> ViewModel = Sequencer->GetViewModel())
+	{
+		if (const TSharedPtr<FSequencerSelection> Selection = ViewModel->GetSelection())
+		{
+			Selection->Outliner.OnChanged.AddSP(this, &FToolableTimeline::HandleOutlinerSelectionChanged);
+		}
+	}
+
+	FOutlinerItemModelMixin::OnPinStateChanged().AddSP(this, &FToolableTimeline::HandlePinStateChanged);
+
+	TimelineSettings->OnSettingChanged().AddSP(this, &FToolableTimeline::HandleTimelineSettingsChanged);
+
+	KeySelection.Initialize();
+}
+
+void FToolableTimeline::Shutdown()
+{
+	KeySelection.Shutdown();
+
+	TimelineSettings->OnSettingChanged().RemoveAll(this);
+
+	FOutlinerItemModelMixin::OnPinStateChanged().RemoveAll(this);
+
+	if (const TSharedPtr<FSequencer> Sequencer = GetSequencer())
+	{
+		Sequencer->OnMovieSceneDataChanged().RemoveAll(this);
+
+		Sequencer->GetFilterBar()->OnFiltersChanged().RemoveAll(this);
+
+		const TSharedRef<ISequencerTrackFilters> FilterInterface = Sequencer->GetFilterInterface();
+		FSequencerFilterData& FilterData = FilterInterface->GetFilterData();
+		FilterData.OnChangeFilterState().RemoveAll(this);
+	}
+}
+
+void FToolableTimeline::BindCommands()
+{
+	const FToolableTimelineCommands& TimelineEditorCommands = FToolableTimelineCommands::Get();
+	const FCurveEditorCommands& CurveEditorCommands = FCurveEditorCommands::Get();
+	const FGenericCommands& GenericCommands = FGenericCommands::Get();
+
+	CommandList->MapAction(CurveEditorCommands.FlattenTangents
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::FlattenTangents)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanFlattenTangents));
+
+	CommandList->MapAction(CurveEditorCommands.StraightenTangents
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::StraightenTangents)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanStraightenTangents));
+
+	CommandList->MapAction(CurveEditorCommands.SmartSnapKeys
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SmartSnapKeys)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanSmartSnapKeys));
+
+	CommandList->MapAction(GenericCommands.Cut
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::CutSelectedKeys)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanCutSelectedKeys));
+
+	CommandList->MapAction(GenericCommands.Copy
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::CopySelectedKeys)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanCopySelectedKeys));
+
+	CommandList->MapAction(GenericCommands.Paste
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::PasteSelectedKeys)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanPasteSelectedKeys));
+
+	CommandList->MapAction(GenericCommands.Delete
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::DeleteSelectedKeys)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanDeleteSelectedKeys));
+
+	CommandList->MapAction(GenericCommands.SelectAll
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SelectAllKeys));
+
+	CommandList->MapAction(TimelineEditorCommands.SetKeyDisplay_SelectedAndPinned
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetKeyDisplay, ETimelineKeyDisplay::SelectedAndPinned)
+		, FCanExecuteAction()
+		, FIsActionChecked::CreateSP(this, &FToolableTimeline::IsKeyDisplay, ETimelineKeyDisplay::SelectedAndPinned));
+
+	CommandList->MapAction(TimelineEditorCommands.SetKeyDisplay_Selected
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetKeyDisplay, ETimelineKeyDisplay::Selected)
+		, FCanExecuteAction()
+		, FIsActionChecked::CreateSP(this, &FToolableTimeline::IsKeyDisplay, ETimelineKeyDisplay::Selected));
+
+	CommandList->MapAction(TimelineEditorCommands.SetKeyDisplay_All
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetKeyDisplay, ETimelineKeyDisplay::All)
+		, FCanExecuteAction()
+		, FIsActionChecked::CreateSP(this, &FToolableTimeline::IsKeyDisplay, ETimelineKeyDisplay::All));
+
+	CommandList->MapAction(TimelineEditorCommands.FocusAllKeys
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::FrameAllKeys));
+
+	CommandList->MapAction(TimelineEditorCommands.ScrubToFrame
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::ScrubToFrame));
+
+	CommandList->MapAction(TimelineEditorCommands.DeactivateActiveTool
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::DeactivateActiveTool));
+
+	CommandList->MapAction(TimelineEditorCommands.SetSelectionRangeFromToolRange
+		, FExecuteAction::CreateSP(this, &FToolableTimeline::SetSelectionRangeFromToolRange)
+		, FCanExecuteAction::CreateSP(this, &FToolableTimeline::CanSetSelectionRangeFromToolRange));
+}
+
+void FToolableTimeline::UnbindCommands()
+{
+	const FToolableTimelineCommands& TimelineEditorCommands = FToolableTimelineCommands::Get();
+	const FCurveEditorCommands& CurveEditorCommands = FCurveEditorCommands::Get();
+	const FGenericCommands& GenericCommands = FGenericCommands::Get();
+
+	CommandList->UnmapAction(CurveEditorCommands.FlattenTangents);
+	CommandList->UnmapAction(CurveEditorCommands.StraightenTangents);
+	CommandList->UnmapAction(CurveEditorCommands.SmartSnapKeys);
+
+	CommandList->UnmapAction(GenericCommands.Cut);
+	CommandList->UnmapAction(GenericCommands.Copy);
+	CommandList->UnmapAction(GenericCommands.Paste);
+	CommandList->UnmapAction(GenericCommands.Delete);
+	CommandList->UnmapAction(GenericCommands.SelectAll);
+
+	CommandList->UnmapAction(TimelineEditorCommands.SetKeyDisplay_SelectedAndPinned);
+	CommandList->UnmapAction(TimelineEditorCommands.SetKeyDisplay_Selected);
+	CommandList->UnmapAction(TimelineEditorCommands.SetKeyDisplay_All);
+
+	CommandList->UnmapAction(TimelineEditorCommands.FocusAllKeys);
+	CommandList->UnmapAction(TimelineEditorCommands.ScrubToFrame);
+
+	CommandList->UnmapAction(TimelineEditorCommands.DeactivateActiveTool);
+	CommandList->UnmapAction(TimelineEditorCommands.SetSelectionRangeFromToolRange);
+}
+
+void FToolableTimeline::RecacheChannelModels()
+{
+	ChannelCache = MakeShared<FToolableTimelineChannelCache>(*this);
+
+	const TSet<TWeakViewModelPtr<FChannelModel>> WeakChannelModels = ChannelCache->GetChannelModels();
+
+	TimeSliderController->ReinitializeKeyRenderer(WeakChannelModels);
+
+	ChannelModelsChangedEvent.Broadcast(WeakChannelModels);
+}
+
+TArray<FRegisteredChannelFilter>& FToolableTimeline::GetChannelFilters()
+{
+	return ChannelFilters;
+}
+
+const TArray<FRegisteredChannelFilter>& FToolableTimeline::GetChannelFilters() const
+{
+	return ChannelFilters;
+}
+
+FDelegateHandle FToolableTimeline::AddChannelFilter(FChannelFilterFunction& InFilterFunction)
+{
+	FRegisteredChannelFilter& Entry = GetChannelFilters().AddDefaulted_GetRef();
+	Entry.Handle = FDelegateHandle(FDelegateHandle::GenerateNewHandle);
+	Entry.FilterFunction = MoveTemp(InFilterFunction);
+
+	RequestRecacheChannels();
+
+	return Entry.Handle;
+}
+
+void FToolableTimeline::RemoveChannelFilter(const FDelegateHandle& InDelegateHandle)
+{
+	GetChannelFilters().RemoveAll([&InDelegateHandle](const FRegisteredChannelFilter& InFilter)
+		{
+			return InFilter.Handle == InDelegateHandle;
+		});
+
+	RequestRecacheChannels();
+}
+
+bool FToolableTimeline::PassesChannelFilters(const FChannelModel& InChannelModel) const
+{
+	const TSharedRef<FSequencer> Sequencer = GetSequencerChecked();
+
+	for (const FRegisteredChannelFilter& ChannelFilter : GetChannelFilters())
+	{
+		if (ChannelFilter.FilterFunction.IsSet() && !ChannelFilter.FilterFunction(*Sequencer, InChannelModel))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
+TSharedPtr<FSequencer> FToolableTimeline::GetSequencer() const
+{
+	return WeakSequencer.Pin();
+}
+
+TSharedRef<FSequencer> FToolableTimeline::GetSequencerChecked() const
+{
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	check(Sequencer.IsValid());
+	return Sequencer.ToSharedRef();
+}
+
+USequencerSettings* FToolableTimeline::GetSequencerSettings() const
+{
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	return Sequencer.IsValid() ? Sequencer->GetSequencerSettings() : nullptr;
+}
+
+USequencerSettings& FToolableTimeline::GetSequencerSettingsChecked() const
+{
+	const TSharedRef<ISequencer> Sequencer = GetSequencerChecked();
+	USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	check(SequencerSettings);
+	return *SequencerSettings;
+}
+
+TSharedPtr<FTabManager> FToolableTimeline::GetTabManager() const
+{
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return nullptr;
+	}
+
+	const TSharedPtr<IToolkitHost> ToolkitHost = Sequencer->GetToolkitHost();
+	return ToolkitHost.IsValid() ? ToolkitHost->GetTabManager() : nullptr;
+}
+
+TSharedRef<SWidget> FToolableTimeline::GenerateWidget()
+{
+	if (!TimelineWidget.IsValid())
+	{
+		TimelineWidget = SNew(SToolableTimeline, SharedThis(this));
+	}
+	return TimelineWidget.ToSharedRef();
+}
+
+TSharedPtr<SToolableTimeline> FToolableTimeline::GetWidget() const
+{
+	return TimelineWidget;
+}
+
+void FToolableTimeline::HandleMovieSceneDataChanged(const EMovieSceneDataChangeType InChangeType)
+{
+	// Update on next tick here to include cases where a new object that is not part of sequencer has just been keyed
+	RequestRecacheChannels();
+}
+
+void FToolableTimeline::HandlePinStateChanged(const TViewModelPtr<IPinnableExtension>& InPinnableExtension, const bool bInPinned)
+{
+	FPinnableExtensionShim::UpdateCachedPinnedState(InPinnableExtension.AsModel()->AsShared());
+	RequestRecacheChannels();
+}
+
+void FToolableTimeline::HandleTimelineSettingsChanged(UObject* const InObject, FPropertyChangedEvent& InEvent)
+{
+	if (TimelineWidget.IsValid())
+	{
+		const FName MemberPropertyName = InEvent.MemberProperty ? InEvent.MemberProperty->GetFName() : NAME_None;
+		const FName PropertyName = InEvent.Property ? InEvent.Property->GetFName() : NAME_None;
+
+		if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UToolableTimelineSettings, Settings))
+		{
+			if (PropertyName == GET_MEMBER_NAME_CHECKED(FToolableTimelineInstanceSettings, KeyDisplay))
+			{
+				TimelineWidget->RequestRecacheChannels();
+			}
+		}
+	}
+
+	if (TimelineSettings.IsValid())
+	{
+		TimelineSettings->SaveConfig();
+	}
+}
+
+void FToolableTimeline::HandleOutlinerSelectionChanged()
+{
+	RequestRecacheChannels();
+}
+
+ETimelineKeyDisplay FToolableTimeline::GetKeyDisplay() const
+{
+	return TimelineSettings.IsValid() ? TimelineSettings->Settings.KeyDisplay : ETimelineKeyDisplay::SelectedAndPinned;
+}
+
+bool FToolableTimeline::IsKeyDisplay(const ETimelineKeyDisplay InKeyDisplay) const
+{
+	return GetKeyDisplay() == InKeyDisplay;
+}
+
+void FToolableTimeline::SetKeyDisplay(const ETimelineKeyDisplay InKeyDisplay)
+{
+	if (TimelineSettings.IsValid() && TimelineSettings->Settings.KeyDisplay != InKeyDisplay)
+	{
+		TimelineSettings->Settings.KeyDisplay = InKeyDisplay;
+
+		RequestRecacheChannels();
+	}
+}
+
+TArray<FFrameNumber> FToolableTimeline::GetAllChannelKeyTimes() const
+{
+	if (!ChannelCache.IsValid())
+	{
+		return {};
+	}
+
+	TArray<FFrameNumber> OutKeyTimes;
+	TArray<FFrameNumber> ScratchKeyTimes;
+
+	// Reserve a small amount up-front to avoid early reallocations without overcommitting memory.
+	OutKeyTimes.Reserve(64);
+	ScratchKeyTimes.Reserve(64);
+
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : ChannelCache->GetChannelModels())
+	{
+		const TViewModelPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
+		if (!KeyArea.IsValid())
+		{
+			continue;
+		}
+
+		ScratchKeyTimes.Reset();
+		KeyArea->GetKeyTimes(ScratchKeyTimes);
+
+		const int32 NumScratchKeys = ScratchKeyTimes.Num();
+		if (NumScratchKeys == 0)
+		{
+			continue;
+		}
+
+		// Grow once per channel (amortizes better than repeated growth during Append)
+		OutKeyTimes.Reserve(OutKeyTimes.Num() + NumScratchKeys);
+		OutKeyTimes.Append(ScratchKeyTimes);
+	}
+
+	if (OutKeyTimes.Num() > 1)
+	{
+		OutKeyTimes.Sort();
+		OutKeyTimes.SetNum(Algo::Unique(OutKeyTimes));
+	}
+
+	return OutKeyTimes;
+}
+
+void FToolableTimeline::FrameAllKeys()
+{
+	const TSharedRef<ISequencer> Sequencer = GetSequencerChecked();
+
+	const TArray<FFrameNumber> AllKeyTimes = GetAllChannelKeyTimes();
+	if (AllKeyTimes.IsEmpty())
+	{
+		return;
+	}
+
+	TRange<FFrameNumber> MinMaxRange;
+	if (!Utils::GetMinMaxKeyRange(AllKeyTimes, MinMaxRange))
+	{
+		return;
+	}
+
+	const double SecondsPadding = FMath::Max<double>(.0, TimelineSettings->Settings.FrameKeysSecondsPadding);
+	const FFrameRate TickResolution = Sequencer->GetFocusedTickResolution();
+
+	double StartSeconds = TickResolution.AsSeconds(MinMaxRange.GetLowerBoundValue()) - SecondsPadding;
+	double EndSeconds = TickResolution.AsSeconds(MinMaxRange.GetUpperBoundValue()) + SecondsPadding;
+
+	// Avoid inverted ranges that can happen if all keys are at the same time
+	if (EndSeconds <= StartSeconds)
+	{
+		const double Center = .5 * (StartSeconds + EndSeconds);
+		const double HalfRange = FMath::Max(SecondsPadding, .0);
+		StartSeconds = Center - HalfRange;
+		EndSeconds = Center + HalfRange;
+	}
+
+	Sequencer->SetViewRange(TRange<double>(StartSeconds, EndSeconds), EViewRangeInterpolation::Immediate);
+}
+
+void FToolableTimeline::ScrubToFrame()
+{
+	if (TimelineWidget.IsValid())
+	{
+		TimelineWidget->DoScrubToFrameInput();
+	}
+}
+
+void FToolableTimeline::DeactivateActiveTool()
+{
+	TimeSliderController->DeactivateTool();
+}
+
+void FToolableTimeline::RequestRecacheChannels()
+{
+	if (TimelineWidget.IsValid())
+	{
+		TimelineWidget->RequestRecacheChannels();
+	}
+}
+
+TSharedPtr<FToolableTimelineBaseTool> FToolableTimeline::GetActiveTool() const
+{
+	return TimeSliderController->GetActiveTool();
+}
+
+TSet<TWeakViewModelPtr<FChannelModel>> FToolableTimeline::GetChannelModels() const
+{
+	return ChannelCache.IsValid() ? ChannelCache->GetChannelModels() : TSet<TWeakViewModelPtr<FChannelModel>>();
+}
+
+void FToolableTimeline::SyncSelectionToSequencerAndCurveEditor()
+{
+	KeySelection.SyncSelectionToSequencerAndCurveEditor();
+}
+
+TSet<FSequencerSelectedKey> FToolableTimeline::GetScrubRangeKeys() const
+{
+	const TRange<FFrameNumber> ScrubRange = TimeSliderController->GetScrubWholeFrameRange();
+
+	TSet<FSequencerSelectedKey> OutKeys;
+
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : GetChannelModels())
+	{
+		const TViewModelPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
+		if (!KeyArea.IsValid())
+		{
+			continue;
+		}
+
+		UMovieSceneSection* const Section = ChannelModel->GetSection();
+		if (!Section)
+		{
+			continue;
+		}
+
+		FMovieSceneChannel* const Channel = ChannelModel->GetChannel();
+		if (!Channel)
+		{
+			continue;
+		}
+
+		TArray<FKeyHandle> ChannelKeyHandles;
+		Channel->GetKeys(ScrubRange, nullptr, &ChannelKeyHandles);
+
+		for (const FKeyHandle KeyHandle : ChannelKeyHandles)
+		{
+			OutKeys.Add(FSequencerSelectedKey(*Section, ChannelModel, KeyHandle));
+		}
+	}
+
+	return OutKeys;
+}
+
+void FToolableTimeline::CenterFrameOnScreen(const double InNewValue, const bool bInCenterScrubPosition)
+{
+	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+
+	const FFrameTime NewFrameTime = FFrameTime::FromDecimal(InNewValue);
+	const double NewTimeSeconds = TickResolution.AsSeconds(NewFrameTime);
+
+	const double CurrentViewStart = TimeSliderController->GetViewRange().GetLowerBoundValue();
+	const double CurrentViewEnd = TimeSliderController->GetViewRange().GetUpperBoundValue();
+	const double ViewDuration = CurrentViewEnd - CurrentViewStart;
+
+	const double NewViewStart = NewTimeSeconds - ViewDuration * 0.5;
+	const double NewViewEnd = NewTimeSeconds + ViewDuration * 0.5;
+
+	const double CurrentClampStart = TimeSliderController->GetClampRange().GetLowerBoundValue();
+	const double CurrentClampEnd = TimeSliderController->GetClampRange().GetUpperBoundValue();
+
+	const double NewClampStart = FMath::Min(CurrentClampStart, NewViewStart);
+	const double NewClampEnd = FMath::Max(CurrentClampEnd, NewViewEnd);
+
+	TimeSliderController->SetClampRange(NewClampStart, NewClampEnd);
+	TimeSliderController->SetViewRange(NewViewStart, NewViewEnd, EViewRangeInterpolation::Animated);
+
+	TimeSliderController->SetScrubPosition(NewFrameTime, true);
+}
+
+void FToolableTimeline::CutSelectedKeys()
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	{
+		SyncSelectionToSequencerAndCurveEditor();
+
+		CurveEditor->CutSelection();
+	}
+}
+
+bool FToolableTimeline::CanCutSelectedKeys() const
+{
+	return KeySelection.HasAnySelectedKeys();
+}
+
+void FToolableTimeline::CopySelectedKeys()
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	{
+		SyncSelectionToSequencerAndCurveEditor();
+
+		CurveEditor->CopySelection();
+	}
+}
+
+bool FToolableTimeline::CanCopySelectedKeys() const
+{
+	return KeySelection.HasAnySelectedKeys();
+}
+
+void FToolableTimeline::PasteSelectedKeys()
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	{
+		CurveEditor->PasteKeys();
+	}
+}
+
+bool FToolableTimeline::CanPasteSelectedKeys() const
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	{
+		FString TextToImport;
+        FPlatformApplicationMisc::ClipboardPaste(TextToImport);
+
+		return CurveEditor->CanPaste(TextToImport);
+	}
+
+	return false;
+}
+
+void FToolableTimeline::DeleteSelectedKeys()
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	{
+		SyncSelectionToSequencerAndCurveEditor();
+
+		CurveEditor->DeleteSelection();
+	}
+}
+
+bool FToolableTimeline::CanDeleteSelectedKeys() const
+{
+	return KeySelection.HasAnySelectedKeys();
+}
+
+void FToolableTimeline::SelectAllKeys()
+{
+	if (const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked()))
+	{
+		CurveEditor->SelectAllKeys();
+	}
+}
+
+bool FToolableTimeline::ExecuteCurveEditorAction(const TSharedPtr<const FUICommandInfo>& InCommand)
+{
+	const TSharedPtr<FCurveEditor> CurveEditor = Utils::GetSequencerCurveEditor(*GetSequencerChecked());
+	if (!CurveEditor.IsValid())
+	{
+		return false;
+	}
+
+	const TSharedPtr<FUICommandList> CurveEditorCommandList = CurveEditor->GetCommands();
+	if (!CurveEditorCommandList.IsValid())
+	{
+		return false;
+	}
+
+	const FUIAction* const Action = CurveEditorCommandList->GetActionForCommand(InCommand);
+	if (!Action)
+	{
+		return false;
+	}
+
+	SyncSelectionToSequencerAndCurveEditor();
+
+	return Action->Execute();
+}
+
+bool FToolableTimeline::HasToolRangeKeys() const
+{
+	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = TimeSliderController->GetActiveTool();
+	return ActiveTool.IsValid() && !ActiveTool->GetToolRangeKeys().IsEmpty();
+}
+
+void FToolableTimeline::FlattenTangents()
+{
+	ExecuteCurveEditorAction(FCurveEditorCommands::Get().FlattenTangents);
+}
+
+bool FToolableTimeline::CanFlattenTangents() const
+{
+	return HasToolRangeKeys();
+}
+
+void FToolableTimeline::StraightenTangents()
+{
+	ExecuteCurveEditorAction(FCurveEditorCommands::Get().SmartSnapKeys);
+}
+
+bool FToolableTimeline::CanStraightenTangents() const
+{
+	return HasToolRangeKeys();
+}
+
+void FToolableTimeline::SmartSnapKeys()
+{
+	ExecuteCurveEditorAction(FCurveEditorCommands::Get().SmartSnapKeys);
+}
+
+bool FToolableTimeline::CanSmartSnapKeys() const
+{
+	return HasToolRangeKeys();
+}
+
+void FToolableTimeline::SetSelectionRangeFromToolRange()
+{
+	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = GetActiveTool();
+	if (ActiveTool.IsValid() && ActiveTool->HasValidToolRange())
+	{
+		GetSequencerChecked()->SetSelectionRange(ActiveTool->GetToolRange());
+	}
+}
+
+bool FToolableTimeline::CanSetSelectionRangeFromToolRange() const
+{
+	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = GetActiveTool();
+	return ActiveTool.IsValid() && ActiveTool->HasValidToolRange();
+}
+
+} // namespace UE::Sequencer::ToolableTimeline
+
+#undef LOCTEXT_NAMESPACE

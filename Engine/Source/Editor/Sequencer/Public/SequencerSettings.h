@@ -637,6 +637,11 @@ public:
 	/** Sets the popped out state of the transport controls panel in the Sequencer tab */
 	UE_API void SetTransportControlsPoppedOut(const bool bInPoppedOut);
 
+	/** @return True if the last the time Sequencer was open, it was in the simplified view and not the full view */
+	bool IsSimpleView() const { return bSimpleView; }
+	/** Switches between full Sequencer and a simplified Sequencer view */
+	void SetIsSimpleView(const bool bInSimpleView);
+
 protected:
 
 	/** The auto change mode (auto-key, auto-track or none). */
@@ -1028,6 +1033,10 @@ protected:
 	 * thus the term of "Popout" is used) instead of "Dock" or popped into inline content */
 	UPROPERTY(config, EditAnywhere, Category = General)
 	bool bTransportControlsPoppedOut;
+
+	/** Last saved state of the Sequencer view: full or simple */
+	UPROPERTY(config)
+	bool bSimpleView;
 
 	UFUNCTION()
 	static UE_API bool ShouldShowThumbnailCaptureSettings();

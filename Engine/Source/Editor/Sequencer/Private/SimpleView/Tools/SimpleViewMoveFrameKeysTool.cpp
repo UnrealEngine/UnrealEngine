@@ -1,0 +1,473 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "SimpleViewMoveFrameKeysTool.h"
+#include "Channels/MovieSceneChannel.h"
+#include "Framework/Commands/UICommandList.h"
+#include "MVVM/ViewModels/ChannelModel.h"
+#include "Sequencer.h"
+#include "SimpleView/Tools/Factories/SimpleViewMoveFrameKeysToolFactory.h"
+#include "ToolableTimeline/Caches/MultiChannelKeyCache.h"
+#include "ToolableTimeline/Drawing/ToolableTimelineDrawer.h"
+#include "ToolableTimeline/MouseInputData.h"
+#include "ToolableTimeline/ToolableTimeline.h"
+#include "ToolableTimeline/ToolableTimeSliderController.h"
+#include "ToolableTimeline/Widgets/SToolableTimeline.h"
+
+#define LOCTEXT_NAMESPACE "TimelineMoveFrameKeysTool"
+
+namespace UE::Sequencer::SimpleView
+{
+
+using namespace UE::Sequencer::ToolableTimeline;
+
+FSimpleViewMoveFrameKeysTool::FSimpleViewMoveFrameKeysTool(const TSharedRef<FToolableTimeline>& InTimeline)
+	: FToolableTimelineBaseTool(InTimeline)
+{
+}
+
+FName FSimpleViewMoveFrameKeysTool::GetIdentifier() const
+{
+	return FSimpleViewMoveFrameKeysToolFactory::StaticToolId;
+}
+
+FText FSimpleViewMoveFrameKeysTool::GetLabel() const
+{
+	return LOCTEXT("MoveKeysLabel", "Move Keys");
+}
+
+FText FSimpleViewMoveFrameKeysTool::GetDescription() const
+{
+	return LOCTEXT("MoveKeysDescription", "Move all keys being hovered");
+}
+
+void FSimpleViewMoveFrameKeysTool::BindCommands(const TSharedRef<FUICommandList>& InCommandBindings)
+{
+}
+
+void FSimpleViewMoveFrameKeysTool::UnbindCommands(const TSharedRef<FUICommandList>& InCommandBindings)
+{
+}
+
+void FSimpleViewMoveFrameKeysTool::NotifyToolActivated(const FMouseInputData& InMouseInput, const FFrameTime& InInputTickTime)
+{
+}
+
+void FSimpleViewMoveFrameKeysTool::NotifyToolDeactivated()
+{
+	StopDragIfPossible(/*bInCommit*/false);
+}
+
+bool FSimpleViewMoveFrameKeysTool::WantsInputPrepass(const FMouseInputData& InMouseInput) const
+{
+	return InMouseInput.PointerEvent.IsControlDown()
+		&& (InMouseInput.PointerEvent.GetEffectingButton() == EKeys::LeftMouseButton
+		|| InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton));
+}
+
+int32 FSimpleViewMoveFrameKeysTool::Paint(FMouseDrawInputData& MouseDrawInput) const
+{
+	if (!MouseDownOp.IsSet()
+		|| !MouseDownOp->HasDragOp()
+		|| !MouseDownOp->HasCachedKeys())
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const TRange<FFrameNumber> ToolRange = GetToolRange();
+
+	// Draw left and right movement indicators
+	MouseDrawInput.LayerId = DrawFrameMovementIndicator(MouseDrawInput
+		, ToolRange.GetLowerBoundValue()
+		, ToolRange.GetUpperBoundValue()
+		, MouseDrawInput.Timeline->GetTimelineSettings().Settings.ToolHandleColor);
+
+	return MouseDrawInput.IncrementDrawLayer().LayerId;
+}
+
+TRange<FFrameNumber> FSimpleViewMoveFrameKeysTool::GetToolRange() const
+{
+	FFrameTime StartTick;
+	FFrameTime EndExclusiveTick;
+	if (!CalculateKeyBoundsTickSpan(StartTick, EndExclusiveTick))
+	{
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	return TRange<FFrameNumber>(StartTick.FloorToFrame(), EndExclusiveTick.CeilToFrame());
+}
+
+bool FSimpleViewMoveFrameKeysTool::IsDragging() const
+{
+	return MouseDownOp.IsSet() && MouseDownOp->IsDragging();
+}
+
+bool FSimpleViewMoveFrameKeysTool::HasHoverHit() const
+{
+	return GetTimelineKeySelection().HasAnyHoveredKeys();
+}
+
+FCursorReply FSimpleViewMoveFrameKeysTool::OnCursorQuery(const SWidget& OwnerWidget
+	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) const
+{
+	if (!MouseDownOp.IsSet()
+		|| !MouseDownOp->IsDragging()
+		|| !MouseDownOp->HasCachedKeys())
+	{
+		return FCursorReply::Unhandled();
+	}
+
+	return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
+}
+
+FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonDown(SWidget& OwnerWidget
+	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+{
+	if (InPointerEvent.GetEffectingButton() != EKeys::LeftMouseButton)
+	{
+		return FReply::Unhandled();
+	}
+
+	const FMouseInputData MouseInput(GetTimelineChecked(), InGeometry, InPointerEvent);
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseInput.Timeline->GetTimeSliderController();
+
+	TSet<FSequencerSelectedKey> HoveredKeysAtMouse;
+	TimeSliderController->GetKeysUnderMouse(MouseInput, MouseInput.PointerEvent.GetScreenSpacePosition(), HoveredKeysAtMouse);
+
+	if (HoveredKeysAtMouse.IsEmpty())
+	{
+		return FReply::Unhandled();
+	}
+
+	FToolableTimelineKeySelection& KeySelection = MouseInput.Timeline->GetKeySelection();
+	const TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
+
+	const bool bCtrlDown = InPointerEvent.IsControlDown();
+	const bool bClickedAlreadySelectedKey = HoveredKeysAtMouse.Intersect(SelectedKeys).Num() > 0;
+
+	TSet<FSequencerSelectedKey> KeysToDrag = HoveredKeysAtMouse;
+
+	// Ctrl + click on an already selected key should drag the entire current selection
+	if (bCtrlDown && bClickedAlreadySelectedKey && !SelectedKeys.IsEmpty())
+	{
+		KeysToDrag = SelectedKeys;
+	}
+	else
+	{
+		// Preserve the normal selection behavior for non-ctrl, or ctrl on an unselected key
+		KeySelection.SelectKeys(HoveredKeysAtMouse, InPointerEvent.IsShiftDown());
+	}
+
+	MouseDownOp.Emplace(MouseInput, KeysToDrag, TimeSliderController->GetViewRange());
+
+	return FReply::Handled()
+		.CaptureMouse(OwnerWidget.AsShared())
+		.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
+		.PreventThrottling();
+}
+
+FReply FSimpleViewMoveFrameKeysTool::OnMouseMove(SWidget& OwnerWidget
+	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+{
+	const FMouseInputData MouseInput(GetTimelineChecked(), InGeometry, InPointerEvent);
+
+	if (MouseDownOp.IsSet())
+	{
+		MouseDownOp->UpdateDrag(MouseInput);
+		OnDrag(MouseInput);
+
+		return FReply::Handled()
+			.CaptureMouse(OwnerWidget.AsShared())
+			.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
+			.PreventThrottling();
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply FSimpleViewMoveFrameKeysTool::OnMouseButtonUp(SWidget& OwnerWidget
+	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+{
+	if (!MouseDownOp.IsSet())
+	{
+		return FReply::Unhandled();
+	}
+
+	const FVector2D AccumulatedDelta = MouseDownOp->GetAccumulatedLocalDelta();
+	const bool bDidActuallyDrag = !FMath::IsNearlyZero(AccumulatedDelta.X) || !FMath::IsNearlyZero(AccumulatedDelta.Y);
+
+	if (bDidActuallyDrag)
+	{
+		OnDragEnd();
+	}
+
+	MouseDownOp->ResetDrag();
+	MouseDownOp.Reset();
+
+	RequestClose();
+
+	return bDidActuallyDrag
+		? FReply::Handled().ReleaseMouseCapture()
+		: FReply::Unhandled().ReleaseMouseCapture();
+}
+
+void FSimpleViewMoveFrameKeysTool::OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent)
+{
+	// We need to end our drag if we lose Window focus to close the transaction, otherwise alt-tabbing while dragging
+	// can cause a transaction to get stuck open.
+	StopDragIfPossible();
+
+	RequestClose();
+}
+
+void FSimpleViewMoveFrameKeysTool::OnDragStart(const FMouseInputData& InMouseInput)
+{
+	UpdateKeyTimeThrottle.Reset();
+
+	if (!ActiveTransaction.IsValid())
+	{
+		ActiveTransaction = MakeUnique<FScopedTransaction>(TEXT("MoveKeys")
+			, LOCTEXT("MoveKeysTransaction", "Move Key(s)"), nullptr);
+	}
+}
+
+void FSimpleViewMoveFrameKeysTool::OnDrag(const FMouseInputData& InMouseInput)
+{
+	if (!ensure(MouseDownOp.IsSet()))
+	{
+		return;
+	}
+
+	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
+
+	const FFrameTime DeltaTickTime = MouseDownOp->DragPixelsToTickFrameTime(InMouseInput);
+
+	MouseDownOp->GetChannelCache().RecomputeForDrag(Timeline, DeltaTickTime);
+
+	ApplyDragResultsIfThrottleOpen(Timeline);
+}
+
+void FSimpleViewMoveFrameKeysTool::OnDragEnd(const bool bInCommit)
+{
+	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
+
+	// Because we are throttling and may have missed an update, make sure the key times get updated
+	if (MouseDownOp.IsSet())
+	{
+		if (bInCommit)
+		{
+			ApplyDragResultsIfThrottleOpen(Timeline, /*bInForceApply=*/true);
+		}
+		else
+		{
+			MouseDownOp->RestoreInitialKeyTimes();
+		}
+	}
+
+	UpdateKeyTimeThrottle.Reset();
+
+	ActiveTransaction.Reset();
+
+	RequestClose();
+}
+
+void FSimpleViewMoveFrameKeysTool::StopDragIfPossible(const bool bInCommit)
+{
+	if (!MouseDownOp.IsSet() || !MouseDownOp->HasDragOp())
+	{
+		return;
+	}
+
+	if (MouseDownOp->IsDragging())
+	{
+		OnDragEnd(bInCommit);
+	}
+
+	if (MouseDownOp.IsSet())
+	{
+		MouseDownOp->ResetDrag();
+	}
+	MouseDownOp.Reset();
+
+	UpdateKeyTimeThrottle.Reset();
+}
+
+int32 FSimpleViewMoveFrameKeysTool::DrawFrameMovementIndicator(FMouseDrawInputData& MouseDrawInput
+	, const FFrameTime& InStartTick
+	, const FFrameTime& InEndExclusiveTick
+	, const FLinearColor& InIndicatorColor) const
+{
+	static const FVector2f IndicatorSize = FVector2f(10.f, 18.f);
+	static constexpr double IndicatorPad = 1.f;
+	static constexpr float FrameOutlineThickness = 2.f;
+
+	if (InEndExclusiveTick <= InStartTick)
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline->GetTimeSliderController();
+	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+
+	FVector2f FrameAreaSize;
+	FVector2f FrameAreaPosition;
+	Drawing::GetFrameAreaGeometry(MouseDrawInput, 0.f, FrameAreaSize, FrameAreaPosition);
+
+	float IndicatorOffsetY = FrameAreaPosition.Y + (FrameAreaSize.Y * .5f) - (IndicatorSize.Y * .5f);
+
+	const double FrameStartSeconds = TickResolution.AsSeconds(InStartTick);
+	const double FrameEndSeconds = TickResolution.AsSeconds(InEndExclusiveTick);
+
+	const float FrameStartPx = MouseDrawInput.RangeToScreen.InputToLocalX(FrameStartSeconds);
+	const float FrameEndPx = MouseDrawInput.RangeToScreen.InputToLocalX(FrameEndSeconds);
+
+	const FVector2f LeftOffset(FrameStartPx - (IndicatorSize.X + IndicatorPad), IndicatorOffsetY);
+	const FVector2f RightOffset(FrameEndPx + IndicatorPad, IndicatorOffsetY);
+
+	const FPaintGeometry LeftIndicatorGeometry = MouseDrawInput.Geometry.ToPaintGeometry(
+		IndicatorSize,
+		FSlateLayoutTransform(LeftOffset),
+		FSlateRenderTransform(FScale2f(-1.f, 1.f))
+	);
+	const FPaintGeometry RightIndicatorGeometry = MouseDrawInput.Geometry.ToPaintGeometry(
+		IndicatorSize,
+		FSlateLayoutTransform(RightOffset)
+	);
+
+	FSlateDrawElement::MakeBox(
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		LeftIndicatorGeometry,
+		FAppStyle::GetBrush(TEXT("TreeArrow_Collapsed")),
+		MouseDrawInput.DrawEffects,
+		InIndicatorColor
+	);
+
+	FSlateDrawElement::MakeBox(
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.LayerId,
+		RightIndicatorGeometry,
+		FAppStyle::GetBrush(TEXT("TreeArrow_Collapsed")),
+		MouseDrawInput.DrawEffects,
+		InIndicatorColor
+	);
+
+	// Draw a border rectangle around the current frame
+	const FVector2f RectangleStart(FrameStartPx, FrameAreaPosition.Y);
+	const FVector2f RectangleSize(FrameEndPx - FrameStartPx, FrameAreaSize.Y);
+
+	TArray<FVector2f> RectanglePoints;
+	RectanglePoints.Add(RectangleStart);
+	RectanglePoints.Add(RectangleStart + FVector2f(RectangleSize.X, 0.f));
+	RectanglePoints.Add(RectangleStart + RectangleSize);
+	RectanglePoints.Add(RectangleStart + FVector2f(0.f, RectangleSize.Y));
+	RectanglePoints.Add(RectangleStart);
+
+	FSlateDrawElement::MakeLines(
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MouseDrawInput.Geometry.ToPaintGeometry(),
+		RectanglePoints,
+		MouseDrawInput.DrawEffects,
+		InIndicatorColor,
+		true,
+		FrameOutlineThickness
+	);
+
+	return MouseDrawInput.IncrementDrawLayer().LayerId;
+}
+
+void FSimpleViewMoveFrameKeysTool::UpdateKeyTimes(const TSharedRef<FToolableTimeline>& InTimeline)
+{
+	if (!MouseDownOp.IsSet()
+		|| !MouseDownOp->HasDragOp()
+		|| !MouseDownOp->HasCachedKeys())
+	{
+		return;
+	}
+
+	MouseDownOp->GetChannelCache().ApplyKeyTimes(InTimeline);
+}
+
+void FSimpleViewMoveFrameKeysTool::ApplyDragResultsIfThrottleOpen(const TSharedRef<FToolableTimeline>& InTimeline, const bool bInForceApply)
+{
+	// Throttle the expensive "apply" stage: Modify + SetKeyTime + Notify + Recache
+	if (InTimeline->GetTimelineSettings().Settings.bUseThrottledUpdates
+		&& !bInForceApply
+		&& !UpdateKeyTimeThrottle.ShouldApply())
+	{
+		return;
+	}
+
+	UpdateKeyTimeThrottle.NotifyActivity();
+
+	UpdateKeyTimes(InTimeline);
+}
+
+bool FSimpleViewMoveFrameKeysTool::CalculateKeyBoundsTickSpan(FFrameTime& OutStartTick, FFrameTime& OutEndExclusiveTick) const
+{
+	if (!MouseDownOp.IsSet() || !MouseDownOp->HasCachedKeys())
+	{
+		return false;
+	}
+
+	const TSharedRef<FToolableTimeline> Timeline = GetTimelineChecked();
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline->GetTimeSliderController();
+
+	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+	const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
+
+	bool bFoundKey = false;
+
+	FFrameTime MinTickTime;
+	FFrameTime MaxTickTime;
+
+	MouseDownOp->GetChannelCache().ForEachChannelKey([this, &bFoundKey, &MinTickTime, &MaxTickTime]
+		(FChannelKeyRangeCache<FChannelKeyCache>& InChannelCache,
+		 const TViewModelPtr<FChannelModel>& InChannelModel,
+		 const int32 InKeyIndex,
+		 FChannelKeyCache& InKeyCache)
+		{
+			const FFrameTime KeyTickTime = MouseDownOp->HasDragOp()
+				? InKeyCache.LastDraggedFrameTime : InKeyCache.InitialFrameTime;
+
+			if (!bFoundKey)
+			{
+				MinTickTime = KeyTickTime;
+				MaxTickTime = KeyTickTime;
+
+				bFoundKey = true;
+			}
+			else
+			{
+				if (KeyTickTime < MinTickTime)
+				{
+					MinTickTime = KeyTickTime;
+				}
+
+				if (KeyTickTime > MaxTickTime)
+				{
+					MaxTickTime = KeyTickTime;
+				}
+			}
+
+			return true;
+		});
+
+	if (!bFoundKey)
+	{
+		return false;
+	}
+
+	const FFrameTime OneDisplayFrameInTickResolution =
+		FFrameRate::TransformTime(FFrameTime(1), DisplayRate, TickResolution);
+
+	OutStartTick = MinTickTime;
+	OutEndExclusiveTick = MaxTickTime + OneDisplayFrameInTickResolution;
+
+	return true;
+}
+
+} // namespace UE::Sequencer::SimpleView
+
+#undef LOCTEXT_NAMESPACE

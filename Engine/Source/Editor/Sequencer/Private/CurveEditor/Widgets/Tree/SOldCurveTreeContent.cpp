@@ -115,7 +115,7 @@ TSharedRef<SWidget> SOldCurveTreeContent::MakeFooter(const FArguments& InArgs, c
 	return SNew(SBorder)
 		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 		.Clipping(EWidgetClipping::ClipToBounds)
-		.Visibility_Static(&UE::Sequencer::GetPopoutTransportControlsVisibility_CurveEditor, StaticCastWeakPtr<ISequencer>(InSequencer.ToWeakPtr()))
+		.Visibility(this, &SOldCurveTreeContent::GetTransportControlsVisibility)
 		[
 			SNew(SHorizontalBox)
 
@@ -179,6 +179,18 @@ USequencerSettings* SOldCurveTreeContent::GetSequencerSettings() const
 	const TSharedPtr<ISequencer> Sequencer = WeakSequencer.Pin();
 	return Sequencer.IsValid() ? Sequencer->GetSequencerSettings() : nullptr;
 }
+
+EVisibility SOldCurveTreeContent::GetTransportControlsVisibility() const
+{
+	if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
+	{
+		const bool bShowTransportControls = GetDefault<UCurveEditorSettings>()->GetShowTransportControls();
+		return IsPopoutTransportControlsVisible(Sequencer.ToSharedRef(), bShowTransportControls)
+			? EVisibility::Visible : EVisibility::Collapsed;
+	}
+	return EVisibility::Visible;
+}
+
 } // namespace UE::Sequencer
 
 #undef LOCTEXT_NAMESPACE

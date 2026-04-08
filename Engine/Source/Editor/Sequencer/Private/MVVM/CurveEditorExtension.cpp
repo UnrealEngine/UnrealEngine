@@ -6,8 +6,12 @@
 #include "Filters/Linking/Mode/ILinkedFilterViewModel.h"
 #include "FrameNumberDetailsCustomization.h"
 #include "Framework/Docking/TabManager.h"
-#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "Menus/SequencerToolbarUtils.h"
+#include "Misc/TransportControlsHelper.h"
 #include "Modification/Resolution/CurveMetaDataIdentifiers.h"
+#include "Modification/Resolution/CurveModelLookUpInfo.h"
+#include "Modification/Utils/ScopedSelectionChange.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "SCurveEditorPanel.h"
 #include "SCurveKeyDetailPanel.h"
 #include "Sequencer.h"
@@ -129,6 +133,20 @@ void FCurveEditorExtension::RequestSyncSelection()
 	}
 }
 
+
+EVisibility FCurveEditorExtension::GetPopoutTransportControlsVisibility() const
+{
+	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return EVisibility::Collapsed;
+	}
+
+	const bool bShowTransportControls = GetDefault<UCurveEditorSettings>()->GetShowTransportControls();
+
+	return IsPopoutTransportControlsVisible(Sequencer.ToSharedRef(), bShowTransportControls)
+		? EVisibility::Visible : EVisibility::Collapsed;
+}
 
 } // namespace Sequencer
 } // namespace UE

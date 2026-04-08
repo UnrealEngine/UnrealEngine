@@ -184,7 +184,7 @@ namespace UE::AnimDatabase::Editor
 		virtual FReply OnMouseButtonUp(SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 		virtual FReply OnMouseMove(SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
 		virtual FReply OnMouseWheel(SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-		virtual FCursorReply OnCursorQuery(TSharedRef<const SWidget> WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
+		virtual FCursorReply OnCursorQuery(const SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const override;
 		virtual void SetViewRange(double NewRangeMin, double NewRangeMax, EViewRangeInterpolation Interpolation) override;
 		virtual void SetClampRange(double NewRangeMin, double NewRangeMax) override;
 		virtual void SetPlayRange(FFrameNumber RangeStart, int32 RangeDuration) override;
@@ -1200,7 +1200,7 @@ namespace UE::AnimDatabase::Editor
 			TSharedPtr<FTimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
 			if (TimeSliderController.IsValid())
 			{
-				return TimeSliderController->OnCursorQuery(SharedThis(this), MyGeometry, CursorEvent);
+				return TimeSliderController->OnCursorQuery(*this, MyGeometry, CursorEvent);
 			}
 		}
 
@@ -2235,7 +2235,7 @@ namespace UE::AnimDatabase::Editor
 		return FReply::Unhandled();
 	}
 
-	FCursorReply FTimeSliderController::OnCursorQuery(TSharedRef<const SWidget> WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
+	FCursorReply FTimeSliderController::OnCursorQuery(const SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const
 	{
 		const FScrubRangeToScreen RangeToScreen(TimeSliderArgs.ViewRange.Get(), MyGeometry.Size);
 		const FFrameRate FrameResolution = GetTickResolution();

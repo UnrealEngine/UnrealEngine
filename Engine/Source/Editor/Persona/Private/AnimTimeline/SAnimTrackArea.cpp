@@ -223,7 +223,7 @@ FCursorReply SAnimTrackArea::OnCursorQuery( const FGeometry& MyGeometry, const F
 		TSharedPtr<FAnimTimeSliderController> TimeSliderController = WeakTimeSliderController.Pin();
 		if(TimeSliderController.IsValid())
 		{
-			return TimeSliderController->OnCursorQuery(SharedThis(this), MyGeometry, CursorEvent);
+			return TimeSliderController->OnCursorQuery(*this, MyGeometry, CursorEvent);
 		}
 	}
 

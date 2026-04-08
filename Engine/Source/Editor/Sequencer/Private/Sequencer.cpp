@@ -819,6 +819,8 @@ void FSequencer::InitSequencer(const FSequencerInitParams& InitParams
 
 		SequencerWidget->SetSelectionDetailsPoppedOut(Settings->IsSelectionDetailsPoppedOut());
 	}
+
+	SynchronizeSequencerSelectionWithExternalSelection();
 }
 
 void FSequencer::SetSequencerSettings(USequencerSettings* InSettings)
@@ -13130,6 +13132,19 @@ bool FSequencer::UnregisterDrawerSection(const FName InDrawerId, const FName InS
 		return SequencerWidget->UnregisterDrawerSection(InDrawerId, InSectionId);
 	}
 	return false;
+}
+
+bool FSequencer::IsSimpleView() const
+{
+	return SequencerWidget.IsValid() ? SequencerWidget->IsSimpleView() : false;
+}
+
+void FSequencer::EnableSimpleView(const bool bInEnable)
+{
+	if (SequencerWidget.IsValid())
+	{
+		return SequencerWidget->EnableSimpleView(bInEnable);
+	}
 }
 
 void FSequencer::ToggleSidebar()

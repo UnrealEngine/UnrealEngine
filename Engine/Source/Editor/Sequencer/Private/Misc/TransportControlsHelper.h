@@ -20,8 +20,14 @@ namespace UE::Sequencer
 TSharedRef<SPopoutTabInlineContent> MakePopoutTransportControls(const TSharedRef<ISequencer>& InSequencer
 	, const TSharedPtr<FTabManager>& InTabManager, const TSharedPtr<SWidget>& InOverriddenContent = nullptr);
 
-/** @return Visibility the popout transport controls should have in Sequencer's curve editor: must be configured to be visible and not popped out. */
-EVisibility GetPopoutTransportControlsVisibility_CurveEditor(const TSharedRef<ISequencer>& InSequencer);
-/** Overload useful for shorthand delegate construction. */
-EVisibility GetPopoutTransportControlsVisibility_CurveEditor(TWeakPtr<ISequencer> InWeakSequencer);
+/**
+ * Determines if a transport control that can be popped out is visible in its inline content, or hidden 
+ * due to being popped out or bWantsToShowTransportControls is false. This function is set up like this to
+ * enable its use with other systems that want a transport control that can be popped out with its own
+ * visibility for the transport controls. The popped out state overrides visibility everywhere, but when not
+ * popped out, visibility should be taken from the system that defines the inline content.
+ */
+bool IsPopoutTransportControlsVisible(const TSharedRef<ISequencer>& InSequencer
+	, const bool bWantsToShowTransportControls);
+
 } // namespace UE::Sequencer

@@ -73,24 +73,42 @@ public:
 class ISequencerEditTool : public ISequencerInputHandler
 {
 public:
+	virtual ~ISequencerEditTool() override = default;
 
-	// @todo sequencer: documentation needed
-	virtual void OnMouseCaptureLost() = 0;
-	virtual int32 OnPaint(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const = 0;
-	virtual FCursorReply OnCursorQuery(const FGeometry& MyGeometry, const FPointerEvent& CursorEvent) const = 0;
-	virtual void OnMouseEnter(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) = 0;
-	virtual void OnMouseLeave(SWidget& OwnerWidget, const FPointerEvent& MouseEvent) = 0;
-	virtual FReply OnKeyDown(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) {return FReply::Unhandled();}
-	virtual FReply OnKeyUp(SWidget& OwnerWidget, const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) {return FReply::Unhandled();}
+	UE_DEPRECATED(5.8, "OnMouseCaptureLost has been deprecated. Please override OnMouseCaptureLost from ISequencerInputHandler instead.")
+	virtual void OnMouseCaptureLost() {}
+
+	virtual FCursorReply OnCursorQuery(const SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) const override
+	{
+		// Redirect to the old 2-argument version so existing overrides still work
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return OnCursorQuery(InGeometry, InPointerEvent);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	UE_DEPRECATED(5.8, "OnCursorQuery has been deprecated. Please override OnCursorQuery from ISequencerInputHandler instead.")
+	virtual FCursorReply OnCursorQuery(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) const { return FCursorReply::Unhandled(); }
+
+	UE_DEPRECATED(5.8, "OnMouseEnter has been deprecated. Please override OnMouseEnter from ISequencerInputHandler instead.")
+	virtual void OnMouseEnter(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) {}
+
+	UE_DEPRECATED(5.8, "OnMouseLeave has been deprecated. Please override OnMouseLeave from ISequencerInputHandler instead.")
+	virtual void OnMouseLeave(SWidget& OwnerWidget, const FPointerEvent& InPointerEvent) {}
+
+	UE_DEPRECATED(5.8, "OnKeyDown has been deprecated. Please override OnKeyDown from ISequencerInputHandler instead.")
+	virtual FReply OnKeyDown(SWidget& OwnerWidget, const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) { return FReply::Unhandled(); }
+
+	UE_DEPRECATED(5.8, "OnKeyUp has been deprecated. Please override OnKeyUp from ISequencerInputHandler instead.")
+	virtual FReply OnKeyUp(SWidget& OwnerWidget, const FGeometry& InGeometry, const FKeyEvent& InKeyEvent) { return FReply::Unhandled(); }
+
 	virtual FName GetIdentifier() const = 0;
-	virtual bool CanDeactivate() const = 0;
-	virtual TSharedPtr<ITrackAreaHotspot> GetDragHotspot() const = 0;
+
+	virtual bool CanDeactivate() const { return true; }
+
+	virtual int32 OnPaint(const FGeometry& InGeometry, const FSlateRect& InCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId) const = 0;
+
+	virtual TSharedPtr<ITrackAreaHotspot> GetDragHotspot() const { return nullptr; }
 	virtual ISequencerEditToolDragOperation* GetCurrentDragOperation() const { return nullptr; }
-
-public:
-
-	/** Virtual destructor. */
-	virtual ~ISequencerEditTool() = default;
 };
 
 } // namespace Sequencer

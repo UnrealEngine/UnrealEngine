@@ -163,6 +163,9 @@ struct FSequencerHostCapabilities
 	/** Do we support drag and drop operation */
 	bool bSupportsDragAndDrop;
 
+	/** Do we support toggling between a minimalized, simple view instead of the full Sequencer view */
+	bool bSupportsSimpleView;
+
 	FSequencerHostCapabilities()
 		: bSupportsSaveMovieSceneAsset(false)
 		, bSupportsCurveEditor(false)
@@ -172,6 +175,7 @@ struct FSequencerHostCapabilities
 		, bSupportsSidebar(false)
 		, bSupportsViewportSelectability(false)
 		, bSupportsDragAndDrop(true)
+		, bSupportsSimpleView(true)
 	{}
 };
 

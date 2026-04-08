@@ -12,6 +12,7 @@ class UControlRigRuntimeAsset;
 class IControlRigBaseEditor;
 class UBlueprint;
 class IAssetTypeActions;
+class ISequencer;
 class UMaterial;
 class UAnimSequence;
 class USkeletalMesh;
@@ -63,8 +64,8 @@ private:
 	//property sections
 	TSharedRef<FPropertySection> RegisterPropertySection(FPropertyEditorModule& PropertyModule, FName ClassName, FName SectionName, FText DisplayName);
 	void UnregisterPropertySectionMappings();
-	TMultiMap<FName, FName> RegisteredPropertySections;
 
+	TMultiMap<FName, FName> RegisteredPropertySections;
 
 	/** Handle for our sequencer control rig parameter track editor */
 	FDelegateHandle ControlRigParameterTrackCreateEditorHandle;

@@ -1435,3 +1435,12 @@ void USequencerSettings::SetTransportControlsPoppedOut(const bool bInPoppedOut)
 		SaveConfig();
 	}
 }
+
+void USequencerSettings::SetIsSimpleView(const bool bInSimpleView)
+{
+	if (bSimpleView != bInSimpleView)
+	{
+		bSimpleView = bInSimpleView;
+		SaveConfig();
+	}
+}

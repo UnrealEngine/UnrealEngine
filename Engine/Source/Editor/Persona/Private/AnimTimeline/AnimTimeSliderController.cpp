@@ -884,7 +884,7 @@ FReply FAnimTimeSliderController::OnMouseWheel( SWidget& WidgetOwner, const FGeo
 	return FReply::Unhandled();
 }
 
-FCursorReply FAnimTimeSliderController::OnCursorQuery( TSharedRef<const SWidget> WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const
+FCursorReply FAnimTimeSliderController::OnCursorQuery( const SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const
 {
 	const FScrubRangeToScreen RangeToScreen(TimeSliderArgs.ViewRange.Get(), MyGeometry.Size);
 

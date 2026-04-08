@@ -138,7 +138,7 @@ TSharedRef<SWidget> SCurveTreeContent::MakeFooter(const FArguments& InArgs)
 	return SNew(SBorder)
 		.BorderImage(FAppStyle::GetBrush("ToolPanel.GroupBorder"))
 		.Clipping(EWidgetClipping::ClipToBounds)
-		.Visibility_Static(&GetPopoutTransportControlsVisibility_CurveEditor, StaticCastWeakPtr<ISequencer>(Sequencer.ToWeakPtr()))
+		.Visibility(this, &SCurveTreeContent::GetTransportControlsVisibility)
 		[
 			SNew(SHorizontalBox)
 
@@ -232,6 +232,17 @@ TSet<TWeakViewModelPtr<IOutlinerExtension>> SCurveTreeContent::GetSelectedItems(
 		}
 	}
 	return Selected;
-	
 }
+
+EVisibility SCurveTreeContent::GetTransportControlsVisibility() const
+{
+	if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
+	{
+		const bool bShowTransportControls = GetDefault<UCurveEditorSettings>()->GetShowTransportControls();
+		return IsPopoutTransportControlsVisible(Sequencer.ToSharedRef(), bShowTransportControls)
+			? EVisibility::Visible : EVisibility::Collapsed;
+	}
+	return EVisibility::Visible;
+}
+
 } // namespace UE::Sequencer

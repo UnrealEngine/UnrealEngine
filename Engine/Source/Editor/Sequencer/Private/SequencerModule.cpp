@@ -14,6 +14,7 @@
 #include "SequencerCustomizationManager.h"
 #include "SequencerEdMode.h"
 #include "SequencerObjectChangeListener.h"
+#include "SimpleView/Menus/SequencerToolbarExtension.h"
 #include "IDetailKeyframeHandler.h"
 #include "IDetailTreeNode.h"
 #include "IDetailsView.h"
@@ -457,6 +458,8 @@ public:
 				}
 			}
 		}));
+
+		UE::Sequencer::SimpleView::FSequencerToolbarExtension::AddExtension();
 	}
 
 	void RegisterObjectSchemas()
@@ -546,6 +549,8 @@ public:
 
 	virtual void ShutdownModule() override
 	{
+		UE::Sequencer::SimpleView::FSequencerToolbarExtension::RemoveExtension();
+
 		if (GIsEditor)
 		{
 			UMovieSceneSignedObject::SetDeferredHandler(nullptr);

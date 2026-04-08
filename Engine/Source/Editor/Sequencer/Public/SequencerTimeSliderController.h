@@ -12,10 +12,13 @@
 
 class FSlateWindowElementList;
 struct FContextMenuSuppressor;
+struct FGeometry;
+struct FPointerEvent;
 struct FSlateBrush;
 class FSlateFontMeasure;
 class FSequencer;
 class IPropertyTypeCustomization;
+class USequencerSettings;
 
 /**
  * A time slider controller for sequencer
@@ -38,17 +41,22 @@ public:
 	*/
 	float DetermineOptimalSpacing(float InPixelsPerInput, uint32 MinTick, float MinTickSpacing) const;
 
+	virtual const FTimeSliderArgs& GetTimeSliderArgs() const { return TimeSliderArgs; }
+
 	/** ITimeSliderController Interface */
 	virtual int32 OnPaintTimeSlider( bool bMirrorLabels, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled ) const override;
-	virtual FReply OnMouseButtonDown( SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FReply OnMouseButtonUp( SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FReply OnMouseButtonDoubleClick(SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
-	virtual FReply OnMouseMove( SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FReply OnMouseWheel( SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FReply OnTimeSliderMouseMove( SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent ) override;
-	virtual FCursorReply OnCursorQuery( TSharedRef<const SWidget> WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
+	virtual FReply OnMouseButtonDown(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointEvent) override;
+	virtual FReply OnMouseButtonUp(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnMouseButtonDoubleClick(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnMouseMove(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnMouseWheel(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FReply OnTimeSliderMouseMove(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) override;
+	virtual FCursorReply OnCursorQuery( const SWidget& OwnerWidget, const FGeometry& MyGeometry, const FPointerEvent& CursorEvent ) const override;
 	virtual double ComputeHeight() const override;
 	/** End ITimeSliderController Interface */
+
+	/** Get the owning sequencer instance */
+	TSharedPtr<ISequencer> GetSequencer() const;
 
 	/** Get the current play rate for this controller */
 	virtual FFrameRate GetDisplayRate() const override { return TimeSliderArgs.DisplayRate.Get(); }
@@ -146,7 +154,14 @@ public:
 	 */
 	virtual int32 OnPaintViewArea( const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, bool bEnabled, const FPaintViewAreaArgs& Args ) const override;
 
-
+	/**
+	 * Call this method when the user's interaction has changed the scrub position
+	 *
+	 * @param NewValue				Value resulting from the user's interaction
+	 * @param bIsScrubbing			True if done via scrubbing, false if just releasing scrubbing
+	 * @param bEvaluate				If true evaluate, if not just change time
+	 */
+	void CommitScrubPosition(FFrameTime NewValue, bool bIsScrubbing, bool bEvaluate);
 
 public:
 
@@ -166,7 +181,7 @@ public:
 	struct FScrubRangeToScreen
 	{
 		double ViewStart;
-		float  PixelsPerInput;
+		float PixelsPerInput;
 
 		FScrubRangeToScreen(const TRange<double>& InViewInput, const FVector2D& InWidgetSize)
 		{
@@ -203,6 +218,8 @@ public:
 		FSlateRect CullingRect;
 		/** Color of each tick */
 		FLinearColor TickColor;
+		/** Color of each tick's text, if displayed */
+		FLinearColor TickTextColor;
 		/** Offset in Y where to start the tick */
 		float TickOffset;
 		/** Height in of major ticks */
@@ -218,26 +235,40 @@ public:
 		
 	};
 
+	bool IsEvaluating() const { return bIsEvaluating; }
+
 	/** Set that's evaluating */
 	void SetIsEvaluating()
 	{
 		bIsEvaluating = true;
 	}
 
-private:
+protected:
 
-	FReply OnMouseMoveImpl( SWidget& WidgetOwner, const FGeometry& MyGeometry, const FPointerEvent& MouseEvent, bool bFromTimeSlider );
+	virtual FReply OnMouseMoveImpl(SWidget& WidgetOwner
+		, const FGeometry& InGeometry
+		, const FPointerEvent& InPointerEvent
+		, const bool bInFromTimeSlider);
 
-private:
+	virtual FReply OnMouseButtonUp_ContextMenu(SWidget& WidgetOwner, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
+	virtual FReply OnMouseButtonUp_MouseDragType(SWidget& WidgetOwner
+		, const FGeometry& InGeometry
+		, const FPointerEvent& InPointerEvent
+		, const FScrubRangeToScreen& InRangeToScreen
+		, const FFrameTime& InMouseTime);
 
-	/**
-	 * Call this method when the user's interaction has changed the scrub position
-	 *
-	 * @param NewValue				Value resulting from the user's interaction
-	 * @param bIsScrubbing			True if done via scrubbing, false if just releasing scrubbing
-	 * @param bEvaluate				If true evaluate, if not just change time
-	 */
-	void CommitScrubPosition( FFrameTime NewValue, bool bIsScrubbing, bool bEvaluate);
+	virtual FReply OnMouseMove_LeftAndMiddleMouseDown(const FGeometry& InGeometry
+		, const FPointerEvent& InPointerEvent
+		, const bool bInFromTimeSlider
+		, const FScrubRangeToScreen& InRangeToScreen
+		, const USequencerSettings& InSequencerSettings);
+	virtual FReply OnMouseMove_RightMouseDown(const FGeometry& InGeometry
+		, const FPointerEvent& InPointerEvent, const USequencerSettings& InSequencerSettings);
+
+	virtual void HandleDragMark_NoDragType(const int32 InMarkIndex);
+	virtual void HandleDragMark(const FFrameNumber& InLastDiffFrame);
+
+	void ResetMouseDown(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
 
 	/**
 	 * Draw time tick marks
@@ -262,21 +293,31 @@ private:
 	/**
 	 * Draw horizontal separator lines between tracks
 	 */
-	void DrawHorizontalTrackSeparatorLines(FSlateWindowElementList& OutDrawElements, const TRange<double>& InViewRange, const FScrubRangeToScreen& InRangeToScreen, FDrawTickArgs& InArgs) const;
+	void DrawHorizontalTrackSeparatorLines(FSlateWindowElementList& OutDrawElements, FDrawTickArgs& InArgs) const;
 
 	/**
 	 * Draw the selection range.
 	 *
 	 * @return The new layer ID.
 	 */
-	int32 DrawSelectionRange(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FScrubRangeToScreen& RangeToScreen, const FPaintPlaybackRangeArgs& Args) const;
+	int32 DrawSelectionRange(const FGeometry& InGeometry,
+		const FSlateRect& InCullingRect,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const FScrubRangeToScreen& InRangeToScreen,
+		const FPaintPlaybackRangeArgs& InRangeArgs) const;
 
 	/**
 	 * Draw the playback range.
 	 *
 	 * @return the new layer ID
 	 */
-	int32 DrawPlaybackRange(const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FScrubRangeToScreen& RangeToScreen, const FPaintPlaybackRangeArgs& Args) const;
+	int32 DrawPlaybackRange(const FGeometry& InGeometry,
+		const FSlateRect& InCullingRect,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const FScrubRangeToScreen& InRangeToScreen,
+		const FPaintPlaybackRangeArgs& InRangeArgs) const;
 
 	/**
 	 * Draw the playback range.
@@ -297,8 +338,12 @@ private:
 	 *
 	 * @return the new layer ID
 	 */
-	int32 DrawMarkedFrames(const FGeometry& AllottedGeometry, const FScrubRangeToScreen& RangeToScreen, FSlateWindowElementList& OutDrawElements, int32 LayerId, const ESlateDrawEffect& DrawEffects, const FWidgetStyle& InWidgetStyle, bool bDrawLabels) const;
-
+	int32 DrawMarkedFrames(const FGeometry& InGeometry,
+		const FScrubRangeToScreen& InRangeToScreen,
+		FSlateWindowElementList& OutDrawElements,
+		int32 LayerId,
+		const ESlateDrawEffect& InDrawEffects,
+		bool bInDrawLabels) const;
 
 	/**
 	 * Draw any scaling anchors.
@@ -306,8 +351,6 @@ private:
 	 * @return the new layer ID
 	 */
 	int32 DrawScalingAnchors( const FGeometry& AllottedGeometry, const FScrubRangeToScreen& RangeToScreen, FSlateWindowElementList& OutDrawElements, int32 LayerId, const ESlateDrawEffect& DrawEffects ) const;
-
-private:
 
 	/**
 	 * Hit test the lower bound of a range
@@ -319,12 +362,16 @@ private:
 	 */
 	bool HitTestRangeEnd(const FScrubRangeToScreen& RangeToScreen, const TRange<double>& Range, float HitPixel) const;
 
+public:
+
 	/**
 	 * Hit test marks
 	 *
 	 * @return The mark index hit
 	 */
 	bool HitTestMark(const FGeometry& AllottedGeometry, const FScrubRangeToScreen& RangeToScreen, float HitPixel, bool bTestLabelBox, int32* OutMarkIndex = nullptr, FFrameNumber* OutMarkFrameNumber = nullptr) const;
+
+protected:
 
 	/**
 	 * Get marked frame label box size
@@ -333,23 +380,15 @@ private:
 
 	FFrameTime SnapTimeToNearestKey(const FPointerEvent& MouseEvent, const FScrubRangeToScreen& RangeToScreen, float CursorPos, FFrameTime InTime) const;
 
+public:
 	void SetPlaybackRangeStart(FFrameNumber NewStart);
 	void SetPlaybackRangeEnd(FFrameNumber NewEnd);
 
 	void SetSelectionRangeStart(FFrameNumber NewStart);
 	void SetSelectionRangeEnd(FFrameNumber NewEnd);
 
-	TSharedRef<SWidget> OpenSetPlaybackRangeMenu(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-	FFrameTime SnapSequencerTime(FFrameTime InTime) const;
 	FFrameTime ComputeScrubTimeFromMouse(const FGeometry& Geometry, const FPointerEvent& MouseEvent, FScrubRangeToScreen RangeToScreen) const;
 	FFrameTime ComputeFrameTimeFromMouse(const FGeometry& Geometry, FVector2D ScreenSpacePosition, FScrubRangeToScreen RangeToScreen, bool CheckSnapping = true) const;
-
-	void HandleMarkSelection(int32 InMarkIndex);
-	void AddMarkAtFrame(FFrameNumber FrameNumber);
-	void DeleteMarkAtIndex(int32 InMarkIndex);
-	void DeleteAllMarks();
-
-private:
 
 	/**
 	 * Get the pixel matrics of the Scrubber
@@ -358,11 +397,23 @@ private:
 	 * @param DilationPixels	Number of pixels to dilate the handle by
 	 * return FScrubberMetrics struct
 	 */
-	FScrubberMetrics GetScrubPixelMetrics(const FQualifiedFrameTime& ScrubTime, const FScrubRangeToScreen& RangeToScreen, float DilationPixels = 0.f) const;
+	virtual FScrubberMetrics GetScrubPixelMetrics(const FQualifiedFrameTime& ScrubTime, const FScrubRangeToScreen& RangeToScreen, float DilationPixels = 0.f) const;
+
+	void ClearMarkSelection();
+	TOptional<FFrameNumber> GetMarkFrameNumber(const int32 InMarkIndex) const;
+	void AddMarkAtFrame(const FFrameNumber InFrameNumber);
+	void SetMarkAtFrame(const int32 InMarkIndex, const FFrameNumber InFrameNumber);
+	void DeleteMarkAtIndex(const int32 InMarkIndex);
+	void DeleteAllMarks();
+
+protected:
+	virtual TSharedPtr<SWidget> OpenContextMenu(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent);
+
+	FFrameTime SnapSequencerTime(FFrameTime InTime) const;
 
 	FScrubberMetrics GetHitTestScrubPixelMetrics(const FScrubRangeToScreen& RangeToScreen) const;
 
-private:
+	void ResetMouseInput();
 
 	/** Pointer back to the sequencer object */
 	TWeakPtr<FSequencer> WeakSequencer;
@@ -384,21 +435,20 @@ private:
 	
 	/** Total mouse delta during dragging **/
 	float DistanceDragged;
-	
-	/** If we are dragging a scrubber or dragging to set the time range */
-	enum DragType
+
+	/** Drag operations for this time controller */
+	enum EDragType
 	{
+		DRAG_NONE,
 		DRAG_SCRUBBING_TIME,
 		DRAG_SETTING_RANGE,
 		DRAG_PLAYBACK_START,
 		DRAG_PLAYBACK_END,
 		DRAG_SELECTION_START,
 		DRAG_SELECTION_END,
-		DRAG_MARK,
-		DRAG_NONE
+		DRAG_MARK
 	};
-	
-	DragType MouseDragType;
+	EDragType MouseDragType;
 	
 	/** If mouse down was in time scrubbing region, only allow setting time when mouse is pressed down in the region */
 	bool bMouseDownInRegion;
@@ -429,12 +479,11 @@ private:
 
 	/** When > 0, we should not show context menus */
 	int32 ContextMenuSuppression;
-	
-	/** If evaluating, if not we draw the time box to be yellow not default*/
+
+	/** If not evaluating, we draw the time box to be yellow and not default */
 	bool bIsEvaluating = true;
 
 	friend FContextMenuSuppressor;
-	
 };
 
 struct FContextMenuSuppressor

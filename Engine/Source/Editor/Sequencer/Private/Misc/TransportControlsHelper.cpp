@@ -1,8 +1,6 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TransportControlsHelper.h"
-
-#include "CurveEditorSettings.h"
 #include "Framework/Docking/TabManager.h"
 #include "ISequencer.h"
 #include "LevelSequence.h"
@@ -38,6 +36,7 @@ TSharedRef<SPopoutTabInlineContent> MakePopoutTransportControls(const TSharedRef
 		.TabGroup(WorkspaceMenu::GetMenuStructure().GetLevelEditorCinematicsCategory())
 		.AutosizeWhenFloating(true)
 		.HideDockTabStackTab(true)
+		.ContentHAlign(HAlign_Fill)
 		.InitiallyPoppedOut(SequencerSettings->AreTransportControlsPoppedOut())
 		.OnPopoutStateChanged_Lambda([WeakSequencer](const bool bPoppedOut)
 			{
@@ -50,33 +49,33 @@ TSharedRef<SPopoutTabInlineContent> MakePopoutTransportControls(const TSharedRef
 				}
 			})
 		[
-			Content.ToSharedRef()
+			SNew(SBox)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				Content.ToSharedRef()
+			]
 		];
 }
 
-EVisibility GetPopoutTransportControlsVisibility_CurveEditor(const TSharedRef<ISequencer>& InSequencer)
+bool IsPopoutTransportControlsVisible(const TSharedRef<ISequencer>& InSequencer
+	, const bool bWantsToShowTransportControls)
 {
+	// Only support level sequences for now. Always show transport controls otherwise.
 	const UMovieSceneSequence* const RootSequence = InSequencer->GetRootMovieSceneSequence();
 	if (!RootSequence || !RootSequence->IsA<ULevelSequence>())
 	{
-		return EVisibility::Visible;
+		return true;
 	}
-	
-	const USequencerSettings* const SequencerSettings = InSequencer->GetSequencerSettings();
-	if (!SequencerSettings)
-	{
-		return EVisibility::Visible;
-	}
-	
-	const bool bShowTransportControls = GetDefault<UCurveEditorSettings>()->GetShowTransportControls();
-	const bool bTransportControlsPoppedOut = SequencerSettings->AreTransportControlsPoppedOut();
-	return (!bShowTransportControls || bTransportControlsPoppedOut) ? EVisibility::Collapsed : EVisibility::Visible;
-}
 
-EVisibility GetPopoutTransportControlsVisibility_CurveEditor(TWeakPtr<ISequencer> InWeakSequencer)
-{
-	const TSharedPtr<ISequencer> Sequencer = InWeakSequencer.Pin();
-	return Sequencer ? GetPopoutTransportControlsVisibility_CurveEditor(Sequencer.ToSharedRef()) : EVisibility::Collapsed;
+	// Sequencer transport popped out state overrides curve editor transport controls visibility
+	const USequencerSettings* const SequencerSettings = InSequencer->GetSequencerSettings();
+	if (!SequencerSettings || SequencerSettings->AreTransportControlsPoppedOut())
+	{
+		return false;
+	}
+
+	return bWantsToShowTransportControls;
 }
 
 } // namespace UE::Sequencer

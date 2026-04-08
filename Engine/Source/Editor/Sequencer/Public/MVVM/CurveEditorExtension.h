@@ -73,6 +73,8 @@ private:
 	USequencerSettings* GetSequencerSettings() const;
 	TSharedPtr<FTabManager> GetTabManager() const;
 
+	EVisibility GetPopoutTransportControlsVisibility() const;
+
 	/** The sequencer editor we are extending with a curve editor */
 	TWeakPtr<FSequencerEditorViewModel> WeakOwnerModel;
 	

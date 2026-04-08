@@ -531,6 +531,18 @@ public:
 	/** Toggle the soloed state of Sequencer track selection */
 	TSharedPtr< FUICommandInfo > ToggleTrackSelectionSolo;
 
+	/** Toggle between the toolbar panel being visible and hidden */
+	TSharedPtr< FUICommandInfo > ToggleToolBarVisible;
+
+	/** Toggle between the transport controls panel being visible and hidden */
+	TSharedPtr< FUICommandInfo > ToggleTransportPanelVisible;
+
+	/** Toggle between the transport controls panel being popped out in its own tab window and docked within its inline content */
+	TSharedPtr< FUICommandInfo > ToggleTransportPanelDocked;
+
+	/** Toggle between Sequencer simplified view and full views */
+	TSharedPtr< FUICommandInfo > ToggleSimpleView;
+
 	/**
 	 * Initialize commands
 	 */

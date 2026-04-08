@@ -1,0 +1,1241 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ToolableTimelineDrawer.h"
+#include "Fonts/FontMeasure.h"
+#include "MVVM/Extensions/IClockExtension.h"
+#include "MVVM/SharedViewModelData.h"
+#include "MVVM/Views/SOutlinerView.h"
+#include "SSequencer.h"
+#include "SSequencerSection.h"
+#include "ToolableTimeline/Caches/ToolableTimelineKeyViewCacheState.h"
+#include "ToolableTimeline/Drawing/FrameRangeBubbleDrawer.h"
+#include "ToolableTimeline/MouseInputData.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
+#include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
+#include "ToolableTimeline/Tools/ToolableTimelineKeyRenderer.h"
+#include "TrackEditors/TimeWarpTrackEditor.h"
+
+namespace UE::Sequencer::ToolableTimeline::Drawing
+{
+
+void MirrorTransformY(FPaintGeometry& InPaintGeometry, const FGeometry& InGeometry, const bool bInMirrorLabels)
+{
+	if (bInMirrorLabels)
+	{
+		const FSlateRenderTransform FlipTransform(
+			FScale2f(1.f, -1.f),
+			FVector2f(0.f, InGeometry.GetLocalSize().Y)
+		);
+
+		InPaintGeometry.SetRenderTransform(
+			Concatenate(FlipTransform, InPaintGeometry.GetAccumulatedRenderTransform())
+		);
+	}
+}
+
+void GetFrameAreaGeometry(const FMouseDrawInputData& InMouseDrawInput, const FMargin& InPadding, FVector2f& OutSize, FVector2f& OutPosition)
+{
+	const UToolableTimelineSettings& TimelineSettings = InMouseDrawInput.Timeline->GetTimelineSettings();
+
+	const FVector2f LocalSize = InMouseDrawInput.Geometry.GetLocalSize();
+	const float TickSize = CalculateTickSize(InMouseDrawInput);
+	const float FrameHeight = LocalSize.Y - TickSize;
+
+	switch (TimelineSettings.Settings.LabelVerticalAlignment)
+	{
+	default:
+	case VAlign_Top:
+		OutSize = FVector2f(
+			LocalSize.X - InPadding.Left - InPadding.Right,
+			FrameHeight - InPadding.Top - InPadding.Bottom
+		);
+		OutPosition = FVector2f(
+			InPadding.Left,
+			TickSize + InPadding.Top
+		);
+		break;
+
+	case VAlign_Bottom:
+		OutSize = FVector2f(
+			LocalSize.X - InPadding.Left - InPadding.Right,
+			FrameHeight - InPadding.Top - InPadding.Bottom
+		);
+		OutPosition = FVector2f(
+			InPadding.Left,
+			InPadding.Top
+		);
+		break;
+
+	case VAlign_Fill:
+	case VAlign_Center:
+		OutSize = FVector2f(
+			LocalSize.X - InPadding.Left - InPadding.Right,
+			LocalSize.Y - InPadding.Top - InPadding.Bottom
+		);
+		OutPosition = FVector2f(
+			InPadding.Left,
+			InPadding.Top
+		);
+		break;
+	}
+}
+
+float CalculateTickSize(const FMouseDrawInputData& InMouseDrawInput)
+{
+	const UToolableTimelineSettings& TimelineSettings = InMouseDrawInput.Timeline->GetTimelineSettings();
+
+	if (TimelineSettings.Settings.LabelVerticalAlignment == VAlign_Fill)
+	{
+		return InMouseDrawInput.Geometry.GetLocalSize().Y;
+	}
+
+	const float FontSize = TimelineSettings.Settings.MajorTickFontSize;
+	const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), FontSize);
+	const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+
+	const float TextDrawHeight = FontMeasureService->Measure(TEXT("0"), TickFrameFont).Y;
+	const float OutTickSize = TextDrawHeight + (Constants::FrameLabelOffset.Y * 2.f);
+
+	return OutTickSize;
+}
+
+void GetMajorLinePy(const FMouseDrawInputData& InMouseDrawInput, const float InTickSize, float& OutMajorLinePy, float& OutHorizontalLineStartY)
+{
+	const UToolableTimelineSettings& TimelineSettings = InMouseDrawInput.Timeline->GetTimelineSettings();
+
+	OutMajorLinePy = 0.f;
+	OutHorizontalLineStartY = InTickSize;
+
+	switch (TimelineSettings.Settings.LabelVerticalAlignment)
+	{
+	default:
+	case VAlign_Fill:
+		OutMajorLinePy = 0.f;
+		break;
+	case VAlign_Top:
+		OutMajorLinePy = 0.f;
+		break;
+	case VAlign_Center:
+		OutMajorLinePy = (InMouseDrawInput.Geometry.GetLocalSize().Y - InTickSize) * .5f;
+		OutHorizontalLineStartY = InMouseDrawInput.Geometry.GetLocalSize().Y * .5f;
+		break;
+	case VAlign_Bottom:
+		OutMajorLinePy = InMouseDrawInput.Geometry.GetLocalSize().Y - InTickSize;
+		OutHorizontalLineStartY = OutMajorLinePy;
+		break;
+	}
+}
+
+int32 DrawBackground(FMouseDrawInputData& MouseDrawInput)
+{
+	static const FSlateBrush* const WhiteBrush = FAppStyle::GetBrush(TEXT("WhiteBrush"));
+
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
+	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
+
+	const double MajorTickSize = TimeSliderController->GetMajorTickDrawSize();
+	const FVector2f LocalSize = MouseDrawInput.Geometry.GetLocalSize();
+	const float FrameHeight = LocalSize.Y - MajorTickSize;
+
+	// Draw label area background
+	const FVector2f LabelAreaSize = LocalSize;
+	const FVector2f LabelAreaPosition = FVector2f(0.f, 0.f);
+
+	FSlateDrawElement::MakeBox(
+		MouseDrawInput.DrawElements, 
+		MouseDrawInput.LayerId, 
+		MouseDrawInput.Geometry.ToPaintGeometry(LabelAreaSize, FSlateLayoutTransform(LabelAreaPosition)), 
+		WhiteBrush, 
+		MouseDrawInput.DrawEffects, 
+		TimelineSettings.Settings.LabelBackgroundColor
+	);
+
+	if (TimelineSettings.Settings.LabelVerticalAlignment == VAlign_Fill
+		|| TimelineSettings.Settings.LabelVerticalAlignment == VAlign_Center)
+	{
+		return MouseDrawInput.IncrementDrawLayer().LayerId;
+	}
+
+	const float PixelsPerFrame = MouseDrawInput.CalculatePixelsPerFrame();
+
+	if (PixelsPerFrame >= Constants::MinPixelsPerFrameBackgroundLine)
+	{
+		// Draw key area background
+		FVector2f KeyAreaSize;
+		FVector2f KeyAreaPosition;
+		GetFrameAreaGeometry(MouseDrawInput, FMargin(Constants::FrameAreaPadding), KeyAreaSize, KeyAreaPosition);
+
+		FSlateDrawElement::MakeBox(
+			MouseDrawInput.DrawElements, 
+			MouseDrawInput.LayerId, 
+			MouseDrawInput.Geometry.ToPaintGeometry(KeyAreaSize, FSlateLayoutTransform(KeyAreaPosition)), 
+			WhiteBrush, 
+			MouseDrawInput.DrawEffects, 
+			TimelineSettings.Settings.FrameBackgroundColor
+		);
+	}
+
+	if (PixelsPerFrame < Constants::MinPixelsPerFrameBackgroundLine)
+	{
+		return MouseDrawInput.IncrementDrawLayer().LayerId;
+	}
+
+	// Draw vertical lines between frames
+	const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
+	const FAnimatedRange ViewRange = TimeSliderController->GetViewRange();
+
+	const double ViewStartSeconds = ViewRange.GetLowerBoundValue();
+	const double ViewEndSeconds = ViewRange.GetUpperBoundValue();
+
+	const int32 StartFrame = FMath::FloorToInt(ViewStartSeconds * DisplayRate.AsDecimal());
+	const int32 EndFrame = FMath::CeilToInt(ViewEndSeconds * DisplayRate.AsDecimal());
+
+	for (int32 CurrentFrame = StartFrame; CurrentFrame <= EndFrame; ++CurrentFrame)
+	{
+		const double FrameTime = CurrentFrame / DisplayRate.AsDecimal();
+		const float FrameLinePx = MouseDrawInput.RangeToScreen.InputToLocalX(FrameTime);
+
+		FVector2f LabelAreaLineStart;
+		FVector2f LabelAreaLineEnd;
+		FVector2f FrameAreaLineStart;
+		FVector2f FrameAreaLineEnd;
+
+		switch (TimelineSettings.Settings.LabelVerticalAlignment)
+		{
+		default:
+		case VAlign_Top:
+			LabelAreaLineStart = FVector2f(FrameLinePx, 0);
+			LabelAreaLineEnd = FVector2f(FrameLinePx, MajorTickSize);
+			FrameAreaLineStart = FVector2f(FrameLinePx, MajorTickSize);
+			FrameAreaLineEnd = FVector2f(FrameLinePx, LocalSize.Y);
+			break;
+		case VAlign_Bottom:
+			LabelAreaLineStart = FVector2f(FrameLinePx, FrameHeight);
+			LabelAreaLineEnd = FVector2f(FrameLinePx, FrameHeight + MajorTickSize);
+			FrameAreaLineStart = FVector2f(FrameLinePx, 0.f);
+			FrameAreaLineEnd = FVector2f(FrameLinePx, FrameHeight);
+			break;
+		case VAlign_Fill:
+		case VAlign_Center:
+			LabelAreaLineStart = FVector2f(FrameLinePx, 0.f);
+			LabelAreaLineEnd = FVector2f(FrameLinePx, LocalSize.Y);
+			FrameAreaLineStart = FVector2f(FrameLinePx, 0.f);
+			FrameAreaLineEnd = FVector2f(FrameLinePx, LocalSize.Y);
+			break;
+		}
+
+		TArray<FVector2f> LinePoints;
+		LinePoints.SetNumUninitialized(2);
+		LinePoints[0] = FrameAreaLineStart;
+		LinePoints[1] = FrameAreaLineEnd;
+
+		FSlateDrawElement::MakeLines(
+			MouseDrawInput.DrawElements,
+			MouseDrawInput.LayerId,
+			MouseDrawInput.Geometry.ToPaintGeometry(),
+			LinePoints,
+			MouseDrawInput.DrawEffects,
+			TimelineSettings.Settings.LabelBackgroundColor,
+			/*bAntialias=*/true,
+			/*Thickness=*/2.f
+		);
+
+		static constexpr bool bDrawLabelAreaVerticalLines = false;
+		if (bDrawLabelAreaVerticalLines)
+		{
+			LinePoints[0] = LabelAreaLineStart;
+			LinePoints[1] = LabelAreaLineEnd;
+
+			FSlateDrawElement::MakeLines(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(),
+				LinePoints,
+				MouseDrawInput.DrawEffects,
+				TimelineSettings.Settings.FrameBackgroundColor,
+				/*bAntialias=*/true,
+				/*Thickness=*/2.f
+			);
+		}
+	}
+
+	return MouseDrawInput.IncrementDrawLayer().LayerId;
+}
+
+int32 DrawTicks(FMouseDrawInputData& MouseDrawInput, FSequencerTimeSliderController::FDrawTickArgs& InArgs)
+{
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
+	const TSharedRef<FSequencer> Sequencer = MouseDrawInput.Timeline->GetSequencerChecked();
+	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
+
+	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+	const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
+
+	const FAnimatedRange ViewRange = TimeSliderController->GetViewRange();
+	const FPaintGeometry PaintGeometry = MouseDrawInput.Geometry.ToPaintGeometry();
+
+	const FFrameTime ScrubPosition = TimeSliderController->GetScrubPosition();
+	const float FlooredScrubPx = MouseDrawInput.RangeToScreen.InputToLocalX(ConvertFrameTime(ScrubPosition
+		, TickResolution, DisplayRate).FloorToFrame() / DisplayRate);
+	const float TickSize = CalculateTickSize(MouseDrawInput);
+
+	float MajorLinePy = 0.f;
+	float HorizontalLineStartY = 0.f;
+	GetMajorLinePy(MouseDrawInput, TickSize, MajorLinePy, HorizontalLineStartY);
+
+	double MajorGridStep = 0.f;
+	int32 MinorDivisions = 0;
+	if (!TimeSliderController->GetGridMetrics(MouseDrawInput.Geometry, MajorGridStep, MinorDivisions))
+	{
+		return MouseDrawInput.LayerId;
+	}
+	if (InArgs.bOnlyDrawMajorTicks)
+	{
+		MinorDivisions = 0;
+	}
+
+	if (const TViewModelPtr<IClockExtension> Clock = Sequencer->GetViewModel()->GetRootSequenceModel().ImplicitCast())
+	{
+		Clock->DrawTicks(Sequencer, MouseDrawInput.DrawElements, ViewRange, MouseDrawInput.RangeToScreen, InArgs);
+	}
+
+	const float PixelsPerFrame = MouseDrawInput.CalculatePixelsPerFrame();
+	const bool bNoPerFrameDrawing = PixelsPerFrame < Constants::MinPixelsPerFrameBackgroundLine;
+
+	// Draw major tick horizontal line
+	if (TimelineSettings.Settings.LabelVerticalAlignment == VAlign_Center
+		|| bNoPerFrameDrawing)
+	{
+		FLinearColor Color = InArgs.TickColor;
+		Color.A = .2f;
+
+		TArray<FVector2D> HorizontalLinePoints;
+		HorizontalLinePoints.SetNumUninitialized(2);
+		HorizontalLinePoints[0] = FVector2D(0.f, HorizontalLineStartY);
+		HorizontalLinePoints[1] = FVector2D(MouseDrawInput.Geometry.GetLocalSize().X, HorizontalLineStartY);
+
+		FSlateDrawElement::MakeLines(MouseDrawInput.DrawElements, MouseDrawInput.IncrementDrawLayer().LayerId, PaintGeometry,
+			HorizontalLinePoints, InArgs.DrawEffects, Color, /*bAntialias=*/true);
+	}
+
+	// Draw vertical tick marks and text
+	const int32 TickLayerId = MouseDrawInput.LayerId;
+	const double FirstMajorLine = FMath::FloorToDouble(ViewRange.GetLowerBoundValue() / MajorGridStep) * MajorGridStep;
+	const double LastMajorLine = FMath::CeilToDouble(ViewRange.GetUpperBoundValue() / MajorGridStep) * MajorGridStep;
+
+	for (double CurrentMajorLine = FirstMajorLine; CurrentMajorLine < LastMajorLine; CurrentMajorLine += MajorGridStep)
+	{
+		const int32 FrameNumber = (CurrentMajorLine * TickResolution).RoundToFrame().Value;
+		const float MajorLinePx = MouseDrawInput.RangeToScreen.InputToLocalX(CurrentMajorLine);
+
+		// Draw minor tick vertical lines
+		for (int32 Step = 1; Step < MinorDivisions; ++Step)
+		{
+			// Compute the size of each tick mark. If we are halfway between visible values, display a slightly larger tick mark.
+			const float MinorTickStep = (Step * MajorGridStep) / MinorDivisions;
+			const float MinorLinePx = MouseDrawInput.RangeToScreen.InputToLocalX(CurrentMajorLine + MinorTickStep);
+
+			float MinorTickHeight = ((MinorDivisions % 2 == 0) && (Step % (MinorDivisions / 2)) == 0) ? 6.f : 2.f;
+			float MinorLinePy = MajorLinePy + TickSize;
+			switch (TimelineSettings.Settings.LabelVerticalAlignment)
+			{
+			default:
+			case VAlign_Fill:
+				MinorTickHeight = MouseDrawInput.Geometry.GetLocalSize().Y;
+				MinorLinePy = 0.f;
+				break;
+			case VAlign_Top:
+				MinorLinePy = TickSize - MinorTickHeight;
+				break;
+			case VAlign_Center:
+				MinorLinePy = (MouseDrawInput.Geometry.GetLocalSize().Y * .5f) - (MinorTickHeight * .5f);
+				break;
+			case VAlign_Bottom:
+				MinorLinePy = MouseDrawInput.Geometry.GetLocalSize().Y - TickSize;
+				break;
+			}
+
+			TArray<FVector2D> VerticalLinePoints;
+			VerticalLinePoints.SetNumUninitialized(2);
+			VerticalLinePoints[0] = FVector2D(MinorLinePx, MinorLinePy);
+			VerticalLinePoints[1] = FVector2D(MinorLinePx, MinorLinePy + MinorTickHeight);
+
+			// Make minor tick color opaque since the tick line is the same size as minor lines with fill alignment
+			FLinearColor MinorTickColor = TimelineSettings.Settings.LabelVerticalAlignment != VAlign_Fill
+				? InArgs.TickColor : InArgs.TickColor.CopyWithNewOpacity(.2f);
+
+			FSlateDrawElement::MakeLines(MouseDrawInput.DrawElements, TickLayerId, PaintGeometry,
+				VerticalLinePoints, MouseDrawInput.DrawEffects, MinorTickColor, /*bAntialias=*/true);
+		}
+
+		// Draw major tick vertical line
+		{
+			TArray<FVector2D> VerticalLinePoints;
+			VerticalLinePoints.SetNumUninitialized(2);
+			VerticalLinePoints[0] = FVector2D(MajorLinePx, MajorLinePy);
+			VerticalLinePoints[1] = FVector2D(MajorLinePx, MajorLinePy + TickSize);
+
+			FSlateDrawElement::MakeLines(MouseDrawInput.DrawElements, TickLayerId, PaintGeometry,
+				VerticalLinePoints, MouseDrawInput.DrawEffects, InArgs.TickColor, /*bAntialias=*/true);
+		}
+
+		// Draw tick frame number text
+		if (!InArgs.bOnlyDrawMajorTicks
+			&& (TimeSliderController->IsScrubHandleHidden() || !FMath::IsNearlyEqual(MajorLinePx, FlooredScrubPx, 3.f)))
+		{
+			const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), TimelineSettings.Settings.MajorTickFontSize);
+			const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+
+			const FString FrameString = Utils::TickFrameToString(*Sequencer, FrameNumber, true, false);
+			const FVector2D TextDrawSize = FontMeasureService->Measure(FrameString, TickFrameFont);
+
+			FVector2D TextOffset = FVector2D(MajorLinePx, 0);
+
+			switch (TimelineSettings.Settings.LabelVerticalAlignment)
+			{
+			default:
+			case VAlign_Fill:
+			case VAlign_Top:
+			case VAlign_Center:
+				TextOffset.Y = Constants::FrameLabelOffset.Y;
+				break;
+			case VAlign_Bottom:
+				TextOffset.Y = MouseDrawInput.Geometry.GetLocalSize().Y - TextDrawSize.Y - Constants::FrameLabelOffset.Y;
+				break;
+			}
+
+			const FVector2D TextPosition = TextOffset + Constants::FrameLabelOffset;
+			const FVector2D BoxPad(4.0, 2.0);
+			const FVector2D BoxSize = TextDrawSize + (BoxPad * 2.0);
+			const FVector2D BoxPosition = TextPosition - BoxPad;
+
+			// Needs be high enough to be above keys, 100 is not high enough
+			//const int32 TextDrawLayerId = TickLayerId + 300;
+			MouseDrawInput.DrawLayer(TickLayerId);
+
+			// Draw background box under the text to help see frame numbers when frame block keys are displayed in "Fill" orientation
+			if (TimelineSettings.Settings.LabelVerticalAlignment == VAlign_Fill
+				|| TimelineSettings.Settings.LabelVerticalAlignment == VAlign_Center)
+			{
+				FSlateDrawElement::MakeBox(
+					MouseDrawInput.DrawElements,
+					MouseDrawInput.IncrementDrawLayer().LayerId,
+					MouseDrawInput.Geometry.ToPaintGeometry(FVector2f(BoxSize), FSlateLayoutTransform(FVector2f(BoxPosition))),
+					FAppStyle::GetBrush(TEXT("WhiteBrush")),
+					MouseDrawInput.DrawEffects,
+					FStyleColors::Background.GetSpecifiedColor().CopyWithNewOpacity(.5f)
+				);
+			}
+
+			FSlateDrawElement::MakeText(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.IncrementDrawLayer().LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(TextDrawSize,FSlateLayoutTransform(TextPosition)), 
+				FrameString, 
+				TickFrameFont, 
+				MouseDrawInput.DrawEffects, 
+				InArgs.TickTextColor
+			);
+		}
+	}
+
+	return MouseDrawInput.LayerId;
+}
+
+int32 DrawColorBlocks(FMouseDrawInputData& MouseDrawInput, const float InTickSize)
+{
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
+	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
+	const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
+	const FAnimatedRange ViewRange = TimeSliderController->GetViewRange();
+
+	const FVector2D LocalSize = MouseDrawInput.Geometry.GetLocalSize();
+	const float FrameHeight = LocalSize.Y - InTickSize;
+	const int32 GridColorBlockSize = FMath::Max(1, TimelineSettings.Settings.GridColorBlockSize);
+
+	// Determine the frame range to draw based on the view range
+	const double ViewStartSeconds = ViewRange.GetLowerBoundValue();
+	const double ViewEndSeconds = ViewRange.GetUpperBoundValue();
+
+	const int32 StartFrame = FMath::FloorToInt(ViewStartSeconds * DisplayRate.AsDecimal());
+	const int32 EndFrame = FMath::CeilToInt(ViewEndSeconds * DisplayRate.AsDecimal());
+	const int32 FrameWidth = EndFrame - StartFrame;
+
+	// Skip drawing to prevent the UI from locking up when there are too many frames in view to draw individually (e.g. zoomed out far)
+	const float PixelsPerFrame = MouseDrawInput.RangeToScreen.InputToLocalX(1.0 / DisplayRate.AsDecimal())
+		- MouseDrawInput.RangeToScreen.InputToLocalX(0);
+	if (PixelsPerFrame > 1.0f && FrameWidth < 6000)
+	{
+		// We jump by GridColorBlockSize to draw one large box for the whole group
+		const int32 CurrentBlockStartFrame = FMath::FloorToInt(static_cast<double>(StartFrame) / GridColorBlockSize) * GridColorBlockSize;
+		for (int32 CurrentFrame = CurrentBlockStartFrame; CurrentFrame < EndFrame; CurrentFrame += GridColorBlockSize)
+		{
+			const int32 NextBlockFrame = CurrentFrame + GridColorBlockSize;
+
+			// Convert frame numbers back to time for positioning
+			const double BlockStartTime = CurrentFrame / DisplayRate.AsDecimal();
+			const double BlockEndTime = NextBlockFrame / DisplayRate.AsDecimal();
+
+			const float FrameStartPx = MouseDrawInput.RangeToScreen.InputToLocalX(BlockStartTime);
+			const float FrameEndPx = MouseDrawInput.RangeToScreen.InputToLocalX(BlockEndTime);
+			const float BlockWidthPx = FrameEndPx - FrameStartPx;
+
+			FVector2f BlockSize;
+			FVector2f BlockPosition;
+
+			switch (TimelineSettings.Settings.LabelVerticalAlignment)
+			{
+			default:
+			case VAlign_Top:
+				BlockSize = FVector2f(BlockWidthPx, FrameHeight - Constants::FrameAreaDoublePadding);
+				BlockPosition = FVector2f(FrameStartPx, InTickSize + Constants::FrameAreaPadding);
+				break;
+			case VAlign_Bottom:
+				BlockSize = FVector2f(BlockWidthPx, FrameHeight - Constants::FrameAreaDoublePadding);
+				BlockPosition = FVector2f(FrameStartPx, Constants::FrameAreaPadding);
+				break;
+			case VAlign_Fill:
+            case VAlign_Center:
+				BlockSize = FVector2f(BlockWidthPx, LocalSize.Y - Constants::FrameAreaDoublePadding);
+				BlockPosition = FVector2f(FrameStartPx, Constants::FrameAreaPadding);
+				break;
+			}
+
+			// Determine color based on block index
+			const int32 BlockIndex = CurrentFrame / GridColorBlockSize;
+			const bool bUseAlternateColor = (BlockIndex % 2) != 0;
+			const FLinearColor FrameBlockColor = bUseAlternateColor
+				? TimelineSettings.Settings.GridBlockAlternateColor : TimelineSettings.Settings.GridBlockColor;
+
+			FSlateDrawElement::MakeBox(
+				MouseDrawInput.DrawElements, 
+				MouseDrawInput.LayerId, 
+				MouseDrawInput.Geometry.ToPaintGeometry(BlockSize, FSlateLayoutTransform(BlockPosition)), 
+				FAppStyle::GetBrush(TEXT("WhiteBrush")), 
+				MouseDrawInput.DrawEffects, 
+				FrameBlockColor
+			);
+	    }
+	}
+
+	return MouseDrawInput.IncrementDrawLayer().LayerId;
+}
+
+int32 DrawKeys(FMouseDrawInputData& MouseDrawInput
+	, const FKeyRenderer& InKeyRenderer
+	, TOptional<FToolableTimelineKeyViewCacheState>& InViewCache
+	, bool& bInvalidateKeyCache)
+{
+	const TSharedPtr<SToolableTimeline> TimelineWidget = MouseDrawInput.Timeline->GetWidget();
+	if (!TimelineWidget.IsValid())
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const TSharedPtr<FSequencer> Sequencer = MouseDrawInput.Timeline->GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const TSharedPtr<FTimeToPixelSpace> RelativeTimeToPixel = TimelineWidget->GetTimeToPixel();
+	if (!RelativeTimeToPixel.IsValid())
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
+	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
+
+	// Paint keys
+	FKeyRendererPaintArgs PaintArgs;
+	PaintArgs.DrawElements = &MouseDrawInput.DrawElements;
+	PaintArgs.DrawEffects = MouseDrawInput.DrawEffects;
+	PaintArgs.KeyThrobValue = SSequencerSection::GetKeySelectionThrobValue();
+	PaintArgs.KeyStyle = static_cast<EKeyRendererStyle>(TimelineSettings.Settings.KeyDrawStyle);
+	PaintArgs.KeyFillColor = TimelineSettings.Settings.KeyColor;
+	PaintArgs.HoveredKeyFillColor = TimelineSettings.Settings.HoveredKeyColor;
+	PaintArgs.KeySelectionFillColor = TimelineSettings.Settings.KeySelectionColor;
+	PaintArgs.PartialKeyFillColor = TimelineSettings.Settings.PartialKeyColor;
+	PaintArgs.PartialKeySelectionFillColor = TimelineSettings.Settings.PartialKeySelectionColor;
+
+	const FVector2D LocalSize = MouseDrawInput.Geometry.GetLocalSize();
+	const FVector2D TopLeft = MouseDrawInput.Geometry.AbsoluteToLocal(MouseDrawInput.CullingRect.GetTopLeft());
+	const FVector2D BottomRight = MouseDrawInput.Geometry.AbsoluteToLocal(MouseDrawInput.CullingRect.GetBottomRight());
+
+	const TRange<FFrameTime> VisibleRange = TRange<FFrameTime>(
+		RelativeTimeToPixel->PixelToFrame(TopLeft.X),
+		RelativeTimeToPixel->PixelToFrame(BottomRight.X)
+	);
+
+	FToolableTimelineKeyViewCacheState NewCachedState(VisibleRange, *Sequencer.Get());
+	NewCachedState.NonLinearTransform = RelativeTimeToPixel->NonLinearTransform;
+
+	FKeyBatchParameters Params(*RelativeTimeToPixel);
+	Params.CacheState = InViewCache.IsSet()
+		? NewCachedState.CompareTo(InViewCache.GetValue())
+		: EViewDependentCacheFlags::All;
+	Params.VisibleRange = VisibleRange;
+	Params.ValidPlayRangeMin = NewCachedState.ValidPlayRangeMin;
+	Params.ValidPlayRangeMax = NewCachedState.ValidPlayRangeMax;
+	Params.bShowKeyBars = false;
+	Params.bShowCurve = false;
+	Params.bCollapseChildren = true;
+
+	FToolableTimelineKeyRenderer DefaultKeyRendererInterface(MouseDrawInput.Timeline->GetKeySelection());
+	Params.ClientInterface = &DefaultKeyRendererInterface;
+
+	if (bInvalidateKeyCache)
+	{
+		Params.CacheState |= EViewDependentCacheFlags::DataChanged;
+		bInvalidateKeyCache = false;
+	}
+
+	const double TickSize = TimeSliderController->GetMajorTickDrawSize();
+	const double KeyHeight = LocalSize.Y - TickSize;
+
+	if (PaintArgs.KeyStyle == EKeyRendererStyle::Line)
+	{
+		switch (TimelineSettings.Settings.LabelVerticalAlignment)
+		{
+		case VAlign_Fill:
+			Params.KeySizePx = FVector2D(0.0, LocalSize.Y);
+			PaintArgs.KeyOffset = FVector2D(0.0, 0.0);
+			break;
+		default:
+		case VAlign_Top:
+			Params.KeySizePx = FVector2D(0.0, KeyHeight);
+			PaintArgs.KeyOffset = FVector2D(0.0, LocalSize.Y - Params.KeySizePx.Y);
+			break;
+		case VAlign_Center:
+			Params.KeySizePx = FVector2D(0.0, TickSize);
+			PaintArgs.KeyOffset = FVector2D(0.0, KeyHeight * 0.5);
+			break;
+		case VAlign_Bottom:
+			Params.KeySizePx = FVector2D(0.0, KeyHeight);
+			PaintArgs.KeyOffset = FVector2D(0.0, 0.0);
+			break;
+		}
+
+		NewCachedState.KeySizePx = Params.KeySizePx;
+	}
+	else if (PaintArgs.KeyStyle == EKeyRendererStyle::FrameBlock)
+	{
+		static constexpr double BlockPadding = 1.0;
+		static constexpr double BlockPadding2x = BlockPadding * 2.0;
+
+		const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
+		const TRange<double> ViewRange = TimeSliderController->GetViewRange();
+
+		const double SecondsPerFrame = 1.0 / DisplayRate.AsDecimal();
+		const double ViewSizeSeconds = ViewRange.GetUpperBoundValue() - ViewRange.GetLowerBoundValue();
+
+		const double LocalWidthPx = FMath::Max(1.0, LocalSize.X);
+		const double PixelsPerSecond = ViewSizeSeconds > 0.0 ? (LocalWidthPx / ViewSizeSeconds) : 1.0;
+
+		const double BlockWidthPx =  FMath::RoundToDouble(SecondsPerFrame * PixelsPerSecond);
+		const double FinalBlockWidthPx = FMath::Max(BlockWidthPx - BlockPadding2x, 1.0);
+
+		switch (TimelineSettings.Settings.LabelVerticalAlignment)
+		{
+		default:
+		case VAlign_Fill:
+		case VAlign_Center:
+			Params.KeySizePx = FVector2D(FinalBlockWidthPx, LocalSize.Y - BlockPadding2x);
+			PaintArgs.KeyOffset = FVector2D(BlockPadding, BlockPadding);
+			break;
+		case VAlign_Top:
+			Params.KeySizePx = FVector2D(FinalBlockWidthPx, KeyHeight - BlockPadding2x);
+			PaintArgs.KeyOffset = FVector2D(BlockPadding, TickSize + BlockPadding);
+			break;
+		case VAlign_Bottom:
+			Params.KeySizePx = FVector2D(FinalBlockWidthPx, KeyHeight - BlockPadding2x);
+			PaintArgs.KeyOffset = FVector2D(BlockPadding, BlockPadding);
+			break;
+		}
+
+		NewCachedState.KeySizePx = Params.KeySizePx;
+	}
+	else
+	{
+		Params.KeySizePx = SequencerSectionConstants::KeySize;
+		NewCachedState.KeySizePx = Params.KeySizePx;
+
+		switch (TimelineSettings.Settings.LabelVerticalAlignment)
+		{
+		case VAlign_Fill:
+			break;
+		default:
+		case VAlign_Top:
+			PaintArgs.KeyOffset = FVector2D(0.0, TickSize * 0.5);
+			break;
+		case VAlign_Center:
+			break;
+		case VAlign_Bottom:
+			PaintArgs.KeyOffset = FVector2D(0.0, TickSize * -0.5);
+			break;
+		}
+	}
+
+	InKeyRenderer.Update(Params, MouseDrawInput.Geometry);
+	MouseDrawInput.LayerId = InKeyRenderer.Draw(Params
+		, MouseDrawInput.Geometry, MouseDrawInput.CullingRect, PaintArgs, MouseDrawInput.LayerId);
+
+	InViewCache = NewCachedState;
+
+	return MouseDrawInput.IncrementDrawLayer().LayerId;
+}
+
+int32 DrawScrubHandle(FMouseDrawInputData& MouseDrawInput)
+{
+	const TSharedPtr<FSequencer> Sequencer = MouseDrawInput.Timeline->GetSequencer();
+	const TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = Sequencer.IsValid() ? Sequencer->GetViewModel() : nullptr;
+	if (!SequencerViewModel.IsValid())
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const TViewModelPtr<FSequenceModel> RootSequenceModel = SequencerViewModel->GetRootSequenceModel();
+	if (!RootSequenceModel.IsValid())
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
+	const USequencerSettings& SequencerSettings = MouseDrawInput.Timeline->GetSequencerSettingsChecked();
+	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
+	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+	const FTimeSliderArgs& TimeSliderArgs = TimeSliderController->GetTimeSliderArgs();
+
+	const FQualifiedFrameTime ScrubPosition = FQualifiedFrameTime(TimeSliderArgs.ScrubPosition.Get(), TickResolution);
+	const FFrameNumber ScrubFrame = ScrubPosition.Time.GetFrame();
+	const FSequencerTimeSliderController::FScrubberMetrics ScrubMetrics
+		= TimeSliderController->GetScrubPixelMetrics(ScrubPosition, MouseDrawInput.RangeToScreen);
+
+	const float HandleStart = ScrubMetrics.HandleRangePx.GetLowerBoundValue();
+	const float HandleEnd = ScrubMetrics.HandleRangePx.GetUpperBoundValue();
+
+	const FTimeWarpTrackExtension* const TimeWarpExtension = RootSequenceModel->GetSharedData()->CastDynamic<FTimeWarpTrackExtension>();
+	const FTimeWarpTrackModel* const ActiveTimeWarpTrack = TimeWarpExtension
+		? TimeWarpExtension->GetActiveTimeWarpTrack() : nullptr;
+
+	const bool bIsWarped = SequencerSettings.GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime
+		&& ActiveTimeWarpTrack != nullptr;
+
+	FLinearColor ScrubColor = TimelineSettings.Settings.ScrubColor;
+	if (!TimeSliderController->IsEvaluating())
+	{
+		ScrubColor = FStyleColors::AccentYellow.GetSpecifiedColor().CopyWithNewOpacity(.7f);
+	}
+	else if (bIsWarped)
+	{
+		ScrubColor = FStyleColors::AccentOrange.GetSpecifiedColor();
+	}
+
+	const FLinearColor TextColor = (TimeSliderArgs.ScrubPositionParent.Get() != MovieSceneSequenceID::Invalid)
+		? FLinearColor::Yellow : TimelineSettings.Settings.ScrubTextColor;
+
+	const FSlateBrush* const Brush = ScrubMetrics.Style == ESequencerScrubberStyle::Vanilla
+		? FAppStyle::GetBrush(TEXT("Sequencer.Timeline.ScrubHandle"))
+		: FAppStyle::GetBrush(TEXT("Sequencer.Timeline.FrameBlockScrubHandle"));
+
+	// Draw the scrub handle overlay
+	FPaintGeometry ScrubHandleGeometry = MouseDrawInput.Geometry.ToPaintGeometry(
+		FVector2f(HandleEnd - HandleStart, MouseDrawInput.Geometry.GetLocalSize().Y),
+		FSlateLayoutTransform(FVector2f(HandleStart, 0.f))
+	);
+	MirrorTransformY(ScrubHandleGeometry, MouseDrawInput.Geometry, MouseDrawInput.bMirrorLabels);
+	
+	FSlateDrawElement::MakeBox(
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.LayerId,
+		ScrubHandleGeometry,
+		Brush,
+		MouseDrawInput.DrawEffects,
+		ScrubColor
+	);
+
+	// Draw top and bottom horizontal line accents
+	const float HandleWidth = HandleEnd - HandleStart;
+	const float ScrubHandleHeight = MouseDrawInput.Geometry.GetLocalSize().Y;
+
+	FSlateDrawElement::MakeBox(
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.LayerId,
+		MouseDrawInput.Geometry.ToPaintGeometry(
+			FVector2f(HandleWidth, 2.f),
+			FSlateLayoutTransform(FVector2f(HandleStart, 0.f))
+		),
+		FAppStyle::GetBrush(TEXT("WhiteBrush")),
+		MouseDrawInput.DrawEffects,
+		TimelineSettings.Settings.ScrubTextBackgroundColor
+	);
+
+	FSlateDrawElement::MakeBox(
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.LayerId,
+		MouseDrawInput.Geometry.ToPaintGeometry(
+			FVector2f(HandleWidth, 2.f),
+			FSlateLayoutTransform(FVector2f(HandleStart, ScrubHandleHeight - 2.f))
+		),
+		FAppStyle::GetBrush(TEXT("WhiteBrush")),
+		MouseDrawInput.DrawEffects,
+		TimelineSettings.Settings.ScrubTextBackgroundColor
+	);
+
+	// Draw vertical sub frame line if we are not snapping to frame
+	if (!SequencerSettings.GetForceWholeFrames())
+	{
+		const float ScrubPixelX = MouseDrawInput.RangeToScreen.InputToLocalX(ScrubPosition.AsSeconds());
+
+		FSlateDrawElement::MakeBox(
+			MouseDrawInput.DrawElements,
+			MouseDrawInput.LayerId,
+			MouseDrawInput.Geometry.ToPaintGeometry(
+				FVector2f(2.f, ScrubHandleHeight),
+				FSlateLayoutTransform(FVector2f(ScrubPixelX - 1.f, 0.f))
+			),
+			FAppStyle::GetBrush(TEXT("WhiteBrush")),
+			MouseDrawInput.DrawEffects,
+			TimelineSettings.Settings.ScrubTextBackgroundColor
+		);
+	}
+
+	// Draw current scrub time and handle
+	if (TimelineSettings.Settings.bDrawScrubFrameNumberBubble)
+	{
+		const TRange<FFrameNumber> ScrubRange = TRange<FFrameNumber>{ ScrubFrame, ScrubFrame };
+
+		FDrawFrameNumberBubbleArgs DrawArgs;
+		DrawArgs.LabelAlignment = TimelineSettings.Settings.LabelVerticalAlignment;
+		DrawArgs.BubbleFontSize = TimelineSettings.Settings.ScrubFontSize;
+		DrawArgs.BubblePadding = FMargin(5.f, 2.f);
+		DrawArgs.BubbleColor = TimelineSettings.Settings.ScrubTextBackgroundColor;
+		DrawArgs.BubbleTextColor = TextColor;
+		DrawArgs.bPreventLeadingZeros = true;
+		DrawArgs.bTryKeepOnScreen = true;
+		DrawArgs.bAlignToWholeFrame = TimelineSettings.Settings.bDrawWholeFrameScrubber;
+
+		FFrameRangeBubbleDrawer FrameBubbleDrawer(DrawArgs);
+		MouseDrawInput.LayerId = FrameBubbleDrawer.Draw(ScrubRange, MouseDrawInput.IncrementDrawLayer());
+	}
+	else
+	{
+		const FString FrameString = TimeSliderArgs.ScrubPositionText.IsSet()
+			? TimeSliderArgs.ScrubPositionText.Get()
+			: Utils::TickFrameToString(*Sequencer, ScrubFrame.Value, /*bInRemoveLeadingZeros=*/true, false);
+	
+		const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(TEXT("Bold"), TimelineSettings.Settings.ScrubFontSize);
+		const TSharedRef<FSlateFontMeasure> FontMeasureService = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
+		const FVector2D TextSize = FontMeasureService->Measure(FrameString, TickFrameFont);
+
+		// Flip the text position if getting near the end of the view range
+		const double DistanceFromRight = MouseDrawInput.Geometry.GetLocalSize().X - HandleEnd;
+		const double TextSizePlusPad = (TextSize.X + 14.f) - Constants::ScrubTextPad.X;
+		const bool bDrawLeftInsteadOfRight = DistanceFromRight < TextSizePlusPad;
+
+		FVector2D NormalTextOffset = FVector2D::ZeroVector;
+
+		NormalTextOffset.X = bDrawLeftInsteadOfRight
+			? HandleStart - TextSize.X - Constants::ScrubTextPad.X
+			: HandleEnd + Constants::ScrubTextPad.X;
+
+		switch (TimelineSettings.Settings.LabelVerticalAlignment)
+		{
+		default:
+		case VAlign_Fill:
+		case VAlign_Top:
+		case VAlign_Center:
+			NormalTextOffset.Y = MouseDrawInput.Geometry.GetLocalSize().Y - TextSize.Y - Constants::ScrubTextPad.Y;
+			break;
+		case VAlign_Bottom:
+			NormalTextOffset.Y = Constants::ScrubTextPad.Y;
+			break;
+		}
+
+		FSlateDrawElement::MakeText(
+			MouseDrawInput.DrawElements,
+			MouseDrawInput.IncrementDrawLayer().LayerId,
+			MouseDrawInput.Geometry.ToPaintGeometry(TextSize, FSlateLayoutTransform(NormalTextOffset)), 
+			FrameString, 
+			TickFrameFont,
+			MouseDrawInput.DrawEffects,
+			TextColor
+		);
+	}
+
+	return MouseDrawInput.LayerId;
+}
+
+int32 DrawDragRangeIndicator(FMouseDrawInputData& MouseDrawInput)
+{
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
+	const TSharedPtr<FToolableTimelineBaseTool> ActiveTool = TimeSliderController->GetActiveTool();
+
+	bool bDrawToolIndicator = false;
+	bool bDrawIndicator = false;
+
+	if (ActiveTool.IsValid())
+	{
+		bDrawToolIndicator = ActiveTool.IsValid()
+			&& ActiveTool->IsDragging()
+			&& ActiveTool->ShouldShowDragRangeIndicator();
+		bDrawIndicator = bDrawToolIndicator;
+	}
+	else
+	{
+		bDrawIndicator = TimeSliderController->IsDragging() && FSlateApplication::Get().GetModifierKeys().IsAltDown();
+	}
+
+	if (!bDrawIndicator)
+	{
+		return MouseDrawInput.LayerId;
+	}
+
+	const TSharedRef<FSequencer> Sequencer = MouseDrawInput.Timeline->GetSequencerChecked();
+	const USequencerSettings& SequencerSettings = MouseDrawInput.Timeline->GetSequencerSettingsChecked();
+	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
+	const FMouseInputData MouseInput = MouseDrawInput.ToMouseInputData();
+
+	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+	const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
+
+	// Get the indicator start and end tick times based on mouse input
+	FFrameTime StartTickTime;
+	FFrameTime EndTickTime;
+
+	if (bDrawToolIndicator)
+	{
+		const TRange<FFrameNumber> ToolRange = ActiveTool->GetToolRange();
+		if (!ActiveTool->IsValidToolRange(ToolRange))
+		{
+			return MouseDrawInput.LayerId;
+		}
+
+		const FFrameNumber StartDisplayFrame = ToolRange.GetLowerBoundValue();
+		const FFrameNumber EndExclusiveDisplayFrame = ToolRange.GetUpperBoundValue();
+
+		StartTickTime = FFrameRate::TransformTime(FFrameTime(StartDisplayFrame), DisplayRate, TickResolution);
+		EndTickTime = FFrameRate::TransformTime(FFrameTime(EndExclusiveDisplayFrame), DisplayRate, TickResolution);
+	}
+	else
+	{
+		const TOptional<FToolableTimelineScrubDragOperation>& ScrubDragOperation = TimeSliderController->GetScrubDragOperation();
+
+		StartTickTime = ScrubDragOperation.IsSet()
+			? ScrubDragOperation->GetInitialTickTime()
+			: TimeSliderController->ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/false);
+
+		EndTickTime = TimeSliderController->ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/false);
+	}
+
+	const FFrameNumber StartDisplayFrame = FFrameRate::TransformTime(StartTickTime, TickResolution, DisplayRate).FloorToFrame();
+	const FFrameNumber EndDisplayFrame = FFrameRate::TransformTime(EndTickTime, TickResolution, DisplayRate).FloorToFrame();
+
+	const FFrameNumber MinDisplayFrame = FMath::Min(StartDisplayFrame, EndDisplayFrame);
+	const FFrameNumber MaxDisplayFrame = FMath::Max(StartDisplayFrame, EndDisplayFrame);
+	const FFrameNumber MaxDisplayFrameExclusive = MaxDisplayFrame + 1;
+
+	const FFrameTime MinTickTime = FFrameRate::TransformTime(FFrameTime(MinDisplayFrame), DisplayRate, TickResolution);
+	const FFrameTime MaxExclusiveTickTime = FFrameRate::TransformTime(FFrameTime(MaxDisplayFrameExclusive), DisplayRate, TickResolution);
+
+	const double IndicatorStartPx = MouseDrawInput.RangeToScreen.InputToLocalX(MinTickTime / TickResolution);
+	const double IndicatorEndPx = MouseDrawInput.RangeToScreen.InputToLocalX(MaxExclusiveTickTime / TickResolution);
+
+	// Draw drag start and end vertical lines
+	auto DrawVerticalLine = [&TimelineSettings, &MouseDrawInput](const double& InLocationX)
+	{
+		TArray<FVector2f> LinePoints;
+		LinePoints.SetNumUninitialized(2);
+		LinePoints[0] = FVector2f(InLocationX, 0.f);
+		LinePoints[1] = FVector2f(InLocationX, MouseDrawInput.Geometry.GetLocalSize().Y);
+
+		FSlateDrawElement::MakeDashedLines(
+			MouseDrawInput.DrawElements,
+			MouseDrawInput.LayerId,
+			MouseDrawInput.Geometry.ToPaintGeometry(),
+			MoveTemp(LinePoints),
+			MouseDrawInput.DrawEffects,
+			TimelineSettings.Settings.DragRangeIndicatorLineColor,
+			1.f,
+			5.f
+		);
+	};
+
+	DrawVerticalLine(IndicatorStartPx);
+	DrawVerticalLine(IndicatorEndPx);
+
+	// Draw drag span horizontal lines
+	auto DrawHorizontalLine = [&TimelineSettings, &MouseDrawInput, &IndicatorStartPx, &IndicatorEndPx](const double& InLocationY)
+	{
+		TArray<FVector2f> LinePoints;
+		LinePoints.SetNumUninitialized(2);
+		LinePoints[0] = FVector2f(IndicatorStartPx, InLocationY);
+		LinePoints[1] = FVector2f(IndicatorEndPx, InLocationY);
+
+		FSlateDrawElement::MakeDashedLines(
+			MouseDrawInput.DrawElements,
+			MouseDrawInput.LayerId,
+			MouseDrawInput.Geometry.ToPaintGeometry(),
+			MoveTemp(LinePoints),
+			MouseDrawInput.DrawEffects,
+			TimelineSettings.Settings.DragRangeIndicatorLineColor,
+			1.f,
+			10.f
+		);
+	};
+
+	const float GeometryHeight = MouseDrawInput.Geometry.GetLocalSize().Y;
+	if (GeometryHeight > 0.f)
+	{
+		DrawHorizontalLine(1.f);
+		DrawHorizontalLine(GeometryHeight);
+	}
+
+	// Draw frame range number
+	FDrawFrameNumberBubbleArgs DrawArgs;
+	DrawArgs.bTryKeepOnScreen = false;
+	DrawArgs.bShowFrameOffsetInsteadOfRange = true;
+	DrawArgs.BubbleTextColor = FStyleColors::Black.GetSpecifiedColor();
+	DrawArgs.BubbleColor = FLinearColor(0.4f, 0.4f, 0.4f, 1.0f);
+	DrawArgs.BubbleFontSize = 6.5f;
+	DrawArgs.BubbleBorderColor = FLinearColor::Black;
+	DrawArgs.bPreventLeadingZeros = true;
+	DrawArgs.bAlignToWholeFrame = SequencerSettings.GetForceWholeFrames();
+
+	switch (TimelineSettings.Settings.LabelVerticalAlignment)
+	{
+	default:
+	case VAlign_Fill:
+	case VAlign_Top:
+	case VAlign_Center:
+		DrawArgs.LabelAlignment = VAlign_Bottom;
+		break;
+	case VAlign_Bottom:
+		DrawArgs.LabelAlignment = VAlign_Top;
+		break;
+	}
+
+	FFrameNumber StartBubbleTick;
+	FFrameNumber EndBubbleTick;
+
+	if (EndDisplayFrame >= StartDisplayFrame)
+	{
+		StartBubbleTick = FFrameRate::TransformTime(FFrameTime(StartDisplayFrame), DisplayRate, TickResolution).FloorToFrame();
+		EndBubbleTick = FFrameRate::TransformTime(FFrameTime(EndDisplayFrame + 1), DisplayRate, TickResolution).CeilToFrame();
+	}
+	else
+	{
+		StartBubbleTick = FFrameRate::TransformTime(FFrameTime(StartDisplayFrame + 1), DisplayRate, TickResolution).CeilToFrame();
+		EndBubbleTick = FFrameRate::TransformTime(FFrameTime(EndDisplayFrame), DisplayRate, TickResolution).FloorToFrame();
+	}
+
+	const TRange<FFrameNumber> BubbleScrubRange(StartBubbleTick, EndBubbleTick);
+
+	FFrameRangeBubbleDrawer FrameBubbleDrawer(DrawArgs);
+	FrameBubbleDrawer.Draw(BubbleScrubRange, MouseDrawInput);
+
+	return MouseDrawInput.IncrementDrawLayer().LayerId;
+}
+
+int32 DrawAreaViewScrubPosition(FMouseDrawInputData& MouseDrawInput, const bool bInDisplayScrubPosition)
+{
+	static const FSlateBrush* const ScrubFillBrush = FAppStyle::GetBrush(TEXT("Sequencer.Timeline.ScrubFill"));
+
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = MouseDrawInput.Timeline->GetTimeSliderController();
+	const TSharedRef<ISequencer> Sequencer = MouseDrawInput.Timeline->GetSequencerChecked();
+	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+	const USequencerSettings& SequencerSettings = MouseDrawInput.Timeline->GetSequencerSettingsChecked();
+	const UToolableTimelineSettings& TimelineSettings = MouseDrawInput.Timeline->GetTimelineSettings();
+	const FTimeSliderArgs& TimeSliderArgs = TimeSliderController->GetTimeSliderArgs();
+
+	const FTimeWarpTrackExtension* const TimeWarpExtension = Sequencer->GetViewModel()->GetRootSequenceModel()->GetSharedData()->CastDynamic<FTimeWarpTrackExtension>();
+	const FTimeWarpTrackModel* const ActiveTimeWarpTrack = TimeWarpExtension ? TimeWarpExtension->GetActiveTimeWarpTrack() : nullptr;
+
+	const FLinearColor TimeWarpColor = FStyleColors::AccentOrange.GetSpecifiedColor();
+
+	// If we have no active timewarp track, just draw the single scrub position
+	if (!ActiveTimeWarpTrack
+		|| SequencerSettings.GetTimeWarpDisplayMode() != ESequencerTimeWarpDisplay::Both)
+	{
+		const bool bIsWarped = (SequencerSettings.GetTimeWarpDisplayMode() == ESequencerTimeWarpDisplay::WarpedTime
+			&& ActiveTimeWarpTrack != nullptr);
+		const FLinearColor ScrubColor = bIsWarped ? TimeWarpColor : TimelineSettings.Settings.ScrubColor;
+
+		const FQualifiedFrameTime ScrubPosition = FQualifiedFrameTime(TimeSliderArgs.ScrubPosition.Get(), TickResolution);
+		const FSequencerTimeSliderController::FScrubberMetrics ScrubMetrics
+			= TimeSliderController->GetScrubPixelMetrics(ScrubPosition, MouseDrawInput.RangeToScreen);
+
+		if (ScrubMetrics.bDrawExtents)
+		{
+			FSlateDrawElement::MakeBox(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.IncrementDrawLayer().LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(
+					FVector2f(ScrubMetrics.FrameExtentsPx.Size<float>(), MouseDrawInput.Geometry.GetLocalSize().Y),
+					FSlateLayoutTransform(FVector2f(ScrubMetrics.FrameExtentsPx.GetLowerBoundValue(), 0.f))
+				),
+				ScrubFillBrush,
+				MouseDrawInput.DrawEffects,
+				ScrubColor.CopyWithNewOpacity(0.5f)
+			);
+		}
+
+		if (bInDisplayScrubPosition)
+		{
+			const float ScrubPixelX = MouseDrawInput.RangeToScreen.InputToLocalX(ScrubPosition.AsSeconds());
+
+			TArray<FVector2f> LinePoints;
+			LinePoints.SetNumUninitialized(2);
+			LinePoints[0] = FVector2f(ScrubPixelX, 0.f);
+			LinePoints[1] = FVector2f(ScrubPixelX, MouseDrawInput.Geometry.GetLocalSize().Y);
+
+			// Draw a white line for the unwarped scrub position
+			FSlateDrawElement::MakeLines(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.IncrementDrawLayer().LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(),
+				LinePoints,
+				MouseDrawInput.DrawEffects,
+				ScrubColor,
+				false
+			);
+		}
+	}
+	else
+	{
+		// Handle timewarp by drawing the white (unwarped) position up to the bottom of the active timewarp track,
+		// then draw the orange (warped) time from there
+		const FVirtualGeometry Geometry = ActiveTimeWarpTrack->GetVirtualGeometry();
+		const float UnwarpedScrubVerticalClip = StaticCastSharedRef<SSequencer>(Sequencer->GetSequencerWidget())->GetPinnedTreeView()->VirtualToPhysical(Geometry.GetTop() + Geometry.GetNestedHeight());
+
+		const FQualifiedFrameTime UnwarpedScrubPosition = Sequencer->GetUnwarpedLocalTime();
+		const FQualifiedFrameTime WarpedScrubPosition = Sequencer->GetLocalTime();
+		const FSequencerTimeSliderController::FScrubberMetrics UnwarpedScrubMetrics
+			= TimeSliderController->GetScrubPixelMetrics(UnwarpedScrubPosition, MouseDrawInput.RangeToScreen);
+		const FSequencerTimeSliderController::FScrubberMetrics WarpedScrubMetrics
+			= TimeSliderController->GetScrubPixelMetrics(WarpedScrubPosition, MouseDrawInput.RangeToScreen);
+
+		if (UnwarpedScrubMetrics.bDrawExtents)
+		{
+			// Draw a box for the unwarped scrub position
+			FSlateDrawElement::MakeBox(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.IncrementDrawLayer().LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(
+					FVector2f(UnwarpedScrubMetrics.FrameExtentsPx.Size<float>(), UnwarpedScrubVerticalClip - 1.f),
+					FSlateLayoutTransform(FVector2f(UnwarpedScrubMetrics.FrameExtentsPx.GetLowerBoundValue(), 0.f))
+				),
+				ScrubFillBrush,
+				MouseDrawInput.DrawEffects,
+				FLinearColor::White.CopyWithNewOpacity(.5f)
+			);
+
+			// Draw a box for the warped scrub position
+			FSlateDrawElement::MakeBox(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(
+					FVector2f(WarpedScrubMetrics.FrameExtentsPx.Size<float>(), MouseDrawInput.Geometry.GetLocalSize().Y - UnwarpedScrubVerticalClip),
+					FSlateLayoutTransform(FVector2f(WarpedScrubMetrics.FrameExtentsPx.GetLowerBoundValue(), UnwarpedScrubVerticalClip))
+				),
+				ScrubFillBrush,
+				MouseDrawInput.DrawEffects,
+				TimeWarpColor.CopyWithNewOpacity(.75f)
+			);
+		}
+
+		if (bInDisplayScrubPosition)
+		{
+			const float UnwarpedScrubPixelX = MouseDrawInput.RangeToScreen.InputToLocalX(UnwarpedScrubPosition.AsSeconds());
+			const float WarpedScrubPixelX = MouseDrawInput.RangeToScreen.InputToLocalX(WarpedScrubPosition.AsSeconds());
+			const float OriginPixelX = MouseDrawInput.RangeToScreen.InputToLocalX(0.f);
+
+			TArray<FVector2f> LinePoints;
+			LinePoints.SetNumUninitialized(2);
+			LinePoints[0] = FVector2f(UnwarpedScrubPixelX, 0.f);
+			LinePoints[1] = FVector2f(UnwarpedScrubPixelX, UnwarpedScrubVerticalClip - 1.f);
+
+			// Draw a white line for the unwarped scrub position
+			FSlateDrawElement::MakeLines(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.IncrementDrawLayer().LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(),
+				LinePoints,
+				MouseDrawInput.DrawEffects,
+				FLinearColor(1.f, 1.f, 1.f, .5f),
+				false
+			);
+
+			LinePoints[0] = FVector2f(WarpedScrubPixelX, UnwarpedScrubVerticalClip);
+			LinePoints[1] = FVector2f(WarpedScrubPixelX, MouseDrawInput.Geometry.GetLocalSize().Y);
+
+			// Draw a line for the warped scrub position
+			FSlateDrawElement::MakeLines(
+				MouseDrawInput.DrawElements,
+				MouseDrawInput.LayerId,
+				MouseDrawInput.Geometry.ToPaintGeometry(),
+				LinePoints,
+				MouseDrawInput.DrawEffects,
+				TimeWarpColor,
+				false
+			);
+
+			// Optional cvar for drawing the dashed line
+			const IConsoleVariable* const CVarShowTimeWarpScrubberLink = IConsoleManager::Get().FindConsoleVariable(TEXT("Sequencer.ShowTimeWarpScrubberLink"));
+			if (CVarShowTimeWarpScrubberLink && CVarShowTimeWarpScrubberLink->GetBool())
+			{
+				const float StartLine = WarpedScrubPixelX < UnwarpedScrubPixelX ? WarpedScrubPixelX : UnwarpedScrubPixelX;
+				const float EndLine = WarpedScrubPixelX < UnwarpedScrubPixelX ? UnwarpedScrubPixelX : WarpedScrubPixelX;
+				const float HalfPos = (EndLine + StartLine) * .5f;
+
+				// Draw a dashed line to connect them
+				LinePoints[0] = FVector2f(StartLine, UnwarpedScrubVerticalClip - 1.f);
+				LinePoints[1] = FVector2f(FMath::Max(HalfPos - 10.f, StartLine), UnwarpedScrubVerticalClip - 1.f);
+
+				FSlateDrawElement::MakeDashedLines(
+					MouseDrawInput.DrawElements,
+					MouseDrawInput.IncrementDrawLayer().LayerId,
+					MouseDrawInput.Geometry.ToPaintGeometry(),
+					CopyTemp(LinePoints),
+					MouseDrawInput.DrawEffects,
+					FColor(212, 147, 20),
+					2.f,
+					5.f,
+					StartLine - OriginPixelX
+				);
+
+				LinePoints[0] = FVector2f(FMath::Min(HalfPos + 10.f, EndLine),   UnwarpedScrubVerticalClip - 1.f);
+				LinePoints[1] = FVector2f(EndLine, UnwarpedScrubVerticalClip - 1.f);
+
+				FSlateDrawElement::MakeDashedLines(
+					MouseDrawInput.DrawElements,
+					MouseDrawInput.LayerId,
+					MouseDrawInput.Geometry.ToPaintGeometry(),
+					CopyTemp(LinePoints),
+					MouseDrawInput.DrawEffects,
+					FColor(212, 147, 20),
+					2.f,
+					5.f,
+					StartLine - OriginPixelX
+				);
+
+				FSlateDrawElement::MakeBox(
+					MouseDrawInput.DrawElements,
+					MouseDrawInput.LayerId,
+					MouseDrawInput.Geometry.ToPaintGeometry(
+						FVector2f(12.f, 12.f),
+						FSlateLayoutTransform(FVector2f(HalfPos - 6.f, UnwarpedScrubVerticalClip - 6.f))
+					),
+					FAppStyle::GetBrush(TEXT("Sequencer.Tracks.TimeWarp")),
+					MouseDrawInput.DrawEffects,
+					TimeWarpColor.CopyWithNewOpacity(.75f)
+				);
+			}
+		}
+	}
+
+	return MouseDrawInput.IncrementDrawLayer().LayerId;
+}
+
+} // UE::Sequencer::SimpleView

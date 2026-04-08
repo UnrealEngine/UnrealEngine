@@ -1,0 +1,1645 @@
+﻿// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "ToolableTimeSliderController.h"
+#include "Brushes/SlateBoxBrush.h"
+#include "Channels/BuiltInChannelEditors.h"
+#include "Compilation/MovieSceneCompiledDataManager.h"
+#include "Fonts/FontMeasure.h"
+#include "Fonts/SlateFontInfo.h"
+#include "Framework/Application/SlateApplication.h"
+#include "IKeyArea.h"
+#include "ISequencer.h"
+#include "Misc/QualifiedFrameTime.h"
+#include "MovieScene.h"
+#include "MVVM/Extensions/IClockExtension.h"
+#include "MVVM/Selection/Selection.h"
+#include "MVVM/SharedViewModelData.h"
+#include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/Views/SOutlinerView.h"
+#include "MVVM/Views/STrackAreaView.h"
+#include "Rendering/DrawElements.h"
+#include "SequencerChannelTraits.h"
+#include "SequencerContextMenus.h"
+#include "SequencerSettings.h"
+#include "SequencerToolMenuContext.h"
+#include "SSequencer.h"
+#include "SSequencerSection.h"
+#include "Styling/AppStyle.h"
+#include "Styling/CoreStyle.h"
+#include "ToolableTimeline/Caches/ToolableTimelineKeyViewCacheState.h"
+#include "ToolableTimeline/Drawing/ToolableTimelineDrawer.h"
+#include "ToolableTimeline/Menus/ToolableTimelineMenu.h"
+#include "ToolableTimeline/Menus/ToolableTimelineKeyContextMenu.h"
+#include "ToolableTimeline/Menus/ToolableTimeSliderControllerMenuContext.h"
+#include "ToolableTimeline/MouseInputData.h"
+#include "ToolableTimeline/ToolableTimelineSettings.h"
+#include "ToolableTimeline/ToolableTimelineUtils.h"
+#include "ToolableTimeline/Tools/ToolableTimelineBaseTool.h"
+#include "ToolableTimeline/Tools/ToolableTimelineKeyRenderer.h"
+#include "TrackEditors/TimeWarpTrackEditor.h"
+#include "Widgets/DeclarativeSyntaxSupport.h"
+#include "Widgets/SToolableTimeline.h"
+
+#define LOCTEXT_NAMESPACE "ToolableTimeSliderController"
+
+namespace UE::Sequencer::ToolableTimeline
+{
+
+FToolableTimeSliderController::FToolableTimeSliderController(const FTimeSliderArgs& InTimeSliderArgs, FToolableTimeline& InTimeline)
+	: FSequencerTimeSliderController(InTimeSliderArgs, StaticCastSharedPtr<FSequencer>(InTimeline.GetSequencer()))
+	, Timeline(InTimeline)
+{
+}
+
+FToolableTimeSliderController::~FToolableTimeSliderController()
+{
+	Timeline.GetTimelineSettings().OnSettingChanged().RemoveAll(this);
+
+	if (const TSharedPtr<ISequencer> Sequencer = Timeline.GetSequencer())
+	{
+		Sequencer->OnGlobalTimeChanged().RemoveAll(this);
+	}
+}
+
+double FToolableTimeSliderController::ComputeHeight() const
+{
+	if (const FStructProperty* const StructProperty
+		= FindFProperty<FStructProperty>(UToolableTimelineSettings::StaticClass(), TEXT("Settings")))
+	{
+		int32 MinHeight = 24;
+		int32 MaxHeight = 80;
+
+		if (const FProperty* const HeightProperty = FindFProperty<FProperty>(StructProperty->Struct, TEXT("Height")))
+		{
+			const FString ClampMinString = HeightProperty->GetMetaData(TEXT("ClampMin"));
+			if (!ClampMinString.IsEmpty())
+			{
+				MinHeight = FCString::Atoi(*ClampMinString);
+			}
+	
+			const FString ClampMaxString = HeightProperty->GetMetaData(TEXT("ClampMax"));
+			if (!ClampMaxString.IsEmpty())
+			{
+				MaxHeight = FCString::Atoi(*ClampMaxString);
+			}
+		}
+
+		const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
+		return FMath::Clamp<int32>(TimelineSettings.Settings.Height, MinHeight, MaxHeight);
+	}
+
+	return FSequencerTimeSliderController::ComputeHeight();
+}
+
+int32 FToolableTimeSliderController::OnPaintTimeSlider(const bool bInMirrorLabels
+	, const FGeometry& InGeometry
+	, const FSlateRect& InCullingRect
+	, FSlateWindowElementList& OutDrawElements
+	, int32 LayerId
+	, const FWidgetStyle& InWidgetStyle
+	, const bool bInParentEnabled) const
+{
+	const TRange<double> ViewRange = GetViewRange();
+	const float LocalSequenceLength = ViewRange.GetUpperBoundValue() - ViewRange.GetLowerBoundValue();
+	if (LocalSequenceLength <= 0.f)
+	{
+		return LayerId;
+	}
+
+	const TSharedRef<ISequencer> Sequencer = Timeline.GetSequencerChecked();
+	const USequencerSettings& SequencerSettings = Timeline.GetSequencerSettingsChecked();
+	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
+
+	const ESlateDrawEffect DrawEffects = bInParentEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
+	FMouseDrawInputData MouseDrawInput(Timeline.AsShared(), FPointerEvent()
+		, InGeometry, InCullingRect, OutDrawElements, LayerId, DrawEffects, bInMirrorLabels);
+
+	Drawing::DrawBackground(MouseDrawInput);
+
+	// draw tick marks
+	float MajorTickHeight = 9.f;
+
+	const float TickSize = Drawing::CalculateTickSize(MouseDrawInput);
+
+	const TViewModelPtr<FSequenceModel> RootSequenceModel = GetRootSequenceModel();
+	if (const TViewModelPtr<IClockExtension> Clock = RootSequenceModel.ImplicitCast())
+	{
+		MajorTickHeight = Clock->GetCustomMajorTickSize(Sequencer);
+	}
+
+	if (TimelineSettings.Settings.bUseGridColorBlocks)
+	{
+		MouseDrawInput.LayerId = Drawing::DrawColorBlocks(MouseDrawInput, TickSize);
+	}
+
+	FDrawTickArgs DrawTickArgs;
+	DrawTickArgs.AllottedGeometry = MouseDrawInput.Geometry;
+	DrawTickArgs.bMirrorLabels = bInMirrorLabels;
+	DrawTickArgs.bOnlyDrawMajorTicks = false;
+	DrawTickArgs.TickColor = TimelineSettings.Settings.TickColor;
+	DrawTickArgs.TickTextColor = TimelineSettings.Settings.TickTextColor;
+	DrawTickArgs.CullingRect = InCullingRect;
+	DrawTickArgs.DrawEffects = MouseDrawInput.DrawEffects;
+	DrawTickArgs.StartLayer = MouseDrawInput.LayerId;
+	DrawTickArgs.TickOffset = bInMirrorLabels ? 0.f : FMath::Abs(MouseDrawInput.Geometry.GetLocalSize().Y - MajorTickHeight);
+	DrawTickArgs.MajorTickHeight = MajorTickHeight;
+
+	MouseDrawInput.LayerId = Drawing::DrawTicks(MouseDrawInput, DrawTickArgs);
+
+	MouseDrawInput.LayerId = Drawing::DrawKeys(MouseDrawInput, KeyRenderer, KeyRendererCache, bInvalidateKeyCache);
+
+	// Draw playback and selection range
+	static const FName PlayRangeTopL = TEXT("Sequencer.Timeline.PlayRange_Top_L");
+	static const FName PlayRangeBottomL = TEXT("Sequencer.Timeline.PlayRange_Bottom_L");
+	static const FName PlayRangeTopR = TEXT("Sequencer.Timeline.PlayRange_Top_R");
+	static const FName PlayRangeBottomR = TEXT("Sequencer.Timeline.PlayRange_Bottom_R");
+
+	FPaintPlaybackRangeArgs PlaybackRangeArgs(
+		FAppStyle::GetBrush(PlayRangeTopL),
+		FAppStyle::GetBrush(PlayRangeTopR),
+		6.f
+	);
+
+	// Draw top indicator brushes
+	MouseDrawInput.LayerId = DrawPlaybackRange(MouseDrawInput.Geometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MouseDrawInput.RangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	MouseDrawInput.LayerId = DrawSubSequenceRange(InGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MouseDrawInput.RangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	const float PrevSoliFillOpacity = PlaybackRangeArgs.SolidFillOpacity;
+	PlaybackRangeArgs.SolidFillOpacity = 0.05f;
+	MouseDrawInput.LayerId = DrawSelectionRange(InGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MouseDrawInput.RangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	// Draw bottom indicator brushes
+	PlaybackRangeArgs.StartBrush = FAppStyle::GetBrush(PlayRangeBottomL);
+	PlaybackRangeArgs.EndBrush = FAppStyle::GetBrush(PlayRangeBottomR);
+	PlaybackRangeArgs.SolidFillOpacity = PrevSoliFillOpacity;
+	MouseDrawInput.LayerId = DrawPlaybackRange(MouseDrawInput.Geometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MouseDrawInput.RangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	MouseDrawInput.LayerId = DrawSubSequenceRange(InGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MouseDrawInput.RangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	PlaybackRangeArgs.SolidFillOpacity = 0.05f;
+	MouseDrawInput.LayerId = DrawSelectionRange(InGeometry,
+		InCullingRect,
+		MouseDrawInput.DrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		MouseDrawInput.RangeToScreen,
+		PlaybackRangeArgs
+	);
+
+	if (SequencerSettings.GetShowMarkedFrames())
+	{
+		MouseDrawInput.LayerId = DrawMarkedFrames(InGeometry,
+			MouseDrawInput.RangeToScreen,
+			MouseDrawInput.DrawElements,
+			MouseDrawInput.IncrementDrawLayer().LayerId,
+			MouseDrawInput.DrawEffects,
+			/*bInDrawLabels=*/true
+		);
+	}
+
+	if (ActiveTool.IsValid())
+	{
+		MouseDrawInput.LayerId = ActiveTool->Paint(MouseDrawInput);
+	}
+
+	if (TimelineSettings.Settings.bShowDragRangeIndicator)
+	{
+		MouseDrawInput.LayerId = Drawing::DrawDragRangeIndicator(MouseDrawInput.IncrementDrawLayer());
+	}
+
+	if (!bHideScrubHandle)
+	{
+		MouseDrawInput.LayerId = Drawing::DrawScrubHandle(MouseDrawInput.IncrementDrawLayer());
+	}
+
+	return MouseDrawInput.IncrementDrawLayer().LayerId;
+}
+
+int32 FToolableTimeSliderController::OnPaintViewArea(const FGeometry& InGeometry
+	, const FSlateRect& InCullingRect
+	, FSlateWindowElementList& OutDrawElements
+	, int32 LayerId
+	, bool bInEnabled
+	, const FPaintViewAreaArgs& InArgs) const
+{
+	const TSharedRef<ISequencer> Sequencer = Timeline.GetSequencerChecked();
+	const USequencerSettings& SequencerSettings = Timeline.GetSequencerSettingsChecked();
+	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
+
+	const ESlateDrawEffect DrawEffects = bInEnabled ? ESlateDrawEffect::None : ESlateDrawEffect::DisabledEffect;
+	FMouseDrawInputData MouseDrawInput(Timeline.AsShared(), FPointerEvent()
+		, InGeometry, InCullingRect, OutDrawElements, LayerId, DrawEffects);
+
+	if (InArgs.PlaybackRangeArgs.IsSet())
+	{
+		MouseDrawInput.LayerId = DrawPlaybackRange(InGeometry,
+			InCullingRect,
+			OutDrawElements,
+			MouseDrawInput.IncrementDrawLayer().LayerId,
+			MouseDrawInput.RangeToScreen,
+			InArgs.PlaybackRangeArgs.GetValue()
+		);
+
+		MouseDrawInput.LayerId = DrawSubSequenceRange(InGeometry,
+			InCullingRect,
+			OutDrawElements,
+			MouseDrawInput.IncrementDrawLayer().LayerId,
+			MouseDrawInput.RangeToScreen,
+			InArgs.PlaybackRangeArgs.GetValue()
+		);
+
+		FPaintPlaybackRangeArgs PlaybackRangeArgsCopy = InArgs.PlaybackRangeArgs.GetValue();
+		PlaybackRangeArgsCopy.SolidFillOpacity = 0.f;
+		MouseDrawInput.LayerId = DrawSelectionRange(InGeometry,
+			InCullingRect,
+			OutDrawElements,
+			MouseDrawInput.IncrementDrawLayer().LayerId,
+			MouseDrawInput.RangeToScreen,
+			PlaybackRangeArgsCopy
+		);
+	}
+
+	if (InArgs.bDisplayTickLines)
+	{
+		// Draw major tick lines in the section area
+		FDrawTickArgs DrawTickArgs;
+		DrawTickArgs.AllottedGeometry = InGeometry;
+		DrawTickArgs.bMirrorLabels = false;
+		DrawTickArgs.bOnlyDrawMajorTicks = true;
+		DrawTickArgs.TickColor = TimelineSettings.Settings.TickColor;
+		DrawTickArgs.TickTextColor = TimelineSettings.Settings.TickTextColor;
+		DrawTickArgs.CullingRect = InCullingRect;
+		DrawTickArgs.DrawEffects = DrawEffects;
+		// Draw major ticks under sections
+		DrawTickArgs.StartLayer = MouseDrawInput.LayerId - 1;
+		// Draw the tick the entire height of the section area
+		DrawTickArgs.TickOffset = 0.f;
+		DrawTickArgs.MajorTickHeight = InGeometry.GetLocalSize().Y;
+
+		Drawing::DrawTicks(MouseDrawInput, DrawTickArgs);
+	}
+
+	if (SequencerSettings.GetShowMarkedFrames())
+	{
+		MouseDrawInput.LayerId = DrawMarkedFrames(InGeometry,
+			MouseDrawInput.RangeToScreen,
+			OutDrawElements,
+			MouseDrawInput.IncrementDrawLayer().LayerId,
+			DrawEffects,
+			false
+		);
+	}
+
+	MouseDrawInput.LayerId = DrawScalingAnchors(InGeometry,
+		MouseDrawInput.RangeToScreen,
+		OutDrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		DrawEffects
+	);
+
+	MouseDrawInput.LayerId = DrawVerticalFrames(InGeometry,
+		MouseDrawInput.RangeToScreen,
+		OutDrawElements,
+		MouseDrawInput.IncrementDrawLayer().LayerId,
+		DrawEffects
+	);
+
+	MouseDrawInput.LayerId = Drawing::DrawAreaViewScrubPosition(MouseDrawInput, InArgs.bDisplayScrubPosition);
+
+	return MouseDrawInput.LayerId;
+}
+
+FReply FToolableTimeSliderController::OnMouseButtonDown(SWidget& OwnerWidget
+	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+{
+	FReply OutReply = FReply::Unhandled();
+
+	const FMouseInputData MouseInput(Timeline.AsShared(), InGeometry, InPointerEvent);
+	const FKey EffectingButton = InPointerEvent.GetEffectingButton();
+	const bool bIsLeftOrMiddleMouse = EffectingButton == EKeys::LeftMouseButton || EffectingButton == EKeys::MiddleMouseButton;
+	const bool bIsNotRightMouse = EffectingButton != EKeys::RightMouseButton;
+
+	ResetMouseDown(InGeometry, InPointerEvent);
+	ResetPendingToolActivation();
+
+	HoverTarget.Reset();
+	ActiveDragTarget = ResolveDragTarget(MouseInput, /*bInFromTimeSlider=*/true, /*bInUseMouseDownPosition=*/true);
+
+	const TSharedPtr<IToolableTimelineToolFactory> FactoryToActivate = FindToolFactoryToActivate(MouseInput);
+
+	const bool bControllerOwnedPress = FactoryToActivate.IsValid()
+		 || (ActiveDragTarget.IsSet() && ActiveDragTarget->IsControllerOwned());
+
+	bool bToolWantsInputPrepass = ActiveTool.IsValid() && ActiveTool->WantsInputPrepass(MouseInput);
+
+	// 1) Give the active tool a chance to handle the event
+	if (bToolWantsInputPrepass)
+	{
+		OutReply = ActiveTool->OnMouseButtonDown(OwnerWidget, InGeometry, InPointerEvent);
+
+		TryCloseActiveToolRequest();
+
+		if (OutReply.IsEventHandled())
+		{
+			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
+		}
+	}
+
+	// 2) Activate any new tool only if no current active tool handled the click
+	if (FactoryToActivate.IsValid()/* && bControllerOwnedPress*/)
+	{
+		const TSharedRef<FToolableTimelineBaseTool> NewPendingTool = FactoryToActivate->CreateTool(Timeline);
+
+		if (NewPendingTool->WantsDeferredDragThresholdActivation())
+		{
+			PendingToolFactory = FactoryToActivate;
+			PendingTool = NewPendingTool;
+
+			// IMPORTANT:
+			// once a pending tool has been armed, do NOT fall through into scrub handling
+			return FReply::Handled()
+				.CaptureMouse(OwnerWidget.AsShared())
+				.UseHighPrecisionMouseMovement(OwnerWidget.AsShared())
+				.PreventThrottling();
+		}
+
+		const FFrameTime InputTickTime = ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/true);
+
+		ActivateTool(NewPendingTool, MouseInput, InputTickTime);
+
+		OutReply = ActiveTool->OnMouseButtonDown(OwnerWidget, InGeometry, InPointerEvent);
+
+		TryCloseActiveToolRequest();
+
+		if (OutReply.IsEventHandled())
+		{
+			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
+		}
+	}
+
+	// 3) Give active tool exactly one normal handling pass if it did not already pre-handle
+	if (bIsNotRightMouse
+		//!bControllerOwnedPress
+		&& ActiveTool.IsValid()
+		&& !bToolWantsInputPrepass)
+	{
+		OutReply = ActiveTool->OnMouseButtonDown(OwnerWidget, InGeometry, InPointerEvent);
+
+		TryCloseActiveToolRequest();
+
+		if (OutReply.IsEventHandled())
+		{
+			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
+		}
+	}
+
+	// 4) Begin controller-owned mark drag
+	if (bIsLeftOrMiddleMouse
+		&& ActiveDragTarget.IsSet()
+		&& ActiveDragTarget->IsMark()
+		&& !TimeSliderArgs.AreMarkedFramesLocked.Get())
+	{
+		OutReply = TryBeginMarkDrag(MouseInput);
+		if (OutReply.IsEventHandled())
+		{
+			return OutReply;
+		}
+	}
+
+	// 5) Only do normal scrub if tool did not handle
+	if (!bControllerOwnedPress && bIsLeftOrMiddleMouse)
+	{
+		OutReply = TryBeginScrub(MouseInput);
+		if (OutReply.IsEventHandled())
+		{
+			UpdateScrubHoveredKeys();
+			return OutReply;
+		}
+	}
+
+	// 6) Fall back to controller behavior
+	if (EffectingButton == EKeys::RightMouseButton)
+	{
+		return FSequencerTimeSliderController::OnMouseButtonDown(OwnerWidget, InGeometry, InPointerEvent);
+	}
+
+	return OutReply;
+}
+
+FReply FToolableTimeSliderController::OnMouseButtonUp(SWidget& OwnerWidget
+	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+{
+	FReply OutReply = FReply::Unhandled();
+
+	const FMouseInputData MouseInput(Timeline.AsShared(), InGeometry, InPointerEvent);
+	const FKey EffectingButton = InPointerEvent.GetEffectingButton();
+	const bool bIsNotRightMouse = EffectingButton != EKeys::RightMouseButton;
+
+	// 1) Give the active tool a chance to handle the event
+	if (bIsNotRightMouse && ActiveTool.IsValid())
+	{
+		OutReply = ActiveTool->OnMouseButtonUp(OwnerWidget, InGeometry, InPointerEvent);
+
+		TryCloseActiveToolRequest();
+
+		if (OutReply.IsEventHandled())
+		{
+			ResetInput();
+			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
+		}
+	}
+
+	// 2) Open timeline context menu
+	if (EffectingButton == EKeys::RightMouseButton)
+	{
+		OutReply = OnMouseButtonUp_ContextMenu(OwnerWidget, InGeometry, InPointerEvent);
+
+		TryCloseActiveToolRequest();
+
+		if (OutReply.IsEventHandled())
+		{
+			ResetInput();
+			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
+		}
+	}
+
+	const bool bHasMouseCapture = OwnerWidget.HasMouseCapture();
+
+	const bool bLeftMouseUp = EffectingButton == EKeys::LeftMouseButton && bHasMouseCapture;
+	const bool bRightMouseUp = EffectingButton == EKeys::RightMouseButton && bHasMouseCapture && TimeSliderArgs.AllowZoom;
+	const bool bMiddleMouseUp = EffectingButton == EKeys::MiddleMouseButton && bHasMouseCapture;
+	const bool bAnyMouseButtonUp = bLeftMouseUp || bMiddleMouseUp || bRightMouseUp;
+
+	// 3) Key selection handling
+	if (EffectingButton == EKeys::LeftMouseButton)
+	{
+		TSet<FSequencerSelectedKey> KeysUnderMouse;
+		GetKeysUnderMouse(MouseInput, MouseInput.PointerEvent.GetScreenSpacePosition(), KeysUnderMouse);
+
+		if (!KeysUnderMouse.IsEmpty())
+		{
+			FToolableTimelineKeySelection& KeySelection = Timeline.GetKeySelection();
+			const TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
+			const bool bShiftDown = MouseInput.PointerEvent.IsShiftDown();
+
+			const TSet<FSequencerSelectedKey> SelectedKeysUnderMouse = KeysUnderMouse.Intersect(SelectedKeys);
+
+			// Shift + click already-selected key(s): deselect and do NOT scrub
+			if (bShiftDown && !SelectedKeysUnderMouse.IsEmpty())
+			{
+				TSet<FSequencerSelectedKey> NewSelectedKeys = SelectedKeys;
+
+				for (const FSequencerSelectedKey& Key : SelectedKeysUnderMouse)
+				{
+					NewSelectedKeys.Remove(Key);
+				}
+
+				KeySelection.SetSelectedAndHoveredKeys(NewSelectedKeys, /*bInSync=*/true);
+
+				ResetInput();
+				return FReply::Handled().ReleaseMouseCapture();
+			}
+
+			// Any other key click: select keys and scrub to their frame
+			if (KeySelection.SelectKeysUnderMouse(MouseInput, bShiftDown))
+			{
+				if (const TOptional<FFrameTime> FirstKeyTime = Utils::GetFirstKeyTime(KeysUnderMouse))
+				{
+					CommitScrubPosition(FirstKeyTime.GetValue(), /*bIsScrubbing=*/false, /*bEvaluate=*/true);
+				}
+
+				ResetInput();
+				return FReply::Handled().ReleaseMouseCapture();
+			}
+		}
+	}
+
+	// 4) Base class fall through for state management and event broadcasting
+	const bool bHasControllerDrag = MouseDragType != DRAG_NONE
+		|| ScrubDragOperation.IsSet()
+		|| MarkDragOperation.IsSet();
+
+	if (bAnyMouseButtonUp && bHasControllerDrag)
+	{
+		if (MarkDragOperation.IsSet() && ActiveDragTarget.IsSet() && ActiveDragTarget->IsMark())
+		{
+			const FVector2D AccumulatedDelta = MarkDragOperation->GetAccumulatedLocalDelta();
+			const bool bDidActuallyDrag = !FMath::IsNearlyZero(AccumulatedDelta.X) || !FMath::IsNearlyZero(AccumulatedDelta.Y);
+			if (!bDidActuallyDrag)
+			{
+				FSequencerTimeSliderController::HandleDragMark_NoDragType(ActiveDragTarget->MarkIndex);
+
+				if (const TOptional<FFrameNumber> MarkTime = GetMarkFrameNumber(ActiveDragTarget->MarkIndex))
+				{
+					const bool bEvaluate = EffectingButton != EKeys::MiddleMouseButton;
+					CommitScrubPosition(FFrameTime(MarkTime.GetValue()), /*bIsScrubbing=*/false, bEvaluate);
+				}
+
+				ResetInput();
+				return FReply::Handled().ReleaseMouseCapture();
+			}
+		}
+
+		const FFrameTime MouseTime = ComputeMouseFrameTime(MouseInput, true);
+
+		OutReply = OnMouseButtonUp_MouseDragType(OwnerWidget, InGeometry, InPointerEvent, MouseInput.RangeToScreen, MouseTime);
+
+		if (OutReply.IsEventHandled())
+		{
+			ResetInput();
+			return OutReply;
+		}
+	}
+
+	ResetInput();
+	return OutReply;
+}
+
+FReply FToolableTimeSliderController::OnMouseMove(SWidget& OwnerWidget
+	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+{
+	return OnMouseMoveImpl(OwnerWidget, InGeometry, InPointerEvent, true);
+}
+
+FReply FToolableTimeSliderController::OnMouseMoveImpl(SWidget& OwnerWidget
+	, const FGeometry& InGeometry
+	, const FPointerEvent& InPointerEvent
+	, const bool bInFromTimeSlider)
+{
+	const USequencerSettings& SequencerSettings = Timeline.GetSequencerSettingsChecked();
+	const FMouseInputData MouseInput(Timeline.AsShared(), InGeometry, InPointerEvent);
+
+	FReply OutReply = FReply::Unhandled();
+
+	const bool bLeftMouseDown = InPointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton);
+	const bool bRightMouseDown = InPointerEvent.IsMouseButtonDown(EKeys::RightMouseButton) && TimeSliderArgs.AllowZoom;
+	const bool bMiddleMouseDown = InPointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
+
+	HoverTarget = ResolveDragTarget(MouseInput, bInFromTimeSlider, /*bInUseMouseDownPosition=*/false);
+	HoverMarkIndex = HoverTarget.IsSet() ? HoverTarget->MarkIndex : INDEX_NONE;
+
+	TSet<FSequencerSelectedKey> NewHoveredKeys;
+	GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), NewHoveredKeys);
+	Timeline.GetKeySelection().SetHoveredKeys(NewHoveredKeys);
+
+	// 1) If a tool candidate is pending, only activate it after drag threshold
+	if (ShouldBeginPendingToolActivation(InPointerEvent))
+	{
+		const FFrameTime InputTickTime = ComputeMouseFrameTime(MouseInput, /*bInCheckSnapping=*/true);
+
+		ActivateTool(PendingTool.ToSharedRef(), MouseInput, InputTickTime);
+
+		const FReply BeginReply = ActiveTool->OnMouseButtonDown(OwnerWidget, InGeometry, InPointerEvent);
+		if (!BeginReply.IsEventHandled())
+		{
+			DeactivateTool();
+			return FReply::Unhandled();
+		}
+
+		// IMPORTANT:
+		// The controller's ActiveDragTarget is still the original mouse-down hit.
+		// For deferred activation that stale hit can remain controller-owned (for example a key hit)
+		// and will block the tool from receiving subsequent OnMouseMove events.
+		// Once the tool has successfully taken over the drag, clear the controller-owned drag target.
+		ActiveDragTarget.Reset();
+
+		// Give the newly-activated tool the current move event once
+		/*OutReply = ActiveTool->UpdateMouseDownInteraction(MouseInput);
+
+		TryCloseActiveToolRequest();
+
+		if (OutReply.IsEventHandled())
+		{
+			return ActiveTool.IsValid() ? OutReply : FReply::Handled();
+		}
+
+		return ActiveTool.IsValid() ? BeginReply : FReply::Handled();*/
+	}
+
+	//const bool bControllerOwnsDrag = ActiveDragTarget.IsSet() && ActiveDragTarget->IsControllerOwned();
+
+	// 2) Give the active tool a chance to handle the event first
+	if (ActiveTool.IsValid())
+	{
+		OutReply = ActiveTool->OnMouseMove(OwnerWidget, InGeometry, InPointerEvent);
+
+		TryCloseActiveToolRequest();
+
+		if (OutReply.IsEventHandled())
+		{
+			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
+		}
+	}
+
+	if (bRightMouseDown)
+	{
+		OutReply = OnMouseMove_RightMouseDown(InGeometry, InPointerEvent, SequencerSettings);
+	}
+	else if ((bLeftMouseDown || bMiddleMouseDown) && MarkDragOperation.IsSet())
+	{
+		MarkDragOperation->UpdateDrag(MouseInput);
+
+		LastMousePosition = InPointerEvent.GetScreenSpacePosition();
+
+		if (ActiveDragTarget.IsSet() && ActiveDragTarget->IsMark())
+		{
+			if (const TOptional<FFrameNumber> MarkTime = GetMarkFrameNumber(ActiveDragTarget->MarkIndex))
+			{
+				CommitScrubPosition(FFrameTime(MarkTime.GetValue()), /*bIsScrubbing=*/true, /*bEvaluate=*/!bMiddleMouseDown);
+			}
+		}
+
+		OutReply = FReply::Handled()
+			.CaptureMouse(MouseInput.OwnerWidget)
+			.UseHighPrecisionMouseMovement(MouseInput.OwnerWidget)
+			.PreventThrottling();
+	}
+	else if ((bLeftMouseDown || bMiddleMouseDown) && MouseDragType != DRAG_NONE)
+	{
+		// This sets up base state like MouseDragType and fires events
+		OutReply = FSequencerTimeSliderController::OnMouseMove_LeftAndMiddleMouseDown(
+			InGeometry,
+			InPointerEvent,
+			bInFromTimeSlider,
+			MouseInput.RangeToScreen,
+			SequencerSettings
+		);
+
+		// Scrub drag started this frame
+		const bool bNoValidDragTarget = !ActiveDragTarget.IsSet() || !ActiveDragTarget->IsValid();
+		if (bNoValidDragTarget && ScrubDragOperation.IsSet())
+		{
+			ScrubDragOperation->UpdateDrag(MouseInput);
+
+			LastMousePosition = InPointerEvent.GetScreenSpacePosition();
+
+			const FFrameTime ScrubTime = ResolveAndUpdateScrubTime(MouseInput);
+			CommitScrubPosition(ScrubTime, /*bIsScrubbing=*/true, /*bEvaluate=*/!bMiddleMouseDown);
+
+			UpdateScrubHoveredKeys();
+
+			OutReply = FReply::Handled()
+				.CaptureMouse(MouseInput.OwnerWidget)
+				.UseHighPrecisionMouseMovement(MouseInput.OwnerWidget)
+				.PreventThrottling();
+		}
+	}
+
+	return OutReply;
+}
+
+FReply FToolableTimeSliderController::OnMouseButtonDoubleClick(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+{
+	FReply OutReply = FReply::Unhandled();
+
+	// Give the active tool a chance to handle the event
+	if (ActiveTool.IsValid())
+	{
+		OutReply = ActiveTool->OnMouseButtonDoubleClick(OwnerWidget, InGeometry, InPointerEvent);
+
+		TryCloseActiveToolRequest();
+
+		if (OutReply.IsEventHandled())
+		{
+			return ActiveTool.IsValid() ? OutReply : FReply::Handled().ReleaseMouseCapture();
+		}
+	}
+
+	return FSequencerTimeSliderController::OnMouseButtonDoubleClick(OwnerWidget, InGeometry, InPointerEvent);
+}
+
+void FToolableTimeSliderController::OnMouseEnter(SWidget& OwnerWidget, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+{
+	if (ActiveTool.IsValid())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ActiveTool->OnMouseEnter(OwnerWidget, InGeometry, InPointerEvent);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		TryCloseActiveToolRequest();
+	}
+}
+
+void FToolableTimeSliderController::OnMouseLeave(SWidget& OwnerWidget, const FPointerEvent& InPointerEvent)
+{
+	HoverTarget.Reset();
+	HoverMarkIndex = INDEX_NONE;
+
+	Timeline.GetKeySelection().ResetHoveredKeysAndSelectionPreview();
+
+	bInvalidateKeyCache = true;
+
+	if (ActiveTool.IsValid())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		ActiveTool->OnMouseLeave(OwnerWidget, InPointerEvent);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		TryCloseActiveToolRequest();
+	}
+}
+
+FCursorReply FToolableTimeSliderController::OnCursorQuery(const SWidget& OwnerWidget
+	, const FGeometry& InGeometry, const FPointerEvent& InPointerEvent) const
+{
+	if (ActiveTool.IsValid())
+	{
+		const FCursorReply Reply = ActiveTool->OnCursorQuery(OwnerWidget, InGeometry, InPointerEvent);
+		if (Reply.IsEventHandled())
+		{
+			return Reply;
+		}
+	}
+
+	if (MarkDragOperation.IsSet())
+	{
+		return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
+	}
+
+	if (ActiveDragTarget.IsSet())
+	{
+		if (ActiveDragTarget->IsMark()
+			|| ActiveDragTarget->IsPlaybackRange()
+			|| ActiveDragTarget->IsSelectionRange())
+		{
+			return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
+		}
+	}
+
+	if (HoverTarget.IsSet())
+	{
+		if (HoverTarget->IsMark()
+			|| HoverTarget->IsPlaybackRange()
+			|| HoverTarget->IsSelectionRange())
+		{
+			return FCursorReply::Cursor(EMouseCursor::ResizeLeftRight);
+		}
+	}
+
+	return FCursorReply::Unhandled();
+}
+
+FReply FToolableTimeSliderController::OnKeyDown(SWidget& OwnerWidget, const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (ActiveTool.IsValid())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const FReply Reply = ActiveTool->OnKeyDown(OwnerWidget, InGeometry, InKeyEvent);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		TryCloseActiveToolRequest();
+
+		if (Reply.IsEventHandled())
+		{
+			return Reply;
+		}
+	}
+
+	if (Timeline.GetCommandList()->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+
+	return FReply::Unhandled();
+}
+
+FReply FToolableTimeSliderController::OnKeyUp(SWidget& OwnerWidget, const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (ActiveTool.IsValid())
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const FReply Reply = ActiveTool->OnKeyUp(OwnerWidget, InGeometry, InKeyEvent);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		TryCloseActiveToolRequest();
+
+		if (Reply.IsEventHandled())
+		{
+			return Reply;
+		}
+	}
+
+	return FReply::Unhandled();
+}
+
+void FToolableTimeSliderController::OnFocusLost(SWidget& OwnerWidget, const FFocusEvent& InFocusEvent)
+{
+	if (ActiveTool.IsValid())
+	{
+		ActiveTool->OnFocusLost(OwnerWidget, InFocusEvent);
+	}
+}
+
+TSharedPtr<SWidget> FToolableTimeSliderController::OpenContextMenu(const FGeometry& InGeometry, const FPointerEvent& InPointerEvent)
+{
+	const FMouseInputData MouseInput(Timeline.AsShared(), InGeometry, InPointerEvent);
+
+	if (const TSharedPtr<FSequencer> Sequencer = Timeline.GetSequencer())
+	{
+		TSet<FSequencerSelectedKey> KeysUnderMouse;
+		GetKeysUnderMouse(MouseInput, InPointerEvent.GetScreenSpacePosition(), KeysUnderMouse);
+
+		const TSet<FSequencerSelectedKey> SelectedKeys = Timeline.GetKeySelection().GetSelectedKeys();
+
+		// Only generate the key context menu if the keys under the mouse match the selected keys
+		if (!KeysUnderMouse.IsEmpty() && KeysUnderMouse.Intersect(SelectedKeys).Num() > 0)
+		{
+			return FToolableTimelineKeyContextMenu::GenerateWidget(MouseInput);
+		}
+	}
+
+	return FToolableTimelineMenu::GenerateWidget(MouseInput);
+}
+
+TSharedPtr<FToolableTimelineBaseTool> FToolableTimeSliderController::GetActiveTool() const
+{
+	return ActiveTool;
+}
+
+void FToolableTimeSliderController::ActivateTool(const TSharedRef<FToolableTimelineBaseTool>& InTool
+	, const FMouseInputData& InMouseInput, const FFrameTime& InInputTickTime)
+{
+	if (ActiveTool.IsValid())
+	{
+		DeactivateTool();
+	}
+
+	ActiveTool = InTool;
+
+	ActiveTool->BindCommands(Timeline.GetCommandList());
+	ActiveTool->OnToolClosed().AddSP(this, &FToolableTimeSliderController::DeactivateTool);
+	ActiveTool->NotifyToolActivated(InMouseInput, InInputTickTime);
+
+	Timeline.NotifyToolActivated();
+
+	bHideScrubHandle = ActiveTool->ShouldHideScrubberOnActivation();
+
+	ResetPendingToolActivation();
+}
+
+void FToolableTimeSliderController::DeactivateTool()
+{
+	if (ActiveTool.IsValid())
+	{
+		ActiveTool->OnToolClosed().RemoveAll(this);
+		ActiveTool->UnbindCommands(Timeline.GetCommandList());
+		ActiveTool->NotifyToolDeactivated();
+
+		Timeline.NotifyToolDeactivated();
+
+		ActiveTool.Reset();
+
+		Timeline.KeySelection.ClearHoveredKeys();
+		Timeline.KeySelection.ClearSelectionPreview();
+	}
+
+	bHideScrubHandle = false;
+}
+
+double FToolableTimeSliderController::GetMajorTickDrawSize() const
+{
+	if (FontMeasureService.IsValid())
+	{
+		const double FontSize = Timeline.GetTimelineSettings().Settings.MajorTickFontSize;
+		const FSlateFontInfo TickFrameFont = FCoreStyle::GetDefaultFontStyle(TEXT("Regular"), FontSize);
+		const FVector2d TextDrawSize = FontMeasureService->Measure(TEXT("0"), TickFrameFont);
+		return TextDrawSize.Y + (Drawing::Constants::FrameLabelOffset.Y * 2.);
+	}
+	return 0.;
+}
+
+bool FToolableTimeSliderController::IsDragging() const
+{
+	return MarkDragOperation.IsSet()
+		|| ScrubDragOperation.IsSet()
+		|| MouseDragType != DRAG_NONE;
+}
+
+const TOptional<FToolableTimelineScrubDragOperation>& FToolableTimeSliderController::GetScrubDragOperation() const
+{
+	return ScrubDragOperation;
+}
+
+bool FToolableTimeSliderController::IsScrubHandleHidden() const
+{
+	return bHideScrubHandle;
+}
+
+bool FToolableTimeSliderController::GetGridMetrics(const FGeometry& InGeometry, double& OutMajorGridStep, int32& OutMinorDivisions) const
+{
+	const TSharedRef<FSequencer> Sequencer = Timeline.GetSequencerChecked();
+
+	const TSharedPtr<INumericTypeInterface<double>> NumericTypeInterface = Sequencer->GetNumericTypeInterface();
+	if (!NumericTypeInterface.IsValid())
+	{
+		return false;
+	}
+
+	const float LocalWidth = InGeometry.GetLocalSize().X;
+	if (LocalWidth <= 0)
+	{
+		return false;
+	}
+
+	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
+	const FFrameRate FocusedDisplayRate = Sequencer->GetFocusedDisplayRate();
+	const TRange<double> ViewRange = GetViewRange();
+
+	const double ViewStart = ViewRange.GetLowerBoundValue();
+	const double ViewEnd = ViewRange.GetUpperBoundValue();
+
+	return FocusedDisplayRate.ComputeGridSpacing(
+		LocalWidth / (ViewEnd - ViewStart),
+		OutMajorGridStep,
+		OutMinorDivisions,
+		TimelineSettings.Settings.MinMinorTickSize,
+		TimelineSettings.Settings.DesiredMajorTickSize
+	);
+}
+
+bool FToolableTimeSliderController::IsSnapEnabled() const
+{
+	const USequencerSettings& SequencerSettings = Timeline.GetSequencerSettingsChecked();
+	return SequencerSettings.GetIsSnapEnabled();
+}
+
+FToolableTimeSliderController::FScrubberMetrics FToolableTimeSliderController::GetScrubPixelMetrics(const FQualifiedFrameTime& InScrubTime
+	, const FScrubRangeToScreen& InRangeToScreen, const float InDilationPixels) const
+{
+	const TSharedRef<FSequencer> Sequencer = Timeline.GetSequencerChecked();
+
+	static constexpr float MinScrubSize = 1.f;
+	static constexpr float HalfMinScrubSize = MinScrubSize * .5f;
+
+	const UToolableTimelineSettings& TimelineSettings = Timeline.GetTimelineSettings();
+	const FFrameRate DisplayRate = GetDisplayRate();
+	const FFrameNumber Frame = InScrubTime.ConvertTo(DisplayRate).FloorToFrame();
+
+	float FrameStartPixel = InRangeToScreen.InputToLocalX(Frame / DisplayRate);
+	float FrameEndPixel = InRangeToScreen.InputToLocalX((Frame + 1) / DisplayRate);
+
+	const float RoundedStartPixel = FMath::RoundToInt(FrameStartPixel);
+
+	FrameStartPixel = RoundedStartPixel;
+	FrameEndPixel -= (FrameStartPixel - RoundedStartPixel);
+	FrameEndPixel = FMath::Max(FrameEndPixel, FrameStartPixel + 1);
+
+	FScrubberMetrics Metrics;
+
+	// Store off the pixel width of the frame
+	Metrics.FrameExtentsPx = TRange<float>(FrameStartPixel - InDilationPixels, FrameEndPixel + InDilationPixels);
+
+	// Set the style of the scrub handle
+	Metrics.Style = Sequencer->GetScrubStyle();
+
+	// Always draw the extents on the section area for frame block styles
+	Metrics.bDrawExtents = true;
+
+	const float ScrubPixel = InRangeToScreen.InputToLocalX(InScrubTime.AsSeconds());
+
+	Metrics.HandleRangePx = TimelineSettings.Settings.bDrawWholeFrameScrubber
+		? Metrics.FrameExtentsPx
+		: TRange<float>(ScrubPixel - HalfMinScrubSize - InDilationPixels
+			, ScrubPixel + HalfMinScrubSize + InDilationPixels);
+
+	return Metrics;
+}
+
+FReply FToolableTimeSliderController::TryBeginScrub(const FMouseInputData& InMouseInput)
+{
+	if (!bMouseDownInRegion || MouseDragType != DRAG_NONE)
+	{
+		return FReply::Unhandled();
+	}
+
+	if (ActiveDragTarget.IsSet())
+	{
+		if (ActiveDragTarget->IsSelectionRange()
+			|| ActiveDragTarget->IsPlaybackRange()
+			|| ActiveDragTarget->IsMark())
+		{
+			return FReply::Unhandled();
+		}
+	}
+
+	// If scrub begins on empty space, clear key selection immediately.
+	// If scrub begins over keys, keep selection so mouse-up can decide the key selection behavior.
+	if (Timeline.GetTimelineSettings().Settings.bClearSelectionOnScrub)
+	{
+		TSet<FSequencerSelectedKey> KeysUnderMouse;
+		GetKeysUnderMouse(InMouseInput, InMouseInput.PointerEvent.GetScreenSpacePosition(), KeysUnderMouse);
+		if (KeysUnderMouse.IsEmpty())
+		{
+			Timeline.GetKeySelection().ClearSelectedKeys();
+		}
+	}
+
+	ClearMarkSelection();
+
+	MouseDragType = DRAG_SCRUBBING_TIME;
+	bHideScrubHandle = false;
+	ScrubDragOperation.Emplace(InMouseInput, GetViewRange());
+
+	TimeSliderArgs.OnBeginScrubberMovement.ExecuteIfBound();
+
+	return FReply::Handled()
+		.CaptureMouse(InMouseInput.OwnerWidget)
+		.UseHighPrecisionMouseMovement(InMouseInput.OwnerWidget)
+		.PreventThrottling();
+}
+
+FReply FToolableTimeSliderController::TryBeginMarkDrag(const FMouseInputData& InMouseInput)
+{
+	const TSharedPtr<FSequencerSelection> SequencerSelection = GetSequencerSelection();
+	if (!SequencerSelection.IsValid()
+		|| !ActiveDragTarget.IsSet()
+		|| !ActiveDragTarget->IsMark())
+	{
+		return FReply::Unhandled();
+	}
+
+	FMarkedFrameSelection& MarkedFrameSelection = SequencerSelection->MarkedFrames;
+
+	const bool bMarkAlreadySelected = MarkedFrameSelection.IsSelected(ActiveDragTarget->MarkIndex);
+	if (!bMarkAlreadySelected)
+	{
+		MarkedFrameSelection.Empty();
+		MarkedFrameSelection.Select(ActiveDragTarget->MarkIndex);
+	}
+
+	// Scrub immediately to the clicked mark when mark interaction begins
+	if (const TOptional<FFrameNumber> MarkTime = GetMarkFrameNumber(ActiveDragTarget->MarkIndex))
+	{
+		const bool bEvaluate = !InMouseInput.PointerEvent.IsMouseButtonDown(EKeys::MiddleMouseButton);
+		CommitScrubPosition(FFrameTime(MarkTime.GetValue()), /*bIsScrubbing=*/false, bEvaluate);
+	}
+
+	//MouseDragType = DRAG_MARK;
+	MarkDragOperation.Emplace(InMouseInput, GetViewRange(), ActiveDragTarget->MarkIndex);
+
+	return FReply::Handled()
+		.CaptureMouse(InMouseInput.OwnerWidget)
+		.UseHighPrecisionMouseMovement(InMouseInput.OwnerWidget)
+		.PreventThrottling();
+}
+
+TSharedPtr<FSequencerEditorViewModel> FToolableTimeSliderController::GetSequencerViewModel() const
+{
+	return Timeline.GetSequencerChecked()->GetViewModel();
+}
+
+TSharedPtr<FSequencerSelection> FToolableTimeSliderController::GetSequencerSelection() const
+{
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = GetSequencerViewModel();
+	return ViewModel.IsValid() ? ViewModel->GetSelection() : nullptr;
+}
+
+TSharedPtr<FSequenceModel> FToolableTimeSliderController::GetRootSequenceModel() const
+{
+	const TSharedPtr<FSequencerEditorViewModel> ViewModel = GetSequencerViewModel();
+	return ViewModel.IsValid() ? ViewModel->GetRootSequenceModel() : nullptr;
+}
+
+TRange<FFrameNumber> FToolableTimeSliderController::GetScrubWholeFrameRange() const
+{
+	const TSharedRef<FToolableTimeSliderController> TimeSliderController = Timeline.GetTimeSliderController();
+	const FFrameRate TickResolution = TimeSliderController->GetTickResolution();
+	const FFrameRate DisplayRate = TimeSliderController->GetDisplayRate();
+
+	const FFrameTime ScrubTimeTick = TimeSliderController->GetScrubPosition();
+
+	// Find the display frame under the scrubber
+	const FFrameTime ScrubTimeDisplay = FFrameRate::TransformTime(ScrubTimeTick, TickResolution, DisplayRate);
+	const FFrameNumber DisplayFrame = ScrubTimeDisplay.FloorToFrame();
+
+	return Utils::MakeTickRangeFromDisplayFrame(DisplayFrame, DisplayRate, TickResolution);
+}
+
+FFrameTime FToolableTimeSliderController::SnapFrameTimeToDisplayFrame(const FFrameTime& InTickTime) const
+{
+	const FFrameRate TickResolution = GetTickResolution();
+	const FFrameRate DisplayRate = GetDisplayRate();
+
+	const FFrameTime DisplayTime = FFrameRate::TransformTime(InTickTime, TickResolution, DisplayRate);
+	const FFrameNumber SnappedDisplayFrame = DisplayTime.RoundToFrame();
+
+	return FFrameRate::TransformTime(FFrameTime(SnappedDisplayFrame), DisplayRate, TickResolution);
+}
+
+void FToolableTimeSliderController::ResetInput()
+{
+	ResetMouseInput();
+
+	ScrubDragOperation.Reset();
+	MarkDragOperation.Reset();
+
+	bHideScrubHandle = false;
+
+	ActiveDragTarget.Reset();
+	HoverTarget.Reset();
+
+	ResetPendingToolActivation();
+
+	Timeline.GetKeySelection().ResetHoveredKeysAndSelectionPreview();
+}
+
+FFrameTime FToolableTimeSliderController::ComputeMouseFrameTime(const FMouseInputData& InMouseInput, const bool bInCheckSnapping) const
+{
+	if (ScrubDragOperation.IsSet())
+	{
+		const double LocalX = ScrubDragOperation->GetVirtualLocalPosition().X;
+		const double MouseValue = InMouseInput.RangeToScreen.LocalXToInput(LocalX);
+
+		if (bInCheckSnapping)
+		{
+			const TSharedRef<ISequencer> Sequencer = Timeline.GetSequencerChecked();
+
+			if (Sequencer->GetSequencerSettings()->GetForceWholeFrames())
+			{
+				const FFrameNumber SnappedFrameNumber = (MouseValue * GetDisplayRate()).FloorToFrame();
+				const FQualifiedFrameTime RoundedPlayFrame(SnappedFrameNumber, GetDisplayRate());
+				return RoundedPlayFrame.ConvertTo(GetTickResolution());
+			}
+		}
+
+		return MouseValue * GetTickResolution();
+	}
+
+	return ComputeFrameTimeFromMouse(InMouseInput.Geometry
+		, InMouseInput.PointerEvent.GetScreenSpacePosition()
+		, InMouseInput.RangeToScreen
+		, bInCheckSnapping);
+}
+
+bool FToolableTimeSliderController::TryCloseActiveToolRequest()
+{
+	bool bToolWasDeactivated = false;
+
+	if (ActiveTool.IsValid() && ActiveTool->IsCloseRequested())
+	{
+		DeactivateTool();
+
+		bToolWasDeactivated = true;
+	}
+
+	return bToolWasDeactivated;
+}
+
+FToolableTimeSliderController::FResolvedDragTarget FToolableTimeSliderController::ResolveDragTarget(const FMouseInputData& InMouseInput
+	, const bool bInFromTimeSlider, const bool bUseMouseDownPosition) const
+{
+	FResolvedDragTarget Result;
+
+	const FVector2D ScreenPosition = (bUseMouseDownPosition && MouseDownPosition.IsSet())
+		? MouseDownPosition.GetValue() : InMouseInput.PointerEvent.GetScreenSpacePosition();
+
+	const FFrameTime MouseTime = ComputeFrameTimeFromMouse(InMouseInput.Geometry
+		, ScreenPosition, InMouseInput.RangeToScreen, /*CheckSnapping=*/false);
+
+	const FFrameRate TickResolution = GetTickResolution();
+	const float MousePixel = InMouseInput.RangeToScreen.InputToLocalX(MouseTime / TickResolution);
+
+	// 1) Active tool
+	if (ActiveTool.IsValid())
+	{
+		Result.bToolHasPriorityHit = ActiveTool->WantsPriorityOverControllerHit(InMouseInput);
+
+		if (ActiveTool->HasHoverHit())
+		{
+			Result.HitType = EResolvedMouseHit::Tool;
+			return Result;
+		}
+	}
+
+	// 2) Keys
+	GetKeysAtPixelX(InMouseInput, MousePixel, Result.HoveredKeys);
+	if (Result.HoveredKeys.Num() > 0)
+	{
+		Result.HitType = EResolvedMouseHit::Key;
+		return Result;
+	}
+
+	// 3) Marks
+	if (!TimeSliderArgs.AreMarkedFramesLocked.Get()
+		&& HitTestMark(InMouseInput.Geometry, InMouseInput.RangeToScreen, MousePixel, bInFromTimeSlider, &Result.MarkIndex))
+	{
+		Result.HitType = EResolvedMouseHit::Mark;
+		return Result;
+	}
+
+	// 4) Selection range
+	const TRange<double> SelectionRange = TimeSliderArgs.SelectionRange.Get() / TickResolution;
+
+	if (!SelectionRange.IsEmpty())
+	{
+		if (HitTestRangeEnd(InMouseInput.RangeToScreen, SelectionRange, MousePixel))
+		{
+			Result.HitType = EResolvedMouseHit::SelectionEnd;
+			return Result;
+		}
+
+		if (HitTestRangeStart(InMouseInput.RangeToScreen, SelectionRange, MousePixel))
+		{
+			Result.HitType = EResolvedMouseHit::SelectionStart;
+			return Result;
+		}
+	}
+
+	// 5) Playback range
+	const TRange<double> PlaybackRange = TimeSliderArgs.PlaybackRange.Get() / TickResolution;
+
+	if (!TimeSliderArgs.IsPlaybackRangeLocked.Get())
+	{
+		if (HitTestRangeEnd(InMouseInput.RangeToScreen, PlaybackRange, MousePixel))
+		{
+			Result.HitType = EResolvedMouseHit::PlaybackEnd;
+			return Result;
+		}
+
+		if (HitTestRangeStart(InMouseInput.RangeToScreen, PlaybackRange, MousePixel))
+		{
+			Result.HitType = EResolvedMouseHit::PlaybackStart;
+			return Result;
+		}
+	}
+
+	// 6) Scrubber
+	const FScrubberMetrics ScrubMetrics = GetHitTestScrubPixelMetrics(InMouseInput.RangeToScreen);
+	const bool bHitScrubber = ScrubMetrics.HandleRangePx.Contains(MousePixel);
+	if (bHitScrubber)
+	{
+		Result.HitType = EResolvedMouseHit::Scrubber;
+		return Result;
+	}
+
+	return Result;
+}
+
+void FToolableTimeSliderController::ReinitializeKeyRenderer(const TSet<TWeakViewModelPtr<FChannelModel>>& InWeakViewModels)
+{
+	TSet<FWeakViewModelPtr> ViewModels;
+	ViewModels.Reserve(InWeakViewModels.Num());
+
+	for (const TWeakViewModelPtr<FChannelModel>& WeakChannelModel : InWeakViewModels)
+	{
+		if (const TViewModelPtr<FChannelModel> ChannelModel = WeakChannelModel.Pin())
+		{
+			ViewModels.Add(ChannelModel.AsModel());
+		}
+	}
+
+	KeyRenderer.Initialize(ViewModels);
+
+	bInvalidateKeyCache = true;
+}
+
+void FToolableTimeSliderController::GetKeysUnderMouse(const FMouseInputData& InMouseInput
+	, const FVector2D& InMousePosition, TSet<FSequencerSelectedKey>& OutKeys) const
+{
+	if (!KeyRendererCache.IsSet())
+	{
+		return;
+	}
+
+	const float HalfHeightPx = InMouseInput.Geometry.GetLocalSize().Y * .5f;
+	const FVector2D MousePixel = InMouseInput.Geometry.AbsoluteToLocal(InMousePosition);
+
+	// Keys always render in the middle of the geometry so do a quick vertical test first
+	if (FMath::Abs(MousePixel.Y - HalfHeightPx) <= KeyRendererCache->KeySizePx.Y * .5f)
+	{
+		GetKeysAtPixelX(InMouseInput, MousePixel.X, OutKeys);
+	}
+}
+
+void FToolableTimeSliderController::GetKeysAtPixelX(const FMouseInputData& InMouseInput
+	, const float InLocalMousePixelX, TSet<FSequencerSelectedKey>& OutKeys) const
+{
+	const FFrameRate TickResolution = GetTickResolution();
+
+	TArray<FKeyRenderer::FKeysForModel> Results;
+	const bool bLeftAlignHit = Timeline.GetTimelineSettings().Settings.KeyDrawStyle == EKeyRendererStyleConfig::FrameBlock;
+
+	// Convert pixel to frame using RangeToScreen instead of RelativeTimeToPixel
+	const double MouseSeconds = InMouseInput.RangeToScreen.LocalXToInput(InLocalMousePixelX);
+	const FFrameTime MouseFrame = MouseSeconds * TickResolution;
+
+	KeyRenderer.HitTestKeys(MouseFrame, Results, bLeftAlignHit);
+
+	OutKeys = Utils::KeyRendererResultToSelectedKeys(Results);
+}
+
+TRange<FFrameNumber> FToolableTimeSliderController::GetPlayheadScrubRange() const
+{
+	const TSharedPtr<ISequencer> Sequencer = Timeline.GetSequencer();
+	if (!Sequencer.IsValid())
+	{
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	const USequencerSettings* const SequencerSettings = Sequencer->GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	return SequencerSettings->GetPlayheadScrubbingRange(Sequencer);
+}
+
+bool FToolableTimeSliderController::ShouldUseVirtualScrubCoordinates(const FMouseInputData& InMouseInput
+	, const TRange<FFrameNumber>& InScrubRange) const
+{
+	if (!Timeline.GetTimelineSettings().Settings.bUseVirtualScrub)
+	{
+		return false;
+	}
+
+	if (!FToolableTimelineBaseTool::IsValidToolRange(InScrubRange))
+	{
+		return true;
+	}
+
+	const FFrameRate TickResolution = GetTickResolution();
+	const TRange<double> ViewRange = GetViewRange();
+
+	const double ViewStartSeconds = ViewRange.GetLowerBoundValue();
+	const double ViewEndSeconds = ViewRange.GetUpperBoundValue();
+
+	const double RangeMinSeconds = InScrubRange.GetLowerBoundValue() / TickResolution;
+	const double RangeMaxSeconds = InScrubRange.GetUpperBoundValue() / TickResolution;
+
+	const bool bLeftBoundOffscreen = RangeMinSeconds < ViewStartSeconds;
+	const bool bRightBoundOffscreen = RangeMaxSeconds > ViewEndSeconds;
+
+	const float CursorDeltaX = InMouseInput.PointerEvent.GetCursorDelta().X;
+	if (FMath::IsNearlyZero(CursorDeltaX))
+	{
+		return false;
+	}
+
+	const FVector2D LocalMousePosition =
+		InMouseInput.Geometry.AbsoluteToLocal(InMouseInput.PointerEvent.GetScreenSpacePosition());
+
+	const float LocalWidth = InMouseInput.Geometry.GetLocalSize().X;
+
+	// Small pixel tolerance so the mouse does not need to land on the exact edge
+	static constexpr float EdgeTolerancePx = 2.f;
+
+	const bool bAtLeftEdge = LocalMousePosition.X <= EdgeTolerancePx;
+	const bool bAtRightEdge = LocalMousePosition.X >= (LocalWidth - EdgeTolerancePx);
+
+	if (CursorDeltaX > 0.f)
+	{
+		// Dragging right: only allow virtual scrub once the real cursor is at the
+		// right edge and the scrub range still extends offscreen to the right
+		return bRightBoundOffscreen && bAtRightEdge;
+	}
+
+	// Dragging left: only allow virtual scrub once the real cursor is at the
+	// left edge and the scrub range still extends offscreen to the left
+	return bLeftBoundOffscreen && bAtLeftEdge;
+}
+
+FFrameTime FToolableTimeSliderController::ResolveAndUpdateScrubTime(const FMouseInputData& InMouseInput)
+{
+	const TRange<FFrameNumber> ScrubRange = GetPlayheadScrubRange();
+
+	if (const TOptional<FFrameTime> SelectedKeyTime = GetSelectedHoveredKeyTime(Timeline))
+	{
+		FFrameTime ScrubTime = SelectedKeyTime.GetValue();
+
+		if (FToolableTimelineBaseTool::IsValidToolRange(ScrubRange))
+		{
+			ScrubTime = FMath::Clamp(ScrubTime, FFrameTime(ScrubRange.GetLowerBoundValue()), FFrameTime(ScrubRange.GetUpperBoundValue()));
+		}
+
+		return ScrubTime;
+	}
+
+	FFrameTime ScrubTime;
+
+	const bool bUseVirtualScrub = ShouldUseVirtualScrubCoordinates(InMouseInput, ScrubRange);
+	if (bUseVirtualScrub)
+	{
+		LastMousePosition = ScrubDragOperation->GetLastScreenSpacePosition();
+
+		const double PanSeconds = ScrubDragOperation->ComputePanSecondsFromVirtualPointerOverflow()
+			* Timeline.GetTimelineSettings().Settings.VirtualScrubSpeed;
+		if (!FMath::IsNearlyZero(PanSeconds))
+		{
+			double NewViewMin = ScrubDragOperation->GetInitialViewRange().GetLowerBoundValue() + PanSeconds;
+			double NewViewMax = ScrubDragOperation->GetInitialViewRange().GetUpperBoundValue() + PanSeconds;
+
+			ClampViewRange(NewViewMin, NewViewMax);
+			SetViewRange(NewViewMin, NewViewMax, EViewRangeInterpolation::Immediate);
+		}
+
+		ScrubTime = ScrubDragOperation->ComputeDraggedTickTime(GetTickResolution(), GetDisplayRate(), /*bInSnapEnabled=*/false);
+	}
+	else
+	{
+		LastMousePosition = InMouseInput.PointerEvent.GetScreenSpacePosition();
+
+		ScrubTime = ComputeMouseFrameTime(InMouseInput, /*bInCheckSnapping=*/false);
+	}
+
+	if (FToolableTimelineBaseTool::IsValidToolRange(ScrubRange))
+	{
+		ScrubTime = FMath::Clamp(ScrubTime, FFrameTime(ScrubRange.GetLowerBoundValue()), FFrameTime(ScrubRange.GetUpperBoundValue()));
+	}
+
+	return ScrubTime;
+}
+
+TOptional<FFrameTime> FToolableTimeSliderController::GetSelectedHoveredKeyTime(const FToolableTimeline& InTimeline)
+{
+	const FToolableTimelineKeySelection& KeySelection = InTimeline.GetKeySelection();
+
+	const TSet<FSequencerSelectedKey>& HoveredKeys = KeySelection.GetHoveredKeys();
+	if (HoveredKeys.IsEmpty())
+	{
+		return TOptional<FFrameTime>();
+	}
+
+	const TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
+
+	for (const FSequencerSelectedKey& HoveredKey : HoveredKeys)
+	{
+		if (!SelectedKeys.Contains(HoveredKey))
+		{
+			continue;
+		}
+
+		const TViewModelPtr<FChannelModel> ChannelModel = HoveredKey.WeakChannel.Pin();
+		if (!ChannelModel.IsValid())
+		{
+			continue;
+		}
+
+		const TSharedPtr<IKeyArea> KeyArea = ChannelModel->GetKeyArea();
+		if (!KeyArea.IsValid())
+		{
+			continue;
+		}
+
+		TArray<FKeyHandle> KeyHandles;
+		KeyHandles.Add(HoveredKey.KeyHandle);
+
+		TArray<FFrameNumber> KeyTimes;
+		KeyTimes.SetNumUninitialized(1);
+		KeyArea->GetKeyTimes(KeyHandles, KeyTimes);
+
+		return FFrameTime(KeyTimes[0]);
+	}
+
+	return TOptional<FFrameTime>();
+}
+
+TSharedPtr<IToolableTimelineToolFactory> FToolableTimeSliderController::FindToolFactoryToActivate(const FMouseInputData& InMouseInput)
+{
+	if (ActiveTool.IsValid())
+	{
+		return nullptr;
+	}
+
+	const bool bMouseHitKeyFrame = ActiveDragTarget.IsSet() && ActiveDragTarget->IsKey();
+
+	TSharedPtr<IToolableTimelineToolFactory> FoundFactory;
+	float FoundPriority = 0.f;
+
+	for (const TSharedRef<IToolableTimelineToolFactory>& Factory : Timeline.ToolFactories)
+	{
+		if (!Factory->WantsToActivate(InMouseInput, bMouseHitKeyFrame))
+		{
+			continue;
+		}
+
+		const float Priority = Factory->GetPriority();
+		if (!FoundFactory.IsValid() || Priority < FoundPriority)
+		{
+			FoundFactory = Factory;
+			FoundPriority = Priority;
+		}
+	}
+
+	return FoundFactory;
+}
+
+bool FToolableTimeSliderController::HasActiveToolKeySelection() const
+{
+	return ActiveTool.IsValid()
+		&& ActiveTool->HasValidToolRange()
+		&& ActiveTool->GetToolRangeKeys().Num() > 0;
+}
+
+bool FToolableTimeSliderController::ShouldBeginPendingToolActivation(const FPointerEvent& InPointerEvent) const
+{
+	if (ActiveTool.IsValid()
+		|| !PendingToolFactory.IsValid()
+		|| !PendingTool.IsValid()
+		|| !MouseDownPosition.IsSet()
+		|| !InPointerEvent.IsMouseButtonDown(EKeys::LeftMouseButton))
+	{
+		return false;
+	}
+
+	return FSlateApplication::Get().HasTraveledFarEnoughToTriggerDrag(InPointerEvent, MouseDownPosition.GetValue());
+}
+
+void FToolableTimeSliderController::ResetPendingToolActivation()
+{
+	PendingToolFactory.Reset();
+	PendingTool.Reset();
+}
+
+void FToolableTimeSliderController::UpdateScrubHoveredKeys()
+{
+	if (ActiveTool.IsValid() && HasActiveToolKeySelection())
+	{
+		return;
+	}
+
+	const TSet<FSequencerSelectedKey> ScrubRangeKeys = Timeline.GetScrubRangeKeys();
+	Timeline.GetKeySelection().SetHoveredKeys(ScrubRangeKeys);
+}
+
+bool FToolableTimeSliderController::HandleScrubReleaseKeySelection(const FMouseInputData& InMouseInput)
+{
+	TSet<FSequencerSelectedKey> KeysUnderMouse;
+	GetKeysUnderMouse(InMouseInput, InMouseInput.PointerEvent.GetScreenSpacePosition(), KeysUnderMouse);
+	if (KeysUnderMouse.IsEmpty())
+	{
+		return false;
+	}
+
+	FToolableTimelineKeySelection& KeySelection = Timeline.GetKeySelection();
+	const TSet<FSequencerSelectedKey> SelectedKeys = KeySelection.GetSelectedKeys();
+	const bool bShiftDown = InMouseInput.PointerEvent.IsShiftDown();
+
+	if (bShiftDown)
+	{
+		// Shift + already-selected hovered key(s): toggle selection and suppress scrub
+		const TSet<FSequencerSelectedKey> SelectedKeysUnderMouse = KeysUnderMouse.Intersect(SelectedKeys);
+		if (!SelectedKeysUnderMouse.IsEmpty())
+		{
+			TSet<FSequencerSelectedKey> NewSelectedKeys = SelectedKeys;
+
+			for (const FSequencerSelectedKey& Key : SelectedKeysUnderMouse)
+			{
+				NewSelectedKeys.Remove(Key);
+			}
+
+			KeySelection.SetSelectedKeys(NewSelectedKeys, /*bInSync=*/true);
+
+			return true;
+		}
+
+		// Shift + unselected hovered key(s): add selection, but allow scrub to continue
+		Timeline.KeySelection.SelectKeysUnderMouse(InMouseInput, /*bInAddToSelection=*/true);
+
+		return false;
+	}
+
+	// Non-shift left click over keys: preserve normal selection behavior, but allow scrub to continue
+	Timeline.KeySelection.SelectKeysUnderMouse(InMouseInput, /*bInAddToSelection=*/false);
+
+	return false;
+}
+
+void FToolableTimeSliderController::InvalidateKeyRendererCache()
+{
+	bInvalidateKeyCache = true;
+}
+
+} // namespace UE::Sequencer::ToolableTimeline
+
+#undef LOCTEXT_NAMESPACE
