@@ -794,7 +794,11 @@ bool UPCGSettings::CanEditChange(const FEditPropertyChain& InPropertyChain) cons
 	}
 
 	// If it is not marked edit const, properties that are not marked overridable or child properties explicitly marked non overridable are always editable.
-	if (!MemberProperty->HasMetaData(PCGObjectMetadata::Overridable) || Property->HasMetaData(PCGObjectMetadata::NotOverridable))
+	const bool bIsOverridable = MemberProperty->HasMetaData(PCGObjectMetadata::Overridable)
+		|| MemberProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPU)
+		|| MemberProperty->HasMetaData(PCGObjectMetadata::OverridableCPUAndGPUWithReadback);
+
+	if (!bIsOverridable || Property->HasMetaData(PCGObjectMetadata::NotOverridable))
 	{
 		return true;
 	}

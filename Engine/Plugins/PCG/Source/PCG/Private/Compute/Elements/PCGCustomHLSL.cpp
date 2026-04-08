@@ -243,6 +243,29 @@ EPCGChangeType UPCGCustomHLSLSettings::GetChangeTypeForProperty(const FName& InP
 }
 #endif
 
+bool UPCGCustomHLSLSettings::IsPinUsedByNodeExecution(const UPCGPin* InPin) const
+{
+	if (!Super::IsPinUsedByNodeExecution(InPin))
+	{
+		return false;
+	}
+
+	// NumElements override pins are not used by processor kernels.
+	if (InPin)
+	{
+		const FName PinLabel = InPin->Properties.Label;
+		if (IsProcessorKernel()
+			&& (PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElements)
+			|| PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsX)
+			|| PinLabel == GET_MEMBER_NAME_CHECKED(UPCGCustomHLSLSettings, NumElementsY)))
+		{
+			return false;
+		}
+	}
+
+	return true;
+}
+
 void UPCGCustomHLSLSettings::ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfiguredInfo)
 {
 	if (const UEnum* EnumPtr = StaticEnum<EPCGKernelType>())
