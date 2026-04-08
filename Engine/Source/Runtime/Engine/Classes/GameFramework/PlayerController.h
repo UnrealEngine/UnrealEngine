@@ -1789,7 +1789,7 @@ public:
 	ENGINE_API virtual bool InputKey(const FInputKeyEventArgs& Params);
 
 	/** Handles a touch screen action */
-	UE_DEPRECATED(5.8, "Use the overload that omits TouchpadIndex instead")
+	UE_DEPRECATED(5.8, "Use the overload that uses FTouchId instead")
 	ENGINE_API virtual bool InputTouch(
 		const FInputDeviceId DeviceId,
 		const uint32 Handle,
@@ -1804,8 +1804,7 @@ public:
 	 * If the player-controller uses the event, it should return true.  If true is returned, the viewport-client will not offer it to the next
 	 * candidate.
 	 * 
-	 * @param	DeviceId - The input device that was touched.
-	 * @param	TouchId - Identifier unique to this ongoing touch (i.e. finger).
+	 * @param	TouchId - Identifier unique to this ongoing touch (i.e. device + finger).
 	 * @param	Type - What kind of touch event this is (see ETouchType).
 	 * @param	TouchLocation - Viewport-relative position of the touch.
 	 * @param	Force - How hard the touch is.
@@ -1813,8 +1812,7 @@ public:
 	 * @return	True to consume the event, false to pass it on.
 	 */
 	ENGINE_API virtual bool InputTouch(
-		const FInputDeviceId DeviceId,
-		const ETouchIndex::Type TouchId,
+		const FTouchId TouchId,
 		const ETouchType::Type Type,
 		const FVector2D& TouchLocation,
 		const float Force,
@@ -1998,7 +1996,11 @@ protected:
 	ENGINE_API virtual bool IsInViewportClient(UGameViewportClient* ViewportClient) const;
 	ENGINE_API virtual int32 GetInputIndex() const;
 	ENGINE_API virtual ACameraActor* GetAutoActivateCameraForPlayer() const;
-	ENGINE_API virtual void ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, const bool bHit);
+
+	UE_DEPRECATED(5.8, "Use the overload with FTouchId instead")
+	ENGINE_API virtual void ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, const bool bHit) final;
+
+	ENGINE_API virtual void ProcessTouchHitResult(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, const bool bHit);
 
 	/** Allows the PlayerController to set up custom input bindings. */
 	ENGINE_API virtual void SetupInputComponent();

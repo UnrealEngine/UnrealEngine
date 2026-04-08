@@ -4,7 +4,11 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "InputCoreTypes.h"
 #include "TP_PuzzleBlock.generated.h"
+
+class APlayerController;
+struct FHitResult;
 
 /** A block that can be clicked */
 UCLASS(minimalapi)
@@ -48,7 +52,7 @@ public:
 
 	/** Handle the block being touched  */
 	UFUNCTION()
-	void OnFingerPressedBlock(ETouchIndex::Type FingerIndex, UPrimitiveComponent* TouchedComponent);
+	void OnFingerPressedBlock(FTouchId TouchId, APlayerController* Controller, const FHitResult& HitResult, UPrimitiveComponent* TouchedComponent);
 
 	void HandleClicked();
 

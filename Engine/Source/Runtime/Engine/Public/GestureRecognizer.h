@@ -9,6 +9,12 @@
 #include "CoreMinimal.h"
 #include "InputCoreTypes.h"
 
+class UPlayerInput;
+namespace UE
+{
+	struct FTouchState;
+}
+
 class FGestureRecognizer
 {
 public:
@@ -18,14 +24,14 @@ public:
 	{};
 
 	/** Attempt to detect touch gestures */
-	void DetectGestures(const FVector (&Touches)[EKeys::NUM_TOUCH_KEYS], class UPlayerInput* PlayerInput, float DeltaTime);
+	void DetectGestures(TArrayView<const UE::FTouchState> TouchStates, UPlayerInput* PlayerInput, float DeltaTime);
 
 	/** Save the distance between the anchor points */
 	void SetAnchorDistanceSquared(const FVector2D FirstPoint, const FVector2D SecontPoint);
 
 protected:
 	/** Internal processing of gestures */
-	void HandleGesture(class UPlayerInput* PlayerInput, FKey Gesture, bool bStarted, bool bEnded);
+	void HandleGesture(UPlayerInput* PlayerInput, FKey Gesture, bool bStarted, bool bEnded);
 	
 	/** A mapping of a gesture to it's current value (how far swiped, pinch amount, etc) */
 	TMap<FKey, float> CurrentGestureValues;

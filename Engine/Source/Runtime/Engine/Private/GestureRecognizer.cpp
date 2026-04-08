@@ -9,13 +9,13 @@
 #include "Engine/LocalPlayer.h"
 #include "GameFramework/PlayerInput.h"
 
-void FGestureRecognizer::DetectGestures(const FVector (&Touches)[EKeys::NUM_TOUCH_KEYS], UPlayerInput* PlayerInput, float DeltaTime)
+void FGestureRecognizer::DetectGestures(TArrayView<const UE::FTouchState> TouchStates, UPlayerInput* PlayerInput, float DeltaTime)
 {
 	// how many fingers currently held down?
 	int32 TouchCount = 0;
-	for (int32 TouchIndex = 0; TouchIndex < EKeys::NUM_TOUCH_KEYS; TouchIndex++)
+	for (int32 TouchIndex = 0; TouchIndex < TouchStates.Num(); TouchIndex++)
 	{
-		if (Touches[TouchIndex].Z != 0)
+		if (TouchStates[TouchIndex].Pressure != 0)
 		{
 			TouchCount++;
 		}
@@ -29,7 +29,7 @@ void FGestureRecognizer::DetectGestures(const FVector (&Touches)[EKeys::NUM_TOUC
 		{
 			if (PreviousTouchCount < Index + 1 && TouchCount >= Index + 1)
 			{
-				AnchorPoints[Index] = FVector2D(Touches[Index]);
+				AnchorPoints[Index] = FVector2D(TouchStates[Index].ViewportRelativeLocation);
 			}
 		}
 
@@ -39,15 +39,15 @@ void FGestureRecognizer::DetectGestures(const FVector (&Touches)[EKeys::NUM_TOUC
 			float* CurrentAlpha = CurrentGestureValues.Find(EKeys::Gesture_Pinch);
 
 			//#jira UE-51262 values for pinch input produce very different results for same area on android device
-			FVector2D CurrentPinchPoint_Start = FVector2D(Touches[0]);
-			FVector2D CurrentPinchPoint_End = FVector2D(Touches[1]);
+			FVector2D CurrentPinchPoint_Start(TouchStates[0].ViewportRelativeLocation);
+			FVector2D CurrentPinchPoint_End(TouchStates[1].ViewportRelativeLocation);
 			const float PinchThreshold = 10000.0f;
 
 			if (CurrentAlpha == nullptr)
 			{
 				//if the pinch points are close enough to those from the last pinch, continue with the previous starting distance
 				if (AnchorDistanceSq == 0 ||
-					(LastPinchPoint_Start - CurrentPinchPoint_Start).SizeSquared() > PinchThreshold || 
+					(LastPinchPoint_Start - CurrentPinchPoint_Start).SizeSquared() > PinchThreshold ||
 					(LastPinchPoint_End - CurrentPinchPoint_End).SizeSquared() > PinchThreshold)
 				{
 					// remember the starting distance
@@ -68,7 +68,7 @@ void FGestureRecognizer::DetectGestures(const FVector (&Touches)[EKeys::NUM_TOUC
 			LastPinchPoint_End = CurrentPinchPoint_End;
 
 			// calculate the angle of the vector between the touch points
-			float NewAngle = FMath::Atan2(Touches[0].Y - Touches[1].Y, Touches[0].X - Touches[1].X);
+			float NewAngle = FMath::Atan2(CurrentPinchPoint_Start.Y - CurrentPinchPoint_End.Y, CurrentPinchPoint_Start.X - CurrentPinchPoint_End.X);
 			NewAngle = FRotator::ClampAxis(FMath::RadiansToDegrees(NewAngle));
 
 			float* CurrentAngle = CurrentGestureValues.Find(EKeys::Gesture_Rotate);
@@ -105,7 +105,8 @@ void FGestureRecognizer::DetectGestures(const FVector (&Touches)[EKeys::NUM_TOUC
 		else if (PreviousTouchCount == 1 && TouchCount == 1)
 		{
 			// remember the position for when we let go
-			FlickCurrent = FVector2D(Touches[0].X, Touches[0].Y);
+			const FVector2f& Loc0 = TouchStates[0].ViewportRelativeLocation;
+			FlickCurrent = FVector2D(Loc0);
 			FlickTime += DeltaTime;
 		}
 		else if (PreviousTouchCount >= 1 && TouchCount == 0)

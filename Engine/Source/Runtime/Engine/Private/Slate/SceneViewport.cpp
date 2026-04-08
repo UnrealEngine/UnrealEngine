@@ -906,9 +906,9 @@ FReply FSceneViewport::OnTouchStarted( const FGeometry& MyGeometry, const FPoint
 
 		const FVector2D TouchPosition = CachedCursorPos;
 
-		const bool bEventConsumed = ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(),
-			static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex()), ETouchType::Began, TouchPosition, TouchEvent.GetTouchForce(),
-			TouchEvent.GetEventTimestamp());
+		const bool bEventConsumed = ViewportClient->InputTouch(this,
+			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::Began, TouchPosition,
+			TouchEvent.GetTouchForce(), TouchEvent.GetEventTimestamp());
 		if (bEventConsumed)
 		{
 			const bool bTemporaryCapture = ViewportClient->GetMouseCaptureMode() == EMouseCaptureMode::CaptureDuringMouseDown;
@@ -941,9 +941,9 @@ FReply FSceneViewport::OnTouchMoved( const FGeometry& MyGeometry, const FPointer
 		// Switch to the viewport clients world before processing input
 		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
 
-		const bool bEventConsumed = ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(),
-			static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex()), ETouchType::Moved, CachedCursorPos, TouchEvent.GetTouchForce(),
-			TouchEvent.GetEventTimestamp());
+		const bool bEventConsumed = ViewportClient->InputTouch(this,
+			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::Moved, CachedCursorPos,
+			TouchEvent.GetTouchForce(), TouchEvent.GetEventTimestamp());
 		if (!bEventConsumed)
 		{
 			CurrentReplyState = FReply::Unhandled(); 
@@ -979,9 +979,9 @@ FReply FSceneViewport::OnTouchEnded( const FGeometry& MyGeometry, const FPointer
 		// Switch to the viewport clients world before processing input
 		FScopedConditionalWorldSwitcher WorldSwitcher( ViewportClient );
 
-		const bool bEventConsumed = ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(),
-			static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex()), ETouchType::Ended, CurCursorPos, /* Force */ 0.0f,
-			TouchEvent.GetEventTimestamp());
+		const bool bEventConsumed = ViewportClient->InputTouch(this,
+			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::Ended, CurCursorPos,
+			/* Force */ 0.0f, TouchEvent.GetEventTimestamp());
 		if (!bEventConsumed)
 		{
 			CurrentReplyState = FReply::Unhandled(); 
@@ -1011,9 +1011,9 @@ FReply FSceneViewport::OnTouchForceChanged(const FGeometry& MyGeometry, const FP
 
 		const FVector2D TouchPosition = MyGeometry.AbsoluteToLocal(TouchEvent.GetScreenSpacePosition()) * MyGeometry.Scale;
 
-		const bool bEventConsumed = ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(),
-			static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex()), ETouchType::ForceChanged, TouchPosition, TouchEvent.GetTouchForce(), 
-			TouchEvent.GetEventTimestamp());
+		const bool bEventConsumed = ViewportClient->InputTouch(this,
+			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::ForceChanged,
+			TouchPosition, TouchEvent.GetTouchForce(), TouchEvent.GetEventTimestamp());
 		if (!bEventConsumed)
 		{
 			CurrentReplyState = FReply::Unhandled();
@@ -1038,9 +1038,9 @@ FReply FSceneViewport::OnTouchFirstMove(const FGeometry& MyGeometry, const FPoin
 
 		const FVector2D TouchPosition = MyGeometry.AbsoluteToLocal(TouchEvent.GetScreenSpacePosition()) * MyGeometry.Scale;
 
-		const bool bEventConsumed = ViewportClient->InputTouch(this, TouchEvent.GetInputDeviceId(),
-			static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex()), ETouchType::FirstMove, TouchPosition, TouchEvent.GetTouchForce(),
-			TouchEvent.GetEventTimestamp());
+		const bool bEventConsumed = ViewportClient->InputTouch(this,
+			FTouchId(TouchEvent.GetInputDeviceId(), static_cast<ETouchIndex::Type>(TouchEvent.GetPointerIndex())), ETouchType::FirstMove,
+			TouchPosition, TouchEvent.GetTouchForce(), TouchEvent.GetEventTimestamp());
 		if (!bEventConsumed)
 		{
 			CurrentReplyState = FReply::Unhandled();

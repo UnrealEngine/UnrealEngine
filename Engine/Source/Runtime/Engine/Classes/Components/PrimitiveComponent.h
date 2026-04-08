@@ -44,6 +44,7 @@ DECLARE_CYCLE_STAT_EXTERN(TEXT("BeginComponentOverlap"), STAT_BeginComponentOver
 DECLARE_CYCLE_STAT_EXTERN(TEXT("MoveComponent FastOverlap"), STAT_MoveComponent_FastOverlap, STATGROUP_Game, ENGINE_API);
 
 class AController;
+class APlayerController;
 class FPrimitiveSceneProxy;
 class UMaterialInterface;
 class UPhysicalMaterial;
@@ -274,6 +275,10 @@ DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_OneParam( FComponentBeginCursorOverSig
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_OneParam( FComponentEndCursorOverSignature, UPrimitiveComponent, OnEndCursorOver, UPrimitiveComponent*, TouchedComponent );
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentOnClickedSignature, UPrimitiveComponent, OnClicked, UPrimitiveComponent*, TouchedComponent , FKey, ButtonPressed);
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentOnReleasedSignature, UPrimitiveComponent, OnReleased, UPrimitiveComponent*, TouchedComponent, FKey, ButtonReleased);
+DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_FourParams( FComponentOnTouchBeganSignature, UPrimitiveComponent, OnTouchBegan, const FTouchId, TouchId, APlayerController*, Controller, const FHitResult&, HitResult, UPrimitiveComponent*, TouchedComponent );
+DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_FourParams( FComponentOnTouchEndedSignature, UPrimitiveComponent, OnTouchEnded, const FTouchId, TouchId, APlayerController*, Controller, const FHitResult&, HitResult, UPrimitiveComponent*, TouchedComponent );
+DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_FourParams( FComponentOnTouchEnteredSignature, UPrimitiveComponent, OnTouchEntered, const FTouchId, TouchId, APlayerController*, Controller, const FHitResult&, HitResult, UPrimitiveComponent*, TouchedComponent );
+DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_FourParams( FComponentOnTouchExitedSignature, UPrimitiveComponent, OnTouchExited, const FTouchId, TouchId, APlayerController*, Controller, const FHitResult&, HitResult, UPrimitiveComponent*, TouchedComponent );
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentOnInputTouchBeginSignature, UPrimitiveComponent, OnInputTouchBegin, ETouchIndex::Type, FingerIndex, UPrimitiveComponent*, TouchedComponent );
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentOnInputTouchEndSignature, UPrimitiveComponent, OnInputTouchEnd, ETouchIndex::Type, FingerIndex, UPrimitiveComponent*, TouchedComponent );
 DECLARE_DYNAMIC_MULTICAST_SPARSE_DELEGATE_TwoParams( FComponentBeginTouchOverSignature, UPrimitiveComponent, OnInputTouchEnter, ETouchIndex::Type, FingerIndex, UPrimitiveComponent*, TouchedComponent );
@@ -1493,22 +1498,46 @@ public:
 	/** Event called when the left mouse button is released while the mouse is over this component click events are enabled in the player controller */
 	UPROPERTY(BlueprintAssignable, Category="Input|Mouse Input")
 	FComponentOnReleasedSignature OnReleased;
-		 
+
+	/** Event called when a touch input is received over this component when touch events are enabled in the player controller
+	 * This will be deprecated in the next engine release.  Use OnTouchBegan with TouchId, Player Controller, and Hit Result arguments instead.
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input", DisplayName="On Touch Began (finger only)")
+	FComponentOnInputTouchBeginSignature OnInputTouchBegin;
+
+	/** Event called when a touch input is released over this component when touch events are enabled in the player controller
+	 * This will be deprecated in the next engine release.  Use OnTouchEnded with TouchId, Player Controller, and Hit Result arguments instead.
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input", DisplayName="On Touch Ended (finger only)")
+	FComponentOnInputTouchEndSignature OnInputTouchEnd;
+
+	/** Event called when a finger is moved over this component when touch over events are enabled in the player controller
+	 * This will be deprecated in the next engine release.  Use OnTouchEntered with TouchId, Player Controller, and Hit Result arguments instead.
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input", DisplayName="On Touch Entered (finger only)")
+	FComponentBeginTouchOverSignature OnInputTouchEnter;
+
+	/** Event called when a finger is moved off this component when touch over events are enabled in the player controller
+	 * This will be deprecated in the next engine release.  Use OnTouchExited with TouchId, Player Controller, and Hit Result arguments instead.
+	 */
+	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input", DisplayName="On Touch Exited (finger only)")
+	FComponentEndTouchOverSignature OnInputTouchLeave;
+
 	/** Event called when a touch input is received over this component when touch events are enabled in the player controller */
 	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input")
-	FComponentOnInputTouchBeginSignature OnInputTouchBegin;
+	FComponentOnTouchBeganSignature OnTouchBegan;
 
 	/** Event called when a touch input is released over this component when touch events are enabled in the player controller */
 	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input")
-	FComponentOnInputTouchEndSignature OnInputTouchEnd;
+	FComponentOnTouchEndedSignature OnTouchEnded;
 
 	/** Event called when a finger is moved over this component when touch over events are enabled in the player controller */
 	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input")
-	FComponentBeginTouchOverSignature OnInputTouchEnter;
+	FComponentOnTouchEnteredSignature OnTouchEntered;
 
 	/** Event called when a finger is moved off this component when touch over events are enabled in the player controller */
 	UPROPERTY(BlueprintAssignable, Category="Input|Touch Input")
-	FComponentEndTouchOverSignature OnInputTouchLeave;
+	FComponentOnTouchExitedSignature OnTouchExited;
 
 	/** Scale the bounds of this object, used for frustum culling. Useful for features like WorldPositionOffset. */
 	UFUNCTION(BlueprintCallable, Category = "Rendering")
@@ -3165,11 +3194,24 @@ public:
 	ENGINE_API void SetCustomNavigableGeometry(const EHasCustomNavigableGeometry::Type InType);
 
 	static ENGINE_API void DispatchMouseOverEvents(UPrimitiveComponent* CurrentComponent, UPrimitiveComponent* NewComponent);
+
+	UE_DEPRECATED(5.8, "Use overload with Touch ID, Player Controller, and Hit Result." )
 	static ENGINE_API void DispatchTouchOverEvents(ETouchIndex::Type FingerIndex, UPrimitiveComponent* CurrentComponent, UPrimitiveComponent* NewComponent);
+
+	static ENGINE_API void DispatchTouchOverEvents(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult, UPrimitiveComponent* const CurrentComponent, UPrimitiveComponent* const NewComponent);
+
 	ENGINE_API void DispatchOnClicked(FKey ButtonClicked = EKeys::LeftMouseButton);
 	ENGINE_API void DispatchOnReleased(FKey ButtonReleased = EKeys::LeftMouseButton);
+
+	UE_DEPRECATED(5.8, "Use overload with Touch ID, Player Controller, and Hit Result." )
 	ENGINE_API void DispatchOnInputTouchBegin(const ETouchIndex::Type Key);
+
+	UE_DEPRECATED(5.8, "Use overload with Touch ID, Player Controller, and Hit Result." )
 	ENGINE_API void DispatchOnInputTouchEnd(const ETouchIndex::Type Key);
+
+	ENGINE_API void DispatchOnInputTouchBegin(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult);
+
+	ENGINE_API void DispatchOnInputTouchEnd(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult);
 
 	//~ Begin IPhysicsComponent Interface.
 public:

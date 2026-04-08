@@ -78,7 +78,7 @@ public:
 	 * @param	Timestamp - The timestamp of when this input event was originally polled in the form of CPU cycles.
 	 * @return	True to consume the key event, false to pass it on.
 	 */
-	UE_DEPRECATED(5.8, "Use the overload that omits TouchpadIndex instead")
+	UE_DEPRECATED(5.8, "Use the overload that uses FTouchId instead")
 	virtual bool InputTouch(
 		FViewport* const Viewport,
 		const FInputDeviceId DeviceId,
@@ -89,7 +89,7 @@ public:
 		const uint32 TouchpadIndex,
 		const uint64 Timestamp) final
 	{
-		return InputTouch(Viewport, DeviceId, static_cast<ETouchIndex::Type>(Handle), Type, TouchLocation, Force, Timestamp);
+		return InputTouch(Viewport, FTouchId(DeviceId, static_cast<ETouchIndex::Type>(Handle)), Type, TouchLocation, Force, Timestamp);
 	}
 
 	/**
@@ -97,8 +97,7 @@ public:
 	 * If the viewport client uses the event, it should return true.  If true is returned, the viewport should not bubble the event.
 	 * 
 	 * @param	Viewport - The viewport that was touched.
-	 * @param	DeviceId - The input device that was touched.
-	 * @param	TouchId - Identifier unique to this ongoing touch (i.e. finger).
+	 * @param	TouchId - Identifier unique to this ongoing touch (i.e. device + finger).
 	 * @param	Type - What kind of touch event this is (see ETouchType).
 	 * @param	TouchLocation - Viewport-relative position of the touch.
 	 * @param	Force - How hard the touch is.
@@ -107,8 +106,7 @@ public:
 	 */
 	virtual bool InputTouch(
 		FViewport* const Viewport,
-		const FInputDeviceId DeviceId,
-		const ETouchIndex::Type TouchId,
+		const FTouchId TouchId,
 		const ETouchType::Type Type,
 		const FVector2D& TouchLocation,
 		const float Force,

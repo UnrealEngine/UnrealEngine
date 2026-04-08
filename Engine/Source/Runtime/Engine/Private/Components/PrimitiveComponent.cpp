@@ -4953,6 +4953,49 @@ void UPrimitiveComponent::DispatchOnInputTouchEnd(const ETouchIndex::Type Finger
 	}
 }
 
+void UPrimitiveComponent::DispatchOnInputTouchBegin(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	DispatchOnInputTouchBegin(TouchId.GetIndex());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (IsValidChecked(this))
+	{
+		OnTouchBegan.Broadcast(TouchId, Controller, HitResult, this);
+	}
+}
+
+void UPrimitiveComponent::DispatchOnInputTouchEnd(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	DispatchOnInputTouchEnd(TouchId.GetIndex());
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (IsValidChecked(this))
+	{
+		OnTouchEnded.Broadcast(TouchId, Controller, HitResult, this);
+	}
+}
+
+void UPrimitiveComponent::DispatchTouchOverEvents(const FTouchId TouchId, APlayerController* const Controller, const FHitResult& HitResult, UPrimitiveComponent* const CurrentComponent, UPrimitiveComponent* const NewComponent)
+{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	DispatchTouchOverEvents(TouchId.GetIndex(), CurrentComponent, NewComponent);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	if (CurrentComponent != NewComponent)
+	{
+		if (IsValid(CurrentComponent))
+		{
+			CurrentComponent->OnTouchExited.Broadcast(TouchId, Controller, HitResult, CurrentComponent);
+		}
+		if (IsValid(NewComponent))
+		{
+			NewComponent->OnTouchEntered.Broadcast(TouchId, Controller, HitResult, NewComponent);
+		}
+	}
+}
+
 void UPrimitiveComponent::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
 	Super::GetResourceSizeEx(CumulativeResourceSize);

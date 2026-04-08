@@ -2493,33 +2493,39 @@ bool APlayerController::InputTouch(
 	const uint32 TouchpadIndex,
 	const uint64 Timestamp)
 {
-	return InputTouch(DeviceId, static_cast<ETouchIndex::Type>(Handle), Type, TouchLocation, Force, Timestamp);
+	return InputTouch(FTouchId(DeviceId, static_cast<ETouchIndex::Type>(Handle)), Type, TouchLocation, Force, Timestamp);
 }
 
-bool APlayerController::InputTouch(const FInputDeviceId DeviceId, const ETouchIndex::Type TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation,
-                                   const float Force, const uint64 Timestamp)
+bool APlayerController::InputTouch(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const float Force,
+	const uint64 Timestamp)
 {
 	bool bResult = false;
 	if (PlayerInput)
 	{
-		bResult = PlayerInput->InputTouch(DeviceId, TouchId, Type, TouchLocation, Force, Timestamp);
+		bResult = PlayerInput->InputTouch(TouchId, Type, TouchLocation, Force, Timestamp);
 
 		if (bEnableTouchEvents || bEnableTouchOverEvents)
 		{
 			FHitResult HitResult;
 			const bool bHit = GetHitResultAtScreenPosition(TouchLocation, CurrentClickTraceChannel, true, HitResult);
 
-			ProcessTouchHitResult(DeviceId, TouchId, Type, TouchLocation, HitResult, bHit);
+			ProcessTouchHitResult(TouchId, Type, TouchLocation, HitResult, bHit);
 		}
 	}
 
 	return bResult;
 }
 
-void APlayerController::ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation, const FHitResult& HitResult, const bool bHit)
+void APlayerController::ProcessTouchHitResult(const FInputDeviceId DeviceId, uint32 Handle, ETouchType::Type Type, const FVector2D& TouchLocation,
+	const FHitResult& HitResult, const bool bHit)
 {
-	const ETouchIndex::Type FingerIndex = ETouchIndex::Type(Handle);
-	UPrimitiveComponent* PreviousComponent = CurrentTouchablePrimitives[Handle].Get();
+	ProcessTouchHitResult(FTouchId(DeviceId, static_cast<ETouchIndex::Type>(Handle)), Type, TouchLocation, HitResult, bHit);
+}
+
+void APlayerController::ProcessTouchHitResult(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation,
+	const FHitResult& HitResult, const bool bHit)
+{
+	UPrimitiveComponent* PreviousComponent = CurrentTouchablePrimitives[TouchId.GetIndex()].Get();
 	UPrimitiveComponent* CurrentComponent = (bHit ? HitResult.Component.Get() : NULL);
 
 	if (GetHUD())
@@ -2539,21 +2545,21 @@ void APlayerController::ProcessTouchHitResult(const FInputDeviceId DeviceId, uin
 		// Give it a begin touch
 		if (bEnableTouchEvents && (CurrentComponent != NULL))
 		{
-			CurrentComponent->DispatchOnInputTouchBegin(FingerIndex);
+			CurrentComponent->DispatchOnInputTouchBegin(TouchId, this, HitResult);
 		}
 
 		// Give a touch enter event
 		if (bEnableTouchOverEvents)
 		{
-			UPrimitiveComponent::DispatchTouchOverEvents(FingerIndex, PreviousComponent, CurrentComponent);
-			CurrentTouchablePrimitives[Handle] = CurrentComponent;
+			UPrimitiveComponent::DispatchTouchOverEvents(TouchId, this, HitResult, PreviousComponent, CurrentComponent);
+			CurrentTouchablePrimitives[TouchId.GetIndex()] = CurrentComponent;
 		}
 		break;
 	case ETouchType::Ended:
 		// Give it a touch exit
 		if (bEnableTouchEvents && (CurrentComponent != NULL))
 		{
-			CurrentComponent->DispatchOnInputTouchEnd(FingerIndex);
+			CurrentComponent->DispatchOnInputTouchEnd(TouchId, this, HitResult);
 		}
 
 		// Give it a end touch
@@ -2563,14 +2569,14 @@ void APlayerController::ProcessTouchHitResult(const FInputDeviceId DeviceId, uin
 			if ((PreviousComponent != CurrentComponent) && (PreviousComponent != NULL))
 			{
 				// First notify the old component that the touch left it to go to the current component
-				UPrimitiveComponent::DispatchTouchOverEvents(FingerIndex, PreviousComponent, CurrentComponent);
+				UPrimitiveComponent::DispatchTouchOverEvents(TouchId, this, HitResult, PreviousComponent, CurrentComponent);
 			}
 
 			// Now notify that the current component is being released and thus the touch is leaving it
 			PreviousComponent = CurrentComponent;
 			CurrentComponent = NULL;
-			UPrimitiveComponent::DispatchTouchOverEvents(FingerIndex, PreviousComponent, CurrentComponent);
-			CurrentTouchablePrimitives[Handle] = CurrentComponent;
+			UPrimitiveComponent::DispatchTouchOverEvents(TouchId, this, HitResult, PreviousComponent, CurrentComponent);
+			CurrentTouchablePrimitives[TouchId.GetIndex()] = CurrentComponent;
 		}
 		break;
 	default:
@@ -5478,7 +5484,8 @@ void APlayerController::TickPlayerInput(const float DeltaSeconds, const bool bGa
 				UPrimitiveComponent* PreviousComponent = CurrentTouchablePrimitives[TouchIndexInt].Get();
 				UPrimitiveComponent* CurrentComponent = (bHit ? HitResult.Component.Get() : NULL);
 
-				UPrimitiveComponent::DispatchTouchOverEvents(FingerIndex, PreviousComponent, CurrentComponent);
+				const FTouchId TouchId(PlayerInput->GetTouchStates()[FingerIndex].DeviceId, FingerIndex);
+				UPrimitiveComponent::DispatchTouchOverEvents(TouchId, this, HitResult, PreviousComponent, CurrentComponent);
 
 				CurrentTouchablePrimitives[TouchIndexInt] = CurrentComponent;
 			}
@@ -6113,13 +6120,16 @@ FVector APlayerController::GetInputVectorKeyState(const FKey Key) const
 
 void APlayerController::GetInputTouchState(ETouchIndex::Type FingerIndex, float& LocationX, float& LocationY, bool& bIsCurrentlyPressed) const
 {
+	using namespace UE;
+
 	if (PlayerInput)
 	{
 		if (FingerIndex < EKeys::NUM_TOUCH_KEYS)
 		{
-			LocationX = PlayerInput->Touches[FingerIndex].X;
-			LocationY = PlayerInput->Touches[FingerIndex].Y;
-			bIsCurrentlyPressed = PlayerInput->Touches[FingerIndex].Z != 0 ? true : false;
+			const FTouchState& State = PlayerInput->GetTouchStates()[FingerIndex];
+			LocationX = State.ViewportRelativeLocation.X;
+			LocationY = State.ViewportRelativeLocation.Y;
+			bIsCurrentlyPressed = State.Pressure != 0;
 		}
 		else
 		{

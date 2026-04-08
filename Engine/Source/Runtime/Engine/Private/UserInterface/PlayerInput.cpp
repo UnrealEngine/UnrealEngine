@@ -489,12 +489,14 @@ bool UPlayerInput::InputTouch(
 {
 	checkf(TouchpadIndex == 0, TEXT("We currently assume one touchpad in UPlayerInput::InputTouch. If this triggers, add support for multiple pads"));
 
-	return InputTouch(DeviceId, static_cast<ETouchIndex::Type>(Handle), Type, TouchLocation, Force, Timestamp);
+	return InputTouch(FTouchId(DeviceId, static_cast<ETouchIndex::Type>(Handle)), Type, TouchLocation, Force, Timestamp);
 }
 
-bool UPlayerInput::InputTouch(const FInputDeviceId DeviceId, const ETouchIndex::Type Handle, const ETouchType::Type Type, const FVector2D& TouchLocation,
-	const float Force, const uint64 Timestamp)
+bool UPlayerInput::InputTouch(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const float Force,
+	const uint64 Timestamp)
 {
+	using namespace UE;
+
 	// if touch disabled from the command line, consume the input and do nothing
 	static bool bTouchDisabled = FParse::Param(FCommandLine::Get(), TEXT("DisableTouch"));
 	if (bTouchDisabled)
@@ -503,28 +505,36 @@ bool UPlayerInput::InputTouch(const FInputDeviceId DeviceId, const ETouchIndex::
 	}
 
 	// get the current state of each finger
-	// if the handle is out of bounds, we can't handle it
-	if (Handle >= EKeys::NUM_TOUCH_KEYS)
+	// if the index is out of bounds, we can't handle it
+	const ETouchIndex::Type TouchIndex = TouchId.GetIndex();
+	if (TouchIndex >= EKeys::NUM_TOUCH_KEYS)
 	{
 		return false;
 	}
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	// update position
-	Touches[Handle].X = TouchLocation.X;
-	Touches[Handle].Y = TouchLocation.Y;
+	Touches[TouchIndex].X = TouchLocation.X;
+	Touches[TouchIndex].Y = TouchLocation.Y;
 
 	// update touched/untouched flag
 	// > 0 means that it's currently held down (anything besides an end message is held down)
-	Touches[Handle].Z = (Type == ETouchType::Ended) ? 0.0f : Force;
+	Touches[TouchIndex].Z = (Type == ETouchType::Ended) ? 0.0f : Force;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	TouchStates[TouchIndex].DeviceId = TouchId.GetDeviceId();
+	TouchStates[TouchIndex].ViewportRelativeLocation = FVector2f(TouchLocation);
+	TouchStates[TouchIndex].Pressure = (Type == ETouchType::Ended) ? 0.0f : Force;
 
 	// hook up KeyState for InputComponent
-	FKeyState& KeyState = KeyStateMap.FindOrAdd(EKeys::TouchKeys[Handle]);
+	FKeyState& KeyState = KeyStateMap.FindOrAdd(EKeys::TouchKeys[TouchIndex]);
+	FTouchState& TouchState = TouchStates[TouchIndex];
 	switch(Type)
 	{
 	case ETouchType::Began:
 		KeyState.EventAccumulator[IE_Pressed].Add(++EventCount);
 		// store current touch location paired with event id
-		TouchEventLocations.Add(EventCount, Touches[Handle]);
+		TouchEventLocations.Add(EventCount, FVector(FVector2D(TouchState.ViewportRelativeLocation), TouchState.Pressure));
 		if (KeyState.bDownPrevious == false)
 		{
 			UWorld* World = GetWorld();
@@ -537,7 +547,7 @@ bool UPlayerInput::InputTouch(const FInputDeviceId DeviceId, const ETouchIndex::
 			{
 				KeyState.EventAccumulator[IE_DoubleClick].Add(++EventCount);
 				// store current touch location paired with event id
-				TouchEventLocations.Add(EventCount, Touches[Handle]);
+				TouchEventLocations.Add(EventCount, FVector(FVector2D(TouchState.ViewportRelativeLocation), TouchState.Pressure));
 			}
 
 			// just went down
@@ -548,13 +558,13 @@ bool UPlayerInput::InputTouch(const FInputDeviceId DeviceId, const ETouchIndex::
 	case ETouchType::Ended:
 		KeyState.EventAccumulator[IE_Released].Add(++EventCount);
 		// store current touch location paired with event id
-		TouchEventLocations.Add(EventCount, Touches[Handle]);
+		TouchEventLocations.Add(EventCount, FVector(FVector2D(TouchState.ViewportRelativeLocation), TouchState.Pressure));
 		break;
 
 	default:
 		KeyState.EventAccumulator[IE_Repeat].Add(++EventCount);
 		// store current touch location paired with event id
-		TouchEventLocations.Add(EventCount, Touches[Handle]);
+		TouchEventLocations.Add(EventCount, FVector(FVector2D(TouchState.ViewportRelativeLocation), TouchState.Pressure));
 		break;
 	}
 
@@ -643,7 +653,8 @@ bool UPlayerInput::InputGesture(
 
 void UPlayerInput::UpdatePinchStartDistance()
 {
-	GestureRecognizer.SetAnchorDistanceSquared(FVector2D(Touches[ETouchIndex::Touch1]), FVector2D(Touches[ETouchIndex::Touch2]));
+	GestureRecognizer.SetAnchorDistanceSquared(FVector2D(TouchStates[ETouchIndex::Touch1].ViewportRelativeLocation),
+		FVector2D(TouchStates[ETouchIndex::Touch2].ViewportRelativeLocation));
 }
 
 bool UPlayerInput::GetAxisProperties(const FKey AxisKey, FInputAxisProperties& OutAxisProperties)
@@ -2347,7 +2358,7 @@ void UPlayerInput::Tick(float DeltaTime)
 	if (GetDefault<UInputSettings>()->bEnableGestureRecognizer)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_PC_GestureRecognition);
-		GestureRecognizer.DetectGestures(Touches, this, DeltaTime);
+		GestureRecognizer.DetectGestures(TouchStates, this, DeltaTime);
 	}
 }
 

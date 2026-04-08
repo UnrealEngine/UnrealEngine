@@ -273,25 +273,24 @@ class UConsole
 	
 	virtual bool InputAxis(FInputDeviceId DevideId, FKey Key, float Delta, float DeltaTime, int32 NumSamples=1, bool bGamepad=false) { return false; };
 
-	UE_DEPRECATED(5.8, "Use the overload that omits TouchpadIndex instead")
+	UE_DEPRECATED(5.8, "Use the overload that uses FTouchId instead")
 	virtual bool InputTouch(const FInputDeviceId DevideId, const uint32 Handle, const ETouchType::Type Type, const FVector2D& TouchLocation, const float Force, const FDateTime DeviceTimestamp, const uint32 TouchpadIndex) final
 	{
-		return InputTouch(DevideId, static_cast<ETouchIndex::Type>(Handle), Type, TouchLocation, Force, DeviceTimestamp.GetTicks());
+		return InputTouch(FTouchId(DevideId, static_cast<ETouchIndex::Type>(Handle)), Type, TouchLocation, Force, DeviceTimestamp.GetTicks());
 	}
 
 	/**
 	 * Allow the console to process a touch event received by the viewport-client.
 	 * If the console uses the event, it should return true.  If true is returned, the viewport-client will not offer it to the next candidate.
 	 * 
-	 * @param	DeviceId - The input device that was touched.
-	 * @param	TouchId - Identifier unique to this ongoing touch (i.e. finger).
+	 * @param	TouchId - Identifier unique to this ongoing touch (i.e. device + finger).
 	 * @param	Type - What kind of touch event this is (see ETouchType).
 	 * @param	TouchLocation - Viewport-relative position of the touch.
 	 * @param	Force - How hard the touch is.
 	 * @param	Timestamp - The timestamp of when this input event was originally polled in the form of CPU cycles.
 	 * @return	True to consume the key event, false to pass it on.
 	 */
-	virtual bool InputTouch(const FInputDeviceId DeviceId, const ETouchIndex::Type TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const float Force, const uint64 Timestamp)
+	virtual bool InputTouch(const FTouchId TouchId, const ETouchType::Type Type, const FVector2D& TouchLocation, const float Force, const uint64 Timestamp)
 	{
 		return false;
 	}

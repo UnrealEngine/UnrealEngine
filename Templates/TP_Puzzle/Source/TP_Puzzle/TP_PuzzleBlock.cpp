@@ -4,7 +4,9 @@
 #include "TP_PuzzleBlockGrid.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/StaticMeshComponent.h"
+#include "Components/PrimitiveComponent.h"
 #include "Engine/StaticMesh.h"
+#include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 
 ATP_PuzzleBlock::ATP_PuzzleBlock()
@@ -38,7 +40,7 @@ ATP_PuzzleBlock::ATP_PuzzleBlock()
 	BlockMesh->SetMaterial(0, ConstructorStatics.BlueMaterial.Get());
 	BlockMesh->SetupAttachment(DummyRoot);
 	BlockMesh->OnClicked.AddDynamic(this, &ATP_PuzzleBlock::BlockClicked);
-	BlockMesh->OnInputTouchBegin.AddDynamic(this, &ATP_PuzzleBlock::OnFingerPressedBlock);
+	BlockMesh->OnTouchBegan.AddDynamic(this, &ATP_PuzzleBlock::OnFingerPressedBlock);
 
 	// Save a pointer to the orange material
 	BaseMaterial = ConstructorStatics.BaseMaterial.Get();
@@ -52,7 +54,7 @@ void ATP_PuzzleBlock::BlockClicked(UPrimitiveComponent* ClickedComp, FKey Button
 }
 
 
-void ATP_PuzzleBlock::OnFingerPressedBlock(ETouchIndex::Type FingerIndex, UPrimitiveComponent* TouchedComponent)
+void ATP_PuzzleBlock::OnFingerPressedBlock(FTouchId, APlayerController*, const FHitResult&, UPrimitiveComponent*)
 {
 	HandleClicked();
 }
