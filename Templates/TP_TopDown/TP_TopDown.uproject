@@ -7,7 +7,11 @@
 		{
 			"Name": "TP_TopDown",
 			"Type": "Runtime",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"AdditionalDependencies": [
+				"UMG",
+				"AIModule"
+			]
 		}
 	],
 	"Plugins": [
@@ -26,5 +30,5 @@
 			"Name": "GameplayStateTree",
 			"Enabled": true
 		}
-	]	
+	]
 }

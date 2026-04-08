@@ -16,11 +16,43 @@
 #include "StrategyUnit.h"
 #include "NavigationSystem.h"
 #include "Engine/OverlapResult.h"
+#include "InputAction.h"
+#include "StrategyTouchControls.h"
+#include "Widgets/Input/SVirtualJoystick.h"
+#include "TP_TopDown.h"
 
 AStrategyPlayerController::AStrategyPlayerController()
 {
 	// mouse cursor should always be shown
 	bShowMouseCursor = true;
+}
+
+void AStrategyPlayerController::BeginPlay()
+{
+	Super::BeginPlay();
+
+	// only spawn touch controls on local player controllers
+	if (IsLocalPlayerController() && ShouldUseTouchControls())
+	{
+		// spawn the mobile controls widget
+		MobileControlsWidget = CreateWidget<UStrategyTouchControls>(this, MobileControlsWidgetClass);
+
+		if (MobileControlsWidget)
+		{
+			// add the controls to the player screen
+			MobileControlsWidget->AddToPlayerScreen(0);
+
+			// set the PC pointer on the mobile controls widget
+			MobileControlsWidget->SetPlayerController(this);
+
+		} else {
+
+			UE_LOG(LogTP_TopDown, Error, TEXT("Could not spawn mobile controls widget."));
+
+		}
+
+	}
+
 }
 
 void AStrategyPlayerController::SetupInputComponent()
@@ -36,14 +68,13 @@ void AStrategyPlayerController::SetupInputComponent()
 			// choose the context based on the input mode
 			UInputMappingContext* ChosenContext = nullptr;
 
-			switch (InputMode)
+			if (ShouldUseTouchControls())
 			{
-			case SIM_Mouse:
-				ChosenContext = MouseMappingContext;
-				break;
-			case SIM_Touch:
 				ChosenContext = TouchMappingContext;
-				break;
+			}
+			else
+			{
+				ChosenContext = MouseMappingContext;
 			}
 
 			Subsystem->AddMappingContext(ChosenContext, 0);
@@ -65,22 +96,20 @@ void AStrategyPlayerController::SetupInputComponent()
 
 			EnhancedInputComponent->BindAction(SelectClickAction, ETriggerEvent::Completed, this, &AStrategyPlayerController::SelectClick);
 
-			EnhancedInputComponent->BindAction(SelectionModifierAction, ETriggerEvent::Triggered, this, &AStrategyPlayerController::SelectionModifier);
-			EnhancedInputComponent->BindAction(SelectionModifierAction, ETriggerEvent::Completed, this, &AStrategyPlayerController::SelectionModifier);
-			EnhancedInputComponent->BindAction(SelectionModifierAction, ETriggerEvent::Canceled, this, &AStrategyPlayerController::SelectionModifier);
+			EnhancedInputComponent->BindAction(SelectClickAdditiveAction, ETriggerEvent::Completed, this, &AStrategyPlayerController::SelectClickAdditive);
+
+			EnhancedInputComponent->BindAction(SelectAllDoubleClickAction, ETriggerEvent::Completed, this, &AStrategyPlayerController::SelectAllDoubleClick);
 
 			EnhancedInputComponent->BindAction(InteractHoldAction, ETriggerEvent::Started, this, &AStrategyPlayerController::InteractHoldStarted);
 			EnhancedInputComponent->BindAction(InteractHoldAction, ETriggerEvent::Triggered, this, &AStrategyPlayerController::InteractHoldTriggered);
 
-			EnhancedInputComponent->BindAction(InteractClickAction, ETriggerEvent::Started, this, &AStrategyPlayerController::InteractClickStarted);
-			EnhancedInputComponent->BindAction(InteractClickAction, ETriggerEvent::Completed, this, &AStrategyPlayerController::InteractClickCompleted);
+			EnhancedInputComponent->BindAction(InteractClickAction, ETriggerEvent::Completed, this, &AStrategyPlayerController::InteractClick);
 
 			// Touch Interaction
 			EnhancedInputComponent->BindAction(TouchPrimaryHoldAction, ETriggerEvent::Started, this, &AStrategyPlayerController::TouchPrimaryHoldStarted);
 			EnhancedInputComponent->BindAction(TouchPrimaryHoldAction, ETriggerEvent::Triggered, this, &AStrategyPlayerController::TouchPrimaryHoldTriggered);
 			EnhancedInputComponent->BindAction(TouchPrimaryHoldAction, ETriggerEvent::Completed, this, &AStrategyPlayerController::TouchPrimaryHoldCompleted);
 
-			EnhancedInputComponent->BindAction(TouchSecondaryAction, ETriggerEvent::Started, this, &AStrategyPlayerController::TouchSecondaryStarted);
 			EnhancedInputComponent->BindAction(TouchSecondaryAction, ETriggerEvent::Triggered, this, &AStrategyPlayerController::TouchSecondaryTriggered);
 			EnhancedInputComponent->BindAction(TouchSecondaryAction, ETriggerEvent::Completed, this, &AStrategyPlayerController::TouchSecondaryCompleted);
 			EnhancedInputComponent->BindAction(TouchSecondaryAction, ETriggerEvent::Canceled, this, &AStrategyPlayerController::TouchSecondaryCompleted);
@@ -94,15 +123,21 @@ void AStrategyPlayerController::OnPossess(APawn* InPawn)
 	Super::OnPossess(InPawn);
 
 	// ensure we have the right pawn type
-	ControlledPawn = Cast<AStrategyPawn>(InPawn);
-	check(ControlledPawn);
+	ControlledCameraPawn = Cast<AStrategyPawn>(InPawn);
+	check(ControlledCameraPawn);
 
 	// set the zoom level from the pawn's camera
-	DefaultZoom = CameraZoom = ControlledPawn->GetCamera()->OrthoWidth;
+	DefaultZoom = CameraZoom = ControlledCameraPawn->GetCamera()->OrthoWidth;
 
 	// cast the HUD pointer
 	StrategyHUD = Cast<AStrategyHUD>(GetHUD());
 	check(StrategyHUD);
+
+	// if we have a touch controls widget, sync the camera zoom
+	if (MobileControlsWidget)
+	{
+		MobileControlsWidget->BP_SetZoomPercentage(GetDefaultZoomPercentage());
+	}
 }
 
 void AStrategyPlayerController::DragSelectUnits(const TArray<AStrategyUnit*>& Units)
@@ -111,7 +146,7 @@ void AStrategyPlayerController::DragSelectUnits(const TArray<AStrategyUnit*>& Un
 	if (Units.Num() > 0)
 	{
 		// ensure any previous units are deselected
-		DoDeselectAllCommand();
+		DoDeselectAllUnitsCommand();
 
 		// select each new unit
 		for (AStrategyUnit* CurrentUnit : Units)
@@ -130,7 +165,7 @@ void AStrategyPlayerController::DragSelectUnits(const TArray<AStrategyUnit*>& Un
 		// release any currently selected units since nothing is on the box
 		if (ControlledUnits.Num() > 0)
 		{
-			DoDeselectAllCommand();
+			DoDeselectAllUnitsCommand();
 		}
 
 	}
@@ -139,6 +174,18 @@ void AStrategyPlayerController::DragSelectUnits(const TArray<AStrategyUnit*>& Un
 const TArray<AStrategyUnit*>& AStrategyPlayerController::GetSelectedUnits()
 {
 	return ControlledUnits;
+}
+
+float AStrategyPlayerController::GetDefaultZoomPercentage() const
+{
+	float ZoomPct = (DefaultZoom - MinZoomLevel) / (MaxZoomLevel - MinZoomLevel);
+	return FMath::Clamp(ZoomPct, 0.0f, 1.0f);
+}
+
+bool AStrategyPlayerController::ShouldUseTouchControls() const
+{
+	// are we on a mobile platform? Should we force touch?
+	return SVirtualJoystick::ShouldDisplayTouchInterface() || bForceTouchControls;
 }
 
 void AStrategyPlayerController::MoveCamera(const FInputActionValue& Value)
@@ -151,62 +198,49 @@ void AStrategyPlayerController::MoveCamera(const FInputActionValue& Value)
 
 	// get the right input component vector
 	FRotator RightRot = GetControlRotation();
-	ForwardRot.Pitch = 0.0f;
-	ForwardRot.Roll = 0.0f;
+	RightRot.Pitch = 0.0f;
+	RightRot.Roll = 0.0f;
 
 	// add the forward input
-	ControlledPawn->AddMovementInput(ForwardRot.RotateVector(FVector::ForwardVector), InputVector.X + InputVector.Y);
+	if (ControlledCameraPawn)
+	{
+		ControlledCameraPawn->AddMovementInput(ForwardRot.RotateVector(FVector::ForwardVector), InputVector.X + InputVector.Y);
 
-	// add the right input
-	ControlledPawn->AddMovementInput(RightRot.RotateVector(FVector::RightVector), InputVector.X - InputVector.Y);
-
+		// add the right input
+		ControlledCameraPawn->AddMovementInput(RightRot.RotateVector(FVector::RightVector), InputVector.X - InputVector.Y);
+	}
 }
 
 void AStrategyPlayerController::ZoomCamera(const FInputActionValue& Value)
 {
-	// scale the input and subtract from the current zoom level
-	float ZoomLevel = CameraZoom - (Value.Get<float>() * ZoomScaling);
-
-	// clamp to min/max zoom levels
-	CameraZoom = FMath::Clamp(ZoomLevel, MinZoomLevel, MaxZoomLevel);
-
-	// update the pawn's camera
-	ControlledPawn->SetZoomModifier(CameraZoom);
-
+	DoCameraModifyZoomCommand(Value.Get<float>() * ZoomScaling);
 }
 
 void AStrategyPlayerController::ResetCamera(const FInputActionValue& Value)
 {
-	// reset zoom level to its initial value
-	CameraZoom = DefaultZoom;
-
-	// update the pawn's camera
-	ControlledPawn->SetZoomModifier(DefaultZoom);
-
+	DoCameraResetZoomCommand();
 }
 
 void AStrategyPlayerController::SelectHoldStarted(const FInputActionValue& Value)
 {
-	// save the selection start position
-	StartingSelectionPosition = GetMouseLocation();
+	// save the box selection start position
+	StartingBoxSelectionPosition = GetMouseLocationForPlayer();
 
 }
 
 void AStrategyPlayerController::SelectHoldTriggered(const FInputActionValue& Value)
 {
-
 	// get the current mouse position
-	FVector2D SelectionPosition = GetMouseLocation();
+	FVector2D SelectionPosition = GetMouseLocationForPlayer();
 
 	// calculate the size of the selection box
-	FVector2D SelectionSize = SelectionPosition - StartingSelectionPosition;
+	FVector2D SelectionSize = SelectionPosition - StartingBoxSelectionPosition;
 
 	// update the selection box on the HUD
 	if (StrategyHUD)
 	{
-		StrategyHUD->DragSelectUpdate(StartingSelectionPosition, SelectionSize, SelectionPosition, true);
-	}
-	
+		StrategyHUD->DragSelectUpdate(StartingBoxSelectionPosition, SelectionSize, SelectionPosition, true);
+	}	
 }
 
 void AStrategyPlayerController::SelectHoldCompleted(const FInputActionValue& Value)
@@ -220,457 +254,315 @@ void AStrategyPlayerController::SelectHoldCompleted(const FInputActionValue& Val
 
 void AStrategyPlayerController::SelectClick(const FInputActionValue& Value)
 {
+	// get the cursor location
+	FVector CursorLocation;
 
-	if (GetLocationUnderCursor(CachedSelection))
+	if (GetLocationUnderCursor(CursorLocation))
 	{
-		DoSelectionCommand();
+		// select at the cursor
+		DoSelectCommand(CursorLocation, false);
 	}
 }
 
-void AStrategyPlayerController::SelectionModifier(const FInputActionValue& Value)
+void AStrategyPlayerController::SelectClickAdditive(const FInputActionValue& Value)
 {
+	// get the cursor location
+	FVector CursorLocation;
 
-	// update the selection modifier flag
-	bSelectionModifier = Value.Get<bool>();
+	if (GetLocationUnderCursor(CursorLocation))
+	{
+		// additive select at the cursor
+		DoSelectCommand(CursorLocation, true);
+	}
+}
+
+void AStrategyPlayerController::SelectAllDoubleClick(const FInputActionValue& Value)
+{
+	DoSelectAllUnitsOnScreenCommand();
 }
 
 void AStrategyPlayerController::InteractHoldStarted(const FInputActionValue& Value)
 {
 
 	// save the starting interaction position
-	StartingInteractionPosition = GetMouseLocation();
+	StartingDragScrollPosition = GetMouseLocationForPlayer();
 }
 
 void AStrategyPlayerController::InteractHoldTriggered(const FInputActionValue& Value)
 {
-
 	// do a drag scroll 
-	DoDragScrollCommand();
+	DoCameraDragScrollCommand(GetMouseLocationForPlayer());
 }
 
-void AStrategyPlayerController::InteractClickStarted(const FInputActionValue& Value)
+void AStrategyPlayerController::InteractClick(const FInputActionValue& Value)
 {
+	// get the cursor location
+	FVector CursorLocation;
 
-	// reset the interaction flag
-	ResetInteraction();
-}
-
-void AStrategyPlayerController::InteractClickCompleted(const FInputActionValue& Value)
-{
-
-	// do we have any units in the control list and a valid interaction location under the cursor?
-	if (ControlledUnits.Num() > 0 && GetLocationUnderCursor(CachedInteraction))
+	// do we have a valid interaction location under the cursor?
+	if (GetLocationUnderCursor(CursorLocation))
 	{
-		// is double tap select all active?
-		if (bDoubleTapActive)
-		{
-			// release double tap select all
-			bDoubleTapActive = false;
-
-		}
-		else
-		{
-
-			// move the selected units to the target location
-			DoMoveUnitsCommand();
-
-		}
+		// move the selected units to the target location
+		DoMoveUnitsCommand(CursorLocation);
 	}
 }
 
 void AStrategyPlayerController::TouchPrimaryHoldStarted(const FInputActionValue& Value)
 {
-	// save the tap press time
-	LastTapPressTime = GetWorld()->GetRealTimeSeconds();
+	// save the camera drag screen coords
+	StartingDragScrollPosition = Value.Get<FVector2D>();
 
-	// save the starting interaction position
-	StartingInteractionPosition = Value.Get<FVector2D>();
+	
 }
 
-void AStrategyPlayerController::TouchPrimaryHoldTriggered(const FInputActionValue& Value)
+void AStrategyPlayerController::TouchPrimaryHoldTriggered(const FInputActionInstance& Instance)
 {
-	// is this touch longer than a tap?
-	if ((GetWorld()->GetRealTimeSeconds() - LastTapPressTime) > TouchTapMaxAllowedTime)
+	FVector2D InputVector = Instance.GetValue().Get<FVector2D>();
+
+	// update the box select start position
+	StartingBoxSelectionPosition = InputVector;
+
+	if (Instance.GetElapsedTime() > TouchDragScrollHoldTime)
 	{
-		// if we're not doing a box select, do a drag scroll
-		if (!bSelectionModifier)
-		{
-			DoDragScrollCommand();
-		}
+		DoCameraDragScrollCommand(InputVector);
+
+		// save the game time
+		LastTouchDragScrollTime = GetWorld()->GetTimeSeconds();
 	}
 }
 
 void AStrategyPlayerController::TouchPrimaryHoldCompleted(const FInputActionValue& Value)
 {
-	// check if we're doing a tap or double tap.
-	// we have to do this manually because EnhancedInput tap triggers work differently on touch inputs
-	bool bTapped = false;
-	bool bDoubleTapped = false;
-
-	CheckTouchTap(bTapped, bDoubleTapped);
-
-	// do we have a double tap?
-	if (bTapped)
+	// ensure we don't trigger a tap input right after we finish a drag scroll
+	if (GetWorld()->GetTimeSeconds() - LastTouchDragScrollTime > 0.1f)
 	{
-		if (bDoubleTapped)
+		// get the touch location in world space
+		FVector TouchLocation = ProjectTouchPointToWorldSpace();
+
+		// try to do a select command
+		if (!DoSelectCommand(TouchLocation, true))
 		{
-			// ensure are we not doing a box select
-			if (!bSelectionModifier)
-			{
-				// depending on the double tap toggle, select or deselect all units
-				if (bDoubleTapActive)
-				{
-					DoDeselectAllCommand();
-				}
-				else
-				{
-					DoSelectAllOnScreenCommand();
-				}
-
-				// toggle the double tap flag
-				bDoubleTapActive = !bDoubleTapActive;
-			}
+			// if nothing was selected, do a move units command instead
+			DoMoveUnitsCommand(TouchLocation);
 		}
-
-	// no double tap, handle this touch input normally
 	}
-	else
-	{
-
-		// ensure we're not already box selecting, or were just box selecting
-		if (!(bSelectionModifier || (GetWorld()->GetRealTimeSeconds() - LastBoxSelectTime) < TouchTapMaxAllowedTime))
-		{
-			// project the touch location and cache the selection point
-			CachedInteraction = CachedSelection = ProjectTouchPointToWorldSpace();
-
-			// do a selection action with the cached location
-			DoSelectionCommand();
-		}
-
-	}
-
-}
-
-void AStrategyPlayerController::TouchSecondaryStarted(const FInputActionValue& Value)
-{
-
-	// raise the selection modifier flag
-	bSelectionModifier = true;
-
-	// save the starting position for the second finger
-	StartingSecondFingerPosition = Value.Get<FVector2D>();
 }
 
 void AStrategyPlayerController::TouchSecondaryTriggered(const FInputActionValue& Value)
 {
-	// update the current position for the second finger
-	CurrentSecondFingerPosition = Value.Get<FVector2D>();
+	// get the touch 2 screen coords
+	FVector2D SelectionPosition = Value.Get<FVector2D>();
 
-	// are we box selecting, and the finger has moved enough on the touchscreen?
-	if (bSelectionModifier && !StartingSecondFingerPosition.Equals(CurrentSecondFingerPosition, 10.0f))
+	// calculate the size of the selection box
+	FVector2D SelectionSize = SelectionPosition - StartingBoxSelectionPosition;
+
+	// update the selection box on the HUD
+	if (StrategyHUD)
 	{
-		// update the current interaction position
-		CurrentInteractionPosition = CurrentSecondFingerPosition;
-
-		// update the selection box on the HUD
-		if (StrategyHUD)
-		{
-			const FVector2D DragSize = CurrentSecondFingerPosition - StartingSecondFingerPosition;
-
-			StrategyHUD->DragSelectUpdate(StartingInteractionPosition, DragSize, CurrentSecondFingerPosition, true);
-		}
+		StrategyHUD->DragSelectUpdate(StartingBoxSelectionPosition, SelectionSize, SelectionPosition, true);
 	}
+		
 }
 
 void AStrategyPlayerController::TouchSecondaryCompleted(const FInputActionValue& Value)
 {
-
-	// lower the selection modifier flag
-	bSelectionModifier = false;
-
-	// save the last box selection time
-	LastBoxSelectTime = GetWorld()->GetRealTimeSeconds();
-
-	// hide the selection box on the HUD
 	if (StrategyHUD)
 	{
+		// hide the selection box
 		StrategyHUD->DragSelectUpdate(FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector, false);
 	}
 }
 
-void AStrategyPlayerController::DoSelectionCommand()
+bool AStrategyPlayerController::DoSelectCommand(const FVector& SelectLocation, bool bAdditiveSelection)
 {
+	// deselect any units unless this is an additive selection
+	if (!bAdditiveSelection)
+	{
+		DoDeselectAllUnitsCommand();
+	}
 
-	// do a sphere sweep to look for actors to select
-	FHitResult OutHit;
+	// do an overlap test at the cursor location
+	TArray<FOverlapResult> OutOverlaps;
 
-	const FVector Start = CachedSelection;
-	const FVector End = Start + FVector::UpVector * 350.0f;
-
-	FCollisionShape InteractionSphere;
-	InteractionSphere.SetSphere(InteractionRadius);
+	FCollisionShape CollisionSphere;
+	CollisionSphere.SetSphere(SelectionRadius);
 
 	FCollisionObjectQueryParams ObjectParams;
 	ObjectParams.AddObjectTypesToQuery(ECC_Pawn);
 
 	FCollisionQueryParams QueryParams;
-	QueryParams.AddIgnoredActor(this);
-	QueryParams.AddIgnoredActor(GetPawn());
-	QueryParams.bTraceComplex = true;
 
-	GetWorld()->SweepSingleByObjectType(OutHit, Start, End, FQuat::Identity, ObjectParams, InteractionSphere, QueryParams);
-
-	// if we're using the mouse and are not holding the selection modifier key, deselect any units first
-	if (InputMode == SIM_Mouse && !bSelectionModifier)
+	if (GetWorld()->OverlapMultiByObjectType(OutOverlaps, SelectLocation, FQuat::Identity, ObjectParams, CollisionSphere, QueryParams))
 	{
-
-		DoDeselectAllCommand();
-	}
-
-	// did we hit a unit?
-	if (OutHit.bBlockingHit)
-	{
-
-		// update the target unit
-		TargetUnit = Cast<AStrategyUnit>(OutHit.GetActor());
-
-		if (TargetUnit)
+		// find the first unit we've overlapped
+		for (const FOverlapResult& CurrentOverlap : OutOverlaps)
 		{
-
-			// is the unit already in the controlled list?
-			if (ControlledUnits.Contains(TargetUnit))
+			if (AStrategyUnit* CurrentUnit = Cast<AStrategyUnit>(CurrentOverlap.GetActor()))
 			{
-
-				// remove the units from the controlled list
-				ControlledUnits.Remove(TargetUnit);
-
-				// tell the unit it's been deselected
-				TargetUnit->UnitDeselected();
-
-			}
-			else
-			{
-
-				// add the unit to the controlled list
-				ControlledUnits.Add(TargetUnit);
-
-				// tell the unit it's been selected
-				TargetUnit->UnitSelected();
-
-			}
-		}
-
-	}
-	else
-	{
-
-		// are we using touch input?
-		if (InputMode == SIM_Touch)
-		{
-			// move all selected units to the target location
-			DoMoveUnitsCommand();
-		}
-
-	}
-}
-
-void AStrategyPlayerController::DoSelectAllOnScreenCommand()
-{
-
-	// find all NPCs currently on screen
-	TArray<AActor*> FoundActors;
-	UGameplayStatics::GetAllActorsOfClass(GetWorld(), AStrategyUnit::StaticClass(), FoundActors);
-
-	// process each actor found
-	for (AActor* CurrentActor : FoundActors)
-	{
-		// cast back to our unit class
-		if (AStrategyUnit* CurrentUnit = Cast<AStrategyUnit>(CurrentActor))
-		{
-			// has the actor been recently rendered?
-			if (CurrentActor->WasRecentlyRendered(0.2f))
-			{
-
-				// is the actor not on our controlled units list?
-				if (!ControlledUnits.Contains(CurrentUnit))
+				// is this unit already selected?
+				if (ControlledUnits.Contains(CurrentUnit))
 				{
-					// add it to the controlled units list
+					// deselect the unit
+					ControlledUnits.Remove(CurrentUnit);
+
+					CurrentUnit->UnitDeselected();
+				}
+				else
+				{
+					// select the unit
 					ControlledUnits.Add(CurrentUnit);
 
-					// notify it of selection
 					CurrentUnit->UnitSelected();
 				}
+
+				// found a unit
+				return true;
 			}
-		}		
+		}
 	}
 
+	// didn't find a unit
+	return false;
 }
 
-void AStrategyPlayerController::DoDeselectAllCommand()
+void AStrategyPlayerController::DoSelectAllUnitsOnScreenCommand()
 {
+	// get all units on the level
+	TArray<AActor*> Units;
 
-	// tell each controlled unit it's been deselected
+	UGameplayStatics::GetAllActorsOfClass(this, AStrategyUnit::StaticClass(), Units);
+
+	// process each unit
+	for (AActor* CurrentActor : Units)
+	{
+		if (AStrategyUnit* CurrentUnit = Cast<AStrategyUnit>(CurrentActor))
+		{
+			// is the unit is not already selected, and is on screen?
+			if (!ControlledUnits.Contains(CurrentUnit) && CurrentUnit->WasRecentlyRendered(0.2f))
+			{
+				// select the unit
+				ControlledUnits.Add(CurrentUnit);
+
+				CurrentUnit->UnitSelected();
+			}
+		}
+		
+	}
+}
+
+void AStrategyPlayerController::DoDeselectAllUnitsCommand()
+{
+	// deselect each unit
 	for (AStrategyUnit* CurrentUnit : ControlledUnits)
 	{
-		// ensure the unit hasn't been destroyed
 		if (IsValid(CurrentUnit))
 		{
-
 			CurrentUnit->UnitDeselected();
 		}
 	}
 
-	// clear the controlled units list
+	// clear the selection list
 	ControlledUnits.Empty();
 }
 
-void AStrategyPlayerController::DoDragScrollCommand()
+void AStrategyPlayerController::DoToggleSelectAllUnitsCommand()
 {
-
-	// choose the cursor position based on the input mode
-	FVector2D WorkingPosition;
-	
-	if (InputMode == EStrategyInputMode::SIM_Mouse)
+	// do we have units selected?
+	if (ControlledUnits.Num() > 0)
 	{
+		// deselect all units
+		DoDeselectAllUnitsCommand();
+	}
+	else
+	{
+		// select all units on screen
+		DoSelectAllUnitsOnScreenCommand();
+	}
+}
 
-		// read the mouse position
-		bool bResult = GetMousePosition(WorkingPosition.X, WorkingPosition.Y);
+void AStrategyPlayerController::DoCameraDragScrollCommand(const FVector2D& CurrentCursorPosition)
+{
+	// subtract the starting position from the cursor to find the on-screen movement delta
+	FVector2D MoveDelta = StartingDragScrollPosition - CurrentCursorPosition;
+
+	// rotate the movement delta to match the isometric perspective
+	const FRotator IsoRotation(0.0f, -45.0f, 0.0f);
+
+	FVector RotatedDelta = IsoRotation.RotateVector(FVector(MoveDelta.X, MoveDelta.Y, 0.0f));
+
+	// apply drag
+	RotatedDelta *= DragMultiplier;
+
+	// apply the offset to the camera pawn
+	if (ControlledCameraPawn)
+	{
+		ControlledCameraPawn->AddActorWorldOffset(RotatedDelta);
+	}
+}
+
+void AStrategyPlayerController::DoMoveUnitsCommand(const FVector& GoalLocation)
+{
+	if (ControlledUnits.Num() > 0)
+	{
+		// find the closest unit to the goal
+		AStrategyUnit* ClosestUnit = GetClosestSelectedUnitToLocation(GoalLocation);
+
+		// tell each unit to move to the location
+		for (AStrategyUnit* CurrentUnit : ControlledUnits)
+		{
+			if (IsValid(CurrentUnit))
+			{
+				CurrentUnit->MoveToLocation(GoalLocation, CurrentUnit == ClosestUnit, ControlledUnits);
+			}
+		}
+
+		// show positive cursor feedback
+		BP_CursorFeedback(GoalLocation, true);
 
 	}
 	else
 	{
-
-		// read the touch 1 position
-		bool bPressed;
-		GetInputTouchState(ETouchIndex::Touch1, WorkingPosition.X, WorkingPosition.Y, bPressed);
-
+		// no units selected, so just show negative cursor feedback
+		BP_CursorFeedback(GoalLocation, false);
 	}
-
-	// find the difference between the starting interaction position and current coords
-	const FVector2D InteractionDelta = StartingInteractionPosition - WorkingPosition;
-
-	const FRotator CameraRot(0.0f, -45.0f, 0.0f);
-
-	// rotate and scale the interaction delta
-	const FVector ScrollDelta = CameraRot.RotateVector(FVector(InteractionDelta.X, InteractionDelta.Y, 0.0f)) * DragMultiplier;
-
-	// apply the world offset to the controlled pawn
-	ControlledPawn->AddActorWorldOffset(ScrollDelta);
 }
 
-void AStrategyPlayerController::DoMoveUnitsCommand()
+void AStrategyPlayerController::DoCameraModifyZoomCommand(float ZoomDelta)
 {
+	// add the delta
+	CameraZoom += ZoomDelta;
 
-	// set the movement goal
-	FVector CurrentMoveGoal;
+	// clamp between min and max
+	CameraZoom = FMath::Clamp(CameraZoom, MinZoomLevel, MaxZoomLevel);
 
-	if (InputMode == EStrategyInputMode::SIM_Mouse)
+	// set the zoom on the camera pawn
+	if (ControlledCameraPawn)
 	{
-
-		// set the cached interaction point as our move goal
-		CurrentMoveGoal = CachedInteraction;
-
+		ControlledCameraPawn->SetZoomModifier(CameraZoom);
 	}
-	else
-	{
-
-		// set the cached selection as our move goal
-		CurrentMoveGoal = CachedSelection;
-
-	}
-
-	// get the closest selected unit to the move goal. This will be our lead unit
-	AStrategyUnit* Closest = GetClosestSelectedUnitToLocation(CurrentMoveGoal);
-
-	// this will be set to true if any of the move requests fail
-	bool bInteractionFailed = false;
-
-	// process each unit in the controlled list
-	for (AStrategyUnit* CurrentUnit : ControlledUnits)
-	{
-		if (IsValid(CurrentUnit))
-		{
-
-			// stop the unit
-			CurrentUnit->StopMoving();
-
-			// move the lead unit to the goal, all other units to random navigable points around it
-			FVector MoveGoal = CurrentMoveGoal;
-
-			if (CurrentUnit != Closest)
-			{
-
-				UNavigationSystemV1::K2_GetRandomLocationInNavigableRadius(GetWorld(), CurrentMoveGoal, MoveGoal, InteractionRadius * 0.66f);
-			}
-
-			// subscribe to the unit's move completed delegate
-			CurrentUnit->OnMoveCompleted.AddDynamic(this, &AStrategyPlayerController::OnMoveCompleted);
-
-			// set up movement to the goal location
-			if (!CurrentUnit->MoveToLocation(MoveGoal, InteractionRadius * 0.66f))
-			{
-				// the move request failed, so flag it
-				bInteractionFailed = true;
-			}
-		}
-
-	}
-
-	// play the cursor feedback depending on whether our move succeeded or not
-	BP_CursorFeedback(CachedInteraction, !bInteractionFailed);
-
 }
 
-void AStrategyPlayerController::OnMoveCompleted(AStrategyUnit* MovedUnit)
+void AStrategyPlayerController::DoCameraResetZoomCommand()
 {
-	// is the unit valid?
-	if (IsValid(MovedUnit))
+	// reset to default zoom
+	CameraZoom = DefaultZoom;
+
+	// set the zoom on the camera pawn
+	if (ControlledCameraPawn)
 	{
-		// unsubscribe from the delegate
-		MovedUnit->OnMoveCompleted.RemoveDynamic(this, &AStrategyPlayerController::OnMoveCompleted);
-		
-		// skip if interactions are locked
-		if (!bAllowInteraction)
-		{
-			return;
-		}
+		ControlledCameraPawn->SetZoomModifier(CameraZoom);
+	}
+}
 
-		// disallow additional interactions until we reset
-		bAllowInteraction = false;
+void AStrategyPlayerController::DoCameraSetZoomPercentageCommand(float Percentage)
+{
+	// lerp between min and max zoom
+	CameraZoom = FMath::Lerp(MinZoomLevel, MaxZoomLevel, FMath::Clamp(Percentage, 0.0f, 1.0f));
 
-		// is the unit close enough to the cached interaction location?
-		if(FVector::Dist2D(CachedInteraction, MovedUnit->GetActorLocation()) < InteractionRadius)
-		{
-
-			// do an overlap test to find nearby interactive objects
-			TArray<FOverlapResult> OutOverlaps;
-
-			FCollisionShape CollisionSphere;
-			CollisionSphere.SetSphere(InteractionRadius);
-
-			FCollisionObjectQueryParams ObjectParams;
-			ObjectParams.AddObjectTypesToQuery(ECC_WorldDynamic);
-			
-			FCollisionQueryParams QueryParams;
-
-			QueryParams.AddIgnoredActor(MovedUnit);
-
-			for(const AStrategyUnit* CurSelected : ControlledUnits)
-			{
-				QueryParams.AddIgnoredActor(CurSelected);
-			}
-
-			if (GetWorld()->OverlapMultiByObjectType(OutOverlaps, CachedInteraction, FQuat::Identity, ObjectParams, CollisionSphere, QueryParams))
-			{
-				for (const FOverlapResult& CurrentOverlap : OutOverlaps)
-				{
-					if (AStrategyUnit* CurrentUnit = Cast<AStrategyUnit>(CurrentOverlap.GetActor()))
-					{
-						CurrentUnit->Interact(MovedUnit);
-					}
-				}
-			}
-		}
+	// set the zoom on the camera pawn
+	if (ControlledCameraPawn)
+	{
+		ControlledCameraPawn->SetZoomModifier(CameraZoom);
 	}
 }
 
@@ -683,7 +575,7 @@ AStrategyUnit* AStrategyPlayerController::GetClosestSelectedUnitToLocation(FVect
 	// process each unit on the list
 	for (AStrategyUnit* CurrentUnit : ControlledUnits)
 	{
-		if (CurrentUnit != nullptr)
+		if (IsValid(CurrentUnit))
 		{
 			// have we selected a unit already?
 			if (OutUnit != nullptr)
@@ -717,7 +609,7 @@ AStrategyUnit* AStrategyPlayerController::GetClosestSelectedUnitToLocation(FVect
 	return OutUnit;
 }
 
-FVector2D AStrategyPlayerController::GetMouseLocation()
+FVector2D AStrategyPlayerController::GetMouseLocationForPlayer()
 {
 	// attempt to get the mouse position from this PC
 	float MouseX, MouseY;
@@ -736,7 +628,24 @@ bool AStrategyPlayerController::GetLocationUnderCursor(FVector& Location)
 	// trace the visibility channel at the cursor location
 	FHitResult OutHit;
 
-	GetHitResultUnderCursorByChannel(SelectionTraceChannel, true, OutHit);
+	GetHitResultUnderCursorByChannel(SelectionTraceChannel, false, OutHit);
+
+	// if there was a blocking hit, return the hit location
+	if (OutHit.bBlockingHit)
+	{
+		Location = OutHit.Location;
+		return true;
+	}
+
+	return OutHit.bBlockingHit;
+}
+
+bool AStrategyPlayerController::GetLocationUnderFinger(FVector& Location)
+{
+	// trace the visibility channel at Touch 1 location
+	FHitResult OutHit;
+
+	GetHitResultUnderFingerByChannel(ETouchIndex::Touch1, SelectionTraceChannel, false, OutHit);
 
 	// if there was a blocking hit, return the hit location
 	if (OutHit.bBlockingHit)
@@ -762,56 +671,23 @@ FVector AStrategyPlayerController::ProjectTouchPointToWorldSpace()
 	// deproject the coords into world space
 	if (DeprojectScreenPositionToWorld(TouchX, TouchY, WorldLocation, WorldDirection))
 	{
+		// run a line trace down the camera
+		FHitResult OutHit;
+
+		GetWorld()->LineTraceSingleByChannel(OutHit, WorldLocation, WorldLocation + WorldDirection * 10000.0f, ECC_Visibility);
+
+		// if we hit something, return the impact point
+		if (OutHit.bBlockingHit)
+		{
+			return OutHit.ImpactPoint;
+		}
+		
+
 		// intersect with a horizontal plane and return the resulting point
 		const FPlane IntersectPlane(FVector::ZeroVector, FVector::UpVector);
-
 		return FMath::LinePlaneIntersection(WorldLocation, WorldLocation + (WorldDirection * 100000.0f), IntersectPlane);
 	}
 
 	// failed to deproject, return a zero vector
 	return FVector::ZeroVector;
-}
-
-void AStrategyPlayerController::ResetInteraction()
-{
-	bAllowInteraction = true;
-}
-
-void AStrategyPlayerController::CheckTouchTap(bool& bTapped, bool& bDoubleTapped)
-{
-	// get the current game time
-	const float GameTime = GetWorld()->GetRealTimeSeconds();
-
-	// if the player released touch before the max allowed time since press, we have a tap
-	bTapped = (GameTime - LastTapPressTime) < TouchTapMaxAllowedTime;
-
-	if (bTapped)
-	{
-		// we have a double tap if another tap happened before the last release time
-		if ((GameTime - LastTapReleaseTime) < TouchDoubleTapMaxAllowedTime)
-		{
-			// increase the tap counter
-			++TapCount;
-
-		}
-		else
-		{
-
-			// reset the tap counter
-			TapCount = 0;
-		}
-
-	}
-	else
-	{
-
-		// reset the tap counter
-		TapCount = 0;
-	}
-
-	// we have a double tap if the tap count is not zero
-	bDoubleTapped = TapCount >= 1;
-
-	// save the tap release time
-	LastTapReleaseTime = GameTime;
 }
