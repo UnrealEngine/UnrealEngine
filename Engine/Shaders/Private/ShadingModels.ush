@@ -1061,6 +1061,78 @@ FDirectLighting PreintegratedSkinBxDF( FGBufferData GBuffer, half3 N, half3 V, F
 	return Lighting;
 }
 
+#if SUBSTRATE_ENABLED
+
+#include "Substrate/SubstrateToonBSDF.ush"
+
+// Mobile tech debt: adding support to legacy BxDF for now to not have to convert mobile to Substrate fully yet.
+FDirectLighting ToonBxDF(FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms ShadowTerms)
+{
+	const bool bThisPassAppliesDiffuseRamp = true;
+#if SUPPORTS_ANISOTROPIC_MATERIALS
+	bool bHasAnisotropy = HasAnisotropy(GBuffer.SelectiveOutputMask);
+#else
+	bool bHasAnisotropy = false;
+#endif
+	const bool bIsRect = IsRectLight(AreaLight);
+	//Context.VoH = bIsRect ? Context.NoV : Context.VoH;
+
+	BxDFContext Context;
+	float NoV, VoH, NoH;
+	BRANCH
+		if (bHasAnisotropy)
+		{
+			half3 X = GBuffer.WorldTangent;
+			half3 Y = normalize(cross(N, X));
+			Init(Context, N, X, Y, V, AreaLight.SpecularL);
+
+			NoV = Context.NoV;
+			VoH = Context.VoH;
+			NoH = Context.NoH;
+		}
+		else
+		{
+			Init(Context, N, V, AreaLight.SpecularL);
+
+			NoV = Context.NoV;
+			VoH = Context.VoH;
+			NoH = Context.NoH;
+
+			SphereMaxNoH(Context, AreaLight.SphereSinAlpha, true);
+		}
+
+	float3 DiffuseColor = GBuffer.DiffuseColor;
+	float3 SpecularColor = GBuffer.SpecularColor;
+	float  Roughness = GBuffer.Roughness;
+	float2 ToonPatternUVs = 0.0f;
+	float ToonProfileId = 0.0f;
+	UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), ToonPatternUVs, ToonProfileId);
+
+	float	Anisotropy = GBuffer.Anisotropy;
+	float3	Emissive = 0;
+
+	FSubstrateEvaluateToonResult ToonSample = SubstrateToonEvaluateCommon(
+		DiffuseColor,
+		SpecularColor,
+		Roughness,
+		ToonProfileId,
+		ToonPatternUVs,
+		Anisotropy,
+		Emissive,
+		Context,
+		bHasAnisotropy,
+		bIsRect,
+		bThisPassAppliesDiffuseRamp,
+		N, V, AreaLight, ShadowTerms.SurfaceShadow, ShadowTerms.TransmittanceOrOpticalThickness);
+
+	FDirectLighting Lighting;
+	Lighting.Diffuse = ToonSample.IntegratedDiffuseValue;
+	Lighting.Specular = ToonSample.IntegratedSpecularValue;
+	Lighting.Transmission = 0;
+	return Lighting;
+}
+#endif // SUBSTRATE_ENABLED
+
 // UE_DEPRECATED 5.7 - Deprecated by Substrate - Substrate uses SubstrateEvaluateBSDFCommon() instead
 FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLight AreaLight, FShadowTerms Shadow )
 {
@@ -1086,6 +1158,10 @@ FDirectLighting IntegrateBxDF( FGBufferData GBuffer, half3 N, half3 V, FAreaLigh
 			return ClothBxDF( GBuffer, N, V, AreaLight, Shadow );
 		case SHADINGMODELID_EYE:
 			return EyeBxDF( GBuffer, N, V, AreaLight, Shadow );
+	#if SUBSTRATE_ENABLED
+		case SHADINGMODELID_SUBSTRATE_TOON:
+			return ToonBxDF( GBuffer, N, V, AreaLight, Shadow );
+	#endif // SUBSTRATE_ENABLED
 		default:
 			return (FDirectLighting)0;
 	}

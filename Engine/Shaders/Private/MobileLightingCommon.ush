@@ -50,11 +50,19 @@
 #define ENABLE_PLANAR_REFLECTION 0
 #endif 
 
+#ifndef MOBILE_SHADINGMODEL_SUPPORT
+#define MOBILE_SHADINGMODEL_SUPPORT 0
+#endif
+
 #define REFLECTION_COMPOSITE_USE_BLENDED_REFLECTION_CAPTURES 1
 #define REFLECTION_COMPOSITE_SUPPORT_SKYLIGHT_BLEND 0 // Adds additional sampler
 #define REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES 1
 #define REFLECTION_COMPOSITE_HAS_BOX_CAPTURES 1
 #include "ReflectionEnvironmentComposite.ush"
+
+#if SUBSTRATE_ENABLED
+#include "Substrate/Substrate.ush"
+#endif
 
 half3 SafeGetOutColor(half3 OutColor)
 {
@@ -132,7 +140,21 @@ return ShadowMap;
 #define MAX_MOBILE_SHADOWCASCADES 4u
 #endif 
 
-half MobileDirectionalLightCSM(float2 ScreenPosition, float SceneDepth, inout float ShadowPositionZ)
+struct FDirectionalShadowSettings
+{
+	bool bSubsurface;
+	float DensityMulConstant;
+};
+
+FDirectionalShadowSettings GetDefaultDirectionalShadowSettings()
+{
+	FDirectionalShadowSettings DirectionalShadowSettings;
+	DirectionalShadowSettings.bSubsurface = false;
+	DirectionalShadowSettings.DensityMulConstant = 0.0f;
+	return DirectionalShadowSettings;
+}
+
+half MobileDirectionalLightCSM(float2 ScreenPosition, float SceneDepth, inout float ShadowPositionZ, FDirectionalShadowSettings DirectionalShadowSettings)
 {
 	half ShadowMap = 1;
 #if ENABLE_MOBILE_CSM
@@ -142,9 +164,8 @@ half MobileDirectionalLightCSM(float2 ScreenPosition, float SceneDepth, inout fl
 	Settings.ShadowDepthTextureSampler = MobileDirectionalLight.DirectionalLightShadowSampler;
 	Settings.TransitionScale = MobileDirectionalLight.DirectionalLightDirectionAndShadowTransition.w;
 	Settings.ShadowBufferSize = MobileDirectionalLight.DirectionalLightShadowSize;
-	Settings.bSubsurface = false;
+	Settings.bSubsurface = DirectionalShadowSettings.bSubsurface;
 	Settings.bTreatMaxDepthUnshadowed = false;
-	Settings.DensityMulConstant = 0;
 	Settings.ProjectionDepthBiasParameters = 0;
 
 	float4 Count = float4(SceneDepth.xxxx >= MobileDirectionalLight.DirectionalLightShadowDistances);
@@ -164,6 +185,8 @@ half MobileDirectionalLightCSM(float2 ScreenPosition, float SceneDepth, inout fl
 		// Process CSM only when ShadowPosition is valid.
 		if (ShadowPosition.z > 0)
 		{
+			Settings.DensityMulConstant = DirectionalShadowSettings.DensityMulConstant * MobileDirectionalLight.DirectionalLightShadowDepthRange[CascadeIndex];
+
 			// Clamp pixel depth in light space for shadowing opaque, because areas of the shadow depth buffer that weren't rendered to will have been cleared to 1
 			// We want to force the shadow comparison to result in 'unshadowed' in that case, regardless of whether the pixel being shaded is in front or behind that plane
 
@@ -262,10 +285,10 @@ half4 SampleScreenSpaceShadowMask(float2 BufferUV, uint EyeIndex)
 	return 1.0;
 }
 
-FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, inout half OutDynamicShadowing)
+FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, inout half OutDynamicShadowing, FDirectionalShadowSettings DirectionalShadowSettings)
 {
 	float  ShadowPositionZ = 0;
-	half ShadowMap = MobileDirectionalLightCSM(ScreenPosition.xy, ScreenPosition.w, ShadowPositionZ);
+	half ShadowMap = MobileDirectionalLightCSM(ScreenPosition.xy, ScreenPosition.w, ShadowPositionZ, DirectionalShadowSettings);
 	OutDynamicShadowing = 1.0f;
 
 #if !MOBILE_DEFERRED_SHADING && DIRECTIONAL_LIGHT_CSM
@@ -295,8 +318,24 @@ FDeferredLightData GetDirectionalLightData(float4 ScreenPosition, inout half Out
 
 void AccumulateDirectionalLighting(FGBufferData GBuffer, float3 TranslatedWorldPosition, half3 CameraVector, float4 ScreenPosition, in half4 DynamicShadowFactors, in float Dither, inout float OutDirectionalLightShadow, inout FLightAccumulator DirectLighting)
 {
+	FDirectionalShadowSettings DirectionalShadowSettings = GetDefaultDirectionalShadowSettings();
+#if MOBILE_SHADINGMODEL_SUPPORT && SUBSTRATE_ENABLED
+	if (GBuffer.ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON)
+	{
+		DirectionalShadowSettings.bSubsurface = true;
+
+		float ToonProfileId = 0.0f;
+		float2 PatternUVs = 0.0f;
+		UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), PatternUVs, ToonProfileId);
+
+		// Density is extinction as 1/cm (not 1/m) to match with the transmittance shadow evaluation from ManualPCF below.
+		FToonProfileShadowSettings ToonProfileShadowSettings = GetToonProfileShadowSettings(ToonProfileId);
+		DirectionalShadowSettings.DensityMulConstant = ToonProfileShadowSettings.ShadowExtinctionCoefficientInInvCentimeter;
+	}
+#endif
+
 	half DynamicShadowing = 1.0f;
-	FDeferredLightData LightData = GetDirectionalLightData(ScreenPosition, DynamicShadowing);
+	FDeferredLightData LightData = GetDirectionalLightData(ScreenPosition, DynamicShadowing, DirectionalShadowSettings);
 
 #if ENABLE_SHADOWMASKTEXTURE 
 	half4 PreviewShadowMapChannelMask = half4(1.0f, 0.0f, 0.0f, 0.0f);
@@ -694,8 +733,9 @@ half3 ForwardDecalLighting(
 	half3 EmissiveColor, 
 	half  Opacity)
 {
+	FDirectionalShadowSettings DirectionalShadowSettings = GetDefaultDirectionalShadowSettings();
 	float ShadowPositionZ = 0;
-	half ShadowMap = MobileDirectionalLightCSM(ScreenPosition.xy, SceneDepth, ShadowPositionZ);
+	half ShadowMap = MobileDirectionalLightCSM(ScreenPosition.xy, SceneDepth, ShadowPositionZ, DirectionalShadowSettings);
 	half3 DirectionalLightDirection = MobileDirectionalLight.DirectionalLightDirectionAndShadowTransition.xyz;
 	half NoL = saturate(dot(half3(WorldNormal), DirectionalLightDirection));
 	

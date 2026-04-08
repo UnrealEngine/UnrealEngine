@@ -1321,94 +1321,48 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			const float  Roughness			= TOON_ROUGHNESS(BSDFContext.BSDF);
 
 			const float ToonProfileId		= TOON_PROFILEID(BSDFContext.BSDF);
+			const float2 ToonPatternUVs		= TOON_PATTERNUVS(BSDFContext.BSDF);
 
-			FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(ToonProfileId);
+			const float Anisotropy			= TOON_ANISOTROPY(BSDFContext.BSDF);
+			const float3 Emissive			= BSDF_GETEMISSIVE(BSDFContext.BSDF);
 
-			const float2 OffsetFraction = float2(0.0f, 0.0f);
-			const float2 ToonPatternUV = TOON_PATTERNUVS(BSDFContext.BSDF);
-			const float Anisotropy = TOON_ANISOTROPY(BSDFContext.BSDF);
-			float ToonProfileDiffuseDither  = EvaluateToonProfileDiffuseDither(ToonProfileId, ToonPatternUV, ToonEvalSettings);
-			float ToonProfileSpecularDither = EvaluateToonProfileSpecularDither(ToonProfileId, ToonPatternUV, ToonEvalSettings);
-
-			// TransmissionThickness in fact already stores transmittance.
-			float TransmittanceShadow = ShadowTerms.TransmittanceOrOpticalThickness;
-			{
-				// Apply shadow/transmittance hatching pattern
-				FToonProfileShadowSettings ToonProfileShadowSettings = GetToonProfileShadowSettings(ToonProfileId);
-				TransmittanceShadow = EvaluateToonProfileShadowHatching(ToonProfileId, ToonPatternUV, ToonProfileShadowSettings, TransmittanceShadow);
-			}
-
-			float3 Specular = 0.0f;
-			{
-				const float SafeRoughness = MakeRoughnessSafe(Roughness, SUBSTRATE_MIN_GGX_ROUGHNESS);
-				float Alpha2 = Pow4(SafeRoughness);
-				float Alpha2Spec = Alpha2;
-
-				const float3 F0 = SpecularColor;
-				const float3 F90 = 1.0f;
-
-				const bool bIsRectLight = IntegrationType == INTEGRATION_AREA_LIGHT_RECT;
-				if (bIsRectLight)
-				{
-					// In this case, we set D to 1 and Vis will contain the area light / GGX integration
-					float3 RectLightSpec = RectGGXApproxLTC(SafeRoughness, /*F0*/ 1.0, /*F90*/ 1.0, BSDFContext.N, BSDFContext.V, AreaLight.Rect, AreaLight.Texture);
-
-					Specular = RectLightSpec;
-				}
-				else
-				{
-					float D;
-					if (BSDF_GETHASANISOTROPY(BSDFContext.BSDF) && Anisotropy!=0)
-					{
-						float2 AlphaXY = 0;
-						float  Alpha = Square(SafeRoughness);
-						GetAnisotropicRoughness(Alpha, Anisotropy, AlphaXY.x, AlphaXY.y);
-						D = Substrate_D_GGX_Aniso(AlphaXY.x, AlphaXY.y, BSDFContext.Context.NoH, BSDFContext.Context.XoH, BSDFContext.Context.YoH);
-					}
-					else
-					{
-						D = Substrate_D_GGX(SafeRoughness, Alpha2Spec, BSDFContext.Context.NoH);
-					}
-					//const float3 FresnelTerm = Substrate_F_GGX(F0, F90, BSDFContext.Context.VoH);
-					//float Vis = Substrate_Vis_GGX(SafeRoughness, Alpha2Spec, BSDFContext.Context.NoV, AreaLight.NoL);
-
-					Specular =  D;// * Vis * FresnelTerm;
-					Specular *= GGXMaxEnergyLookup(SafeRoughness, Anisotropy, BSDFContext.Context.NoV);
-				}
-
-				// TODO H_PDF and PDF
-			}
-			
 			const bool bThisPassAppliesDiffuseRamp	= SUBSTRATE_LIGHTPASS_APPLIES_TOON_DIFFUSE_RAMP;
+			const bool bHasAnisotropy				= BSDF_GETHASANISOTROPY(BSDFContext.BSDF) && Anisotropy != 0;
+			const bool bIsRectLight					= IntegrationType == INTEGRATION_AREA_LIGHT_RECT;
 
-			// Diffuse
-			float RampDiffuseNoL = BSDFContext.Context.NoL * 0.5 + 0.5;
-			if (ToonEvalSettings.bDiffuseRampIncludeShadow)
-			{
-				RampDiffuseNoL = RampDiffuseNoL * TransmittanceShadow;
-			}
-			const float3 DiffuseRamp		= bThisPassAppliesDiffuseRamp ? EvaluateToonProfileDiffuseRamp(ToonProfileId, RampDiffuseNoL + ToonProfileDiffuseDither) : 1.0f;
-			Sample.DiffuseColor				= DiffuseColor * DiffuseRamp;
-			Sample.DiffusePathValue			= Diffuse_Lambert(Sample.DiffuseColor);
-			Sample.IntegratedDiffuseValue	= (ToonEvalSettings.bDiffuseRampIncludeShadow ? 1.0f : TransmittanceShadow) * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue; //  * AreaLight.NoL for smoother edges? But then transmittance is blocked. So this is left in the hand of the artist.
+			FSubstrateEvaluateToonResult ToonResult = SubstrateToonEvaluateCommon(
+				DiffuseColor,
+				SpecularColor,
+				Roughness,
+				ToonProfileId,
+				ToonPatternUVs,
+				Anisotropy,
+				Emissive,
+				BSDFContext.Context,
+				bHasAnisotropy,
+				bIsRectLight,
+				bThisPassAppliesDiffuseRamp,
+				BSDFContext.N, BSDFContext.V, AreaLight, ShadowTerms.SurfaceShadow, ShadowTerms.TransmittanceOrOpticalThickness);
 
-			// Toon unified diffse data.
-			Sample.ToonData.Weight			= TransmittanceShadow * AreaLight.Falloff;	// Accumulate light weight. Albedo should not drive light importance so we do not need to include Lambert diffuse here.
-			Sample.ToonData.ShadowNoL		= RampDiffuseNoL;							// NoL with or without shadow, remapped to [0,1] range.
+			// Forward to FSubstrateEvaluateResult
+			Sample.IntegratedDiffuseValue	= ToonResult.IntegratedDiffuseValue;
+			Sample.IntegratedSpecularValue	= ToonResult.IntegratedSpecularValue;
 
-			// Specular
-			const float3 SpecularRamp = SpecularColor * EvaluateToonProfileSpecularRamp(ToonProfileId, saturate(dot(Specular, 1.0f/3.0f) + ToonProfileSpecularDither));
-			Sample.SpecularPathValue = SpecularRamp;
-			Sample.IntegratedSpecularValue += ShadowTerms.SurfaceShadow * AreaLight.NoL * AreaLight.Falloff * AreaLight.FalloffColor * Sample.SpecularPathValue;
+			Sample.DiffuseColor				= ToonResult.DiffuseColor;
 
-			// Others
-			Sample.DiffusePDF = BSDFContext.SatNoL / PI;
-			Sample.bPostProcessSubsurface = false;
+			Sample.EmissivePathValue		= ToonResult.EmissivePathValue;
 
-			Sample.EmissivePathValue		= BSDF_GETEMISSIVE(BSDFContext.BSDF);
+			Sample.DiffusePathValue			= ToonResult.DiffusePathValue;
+			Sample.SpecularPathValue		= ToonResult.SpecularPathValue;
 
-			Sample.ThroughputV				= OpaqueBSDFThroughput;
-			Sample.TransmittanceAlongN		= OpaqueBSDFThroughput;
+			Sample.DiffusePDF				= ToonResult.DiffusePDF;
+
+			Sample.ThroughputV				= ToonResult.ThroughputV;
+			Sample.TransmittanceAlongN		= ToonResult.TransmittanceAlongN;
+			Sample.bPostProcessSubsurface	= ToonResult.bPostProcessSubsurface;
+
+			Sample.ToonData.Weight			= ToonResult.ToonDataWeight;
+			Sample.ToonData.ShadowNoL		= ToonResult.ToonDataShadowNoL;
 		}
 		break;
 

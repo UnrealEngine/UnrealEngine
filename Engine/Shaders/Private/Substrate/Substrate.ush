@@ -26,6 +26,7 @@
 #include "/Engine/Private/Substrate/SubstrateStatisticalOperators.ush"
 #include "/Engine/Private/Substrate/SubstrateSubsurface.ush"
 #include "../SpecularProfileCommon.ush"
+#include "SubstrateToonBSDF.ush"
 
 #if SUBSTRATE_USE_FULLYSIMPLIFIED_MATERIAL
 #define SUBSTRATE_CLAMPED_CLOSURE_COUNT 1
@@ -4243,28 +4244,6 @@ float3 UnpackR7G7B6Linear(uint rgb)
 	Out.g = float((rgb >> 7)  & 0x7F) * (1.0f / 127.0f);
 	Out.b = float((rgb >> 14) & 0x3F) * (1.0f /  63.0f);
 	return Out;
-}
-
-uint PackToonCustomData(in float2 UVs, in float ProfileId, in float Dither)
-{
-	uint U12bits = saturate(UVs.x) * 4095.0f;
-	uint V12bits = saturate(UVs.y) * 4095.0f;
-
-	uint Packed	 = U12bits;
-	Packed		|= V12bits << 12;
-	Packed		|= (uint(ProfileId) & 0xFF) << 24;
-
-	return Packed;
-}
-
-void UnpackToonCustomData(in uint PackedToonCustomData, inout float2 UVs, inout float ProfileId)
-{
-	uint U12bits = float(BitFieldExtractU32(PackedToonCustomData, 12, 0));
-	uint V12bits = float(BitFieldExtractU32(PackedToonCustomData, 12, 12));
-
-	UVs = float2(U12bits, V12bits) * (1.0f / 4095.0f);
-
-	ProfileId	= float(BitFieldExtractU32(PackedToonCustomData, 8, 24)); // Stays in [0, 255]
 }
 
 uint PackR7(float Value, float Dither)
