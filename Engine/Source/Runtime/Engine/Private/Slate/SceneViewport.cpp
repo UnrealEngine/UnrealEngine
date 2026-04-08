@@ -670,14 +670,17 @@ FReply FSceneViewport::AcquireFocusAndCapture(FIntPoint MousePosition, EFocusCau
 			if (FSlateApplication::Get().GetTransformFullscreenMouseInput() && !GIsEditor && Window.IsValid() && Window->GetWindowMode() == EWindowMode::Fullscreen)
 			{
 				const FDisplayMetrics& CachedDisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
-				FVector2D WindowSize = Window->GetSizeInScreen();
-				FVector2D DisplaySize = CachedDisplayMetrics.MonitorInfo.IsEmpty()
-					? FVector2D((float)CachedDisplayMetrics.PrimaryDisplayWidth, (float)CachedDisplayMetrics.PrimaryDisplayHeight)
+				const FVector2f DisplaySize = CachedDisplayMetrics.MonitorInfo.IsEmpty()
+					? FVector2f((float)CachedDisplayMetrics.PrimaryDisplayWidth, (float)CachedDisplayMetrics.PrimaryDisplayHeight)
 					: Window->GetFullScreenInfo().GetSize();
-				FVector2D CorrectionScale = DisplaySize / WindowSize;
-				MousePosBeforeHiddenDueToCapture = { (int32)(MousePosition.X * CorrectionScale.X), (int32)(MousePosition.Y * CorrectionScale.Y) };
+				const FVector2f CorrectionScale = DisplaySize / Window->GetSizeInScreen();
+				const FVector2f PositionInScreen = Window->GetPositionInScreen();
+				FVector2f AdjustedMousePosition = FVector2f(MousePosition);
+				AdjustedMousePosition -= PositionInScreen;
+				AdjustedMousePosition *= CorrectionScale;
+				AdjustedMousePosition += PositionInScreen;
+				MousePosBeforeHiddenDueToCapture = AdjustedMousePosition.IntPoint();
 			}
-
 		}
 
 		if ( bCursorHiddenDueToCapture || !bShouldShowMouseCursor )
@@ -1345,7 +1348,6 @@ FReply FSceneViewport::OnViewportActivated(const FWindowActivateEvent& InActivat
 		
 		// Determine if we're in permanent capture mode.  This cannot be cached as part of bShouldCaptureMouseOnActivate because it could change between window activate and deactivate
 		const bool bPermanentCapture = ViewportClient->IsInPermanentCapture();
-
 
 		// If we are activating and had Mouse Capture on deactivate then we should get focus again
 		// It's important to note in the case of:

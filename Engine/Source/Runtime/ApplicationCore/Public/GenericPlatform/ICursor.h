@@ -108,6 +108,11 @@ public:
 	virtual void Show( bool bShow ) = 0;
 
 	/**
+	 * Perform operations that can't be done on an event-basis
+	 */
+	virtual void Tick() {}
+
+	/**
 	 * Locks the cursor to the passed in bounds
 	 * 
 	 * @param Bounds	The bounds to lock the cursor to.  Pass NULL to unlock.

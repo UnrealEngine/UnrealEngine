@@ -937,6 +937,7 @@ void FSlateUser::UpdateCursor()
 		return;
 	}
 
+	Cursor->Tick();
 	if (LockingWidgetPath.IsValid())
 	{
 		const FWidgetPath PathToWidget = LockingWidgetPath.ToWidgetPath(FWeakWidgetPath::EInterruptedPathHandling::ReturnInvalid);
@@ -1010,7 +1011,7 @@ void FSlateUser::LockCursorInternal(const FWidgetPath& WidgetPath)
 
 	// Do not attempt to lock the cursor to the window if its not in the foreground.  It would cause annoying side effects
 	TSharedPtr<const FGenericWindow> NativeWindow = WidgetPath.GetWindow()->GetNativeWindow();
-	if (NativeWindow && NativeWindow->IsForegroundWindow())
+	if (NativeWindow && (NativeWindow->IsForegroundWindow() || NativeWindow->SupportsDynamicCursorLock()))
 	{
 		// The last widget in the path should be the widget we are locking the cursor to
 		FSlateRect SlateClipRect = WidgetPath.Widgets.Last().Geometry.GetLayoutBoundingRect();
@@ -1022,13 +1023,13 @@ void FSlateUser::LockCursorInternal(const FWidgetPath& WidgetPath)
 		if (FSlateApplication::Get().GetTransformFullscreenMouseInput() && !GIsEditor && NativeWindow->GetWindowMode() == EWindowMode::Fullscreen)
 		{
 			const FDisplayMetrics& CachedDisplayMetrics = FSlateApplication::Get().GetCachedDisplayMetricsByRef();
-			FVector2f DisplaySize = { (float)CachedDisplayMetrics.PrimaryDisplayWidth, (float)CachedDisplayMetrics.PrimaryDisplayHeight };
-			FVector2f DisplayDistortion = SlateClipRect.GetSize() / DisplaySize;
+			const FVector2f DisplaySize = CachedDisplayMetrics.MonitorInfo.IsEmpty()
+				? FVector2f(CachedDisplayMetrics.PrimaryDisplayWidth, CachedDisplayMetrics.PrimaryDisplayHeight)
+				: WidgetPath.GetWindow()->GetFullScreenInfo().GetSize2f();
+			FVector2f DisplayDistortion = DisplaySize / SlateClipRect.GetSize();
 
-			SlateClipRect.Left /= DisplayDistortion.X;
-			SlateClipRect.Top /= DisplayDistortion.Y;
-			SlateClipRect.Right /= DisplayDistortion.X;
-			SlateClipRect.Bottom /= DisplayDistortion.Y;
+			SlateClipRect.Right = ((SlateClipRect.Right - SlateClipRect.Left) * DisplayDistortion.X) + SlateClipRect.Left;
+			SlateClipRect.Bottom = ((SlateClipRect.Bottom - SlateClipRect.Top) * DisplayDistortion.Y) + SlateClipRect.Top;
 		}
 
 		// Note: Slate uses floating point bounds, but the cursor needs integers. Round the clip rect inwardly, to guarantee it remains inside the

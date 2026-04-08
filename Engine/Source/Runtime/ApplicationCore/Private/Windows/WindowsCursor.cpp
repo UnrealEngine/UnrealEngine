@@ -24,6 +24,12 @@ FAutoConsoleVariableRef CVarUseInvisibleCursorForNoneCursorType(
 	TEXT("If enabled, sets the platform HCursor to a transparent cursor instead of null when the mouse cursor type to None."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<bool> CVarDynamicLockToggle(
+	TEXT("WindowsCursor.DynamicLockToggle"),
+	true,
+	TEXT("If enabled, lock the cursor automatically if our window is in the foreground."),
+	ECVF_ReadOnly);
+
 FWindowsCursor::FWindowsCursor()
 {
 	// Load up cursors that we'll be using
@@ -276,10 +282,55 @@ void FWindowsCursor::Show( bool bShow )
 	}
 }
 
+static TOptional<RECT> ClipBounds;
+
+static void HandleDynamicClip()
+{
+	static DWORD ProcessId = GetCurrentProcessId();
+	DWORD idProcess = 0;
+	HWND hWnd = GetForegroundWindow();
+	bool bAllowClip = ClipBounds.IsSet() && GetWindowThreadProcessId(hWnd, &idProcess) && (idProcess == ProcessId);
+	if (bAllowClip)
+	{
+		RECT WindowRect;
+		if (GetWindowRect(hWnd, &WindowRect))
+		{
+			const RECT& ClipRect = ClipBounds.GetValue();
+			bAllowClip =
+				(FMath::Max(WindowRect.left, ClipRect.left) < FMath::Min(WindowRect.right, ClipRect.right)) &&
+				(FMath::Max(WindowRect.top, ClipRect.top) < FMath::Min(WindowRect.bottom, ClipRect.bottom));
+		}
+	}
+	::ClipCursor(bAllowClip ? &ClipBounds.GetValue() : nullptr);
+}
+
+void FWindowsCursor::Tick()
+{
+	if (CVarDynamicLockToggle.GetValueOnGameThread())
+	{
+		HandleDynamicClip();
+	}
+}
+
 void FWindowsCursor::Lock( const RECT* const Bounds )
 {
 	// Lock/Unlock the cursor
-	::ClipCursor(Bounds);
+	if (CVarDynamicLockToggle.GetValueOnGameThread())
+	{
+		if (Bounds)
+		{
+			ClipBounds = *Bounds;
+		}
+		else
+		{
+			ClipBounds.Reset();
+		}
+		HandleDynamicClip();
+	}
+	else
+	{
+		::ClipCursor(Bounds);
+	}
 	// If the cursor is not visible and we're running game, assume we're in a mode where the mouse is controlling the camera and lock it to the center of the widget.
 }
 

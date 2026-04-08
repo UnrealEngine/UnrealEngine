@@ -159,6 +159,11 @@ bool FGenericWindow::IsForegroundWindow() const
 	return true;
 }
 
+bool FGenericWindow::SupportsDynamicCursorLock() const
+{
+	return false;
+}
+
 bool FGenericWindow::IsFullscreenSupported() const
 {
 	// empty default functionality

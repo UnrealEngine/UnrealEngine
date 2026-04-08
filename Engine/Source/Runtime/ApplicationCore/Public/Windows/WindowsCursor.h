@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "HAL/PlatformMemory.h"
 #include "GenericPlatform/ICursor.h"
+#include "Windows/WindowsHWrapper.h"
 
 class FWindowsCursor : public ICursor
 {
@@ -38,6 +39,7 @@ public:
 
 	virtual void Show( bool bShow ) override;
 
+	virtual void Tick() override;
 	virtual void Lock( const RECT* const Bounds ) override;
 
 	virtual void SetTypeShape(EMouseCursor::Type InCursorType, void* CursorHandle) override;
@@ -47,8 +49,8 @@ private:
 	EMouseCursor::Type CurrentType;
 
 	/** Cursors */
-	Windows::HCURSOR CursorHandles[ EMouseCursor::TotalCursorCount ];
+	HCURSOR CursorHandles[ EMouseCursor::TotalCursorCount ];
 
 	/** Override Cursors */
-	Windows::HCURSOR CursorOverrideHandles[EMouseCursor::TotalCursorCount];
+	HCURSOR CursorOverrideHandles[EMouseCursor::TotalCursorCount];
 };

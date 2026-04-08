@@ -131,6 +131,7 @@ public:
 	APPLICATIONCORE_API virtual int32 GetWindowTitleBarSize() const override;
 	virtual void* GetOSWindowHandle() const  override { return HWnd; }
 	APPLICATIONCORE_API virtual bool IsForegroundWindow() const override;
+	APPLICATIONCORE_API virtual bool SupportsDynamicCursorLock() const override;
 	APPLICATIONCORE_API virtual bool IsFullscreenSupported() const override;
 	APPLICATIONCORE_API virtual void SetText(const TCHAR* const Text) override;
 	APPLICATIONCORE_API virtual void DrawAttention(const FWindowDrawAttentionParameters& Parameters) override;

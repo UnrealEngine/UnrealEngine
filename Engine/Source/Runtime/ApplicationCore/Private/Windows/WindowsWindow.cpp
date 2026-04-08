@@ -1140,6 +1140,12 @@ bool FWindowsWindow::IsForegroundWindow() const
 	return ::GetForegroundWindow() == HWnd;
 }
 
+bool FWindowsWindow::SupportsDynamicCursorLock() const
+{
+	static const TConsoleVariableData<bool>* const CVarDynamicLockToggleData = IConsoleManager::Get().FindTConsoleVariableDataBool(TEXT("WindowsCursor.DynamicLockToggle"));
+	return CVarDynamicLockToggleData->GetValueOnGameThread();
+}
+
 bool FWindowsWindow::IsFullscreenSupported() const
 {
 #if defined(UE_WINDOWS_FORCE_NONEXCLUSIVE_FULLSCREEN) && UE_WINDOWS_FORCE_NONEXCLUSIVE_FULLSCREEN

@@ -1915,7 +1915,10 @@ FWidgetPath FSlateApplication::LocateWidgetInWindow(UE::Slate::FDeprecateVector2
 				? FVector2f(CachedDisplayMetrics.PrimaryDisplayWidth, CachedDisplayMetrics.PrimaryDisplayHeight)
 				: Window->GetFullScreenInfo().GetSize2f();
 
+			const FVector2f PositionInScreen = Window->GetPositionInScreen();
+			CursorPosition -= PositionInScreen;
 			CursorPosition *= WindowSize / DisplaySize;
+			CursorPosition += PositionInScreen;
 		}
 
 		TArray<FWidgetAndPointer> WidgetsAndCursors = Window->GetHittestGrid().GetBubblePath(CursorPosition, GetCursorRadius(), bIgnoreEnabledStatus, UserIndex);
@@ -4682,7 +4685,17 @@ FPointerEvent FSlateApplication::TransformPointerEvent(const FPointerEvent& Poin
 				? FVector2f(CachedDisplayMetrics.PrimaryDisplayWidth, CachedDisplayMetrics.PrimaryDisplayHeight)
 				: Window->GetFullScreenInfo().GetSize2f();
 
-			TransformedPointerEvent = FPointerEvent(PointerEvent, PointerEvent.GetScreenSpacePosition() * WindowSize / DisplaySize, PointerEvent.GetLastScreenSpacePosition() * WindowSize / DisplaySize);
+			const FVector2f PositionInScreen = Window->GetPositionInScreen();
+			const FVector2f Ratio = WindowSize / DisplaySize;
+			FVector2f Position = PointerEvent.GetScreenSpacePosition();
+			Position -= PositionInScreen;
+			Position *= Ratio;
+			Position += PositionInScreen;
+			FVector2f LastPosition = PointerEvent.GetLastScreenSpacePosition();
+			LastPosition -= PositionInScreen;
+			LastPosition *= Ratio;
+			LastPosition += PositionInScreen;
+			TransformedPointerEvent = FPointerEvent(PointerEvent, Position, LastPosition);
 		}
 	}
 
@@ -7119,7 +7132,6 @@ bool FSlateApplication::ProcessWindowActivatedEvent( const FWindowActivateEvent&
 			ActiveModalWindow->FlashWindow();
 		}
 
-		
 		TSharedRef<SWindow> Window = ActivateEvent.GetAffectedWindow();
 		TSharedPtr<ISlateViewport> Viewport = Window->GetViewport();
 		if (Viewport.IsValid())
