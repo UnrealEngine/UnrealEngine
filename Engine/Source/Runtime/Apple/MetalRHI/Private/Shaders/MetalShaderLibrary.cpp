@@ -159,6 +159,11 @@ TRefCountPtr<FRHIShader> FMetalShaderLibrary::CreateShader(int32 Index, bool bRe
 		
 		if (LazyLibrary->Library.get() == nullptr)
 		{
+			LLM_SCOPE(ELLMTag::Shaders);
+			LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::Assets);
+			LLM_TAGSET_SCOPE_CLEAR(ELLMTagSet::AssetClasses);
+			UE_TRACE_METADATA_CLEAR_SCOPE();
+
 			check(LazyLibrary->Data.Get() != nullptr);
 			
 			NS::Error* Error;

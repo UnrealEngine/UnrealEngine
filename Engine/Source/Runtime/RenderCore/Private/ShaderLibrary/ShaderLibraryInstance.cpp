@@ -308,6 +308,8 @@ bool FShaderLibraryInstance::TryRemoveResource(FShaderMapResource_SharedCode* Re
 
 TRefCountPtr<FRHIShader> FShaderLibraryInstance::GetOrCreateShader(int32 ShaderIndex, bool bRequired)
 {
+	LLM_SCOPE(ELLMTag::Shaders);
+
 	const int32 BucketIndex = ShaderIndex % NumShaderLocks;
 	TRefCountPtr<FRHIShader> RHIShader;
 	{
