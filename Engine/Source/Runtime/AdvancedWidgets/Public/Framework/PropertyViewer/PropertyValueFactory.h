@@ -50,6 +50,7 @@ public:
 	struct FGenerateArgs
 	{
 		FPropertyPath Path;
+		FFieldVariant* Field = nullptr;
 		INotifyHook* NotifyHook = nullptr;
 		bool bCanEditValue = false;
 	};

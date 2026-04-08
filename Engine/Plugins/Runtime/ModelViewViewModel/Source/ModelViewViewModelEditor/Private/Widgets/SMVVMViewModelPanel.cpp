@@ -271,13 +271,11 @@ void SMVVMViewModelPanel::Construct(const FArguments& InArgs, TSharedPtr<FWidget
 		]
 	];
 
-	CreateViewModelTreeView(UE::PropertyViewer::SPropertyViewer::EPropertyVisibility::Visible);
-
-	FillViewModel();
+	HandleSetObjectBeingDebugged(WidgetBlueprint->GetObjectBeingDebugged());
 }
 
 SMVVMViewModelPanel::SMVVMViewModelPanel()
-	: PropertyVisibility(UE::PropertyViewer::SPropertyViewer::EPropertyVisibility::Visible)
+	: PropertyVisibility(UE::PropertyViewer::SPropertyViewer::EPropertyVisibility::Hidden)
 {}
 
 SMVVMViewModelPanel::~SMVVMViewModelPanel()
@@ -361,7 +359,8 @@ void SMVVMViewModelPanel::FillViewModel()
 						}
 					}
 				}
-				else
+				
+				if (!Handle.IsValid())
 				{
 					Handle = ViewModelTreeView->AddContainer(ViewModelClass);
 				}
@@ -376,7 +375,13 @@ void SMVVMViewModelPanel::FillViewModel()
 		// Only add widget values when in editable mode.
 		if (Widget && PropertyVisibility == UE::PropertyViewer::SPropertyViewer::EPropertyVisibility::Editable)
 		{
-			ViewModelTreeView->AddInstance(Widget);
+			UE::PropertyViewer::SPropertyViewer::FHandle Handle = ViewModelTreeView->AddInstance(Widget);
+
+			if (Handle.IsValid())
+			{
+				// Empty GUID for the widget instance.
+				PropertyViewerHandles.Add(Handle, FGuid());
+			}
 		}
 	}
 }
@@ -618,13 +623,46 @@ TSharedRef<SWidget> SMVVMViewModelPanel::HandleGenerateContainer(UE::PropertyVie
 {
 	if (const FGuid* VMGuidPtr = PropertyViewerHandles.Find(ContainerHandle))
 	{
+		UWidgetBlueprint* WidgetBlueprint = nullptr;
+
+		if (TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = WeakBlueprintEditor.Pin())
+		{
+			WidgetBlueprint = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+		}
+
 		const FGuid VMGuid = *VMGuidPtr;
+		// Widget itself, not a view model
+		if (!VMGuid.IsValid())
+		{
+			if (WidgetBlueprint)
+			{
+				return SNew(STextBlock)
+					.Text(FText::FromString(WidgetBlueprint->GetName()));
+			}
+		}
+
 		if (UMVVMBlueprintView* View = WeakBlueprintView.Get())
 		{
 			if (const FMVVMBlueprintViewModelContext* ViewModelContext = View->FindViewModel(VMGuid))
 			{
 				if (ViewModelContext->GetViewModelClass())
 				{
+					bool bReadOnly = true;
+
+					if (WidgetBlueprint)
+					{
+						if (UUserWidget* Widget = Cast<UUserWidget>(WidgetBlueprint->GetObjectBeingDebugged()))
+						{
+							if (UMVVMView* WidgetView = UMVVMSubsystem::GetViewFromUserWidget(Widget))
+							{
+								if (WidgetView->GetViewModel(ViewModelContext->GetViewModelName()).GetObject())
+								{
+									bReadOnly = false;
+								}
+							}
+						}
+					}
+
 					TSharedRef<SInlineEditableTextBlock> EditableTextBlock = SNew(SInlineEditableTextBlock)
 						.Text(ViewModelContext->GetDisplayName())
 						.IsReadOnly_Lambda([this, VMGuid]() { return !HandleCanRename(VMGuid); })
@@ -632,7 +670,7 @@ TSharedRef<SWidget> SMVVMViewModelPanel::HandleGenerateContainer(UE::PropertyVie
 						.OnTextCommitted(this, &SMVVMViewModelPanel::HandleNameTextCommited, VMGuid);
 					EditableTextBlocks.Add(VMGuid, EditableTextBlock);
 
-					return SNew(SHorizontalBox)
+					TSharedRef<SHorizontalBox> Widget = SNew(SHorizontalBox)
 						+ SHorizontalBox::Slot()
 						.AutoWidth()
 						.HAlign(HAlign_Right)
@@ -642,9 +680,25 @@ TSharedRef<SWidget> SMVVMViewModelPanel::HandleGenerateContainer(UE::PropertyVie
 						]
 						+ SHorizontalBox::Slot()
 						.Padding(4.0f)
+						.AutoWidth()
+						.VAlign(VAlign_Center)
 						[
 							EditableTextBlock
 						];
+
+					if (bReadOnly)
+					{
+						Widget->AddSlot()
+							.AutoWidth()
+							.HAlign(HAlign_Left)
+							.VAlign(VAlign_Center)
+							[
+								SNew(STextBlock)
+								.Text(LOCTEXT("ReadOnly", "[Read Only]"))
+							];
+					}
+
+					return Widget;
 				}
 				else
 				{
@@ -1050,7 +1104,7 @@ void SMVVMViewModelPanel::CreateViewModelTreeView(UE::PropertyViewer::SPropertyV
 {
 	PropertyVisibility = InPropertyVisibility;
 
-	if (!ToolbarWidget.IsValid() || SettingsWidget.IsValid())
+	if (!ToolbarWidget.IsValid() || !SettingsWidget.IsValid())
 	{
 		FToolMenuContext GenerateWidgetContext;
 		{

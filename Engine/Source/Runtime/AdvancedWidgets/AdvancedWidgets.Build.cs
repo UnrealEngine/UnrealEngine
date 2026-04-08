@@ -27,6 +27,7 @@ public class AdvancedWidgets : ModuleRules
 		if (Target.bBuildEditor == true)
 		{
 			PrivateDependencyModuleNames.Add("UnrealEd");
+			PrivateDependencyModuleNames.Add("PropertyEditor");
 		}
 
 		bDisableAutoRTFMInstrumentation = true;

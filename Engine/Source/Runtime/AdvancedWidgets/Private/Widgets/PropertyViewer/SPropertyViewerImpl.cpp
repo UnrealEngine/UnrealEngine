@@ -903,7 +903,7 @@ TSharedRef<SWidget> FPropertyViewerImpl::CreateTree(bool bHasPreWidget, bool bSh
 			HeaderRowWidget->AddColumn(
 				SHeaderRow::FColumn::FArguments()
 				.ColumnId(ColumnName_PropertyValue)
-				.FillSized(100)
+				.MinSize(150.f)
 				.DefaultLabel(LOCTEXT("PropertyValue", "Field Value"))
 				.FillWidth(0.25f)
 			);
@@ -1105,44 +1105,37 @@ TSharedRef<ITableRow> FPropertyViewerImpl::HandleGenerateRow(TSharedPtr<FTreeNod
 					if (ItemPin->IsField())
 					{
 						FFieldVariant Field = ItemPin->GetField();
-						if (!Field.IsUObject())
+
+						bool bCanEditContainer = false;
+						if (const TSharedPtr<FContainer> OwnerContainer = ItemPin->GetOwnerContainer())
 						{
-							bool bCanEditContainer = false;
-							if (const TSharedPtr<FContainer> OwnerContainer = ItemPin->GetOwnerContainer())
-							{
-								bCanEditContainer = OwnerContainer->CanEdit();
-							}
+							bCanEditContainer = OwnerContainer->CanEdit();
+						}
 
-							FPropertyValueFactory::FGenerateArgs Args;
-							Args.Path = ItemPin->GetPropertyPath();
-							Args.NotifyHook = PropertyViewOwnerPin->NotifyHook;
-							Args.bCanEditValue = bCanEditContainer
-								&& PropertyViewOwnerPin->PropertyVisibility == SPropertyViewer::EPropertyVisibility::Editable
-								&& Args.Path.GetLastProperty() != nullptr
-								&& !Args.Path.GetLastProperty()->HasAllPropertyFlags(CPF_BlueprintReadOnly);
+						FPropertyValueFactory::FGenerateArgs Args;
+						Args.Path = ItemPin->GetPropertyPath();
+						Args.Field = &Field;
+						Args.NotifyHook = PropertyViewOwnerPin->NotifyHook;
+						Args.bCanEditValue = bCanEditContainer
+							&& PropertyViewOwnerPin->PropertyVisibility == SPropertyViewer::EPropertyVisibility::Editable
+							&& Args.Path.GetLastProperty() != nullptr
+							&& !Args.Path.GetLastProperty()->HasAllPropertyFlags(CPF_BlueprintReadOnly);
 
-							FAdvancedWidgetsModule& Module = FAdvancedWidgetsModule::GetModule();
-							TSharedPtr<SWidget> ValueWidget = Module.GetPropertyValueFactory().Generate(Args);
-							if (!ValueWidget)
-							{
-								ValueWidget = Module.GetPropertyValueFactory().GenerateDefault(Args);
-							}
+						FAdvancedWidgetsModule& Module = FAdvancedWidgetsModule::GetModule();
+						TSharedPtr<SWidget> ValueWidget = Module.GetPropertyValueFactory().Generate(Args);
+						if (!ValueWidget)
+						{
+							ValueWidget = Module.GetPropertyValueFactory().GenerateDefault(Args);
+						}
 
-							if (ValueWidget)
-							{
-								return SNew(SHorizontalBox)
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.VAlign(EVerticalAlignment::VAlign_Center)
+						if (ValueWidget)
+						{
+							return SNew(SBox)
+								.HAlign(HAlign_Left)
+								.VAlign(VAlign_Center)
 								[
 									ValueWidget.ToSharedRef()
-								]
-								+ SHorizontalBox::Slot()
-								.FillWidth(1.f)
-								[
-									SNullWidget::NullWidget
 								];
-							}
 						}
 					}
 				}
