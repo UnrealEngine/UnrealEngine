@@ -87,6 +87,7 @@ public:
 	NAVIGATIONSYSTEM_API virtual void Serialize(FArchive& Ar) override;
 #if WITH_EDITOR
 	NAVIGATIONSYSTEM_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent);
+	NAVIGATIONSYSTEM_API virtual void PostCDOCompiled(const FPostCDOCompiledContext& Context) override;
 #endif // WITH_EDITOR
 
 	inline uint16 GetAreaFlags() const { return AreaFlags; }
