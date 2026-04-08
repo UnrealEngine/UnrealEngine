@@ -9,6 +9,7 @@
 #include "Misc/FrameRate.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformProcess.h"
+#include "Hash/Fnv.h"
 #include "Misc/Paths.h"
 #include "Misc/QueuedThreadPool.h"
 #include "Misc/ScopeLock.h"
@@ -168,6 +169,7 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	const TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>& InMipMapInfo,
 	const TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>& InSourceColorSettings,
 	bool bInFillGapsInSequence,
+	const FString& InLayerName,
 	const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings)
 	: Frames(1)
 	, Initialized(false)
@@ -182,6 +184,7 @@ FImgMediaLoader::FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::T
 	, GlobalCache(InGlobalCache)
 	, MipMapInfo(InMipMapInfo)
 	, SourceColorSettings(InSourceColorSettings)
+	, LayerName(InLayerName)
 	, SequenceDim(FIntPoint::ZeroValue)
 	, SequenceDuration(FTimespan::Zero())
 	, SequenceFrameRate(0, 0)
@@ -823,7 +826,7 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 	{
 #if IMGMEDIA_EXR_SUPPORTED_PLATFORM
 		// Differentiate between Uncompressed exr and the rest.
-		Reader = FExrImgMediaReader::GetReader(AsShared(), ImagePaths[0][0]);
+		Reader = FExrImgMediaReader::GetReader(AsShared(), ImagePaths[0][0], LayerName);
 #else
 		UE_LOG(LogImgMedia, Error, TEXT("EXR image sequences are currently supported on macOS and Windows only"));
 		return false;
@@ -857,7 +860,17 @@ bool FImgMediaLoader::LoadSequence(const FString& SequencePath, const FFrameRate
 		// Smart cache does not use the global cache.
 		UseGlobalCache = false;
 	}
-	SequenceName = FName(*SequencePath);
+	/** Include LayerName in the cache key so that different layer selections
+	 *  for the same sequence path map to separate cache buckets. Empty LayerName
+	 *  uses the path alone, preserving the existing key for the default case.
+	 * 
+	 *  The layer name is stored as its hash rather than the raw string because
+	 *  FName comparison is case-insensitive: embedding a uint32 keeps the key
+	 *  case-sensitive (numbers are unaffected by FName's case folding).
+	 */
+	SequenceName = LayerName.IsEmpty()
+		? FName(*SequencePath)
+		: FName(*FString::Printf(TEXT("%s?layer=%u"), *SequencePath, UE::HashStringFNV1a32(MakeStringView(LayerName))));
 
 	// fetch sequence attributes from first image
 	{

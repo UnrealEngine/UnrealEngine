@@ -15,6 +15,7 @@
 #include "IImgMediaModule.h"
 #include "Loader/ImgMediaLoader.h"
 #include "Assets/ImgMediaMipMapInfo.h"
+#include "Logging/StructuredLog.h"
 
 DECLARE_MEMORY_STAT(TEXT("EXR Reader Pool Memory."), STAT_ExrMediaReaderPoolMem, STATGROUP_ImgMediaPlugin);
 
@@ -28,8 +29,9 @@ static TAutoConsoleVariable<bool> CVarEnableUncompressedExrGpuReader(
 /* FExrImgMediaReader structors
  *****************************************************************************/
 
-FExrImgMediaReader::FExrImgMediaReader(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader)
+FExrImgMediaReader::FExrImgMediaReader(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader, const FString& InLayerName)
 	: LoaderPtr(InLoader)
+	, LayerName(InLayerName)
 {
 	const UImgMediaSettings* Settings = GetDefault<UImgMediaSettings>();
 	
@@ -169,7 +171,28 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTil
 	{
 		return false;
 	}
-	
+
+	/**
+	 * Resolve layer on first read (only when a layer name is configured).
+	 * Uses the double-checked locking pattern: the acquire load provides a
+	 * lock-free fast path for all frames after the first, while the inner
+	 * relaxed load re-checks under the lock to avoid redundant resolution
+	 * if two threads race on the very first frame.
+	 */
+	if (!LayerName.IsEmpty() && !bLayerResolved.load(std::memory_order_acquire))
+	{
+		FScopeLock RegionScopeLock(&LayerResolveCriticalSection);
+		if (!bLayerResolved.load(std::memory_order_relaxed))
+		{
+			const FString& FirstImage = Loader->GetImagePath(FrameId, 0);
+			if (!ResolveLayer(FirstImage))
+			{
+				UE_LOGFMT(LogImgMedia, Error, "Failed to resolve EXR layer '{0}'", LayerName);
+				return false;
+			}
+		}
+	}
+
 	// Get tile info.
 	int32 NumTilesX = Loader->GetNumTilesX();
 	int32 NumTilesY = Loader->GetNumTilesY();
@@ -197,9 +220,10 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTil
 			return false;
 		}
 
-		// allocate frame buffer
-		// FRgbaInputFile loads any exr as rgba 16 bit per channel.
-		// UncompressedSize is used for cache, therefore it needs to be set to the actual size of the buffer.
+		/** Allocate the frame buffer. FExrInputFile always outputs interleaved RGBA 16-bit half-float,
+		 *  so the buffer size is Dim.X * Dim.Y * 4 * sizeof(uint16) per mip level.
+		 *  UncompressedSize must reflect the actual allocation size as it is used for cache accounting.
+		 */
 		FrameInfo.UncompressedSize = GetMipBufferTotalSize(Dim, Loader->GetNumMipLevels() > 1);
 		SIZE_T BufferSize = FrameInfo.UncompressedSize;
 		void* Buffer = FMemory::Malloc(BufferSize, PLATFORM_CACHE_LINE_SIZE);
@@ -260,13 +284,11 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTil
 				{
 					UE_LOG(LogImgMedia, Error, TEXT("Non-GPU reader doesn't currently support natively-tiled EXR file %s"), *Image);
 				}
-				else
+				else if (LayerName.IsEmpty())
 				{
-					// Get for our frame/mip level.
 					FRgbaInputFile InputFile(Image, 2);
 					if (InputFile.HasInputFile())
 					{
-						// read frame data
 						InputFile.SetFrameBuffer(MipDataPtr, Dim);
 						InputFile.ReadPixels(0, Dim.Y - 1);
 						OutFrame->MipTilesPresent.Emplace(CurrentMipLevel, CurrentTileSelection);
@@ -274,7 +296,25 @@ bool FExrImgMediaReader::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTil
 					}
 					else
 					{
-						UE_LOG(LogImgMedia, Error, TEXT("Could not load %s"), *Image);
+						UE_LOGFMT(LogImgMedia, Error, "Could not load {0}", Image);
+					}
+				}
+				else
+				{
+					FExrInputFile InputFile(Image, 2);
+					if (InputFile.HasInputFile())
+					{
+						InputFile.ReadPixels(
+							MipDataPtr, Dim,
+							ResolvedChannelR, ResolvedChannelG,
+							ResolvedChannelB, ResolvedChannelA,
+							0, Dim.Y - 1);
+						OutFrame->MipTilesPresent.Emplace(CurrentMipLevel, CurrentTileSelection);
+						OutFrame->NumTilesRead++;
+					}
+					else
+					{
+						UE_LOGFMT(LogImgMedia, Error, "Could not load {0}", Image);
 					}
 				}
 			}
@@ -302,7 +342,7 @@ void FExrImgMediaReader::UncancelFrame(int32 FrameNumber)
 }
 
 /** Gets reader type (GPU vs CPU) depending on size of EXR and its compression. */
-TSharedPtr<IImgMediaReader, ESPMode::ThreadSafe> FExrImgMediaReader::GetReader(const TSharedRef <FImgMediaLoader, ESPMode::ThreadSafe>& InLoader, FString FirstImageInSequencePath)
+TSharedPtr<IImgMediaReader, ESPMode::ThreadSafe> FExrImgMediaReader::GetReader(const TSharedRef <FImgMediaLoader, ESPMode::ThreadSafe>& InLoader, FString FirstImageInSequencePath, const FString& InLayerName)
 {
 #if defined(PLATFORM_WINDOWS) && PLATFORM_WINDOWS
 	if (!FPaths::FileExists(FirstImageInSequencePath))
@@ -313,7 +353,7 @@ TSharedPtr<IImgMediaReader, ESPMode::ThreadSafe> FExrImgMediaReader::GetReader(c
 	FImgMediaFrameInfo Info;
 	if (!GetInfo(FirstImageInSequencePath, Info))
 	{
-		return MakeShareable(new FExrImgMediaReader(InLoader));
+		return MakeShareable(new FExrImgMediaReader(InLoader, InLayerName));
 	}
 
 	const bool bIsDevelopmentCustomFormat = Info.FormatName.Equals(TEXT("EXR CUSTOM"));
@@ -327,18 +367,192 @@ TSharedPtr<IImgMediaReader, ESPMode::ThreadSafe> FExrImgMediaReader::GetReader(c
 	// Check GetCompressionName of OpenExrWrapper for other compression names.
 	// todo: Add and test Vulkan support
 	if (GDynamicRHI && GDynamicRHI->GetInterfaceType() == ERHIInterfaceType::D3D12
-		&& Info.CompressionName == "Uncompressed" 
+		&& Info.CompressionName == "Uncompressed"
 		&& CVarEnableUncompressedExrGpuReader.GetValueOnAnyThread()
 		&& bIsOptimizedForGpu
 		)
 	{
-		TSharedRef<FExrImgMediaReaderGpu, ESPMode::ThreadSafe> GpuReader = 
-			MakeShared<FExrImgMediaReaderGpu, ESPMode::ThreadSafe>(InLoader);
+		TSharedRef<FExrImgMediaReaderGpu, ESPMode::ThreadSafe> GpuReader =
+			MakeShared<FExrImgMediaReaderGpu, ESPMode::ThreadSafe>(InLoader, InLayerName);
 		return GpuReader;
 	}
 #endif
 
-	return MakeShareable(new FExrImgMediaReader(InLoader));
+	return MakeShareable(new FExrImgMediaReader(InLoader, InLayerName));
+}
+
+bool FExrImgMediaReader::ResolveLayer(const FString& ImagePath)
+{
+	if (bLayerResolved.load(std::memory_order_relaxed))
+	{
+		return true;
+	}
+
+	FOpenExrHeaderReader HeaderReader(ImagePath);
+	if (!HeaderReader.HasInputFile())
+	{
+		return false;
+	}
+
+	// Get all channel names from the file.
+	TArray<FString> ChannelNames;
+	HeaderReader.GetChannelNames(ChannelNames);
+
+	if (ChannelNames.Num() == 0)
+	{
+		return false;
+	}
+
+	// Parse channels into a layer map: layer prefix -> array of suffixes.
+	// Channel "R" -> layer "", suffix "R"
+	// Channel "beauty.R" -> layer "beauty", suffix "R"
+	// Channel "Zdepth.Z" -> layer "Zdepth", suffix "Z"
+	TMap<FString, TArray<FString>> LayerMap;
+	for (const FString& ChannelName : ChannelNames)
+	{
+		FString Prefix;
+		FString Suffix;
+		if (ChannelName.Split(TEXT("."), &Prefix, &Suffix, ESearchCase::CaseSensitive, ESearchDir::FromEnd))
+		{
+			LayerMap.FindOrAdd(Prefix).Add(Suffix);
+		}
+		else
+		{
+			// Un-prefixed channel (default layer).
+			LayerMap.FindOrAdd(FString()).Add(ChannelName);
+		}
+	}
+
+	// Match the configured LayerName against available layers.
+	FString MatchedLayer;
+	bool bFound = false;
+
+	if (LayerName.IsEmpty())
+	{
+		// Empty = default layer (un-prefixed channels).
+		if (LayerMap.Contains(FString()))
+		{
+			MatchedLayer = FString();
+			bFound = true;
+		}
+	}
+	else if (LayerName.Contains(TEXT("*")) || LayerName.Contains(TEXT("?")))
+	{
+		// Wildcard matching - sort keys for deterministic first-alphabetical match.
+		TArray<FString> SortedKeys;
+		LayerMap.GetKeys(SortedKeys);
+		SortedKeys.Sort();
+
+		TArray<FString> AllMatches;
+		for (const FString& Key : SortedKeys)
+		{
+			if (!Key.IsEmpty() && Key.MatchesWildcard(LayerName))
+			{
+				AllMatches.Add(Key);
+			}
+		}
+
+		if (AllMatches.Num() > 1)
+		{
+			UE_LOGFMT(LogImgMedia, Warning, "EXR layer wildcard '{0}' matched {1} layers in {2}; using first alphabetical match '{3}'",
+				LayerName, AllMatches.Num(), ImagePath, AllMatches[0]);
+		}
+
+		if (AllMatches.Num() > 0)
+		{
+			MatchedLayer = AllMatches[0];
+			bFound = true;
+		}
+	}
+	else
+	{
+		// Exact match.
+		if (LayerMap.Contains(LayerName))
+		{
+			MatchedLayer = LayerName;
+			bFound = true;
+		}
+	}
+
+	if (!bFound)
+	{
+		UE_LOGFMT(LogImgMedia, Error, "EXR layer '{0}' not found in {1}. Available layers (set LayerName to the quoted value, or leave empty for the default):", LayerName, ImagePath);
+		for (const TPair<FString, TArray<FString>>& Pair : LayerMap)
+		{
+			UE_LOGFMT(LogImgMedia, Warning, "  '{0}' with channels: {1}{2}",
+				Pair.Key,
+				FString::Join(Pair.Value, TEXT(", ")),
+				Pair.Key.IsEmpty() ? FString(TEXT(" (default)")) : FString());
+		}
+		// Fall back to default layer.
+		if (LayerMap.Contains(FString()))
+		{
+			MatchedLayer = FString();
+			bFound = true;
+		}
+		else
+		{
+			return false;
+		}
+	}
+
+	// Get the suffixes for the matched layer.
+	const TArray<FString>& Suffixes = LayerMap[MatchedLayer];
+
+	// Build full channel name from layer prefix and suffix.
+	auto MakeFullChannelName = [&MatchedLayer](const FString& Suffix) -> FString
+	{
+		if (MatchedLayer.IsEmpty())
+		{
+			return Suffix;
+		}
+		return MatchedLayer + TEXT(".") + Suffix;
+	};
+
+	// Map suffixes to RGBA output slots.
+	ResolvedChannelR = FString();
+	ResolvedChannelG = FString();
+	ResolvedChannelB = FString();
+	ResolvedChannelA = FString();
+
+	// Check for standard RGBA suffixes.
+	bool bHasR = Suffixes.Contains(TEXT("R"));
+	bool bHasG = Suffixes.Contains(TEXT("G"));
+	bool bHasB = Suffixes.Contains(TEXT("B"));
+	bool bHasA = Suffixes.Contains(TEXT("A"));
+
+	if (bHasR || bHasG || bHasB)
+	{
+		// Standard RGB(A) layer.
+		if (bHasR) ResolvedChannelR = MakeFullChannelName(TEXT("R"));
+		if (bHasG) ResolvedChannelG = MakeFullChannelName(TEXT("G"));
+		if (bHasB) ResolvedChannelB = MakeFullChannelName(TEXT("B"));
+		if (bHasA) ResolvedChannelA = MakeFullChannelName(TEXT("A"));
+	}
+	else if (Suffixes.Num() == 1)
+	{
+		// Single non-standard channel (e.g., Z) -> grayscale.
+		FString FullName = MakeFullChannelName(Suffixes[0]);
+		ResolvedChannelR = FullName;
+		ResolvedChannelG = FullName;
+		ResolvedChannelB = FullName;
+		// Alpha stays empty (fill with 1.0).
+	}
+	else
+	{
+		// Multiple non-standard suffixes -> map to RGBA in order.
+		if (Suffixes.Num() > 0) ResolvedChannelR = MakeFullChannelName(Suffixes[0]);
+		if (Suffixes.Num() > 1) ResolvedChannelG = MakeFullChannelName(Suffixes[1]);
+		if (Suffixes.Num() > 2) ResolvedChannelB = MakeFullChannelName(Suffixes[2]);
+		if (Suffixes.Num() > 3) ResolvedChannelA = MakeFullChannelName(Suffixes[3]);
+	}
+
+	UE_LOGFMT(LogImgMedia, Log, "EXR layer resolved: '{0}' -> R='{1}', G='{2}', B='{3}', A='{4}'",
+		LayerName.IsEmpty() ? FString(TEXT("(default)")) : LayerName,
+		ResolvedChannelR, ResolvedChannelG, ResolvedChannelB, ResolvedChannelA);
+
+	bLayerResolved.store(true, std::memory_order_release);
+	return true;
 }
 
 /* FExrImgMediaReader implementation

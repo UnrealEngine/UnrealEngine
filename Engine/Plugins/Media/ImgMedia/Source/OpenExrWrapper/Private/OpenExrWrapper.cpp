@@ -6,6 +6,7 @@
 #include "Containers/UnrealString.h"
 #include "Math/IntRect.h"
 #include "OpenExrWrapperLog.h"
+#include "Logging/StructuredLog.h"
 
 PRAGMA_DEFAULT_VISIBILITY_START
 THIRD_PARTY_INCLUDES_START
@@ -21,6 +22,8 @@ THIRD_PARTY_INCLUDES_START
 	#include "OpenEXR/ImfTiledInputFile.h"
 	#include "OpenEXR/ImfTiledOutputFile.h"
 	#include "OpenEXR/ImfTiledRgbaFile.h"
+	#include "OpenEXR/ImfInputFile.h"
+	#include "OpenEXR/ImfFrameBuffer.h"
 THIRD_PARTY_INCLUDES_END
 PRAGMA_DEFAULT_VISIBILITY_END
 
@@ -273,6 +276,208 @@ bool FRgbaInputFile::GetIntAttribute(const FString& Name, int32& Value)
 
 	return bIsAttributeFound;
 }
+
+/* FExrInputFile
+ *****************************************************************************/
+
+FExrInputFile::FExrInputFile(const FString& FilePath, uint16 ThreadCount)
+{
+	try
+	{
+		InputFile = new Imf::InputFile(TCHAR_TO_ANSI(*FilePath), ThreadCount);
+	}
+	catch (std::exception const& Exception)
+	{
+		UE_LOGFMT(LogOpenEXRWrapper, Error, "Cannot load EXR file: {0}", Exception.what());
+		InputFile = nullptr;
+	}
+}
+
+
+FExrInputFile::~FExrInputFile()
+{
+	delete (Imf::InputFile*)InputFile;
+}
+
+
+bool FExrInputFile::HasInputFile() const
+{
+	return InputFile != nullptr;
+}
+
+
+FIntPoint FExrInputFile::GetDataWindow() const
+{
+	if (InputFile == nullptr)
+	{
+		return FIntPoint::ZeroValue;
+	}
+	Imath::Box2i Win = ((Imf::InputFile*)InputFile)->header().dataWindow();
+	return FIntPoint(
+		Win.max.x - Win.min.x + 1,
+		Win.max.y - Win.min.y + 1
+	);
+}
+
+
+void FExrInputFile::ReadPixels(
+	void* Buffer,
+	const FIntPoint& BufferDim,
+	const FString& ChannelR,
+	const FString& ChannelG,
+	const FString& ChannelB,
+	const FString& ChannelA,
+	int32 StartY,
+	int32 EndY)
+{
+	if (InputFile == nullptr)
+	{
+		return;
+	}
+
+	try
+	{
+		Imf::InputFile* File = (Imf::InputFile*)InputFile;
+		Imath::Box2i Win = File->header().dataWindow();
+
+		// Validate that our buffer is large enough for the EXR data window.
+		const FIntPoint DataDim(Win.max.x - Win.min.x + 1, Win.max.y - Win.min.y + 1);
+		if (!ensureMsgf(BufferDim.X >= DataDim.X && BufferDim.Y >= DataDim.Y,
+			TEXT("ReadPixels: buffer (%dx%d) is smaller than EXR data window (%dx%d)"),
+			BufferDim.X, BufferDim.Y, DataDim.X, DataDim.Y))
+		{
+			return;
+		}
+
+		/**
+		 * This function always writes interleaved RGBA half-float output:
+		 * [R,G,B,A, R,G,B,A, ...], 8 bytes per pixel.
+		 * The strides below define that layout regardless of how channels
+		 * are stored in the EXR file (planar, tiled, etc.).
+		 */
+		const int32 PixelStride = 4 * sizeof(uint16);
+		const int32 LineStride = BufferDim.X * PixelStride;
+
+		// Base pointer adjusted for data window origin so that
+		// pixel (Win.min.x, Win.min.y) maps to Buffer[0].
+		char* Base = (char*)Buffer - Win.min.x * PixelStride - Win.min.y * LineStride;
+
+		Imf::FrameBuffer FrameBuffer;
+
+		// Helper to add a channel slice to the frame buffer.
+		// SlotOffset: byte offset of this channel within a pixel (0=R, 2=G, 4=B, 6=A).
+		auto AddChannelSlice = [&](const FString& ChannelName, int32 SlotOffset, double SlotFillValue)
+		{
+			if (!ChannelName.IsEmpty())
+			{
+				// Only insert if not already present (same channel mapped to multiple slots
+				// is handled via post-read copy).
+				if (!FrameBuffer.findSlice(StringCast<ANSICHAR>(*ChannelName).Get()))
+				{
+					FrameBuffer.insert(
+						StringCast<ANSICHAR>(*ChannelName).Get(),
+						Imf::Slice(
+							Imf::HALF,
+							Base + SlotOffset,
+							PixelStride,
+							LineStride,
+							1, 1, // x/ySampling
+							SlotFillValue
+						)
+					);
+				}
+			}
+		};
+
+		/**
+		 * SlotFillValue is passed as the fillValue argument to Imf::Slice.
+		 * OpenEXR uses it to fill the output buffer for any channel that is
+		 * registered in the FrameBuffer but absent from the file -- so alpha
+		 * is always written as 1.0 for RGB-only EXRs even when "A" is
+		 * explicitly requested. The post-read loop below handles only the
+		 * separate case where the channel name itself is empty (no file
+		 * channel mapped to that output slot at all).
+		 */
+		AddChannelSlice(ChannelR, 0, 0.0);
+		AddChannelSlice(ChannelG, 2, 0.0);
+		AddChannelSlice(ChannelB, 4, 0.0);
+		AddChannelSlice(ChannelA, 6, 1.0);
+
+		File->setFrameBuffer(FrameBuffer);
+		File->readPixels(StartY + Win.min.y, EndY + Win.min.y);
+
+		// Post-read: handle fill slots and grayscale (duplicate channel) copies.
+		struct FChannelSlot
+		{
+			const FString* Name;
+			int32 Offset;
+		};
+		const FChannelSlot Slots[] = {
+			{ &ChannelR, 0 },
+			{ &ChannelG, 2 },
+			{ &ChannelB, 4 },
+			{ &ChannelA, 6 },
+		};
+
+		// Post-read: fill empty slots and copy duplicate slots (grayscale).
+		// Data is interleaved RGBA so we can't use a flat Memset; we work line-by-line
+		// and stride over each pixel (4 uint16s = 8 bytes per pixel).
+		for (int32 i = 0; i < 4; ++i)
+		{
+			if (Slots[i].Name->IsEmpty())
+			{
+				// Fill slot: 0 for RGB, 1.0 (0x3C00) for A.
+				const uint16 FillValue = (i == 3) ? 0x3C00 : 0;
+				// Build a scratch line with the fill value at every pixel's slot position,
+				// then write it for each scanline via a strided loop.
+				uint16* PixelPtr = (uint16*)((char*)Buffer + StartY * LineStride + Slots[i].Offset);
+				const int32 NumLines = EndY - StartY + 1;
+				const int32 NumPixels = BufferDim.X * NumLines;
+				for (int32 p = 0; p < NumPixels; ++p)
+				{
+					*PixelPtr = FillValue;
+					PixelPtr += 4; // stride to next pixel's same channel slot
+				}
+				continue;
+			}
+
+			// Check if this channel was already written to a prior slot (grayscale case).
+			int32 SourceSlot = -1;
+			for (int32 j = 0; j < i; ++j)
+			{
+				if (!Slots[j].Name->IsEmpty() && *Slots[j].Name == *Slots[i].Name)
+				{
+					SourceSlot = j;
+					break;
+				}
+			}
+
+			if (SourceSlot >= 0)
+			{
+				// Copy the already-decoded channel into this duplicate slot, line by line.
+				for (int32 y = StartY; y <= EndY; ++y)
+				{
+					const uint16* SrcPtr = (const uint16*)((const char*)Buffer + y * LineStride + Slots[SourceSlot].Offset);
+					uint16* DstPtr = (uint16*)((char*)Buffer + y * LineStride + Slots[i].Offset);
+					for (int32 x = 0; x < BufferDim.X; ++x)
+					{
+						*DstPtr = *SrcPtr;
+						SrcPtr += 4;
+						DstPtr += 4;
+					}
+				}
+			}
+		}
+	}
+	catch (std::exception const& Exception)
+	{
+		const ANSICHAR* FileName = InputFile ? ((Imf::InputFile*)InputFile)->fileName() : "";
+		UE_LOGFMT(LogOpenEXRWrapper, Error, "Cannot read EXR file: {0} ({1})",
+			FileName,
+			Exception.what());
+	}
+}
+
 
 FBaseOutputFile::FBaseOutputFile(
 	const FIntPoint& DisplayWindowMin,

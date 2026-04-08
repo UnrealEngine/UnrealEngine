@@ -239,6 +239,29 @@ bool FOpenExrHeaderReader::HasInputFile() const
 	return FileContext != nullptr;
 }
 
+void FOpenExrHeaderReader::GetChannelNames(TArray<FString>& OutChannelNames) const
+{
+	OutChannelNames.Reset();
+
+	if (!FileContext.IsValid())
+	{
+		return;
+	}
+
+	const exr_attribute_t* Attribute = nullptr;
+	exr_result_t Result = exr_get_attribute_by_name(*((exr_context_t*)FileContext.Get()), 0, "channels", &Attribute);
+
+	if (Result != EXR_ERR_SUCCESS || Attribute == nullptr)
+	{
+		return;
+	}
+
+	for (int32 ChannelId = 0; ChannelId < Attribute->chlist->num_channels; ChannelId++)
+	{
+		OutChannelNames.Add(ANSI_TO_TCHAR(Attribute->chlist->entries[ChannelId].name.str));
+	}
+}
+
 bool FOpenExrHeaderReader::GetIntAttribute(const FString& Name, int32& Value)
 {
 	const exr_attribute_t* Attribute = nullptr;

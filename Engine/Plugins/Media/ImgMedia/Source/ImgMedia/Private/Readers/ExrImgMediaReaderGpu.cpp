@@ -18,6 +18,7 @@
 
 #include "Engine/TextureRenderTarget2D.h"
 #include "GlobalShader.h"
+#include "Logging/StructuredLog.h"
 #include "CommonRenderResources.h"
 #include "BaseMediaSourceColorSettings.h"
 #include "Loader/ImgMediaLoader.h"
@@ -81,14 +82,14 @@ namespace {
 /* FExrImgMediaReaderGpu structors
  *****************************************************************************/
 
-FExrImgMediaReaderGpu::FExrImgMediaReaderGpu(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader)
-	: FExrImgMediaReader(InLoader)
+FExrImgMediaReaderGpu::FExrImgMediaReaderGpu(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader, const FString& InLayerName)
+	: FExrImgMediaReader(InLoader, InLayerName)
 	, LastTickedFrameCounter((uint64)-1)
 	, bIsShuttingDown(false)
 	, bFallBackToCPU(false)
 {
-
 }
+
 
 FExrImgMediaReaderGpu::~FExrImgMediaReaderGpu()
 {
@@ -221,7 +222,7 @@ FExrImgMediaReader::EReadResult FExrImgMediaReaderGpu::ReadMip
 bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMediaTileSelection>& InMipTiles, TSharedPtr<FImgMediaFrame, ESPMode::ThreadSafe> OutFrame)
 {
 	// Fall back to cpu?
-	if (bFallBackToCPU)
+	if (bFallBackToCPU.load(std::memory_order_acquire))
 	{
 		return FExrImgMediaReader::ReadFrame(FrameId, InMipTiles, OutFrame);
 	}
@@ -231,7 +232,23 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 	{
 		return false;
 	}
-	
+
+	/**
+	 * The GPU raw block reader cannot perform per-channel selection. Any file
+	 * that warrants a LayerName almost certainly has more than four channels
+	 * total, which IsOptimizedForGpu() would already have rejected. Delegate
+	 * all layer-name reads to the CPU reader which handles them correctly.
+	 */
+	if (!LayerName.IsEmpty())
+	{
+		UE_LOGFMT(LogImgMedia, Warning,
+			"GPU reader does not support EXR layer selection (layer '{0}'). Falling back to CPU reader.",
+			LayerName);
+		bFallBackToCPU.store(true, std::memory_order_release);
+		
+		return FExrImgMediaReader::ReadFrame(FrameId, InMipTiles, OutFrame);
+	}
+
 	const FString& LargestImagePath = Loader->GetImagePath(FrameId, 0);
 	FImgMediaFrameInfo FrameInfo;
 	if (!GetInfo(LargestImagePath, FrameInfo, OutFrame))
@@ -311,7 +328,7 @@ bool FExrImgMediaReaderGpu::ReadFrame(int32 FrameId, const TMap<int32, FImgMedia
 					}
 
 					// Fall back to CPU.
-					bFallBackToCPU = true;
+					bFallBackToCPU.store(true, std::memory_order_release);
 
 					return FExrImgMediaReader::ReadFrame(ConverterParams.FrameId, InMipTiles, OutFrame);
 				}

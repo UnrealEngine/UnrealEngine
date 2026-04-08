@@ -81,13 +81,20 @@ public:
 	/**
 	 * Create and initialize a new instance.
 	 *
-	 * @param InScheduler The scheduler for image loading.
+	 * @param InScheduler               The scheduler for image loading.
+	 * @param InGlobalCache             The global frame cache shared across loaders.
+	 * @param InMipMapInfo              Mip map configuration, or null if mips are not used.
+	 * @param InSourceColorSettings     Color space and encoding overrides for the source, or null for defaults.
+	 * @param bInFillGapsInSequence     If true, gaps in the image sequence are filled with blank frames.
+	 * @param InLayerName               EXR layer to select. Empty string reads the default (un-prefixed) channels.
+	 * @param InSmartCacheSettings      Settings controlling the smart cache pre-fetching behavior.
 	 */
 	FImgMediaLoader(const TSharedRef<FImgMediaScheduler, ESPMode::ThreadSafe>& InScheduler,
 		const TSharedRef<FImgMediaGlobalCache, ESPMode::ThreadSafe>& InGlobalCache,
 		const TSharedPtr<FImgMediaMipMapInfo, ESPMode::ThreadSafe>& InMipMapInfo,
 		const TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>& InSourceColorSettings,
 		bool bInFillGapsInSequence,
+		const FString& InLayerName,
 		const FImgMediaLoaderSmartCacheSettings& InSmartCacheSettings);
 
 	/** Virtual destructor. */
@@ -641,6 +648,9 @@ private:
 
 	/** Container for media source color settings. */
 	TSharedPtr<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe> SourceColorSettings;
+
+	/** Name of the EXR layer to read. */
+	FString LayerName;
 
 	/** Width and height of the image sequence (in pixels) .*/
 	FIntPoint SequenceDim;

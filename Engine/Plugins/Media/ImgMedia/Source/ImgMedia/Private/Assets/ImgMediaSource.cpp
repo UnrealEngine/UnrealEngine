@@ -53,6 +53,7 @@ namespace UE::ImgMediaSource::Private
 UImgMediaSource::UImgMediaSource()
 	: IsPathRelativeToProjectRoot_DEPRECATED(false)
 	, FrameRateOverride(0, 0)
+	, LayerName(FString())
 	, bFillGapsInSequence(true)
 	, MipMapInfo(MakeShared<FImgMediaMipMapInfo, ESPMode::ThreadSafe>())
 	, NativeSourceColorSettings(MakeShared<FNativeMediaSourceColorSettings, ESPMode::ThreadSafe>())
@@ -222,6 +223,11 @@ FString UImgMediaSource::GetMediaOption(const FName& Key, const FString& Default
 		return ProxyOverride;
 	}
 
+	if (Key == ImgMedia::LayerNameOption)
+	{
+		return LayerName;
+	}
+
 	if (Key == UMediaPlayer::MediaInfoNameStartTimecodeValue.Resolve())
 	{
 		return StartTimecode.ToString();
@@ -253,6 +259,7 @@ bool UImgMediaSource::HasMediaOption(const FName& Key) const
 		(Key == ImgMedia::FrameRateOverrideDenonimatorOption) ||
 		(Key == ImgMedia::FrameRateOverrideNumeratorOption) ||
 		(Key == ImgMedia::ProxyOverrideOption) ||
+		(Key == ImgMedia::LayerNameOption) ||
 		(Key == ImgMedia::MipMapInfoOption) ||
 		(Key == ImgMedia::SourceColorSettingsOption))
 	{

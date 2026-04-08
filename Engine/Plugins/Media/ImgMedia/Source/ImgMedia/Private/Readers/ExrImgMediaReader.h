@@ -4,6 +4,8 @@
 
 #include "ImgMediaPrivate.h"
 
+#include <atomic>
+
 #if IMGMEDIA_EXR_SUPPORTED_PLATFORM
 
 #include "IImgMediaReader.h"
@@ -22,8 +24,8 @@ class FExrImgMediaReader
 {
 public:
 
-	/** Default constructor. */
-	FExrImgMediaReader(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader);
+	/** Constructor. */
+	FExrImgMediaReader(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader, const FString& InLayerName = FString());
 	virtual ~FExrImgMediaReader();
 public:
 
@@ -36,7 +38,7 @@ public:
 
 public:
 	/** Gets reader type (GPU vs CPU) depending on size of EXR and its compression. */
-	static TSharedPtr<IImgMediaReader, ESPMode::ThreadSafe> GetReader(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader, FString FirstImageInSequencePath);
+	static TSharedPtr<IImgMediaReader, ESPMode::ThreadSafe> GetReader(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader, FString FirstImageInSequencePath, const FString& InLayerName = FString());
 
 protected:
 	enum EReadResult
@@ -86,11 +88,32 @@ protected:
 	 */
 	SIZE_T GetMipBufferTotalSize(FIntPoint Dim, bool bInHasMips);
 
+	/**
+	 * Resolves the configured LayerName to concrete RGBA channel names.
+	 * Reads the channel list from the given file and populates ResolvedChannel[R/G/B/A].
+	 *
+	 * @param ImagePath Path to an EXR file to read channel names from.
+	 * @return true if resolution succeeded.
+	 */
+	bool ResolveLayer(const FString& ImagePath);
+
 protected:
 	TSet<int32> CanceledFrames;
 	FCriticalSection CanceledFramesCriticalSection;
 	TMap<int32, FRgbaInputFile*> PendingFrames;
 	TWeakPtr<FImgMediaLoader, ESPMode::ThreadSafe> LoaderPtr;
+
+	/** Configured layer name (may contain wildcards). */
+	FString LayerName;
+	/** Resolved channel names for each RGBA output slot. */
+	FString ResolvedChannelR;
+	FString ResolvedChannelG;
+	FString ResolvedChannelB;
+	FString ResolvedChannelA;
+	/** Guards layer resolution state (separate from CanceledFramesCriticalSection). */
+	FCriticalSection LayerResolveCriticalSection;
+	/** True after layer has been resolved to concrete channel names. */
+	std::atomic_bool bLayerResolved{false};
 };
 
 

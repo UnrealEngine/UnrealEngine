@@ -61,8 +61,8 @@ class FExrImgMediaReaderGpu
 {
 public:
 
-	/** Default constructor. */
-	FExrImgMediaReaderGpu(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader);
+	/** Constructor. */
+	FExrImgMediaReaderGpu(const TSharedRef<FImgMediaLoader, ESPMode::ThreadSafe>& InLoader, const FString& InLayerName = FString());
 	virtual ~FExrImgMediaReaderGpu();
 
 public:
@@ -131,8 +131,8 @@ private:
 	/** A flag indicating this reader is being destroyed, therefore memory should not be returned. */
 	bool bIsShuttingDown;
 
-	/** If true, then just use the CPU to read the file. */
-	bool bFallBackToCPU;
+	/** If true, then just use the CPU to read the file. Written once with memory_order_release, read lock-free with memory_order_acquire. */
+	std::atomic_bool bFallBackToCPU;
 };
 
 
