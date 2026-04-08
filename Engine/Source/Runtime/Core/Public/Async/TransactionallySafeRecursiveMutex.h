@@ -59,11 +59,12 @@ struct FTransactionallySafeRecursiveMutexDefinition final
 		}
 		else if (AutoRTFM::IsClosed())
 		{
+			// We explicitly extend the lifetime of `State` here, in case `this` lives on the
+			// stack and ends up being overwritten before the on-abort is hit.
+			State->Acquire();
+
 			UE_AUTORTFM_OPEN
 			{
-				// We explicitly extend the lifetime of `State` here, in case `this` lives on the
-				// stack and ends up being overwritten before the on-abort is hit.
-				State->Acquire();
 				State->LockTransactionalLock();
 			};
 
@@ -73,7 +74,7 @@ struct FTransactionallySafeRecursiveMutexDefinition final
 				State->UnlockTransactionalLock();
 			});
 
-			State->ReleaseOnComplete();
+			State->ReleaseOnCommit();
 		}
 		else
 		{
@@ -91,20 +92,16 @@ struct FTransactionallySafeRecursiveMutexDefinition final
 		}
 		else if (AutoRTFM::IsClosed())
 		{
-			UE_AUTORTFM_OPEN
-			{
-				// We explicitly extend the lifetime of `State` here, in case `this` lives on the
-				// stack and ends up being overwritten before the on-commit is hit.
-				State->Acquire();
-			};
+			// We explicitly extend the lifetime of `State` here, in case `this` lives on the
+			// stack and ends up being overwritten before the on-commit is hit.
+			State->Acquire();
 
 			AutoRTFM::OnCommit([State = this->State]
 			{
 				// We don't want to actually unlock the transactional mutex until the transaction reaches commit.
 				State->UnlockTransactionalLock();
+				State->ReleaseImmediately();
 			});
-
-			State->ReleaseOnComplete();
 		}
 		else
 		{
@@ -166,26 +163,9 @@ private:
 			}
 		}
 
-		AUTORTFM_DISABLE void Acquire()
+		AUTORTFM_ENABLE void Acquire()
 		{
 			RefCount += 1;
-		}
-
-		void ReleaseOnComplete()
-		{
-			checkSlow(RefCount > 0);
-
-			if (AutoRTFM::IsClosed())
-			{
-				AutoRTFM::OnComplete([this]
-				{
-					ReleaseImmediately();
-				});
-			}
-			else
-			{
-				ReleaseImmediately();
-			}
 		}
 
 		void ReleaseOnCommit()

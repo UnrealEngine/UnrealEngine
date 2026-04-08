@@ -1396,6 +1396,35 @@ TEMPLATE_TEST_CASE("MutexTests", "",
 
 	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
 
+	SECTION("Retry Releases Locks")
+	{
+		MutexType Mutex;
+		bool bAlreadyRetried = false;
+
+		AutoRTFM::Testing::Commit([&]
+		{
+			// Mutex must start off unlocked.
+			RequireNotLocked(Mutex);
+			UE::TScopeLock Lock(Mutex);
+			RequireLocked(Mutex);
+
+			if (!bAlreadyRetried)
+			{
+				AutoRTFM::OnRetry([&]
+				{
+					// Mutex must be unlocked when we reach OnRetry, as OnRetry happens after all OnAborts.
+					RequireNotLocked(Mutex);
+					bAlreadyRetried = true;
+				});
+
+				// Trigger a retry with the lock held.
+				AutoRTFM::CascadingRetryTransaction();
+			}
+		});
+	}
+
+	REQUIRE(NumLocksUsed == UE::Private::TransactionallySafeMutexPool::GetNumUsed());
+
 	if constexpr (bIsShared && bIsRecursive)
 	{
 		SECTION("Transact(SharedLock(Transact(SharedLock(), Abort)))")
