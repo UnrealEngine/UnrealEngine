@@ -366,6 +366,7 @@ FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
 FGlobals::FGlobals() 
 : Enums(FDebugIds(Names))
 , Schemas(FDebugIds(Names))
+, Metadatas(FDebugIds(Names))
 , Customs(FDebugIds(Names))
 , Scopes(Names)
 , EnumIds(Scopes, Names)
@@ -4083,6 +4084,8 @@ public:
 	void											BindMember(FProperty* Property);
 	void											Interlace(TConstArrayView<FAuxMember> Members);
 	TConstArrayView<FMemberBinding>					GetMembers() const { return Members; }
+	TConstArrayView<EPropertyFlags>					GetMembersFlags() const { return MemberFlags; }
+
 	FStructDeclarationPtr							Declare() const;	
 
 	// Only true for noexport UScriptStruct with STRUCT_Immutable | STRUCT_Atomic flags
@@ -4096,6 +4099,7 @@ private:
 	TArray<FMemberId, TInlineAllocator<64>>			Names;
 	TArray<FMemberBinding, TInlineAllocator<64>>	Members;
 	TArray<FMemberSpec, TInlineAllocator<64>>		Specs;
+	TArray<EPropertyFlags, TInlineAllocator<64>>	MemberFlags;
 
 	// BPVM only?
 	const FName										VerseFunctionProperty{"VerseFunctionProperty"};
@@ -4405,11 +4409,34 @@ void FPropertyBinder::BindMember(FProperty* Property)
 	Members.Emplace(BindProperty(Property));
 	Specs.Emplace(ToSpec(Members.Last()));
 	Names.Emplace(GUE.Names.NameMember(Property->GetFName()));
+	MemberFlags.Emplace(Property->PropertyFlags);
 }
 
 FStructDeclarationPtr FPropertyBinder::Declare() const
 {
 	return PlainProps::Declare({LowerCast(Owner), Super, 0, Occupancy, Names, {Specs}});
+}
+
+void FMetadataBindings::BindMetadata(FBindId Id, TConstArrayView<EPropertyFlags> Members)
+{
+	if (Id.Idx >= static_cast<uint32>(Metadatas.Num()))
+	{
+		Metadatas.SetNum(Id.Idx + 1);
+	}
+	checkf(!Metadatas[Id.Idx].IsValid(), TEXT("'%s' metadata already bound"), *Debug.Print(Id));
+	Metadatas[Id.Idx] = FMemberMetadata { .Flags = Members };
+}
+
+void FMetadataBindings::DropMetadata(FBindId Id)
+{
+	checkf(Id.Idx < (uint32)Metadatas.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
+	Metadatas[Id.Idx].Reset();
+}
+
+TConstArrayView<EPropertyFlags> FMetadataBindings::GetMemberFlags(FBindId Id) const
+{
+	checkf(Id.Idx < (uint32)Metadatas.Num(), TEXT("'%s' is unbound"), *Debug.Print(Id));
+	return Metadatas[Id.Idx].Flags;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -4578,6 +4605,7 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 	BindMembers(/* out */ Binder, Struct);
 
 	GUE.Schemas.BindStruct(Id, Binder.GetMembers(), Binder.Declare());
+	GUE.Metadatas.BindMetadata(Id, Binder.GetMembersFlags());
 	GUE.DynamicIds.AddStruct(Struct, Id);
 	
 	// Don't bind CDO defaults, object defaults are passed in from top and objects aren't owned by containers 

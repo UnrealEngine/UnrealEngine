@@ -170,6 +170,28 @@ private:
 	TMap<const UStruct*, FDualStructId> Structs;
 };
 
+struct FMemberMetadata
+{
+	bool IsValid() const { return !Flags.IsEmpty(); }
+	void Reset() { Flags.Empty(); }
+
+	TArray<EPropertyFlags> Flags;
+};
+
+struct FMetadataBindings
+{
+	explicit FMetadataBindings(FDebugIds In) : Debug(In) {}
+
+	void 							BindMetadata(FBindId Id, TConstArrayView<EPropertyFlags> Members);
+	void							DropMetadata(FBindId Id);
+
+	TConstArrayView<EPropertyFlags> GetMemberFlags(FBindId Id) const;
+
+private:
+	TArray<FMemberMetadata> Metadatas;
+	FDebugIds				Debug;
+};
+
 struct FGlobals
 {
 	FGlobals();
@@ -177,6 +199,7 @@ struct FGlobals
 	TIdIndexer<FSensitiveName>	Names;
 	FEnumDeclarations			Enums;
 	FSchemaBindings				Schemas;
+	FMetadataBindings 			Metadatas;
 	FCustomBindingsBottom		Customs;
 	FDefaultStructs				Defaults;
 	FCommonScopeIds				Scopes;

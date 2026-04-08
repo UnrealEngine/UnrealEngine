@@ -604,7 +604,7 @@ public:
 		check(HasObject(ObjectIndex));
 		FStructView StructView = Objects[ObjectMap[ObjectIndex]];
 
-		FRestoreContext Ctx{ GUE.Schemas, GUE.Customs, MakeConstArrayView(LoadStructIds) };
+		FRestoreContext Ctx{ GUE.Schemas, GUE.Customs, GUE.Metadatas, MakeConstArrayView(LoadStructIds) };
 
 		RestoreStructOverrides(Object->GetClass(), StructView, Overrides, Ctx);
 	}
@@ -1717,6 +1717,7 @@ struct FPlainPropsLinkerSandbox
 				{
 					UE_LOGFMT(LogPlainPropsUObject, Log, " Re-binding compiled blueprint class {BindId}", GUE.Debug.Print(Id));
 					GUE.Schemas.DropStruct(Id);
+					GUE.Metadatas.DropMetadata(Id);
 				}
 				else
 				{
@@ -2237,6 +2238,7 @@ static void DropPackages(TArray<UPackage*>&& Packages, FDropPackagesFunc DropPac
 				{
 					UE_LOGFMT(LogPlainPropsUObject, Log, " Dropping loaded dynamic class {BindId}", GUE.Debug.Print(Id));
 					GUE.Schemas.DropStruct(Id);
+					GUE.Metadatas.DropMetadata(Id);
 				}
 			}
 			return true;
