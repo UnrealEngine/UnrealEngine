@@ -5,14 +5,14 @@ using System.Collections.Generic;
 using System.Linq;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 
-namespace UnrealBuildTool.Tests
+namespace EpicGames.Core.Tests
 {
 	/// <summary>
-	/// Tests for CondensationGraphBuilder, ported from the C++ automation test
-	/// FCondensationGraphTest in Editor/UnrealEd/Private/Cooker/Algo/GraphConvert.cpp.
+	/// Tests for CondensedGraphBuilder, ported from the C++ automation test
+	/// FCondensedGraphTest in Editor/UnrealEd/Private/Cooker/Algo/GraphConvert.cpp.
 	/// </summary>
 	[TestClass]
-	public class CondensationGraphBuilderTests
+	public class CondensedGraphBuilderTests
 	{
 		// -------------------------------------------------------------------------
 		// Test state (reset between cases via Clear())
@@ -69,7 +69,7 @@ namespace UnrealBuildTool.Tests
 				}
 			}
 
-			CondensationGraphBuilder<int> builder = new(edges);
+			CondensedGraphBuilder<int> builder = new(edges);
 			bool result = builder.Build();
 
 			// (1) Verify the return value matches whether we declared any expected components.
@@ -168,7 +168,7 @@ namespace UnrealBuildTool.Tests
 
 			if (result)
 			{
-				// (4) Every input edge must be either within-SCC or present in the condensation.
+				// (4) Every input edge must be either within-SCC or present in the Condensed.
 				for (int inSourceVertex = 0; inSourceVertex < numVertices; ++inSourceVertex)
 				{
 					int outSourceVertex = actualInVertexToOutVertex[inSourceVertex];
@@ -180,12 +180,12 @@ namespace UnrealBuildTool.Tests
 							continue;
 						}
 						Assert.IsTrue(condensedEdges[outSourceVertex].Contains(expectedOutEdgeVertex),
-							$"[{testCaseName}] Missing condensation edge: expected SCC {outSourceVertex} -> " +
+							$"[{testCaseName}] Missing Condensed edge: expected SCC {outSourceVertex} -> " +
 							$"SCC {expectedOutEdgeVertex} (from input edge {inSourceVertex} -> {inEdgeVertex}).");
 					}
 				}
 
-				// (5) No extra condensation edges: for each SCC, compute the expected edge set
+				// (5) No extra Condensed edges: for each SCC, compute the expected edge set
 				//     by unioning all member outgoing edges and verify exact match.
 				for (int outVertex = 0; outVertex < numOutVertices; ++outVertex)
 				{
@@ -211,7 +211,7 @@ namespace UnrealBuildTool.Tests
 						$"{{{String.Join(",", sortedActual)}}}.");
 				}
 
-				// (6) Verify condensation is topologically sorted root-to-leaf:
+				// (6) Verify Condensed is topologically sorted root-to-leaf:
 				//     every vertex reachable from SCC[Root] must have index >= Root.
 				for (int root = 0; root < numOutVertices; ++root)
 				{
@@ -248,7 +248,7 @@ namespace UnrealBuildTool.Tests
 		}
 
 		// -------------------------------------------------------------------------
-		// Test cases — direct ports of the C++ FCondensationGraphTest cases
+		// Test cases — direct ports of the C++ FCondensedGraphTest cases
 		// -------------------------------------------------------------------------
 
 		[TestMethod]

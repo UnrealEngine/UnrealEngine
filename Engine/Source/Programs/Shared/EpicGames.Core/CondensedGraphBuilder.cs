@@ -4,24 +4,24 @@ using System;
 using System.Collections.Generic;
 using Microsoft.Extensions.Logging;
 
-namespace UnrealBuildTool
+namespace EpicGames.Core
 {
 	/// <summary>
-	/// Builds a condensation graph for a directed graph using Kosaraju-Sharir's algorithm.
+	/// Builds a condensed graph for a directed graph using Kosaraju-Sharir's algorithm.
 	/// Each strongly connected component (SCC) in the input is collapsed into a single node,
 	/// producing a directed acyclic graph (DAG). Vertices that are not part of any cycle form
 	/// their own single-element SCCs.
 	///
 	/// Build() returns false if the input graph is already a DAG (no cycles found), or true if
-	/// cycles were detected and the condensation differs from the input. In both cases GetSCCs()
+	/// cycles were detected and the condensed differs from the input. In both cases GetSCCs()
 	/// and GetNodeToSCCIndex() are fully populated. GetCondensedEdges() is only populated when
-	/// Build() returns true (matching the C++ TryConstructCondensationGraph contract).
+	/// Build() returns true (matching the C++ TryConstructcondensedGraph contract).
 	///
-	/// The output SCCs are ordered so that every edge in the condensation graph points from a
+	/// The output SCCs are ordered so that every edge in the condensed graph points from a
 	/// lower SCC index to a higher one (root-to-leaf topological order).
 	/// </summary>
 	/// <typeparam name="T">Type of node objects</typeparam>
-	public class CondensationGraphBuilder<T> where T : notnull
+	public class CondensedGraphBuilder<T> where T : notnull
 	{
 		/// <summary>
 		/// UBT's logger object. Used for diagnostic output.
@@ -45,7 +45,7 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Output: list of strongly connected components. Each SCC is an array of original nodes.
-		/// Ordered root-to-leaf: condensation edges always point from lower to higher SCC index.
+		/// Ordered root-to-leaf: condensed edges always point from lower to higher SCC index.
 		/// Always populated after Build().
 		/// </summary>
 		private readonly List<T[]> ResultSCCs = new List<T[]>();
@@ -57,7 +57,7 @@ namespace UnrealBuildTool
 		private readonly Dictionary<T, int> ResultNodeToSCCIndex = new Dictionary<T, int>();
 
 		/// <summary>
-		/// Output: adjacency list of the condensation graph. ResultCondensedEdges[i] holds the
+		/// Output: adjacency list of the condensed graph. ResultCondensedEdges[i] holds the
 		/// SCC indices that SCC i has outgoing edges to. Only populated when Build() returns true.
 		/// </summary>
 		private readonly List<int[]> ResultCondensedEdges = new List<int[]>();
@@ -68,16 +68,16 @@ namespace UnrealBuildTool
 		/// Self-edges are discarded.
 		/// </summary>
 		/// <param name="Edges">Directed edges as (source, destination) tuples</param>
-		public CondensationGraphBuilder(List<Tuple<T, T>> Edges)
+		public CondensedGraphBuilder(List<Tuple<T, T>> Edges)
 		{
 			CreateGraph(Edges);
 		}
 
 		/// <summary>
-		/// Runs Kosaraju-Sharir's algorithm to compute the condensation graph.
+		/// Runs Kosaraju-Sharir's algorithm to compute the condensed graph.
 		/// </summary>
 		/// <returns>
-		/// True if cycles were found and the condensation differs from the input graph.
+		/// True if cycles were found and the condensed differs from the input graph.
 		/// False if the input graph is already a DAG.
 		/// </returns>
 		public bool Build()
@@ -156,7 +156,7 @@ namespace UnrealBuildTool
 
 			// No cycles found: input is already a DAG.
 			// Populate SCCs as an identity mapping in reverse post-order (root-to-leaf).
-			// ResultCondensedEdges is left empty per the C++ TryConstructCondensationGraph contract.
+			// ResultCondensedEdges is left empty per the C++ TryConstructcondensedGraph contract.
 			if (!HasCycle)
 			{
 				ResultSCCs.Capacity = NumVertices;
@@ -233,7 +233,7 @@ namespace UnrealBuildTool
 				}
 			}
 
-			// Phase 3 — Build condensation graph edges.
+			// Phase 3 — Build condensed graph edges.
 			// For each SCC, union the outgoing edges of all its member nodes into the condensed
 			// edge list, mapping each target node to its SCC index and deduplicating with a
 			// boolean scratch array that is spot-cleared per iteration.
@@ -250,7 +250,7 @@ namespace UnrealBuildTool
 						foreach (GraphNode Neighbor in NodeMap[InNode].Links)
 						{
 							int NeighborSCC = ResultNodeToSCCIndex[Neighbor.Data];
-							// NeighborSCC != SCCIndex also removes condensation self-edges
+							// NeighborSCC != SCCIndex also removes condensed self-edges
 							if (NeighborSCC != SCCIndex && !EdgeAdded[NeighborSCC])
 							{
 								EdgeAdded[NeighborSCC] = true;
@@ -274,7 +274,7 @@ namespace UnrealBuildTool
 
 		/// <summary>
 		/// Returns the list of strongly connected components (valid after calling Build()).
-		/// Each SCC is an array of original nodes. Ordered root-to-leaf in the condensation graph.
+		/// Each SCC is an array of original nodes. Ordered root-to-leaf in the condensed graph.
 		/// Always populated, even when Build() returns false.
 		/// </summary>
 		public List<T[]> GetSCCs() => ResultSCCs;
@@ -286,7 +286,7 @@ namespace UnrealBuildTool
 		public IReadOnlyDictionary<T, int> GetNodeToSCCIndex() => ResultNodeToSCCIndex;
 
 		/// <summary>
-		/// Returns the adjacency list of the condensation graph (valid after calling Build()).
+		/// Returns the adjacency list of the condensed graph (valid after calling Build()).
 		/// GetCondensedEdges()[i] lists the SCC indices that SCC i has outgoing edges to.
 		/// Only populated when Build() returns true; empty when Build() returns false.
 		/// </summary>
