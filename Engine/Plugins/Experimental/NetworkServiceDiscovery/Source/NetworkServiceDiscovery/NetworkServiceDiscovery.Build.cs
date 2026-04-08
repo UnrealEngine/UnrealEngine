@@ -8,6 +8,7 @@ public class NetworkServiceDiscovery : ModuleRules
 	public NetworkServiceDiscovery(ReadOnlyTargetRules Target) : base(Target)
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
+		bRequiresPlatformSDK = true;
 
 		PublicDependencyModuleNames.AddRange(
 			new string[]
