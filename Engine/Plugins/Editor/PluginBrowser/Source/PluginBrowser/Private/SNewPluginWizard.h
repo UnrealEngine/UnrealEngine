@@ -99,7 +99,7 @@ private:
 	 * .uplugin filename (replacing the PLUGIN_NAME token with the user-entered name). Falls back to
 	 * the user-entered name if the template does not use the token.
 	 */
-	FString GetActualPluginName() const;
+	FString GetExpandedPluginName() const;
 
 	/**
 	 * Whether we will create a plugin in the engine directory

@@ -600,7 +600,7 @@ void SNewPluginWizard::ValidateFullPluginPath()
 
 	// Check for issues with name. Fail silently if text is empty
 	FText PluginNameError;
-	bIsPluginNameValid = !GetCurrentPluginName().IsEmpty() && FPluginUtils::ValidateNewPluginNameAndLocation(GetActualPluginName(), PluginFolderPath, &PluginNameError);
+	bIsPluginNameValid = !GetCurrentPluginName().IsEmpty() && FPluginUtils::ValidateNewPluginNameAndLocation(GetExpandedPluginName(), PluginFolderPath, &PluginNameError);
 	FilePathBlock->SetNameError(PluginNameError);
 }
 
@@ -619,7 +619,7 @@ FText SNewPluginWizard::GetCurrentPluginName() const
 	return PluginNameText;
 }
 
-FString SNewPluginWizard::GetActualPluginName() const
+FString SNewPluginWizard::GetExpandedPluginName() const
 {
 	TSharedPtr<FPluginTemplateDescription> Template = PluginWizardDefinition->GetSelectedTemplate();
 	if (Template.IsValid())
@@ -684,7 +684,7 @@ FReply SNewPluginWizard::OnCreatePluginClicked()
 		return FReply::Unhandled();
 	}
 
-	FString PluginName = GetActualPluginName();
+	FString PluginName = GetExpandedPluginName();
 	const bool bHasModules = PluginWizardDefinition->HasModules();
 	
 	FPluginUtils::FNewPluginParamsWithDescriptor CreationParams;
