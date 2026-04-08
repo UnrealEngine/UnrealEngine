@@ -6,8 +6,6 @@
 #include "UObject/SoftObjectPtr.h"
 #include "Widgets/SCompoundWidget.h"
 
-enum class ECheckBoxState : uint8;
-enum class EMetaHumanCharacterThumbnailCameraPosition : uint8;
 struct FAssetData;
 class FAssetThumbnail;
 class FAssetThumbnailPool;
@@ -158,9 +156,6 @@ private:
 	/** Called when to populate asset views with items. */
 	TArray<FMetaHumanCharacterAssetViewItem> OnPopulateAssetViewsItems(const FMetaHumanCharacterAssetsSection& InSection, const FMetaHumanObserverChanges& InChanges);
 
-	/** Called to get the asset views menu options specific to this panel. */
-	void OnGetAssetViewsCustomMenuOptions(FToolMenuSection& MenuSection);
-
 	/** Called to process an array of dropped folders in the asset views panel. */
 	void OnProcessDroppedFolders(const TArray<FContentBrowserItem> Items, const FMetaHumanCharacterAssetsSection& InSection) const;
 
@@ -182,15 +177,6 @@ private:
 	/** Called when the Project Settings selected directory paths have been changed. */
 	void OnPresetsDirectoriesChanged();
 
-	/** Called when the thumbnail type has changed. */
-	void OnThumbnailTypeChanged();
-
-	/** Called when the user changes the thumbnail type to be displayed for the character. */
-	void OnSetCharacterThumbnailType(EMetaHumanCharacterThumbnailCameraPosition NewThumbnailType);
-
-	/** Gets the check state of the given thumbnail type. */
-	ECheckBoxState IsCharacterThumbnailTypeChecked(EMetaHumanCharacterThumbnailCameraPosition ThumbnailType) const;	
-	
 	/** Called when the user presses the camera button to focus either face or body */
 	FReply OnCameraFocusButtonPressed(bool bShouldFocusFace);
 

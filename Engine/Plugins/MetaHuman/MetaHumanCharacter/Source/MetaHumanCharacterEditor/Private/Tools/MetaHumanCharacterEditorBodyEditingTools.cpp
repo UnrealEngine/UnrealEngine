@@ -149,7 +149,9 @@ void UMetaHumanCharacterParametricBodyProperties::PostEditChangeProperty(FProper
 	UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = GetTypedOuter<UMetaHumanCharacterEditorBodyModelTool>();
 
 	const FName PropertyName = PropertyChangedEvent.GetMemberPropertyName();
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bScaleRangesByHeight))
+	if (PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bScaleRangesByHeight) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bUnlockBodyRanges) ||
+		PropertyName == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, ParametersRangeMultiplier))
 	{
 		BodyModelTool->ParametricBodyProperties->OnBodyStateChanged();
 	}
@@ -169,23 +171,36 @@ bool UMetaHumanCharacterParametricBodyProperties::IsFixedBodyType() const
 	return MetaHumanCharacter->bFixedBodyType;
 }
 
-static void UpdateConstraintItem(const FMetaHumanCharacterBodyConstraint& InBodyConstraint, FMetaHumanCharacterBodyConstraintItemPtr& OutConstraintItem)
+static void UpdateConstraintItem(const FMetaHumanCharacterBodyConstraint& InBodyConstraint, FMetaHumanCharacterBodyConstraintItemPtr& OutConstraintItem, bool bUnlockBodyRanges, float Multiplier = 1.f)
 {
 	OutConstraintItem->Name = InBodyConstraint.Name;
 	OutConstraintItem->bIsActive = InBodyConstraint.bIsActive;
 	OutConstraintItem->TargetMeasurement = InBodyConstraint.TargetMeasurement;
 	OutConstraintItem->ActualMeasurement = InBodyConstraint.TargetMeasurement;
-	OutConstraintItem->MinMeasurement = InBodyConstraint.MinMeasurement;
-	OutConstraintItem->MaxMeasurement = InBodyConstraint.MaxMeasurement;
+
+	float MinMeasurement = InBodyConstraint.MinMeasurement;
+	float MaxMeasurement = InBodyConstraint.MaxMeasurement;
+	if(bUnlockBodyRanges)
+	{
+		const float Center = (MinMeasurement + MaxMeasurement) * .5f;
+		const float HalfRange = (MaxMeasurement - MinMeasurement) * .5f;
+		const float NewHalfRange = HalfRange * Multiplier;
+
+		MinMeasurement = Center - NewHalfRange;
+		MaxMeasurement = Center + NewHalfRange;
+	}
+
+	OutConstraintItem->MinMeasurement = MinMeasurement;
+	OutConstraintItem->MaxMeasurement = MaxMeasurement;
 }
 
-static TArray<FMetaHumanCharacterBodyConstraintItemPtr> BodyConstraintsToConstraintItems(const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints)
+static TArray<FMetaHumanCharacterBodyConstraintItemPtr> BodyConstraintsToConstraintItems(const TArray<FMetaHumanCharacterBodyConstraint>& InBodyConstraints, bool bUnlockBodyRanges, float Multiplier = 1.f)
 {
 	TArray<FMetaHumanCharacterBodyConstraintItemPtr> BodyConstraintItems;
 	for (const FMetaHumanCharacterBodyConstraint& BodyConstraint : InBodyConstraints)
 	{
 		FMetaHumanCharacterBodyConstraintItemPtr BodyConstraintItem = MakeShared<FMetaHumanCharacterBodyConstraintItem>();
-		UpdateConstraintItem(BodyConstraint, BodyConstraintItem);
+		UpdateConstraintItem(BodyConstraint, BodyConstraintItem, bUnlockBodyRanges, Multiplier);
 
 		BodyConstraintItems.Add(BodyConstraintItem);
 	}
@@ -340,7 +355,7 @@ void UMetaHumanCharacterParametricBodyProperties::OnBodyStateChanged()
 	for (int32 ConstraintIndex = 0; ConstraintIndex < NumConstraints; ConstraintIndex++)
 	{
 		// Update constraint item
-		UpdateConstraintItem(BodyConstraints[ConstraintIndex], BodyConstraintItems[ConstraintIndex]);
+		UpdateConstraintItem(BodyConstraints[ConstraintIndex], BodyConstraintItems[ConstraintIndex], bUnlockBodyRanges, ParametersRangeMultiplier);
 		
 		// Update measurements
 		BodyConstraintItems[ConstraintIndex]->ActualMeasurement = BodyState->GetMeasurement(ConstraintIndex);
@@ -375,8 +390,20 @@ void UMetaHumanCharacterParametricBodyProperties::UpdateMeasurements()
 		}
 
 		//update min max
-		BodyConstraintItems[ConstraintIndex]->MinMeasurement = BodyConstraints[ConstraintIndex].MinMeasurement;
-		BodyConstraintItems[ConstraintIndex]->MaxMeasurement = BodyConstraints[ConstraintIndex].MaxMeasurement;
+		float MinMeasurement = BodyConstraints[ConstraintIndex].MinMeasurement;
+		float MaxMeasurement = BodyConstraints[ConstraintIndex].MaxMeasurement;
+		if (bUnlockBodyRanges)
+		{
+			const float Center = (MinMeasurement + MaxMeasurement) * .5f;
+			const float HalfRange = (MaxMeasurement - MinMeasurement) * .5f;
+			const float NewHalfRange = HalfRange * ParametersRangeMultiplier;
+
+			MinMeasurement = Center - NewHalfRange;
+			MaxMeasurement = Center + NewHalfRange;
+		}
+
+		BodyConstraintItems[ConstraintIndex]->MinMeasurement = MinMeasurement;
+		BodyConstraintItems[ConstraintIndex]->MaxMeasurement = MaxMeasurement;
 	}
 }
 
@@ -441,7 +468,7 @@ void UMetaHumanCharacterEditorBodyModelTool::Setup()
 
 	ParametricBodyProperties = NewObject<UMetaHumanCharacterParametricBodyProperties>(this);
 	ParametricBodyProperties->RestoreProperties(this, TEXT("BodyModelToolParametric"));
-	ParametricBodyProperties->BodyConstraintItems = BodyConstraintsToConstraintItems(BodyState->GetBodyConstraints(ParametricBodyProperties->bScaleRangesByHeight));
+	ParametricBodyProperties->BodyConstraintItems = BodyConstraintsToConstraintItems(BodyState->GetBodyConstraints(ParametricBodyProperties->bScaleRangesByHeight), ParametricBodyProperties->bUnlockBodyRanges, ParametricBodyProperties->ParametersRangeMultiplier);
 	ParametricBodyProperties->UpdateMeasurements();	
 	ParametricBodyProperties->PreviousBodyState = BodyState;
 
@@ -879,6 +906,7 @@ void UMetaHumanCharacterEditorHeadAndBodyBlendTool::OnBeginDrag(const FRay& InRa
 			DualTransactor->SetActiveManipulatorIndex(SelectedManipulator);
 		}
 	}
+
 	Super::OnBeginDrag(InRay);
 }
 

@@ -3,9 +3,8 @@
 #include "SMetaHumanCharacterEditorPresetsToolView.h"
 
 #include "Algo/RemoveIf.h"
-#include "AssetThumbnail.h"
-#include "Brushes/SlateImageBrush.h" 
 #include "ContentBrowserItem.h"
+#include "Brushes/SlateImageBrush.h" 
 #include "Engine/Texture2D.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Framework/MultiBox/SToolBarButtonBlock.h"
@@ -19,6 +18,7 @@
 #include "MetaHumanCharacterEditorModule.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "Slate/DeferredCleanupSlateBrush.h"
 #include "SPrimaryButton.h"
 #include "Tools/MetaHumanCharacterEditorPresetsTool.h"
 #include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
@@ -200,9 +200,11 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorPresetsToolView::CreatePresetsToolV
 				.AllowSlots(false)
 				.AllowMultiSelection(false)
 				.AllowSlotMultiSelection(false)
+				.ShowThumbnailType(true)
 				.AssetViewSections(this, &SMetaHumanCharacterEditorPresetsToolView::GetAssetViewsSections)
 				.ExcludedObjects({ Character.Get() })
 				.VirtualFolderClassesToFilter({ UMetaHumanCharacter::StaticClass() })
+				.OnOverrideThumbnail(this, &SMetaHumanCharacterEditorPresetsToolView::OnOverrideItemThumbnailBrush)
 				.OnPopulateAssetViewsItems(this, &SMetaHumanCharacterEditorPresetsToolView::OnPopulateAssetViewsItems)
 				.OnProcessDroppedFolders(this, &SMetaHumanCharacterEditorPresetsToolView::OnProcessDroppedFolders)
 				.OnItemActivated(this, &SMetaHumanCharacterEditorPresetsToolView::OnPresetsToolItemActivated)
@@ -786,6 +788,25 @@ void SMetaHumanCharacterEditorPresetsToolView::OnHandlePresetsVirtualItem(TShare
 	{
 		Character->Modify();
 		IndividualAssets.Characters.Add(TNotNull<UMetaHumanCharacter*>(CharacterItem));
+	}
+}
+
+void SMetaHumanCharacterEditorPresetsToolView::OnOverrideItemThumbnailBrush(TSharedPtr<FMetaHumanCharacterAssetViewItem> Item) const
+{
+	if (!Item.IsValid())
+	{
+		return;
+	}
+
+	EMetaHumanCharacterThumbnailCameraPosition ThumbnailType = EMetaHumanCharacterThumbnailCameraPosition::Character_Face;
+	if (Item->ThumbnailType == EMetaHumanCharacterThumbnailCameraPosition::Body)
+	{
+		ThumbnailType = EMetaHumanCharacterThumbnailCameraPosition::Character_Body;
+	}
+
+	if (UTexture2D* Texture = SMetaHumanCharacterEditorAssetViewsPanel::LoadThumbnailAsTextureFromAssetData(Item->AssetData, ThumbnailType))
+	{
+		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
 	}
 }
 

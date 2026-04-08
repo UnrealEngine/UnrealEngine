@@ -234,21 +234,25 @@ void SMetaHumanCharacterEditorBodyModelToolView::MakeFixedCompatibilityWarningVi
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametricSubToolViewSection()
 {
-	UMetaHumanCharacterParametricBodyProperties* ParametricBodyProperties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetToolProperties());
-	if (!ParametricBodyProperties)
-	{
-		return SNullWidget::NullWidget;
-	}
-	FProperty* ShowMeasurementsProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bShowMeasurements));
-	FProperty* ScaleMeasurementRangesWithHeight = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bScaleRangesByHeight));
-
 	const UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool);
-	if (!IsValid(BodyModelTool))
+	UMetaHumanCharacterEditorHeadAndBodyParameterProperties* BodyParameterProperties = BodyModelTool ? BodyModelTool->BodyParameterProperties : nullptr;
+	UMetaHumanCharacterParametricBodyProperties* ParametricBodyProperties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetToolProperties());
+	if (!BodyParameterProperties || !ParametricBodyProperties)
 	{
 		return SNullWidget::NullWidget;
 	}
-	UMetaHumanCharacterEditorHeadAndBodyParameterProperties* BodyParameterProperties = BodyModelTool->BodyParameterProperties;
+	
+	FProperty* ShowMeasurementsProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bShowMeasurements));
+	FProperty* ScaleMeasurementRangesWithHeightProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bScaleRangesByHeight));
+	FProperty* UnlockBodyRangesProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, bUnlockBodyRanges));
+	FProperty* ParametersRangeMultiplierProperty = UMetaHumanCharacterParametricBodyProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterParametricBodyProperties, ParametersRangeMultiplier));
 	FProperty* DeltaProperty = UMetaHumanCharacterEditorHeadAndBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyParameterProperties, BodyDelta));
+
+	TSharedRef<SWidget> ParametersRangeMultiplierWidget = CreatePropertySpinBoxWidget(ParametersRangeMultiplierProperty->GetDisplayNameText(), ParametersRangeMultiplierProperty, ParametricBodyProperties);
+	ParametersRangeMultiplierWidget->SetEnabled(TAttribute<bool>::CreateLambda([ParametricBodyProperties]()
+		{
+			return ParametricBodyProperties && ParametricBodyProperties->bUnlockBodyRanges;
+		}));
 
 	const TArray<FName> GlobalConstraintsNames =
 	{
@@ -290,7 +294,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 		TEXT("Forearm"),
 		TEXT("Bicep"),
 		TEXT("Elbow"),
-		TEXT("Wrist")
+		TEXT("Wrist"),
+		TEXT("Hand Circumference")
 	};
 
 	const TArray<FName> LegsConstraintsNames =
@@ -391,7 +396,17 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 
 				+ SVerticalBox::Slot()
 				[
-					CreatePropertyCheckBoxWidget(ScaleMeasurementRangesWithHeight->GetDisplayNameText(), ScaleMeasurementRangesWithHeight, ParametricBodyProperties)
+					CreatePropertyCheckBoxWidget(ScaleMeasurementRangesWithHeightProperty->GetDisplayNameText(), ScaleMeasurementRangesWithHeightProperty, ParametricBodyProperties)
+				]
+
+				+ SVerticalBox::Slot()
+				[
+					CreatePropertyCheckBoxWidget(UnlockBodyRangesProperty->GetDisplayNameText(), UnlockBodyRangesProperty, ParametricBodyProperties)
+				]
+
+				+ SVerticalBox::Slot()
+				[
+					ParametersRangeMultiplierWidget
 				]
 
 				+ SVerticalBox::Slot()

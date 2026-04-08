@@ -301,12 +301,6 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 		MetaHumanEditorSettings->GetOnPresetsDirectoriesChanged().BindSP(this, &SMetaHumanCharacterEditorBlendToolPanel::OnPresetsDirectoriesChanged);
 	}
 
-	// Register to thumbnail type delegate to update the asset views when it is changed from the editor settings
-	if (!MetaHumanEditorSettings->GetOnThumbnailTypeChanged().IsBoundToObject(this))
-	{
-		MetaHumanEditorSettings->GetOnThumbnailTypeChanged().AddSP(this, &SMetaHumanCharacterEditorBlendToolPanel::OnThumbnailTypeChanged);
-	}
-
 	const auto CreateBlendToolThumbnail = [this, InArgs](int32 InItemIndex)
 		{ 
 			const TSharedRef<SMetaHumanCharacterEditorBlendToolThumbnail> BlendToolThumbnail =
@@ -569,10 +563,10 @@ void SMetaHumanCharacterEditorBlendToolPanel::Construct(const FArguments& InArgs
 				.AllowSlots(false)
 				.AllowMultiSelection(false)
 				.AllowSlotMultiSelection(false)
+				.ShowThumbnailType(true)
 				.AssetViewSections(this, &SMetaHumanCharacterEditorBlendToolPanel::GetAssetViewsSections)
 				.ExcludedObjects({ InCharacter })
 				.VirtualFolderClassesToFilter({ UMetaHumanCharacter::StaticClass() })
-				.OnGetCustomMenuOptions(this, &SMetaHumanCharacterEditorBlendToolPanel::OnGetAssetViewsCustomMenuOptions)
 				.OnPopulateAssetViewsItems(this, &SMetaHumanCharacterEditorBlendToolPanel::OnPopulateAssetViewsItems)
 				.OnProcessDroppedFolders(this, &SMetaHumanCharacterEditorBlendToolPanel::OnProcessDroppedFolders)
 				.OnItemDeleted(this, &SMetaHumanCharacterEditorBlendToolPanel::OnBlendToolVirtualItemDeleted)
@@ -765,39 +759,6 @@ TArray<FMetaHumanCharacterAssetViewItem> SMetaHumanCharacterEditorBlendToolPanel
 	return Items;
 }
 
-void SMetaHumanCharacterEditorBlendToolPanel::OnGetAssetViewsCustomMenuOptions(FToolMenuSection& MenuSection)
-{
-	MenuSection.AddSubMenu(
-		TEXT("ThumbnailType"),
-		LOCTEXT("BlendToolPanelMenuOptions_ThumbnailTypeLabel", "Thumbnail Type"),
-		LOCTEXT("BlendToolPanelMenuOptions_ThumbnailTypeToolTip", "Set the default thumbnail type for all the assets"),
-		FNewToolMenuDelegate::CreateLambda([this](UToolMenu* SubMenu)
-			{
-				FToolMenuSection& SubSection = SubMenu->FindOrAddSection("ThumbailType");
-
-				auto AddRadioButtonEntryLambda = [this, &SubSection](FName Name, FText Label, EMetaHumanCharacterThumbnailCameraPosition Value)
-					{
-						SubSection.AddMenuEntry(
-							Name,
-							Label,
-							FText::GetEmpty(),
-							FSlateIcon(),
-							FToolUIActionChoice(FUIAction
-							(
-								FExecuteAction::CreateSP(this, &SMetaHumanCharacterEditorBlendToolPanel::OnSetCharacterThumbnailType, Value),
-								FCanExecuteAction(),
-								FGetActionCheckState::CreateSP(this, &SMetaHumanCharacterEditorBlendToolPanel::IsCharacterThumbnailTypeChecked, Value)
-							)),
-							EUserInterfaceActionType::RadioButton
-						);
-					};
-
-				AddRadioButtonEntryLambda(TEXT("Face"), LOCTEXT("BlendToolPanelMenuOptions_ThumbnailTypeFace", "Face"), EMetaHumanCharacterThumbnailCameraPosition::Face);
-				AddRadioButtonEntryLambda(TEXT("Body"), LOCTEXT("BlendToolPanelMenuOptions_ThumbnailTypeBody", "Body"), EMetaHumanCharacterThumbnailCameraPosition::Body);
-			})
-	);
-}
-
 void SMetaHumanCharacterEditorBlendToolPanel::OnProcessDroppedFolders(const TArray<FContentBrowserItem> Items, const FMetaHumanCharacterAssetsSection& InSection) const
 {
 	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
@@ -940,41 +901,6 @@ void SMetaHumanCharacterEditorBlendToolPanel::OnPresetsDirectoriesChanged()
 	{
 		AssetViewsPanel->RequestRefresh();
 	}
-}
-
-void SMetaHumanCharacterEditorBlendToolPanel::OnThumbnailTypeChanged()
-{
-	const UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	if (!MetaHumanEditorSettings || !AssetViewsPanel.IsValid())
-	{
-		return;
-	}
-
-	const TArray<TSharedPtr<FMetaHumanCharacterAssetViewItem>> Items = AssetViewsPanel->GetAllItems();
-	for (TSharedPtr<FMetaHumanCharacterAssetViewItem> Item : Items)
-	{
-		if (Item.IsValid())
-		{
-			Item->ThumbnailType = MetaHumanEditorSettings->PresetsThumbnailType;
-			OnOverrideItemThumbnailDelegate.ExecuteIfBound(Item);
-		}
-	}
-}
-
-void SMetaHumanCharacterEditorBlendToolPanel::OnSetCharacterThumbnailType(EMetaHumanCharacterThumbnailCameraPosition NewThumbnailType)
-{
-	UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetMutableDefault<UMetaHumanCharacterEditorSettings>();
-	if (MetaHumanEditorSettings && AssetViewsPanel.IsValid())
-	{
-		MetaHumanEditorSettings->PresetsThumbnailType = NewThumbnailType;
-		MetaHumanEditorSettings->GetOnThumbnailTypeChanged().Broadcast();
-	}
-}
-
-ECheckBoxState SMetaHumanCharacterEditorBlendToolPanel::IsCharacterThumbnailTypeChecked(EMetaHumanCharacterThumbnailCameraPosition ThumbnailType) const
-{
-	const UMetaHumanCharacterEditorSettings* MetaHumanEditorSettings = GetDefault<UMetaHumanCharacterEditorSettings>();
-	return MetaHumanEditorSettings && MetaHumanEditorSettings->PresetsThumbnailType == ThumbnailType ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
 
 FReply SMetaHumanCharacterEditorBlendToolPanel::OnCameraFocusButtonPressed(bool bShouldFocusFace)

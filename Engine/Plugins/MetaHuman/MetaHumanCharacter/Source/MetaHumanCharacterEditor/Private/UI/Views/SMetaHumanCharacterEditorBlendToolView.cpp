@@ -2,11 +2,7 @@
 
 #include "SMetaHumanCharacterEditorBlendToolView.h"
 
-#include "AssetThumbnail.h"
-#include "ClassIconFinder.h"
 #include "Engine/Texture2D.h"
-#include "ImageCoreUtils.h"
-#include "ImageUtils.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "Slate/DeferredCleanupSlateBrush.h"
@@ -21,46 +17,12 @@
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "SWarningOrErrorBox.h"
-#include "ObjectTools.h"
-
-#include "Misc/ObjectThumbnail.inl"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorBlendToolView"
 
 namespace UE::MetaHuman::Private
 {
 	static const FName BlendToolViewNameID = FName(TEXT("BlendToolView"));
-
-	UTexture2D* ThumbnailToTexture(const FObjectThumbnail* InThumbnailObject)
-	{
-		if (InThumbnailObject)
-		{
-			return UTexture2D::CreateTransient(
-				InThumbnailObject->GetImageWidth(),
-				InThumbnailObject->GetImageHeight(),
-				FImageCoreUtils::GetPixelFormatForRawImageFormat(InThumbnailObject->GetImage().Format),
-				NAME_None,
-				InThumbnailObject->GetUncompressedImageData()); // This will decompress thumbnail image data, if necessary
-		}
-
-		return nullptr;
-	}
-
-	UTexture2D* LoadThumbnailAsTextureFromAssetData(const FAssetData& InAssetData, EMetaHumanCharacterThumbnailCameraPosition InCameraPosition)
-	{
-		UTexture2D* Texture = nullptr;
-		const FString ObjectPath = InAssetData.GetObjectPathString();
-		const FName ThumbnailPath = UMetaHumanCharacter::GetThumbnailPathInPackage(ObjectPath, InCameraPosition);
-		FThumbnailMap ThumbnailMap;
-		ThumbnailTools::ConditionallyLoadThumbnailsForObjects({ ThumbnailPath }, ThumbnailMap);
-
-		if (FObjectThumbnail* ThumbnailObject = ThumbnailMap.Find(ThumbnailPath))
-		{
-			return ThumbnailToTexture(ThumbnailObject);
-		}
-
-		return Texture;
-	}
 }
 
 FName SMetaHumanCharacterEditorBlendToolView::AssetsSlotName(TEXT("Blend"));
@@ -487,7 +449,7 @@ void SMetaHumanCharacterEditorBlendToolView::OnOverrideItemThumbnailBrush(TShare
 		return;
 	}
 
-	if (UTexture2D* Texture = UE::MetaHuman::Private::LoadThumbnailAsTextureFromAssetData(Item->AssetData, Item->ThumbnailType))
+	if (UTexture2D* Texture = SMetaHumanCharacterEditorAssetViewsPanel::LoadThumbnailAsTextureFromAssetData(Item->AssetData, Item->ThumbnailType))
 	{
 		Item->ThumbnailImageOverride = FDeferredCleanupSlateBrush::CreateBrush(Texture);
 	}

@@ -135,7 +135,7 @@ public:
 	TArray<FDirectoryPath> PresetsDirectories;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Presets")
-	EMetaHumanCharacterThumbnailCameraPosition PresetsThumbnailType = EMetaHumanCharacterThumbnailCameraPosition::Body;
+	EMetaHumanCharacterThumbnailCameraPosition PresetsThumbnailType = EMetaHumanCharacterThumbnailCameraPosition::Face;
 
 	// What happens when adding a MetaHuman from Bridge
 	UPROPERTY(Config, EditAnywhere, Category = "Migration")

@@ -21,6 +21,7 @@ struct FSlateBrush;
 class SSearchBox;
 class SVerticalBox;
 class UMetaHumanCharacter;
+class UTexture2D;
 
 /** Struct used to store the asset views panel status parameters. */
 struct FMetaHumanCharacterAssetViewsPanelStatus
@@ -58,7 +59,7 @@ struct FMetaHumanCharacterAssetViewItem
 	FMetaHumanPaletteItemKey PaletteItemKey;
 	TSharedPtr<FAssetThumbnail> Thumbnail;
 	TSharedPtr<FDeferredCleanupSlateBrush> ThumbnailImageOverride;
-	EMetaHumanCharacterThumbnailCameraPosition ThumbnailType = EMetaHumanCharacterThumbnailCameraPosition::Body;
+	EMetaHumanCharacterThumbnailCameraPosition ThumbnailType = EMetaHumanCharacterThumbnailCameraPosition::Face;
 	bool bIsValid = true;
 };
 
@@ -96,7 +97,12 @@ DECLARE_DELEGATE_RetVal_TwoParams(bool, FMetaHumanCharacterEditorOnGetSectionSta
 class SMetaHumanCharacterAssetViewItem : public SCompoundWidget
 {
 public:
-	SLATE_BEGIN_ARGS(SMetaHumanCharacterAssetViewItem) {}
+	SLATE_BEGIN_ARGS(SMetaHumanCharacterAssetViewItem) 
+		: _ShowThumbnailType(false)
+		{}
+
+		/** True if the thumbnail type toggle should be shown in the item. */
+		SLATE_ARGUMENT(bool, ShowThumbnailType)
 
 		/** Data for the asset this item represents. */
 		SLATE_ARGUMENT(TSharedPtr<FMetaHumanCharacterAssetViewItem>, AssetItem)
@@ -253,6 +259,9 @@ private:
 
 	/** True when a drag is over this item with a drag operation that we know how to handle. The operation itself may not be valid to drop. */
 	bool bDraggedOver = false;
+
+	/** True if the thumbnail type toggle should be shown in the item. */
+	bool bShowThumbnailType = false;
 };
 
 /** Displays assets in the observed asset section as tile view. */
@@ -266,6 +275,7 @@ public:
 		, _AutoHeight(false)
 		, _AllowDragging(true)
 		, _AllowDropping(false)
+		, _ShowThumbnailType(false)
 		, _HasVirtualFolder(false)
 		{}
 
@@ -295,6 +305,9 @@ public:
 
 		/** True if asset dropping is allowed. */
 		SLATE_ARGUMENT(bool, AllowDropping)
+
+		/** True if the thumbnail type toggle should be shown in the asset view items. */
+		SLATE_ARGUMENT(bool, ShowThumbnailType)
 
 		/** True if this view should be treated as a virtual folder. */
 		SLATE_ARGUMENT(bool, HasVirtualFolder)
@@ -526,6 +539,7 @@ private:
 	bool bAutoHeight;
 	bool bAllowDragging;
 	bool bAllowDropping;
+	bool bShowThumbnailType;
 	bool bHasVirtualFolder;
 };
 
@@ -541,6 +555,7 @@ public:
 		, _AllowSlots(true)
 		, _AllowMultiSelection(false)
 		, _AllowSlotMultiSelection(true)
+		, _ShowThumbnailType(false)
 		{}
 
 		/** The array of sections used for creating asset views. */
@@ -566,6 +581,9 @@ public:
 
 		/** True if multiselection is allowed in the different views of the same slot. */
 		SLATE_ARGUMENT(bool, AllowSlotMultiSelection)
+
+		/** True if the thumbnail type toggle should be shown in the asset view items. */
+		SLATE_ARGUMENT(bool, ShowThumbnailType)
 
 		/** Called to add custom menu options. */
 		SLATE_EVENT(FNewToolMenuSectionDelegate, OnGetCustomMenuOptions)
@@ -657,6 +675,9 @@ public:
 	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	//~ End SWidget interface
 
+	/** Loads the thumbnail of an asset as a texture, using the given camera position. */
+	static UTexture2D* LoadThumbnailAsTextureFromAssetData(const FAssetData& InAssetData, EMetaHumanCharacterThumbnailCameraPosition InCameraPosition);
+
 protected:
 	//~ Begin FSelfRegisteringEditorUndoClient interface
 	virtual void PostUndo(bool bSuccess) override;
@@ -697,6 +718,15 @@ private:
 	/** Called when the item selection of and asset view has changed. */
 	void OnItemSelectionChanged(TSharedPtr<FMetaHumanCharacterAssetViewItem> InSelectedItem, ESelectInfo::Type InSelectInfo);
 
+	/** Called when the thumbnail type has changed. */
+	void OnThumbnailTypeChanged();
+
+	/** Called when the user changes the thumbnail type to be displayed for the character. */
+	void OnSetCharacterThumbnailType(EMetaHumanCharacterThumbnailCameraPosition NewThumbnailType);
+
+	/** Gets the check state of the given thumbnail type. */
+	ECheckBoxState IsCharacterThumbnailTypeChecked(EMetaHumanCharacterThumbnailCameraPosition ThumbnailType) const;
+
 	/** Opens the project settings menu. */
 	void OpenProjectSettings();
 
@@ -705,6 +735,9 @@ private:
 
 	/** Refreshes the panel asset views widgets. */
 	void Refresh();
+
+	/** Gets the thumbnail texture from a given thumbnail object. */
+	static UTexture2D* ThumbnailToTexture(const class FObjectThumbnail* InThumbnailObject);
 
 	/** The delegate to execute to add custom menu options. */
 	FNewToolMenuSectionDelegate OnGetCustomMenuOptionsDelegate;
@@ -787,4 +820,5 @@ private:
 	bool bAllowSlots;
 	bool bAllowMultiSelection;
 	bool bAllowSlotMultiSelection;
+	bool bShowThumbnailType;
 };

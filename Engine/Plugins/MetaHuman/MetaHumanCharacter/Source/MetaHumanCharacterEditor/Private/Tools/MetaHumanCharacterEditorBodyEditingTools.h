@@ -104,6 +104,10 @@ public:
 	void OnBodyStateChanged();
 	void UpdateMeasurements();
 
+	/** Multiplier applied to the measurement ranges defined in the body model to expand or contract the range of the sliders for each constraint. This does not affect the actual constraints in the model, just the UI representation of them. */
+	UPROPERTY(EditAnywhere, Category = "Parametric Body", meta = (UIMin = "1.0", UIMax = "5.0", ClampMin = "1.0", ClampMax = "5.0"))
+	float ParametersRangeMultiplier = 2.5f;
+
 	/** Show debug lines for active measurements in viewport */
 	UPROPERTY(EditAnywhere, Category = "Parametric Body")
 	bool bShowMeasurements = true;
@@ -111,6 +115,10 @@ public:
 	/** Scale the measurement ranges by height to help stay within realistic model proportions */
 	UPROPERTY(EditAnywhere, Category = "Parametric Body")
 	bool bScaleRangesByHeight = true;
+
+	/** Unlock the measurement ranges to allow for more flexible body proportions */
+	UPROPERTY(EditAnywhere, Category = "Parametric Body")
+	bool bUnlockBodyRanges = false;
 
 	TArray<FMetaHumanCharacterBodyConstraintItemPtr> BodyConstraintItems;
 	TArray<TArray<FVector>> ActiveContours;

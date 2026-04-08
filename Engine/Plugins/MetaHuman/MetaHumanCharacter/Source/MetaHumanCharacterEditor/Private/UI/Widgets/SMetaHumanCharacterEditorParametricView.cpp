@@ -375,6 +375,10 @@ static FText GetLabelForConstraintName(const FName& ConstraintName)
 	{
 		LabelText = LOCTEXT("WristLabelText", "Wrist");
 	}
+	else if (ConstraintName == "Hand Circumference")
+	{
+		LabelText = LOCTEXT("HandCircumferenceLabelText", "Hand Circumference");
+	}
 	else if (ConstraintName == "Inseam")
 	{
 		LabelText = LOCTEXT("InseamLabelText", "Inseam");
@@ -502,6 +506,10 @@ static FText GetToolTipForConstraintName(const FName& ConstraintName)
 	else if (ConstraintName == "Wrist")
 	{
 		ToolTipText = LOCTEXT("WristToolTipText", "Specify wrist circumference (cm)");
+	}
+	else if (ConstraintName == "Hand Circumference")
+	{
+		ToolTipText = LOCTEXT("HandCircumferenceToolTipText", "Specify hand circumference (cm)");
 	}
 	else if (ConstraintName == "Inseam")
 	{
