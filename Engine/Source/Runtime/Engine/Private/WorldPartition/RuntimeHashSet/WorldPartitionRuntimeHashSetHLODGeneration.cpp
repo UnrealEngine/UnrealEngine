@@ -27,6 +27,7 @@
 #include "EngineUtils.h"
 #endif
 
+#include "UObject/GCObjectScopeGuard.h"
 #include "UObject/SavePackage.h"
 #include "HAL/PlatformFileManager.h"
 
@@ -412,6 +413,9 @@ bool UWorldPartitionRuntimeHashSet::SetupHLODActors(const IStreamingGenerationCo
 				}
 			});
 		}
+
+		// Prevent StandaloneHLODWorld from being garbage collected during GameTick calls
+		FGCObjectScopeGuard StandaloneHLODWorldGuard(StandaloneHLODWorld);
 
 		TMap<URuntimePartition*, TArray<URuntimePartition::FCellDescInstance>> RuntimePartitionsStreamingDescs;
 		GenerateRuntimePartitionsStreamingDescs(CurrentHLODStreamingGenerationContext.Get(), RuntimePartitionsStreamingDescs);
