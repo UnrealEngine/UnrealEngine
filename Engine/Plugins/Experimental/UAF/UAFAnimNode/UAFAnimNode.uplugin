@@ -11,12 +11,11 @@
 	"MarketplaceURL" : "",
 	"SupportURL" : "",
 	"EnabledByDefault" : false,
-	"CanContainContent" : false,
+	"CanContainContent" : true,
 	"IsBetaVersion": false,
 	"IsExperimentalVersion": true,
 	"Installed" : false,
-	"Plugins":
-	[
+	"Plugins": [
 		{
 			"Name": "UAF",
 			"Enabled": true
@@ -27,6 +26,10 @@
 		},
 		{
 			"Name": "ControlRig",
+			"Enabled": true
+		},
+		{
+			"Name": "RigVM",
 			"Enabled": true
 		}
 	],

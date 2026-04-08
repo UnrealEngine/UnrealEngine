@@ -110,12 +110,11 @@ namespace UE::UAF::Editor
 {
 	const auto ToggleUAFContentHidden = FConsoleCommandDelegate::CreateStatic([]()
     {
-    	static const TCHAR* DenyItemKey = TEXT("UAFContent");
-    
     	if (TSharedPtr<IPlugin> UAFPlugin = IPluginManager::Get().FindPlugin("UAF"))
     	{
     		TSharedRef<FPathPermissionList>& FolderPermissions = FAssetToolsModule::GetModule().Get().GetFolderPermissionList();
 
+			static const TCHAR* DenyItemKey = TEXT("UAFContent");
 			const FString DenyItemValue = UAFPlugin->GetMountedAssetPath();
 
     		if (FolderPermissions->ContainsDenyListItem(DenyItemValue))
@@ -127,6 +126,23 @@ namespace UE::UAF::Editor
 		    	FolderPermissions->AddDenyListItem(DenyItemKey, DenyItemValue);
 		    }
     	}
+
+		if (TSharedPtr<IPlugin> UAFPlugin = IPluginManager::Get().FindPlugin("UAFAnimNode"))
+		{
+			TSharedRef<FPathPermissionList>& FolderPermissions = FAssetToolsModule::GetModule().Get().GetFolderPermissionList();
+
+			static const TCHAR* DenyItemKey = TEXT("UAFAnimNodeContent");
+			const FString DenyItemValue = UAFPlugin->GetMountedAssetPath();
+
+			if (FolderPermissions->ContainsDenyListItem(DenyItemValue))
+			{
+				FolderPermissions->RemoveDenyListItem(DenyItemKey, DenyItemValue);
+			}
+			else
+			{
+				FolderPermissions->AddDenyListItem(DenyItemKey, DenyItemValue);
+			}
+		}
     });
 
 static FAutoConsoleCommand ToggleHiddenUAFContent(
