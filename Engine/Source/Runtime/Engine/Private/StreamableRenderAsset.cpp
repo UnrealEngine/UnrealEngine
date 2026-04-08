@@ -11,8 +11,8 @@
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StreamableRenderAsset)
 
-static const TCHAR* GNoRefBiasQualityLevelCVarName = TEXT("r.Streaming.NoRefLODBiasQualityLevel");
-static const TCHAR* GNoRefBiasQualityLevelScalabilitySection = TEXT("ViewDistanceQuality");
+const TCHAR* GNoRefBiasQualityLevelCVarName = TEXT("r.Streaming.NoRefLODBiasQualityLevel");
+const TCHAR* GNoRefBiasQualityLevelScalabilitySection = TEXT("ViewDistanceQuality");
 static int32 GNoRefBiasQualityLevel = -1;
 static FAutoConsoleVariableRef CVarNoRefBiasQualityLevel(
 	GNoRefBiasQualityLevelCVarName,

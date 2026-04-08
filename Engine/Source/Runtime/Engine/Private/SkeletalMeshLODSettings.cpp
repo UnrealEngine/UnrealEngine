@@ -15,6 +15,8 @@ DEFINE_LOG_CATEGORY_STATIC(LogSkeletalMeshLODSettings, Warning, All)
 
 extern const TCHAR* GSkeletalMeshMinLodQualityLevelCVarName;
 extern const TCHAR* GSkeletalMeshMinLodQualityLevelScalabilitySection;
+extern const TCHAR* GNoRefBiasQualityLevelCVarName;
+extern const TCHAR* GNoRefBiasQualityLevelScalabilitySection;
 
 USkeletalMeshLODSettings::USkeletalMeshLODSettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -25,6 +27,9 @@ USkeletalMeshLODSettings::USkeletalMeshLODSettings(const FObjectInitializer& Obj
 	MaxNumOptionalLODs.Default = 0;
 
 	MinQualityLevelLod.SetQualityLevelCVarForCooking(GSkeletalMeshMinLodQualityLevelCVarName, GSkeletalMeshMinLodQualityLevelScalabilitySection);
+
+	NoRefStreamingLODBias.Default = -1;
+	NoRefStreamingLODBias.SetQualityLevelCVarForCooking(GNoRefBiasQualityLevelCVarName, GNoRefBiasQualityLevelScalabilitySection);
 }
 
 const FSkeletalMeshLODGroupSettings& USkeletalMeshLODSettings::GetSettingsForLODLevel(const int32 LODIndex) const
@@ -206,6 +211,7 @@ int32 USkeletalMeshLODSettings::SetLODSettingsToMesh(USkeletalMesh* InMesh) cons
 		InMesh->SetMinLod(MinLod);
 		InMesh->SetQualityLevelMinLod(MinQualityLevelLod);
 		InMesh->SetDisableBelowMinLodStripping(DisableBelowMinLodStripping);
+		InMesh->SetNoRefStreamingLODBias(NoRefStreamingLODBias);
 #if WITH_EDITORONLY_DATA
 		InMesh->SetOverrideLODStreamingSettings(bOverrideLODStreamingSettings);
 		InMesh->SetSupportLODStreaming(bSupportLODStreaming);
@@ -233,6 +239,7 @@ int32 USkeletalMeshLODSettings::SetLODSettingsFromMesh(USkeletalMesh* InMesh)
 		MinLod = InMesh->GetMinLod();
 		MinQualityLevelLod = InMesh->GetQualityLevelMinLod();
 		DisableBelowMinLodStripping = InMesh->GetDisableBelowMinLodStripping();
+		NoRefStreamingLODBias = InMesh->GetNoRefStreamingLODBias();
 #if WITH_EDITORONLY_DATA
 		bOverrideLODStreamingSettings = InMesh->GetOverrideLODStreamingSettings();
 		bSupportLODStreaming = InMesh->GetSupportLODStreaming();
