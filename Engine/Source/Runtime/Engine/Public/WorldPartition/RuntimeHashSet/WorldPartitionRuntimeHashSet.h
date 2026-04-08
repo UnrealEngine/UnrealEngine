@@ -100,6 +100,7 @@ struct FRuntimePartitionStreamingData
 
 	void CreatePartitionsSpatialIndex() const;
 	void DestroyPartitionsSpatialIndex() const;
+	bool HasSpatialIndex() const { return SpatialIndex.IsValid() || SpatialIndexForce2D.IsValid() || SpatialIndex2D.IsValid(); }
 
 	ENGINE_API int32 GetLoadingRange() const;
 
