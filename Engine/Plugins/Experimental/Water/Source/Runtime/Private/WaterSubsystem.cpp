@@ -318,7 +318,7 @@ void UWaterSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	UnderwaterPostProcessVolume = NewObject<UUnderwaterPostProcessVolume>(this);
 
 	World->OnBeginPostProcessSettings.AddUObject(this, &UWaterSubsystem::ComputeUnderwaterPostProcess);
-	World->InsertPostProcessVolume(UnderwaterPostProcessVolume);
+	World->AddPostProcessVolume(UnderwaterPostProcessVolume);
 	{
 		FActorSpawnParameters SpawnInfo;
 		SpawnInfo.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;

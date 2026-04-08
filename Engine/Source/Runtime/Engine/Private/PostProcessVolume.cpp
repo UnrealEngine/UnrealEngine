@@ -46,7 +46,7 @@ static void PostProcessVolumeOnEditorActorMoved(AActor* InActor)
 			// Don't re-insert it if we didn't actually remove it
 			if (World->RemovePostProcessVolume(VolumeActor))
 			{
-				World->InsertPostProcessVolume(VolumeActor);
+				World->AddPostProcessVolume(VolumeActor);
 			}
 		}
 	}
@@ -83,7 +83,7 @@ void APostProcessVolume::PostRegisterAllComponents()
 {
 	// Route update to super first.
 	Super::PostRegisterAllComponents();
-	GetWorld()->InsertPostProcessVolume(this);
+	GetWorld()->AddPostProcessVolume(this);
 
 #if WITH_EDITOR
 	if (GEngine)

@@ -26,7 +26,7 @@ UPostProcessComponent::UPostProcessComponent(const FObjectInitializer& ObjectIni
 void UPostProcessComponent::OnRegister()
 {
 	Super::OnRegister();
-	GetWorld()->InsertPostProcessVolume(this);
+	GetWorld()->AddPostProcessVolume(this);
 }
 
 void UPostProcessComponent::OnUnregister()

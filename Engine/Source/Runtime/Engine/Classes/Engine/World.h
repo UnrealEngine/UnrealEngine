@@ -1913,15 +1913,11 @@ public:
 	// We want to store IInterface_PostProcessVolume*, but callers do not always properly call the Remove function,
 	// which leads to dangling pointers.
 	// Most PPVs are UObject-based, and so can use TWeakInterfacePtr to detect object expiration.
-	// However, some usages implement IInterface_PostProcessVolume directly without the UObject inheritance, 
-	// in which case TWeakInterfacePtr doesn't work. For these cases we have TWeakPtr as a safe option.
 	// The API signature historically allows for passing a raw pointer though, so we also support those cases for now.
 	// TLDR: Variant type for PPV storage: UObject-based PPVs use TWeakInterfacePtr (detects stale entries),
-	// non-UObject shared-ownership PPVs use TWeakPtr (detects stale entries),
 	// non-UObject raw pointer PPVs are assumed always valid.
 	using FPostProcessVolumeEntry = TVariant<
 		TWeakInterfacePtr<IInterface_PostProcessVolume>,
-		TWeakPtr<IInterface_PostProcessVolume>,
 		IInterface_PostProcessVolume*>;
 
 	/** Iterator range over post process volumes in ascending priority order, filtering out invalid/expired entries. */
@@ -1953,7 +1949,6 @@ public:
 
 			const TConstArrayView<FPostProcessVolumeEntry> Entries;
 			int32 Index;
-			TSharedPtr<IInterface_PostProcessVolume> PinnedPtr;
 			IInterface_PostProcessVolume* Current = nullptr;
 		};
 
@@ -1968,19 +1963,16 @@ public:
 		const TConstArrayView<FPostProcessVolumeEntry> Entries;
 	};
 
-	/** Inserts a non-UObject post process volume with shared ownership into the world in priority order */
-	UE_API void InsertPostProcessVolume(TSharedPtr<IInterface_PostProcessVolume>& InVolume);
-
 	/** Inserts a UObject-based post process volume into the world in priority order */
+	UE_API void AddPostProcessVolume(TWeakInterfacePtr<IInterface_PostProcessVolume> InVolume);
+
+	UE_DEPRECATED(5.8, "Use AddPostProcessVolume(TWeakInterfacePtr<IInterface_PostProcessVolume>): for memory-safety, all IInterface_PostProcessVolume need to be UObject-based")
 	UE_API void InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume);
 
-	/** Removes a post process volume from the world.  Returns true if it was successfully removed. */
+	/** Removes a post process volume from the world.  Returns true if it was successfully removed. 
+	 *  Accepts both UObject and non-UObject based PPVs.
+	 */
 	UE_API bool RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume);
-
-	bool RemovePostProcessVolume(TSharedPtr<IInterface_PostProcessVolume>& InVolume)
-	{
-		return RemovePostProcessVolume(InVolume.Get());
-	}
 
 	/** Called when a scene view for this world needs the worlds post process settings computed */
 	UE_API void AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneView);

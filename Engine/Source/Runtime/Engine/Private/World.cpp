@@ -10386,19 +10386,11 @@ FPrimaryAssetId UWorld::GetPrimaryAssetId() const
 	return FPrimaryAssetId();
 }
 
-static IInterface_PostProcessVolume* ResolvePPVEntry(
-	const UWorld::FPostProcessVolumeEntry& Entry,
-	TSharedPtr<IInterface_PostProcessVolume>& OutPinned)
+static IInterface_PostProcessVolume* ResolvePPVEntry(const UWorld::FPostProcessVolumeEntry& Entry)
 {
-	OutPinned = nullptr;
 	if (Entry.IsType<TWeakInterfacePtr<IInterface_PostProcessVolume>>())
 	{
 		return Entry.Get<TWeakInterfacePtr<IInterface_PostProcessVolume>>().Get();
-	}
-	if (Entry.IsType<TWeakPtr<IInterface_PostProcessVolume>>())
-	{
-		OutPinned = Entry.Get<TWeakPtr<IInterface_PostProcessVolume>>().Pin();
-		return OutPinned.Get();
 	}
 	return Entry.Get<IInterface_PostProcessVolume*>();
 }
@@ -10426,12 +10418,11 @@ static bool PostProcessVolumeLess(const FPostProcessVolumeProperties& Properties
 
 void UWorld::FPostProcessVolumeIterator::FIterator::AdvanceToValid()
 {
-	PinnedPtr = nullptr;
 	Current = nullptr;
 	while (Index < Entries.Num())
 	{
 		const FPostProcessVolumeEntry& Entry = Entries[Index];
-		Current = ResolvePPVEntry(Entry, PinnedPtr);
+		Current = ResolvePPVEntry(Entry);
 
 		if (Current)
 		{
@@ -10446,17 +10437,15 @@ void UWorld::FPostProcessVolumeIterator::FIterator::AdvanceToValid()
 
 void UWorld::InsertPostProcessVolumeEntry(FPostProcessVolumeEntry InVolume)
 {
-	TSharedPtr<IInterface_PostProcessVolume> InVolumeSharedPtr = nullptr;
-	IInterface_PostProcessVolume* InVolumeRaw = ResolvePPVEntry(InVolume, InVolumeSharedPtr);
+	IInterface_PostProcessVolume* InVolumeRaw = ResolvePPVEntry(InVolume);
 
 	int32 NumVolumes = PostProcessVolumeEntries.Num();
 	FPostProcessVolumeProperties TargetProperties = InVolumeRaw->GetProperties();
 	int32 InsertIndex = 0;
-	TSharedPtr<IInterface_PostProcessVolume> CurrentPinned;
 	// TODO: replace with binary search.
 	while (InsertIndex < NumVolumes)
 	{
-		IInterface_PostProcessVolume* CurrentVolume = ResolvePPVEntry(PostProcessVolumeEntries[InsertIndex], CurrentPinned);
+		IInterface_PostProcessVolume* CurrentVolume = ResolvePPVEntry(PostProcessVolumeEntries[InsertIndex]);
 		if (CurrentVolume == InVolumeRaw)
 		{
 			return;
@@ -10484,7 +10473,7 @@ void UWorld::InsertPostProcessVolumeEntry(FPostProcessVolumeEntry InVolume)
 	// have been reached in the loop.
 	for (int32 Index = InsertIndex + 1; Index < NumVolumes; )
 	{
-		IInterface_PostProcessVolume* CurrentVolume = ResolvePPVEntry(PostProcessVolumeEntries[Index], CurrentPinned);
+		IInterface_PostProcessVolume* CurrentVolume = ResolvePPVEntry(PostProcessVolumeEntries[Index]);
 		if (CurrentVolume == InVolumeRaw)
 		{
 			return;
@@ -10508,42 +10497,43 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
+// Deprecated
 void UWorld::InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume)
 {
 	check(InVolume);
 
-	// Is InVolume a UObject?
 	TWeakInterfacePtr<IInterface_PostProcessVolume> WeakInterfacePtr { InVolume };
-	if (WeakInterfacePtr.Get())
+	bool bIsUObject = WeakInterfacePtr.Get() != nullptr;
+	if (bIsUObject)
 	{
-		FPostProcessVolumeEntry Entry;
-		Entry.Set<TWeakInterfacePtr<IInterface_PostProcessVolume>>(WeakInterfacePtr);
-		InsertPostProcessVolumeEntry(MoveTemp(Entry));
+		AddPostProcessVolume(WeakInterfacePtr);
 	}
 	else
 	{
-		// InVolume is not a UObject; store as a raw pointer.
+#if DEBUG_POST_PROCESS_VOLUME_ENABLE
+		UE_LOG(LogWorld, Warning, TEXT("Post process volume %s does not derive from UObject. This path is deprecated."), *InVolume->GetDebugName());
+#endif
+
 		FPostProcessVolumeEntry Entry;
 		Entry.Set<IInterface_PostProcessVolume*>(InVolume);
 		InsertPostProcessVolumeEntry(MoveTemp(Entry));
 	}
 }
 
-void UWorld::InsertPostProcessVolume(TSharedPtr<IInterface_PostProcessVolume>& InVolume)
+void UWorld::AddPostProcessVolume(TWeakInterfacePtr<IInterface_PostProcessVolume> InVolume)
 {
-	check(InVolume);
+	check(InVolume.Get());
 
 	FPostProcessVolumeEntry Entry;
-	Entry.Set<TWeakPtr<IInterface_PostProcessVolume>>(InVolume.ToWeakPtr());
+	Entry.Set<TWeakInterfacePtr<IInterface_PostProcessVolume>>(InVolume);
 	InsertPostProcessVolumeEntry(MoveTemp(Entry));
 }
 
 bool UWorld::RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume)
 {
-	TSharedPtr<IInterface_PostProcessVolume> CurrentPinned;
 	for (int32 Index = 0, NumVolumes = PostProcessVolumeEntries.Num(); Index < NumVolumes; )
 	{
-		IInterface_PostProcessVolume* CurrentVolume = ResolvePPVEntry(PostProcessVolumeEntries[Index], CurrentPinned);
+		IInterface_PostProcessVolume* CurrentVolume = ResolvePPVEntry(PostProcessVolumeEntries[Index]);
 		if (!CurrentVolume) // stale entry, volume was destroyed
 		{
 			RemovePostProcessVolume(Index);
