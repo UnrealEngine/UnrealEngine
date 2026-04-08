@@ -219,14 +219,6 @@ public:
 	UPROPERTY()
 	bool bAllowWidgetInConditionSource = false;
 
-	/** Show compiler warning if a one way binding is used on a property that has no field notify */
-	UPROPERTY(EditAnywhere, config, Category = "Features")
-	bool bShowOneTimeBindingWarning = true;
-
-	/** Restrict the one time binding warning to editor only so it doesn't cause issues in cook logs */
-	UPROPERTY(EditAnywhere, config, Category = "Features")
-	bool bShowOneTimeBindingWarningEditorOnly = true;
-
 private:
 	/** MVVM Generated function permission list */
 	FPathPermissionList GeneratedFunctionPermissions;

@@ -417,6 +417,11 @@ TArray<FText> UMVVMBlueprintView::GetBindingMessages(FGuid Id, UE::MVVM::EBindin
 	return Results;
 }
 
+bool UMVVMBlueprintView::HasBindingMessage(FGuid Id) const
+{
+	return BindingMessages.Find(Id) != nullptr;
+}
+
 bool UMVVMBlueprintView::HasBindingMessage(FGuid Id, UE::MVVM::EBindingMessageType InMessageType) const
 {
 	if (const TArray<UE::MVVM::FBindingMessage>* FoundBindingMessages = BindingMessages.Find(Id))
