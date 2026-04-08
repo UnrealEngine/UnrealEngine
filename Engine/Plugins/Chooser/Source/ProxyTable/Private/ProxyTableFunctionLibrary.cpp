@@ -63,7 +63,7 @@ FInstancedStruct UProxyTableFunctionLibrary::MakeLookupProxyWithOverrideTable(UP
  	return Struct;
 }
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITOR
 TMap<UProxyAsset*, UObject*> UProxyTableFunctionLibrary::GetProxyTableEntries(const UProxyTable* ProxyTable)
 {
 	TMap<UProxyAsset*, UObject*> Result;
