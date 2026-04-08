@@ -634,6 +634,12 @@ public:
 		}
 	}
 
+	D3D12_STATE_CACHE_INLINE void ClearVertexBuffers()
+	{
+		PipelineState.Graphics.VBCache.Clear();
+		bNeedSetVB = true;
+	}
+
 public:
 
 	D3D12_STATE_CACHE_INLINE void SetIndexBuffer(const FD3D12ResourceLocation& IndexBufferLocation, DXGI_FORMAT Format, uint32 Offset)

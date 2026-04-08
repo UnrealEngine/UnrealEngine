@@ -736,6 +736,12 @@ public:
 		{
 			ResolveTexture(Info);
 		});
+
+		// Buffers used as vertex streams in this pass can be transitioned to other states after the pass ends. If such a buffer
+		// was bound to a slot that's not used in a subsequent draw, the cache will apply the stale binding, resulting in validation
+		// layer errors if the new state doesn't include D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER (despite the shader not actually
+		// using the buffer - the validation layer can't know that). We clear the VB cache to prevent this case.
+		StateCache.ClearVertexBuffers();
 	}
 
 	void ResolveTexture(UE::RHICore::FResolveTextureInfo Info);
