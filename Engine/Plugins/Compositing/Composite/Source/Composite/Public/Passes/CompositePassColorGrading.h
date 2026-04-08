@@ -93,7 +93,7 @@ namespace UE
 	{
 		namespace Private
 		{
-			/** Render pass proxy implementation. */
+			/** Render-thread proxy for the color grading pass. Applies white balance and shadow/midtone/highlight color grading to the input. */
 			class FColorGradingCompositePassProxy : public FCompositeCorePassProxy
 			{
 			public:
@@ -102,6 +102,7 @@ namespace UE
 				/** Constructor */
 				FColorGradingCompositePassProxy(CompositeCore::FPassInputDeclArray InPassDeclaredInputs);
 
+				/** Adds the color grading RDG pass; applies temperature and color grading adjustments and returns the graded output. */
 				CompositeCore::FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const CompositeCore::FPassInputArray& Inputs, const CompositeCore::FPassContext& PassContext) const override;
 
 				/** Color is divided by its alpha channel before processing, and multiplied again after. */

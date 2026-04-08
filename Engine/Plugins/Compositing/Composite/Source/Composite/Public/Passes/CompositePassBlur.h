@@ -46,4 +46,32 @@ public:
 	bool bAlphaOnly = false;
 };
 
+namespace UE
+{
+	namespace Composite
+	{
+		namespace Private
+		{
+			using namespace CompositeCore;
+
+			/** Render-thread proxy for the Gaussian blur pass. Runs a separable horizontal + vertical convolution over the input. */
+			class FCompositePassBlurProxy : public FCompositeCorePassProxy
+			{
+			public:
+				IMPLEMENT_COMPOSITE_PASS(FCompositePassBlurProxy);
+
+				using FCompositeCorePassProxy::FCompositeCorePassProxy;
+
+				/** Adds the Gaussian blur RDG passes (horizontal then vertical) and returns the blurred output. */
+				FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
+
+				/** Blur kernel half-width in pixels; larger values produce a softer result. */
+				int32 Radius    = 1;
+				/** When true, only the alpha channel is blurred; RGB is passed through unchanged. */
+				bool bAlphaOnly = false;
+			};
+		}
+	}
+}
+
 #undef UE_API

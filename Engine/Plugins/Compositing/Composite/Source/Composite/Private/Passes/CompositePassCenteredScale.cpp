@@ -32,63 +32,52 @@ class FCompositePassCenteredScaleShader : public FGlobalShader
 IMPLEMENT_GLOBAL_SHADER(FCompositePassCenteredScaleShader, "/Plugin/Composite/Private/CompositeCenteredScale.usf", "MainPS", SF_Pixel);
 
 
-namespace UE
+namespace UE::Composite::Private
 {
-	namespace CompositeCore
+	using namespace CompositeCore;
+
+	FPassTexture FCenteredScalePassProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
 	{
-		class FCenteredScalePassProxy : public FCompositeCorePassProxy
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCenteredScale, "Composite.CenteredScale");
+
+		check(ValidateInputs(Inputs));
+
+		const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
+		const FScreenPassTexture& Input = Inputs[0].Texture;
+		FScreenPassRenderTarget Output = Inputs.OverrideOutput;
+
+		// If the override output is provided, it means that this is the last pass in post processing.
+		if (!Output.IsValid())
 		{
-		public:
-			IMPLEMENT_COMPOSITE_PASS(FCenteredScalePassProxy);
+			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("CenteredScaleCompositePass"));
+		}
 
-			using FCompositeCorePassProxy::FCompositeCorePassProxy;
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+		FCompositePassCenteredScaleShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassCenteredScaleShader::FParameters>();
+		FRHISamplerState* InputSampler = Metadata.GetSamplerState();
+		Parameters->Input = GetScreenPassTextureInput(Input, InputSampler);
+		Parameters->SvPositionToOutputViewportUV = FScreenTransform::ChangeTextureBasisFromTo(
+			FScreenPassTextureViewport(Output),
+			FScreenTransform::ETextureBasis::TexelPosition,
+			FScreenTransform::ETextureBasis::ViewportUV);
+		Parameters->OutputViewportUVToInputTextureUV = FScreenTransform::ChangeTextureBasisFromTo(
+			FScreenPassTextureViewport(Input),
+			FScreenTransform::ETextureBasis::ViewportUV,
+			FScreenTransform::ETextureBasis::TextureUV);
+		Parameters->ScaleUV = ScaleUV;
+		Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
-			{
-				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeCenteredScale, "Composite.CenteredScale");
+		TShaderMapRef<FCompositePassCenteredScaleShader> PixelShader(GlobalShaderMap);
+		FPixelShaderUtils::AddFullscreenPass(
+			GraphBuilder,
+			GlobalShaderMap,
+			RDG_EVENT_NAME("Composite.CenteredScale (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
+			PixelShader,
+			Parameters,
+			Output.ViewRect
+		);
 
-				check(ValidateInputs(Inputs));
-
-				const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
-				const FScreenPassTexture& Input = Inputs[0].Texture;
-				FScreenPassRenderTarget Output = Inputs.OverrideOutput;
-
-				// If the override output is provided, it means that this is the last pass in post processing.
-				if (!Output.IsValid())
-				{
-					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, Input.Texture->Desc, TEXT("CenteredScaleCompositePass"));
-				}
-
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-				FCompositePassCenteredScaleShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassCenteredScaleShader::FParameters>();
-				FRHISamplerState* InputSampler = Metadata.GetSamplerState();
-				Parameters->Input = GetScreenPassTextureInput(Input, InputSampler);
-				Parameters->SvPositionToOutputViewportUV = FScreenTransform::ChangeTextureBasisFromTo(
-					FScreenPassTextureViewport(Output),
-					FScreenTransform::ETextureBasis::TexelPosition,
-					FScreenTransform::ETextureBasis::ViewportUV);
-				Parameters->OutputViewportUVToInputTextureUV = FScreenTransform::ChangeTextureBasisFromTo(
-					FScreenPassTextureViewport(Input),
-					FScreenTransform::ETextureBasis::ViewportUV,
-					FScreenTransform::ETextureBasis::TextureUV);
-				Parameters->ScaleUV = ScaleUV;
-				Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-
-				TShaderMapRef<FCompositePassCenteredScaleShader> PixelShader(GlobalShaderMap);
-				FPixelShaderUtils::AddFullscreenPass(
-					GraphBuilder,
-					GlobalShaderMap,
-					RDG_EVENT_NAME("Composite.CenteredScale (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
-					PixelShader,
-					Parameters,
-					Output.ViewRect
-				);
-
-				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
-			}
-
-			FVector2f ScaleUV = FVector2f::One();
-		};
+		return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 	}
 }
 
@@ -108,7 +97,7 @@ UCompositePassCenteredScale::~UCompositePassCenteredScale() = default;
 
 FCompositeCorePassProxy* UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
-	using namespace UE::CompositeCore;
+	using namespace UE::Composite::Private;
 
 	// Use cached value from GetIsActive() if available, otherwise compute fresh.
 	const FVector2f ScaleUV = CachedScaleUV.IsSet() ? CachedScaleUV.GetValue() : CalculateScale();

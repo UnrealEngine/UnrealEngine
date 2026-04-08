@@ -30,90 +30,76 @@ class FCompositePassBlurShader : public FGlobalShader
 IMPLEMENT_GLOBAL_SHADER(FCompositePassBlurShader, "/Plugin/Composite/Private/CompositeBlur.usf", "MainPS", SF_Pixel);
 
 
-namespace UE
+namespace UE::Composite::Private
 {
-	namespace Composite
+	using namespace CompositeCore;
+
+	FPassTexture FCompositePassBlurProxy::Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const
 	{
-		using namespace CompositeCore;
+		RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeBlur, "Composite.Blur");
 
-		class FCompositePassBlurProxy : public FCompositeCorePassProxy
+		check(ValidateInputs(Inputs));
+
+		const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
+		const FScreenPassTexture& InputTexture = Inputs[0].Texture;
+		FScreenPassRenderTarget IntermediateOutput = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, InputTexture.Texture->Desc, TEXT("CompositePassBlurIntermediate"));
+		FScreenPassRenderTarget Output = Inputs.OverrideOutput;
+
+		if (!Output.IsValid())
 		{
-		public:
-			IMPLEMENT_COMPOSITE_PASS(FCompositePassBlurProxy);
+			Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, InputTexture.Texture->Desc, TEXT("CompositePassBlurOutput"));
+		}
 
-			using FCompositeCorePassProxy::FCompositeCorePassProxy;
+		FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
 
-			FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override
-			{
-				RDG_EVENT_SCOPE_STAT(GraphBuilder, FCompositeBlur, "Composite.Blur");
+		FCompositePassBlurShader::FPermutationDomain PermutationVector;
+		PermutationVector.Set<FCompositePassBlurShader::FAlphaOnlyDim>(bAlphaOnly);
 
-				check(ValidateInputs(Inputs));
+		{
+			FCompositePassBlurShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassBlurShader::FParameters>();
+			Parameters->Input = GetScreenPassTextureInput(InputTexture, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+			Parameters->SvPositionToInputTextureUV = (
+				FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(IntermediateOutput), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+				FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(InputTexture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
+			Parameters->Dir = FVector2f(0, 1);
+			Parameters->Radius = Radius;
+			Parameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
+			Parameters->RenderTargets[0] = IntermediateOutput.GetRenderTargetBinding();
 
-				const UE::CompositeCore::FResourceMetadata& Metadata = Inputs[0].Metadata;
-				const FScreenPassTexture& InputTexture = Inputs[0].Texture;
-				FScreenPassRenderTarget IntermediateOutput = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, InputTexture.Texture->Desc, TEXT("CompositePassBlurIntermediate"));
-				FScreenPassRenderTarget Output = Inputs.OverrideOutput;
+			TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap, PermutationVector);
+			FPixelShaderUtils::AddFullscreenPass(
+				GraphBuilder,
+				GlobalShaderMap,
+				RDG_EVENT_NAME("Composite.Blur.Vertical (%dx%d)", IntermediateOutput.ViewRect.Width(), IntermediateOutput.ViewRect.Height()),
+				PixelShader,
+				Parameters,
+				IntermediateOutput.ViewRect
+			);
+		}
 
-				if (!Output.IsValid())
-				{
-					Output = CreateOutputRenderTarget(GraphBuilder, InView, PassContext.OutputViewRect, InputTexture.Texture->Desc, TEXT("CompositePassBlurOutput"));
-				}
+		{
+			FCompositePassBlurShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassBlurShader::FParameters>();
+			Parameters->Input = GetScreenPassTextureInput(IntermediateOutput, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+			Parameters->SvPositionToInputTextureUV = (
+				FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
+				FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(IntermediateOutput), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
+			Parameters->Dir = FVector2f(1, 0);
+			Parameters->Radius = Radius;
+			Parameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
+			Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
+			TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap, PermutationVector);
+			FPixelShaderUtils::AddFullscreenPass(
+				GraphBuilder,
+				GlobalShaderMap,
+				RDG_EVENT_NAME("Composite.Blur.Horizontal (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
+				PixelShader,
+				Parameters,
+				Output.ViewRect
+			);
+		}
 
-				FCompositePassBlurShader::FPermutationDomain PermutationVector;
-				PermutationVector.Set<FCompositePassBlurShader::FAlphaOnlyDim>(bAlphaOnly);
-
-				{
-					FCompositePassBlurShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassBlurShader::FParameters>();
-					Parameters->Input = GetScreenPassTextureInput(InputTexture, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
-					Parameters->SvPositionToInputTextureUV = (
-						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(IntermediateOutput), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
-						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(InputTexture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
-					Parameters->Dir = FVector2f(0, 1);
-					Parameters->Radius = Radius;
-					Parameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
-					Parameters->RenderTargets[0] = IntermediateOutput.GetRenderTargetBinding();
-
-					TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap, PermutationVector);
-					FPixelShaderUtils::AddFullscreenPass(
-						GraphBuilder,
-						GlobalShaderMap,
-						RDG_EVENT_NAME("Composite.Blur.Vertical (%dx%d)", IntermediateOutput.ViewRect.Width(), IntermediateOutput.ViewRect.Height()),
-						PixelShader,
-						Parameters,
-						IntermediateOutput.ViewRect
-					);
-				}
-
-				{
-					FCompositePassBlurShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassBlurShader::FParameters>();
-					Parameters->Input = GetScreenPassTextureInput(IntermediateOutput, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
-					Parameters->SvPositionToInputTextureUV = (
-						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(Output), FScreenTransform::ETextureBasis::TexelPosition, FScreenTransform::ETextureBasis::ViewportUV) *
-						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(IntermediateOutput), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
-					Parameters->Dir = FVector2f(1, 0);
-					Parameters->Radius = Radius;
-					Parameters->bInvertedAlpha = static_cast<uint32>(Metadata.bInvertedAlpha);
-					Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
-
-					TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap, PermutationVector);
-					FPixelShaderUtils::AddFullscreenPass(
-						GraphBuilder,
-						GlobalShaderMap,
-						RDG_EVENT_NAME("Composite.Blur.Horizontal (%dx%d)", Output.ViewRect.Width(), Output.ViewRect.Height()),
-						PixelShader,
-						Parameters,
-						Output.ViewRect
-					);
-				}
-
-				return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
-			}
-
-			int32 Radius = 1;
-			bool bAlphaOnly = false;
-		};
+		return UE::CompositeCore::FPassTexture{ MoveTemp(Output), Metadata };
 	}
 }
 
@@ -134,7 +120,7 @@ bool UCompositePassBlur::GetIsActive() const
 
 FCompositeCorePassProxy* UCompositePassBlur::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
-	using namespace UE::Composite;
+	using namespace UE::Composite::Private;
 
 	FCompositePassBlurProxy* Proxy = InFrameAllocator.Create<FCompositePassBlurProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->Radius = Radius;

@@ -53,5 +53,35 @@ public:
 	bool bInvert;
 };
 
+namespace UE
+{
+	namespace Composite
+	{
+		namespace Private
+		{
+			using namespace CompositeCore;
+
+			/** Render-thread proxy for the alpha masking pass. Takes two inputs: [0] main, [1] mask. */
+			class FMaskingPassProxy : public FCompositeCorePassProxy
+			{
+			public:
+				IMPLEMENT_COMPOSITE_PASS(FMaskingPassProxy);
+
+				using FCompositeCorePassProxy::FCompositeCorePassProxy;
+
+				/** Adds the masking RDG pass; multiplies the main input's alpha by the chosen mask channel and returns the masked output. */
+				FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
+
+				/** Index of the mask texture channel to read (0=R, 1=G, 2=B, 3=A). */
+				uint32 MaskSourceChannel = 0;
+				/** When true, RGB is divided by alpha before masking and multiplied back after, preserving straight-alpha color values. */
+				bool   bUnpremult = true;
+				/** When true, the mask value is inverted (1 − mask) before it is applied. */
+				bool   bInvert    = false;
+			};
+		}
+	}
+}
+
 #undef UE_API
 

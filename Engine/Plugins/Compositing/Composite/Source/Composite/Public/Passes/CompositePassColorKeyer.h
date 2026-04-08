@@ -147,5 +147,47 @@ private:
 	friend class FCompositePassColorKeyerCustomization;
 };
 
+namespace UE
+{
+	namespace Composite
+	{
+		namespace Private
+		{
+			using namespace CompositeCore;
+			/** Render-thread proxy for the color keyer pass. Performs chroma-key extraction and optional despill on the input. */
+			class FCompositePassColorKeyerProxy : public FCompositeCorePassProxy
+			{
+			public:
+				IMPLEMENT_COMPOSITE_PASS(FCompositePassColorKeyerProxy);
+				using FCompositeCorePassProxy::FCompositeCorePassProxy;
+
+				/** Adds the color keyer RDG pass and returns a premultiplied keyed RGBA output. */
+				FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
+
+				/** Background screen color used to drive the key algorithm. */
+				ECompositeColorKeyerScreenType    ScreenType             = ECompositeColorKeyerScreenType::Green;
+				/** Static background reference color; used when no clean plate is provided. */
+				FLinearColor                      KeyColor;
+				/** Shader parameter vector: (RedWeight, GreenWeight, BlueWeight, DespillStrength). */
+				FVector4f                         Params0                = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+				/** Shader parameter vector: (AlphaMin, AlphaMax, DevignetteStrength, unused). */
+				FVector4f                         Params1                = FVector4f(0.0f, 0.0f, 0.0f, 0.0f);
+				/** Which output channel to display: final composite key, fill layer, or raw alpha matte. */
+				ECompositeColorKeyerVisualization Visualization          = ECompositeColorKeyerVisualization::Key;
+				/** When true, devignette correction is reversed before outputting the keyed result. */
+				bool                              bPreserveVignetteAfterKey = true;
+				/** Denoising pre-pass applied to the foreground before keying. */
+				ECompositeDenoiseMethod           DenoiseMethod          = ECompositeDenoiseMethod::None;
+				/** When true, only despill is applied; alpha is left unchanged. */
+				bool                              bDespillOnly           = false;
+				/** When true, the output alpha is inverted (1 − alpha). */
+				bool                              bInvertAlpha           = false;
+				/** Weak pointer to the clean plate texture used as the per-pixel background reference. Null when KeyColor is used instead. */
+				TWeakObjectPtr<UTexture>          CleanPlateWeakPtr;
+			};
+		}
+	}
+}
+
 #undef UE_API
 

@@ -62,6 +62,7 @@ namespace UE
 		{
 			using namespace CompositeCore;
 
+			/** Render-thread proxy for the translucency pass. Applies alpha premultiplication, fade, and optional alpha override. */
 			class FTranslucencyPassProxy : public FCompositeCorePassProxy
 			{
 			public:
@@ -69,10 +70,14 @@ namespace UE
 
 				using FCompositeCorePassProxy::FCompositeCorePassProxy;
 
+				/** Adds the translucency RDG pass and returns the modified output texture. */
 				FPassTexture Add(FRDGBuilder& GraphBuilder, const FSceneView& InView, const FPassInputArray& Inputs, const FPassContext& PassContext) const override;
 
+				/** Whether to premultiply, unpremultiply, or leave alpha unchanged before applying Fade. */
 				ECompositeAlphaPremultiplication PremultOp = ECompositeAlphaPremultiplication::None;
+				/** Uniform multiplier applied to the output (0 = fully transparent, 1 = unchanged). */
 				float Fade = 1.0f;
+				/** Optionally force the output alpha to 0 or 1 after all other operations. */
 				ECompositeAlphaOverride OverrideOutputAlpha = ECompositeAlphaOverride::None;
 			};
 		}
