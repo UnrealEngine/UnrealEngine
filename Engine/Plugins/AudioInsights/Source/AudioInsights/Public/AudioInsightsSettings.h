@@ -3,6 +3,7 @@
 
 #include "Engine/DeveloperSettings.h"
 #include "LoudnessMeterSettings.h"
+#include "Settings/OutputMeterDashboardSettings.h"
 
 #include "AudioInsightsSettings.generated.h"
 
@@ -14,9 +15,13 @@ class UAudioInsightsSettings : public UDeveloperSettings
 	GENERATED_BODY()
 
 public:
-	/** Settings for the Output Meter dashboard tab */
+	/** Settings for the Output Meters */
 	UPROPERTY(EditAnywhere, config, Category = OutputMeter, meta = (ShowOnlyInnerProperties))
 	FLoudnessMeterSettings OutputMeterSettings;
+
+	/** Settings for the Output Meter dashboard tab (not visible to the user) */
+	UPROPERTY(config)
+	FOutputMeterDashboardSettings OutputMeterDashboardSettings;
 };
 
 #undef UE_API

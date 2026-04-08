@@ -10,6 +10,7 @@
 
 class SSplitter;
 struct FLoudnessMeterSettings;
+struct FOutputMeterDashboardSettings;
 
 namespace UE::Audio::Insights
 {
@@ -53,6 +54,9 @@ namespace UE::Audio::Insights
 
 		FLoudnessMeterSettings& GetLoudnessMeterSettings() const;
 
+		FOutputMeterDashboardSettings& GetOutputMeterDashboardSettings();
+		void SaveOutputMeterDashboardSettings();
+
 		void InitLoudnessMeterWidgetView();
 
 		void UpdateDataViewEntries();
@@ -66,8 +70,9 @@ namespace UE::Audio::Insights
 		FTimespan GetAnalysisTime() const;
 		FReply HandleResetButtonClicked();
 
-		void OnLoudnessMeterExpansionChanged(const bool bInIsExpanded);
-		void OnChannelMeterExpansionChanged(const bool bInIsExpanded);
+		void OnLoudnessMeterExpansionChanged(const bool bIsExpanded);
+		void OnChannelMeterExpansionChanged(const bool bIsExpanded);
+		void OnSplitterFinishedResizing();
 
 		TSharedPtr<FOutputMeterTraceProvider> OutputMeterProvider;
 		TArray<TSharedPtr<IDashboardDataViewEntry>> DataViewEntries;
@@ -83,8 +88,6 @@ namespace UE::Audio::Insights
 
 		// Layout splitter for collapse/expand support
 		TSharedPtr<SSplitter> ContentSplitter;
-		float LoudnessMetersSlotSize = 0.75f;
-		float RMSMeterSlotSize = 0.25f;
 
 		FLoudnessMeterResults LoudnessMeterResults;
 		FLoudnessMeterMaxResults LoudnessMeterMaxResults;

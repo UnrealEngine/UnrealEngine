@@ -75,6 +75,19 @@ namespace UE::Audio::Insights
 		return GetMutableDefault<UAudioInsightsSettings>()->OutputMeterSettings;
 	}
 
+	FOutputMeterDashboardSettings& FOutputMeterDashboardViewFactory::GetOutputMeterDashboardSettings()
+	{
+		return GetMutableDefault<UAudioInsightsSettings>()->OutputMeterDashboardSettings;
+	}
+
+	void FOutputMeterDashboardViewFactory::SaveOutputMeterDashboardSettings()
+	{
+		const FProperty* Property = UAudioInsightsSettings::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAudioInsightsSettings, OutputMeterDashboardSettings));
+
+		UAudioInsightsSettings* AudioInsightsSettings = GetMutableDefault<UAudioInsightsSettings>();
+		AudioInsightsSettings->UpdateSinglePropertyInConfigFile(Property, GetConfigFilename(AudioInsightsSettings));
+	}
+
 	void FOutputMeterDashboardViewFactory::InitLoudnessMeterWidgetView()
 	{
 		using namespace AudioWidgetsCore;
@@ -377,7 +390,7 @@ namespace UE::Audio::Insights
 			bIsLoudnessMeterInitialized = true;
 		}
 
-		return SNew(SOverlay)
+		TSharedRef<SWidget> Widget = SNew(SOverlay)
 			+ SOverlay::Slot()
 			[
 				SNew(SColorBlock)
@@ -390,8 +403,9 @@ namespace UE::Audio::Insights
 				.ResizeMode(ESplitterResizeMode::Fill)
 				.PhysicalSplitterHandleSize(4.0f)
 				.HitDetectionSplitterHandleSize(6.0f)
+				.OnSplitterFinishedResizing(this, &FOutputMeterDashboardViewFactory::OnSplitterFinishedResizing)
 				+ SSplitter::Slot()
-				.Value(LoudnessMetersSlotSize)
+				.Value(GetOutputMeterDashboardSettings().LoudnessMetersSlotSize)
 				[
 					SNew(SExpandableArea)
 					.HeaderContent()
@@ -403,11 +417,11 @@ namespace UE::Audio::Insights
 					[
 						LoudnessMeterWidgetView.MakeWidget()
 					]
-					.InitiallyCollapsed(false)
+					.InitiallyCollapsed(GetOutputMeterDashboardSettings().bLoudnessMetersCollapsed)
 					.OnAreaExpansionChanged(this, &FOutputMeterDashboardViewFactory::OnLoudnessMeterExpansionChanged)
 				]
 				+ SSplitter::Slot()
-				.Value(RMSMeterSlotSize)
+				.Value(GetOutputMeterDashboardSettings().RMSMeterSlotSize)
 				[
 					SNew(SExpandableArea)
 					.HeaderContent()
@@ -435,10 +449,25 @@ namespace UE::Audio::Insights
 							.MeterChannelInfo(TAttribute<TArray<FAudioMeterChannelInfo>>::CreateSP(this, &FOutputMeterDashboardViewFactory::GetAudioMeterChannelInfo))
 						]
 					]
-					.InitiallyCollapsed(false)
+					.InitiallyCollapsed(GetOutputMeterDashboardSettings().bRMSMeterCollapsed)
 					.OnAreaExpansionChanged(this, &FOutputMeterDashboardViewFactory::OnChannelMeterExpansionChanged)
 				]
 			];
+
+		// Restore collapsed sizing rules from settings
+		const FOutputMeterDashboardSettings& OutputMeterDashboardSettings = GetOutputMeterDashboardSettings();
+
+		if (OutputMeterDashboardSettings.bLoudnessMetersCollapsed)
+		{
+			ContentSplitter->SlotAt(0).SetSizingRule(SSplitter::SizeToContent);
+		}
+
+		if (OutputMeterDashboardSettings.bRMSMeterCollapsed)
+		{
+			ContentSplitter->SlotAt(1).SetSizingRule(SSplitter::SizeToContent);
+		}
+
+		return Widget;
 	}
 
 	void FOutputMeterDashboardViewFactory::UpdateDataViewEntries()
@@ -615,42 +644,76 @@ namespace UE::Audio::Insights
 		return FReply::Handled();
 	}
 
-	void FOutputMeterDashboardViewFactory::OnLoudnessMeterExpansionChanged(bool bIsExpanded)
+	void FOutputMeterDashboardViewFactory::OnLoudnessMeterExpansionChanged(const bool bIsExpanded)
 	{
 		if (!ContentSplitter.IsValid())
 		{
 			return;
 		}
+
+		FOutputMeterDashboardSettings& OutputMeterDashboardSettings = GetOutputMeterDashboardSettings();
+
+		OutputMeterDashboardSettings.bLoudnessMetersCollapsed = !bIsExpanded;
 
 		if (bIsExpanded)
 		{
 			ContentSplitter->SlotAt(0).SetSizingRule(SSplitter::FractionOfParent);
-			ContentSplitter->SlotAt(0).SetSizeValue(LoudnessMetersSlotSize);
+			ContentSplitter->SlotAt(0).SetSizeValue(OutputMeterDashboardSettings.LoudnessMetersSlotSize);
 		}
 		else
 		{
-			LoudnessMetersSlotSize = ContentSplitter->SlotAt(0).GetSizeValue();
+			OutputMeterDashboardSettings.LoudnessMetersSlotSize = ContentSplitter->SlotAt(0).GetSizeValue();
 			ContentSplitter->SlotAt(0).SetSizingRule(SSplitter::SizeToContent);
 		}
+
+		SaveOutputMeterDashboardSettings();
 	}
 
-	void FOutputMeterDashboardViewFactory::OnChannelMeterExpansionChanged(bool bIsExpanded)
+	void FOutputMeterDashboardViewFactory::OnChannelMeterExpansionChanged(const bool bIsExpanded)
 	{
 		if (!ContentSplitter.IsValid())
 		{
 			return;
 		}
 
+		FOutputMeterDashboardSettings& OutputMeterDashboardSettings = GetOutputMeterDashboardSettings();
+
+		OutputMeterDashboardSettings.bRMSMeterCollapsed = !bIsExpanded;
+
 		if (bIsExpanded)
 		{
 			ContentSplitter->SlotAt(1).SetSizingRule(SSplitter::FractionOfParent);
-			ContentSplitter->SlotAt(1).SetSizeValue(RMSMeterSlotSize);
+			ContentSplitter->SlotAt(1).SetSizeValue(OutputMeterDashboardSettings.RMSMeterSlotSize);
 		}
 		else
 		{
-			RMSMeterSlotSize = ContentSplitter->SlotAt(1).GetSizeValue();
+			OutputMeterDashboardSettings.RMSMeterSlotSize = ContentSplitter->SlotAt(1).GetSizeValue();
 			ContentSplitter->SlotAt(1).SetSizingRule(SSplitter::SizeToContent);
 		}
+
+		SaveOutputMeterDashboardSettings();
+	}
+
+	void FOutputMeterDashboardViewFactory::OnSplitterFinishedResizing()
+	{
+		if (!ContentSplitter.IsValid())
+		{
+			return;
+		}
+
+		FOutputMeterDashboardSettings& OutputMeterDashboardSettings = GetOutputMeterDashboardSettings();
+
+		if (!OutputMeterDashboardSettings.bLoudnessMetersCollapsed)
+		{
+			OutputMeterDashboardSettings.LoudnessMetersSlotSize = ContentSplitter->SlotAt(0).GetSizeValue();
+		}
+
+		if (!OutputMeterDashboardSettings.bRMSMeterCollapsed)
+		{
+			OutputMeterDashboardSettings.RMSMeterSlotSize = ContentSplitter->SlotAt(1).GetSizeValue();
+		}
+
+		SaveOutputMeterDashboardSettings();
 	}
 } // namespace UE::Audio::Insights
 
