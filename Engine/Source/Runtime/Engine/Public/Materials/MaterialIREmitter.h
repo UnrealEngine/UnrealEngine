@@ -9,7 +9,7 @@
 
 #if WITH_EDITOR
 
-#define UE_MIR_CHECKPOINT(Emitter) if (Emitter.CurrentExpressionHasErrors()) return
+#define UE_MIR_CHECKPOINT(Emitter) if (Emitter.IsInvalid()) return
 
 namespace MIR {
 
@@ -299,9 +299,10 @@ class FEmitter
 public:
 	/*--------------------------------- Error handling ---------------------------------*/
 
-	// Returns whether the current expression generated an error.
-	// You can also use UE_MIR_CHECKPOINT() in your code to check this and automatically return if an error occurred.
-	bool CurrentExpressionHasErrors() const { return bCurrentExpressionHasErrors; }
+	// Returns whether the emitter is in a non-clean state (pending dependency or error).
+	// You can also use UE_MIR_CHECKPOINT() in your code to check this and automatically
+	// return if a state is invalid and expression Build() execution should abort.
+	bool IsInvalid() const { return State != EState::None; }
 
 	// Reports an error using printf-like format and arguments to format the error message.
 	template <typename... TArgs>
@@ -938,9 +939,6 @@ private:
 	// The substrate translator common data representing the material topology.
 	struct Substrate::FSubstrateTranslatorData* SubstrateTranslatorData;
 
-	// Whether the current expression has reported any error.
-	bool bCurrentExpressionHasErrors = false;
-
 	// Global "true" constant.
 	FValue* TrueConstant{};
 
@@ -961,6 +959,20 @@ private:
 
 	// The set of unique HLSL functions emitted so far, used to deduplicate identical function definitions.
 	TSet<FFunctionHLSL*, FFunctionHLSLKeyFuncs> FunctionHLSLSet{};
+
+	// Tracks the current expression build state.
+	enum class EState : uint8
+	{
+		None,
+		Pending, // The expression has an unresolved input dependency and must be deferred.
+		Error,   // An error was reported.
+	};
+
+	// Current emitter state for the expression being built.
+	EState State = EState::None;
+
+	// Whether the current expression opts into on-demand input resolution via MIR_OnDemandInputRequest metadata.
+	bool bExpressionRequestsInputsOnDemand = false;
 
 	friend FMaterialIRModuleBuilder;
 	friend FMaterialIRModuleBuilderImpl;

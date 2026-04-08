@@ -10,7 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionStaticSwitch.generated.h"
 
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionStaticSwitch : public UMaterialExpression
 {
 	GENERATED_BODY()

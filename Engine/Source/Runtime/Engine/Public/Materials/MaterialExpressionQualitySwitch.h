@@ -10,7 +10,7 @@
 #include "Materials/MaterialExpression.h"
 #include "MaterialExpressionQualitySwitch.generated.h"
 
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionQualitySwitch : public UMaterialExpression
 {
 	GENERATED_BODY()

@@ -169,6 +169,7 @@
 #include "Materials/MaterialExpressionReflectionVectorWS.h"
 #include "Materials/MaterialExpressionRequiredSamplersSwitch.h"
 #include "Materials/MaterialExpressionReroute.h"
+#include "Materials/MaterialExpressionRerouteBase.h"
 #include "Materials/MaterialExpressionRgbToHsv.h"
 #include "Materials/MaterialExpressionRotateAboutAxis.h"
 #include "Materials/MaterialExpressionRotator.h"
@@ -494,7 +495,7 @@ static FMaterialParameterMetadata GetMaterialExpressionParameterMetadata(MIR::FE
 static FValueRef BuildPrimitiveUniformMaterialParameter(MIR::FEmitter& Em, UMaterialExpressionParameter* ParameterExpr)
 {
 	FMaterialParameterMetadata Metadata = GetMaterialExpressionParameterMetadata(Em, ParameterExpr);
-	if (Em.CurrentExpressionHasErrors())
+	if (Em.IsInvalid())
 	{
 		return Em.Poison();
 	}
@@ -601,7 +602,7 @@ void UMaterialExpressionStaticComponentMaskParameter::Build(MIR::FEmitter& Em)
 void UMaterialExpressionStaticSwitch::Build(MIR::FEmitter& Em)
 {
 	bool bCondition = Em.ToConstantBool(Em.InputDefaultBool(&Value, DefaultValue));
-	UE_MIR_CHECKPOINT(Em); // Make sure that evaluating bCondition didn't raise an error
+	UE_MIR_CHECKPOINT(Em); // Make sure that the bCondition value was available and didn't raise an error
 
 	Em.Output(0, Em.Input(bCondition ? &A : &B));
 }
@@ -613,11 +614,11 @@ void UMaterialExpressionStaticSwitchParameter::Build(MIR::FEmitter& Em)
 
 	check(Metadata.Value.Type == EMaterialParameterType::StaticSwitch);
 
-	// Deliberately fetch both inputs, so we throw an error to the user if either is not set, even though we are only returning one of the inputs.
-	FValueRef AValue = Em.Input(&A);
-	FValueRef BValue = Em.Input(&B);
-
-	Em.Output(0, Metadata.Value.Bool[0] ? AValue : BValue);
+	// Make sure both input pins are always connected to some expression even if we don't build one.
+	MaterialToMIR::CheckInputIsConnected(Em, A, TEXT("A"));
+	MaterialToMIR::CheckInputIsConnected(Em, B, TEXT("B"));
+	
+	Em.Output(0, Em.Input(Metadata.Value.Bool[0] ? &A : &B));
 }
 
 void UMaterialExpressionDataDrivenShaderPlatformInfoSwitch::Build(MIR::FEmitter& Em)
@@ -638,23 +639,28 @@ void UMaterialExpressionDistanceFieldsRenderingSwitch::Build(MIR::FEmitter& Em)
 	EShaderPlatform ShaderPlatform = Em.GetShaderPlatform();
 	bool bDistanceFieldsEnabled = IsMobilePlatform(ShaderPlatform) ? IsMobileDistanceFieldEnabled(ShaderPlatform) : IsUsingDistanceFields(ShaderPlatform);
 
-	// Deliberately fetch both inputs, so we throw an error to the user if either is not set, even though we are only returning one of the inputs.
-	FValueRef YesValue = Em.Input(&Yes);
-	FValueRef NoValue = Em.Input(&No);
-
-	Em.Output(0, bDistanceFieldsEnabled ? YesValue : NoValue);
+	// Make sure both input pins are always connected to some expression even if we don't build one.
+	MaterialToMIR::CheckInputIsConnected(Em, Yes, TEXT("Yes"));
+	MaterialToMIR::CheckInputIsConnected(Em, No, TEXT("No"));
+	
+	Em.Output(0, Em.Input(bDistanceFieldsEnabled ? &Yes : &No));
 }
 
 void UMaterialExpressionFeatureLevelSwitch::Build(MIR::FEmitter& Em)
 {
-	// Always fetch the Default input, so we throw an error to the user if it's not set, even if it doesn't end up being used.
-	FValueRef DefaultValue = Em.Input(&Default);
 	FValueRef Result = Em.TryInput(&Inputs[GetFeatureLevelToCompile(Em.GetShaderPlatform(), Em.GetFeatureLevel())]);
+	UE_MIR_CHECKPOINT(Em);
 
 	if (!Result)
 	{
-		Result = DefaultValue;
+		Result = Em.Input(&Default);
 	}
+	else
+	{
+		// Make sure the default pin is always connected to some expression even if we don't build it.
+		MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
+	}
+
 	Em.Output(0, Result);
 }
 
@@ -672,8 +678,8 @@ void UMaterialExpressionQualitySwitch::Build(MIR::FEmitter& Em)
 		}
 		else
 		{
-			// Deliberately fetch the Default input, so we throw an error to the user if it's not set, even when it's not being used.
-			Em.Input(&Default);
+			// Make sure the default pin is always connected to some expression even if we don't build it.
+			MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
 		}
 		Em.Output(0, Result);
 	}
@@ -721,19 +727,19 @@ void UMaterialExpressionShadingPathSwitch::Build(MIR::FEmitter& Em)
 	}
 	else
 	{
-		// Deliberately fetch the Default input, so we throw an error to the user if it's not set, even when it's not being used.
-		Em.Input(&Default);
+		// Make sure the default pin is always connected to some expression even if we don't build it.
+		MaterialToMIR::CheckInputIsConnected(Em, Default, TEXT("Default"));
 	}
 	Em.Output(0, Result);
 }
 
 void UMaterialExpressionVirtualTextureFeatureSwitch::Build(MIR::FEmitter& Em)
 {
-	// Deliberately fetch both inputs, so we throw an error to the user if either is not set, even though we are only returning one of the inputs.
-	FValueRef YesValue = Em.Input(&Yes);
-	FValueRef NoValue = Em.Input(&No);
+	// Make sure both input pins are always connected to some expression even if we don't build one.
+	MaterialToMIR::CheckInputIsConnected(Em, Yes, TEXT("Yes"));
+	MaterialToMIR::CheckInputIsConnected(Em, No, TEXT("No"));
 
-	Em.Output(0, UseVirtualTexturing(Em.GetShaderPlatform()) ? YesValue : NoValue);
+	Em.Output(0, Em.Input(UseVirtualTexturing(Em.GetShaderPlatform()) ? &Yes : &No));
 }
 
 static void EmitExternalCodeConditionalReplace(MIR::FEmitter& Em, FName ExternalCodeIdentifier, FExpressionInput& Default, FExpressionInput& Replace)
@@ -5372,7 +5378,7 @@ static FValueRef EmitProcessPhysicsField(MIR::FEmitter& Em, FExpressionInput* Po
 	}
 
 	Em.CheckFeatureLevelIsAtLeast(ERHIFeatureLevel::SM5);
-	if (Em.CurrentExpressionHasErrors())
+	if (Em.IsInvalid())
 	{
 		return Em.Poison();
 	}

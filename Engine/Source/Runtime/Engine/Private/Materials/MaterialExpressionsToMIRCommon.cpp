@@ -8,6 +8,8 @@
 #include "Materials/MaterialIRExtern.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
+#include "Materials/MaterialExpressionReroute.h"
+#include "Materials/MaterialExpressionNamedReroute.h"
 
 namespace MaterialToMIR
 {
@@ -138,6 +140,57 @@ MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index)
 		EmitCustomPrimitiveDataFloat1(Em, Index + 1),
 		EmitCustomPrimitiveDataFloat1(Em, Index + 2),
 		EmitCustomPrimitiveDataFloat1(Em, Index + 3));
+}
+
+static bool TryGetRerouteInput(UMaterialExpressionRerouteBase* Reroute, FExpressionInput& OutInput)
+{
+	if (UMaterialExpressionReroute* SimpleReroute = Cast<UMaterialExpressionReroute>(Reroute))
+	{
+		OutInput = SimpleReroute->Input;
+		return true;
+	}
+	if (UMaterialExpressionNamedRerouteDeclaration* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(Reroute))
+	{
+		OutInput = Declaration->Input;
+		return true;
+	}
+	if (UMaterialExpressionNamedRerouteUsage* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Reroute))
+	{
+		if (Usage->IsDeclarationValid())
+		{
+			OutInput = Usage->Declaration->Input;
+			return true;
+		}
+	}
+	return false;
+}
+
+void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName)
+{
+	// Iteratively trace through reroute nodes to find the real connected expression.
+	FExpressionInput TracedInput = Input;
+	TArray<const UMaterialExpression*, TInlineAllocator<4>> Visited;
+	while (UMaterialExpressionRerouteBase* Reroute = Cast<UMaterialExpressionRerouteBase>(TracedInput.Expression))
+	{
+		if (Visited.Contains(Reroute))
+		{
+			TracedInput.Expression = nullptr;
+			break;
+		}
+		
+		Visited.Add(Reroute);
+
+		if (!TryGetRerouteInput(Reroute, TracedInput))
+		{
+			TracedInput.Expression = nullptr;
+			break;
+		}
+	}
+
+	if (!TracedInput.Expression)
+	{
+		Em.Errorf(TEXT("Input '%s' must be connected."), InputName);
+	}
 }
 
 } // MaterialToMIR

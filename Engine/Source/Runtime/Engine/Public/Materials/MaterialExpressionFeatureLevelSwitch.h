@@ -13,7 +13,7 @@
 
 enum EShaderPlatform : uint16;
 
-UCLASS(collapsecategories, hidecategories=Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, MinimalAPI, meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionFeatureLevelSwitch : public UMaterialExpression
 {
 	GENERATED_BODY()

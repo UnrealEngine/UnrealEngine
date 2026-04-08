@@ -93,7 +93,7 @@ private:
 	void MakeNameUnique();
 };
 
-UCLASS(collapsecategories, hidecategories=Object, DisplayName = "Named Reroute Usage", MinimalAPI)
+UCLASS(collapsecategories, hidecategories=Object, DisplayName = "Named Reroute Usage", MinimalAPI, meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionNamedRerouteUsage : public UMaterialExpressionNamedRerouteBase
 {
 	GENERATED_BODY()

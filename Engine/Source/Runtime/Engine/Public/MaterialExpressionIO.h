@@ -94,7 +94,7 @@ struct FExpressionInput
 	}
 
 	/** Returns the connected expression output if this input is connected to one,	nullptr otherwise. */
-	FExpressionOutput* GetConnectedOutput();
+	FExpressionOutput* GetConnectedOutput() const;
 
 #endif // WITH_EDITOR
 };

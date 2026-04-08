@@ -423,7 +423,7 @@ FExpressionInput FExpressionInput::GetTracedInput() const
 	return *this;
 }
 
-FExpressionOutput* FExpressionInput::GetConnectedOutput()
+FExpressionOutput* FExpressionInput::GetConnectedOutput() const
 {
 	return IsConnected() ? &Expression->GetOutputs()[OutputIndex] : nullptr;
 }

@@ -9,7 +9,7 @@
 #include "MaterialExpressionDistanceFieldsRenderingSwitch.generated.h"
 
 /** Material output expression to switch logic according to whether distance fields renderering is supported on this project and feature level. */
-UCLASS(collapsecategories, hidecategories = Object)
+UCLASS(collapsecategories, hidecategories = Object, meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionDistanceFieldsRenderingSwitch : public UMaterialExpression
 {
 	GENERATED_BODY()

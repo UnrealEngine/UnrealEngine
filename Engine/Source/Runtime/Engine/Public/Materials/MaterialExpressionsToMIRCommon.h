@@ -27,5 +27,9 @@ MIR::FValueRef EmitCustomPrimitiveDataFloat1(MIR::FEmitter& Em, int32 Index);
 // This is equilent to `Em.Vector(EmitCustomPrimitiveDataFloat1(Em, 10), ..., EmitCustomPrimitiveDataFloat1(Em, 13))`.
 MIR::FValueRef EmitCustomPrimitiveDataFloat4(MIR::FEmitter& Em, int32 Index);
 
+// Verifies that Input is connected to a real expression, tracing through any reroute nodes iteratively.
+// Emits a compile error via Em.Errorf if the input is unconnected (or only connected through a dangling reroute chain).
+void CheckInputIsConnected(MIR::FEmitter& Em, FExpressionInput& Input, const TCHAR* InputName);
+
 } // MaterialToMIR
 #endif // WITH_EDITOR

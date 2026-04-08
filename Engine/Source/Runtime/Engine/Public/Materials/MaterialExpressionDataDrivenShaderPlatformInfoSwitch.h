@@ -32,7 +32,7 @@ struct FDataDrivenShaderPlatformInfoInput
 		TEnumAsByte<EDataDrivenShaderPlatformInfoCondition> PropertyCondition = EDataDrivenShaderPlatformInfoCondition::COND_True;
 };
 
-UCLASS(collapsecategories, hidecategories = Object, MinimalAPI)
+UCLASS(collapsecategories, hidecategories = Object, MinimalAPI, meta=(MIR_OnDemandInputRequest))
 class UMaterialExpressionDataDrivenShaderPlatformInfoSwitch : public UMaterialExpression
 {
 	GENERATED_UCLASS_BODY()

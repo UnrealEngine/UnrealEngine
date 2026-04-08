@@ -190,7 +190,7 @@ struct FMaterialIRModuleBuilderImpl
 		{
 			FMaterialInputDescription Input;
 			GetExpressionInputDescription(MP_MaterialAttributes, Input);
-			PushDependency(Input.Input->Expression);
+			PushDependencyOnStack(Input.Input->Expression);
 		}
 		else
 		{
@@ -214,7 +214,7 @@ struct FMaterialIRModuleBuilderImpl
 				GetExpressionInputDescription(Property, Input);
 
 				// Push the connected expression to this material attribute input as a dependency, if any.
-				PushDependency(Input.Input->Expression);
+				PushDependencyOnStack(Input.Input->Expression);
 			}
 		}
 
@@ -226,7 +226,7 @@ struct FMaterialIRModuleBuilderImpl
 		{
 			if (Cast<UMaterialExpressionCustomOutput>(Expression) && !Cast<UMaterialExpressionVertexInterpolator>(Expression))
 			{
-				PushDependency(Expression);
+				PushDependencyOnStack(Expression);
 			}
 		}
 	}
@@ -350,9 +350,11 @@ struct FMaterialIRModuleBuilderImpl
 
 	void BuildTopMaterialExpression()
 	{
+		static const FName OnDemandInputRequestName(TEXT("MIR_OnDemandInputRequest"));
+
 		FAnalysisContext& CurrContext = AnalysisContextStack.Last();
 		Emitter.Expression = CurrContext.ExpressionStack.Last();
-
+	
 		// If expression is clean, nothing to be done.
 		if (CurrContext.BuiltExpressions.Contains(Emitter.Expression))
 		{
@@ -360,50 +362,33 @@ struct FMaterialIRModuleBuilderImpl
 			return;
 		}
 
-		// Push to the expression stack all dependencies that still need to be analyzed.
-		for (FExpressionInputIterator It{ Emitter.Expression }; It; ++It)
-		{
-			PushDependency(It.Input->Expression);
-		}
+		// Set the current expression to the emitter
+		Emitter.State = MIR::FEmitter::EState::None;
+		Emitter.bExpressionRequestsInputsOnDemand = Emitter.Expression->GetClass()->HasMetaData(OnDemandInputRequestName);
 
-		// Named reroute usage nodes should add their declaration as dependency, as they
-		// do not have any direct input (they simply forward to the declaration input).
-		if (auto NamedReroute = Cast<UMaterialExpressionNamedRerouteUsage>(Emitter.Expression))
+		// Auto-request all inputs unless the expression opts out via MIR_OnDemandInputRequest meta flag.
+		if (!Emitter.bExpressionRequestsInputsOnDemand)
 		{
-			if (NamedReroute->IsDeclarationValid())
+			for (FExpressionInputIterator It{ Emitter.Expression }; It; ++It)
 			{
-				PushDependency(NamedReroute->Declaration.Get());
+				(void)::MIR::Internal::RequestInputValue(this, It.Input);
 			}
-		}
 
-		// If on top of the stack there's a different expression, we have a dependency to analyze first.
-		if (CurrContext.ExpressionStack.Last() != Emitter.Expression)
-		{
-			return;
-		}
-
-		// Take the top expression out of the stack as ready for analysis. Also mark it as built.
-		CurrContext.ExpressionStack.Pop();
-		CurrContext.BuiltExpressions.Add(Emitter.Expression);
-
-		// Flow the value into this expression's inputs from their connected outputs.
-		for (FExpressionInputIterator It{ Emitter.Expression}; It; ++It)
-		{
-			FlowValueThroughConnection(It.Input);
+			// If top expression on the stack isn't this, some new dependency was pushed on it.
+			if (CurrContext.ExpressionStack.Last() != Emitter.Expression)
+			{
+				return;
+			}
 		}
 		
-		// Usage reroute nodes should forward the value coming in from their declaration input (since
-		// they don't have an input of their own).
-		if (auto NamedReroute = Cast<UMaterialExpressionNamedRerouteUsage>(Emitter.Expression))
-		{
-			if (NamedReroute->IsDeclarationValid())
-			{
-				FlowValueThroughConnection(&NamedReroute->Declaration->Input);
-			}
-		}
-
+		// @massimo.tristano The call mechanism should be moved to the emitter itself by pushing a "context".
 		if (auto Call = Cast<UMaterialExpressionMaterialFunctionCall>(Emitter.Expression))
 		{
+			// Pop and mark built before PushFunctionCall, which may Emplace onto AnalysisContextStack
+			// and invalidate the CurrContext reference.
+			CurrContext.ExpressionStack.Pop();
+			CurrContext.BuiltExpressions.Add(Emitter.Expression);
+
 			// Function calls are handled internally as they manipulate the analysis context stack.
 			PushFunctionCall(Call);
 		}
@@ -415,8 +400,18 @@ struct FMaterialIRModuleBuilderImpl
 			// emit IR values for its outputs (which will flow into connected expressions inputs).
 			Emitter.Expression->Build(Emitter);
 
+			// If the expression has a pending dependency, defer building it.
+			if (Emitter.State == MIR::FEmitter::EState::Pending)
+			{
+				return;
+			}
+
 			// Populate the insight information about this expression pins.
 			AddExpressionConnectionInsights(Emitter.Expression);
+
+			// Take the top expression out of the stack as ready for analysis. Also mark it as built.
+			CurrContext.ExpressionStack.Pop();
+			CurrContext.BuiltExpressions.Add(Emitter.Expression);
 		}
 	}
 
@@ -565,8 +560,9 @@ struct FMaterialIRModuleBuilderImpl
 		}
 	}
 	
-	// Pushes an expression dependency on this context expression stack.
-	void PushDependency(UMaterialExpression* Expression)
+	// Pushes the given expression onto the build stack if it hasn't been built yet.
+	// Returns true if already resolved (null or already built), false if pushed.
+	bool PushDependencyOnStack(UMaterialExpression* Expression)
 	{
 		FAnalysisContext& CurrContext = AnalysisContextStack.Last();
 
@@ -574,11 +570,14 @@ struct FMaterialIRModuleBuilderImpl
 		if (Expression && !CurrContext.BuiltExpressions.Contains(Expression))
 		{
 			CurrContext.ExpressionStack.Push(Expression);
+			return false;
 		}
+
+		return true;
 	}
 
 	// Flows the value from connected output to specified input.
-	void FlowValueThroughConnection(FExpressionInput* Input)
+	void FlowValueThroughConnection(const FExpressionInput* Input)
 	{
 		FAnalysisContext& CurrContext = AnalysisContextStack.Last();
 
@@ -595,6 +594,8 @@ struct FMaterialIRModuleBuilderImpl
 		}
 	}
 
+	// @massimo.tristano Function call could be optimized by having the caller flag which outputs are actually not used, so that we can skip
+	// pushing those function outputs dependencies
 	void PushFunctionCall(UMaterialExpressionMaterialFunctionCall* Call)
 	{
 		MIR::TTemporaryArray<MIR::FValue*> CallInputValues{ Call->FunctionInputs.Num() };
@@ -620,7 +621,7 @@ struct FMaterialIRModuleBuilderImpl
 		}
 
 		// If some error occurred (e.g. some function input wasn't linked in) early out.
-		if (Emitter.CurrentExpressionHasErrors())
+		if (Emitter.IsInvalid())
 		{
 			return;
 		}
@@ -1458,6 +1459,18 @@ struct FMaterialIRModuleBuilderImpl
 };
 
 namespace MIR::Internal {
+
+	bool RequestInputValue(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input)
+	{
+		// Safe for disconnected inputs: PushDependencyOnStack returns true for null expressions,
+		// and FlowValueThroughConnection is a no-op when there is no connected output.
+		if (Builder->PushDependencyOnStack(Input->Expression))
+		{
+			Builder->FlowValueThroughConnection(Input);
+			return true;
+		}
+		return false;
+	}
 
 	FValue* FetchValueFromExpressionInput(FMaterialIRModuleBuilderImpl* Builder, const FExpressionInput* Input)
 	{

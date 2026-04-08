@@ -368,7 +368,8 @@ void FEmitter::Error(FStringView Message)
 	}
 	
 	Module->Errors.Push(Error);
-	bCurrentExpressionHasErrors = true;
+
+	State = EState::Error;
 }
 
 /*--------------------------------- Type handling ----------------------------------*/
@@ -532,6 +533,14 @@ FType FEmitter::GetMaterialAggregateAttributeType(const UMaterialAggregate* Aggr
 
 FValueRef FEmitter::TryInput(const FExpressionInput* InInput)
 {
+	if (bExpressionRequestsInputsOnDemand)
+	{
+		if (!Internal::RequestInputValue(BuilderImpl, InInput))
+		{
+			State = EState::Pending;
+			return { FPoison::Get(), InInput };
+		}
+	}
 	return FValueRef{ Internal::FetchValueFromExpressionInput(BuilderImpl, InInput), InInput };
 }
 
@@ -815,7 +824,10 @@ bool FEmitter::ToConstantBool(FValueRef Value)
 
 FEmitter& FEmitter::Output(int32 OutputIndex, FValueRef Value)
 {
-	Output(Expression->GetOutput(OutputIndex), Value);
+	if (Value.IsValid())
+	{
+		Output(Expression->GetOutput(OutputIndex), Value);
+	}
 	return *this;
 }
 
@@ -1330,7 +1342,7 @@ void FEmitter::SetCustomOutputs(FStringView Name, TConstArrayView<FValueRef> Arg
 	}
 
 	// Avoid work if some error occurred.
-	if (CurrentExpressionHasErrors() || IsAnyNotValid(Args))
+	if (IsInvalid() || IsAnyNotValid(Args))
 	{
 		return;
 	}
