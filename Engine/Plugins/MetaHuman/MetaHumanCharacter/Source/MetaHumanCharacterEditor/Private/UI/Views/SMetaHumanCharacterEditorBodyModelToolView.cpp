@@ -235,7 +235,7 @@ void SMetaHumanCharacterEditorBodyModelToolView::MakeFixedCompatibilityWarningVi
 TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametricSubToolViewSection()
 {
 	const UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool);
-	UMetaHumanCharacterEditorHeadAndBodyParameterProperties* BodyParameterProperties = BodyModelTool ? BodyModelTool->BodyParameterProperties : nullptr;
+	UMetaHumanCharacterEditorHeadAndBodyParameterProperties* BodyParameterProperties = BodyModelTool ? BodyModelTool->BodyParameterProperties.Get() : nullptr;
 	UMetaHumanCharacterParametricBodyProperties* ParametricBodyProperties = Cast<UMetaHumanCharacterParametricBodyProperties>(GetToolProperties());
 	if (!BodyParameterProperties || !ParametricBodyProperties)
 	{
