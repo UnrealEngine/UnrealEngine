@@ -152,6 +152,7 @@ UCineAssembly* UProductionFunctionLibrary::CreateAssembly(UCineAssemblySchema* S
 	UCineAssemblyFactory::CreateConfiguredAssembly(NewAssembly, CreatePath);
 
 	UCineAssemblyFactory::DuplicateSubsequences(NewAssembly);
+	UCineAssemblyFactory::DuplicateAssociatedAssets(NewAssembly);
 
 	return NewAssembly;
 }

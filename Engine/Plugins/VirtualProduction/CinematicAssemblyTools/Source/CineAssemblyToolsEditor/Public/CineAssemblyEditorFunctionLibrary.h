@@ -55,17 +55,18 @@ public:
 	/**
 	 * Duplicates a CineAssembly asset at the specified path.
 	 *
-	 * @param SourceAssembly               The assembly to duplicate
-	 * @param DuplicatePath                The content browser path where the duplicate should be created
-	 * @param Metadata                     Optional metadata overrides to apply to the duplicated assembly (key/value string pairs)
-	 * @param bDuplicateSubsequences       If true, recursively duplicate all descendant subsequences. If false, subsequences will reference the same sequences as the source Assembly.
-	 * @param NameOverride                 Optional name for the duplicate. If empty, the source assembly's name is used.
-	 * @param ExternalSequencePreference   Options for handling the duplication of subsequences that live outside of the source assembly's content tree
+	 * @param SourceAssembly                   The assembly to duplicate
+	 * @param DuplicatePath                    The content browser path where the duplicate should be created
+	 * @param Metadata                         Optional metadata overrides to apply to the duplicated assembly (key/value string pairs)
+	 * @param bDuplicateSubsequences           If true, recursively duplicate all descendant subsequences. If false, subsequences will reference the same sequences as the source Assembly.
+	 * @param bDuplicateAssociatedAssets       If true, duplicate all assets associated with this Assembly and its managed SubAssemblies.
+	 * @param NameOverride                     Optional name for the duplicate. If empty, the source assembly's name is used.
+	 * @param ExternalSequencePreference       Options for handling the duplication of subsequences that live outside of the source assembly's content tree
 	 * 
 	 * @return The duplicated assembly, or nullptr if duplication failed
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata", AdvancedDisplay = "ExternalSequencePreference"))
-	static UCineAssembly* DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences = true, const FString& NameOverride = FString(), EDuplicateExternalSequencePreference ExternalSequencePreference = EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder);
+	static UCineAssembly* DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences = true, bool bDuplicateAssociatedAssets = true, const FString& NameOverride = FString(), EDuplicateExternalSequencePreference ExternalSequencePreference = EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder);
 
 	/** Applies each metadata key/value pair in the input map to the input Assembly */
 	UFUNCTION(BlueprintCallable, Category = "Cine Assembly Tools", meta = (AutoCreateRefTerm = "Metadata"))

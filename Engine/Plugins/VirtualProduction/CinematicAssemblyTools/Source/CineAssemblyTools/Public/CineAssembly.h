@@ -14,6 +14,35 @@ class UMovieSceneFolder;
 class UMovieSceneSubSection;
 
 /** 
+ * Defines an additional asset that should be created alongside an assembly. These definitions are configured by the Schema.
+ */
+USTRUCT()
+struct FAssemblyAssociatedAssetDesc
+{
+	GENERATED_BODY()
+
+	/** The class of asset to create */
+	UPROPERTY()
+	TSoftClassPtr<UObject> AssetClass;
+
+	/** The template name for the associated asset */
+	UPROPERTY()
+	FTemplateString AssetName;
+
+	/** The path relative to the assembly root where this asset should be created */
+	UPROPERTY()
+	FTemplateString RelativePath;
+
+	/** Reference to the asset created from this definition (populated after the asset is created) */
+	UPROPERTY()
+	TSoftObjectPtr<UObject> CreatedAsset;
+
+	/** Stable identifier for this definition */
+	UPROPERTY()
+	FGuid AssetID;
+};
+
+/**
  * A cinematic building block that associates a level sequence with a level
  */
 UCLASS(MinimalAPI, BlueprintType, HideCategories=Animation)
@@ -265,6 +294,10 @@ public:
 	/** Array of template names (possibly containing tokens), based on the schema, used to create folders for this assembly */
 	UPROPERTY()
 	TArray<FTemplateString> DefaultFolderNames;
+
+	/** Array of associated asset definitions, used to create additional assets alongside this assembly */
+	UPROPERTY()
+	TArray<FAssemblyAssociatedAssetDesc> AssociatedAssets;
 
 	/** Array of Subsequence Sections created based on the schema */
 	UPROPERTY()

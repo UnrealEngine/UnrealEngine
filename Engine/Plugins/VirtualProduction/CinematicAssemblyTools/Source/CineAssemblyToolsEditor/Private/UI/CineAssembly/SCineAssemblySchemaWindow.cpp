@@ -3,12 +3,18 @@
 #include "SCineAssemblySchemaWindow.h"
 
 #include "Algo/Contains.h"
+#include "AssetDefinitionRegistry.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetToolsModule.h"
 #include "AssetViewUtils.h"
+#include "CineAssemblyEditorFunctionLibrary.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblySchemaFactory.h"
 #include "CineAssemblyToolsStyle.h"
 #include "Editor.h"
+#include "Engine/World.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ISequencerModule.h"
 #include "IStructureDetailsView.h"
 #include "Misc/ConfigCacheIni.h"
@@ -24,6 +30,7 @@
 #include "Sequencer/CineAssemblySchemaSpawnRegister.h"
 #include "SequencerSettings.h"
 #include "Settings/ContentBrowserSettings.h"
+#include "SPositiveActionButton.h"
 #include "Styling/StyleColors.h"
 #include "Tracks/MovieSceneCVarTrack.h"
 #include "UObject/Package.h"
@@ -33,6 +40,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Layout/SSplitter.h"
+#include "Widgets/SAssetMenuIcon.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -569,28 +577,11 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
 			SNew(SHorizontalBox)
 
 			+ SHorizontalBox::Slot()
+				.AutoWidth()
 				[
-					SNew(SButton)
-						.ContentPadding(FMargin(2.0f))
-						.OnClicked(this, &SCineAssemblySchemaWindow::OnAddAssetClicked)
-						[
-							SNew(SHorizontalBox)
-
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								.Padding(0.0f, 0.0f, 4.0f, 0.0f)
-								[
-									SNew(SImage)
-										.Image(FAppStyle::Get().GetBrush("Icons.Plus"))
-										.ColorAndOpacity(FStyleColors::AccentGreen)
-								]
-
-								+ SHorizontalBox::Slot()
-								.AutoWidth()
-								[
-									SNew(STextBlock).Text(LOCTEXT("AddAssetButton", "Add Asset"))
-								]
-						]
+					SNew(SPositiveActionButton)
+						.Text(LOCTEXT("AddAssetButton", "Add Asset"))
+						.OnGetMenuContent(this, &SCineAssemblySchemaWindow::OnGetAddAssetMenuContent)
 				]
 
 				+ SHorizontalBox::Slot()
@@ -661,11 +652,92 @@ TSharedRef<SWidget> SCineAssemblySchemaWindow::MakeHierarchyTabContent()
 		];
 }
 
-FReply SCineAssemblySchemaWindow::OnAddAssetClicked()
+TSharedRef<SWidget> SCineAssemblySchemaWindow::OnGetAddAssetMenuContent()
 {
-	// TODO: Add support for adding any asset type to the schema definition (not just subsequences)
-	// TODO: When adding subsequence assets, they will also be added as new tracks to the TemplateSequence MovieScene
-	return FReply::Handled();
+	constexpr bool bCloseAfterMenuSelection = true;
+	FMenuBuilder MenuBuilder(bCloseAfterMenuSelection, nullptr);
+
+	// When adding a new Cine Assembly, add a new SubAssemblyTrack and Section to the TemplateSequence
+	AddAssetMenuRow(MenuBuilder, UCineAssembly::StaticClass(), FExecuteAction::CreateLambda([this]()
+		{
+			UCineAssemblyEditorFunctionLibrary::AddSubAssemblyTemplate(SchemaToConfigure.Get(), ESubAssemblyTrackType::SubsequenceTrack, TEXT("NewCineAssembly"));
+			Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+			TreeView->Reinitialize();
+		})
+	);
+
+	AddAssetMenuRow(MenuBuilder, UWorld::StaticClass());
+
+	return MenuBuilder.MakeWidget();
+}
+
+void SCineAssemblySchemaWindow::AddAssetMenuRow(FMenuBuilder& MenuBuilder, const UClass* AssetClass, FExecuteAction OnClickAction)
+{
+	if (!OnClickAction.IsBound())
+	{
+		OnClickAction = FExecuteAction::CreateLambda([this, AssetClass]() { AddAssociatedAsset(AssetClass); });
+	}
+
+
+	const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(AssetClass);
+	const FText DisplayName = AssetDefinition ? AssetDefinition->GetAssetDisplayName() : AssetClass->GetDisplayNameText();
+	const FText Tooltip = FText::Format(LOCTEXT("AddAssetToSchemaTooltip", "Add a new {0} to the schema"), DisplayName);
+
+	TSharedPtr<SWidget> Widget = SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.0f, 0.0f, 8.0f, 0.0f)
+			[
+				SNew(SAssetMenuIcon, AssetClass)
+					.IconContainerSize(FVector2D(24.0f, 24.0f))
+					.IconSize(FVector2D(20.0f, 20.0f))
+			]
+
+		+ SHorizontalBox::Slot()
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock).Text(DisplayName)
+			];
+
+	MenuBuilder.AddMenuEntry(FUIAction(OnClickAction), Widget.ToSharedRef(), NAME_None, Tooltip);
+}
+
+void SCineAssemblySchemaWindow::AddAssociatedAsset(const UClass* AssetClass)
+{
+	if (!SchemaToConfigure->TemplateSequence)
+	{
+		return;
+	}
+
+	// Query the factory for the default asset name
+	FString DefaultName;
+
+	const IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+	for (UFactory* Factory : AssetTools.GetNewAssetFactories())
+	{
+		if (Factory->GetSupportedClass() == AssetClass)
+		{
+			DefaultName = Factory->GetDefaultNewAssetName();
+			break;
+		}
+	}
+
+	if (DefaultName.IsEmpty())
+	{
+		DefaultName = FString::Printf(TEXT("New%s"), *AssetClass->GetName());
+	}
+
+	// Add a new associated asset to the template sequence
+	FAssemblyAssociatedAssetDesc NewAssetDesc;
+	NewAssetDesc.AssetClass = AssetClass;
+	NewAssetDesc.AssetName.Template = DefaultName;
+	NewAssetDesc.AssetID = FGuid::NewGuid();
+
+	SchemaToConfigure->TemplateSequence->Modify();
+	SchemaToConfigure->TemplateSequence->AssociatedAssets.Add(NewAssetDesc);
+	TreeView->Reinitialize();
 }
 
 FReply SCineAssemblySchemaWindow::OnAddFolderClicked()

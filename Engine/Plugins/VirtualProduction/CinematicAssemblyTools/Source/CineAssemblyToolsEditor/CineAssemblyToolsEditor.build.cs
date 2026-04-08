@@ -55,6 +55,7 @@ namespace UnrealBuildTool.Rules
 					"TakeRecorder",
 					"TakesCore",
 					"ToolMenus",
+					"ToolWidgets",
 					"UnrealEd",
 					"WorkspaceMenuStructure", 
 				}

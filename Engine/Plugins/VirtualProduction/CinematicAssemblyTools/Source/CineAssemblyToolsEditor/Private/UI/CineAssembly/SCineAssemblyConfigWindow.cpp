@@ -303,6 +303,7 @@ FReply SCineAssemblyConfigWindow::OnCreateAssetClicked()
 	{
 		UCineAssemblyFactory::CreateConfiguredAssembly(CineAssemblyToConfigure.Get(), CreateAssetPath);
 		UCineAssemblyFactory::DuplicateSubsequences(CineAssemblyToConfigure.Get());
+		UCineAssemblyFactory::DuplicateAssociatedAssets(CineAssemblyToConfigure.Get());
 		RequestDestroyWindow();
 	}
 	return FReply::Handled();

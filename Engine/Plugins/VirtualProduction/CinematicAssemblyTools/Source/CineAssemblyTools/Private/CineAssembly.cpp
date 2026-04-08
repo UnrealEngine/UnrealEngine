@@ -192,6 +192,7 @@ void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
 	{
 		PathRelativeToRoot = TemplateAssembly->PathRelativeToRoot;
 		DefaultFolderNames = TemplateAssembly->DefaultFolderNames;
+		AssociatedAssets = TemplateAssembly->AssociatedAssets;
 	}
 
 	if (UMovieScene* TemplateMovieScene = Template->GetMovieScene())

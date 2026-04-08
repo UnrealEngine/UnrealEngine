@@ -110,7 +110,7 @@ bool UCineAssemblyEditorFunctionLibrary::OpenAssociatedLevel(UCineAssembly* Cine
 	return true;
 }
 
-UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences, const FString& NameOverride, EDuplicateExternalSequencePreference ExternalSequencePreference)
+UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssembly(UCineAssembly* SourceAssembly, const FString& DuplicatePath, const TMap<FString, FString>& Metadata, bool bDuplicateSubsequences, bool bDuplicateAssociatedAssets, const FString& NameOverride, EDuplicateExternalSequencePreference ExternalSequencePreference)
 {
 	if (!SourceAssembly)
 	{
@@ -163,6 +163,12 @@ UCineAssembly* UCineAssemblyEditorFunctionLibrary::DuplicateAssembly(UCineAssemb
 	{
 		// Duplicate the remaining subsequences
 		UCineAssemblyFactory::DuplicateSubsequences(DuplicatedAssembly, ExternalSequencePreference);
+	}
+
+	if (bDuplicateAssociatedAssets)
+	{
+		// Duplicate the associated assets of the original assembly
+		UCineAssemblyFactory::DuplicateAssociatedAssets(DuplicatedAssembly);
 	}
 
 	return DuplicatedAssembly;

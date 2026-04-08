@@ -40,6 +40,12 @@ public:
 	 */
 	static void DuplicateSubsequences(UCineAssembly* Assembly, EDuplicateExternalSequencePreference ExternalSequencePreference = EDuplicateExternalSequencePreference::DuplicateIntoAssemblyFolder);
 
+	/** Create new assets for each associated asset definition on the input Assembly */
+	static void CreateAssociatedAssets(UCineAssembly* ConfiguredAssembly);
+
+	/** Duplicate the associated assets of a duplicated assembly, updating each definition's CreatedAsset to point to the duplicate */
+	static void DuplicateAssociatedAssets(UCineAssembly* DuplicatedAssembly);
+
 	/** Takes a CineAssembly and a creation path and makes a formatted CineAssembly package name. */
 	static FString MakeAssemblyPackageName(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath);
 

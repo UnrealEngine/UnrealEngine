@@ -92,8 +92,14 @@ private:
 	/** Closes the window and indicates that no assets should be created by the asset factory */
 	FReply OnCancelClicked();
 
-	/** Adds a new entry to the asset list view */
-	FReply OnAddAssetClicked();
+	/** Returns the menu content for the Add Asset button */
+	TSharedRef<SWidget> OnGetAddAssetMenuContent();
+
+	/** Adds a menu entry to the Add Asset menu for the input asset class */
+	void AddAssetMenuRow(FMenuBuilder& MenuBuilder, const UClass* AssetClass, FExecuteAction OnClickAction = FExecuteAction());
+
+	/** Adds a new associated asset definition to the template sequence */
+	void AddAssociatedAsset(const UClass* AssetClass);
 
 	/** Adds a new folder item to the content tree view */
 	FReply OnAddFolderClicked();

@@ -24,6 +24,20 @@
 
 namespace UE::CineAssemblyTools::Private
 {
+	/** Finds and instantiates the factory that creates new assets of the given class, or nullptr if none exists */
+	UFactory* CreateFactoryForClass(UClass* AssetClass)
+	{
+		const IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+		for (UFactory* FactoryCDO : AssetTools.GetNewAssetFactories())
+		{
+			if (FactoryCDO->GetSupportedClass() == AssetClass)
+			{
+				return NewObject<UFactory>(GetTransientPackage(), FactoryCDO->GetClass());
+			}
+		}
+		return nullptr;
+	}
+
 	/** Returns the desired asset name and path for a duplicate of SequenceToDuplicate, placed relative to ParentSequence */
 	FString GetDuplicateNameAndPath(UMovieSceneSequence* SequenceToDuplicate, UMovieSceneSequence* ParentSequence, const TMap<UMovieSceneSequence*, FString>& OriginalPaths)
 	{
@@ -267,6 +281,9 @@ void UCineAssemblyFactory::CreateConfiguredAssembly(UCineAssembly* ConfiguredAss
 	// Create packages for each of the transient SubAssembly
 	CreateConfiguredSubAssemblies(ConfiguredAssembly, CreateAssetPath);
 
+	// Create any associated assets defined by the schema
+	CreateAssociatedAssets(ConfiguredAssembly);
+
 	// Analytics
 	UE::CineAssemblyToolsAnalytics::RecordEvent_CreateAssembly(ConfiguredAssembly);
 
@@ -316,6 +333,105 @@ void UCineAssemblyFactory::DuplicateSubsequences(UCineAssembly* Assembly, EDupli
 
 	TMap<UMovieSceneSequence*, FString> OriginalPaths;
 	UE::CineAssemblyTools::Private::DuplicateSubsequencesImpl(Assembly, OriginalPaths, AssemblyPath, ExternalSequencePreference);
+}
+
+void UCineAssemblyFactory::CreateAssociatedAssets(UCineAssembly* ConfiguredAssembly)
+{
+	if (!ConfiguredAssembly)
+	{
+		return;
+	}
+
+	FString AssetPath;
+	FString AssemblyRootFolder;
+	ConfiguredAssembly->GetAssetPathAndRootFolder(AssetPath, AssemblyRootFolder);
+
+	IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+	for (FAssemblyAssociatedAssetDesc& AssetDesc : ConfiguredAssembly->AssociatedAssets)
+	{
+		// Skip definitions that already have a created asset (e.g., from a duplicated assembly)
+		if (!AssetDesc.CreatedAsset.IsNull())
+		{
+			continue;
+		}
+
+		UClass* AssetClass = AssetDesc.AssetClass.LoadSynchronous();
+		if (!AssetClass)
+		{
+			continue;
+		}
+
+		const FText ResolvedName = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.AssetName.Template, ConfiguredAssembly);
+		const FText ResolvedPath = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.RelativePath.Template, ConfiguredAssembly);
+
+		const FString DestinationPath = AssemblyRootFolder / ResolvedPath.ToString();
+
+		FString UniquePackageName;
+		FString UniqueAssetName;
+		AssetTools.CreateUniqueAssetName(DestinationPath / ResolvedName.ToString(), FString(), UniquePackageName, UniqueAssetName);
+
+		UFactory* Factory = UE::CineAssemblyTools::Private::CreateFactoryForClass(AssetClass);
+		UObject* NewAsset = AssetTools.CreateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), AssetClass, Factory);
+
+		if (NewAsset)
+		{
+			AssetDesc.CreatedAsset = NewAsset;
+		}
+	}
+}
+
+void UCineAssemblyFactory::DuplicateAssociatedAssets(UCineAssembly* DuplicatedAssembly)
+{
+	if (!DuplicatedAssembly)
+	{
+		return;
+	}
+
+	// Only duplicate assets for assemblies that were duplicated from an existing assembly.
+	// Assemblies created fresh from a Schema have their assets created by CreateAssociatedAssets instead.
+	if (!DuplicatedAssembly->SourceAssemblyPath.IsEmpty())
+	{
+		FString AssetPath;
+		FString AssemblyRootFolder;
+		DuplicatedAssembly->GetAssetPathAndRootFolder(AssetPath, AssemblyRootFolder);
+
+		IAssetTools& AssetTools = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
+
+		for (FAssemblyAssociatedAssetDesc& AssetDesc : DuplicatedAssembly->AssociatedAssets)
+		{
+			// Only duplicate if the associated asset definition already references a real asset
+			UObject* OriginalAsset = AssetDesc.CreatedAsset.LoadSynchronous();
+			if (!OriginalAsset)
+			{
+				continue;
+			}
+
+			const FText ResolvedName = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.AssetName.Template, DuplicatedAssembly);
+			const FText ResolvedPath = UCineAssemblyNamingTokens::GetResolvedText(AssetDesc.RelativePath.Template, DuplicatedAssembly);
+
+			const FString DestinationPath = AssemblyRootFolder / ResolvedPath.ToString();
+
+			FString UniquePackageName;
+			FString UniqueAssetName;
+			AssetTools.CreateUniqueAssetName(DestinationPath / ResolvedName.ToString(), FString(), UniquePackageName, UniqueAssetName);
+
+			UObject* DuplicateAsset = AssetTools.DuplicateAsset(UniqueAssetName, FPaths::GetPath(UniquePackageName), OriginalAsset);
+			if (DuplicateAsset)
+			{
+				AssetDesc.CreatedAsset = DuplicateAsset;
+			}
+		}
+	}
+
+	// Recurse into managed SubAssemblies
+	for (UMovieSceneSubSection* SubSection : DuplicatedAssembly->SubAssemblies)
+	{
+		if (UCineAssembly* SubAssembly = SubSection ? Cast<UCineAssembly>(SubSection->GetSequence()) : nullptr)
+		{
+			DuplicateAssociatedAssets(SubAssembly);
+		}
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

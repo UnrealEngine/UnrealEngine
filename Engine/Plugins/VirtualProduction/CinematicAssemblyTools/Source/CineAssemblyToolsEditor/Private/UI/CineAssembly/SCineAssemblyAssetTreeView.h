@@ -12,6 +12,7 @@
 struct ICineAssemblyTreeItem;
 struct FSubAssemblyItem;
 struct FSubAssemblySectionItem;
+struct FAssociatedAssetItem;
 struct FCineAssemblyFolderItem;
 
 class UMovieSceneSubAssemblySection;
@@ -89,6 +90,9 @@ private:
 
 	/** Add SubAssembly items to the tree from the Assembly's SubAssembly list */
 	void AddSubAssembliesToTree(UCineAssembly* Assembly, TSharedPtr<FCineAssemblyFolderItem>& ContentRoot);
+
+	/** Add associated asset items to the tree from the Assembly's AssociatedAssets list */
+	void AddAssociatedAssetsToTree(UCineAssembly* Assembly, TSharedPtr<FCineAssemblyFolderItem>& ContentRoot);
 
 	/** Generates the row widget for an entry in the tree view */
 	TSharedRef<ITableRow> OnGenerateTreeRow(TSharedPtr<ICineAssemblyTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable);

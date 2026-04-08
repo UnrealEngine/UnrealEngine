@@ -6,12 +6,14 @@
 #include "CineAssembly.h"
 #include "CineAssemblyNamingTokens.h"
 #include "CineAssemblyToolsStyle.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "MovieScene.h"
 #include "MovieSceneCommonHelpers.h"
 #include "MovieSceneSubAssemblySection.h"
 #include "MovieSceneSubAssemblyTrack.h"
 #include "PropertyCustomizationHelpers.h"
+#include "Styling/SlateIconFinder.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
@@ -25,6 +27,7 @@ struct ICineAssemblyTreeItem : TSharedFromThis<ICineAssemblyTreeItem>
 	virtual TSharedPtr<FCineAssemblyFolderItem> AsFolder() { return nullptr; }
 	virtual TSharedPtr<FSubAssemblyItem> AsSubAssembly() { return nullptr; }
 	virtual TSharedPtr<FSubAssemblySectionItem> AsSubAssemblySection() { return nullptr; }
+	virtual TSharedPtr<FAssociatedAssetItem> AsAssociatedAsset() { return nullptr; }
 
 	/** Returns true if this item should never be editable, regardless of the widget's read-only state */
 	virtual bool IsReadOnly() const { return false; }
@@ -152,6 +155,70 @@ struct FSubAssemblySectionItem : ICineAssemblyTreeItem
 
 	/** The MovieScene section represented in the content tree by this asset item */
 	TWeakObjectPtr<UMovieSceneSubAssemblySection> SubAssemblySection;
+};
+
+struct FAssociatedAssetItem : ICineAssemblyTreeItem
+{
+	virtual TSharedPtr<FAssociatedAssetItem> AsAssociatedAsset() override { return SharedThis(this); }
+
+	/** Finds the associated asset definition by AssetID in the owning assembly's array */
+	FAssemblyAssociatedAssetDesc* FindAssetDesc() const
+	{
+		if (AssociatedAssembly.IsValid())
+		{
+			return Algo::FindBy(AssociatedAssembly->AssociatedAssets, AssetID, &FAssemblyAssociatedAssetDesc::AssetID);
+		}
+		return nullptr;
+	}
+
+	//~ Begin ICineAssemblyTreeItem Interface
+	virtual FString GetName() const override
+	{
+		if (const FAssemblyAssociatedAssetDesc* AssetDesc = FindAssetDesc())
+		{
+			return AssetDesc->AssetName.Template;
+		}
+		return FString();
+	}
+
+	virtual void SetName(const FString& InName) override
+	{
+		if (FAssemblyAssociatedAssetDesc* AssetDesc = FindAssetDesc())
+		{
+			AssetDesc->AssetName.Template = InName;
+		}
+	}
+
+	virtual FText GetDisplayName() const override
+	{
+		return FText::FromString(GetName());
+	}
+
+	virtual void SetDisplayName(const FText& InDisplayName) override
+	{
+		SetName(InDisplayName.ToString());
+	}
+
+	virtual FString GetPath() const override
+	{
+		if (const FAssemblyAssociatedAssetDesc* AssetDesc = FindAssetDesc())
+		{
+			return AssetDesc->RelativePath.Template;
+		}
+		return FString();
+	}
+
+	virtual void SetPath(const FString& InPath) override
+	{
+		if (FAssemblyAssociatedAssetDesc* AssetDesc = FindAssetDesc())
+		{
+			AssetDesc->RelativePath.Template = FPaths::GetPath(InPath);
+		}
+	}
+	//~ End ICineAssemblyTreeItem Interface
+
+	/** The stable ID of the associated asset definition */
+	FGuid AssetID;
 };
 
 struct FCineAssemblyFolderItem : ICineAssemblyTreeItem
@@ -360,6 +427,15 @@ namespace UE::CineAssemblyTools::Private
 		}
 	}
 
+	void RemoveAssociatedAsset(const TSharedPtr<FAssociatedAssetItem>& AssetItem)
+	{
+		if (UCineAssembly* Assembly = AssetItem->GetAssembly())
+		{
+			Assembly->Modify();
+			Assembly->AssociatedAssets.RemoveAll([&AssetItem](const FAssemblyAssociatedAssetDesc& AssetDesc) { return AssetDesc.AssetID == AssetItem->AssetID; });
+		}
+	}
+
 	/** Ensures all intermediate folders in the given path exist in the tree, creating them if necessary. Returns the deepest folder. */
 	TSharedPtr<FCineAssemblyFolderItem> FindOrCreateFolderByPath(const TSharedPtr<FCineAssemblyFolderItem>& ContentRoot, const FString& FolderPath, UCineAssembly* Assembly)
 	{
@@ -516,6 +592,9 @@ void SCineAssemblyAssetTreeView::InitializeContentTree(UCineAssembly* Assembly, 
 	// Add an item to the tree for each child SubAssembly of this Assembly
 	AddSubAssembliesToTree(Assembly, ContentRoot);
 
+	// Add an item to the tree for each associated asset definition
+	AddAssociatedAssetsToTree(Assembly, ContentRoot);
+
 	SortTreeItemsRecursive(ContentRoot);
 }
 
@@ -567,6 +646,23 @@ void SCineAssemblyAssetTreeView::AddSubAssembliesToTree(UCineAssembly* Assembly,
 					Child->ParentFolder = ParentFolder;
 				}
 			}
+		}
+	}
+}
+
+void SCineAssemblyAssetTreeView::AddAssociatedAssetsToTree(UCineAssembly* Assembly, TSharedPtr<FCineAssemblyFolderItem>& ContentRoot)
+{
+	for (const FAssemblyAssociatedAssetDesc& AssetDesc : Assembly->AssociatedAssets)
+	{
+		const FString& RelativePath = AssetDesc.RelativePath.Template;
+
+		if (TSharedPtr<FCineAssemblyFolderItem> ParentFolder = UE::CineAssemblyTools::Private::FindOrCreateFolderByPath(ContentRoot, RelativePath, Assembly))
+		{
+			TSharedPtr<FAssociatedAssetItem> NewItem = MakeShared<FAssociatedAssetItem>();
+			NewItem->ParentFolder = ParentFolder;
+			NewItem->SetAssembly(Assembly);
+			NewItem->AssetID = AssetDesc.AssetID;
+			ParentFolder->Children.Add(NewItem);
 		}
 	}
 }
@@ -631,9 +727,18 @@ TSharedRef<ITableRow> SCineAssemblyAssetTreeView::OnGenerateTreeRow(TSharedPtr<I
 		Icon->SetImage(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Folder"));
 		Icon->SetColorAndOpacity(FAppStyle::Get().GetSlateColor("ContentBrowser.DefaultFolderColor"));
 	}
+	else if (TSharedPtr<FAssociatedAssetItem> AssetItem = TreeItem->AsAssociatedAsset())
+	{
+		if (const FAssemblyAssociatedAssetDesc* AssetDesc = AssetItem->FindAssetDesc())
+		{
+			UClass* AssetClass = AssetDesc->AssetClass.LoadSynchronous();
+			Icon->SetImage(FSlateIconFinder::FindIconBrushForClass(AssetClass));
+		}
+		Icon->SetColorAndOpacity(FLinearColor::White);
+	}
 	else
 	{
-		Icon->SetImage(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Sequencer"));
+		Icon->SetImage(FSlateIconFinder::FindIconBrushForClass(UCineAssembly::StaticClass()));
 		Icon->SetColorAndOpacity(FLinearColor::White);
 	}
 
@@ -946,6 +1051,10 @@ void SCineAssemblyAssetTreeView::DeleteTreeItem(TSharedPtr<ICineAssemblyTreeItem
 	{
 		UE::CineAssemblyTools::Private::RemoveSubAssemblySection(SectionItem->SubAssemblySection.Get());
 	}
+	else if (TSharedPtr<FAssociatedAssetItem> AssetItem = TreeItem->AsAssociatedAsset())
+	{
+		UE::CineAssemblyTools::Private::RemoveAssociatedAsset(AssetItem);
+	}
 
 	TreeItem->ParentFolder->Children.Remove(TreeItem);
 
@@ -975,6 +1084,10 @@ void SCineAssemblyAssetTreeView::DeleteFolderItem(const TSharedPtr<FCineAssembly
 		else if (TSharedPtr<FSubAssemblySectionItem> ChildSection = Child->AsSubAssemblySection())
 		{
 			UE::CineAssemblyTools::Private::RemoveSubAssemblySection(ChildSection->SubAssemblySection.Get());
+		}
+		else if (TSharedPtr<FAssociatedAssetItem> ChildAsset = Child->AsAssociatedAsset())
+		{
+			UE::CineAssemblyTools::Private::RemoveAssociatedAsset(ChildAsset);
 		}
 	}
 
