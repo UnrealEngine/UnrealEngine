@@ -27,5 +27,8 @@ namespace UE::SemanticSearch
 
 		/** Index a single asset, always building from the backend if not already cached. */
 		virtual void IndexAsset(const FAssetData& AssetData) = 0;
+
+		/** Returns true if the asset is in a folder configured for indexing. */
+		SEMANTICSEARCH_API static bool IsInIndexedFolder(const FAssetData& AssetData);
 	};
 }

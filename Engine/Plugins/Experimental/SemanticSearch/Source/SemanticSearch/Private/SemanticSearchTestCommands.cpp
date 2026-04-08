@@ -10,34 +10,40 @@
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Settings/SemanticSearchSettings.h"
 
 namespace UE::SemanticSearch::Private
 {
 
 static TSharedPtr<FRemoteEmbeddingProvider> GTestProvider;
 
-// Returns all assets in the folders listed in SemanticSearch.IndexedPaths.
+// Returns all assets in the folders configured in Semantic Search settings.
 static TArray<FAssetData> GetAssetsInIndexedFolders(IAssetRegistry& AssetRegistry)
 {
-	TArray<FString> IndexedPaths;
-	if (IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("SemanticSearch.IndexedPaths")))
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	if (!Settings || Settings->IndexedPaths.IsEmpty())
 	{
-		CVar->GetString().ParseIntoArray(IndexedPaths, TEXT(","), /*bCullEmpty=*/true);
-	}
-
-	if (IndexedPaths.IsEmpty())
-	{
-		UE_LOG(LogSemanticSearch, Warning, TEXT("GetAssetsInIndexedFolders: SemanticSearch.IndexedPaths is empty or CVar not found"));
+		UE_LOG(LogSemanticSearch, Warning, TEXT("GetAssetsInIndexedFolders: no indexed paths configured in Semantic Search settings"));
+		return {};
 	}
 
 	TArray<FAssetData> Result;
-	for (FString& Folder : IndexedPaths)
+	TSet<FSoftObjectPath> Seen;
+	for (const FDirectoryPath& Dir : Settings->IndexedPaths)
 	{
-		Folder.TrimStartAndEndInline();
-		FString FolderPath = Folder.EndsWith(TEXT("/")) ? Folder.LeftChop(1) : Folder;
-		const int32 Before = Result.Num();
-		AssetRegistry.GetAssetsByPath(FName(FolderPath), Result, /*bRecursive=*/true);
-		UE_LOG(LogSemanticSearch, Log, TEXT("GetAssetsInIndexedFolders: '%s' -> %d assets"), *FolderPath, Result.Num() - Before);
+		TArray<FAssetData> FolderAssets;
+		AssetRegistry.GetAssetsByPath(FName(*Dir.Path), FolderAssets, /*bRecursive=*/true);
+		int32 Added = 0;
+		for (FAssetData& Asset : FolderAssets)
+		{
+			if (!Seen.Contains(Asset.GetSoftObjectPath()))
+			{
+				Seen.Add(Asset.GetSoftObjectPath());
+				Result.Add(MoveTemp(Asset));
+				++Added;
+			}
+		}
+		UE_LOG(LogSemanticSearch, Log, TEXT("GetAssetsInIndexedFolders: '%s' -> %d assets (%d new)"), *Dir.Path, FolderAssets.Num(), Added);
 	}
 	return Result;
 }

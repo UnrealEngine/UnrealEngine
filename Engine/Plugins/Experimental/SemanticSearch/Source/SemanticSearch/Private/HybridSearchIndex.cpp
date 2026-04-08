@@ -69,6 +69,23 @@ FBM25Index& FHybridSearchIndex::GetBM25Index()
 	return *BM25Index;
 }
 
+int32 FHybridSearchIndex::GetIndexedCount() const
+{
+	return VectorIndex ? static_cast<int32>(VectorIndex->GetCount()) : 0;
+}
+
+void FHybridSearchIndex::MarkFailed(int64 AssetID)
+{
+	FScopeLock Lock(&FailedLock);
+	FailedAssets.Add(AssetID);
+}
+
+int32 FHybridSearchIndex::GetFailedCount() const
+{
+	FScopeLock Lock(&FailedLock);
+	return FailedAssets.Num();
+}
+
 int64 GetAssetIndexID(FStringView AssetPath)
 {
 	FBlake3 Hasher;
@@ -117,6 +134,12 @@ void FHybridSearchIndex::Add(
 	if (IsHybridEnabled())
 	{
 		BM25Index->Add(ID, Asset.GetObjectPathString(), Caption, Keywords);
+	}
+
+	// Clear any previous failure now that this asset indexed successfully
+	{
+		FScopeLock Lock(&FailedLock);
+		FailedAssets.Remove(ID);
 	}
 }
 

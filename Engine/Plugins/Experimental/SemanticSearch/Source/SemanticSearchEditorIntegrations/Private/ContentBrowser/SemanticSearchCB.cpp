@@ -2,30 +2,38 @@
 
 #include "ContentBrowser/SemanticSearchCB.h"
 
+#include "AssetProcessorManager.h"
 #include "AssetViewTypes.h"
 #include "Async/Async.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
 #include "Experimental/ContentBrowserSearchOverride.h"
 #include "HybridSearchIndex.h"
 #include "ISemanticSearchModule.h"
 #include "Input/Reply.h"
 #include "Interfaces/IEmbeddingProvider.h"
+#include "Misc/DelayedAutoRegister.h"
 #include "Modules/ModuleManager.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateColor.h"
 #include "Templates/SharedPointer.h"
+#include "ToolMenus.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogSemanticSearchCB, Log, All);
 
 namespace UE::SemanticSearch::ContentBrowser
 {
-namespace Private
-{
 	using namespace UE::Editor::ContentBrowser::Extension;
 	using namespace UE::SemanticSearch;
+
+	static bool bIsAIActive = false;
+
+namespace Private
+{
 
 	// ---------------------------------------------------------------------------
 
@@ -94,7 +102,6 @@ namespace Private
 			if (ActiveQuery.IsEmpty())
 			{
 				SetUserSearching(false);
-				bHasActiveResults = false;
 				return;
 			}
 			else
@@ -262,6 +269,11 @@ namespace Private
 			.OnClicked_Lambda([this]()
 			{
 				ToggleOverride();
+				bIsAIActive = IsOverrideActive();
+				if (bIsAIActive)
+				{
+					RequestQuickFrontendListRefresh();
+				}
 				return FReply::Handled();
 			})
 			[
@@ -304,3 +316,73 @@ void UnregisterContentBrowserExtension()
 }
 
 } // namespace UE::SemanticSearch::ContentBrowser
+
+// ---------------------------------------------------------------------------
+// Index stats widget in the NavigationBar, shown alongside "X items"
+// ---------------------------------------------------------------------------
+
+static FDelayedAutoRegisterHelper SemanticSearchStatsNavBarExtension(
+	EDelayedRegisterRunPhase::EndOfEngineInit,
+	[]
+	{
+		static const FName NavigationBarName("ContentBrowser.NavigationBar");
+		if (UToolMenu* NavBar = UToolMenus::Get()->ExtendMenu(NavigationBarName))
+		{
+			FToolMenuSection& StatsSection = NavBar->FindOrAddSection(
+				"SemanticSearchStats", {},
+				FToolMenuInsert("AssetViewInfo", EToolMenuInsertType::After));
+			StatsSection.Alignment = EToolMenuSectionAlign::Last;
+
+			StatsSection.AddDynamicEntry(
+				"SemanticSearchStatsEntry",
+				FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& InSection)
+				{
+					const UContentBrowserToolbarMenuContext* Context =
+						InSection.FindContext<UContentBrowserToolbarMenuContext>();
+					if (!Context || !Context->AssetView.IsValid())
+					{
+						return;
+					}
+
+					FToolMenuEntry& Entry = InSection.AddEntry(
+						FToolMenuEntry::InitWidget(
+							"SemanticSearchStatsEntry",
+							SNew(SBox)
+							.Padding(FMargin(4.f, 0.f, 4.f, 0.f))
+							.Visibility_Lambda([]()
+							{
+								return UE::SemanticSearch::ContentBrowser::bIsAIActive
+									? EVisibility::Visible
+									: EVisibility::Collapsed;
+							})
+							[
+								SNew(STextBlock)
+								.TextStyle(FAppStyle::Get(), "SmallText")
+								.Text_Lambda([]() -> FText
+								{
+									const UE::SemanticSearch::FHybridSearchIndex& Index = UE::SemanticSearch::FHybridSearchIndex::Get();
+									const int32 Indexed = Index.GetIndexedCount();
+									const int32 Failed = Index.GetFailedCount();
+									const int32 TotalSupported = UE::SemanticSearch::FAssetProcessorManager::Get().GetSupportedAssetCount();
+									const int32 Unindexed = FMath::Max(0, TotalSupported - Indexed - Failed);
+									if (Failed > 0)
+									{
+										return FText::Format(
+											NSLOCTEXT("SemanticSearch", "IndexStatsWithFailed",
+												"Semantic Search Index: {0} indexed | {1} unindexed | {2} failed"),
+											FText::AsNumber(Indexed),
+											FText::AsNumber(Unindexed),
+											FText::AsNumber(Failed));
+									}
+									return FText::Format(
+										NSLOCTEXT("SemanticSearch", "IndexStats",
+											"Semantic Search Index: {0} indexed | {1} unindexed"),
+										FText::AsNumber(Indexed),
+										FText::AsNumber(Unindexed));
+								})
+							],
+							FText::GetEmpty()));
+					Entry.WidgetData.StyleParams.VerticalAlignment = VAlign_Center;
+				}));
+		}
+	});

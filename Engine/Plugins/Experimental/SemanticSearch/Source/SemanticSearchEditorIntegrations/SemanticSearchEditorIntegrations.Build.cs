@@ -21,6 +21,7 @@ public class SemanticSearchEditorIntegrations : ModuleRules
 				"SemanticSearch",
 				"Slate",
 				"SlateCore",
+				"ToolMenus",
 				"UnrealEd",
 			});
 

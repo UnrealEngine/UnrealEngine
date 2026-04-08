@@ -27,6 +27,18 @@ public:
 	virtual FName GetCategoryName() const override { return TEXT("Plugins"); }
 	virtual FName GetSectionName() const override { return TEXT("Semantic Search"); }
 
+	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
+		meta = (ToolTip = "Content browser paths to include in the semantic search index.", RelativeToGameContentDir))
+	TArray<FDirectoryPath> IndexedPaths = { {TEXT("/Game")} };
+
+	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
+		meta = (ToolTip = "When true, assets without cached embeddings are sent to the backend on startup. When false, only DDC-cached assets populate the index on startup."))
+	bool bBuildUncachedOnStartup = false;
+
+	UPROPERTY(EditAnywhere, Config, Category = "Indexing",
+		meta = (ToolTip = "When true, assets are automatically re-indexed when saved or updated on disk."))
+	bool bAutoIndexOnSave = true;
+
 	UPROPERTY(EditAnywhere, Config, Category = "Vector Index")
 	ESemanticSearchIndexType IndexType = ESemanticSearchIndexType::Flat;
 

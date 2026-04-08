@@ -2,6 +2,8 @@
 
 #include "AssetProcessorManager.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "ISemanticSearchModule.h"
 #include "Misc/ScopeRWLock.h"
 #include "SemanticSearchDerivedDataBuilder.h"
 #include "UObject/Class.h"
@@ -22,6 +24,13 @@ namespace UE::SemanticSearch
 		OnObjectsReinstancedHandle = FCoreUObjectDelegates::OnObjectsReinstanced.AddRaw(this, &FAssetProcessorManager::OnObjectsReinstanced);
 		OnModuleUnloadedHandle = FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.AddRaw(this, &FAssetProcessorManager::OnModuleUnloaded);
 		OnHotReloadCompleteHandle = FCoreUObjectDelegates::ReloadReinstancingCompleteDelegate.AddRaw(this, &FAssetProcessorManager::OnHotReloadComplete);
+
+		if (FAssetRegistryModule* ARM = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
+		{
+			IAssetRegistry& AR = ARM->Get();
+			OnAssetAddedHandle = AR.OnAssetAdded().AddRaw(this, &FAssetProcessorManager::InvalidateSupportedAssetCount);
+			OnAssetRemovedHandle = AR.OnAssetRemoved().AddRaw(this, &FAssetProcessorManager::InvalidateSupportedAssetCount);
+		}
 	}
 
 	FAssetProcessorManager::~FAssetProcessorManager()
@@ -29,42 +38,75 @@ namespace UE::SemanticSearch
 		FCoreUObjectDelegates::OnObjectsReinstanced.Remove(OnObjectsReinstancedHandle);
 		FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate.Remove(OnModuleUnloadedHandle);
 		FCoreUObjectDelegates::ReloadReinstancingCompleteDelegate.Remove(OnHotReloadCompleteHandle);
+
+		if (FAssetRegistryModule* ARM = FModuleManager::GetModulePtr<FAssetRegistryModule>(TEXT("AssetRegistry")))
+		{
+			IAssetRegistry& AR = ARM->Get();
+			AR.OnAssetAdded().Remove(OnAssetAddedHandle);
+			AR.OnAssetRemoved().Remove(OnAssetRemovedHandle);
+		}
 	}
 
-	bool FAssetProcessorManager::GetOrCreateTask(const FAssetData& InAssetData, TFunctionRef<void(const TSharedRef<Private::FSemanticSearchBuildCacheTask>&)> InApply)
+	TSharedPtr<IAssetProcessor> FAssetProcessorManager::GetProcessorForAsset(const FAssetData& InAssetData) const
 	{
-		TSharedPtr<IAssetProcessor> AssetProcessor;
+		FReadScopeLock ReadLock(AssetTypeToProcessorLock);
+		if (const TSharedPtr<IAssetProcessor>* Ptr = AssetTypeToProcessor.Find(InAssetData.AssetClassPath))
+		{
+			return *Ptr;
+		}
+		return nullptr;
+	}
+
+	int32 FAssetProcessorManager::GetSupportedAssetCount() const
+	{
+		if (CachedSupportedAssetCount < 0)
+		{
+			CachedSupportedAssetCount = ComputeSupportedAssetCount();
+		}
+		return CachedSupportedAssetCount;
+	}
+
+	void FAssetProcessorManager::InvalidateSupportedAssetCount(const FAssetData&)
+	{
+		CachedSupportedAssetCount = -1;
+	}
+
+	int32 FAssetProcessorManager::ComputeSupportedAssetCount() const
+	{
+		// Collect all unique class paths that have a processor entry.
+		// Derived classes are pre-populated by PopulateChildClassesCache.
+		TSet<FTopLevelAssetPath> SupportedClassPaths;
 		{
 			FReadScopeLock ReadLock(AssetTypeToProcessorLock);
-			TSharedPtr<IAssetProcessor>* PtrToAssetProcessor = AssetTypeToProcessor.Find(InAssetData.AssetClassPath);
-			if (PtrToAssetProcessor)
+			for (const auto& Pair : AssetTypeToProcessor)
 			{
-				AssetProcessor = *PtrToAssetProcessor;
-			}
-		}
-
-		// Walk parent classes if no exact match
-		if (!AssetProcessor)
-		{
-			UClass* AssetClass = FindObject<UClass>(InAssetData.AssetClassPath);
-			if (AssetClass)
-			{
-				FWriteScopeLock WriteLock(AssetTypeToProcessorLock);
-				for (UClass* Super = AssetClass->GetSuperClass(); Super; Super = Super->GetSuperClass())
+				if (Pair.Value)
 				{
-					if (TSharedPtr<IAssetProcessor>* PtrToProcessor = AssetTypeToProcessor.Find(Super->GetClassPathName()))
-					{
-						if ((*PtrToProcessor)->SupportDerivedClasses())
-						{
-							AssetProcessor = *PtrToProcessor;
-							AssetTypeToProcessor.Add(InAssetData.AssetClassPath, AssetProcessor);
-							break;
-						}
-					}
+					SupportedClassPaths.Add(Pair.Key);
 				}
 			}
 		}
 
+		int32 Total = 0;
+		IAssetRegistry& AR = IAssetRegistry::GetChecked();
+		for (const FTopLevelAssetPath& ClassPath : SupportedClassPaths)
+		{
+			TArray<FAssetData> Assets;
+			AR.GetAssetsByClass(ClassPath, Assets, /*bSearchSubClasses=*/false);
+			for (const FAssetData& Asset : Assets)
+			{
+				if (!Asset.IsRedirector() && ISemanticSearchModule::IsInIndexedFolder(Asset))
+				{
+					++Total;
+				}
+			}
+		}
+		return Total;
+	}
+
+	bool FAssetProcessorManager::GetOrCreateTask(const FAssetData& InAssetData, TFunctionRef<void(const TSharedRef<Private::FSemanticSearchBuildCacheTask>&)> InApply)
+	{
+		TSharedPtr<IAssetProcessor> AssetProcessor = GetProcessorForAsset(InAssetData);
 		if (!AssetProcessor)
 		{
 			return false;
@@ -144,13 +186,13 @@ namespace UE::SemanticSearch
 			UnregisterAssetProcessor(AssetClass);
 		}
 
+		TSharedPtr<IAssetProcessor> ProcessorPtr = AssetProcessor;
 		{
 			FWriteScopeLock WriteLock(AssetTypeToProcessorLock);
 			AssetTypeToProcessor.Add(ClassPath, MoveTemp(AssetProcessor));
 		}
 
-		InvalidAssetChildClassesCache(AssetClass);
-
+		PopulateChildClassesCache(AssetClass, ProcessorPtr);
 	}
 
 	void FAssetProcessorManager::UnregisterAssetProcessor(UClass& Class)
@@ -160,23 +202,28 @@ namespace UE::SemanticSearch
 			AssetTypeToProcessor.Remove(Class.GetClassPathName());
 		}
 
-		InvalidAssetChildClassesCache(Class);
+		PopulateChildClassesCache(Class, nullptr);
 	}
 
-	void FAssetProcessorManager::InvalidAssetChildClassesCache(UClass& Class)
+	void FAssetProcessorManager::PopulateChildClassesCache(UClass& Class, TSharedPtr<IAssetProcessor> Processor)
 	{
-		// If slow due to non native maybe consider testing the handling the recursion by hand to stop early
 		constexpr bool bRecursive = true;
 		TArray<UClass*> DerivedClasses;
 		GetDerivedClasses(&Class, DerivedClasses, bRecursive);
-
 
 		FWriteScopeLock WriteLock(AssetTypeToProcessorLock);
 		for (UClass* ChildClass : DerivedClasses)
 		{
 			if (ChildClass && ChildClass->HasAnyClassFlags(CLASS_Native))
 			{
-				AssetTypeToProcessor.Remove(ChildClass->GetClassPathName());
+				if (Processor && Processor->SupportDerivedClasses())
+				{
+					AssetTypeToProcessor.Add(ChildClass->GetClassPathName(), Processor);
+				}
+				else
+				{
+					AssetTypeToProcessor.Remove(ChildClass->GetClassPathName());
+				}
 			}
 		}
 	}

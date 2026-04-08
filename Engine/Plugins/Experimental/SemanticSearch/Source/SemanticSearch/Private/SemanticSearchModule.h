@@ -29,7 +29,6 @@ public:
 	virtual void IndexAsset(const FAssetData& AssetData) override;
 
 private:
-	static bool IsInIndexedFolder(const FAssetData& AssetData);
 	void TriggerIndexing(const FAssetData& AssetData, bool bBuildOnMiss);
 
 	void OnAssetAdded(const FAssetData& AssetData);

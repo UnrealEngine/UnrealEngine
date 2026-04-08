@@ -11,45 +11,18 @@
 #include "Async/Async.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Editor.h"
-#include "HAL/ConsoleManager.h"
+#include "Settings/SemanticSearchSettings.h"
 
 DEFINE_LOG_CATEGORY(LogSemanticSearch);
 
-namespace UE::SemanticSearch::Private
+bool UE::SemanticSearch::ISemanticSearchModule::IsInIndexedFolder(const FAssetData& AssetData)
 {
-IMPLEMENT_MODULE(FSemanticSearchModule, SemanticSearch)
-
-static TAutoConsoleVariable<bool> CVarAutoIndexOnStartup(
-	TEXT("SemanticSearch.AutoIndexOnStartup"),
-	false,
-	TEXT("When true, assets missing from the DDC cache are sent to the backend for indexing on editor startup. DDC hits always populate the FAISS index regardless."));
-
-static TAutoConsoleVariable<bool> CVarAutoIndexOnSave(
-	TEXT("SemanticSearch.AutoIndexOnSave"),
-	true,
-	TEXT("When true, assets are automatically re-indexed when saved or updated on disk."));
-
-static TAutoConsoleVariable<FString> CVarIndexedPaths(
-	TEXT("SemanticSearch.IndexedPaths"),
-	TEXT("/Game/SemanticSearchTest/"),
-	TEXT("Comma-separated list of content browser paths to include in the semantic search index. E.g. /Game/Folder1/,/Game/Folder2/"));
-
-static TArray<FString> GetIndexedFolderPaths()
-{
-	TArray<FString> Paths;
-	CVarIndexedPaths.GetValueOnGameThread().ParseIntoArray(Paths, TEXT(","), /*bCullEmpty=*/true);
-	for (FString& Path : Paths)
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	if (!Settings) { return false; }
+	const FString PackagePath = AssetData.PackageName.ToString();
+	for (const FDirectoryPath& Dir : Settings->IndexedPaths)
 	{
-		Path.TrimStartAndEndInline();
-	}
-	return Paths;
-}
-
-static bool IsPathInIndexedFolders(const FString& Path)
-{
-	for (const FString& Folder : GetIndexedFolderPaths())
-	{
-		if (Path.StartsWith(Folder))
+		if (PackagePath.StartsWith(Dir.Path))
 		{
 			return true;
 		}
@@ -57,15 +30,14 @@ static bool IsPathInIndexedFolders(const FString& Path)
 	return false;
 }
 
+namespace UE::SemanticSearch::Private
+{
+IMPLEMENT_MODULE(FSemanticSearchModule, SemanticSearch)
+
 FSemanticSearchModule& FSemanticSearchModule::Get()
 {
 	static const FName ModuleName(TEXT("SemanticSearch"));
 	return FModuleManager::Get().GetModuleChecked<FSemanticSearchModule>(ModuleName);
-}
-
-bool FSemanticSearchModule::IsInIndexedFolder(const FAssetData& AssetData)
-{
-	return IsPathInIndexedFolders(AssetData.PackageName.ToString());
 }
 
 void FSemanticSearchModule::StartupModule()
@@ -113,6 +85,7 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 		{
 			if (!Error.IsEmpty() || EmbeddingResult.Embedding.IsEmpty())
 			{
+				FHybridSearchIndex::Get().MarkFailed(GetAssetIndexID(Asset));
 				if (bBuildOnMiss)
 				{
 					UE_LOG(LogSemanticSearch, Warning, TEXT("Indexing failed for %s: %s"),
@@ -153,20 +126,23 @@ void FSemanticSearchModule::TriggerIndexing(const FAssetData& AssetData, bool bB
 
 void FSemanticSearchModule::OnAssetAdded(const FAssetData& AssetData)
 {
-	if (IsInIndexedFolder(AssetData))
+	if (AssetData.IsRedirector()) { return; }
+	if (ISemanticSearchModule::IsInIndexedFolder(AssetData))
 	{
+		const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
 		UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetAdded: %s"), *AssetData.GetObjectPathString());
-		TriggerIndexing(AssetData, CVarAutoIndexOnStartup.GetValueOnGameThread());
+		TriggerIndexing(AssetData, Settings && Settings->bBuildUncachedOnStartup);
 	}
 }
 
 void FSemanticSearchModule::OnAssetUpdatedOnDisk(const FAssetData& AssetData)
 {
-	if (!CVarAutoIndexOnSave.GetValueOnGameThread())
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	if (!Settings || !Settings->bAutoIndexOnSave)
 	{
 		return;
 	}
-	if (IsInIndexedFolder(AssetData))
+	if (!AssetData.IsRedirector() && ISemanticSearchModule::IsInIndexedFolder(AssetData))
 	{
 		UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetUpdatedOnDisk: %s"), *AssetData.GetObjectPathString());
 		TriggerIndexing(AssetData, /*bBuildOnMiss=*/true);
@@ -175,8 +151,18 @@ void FSemanticSearchModule::OnAssetUpdatedOnDisk(const FAssetData& AssetData)
 
 void FSemanticSearchModule::OnAssetRenamed(const FAssetData& NewAssetData, const FString& OldObjectPath)
 {
+	const USemanticSearchSettings* Settings = USemanticSearchSettings::Get();
+	auto IsPathInIndexedFolders = [Settings](const FString& Path) -> bool
+	{
+		if (!Settings) { return false; }
+		for (const FDirectoryPath& Dir : Settings->IndexedPaths)
+		{
+			if (Path.StartsWith(Dir.Path)) { return true; }
+		}
+		return false;
+	};
 	const bool bOldInFolder = IsPathInIndexedFolders(OldObjectPath);
-	const bool bNewInFolder = IsInIndexedFolder(NewAssetData);
+	const bool bNewInFolder = ISemanticSearchModule::IsInIndexedFolder(NewAssetData);
 
 	UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: %s -> %s (OldInFolder=%d, NewInFolder=%d)"),
 		*OldObjectPath, *NewAssetData.GetObjectPathString(), bOldInFolder, bNewInFolder);
@@ -199,7 +185,7 @@ void FSemanticSearchModule::OnAssetRenamed(const FAssetData& NewAssetData, const
 		{
 			UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: not in index, triggering full reindex for %s"),
 				*NewAssetData.GetObjectPathString());
-			TriggerIndexing(NewAssetData, CVarAutoIndexOnSave.GetValueOnGameThread());
+			TriggerIndexing(NewAssetData, Settings && Settings->bAutoIndexOnSave);
 		}
 	}
 	else if (bOldInFolder)
@@ -212,13 +198,13 @@ void FSemanticSearchModule::OnAssetRenamed(const FAssetData& NewAssetData, const
 	{
 		UE_LOG(LogSemanticSearch, Log, TEXT("OnAssetRenamed: moved into indexed folder, indexing %s"),
 			*NewAssetData.GetObjectPathString());
-		TriggerIndexing(NewAssetData, CVarAutoIndexOnSave.GetValueOnGameThread());
+		TriggerIndexing(NewAssetData, Settings && Settings->bAutoIndexOnSave);
 	}
 }
 
 void FSemanticSearchModule::OnAssetRemoved(const FAssetData& AssetData)
 {
-	if (IsInIndexedFolder(AssetData))
+	if (ISemanticSearchModule::IsInIndexedFolder(AssetData))
 	{
 		FHybridSearchIndex::Get().Remove(AssetData);
 	}

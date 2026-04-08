@@ -82,9 +82,20 @@ public:
 	/** Access the BM25 index directly (e.g. for diagnostics). */
 	FBM25Index& GetBM25Index();
 
+	/** Number of assets currently in the vector index. */
+	SEMANTICSEARCH_API int32 GetIndexedCount() const;
+
+	/** Record that an asset failed to index. */
+	SEMANTICSEARCH_API void MarkFailed(int64 AssetID);
+
+	/** Number of assets that failed to index. */
+	SEMANTICSEARCH_API int32 GetFailedCount() const;
+
 private:
 	FHybridSearchIndex();
 
+	mutable FCriticalSection FailedLock;
+	TSet<int64> FailedAssets;
 	bool bInitialized = false;
 	TSharedPtr<IVectorIndex> VectorIndex;
 	TUniquePtr<FBM25Index> BM25Index;

@@ -44,6 +44,12 @@ public:
 	SEMANTICSEARCH_API bool GetCaptionData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetCaptionResult&&, FString&&)>&& InOnDataAvailable);
 	SEMANTICSEARCH_API bool GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&)>&& InOnDataAvailable, bool bBuildOnMiss = true);
 
+	/** Returns the processor for the asset's class. May return null. */
+	SEMANTICSEARCH_API TSharedPtr<IAssetProcessor> GetProcessorForAsset(const FAssetData& InAssetData) const;
+
+	/** Returns the total number of supported assets in indexed folders. Cached; invalidated on asset registry changes. */
+	SEMANTICSEARCH_API int32 GetSupportedAssetCount() const;
+
 	template<typename FAssetProcessor>
 	void RegisterAssetProcessor();
 
@@ -58,7 +64,9 @@ private:
 
 	SEMANTICSEARCH_API void RegisterAssetProcessor(TSharedRef<IAssetProcessor>&& AssetProcessor);
 	SEMANTICSEARCH_API void UnregisterAssetProcessor(UClass& Class);
-	void InvalidAssetChildClassesCache(UClass& Class);
+	void PopulateChildClassesCache(UClass& Class, TSharedPtr<IAssetProcessor> Processor);
+	int32 ComputeSupportedAssetCount() const;
+	void InvalidateSupportedAssetCount(const FAssetData&);
 
 	bool GetOrCreateTask(const FAssetData& InAssetData, TFunctionRef<void(const TSharedRef<Private::FSemanticSearchBuildCacheTask>&)> InApply);
 
@@ -69,8 +77,11 @@ private:
 	FDelegateHandle OnObjectsReinstancedHandle;
 	FDelegateHandle OnModuleUnloadedHandle;
 	FDelegateHandle OnHotReloadCompleteHandle;
+	FDelegateHandle OnAssetAddedHandle;
+	FDelegateHandle OnAssetRemovedHandle;
 
-	FRWLock AssetTypeToProcessorLock;
+	mutable TAtomic<int32> CachedSupportedAssetCount{-1};
+	mutable FRWLock AssetTypeToProcessorLock;
 	TMap<FTopLevelAssetPath, TSharedPtr<IAssetProcessor>> AssetTypeToProcessor;
 
 	TStripedMap<32, DerivedData::FCacheKey, TSharedRef<Private::FSemanticSearchBuildCacheTask>> BuildsJobs;
