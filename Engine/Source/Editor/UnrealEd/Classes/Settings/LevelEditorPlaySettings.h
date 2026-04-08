@@ -390,7 +390,7 @@ private:
 	bool RunUnderOneProcess;
 
 	/** The number of client windows to open. The first one to open will respect the Play In Editor "Modes" option (PIE, PINW), additional clients respect the RunUnderOneProcess setting. */
-	UPROPERTY(config, EditAnywhere, Category="Multiplayer Options|Client", meta=(ClampMin = "1", UIMin = "1", UIMax = "10"))
+	UPROPERTY(config, EditAnywhere, Category="Multiplayer Options|Client", meta=(ClampMin = "1", ClampMax = "10", UIMin = "1", UIMax = "10"))
 	int32 PlayNumberOfClients;
 
 	/** In multiplayer PIE which client will be the 'primary'. (default = 0, the first client)*/
@@ -471,7 +471,7 @@ private:
 private:
 	UNREALED_API void PushDebugDrawingSettings();
 	
-	void ClampPIEClientValues();
+	UNREALED_API void ClampPIEClientValues();
 
 public:
 	bool ShowServerDebugDrawingByDefault() const
@@ -517,7 +517,11 @@ public:
 	bool IsRunUnderOneProcessActive() const { return true; }
 	bool GetRunUnderOneProcess( bool &OutRunUnderOneProcess ) const { OutRunUnderOneProcess = RunUnderOneProcess; return IsRunUnderOneProcessActive(); }
 	
-	void SetPlayNumberOfClients( const int32 InPlayNumberOfClients ) { PlayNumberOfClients = InPlayNumberOfClients; }
+	void SetPlayNumberOfClients( const int32 InPlayNumberOfClients )
+	{
+		PlayNumberOfClients = InPlayNumberOfClients;
+		ClampPIEClientValues();
+	}
 	bool IsPlayNumberOfClientsActive() const { return true; }
 	bool GetPlayNumberOfClients( int32 &OutPlayNumberOfClients ) const { OutPlayNumberOfClients = PlayNumberOfClients; return IsPlayNumberOfClientsActive(); }
 

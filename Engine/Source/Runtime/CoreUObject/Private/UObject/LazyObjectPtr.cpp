@@ -15,7 +15,7 @@
 /** Annotation associating objects with their guids **/
 static FUObjectAnnotationSparseSearchable<FUniqueObjectGuid,true> GuidAnnotation;
 
-static TMap<FGuid, FGuid> PIEGuidMap[MAX_PIE_INSTANCES];
+static TArray<TMap<FGuid, FGuid>> PIEGuidMap;
 static FTransactionallySafeMutex PIEGuidMapLock;
 
 static FGuid RemapGuid(const FUniqueObjectGuid& Guid, int32 PIEInstanceID)
@@ -27,9 +27,13 @@ static FGuid RemapGuid(const FUniqueObjectGuid& Guid, int32 PIEInstanceID)
 	}
 
 	check(PIEInstanceID != INDEX_NONE);
-	check(PIEInstanceID < MAX_PIE_INSTANCES);
 
 	UE::TScopeLock Lock(PIEGuidMapLock);
+
+	if (PIEInstanceID >= PIEGuidMap.Num())
+	{
+		PIEGuidMap.AddDefaulted(PIEInstanceID + 1 - PIEGuidMap.Num());
+	}
 
 	FGuid& FoundGuid = PIEGuidMap[PIEInstanceID].FindOrAdd(Guid.GetGuid());
 
@@ -200,7 +204,9 @@ void FLazyObjectPtr::ResetPIEFixups()
 {
 	const int32 PlayInEditorID = UE::GetPlayInEditorID();
 	check(PlayInEditorID != -1);
-	check(PlayInEditorID < MAX_PIE_INSTANCES);
 	UE::TScopeLock Lock(PIEGuidMapLock);
-	PIEGuidMap[PlayInEditorID].Reset();
+	if (PIEGuidMap.IsValidIndex(PlayInEditorID))
+	{
+		PIEGuidMap[PlayInEditorID].Reset();
+	}
 }

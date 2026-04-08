@@ -537,7 +537,7 @@ void ULevelEditorPlaySettings::PushDebugDrawingSettings()
 
 void ULevelEditorPlaySettings::ClampPIEClientValues()
 {
-	PlayNumberOfClients = FMath::Clamp(PlayNumberOfClients, 1, MAX_PIE_INSTANCES);
+	PlayNumberOfClients = FMath::Clamp(PlayNumberOfClients, 1, MAX_PIE_INSTANCES - 1);
 	PrimaryPIEClientIndex = FMath::Clamp(PrimaryPIEClientIndex, INDEX_NONE, PlayNumberOfClients - 1);
 }
 
@@ -608,6 +608,7 @@ void ULevelEditorPlaySettings::PostEditChangeProperty(struct FPropertyChangedEve
 void ULevelEditorPlaySettings::PostInitProperties()
 {
 	Super::PostInitProperties();
+	ClampPIEClientValues();
 
 	// If the deprecated bOneHeadsetEachProcess setting is on, translate it to bHMDForPrimaryProcessOnly value
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS

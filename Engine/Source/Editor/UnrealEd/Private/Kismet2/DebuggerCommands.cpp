@@ -850,9 +850,9 @@ TSharedRef< SWidget > FPlayWorldCommands::GeneratePlayMenuContent(TSharedRef<FUI
 			{
 				TSharedRef<SWidget> NumPlayers = SNew(SSpinBox<int32>)	// Copy limits from PlayNumberOfClients meta data
 					.MinValue(1)
-					.MaxValue(64)
+					.MaxValue(MAX_PIE_INSTANCES - 1)
 					.MinSliderValue(1)
-					.MaxSliderValue(4)
+					.MaxSliderValue(MAX_PIE_INSTANCES - 1)
 					.Delta(1)
 					.ToolTipText(LOCTEXT("NumberOfClientsToolTip", "How many client instances do you want to create? The first instance respects the Play Mode location (PIE/PINW) and additional instances respect the RunUnderOneProcess setting."))
 					.Value_Static(&FInternalPlayWorldCommandCallbacks::GetNumberOfClients)
