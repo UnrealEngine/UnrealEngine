@@ -35,6 +35,7 @@ namespace Chaos::SpatialPartition::LowLevelTest
 		InputToOutputIndices.SetNum(Objects.Num());
 		for (int32 I = 0; I < Objects.Num(); ++I)
 		{
+			REQUIRE(InputToOutputIndices.IsValidIndex(Objects[I].UserData));
 			InputToOutputIndices[Objects[I].UserData] = I;
 		}
 
@@ -316,10 +317,15 @@ namespace Chaos::SpatialPartition::LowLevelTest
 			{
 				FVec3 Spacing(1);
 				Spacing[Axis] = 2;
+				BuildObjectList(Objects, 3, 3, 3, Spacing);
+				
 				// Make every other axis larger. This shouldn't affect anything as only the center is considered.
 				FVec3 AabbSize(5);
 				AabbSize[Axis] = 1;
-				BuildObjectList(Objects, 3, 3, 3, Spacing);
+				for (FTestObject& Object : Objects)
+				{
+					Object.Aabb = BuildAabbCenterExtents(Object.Aabb.GetCenter(), AabbSize);
+				}
 
 				TArrayView<const FTestObject> View(Objects);
 				AabbTreeAlgorithm::ComputeSplitPlaneWithSpatialMedianHeuristic(View, SplitAxis, SplitPosition);

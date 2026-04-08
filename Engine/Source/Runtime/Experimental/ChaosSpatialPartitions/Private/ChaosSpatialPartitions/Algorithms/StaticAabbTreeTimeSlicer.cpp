@@ -16,6 +16,14 @@ namespace Chaos::SpatialPartition::AabbTreeAlgorithm
 		{
 			return;
 		}
+		if (!ensure(Config.MaxElementsPerLeaf != 0))
+		{
+			Config.MaxElementsPerLeaf = 1;
+		}
+		if (!ensure(Config.SurfaceAreaHeuristicBinCount > 0))
+		{
+			Config.SurfaceAreaHeuristicBinCount = 1;
+		}
 
 		const int32 MinimumLeafCount = (ElementCount / Config.MaxElementsPerLeaf) + 1;
 		const int32 MinimumNodeCount = MinimumLeafCount * 2 - 1;

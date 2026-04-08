@@ -445,6 +445,12 @@ namespace Chaos::SpatialPartition
 			CHECK_THAT(Nodes[0]->Aabb, Catch::Equal(Objects[0].Aabb));
 			CHECK(Leaves[0]->NodeIndex == ActualRootIndex);
 		}
+		SECTION("Remove after insert deferred without rebuild")
+		{
+			FObjectData Object4{ .Aabb = BuildAabbCenterExtents(FVec3(10), AabbSize), .UserData = 3 };
+			SpatialPartition.InsertDeferred(Object4);
+			SpatialPartition.RemoveMinimal(Object4);
+		}
 		SECTION("Basic query validation")
 		{
 			// Just do a basic overlap query to ensure that we don't return the removed objects somehow
@@ -457,6 +463,40 @@ namespace Chaos::SpatialPartition
 
 			TArray<FUserDataType> ExpectedResults{ Objects[0].UserData };
 			CHECK(Visitor.Results == ExpectedResults);
+		}
+	}
+
+	TEST_CASE("StaticAabbTree - UpdateIfWithinLeaf", "[Chaos][StaticAabbTree][spatial-partition]")
+	{
+		const FVec3 AabbSize(1);
+		TArray<FObjectData> Objects
+		{
+			FObjectData{.Aabb = BuildAabbCenterExtents(FVec3(0), AabbSize), .UserData = 0},
+			FObjectData{.Aabb = BuildAabbCenterExtents(FVec3(4), AabbSize), .UserData = 1},
+		};
+		const FAABB3 RootAabb = Union(Objects[0].Aabb, Objects[1].Aabb);
+
+		FObjectData& TestObject = Objects[0];
+		FTestStaticAabbTree SpatialPartition(FTestStaticAabbTree::FConfig{ .MaxElementsPerLeaf = 1 });
+		BuildFromObjects(SpatialPartition, Objects);
+
+		SECTION("New Aabb Within Leaf")
+		{
+			FAABB3 NewAabb = TestObject.Aabb;
+			NewAabb.ShrinkSymmetrically(FVec3(0.1));
+			CHECK(SpatialPartition.UpdateIfWithinLeaf(TestObject.UserData, NewAabb, TestObject.Handle));
+		}
+		SECTION("New Aabb Outside Leaf")
+		{
+			FAABB3 NewAabb = TestObject.Aabb;
+			NewAabb.MoveByVector(FVec3(1));
+			CHECK(!SpatialPartition.UpdateIfWithinLeaf(TestObject.UserData, NewAabb, TestObject.Handle));
+		}
+		SECTION("Object deferred inserted without rebuild")
+		{
+			FObjectData Object2{ .Aabb = BuildAabbCenterExtents(FVec3(10), AabbSize), .UserData = 2 };
+			SpatialPartition.InsertDeferred(Object2);
+			CHECK(!SpatialPartition.UpdateIfWithinLeaf(Object2.UserData, Object2.Aabb, Object2.Handle));
 		}
 	}
 

@@ -88,6 +88,11 @@ namespace Chaos::SpatialPartition
 
 	inline int32 BuildSimpleTree(TArray<FAabbTreeNode>& Nodes)
 	{
+		if (Nodes.Num() == 0)
+		{
+			return INDEX_NONE;
+		}
+
 		// Build the initial list of nodes to start grouping (the leaves)
 		TArray<int32> NodeIndices;
 		for (int32 I = 0; I < Nodes.Num(); ++I)

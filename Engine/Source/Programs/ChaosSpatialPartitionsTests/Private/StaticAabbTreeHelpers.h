@@ -51,7 +51,8 @@ namespace Chaos::SpatialPartition
 		for (int32 I = 0; I < IndexCount; ++I)
 		{
 			OutLeaves[I] = FindLeafPointerWithHandleValue(Leaves, I);
-			OutNodes[I] = (OutLeaves[I] == nullptr) ? nullptr : &Nodes[OutLeaves[I]->NodeIndex];
+			const int32 NodeIndex = (OutLeaves[I] != nullptr) ? OutLeaves[I]->NodeIndex : INDEX_NONE;
+			OutNodes[I] = Nodes.IsValidIndex(NodeIndex) ? &Nodes[NodeIndex] : nullptr;
 		}
 	}
 } // namespace Chaos::SpatialPartition

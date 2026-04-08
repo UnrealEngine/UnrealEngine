@@ -72,7 +72,7 @@ namespace Chaos::SpatialPartition
 		// Changes are not valid during a rebuild
 		check(!IsRebuilding());
 
-		const int32 HandleValue = (int32)InOutHandle.GetValue();
+		const uint32 HandleValue = (uint32)InOutHandle.GetValue();
 		InOutHandle.SetValue(INDEX_NONE);
 		FEntryHandle EntryHandle;
 		EntryHandle.FromUint(HandleValue);

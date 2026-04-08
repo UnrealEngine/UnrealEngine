@@ -65,12 +65,15 @@ namespace Chaos::SpatialPartition
 
 		FEntry& Entry = Entries[EntryIndex];
 
-		const FAabbTreeLeaf& Leaf = Leaves[Entry.LeafIndex];
-		if (Leaf.Aabb.Contains(Aabb))
+		if (Leaves.IsValidIndex(Entry.LeafIndex))
 		{
-			Entry.Aabb = Aabb;
-			Entry.UserData = UserData;
-			return true;
+			const FAabbTreeLeaf& Leaf = Leaves[Entry.LeafIndex];
+			if (Leaf.Aabb.Contains(Aabb))
+			{
+				Entry.Aabb = Aabb;
+				Entry.UserData = UserData;
+				return true;
+			}
 		}
 		return false;
 	}
@@ -236,7 +239,7 @@ namespace Chaos::SpatialPartition
 		if (LeavesFreeListHead != INDEX_NONE)
 		{
 			const int32 Index = LeavesFreeListHead;
-			EntriesFreeListHead = Leaves[Index].NodeIndex;
+			LeavesFreeListHead = Leaves[Index].NodeIndex;
 
 			Leaves[Index] = FAabbTreeLeaf();
 			return Index;
@@ -331,9 +334,13 @@ namespace Chaos::SpatialPartition
 	void FStaticAabbTree::RemoveEntryFromLeaf(const int32 EntryIndex)
 	{
 		FEntry& Entry = Entries[EntryIndex];
-		FAabbTreeLeaf& LeafNode = Leaves[Entry.LeafIndex];
-		LeafNode.Elements.RemoveAllSwap([EntryIndex](const FAabbTreeLeafElement& Element) {return Element.Index == EntryIndex; });
-		Entry.LeafIndex = INDEX_NONE;
+		// Leaf might never be set if the object was inserted and the tree was never rebuilt
+		if (Entry.LeafIndex != INDEX_NONE)
+		{
+			FAabbTreeLeaf& LeafNode = Leaves[Entry.LeafIndex];
+			LeafNode.Elements.RemoveAllSwap([EntryIndex](const FAabbTreeLeafElement& Element) {return Element.Index == EntryIndex; });
+			Entry.LeafIndex = INDEX_NONE;
+		}
 	}
 
 	template <typename QueryDataType, typename VisitorType>
