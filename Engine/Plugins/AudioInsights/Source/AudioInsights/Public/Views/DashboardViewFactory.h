@@ -22,8 +22,9 @@ namespace UE::Audio::Insights
 		Log,
 		Analysis,
 		AudioMeters,
-		AudioAnalyzerRack,
-		Plots
+		Plots,
+		OutputMetering,
+		AudioAnalyzerRack
 	};
 
 	class IDashboardViewFactory

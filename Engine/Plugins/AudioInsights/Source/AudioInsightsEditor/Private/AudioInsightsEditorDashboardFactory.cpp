@@ -502,18 +502,19 @@ namespace UE::Audio::Insights
 						{
 							if (DashboardTabManager.IsValid())
 							{
-								if (TSharedPtr<SDockTab> ViewportTab = DashboardTabManager->FindExistingLiveTab(FactoryName);
-									!ViewportTab.IsValid())
-								{
-									DashboardTabManager->TryInvokeTab(FactoryName);
+								const TSharedPtr<SDockTab> ViewportTab = DashboardTabManager->FindExistingLiveTab(FactoryName);
 
-									if (TSharedPtr<SDockTab> InvokedOutputMeterTab = DashboardTabManager->TryInvokeTab(FactoryName);
-										InvokedOutputMeterTab.IsValid() && DashboardViewFactories[FactoryName].IsValid())
+								if (!ViewportTab.IsValid())
+								{
+									const TSharedPtr<SDockTab> InvokedTab = DashboardTabManager->TryInvokeTab(FactoryName);
+
+									if (InvokedTab.IsValid() && DashboardViewFactories[FactoryName].IsValid())
 									{
-										if (const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
-											DefaultTabStack == EDefaultDashboardTabStack::AudioAnalyzerRack)
+										const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
+
+										if (DefaultTabStack == EDefaultDashboardTabStack::AudioAnalyzerRack || DefaultTabStack == EDefaultDashboardTabStack::OutputMetering)
 										{
-											InvokedOutputMeterTab->SetParentDockTabStackTabWellHidden(true);
+											InvokedTab->SetParentDockTabStackTabWellHidden(true);
 										}
 									}
 								}
@@ -1290,7 +1291,8 @@ namespace UE::Audio::Insights
 		TSharedRef<FTabManager::FStack> AnalysisTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AudioMetersTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> PlotsTabStack = FTabManager::NewStack();
-		TSharedRef<FTabManager::FStack> AudioAnalyzerRackTabStack = FTabManager::NewStack()->SetHideTabWell(true)->SetSizeCoefficient(0.15f);
+		TSharedRef<FTabManager::FStack> OutputMeteringTabStack = FTabManager::NewStack()->SetHideTabWell(true);
+		TSharedRef<FTabManager::FStack> AudioAnalyzerRackTabStack = FTabManager::NewStack()->SetHideTabWell(true);
 
 		for (const auto& KVP : DashboardViewFactories)
 		{
@@ -1330,6 +1332,12 @@ namespace UE::Audio::Insights
 				}
 				break;
 
+				case EDefaultDashboardTabStack::OutputMetering:
+				{
+					OutputMeteringTabStack->AddTab(FactoryName, ETabState::OpenedTab);
+				}
+				break;
+
 				case EDefaultDashboardTabStack::AudioAnalyzerRack:
 				{
 					AudioAnalyzerRackTabStack->AddTab(FactoryName, ETabState::OpenedTab);
@@ -1343,7 +1351,7 @@ namespace UE::Audio::Insights
 
 		AnalysisTabStack->SetForegroundTab(FName("Sounds"));
 
-		return FTabManager::NewLayout("AudioDashboard_Editor_Layout_v2")
+		return FTabManager::NewLayout("AudioDashboard_Editor_Layout_v3")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -1355,10 +1363,10 @@ namespace UE::Audio::Insights
 				->SetOrientation(Orient_Horizontal)
 				->Split
 				(
-					// Top
 					FTabManager::NewSplitter()
 					->SetOrientation(Orient_Vertical)
-					->SetSizeCoefficient(0.25f) // Column width
+					->SetSizeCoefficient(0.2f) // Column width
+					// Top
 					->Split
 					(
 						ViewportTabStack
@@ -1375,10 +1383,10 @@ namespace UE::Audio::Insights
 				// Middle column
 				->Split
 				(
-					// Top
 					FTabManager::NewSplitter()
 					->SetOrientation(Orient_Vertical)
 					->SetSizeCoefficient(0.6f) // Column width
+					// Top
 					->Split
 					(
 						FTabManager::NewSplitter()
@@ -1409,10 +1417,23 @@ namespace UE::Audio::Insights
 						)
 					)
 				)
+
 				// Right column
 				->Split
 				(
-					AudioAnalyzerRackTabStack
+					FTabManager::NewSplitter()
+					->SetOrientation(Orient_Vertical)
+					->SetSizeCoefficient(0.2f) // Column width
+					->Split
+					(
+						OutputMeteringTabStack
+						->SetSizeCoefficient(0.8f)
+					)
+					->Split
+					(
+						AudioAnalyzerRackTabStack
+						->SetSizeCoefficient(0.2f)
+					)
 				)
 			)
 		);

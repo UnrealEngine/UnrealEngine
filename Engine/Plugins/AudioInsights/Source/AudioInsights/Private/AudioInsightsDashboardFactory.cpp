@@ -151,18 +151,19 @@ namespace UE::Audio::Insights
 						{
 							if (DashboardTabManager.IsValid())
 							{
-								if (TSharedPtr<SDockTab> ViewportTab = DashboardTabManager->FindExistingLiveTab(FactoryName);
-									!ViewportTab.IsValid())
-								{
-									DashboardTabManager->TryInvokeTab(FactoryName);
+								const TSharedPtr<SDockTab> ViewportTab = DashboardTabManager->FindExistingLiveTab(FactoryName);
 
-									if (TSharedPtr<SDockTab> InvokedOutputMeterTab = DashboardTabManager->TryInvokeTab(FactoryName);
-										InvokedOutputMeterTab.IsValid() && DashboardViewFactories[FactoryName].IsValid())
+								if (!ViewportTab.IsValid())
+								{
+									const TSharedPtr<SDockTab> InvokedTab = DashboardTabManager->TryInvokeTab(FactoryName);
+
+									if (InvokedTab.IsValid() && DashboardViewFactories[FactoryName].IsValid())
 									{
-										if (const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
-											DefaultTabStack == EDefaultDashboardTabStack::AudioAnalyzerRack)
+										const EDefaultDashboardTabStack DefaultTabStack = DashboardViewFactories[FactoryName]->GetDefaultTabStack();
+
+										if (DefaultTabStack == EDefaultDashboardTabStack::OutputMetering)
 										{
-											InvokedOutputMeterTab->SetParentDockTabStackTabWellHidden(true);
+											InvokedTab->SetParentDockTabStackTabWellHidden(true);
 										}
 									}
 								}
@@ -259,7 +260,7 @@ namespace UE::Audio::Insights
 		TSharedRef<FTabManager::FStack> LogTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AnalysisTabStack = FTabManager::NewStack();
 		TSharedRef<FTabManager::FStack> AudioMetersTabStack = FTabManager::NewStack();
-		TSharedRef<FTabManager::FStack> AudioAnalyzerRackTabStack = FTabManager::NewStack();
+		TSharedRef<FTabManager::FStack> OutputMeteringTabStack = FTabManager::NewStack()->SetHideTabWell(true);
 		TSharedRef<FTabManager::FStack> PlotsTabStack = FTabManager::NewStack();
 
 		for (const auto& [FactoryName, Factory] : DashboardViewFactories)
@@ -286,9 +287,9 @@ namespace UE::Audio::Insights
 				}
 				break;
 
-				case EDefaultDashboardTabStack::AudioAnalyzerRack:
+				case EDefaultDashboardTabStack::OutputMetering:
 				{
-					AudioAnalyzerRackTabStack->AddTab(FactoryName, ETabState::OpenedTab);
+					OutputMeteringTabStack->AddTab(FactoryName, ETabState::OpenedTab);
 				}
 				break;
 
@@ -305,7 +306,7 @@ namespace UE::Audio::Insights
 
 		AnalysisTabStack->SetForegroundTab(FName("Sounds"));
 
-		return FTabManager::NewLayout("AudioDashboard_Layout_v2")
+		return FTabManager::NewLayout("AudioDashboard_Layout_v3")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -363,7 +364,7 @@ namespace UE::Audio::Insights
 				// Right column
 				->Split
 				(
-					AudioAnalyzerRackTabStack
+					OutputMeteringTabStack
 					->SetSizeCoefficient(0.25f)
 				)
 			)

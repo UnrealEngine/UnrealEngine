@@ -2,25 +2,34 @@
 #pragma once
 
 #include "AudioMeterChannelInfo.h"
-#include "LoudnessMeterSettings.h"
+#include "DashboardViewFactory.h"
 #include "LoudnessMeterWidgetView.h"
-#include "Providers/OutputMeterTraceProvider.h"
-#include "Providers/SubmixTraceProvider.h"
-#include "Views/SubmixDashboardViewFactory.h"
+#include "Misc/Timespan.h"
+
+#define UE_API AUDIOINSIGHTS_API
+
+class SSplitter;
+struct FLoudnessMeterSettings;
 
 namespace UE::Audio::Insights
 {
+	class FOutputMeterTraceProvider;
+	class FSubmixDashboardViewFactory;
+	class FSubmixTraceProvider;
+	class IDashboardDataViewEntry;
+	struct FAudioMeterInfo;
+
 	class FOutputMeterDashboardViewFactory : public FTraceDashboardViewFactoryBase, public TSharedFromThis<FOutputMeterDashboardViewFactory>
 	{
 	public:
-		FOutputMeterDashboardViewFactory(TSharedRef<FSubmixDashboardViewFactory> SubmixDashboard);
-		virtual ~FOutputMeterDashboardViewFactory() = default;
+		UE_API FOutputMeterDashboardViewFactory(TSharedRef<FSubmixDashboardViewFactory> SubmixDashboard);
+		UE_API virtual ~FOutputMeterDashboardViewFactory();
 
-		virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
-		virtual FText GetDisplayName() const override;
-		virtual FName GetName() const override;
-		virtual FSlateIcon GetIcon() const override;
-		virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
+		UE_API virtual EDefaultDashboardTabStack GetDefaultTabStack() const override;
+		UE_API virtual FText GetDisplayName() const override;
+		UE_API virtual FName GetName() const override;
+		UE_API virtual FSlateIcon GetIcon() const override;
+		UE_API virtual TSharedRef<SWidget> MakeWidget(TSharedRef<SDockTab> OwnerTab, const FSpawnTabArgs& SpawnTabArgs) override;
 
 	private:
 		struct FLoudnessMeterResults
@@ -42,6 +51,8 @@ namespace UE::Audio::Insights
 			float TruePeakDb = MIN_VOLUME_DECIBELS;
 		};
 
+		FLoudnessMeterSettings& GetLoudnessMeterSettings() const;
+
 		void InitLoudnessMeterWidgetView();
 
 		void UpdateDataViewEntries();
@@ -52,21 +63,40 @@ namespace UE::Audio::Insights
 
 		TArray<FAudioMeterChannelInfo> GetAudioMeterChannelInfo() const;
 
+		FTimespan GetAnalysisTime() const;
+		FReply HandleResetButtonClicked();
+
+		void OnLoudnessMeterExpansionChanged(const bool bInIsExpanded);
+		void OnChannelMeterExpansionChanged(const bool bInIsExpanded);
+
 		TSharedPtr<FOutputMeterTraceProvider> OutputMeterProvider;
 		TArray<TSharedPtr<IDashboardDataViewEntry>> DataViewEntries;
 
 		// Audio meter related members
 		TSharedPtr<const FSubmixTraceProvider> SubmixProvider;
 		TOptional<uint64> ProcessedUpdateId;
-		FAudioMeterInfo AudioMeterInfo;
+		TUniquePtr<FAudioMeterInfo> AudioMeterInfo;
 
 		// Loudness meters related members
-		FLoudnessMeterSettings LoudnessMeterSettings;
 		AudioWidgetsCore::FLoudnessMeterWidgetView LoudnessMeterWidgetView;
 		bool bIsLoudnessMeterInitialized = false;
 
+		// Layout splitter for collapse/expand support
+		TSharedPtr<SSplitter> ContentSplitter;
+		float LoudnessMetersSlotSize = 0.75f;
+		float RMSMeterSlotSize = 0.25f;
+
 		FLoudnessMeterResults LoudnessMeterResults;
 		FLoudnessMeterMaxResults LoudnessMeterMaxResults;
+
+		double AnalysisStartTimestamp = 0.0;
+		double LatestTimestamp = 0.0;
+		bool bWasReceivingData = false;
+
+#if WITH_EDITOR
+		::Audio::FDeviceId LastSeenDeviceId = INDEX_NONE;
+#endif // WITH_EDITOR
 	};
 } // namespace UE::Audio::Insights
 
+#undef UE_API

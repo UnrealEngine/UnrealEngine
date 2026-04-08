@@ -27,6 +27,7 @@ public class AudioInsights : ModuleRules
 				"AudioMixerCore",
 				"AudioWidgetsCore",
 				"CoreUObject",
+				"DeveloperSettings",
 				"InputCore",
 				"OutputLog",
 				"SessionServices",

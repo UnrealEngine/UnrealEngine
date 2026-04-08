@@ -24,6 +24,7 @@ public class AudioInsightsEditor : ModuleRules
 				"AudioInsights",
 				"AudioMixer",
 				"AudioWidgets",
+				"AudioWidgetsCore",
 				"CoreUObject",
 				"DeveloperSettings",
 				"Engine",
