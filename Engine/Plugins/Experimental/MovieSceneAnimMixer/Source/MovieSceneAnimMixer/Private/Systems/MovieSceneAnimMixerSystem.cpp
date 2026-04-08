@@ -292,6 +292,14 @@ static TSharedPtr<UE::UAF::FEvaluationProgram> BuildProgramFromEntries(
 		}
 		if (PassesFilter(*Entry, Filter))
 		{
+			// Skip entries whose mixer layer row is muted/disabled on the mixer track.
+			if (UMovieSceneAnimationMixerTrack* MixerTrack = Mixer.OwnerTrack.Get())
+			{
+				if (MixerTrack->IsRowEvalDisabled(Entry->Priority))
+				{
+					continue;
+				}
+			}
 			IncludedSectionOwners.Add(Entry->EntityOwner);
 		}
 	}
