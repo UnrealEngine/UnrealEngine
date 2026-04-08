@@ -277,11 +277,11 @@ namespace UE::Editor::DataStorage
 	uint64 FExtendedQueryStore::CalculateQueryTablesTopologyHash(Handle Query) const
 	{
 		const FExtendedQuery* QueryData = Get(Query);
-		// Const cast used because CalculateArchetypeEntityOrderHash is not const as it may need to redetermine what
+		// Const cast used because CalculateArchetypeVersionHash is not const as it may need to redetermine what
 		// archetypes match with the native query. This is however conceptually const from TEDS' point of view.
 		return
 			QueryData
-			? const_cast<FExtendedQuery*>(QueryData)->NativeQuery.CalculateArchetypeEntityOrderHash()
+			? const_cast<FExtendedQuery*>(QueryData)->NativeQuery.CalculateArchetypeVersionHash()
 			: 0;
 	}
 

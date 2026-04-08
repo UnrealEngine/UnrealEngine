@@ -704,23 +704,18 @@ void FMassEntityQuery::ParallelForEachEntityChunk(FMassExecutionContext& Executi
 
 uint64 FMassEntityQuery::CalculateArchetypeEntityOrderHash()
 {
-	CacheArchetypes();
-
-	// The hash is created as a cumulative hash to make sure that the order of archetypes doesn't matter.
-	uint64 Hash = 0;
-	for (const FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
-	{
-		if (const FMassArchetypeData* Archetype = FMassArchetypeHelper::ArchetypeDataFromHandle(ArchetypeHandle))
+	return CalculateArchetypeHash_Internal([](const FMassArchetypeData* ArchetypeData)
 		{
-			int32 EntityOrderRevision = Archetype->GetEntityOrderVersion();
-			// Accept the possible overflow as a desired side effect.
-			Hash += FXxHash64::HashBuffer(&EntityOrderRevision, sizeof(int32)).Hash;
-		}
-	}
-	// Further reduce the risk of a hash collision between two different sized archetype lists.
-	int32 ArchetypeCount = ValidArchetypes.Num();
-	Hash += FXxHash64::HashBuffer(&ArchetypeCount, sizeof(int32)).Hash;
-	return Hash;
+			return ArchetypeData->GetEntityOrderVersion();
+		});
+}
+
+uint64 FMassEntityQuery::CalculateArchetypeVersionHash()
+{
+	return CalculateArchetypeHash_Internal([](const FMassArchetypeData* ArchetypeData)
+		{
+			return ArchetypeData->GetArchetypeVersion();
+		});
 }
 
 int32 FMassEntityQuery::GetNumMatchingEntities()
@@ -823,6 +818,27 @@ void FMassEntityQuery::BuildOrderedArchetypeIndices(const int32 FirstNewArchetyp
 	{
 		OrderedArchetypeIndices[ArchetypeIndex] = ArchetypeIndex;
 	}
+}
+
+uint64 FMassEntityQuery::CalculateArchetypeHash_Internal(TFunctionRef<uint32(const FMassArchetypeData*)> HashValueGetter)
+{
+	CacheArchetypes();
+
+	// The hash is created as a cumulative hash to make sure that the order of archetypes doesn't matter.
+	uint64 Hash = 0;
+	for (const FMassArchetypeHandle& ArchetypeHandle : ValidArchetypes)
+	{
+		if (const FMassArchetypeData* Archetype = FMassArchetypeHelper::ArchetypeDataFromHandle(ArchetypeHandle))
+		{
+			int32 HashValue = HashValueGetter(Archetype);
+			// Accept the possible overflow as a desired side effect.
+			Hash += FXxHash64::HashBuffer(&HashValue, sizeof(int32)).Hash;
+		}
+	}
+	// Further reduce the risk of a hash collision between two different sized archetype lists.
+	int32 ArchetypeCount = ValidArchetypes.Num();
+	Hash += FXxHash64::HashBuffer(&ArchetypeCount, sizeof(int32)).Hash;
+	return Hash;
 }
 
 void FMassEntityQuery::SortArchetypes(const int32 FirstNewArchetypeIndex)

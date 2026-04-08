@@ -369,6 +369,8 @@ int32 FMassArchetypeData::AddEntityInternal(FMassEntityHandle Entity, const FMas
 	checkfSlow(SharedFragmentValues.DoesMatchComposition(CompositionBitSet)
 		, TEXT("Expecting values for every specified shared fragment in the archetype and only those"));
 
+	++ArchetypeVersion;
+	
 	int32 IndexWithinChunk = 0;
 	int32 AbsoluteIndex = 0;
 
@@ -546,6 +548,7 @@ void FMassArchetypeData::RemoveEntity(FMassEntityHandle Entity)
 void FMassArchetypeData::RemoveEntityInternal(const int32 AbsoluteIndex)
 {
 	++EntityOrderVersion;
+	++ArchetypeVersion;
 
 	const int32 ChunkIndex = AbsoluteIndex / NumEntitiesPerChunk;
 	const int32 IndexWithinChunk = AbsoluteIndex - (NumEntitiesPerChunk * ChunkIndex);
@@ -993,6 +996,7 @@ int32 FMassArchetypeData::CompactEntities(const double TimeAllowed)
 	if (TotalEntitiesMoved > 0)
 	{
 		++EntityOrderVersion;
+		++ArchetypeVersion;
 	}
 
 	return TotalEntitiesMoved;
@@ -1457,6 +1461,8 @@ void FMassArchetypeData::BatchAddEntities(TConstArrayView<FMassEntityHandle> Ent
 
 	checkfSlow(SharedFragmentValues.DoesMatchComposition(CompositionBitSet)
 		, TEXT("%hs parameter SharedFragmentValues doesn't match archetype's composition"), __FUNCTION__);
+	
+	++ArchetypeVersion;
 
 	FMassArchetypeEntityCollection::FArchetypeEntityRange ResultSubchunk;
 	ResultSubchunk.ChunkIndex = 0;
@@ -1669,6 +1675,7 @@ void FMassArchetypeData::BatchRemoveEntitiesInternal(const int32 ChunkIndex, con
 	}
 
 	++EntityOrderVersion;
+	++ArchetypeVersion;
 
 	FMassArchetypeChunk& Chunk = Chunks[ChunkIndex];
 	
@@ -1717,6 +1724,8 @@ void FMassArchetypeData::MoveFragmentsToAnotherArchetypeInternal(FMassArchetypeD
 {
 	FTransientChunkLocation Target(TargetChunk.GetRawMemory(), NewIndexWithinChunk);
 	FTransientChunkLocation Source(SourceChunk.GetRawMemory(), OriginalIndexWithinChunk);
+	
+	++TargetArchetype.ArchetypeVersion;
 
 	// for every TargetArchetype's fragment see if it was in the old archetype as well and if so copy it's value. 
 	// If not then initialize the fragment.

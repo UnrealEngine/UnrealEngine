@@ -382,9 +382,18 @@ private:
 	 * Note that it's set once and never changed afterward.
 	 */
 	uint32 CreatedArchetypeDataVersion = 0;
+	
+	/**
+	 * The current version of this archetype, this value is incremented whenever an entity is added to or removed from this archetype and when
+	 * any operation modifies the order of hosted entities (e.g compaction). This value can be checked to see if the archetype has changed in
+	 * any way after an operation.
+	 */
+	uint32 ArchetypeVersion = 0;
 
 	/**
 	 * Incremented whenever an operation modifies the order of hosted entities, for example entity removal and compaction.
+	 * Unlike ArchetypeVersion - this value is only incremented when the order changes. E.g adding an entity to the archetype will not
+	 * increment this value since it does not modify entity order.
 	 * This value is used to validate stored entity ranges, including FMassArchetypeEntityCollection.
 	 */
 	uint32 EntityOrderVersion = 0;
@@ -576,6 +585,7 @@ public:
 
 	uint32 GetCreatedArchetypeDataVersion() const;
 	uint32 GetEntityOrderVersion() const;
+	uint32 GetArchetypeVersion() const;
 
 	void ExecuteFunction(FMassExecutionContext& RunContext, const FMassExecuteFunction& Function, const FMassQueryRequirementIndicesMapping& RequirementMapping
 		, FMassArchetypeEntityCollection::FConstEntityRangeArrayView EntityRangeContainer, const FMassChunkConditionFunction& ChunkCondition);
@@ -902,6 +912,11 @@ inline uint32 FMassArchetypeData::GetCreatedArchetypeDataVersion() const
 inline uint32 FMassArchetypeData::GetEntityOrderVersion() const
 {
 	return EntityOrderVersion;
+}
+
+inline uint32 FMassArchetypeData::GetArchetypeVersion() const
+{
+	return ArchetypeVersion;
 }
 
 inline const FMassElementBitSet& FMassArchetypeData::GetCompositionBitSet() const

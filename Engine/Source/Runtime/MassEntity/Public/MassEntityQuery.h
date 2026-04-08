@@ -172,9 +172,16 @@ public:
 	/**
 	 * Calculates a hash of the entity order revisions in all archetypes. If returned value ever differs from
 	 * a previous call it indicates that one or more archetypes associated with this query have been updated
-	 * by having entities added, removed or reordered.
+	 * by having the entity order changed.
 	 */
 	UE_API uint64 CalculateArchetypeEntityOrderHash();
+	
+	/**
+	 * Calculates a hash of the version of all archetypes. If returned value ever differs from
+	 * a previous call it indicates that one or more archetypes associated with this query have been updated
+	 * by having entities added, removed or re-ordered.
+	 */
+	UE_API uint64 CalculateArchetypeVersionHash();
 
 	/** 
 	 * Goes through ValidArchetypes and sums up the number of entities contained in them.
@@ -291,6 +298,11 @@ private:
 	 * and have it reflect the order of ValidArchetypes.
 	 */
 	void BuildOrderedArchetypeIndices(const int32 FirstNewArchetypeIndex = 0);
+	
+	/**
+	 * Internal function to hash any value for all archetypes associated with this query.
+	 */
+	uint64 CalculateArchetypeHash_Internal(TFunctionRef<uint32(const FMassArchetypeData*)> HashValueGetter);
 
 	/** 
 	 * This function represents a condition that will be called for every chunk to be processed before the actual 
