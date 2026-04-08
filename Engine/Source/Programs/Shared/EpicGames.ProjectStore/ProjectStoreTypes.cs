@@ -576,7 +576,7 @@ namespace EpicGames.ProjectStore
 				oplogCreateCommandLine.AppendFormat("oplog-create --force-update {0} {1}", projectId, oplogName);
 
 				StringBuilder oplogImportCommandLine = new();
-				oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --ignore-missing-attachments --clean", projectId, oplogName, projectStoreFile.FullName);
+				oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --clean", projectId, oplogName, projectStoreFile.FullName);
 
 				if (forceImport)
 				{
@@ -674,7 +674,7 @@ namespace EpicGames.ProjectStore
 			oplogCreateCommandLine.AppendFormat("oplog-create --force-update {0} {1}", projectId, oplogName);
 
 			StringBuilder oplogImportCommandLine = new();
-			oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --ignore-missing-attachments --clean", projectId, oplogName, projectStoreFile.FullName);
+			oplogImportCommandLine.AppendFormat("oplog-import {0} {1} {2} --clean", projectId, oplogName, projectStoreFile.FullName);
 
 			if (forceImport)
 			{
