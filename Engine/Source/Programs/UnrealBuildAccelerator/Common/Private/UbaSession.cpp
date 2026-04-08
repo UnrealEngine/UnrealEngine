@@ -2978,14 +2978,14 @@ namespace uba
 	{
 		out.result = uba::CreateDirectoryW(msg.name.data);
 
+		if (!out.result)
+			out.errorCode = GetLastError();
+
 		StringKey dirKey;
 		const tchar* lastSlash;
 		StringBuffer<> dirName;
 		if (!GetDirKey(dirKey, dirName, lastSlash, msg.name))
 			return true;
-
-		if (!out.result)
-			out.errorCode = GetLastError();
 
 		// There is a chance that another thread just created the directory and we can't return directoryTableSize until we know it is written
 		// So let's both success and already exists add entries
