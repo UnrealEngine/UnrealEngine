@@ -710,8 +710,8 @@ FTransform FResolvedBoneChain::GetTransformAtChainParam(const TArray<FTransform>
 		return FTransform(Rotation,Position, Scale);
 	}
 
-	checkNoEntry();
-	return FTransform::Identity;
+	// fallback — can be reached with degenerate chains (zero-length bones, duplicate params)
+	return Transforms.Last();
 }
 
 double FResolvedBoneChain::GetStretchAtParam(
