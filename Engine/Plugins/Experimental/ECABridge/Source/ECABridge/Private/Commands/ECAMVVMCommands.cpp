@@ -1436,6 +1436,20 @@ FECACommandResult FECACommand_SetViewmodelBindingArgument::Execute(const TShared
 	// Type-filtered lookups return a subset and would cause arg_index to select the wrong pin
 	// for heterogeneous-input functions (matching the behavior in AddViewmodelBinding).
 	TArray<FMVVMBlueprintPinId> InputPins = MVVMSubsystem->GetConversionFunctionPins(WidgetBP, ConvValue, nullptr);
+	if (InputPins.Num() == 0 && ResolvedConvFunc)
+	{
+		// Fallback: construct pin IDs from the UFunction's parameter FProperties.
+		// GetConversionFunctionPins can return empty for BP Function Library UFunctions
+		// whose TryGetArgumentsForConversionFunction fails (matching AddViewmodelBinding).
+		for (TFieldIterator<FProperty> ParamIt(ResolvedConvFunc); ParamIt && ParamIt->HasAnyPropertyFlags(CPF_Parm); ++ParamIt)
+		{
+			if (!ParamIt->HasAnyPropertyFlags(CPF_ReturnParm))
+			{
+				TArray<FName> Names = { ParamIt->GetFName() };
+				InputPins.Add(FMVVMBlueprintPinId(MoveTemp(Names)));
+			}
+		}
+	}
 	if (!InputPins.IsValidIndex(ArgIndex))
 	{
 		return FECACommandResult::Error(FString::Printf(
