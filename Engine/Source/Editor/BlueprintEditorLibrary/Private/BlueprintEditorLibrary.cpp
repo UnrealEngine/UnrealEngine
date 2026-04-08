@@ -29,6 +29,7 @@
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "Internationalization/Text.h"
 #include "K2Node_CallFunction.h"
+#include "K2Node_FunctionEntry.h"
 #include "K2Node_CommutativeAssociativeBinaryOperator.h"
 #include "K2Node_IfThenElse.h"
 #include "K2Node_PromotableOperator.h"
@@ -1459,6 +1460,202 @@ bool UBlueprintEditorLibrary::AddMemberVariable(UBlueprint* Blueprint, FName Mem
 		Blueprint, 
 		FBlueprintEditorUtils::FindUniqueKismetName(Blueprint, MemberName.ToString(), Blueprint->SkeletonGeneratedClass),
 		VariableType);
+}
+
+bool UBlueprintEditorLibrary::AddEventDispatcher(UBlueprint* Blueprint, FName Name)
+{
+	if (!::IsValid(Blueprint) || Name == NAME_None)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("AddEventDispatcher: invalid Blueprint or empty name"));
+		return false;
+	}
+
+	if (FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, Name) != INDEX_NONE)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning,
+			TEXT("AddEventDispatcher: name '%s' is already in use on '%s'"),
+			*Name.ToString(), *Blueprint->GetPathName());
+		return false;
+	}
+
+	Blueprint->Modify();
+
+	FEdGraphPinType DelegateType;
+	DelegateType.PinCategory = UEdGraphSchema_K2::PC_MCDelegate;
+	if (!FBlueprintEditorUtils::AddMemberVariable(Blueprint, Name, DelegateType))
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning,
+			TEXT("AddEventDispatcher: AddMemberVariable failed for '%s' on '%s'"),
+			*Name.ToString(), *Blueprint->GetPathName());
+		return false;
+	}
+
+	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
+	UEdGraph* SignatureGraph = FBlueprintEditorUtils::CreateNewGraph(Blueprint, Name, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
+	if (!SignatureGraph)
+	{
+		FBlueprintEditorUtils::RemoveMemberVariable(Blueprint, Name);
+		UE_LOG(LogBlueprintEditorLib, Warning,
+			TEXT("AddEventDispatcher: failed to create signature graph for '%s'"), *Name.ToString());
+		return false;
+	}
+
+	SignatureGraph->bEditable = false;
+	K2Schema->CreateDefaultNodesForGraph(*SignatureGraph);
+	K2Schema->CreateFunctionGraphTerminators(*SignatureGraph, (UClass*)nullptr);
+	K2Schema->AddExtraFunctionFlags(SignatureGraph, FUNC_BlueprintCallable | FUNC_BlueprintEvent | FUNC_Public);
+	K2Schema->MarkFunctionEntryAsEditable(SignatureGraph, true);
+
+	Blueprint->DelegateSignatureGraphs.Add(SignatureGraph);
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+
+	return true;
+}
+
+bool UBlueprintEditorLibrary::RemoveEventDispatcher(UBlueprint* Blueprint, FName Name)
+{
+	if (!::IsValid(Blueprint) || Name == NAME_None)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("RemoveEventDispatcher: invalid Blueprint or empty name"));
+		return false;
+	}
+
+	const int32 VarIndex = FBlueprintEditorUtils::FindNewVariableIndex(Blueprint, Name);
+	if (VarIndex == INDEX_NONE)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning,
+			TEXT("RemoveEventDispatcher: no dispatcher named '%s' on '%s'"),
+			*Name.ToString(), *Blueprint->GetPathName());
+		return false;
+	}
+
+	if (Blueprint->NewVariables[VarIndex].VarType.PinCategory != UEdGraphSchema_K2::PC_MCDelegate)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning,
+			TEXT("RemoveEventDispatcher: '%s' is not an event dispatcher"), *Name.ToString());
+		return false;
+	}
+
+	Blueprint->Modify();
+
+	// Remove the variable entry and any nodes referencing it in all graphs
+	FBlueprintEditorUtils::RemoveMemberVariable(Blueprint, Name);
+
+	// RemoveMemberVariable does not clean up the signature graph — do it explicitly
+	UEdGraph* SignatureGraph = FBlueprintEditorUtils::GetDelegateSignatureGraphByName(Blueprint, Name);
+	if (SignatureGraph)
+	{
+		Blueprint->DelegateSignatureGraphs.Remove(SignatureGraph);
+		FBlueprintEditorUtils::RemoveGraph(Blueprint, SignatureGraph);
+	}
+
+	return true;
+}
+
+TArray<FName> UBlueprintEditorLibrary::ListEventDispatchers(const UBlueprint* Blueprint)
+{
+	TArray<FName> Result;
+	if (!::IsValid(Blueprint))
+	{
+		return Result;
+	}
+
+	for (const FBPVariableDescription& Var : Blueprint->NewVariables)
+	{
+		if (Var.VarType.PinCategory == UEdGraphSchema_K2::PC_MCDelegate)
+		{
+			Result.Add(Var.VarName);
+		}
+	}
+	return Result;
+}
+
+bool UBlueprintEditorLibrary::AddEventDispatcherParameter(UBlueprint* Blueprint, FName DispatcherName,
+	FName ParamName, const FEdGraphPinType& ParamType)
+{
+	if (!::IsValid(Blueprint) || DispatcherName == NAME_None || ParamName == NAME_None)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("AddEventDispatcherParameter: invalid arguments"));
+		return false;
+	}
+
+	UEdGraph* SignatureGraph = FBlueprintEditorUtils::GetDelegateSignatureGraphByName(Blueprint, DispatcherName);
+	if (!SignatureGraph)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning,
+			TEXT("AddEventDispatcherParameter: no dispatcher named '%s' on '%s'"),
+			*DispatcherName.ToString(), *Blueprint->GetPathName());
+		return false;
+	}
+
+	TArray<UK2Node_FunctionEntry*> EntryNodes;
+	SignatureGraph->GetNodesOfClass(EntryNodes);
+	if (EntryNodes.Num() == 0)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning,
+			TEXT("AddEventDispatcherParameter: signature graph for '%s' has no entry node"),
+			*DispatcherName.ToString());
+		return false;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = EntryNodes[0];
+	if (EntryNode->FindPin(ParamName, EGPD_Output))
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning,
+			TEXT("AddEventDispatcherParameter: parameter '%s' already exists on '%s'"),
+			*ParamName.ToString(), *DispatcherName.ToString());
+		return false;
+	}
+
+	EntryNode->Modify();
+	EntryNode->CreateUserDefinedPin(ParamName, ParamType, EGPD_Output);
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+
+	return true;
+}
+
+bool UBlueprintEditorLibrary::RemoveEventDispatcherParameter(UBlueprint* Blueprint, FName DispatcherName,
+	FName ParamName)
+{
+	if (!::IsValid(Blueprint) || DispatcherName == NAME_None || ParamName == NAME_None)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning, TEXT("RemoveEventDispatcherParameter: invalid arguments"));
+		return false;
+	}
+
+	UEdGraph* SignatureGraph = FBlueprintEditorUtils::GetDelegateSignatureGraphByName(Blueprint, DispatcherName);
+	if (!SignatureGraph)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning,
+			TEXT("RemoveEventDispatcherParameter: no dispatcher named '%s' on '%s'"),
+			*DispatcherName.ToString(), *Blueprint->GetPathName());
+		return false;
+	}
+
+	TArray<UK2Node_FunctionEntry*> EntryNodes;
+	SignatureGraph->GetNodesOfClass(EntryNodes);
+	if (EntryNodes.Num() == 0)
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning,
+			TEXT("RemoveEventDispatcherParameter: signature graph for '%s' has no entry node"),
+			*DispatcherName.ToString());
+		return false;
+	}
+
+	UK2Node_FunctionEntry* EntryNode = EntryNodes[0];
+	if (!EntryNode->FindPin(ParamName, EGPD_Output))
+	{
+		UE_LOG(LogBlueprintEditorLib, Warning,
+			TEXT("RemoveEventDispatcherParameter: no parameter '%s' on dispatcher '%s'"),
+			*ParamName.ToString(), *DispatcherName.ToString());
+		return false;
+	}
+
+	EntryNode->Modify();
+	EntryNode->RemoveUserDefinedPinByName(ParamName);
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+
+	return true;
 }
 
 FEdGraphPinType UBlueprintEditorLibrary::GetBasicTypeByName(FName TypeName)

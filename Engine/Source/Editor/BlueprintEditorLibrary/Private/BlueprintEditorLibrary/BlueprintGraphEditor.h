@@ -317,6 +317,15 @@ public:
 	UK2Node_CustomEvent* AddCustomEventNode(const FString& EventName);
 
 	/**
+	 * Creates an event node in this event graph whose pins match the signature of the named dispatcher.
+	 * The current graph must be an Event Graph and the Blueprint must have a valid SkeletonGeneratedClass
+	 * (i.e. it must have been compiled at least once). Returns nullptr if the graph is not an Event Graph,
+	 * the skeleton class is absent, or no dispatcher named DispatcherName exists on the Blueprint.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	UK2Node_Event* AddDispatcherEventNode(FName DispatcherName);
+
+	/**
 	 * Returns the names of all bindable delegate events on the given component.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")

@@ -442,11 +442,47 @@ public:
 	
 	/**
 	  * Adds a member variable to the specified blueprint with the specified type.
-	  * 
+	  *
 	  * @return	true if it succeeds, false if it fails.
 	  */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	static UE_API bool AddMemberVariable(UBlueprint* Blueprint, FName MemberName, const FEdGraphPinType& VariableType);
+
+	/**
+	 * Creates a new event dispatcher on the Blueprint with the given name.
+	 * Returns false if the name is already in use or the Blueprint is invalid.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API bool AddEventDispatcher(UBlueprint* Blueprint, FName Name);
+
+	/**
+	 * Removes the event dispatcher with the given name from the Blueprint.
+	 * Returns false if no dispatcher with that name exists or the Blueprint is invalid.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API bool RemoveEventDispatcher(UBlueprint* Blueprint, FName Name);
+
+	/**
+	 * Returns the names of all event dispatchers defined on the Blueprint.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API TArray<FName> ListEventDispatchers(const UBlueprint* Blueprint);
+
+	/**
+	 * Adds a parameter to an event dispatcher's signature.
+	 * Returns false if the dispatcher does not exist or the parameter name is already in use.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API bool AddEventDispatcherParameter(UBlueprint* Blueprint, FName DispatcherName,
+		FName ParamName, const FEdGraphPinType& ParamType);
+
+	/**
+	 * Removes a parameter from an event dispatcher's signature.
+	 * Returns false if the dispatcher or parameter does not exist.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (ScriptMethod))
+	static UE_API bool RemoveEventDispatcherParameter(UBlueprint* Blueprint, FName DispatcherName,
+		FName ParamName);
 	
 	/** @return a pintype for 'int', 'byte', 'bool', 'real', 'name', 'string' or 'text' - returns 'int' type if invalid type is provided */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")

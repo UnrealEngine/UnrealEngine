@@ -1037,6 +1037,54 @@ UK2Node_CustomEvent* UBlueprintGraphEditor::AddCustomEventNode(const FString& Ev
 	return NewNode;
 }
 
+UK2Node_Event* UBlueprintGraphEditor::AddDispatcherEventNode(FName DispatcherName)
+{
+	if (!IsValid())
+	{
+		return nullptr;
+	}
+
+	if (!FBlueprintEditorUtils::IsEventGraph(Graph))
+	{
+		UE_LOGFMT(LogBlueprint, Warning,
+			"Cannot add dispatcher event node to {Graph} - it is not an event graph",
+			Graph->GetPathName());
+		return nullptr;
+	}
+
+	if (!Blueprint->SkeletonGeneratedClass)
+	{
+		UE_LOGFMT(LogBlueprint, Warning,
+			"Cannot add dispatcher event node - {Blueprint} has no skeleton class",
+			Blueprint->GetName());
+		return nullptr;
+	}
+
+	FMulticastDelegateProperty* DelegateProperty = FindFProperty<FMulticastDelegateProperty>(
+		Blueprint->SkeletonGeneratedClass, DispatcherName);
+	if (!DelegateProperty || !DelegateProperty->SignatureFunction)
+	{
+		UE_LOGFMT(LogBlueprint, Warning,
+			"AddDispatcherEventNode: no dispatcher '{Name}' found on skeleton class",
+			DispatcherName);
+		return nullptr;
+	}
+	const UFunction* SignatureFunction = DelegateProperty->SignatureFunction;
+
+	// The event name must be unique and must not match the dispatcher name — having both an event
+	// stub function and a delegate variable with the same name causes a compile conflict.
+	FName EventName = FBlueprintEditorUtils::FindUniqueKismetName(Blueprint, DispatcherName.ToString());
+	UK2Node_CustomEvent* NewNode = UK2Node_CustomEvent::CreateFromFunction(
+		GetNodeLocation(), Graph, EventName.ToString(), SignatureFunction);
+	if (!NewNode)
+	{
+		return nullptr;
+	}
+
+	HandleNodeSpawned(NewNode);
+	return NewNode;
+}
+
 TArray<FName> UBlueprintGraphEditor::ListComponentEvents(UActorComponent* Component) const
 {
 	TArray<FName> Result;
