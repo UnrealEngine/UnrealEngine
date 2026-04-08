@@ -1355,8 +1355,7 @@ TUniquePtr<const FStructOnScope> FDataflowNode::NewStructOnScopeConst() const
 
 FString FDataflowNode::GetToolTip() const
 {
-	UE::Dataflow::FFactoryParameters FactoryParameters = UE::Dataflow::FNodeFactory::GetInstance()->GetParameters(GetType());
-
+	const UE::Dataflow::FFactoryParameters& FactoryParameters = UE::Dataflow::FNodeFactory::GetInstance()->GetParameters(GetType());
 	return FactoryParameters.ToolTip;
 }
 

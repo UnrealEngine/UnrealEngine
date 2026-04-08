@@ -93,8 +93,6 @@ namespace UE::Dataflow
 			TUniquePtr<FDataflowNode> NewNode = ClassMap[Param.Type](Param);
 			if(NewNode->HasValidConnections())
 			{
-				ParametersMap[Param.Type].ToolTip = NewNode->GetToolTip();
-
 				return Graph.AddNode(TSharedPtr<FDataflowNode>(NewNode.Release()));
 			}
 			
