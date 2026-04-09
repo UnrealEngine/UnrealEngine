@@ -122,6 +122,8 @@
     </Resource>
     <Resource Include="Resources\InsertInclude.png">
     </Resource>
+    <Resource Include="Resources\CycleRelatedFiles.png">
+    </Resource>
     <Resource Include="Resources\UnrealIcon.png">
     </Resource>
     <None Include="source.extension.vsixmanifest" />

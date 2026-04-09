@@ -113,7 +113,18 @@ namespace UnrealVS
 			}
 		}
 
-		static string FindModuleForFile(string FileName, string RootDirectory)
+		static public string FindModuleForFile(string FileName, string RootDirectory)
+		{
+			string ModuleBuildFilePath = FindBuildFilePathForFile(FileName, RootDirectory);
+			if (ModuleBuildFilePath != null)
+			{
+				// *.Build.cs -> *.Build -> *
+				return Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(ModuleBuildFilePath));
+			}
+			return null;
+		}
+
+		static public string FindBuildFilePathForFile(string FileName, string RootDirectory)
 		{
 			for (string Dir = Path.GetDirectoryName(FileName);
 				Dir != null && !String.Equals(Dir, RootDirectory, StringComparison.OrdinalIgnoreCase);
@@ -122,8 +133,7 @@ namespace UnrealVS
 				string BuildFile = Directory.EnumerateFiles(Dir, "*.Build.cs", SearchOption.TopDirectoryOnly).FirstOrDefault();
 				if (BuildFile != null)
 				{
-					// *.Build.cs -> *.Build -> *
-					return Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(BuildFile));
+					return BuildFile;
 				}
 			}
 			return null;

@@ -292,6 +292,9 @@ namespace UnrealVS
 			// Create 'FileBrowser' instance
 			FileBrowser = new FileBrowser();
 
+			// Create 'CycleRelatedFiles' instance
+			CycleRelatedFiles = new CycleRelatedFiles();
+
 			// Create 'UbaVisualizer' instance
 			UbaVisualizer = new UbaVisualizer();
 
@@ -1112,6 +1115,9 @@ namespace UnrealVS
 
 		/// FileBrowser feature
 		private FileBrowser FileBrowser;
+
+		/// CycleRelatedFiles feature
+		private CycleRelatedFiles CycleRelatedFiles;
 
 		/// UbaVisualizer feature
 		private UbaVisualizer UbaVisualizer;

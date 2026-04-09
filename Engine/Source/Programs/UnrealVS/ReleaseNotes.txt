@@ -1,7 +1,10 @@
+1.86.0.0
+* Added Cycle Related File command. This command will cycle through files related to the current file. For example, if you are in a .cpp file, it will open the corresponding .h file, and vice versa.
+
 1.85.0.0
-* Add option to not close the File Browser window after a file is select.
-* Add the module and file path to File Browser.
-* Add s context menu to File Browser.
+* Added option to not close the File Browser window after a file is select.
+* Added the module and file path to File Browser.
+* Added a context menu to File Browser.
 
 1.84.9.6
 * Usability improvements for startup project selector
