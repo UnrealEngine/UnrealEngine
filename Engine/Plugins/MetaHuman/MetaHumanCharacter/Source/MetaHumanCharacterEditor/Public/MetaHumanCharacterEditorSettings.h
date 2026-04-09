@@ -30,9 +30,9 @@ enum class EMetaHumanCharacterMigrationAction : uint8
 };
 
 /**
- * Settings for the Modeling Tools Editor Mode plug-in.
+ * Settings for the MetaHuman Character Editor plug-in.
  */
-UCLASS(BlueprintType, config = EditorPerProjectUserSettings)
+UCLASS(BlueprintType, config = Editor, defaultconfig)
 class METAHUMANCHARACTEREDITOR_API UMetaHumanCharacterEditorSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
@@ -43,6 +43,7 @@ public:
 	UMetaHumanCharacterEditorSettings();
 
 	//~Begin UObject interface
+	virtual void PostInitProperties() override;
 	virtual void PreEditChange(FProperty* InPropertyAboutToChange) override;
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& InPropertyChangedEvent) override;
 	virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;

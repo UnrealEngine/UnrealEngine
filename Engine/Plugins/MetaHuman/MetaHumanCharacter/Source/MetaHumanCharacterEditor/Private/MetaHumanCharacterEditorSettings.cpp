@@ -2,6 +2,10 @@
 
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanSDKSettings.h"
+#include "MetaHumanCharacterEditorLog.h"
+#include "Logging/MessageLog.h"
+#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "Misc/ConfigCacheIni.h"
 #include "ObjectTools.h"
 #include "Misc/TransactionObjectEvent.h"
 #include "Engine/Texture.h"
@@ -61,21 +65,62 @@ namespace UE::MetaHuman::Private
 	}
 }
 
+void UMetaHumanCharacterEditorSettings::PostInitProperties()
+{
+	Super::PostInitProperties();
+
+	// Only run migration for the CDO.
+	if (!HasAnyFlags(RF_ClassDefaultObject))
+	{
+		return;
+	}
+
+	// One-time migration from EditorPerProjectUserSettings to project-level config (DefaultEditor.ini).
+	// Previously this class used config=EditorPerProjectUserSettings which saved per-user.
+	if (GConfig && FPaths::FileExists(GEditorPerProjectIni))
+	{
+		const TCHAR* OldConfigSection = TEXT("/Script/MetaHumanCharacterEditor.MetaHumanCharacterEditorSettings");
+
+		if (GConfig->DoesSectionExist(OldConfigSection, GEditorPerProjectIni))
+		{
+			// Load old values now so settings are correct immediately.
+			LoadConfig(StaticClass(), *GEditorPerProjectIni);
+
+			if (!TryUpdateDefaultConfigFile())
+			{
+				const FString AbsConfigPath = FPaths::ConvertRelativePathToFull(GetDefaultConfigFilename());
+
+				FMessageLog(UE::MetaHuman::MessageLogName)
+					.Warning(LOCTEXT("MigrateConfigFailed",
+						"Failed to migrate MetaHuman Character Editor settings to project config. "
+						"Please ensure the config file is writable or checked out from source control: "))
+					->AddToken(FURLToken::Create(
+						FString::Printf(TEXT("file://%s"), *AbsConfigPath),
+						FText::FromString(AbsConfigPath)));
+
+				FMessageLog(UE::MetaHuman::MessageLogName)
+					.Open();
+			}
+			else
+			{
+				GConfig->EmptySection(OldConfigSection, GEditorPerProjectIni);
+
+				const bool bRemoveFromCache = false;
+				GConfig->Flush(bRemoveFromCache, GEditorPerProjectIni);
+
+				UE_LOGF(LogMetaHumanCharacterEditor, Log,
+					"Migrated MetaHumanCharacterEditorSettings from EditorPerProjectUserSettings to project config: %ls.",
+					*GetClass()->GetConfigName());
+			}
+		}
+	}
+}
+
 UMetaHumanCharacterEditorSettings::UMetaHumanCharacterEditorSettings()
 {
-	SculptManipulatorMesh = FSoftObjectPath(TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_SculptTool_Gizmo.SM_SculptTool_Gizmo'"));
-	MoveManipulatorMesh = FSoftObjectPath(TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_MoveTool_Gizmo.SM_MoveTool_Gizmo'"));
-	// TODO set specific keypoint gizmo
-	KeyPointCharacterManipulatorMesh = FSoftObjectPath(TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_MoveTool_Gizmo.SM_MoveTool_Gizmo'"));
-	KeyPointTargetManipulatorMesh = FSoftObjectPath(TEXT("/Script/Engine.StaticMesh'/" UE_PLUGIN_NAME "/Tools/SM_MoveTool_Gizmo.SM_MoveTool_Gizmo'"));
-
 	// Set the initial value of MigratePackagePath to be same as the one defined for cinematic characters in the SDK settings
 	const UMetaHumanSDKSettings* MetaHumanSDKSettings = GetDefault<UMetaHumanSDKSettings>();
 	MigratedPackagePath = MetaHumanSDKSettings->CinematicImportPath;
-
-	// Add the default and optional template animation data table object paths.
-	TemplateAnimationDataTableAssets.Add(FSoftObjectPath(TEXT("/Script/Engine.DataTable'/" UE_PLUGIN_NAME "/Animation/TemplateAnimations/DT_MH_TemplateAnimations.DT_MH_TemplateAnimations'")));
-	TemplateAnimationDataTableAssets.Add(FSoftObjectPath(TEXT("/Script/Engine.DataTable'/" UE_PLUGIN_NAME "/Optional/Animation/TemplateAnimations/DT_MH_TemplateAnimations.DT_MH_TemplateAnimations'")));
 
 	DefaultRenderingQualityProfiles =
 	{
